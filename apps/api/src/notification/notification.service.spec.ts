@@ -6,7 +6,10 @@ import { EmailService } from 'src/email/email.service';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { User } from 'src/user/schemas/user.schema';
 import { NotificationService } from './notification.service';
-import { NotificationDelivery } from './schemas/notification-delivery.schema';
+import {
+  NotificationDelivery,
+  NotificationDeliveryVarsSchema,
+} from './schemas/notification-delivery.schema';
 import { NotificationPreference } from './schemas/notification-preference.schema';
 
 const USER_ID = new Types.ObjectId().toHexString();
@@ -143,6 +146,35 @@ describe('NotificationService.dispatch', () => {
         }),
       },
     );
+  });
+
+  // #3473: the deadline notice carries the one instant the copy formats as a
+  // day. The record keeps it as stored, and the ledger schema declares it, or
+  // Mongoose would strip it before the Activity row re-renders the date.
+  it('given a payout-details deadline notice > then the record keeps dueAt, and the ledger schema declares it', async () => {
+    const h = await buildHarness();
+    const dueAt = '2026-11-16T03:10:00.000Z';
+
+    await h.service.dispatch({
+      userId: USER_ID,
+      event: 'withdrawal.payout_details_requested',
+      occurrenceId: `withdraw-1:${dueAt}`,
+      vars: {
+        amount: '25.00',
+        currency: 'THB',
+        method: 'bank_transfer',
+        reference: 'withdraw-1',
+        dueAt,
+      },
+    });
+
+    expect(claimsFor(h.deliveryModel.create, 'in_app')).toEqual([
+      expect.objectContaining({
+        event_key: 'withdrawal.payout_details_requested',
+        vars: expect.objectContaining({ dueAt }),
+      }),
+    ]);
+    expect(NotificationDeliveryVarsSchema.path('dueAt')).toBeDefined();
   });
 
   it('given no preference document > then it sends nothing (absence is not consent)', async () => {

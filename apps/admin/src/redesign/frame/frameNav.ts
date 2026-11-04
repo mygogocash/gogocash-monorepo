@@ -1,0 +1,676 @@
+import {
+  isAdminDesignMixOn,
+  type AdminDesignMixPiece,
+} from "@/config/adminDesignMix";
+import { filterHiddenAdminItems } from "@/config/featureFlags";
+import {
+  isNavSubItemVisible,
+  navItems,
+  type NavSubItem,
+} from "@/layout/AppSidebarContent";
+import { permissionForRoute, type Permission } from "@/lib/rbac";
+
+import type { FrameIconName } from "./frameIcons";
+
+/**
+ * The admin frame's menu: eleven rail sections, each a list of groups. Sections,
+ * groups, order, labels and icons follow the owner's menu drawing (canvas tab 9,
+ * "Admin menu bar, every section", `MenuBars.dc.html`, 24 Oct 2026); the page
+ * each item opens follows that drawing's map (`MenuPages.dc.html`). Every
+ * sidebar page sits in exactly one item, and every item opens a page the app
+ * has (frameNav.test.ts pins both). Cash flow and Quest home are drawn but not
+ * built: they open blank pages until their server is ready (owner, 25 Oct
+ * 2026; blankPages.test.tsx pins them). Quest tasks (#4250) opens `/quest/tasks`
+ * while its piece is on and is hidden while it is off (#5128). Winners and
+ * Rank prizes open their redesigned pages while their pieces are on
+ * (`PIECE_ROUTED_PATHS`): Winners opens `/quest/winners` (#4251), and Rank
+ * prizes opens `/quest/rank-prizes` (#4252). While a piece is off, its line
+ * keeps the classic path: Winners opens the quest list, which has a Winners
+ * link per row, and Rank prizes opens the classic editor's rewards panel.
+ * Each of those tickets changes only its own line (#4354). Test orders and
+ * Shop orders watch sit under Conversions
+ * To check (#3133); they shipped after the 24 Oct drawing, as Conversion
+ * Management tabs. Unclaimed sits under Conversions To check after Held
+ * conversions (#3108), matching the classic Conversion Management tab.
+ *
+ * Permissions are not copied here: `visibleFrameSections` asks the sidebar's
+ * own entry for each path, and the route guard for the pages the sidebar hides.
+ */
+
+export type FrameSectionKey =
+  | "home"
+  | "inbox"
+  | "money"
+  | "conversions"
+  | "members"
+  | "brands"
+  | "partners"
+  | "marketing"
+  | "quest"
+  | "store"
+  | "settings";
+export type FrameNavItem = { label: string; path: string; icon: FrameIconName };
+/** A group the drawing leaves untitled (Home, Inbox, Store) has no title. */
+export type FrameNavGroup = { title?: string; items: FrameNavItem[] };
+export type FrameNavSection = {
+  key: FrameSectionKey;
+  label: string;
+  icon: FrameIconName;
+  groups: FrameNavGroup[];
+};
+
+export const FRAME_SECTIONS: readonly FrameNavSection[] = [
+  {
+    key: "home",
+    label: "Home",
+    icon: "home",
+    groups: [
+      {
+        items: [
+          { label: "Platform dashboard", path: "/dashboard", icon: "chart" },
+          { label: "Executive overview", path: "/executive", icon: "grid" },
+          { label: "Platform activity", path: "/activity", icon: "pulse" },
+        ],
+      },
+    ],
+  },
+  {
+    key: "inbox",
+    label: "Inbox",
+    icon: "inbox",
+    groups: [
+      {
+        items: [
+          { label: "Customer inbox", path: "/customer-inbox", icon: "chat" },
+        ],
+      },
+    ],
+  },
+  {
+    key: "money",
+    label: "Money",
+    icon: "wallet",
+    groups: [
+      {
+        title: "Money out",
+        items: [
+          { label: "Withdraw requests", path: "/withdraw", icon: "wallet" },
+          {
+            label: "Referral payouts",
+            path: "/referral-payouts",
+            icon: "gift",
+          },
+          { label: "Give rewards", path: "/reward", icon: "coins" },
+          {
+            label: "MyCashback contested",
+            path: "/users/mycashback/contested",
+            icon: "warning",
+          },
+        ],
+      },
+      {
+        title: "Records and fees",
+        items: [
+          {
+            label: "Cash flow",
+            path: "/transactions/cash-flow",
+            icon: "swap",
+          },
+          { label: "Transactions", path: "/transactions", icon: "receipt" },
+          { label: "Fee structure", path: "/fee", icon: "tag" },
+        ],
+      },
+    ],
+  },
+  {
+    key: "conversions",
+    label: "Conversions",
+    icon: "refresh",
+    groups: [
+      {
+        title: "To check",
+        items: [
+          {
+            label: "Held conversions",
+            path: "/conversion/held",
+            icon: "clock",
+          },
+          {
+            label: "Unclaimed",
+            path: "/conversion/unclaimed",
+            icon: "users",
+          },
+          {
+            label: "Missing conversions",
+            path: "/missing-orders",
+            icon: "warning",
+          },
+          {
+            label: "Untagged orders",
+            path: "/conversion/untagged",
+            icon: "tag",
+          },
+          {
+            label: "Rejection notes",
+            path: "/conversion/rejection-notes",
+            icon: "doc",
+          },
+          {
+            label: "Test orders",
+            path: "/conversion/test-orders",
+            icon: "check",
+          },
+          {
+            label: "Shop orders watch",
+            path: "/conversion/shop-orders-watch",
+            icon: "chart",
+          },
+        ],
+      },
+      {
+        title: "All conversions",
+        items: [
+          { label: "Conversion lists", path: "/conversion", icon: "grid" },
+          {
+            label: "Created conversions",
+            path: "/conversion?tab=created",
+            icon: "plus",
+          },
+          {
+            label: "Refresh from partner",
+            path: "/conversion/refresh",
+            icon: "refresh",
+          },
+          {
+            label: "Find linked records",
+            path: "/ops-search",
+            icon: "search",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    key: "members",
+    label: "Members",
+    icon: "users",
+    groups: [
+      {
+        title: "Accounts",
+        items: [
+          { label: "GoGoCash users", path: "/users", icon: "user" },
+          {
+            label: "MyCashback users",
+            path: "/users/mycashback",
+            icon: "users",
+          },
+          { label: "Credit score", path: "/credit-score", icon: "chart" },
+        ],
+      },
+      {
+        title: "Plans",
+        items: [
+          { label: "Membership", path: "/membership", icon: "star" },
+          { label: "Subscription", path: "/subscription", icon: "refresh" },
+          { label: "GoGoPass", path: "/gogopass", icon: "key" },
+        ],
+      },
+      {
+        title: "Access",
+        items: [
+          { label: "Product access", path: "/product-access", icon: "lock" },
+        ],
+      },
+    ],
+  },
+  {
+    key: "brands",
+    label: "Brands",
+    icon: "store",
+    groups: [
+      {
+        title: "Brands",
+        items: [
+          { label: "Brands", path: "/brands", icon: "store" },
+          { label: "Create brand", path: "/brands/create-brand", icon: "plus" },
+          {
+            label: "Group links into a brand",
+            path: "/brands/grouping",
+            icon: "link",
+          },
+          {
+            label: "No-offer brands",
+            path: "/brands/parents",
+            icon: "warning",
+          },
+        ],
+      },
+      {
+        title: "Shop pages",
+        items: [
+          { label: "Top brands", path: "/brands?tab=top-brands", icon: "star" },
+          {
+            label: "Landing rails",
+            path: "/brands?tab=landing-rails",
+            icon: "layers",
+          },
+          { label: "Category", path: "/category", icon: "grid" },
+          { label: "Discover", path: "/discover", icon: "world" },
+          { label: "Search", path: "/search-config", icon: "search" },
+        ],
+      },
+    ],
+  },
+  {
+    key: "partners",
+    label: "Partners",
+    icon: "link",
+    groups: [
+      {
+        title: "Programs",
+        items: [
+          {
+            label: "Commission",
+            path: "/brands?tab=commission",
+            icon: "coins",
+          },
+          {
+            label: "Program rules",
+            path: "/brands/programme-rules",
+            icon: "doc",
+          },
+          {
+            label: "Terms by category",
+            path: "/brands?tab=policy",
+            icon: "doc",
+          },
+          { label: "Marketplace shops", path: "/shops", icon: "cart" },
+        ],
+      },
+      {
+        title: "Tracking",
+        items: [
+          {
+            label: "User tracking links",
+            path: "/brands?tab=deeplink",
+            icon: "link",
+          },
+          {
+            label: "Stuck tracking links",
+            path: "/stuck-reservations",
+            icon: "clock",
+          },
+          {
+            label: "Tracking liveness",
+            path: "/brands/tracking-liveness",
+            icon: "pulse",
+          },
+          {
+            label: "Bulk attach Impact links",
+            path: "/brands/bulk-attach-tracking",
+            icon: "layers",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    key: "marketing",
+    label: "Marketing",
+    icon: "megaphone",
+    groups: [
+      {
+        title: "Referral",
+        items: [
+          { label: "Referral program", path: "/referral", icon: "gift" },
+          {
+            label: "Referral offer",
+            path: "/referral-programme",
+            icon: "tag",
+          },
+          { label: "Invite funnel", path: "/invite-funnel", icon: "chart" },
+          { label: "Invite claims", path: "/invite-claims", icon: "inbox" },
+        ],
+      },
+      {
+        title: "Offers and messages",
+        items: [
+          { label: "Coupons", path: "/coupon", icon: "ticket" },
+          {
+            label: "Withdraw fee coupons",
+            path: "/coupon/withdraw-fee",
+            icon: "ticket",
+          },
+          {
+            label: "Campaigns and email",
+            path: "/notifications",
+            icon: "chat",
+          },
+          { label: "Flash sale", path: "/banner/flash-sale", icon: "flag" },
+        ],
+      },
+      {
+        title: "Banners and pop-ups",
+        items: [
+          { label: "Home page banner", path: "/banner", icon: "image" },
+          {
+            label: "Page banners",
+            path: "/banner/all-brand-page",
+            icon: "image",
+          },
+          {
+            label: "Modal pop-ups",
+            path: "/banner/modal-popups",
+            icon: "layers",
+          },
+          {
+            label: "Pop-up status",
+            path: "/banner/popup-history",
+            icon: "pulse",
+          },
+          {
+            label: "Floating widget",
+            path: "/banner/floating-widget",
+            icon: "star",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    key: "quest",
+    label: "Quest",
+    icon: "trophy",
+    groups: [
+      {
+        title: "Quests",
+        items: [
+          { label: "Quest home", path: "/quest/home", icon: "trophy" },
+          { label: "Quest list", path: "/quest", icon: "grid" },
+          { label: "Create quest", path: "/quest/create", icon: "plus" },
+          { label: "Quest tasks", path: "/quest/tasks", icon: "flag" },
+        ],
+      },
+      {
+        title: "Results",
+        items: [
+          { label: "Winners", path: "/quest?panel=winners", icon: "star" },
+          { label: "Rank prizes", path: "/quest?panel=rewards", icon: "gift" },
+          { label: "Give points", path: "/points", icon: "coins" },
+        ],
+      },
+      {
+        title: "Partners",
+        items: [{ label: "Sponsors", path: "/sponsors", icon: "users" }],
+      },
+    ],
+  },
+  {
+    key: "store",
+    label: "Store",
+    icon: "cart",
+    groups: [
+      {
+        items: [
+          { label: "Store overview", path: "/catalog", icon: "chart" },
+          { label: "Store banners", path: "/catalog/banners", icon: "image" },
+          { label: "Shops", path: "/catalog/shops", icon: "store" },
+          { label: "Products", path: "/catalog/products", icon: "box" },
+          { label: "Inventory", path: "/catalog/inventory", icon: "layers" },
+          { label: "Orders", path: "/catalog/orders", icon: "receipt" },
+        ],
+      },
+    ],
+  },
+  {
+    key: "settings",
+    label: "Settings",
+    icon: "sliders",
+    groups: [
+      {
+        title: "Platform",
+        items: [
+          { label: "Markets", path: "/markets", icon: "world" },
+          { label: "Sign-in options", path: "/auth-providers", icon: "key" },
+          { label: "Legal", path: "/legal", icon: "doc" },
+          { label: "Feature status", path: "/feature-status", icon: "flag" },
+          { label: "Partner apps", path: "/partners", icon: "link" },
+        ],
+      },
+      {
+        title: "Access",
+        items: [
+          { label: "Admin users", path: "/admin-users", icon: "user" },
+          { label: "Roles", path: "/roles", icon: "shield" },
+        ],
+      },
+      {
+        title: "Alerts and help",
+        items: [
+          {
+            label: "Alert routing",
+            path: "/notifications?tab=ops",
+            icon: "bellAlert",
+          },
+          {
+            label: "Transactional emails",
+            path: "/notifications?tab=catalog",
+            icon: "chat",
+          },
+          { label: "Admin guide", path: "/support", icon: "doc" },
+        ],
+      },
+    ],
+  },
+];
+
+/**
+ * The sidebar entry that gates each path. A top-level link (path + its own
+ * permission) is read as a sub-item with that permission, which is exactly how
+ * `filterNav` treats it.
+ */
+const SIDEBAR_GATES: ReadonlyMap<string, NavSubItem> = new Map(
+  navItems.flatMap((item): [string, NavSubItem][] => [
+    ...(item.path
+      ? [
+          [
+            item.path,
+            { name: item.name, path: item.path, permission: item.permission },
+          ] as [string, NavSubItem],
+        ]
+      : []),
+    ...(item.subItems ?? []).map((sub): [string, NavSubItem] => [
+      sub.path,
+      sub,
+    ]),
+  ]),
+);
+
+/**
+ * The gate for one menu path: the sidebar's own entry when it lists the page,
+ * otherwise the permission the route guard asks before the page opens (the
+ * pages the sidebar hides, such as /executive, and the Notifications tabs).
+ */
+function frameGate(path: string): NavSubItem {
+  const sidebar = SIDEBAR_GATES.get(path);
+  if (sidebar) return sidebar;
+  const permission = permissionForRoute(path.split("?")[0]);
+  return { name: path, path, ...(permission ? { permission } : {}) };
+}
+
+/**
+ * Lines whose page is built behind its own piece. The route renders nothing
+ * while the piece is off, so the line is hidden until it is on (#5128).
+ */
+const PIECE_GATED_PATHS: Readonly<Record<string, "quest-tasks">> = {
+  "/quest/tasks": "quest-tasks",
+};
+
+function pieceIsOn(item: FrameNavItem): boolean {
+  const piece = PIECE_GATED_PATHS[item.path];
+  return !piece || isAdminDesignMixOn(piece);
+}
+
+/**
+ * Lines that open their redesigned page while its piece is on and keep the
+ * classic path while it is off: Winners (#4251) opens `/quest/winners`, and
+ * Rank prizes (#4252) opens `/quest/rank-prizes`. The gates above read the
+ * classic path.
+ */
+const PIECE_ROUTED_PATHS: Readonly<
+  Record<string, { piece: AdminDesignMixPiece; path: string }>
+> = {
+  "/quest?panel=winners": { piece: "quest-winners", path: "/quest/winners" },
+  "/quest?panel=rewards": { piece: "rank-prizes", path: "/quest/rank-prizes" },
+};
+
+function pieceRoute(item: FrameNavItem): FrameNavItem {
+  const routed = PIECE_ROUTED_PATHS[item.path];
+  return routed && isAdminDesignMixOn(routed.piece)
+    ? { ...item, path: routed.path }
+    : item;
+}
+
+/**
+ * The whole menu with each routed line listed at both of its paths, the
+ * classic one and the redesigned one, whatever its piece. For naming a page
+ * from an address that may be either (Access denied names `/quest/rank-prizes`
+ * "Rank prizes", not the quest list its prefix matches); never for drawing a
+ * menu.
+ */
+export function frameSectionsByAnyPath(): FrameNavSection[] {
+  return FRAME_SECTIONS.map((section) => ({
+    ...section,
+    groups: section.groups.map((group) => ({
+      ...group,
+      items: group.items.flatMap((item) => {
+        const routed = PIECE_ROUTED_PATHS[item.path];
+        return routed ? [item, { ...item, path: routed.path }] : [item];
+      }),
+    })),
+  }));
+}
+
+/** The frame menu this admin may open, with the sidebar's own gates: role
+ *  checks per item, then the NEXT_PUBLIC_ENABLE_* gates. Empty groups and
+ *  sections are dropped. */
+export function visibleFrameSections(
+  can: (p: Permission) => boolean,
+  apiRole?: string | null,
+): FrameNavSection[] {
+  return FRAME_SECTIONS.map((section) => ({
+    ...section,
+    groups: section.groups
+      .map((group) => ({
+        ...group,
+        items: filterHiddenAdminItems(
+          group.items.filter((item) =>
+            isNavSubItemVisible(frameGate(item.path), can, apiRole),
+          ),
+        )
+          .filter(pieceIsOn)
+          .map(pieceRoute),
+      }))
+      .filter((group) => group.items.length > 0),
+  })).filter((section) => section.groups.length > 0);
+}
+
+export type FrameLocation = {
+  section: FrameNavSection;
+  group: FrameNavGroup;
+  item: FrameNavItem;
+};
+
+/**
+ * Where a URL sits in the menu, for the active item and the breadcrumb.
+ * An item whose pathname equals `pathname` and whose query params are all in
+ * `search` wins, the one with the most params first (`/brands?tab=commission`
+ * is Commission, `/brands` is Brands). Otherwise the longest item pathname that
+ * is a whole-segment prefix wins (`/users/123` is GoGoCash users); items with
+ * query params never act as prefixes. `search` may carry its leading "?".
+ */
+export function resolveFrameLocation(
+  sections: readonly FrameNavSection[],
+  pathname: string,
+  search: string,
+): FrameLocation | null {
+  const present = new URLSearchParams(search);
+  const entries = sections.flatMap((section) =>
+    section.groups.flatMap((group) =>
+      group.items.map((item) => {
+        const [itemPathname, query = ""] = item.path.split("?");
+        return {
+          location: { section, group, item },
+          pathname: itemPathname,
+          params: [...new URLSearchParams(query)],
+        };
+      }),
+    ),
+  );
+
+  let best: (typeof entries)[number] | null = null;
+  for (const entry of entries) {
+    if (entry.pathname !== pathname) continue;
+    if (!entry.params.every(([k, v]) => present.getAll(k).includes(v))) {
+      continue;
+    }
+    if (!best || entry.params.length > best.params.length) best = entry;
+  }
+  if (best) return best.location;
+
+  for (const entry of entries) {
+    if (entry.params.length > 0) continue;
+    if (!pathname.startsWith(`${entry.pathname}/`)) continue;
+    if (!best || entry.pathname.length > best.pathname.length) best = entry;
+  }
+  return best ? best.location : null;
+}
+
+/**
+ * The breadcrumb for a menu location: section, group, then the page. An
+ * untitled group, or one named like its section, adds no crumb of its own
+ * ("Home › Platform dashboard", "Brands › Create brand").
+ */
+export function frameBreadcrumbTrail(location: FrameLocation | null): string[] {
+  if (!location) return [];
+  const { section, group, item } = location;
+  return !group.title || group.title === section.label
+    ? [section.label, item.label]
+    : [section.label, group.title, item.label];
+}
+
+/** Pages whose `?view=` opens a sub-page the board names in the breadcrumb. */
+const SUB_PAGE_CRUMBS: Readonly<Record<string, Record<string, string>>> = {
+  "/withdraw": { pending: "Pending", transferred: "Transferred" },
+};
+
+/**
+ * The last crumb a sub-page adds after its page, as the Withdraw board draws
+ * "… › Withdraw requests › Pending"; null on the page itself.
+ */
+export function frameSubPageCrumb(
+  pathname: string,
+  search: string,
+): string | null {
+  const view = new URLSearchParams(search).get("view") ?? "";
+  return SUB_PAGE_CRUMBS[pathname]?.[view] ?? null;
+}
+
+/**
+ * The page area under the top bar. Each board draws its own: the dashboard
+ * board 1088px wide with 48px under the page, the Withdraw board 1240px with
+ * 40px, a member page (`/withdraw/[id]`, the MemberC board) the full width
+ * with 20px above. A page without its own board keeps the dashboard's.
+ */
+const CONTENT_SHELL = "w-full min-w-0 px-4 sm:px-6";
+const PAGE_AREAS: Readonly<Record<string, string>> = {
+  "/withdraw": "max-w-[1240px] pt-6 pb-10",
+};
+const MEMBER_PAGE = /^\/withdraw\/[^/]+$/;
+
+export function frameContentShell(pathname: string): string {
+  const area =
+    PAGE_AREAS[pathname] ??
+    (MEMBER_PAGE.test(pathname) ? "pt-5 pb-12" : "max-w-[1088px] pt-6 pb-12");
+  return `${CONTENT_SHELL} ${area}`;
+}

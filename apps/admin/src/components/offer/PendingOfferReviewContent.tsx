@@ -17,6 +17,7 @@ import { FormSectionJumpNav } from "@/components/form/FormSectionJumpNav";
 import { OfferFullscreenCardShell } from "./OfferFullscreenCardShell";
 import { ControlButton, ControlLink } from "@/components/ui/control/Control";
 import { getOfferDisplayName } from "@/lib/offerDisplay";
+import { formatMaxCap, maxCapCurrency } from "@/lib/offerMaxCap";
 import {
   CASHBACK_ALLOWED_APPROVE_REASON,
   CASHBACK_ALLOWED_CHANGE_ON_BRAND_PAGE,
@@ -329,7 +330,7 @@ function PendingOfferDetailBody({ offer }: { offer: PendingOfferRow }) {
             {offer.active_policy ?? offer.categories ?? "—"}
           </DetailRow>
           <DetailRow label="Max cap (admin)">
-            {offer.max_cap != null ? offer.max_cap.toLocaleString() : "—"}
+            {formatMaxCap(offer.max_cap, maxCapCurrency(offer.currency))}
           </DetailRow>
           <DetailRow label="Max commission (store)">
             {offer.commission_store != null
@@ -402,6 +403,7 @@ export function PendingOfferReviewPage({
   busy = false,
   cashbackAllowed = cashbackAllowedAnswer(offer.cashback_allowed),
   onCashbackAllowedChange,
+  canDecide = true,
 }: {
   offer: PendingOfferRow;
   onClose: () => void;
@@ -414,6 +416,14 @@ export function PendingOfferReviewPage({
    */
   cashbackAllowed?: boolean | null;
   onCashbackAllowedChange?: (next: boolean) => void;
+  /**
+   * Whether this admin may approve or reject. `POST /admin/offer/:id/approve`
+   * and `/reject` need approver, or a custom role with brands:manage (#2890
+   * role check); the route passes `meetsApiRoleFloor`. When false the two
+   * buttons give way to one line saying who can, and the "Partner allows
+   * cashback" answer is read only. Defaults to true.
+   */
+  canDecide?: boolean;
 }) {
   // #3112 review M1: approve saves the answer only while none is stored, so
   // a stored Yes/No is shown read only (it is changed on the brand page).
@@ -458,30 +468,40 @@ export function PendingOfferReviewPage({
             >
               Close
             </Button>
-            <button
-              type="button"
-              onClick={() => onReject(offer)}
-              disabled={busy}
-              className="inline-flex items-center justify-center gap-2 rounded-lg border border-red-300 bg-white px-4 py-3 text-sm font-medium text-red-700 ring-1 ring-red-200 ring-inset hover:bg-red-50 dark:border-red-800 dark:bg-gray-900 dark:text-red-400 dark:ring-red-900/50 dark:hover:bg-red-950/40"
-            >
-              Reject
-            </button>
-            <ControlButton
-              onClick={() => onApprove(offer)}
-              disabled={busy || unanswered}
-              aria-describedby={
-                unanswered ? "pending-offer-approve-reason" : undefined
-              }
-            >
-              Approve only
-            </ControlButton>
+            {canDecide ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onReject(offer)}
+                  disabled={busy}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-red-300 bg-white px-4 py-3 text-sm font-medium text-red-700 ring-1 ring-red-200 ring-inset hover:bg-red-50 dark:border-red-800 dark:bg-gray-900 dark:text-red-400 dark:ring-red-900/50 dark:hover:bg-red-950/40"
+                >
+                  Reject
+                </button>
+                <ControlButton
+                  onClick={() => onApprove(offer)}
+                  disabled={busy || unanswered}
+                  aria-describedby={
+                    unanswered ? "pending-offer-approve-reason" : undefined
+                  }
+                >
+                  Approve only
+                </ControlButton>
+              </>
+            ) : (
+              <p className="text-head-sm text-gray-600 dark:text-gray-400">
+                Only an Admin or Super Admin can approve or reject new brands.
+              </p>
+            )}
           </div>
           <div className="w-full">
             <CashbackAllowedChoice
               name={`pending-offer-cashback-allowed-${offer._id}`}
               value={answer}
               onChange={
-                storedAnswer === null ? onCashbackAllowedChange : undefined
+                canDecide && storedAnswer === null
+                  ? onCashbackAllowedChange
+                  : undefined
               }
             />
             {storedAnswer !== null ? (
@@ -489,7 +509,7 @@ export function PendingOfferReviewPage({
                 {CASHBACK_ALLOWED_CHANGE_ON_BRAND_PAGE}
               </p>
             ) : null}
-            {unanswered ? (
+            {canDecide && unanswered ? (
               <p
                 id="pending-offer-approve-reason"
                 className="text-head-sm-desc mt-1 text-amber-700 dark:text-amber-600"

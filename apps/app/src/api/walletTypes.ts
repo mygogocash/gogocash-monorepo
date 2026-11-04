@@ -31,7 +31,23 @@ export type CheckWithdrawResponse = {
       feeWithdraw?: number;
       minimumWithdraw?: number;
     }[];
+    /** Business days the payout takes (1 to 30). Older servers omit it. */
+    withdraw_processing_days_min?: number;
+    /** Upper end of the business-day range (2 to 30, not below the min). */
+    withdraw_processing_days_max?: number;
   };
+  /**
+   * #3107: the paid-only cut-over (a UTC ISO instant) the wallet and withdraw
+   * screens announce. The server sends it only while the notice should show;
+   * older servers, and a server with PAID_ONLY_WITHDRAW_FROM unset, omit it.
+   */
+  paidOnlyWithdrawFrom?: string;
+  /**
+   * #3107 D3-B: how much of a partner take-back the balance could not cover,
+   * in THB, cut to 2 decimals by the server. Sent only when above 0; older
+   * servers omit it.
+   */
+  amountStillOwedTHB?: number;
 };
 
 function readWalletAmount(value: unknown): number | null {
@@ -73,6 +89,27 @@ function readWithdrawRegions(
   return rules.length > 0 ? rules : undefined;
 }
 
+/** A processing-day count is a whole number from 1 to 30; anything else reads as absent. */
+function readProcessingDays(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 30
+    ? value
+    : undefined;
+}
+
+/** The server's own instant shape (`Date.prototype.toISOString`), e.g. "2026-11-12T17:00:00.000Z". */
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+/**
+ * #3107: the paid-only cut-over, only in the exact shape the server sends and
+ * only when it is a real instant. Anything else reads as absent, so the app
+ * shows no notice rather than a wrong date.
+ */
+function readIsoInstant(value: unknown): string | undefined {
+  return typeof value === "string" && ISO_INSTANT.test(value) && Number.isFinite(Date.parse(value))
+    ? value
+    : undefined;
+}
+
 /** Normalize POST /withdraw/check payloads before resource + UI guards run. */
 export function normalizeCheckWithdrawResponse(payload: unknown): CheckWithdrawResponse | null {
   if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
@@ -88,6 +125,8 @@ export function normalizeCheckWithdrawResponse(payload: unknown): CheckWithdrawR
   }
 
   const feeAmountTHB = readWalletAmount(candidate.feeAmountTHB);
+  const paidOnlyWithdrawFrom = readIsoInstant(candidate.paidOnlyWithdrawFrom);
+  const amountStillOwedTHB = readWalletAmount(candidate.amountStillOwedTHB);
   const feeRaw =
     typeof candidate.fee === "object" && candidate.fee !== null
       ? (candidate.fee as Record<string, unknown>)
@@ -119,8 +158,14 @@ export function normalizeCheckWithdrawResponse(payload: unknown): CheckWithdrawR
                 ? feeRaw.global_withdraw_currency
                 : undefined,
             withdraw_regions: readWithdrawRegions(feeRaw.withdraw_regions),
+            withdraw_processing_days_min: readProcessingDays(feeRaw.withdraw_processing_days_min),
+            withdraw_processing_days_max: readProcessingDays(feeRaw.withdraw_processing_days_max),
           },
         }
+      : {}),
+    ...(paidOnlyWithdrawFrom ? { paidOnlyWithdrawFrom } : {}),
+    ...(amountStillOwedTHB !== null && amountStillOwedTHB > 0
+      ? { amountStillOwedTHB }
       : {}),
   };
 }
@@ -128,6 +173,28 @@ export function normalizeCheckWithdrawResponse(payload: unknown): CheckWithdrawR
 /** Narrow an unknown backend payload to the withdraw-check totals. */
 export function isCheckWithdrawResponse(payload: unknown): payload is CheckWithdrawResponse {
   return normalizeCheckWithdrawResponse(payload) !== null;
+}
+
+/** Business-day range the withdraw guide shows; "3-5", the API default, when the fields are missing or invalid. */
+export function withdrawProcessingDaysLabel(fee?: {
+  withdraw_processing_days_min?: number;
+  withdraw_processing_days_max?: number;
+}): string {
+  const min = fee?.withdraw_processing_days_min;
+  const max = fee?.withdraw_processing_days_max;
+  if (
+    typeof min !== "number" ||
+    typeof max !== "number" ||
+    !Number.isInteger(min) ||
+    !Number.isInteger(max) ||
+    min < 1 ||
+    min > max ||
+    max > 30 ||
+    max < 2
+  ) {
+    return "3-5";
+  }
+  return min === max ? `${min}` : `${min}-${max}`;
 }
 
 /**

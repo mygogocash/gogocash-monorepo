@@ -28,7 +28,7 @@ const remainingTables = [
   "src/components/ecommerce/RecentActivity.tsx",
   "src/components/ecommerce/DashboardQuestAnalyticsSection.tsx",
   "src/components/points/PointTransactionSummaryTable.tsx",
-  "src/components/reward/RewardTransactionSummaryTable.tsx",
+  "src/components/reward/RewardHistoryTable.tsx",
   "src/components/withdraw/BenefitsBillingHistory.tsx",
   "src/components/withdraw/MyCashbackBalancesTable.tsx",
   "src/components/user/ViewMyCashback.tsx",
@@ -38,7 +38,8 @@ const remainingTables = [
   "src/components/search-config/SearchRulesSummary.tsx",
   "src/components/auth-provider-config/AuthProviderAvailabilityMatrix.tsx",
   "src/components/partners/PartnerDetail.tsx",
-  "src/components/withdraw/WithdrawDetail.tsx",
+  // #3478: the member page's Login Tracking table moved here from WithdrawDetail.
+  "src/components/user/MemberSignInsTab.tsx",
   "src/app/(admin)/(others-pages)/executive/ExecutiveDashboardPageClient.tsx",
 ] as const;
 

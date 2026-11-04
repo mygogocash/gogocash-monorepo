@@ -1,0 +1,518 @@
+"use client";
+
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+
+import { usePermissions } from "@/hooks/usePermissions";
+import { isAdminApiConfigured } from "@/lib/adminApiMode";
+import { getReferralClaims } from "@/lib/api/adminModulesApi";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import type { ReferralClaim } from "@/types/adminModules";
+
+import PageHeader from "../PageHeader";
+import Button from "../ui/Button";
+import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DateTimeCell from "../ui/DateTimeCell";
+import DetailPanelDock from "../ui/DetailPanelDock";
+import Notice from "../ui/Notice";
+import StateBlock from "../ui/StateBlock";
+import StatusPill from "../ui/StatusPill";
+import SummaryFrames from "../ui/SummaryFrames";
+import { sendListRead, useHeldClaims } from "./claimHolds";
+import ClaimReviewPanel, {
+  AgePill,
+  AlertLine,
+  MemberName,
+  type ClaimAnswer,
+  type ClaimWords,
+} from "./ClaimReviewPanel";
+import {
+  APPROVED_DONE,
+  CLAIMS_QUERY_ROOT,
+  DECISION_UNKNOWN,
+  DECISION_UNKNOWN_AWAY,
+  EMPTY_TAB,
+  LIST_LINE,
+  REJECTED_DONE,
+  answerStatus,
+  canDecideClaims,
+  claimAge,
+  claimFrames,
+  inviterWord,
+  isClaimTab,
+  isWaiting,
+  leftListWords,
+  namedBy,
+  type ClaimTab,
+} from "./inviteClaimsModel";
+
+const SUBTITLE =
+  "Members who say a friend they invited was not counted. Approving sets the inviter on the friend's account, so the inviter earns from the friend's next approved purchases only.";
+
+const PAGE_SIZE = 10;
+
+/** The page's line about a decision: settled (green) or refused or failed (red words). */
+type Said = {
+  text: string;
+  refused: boolean;
+  /** Off when another claim's panel was open: the answer leaves its focus there. */
+  focus: boolean;
+  n: number;
+};
+
+/**
+ * Invite claims, redesign page 47 (#4236), behind
+ * NEXT_PUBLIC_ADMIN_DESIGN_MIX=invite-claims on /invite-claims.
+ *
+ * Boards: 1A the list (Waiting, Approved and Rejected frames with each tab's
+ * total, oldest first, the age amber after 3 days); 1B Review in a 440px
+ * panel; 1C Reject with a reason; 1D a refusal in words; 1E nothing waiting;
+ * 1F loading; 1G could not load. Same data as the classic page:
+ * GET /admin/referral-claims (viewer) and POST
+ * /admin/referral-claims/:id/decide (Admin and Super admin); the API stays
+ * the enforcement. Nothing here pays anyone.
+ */
+export default function InviteClaimsPage() {
+  const { apiRole } = usePermissions();
+  const canDecide = canDecideClaims(apiRole);
+  const queryClient = useQueryClient();
+  const [clock, setClock] = useState(() => Date.now());
+  const [tab, setTab] = useState<ClaimTab>("pending");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(PAGE_SIZE);
+  const [selected, setSelected] = useState<ReferralClaim | null>(null);
+  // The open panel's claim, for an answer that lands after its panel closed
+  // or another claim's panel opened.
+  const openId = useRef<string | null>(null);
+  useEffect(() => {
+    openId.current = selected?.id ?? null;
+  }, [selected]);
+  const [said, setSaid] = useState<Said | null>(null);
+  const [words, setWords] = useState<ClaimWords | null>(null);
+  // Claims held after an answer (#5226). The decision itself holds them, in a
+  // store kept per query client, so opening, closing or a remount of the
+  // page never clears them; a newer answer for the claim replaces its hold.
+  const held = useHeldClaims(queryClient);
+  const [unsureFocus, setUnsureFocus] = useState<{
+    id: string;
+    n: number;
+  } | null>(null);
+  const doneRef = useRef<HTMLDivElement>(null);
+  const alertRef = useRef<HTMLParagraphElement>(null);
+  const unsureRef = useRef<HTMLParagraphElement>(null);
+  // The line that says a list read closed the open panel.
+  const [left, setLeft] = useState<{ text: string; n: number } | null>(null);
+  const leftRef = useRef<HTMLParagraphElement>(null);
+
+  // A settled decision closes the panel and its row may leave the list, so
+  // focus goes to the message instead, which also reads it out. An answer
+  // for another claim leaves an open panel's focus where it is.
+  useEffect(() => {
+    if (!said?.focus) return;
+    if (said.refused) alertRef.current?.focus();
+    else doneRef.current?.focus();
+  }, [said]);
+
+  // A no-clear-answer line takes focus as it appears, unless a panel is open.
+  useEffect(() => {
+    if (unsureFocus) unsureRef.current?.focus();
+  }, [unsureFocus]);
+
+  // A read that closed the open panel took focus with it: the line that says
+  // so takes it, never the page body (rule 8). Focus the admin moved
+  // elsewhere stays there.
+  useEffect(() => {
+    if (!left) return;
+    const active = document.activeElement;
+    if (active === null || active === document.body) leftRef.current?.focus();
+  }, [left]);
+
+  const waitingCount = useClaimCount("pending");
+  const approvedCount = useClaimCount("approved");
+  const rejectedCount = useClaimCount("rejected");
+
+  const listQ = useQuery({
+    queryKey: [...CLAIMS_QUERY_ROOT, "list", tab, page, pageSize],
+    // Numbered as it is sent: only a read sent after an answer frees the claim
+    // that answer holds, not one sent before it that lands after it.
+    queryFn: async () => {
+      const sent = sendListRead(queryClient);
+      const rows = await getReferralClaims({
+        status: tab,
+        page: String(page),
+        limit: String(pageSize),
+      });
+      return { ...rows, sent };
+    },
+    retry: false,
+    // Read on every visit: the list feeds the decision (rule 2).
+    refetchOnMount: "always",
+    // Paging keeps the shown rows until the next page answers; a new tab
+    // never shows the last tab's rows.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[4] === tab ? previous : undefined,
+  });
+
+  // Ages count from the latest list read, so a claim that passes 3 days turns
+  // amber on the next read. Paging shows the last rows until the next page
+  // answers, with no read time yet, so the clock never goes back.
+  if (listQ.dataUpdatedAt > clock) setClock(listQ.dataUpdatedAt);
+
+  // A decision can leave the page past the last page with claims: move back to
+  // the last page that has any. Set during render, guarded, and never on
+  // placeholder data, as MissingConversionsPage does. Never while the page is
+  // read again either: an emptied page stays cached, and a fuller count can
+  // send Next back to it.
+  const lastPage = listQ.data
+    ? Math.max(1, Math.ceil(listQ.data.total / pageSize))
+    : page;
+  if (
+    listQ.data &&
+    !listQ.isPlaceholderData &&
+    !listQ.isFetching &&
+    page > lastPage
+  ) {
+    setPage(lastPage);
+  }
+
+  // The open panel shows its claim as the list last read it (rule 3), and a
+  // read that no longer lists the claim closes the panel, so no panel
+  // decides from a row read before an answer.
+  const listed =
+    selected && listQ.data
+      ? listQ.data.items.find((row) => row.id === selected.id)
+      : undefined;
+  if (selected && listQ.data && !listQ.isPlaceholderData && !listed) {
+    setSelected(null);
+    setLeft((previous) => ({
+      text: leftListWords(inviterWord(selected)),
+      n: (previous?.n ?? 0) + 1,
+    }));
+  }
+  // A held claim decides nothing until a list read sent after its answer
+  // still lists it: a read sent before the answer keeps it off even when it
+  // lands after it, and so does a failed read.
+  const openHold = selected ? held[selected.id] : undefined;
+  const holdLocked =
+    openHold !== undefined &&
+    !(
+      listed &&
+      listQ.data &&
+      !listQ.isPlaceholderData &&
+      listQ.data.sent > openHold.at
+    );
+  // A held claim's panel asks for a read sent after the answer when none is
+  // running, once per hold, so the claim never waits for a read that is not
+  // coming; if that read fails, Try again stays.
+  const askFor =
+    selected && openHold && holdLocked && !listQ.isFetching
+      ? `${selected.id}:${openHold.at}`
+      : null;
+  const asked = useRef(new Set<string>());
+  const { refetch } = listQ;
+  useEffect(() => {
+    if (askFor === null || asked.current.has(askFor)) return;
+    asked.current.add(askFor);
+    void refetch();
+  }, [askFor, refetch]);
+
+  function pickTab(next: ClaimTab) {
+    if (next === tab) return;
+    setTab(next);
+    setPage(1);
+    setSelected(null);
+    setSaid(null);
+    setLeft(null);
+  }
+
+  function open(claim: ReferralClaim) {
+    setSaid(null);
+    setLeft(null);
+    setWords(null);
+    setSelected(claim);
+  }
+
+  function answered(claim: ReferralClaim, answer: ClaimAnswer) {
+    const own = openId.current === claim.id;
+    const focus = own || openId.current === null;
+    // Away from its panel, the line names the claim's inviter.
+    const named = (text: string) =>
+      own ? text : `Claim from ${inviterWord(claim)}: ${text}`;
+    if (answer.kind === "settled") {
+      setSelected((current) => (current?.id === claim.id ? null : current));
+      setSaid((previous) => ({
+        text: named(
+          answer.outcome === "approved" ? APPROVED_DONE : REJECTED_DONE,
+        ),
+        refused: false,
+        focus,
+        n: (previous?.n ?? 0) + 1,
+      }));
+    } else if (answer.kind === "unknown") {
+      if (own) {
+        setWords((previous) => ({
+          text: DECISION_UNKNOWN,
+          n: (previous?.n ?? 0) + 1,
+        }));
+      } else if (focus) {
+        setUnsureFocus((previous) => ({
+          id: claim.id,
+          n: (previous?.n ?? 0) + 1,
+        }));
+      }
+    } else if (own) {
+      setWords((previous) => ({
+        text: answer.text,
+        n: (previous?.n ?? 0) + 1,
+      }));
+    } else {
+      setSaid((previous) => ({
+        text: named(answer.text),
+        refused: true,
+        focus,
+        n: (previous?.n ?? 0) + 1,
+      }));
+    }
+  }
+
+  let body;
+  if (listQ.isError) {
+    const why = getApiErrorMessage(listQ.error, "The server did not answer.");
+    body =
+      // A 403: the server's words, with no Try again, which cannot change a
+      // refusal (rule 11).
+      answerStatus(listQ.error) === 403 ? (
+        <AlertLine text={why} />
+      ) : (
+        <StateBlock
+          variant="error"
+          what="invite claims"
+          reason={why}
+          onRetry={() =>
+            void queryClient.invalidateQueries({ queryKey: CLAIMS_QUERY_ROOT })
+          }
+        />
+      );
+  } else if (
+    !listQ.data ||
+    // A page with no rows while it or the next page is read, as after a
+    // decision emptied it: the loading block, never an empty table.
+    (listQ.data.items.length === 0 && listQ.isFetching)
+  ) {
+    body = (
+      <StateBlock
+        variant="loading"
+        shape="rows"
+        count={5}
+        label="Loading invite claims"
+      />
+    );
+  } else if (listQ.data.total === 0) {
+    body = (
+      <StateBlock
+        variant="empty"
+        title={EMPTY_TAB[tab].title}
+        text={EMPTY_TAB[tab].text}
+      />
+    );
+  } else {
+    body = (
+      <DataTable
+        title="Invite claims"
+        columns={claimColumns({ canDecide, nowMs: clock, onOpen: open })}
+        rows={listQ.data.items}
+        rowKey={(claim) => claim.id}
+        selectedKey={selected?.id ?? null}
+        minWidth={900}
+        pager={{
+          page,
+          pageSize,
+          total: listQ.data.total,
+          onPageChange: setPage,
+          onPageSizeChange: (size) => {
+            setPageSize(size);
+            setPage(1);
+          },
+        }}
+      />
+    );
+  }
+
+  return (
+    <div className="relative flex min-w-0 flex-col gap-6">
+      <PageHeader
+        title="Invite claims"
+        icon="inbox"
+        tile="info"
+        subtitle={SUBTITLE}
+        sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
+      />
+      {said?.refused ? (
+        <AlertLine ref={alertRef} text={said.text} />
+      ) : said ? (
+        <Notice ref={doneRef} tabIndex={-1} tone="confirmation">
+          {said.text}
+        </Notice>
+      ) : null}
+      {Object.entries(held)
+        .filter(
+          ([id, hold]) => hold.outcome === "unknown" && id !== selected?.id,
+        )
+        .map(([id, hold]) => (
+          <AlertLine
+            key={id}
+            ref={id === unsureFocus?.id ? unsureRef : undefined}
+            text={`Claim from ${hold.name}: ${DECISION_UNKNOWN_AWAY}`}
+          />
+        ))}
+      {left ? (
+        <p
+          ref={leftRef}
+          role="status"
+          tabIndex={-1}
+          className="text-ggc-body text-ggc-ink-muted m-0"
+        >
+          {left.text}
+        </p>
+      ) : null}
+      <SummaryFrames
+        totals={[]}
+        types={claimFrames({
+          pending: waitingCount.data?.total,
+          approved: approvedCount.data?.total,
+          rejected: rejectedCount.data?.total,
+        })}
+        pressedKey={tab}
+        onToggle={(key) => {
+          if (isClaimTab(key)) pickTab(key);
+        }}
+        typeMinWidth={180}
+      />
+      <section
+        aria-labelledby="invite-claims-heading"
+        className="flex min-w-0 flex-col gap-3"
+      >
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <h2
+            id="invite-claims-heading"
+            className="text-ggc-card-title text-ggc-ink m-0 font-bold"
+          >
+            Claims
+          </h2>
+          {listQ.data ? (
+            <span className="rounded-ggc-pill border-ggc-line bg-ggc-subtle text-ggc-caption text-ggc-ink-muted border px-2 py-0.5 tabular-nums">
+              {`${listQ.data.items.length} of ${listQ.data.total}`}
+            </span>
+          ) : null}
+        </div>
+        <p className="text-ggc-body text-ggc-ink-muted m-0">{LIST_LINE[tab]}</p>
+        {body}
+      </section>
+      <DetailPanelDock>
+        <ClaimReviewPanel
+          claim={listed ?? selected}
+          canDecide={canDecide}
+          nowMs={clock}
+          words={words}
+          held={
+            openHold ? { locked: holdLocked, outcome: openHold.outcome } : null
+          }
+          onClose={() => setSelected(null)}
+          onAnswered={answered}
+        />
+      </DetailPanelDock>
+    </div>
+  );
+}
+
+/** One tab's total: the server counts it with the list read. */
+function useClaimCount(tab: ClaimTab) {
+  return useQuery({
+    queryKey: [...CLAIMS_QUERY_ROOT, "count", tab],
+    queryFn: () => getReferralClaims({ status: tab, page: "1", limit: "1" }),
+    retry: false,
+  });
+}
+
+function claimColumns({
+  canDecide,
+  nowMs,
+  onOpen,
+}: {
+  canDecide: boolean;
+  nowMs: number;
+  onOpen: (claim: ReferralClaim) => void;
+}): DataTableColumn<ReferralClaim>[] {
+  return [
+    {
+      key: "filed",
+      header: "Filed",
+      width: "128px",
+      cell: (claim) => {
+        const age = isWaiting(claim) ? claimAge(claim.filedAt, nowMs) : null;
+        return (
+          <span className="flex flex-col items-start gap-1">
+            <DateTimeCell value={claim.filedAt} />
+            {age ? <AgePill age={age} /> : null}
+          </span>
+        );
+      },
+    },
+    {
+      key: "inviter",
+      header: "Inviter",
+      width: "204px",
+      cell: (claim) => (
+        <MemberName name={claim.inviterName} id={claim.inviterId} />
+      ),
+    },
+    {
+      key: "named",
+      header: "How they named the friend",
+      width: "minmax(0, 1.2fr)",
+      cell: (claim) => {
+        const named = namedBy(claim);
+        return (
+          <TextCell
+            strong
+            sub={named.trust ?? undefined}
+            foot={claim.masked ? `Detail given: ${claim.masked}` : undefined}
+          >
+            {named.how}
+          </TextCell>
+        );
+      },
+    },
+    {
+      key: "friend",
+      header: "Friend's account",
+      width: "minmax(0, 1fr)",
+      cell: (claim) =>
+        claim.claimantId.trim() === "" ? (
+          <StatusPill label="No account found" tone="warning" />
+        ) : (
+          <MemberName name={claim.claimantName} id={claim.claimantId} />
+        ),
+    },
+    {
+      key: "action",
+      header: "Action",
+      hideHeader: true,
+      width: "96px",
+      align: "end",
+      cell: (claim) => {
+        const review = canDecide && isWaiting(claim);
+        return (
+          <Button
+            size="sm"
+            variant={review ? "primary" : "secondary"}
+            aria-label={`${review ? "Review" : "View"} claim from ${inviterWord(claim)}`}
+            onClick={() => onOpen(claim)}
+          >
+            {review ? "Review" : "View"}
+          </Button>
+        );
+      },
+    },
+  ];
+}

@@ -1,8 +1,10 @@
 import { useRouter } from "expo-router";
 import { useMemo, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import { getMobileEnv } from "@mobile/config/env";
+import { GuideSelectedFill } from "@mobile/design/guide/GuideMotion";
 import { GuideRoundButton, GuideSection } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ON_BAND, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
@@ -19,7 +21,7 @@ import { goBackOr } from "@mobile/navigation/goBackOr";
 import { walletLocale, walletMonthShort, walletShortDate, type WalletGuideLocale } from "../wallet/walletGuideModel";
 import { QuestBand, QuestRankRow, QuestRanksSheet, QuestSeeAllRow, QuestSheet } from "./QuestGuideParts";
 import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
-import { groupNumber, questMonthBars, questMonthChart, questRound, questShopShare, readQuestNumber } from "./questGuideModel";
+import { groupNumber, questGuidePrizes, questMonthBars, questMonthChart, questRound, questShopShare, readQuestNumber } from "./questGuideModel";
 
 /** Preview build only: the drawing's four months (the API returns none without a signed-in member). */
 const SAMPLE_MONTH_POINTS = [640, 980, 1120, 1250] as const;
@@ -42,19 +44,21 @@ function PeriodChips({ chips, onPick, picked }: { chips: ReadonlyArray<{ id: str
       {chips.map((chip) => {
         const on = chip.id === picked;
         return (
-          <Pressable
+          <MotionPressable
+            hoverLift={false}
             accessibilityLabel={chip.label}
             accessibilityRole="button"
             accessibilityState={{ selected: on }}
             hitSlop={{ bottom: 4, top: 4 }}
             key={chip.id}
             onPress={() => onPick(chip.id)}
-            style={{ alignItems: "center", backgroundColor: on ? GUIDE_ON_BAND.white : g.onBandSoft, borderRadius: GUIDE_ROUND, height: 36, justifyContent: "center", paddingHorizontal: 16 }}
+            style={{ alignItems: "center", backgroundColor: g.onBandSoft, borderRadius: GUIDE_ROUND, height: 36, justifyContent: "center", paddingHorizontal: 16 }}
           >
+            <GuideSelectedFill color={GUIDE_ON_BAND.white} radius={GUIDE_ROUND} selected={on} />
             <GText bold={on} color={on ? GUIDE_ON_BAND.greenText : g.white} size={14}>
               {chip.label}
             </GText>
-          </Pressable>
+          </MotionPressable>
         );
       })}
     </ScrollView>
@@ -157,6 +161,8 @@ export function QuestGuideHistoryPage() {
   const leaderboard = useQuestLeaderboard(picked.window, { scoring: currentScoring ?? myRank.scoring });
   const sums = useMyQuestPointSumMonths();
   const mine = { ...webQuestMyRank, ...myRank.data };
+  // This round's own prizes; a past month's window carries none, so its ranks show no invented prize.
+  const prizes = questGuidePrizes(sample, isRound ? roundWindow : picked.window);
   const chips = periods.map((period) => ({
     id: period.id,
     label: period.id === QUEST_HISTORY_ROUND_PERIOD_ID ? tc("This round") : monthChip(period.window?.startPath, loc),
@@ -199,7 +205,7 @@ export function QuestGuideHistoryPage() {
             <View style={{ borderColor: g.line, borderRadius: 20, borderWidth: 1, paddingHorizontal: 4, paddingTop: 4 }}>
               {leaderboard.rows.slice(0, 5).map((row, index, shown) => (
                 <View key={row.key} style={{ borderBottomColor: g.line, borderBottomWidth: index === shown.length - 1 ? 0 : 1 }}>
-                  <QuestRankRow medals rank={index + 1} row={row} />
+                  <QuestRankRow medals prizes={prizes} rank={index + 1} row={row} />
                 </View>
               ))}
               <QuestSeeAllRow kind="history" onPress={() => setAllRanks(true)} />
@@ -215,7 +221,7 @@ export function QuestGuideHistoryPage() {
           </GuideSection>
         ) : null}
       </QuestSheet>
-      <QuestRanksSheet onClose={() => setAllRanks(false)} rows={leaderboard.rows} visible={allRanks} />
+      <QuestRanksSheet onClose={() => setAllRanks(false)} prizes={prizes} rows={leaderboard.rows} visible={allRanks} />
     </View>
   );
 }

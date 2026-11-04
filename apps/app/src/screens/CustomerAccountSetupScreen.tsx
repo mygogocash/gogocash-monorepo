@@ -23,7 +23,7 @@ import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFoo
 import { CustomerDesktopHeader } from "@mobile/components/CustomerDesktopHeader";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { MotionPressable } from "@mobile/components/MotionPressable";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { mobileShellLayout, webAccountSetupFlow } from "@mobile/design/webDesignParity";
 import {
@@ -85,17 +85,18 @@ export function CustomerAccountSetupScreen() {
     setSavedMethod(method);
     setStatusMessage(tc(webAccountSetupFlow.status.submitSuccess));
     // Fire-and-forget success cue on the save funnel (covers all three terminal paths).
-    void haptics.success();
+    playHaptic("saveLanded");
     router.replace("/");
   };
 
+  // Every check on this funnel runs on the device before anything is sent. The
+  // inline errors say what to fix; the haptic language keeps them silent.
   const handleIntroNext = () => {
     setStatusMessage("");
 
     if (form.choice === "registered_phone") {
       if (!hasRegisteredPhone) {
         setStatusMessage(tc(webAccountSetupFlow.status.noRegisteredPhone));
-        void haptics.error();
         return;
       }
 
@@ -120,7 +121,6 @@ export function CustomerAccountSetupScreen() {
   const handleOtherPhoneNext = () => {
     if (!isThaiMobileValid(form.otherPhoneDigits)) {
       setPhoneError(tc(webAccountSetupFlow.steps.otherPhone.invalid));
-      void haptics.error();
       return;
     }
 
@@ -133,7 +133,6 @@ export function CustomerAccountSetupScreen() {
   const handleOtpNext = () => {
     if (!isOtpValid(form.otpInput)) {
       setOtpError(tc(webAccountSetupFlow.steps.otp.invalid));
-      void haptics.error();
       return;
     }
 
@@ -146,7 +145,6 @@ export function CustomerAccountSetupScreen() {
     setNameSubmitted(true);
 
     if (!isNameValid(form.firstName) || !isNameValid(form.lastName)) {
-      void haptics.error();
       return;
     }
 
@@ -160,7 +158,6 @@ export function CustomerAccountSetupScreen() {
   const handleCitizenIdNext = () => {
     if (!isCitizenIdValid(form.citizenIdDigits)) {
       setCitizenIdError(tc(webAccountSetupFlow.steps.citizenId.invalid));
-      void haptics.error();
       return;
     }
 
@@ -173,7 +170,6 @@ export function CustomerAccountSetupScreen() {
     setNameSubmitted(true);
 
     if (!isNameValid(form.firstName) || !isNameValid(form.lastName)) {
-      void haptics.error();
       return;
     }
 

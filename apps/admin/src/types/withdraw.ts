@@ -88,15 +88,12 @@ export interface DataSumByCurrency {
   count: number;
 }
 
-export interface UserLogEntry {
-  action?: string;
-  at?: string;
-  ip?: string;
-}
-
 export interface User {
   _id?: string;
-  /** Login handle / display username (read-only; not editable from admin). */
+  /**
+   * The member's username, the name the admin shows (D3). The profile edit
+   * form's Username box changes it, sent as `fullName` (#5314).
+   */
   username?: string;
   /** Legacy primary email; mirrors first entry of `emails` when present */
   email?: string;
@@ -129,7 +126,6 @@ export interface User {
   wallet?: string;
   /** GoGoPass membership; when omitted, UI shows an em dash until the API supplies it */
   gogopassActive?: boolean;
-  userLog?: UserLogEntry[];
   totalCashback?: number;
   totalCashbackCurrency?: string;
   /** When the API exposes account lifecycle timestamps (ISO strings) */
@@ -152,6 +148,14 @@ export interface User {
   subscriptionPlan?: string;
   emailVerified?: boolean;
   phoneVerified?: boolean;
+  /**
+   * #4066: the member's account deletion, as the list-check-admin summary
+   * sends it. `deletionScheduledFor` is when the nightly purge anonymizes the
+   * account; `anonymizedAt` is set once it has. Null when there is none.
+   */
+  deletionRequestedAt?: string | null;
+  deletionScheduledFor?: string | null;
+  anonymizedAt?: string | null;
 }
 export interface WithdrawList {
   _id: string;
@@ -181,6 +185,11 @@ export interface WithdrawList {
    */
   currency: "THB" | ManualWithdrawCurrency | (string & {});
   mycashback_id: string[];
+  /**
+   * Set on the MyCashback leg of a GGC + MCB request, pointing at its GoGoCash
+   * parent. The list-check read returns both legs as separate rows.
+   */
+  parent_withdraw_id?: string;
   createdAt: Date;
   updatedAt: Date;
   __v: number;
@@ -215,6 +224,26 @@ export interface AllConversion {
   base_payout: number;
   bonus_payout: number;
   conversion_status: Status;
+  /**
+   * #3107 follow-up 6: `true` only while paid-only withdrawals are on and the
+   * partner approved this order but has not paid GoGoCash yet, so it is not
+   * withdrawable. Absent otherwise.
+   */
+  awaiting_partner_payment?: true;
+  /**
+   * #3107 D3-B: `true` only while the partner's take-back of this order is
+   * open: the partner reversed it after it was Confirmed, a take-back line on
+   * the member's balance offsets its cashback, and it stays approved. Absent
+   * otherwise.
+   */
+  partner_reversal_open?: true;
+  /**
+   * 18B (#4812, R119): `"referral_bonus"` only on a take-back or give-back line
+   * (`row_kind: "partner_reversal"`, appended to this list on the admin
+   * route) that takes back or gives back the member's referral bonus as an
+   * inviter. Absent on a partner's line and on every order.
+   */
+  partner_reversal_subject?: "referral_bonus";
   createdAt: Date;
   currency: Currency;
   datetime_conversion: Date;

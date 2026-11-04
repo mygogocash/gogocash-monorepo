@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import {
   GuideButton,
   GuideRoundButton,
@@ -96,7 +97,8 @@ export function SignInCodeStep({
           {code.maskedPhone}
         </GText>
       </GText>
-      <Pressable
+      <MotionPressable
+        hoverLift={false}
         accessibilityRole="link"
         disabled={code.disabled}
         onPress={code.onChangePhone}
@@ -105,7 +107,7 @@ export function SignInCodeStep({
         <GText bold color={g.greenText} size={14} style={styles.underline}>
           {tc(webAuthPage.otp.changeNumber)}
         </GText>
-      </Pressable>
+      </MotionPressable>
       <View
         // @ts-expect-error RN Web dataSet → data-error (red boxes on a wrong code)
         dataSet={{ error: hasError ? "true" : "false" }}
@@ -194,7 +196,8 @@ export function SignInCodeStep({
           {waitAfter}
         </GText>
       ) : (
-        <Pressable
+        <MotionPressable
+          hoverLift={false}
           accessibilityRole="link"
           disabled={!code.canResend}
           onPress={code.onResend}
@@ -208,7 +211,7 @@ export function SignInCodeStep({
           >
             {tc("Resend code")}
           </GText>
-        </Pressable>
+        </MotionPressable>
       )}
     </View>
   );

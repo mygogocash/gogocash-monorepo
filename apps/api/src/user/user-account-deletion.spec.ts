@@ -1,7 +1,7 @@
 import { Logger, Provider } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { PosthogPersonDeletionService } from 'src/analytics/posthog-person-deletion.service';
@@ -9,6 +9,7 @@ import { UserService } from './user.service';
 import { User, UserSchema } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { ReferralVisit } from './schemas/referral-visit.schema';
+import { UserIdentityService } from './user-identity.service';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
@@ -22,6 +23,7 @@ import { PlayIntegrityMemberDataService } from 'src/play-integrity/play-integrit
 import { CampaignInboxMemberDataService } from 'src/notification-campaign/campaign-inbox-member-data.service';
 import { DailyCheckinMemberDataService } from 'src/daily-checkin/daily-checkin-member-data.service';
 import { TrackingTapMemberDataService } from 'src/tracking-tap/tracking-tap-member-data.service';
+import { MemberSignInService } from 'src/member-sign-in/member-sign-in.service';
 import { rowMatches } from 'src/test-support/row-matches';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 
@@ -37,6 +39,8 @@ const {
 } = require('src/auth/firebase-admin.provider');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** The public base of our own R2 media, as the stored-media mock sees it. */
+const MEDIA_BASE = 'https://media-staging.gogocash.co';
 
 /**
  * Google Play account-deletion policy (launch blocker, 2026-07-11): users who
@@ -50,6 +54,13 @@ describe('UserService account deletion', () => {
   let service: UserService;
   let findOneAndUpdate: jest.Mock;
   let find: jest.Mock;
+  // #4336 slice C: reads one account by id (a merge chain). No account
+  // unless a test says so.
+  let findOne: jest.Mock;
+  // Review round 1: raw reads by id (a merge chain, a kept account's state),
+  // and the cancel of the accounts merged into the kept one.
+  let findById: jest.Mock;
+  let updateMany: jest.Mock;
   let updateOne: jest.Mock;
   let exists: jest.Mock;
   let deleteManyQuestActivities: jest.Mock;
@@ -69,13 +80,24 @@ describe('UserService account deletion', () => {
   let campaignInboxData: { purgeForUser: jest.Mock };
   let dailyCheckinData: { purgeForUser: jest.Mock };
   let trackingTapData: { purgeForUser: jest.Mock };
+  let memberSignIns: { purgeForUser: jest.Mock };
+  let storedMedia: {
+    replace: jest.Mock;
+    getReadableStream: jest.Mock;
+    isStoredInFolder: jest.Mock;
+    deleteStoredInFolderStrict: jest.Mock;
+  };
 
   const userId = new Types.ObjectId().toHexString();
 
   beforeEach(async () => {
     findOneAndUpdate = jest.fn();
     updateOne = jest.fn().mockResolvedValue({ modifiedCount: 1 });
-    find = jest.fn();
+    // No account matches unless a test says so.
+    find = jest.fn(() => ({ exec: jest.fn().mockResolvedValue([]) }));
+    findOne = jest.fn(() => ({ exec: jest.fn().mockResolvedValue(null) }));
+    findById = jest.fn(async () => null);
+    updateMany = jest.fn().mockResolvedValue({ modifiedCount: 0 });
     exists = jest.fn().mockResolvedValue(null);
     deleteManyQuestActivities = jest
       .fn()
@@ -124,6 +146,19 @@ describe('UserService account deletion', () => {
     trackingTapData = {
       purgeForUser: jest.fn().mockResolvedValue({ taps: 0 }),
     };
+    memberSignIns = {
+      purgeForUser: jest.fn().mockResolvedValue({ signIns: 0 }),
+    };
+    storedMedia = {
+      replace: jest.fn(),
+      getReadableStream: jest.fn(),
+      // Mirrors the real check: an object of ours inside that folder.
+      isStoredInFolder: jest.fn(
+        (ref: unknown, folder: string) =>
+          typeof ref === 'string' && ref.startsWith(`${MEDIA_BASE}/${folder}/`),
+      ),
+      deleteStoredInFolderStrict: jest.fn().mockResolvedValue(true),
+    };
     // Module-level mocks: without this their call history spans tests.
     (getAdminAuth as jest.Mock).mockClear();
     (getSecondaryAdminAuth as jest.Mock).mockClear();
@@ -149,7 +184,15 @@ describe('UserService account deletion', () => {
         UserService,
         {
           provide: getModelToken(User.name),
-          useValue: { findOneAndUpdate, find, updateOne, exists },
+          useValue: {
+            findOneAndUpdate,
+            find,
+            findOne,
+            findById,
+            updateOne,
+            updateMany,
+            exists,
+          },
         },
         { provide: getModelToken(UserMyCashback.name), useValue: {} },
         {
@@ -160,10 +203,7 @@ describe('UserService account deletion', () => {
           provide: getModelToken(WithdrawMethod.name),
           useValue: { deleteMany: deleteManyWithdrawMethods },
         },
-        {
-          provide: StoredMediaService,
-          useValue: { replace: jest.fn(), getReadableStream: jest.fn() },
-        },
+        { provide: StoredMediaService, useValue: storedMedia },
         { provide: AnalyticsService, useValue: analytics },
         {
           provide: PosthogPersonDeletionService,
@@ -206,6 +246,7 @@ describe('UserService account deletion', () => {
           provide: TrackingTapMemberDataService,
           useValue: trackingTapData,
         },
+        { provide: MemberSignInService, useValue: memberSignIns },
         ...extra,
       ],
     }).compile();
@@ -272,6 +313,111 @@ describe('UserService account deletion', () => {
     expect(analytics.capture).not.toHaveBeenCalled();
   });
 
+  describe('the account-closure payout (#3113 decision 17)', () => {
+    const scheduled = new Date('2026-11-29T00:00:00Z');
+
+    it('requestAccountDeletion > given a first request > then runs the closure payout once for this member, after the schedule is written', async () => {
+      const now = new Date('2026-10-30T00:00:00Z');
+      findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(userId),
+        deletion_requested_at: now,
+        deletion_scheduled_for: scheduled,
+      });
+      const payout = jest.fn().mockResolvedValue({ kind: 'filed' });
+      service.setAccountClosurePayout(payout);
+
+      const result = await service.requestAccountDeletion(userId, now);
+
+      expect(result.deletionScheduledFor).toEqual(scheduled);
+      expect(payout).toHaveBeenCalledTimes(1);
+      expect(payout).toHaveBeenCalledWith(userId);
+      expect(findOneAndUpdate.mock.invocationCallOrder[0]).toBeLessThan(
+        payout.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('requestAccountDeletion > given the closure payout throws > then the deletion is still scheduled and the log names no member', async () => {
+      const now = new Date('2026-10-30T00:00:00Z');
+      findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(userId),
+        deletion_requested_at: now,
+        deletion_scheduled_for: scheduled,
+      });
+      const payout = jest
+        .fn()
+        .mockRejectedValue(new Error(`payout failed for ${userId}`));
+      service.setAccountClosurePayout(payout);
+      const errors = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+
+      const result = await service.requestAccountDeletion(userId, now);
+
+      expect(result.deletionScheduledFor).toEqual(scheduled);
+      expect(payout).toHaveBeenCalledTimes(1);
+      const logged = JSON.stringify(errors.mock.calls);
+      expect(logged).toContain('Account closure payout failed');
+      expect(logged).not.toContain(userId);
+      errors.mockRestore();
+    });
+
+    it('requestAccountDeletion > given a repeat request while the deletion is pending > then runs the payout again (it files at most one per account)', async () => {
+      findOneAndUpdate.mockResolvedValueOnce(null);
+      find.mockReturnValue({
+        limit: jest.fn().mockReturnThis(),
+        exec: jest
+          .fn()
+          .mockResolvedValue([{ deletion_scheduled_for: scheduled }]),
+      });
+      const payout = jest
+        .fn()
+        .mockResolvedValue({ kind: 'skipped', reason: 'already_filed' });
+      service.setAccountClosurePayout(payout);
+
+      const result = await service.requestAccountDeletion(
+        userId,
+        new Date('2026-11-01T00:00:00Z'),
+      );
+
+      expect(result.deletionScheduledFor).toEqual(scheduled);
+      expect(payout).toHaveBeenCalledWith(userId);
+    });
+
+    it('requestAccountDeletion > given the closure payout fails > then the error log carries userRef, the last 6 characters of the member id, never the full id (#3113 slice 2, review LOW 4)', async () => {
+      const now = new Date('2026-10-30T00:00:00Z');
+      findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(userId),
+        deletion_requested_at: now,
+        deletion_scheduled_for: scheduled,
+      });
+      service.setAccountClosurePayout(
+        jest.fn().mockRejectedValue(new TypeError('boom')),
+      );
+      const errors = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+
+      const result = await service.requestAccountDeletion(userId, now);
+
+      expect(result.deletionScheduledFor).toEqual(scheduled);
+      expect(errors.mock.calls.map((call) => String(call[0]))).toContain(
+        `Account closure payout failed: TypeError userRef=${userId.slice(-6)}`,
+      );
+      expect(JSON.stringify(errors.mock.calls)).not.toContain(userId);
+      errors.mockRestore();
+    });
+
+    it('cancelAccountDeletion > never runs the payout, so a filed payout is left alone', async () => {
+      findOneAndUpdate.mockResolvedValue({ deletion_requested_at: null });
+      const payout = jest.fn();
+      service.setAccountClosurePayout(payout);
+
+      await service.cancelAccountDeletion(userId);
+
+      expect(payout).not.toHaveBeenCalled();
+    });
+  });
+
   it('cancelAccountDeletion > given the grace window > then clears the scheduled purge', async () => {
     findOneAndUpdate.mockResolvedValue({ deletion_requested_at: null });
 
@@ -292,6 +438,7 @@ describe('UserService account deletion', () => {
     const dueUser = {
       _id: new Types.ObjectId(),
       id_firebase: 'firebase-uid-1',
+      revenuecat_app_user_id: 'rc-member-1',
     };
     find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
 
@@ -306,6 +453,7 @@ describe('UserService account deletion', () => {
     expect(goGoPassLifecycle.prepareAnonymization).toHaveBeenCalledWith(
       dueUser._id,
       new Date('2026-08-11T00:00:00Z'),
+      'rc-member-1',
     );
     expect(spendImport.purgeForUser).toHaveBeenCalledWith(dueUser._id);
     // #2227 — erasure must delete the member's PDPA export dossiers from R2
@@ -333,6 +481,7 @@ describe('UserService account deletion', () => {
           // Removed, never blanked: production enforces unique email and
           // phone, and a blank is a value the second erasure collides on.
           email: '',
+          email_linked_at: '',
           mobile: '',
           membership_tier: '',
           revenuecat_app_user_id: '',
@@ -340,6 +489,7 @@ describe('UserService account deletion', () => {
           id_google: '',
           id_facebook: '',
           id_password: '',
+          retired_password_uids: '',
           // #2803 — the phone logins' ids. Any not yet removed are queued.
           firebase_phone_uids: '',
           // Withdrawn identity documents — no longer schema fields, so the
@@ -572,6 +722,89 @@ describe('UserService account deletion', () => {
     expect(purged).toBe(0);
   });
 
+  // #3478: the sign-in log (time, IP, User-Agent, any app build) expires
+  // after 90 days, but expiry is retention, not erasure, so the rows go with
+  // the account.
+  // Which rows go (all of the member's) is pinned by
+  // member-sign-in.service.spec.ts.
+  it('purgeDueAccountDeletions > given due accounts > then erases their sign-in log before anonymizing', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-sign-in-log',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    memberSignIns.purgeForUser.mockResolvedValue({ signIns: 3 });
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(memberSignIns.purgeForUser).toHaveBeenCalledWith(dueUser._id);
+    expect(memberSignIns.purgeForUser.mock.invocationCallOrder[0]).toBeLessThan(
+      updateOne.mock.invocationCallOrder[0],
+    );
+    expect(purged).toBe(1);
+  });
+
+  it('purgeDueAccountDeletions > given the sign-in log purge fails > then the account is retried next run, not half-anonymized', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-sign-in-log-fail',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    memberSignIns.purgeForUser.mockRejectedValue(
+      new Error('mongo unreachable'),
+    );
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(purged).toBe(0);
+  });
+
+  // #3478 review L4: a sign-in in flight during the erasure can land its row
+  // after the first purge, so the log is purged once more after the
+  // anonymizing write. Best effort: a failure there undoes nothing.
+  it('purgeDueAccountDeletions > given due accounts > then purges the sign-in log again after the anonymizing write', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-sign-in-log-late',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(memberSignIns.purgeForUser).toHaveBeenCalledTimes(2);
+    expect(memberSignIns.purgeForUser).toHaveBeenNthCalledWith(2, dueUser._id);
+    expect(
+      memberSignIns.purgeForUser.mock.invocationCallOrder[1],
+    ).toBeGreaterThan(updateOne.mock.invocationCallOrder[0]);
+    expect(purged).toBe(1);
+  });
+
+  it('purgeDueAccountDeletions > given the second sign-in log purge fails > then the account still counts as erased', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-sign-in-log-late-fail',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    memberSignIns.purgeForUser
+      .mockResolvedValueOnce({ signIns: 1 })
+      .mockRejectedValueOnce(new Error('mongo blip'));
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(memberSignIns.purgeForUser).toHaveBeenCalledTimes(2);
+    expect(updateOne).toHaveBeenCalled();
+    expect(purged).toBe(1);
+  });
+
   it('purgeDueAccountDeletions > given the R2 export purge fails > then the account is retried next run, not half-anonymized', async () => {
     const dueUser = {
       _id: new Types.ObjectId(),
@@ -590,6 +823,106 @@ describe('UserService account deletion', () => {
     // the R2 dossier survives would never be retried.
     expect(updateOne).not.toHaveBeenCalled();
     expect(purged).toBe(0);
+  });
+
+  // The uploaded avatar is a public object in profile-avatars. Blanking
+  // avatar_url alone left the photo served at its URL after erasure.
+  describe('uploaded avatar', () => {
+    const AVATAR = `${MEDIA_BASE}/profile-avatars/1700000000000-me.jpg`;
+
+    it('purgeDueAccountDeletions > given an uploaded avatar > then deletes that object before the anonymizing write', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-avatar',
+        avatar_url: AVATAR,
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(storedMedia.deleteStoredInFolderStrict).toHaveBeenCalledTimes(1);
+      expect(storedMedia.deleteStoredInFolderStrict).toHaveBeenCalledWith(
+        AVATAR,
+        'profile-avatars',
+      );
+      // Only another account pointing at the same object stops the delete.
+      expect(exists).toHaveBeenCalledWith({
+        _id: { $ne: dueUser._id },
+        avatar_url: AVATAR,
+      });
+      expect(
+        storedMedia.deleteStoredInFolderStrict.mock.invocationCallOrder[0],
+      ).toBeLessThan(updateOne.mock.invocationCallOrder[0]);
+      expect(updateOne.mock.calls[0][1].$set.avatar_url).toBe('');
+      expect(purged).toBe(1);
+    });
+
+    it('purgeDueAccountDeletions > given the avatar delete fails > then the account is retried next run, not half-anonymized', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-avatar-fail',
+        avatar_url: AVATAR,
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+      storedMedia.deleteStoredInFolderStrict.mockRejectedValue(
+        new Error('r2 unreachable'),
+      );
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      // An anonymized row is never retried, so blanking avatar_url while the
+      // object survives would leave it for good.
+      expect(updateOne).not.toHaveBeenCalled();
+      expect(purged).toBe(0);
+    });
+
+    it('purgeDueAccountDeletions > given an avatar that is not our own profile-avatars object > then nothing is deleted', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-line-avatar',
+        // A LINE picture, then a slip of ours outside profile-avatars.
+        avatar_url: 'https://profile.line-scdn.net/abc',
+      };
+      const slipUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-slip-avatar',
+        avatar_url: `${MEDIA_BASE}/withdraw-slips/1700000000000-slip.png`,
+      };
+      find.mockReturnValue({
+        exec: jest.fn().mockResolvedValue([dueUser, slipUser]),
+      });
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(storedMedia.deleteStoredInFolderStrict).not.toHaveBeenCalled();
+      expect(purged).toBe(2);
+    });
+
+    it('purgeDueAccountDeletions > given another account points at the same avatar > then the object is left in place', async () => {
+      // The key carries no owner, and avatar_url once took client-supplied
+      // values, so a shared ref is not provably this member's own photo.
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-shared-avatar',
+        avatar_url: AVATAR,
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+      exists.mockResolvedValue({ _id: new Types.ObjectId() });
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(storedMedia.deleteStoredInFolderStrict).not.toHaveBeenCalled();
+      expect(updateOne.mock.calls[0][1].$set.avatar_url).toBe('');
+      expect(purged).toBe(1);
+    });
   });
 
   it('purgeDueAccountDeletions > given an account with linked PDPA consent > then detaches the ACCOUNT_LINK mapping (#2292)', async () => {
@@ -767,6 +1100,148 @@ describe('UserService account deletion', () => {
     });
   });
 
+  describe('purgeDueAccountDeletions > sign-in identities (#4644)', () => {
+    let identityRows: Record<string, unknown>[];
+    let deleteManyIdentities: jest.Mock;
+    let deleteManyReferralVisits: jest.Mock;
+
+    /** Mongo equality: an ObjectId never equals its hex string, or the reverse. */
+    const sameValue = (stored: unknown, wanted: unknown) =>
+      wanted instanceof Types.ObjectId
+        ? stored instanceof Types.ObjectId && stored.equals(wanted)
+        : stored === wanted;
+    const matchesIdentityFilter = (
+      row: Record<string, unknown>,
+      filter: Record<string, unknown>,
+    ) =>
+      Object.entries(filter).every(([key, condition]) =>
+        condition !== null &&
+        typeof condition === 'object' &&
+        !(condition instanceof Types.ObjectId) &&
+        '$in' in condition
+          ? (condition as { $in: unknown[] }).$in.some((value) =>
+              sameValue(row[key], value),
+            )
+          : sameValue(row[key], condition),
+      );
+
+    beforeEach(async () => {
+      identityRows = [];
+      deleteManyIdentities = jest.fn(
+        async (filter: Record<string, unknown>) => {
+          const before = identityRows.length;
+          identityRows = identityRows.filter(
+            (row) => !matchesIdentityFilter(row, filter),
+          );
+          return { deletedCount: before - identityRows.length };
+        },
+      );
+      deleteManyReferralVisits = jest
+        .fn()
+        .mockResolvedValue({ deletedCount: 0 });
+      service = await compileService([
+        {
+          provide: UserIdentityService,
+          // The real service over a fake model, so its filter is what runs.
+          useValue: new UserIdentityService({
+            deleteMany: deleteManyIdentities,
+          } as never),
+        },
+        {
+          provide: getModelToken(ReferralVisit.name),
+          useValue: { deleteMany: deleteManyReferralVisits },
+        },
+      ]);
+    });
+
+    it('given a member with active, released and hex-keyed rows > then every row of theirs is deleted before the anonymizing write, other members keep theirs, and a rerun deletes nothing more', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: `minipay:0x${'a'.repeat(40)}`,
+        address: `0x${'a'.repeat(40)}`,
+      };
+      const someoneElses = {
+        user_id: new Types.ObjectId(),
+        provider: 'minipay',
+        external_user_id: `0x${'c'.repeat(40)}`,
+        released: false,
+      };
+      identityRows = [
+        // The wallet the member signed up with: still active, so with the
+        // read canary on it signed in to the erased account.
+        {
+          user_id: new Types.ObjectId(dueUser._id.toHexString()),
+          provider: 'minipay',
+          external_user_id: `0x${'a'.repeat(40)}`,
+          released: false,
+        },
+        // A wallet the member unlinked earlier: released, but it still names
+        // the wallet next to the account.
+        {
+          user_id: new Types.ObjectId(dueUser._id.toHexString()),
+          provider: 'minipay',
+          external_user_id: `0x${'b'.repeat(40)}`,
+          released: true,
+        },
+        // user_id is a Mixed path (#2867): a row stored with the hex id.
+        {
+          user_id: dueUser._id.toHexString(),
+          provider: 'line',
+          external_user_id: 'U-line-erased',
+          released: false,
+        },
+        someoneElses,
+      ];
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+      const first = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      // On main the erasure never touched user_identities.
+      expect(identityRows).toEqual([someoneElses]);
+      expect(deleteManyIdentities.mock.invocationCallOrder[0]).toBeLessThan(
+        updateOne.mock.invocationCallOrder[0],
+      );
+      // The purge is the last step before the anonymize: it runs after the
+      // referral-visit delete (the step before it), so a sign-in has the
+      // shortest window to re-link a row.
+      expect(deleteManyReferralVisits.mock.invocationCallOrder[0]).toBeLessThan(
+        deleteManyIdentities.mock.invocationCallOrder[0],
+      );
+      expect(first).toBe(1);
+
+      // The same account again, as when a later night picks it back up.
+      const second = await service.purgeDueAccountDeletions(
+        new Date('2026-08-12T00:00:00Z'),
+      );
+
+      await expect(deleteManyIdentities.mock.results[1].value).resolves.toEqual(
+        { deletedCount: 0 },
+      );
+      expect(identityRows).toEqual([someoneElses]);
+      expect(second).toBe(1);
+    });
+
+    it('given the sign-in identity purge fails > then the account is retried next run, not half-anonymized', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-identities-fail',
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+      deleteManyIdentities.mockRejectedValue(new Error('mongo unreachable'));
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      // The purge was reached and failed; an earlier step did not stop the run.
+      expect(deleteManyIdentities).toHaveBeenCalledTimes(1);
+      expect(updateOne).not.toHaveBeenCalled();
+      expect(purged).toBe(0);
+    });
+  });
+
   it('purgeDueAccountDeletions > retries later when GoGoPass cleanup cannot fence entitlement', async () => {
     const dueUser = {
       _id: new Types.ObjectId(),
@@ -928,6 +1403,7 @@ describe('UserService account deletion', () => {
       // #2781 — contact fields removed rather than blanked (unique sparse
       // indexes in production). Neither is a withdraw or MyCashback field.
       email: '',
+      email_linked_at: '',
       mobile: '',
       membership_tier: '',
       revenuecat_app_user_id: '',
@@ -935,6 +1411,7 @@ describe('UserService account deletion', () => {
       id_google: '',
       id_facebook: '',
       id_password: '',
+      retired_password_uids: '',
       firebase_phone_uids: '',
       id_card: '',
       passport: '',
@@ -1087,6 +1564,94 @@ describe('UserService account deletion', () => {
             firebase_uid_pending_delete: '',
           },
         },
+      );
+    });
+
+    it('given a live account queued its old password login and signs in with it again > then the retry leaves it and stops queueing it (#3664)', async () => {
+      const live = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'line_U77',
+        id_password: 'pw-back',
+        firebase_uids_pending_delete: ['pw-back'],
+      };
+      users({ pending: [live] });
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      expect(deleteFirebaseUser).not.toHaveBeenCalled();
+      expect(updateOne).toHaveBeenCalledWith(
+        { _id: live._id },
+        {
+          $unset: {
+            firebase_uids_pending_delete: '',
+            firebase_uid_pending_delete: '',
+          },
+        },
+      );
+    });
+
+    it('PIN: given a live account queued the old password login of a changed email > then the retry removes it at Google and clears the marker (#3664)', async () => {
+      const live = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'line_U78',
+        id_password: 'pw-new',
+        firebase_uids_pending_delete: ['pw-old'],
+      };
+      users({ pending: [live] });
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      expect(deleteFirebaseUser).toHaveBeenCalledWith('pw-old');
+      expect(deleteFirebaseUser).not.toHaveBeenCalledWith('pw-new');
+      expect(updateOne).toHaveBeenCalledWith(
+        { _id: live._id },
+        {
+          $unset: {
+            firebase_uids_pending_delete: '',
+            firebase_uid_pending_delete: '',
+          },
+        },
+      );
+    });
+
+    it('reads the login fields of each queued row, so it can tell its own logins (#3664)', async () => {
+      users({});
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      expect(find).toHaveBeenCalledWith(
+        expect.objectContaining({ $or: expect.any(Array) }),
+        expect.objectContaining({
+          id_firebase: 1,
+          id_google: 1,
+          id_facebook: 1,
+          id_password: 1,
+        }),
+      );
+    });
+
+    it('given an erasure runs while a login an email change queued is still waiting > then that login stays queued when Google fails (#3664)', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'line_U79',
+        id_password: 'pw-new',
+        firebase_uids_pending_delete: ['pw-old'],
+      };
+      users({ due: [dueUser] });
+      deleteFirebaseUser.mockRejectedValue(
+        new Error('Could not load the default credentials'),
+      );
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      expect(updateOne).toHaveBeenCalledWith(
+        { _id: dueUser._id },
+        expect.objectContaining({
+          $set: expect.objectContaining({
+            firebase_uids_pending_delete: ['pw-new', 'pw-old'],
+          }),
+        }),
+        { strict: false },
       );
     });
 
@@ -2427,7 +2992,9 @@ describe('UserService account deletion', () => {
       // still be disputed after the account is gone.
       wallet_frozen: 'financial/compliance state',
       wallet_frozen_at: 'financial/compliance state',
-      wallet_frozen_by: 'names an operation, not a person',
+      // #3479: holds the id of the admin who froze the wallet (staff, not
+      // the member). The freeze reason is kept only in the admin log.
+      wallet_frozen_by: 'admin id of the freeze, not member personal data',
       withdraw_lock_seq: 'concurrency counter',
       quest_task_award_lock_seq: 'concurrency counter',
       session_version: 'session invalidation counter',
@@ -2458,6 +3025,22 @@ describe('UserService account deletion', () => {
       // inviter qualified for. A yes/no about the programme, not a person.
       referral_bonus_eligible:
         "decides the INVITER's bonus eligibility, says nothing about this person",
+      // #4336: the account this one was merged into (nothing writes it until
+      // the merge write ships). It names the KEPT account, not this person;
+      // the already-merged refusal and the forwarding of later sign-ins and
+      // orders read it, so blanking it would let money for this account land
+      // nowhere. The kept account's own erasure handles its personal data.
+      merged_into_user_id:
+        'names the kept account of a merge, says nothing about this person',
+      // #4336 review round 2: on a kept account, the closed accounts merged
+      // into it (slice B2 writes it). Erasure finds them by these ids, so the
+      // list must outlive this account's own erasure.
+      merged_account_ids:
+        'names the closed accounts merged into this one, says nothing about this person',
+      // #4336 review round 2: the kept account a closed account's deletion
+      // follows. Kept with the pointer it mirrors.
+      deletion_follows_user_id:
+        'names the kept account this deletion followed, says nothing about this person',
 
       // Non-identifying account state.
       country: 'coarse geography, not identifying alone',
@@ -2498,6 +3081,10 @@ describe('UserService account deletion', () => {
       );
 
       expect(unclassified).toEqual([]);
+      // #4066 leftover: RETAINED names email_verified, but a $set/$unset of
+      // that key would still green unclassified. The purge must not write it,
+      // so an erased member can still read "email verified" with no email.
+      expect(cleared.has('email_verified')).toBe(false);
     });
 
     it('given a direct identifier > then anonymization does not leave a usable phone number behind', async () => {
@@ -2565,6 +3152,694 @@ describe('UserService account deletion', () => {
 
       expect(update.$set.credit_score).toBe(0);
       expect(update.$set.credit_tier).toBe('none');
+    });
+  });
+
+  /**
+   * #4336 slice C, review round 1 (money M2, L4, L8) and the founder's answer
+   * 3 B of 1 Nov 2026: erasing the kept account erases the accounts merged
+   * into it, after it and never before it; deleting a closed account erases
+   * only it; a cancel on the kept account cancels both; a broken link fails
+   * closed.
+   */
+  describe('purgeDueAccountDeletions > merged accounts (#4336 slice C)', () => {
+    type Account = Record<string, unknown> & { _id: Types.ObjectId };
+    const NOW = new Date('2026-11-20T03:00:00Z');
+    const NEXT_NIGHT = new Date('2026-11-21T03:00:00Z');
+    let accounts: Account[];
+    /** The night the fake's due read compares against. */
+    let NOW_OF_RUN = NOW;
+    /** Return full Mongoose documents from the due read, as production. */
+    let hydrateDue: boolean;
+    const HydratingUserModel = mongoose.model('ErasureSpecUser', UserSchema);
+
+    const byId = (id: unknown) =>
+      accounts.find((row) => String(row._id) === String(id)) ?? null;
+
+    /** The conditions these fakes get: ids, `$in`, null and equality. */
+    function matches(row: Account, filter: Record<string, unknown>): boolean {
+      return Object.entries(filter).every(([key, wanted]) => {
+        const value = row[key];
+        if (wanted && typeof wanted === 'object' && '$in' in wanted) {
+          return (wanted as { $in: unknown[] }).$in.some(
+            (id) => String(id) === String(value),
+          );
+        }
+        if (wanted === null) return value === null || value === undefined;
+        if (wanted instanceof Types.ObjectId || value instanceof Types.ObjectId)
+          return String(value) === String(wanted);
+        return value === wanted;
+      });
+    }
+
+    function apply(
+      row: Account,
+      update: { $set?: Record<string, unknown>; $unset?: object },
+    ) {
+      if (update.$set) Object.assign(row, update.$set);
+      for (const key of Object.keys(update.$unset ?? {})) delete row[key];
+    }
+
+    beforeEach(() => {
+      accounts = [];
+      hydrateDue = false;
+      NOW_OF_RUN = NOW;
+      find.mockImplementation((filter: Record<string, unknown>) => ({
+        exec: jest.fn(async () => {
+          if (filter.deletion_scheduled_for) {
+            const rows = accounts.filter(
+              (row) =>
+                row.deletion_scheduled_for instanceof Date &&
+                row.deletion_scheduled_for <= NOW_OF_RUN &&
+                !row.anonymized_at,
+            );
+            return hydrateDue
+              ? rows.map((row) => HydratingUserModel.hydrate({ ...row }))
+              : rows;
+          }
+          if (filter._id) {
+            return accounts
+              .filter((row) => matches(row, filter))
+              .map((row) => ({ ...row }));
+          }
+          // The pending-login retry's own read (#2781), unchanged here.
+          if (JSON.stringify(filter).includes('pending')) return [];
+          // Anything else would be a search of the whole collection.
+          throw new Error(`unexpected users scan: ${JSON.stringify(filter)}`);
+        }),
+      }));
+      findById.mockImplementation(async (id: unknown) => {
+        const row = byId(id);
+        return row ? { ...row } : null;
+      });
+      updateOne.mockImplementation(
+        async (
+          filter: Record<string, unknown>,
+          update: { $set?: Record<string, unknown>; $unset?: object },
+        ) => {
+          const row = accounts.find((candidate) => matches(candidate, filter));
+          if (row) apply(row, update);
+          return { modifiedCount: row ? 1 : 0 };
+        },
+      );
+      updateMany.mockImplementation(
+        async (
+          filter: Record<string, unknown>,
+          update: { $set?: Record<string, unknown>; $unset?: object },
+        ) => {
+          const rows = accounts.filter((row) => matches(row, filter));
+          for (const row of rows) apply(row, update);
+          return { modifiedCount: rows.length };
+        },
+      );
+      findOneAndUpdate.mockImplementation(
+        async (
+          filter: Record<string, unknown>,
+          update: Record<string, unknown>,
+        ) => {
+          const row = accounts.find((candidate) => matches(candidate, filter));
+          if (row) Object.assign(row, update);
+          return row;
+        },
+      );
+    });
+
+    const account = (fields: Record<string, unknown> = {}): Account => {
+      const row: Account = {
+        _id: new Types.ObjectId(),
+        deletion_requested_at: null,
+        deletion_scheduled_for: null,
+        anonymized_at: null,
+        ...fields,
+      };
+      accounts.push(row);
+      return row;
+    };
+
+    const due = (fields: Record<string, unknown> = {}) =>
+      account({
+        deletion_requested_at: new Date('2026-10-21T00:00:00Z'),
+        deletion_scheduled_for: new Date('2026-11-20T00:00:00Z'),
+        ...fields,
+      });
+
+    /** K and the closed C merged into it, listed on K as B2 will write. */
+    const keptWithClosed = (
+      keptFields: Record<string, unknown> = {},
+      closedFields: Record<string, unknown> = {},
+    ) => {
+      const kept = account(keptFields);
+      const closed = account({
+        merged_into_user_id: kept._id,
+        ...closedFields,
+      });
+      kept.merged_account_ids = [closed._id];
+      return { kept, closed };
+    };
+
+    /** The ids the anonymizing write ran for. */
+    const anonymized = () =>
+      updateOne.mock.calls
+        .filter(([, update]) => update?.$set?.anonymized_at instanceof Date)
+        .map(([filter]) => String(filter._id));
+
+    /** Fails one account's first erasure step (the quest telemetry wipe). */
+    const failStepFor = (...rows: Account[]) => {
+      const keys = new Set(
+        rows.map((row) => actorKeyForUserId(String(row._id))),
+      );
+      deleteManyQuestActivities.mockImplementation(
+        async (filter: { actor_key: string }) => {
+          if (keys.has(filter.actor_key)) throw new Error('outage');
+          return { deletedCount: 0 };
+        },
+      );
+    };
+    const healSteps = () => {
+      deleteManyQuestActivities.mockReset();
+      deleteManyQuestActivities.mockResolvedValue({ deletedCount: 0 });
+    };
+
+    const silence = (method: 'error' | 'warn' | 'log') =>
+      jest.spyOn(Logger.prototype, method).mockImplementation(() => undefined);
+
+    const dueFields = {
+      deletion_requested_at: new Date('2026-10-21T00:00:00Z'),
+      deletion_scheduled_for: new Date('2026-11-20T00:00:00Z'),
+    };
+
+    it('given the kept account is due > then its closed account is stamped as its follower first, and erased in the same run AFTER it', async () => {
+      const { kept, closed } = keptWithClosed(dueFields);
+
+      const purged = await service.purgeDueAccountDeletions(NOW);
+
+      expect(purged).toBe(2);
+      expect(anonymized()).toEqual([
+        kept._id.toHexString(),
+        closed._id.toHexString(),
+      ]);
+      const stamp = updateOne.mock.calls.find(
+        ([filter, update]) =>
+          String(filter._id) === closed._id.toHexString() &&
+          update?.$set?.deletion_scheduled_for === NOW,
+      );
+      expect(stamp?.[0]).toEqual({
+        _id: closed._id,
+        anonymized_at: null,
+        deletion_requested_at: null,
+      });
+      expect(stamp?.[1]).toEqual({
+        $set: {
+          deletion_requested_at: NOW,
+          deletion_scheduled_for: NOW,
+          deletion_follows_user_id: kept._id,
+        },
+      });
+      const stampOrder =
+        updateOne.mock.invocationCallOrder[
+          updateOne.mock.calls.indexOf(stamp!)
+        ];
+      expect(stampOrder).toBeLessThan(
+        Math.min(...deleteManyQuestActivities.mock.invocationCallOrder),
+      );
+    });
+
+    it('given a chain A into B, then B into the due account C (one pointer stored as a string) > then A and B are erased after C', async () => {
+      const c = due();
+      const b = account({ merged_into_user_id: c._id.toHexString() });
+      const a = account({ merged_into_user_id: b._id });
+      c.merged_account_ids = [b._id];
+      b.merged_account_ids = [a._id];
+
+      await service.purgeDueAccountDeletions(NOW);
+
+      const order = anonymized();
+      expect(order[0]).toBe(c._id.toHexString());
+      expect(order.slice(1).sort()).toEqual(
+        [a, b].map((row) => row._id.toHexString()).sort(),
+      );
+    });
+
+    it('given the kept account lists nothing (before B2 writes the lists) > then it is erased alone, and no users scan or id read runs', async () => {
+      const kept = due();
+
+      await service.purgeDueAccountDeletions(NOW);
+
+      expect(anonymized()).toEqual([kept._id.toHexString()]);
+      // The due read and the one raw read of the due accounts' links, by id.
+      const reads = find.mock.calls
+        .map(([filter]) => filter)
+        .filter((filter) => !JSON.stringify(filter).includes('pending'))
+        .map((filter) => Object.keys(filter));
+      expect(reads).toEqual([
+        expect.arrayContaining(['deletion_scheduled_for']),
+        ['_id'],
+      ]);
+      expect(findById).not.toHaveBeenCalled();
+    });
+
+    it('given a merged account was already erased > then it is not erased again, and an account merged into it still is', async () => {
+      const kept = due();
+      const erased = account({
+        merged_into_user_id: kept._id,
+        anonymized_at: new Date('2026-11-01T00:00:00Z'),
+      });
+      const below = account({ merged_into_user_id: erased._id });
+      kept.merged_account_ids = [erased._id];
+      erased.merged_account_ids = [below._id];
+
+      await service.purgeDueAccountDeletions(NOW);
+
+      expect(anonymized()).toEqual([
+        kept._id.toHexString(),
+        below._id.toHexString(),
+      ]);
+    });
+
+    it('given an account listed on the kept one that does not point at it > then it is not erased with it, and the mismatch is logged', async () => {
+      const errors = silence('error');
+      const kept = due();
+      const stranger = account({ merged_into_user_id: new Types.ObjectId() });
+      kept.merged_account_ids = [stranger._id];
+
+      await service.purgeDueAccountDeletions(NOW);
+
+      expect(anonymized()).toEqual([kept._id.toHexString()]);
+      expect(stranger.deletion_scheduled_for).toBeNull();
+      expect(
+        errors.mock.calls.some(([message]) =>
+          String(message).includes('does not point there'),
+        ),
+      ).toBe(true);
+      errors.mockRestore();
+    });
+
+    // Review round 1 money M2, scenario 1.
+    it('given the kept account erasure fails tonight > then the closed account is NOT erased, and stays due as its follower', async () => {
+      const errors = silence('error');
+      const warns = silence('warn');
+      const { kept, closed } = keptWithClosed(dueFields);
+      failStepFor(kept);
+
+      const purged = await service.purgeDueAccountDeletions(NOW);
+
+      expect(purged).toBe(0);
+      expect(anonymized()).toEqual([]);
+      expect(closed.anonymized_at).toBeNull();
+      expect(closed.deletion_scheduled_for).toEqual(NOW);
+      expect(String(closed.deletion_follows_user_id)).toBe(
+        kept._id.toHexString(),
+      );
+      errors.mockRestore();
+      warns.mockRestore();
+    });
+
+    it('given the kept account failed last night and succeeds tonight > then both are erased, the kept account first', async () => {
+      const errors = silence('error');
+      const warns = silence('warn');
+      const { kept, closed } = keptWithClosed(dueFields);
+      failStepFor(kept);
+      await service.purgeDueAccountDeletions(NOW);
+      updateOne.mockClear();
+      healSteps();
+
+      NOW_OF_RUN = NEXT_NIGHT;
+      const purged = await service.purgeDueAccountDeletions(NEXT_NIGHT);
+
+      expect(purged).toBe(2);
+      expect(anonymized()).toEqual([
+        kept._id.toHexString(),
+        closed._id.toHexString(),
+      ]);
+      errors.mockRestore();
+      warns.mockRestore();
+    });
+
+    // Review round 1 money M2, scenario 2 (the money reviewer's PROBE2), and
+    // review round 2 L-a: the cancel needs no cascade.
+    it('given both fail tonight and the member cancels on the kept account > then the next run takes the closed account stamp back, erases neither, and starts no new 30-day clock', async () => {
+      const errors = silence('error');
+      const warns = silence('warn');
+      const { kept, closed } = keptWithClosed(dueFields);
+      failStepFor(kept, closed);
+      await service.purgeDueAccountDeletions(NOW);
+      expect(closed.deletion_scheduled_for).toEqual(NOW);
+
+      await service.cancelAccountDeletion(kept._id.toHexString());
+      expect(kept.deletion_scheduled_for).toBeNull();
+
+      updateOne.mockClear();
+      findOneAndUpdate.mockClear();
+      healSteps();
+      NOW_OF_RUN = NEXT_NIGHT;
+      const purged = await service.purgeDueAccountDeletions(NEXT_NIGHT);
+
+      expect(purged).toBe(0);
+      expect(anonymized()).toEqual([]);
+      expect(findOneAndUpdate).not.toHaveBeenCalled();
+      expect(kept.deletion_scheduled_for).toBeNull();
+      expect(closed.deletion_scheduled_for).toBeNull();
+      expect(closed.deletion_requested_at).toBeNull();
+      expect(closed).not.toHaveProperty('deletion_follows_user_id');
+      errors.mockRestore();
+      warns.mockRestore();
+    });
+
+    it('given the kept account deletion is cancelled while the run stamps its closed account > then the stamp is taken back and neither is erased', async () => {
+      const warns = silence('warn');
+      const { kept, closed } = keptWithClosed(dueFields);
+      // The cancel lands between the due read and the re-check.
+      findById.mockImplementation(async (id: unknown) => {
+        const row = byId(id);
+        if (row === kept) {
+          kept.deletion_requested_at = null;
+          kept.deletion_scheduled_for = null;
+        }
+        return row ? { ...row } : null;
+      });
+
+      const purged = await service.purgeDueAccountDeletions(NOW);
+
+      expect(purged).toBe(0);
+      expect(anonymized()).toEqual([]);
+      expect(closed.deletion_scheduled_for).toBeNull();
+      expect(closed.deletion_requested_at).toBeNull();
+      warns.mockRestore();
+    });
+
+    // Review round 2 L-d (mutant ERA4): a follower stamped by an earlier
+    // run is due with its kept account, and the kept account's deletion is
+    // cancelled during this run. The follower's stamp is taken back too.
+    it('given a follower already due with its kept account, and the kept deletion is cancelled during the run > then neither is erased, and the follower stamp is taken back', async () => {
+      const warns = silence('warn');
+      const kept = due();
+      const closed = due({
+        merged_into_user_id: kept._id,
+        deletion_follows_user_id: kept._id,
+      });
+      kept.merged_account_ids = [closed._id];
+      findById.mockImplementation(async (id: unknown) => {
+        const row = byId(id);
+        if (row === kept) {
+          kept.deletion_requested_at = null;
+          kept.deletion_scheduled_for = null;
+        }
+        return row ? { ...row } : null;
+      });
+      // A second listed account makes the run re-check the kept account.
+      const other = account({ merged_into_user_id: kept._id });
+      kept.merged_account_ids = [closed._id, other._id];
+
+      const purged = await service.purgeDueAccountDeletions(NOW);
+
+      expect(purged).toBe(0);
+      expect(anonymized()).toEqual([]);
+      expect(closed.deletion_scheduled_for).toBeNull();
+      expect(closed).not.toHaveProperty('deletion_follows_user_id');
+      warns.mockRestore();
+    });
+
+    it('given a follower whose kept account deletion is still pending (not due yet) > then it waits, unerased and uncounted', async () => {
+      const logs = silence('log');
+      const kept = account({
+        deletion_requested_at: new Date('2026-11-10T00:00:00Z'),
+        deletion_scheduled_for: new Date('2026-12-10T00:00:00Z'),
+      });
+      const closed = due({
+        merged_into_user_id: kept._id,
+        deletion_follows_user_id: kept._id,
+      });
+
+      const purged = await service.purgeDueAccountDeletions(NOW);
+
+      expect(purged).toBe(0);
+      expect(anonymized()).toEqual([]);
+      expect(closed.deletion_scheduled_for).toEqual(
+        dueFields.deletion_scheduled_for,
+      );
+      logs.mockRestore();
+    });
+
+    it('given a follower whose kept account was already erased > then it is erased', async () => {
+      const kept = account({ anonymized_at: new Date('2026-11-19T03:00:00Z') });
+      const closed = due({
+        merged_into_user_id: kept._id,
+        deletion_follows_user_id: kept._id,
+      });
+
+      await service.purgeDueAccountDeletions(NOW);
+
+      expect(anonymized()).toEqual([closed._id.toHexString()]);
+    });
+
+    // Founder answer 3 B: deleting the closed account erases only it.
+    it('given a closed account due on its own (no follow mark) > then only it is erased, and the kept account is never scheduled', async () => {
+      const { kept, closed } = keptWithClosed({}, dueFields);
+
+      await service.purgeDueAccountDeletions(NOW);
+
+      expect(anonymized()).toEqual([closed._id.toHexString()]);
+      expect(findOneAndUpdate).not.toHaveBeenCalled();
+      expect(kept.deletion_scheduled_for).toBeNull();
+      expect(kept.deletion_requested_at).toBeNull();
+    });
+
+    // Review round 2 L-b.
+    it('given the closed account has its own pending deletion > then a cancel on the kept account leaves it, and a run that erases the kept account does not overwrite it', async () => {
+      const ownRequested = new Date('2026-11-10T00:00:00Z');
+      const ownScheduled = new Date('2026-12-10T00:00:00Z');
+      const { kept, closed } = keptWithClosed(
+        {},
+        {
+          deletion_requested_at: ownRequested,
+          deletion_scheduled_for: ownScheduled,
+        },
+      );
+
+      await service.cancelAccountDeletion(kept._id.toHexString());
+      expect(closed.deletion_requested_at).toEqual(ownRequested);
+      expect(closed.deletion_scheduled_for).toEqual(ownScheduled);
+
+      Object.assign(kept, dueFields);
+      await service.purgeDueAccountDeletions(NOW);
+
+      // Erasing the kept account erases it too, after it; its own dates are
+      // never rewritten into a follower stamp.
+      expect(anonymized()).toEqual([
+        kept._id.toHexString(),
+        closed._id.toHexString(),
+      ]);
+      expect(
+        updateOne.mock.calls.some(
+          ([filter, update]) =>
+            String(filter._id) === closed._id.toHexString() &&
+            update?.$set?.deletion_follows_user_id !== undefined,
+        ),
+      ).toBe(false);
+    });
+
+    // Review round 1 money L4: a malformed pointer fails closed.
+    it('given a due merged account holds a malformed pointer > then it is NOT erased, and logged as an error', async () => {
+      const errors = silence('error');
+      const closed = due({ merged_into_user_id: 'Somchai' });
+
+      const purged = await service.purgeDueAccountDeletions(NOW);
+
+      expect(purged).toBe(0);
+      expect(anonymized()).toEqual([]);
+      expect(findOneAndUpdate).not.toHaveBeenCalled();
+      expect(
+        errors.mock.calls.some(([message]) =>
+          String(message).includes(
+            `Merged account ${closed._id.toHexString()} is not erased: its merge link cannot be followed`,
+          ),
+        ),
+      ).toBe(true);
+      errors.mockRestore();
+    });
+
+    it('given the due read returns full Mongoose documents and a merged account holds a malformed pointer > then it is still refused (the document drops the pointer, the raw read does not)', async () => {
+      const errors = silence('error');
+      hydrateDue = true;
+      const closed = due({ merged_into_user_id: 'Somchai' });
+      const doc = HydratingUserModel.hydrate({ ...closed });
+      expect(
+        (doc as unknown as { merged_into_user_id?: unknown })
+          .merged_into_user_id,
+      ).toBeUndefined();
+
+      const purged = await service.purgeDueAccountDeletions(NOW);
+
+      expect(purged).toBe(0);
+      expect(anonymized()).toEqual([]);
+      errors.mockRestore();
+    });
+
+    // Review round 3 MR3-1: a kept account whose closed accounts cannot be
+    // read is not erased tonight (erasing it would leave them unreachable),
+    // is counted in the alert, and next night both are erased.
+    it('given the closed-account read fails > then the kept account is NOT erased tonight, the alert counts it, and next night both are erased', async () => {
+      const errors = silence('error');
+      const { kept, closed } = keptWithClosed(dueFields);
+      const table = find.getMockImplementation()!;
+      find.mockImplementation((filter: Record<string, unknown>) =>
+        (filter._id as { $in?: unknown[] } | undefined)?.$in?.some(
+          (id) => String(id) === closed._id.toHexString(),
+        )
+          ? { exec: jest.fn().mockRejectedValue(new Error('mongo down')) }
+          : table(filter),
+      );
+
+      const purged = await service.purgeDueAccountDeletions(NOW);
+
+      expect(purged).toBe(0);
+      expect(anonymized()).toEqual([]);
+      expect(kept.anonymized_at).toBeNull();
+      expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+      expect(opsAlerts.dispatch.mock.calls[0][0].vars.count).toBe('1');
+
+      find.mockImplementation(table);
+      updateOne.mockClear();
+      opsAlerts.dispatch.mockClear();
+      NOW_OF_RUN = NEXT_NIGHT;
+      const next = await service.purgeDueAccountDeletions(NEXT_NIGHT);
+
+      expect(next).toBe(2);
+      expect(anonymized()).toEqual([
+        kept._id.toHexString(),
+        closed._id.toHexString(),
+      ]);
+      errors.mockRestore();
+    });
+
+    it('given one of two closed accounts cannot be stamped > then the kept account waits with both, and next night all three are erased', async () => {
+      const errors = silence('error');
+      const kept = due();
+      const c1 = account({ merged_into_user_id: kept._id });
+      const c2 = account({ merged_into_user_id: kept._id });
+      kept.merged_account_ids = [c1._id, c2._id];
+      const write = updateOne.getMockImplementation()!;
+      updateOne.mockImplementation(
+        async (filter: Record<string, unknown>, update: never) => {
+          if (
+            String(filter._id) === c2._id.toHexString() &&
+            filter.deletion_requested_at === null
+          ) {
+            throw new Error('write conflict');
+          }
+          return write(filter, update);
+        },
+      );
+
+      expect(await service.purgeDueAccountDeletions(NOW)).toBe(0);
+      expect(kept.anonymized_at).toBeNull();
+
+      updateOne.mockImplementation(write);
+      updateOne.mockClear();
+      NOW_OF_RUN = NEXT_NIGHT;
+      const next = await service.purgeDueAccountDeletions(NEXT_NIGHT);
+
+      expect(next).toBe(3);
+      expect(anonymized()[0]).toBe(kept._id.toHexString());
+      expect(anonymized().slice(1).sort()).toEqual(
+        [c1, c2].map((row) => row._id.toHexString()).sort(),
+      );
+      errors.mockRestore();
+    });
+
+    // Review round 3 MR3-2: a failed read in the plan never ends the night
+    // silently.
+    it('given the raw read of the due accounts links fails > then nobody is erased tonight, and the alert counts every due account', async () => {
+      const errors = silence('error');
+      due();
+      due();
+      const table = find.getMockImplementation()!;
+      find.mockImplementation((filter: Record<string, unknown>) =>
+        filter._id
+          ? { exec: jest.fn().mockRejectedValue(new Error('mongo down')) }
+          : table(filter),
+      );
+
+      await expect(service.purgeDueAccountDeletions(NOW)).rejects.toThrow(
+        'mongo down',
+      );
+
+      expect(anonymized()).toEqual([]);
+      expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+      expect(opsAlerts.dispatch.mock.calls[0][0].vars.count).toBe('2');
+      errors.mockRestore();
+    });
+
+    it('given reading the kept account a follower follows fails > then only that follower waits; a never-merged due member is still erased', async () => {
+      const errors = silence('error');
+      const keptId = new Types.ObjectId();
+      const follower = due({
+        merged_into_user_id: keptId,
+        deletion_follows_user_id: keptId,
+      });
+      const member1 = due();
+      findById.mockImplementation(async (id: unknown) => {
+        if (String(id) === keptId.toHexString()) throw new Error('mongo down');
+        const row = byId(id);
+        return row ? { ...row } : null;
+      });
+
+      const purged = await service.purgeDueAccountDeletions(NOW);
+
+      expect(purged).toBe(1);
+      expect(anonymized()).toEqual([member1._id.toHexString()]);
+      expect(follower.anonymized_at).toBeNull();
+      expect(opsAlerts.dispatch.mock.calls[0][0].vars.count).toBe('1');
+      errors.mockRestore();
+    });
+
+    it('given the mid-run re-check of the kept account fails > then it and its closed accounts are retried next run, and counted', async () => {
+      const errors = silence('error');
+      const { kept } = keptWithClosed(dueFields);
+      findById.mockImplementation(async (id: unknown) => {
+        if (String(id) === kept._id.toHexString())
+          throw new Error('mongo down');
+        const row = byId(id);
+        return row ? { ...row } : null;
+      });
+
+      const purged = await service.purgeDueAccountDeletions(NOW);
+
+      expect(purged).toBe(0);
+      expect(anonymized()).toEqual([]);
+      expect(opsAlerts.dispatch.mock.calls[0][0].vars.count).toBe('1');
+      errors.mockRestore();
+    });
+
+    // Review round 2 MR2-1: the member cancel is one write, with no scan and
+    // nothing that can fail after it.
+    describe('cancelAccountDeletion', () => {
+      it('given any member > then one write, and no read of other accounts', async () => {
+        const { kept } = keptWithClosed(dueFields);
+
+        await expect(
+          service.cancelAccountDeletion(kept._id.toHexString()),
+        ).resolves.toEqual({ cancelled: true });
+
+        expect(findOneAndUpdate).toHaveBeenCalledTimes(1);
+        expect(find).not.toHaveBeenCalled();
+        expect(findById).not.toHaveBeenCalled();
+        expect(updateMany).not.toHaveBeenCalled();
+      });
+
+      it('given every other users read would fail > then the cancel still answers cancelled', async () => {
+        const kept = due();
+        find.mockImplementation(() => ({
+          exec: jest
+            .fn()
+            .mockRejectedValue(new Error('operation exceeded time limit')),
+        }));
+
+        await expect(
+          service.cancelAccountDeletion(kept._id.toHexString()),
+        ).resolves.toEqual({ cancelled: true });
+        expect(kept.deletion_scheduled_for).toBeNull();
+      });
     });
   });
 });

@@ -144,7 +144,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
 });
 
 describe("Add payout method · design B on the real page", () => {
@@ -287,7 +287,7 @@ describe("Add payout method · design B on the real page", () => {
   });
 
   it("open > given the mix is off > today's page with the typed bank box", () => {
-    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     renderAddPayout();
 
     expect(screen.queryByTestId("method-guide-screen")).toBeNull();

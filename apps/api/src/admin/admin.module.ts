@@ -18,6 +18,10 @@ import {
   QuestOutbox,
   QuestOutboxSchema,
 } from 'src/quest-task-engine/schemas/quest-outbox.schema';
+import {
+  QuestTaskProgress,
+  QuestTaskProgressSchema,
+} from 'src/quest-task-engine/schemas/quest-task-progress.schema';
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { JwtModule, JwtService } from '@nestjs/jwt';
@@ -48,6 +52,13 @@ import { TransactionsService } from './transactions/transactions.service';
 // Phase 2B: Wallets
 import { WalletsController } from './wallets/wallets.controller';
 import { WalletsService } from './wallets/wallets.service';
+import { RewardsController } from './rewards/rewards.controller';
+import { RewardsService } from './rewards/rewards.service';
+import { RewardGiveController } from './rewards/reward-give.controller';
+import { RewardListService } from './rewards/reward-list.service';
+import { ScheduledRewardPayoutService } from './rewards/scheduled-reward-payout.service';
+import { ScheduledRewardPayoutCron } from './rewards/scheduled-reward-payout.cron';
+import { ScheduledRewardCancelService } from './rewards/scheduled-reward-cancel.service';
 
 // Phase 3A: Missing Orders
 import { MissingOrdersController } from './missing-orders/missing-orders.controller';
@@ -55,6 +66,8 @@ import { MissingOrdersService } from './missing-orders/missing-orders.service';
 import { MissingOrderPartnerTracer } from './missing-orders/missing-order-partner-tracer.service';
 import { MissingOrderPartnerRecordSync } from './missing-orders/missing-order-partner-record.sync';
 import { MissingOrderPartnerRecordCron } from './missing-orders/missing-order-partner-record.cron';
+import { PayoutDetailsExpiryService } from './payout-details-expiry/payout-details-expiry.service';
+import { PayoutDetailsExpiryCron } from './payout-details-expiry/payout-details-expiry.cron';
 
 // Phase 3B: Referrals
 import { ReferralsController } from './referrals/referrals.controller';
@@ -72,6 +85,7 @@ import { CreditScoresController } from './credit-scores/credit-scores.controller
 // Phase 4B: Membership
 import { MembershipController } from './membership/membership.controller';
 import { MembershipService } from './membership/membership.service';
+import { MembershipSummaryService } from './membership/membership-summary.service';
 import { TrackingLinksController } from './tracking-links/tracking-links.controller';
 import { TrackingLinksService } from './tracking-links/tracking-links.service';
 import { FeatureStatusController } from './feature-status/feature-status.controller';
@@ -96,10 +110,16 @@ import { AdminRoleModule } from './roles/admin-role.module';
 import { AdminNotificationModule } from './notifications/admin-notification.module';
 import { BrandGroupingModule } from './brand-grouping/brand-grouping.module';
 import { PartnerListsModule } from './partner-lists/partner-lists.module';
+import { TrackingTestOrdersModule } from './tracking-test-orders/tracking-test-orders.module';
 import { CountriesModule } from 'src/countries/countries.module';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
 import { BrandPagesService } from './brand-pages/brand-pages.service';
+import { ProgramTakeoverService } from './brand-pages/program-takeover';
+import { FindCampaignController } from './find-campaign/find-campaign.controller';
+import { FindCampaignService } from './find-campaign/find-campaign.service';
+import { CategoryOrderController } from './category-order/category-order.controller';
+import { CategoryOrderService } from './category-order/category-order.service';
 import {
   ShopLink,
   ShopLinkSchema,
@@ -116,7 +136,16 @@ import { AdminMoneyOperationsController } from './money-operations/admin-money-o
 import { RejectionReasonsAdminController } from './rejection-reasons/rejection-reasons-admin.controller';
 import { UniversalSearchController } from './universal-search/universal-search.controller';
 import { UniversalSearchService } from './universal-search/universal-search.service';
+import { MemberActivityController } from './member-activity/member-activity.controller';
+import { MemberActivityService } from './member-activity/member-activity.service';
+import { MemberLookupController } from './member-lookup/member-lookup.controller';
+import { MemberLookupService } from './member-lookup/member-lookup.service';
+import { AdminGoGoPassController } from './gogopass/admin-gogopass.controller';
+import { AdminGoGoPassService } from './gogopass/admin-gogopass.service';
+import { MemberMergeController } from './member-merge/member-merge.controller';
+import { MemberMergePreviewService } from './member-merge/member-merge-preview.service';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
+import { ShopOrdersWatchAdminController } from './shop-orders-watch/shop-orders-watch-admin.controller';
 import { AdminMoneyOperationsService } from './money-operations/admin-money-operations.service';
 import {
   AdminMoneyOperation,
@@ -156,6 +185,10 @@ import {
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
+import {
+  BrandTermsVersion,
+  BrandTermsVersionSchema,
+} from 'src/withdraw/schemas/brand-terms-version.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import {
@@ -224,6 +257,10 @@ import {
   WalletAdjustmentSchema,
 } from './wallets/schemas/wallet-adjustment.schema';
 import {
+  ScheduledReward,
+  ScheduledRewardSchema,
+} from './rewards/schemas/scheduled-reward.schema';
+import {
   MissionOrder,
   MissionOrderSchema,
 } from 'src/offer/schemas/missing-order.schema';
@@ -273,6 +310,7 @@ import {
 } from './search/schemas/blacklist.schema';
 
 import { InvolveModule } from 'src/involve/involve.module';
+import { OptimiseModule } from 'src/optimise/optimise.module';
 import { AffiliateModule } from 'src/affiliate/affiliate.module';
 import { UserModule } from 'src/user/user.module';
 import { RatingModule } from 'src/rating/rating.module';
@@ -286,6 +324,12 @@ import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
 import { NotificationModule } from 'src/notification/notification.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module';
+import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-billing-ledger-data.module';
+import { MemberSignInModule } from 'src/member-sign-in/member-sign-in.module';
+import {
+  GoGoPassBillingEvent,
+  GoGoPassBillingEventSchema,
+} from 'src/customer-billing/schemas/gogopass-billing-ledger.schema';
 
 @Module({
   imports: [
@@ -305,6 +349,10 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     // InvolveService. AffiliateModule adds the seam CommissionManagementService
     // dispatches offer-refresh through.
     InvolveModule,
+    // #3890: FindCampaignService calls OptimiseService.findOfferByOfferId for
+    // the Optimise cashback rule. AffiliateModule imports OptimiseModule but
+    // does not re-export OptimiseService.
+    OptimiseModule,
     AffiliateModule,
     // WithdrawService is a provider of THIS module (see providers below) and now
     // injects NotificationService, so AdminModule needs its exporting module too
@@ -329,6 +377,7 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
       { name: User.name, schema: UserSchema },
       { name: Withdraw.name, schema: WithdrawSchema },
       { name: FeeRate.name, schema: FeeRateSchema },
+      { name: BrandTermsVersion.name, schema: BrandTermsVersionSchema },
       { name: Offer.name, schema: OfferSchema },
       { name: Brand.name, schema: BrandSchema },
       { name: ShopLink.name, schema: ShopLinkSchema },
@@ -361,6 +410,8 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
       { name: SocialReward.name, schema: SocialRewardSchema },
       // Phase 2B
       { name: WalletAdjustment.name, schema: WalletAdjustmentSchema },
+      // #3504 S2: later reward payouts (indexes built by createIndexes() at first use).
+      { name: ScheduledReward.name, schema: ScheduledRewardSchema },
       // Phase 3A
       { name: MissionOrder.name, schema: MissionOrderSchema },
       // Claim tracing reads the customer's GoGoTrack and manual-shop taps.
@@ -384,15 +435,23 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
         schema: ReferralAttributionRepairSchema,
       },
       { name: ReferralLinkOpen.name, schema: ReferralLinkOpenSchema },
-      // Written, not read: an approved missing-inviter claim queues the
-      // inviter's quest join points here (#2819).
+      // An approved missing-inviter claim (#2819) and an inviter repair
+      // (#2608 D17) queue the inviter's quest join points here; the repair's
+      // undo also reads it for an account event still waiting.
       { name: QuestOutbox.name, schema: QuestOutboxSchema },
+      // Read, not written: an inviter repair's undo asks whether the repaired
+      // inviter was ever paid quest points for the friend (#2608 D17).
+      { name: QuestTaskProgress.name, schema: QuestTaskProgressSchema },
       // Phase 4A
       { name: CreditScoreConfig.name, schema: CreditScoreConfigSchema },
       { name: CreditScoreAudit.name, schema: CreditScoreAuditSchema },
       // Phase 4B
       { name: MembershipTier.name, schema: MembershipTierSchema },
       { name: Membership.name, schema: MembershipSchema },
+      // #4361 (BE-02, page 26): read only, by the membership summary's paid
+      // count. GoGoPassBillingLedgerDataModule keeps its own registration to
+      // itself; the indexes stay migration-owned (autoIndex: false).
+      { name: GoGoPassBillingEvent.name, schema: GoGoPassBillingEventSchema },
       // Phase 5
       { name: SubscriptionPlan.name, schema: SubscriptionPlanSchema },
       { name: Subscription.name, schema: SubscriptionSchema },
@@ -430,12 +489,23 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     // #3112 accept this list: the short-list guard's state and the super
     // admin accept of a refused partner list, /admin/partner-lists/*.
     PartnerListsModule,
+    // #3133 B4: the admin test-order log, /admin/tracking-test-orders/*.
+    TrackingTestOrdersModule,
+    // #4069: the member page's GoGoPass billing read (MemberActivityService).
+    GoGoPassBillingLedgerDataModule,
+    // #3478: the member page's sign-ins read (MemberActivityService).
+    MemberSignInModule,
   ],
   controllers: [
     AdminController,
     DashboardController,
     TransactionsController,
     WalletsController,
+    // #3483: the server-side Rewards and compensation history (read only).
+    RewardsController,
+    // #3504 S1: give a list of rewards (Super Admin with money approval, head
+    // office only), behind REWARD_BATCH_ENABLED.
+    RewardGiveController,
     MissingOrdersController,
     ReferralsController,
     ReferralAttributionRepairController,
@@ -455,19 +525,43 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     // #3132: one admin search box across members, partner records, claims,
     // taps and payouts (read-only, country-scoped, access-logged).
     UniversalSearchController,
+    // #3477: one member's activity timeline (read-only, country-scoped,
+    // access-logged).
+    MemberActivityController,
+    // #4363: the member lookup the v2 pages share (exact email, phone or
+    // member ID; read-only, country-scoped, rate limited, access-logged).
+    MemberLookupController,
+    // #4209 (BE-10): the GoGoPass pilot members, their fee waivers and Quest
+    // bonus points for page 28 (read-only, country-scoped, access-logged).
+    AdminGoGoPassController,
+    // #4336 (BE-09) slice A: the merge compare sheet (Super Admin, read-only,
+    // country-scoped, access-logged) and the write's guarded stub, behind
+    // MEMBER_MERGE_ENABLED, which moves nothing until slice B.
+    MemberMergeController,
     // #3130 slice C: read-only untagged-order counts; the service comes from
     // OpsAlertModule, which also runs the alert.
     UntaggedOrdersAdminController,
+    // #3133 F2: the saved shop orders watch runs, head office only. The
+    // service comes from OpsAlertModule, which also runs the watch.
+    ShopOrdersWatchAdminController,
     InvolveQuotaAdminController,
     AffiliateCatalogAdminController,
     TrackingLivenessController,
     BrandPagesController,
+    FindCampaignController,
+    // #4216: category display order (own controller so it does not collide
+    // with #3982 edits on AdminController).
+    CategoryOrderController,
     ShopLinksController,
     AdminSessionController,
   ],
   providers: [
     AdminService,
     BrandPagesService,
+    // #4537: writes the system's line when a takeover happens.
+    ProgramTakeoverService,
+    FindCampaignService,
+    CategoryOrderService,
     ShopLinksService,
     ShopLinksXtraImportService,
     AffiliateCatalogAdminService,
@@ -480,13 +574,23 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     DashboardService,
     TransactionsService,
     WalletsService,
+    RewardsService,
+    RewardListService,
+    // #3504 S2: pays later reward payouts on the stack that owns crons.
+    ScheduledRewardPayoutService,
+    ScheduledRewardPayoutCron,
+    // #3504 S2b: cancels a later payout before it pays (no switch).
+    ScheduledRewardCancelService,
     MissingOrdersService,
     MissingOrderPartnerTracer,
     MissingOrderPartnerRecordSync,
     MissingOrderPartnerRecordCron,
+    PayoutDetailsExpiryService,
+    PayoutDetailsExpiryCron,
     ReferralsService,
     ReferralAttributionRepairService,
     MembershipService,
+    MembershipSummaryService,
     TrackingLinksService,
     FeatureStatusService,
     SubscriptionsService,
@@ -497,6 +601,10 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     StuckReservationAdminService,
     AdminMoneyOperationsService,
     UniversalSearchService,
+    MemberActivityService,
+    MemberLookupService,
+    AdminGoGoPassService,
+    MemberMergePreviewService,
     StuckReservationAutoClearCron,
     JwtService,
     JobService,

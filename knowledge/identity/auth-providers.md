@@ -49,9 +49,20 @@ another account" 409 for email-password (#2804).
 - Erased accounts still count, unlike erasure's live-owner check: sign-in looks
   these fields up without an `anonymized_at` filter.
 - LINE and Telegram ids are not Firebase uids and only check their own field.
-- Registration (`signInFirebase` create) does not run this check yet: it checks
-  only `id_firebase` and the token provider's own field. Pairs linked before
-  #2804 may also still exist until cleaned.
+- Registration (`signInFirebase` create) refuses a uid that any account
+  already holds in one of these fields (`UserService.firebaseLoginHeldByAnyAccount`,
+  #4430), with the same `EMAIL_LINK_REQUIRED` answer as an address on no
+  account. Otherwise the new account would hold it as `id_firebase`, which
+  sign-in looks up first, and capture that member's linked Google, Facebook
+  or password sign-in. `firebase_phone_uids` is not searched: it is history,
+  and a phone login moves with its number (#2803). Pairs linked before #2804
+  may also still exist until cleaned.
+- Once `RETIRED_PASSWORD_UIDS_INDEX_READY` is exactly `true`, registration and
+  the link check also refuse a uid that another account keeps only in
+  `retired_password_uids`. The linking account's own list does not block a
+  re-link. That lookup is a separate query hinted to
+  `user_retired_password_uids_v1`. Until the flag is exactly `true`, neither
+  check asks the list. A failed hinted lookup refuses the link or registration.
 
 ## Unproven emails and old Firebase logins (SEC-4, SEC-7)
 
@@ -73,6 +84,20 @@ the guard and `signInFirebase` refuse a Firebase login whose `auth_time` is
 older than that stamp (`SESSION_REVOKED` on the exchange). Whole-second
 comparison, as Firebase's own `checkRevoked`.
 
+A phone sign-in proves only its own number (#2816). Once an account's
+`verified_phone_e164` is a different number, a phone sign-in with another
+number signs in the account that holds that number as its verified phone, or
+gets `PHONE_LINK_REQUIRED` when none does, and the guard refuses it as a
+bearer. The member's sign-up phone login still holds the old number at Google,
+so a recycled number would otherwise sign in as it. An account with no
+verified phone keeps the old path. A sign-in that reaches an account through
+its number, not its own uid, needs `auth_time` within five minutes
+(`PHONE_SIGN_IN_STALE` otherwise: the app signs Firebase out and asks for a
+new code), and only phone sign-ins are matched by number. A phone sign-up
+stores its own `auth_time` as `sessions_revoked_at`, so SEC-7 refuses older
+sessions of a recycled login, and its own login reaches it only through phone
+sign-ins.
+
 ## Changing a verified email (#3664)
 
 Three steps, all with the GoGoCash session in `Authorization`:
@@ -93,9 +118,13 @@ Three steps, all with the GoGoCash session in `Authorization`:
 
 `POST /auth/link/email-password` stays add-only: it still refuses to replace a
 verified email. A member with no verified email gets `NO_CURRENT_EMAIL` and adds
-one instead. Known gaps: the old password login stays at Firebase (not tracked
-for erasure), and for a password sign-up the old address still signs in through
-`id_firebase`, the same open founder decision as the old phone number in #3665.
+one instead. Since #4400 the API no longer signs in the old address's password
+login: it is queued for removal at Firebase, or retired when it is the password
+sign-up's main login (`retired_password_uids`). Since #3664, tokens from log-in,
+register and refresh carry `passwordLoginId` (`''` = none), recomputed from the
+account; the app offers Change password when this device's Firebase password user
+is that login or `firebaseId`. The API never reads the claim. The old phone
+number is refused since #2816 (above).
 
 ## Providers offered
 
@@ -435,6 +464,24 @@ contains `facebook` and both `EXPO_PUBLIC_FACEBOOK_APP_ID` and
 mobile SDK identifiers; the Facebook App Secret must remain only in the
 provider consoles. The SDK/config plugin starts runtime `0.6.0`, so it requires
 a new native build and cannot be delivered to `0.5.x` binaries by OTA.
+
+**Production Facebook rollout (owner, 2026-10-24).** Production builds turn
+native Facebook on from app version **1.0.12**. Order matters, because a 1.0.11
+binary links the Meta SDK but lacks the plist/manifest keys:
+1. Ship pending JS to 1.0.11 by OTA first (done 2026-10-24, update group
+   `fa3f7087-…`): after 1.0.12 lands on main, OTAs target 1.0.12 only.
+2. The 1.0.12 PR puts `facebook` on the production allowlist in `eas.json`,
+   pins the App ID and client-token SHA-256 in
+   `scripts/mobile-production-public-identities.mjs`, and makes both required in
+   the OTA preflight (`EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS` must be `line,facebook`).
+3. After merge, set the EAS **production** env: `EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS`
+   `line,facebook`, `EXPO_PUBLIC_FACEBOOK_APP_ID`, `EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN`.
+   Setting a Meta value BEFORE its digest is pinned blocks every production OTA
+   (it did, 2026-10-24).
+4. Meta console: iOS bundle `co.gogocash.app`; Android package `co.gogocash.app`
+   with the Play app-signing key hash; app Live with Facebook Login on.
+5. Update the store declarations (`apps/app/store/{play,ios}`), then build and
+   submit 1.0.12 for iOS and Android.
 
 Android LINE Login uses `@xmartlabs/react-native-line` (LINE Android SDK
 5.12.0). The access token is exchanged by the existing `POST /auth/line-login`

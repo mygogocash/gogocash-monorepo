@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { CONVERSION_ORDER_NUMBER_KEYS_INDEX } from 'src/withdraw/schemas/conversion.schema';
 import { TRACKING_TAP_MEMBER_OFFER_TIME_INDEX } from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import {
@@ -35,6 +36,10 @@ function matchesValue(value: unknown, cond: unknown): boolean {
     cond instanceof Types.ObjectId ||
     Array.isArray(cond)
   ) {
+    // Mongo: an equality on an array field matches any element (#3132).
+    if (Array.isArray(value) && !Array.isArray(cond)) {
+      return value.some((item) => same(item, cond));
+    }
     return same(value, cond);
   }
   const ops = cond as Record<string, unknown>;
@@ -241,6 +246,66 @@ function fixtures() {
         market: 'VN',
       },
     ] as Doc[],
+    walletAdjustments: [
+      {
+        // The member's compensation, with the fields that must never leave.
+        _id: new Types.ObjectId(),
+        user_id: thMember,
+        type: 'credit',
+        amount: 50,
+        currency: 'THB',
+        reason: 'secret reason text',
+        reward_kind: 'compensation',
+        reference: 'ref-secret',
+        compensation_order: {
+          partner: 'involve',
+          shop_offer_id: 520,
+          shop_merchant_id: 42,
+          shop_name: 'Lazada TH',
+          order_number: 'LZD-999',
+          order_number_key: 'LZD-999',
+        },
+        admin_id: 'admin-secret-id',
+        admin_name: 'Admin Secret',
+        idempotency_key: 'idem-secret',
+        idempotency_effect_hash: 'hash-secret',
+        createdAt: new Date('2026-10-20T00:00:00.000Z'),
+      },
+      {
+        _id: new Types.ObjectId(),
+        user_id: thMember,
+        type: 'credit',
+        amount: 5,
+        currency: 'THB',
+        reward_kind: 'giveaway',
+        createdAt: new Date('2026-10-21T00:00:00.000Z'),
+      },
+      {
+        _id: new Types.ObjectId(),
+        user_id: thMember,
+        type: 'debit',
+        amount: 7,
+        currency: 'THB',
+        createdAt: new Date('2026-10-22T00:00:00.000Z'),
+      },
+      {
+        _id: new Types.ObjectId(),
+        user_id: vnMember,
+        type: 'credit',
+        amount: 3,
+        currency: 'USD',
+        reward_kind: 'compensation',
+        compensation_order: {
+          partner: 'involve',
+          shop_offer_id: 9,
+          shop_merchant_id: 7,
+          shop_name: 'Shopee VN',
+          order_number: 'VN-888',
+          order_number_key: 'VN-888',
+        },
+        createdAt: new Date('2026-10-23T00:00:00.000Z'),
+      },
+    ] as Doc[],
   };
 }
 
@@ -249,16 +314,25 @@ function setup(
     tapIndexMissing?: boolean;
     claimsFail?: boolean;
     extraConversions?: Doc[];
+    compensationsFail?: boolean;
+    extraWalletAdjustments?: Doc[];
+    orderKeyIndexMissing?: boolean;
   } = {},
 ) {
   const data = fixtures();
   data.conversions.push(...(opts.extraConversions ?? []));
+  data.walletAdjustments.push(...(opts.extraWalletAdjustments ?? []));
   const models = {
     user: fakeModel(data.users),
-    conversion: fakeModel(data.conversions),
+    conversion: fakeModel(data.conversions, {
+      failOnHint: opts.orderKeyIndexMissing,
+    }),
     claim: fakeModel(data.claims, { failAlways: opts.claimsFail }),
     tap: fakeModel(data.taps, { failOnHint: opts.tapIndexMissing }),
     withdraw: fakeModel(data.withdraws),
+    walletAdjustment: fakeModel(data.walletAdjustments, {
+      failAlways: opts.compensationsFail,
+    }),
   };
   const service = new UniversalSearchService(
     models.user as never,
@@ -266,6 +340,7 @@ function setup(
     models.claim as never,
     models.tap as never,
     models.withdraw as never,
+    models.walletAdjustment as never,
   );
   const allCalls = () => [
     ...models.user.calls,
@@ -273,6 +348,7 @@ function setup(
     ...models.claim.calls,
     ...models.tap.calls,
     ...models.withdraw.calls,
+    ...models.walletAdjustment.calls,
   ];
   return { data, models, service, allCalls };
 }
@@ -315,10 +391,15 @@ describe('classifyUniversalQuery (#3132)', () => {
     expect([...classifyUniversalQuery('shopper')]).toEqual([]);
     expect([...classifyUniversalQuery('.*')]).toEqual([]);
     expect([...classifyUniversalQuery('{"$gt":""}')]).toEqual([]);
-    // 16 digits: past a safe partner record id and a phone number.
-    expect([...classifyUniversalQuery('1234567890123456')]).toEqual([
-      'order_number',
-    ]);
+    // #3110: a 52-bit Optimise or AccessTrade id is a safe integer, so it is a
+    // partner record id even though it has 16 digits.
+    expect([...classifyUniversalQuery('8987341635016171')]).toContain(
+      'partner_record',
+    );
+    // Past Number.MAX_SAFE_INTEGER the value rounds, so it is not one.
+    expect([...classifyUniversalQuery('9999999999999999')]).not.toContain(
+      'partner_record',
+    );
   });
 });
 
@@ -396,6 +477,82 @@ describe('UniversalSearchService (#3132)', () => {
         amount_net: 80,
         currency: 'THB',
       });
+    });
+  });
+
+  describe('ended payout on the partner record (#3473)', () => {
+    it('projects the rejection code and carries it on the payout, so ops search can say Expired', async () => {
+      const { service, models, data } = setup();
+      data.withdraws[0].status = 'rejected';
+      data.withdraws[0].rejection_code = 'payout_details_expired';
+
+      const result = await service.search('763322654', {}, HQ_ACCESS);
+
+      // The fake model records each projection without applying it, so the
+      // projection itself is asserted, not only the mapped row.
+      expect(models.withdraw.calls.map((call) => call.select)).toContainEqual(
+        expect.objectContaining({ rejection_code: 1 }),
+      );
+      expect(result.chains[0].payouts[0]).toMatchObject({
+        status: 'rejected',
+        rejection_code: 'payout_details_expired',
+      });
+    });
+  });
+
+  describe('partner record ids past 15 digits (#3110)', () => {
+    it('finds a 52-bit Optimise or AccessTrade id as a partner record', async () => {
+      const { service, models } = setup({
+        extraConversions: [
+          {
+            conversion_id: 8987341635016171,
+            offer_name: 'Optimise TH',
+            conversion_status: 'pending',
+            user_id: thMember,
+            market: 'TH',
+          },
+        ],
+      });
+
+      const result = await service.search('8987341635016171', {}, HQ_ACCESS);
+
+      expect(result.searched_as).toContain('partner_record');
+      expect(models.conversion.calls.map((call) => call.filter)).toContainEqual(
+        { conversion_id: { $in: ['8987341635016171', 8987341635016171] } },
+      );
+      expect(result.chains).toHaveLength(1);
+      expect(result.chains[0].conversions[0]).toMatchObject({
+        conversion_id: '8987341635016171',
+        market: 'TH',
+      });
+    });
+
+    it('expands a claim that links a 52-bit partner record id', async () => {
+      // No member of its own (an untagged order), so only the claim links it.
+      const { service, data } = setup({
+        extraConversions: [
+          {
+            conversion_id: 8987341635016171,
+            offer_name: 'Optimise TH',
+            conversion_status: 'pending',
+            market: 'TH',
+          },
+        ],
+      });
+      data.claims[0].partner_record_conversion_ids = [
+        '763322654',
+        '555000111',
+        '8987341635016171',
+      ];
+
+      // The claim is found by its order number, then its partner records are
+      // read by id (conversionsByIds).
+      const result = await service.search('LZD-555', {}, HQ_ACCESS);
+
+      const ids = result.chains.flatMap((chain) =>
+        chain.conversions.map((row) => row.conversion_id),
+      );
+      expect(ids).toContain('8987341635016171');
     });
   });
 
@@ -488,9 +645,15 @@ describe('UniversalSearchService (#3132)', () => {
           { orderId: { $regex: '^\\s*LZD-555\\s*$', $options: 'i' } },
         ],
       });
-      // Never looked up across every partner record (no index serves it).
+      // Never looked up across every partner record without an index: the one
+      // order-number read on partner records is the key read, pinned to its
+      // index (#3132).
       for (const call of models.conversion.calls) {
         expect(call.filter).not.toHaveProperty('adv_sub2');
+        if (JSON.stringify(call.filter).includes('order_number_keys')) {
+          expect(call.hint).toBe(CONVERSION_ORDER_NUMBER_KEYS_INDEX);
+          continue;
+        }
         expect(JSON.stringify(call.filter)).toMatch(/user_id|conversion_id/);
       }
       const chain = result.chains[0];
@@ -548,6 +711,87 @@ describe('UniversalSearchService (#3132)', () => {
     });
   });
 
+  describe('order number on partner records (#3132)', () => {
+    const keyed = {
+      conversion_id: 777000111,
+      offer_name: 'Lazada TH',
+      merchant_id: 42,
+      adv_sub2: 'LZD-321',
+      order_number_keys: ['LZD-321'],
+      conversion_status: 'pending',
+      user_id: thMember,
+      market: 'TH',
+    };
+    const keyRead = (calls: FindCall[]) =>
+      calls.find((call) =>
+        JSON.stringify(call.filter).includes('order_number_keys'),
+      );
+
+    it('finds an order nobody claimed by its order key, through the key index', async () => {
+      const { service, models } = setup({ extraConversions: [keyed] });
+
+      const result = await service.search('lzd-321', {}, HQ_ACCESS);
+
+      expect(keyRead(models.conversion.calls)).toMatchObject({
+        filter: { order_number_keys: 'LZD-321' },
+        hint: CONVERSION_ORDER_NUMBER_KEYS_INDEX,
+        maxTimeMS: 3_000,
+      });
+      expect(keyRead(models.conversion.calls)?.limit).toBeLessThanOrEqual(
+        UNIVERSAL_SEARCH_MAX_LIMIT,
+      );
+      const chain = result.chains.find((c) =>
+        c.conversions.some((row) => row.conversion_id === '777000111'),
+      );
+      expect(chain?.matched_by).toContain('order_key');
+      expect(chain?.member?._id).toBe(thMember.toHexString());
+      expect(result.order_key_unavailable).toBeUndefined();
+    });
+
+    it('says the order key is unavailable while its index is missing, scans nothing, and still traces the claim', async () => {
+      const { service } = setup({
+        extraConversions: [keyed],
+        orderKeyIndexMissing: true,
+      });
+
+      const result = await service.search('LZD-555', {}, HQ_ACCESS);
+
+      expect(result.order_key_unavailable).toBe(true);
+      expect(result.chains[0].claims).toHaveLength(1);
+      expect(
+        result.chains[0].conversions.map((c) => c.conversion_id),
+      ).toContain('763322654');
+    });
+
+    it('PIN: reads no key for a query that is not an order number', async () => {
+      const { service, models } = setup({ extraConversions: [keyed] });
+
+      await service.search(thMember.toHexString(), {}, HQ_ACCESS);
+      await service.search('2026-10-28', {}, HQ_ACCESS);
+
+      expect(keyRead(models.conversion.calls)).toBeUndefined();
+    });
+
+    it("PIN: never shows another market's keyed order to a country admin", async () => {
+      const { service } = setup({
+        extraConversions: [
+          {
+            ...keyed,
+            conversion_id: 777000222,
+            order_number_keys: ['VN-321'],
+            adv_sub2: 'VN-321',
+            user_id: vnMember,
+            market: 'VN',
+          },
+        ],
+      });
+
+      const result = await service.search('VN-321', {}, TH_ONLY);
+
+      expect(result.chains).toEqual([]);
+    });
+  });
+
   describe('caps', () => {
     it('says the list was cut when a linked read comes back full', async () => {
       const extra = Array.from({ length: 25 }, (_, i) => ({
@@ -579,6 +823,49 @@ describe('UniversalSearchService (#3132)', () => {
       );
 
       expect(result.truncated).toBe(false);
+    });
+
+    // #4292 review LOW: the expand cap drops seed members past EXPAND_LIMIT
+    // from lookedUp; those rows must mark truncated and never appear unlinked.
+    it('says the list was cut when a seed member sits past the expand cap', async () => {
+      // Must carry a digit: looksLikeMerchantOrderId rejects letter-only tokens.
+      const orderKey = 'CUT-LIST-99';
+      const orderKeyUsers = Array.from(
+        { length: 15 },
+        () => new Types.ObjectId(),
+      );
+      const claimUsers = Array.from({ length: 15 }, () => new Types.ObjectId());
+      const extraConversions = orderKeyUsers.map((userId, i) => ({
+        conversion_id: 810000000 + i,
+        offer_name: 'Lazada TH',
+        conversion_status: 'pending',
+        user_id: userId,
+        market: 'TH',
+        order_number_keys: [orderKey],
+      }));
+      const { service, data } = setup({ extraConversions });
+      for (const userId of claimUsers) {
+        data.claims.push({
+          _id: new Types.ObjectId(),
+          order_id: orderKey,
+          status: 'pending',
+          user_id: userId,
+        });
+      }
+
+      const result = await service.search(orderKey, { limit: 20 }, HQ_ACCESS);
+
+      expect(result.truncated).toBe(true);
+      const shownMemberIds = new Set(
+        result.chains
+          .map((chain) => chain.member?._id)
+          .filter((id): id is string => Boolean(id)),
+      );
+      // uniqueIds keeps the 15 order-key members first, then 5 claim members.
+      const pastCapClaimIds = claimUsers.slice(5).map((id) => id.toHexString());
+      for (const id of pastCapClaimIds) {
+        expect(shownMemberIds.has(id)).toBe(false);
+      }
     });
   });
 
@@ -679,6 +966,267 @@ describe('UniversalSearchService (#3132)', () => {
       expect(result.chains[0].claims).toHaveLength(1);
       expect(result.chains[0].taps).toHaveLength(1);
       expect(result.chains[0].payouts).toHaveLength(1);
+    });
+  });
+
+  describe('compensations (#3132)', () => {
+    it('shows the compensations of the member, and no other row of the grant', async () => {
+      const { service, models, data } = setup();
+      const compTh = data.walletAdjustments[0];
+
+      const result = await service.search(
+        thMember.toHexString(),
+        { includeCompensations: true },
+        HQ_ACCESS,
+      );
+
+      expect(result.chains[0].compensations).toEqual([
+        {
+          _id: String(compTh._id),
+          amount: 50,
+          currency: 'THB',
+          created_at: '2026-10-20T00:00:00.000Z',
+          order_partner: 'involve',
+          shop_offer_id: 520,
+          shop_name: 'Lazada TH',
+          order_number: 'LZD-999',
+        },
+      ]);
+      expect(models.walletAdjustment.calls).toHaveLength(1);
+      const read = models.walletAdjustment.calls[0];
+      expect(Object.keys(read.filter).sort()).toEqual([
+        'reward_kind',
+        'type',
+        'user_id',
+      ]);
+      expect(read.filter.type).toBe('credit');
+      expect(read.filter.reward_kind).toBe('compensation');
+      expect(
+        (read.filter.user_id as { $in: Types.ObjectId[] }).$in.map(String),
+      ).toEqual([thMember.toHexString()]);
+      expect(Object.keys(read.select as object).sort()).toEqual([
+        '_id',
+        'amount',
+        'compensation_order.order_number',
+        'compensation_order.partner',
+        'compensation_order.shop_name',
+        'compensation_order.shop_offer_id',
+        'createdAt',
+        'currency',
+        'user_id',
+      ]);
+      const body = JSON.stringify(result);
+      for (const secret of [
+        'secret reason text',
+        'ref-secret',
+        'Admin Secret',
+        'admin-secret-id',
+        'idem-secret',
+        'hash-secret',
+        'order_number_key',
+        'shop_merchant_id',
+      ]) {
+        expect(body).not.toContain(secret);
+      }
+    });
+
+    it('shows an older compensation with no order link, and no order', async () => {
+      const oldId = new Types.ObjectId();
+      const { service } = setup({
+        extraWalletAdjustments: [
+          {
+            _id: oldId,
+            user_id: thMember,
+            type: 'credit',
+            amount: 12,
+            currency: 'THB',
+            reward_kind: 'compensation',
+            createdAt: new Date('2026-09-01T00:00:00.000Z'),
+            reason: 'granted before the order link',
+          },
+        ],
+      });
+
+      const result = await service.search(
+        thMember.toHexString(),
+        { includeCompensations: true },
+        HQ_ACCESS,
+      );
+
+      const row = result.chains[0].compensations.find(
+        (c) => c._id === String(oldId),
+      );
+      expect(row).toEqual({
+        _id: String(oldId),
+        amount: 12,
+        currency: 'THB',
+        created_at: '2026-09-01T00:00:00.000Z',
+      });
+    });
+
+    it('reaches a compensation through a claimed order number, and never seeds a chain with it', async () => {
+      const { service, models, data } = setup();
+      const compTh = data.walletAdjustments[0];
+
+      const result = await service.search(
+        'LZD-555',
+        { includeCompensations: true },
+        HQ_ACCESS,
+      );
+
+      const chain = result.chains.find(
+        (c) => c.member?._id === thMember.toHexString(),
+      );
+      expect(chain?.compensations.map((c) => c._id)).toEqual([
+        String(compTh._id),
+      ]);
+      expect(chain?.matched_by).toEqual(['order_number']);
+      expect(
+        JSON.stringify(
+          models.walletAdjustment.calls.map((call) => call.filter),
+        ),
+      ).not.toContain('LZD');
+    });
+
+    it.each<[string, { includeCompensations?: boolean }]>([
+      ['no option given', {}],
+      ['the option switched off', { includeCompensations: false }],
+    ])(
+      'reads no compensation and reports them hidden, with %s',
+      async (_label, options) => {
+        const { service, models } = setup();
+
+        const result = await service.search(
+          thMember.toHexString(),
+          options,
+          HQ_ACCESS,
+        );
+
+        expect(models.walletAdjustment.calls).toHaveLength(0);
+        for (const chain of result.chains) {
+          expect(chain.compensations).toEqual([]);
+        }
+        expect(result.compensations_hidden).toBe(true);
+        expect(result.compensations_unavailable).toBeUndefined();
+      },
+    );
+
+    it('sets no compensation flag when there is no in-scope member to expand', async () => {
+      const { service } = setup();
+
+      const outOfScope = await service.search(
+        vnMember.toHexString(),
+        {},
+        TH_ONLY,
+      );
+      const freeText = await service.search('shopper', {}, HQ_ACCESS);
+
+      expect(outOfScope.compensations_hidden).toBeUndefined();
+      expect(freeText.compensations_hidden).toBeUndefined();
+    });
+
+    it('says compensations are unknown, not none, when the read fails, and still answers', async () => {
+      const { service } = setup({ compensationsFail: true });
+
+      const result = await service.search(
+        '763322654',
+        { includeCompensations: true },
+        HQ_ACCESS,
+      );
+
+      expect(result.compensations_unavailable).toBe(true);
+      expect(result.chains[0].conversions[0].conversion_id).toBe('763322654');
+      expect(result.chains[0].compensations).toEqual([]);
+      expect(result.compensations_hidden).toBeUndefined();
+    });
+
+    it('bounds the compensation read with a row limit and a time limit', async () => {
+      const { service, models } = setup();
+
+      await service.search(
+        thMember.toHexString(),
+        { includeCompensations: true },
+        HQ_ACCESS,
+      );
+
+      expect(models.walletAdjustment.calls).toHaveLength(1);
+      for (const call of models.walletAdjustment.calls) {
+        expect(call.limit).toBeGreaterThan(0);
+        expect(call.limit).toBeLessThanOrEqual(UNIVERSAL_SEARCH_MAX_LIMIT);
+        expect(call.maxTimeMS).toBeGreaterThan(0);
+      }
+    });
+
+    it('says the compensation list was cut when the read comes back full', async () => {
+      const extra = Array.from({ length: 25 }, (_, i) => ({
+        _id: new Types.ObjectId(),
+        user_id: thMember,
+        type: 'credit',
+        amount: i + 1,
+        currency: 'THB',
+        reward_kind: 'compensation',
+        createdAt: new Date('2026-10-02T00:00:00.000Z'),
+      }));
+      const { service } = setup({ extraWalletAdjustments: extra });
+
+      const result = await service.search(
+        thMember.toHexString(),
+        { includeCompensations: true },
+        HQ_ACCESS,
+      );
+
+      expect(result.truncated).toBe(true);
+      expect(result.chains[0].compensations.length).toBeLessThanOrEqual(10);
+    });
+
+    it('never reads or shows a compensation from another market', async () => {
+      const { service, models, data } = setup();
+
+      for (const q of [
+        vnMember.toHexString(),
+        'vn@example.com',
+        '900000001',
+        'VN-777',
+      ]) {
+        const result = await service.search(
+          q,
+          { includeCompensations: true },
+          TH_ONLY,
+        );
+        const body = JSON.stringify(result.chains);
+        expect(body).not.toContain('VN-888');
+        expect(body).not.toContain(vnMember.toHexString());
+      }
+      for (const call of models.walletAdjustment.calls) {
+        expect(JSON.stringify(call.filter)).not.toContain(
+          vnMember.toHexString(),
+        );
+      }
+
+      const linked = await service.search(
+        'LZD-555',
+        { includeCompensations: true },
+        TH_ONLY,
+      );
+      const chain = linked.chains.find(
+        (c) => c.member?._id === thMember.toHexString(),
+      );
+      expect(chain?.compensations.map((c) => c._id)).toEqual([
+        String(data.walletAdjustments[0]._id),
+      ]);
+    });
+
+    it('reads nothing for an admin with no country, even when compensations are asked for', async () => {
+      const { service, allCalls } = setup();
+
+      const result = await service.search(
+        '763322654',
+        { includeCompensations: true },
+        NO_COUNTRY,
+      );
+
+      expect(result.chains).toEqual([]);
+      expect(allCalls()).toHaveLength(0);
     });
   });
 });

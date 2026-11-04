@@ -31,6 +31,19 @@ function isProductionApiUrl(apiUrl: string): boolean {
   }
 }
 
+/**
+ * Security decision 02 (2026-10-25): write tools take a `confirm: true` the
+ * model writes itself, so text injected from partner data could steer a write.
+ * Until the host asks the human (MCP elicitation), writes never run against a
+ * production API, whatever the flags say.
+ */
+export function adminMcpWritesAllowed(
+  apiUrl: string,
+  writesFlag: string | undefined,
+): boolean {
+  return writesFlag === "1" && !isProductionApiUrl(apiUrl);
+}
+
 /** Preview/staging/loopback only, unless production is explicitly allowed. */
 export function isAllowedAdminMcpApiUrl(
   apiUrl: string,
@@ -71,6 +84,14 @@ export function resolveAdminMcpConfig(
         : "Refusing API URL that is not preview, staging, or loopback.",
     );
   }
+  if (
+    env.GOGOCASH_ADMIN_MCP_WRITES === "1" &&
+    !adminMcpWritesAllowed(apiUrl, env.GOGOCASH_ADMIN_MCP_WRITES)
+  ) {
+    throw new Error(
+      "Refusing GOGOCASH_ADMIN_MCP_WRITES=1 against the production API: write confirmations are model-supplied (security decision 02).",
+    );
+  }
   const accessJwt = readTrimmed(env, "GOGOCASH_ACCESS_JWT") || undefined;
   const presentedJwt =
     readTrimmed(env, "GOGOCASH_ADMIN_JWT") ||
@@ -79,7 +100,7 @@ export function resolveAdminMcpConfig(
     undefined;
   return {
     apiUrl: apiUrl.replace(/\/$/, ""),
-    writesEnabled: env.GOGOCASH_ADMIN_MCP_WRITES === "1",
+    writesEnabled: adminMcpWritesAllowed(apiUrl, env.GOGOCASH_ADMIN_MCP_WRITES),
     allowProduction,
     accessJwt,
     presentedJwt,

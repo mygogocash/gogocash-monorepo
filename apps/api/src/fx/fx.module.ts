@@ -1,11 +1,16 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
+import { BotFxOutageService } from './bot-fx-outage.service';
 import { FxRateStoreService } from './fx-rate-store.service';
 import {
   FxRateSnapshot,
   FxRateSnapshotSchema,
 } from './schemas/fx-rate-snapshot.schema';
+import {
+  FxSourceHealth,
+  FxSourceHealthSchema,
+} from './schemas/fx-source-health.schema';
 
 /**
  * #3097 — shared FX last-good persistence.
@@ -14,14 +19,17 @@ import {
  * plain `utils/helper` FX helpers, so Involve ingest, Withdraw and every other
  * helper caller see the same Mongo-backed rates after a deploy. The worker
  * boots the same AppModule, so the scheduled purchase pulls are covered too.
+ *
+ * `BotFxOutageService` registers the same way onto `bot-fx-rates.ts` and raises the ops alert when the Bank of Thailand rate has failed for a whole day.
  */
 @Module({
   imports: [
     OpsAlertModule,
     MongooseModule.forFeature([
       { name: FxRateSnapshot.name, schema: FxRateSnapshotSchema },
+      { name: FxSourceHealth.name, schema: FxSourceHealthSchema },
     ]),
   ],
-  providers: [FxRateStoreService],
+  providers: [FxRateStoreService, BotFxOutageService],
 })
 export class FxModule {}

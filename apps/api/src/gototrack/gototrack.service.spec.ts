@@ -7,6 +7,10 @@ import type { ActivationRequestDto } from './dto/activation-request.dto';
 import type { DetectionRequestDto } from './dto/detection-request.dto';
 import { GOTOTRACK_DETECTION_EVENT_RETENTION_DAYS } from './schemas/gototrack-detection-event.schema';
 import { defaultGototrackMerchants } from './seeds/default-gototrack-merchants';
+import {
+  programmeDistinct,
+  programmeRows,
+} from 'src/test-support/offer-programme-rows';
 
 const TEST_USER_ID = '507f1f77bcf86cd799439011';
 const TEST_DETECTION_EVENT_ID = '507f1f77bcf86cd799439012';
@@ -56,6 +60,8 @@ function makeQueryResult<T>(value: T) {
 function makeService(trackingTaps?: unknown) {
   const offerModel = {
     find: jest.fn().mockReturnValue(makeQueryResult([])),
+    exists: jest.fn().mockResolvedValue(null),
+    distinct: jest.fn().mockResolvedValue([]),
   };
   const merchantModel = {
     find: jest
@@ -1169,7 +1175,11 @@ function buildServiceWithMerchant(merchant: Record<string, unknown> | null) {
     userSettingsModel as any,
     involveService as any,
     analytics as any,
-    { find: jest.fn().mockReturnValue(makeQueryResult([])) } as any,
+    {
+      find: jest.fn().mockReturnValue(makeQueryResult([])),
+      exists: jest.fn().mockResolvedValue(null),
+      distinct: jest.fn().mockResolvedValue([]),
+    } as any,
   );
 
   return { service, involveService, merchantModel };
@@ -2339,5 +2349,216 @@ describe('GototrackService.activate tracking taps (#2873)', () => {
     await expect(
       service.activate(TEST_USER_ID, request),
     ).resolves.toMatchObject({ deeplink: expect.any(String) });
+  });
+});
+
+// #3118: "Partner allows cashback: No" also stops a link made before the flag.
+// A stored activation for the same detection event, and a new one, must not
+// hand back a link for a programme the partner forbids cashback on.
+describe('GototrackService activate: the partner does not allow cashback (#3118)', () => {
+  const request = {
+    detectionEventId: TEST_DETECTION_EVENT_ID,
+    merchantId: 'merchant-shopee',
+    offerId: 101,
+    networkMerchantId: 201,
+    source: 'gototrack',
+  } satisfies ActivationRequestDto;
+
+  // Shopee maps to offer 101 on Involve.
+  const flaggedShopee: Record<string, unknown>[] = [
+    { source: 'involve', offer_id: 101, cashback_allowed: false },
+  ];
+
+  // The stored activation a repeated tap finds, as in the test above.
+  function storedActivation(extra: Record<string, unknown> = {}) {
+    return makeQueryResult({
+      _id: 'activation-existing',
+      detection_event_id: TEST_DETECTION_EVENT_ID,
+      user_id: TEST_USER_ID,
+      deeplink: 'https://invol.co/shopee?prior=1',
+      ...extra,
+    });
+  }
+
+  it('activation > given a stored link for a programme the partner now refuses > then it rejects before returning the link', async () => {
+    const { activationEventModel, involveService, offerModel, service } =
+      makeService();
+    offerModel.exists.mockImplementation(programmeRows(flaggedShopee));
+    activationEventModel.findOne.mockReturnValueOnce(storedActivation());
+
+    const error = await service
+      .activate(TEST_USER_ID, request)
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(HttpException);
+    expect((error as HttpException).getStatus()).toBe(422);
+    expect((error as HttpException).getResponse()).toEqual(
+      expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+    );
+    expect(involveService.createAffiliate).not.toHaveBeenCalled();
+    expect(activationEventModel.create).not.toHaveBeenCalled();
+  });
+
+  it('activation > given no stored link and a programme the partner refuses > then it rejects before reserving a row', async () => {
+    const { activationEventModel, involveService, offerModel, service } =
+      makeService();
+    offerModel.exists.mockImplementation(programmeRows(flaggedShopee));
+
+    const error = await service
+      .activate(TEST_USER_ID, request)
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(HttpException);
+    expect((error as HttpException).getStatus()).toBe(422);
+    expect((error as HttpException).getResponse()).toEqual(
+      expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+    );
+    expect(involveService.createAffiliate).not.toHaveBeenCalled();
+    expect(activationEventModel.create).not.toHaveBeenCalled();
+    expect(activationEventModel.deleteOne).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, Record<string, unknown>[]]>([
+    [
+      'an Involve row that does not answer',
+      [{ source: 'involve', offer_id: 101 }],
+    ],
+    [
+      'an Involve row with cashback_allowed null',
+      [{ source: 'involve', offer_id: 101, cashback_allowed: null }],
+    ],
+    [
+      'only another network saying No',
+      [{ source: 'optimise', offer_id: 101, cashback_allowed: false }],
+    ],
+  ])(
+    'activation > given a stored link and %s > then it returns the stored link',
+    async (_label, rows) => {
+      const { activationEventModel, involveService, offerModel, service } =
+        makeService();
+      offerModel.exists.mockImplementation(programmeRows(rows));
+      activationEventModel.findOne.mockReturnValueOnce(storedActivation());
+
+      const result = await service.activate(TEST_USER_ID, request);
+
+      expect(result.activationEventId).toBe('activation-existing');
+      // aff_sub2 is stamped on the stored link, as in the test above.
+      const parsed = new URL(result.deeplink);
+      expect(parsed.searchParams.get('aff_sub2')).toBe('activation-existing');
+      expect(parsed.origin + parsed.pathname).toBe('https://invol.co/shopee');
+      expect(involveService.createAffiliate).not.toHaveBeenCalled();
+    },
+  );
+
+  it('activation > given a stored link tracking a different programme that the partner refuses > then it rejects before returning it', async () => {
+    const { activationEventModel, involveService, offerModel, service } =
+      makeService();
+    // The merchant still maps to 101, but the stored row tracks 4635.
+    offerModel.exists.mockImplementation(
+      programmeRows([
+        { source: 'involve', offer_id: 4635, cashback_allowed: false },
+        { source: 'involve', offer_id: 101 },
+      ]),
+    );
+    activationEventModel.findOne.mockReturnValueOnce(
+      storedActivation({ offer_id: 4635 }),
+    );
+
+    const error = await service
+      .activate(TEST_USER_ID, request)
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(HttpException);
+    expect((error as HttpException).getStatus()).toBe(422);
+    expect((error as HttpException).getResponse()).toEqual(
+      expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+    );
+    expect(involveService.createAffiliate).not.toHaveBeenCalled();
+  });
+
+  it('activation > given a stored link for a relinked card whose wrapped programme the partner refuses (#3118) > then it rejects before returning the link', async () => {
+    const rows = [
+      {
+        source: 'involve',
+        offer_id: 101,
+        provider_offer_id: 4635,
+        provider_merchant_id: 94635,
+      },
+      { source: 'involve', offer_id: 4635, cashback_allowed: false },
+    ];
+    const { activationEventModel, involveService, offerModel, service } =
+      makeService();
+    offerModel.exists.mockImplementation(programmeRows(rows));
+    offerModel.distinct.mockImplementation(programmeDistinct(rows));
+    activationEventModel.findOne.mockReturnValueOnce(storedActivation());
+
+    const error = await service
+      .activate(TEST_USER_ID, request)
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(HttpException);
+    expect((error as HttpException).getStatus()).toBe(422);
+    expect((error as HttpException).getResponse()).toEqual(
+      expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+    );
+    expect(involveService.createAffiliate).not.toHaveBeenCalled();
+  });
+
+  it('activation > given a stored link whose programme is a relinked card wrapping a programme the partner refuses, while the merchant maps to a clean programme (#4414) > then it rejects before returning the link', async () => {
+    // The merchant maps to 101, which is clean and wraps nothing. The stored
+    // row tracks card 300: its own row says nothing, but it wraps 4635, and
+    // 4635 says No. Only the stored-activation check reads card 300.
+    const rows = [
+      { source: 'involve', offer_id: 101 },
+      {
+        source: 'involve',
+        offer_id: 300,
+        provider_offer_id: 4635,
+        provider_merchant_id: 94635,
+      },
+      { source: 'involve', offer_id: 4635, cashback_allowed: false },
+    ];
+    const { activationEventModel, involveService, offerModel, service } =
+      makeService();
+    offerModel.exists.mockImplementation(programmeRows(rows));
+    offerModel.distinct.mockImplementation(programmeDistinct(rows));
+    activationEventModel.findOne.mockReturnValueOnce(
+      storedActivation({ offer_id: 300 }),
+    );
+
+    const error = await service
+      .activate(TEST_USER_ID, request)
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(HttpException);
+    expect((error as HttpException).getStatus()).toBe(422);
+    expect((error as HttpException).getResponse()).toEqual(
+      expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+    );
+    expect(offerModel.distinct).toHaveBeenCalledWith('provider_offer_id', {
+      offer_id: 300,
+      source: { $in: ['involve', null] },
+    });
+    expect(involveService.createAffiliate).not.toHaveBeenCalled();
+  });
+
+  it('records the refusal as a failure, never as a success (#3118)', async () => {
+    const recorder = { recordSuccess: jest.fn(), recordFailure: jest.fn() };
+    const { offerModel, service } = makeService(recorder);
+    offerModel.exists.mockImplementation(programmeRows(flaggedShopee));
+
+    const error = await service
+      .activate(TEST_USER_ID, request)
+      .catch((caught: unknown) => caught);
+
+    expect(recorder.recordSuccess).not.toHaveBeenCalled();
+    expect(recorder.recordFailure).toHaveBeenCalledWith(
+      expect.objectContaining({
+        flow: 'gototrack_activate',
+        offerId: 101,
+        merchantId: 201,
+      }),
+      error,
+    );
   });
 });

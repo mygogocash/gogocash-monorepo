@@ -7,7 +7,8 @@ import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { resolveMobileSessionIdentity } from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
-import { useCopy } from "@mobile/i18n/useCopy";
+import { useActiveLocale, useCopy } from "@mobile/i18n/useCopy";
+import { formatDayIn } from "@mobile/i18n/dateLocale";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -23,6 +24,7 @@ import {
 } from "@gogocash/contracts";
 import { normalizeDigitPayoutAccountInput } from "@mobile/withdraw/payoutMethodModel";
 import {
+  payoutCorrectionLastDay,
   payoutCorrectionErrorCopy,
   type AwaitingPayoutCorrection,
 } from "@mobile/withdraw/payoutDetailCorrection";
@@ -38,6 +40,9 @@ import {
 const TITLE = "Update your bank details";
 const BODY =
   "This withdrawal is waiting because the bank details look wrong. Your cash stays reserved.";
+// #3473: the last day, the same day the deadline notice states.
+const DEADLINE =
+  "Update your bank details by {date}. If they are not updated in time, the request ends and the full amount, including the fee, goes back to your balance.";
 const ACCOUNT_NUMBER_LABEL = "Bank account number";
 const ACCOUNT_NAME_LABEL = "Bank account name";
 const BANK_NAME_LABEL = "Bank name";
@@ -76,6 +81,13 @@ export function PayoutDetailCorrectionPanel({
     }
     return "";
   }, [rows]);
+  const locale = useActiveLocale();
+  const lastDay = useMemo(() => payoutCorrectionLastDay(rows), [rows]);
+  // The last day is a Bangkok calendar date. Noon local time on that date
+  // formats as that same date in any time zone.
+  const deadlineDate = lastDay
+    ? formatDayIn(`${lastDay}T12:00:00`, locale)
+    : null;
   // A hold keeps its cash reserved and is transferred after the fix; a
   // returned transfer (#3113) is already back in the balance. Each row kind
   // gets only the copy that is true for it.
@@ -158,6 +170,11 @@ export function PayoutDetailCorrectionPanel({
     <View style={styles.card} testID="payout-detail-correction-panel">
       <Text style={styles.title}>{tc(TITLE)}</Text>
       {hasHold ? <Text style={styles.body}>{tc(BODY)}</Text> : null}
+      {hasHold && deadlineDate ? (
+        <Text style={styles.note} testID="payout-detail-correction-deadline">
+          {tc(DEADLINE, { date: deadlineDate })}
+        </Text>
+      ) : null}
       {hasReturn ? <Text style={styles.body}>{tc(RETURNED_BODY)}</Text> : null}
       {note ? <Text style={styles.note}>{note}</Text> : null}
       <Text style={styles.label}>{tc(BANK_NAME_LABEL)}</Text>

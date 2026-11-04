@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import { GuideSection } from "@mobile/design/guide/GuideControls";
-import { GuideSheet } from "@mobile/design/guide/GuideSheet";
+import { GuideSheet, GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -90,12 +91,12 @@ function LevelSheet({
           </View>
         ))}
       </View>
-      <Pressable accessibilityLabel={tc(COPY.howToEarn)} accessibilityRole="link" onPress={onEarn} style={styles.link}>
+      <MotionPressable hoverLift={false} accessibilityLabel={tc(COPY.howToEarn)} accessibilityRole="link" onPress={onEarn} style={styles.link}>
         <GText color={g.greenText} size={14}>
           {tc(COPY.howToEarn)}
         </GText>
         <ChevronRight color={g.greenText} size={16} />
-      </Pressable>
+      </MotionPressable>
     </GuideSheet>
   );
 }
@@ -123,7 +124,8 @@ export function ScoreLevelsTab({ onEarn, score, tier, tiers }: { onEarn: () => v
             const mine = index === current;
             const range = fillProgressLabel(tc(RATING_TIER_RANGE_TEMPLATE), { current: level.min_score, max: level.max_score });
             return (
-              <Pressable
+              <MotionPressable
+                hoverLift={false}
                 accessibilityLabel={`${tc(level.name)} ${range}`}
                 accessibilityRole="button"
                 aria-current={mine ? "true" : undefined}
@@ -140,7 +142,7 @@ export function ScoreLevelsTab({ onEarn, score, tier, tiers }: { onEarn: () => v
                 <GText color={g.ink2} size={12}>
                   {String(level.min_score)}
                 </GText>
-              </Pressable>
+              </MotionPressable>
             );
           })}
         </View>
@@ -148,7 +150,7 @@ export function ScoreLevelsTab({ onEarn, score, tier, tiers }: { onEarn: () => v
           {tc(COPY.tapHint)}
         </GText>
       </View>
-      {open !== null && tiers[open] ? (
+      <GuideSheetPresence>{open !== null && tiers[open] ? (
         <LevelSheet
           current={current}
           index={open}
@@ -160,7 +162,7 @@ export function ScoreLevelsTab({ onEarn, score, tier, tiers }: { onEarn: () => v
           score={score}
           tiers={tiers}
         />
-      ) : null}
+      ) : null}</GuideSheetPresence>
     </GuideSection>
   );
 }

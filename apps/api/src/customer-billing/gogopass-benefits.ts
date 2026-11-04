@@ -1,3 +1,5 @@
+import { cutMoney2 } from '@gogocash/contracts';
+
 import { isProductionDeployment } from './revenuecat-deployment-environment';
 
 const GOGOPASS_BOOST_PERCENT = 20;
@@ -35,9 +37,14 @@ function nonNegativeInteger(value: number): number {
   return Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0;
 }
 
+/**
+ * A THB fee amount, never negative, cut to 2 decimals, never rounded (#3106
+ * owner call 1). Fee Structure saves allow 2 decimals, so this only moves a
+ * legacy fee stored with more, and only toward the member.
+ */
 function nonNegativeMoney(value: number): number {
   if (!Number.isFinite(value)) return 0;
-  return Math.round(Math.max(0, value) * 100) / 100;
+  return cutMoney2(Math.max(0, value));
 }
 
 export function applyGoGoPassQuestBoost(basePoints: number, active: boolean) {

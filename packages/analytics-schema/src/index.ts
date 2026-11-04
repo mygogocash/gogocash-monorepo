@@ -518,6 +518,22 @@ export interface AffiliateLinkFailedProps {
   journey_id?: string;
 }
 
+/**
+ * One automatic mint retry. Stage and reason codes only — no brand name,
+ * destination URL, or account identifier.
+ */
+export const MINT_RETRY_STAGES = [
+  "affiliate_link_failed",
+  "redirect_stalled",
+] as const;
+
+export type MintRetryStage = (typeof MINT_RETRY_STAGES)[number];
+
+export interface MintRetryProps {
+  stage: MintRetryStage;
+  reason: string;
+}
+
 export interface CashbackActivationConfirmedProps {
   brand_id: string;
   confirmation_method?: string;
@@ -1450,6 +1466,71 @@ export interface FloatingWidgetClickedProps extends FloatingWidgetProps {
   destination_kind: FloatingWidgetDestinationKind;
 }
 
+// Rewarded-ad funnel (#4005). Home's Daily Bonus and the Quest tab's Watch ads
+// card send the same steps from one hook (apps/app/src/ads/useRewardedAdPlay.ts).
+// Enums and ints only: never a member id, permit or grant id, ad unit id or token.
+
+/** Server placements a rewarded ad can play for. The API accepts only `daily_bonus` today. */
+export const REWARDED_AD_PLACEMENTS = ["daily_bonus"] as const;
+export type RewardedAdPlacement = (typeof REWARDED_AD_PLACEMENTS)[number];
+
+/**
+ * The surface that played the ad. Both share the one `daily_bonus` placement
+ * (and its daily allowance), so this is what tells them apart.
+ */
+export const REWARDED_AD_SOURCE_SECTIONS = ["home", "quest_tasks"] as const;
+export type RewardedAdSourceSection = (typeof REWARDED_AD_SOURCE_SECTIONS)[number];
+
+export interface RewardedAdFunnelProps {
+  placement: RewardedAdPlacement;
+  source_section: RewardedAdSourceSection;
+}
+
+/**
+ * Once per mount, when the card first shows a member who can act on it:
+ * signed in, ads on, and the server's allowance known (0 left still counts).
+ */
+export interface RewardedAdCardShownProps extends RewardedAdFunnelProps {
+  /** Ads left today, from the server's status (0..daily_cap). */
+  remaining_today: number;
+  daily_cap: number;
+}
+
+/** A tap that started a play (taps ignored while one is in flight are not sent). */
+export type RewardedAdTappedProps = RewardedAdFunnelProps;
+
+/** The ad SDK finished loading the ad. */
+export type RewardedAdLoadedProps = RewardedAdFunnelProps;
+
+/** What the ad SDK reported when the ad closed. Not proof of payment. */
+export const REWARDED_AD_SHOW_OUTCOMES = ["rewarded", "dismissed_early", "no_fill"] as const;
+export type RewardedAdShowOutcome = (typeof REWARDED_AD_SHOW_OUTCOMES)[number];
+
+/** The ad closed. */
+export interface RewardedAdFinishedProps extends RewardedAdFunnelProps {
+  show_outcome: RewardedAdShowOutcome;
+}
+
+/**
+ * How the play ended, one per tap. `points_paid` only when the server's status
+ * shows the new grant; `pending` when the ad reported a reward the server has
+ * not confirmed yet; `ads_off` when the server answered 404.
+ */
+export const REWARDED_AD_OUTCOMES = [
+  "points_paid",
+  "pending",
+  "no_fill",
+  "dismissed_early",
+  "daily_cap",
+  "ads_off",
+  "error",
+] as const;
+export type RewardedAdOutcome = (typeof REWARDED_AD_OUTCOMES)[number];
+
+export interface RewardedAdOutcomeProps extends RewardedAdFunnelProps {
+  outcome: RewardedAdOutcome;
+}
+
 // -----------------------------------------------------------------------------
 // EVENT DICTIONARY MAP
 // -----------------------------------------------------------------------------
@@ -1504,6 +1585,9 @@ export interface EventPayloadMap {
   affiliate_deeplink_generated: AffiliateDeeplinkGeneratedProps;
   affiliate_link_opened: AffiliateLinkOpenedProps;
   affiliate_link_failed: AffiliateLinkFailedProps;
+  mint_retry_attempted: MintRetryProps;
+  mint_retry_succeeded: MintRetryProps;
+  mint_retry_failed: MintRetryProps;
   live_activity_started: LiveActivityStartedProps;
   live_activity_ended: LiveActivityEndedProps;
   live_activity_blocked: LiveActivityBlockedProps;
@@ -1635,6 +1719,13 @@ export interface EventPayloadMap {
   floating_widget_viewed: FloatingWidgetProps;
   floating_widget_clicked: FloatingWidgetClickedProps;
   floating_widget_dismissed: FloatingWidgetProps;
+
+  // Rewarded-ad funnel (Home Daily Bonus + Quest Watch ads card)
+  rewarded_ad_card_shown: RewardedAdCardShownProps;
+  rewarded_ad_tapped: RewardedAdTappedProps;
+  rewarded_ad_loaded: RewardedAdLoadedProps;
+  rewarded_ad_finished: RewardedAdFinishedProps;
+  rewarded_ad_outcome: RewardedAdOutcomeProps;
 }
 
 export type EventName = keyof EventPayloadMap;
@@ -1708,6 +1799,9 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   live_activity_ended: ["PH"],
   live_activity_blocked: ["PH"],
   affiliate_link_failed: ["PH"],
+  mint_retry_attempted: ["PH"],
+  mint_retry_succeeded: ["PH"],
+  mint_retry_failed: ["PH"],
   cashback_activation_confirmed: ["PH"],
   cashback_activation_abandoned: ["PH"],
   store_return_detected: ["PH"],
@@ -1834,6 +1928,13 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   floating_widget_viewed: ["PH"],
   floating_widget_clicked: ["PH"],
   floating_widget_dismissed: ["PH"],
+
+  // Rewarded-ad funnel — product analytics only; no GA/Ads forwarding.
+  rewarded_ad_card_shown: ["PH"],
+  rewarded_ad_tapped: ["PH"],
+  rewarded_ad_loaded: ["PH"],
+  rewarded_ad_finished: ["PH"],
+  rewarded_ad_outcome: ["PH"],
 };
 
 // -----------------------------------------------------------------------------

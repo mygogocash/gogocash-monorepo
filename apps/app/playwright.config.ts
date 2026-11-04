@@ -68,6 +68,10 @@ export default defineConfig({
             EXPO_PUBLIC_FRONTEND_URL:
               process.env.MOBILE_PLAYWRIGHT_BASE_URL ?? "http://localhost:8081",
             EXPO_PUBLIC_APP_ENV: "development",
+            // Builds default to the new design (owner, 2026-10-23), but these
+            // specs assert the old design's test IDs. Pin it like the vitest
+            // configs; set EXPO_PUBLIC_DESIGN_MIX to run them against the new one.
+            EXPO_PUBLIC_DESIGN_MIX: process.env.EXPO_PUBLIC_DESIGN_MIX ?? "none",
           },
         },
       }),

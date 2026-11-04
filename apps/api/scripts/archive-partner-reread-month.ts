@@ -7,8 +7,8 @@
  * `src/withdraw/cronjob/partner-reread-archive.ts` for the allowlist).
  *
  * DRY-RUN BY DEFAULT: prints counts and writes nothing. It never uploads
- * anywhere; storing the file (2 years, private) is a human step in
- * docs/partner-reread-archive-runbook.md.
+ * anywhere. The worker can now store the file itself (PARTNER_ARCHIVE_UPLOAD_ENABLED,
+ * docs/partner-reread-archive-runbook.md section 4); this script still does not.
  *
  * Usage:
  *   # Counts only (needs a read-only MONGO_URI):
@@ -30,11 +30,11 @@ import { join, resolve } from 'node:path';
 import mongoose from 'mongoose';
 import { isInvolveCohort } from '../src/withdraw/cronjob/involve-reconciliation-cohorts';
 import {
-  ARCHIVE_PROJECTIONS,
   PARTNER_REREAD_ARCHIVE_ROW_LIMIT,
-  archiveMonthBounds,
-  toArchiveRows,
+  readPartnerRereadArchiveMonth,
+  serializeArchiveRows,
   verifyArchiveText,
+  type ArchiveReadDb,
 } from '../src/withdraw/cronjob/partner-reread-archive';
 
 const TAG = '[archive-partner-reread-month]';
@@ -70,9 +70,6 @@ async function runExport(month: string, apply: boolean): Promise<void> {
   const mongoUri = process.env.MONGO_URI?.trim();
   if (!mongoUri) fail('MONGO_URI is required (the dry run reads too).');
 
-  const { start, endExclusive, startDate } = archiveMonthBounds(month);
-  // Text purchase dates (`YYYY-MM-DD...`) of this month sort below this.
-  const nextMonthDate = endExclusive.toISOString().slice(0, 10);
   const limit = PARTNER_REREAD_ARCHIVE_ROW_LIMIT;
 
   await mongoose.connect(mongoUri);
@@ -80,60 +77,20 @@ async function runExport(month: string, apply: boolean): Promise<void> {
     const db = mongoose.connection.db;
     if (!db) fail('Mongo connection has no database handle.', 1);
 
-    // One more than the limit, so a month that does not fit is detected
-    // instead of being cut off without a word.
-    const conversions = await db
-      .collection('conversions')
-      .find(
-        { datetime_conversion: { $gte: start, $lt: endExclusive } },
-        { projection: ARCHIVE_PROJECTIONS.conversions },
-      )
-      .sort({ _id: 1 })
-      .limit(limit + 1)
-      .toArray();
-    const taps = await db
-      .collection('tracking_taps')
-      .find(
-        { occurred_at: { $gte: start, $lt: endExclusive } },
-        { projection: ARCHIVE_PROJECTIONS.tracking_taps },
-      )
-      .sort({ _id: 1 })
-      .limit(limit + 1)
-      .toArray();
-    const claims = await db
-      .collection('missionorders')
-      .find(
-        {
-          $or: [
-            { purchase_date: { $gte: start, $lt: endExclusive } },
-            {
-              purchase_date: { $in: [null] },
-              purchaseDate: { $gte: startDate, $lt: nextMonthDate },
-            },
-          ],
-        },
-        { projection: ARCHIVE_PROJECTIONS.missionorders },
-      )
-      .sort({ _id: 1 })
-      .limit(limit + 1)
-      .toArray();
-
-    const tooMany = [
-      conversions.length > limit ? 'conversions' : null,
-      taps.length > limit ? 'tracking_taps' : null,
-      claims.length > limit ? 'missionorders' : null,
-    ].filter(Boolean);
-    const rows = toArchiveRows(month, { conversions, taps, claims });
+    const read = await readPartnerRereadArchiveMonth(
+      db as unknown as ArchiveReadDb,
+      month,
+    );
 
     console.log(
-      `${TAG} ${apply ? 'APPLY' : 'DRY-RUN'} month=${month} conversions=${conversions.length} taps=${taps.length} claims=${claims.length}`,
+      `${TAG} ${apply ? 'APPLY' : 'DRY-RUN'} month=${month} conversions=${read.found.conversions} taps=${read.found.taps} claims=${read.found.claims}`,
     );
     console.log(
       `${TAG} fields: member id and order facts only; nothing is uploaded`,
     );
-    if (tooMany.length > 0) {
+    if (read.tooMany.length > 0) {
       fail(
-        `more than ${limit} rows in ${tooMany.join(', ')}; refusing a partial archive`,
+        `more than ${limit} rows in ${read.tooMany.join(', ')}; refusing a partial archive`,
         3,
       );
     }
@@ -151,13 +108,12 @@ async function runExport(month: string, apply: boolean): Promise<void> {
     mkdirSync(outDir, { recursive: true, mode: 0o700 });
     const outPath = join(outDir, `${month}.ndjson`);
     // `wx`: never overwrite an earlier archive of the same month.
-    writeFileSync(
-      outPath,
-      rows.map((row) => JSON.stringify(row)).join('\n') +
-        (rows.length > 0 ? '\n' : ''),
-      { encoding: 'utf8', mode: 0o600, flag: 'wx' },
-    );
-    console.log(`${TAG} wrote ${rows.length} rows to ${outPath}`);
+    writeFileSync(outPath, serializeArchiveRows(read.rows), {
+      encoding: 'utf8',
+      mode: 0o600,
+      flag: 'wx',
+    });
+    console.log(`${TAG} wrote ${read.rows.length} rows to ${outPath}`);
     runVerify(month, outPath);
   } finally {
     await mongoose.disconnect();

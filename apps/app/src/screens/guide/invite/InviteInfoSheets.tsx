@@ -1,6 +1,9 @@
 import { useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
+import { ActivityIndicator, ScrollView, View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
+import { GuideChevron, GuideCollapse } from "@mobile/design/guide/GuideCollapse";
 import { GuideButton } from "@mobile/design/guide/GuideControls";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
@@ -12,7 +15,7 @@ import { feedbackCopy } from "@mobile/referral/NameInviterCard";
 import { NAME_INVITER_COPY } from "@mobile/referral/nameInviterCopy";
 import { REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT } from "@mobile/referral/referralRewardCards";
 import { TextInput } from "@mobile/theme/AppText";
-import { Check, ChevronDown, ChevronUp, HelpCircle } from "@mobile/theme/icons";
+import { Check, HelpCircle } from "@mobile/theme/icons";
 import { useGuide } from "@mobile/design/guide/useGuide";
 
 import type { InviteCodeEntry } from "./InviteGuide";
@@ -76,13 +79,14 @@ export function InviteFaqSheet({ items, onClose }: { items: ReadonlyArray<Custom
         <View style={{ borderColor: g.line, borderRadius: 16, borderWidth: 1, marginBottom: 24, overflow: "hidden" }}>
           {items.map((item, index) => {
             const expanded = open === index;
-            const Caret = expanded ? ChevronUp : ChevronDown;
             return (
               <View
                 key={item.question}
                 style={{ borderBottomColor: g.line, borderBottomWidth: index === items.length - 1 ? 0 : 1, paddingHorizontal: 16, paddingVertical: 12 }}
               >
-                <Pressable
+                <MotionPressable
+                  hoverLift={false}
+                  pressScale={motion.scale.subtlePress}
                   accessibilityLabel={tc(item.question)}
                   accessibilityRole="button"
                   accessibilityState={{ expanded }}
@@ -94,13 +98,14 @@ export function InviteFaqSheet({ items, onClose }: { items: ReadonlyArray<Custom
                   <GText size={16} style={{ flex: 1 }}>
                     {tc(item.question)}
                   </GText>
-                  <Caret color={g.ink2} size={16} />
-                </Pressable>
-                {expanded ? (
+                  <GuideChevron color={g.ink2} open={expanded} size={16} />
+                </MotionPressable>
+                {/* One answer open at a time: the old one folds away as the new one opens. */}
+                <GuideCollapse open={expanded}>
                   <GText color={g.ink2} size={14} style={{ paddingLeft: 32, paddingTop: 8 }}>
                     {tc(item.answer, item.values)}
                   </GText>
-                ) : null}
+                </GuideCollapse>
               </View>
             );
           })}

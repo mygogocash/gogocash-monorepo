@@ -1,9 +1,16 @@
 import {
+  DAILY_REPORT_PARTNER_RECORD_SYNC,
+  DAILY_REPORT_POINTS_JOB,
   OPS_ALERT_EVENT_CATALOG,
   OPS_ALERT_EVENT_KEYS,
   renderOpsAlertEvent,
   type OpsAlertEventKey,
 } from './ops-alert-event.catalog';
+import {
+  BRAND_MINT_CIRCUIT_COOLDOWN_MS,
+  BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
+} from 'src/involve/brand-mint-circuit';
+import { INVOLVE_NEVER_STORED_FLOOR_COHORT } from 'src/withdraw/cronjob/involve-reconciliation-cohorts';
 
 describe('ops alert catalog', () => {
   it('defines every declared key, so a key cannot be referenced without copy', () => {
@@ -430,6 +437,86 @@ describe('ops alert catalog', () => {
     expect(rendered.text).not.toMatch(/account/i);
   });
 
+  it('renders the overdue alert with the missed promise, the due date and a deep link', () => {
+    const rendered = renderOpsAlertEvent('ops.withdrawal.sla_overdue', {
+      amount: '244.00',
+      currency: 'THB',
+      method: 'bank_transfer',
+      reference: '6a9cf37806b605463f5437b1',
+      userRef: '1d2c38',
+      occurredAt: '2026-09-06T05:00:40.000Z',
+      dueAt: '09-09-2026',
+      count: '4 of 3',
+    });
+
+    expect(rendered.subject).toBe('Overdue: transfer 244.00 THB now');
+    expect(rendered.lines[0]).toBe(
+      'A pending bank withdrawal has missed the 3 Thai bank working-day promise: 244.00 THB.',
+    );
+    expect(rendered.rows?.map((r) => r.label)).toEqual([
+      'To transfer',
+      'Requested at',
+      'Was due by',
+      'Working days used',
+      'Method',
+      'Withdrawal id',
+      'Member ref',
+    ]);
+    expect(rendered.rows).toContainEqual({
+      label: 'Was due by',
+      value: '09-09-2026',
+      group: 1,
+    });
+    expect(rendered.rows).toContainEqual({
+      label: 'Working days used',
+      value: '4 of 3',
+      group: 1,
+    });
+    expect(rendered.closingLines).toEqual([
+      'Transfer today. The member was promised the money within 3 Thai bank working days.',
+    ]);
+    expect(rendered.cta).toEqual({
+      label: 'Open withdrawal',
+      href: 'https://admin.gogocash.co/withdraw/6a9cf37806b605463f5437b1',
+    });
+    expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+    expect(rendered.text).not.toMatch(/account/i);
+    // Code points, so this file holds no dash character itself.
+    expect(`${rendered.subject}\n${rendered.text}`).not.toMatch(
+      /[\u2013\u2014]/,
+    );
+  });
+
+  it('shows the paused days on the day-2 reminder when the clock moved', () => {
+    const rendered = renderOpsAlertEvent('ops.withdrawal.sla_due', {
+      amount: '327.19',
+      currency: 'THB',
+      method: 'bank_transfer',
+      reference: '6a9cf37806b605463f5437b1',
+      userRef: '1d2c38',
+      occurredAt: '2026-09-06T05:00:40.000Z',
+      dueAt: '09-09-2026',
+      count: '2 of 3',
+      pausedDays: '3 working days',
+    });
+
+    expect(rendered.rows?.map((r) => r.label)).toEqual([
+      'To transfer',
+      'Requested at',
+      'Due by',
+      'Working days used',
+      'Paused for member details',
+      'Method',
+      'Withdrawal id',
+      'Member ref',
+    ]);
+    expect(rendered.rows).toContainEqual({
+      label: 'Paused for member details',
+      value: '3 working days',
+      group: 1,
+    });
+  });
+
   it('drops a CTA whose record id is missing rather than linking to nowhere', () => {
     const rendered = renderOpsAlertEvent('ops.withdrawal.requested', {
       amount: '1,500.00',
@@ -738,6 +825,87 @@ describe('ops alert catalog', () => {
     );
   });
 
+  /*
+   * #3484 S2b: the daily digest of referral bonuses that have waited more than 45
+   * days for the partner. It names the count, the friend-order networks and up to
+   * twenty payout keys, and says when the list is trimmed.
+   */
+  it('renders the referral bonus digest with its sources, its keys and its overflow', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.referral.bonus_pending_overdue',
+      {
+        count: '25',
+        resyncCount: '25',
+        networks: 'involve: 24, no source: 1',
+        overflowCount: '5',
+      },
+      [
+        [
+          'referral:bonus:v1:source:legacy:purchase:conversion:involve:default:1',
+        ],
+      ],
+    );
+
+    expect(rendered.subject).toBe(
+      '25 referral bonus(es) waiting more than 45 days for the partner',
+    );
+    expect(rendered.tableHeader).toEqual(['Payout key']);
+    expect(rendered.rows).toContainEqual({
+      label: 'By friend-order source',
+      value: 'involve: 24, no source: 1',
+    });
+    expect(rendered.text).toContain(
+      'Showing the oldest 20 a re-sync can settle. 5 more are not listed.',
+    );
+    expect(rendered.cta).toEqual({
+      label: 'Review now',
+      href: 'https://admin.gogocash.co/conversion',
+    });
+  });
+
+  /*
+   * #3484 S2b (M4): a bonus whose friend's purchase is not Involve can never settle
+   * under the current rule, so the digest says so, once, with the founder decision.
+   */
+  it('says which bonuses cannot settle under the current rule, and that a founder decision is needed', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.referral.bonus_pending_overdue',
+      {
+        count: '3',
+        resyncCount: '1',
+        decisionCount: '2',
+        networks: 'accesstrade: 2, involve: 1',
+      },
+      [
+        [
+          'referral:bonus:v1:source:legacy:purchase:conversion:involve:default:1',
+        ],
+      ],
+    );
+
+    expect(rendered.text).toContain(
+      'These cannot settle under the current rule (only Involve paid counts); they stay pending until their order is rejected. A founder decision is needed to settle them.',
+    );
+    expect(rendered.rows).toContainEqual({
+      label: 'Cannot settle under the current rule',
+      value: '2',
+    });
+  });
+
+  it('says nothing about the rule when every waiting bonus can be re-synced', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.referral.bonus_pending_overdue',
+      { count: '1', resyncCount: '1', networks: 'involve: 1' },
+      [
+        [
+          'referral:bonus:v1:source:legacy:purchase:conversion:involve:default:1',
+        ],
+      ],
+    );
+
+    expect(rendered.text).not.toContain('cannot settle under the current rule');
+  });
+
   it('says nothing about a trim when the whole list fits', () => {
     const rendered = renderOpsAlertEvent(
       'ops.conversion.attributed_quarantine',
@@ -981,6 +1149,34 @@ describe('ops.account.erasure_incomplete', () => {
 });
 
 /**
+ * #3110 slice 2: the monthly orders archive did not store. The reader is an
+ * operator: the month, the reason in words, and when. Never a bucket, a
+ * storage address or a setting name.
+ */
+describe('ops.archive.partner_orders_failed (#3110)', () => {
+  it('renders the failed monthly archive alert with the month and the reason in words, and no storage detail', () => {
+    const rendered = renderOpsAlertEvent('ops.archive.partner_orders_failed', {
+      cohort: '2026-10',
+      reason: 'upload_failed',
+      occurredAt: '2026-11-01T22:15:00.000Z',
+    });
+
+    expect(rendered.subject).toBe(
+      'The orders archive for 2026-10 was not stored',
+    );
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          label: 'What went wrong',
+          value: 'The storage did not accept the file after three tries.',
+        }),
+      ]),
+    );
+    expect(rendered.text).not.toMatch(/r2|bucket|http|PARTNER_ARCHIVE/i);
+  });
+});
+
+/**
  * #3097 — the free exchange-rate site is down and no saved rate is young
  * enough. The reader needs to know that no order is lost, that nobody can
  * withdraw an unvalued order, and when to get a developer. Never a hostname,
@@ -1016,6 +1212,72 @@ describe('ops.fx.rate_fetch_failed', () => {
     const rendered = renderOpsAlertEvent('ops.fx.rate_fetch_failed', {});
 
     expect(rendered.subject).toBe('No exchange rate — some orders are waiting');
+  });
+});
+
+describe('ops.fx.bot_rate_unavailable', () => {
+  it('given the times and a cause > then it says the Bank of Thailand rate failed for a day, that no order is lost, and to get a developer', () => {
+    const rendered = renderOpsAlertEvent('ops.fx.bot_rate_unavailable', {
+      occurredAt: '2026-10-02T02:00:00.000Z',
+      occurredAtFailure: '2026-10-03T02:00:00.000Z',
+      reason: 'request_failed',
+    });
+
+    expect(rendered.subject).toBe(
+      'The Bank of Thailand exchange rate has not worked for a day',
+    );
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        // Bangkok clock: 02:00Z is 09:00 in Bangkok.
+        expect.objectContaining({
+          label: 'Failing since',
+          value: '02-10-2026 (09:00)',
+        }),
+        expect.objectContaining({
+          label: 'Last failure',
+          value: '03-10-2026 (09:00)',
+        }),
+        expect.objectContaining({
+          label: 'Cause',
+          value: 'The Bank of Thailand did not answer, or refused the request',
+        }),
+      ]),
+    );
+    expect(rendered.text).toContain('24 hours');
+    expect(rendered.text).toContain('No order is lost');
+    expect(rendered.text).toContain(
+      'While the free backup website answers, orders are priced from it.',
+    );
+    expect(rendered.text).toContain('developer');
+    expect(rendered.text).not.toMatch(/exchangerate-api|https?:|#\d{4}|_[A-Z]/);
+  });
+
+  it('given the key is missing > then the cause says the server has no key', () => {
+    const rendered = renderOpsAlertEvent('ops.fx.bot_rate_unavailable', {
+      reason: 'key_missing',
+    });
+
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          label: 'Cause',
+          value: 'The server has no Bank of Thailand key, so it does not ask',
+        }),
+      ]),
+    );
+  });
+
+  it('given a cause that is not one of the codes > then no cause row, so free text never reaches the email', () => {
+    // The times are always sent (BotFxOutageService sends them); without them
+    // the render has no rows at all and `rows` is undefined.
+    const rendered = renderOpsAlertEvent('ops.fx.bot_rate_unavailable', {
+      occurredAt: '2026-10-02T02:00:00.000Z',
+      occurredAtFailure: '2026-10-03T02:00:00.000Z',
+      reason: 'HTTP 401 for key abc',
+    });
+
+    expect(rendered.rows?.map((row) => row.label)).not.toContain('Cause');
+    expect(rendered.text).not.toContain('HTTP 401');
   });
 });
 
@@ -1078,6 +1340,143 @@ describe('ops.conversion.merchant_order_identity_conflict', () => {
     expect(rendered.subject).toBe(
       'An order was held back as a possible repeat',
     );
+  });
+});
+
+/**
+ * #4157: partner rows the 2026-01 floor skipped named a member. The reader
+ * needs the month, the Involve conversion IDs (capped), how many rows, the
+ * Bangkok time, and how to import a row. Never the member or the tag.
+ */
+describe('ops.conversion.floor_skipped_member_tag', () => {
+  it('names the month, lists the IDs, the Bangkok time, and how to import a row', () => {
+    expect(OPS_ALERT_EVENT_KEYS).toContain(
+      'ops.conversion.floor_skipped_member_tag',
+    );
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.floor_skipped_member_tag',
+      {
+        cohort: '2025-10',
+        count: '2',
+        items: '322, 323',
+        occurredAt: '2026-10-20T20:30:00.000Z',
+      },
+    );
+
+    expect(rendered.subject).toBe(
+      '2 partner rows from 2025-10 skipped by the 2026-01 floor named a member',
+    );
+    // The copy names the floor month as text; moving the floor without
+    // updating it would email the wrong month.
+    expect(rendered.subject).toContain(INVOLVE_NEVER_STORED_FLOOR_COHORT);
+    expect(rendered.text).toContain(
+      `their month is before ${INVOLVE_NEVER_STORED_FLOOR_COHORT}`,
+    );
+    // The HTML email shows the items without itemsLabel, so a line names them.
+    expect(rendered.text).toContain(
+      'the rows with the Involve conversion IDs listed below',
+    );
+    expect(rendered.text).not.toContain('not listed');
+    expect(rendered.text).not.toContain('stopped before its last page');
+    expect(rendered.items).toEqual(['322', '323']);
+    expect(rendered.text).toContain('Involve conversion IDs:');
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: 'Month', value: '2025-10' }),
+        expect.objectContaining({ label: 'Rows', value: '2' }),
+        // Bangkok clock: 20:30Z is 03:30 on the 21st in Bangkok.
+        expect.objectContaining({
+          label: 'Noticed at',
+          value: '21-10-2026 (03:30)',
+        }),
+      ]),
+    );
+    expect(rendered.rows?.map((row) => row.label)).not.toContain(
+      'Conversion ID',
+    );
+    expect(rendered.text).toContain('Partner sync');
+    expect(rendered.text).toContain('Sync now');
+    expect(rendered.text).toContain(
+      'one Involve conversion ID at a time under Partner sync',
+    );
+    expect(rendered.cta).toEqual({
+      label: 'Open conversions',
+      href: expect.stringMatching(/\/conversion$/),
+    });
+    expect(rendered.text).not.toMatch(/user_id|aff_sub|#\d{4}/);
+  });
+
+  it('says how many IDs it did not list when the job capped the list', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.floor_skipped_member_tag',
+      {
+        cohort: '2025-10',
+        count: '23',
+        items: '322, 323',
+        overflowCount: '3',
+        occurredAt: '2026-10-20T20:30:00.000Z',
+      },
+    );
+
+    expect(rendered.text).toContain('3 more are not listed');
+  });
+
+  it('given one row > then the subject and lines are singular', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.floor_skipped_member_tag',
+      {
+        cohort: '2025-10',
+        count: '21',
+        items: '322',
+        overflowCount: '1',
+        occurredAt: '2026-10-20T20:30:00.000Z',
+      },
+    );
+    expect(rendered.text).toContain('1 more is not listed');
+
+    const one = renderOpsAlertEvent('ops.conversion.floor_skipped_member_tag', {
+      cohort: '2025-10',
+      count: '1',
+      items: '322',
+      occurredAt: '2026-10-20T20:30:00.000Z',
+    });
+    expect(one.subject).toBe(
+      '1 partner row from 2025-10 skipped by the 2026-01 floor named a member',
+    );
+    expect(one.text).toContain(
+      `the row with the Involve conversion ID listed below, because GoGoCash has never stored it and its month is before ${INVOLVE_NEVER_STORED_FLOOR_COHORT}`,
+    );
+    expect(one.text).toContain("it may be a member's order");
+    expect(one.text).toContain(
+      'Check the order on Involve. To import it, open Conversions, enter its Involve conversion ID under Partner sync',
+    );
+    expect(one.text).not.toContain('Check each order');
+
+    const noCount = renderOpsAlertEvent(
+      'ops.conversion.floor_skipped_member_tag',
+      { cohort: '2025-10', items: '322' },
+    );
+    expect(noCount.subject).toBe(
+      'Partner rows from 2025-10 skipped by the 2026-01 floor named a member',
+    );
+  });
+
+  it('given a re-read that stopped before the last page > then it says the list may be incomplete', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.floor_skipped_member_tag',
+      {
+        cohort: '2025-10',
+        count: '2',
+        items: '322, 323',
+        partial: 'yes',
+        occurredAt: '2026-10-20T20:30:00.000Z',
+      },
+    );
+    expect(rendered.text).toContain(
+      "This month's re-read stopped before its last page, so this list may be incomplete.",
+    );
+    // A page-cap stop repeats every run, so the email promises nothing later.
+    expect(rendered.text).not.toContain('later day');
   });
 });
 
@@ -1181,10 +1580,94 @@ describe('ops.conversion.save_failed', () => {
     expect(rendered.text).not.toContain('ingest_exception');
   });
 
+  it('given a lookup that threw before the save > then it says the partner will send it again, and gives the reason in words', () => {
+    const rendered = renderOpsAlertEvent('ops.conversion.save_failed', {
+      reason: 'lookup_exception',
+      machine: 'Involve Asia',
+    });
+
+    expect(rendered.text).toContain('so it will send that notice again');
+    expect(rendered.text).not.toContain('will not send it again');
+    expect(rendered.text).toContain('Why : A lookup before the save failed');
+    expect(rendered.text).not.toContain('Not recorded');
+    expect(rendered.text).not.toContain('lookup_exception');
+  });
+
   it('given no vars > then the headline still reads as a sentence', () => {
     expect(renderOpsAlertEvent('ops.conversion.save_failed', {}).subject).toBe(
       'An order notice could not be saved',
     );
+  });
+
+  it('#3133 > given an Optimise save that threw > then the email names Optimise and promises neither a resend nor a by-hand re-read', () => {
+    const rendered = renderOpsAlertEvent('ops.conversion.save_failed', {
+      reason: 'ingest_exception',
+      machine: 'Optimise',
+      reference: 'OPT-1',
+    });
+
+    expect(rendered.subject).toBe(
+      'An order notice from Optimise could not be saved',
+    );
+    expect(rendered.lines).toEqual([
+      'A partner sent an order notice and GoGoCash could not save it. The partner got an error back, but it is not known whether this partner sends the notice again.',
+    ]);
+    expect(rendered.closingLines).toEqual([
+      'Conversion Management re-reads single orders from Involve only. Check this order on the Optimise dashboard, and send this email to a developer.',
+    ]);
+    expect(rendered.text).not.toContain('so it will send that notice again');
+    expect(rendered.text).not.toContain('re-read this order from the partner');
+    expect(rendered.text).not.toMatch(/#\d{4}|_[A-Za-z]/);
+  });
+
+  it('#3133 > given an AccessTrade save that was refused > then the email says the partner will not resend and names the AccessTrade dashboard', () => {
+    const rendered = renderOpsAlertEvent('ops.conversion.save_failed', {
+      reason: 'refused',
+      machine: 'AccessTrade',
+    });
+
+    expect(rendered.lines).toEqual([
+      'A partner sent an order notice and GoGoCash could not save it. The partner was told the notice arrived, so it will not send it again by itself.',
+    ]);
+    expect(rendered.closingLines).toEqual([
+      'Conversion Management re-reads single orders from Involve only. Check this order on the AccessTrade dashboard, and send this email to a developer.',
+    ]);
+  });
+
+  it.each([
+    [
+      'refused',
+      'A partner sent an order notice and GoGoCash could not save it. The partner was told the notice arrived, so it will not send it again by itself.',
+    ],
+    [
+      'ingest_exception',
+      'A partner sent an order notice and GoGoCash could not save it. The partner got an error back, so it will send that notice again.',
+    ],
+    [
+      'lookup_exception',
+      'A partner sent an order notice and GoGoCash could not save it. The partner got an error back, so it will send that notice again.',
+    ],
+  ])(
+    '#3133 > given an Involve save with reason %s > then the email keeps the Involve wording',
+    (reason, line) => {
+      const rendered = renderOpsAlertEvent('ops.conversion.save_failed', {
+        reason,
+        machine: 'Involve Asia',
+      });
+
+      expect(rendered.lines).toEqual([line]);
+      expect(rendered.closingLines).toEqual([
+        'Open Conversion Management and re-read this order from the partner. If it still does not save, send this email to a developer.',
+      ]);
+    },
+  );
+
+  it('#3133 > given no vars > then the closing step is the Involve one', () => {
+    expect(
+      renderOpsAlertEvent('ops.conversion.save_failed', {}).closingLines,
+    ).toEqual([
+      'Open Conversion Management and re-read this order from the partner. If it still does not save, send this email to a developer.',
+    ]);
   });
 });
 
@@ -1223,6 +1706,42 @@ describe('ops.conversion.overdue_confirmation', () => {
     );
     expect(rendered.text).toContain(
       'Showing the oldest 50. 5 more are not listed.',
+    );
+  });
+});
+
+describe('ops.conversion.payment_overdue (#3107)', () => {
+  it('given unpaid approved orders > then it lists them and says what to do', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.payment_overdue',
+      { count: '2', days: '75', occurredAt: '2026-10-07T00:00:00.000Z' },
+      [['Shopee TH - CPS', '9001', '2026-07-01', '98 days']],
+    );
+
+    expect(rendered.subject).toBe(
+      "2 approved Involve order(s) are still waiting for Involve's payment",
+    );
+    expect(rendered.tableHeader).toEqual([
+      'Shop',
+      'Conversion ID',
+      'Approved day',
+      'Waiting',
+    ]);
+    expect(rendered.text).toContain(
+      '1. Shopee TH - CPS — 9001 — 2026-07-01 — 98 days',
+    );
+    expect(rendered.text).toContain('more than 75 days ago');
+    expect(rendered.text).toContain('Do not change the order by hand.');
+    expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+  });
+
+  it('given a trimmed list > then it says how many are not listed', () => {
+    const rendered = renderOpsAlertEvent('ops.conversion.payment_overdue', {
+      count: '57',
+      overflowCount: '7',
+    });
+    expect(rendered.text).toContain(
+      'Showing the oldest 50. 7 more are not listed.',
     );
   });
 });
@@ -1392,6 +1911,127 @@ describe('ops.daily.report', () => {
     );
   });
 
+  /*
+   * #3115 (D27): claims sent to the partner 30 or more days ago that still have
+   * no partner record. The sync line says whether the partner-record sync is on.
+   */
+  const NO_ANSWER_LINE =
+    'Claims with no partner answer: we sent these to the partner 30 or more days ago and the partner has still not reported the order. ' +
+    'Open Missing Orders, press "Show only no partner answer", and follow each claim up with the partner.';
+  const SYNC_OFF_LINE =
+    'The partner-record sync is not on, so an order the partner has already reported is not linked to its claim yet and still counts here. ' +
+    'Open a claim to see any order the partner reported.';
+
+  it('#3115 > given claims with no partner answer > then the subject counts them, the body lists them, and the closing line says to follow them up', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      claimsNoAnswer: '3',
+      claimsNoAnswerOldest: '28-08-2026',
+      partnerRecordSync: 'On',
+    });
+
+    expect(rendered.subject).toBe(
+      'Daily ops report — 4 claim(s) not sent to a partner, 3 claim(s) with no partner answer after 30 days, 2 partner link(s) not refreshed',
+    );
+    expect(rendered.text).toContain(
+      'Claims with no partner answer after 30 days : 3',
+    );
+    expect(rendered.text).toContain('Oldest sent to the partner : 28-08-2026');
+    expect(rendered.text).toContain('Partner-record sync : On');
+    expect(rendered.closingLines[1]).toBe(NO_ANSWER_LINE);
+    expect(rendered.closingLines).not.toContain(SYNC_OFF_LINE);
+  });
+
+  it.each(['Off: links no claim', 'Counting only: links no claim'])(
+    '#3115 > given the sync says "%s" > then the line after the no-answer line says an order the partner reported is not linked yet',
+    (words) => {
+      const rendered = renderOpsAlertEvent('ops.daily.report', {
+        ...FULL,
+        claimsNoAnswer: '3',
+        partnerRecordSync: words,
+      });
+
+      const at = rendered.closingLines.indexOf(NO_ANSWER_LINE);
+      expect(at).toBeGreaterThanOrEqual(0);
+      expect(rendered.closingLines[at + 1]).toBe(SYNC_OFF_LINE);
+    },
+  );
+
+  it('#3115 > given no claim waiting 30 days for the partner > then neither the subject nor the closing lines mention partner answers', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      claimsNoAnswer: '0',
+      partnerRecordSync: 'Off: links no claim',
+    });
+
+    expect(rendered.subject).not.toContain('no partner answer');
+    const closing = rendered.closingLines.join(' ');
+    expect(closing).not.toContain('no partner answer');
+    expect(closing).not.toContain('partner-record sync');
+  });
+
+  it('#3115 > given the no-answer count could not be read > then it asks for a developer', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      claimsNoAnswer: 'Could not be read',
+    });
+
+    expect(rendered.text).toContain(
+      'Claims with no partner answer after 30 days : Could not be read',
+    );
+    expect(rendered.closingLines).toContain(
+      'Some numbers could not be read. The worker logs say why. Send this email to a developer.',
+    );
+  });
+
+  it('#3115 > given only no-answer claims > then the button opens Missing Orders and the subject counts them', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      unsentClaims: '0',
+      claimsNoAnswer: '2',
+      partnerRecordSync: 'On',
+    });
+
+    expect(rendered.cta).toEqual({
+      label: 'Open Missing Orders',
+      href: 'https://admin.gogocash.co/missing-orders',
+    });
+    expect(rendered.subject).toBe(
+      'Daily ops report — 2 claim(s) with no partner answer after 30 days, 2 partner link(s) not refreshed',
+    );
+  });
+
+  it('#3115 > given a quiet day with the sync off > then it says nothing needs action', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      unsentClaims: '0',
+      refreshFailed: '0',
+      refreshNotRun: '0',
+      failedTaps: '0',
+      claimsNoAnswer: '0',
+      partnerRecordSync: 'Off: links no claim',
+    });
+
+    expect(rendered.subject).toBe('Daily ops report — nothing needs action');
+    expect(rendered.closingLines).toEqual(['Nothing needs action today.']);
+  });
+
+  it('#3115 > the partner-record sync words are fixed in one place', () => {
+    expect(DAILY_REPORT_PARTNER_RECORD_SYNC).toEqual({
+      apply: 'On',
+      'dry-run': 'Counting only: links no claim',
+      off: 'Off: links no claim',
+    });
+  });
+
+  it('#3115 > given only the no-answer section > then it counts as report data', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      claimsNoAnswer: '0',
+    });
+
+    expect(rendered.subject).toBe('Daily ops report — nothing needs action');
+  });
+
   it('given no link refreshed at all > then it says the 05:00 refresh did not run', () => {
     const rendered = renderOpsAlertEvent('ops.daily.report', {
       ...FULL,
@@ -1540,12 +2180,230 @@ describe('ops.daily.report', () => {
     );
   });
 
+  /** #3107 D36 — Involve postbacks that waited for the nightly re-read. */
+  const AWAITING_PULL_LINE =
+    'Involve orders not confirmed by the re-read: Involve sent a postback saying these orders were approved or paid. An order changes only once our own nightly re-read of Involve confirms it, and the re-read has not confirmed these yet. If this count is above zero two days in a row, send this email to a developer.';
+  const UNREADABLE_LINE =
+    'Some numbers could not be read. The worker logs say why. Send this email to a developer.';
+  const QUIET = {
+    ...FULL,
+    unsentClaims: '0',
+    refreshFailed: '0',
+    refreshNotRun: '0',
+    failedTaps: '0',
+    ...NOTICES,
+  };
+
+  it('#3107 D36 > given postbacks that waited for the re-read > then it lists the three counts with the Involve notices', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      ...NOTICES,
+      postbacksAwaitingPull: '5',
+      postbacksAwaitingPullOrders: '4',
+      postbacksAwaitingPullConfirmed: '4',
+    });
+    for (const line of [
+      'Postbacks waiting for the nightly re-read : 5',
+      'Orders they are for : 4',
+      'Of those, confirmed by the re-read since : 4',
+    ]) {
+      expect(rendered.text).toContain(line);
+    }
+    expect(rendered.subject).not.toContain('re-read');
+    expect(rendered.closingLines).not.toContain(AWAITING_PULL_LINE);
+  });
+
+  it('#3107 D36 > given orders the re-read has not confirmed > then they count in the subject and it says what to do', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...QUIET,
+      postbacksAwaitingPull: '3',
+      postbacksAwaitingPullOrders: '3',
+      postbacksAwaitingPullConfirmed: '1',
+    });
+    expect(rendered.subject).toBe(
+      'Daily ops report — 2 Involve order(s) not confirmed by the re-read',
+    );
+    expect(rendered.closingLines).toEqual([AWAITING_PULL_LINE]);
+  });
+
+  it('#3107 D36 > given the confirmed count could not be read > then the subject does not guess and it asks for a developer', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...QUIET,
+      postbacksAwaitingPull: '3',
+      postbacksAwaitingPullOrders: '3',
+      postbacksAwaitingPullConfirmed: 'Could not be read',
+    });
+    expect(rendered.subject).toBe(
+      'Daily ops report — some numbers could not be read',
+    );
+    expect(rendered.text).toContain(
+      'Of those, confirmed by the re-read since : Could not be read',
+    );
+    expect(rendered.closingLines).toEqual([UNREADABLE_LINE]);
+  });
+
+  it('#3107 D36 > given the waiting postbacks could not be read > then it says so and asks for a developer', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...QUIET,
+      postbacksAwaitingPull: 'Could not be read',
+    });
+    expect(rendered.subject).toBe(
+      'Daily ops report — some numbers could not be read',
+    );
+    expect(rendered.text).toContain(
+      'Postbacks waiting for the nightly re-read : Could not be read',
+    );
+    expect(rendered.closingLines).toEqual([UNREADABLE_LINE]);
+  });
+
+  it('#3107 D36 > keeps internal codes, field names and switch names out of the waiting-postback lines', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...QUIET,
+      postbacksAwaitingPull: '3',
+      postbacksAwaitingPullOrders: '3',
+      postbacksAwaitingPullConfirmed: '1',
+    });
+    // The footer already names OPS_DAILY_REPORT_ENABLED on main, so only the
+    // three waiting-postback rows are checked, not the whole email.
+    const waitingRows = rendered.text
+      .split('\n')
+      .filter((line) =>
+        /Postbacks waiting for the nightly re-read|Orders they are for|Of those, confirmed by the re-read since/.test(
+          line,
+        ),
+      );
+    const all = [
+      rendered.subject,
+      ...waitingRows,
+      ...rendered.closingLines,
+    ].join('\n');
+    expect(all).not.toMatch(
+      /postback_awaits_pull|conversion_id|partner_approved_at|partner_paid_at|_ENABLED|pending/,
+    );
+  });
+
   it('keeps internal codes and member data out', () => {
     const { text } = renderOpsAlertEvent('ops.daily.report', FULL);
     expect(text).not.toMatch(
       /provider_|partner_last_sync|missionorders|pending|CRON_ENABLED/,
     );
     expect(text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+  });
+
+  /*
+   * #3100: approved member purchases still without their GGQ points. The
+   * report counts them; it never pays. The closing line says who must act.
+   */
+  it('#3100 > given the points job only reports > then the subject counts only what the job can reach, the rows are listed, and the closing line says the job has not stamped them', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      pointsOwed: '12',
+      pointsOwedTooOld: '5',
+      pointsJob: DAILY_REPORT_POINTS_JOB.dry,
+    });
+
+    expect(rendered.subject).toMatch(
+      /up to 7 purchase\(s\) still without points$/,
+    );
+    expect(rendered.text).toContain(
+      'Approved purchases still without points (upper bound) : 12',
+    );
+    expect(rendered.text).toContain(
+      "Of those, outside the nightly points job's reach : 5",
+    );
+    expect(rendered.text).toContain(
+      `Nightly points job : ${DAILY_REPORT_POINTS_JOB.dry}`,
+    );
+    expect(rendered.closingLines).toContain(
+      'Purchases still without points (an upper bound: some may already have been paid by the retired job): these approved purchases may be owed GGQ points, and the nightly points job is not stamping them for payment. Send this email to a developer.',
+    );
+    expect(rendered.closingLines).toContain(
+      "Of those, the ones outside the nightly job's reach need a one-time catch-up.",
+    );
+  });
+
+  it('#3100 > given the points job pays > then the closing line says it could not pay as stored or failed, and that the count is an upper bound', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      pointsOwed: '12',
+      pointsOwedTooOld: '5',
+      pointsJob: DAILY_REPORT_POINTS_JOB.apply,
+    });
+
+    expect(rendered.closingLines).toContain(
+      'Purchases still without points (an upper bound: some may already have been paid by the retired job): the nightly points job is paying, so these could not be paid as stored or the job failed. Send this email to a developer.',
+    );
+    expect(rendered.closingLines.join(' ')).not.toContain('is not paying them');
+  });
+
+  it('#3100 > given only purchases too old for the job > then no failure sentence appears, and the catch-up line still does', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      pointsOwed: '5',
+      pointsOwedTooOld: '5',
+      pointsJob: DAILY_REPORT_POINTS_JOB.apply,
+    });
+
+    expect(rendered.subject).not.toMatch(/still without points/);
+    expect(rendered.closingLines.join(' ')).not.toMatch(
+      /Purchases still without points/,
+    );
+    expect(rendered.closingLines).toContain(
+      "Of those, the ones outside the nightly job's reach need a one-time catch-up.",
+    );
+  });
+
+  it('#3100 > given the points job is dry or off > then its label says the award still pays rows stamped ready, and never that it is not paying', () => {
+    for (const mode of ['dry', 'off'] as const) {
+      expect(DAILY_REPORT_POINTS_JOB[mode]).toMatch(
+        /pays rows already stamped ready/,
+      );
+      expect(DAILY_REPORT_POINTS_JOB[mode]).not.toMatch(/not paying/);
+    }
+  });
+
+  it('#3100 > given purchases outside the job reach > then the row says so, and no wording says approved more than 90 days ago', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      pointsOwed: '5',
+      pointsOwedTooOld: '2',
+      pointsJob: DAILY_REPORT_POINTS_JOB.apply,
+    });
+
+    expect(rendered.text).toContain(
+      "Of those, outside the nightly points job's reach : 2",
+    );
+    expect(rendered.text).not.toContain('approved more than 90 days ago');
+    expect(rendered.closingLines.join(' ')).not.toContain(
+      'approved more than 90 days ago',
+    );
+  });
+
+  it('#3100 > given no purchase is too old for the job > then the catch-up line is not written', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      ...FULL,
+      pointsOwed: '3',
+      pointsOwedTooOld: '0',
+      pointsJob: 'Off, not paying',
+    });
+
+    expect(rendered.closingLines.join(' ')).not.toContain('catch-up');
+  });
+
+  it('#3100 > given a quiet day with the owed count at zero > then the subject says nothing needs action', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      pointsOwed: '0',
+    });
+
+    expect(rendered.subject).toMatch(/nothing needs action$/);
+  });
+
+  it('#3100 > given the owed count could not be read > then the subject says some numbers could not be read', () => {
+    const rendered = renderOpsAlertEvent('ops.daily.report', {
+      pointsOwed: 'Could not be read',
+    });
+
+    expect(rendered.subject).toMatch(/some numbers could not be read$/);
   });
 });
 
@@ -1620,6 +2478,29 @@ describe('ops.conversion.partner_reread_unhealthy', () => {
     );
 
     expect(rendered.subject).toBe('A partner order read needs a look');
+  });
+
+  it('given a closed Impact reason > then it says in words what Impact answered, never the code', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.partner_reread_unhealthy',
+      {
+        partner: 'Impact',
+        count: '2',
+        failedMonths: '2026-07',
+        reason: 'IMPACT_UPSTREAM_ERROR upstream_status=429',
+        occurredAt: '2026-10-20T20:30:00.000Z',
+      },
+    );
+
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          label: 'Last error',
+          value: 'Impact answered HTTP 429',
+        }),
+      ]),
+    );
+    expect(rendered.text).not.toMatch(/IMPACT_|upstream_status/);
   });
 });
 
@@ -1746,17 +2627,316 @@ describe('#3112 catalogue visibility alerts', () => {
     expect(rendered.items).toEqual(['Shop A', 'Shop B']);
     expect(rendered.text).toContain('Nothing was switched off or deleted.');
     expect(rendered.text).toContain('comes back by itself');
+    // #4108 L3: a partner-dropped brand can stay hidden too (its terms prohibit
+    // cashback, or it has no member rate), so the email must not promise a return.
+    expect(rendered.text).toContain('stays hidden until an admin acts');
+    expect(rendered.text).toContain('prohibit cashback');
+    expect(rendered.text).toContain('no member rate');
   });
 
-  it('lists the brands that came back', () => {
+  // #4108: the mint circuit hides a brand the partner kept refusing to make a
+  // link for. It is still listed, and it comes back through the daily checks.
+  it('says why a brand the mint circuit hid is hidden, and how it comes back (#4108)', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.affiliate.catalogue_brands_hidden',
+      {
+        count: '1',
+        partner: 'Involve Asia',
+        items: 'Shop A',
+        reason: 'mint_failures',
+      },
+    );
+    // #4108 N2: the mint circuit counts refused, timed-out and off-allowlist
+    // links alike, so the copy says the links failed, not that the partner refused.
+    expect(rendered.subject).toBe(
+      '1 brand(s) hidden: shopping links kept failing for Involve Asia',
+    );
+    expect(rendered.text).toContain('Nothing was switched off or deleted.');
+    expect(rendered.text).not.toContain(
+      "no longer in the partner's brand list",
+    );
+    expect(rendered.text).not.toContain('when the partner lists it again');
+    expect(rendered.text).not.toContain('refused to make');
+    expect(rendered.text).toContain('stays hidden until an admin acts');
+    expect(rendered.text).toContain('prohibit cashback');
+    expect(rendered.text).toContain('no member rate');
+    // The copy states the circuit's numbers as text; changing the circuit
+    // without the copy would email the wrong ones.
+    expect(rendered.text).toContain(
+      `${BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD} times in a row`,
+    );
+    expect(rendered.text).toContain(
+      `${BRAND_MINT_CIRCUIT_COOLDOWN_MS / 3_600_000}-hour wait`,
+    );
+  });
+
+  it('says the returned brands passed the auto-return checks, not why they were hidden (#4108 N2)', () => {
     const rendered = renderOpsAlertEvent(
       'ops.affiliate.catalogue_brands_returned',
       { count: '1', items: 'Double A' },
     );
     expect(rendered.subject).toBe(
-      '1 brand(s) are back: listed again and the link opens the shop',
+      '1 brand(s) are back: they passed the auto-return checks again',
     );
+    expect(rendered.text).not.toContain('dropped or paused');
+    expect(rendered.text).not.toContain('listed again');
     expect(rendered.items).toEqual(['Double A']);
     expect(rendered.cta?.href).toMatch(/\/brands\/tracking-liveness$/);
+  });
+
+  describe('ops.tracking.taps_vs_conversions (#3096)', () => {
+    const table = [
+      ['Involve Asia', 'Shopee TH - CPS', '100', '62', '62%'],
+      ['Manual link', 'Shopee manual link', '50', '33', '66%'],
+    ];
+
+    it('shows the totals and each shop', () => {
+      expect(OPS_ALERT_EVENT_KEYS).toContain(
+        'ops.tracking.taps_vs_conversions',
+      );
+      const rendered = renderOpsAlertEvent(
+        'ops.tracking.taps_vs_conversions',
+        {
+          week: '05-10-2026 to 11-10-2026',
+          count: '2',
+          recordedTaps: '150',
+          trackedConversions: '95',
+        },
+        table,
+      );
+      expect(rendered.subject).toBe(
+        'Last week: 150 recorded tap(s), 95 tracked conversion(s)',
+      );
+      expect(rendered.rows).toEqual([
+        { label: 'Week (Bangkok)', value: '05-10-2026 to 11-10-2026' },
+        { label: 'Recorded taps', value: '150' },
+        { label: 'Tracked conversions', value: '95' },
+        { label: 'Shops listed', value: '2' },
+      ]);
+      expect(rendered.tableHeader).toEqual([
+        'Partner',
+        'Shop',
+        'Recorded taps',
+        'Tracked conversions',
+        'Conversions per tap',
+      ]);
+      expect(rendered.table).toEqual(table);
+      expect(rendered.text).toContain('Shopee manual link');
+      expect(rendered.text).toMatch(/Involve click counts are not included/);
+      expect(rendered.closingLines).toHaveLength(1);
+      expect(rendered.closingLines?.[0]).toMatch(
+        /not Involve's click-to-order rate/,
+      );
+      expect(rendered.cta).toEqual({
+        label: 'Open conversion management',
+        href: expect.stringMatching(/\/conversion$/),
+      });
+    });
+
+    it('says the taps are not available yet instead of printing a count', () => {
+      const rendered = renderOpsAlertEvent('ops.tracking.taps_vs_conversions', {
+        recordedTaps: 'Not available yet',
+        trackedConversions: '4',
+      });
+      expect(rendered.subject).toBe(
+        'Last week: 4 tracked conversion(s), recorded taps not available yet',
+      );
+      expect(rendered.subject).not.toMatch(/Not available yet recorded/);
+      expect(rendered.closingLines).toContain(
+        'Recorded taps are left out this week because tap recording did not cover the whole week.',
+      );
+    });
+
+    it('says how many shops the table leaves out', () => {
+      const rendered = renderOpsAlertEvent('ops.tracking.taps_vs_conversions', {
+        overflowCount: '3',
+      });
+      expect(rendered.closingLines?.[0]).toBe(
+        'Showing the 60 busiest shops. 3 more are not listed.',
+      );
+    });
+
+    it('names no numbers when it has none', () => {
+      const rendered = renderOpsAlertEvent(
+        'ops.tracking.taps_vs_conversions',
+        {},
+      );
+      expect(rendered.subject).toBe(
+        'Last week: recorded taps vs tracked conversions',
+      );
+    });
+
+    it('carries no member data and no internal words', () => {
+      const rendered = renderOpsAlertEvent(
+        'ops.tracking.taps_vs_conversions',
+        {
+          week: '05-10-2026 to 11-10-2026',
+          count: '2',
+          recordedTaps: '150',
+          trackedConversions: '95',
+        },
+        table,
+      );
+      expect(`${rendered.subject}\n${rendered.text}`).not.toMatch(
+        /aff_sub|user_id|deeplink|click_date|tracking_taps|#3096/i,
+      );
+      expect(`${rendered.subject}\n${rendered.text}`).not.toMatch(
+        /[^\s@]+@[^\s@]+\.[^\s@]+/,
+      );
+    });
+  });
+
+  describe('ops.tracking.shop_orders_drop (#3133 F2)', () => {
+    it('names the period and the count, and lists seven columns of counts', () => {
+      expect(OPS_ALERT_EVENT_KEYS).toContain('ops.tracking.shop_orders_drop');
+      const rendered = renderOpsAlertEvent(
+        'ops.tracking.shop_orders_drop',
+        { week: '20-10-2026 to 26-10-2026', count: '2', overflowCount: '3' },
+        [['Involve Asia', 'Shopee', '1000', '630', '830', '83%', '63%']],
+      );
+      expect(rendered.subject).toBe('2 shop(s) got far fewer orders per tap');
+      expect(rendered.rows).toEqual([
+        { label: 'Last 7 days (Bangkok)', value: '20-10-2026 to 26-10-2026' },
+        { label: 'Shops flagged', value: '2' },
+      ]);
+      expect(rendered.closingLines).toContain(
+        'Showing the 30 largest drops. 3 more are not listed.',
+      );
+      expect(
+        OPS_ALERT_EVENT_CATALOG['ops.tracking.shop_orders_drop'].tableHeader,
+      ).toHaveLength(7);
+    });
+  });
+});
+
+/**
+ * #3473: a request ended at its payout-details deadline, and the expiry that
+ * could not run. Both are internal mail, so no member contact data goes in.
+ */
+describe('ops.withdrawal.payout_details_expired (#3473)', () => {
+  it("given the day's endings > then it says how many ended, that the money is back, and lists the withdrawal ids", () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.withdrawal.payout_details_expired',
+      {
+        count: '2',
+        items: 'aaa111, bbb222',
+      },
+    );
+
+    expect(rendered.subject).toBe(
+      '2 withdrawal(s) ended without updated bank details',
+    );
+    expect(rendered.lines.join(' ')).toContain("back in the members' balances");
+    expect(rendered.items).toEqual(['aaa111', 'bbb222']);
+    expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+  });
+
+  it('given more ids than the digest lists > then it says how many more are not listed', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.withdrawal.payout_details_expired',
+      {
+        count: '23',
+        items: 'aaa111, bbb222',
+        overflowCount: '3',
+      },
+    );
+
+    expect(rendered.text).toContain('3 more are not listed');
+  });
+});
+
+describe('ops.withdrawal.payout_details_notice_undelivered (#3473)', () => {
+  it('given deadline notices that were not sent > then it says how many, why, lists the ids, and that requests with no channel never end automatically', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.withdrawal.payout_details_notice_undelivered',
+      {
+        count: '2',
+        outcomes: 'send failed: 1, no verified email: 1',
+        items: 'aaa111, bbb222',
+      },
+    );
+
+    expect(rendered.subject).toBe('2 payout-details notice(s) not delivered');
+    expect(rendered.rows?.find((r) => r.label === 'Why not sent')?.value).toBe(
+      'send failed: 1, no verified email: 1',
+    );
+    expect(rendered.items).toEqual(['aaa111', 'bbb222']);
+    // Option B: a request whose member has no channel never ends by itself, and
+    // ops acts on it by hand. R2-L2: its clock is cleared while it is held, so
+    // the copy says it gets a fresh deadline once the member can be emailed.
+    expect(rendered.text).toContain('never ends automatically');
+    expect(rendered.text).toContain('gets a fresh deadline and notice');
+    expect(rendered.text).toContain('by hand');
+    expect(rendered.lines.join(' ')).toContain(
+      'were not sent their deadline notice today',
+    );
+    expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+  });
+});
+
+describe('ops.withdrawal.payout_details_expiry_blocked (#3473)', () => {
+  it('given an expiry that could not run > then it says the money is still reserved, why, and what to do', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.withdrawal.payout_details_expiry_blocked',
+      {
+        amount: '900.00',
+        currency: 'THB',
+        method: 'bank_transfer',
+        reference: '6a9cf37806b605463f5437b1',
+        userRef: '1d2c38',
+        blockedReason: 'The coupon inventory could not be restored.',
+      },
+    );
+
+    expect(rendered.subject).toBe('Withdrawal expiry blocked: 900.00 THB');
+    expect(rendered.lines[0]).toContain('still reserved');
+    expect(
+      rendered.rows?.find((r) => r.label === 'Why it stopped')?.value,
+    ).toBe('The coupon inventory could not be restored.');
+    // A manual reject does not release a blocked request (the same release
+    // fails, or a sibling half stays reserved), so the alert must not tell ops to
+    // try one.
+    // R2-L4 and R2-L6: the closing line must stay true for every reason, so it
+    // only says the next run looks again, or that ops should open the request.
+    expect(rendered.text).toContain('the next daily run looks at it again');
+    expect(rendered.text).toContain(
+      'Open the request to see its current state',
+    );
+    expect(rendered.text).not.toContain('reject the request');
+    expect(rendered.cta).toEqual({
+      label: 'Open withdrawal',
+      href: 'https://admin.gogocash.co/withdraw/6a9cf37806b605463f5437b1',
+    });
+    expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+  });
+
+  it('given an ending that could not be confirmed > then it does not say the money is still reserved, and tells ops to check the request', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.withdrawal.payout_details_expiry_blocked',
+      {
+        amount: '900.00',
+        currency: 'THB',
+        method: 'bank_transfer',
+        reference: '6a9cf37806b605463f5437b1',
+        userRef: '1d2c38',
+        blockedReason:
+          'The ending could not be confirmed. Open the request to check whether it is still reserved.',
+        unconfirmed: 'yes',
+      },
+    );
+
+    expect(rendered.subject).toBe(
+      'Withdrawal expiry could not be confirmed: 900.00 THB',
+    );
+    expect(rendered.lines.join(' ')).not.toContain('still reserved');
+    expect(rendered.rows?.map((row) => row.label)).not.toContain(
+      'Amount still reserved',
+    );
+    expect(rendered.closingLines?.join(' ')).toContain(
+      'Open the request to check whether it is still reserved.',
+    );
+    expect(rendered.closingLines?.join(' ')).toContain(
+      'If it ended, tell the member.',
+    );
   });
 });

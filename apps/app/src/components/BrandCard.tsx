@@ -26,6 +26,7 @@ import { MotionPressable } from "@mobile/components/MotionPressable";
 import { resolveListRate } from "@mobile/components/v2/shops/shopListV2Model";
 import { getTopBrandHref } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { Heart as HeartIcon } from "@mobile/theme/icons";
 import { Text } from "@mobile/theme/AppText";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
@@ -73,6 +74,10 @@ export type BrandCardProps =
       readonly logoUri?: string;
       readonly showGrabCoupon?: boolean;
       readonly expireInDays?: number | null;
+      /** #3885 — Brand info "Platform brand" tag. */
+      readonly isPlatform?: boolean;
+      /** #3885 — Brand info "Top brand" tag. */
+      readonly isTopBrand?: boolean;
       readonly accessibilityLabel?: string;
       readonly onPress?: () => void;
       readonly testID?: string;
@@ -109,6 +114,10 @@ export type BrandCardProps =
       readonly label?: string;
       readonly showGrabCoupon?: boolean;
       readonly expireInDays?: number | null;
+      /** #3885 — Brand info "Platform brand" tag. */
+      readonly isPlatform?: boolean;
+      /** #3885 — Brand info "Top brand" tag. */
+      readonly isTopBrand?: boolean;
       readonly testID?: string;
       /** Emits brand_detail_opened when this card crosses into /shop/:offerId. */
       readonly brandDetailSourceSection?: BrandDetailSourceSection;
@@ -159,6 +168,8 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
     event.stopPropagation?.();
     event.preventDefault?.();
     if (wantsFavoriteHeart) {
+      // A heart flipped is a value changed (the heart updates at once).
+      playHaptic("toggle");
       toggleFavorite(favoriteOfferId, { sourceSection: props.sourceSection });
     }
   };
@@ -193,38 +204,93 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
     throw new Error("BrandCard chrome metrics missing");
   }
 
-  // #496 — one chip definition for both sizes: the L and S branches rendered the same
-  // markup, and only L had it. Both cards pin it to the image top-left.
+  // #496 / #3885 — chips pin to the image top-left for both sizes. Brand-info
+  // tags (Platform / Top) stack above Grab Coupon / Expire so they never hide
+  // those older chips while the Brand info redesign is mid-rollout.
   const expireDays =
     typeof props.expireInDays === "number" && props.expireInDays > 0
       ? props.expireInDays
       : null;
-  const couponChipStyle = [
-    styles.couponChip,
-    {
-      gap: chrome.couponGap,
-      height: chrome.couponChipHeight,
-      left: chrome.couponInset,
-      paddingHorizontal: chrome.couponPaddingHorizontal,
-      top: chrome.couponInset,
-    },
-  ];
-  const couponChip =
+  const chipBaseStyle = {
+    gap: chrome.couponGap,
+    height: chrome.couponChipHeight,
+    paddingHorizontal: chrome.couponPaddingHorizontal,
+  };
+  const brandInfoChips: { key: string; label: string; testID: string }[] = [];
+  if (props.isPlatform === true) {
+    brandInfoChips.push({
+      key: "platform",
+      label: tc("Platform brand"),
+      testID: "brand-card-platform-brand-tag",
+    });
+  }
+  if (props.isTopBrand === true) {
+    brandInfoChips.push({
+      key: "top",
+      label: tc("Top brand"),
+      testID: "brand-card-top-brand-tag",
+    });
+  }
+  const promoChip =
     props.showGrabCoupon && props.label ? (
-      <View style={couponChipStyle}>
-        <Text style={[styles.couponIcon, { fontSize: chrome.couponIconSize, lineHeight: chrome.couponIconSize + 2 }]}>🧧</Text>
+      <View
+        key="coupon"
+        style={[styles.couponChip, chipBaseStyle]}
+        testID="brand-card-grab-coupon-tag"
+      >
+        <Text
+          style={[
+            styles.couponIcon,
+            { fontSize: chrome.couponIconSize, lineHeight: chrome.couponIconSize + 2 },
+          ]}
+        >
+          🧧
+        </Text>
         <Text numberOfLines={1} style={[styles.couponText, { fontSize: chrome.couponFontSize }]}>
           {tc(props.label)}
         </Text>
       </View>
     ) : expireDays != null ? (
-      // Grab-coupon takes the single chip slot; the expiry pill shows only when
+      // Grab-coupon takes the promo chip slot; the expiry pill shows only when
       // no coupon chip is present (#724-adjacent expire_in_days wiring).
-      <View style={couponChipStyle}>
-        <Text style={[styles.couponIcon, { fontSize: chrome.couponIconSize, lineHeight: chrome.couponIconSize + 2 }]}>⏳</Text>
+      <View
+        key="expire"
+        style={[styles.couponChip, chipBaseStyle]}
+        testID="brand-card-expire-tag"
+      >
+        <Text
+          style={[
+            styles.couponIcon,
+            { fontSize: chrome.couponIconSize, lineHeight: chrome.couponIconSize + 2 },
+          ]}
+        >
+          ⏳
+        </Text>
         <Text numberOfLines={1} style={[styles.couponText, { fontSize: chrome.couponFontSize }]}>
           {`${tc("Expire in")} ${expireDays} ${tc("days")}`}
         </Text>
+      </View>
+    ) : null;
+  const logoChips =
+    brandInfoChips.length > 0 || promoChip ? (
+      <View
+        style={[
+          styles.logoChipStack,
+          { left: chrome.couponInset, top: chrome.couponInset, gap: chrome.couponGap },
+        ]}
+      >
+        {brandInfoChips.map((chip) => (
+          <View
+            key={chip.key}
+            style={[styles.couponChip, chipBaseStyle]}
+            testID={chip.testID}
+          >
+            <Text numberOfLines={1} style={[styles.couponText, { fontSize: chrome.couponFontSize }]}>
+              {chip.label}
+            </Text>
+          </View>
+        ))}
+        {promoChip}
       </View>
     ) : null;
 
@@ -258,7 +324,7 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
             sourceKey={logoSourceKey}
             tint={tint}
           >
-            {couponChip}
+            {logoChips}
           </BrandLogoTile>
         ) : (
           <BrandLogoTile
@@ -270,7 +336,7 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
             sourceKey={logoSourceKey}
             tint={tint}
           >
-            {couponChip}
+            {logoChips}
           </BrandLogoTile>
         )}
         <Text
@@ -445,6 +511,12 @@ function createBrandCardStyles(colors: ThemeColors) {
     brandVisual: {
       aspectRatio: 1,
     },
+    logoChipStack: {
+      alignItems: "flex-start",
+      maxWidth: "78%",
+      position: "absolute",
+      zIndex: 2,
+    },
     couponChip: {
       alignItems: "center",
       backgroundColor: pickThemed(colors, "rgba(255,255,255,0.92)", colors.card),
@@ -454,12 +526,8 @@ function createBrandCardStyles(colors: ThemeColors) {
       flexDirection: "row",
       gap: 4,
       height: 20,
-      left: 6,
-      maxWidth: "70%",
+      maxWidth: "100%",
       paddingHorizontal: 6,
-      position: "absolute",
-      top: 6,
-      zIndex: 2,
     },
     couponIcon: {
       fontSize: 13,

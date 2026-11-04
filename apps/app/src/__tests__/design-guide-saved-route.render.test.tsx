@@ -76,7 +76,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
 });
 
 describe("รายการโปรด · on /favorite", () => {
@@ -95,7 +95,7 @@ describe("รายการโปรด · on /favorite", () => {
   });
 
   it("mix off > given a phone > today's page", () => {
-    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     render(createElement(CustomerFavoriteBrandsScreen));
 
     expect(screen.queryByTestId("saved-guide-screen")).toBeNull();

@@ -98,7 +98,10 @@ mint.
 ## Retention and anonymization scope
 
 - `reserved`, `pre_mint_failed`, and `committed` carry an absolute 90-day
-  `expires_at` and are covered by the partial TTL index.
+  `expires_at` and are covered by the partial TTL index. With
+  `MINT_LEDGER_RETENTION_ENABLED=1`, a `committed` row whose member has an order
+  on that programme is kept by that order's status, at most 2 years after it
+  was made (#3109).
 - `reserved` expiry is renewed only by a safe pre-provider reclaim and is
   atomically removed before `provider_started`.
 - `provider_started` and `provider_succeeded` have no TTL. They remain until the

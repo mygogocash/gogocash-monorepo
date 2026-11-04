@@ -158,32 +158,56 @@ export const motion = {
     sheet: { damping: 36, stiffness: 300, mass: 1 },
   },
   /*
-   * WHICH verb a moment gets. `lib/haptics` has had the four verbs since the
-   * bottom nav shipped; what it never had was a policy, and a policy is the
-   * difference between tactile and irritating.
+   * WHICH kind of haptic a moment gets, in the haptic language (owner
+   * approved 2026-10-22, extended 2026-10-24; the kinds and how each feels on
+   * iOS and Android are in `lib/haptics`): valueChanged, press, commit,
+   * success, failure, attention. App code plays a moment only through
+   * `lib/hapticMoment`'s `playHaptic`, never `lib/haptics` directly.
    *
    * `"none"` is a real answer and the most important one here. Silence by
    * default, feedback only where something COMMITTED — a phone that buzzes on
-   * every touch feels cheap, not expensive.
+   * every touch feels cheap, not expensive. Navigation, scrolling, sheets
+   * opening or closing, toasts, typing and signing out are all silent.
    */
   haptic: {
-    segmentChange: "selection",
-    sheetOpen: "impact",
-    primaryPress: "impact",
+    segmentChange: "valueChanged",
+    sheetOpen: "none",
+    primaryPress: "press",
+    /**
+     * Owner approved 2026-10-24: the tap that confirms an irreversible money
+     * step (Withdraw "Confirm and withdraw", the GoGoPass purchase). A harder
+     * knock than `primaryPress`, because this one is real money. It plays on
+     * the tap; `rewardLanded` follows when the server confirms.
+     */
+    commit: "commit",
+    /** A write or request the server confirmed: a save, a sign-in, a code sent, a link it recognised. */
     saveLanded: "success",
-    saveFailed: "error",
+    /** The server refused it, or it failed on the way. */
+    saveFailed: "failure",
+    /**
+     * Owner approved 2026-10-24: an action refused short of failure. Nothing
+     * was sent and the screen says why (a sign-in method not available yet,
+     * an amount under the withdrawal minimum). The Warning feel.
+     */
+    refused: "attention",
     scroll: "none",
     navigate: "none",
     listPage: "none",
+    /** Owner approved 2026-10-24: signing out is silent. Leaving is not good news to celebrate. */
+    signedOut: "none",
     /** Design mix (v2 kit): a code copied, a heart or switch flipped. */
-    valueCopied: "selection",
-    toggle: "selection",
-    /** Design mix (v2 kit): real money or a reward the server confirmed — never on tap. */
+    valueCopied: "valueChanged",
+    toggle: "valueChanged",
+    /**
+     * Design mix (v2 kit): real money or a reward the server confirmed — never
+     * on tap. A reward figure counting up to a rise plays it once, as the count
+     * lands (`useCountUp`'s `reward`).
+     */
     rewardLanded: "success",
     /** Design mix (All services edit): a held row lifts to be dragged. */
-    dragLift: "impact",
+    dragLift: "press",
     /** Design mix (All services edit): the dragged row takes a new slot. */
-    dragStep: "selection",
+    dragStep: "valueChanged",
   },
   scale: {
     hover: 1.01,

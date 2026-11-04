@@ -22,9 +22,11 @@ import {
   type DailyCheckinStatusResponse,
 } from "@gogocash/contracts";
 
+import { REWARDED_AD_DOUBLE_UI_FLAG } from "@mobile/ads/rewardedAdDouble";
 import { rewardedAdPlatformClient } from "@mobile/ads/rewardedAdClient";
 import type { RewardedAdPlatformClient } from "@mobile/ads/rewardedAdClient.types";
 import { trackClientEvent } from "@mobile/analytics/bus";
+import { useUiFlag } from "@mobile/analytics/uiFlags";
 import { formatUpsizeEndDate } from "@mobile/api/upsizeEndDate";
 import { buildLoginRedirectWithCallback } from "@mobile/auth/routeGuard";
 import { SpringPressable } from "@mobile/components/SpringPressable";
@@ -142,7 +144,11 @@ function DailyRewardsHost({
   readonly adsEnabled: boolean;
   readonly embedded: boolean;
 }) {
-  const data = useDailyCheckin({ enabled: true, adsEnabled, adClient });
+  // The boost is the rewarded-ad double for today's check-in: it also waits on
+  // the double's runtime UI flag (default off), like the Quest tab's offers.
+  const doubleFlag = useUiFlag(REWARDED_AD_DOUBLE_UI_FLAG, false, [false, true]);
+  const boostAds = adsEnabled && doubleFlag;
+  const data = useDailyCheckin({ enabled: true, adsEnabled: boostAds, adClient });
   const router = useRouter();
   const lastUseAtRef = useRef<number | null>(null);
   const tc = useCopy();
@@ -187,7 +193,7 @@ function DailyRewardsHost({
       onWatchBoost={data.watchBoost}
       phase={data.phase}
       rulesMentionBoost={
-        adsEnabled && adClient.supportsRewardedAd && data.status?.boost != null
+        boostAds && adClient.supportsRewardedAd && data.status?.boost != null
       }
       schedule={data.schedule}
       status={data.status}

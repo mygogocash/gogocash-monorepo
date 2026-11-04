@@ -1,7 +1,14 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider, createTheme } from "@mui/material/styles";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import MissingOrdersManagement from "./MissingOrdersManagement";
 import type { Offer } from "@/types/api";
@@ -11,7 +18,6 @@ const api = vi.hoisted(() => ({
   getMissingOrders: vi.fn(),
   getMissingOrderStats: vi.fn(),
   postMissingOrderNote: vi.fn(),
-  putMissingOrderAssign: vi.fn(),
 }));
 
 const fetchOffersListMock = vi.hoisted(() => vi.fn());
@@ -111,6 +117,36 @@ describe("MissingOrdersManagement list layout", () => {
     expect(await screen.findByRole("article")).toBeInTheDocument();
     expect(screen.getByText("Claim Seeker")).toBeInTheDocument();
     expect(screen.queryByRole("columnheader")).not.toBeInTheDocument();
+  });
+
+  // #3503: nobody is assigned a claim, on the card list either.
+  it("given a phone-width container > then a card's Actions menu offers Open only", async () => {
+    setViewport(800);
+    renderManagement();
+    await screen.findByRole("article");
+
+    fireEvent.click(screen.getByRole("button", { name: /actions/i }));
+
+    expect(
+      screen.getAllByRole("menuitem").map((item) => item.textContent?.trim()),
+    ).toEqual(["Open"]);
+  });
+
+  // D3 (#3667): the API sends an empty name for a claimant with no username.
+  it("given a phone-width container and a claimant with no username (D3, #3667) > then the card's title is empty over the user ID, never a placeholder or the email", async () => {
+    api.getMissingOrders.mockResolvedValue({
+      data: [{ ...claim, userName: "", email: "nameless@example.com" }],
+      page: 1,
+      limit: 10,
+      total: 1,
+      totalPages: 1,
+    });
+    setViewport(800);
+    renderManagement();
+    const card = await screen.findByRole("article");
+    expect(within(card).getByRole("heading").textContent).toBe("");
+    expect(within(card).getByText("user-1")).toBeInTheDocument();
+    expect(screen.queryByText(/nameless@example\.com/)).not.toBeInTheDocument();
   });
 
   it("given a desktop-width container > then the table is still shown", async () => {

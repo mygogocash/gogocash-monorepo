@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
+import type { DataWithdrawsList } from "@/types/api";
+
 import { isSettledWithdrawStatus } from "./withdrawStatusFilter";
 import {
+  PAYOUT_DETAILS_EXPIRED_EXPLANATION,
+  payoutDetailsClock,
+  withdrawStatusLabel,
   withdrawStatusTextClass,
   withdrawWalletLabel,
 } from "./withdrawRowDisplay";
@@ -109,5 +114,115 @@ describe("withdrawStatusTextClass", () => {
         isSettledWithdrawStatus(status),
       );
     }
+  });
+});
+
+describe("withdrawStatusLabel (#3473)", () => {
+  it("reads a rejection the expiry job wrote as Expired", () => {
+    expect(withdrawStatusLabel("rejected", "payout_details_expired")).toBe(
+      "Expired",
+    );
+    expect(withdrawStatusLabel(" REJECTED ", "payout_details_expired")).toBe(
+      "Expired",
+    );
+  });
+
+  it("keeps every other rejection and status as stored", () => {
+    expect(withdrawStatusLabel("rejected")).toBe("rejected");
+    expect(withdrawStatusLabel("rejected", undefined)).toBe("rejected");
+    expect(
+      withdrawStatusLabel("awaiting_payout_details", "payout_details_expired"),
+    ).toBe("awaiting_payout_details");
+    expect(withdrawStatusLabel("paid")).toBe("paid");
+    expect(withdrawStatusLabel(undefined)).toBe("");
+  });
+
+  it("carries the one-line explanation shown for an ended request", () => {
+    expect(PAYOUT_DETAILS_EXPIRED_EXPLANATION).toBe(
+      "Ended automatically: the member did not update their bank details within 15 days. The full amount is back in their balance.",
+    );
+  });
+});
+
+describe("the rejection code is typed from the contracts (#3473)", () => {
+  it("refuses a code the contracts list does not carry", () => {
+    type Code = DataWithdrawsList["rejection_code"];
+    // @ts-expect-error a code outside the contracts list must not typecheck
+    const notAContractCode: Code = "payout_details_expird";
+    expect(notAContractCode).toBe("payout_details_expird");
+  });
+});
+
+describe("payoutDetailsClock (#3473)", () => {
+  // The ask is a local time, as the admin prints it; the deadline is stored.
+  const asked = new Date(2026, 9, 13, 20, 10);
+  // Due 29 Oct 00:00 Bangkok, so the member's last day is 28 Oct.
+  const due = "2026-10-28T17:00:00.000Z";
+
+  it.each([
+    ["2026-10-14T03:00:00.000Z", "Expires in 14 days"],
+    ["2026-10-27T03:00:00.000Z", "Expires in 1 day"],
+    ["2026-10-28T10:00:00.000Z", "Expires today"],
+    ["2026-10-28T16:59:59.999Z", "Expires today"],
+    ["2026-10-28T17:00:00.000Z", "Deadline passed"],
+  ])("given now %s > then %s, to the stored last day", (now, countdown) => {
+    expect(
+      payoutDetailsClock(
+        {
+          payout_correction_requested_at: asked,
+          payout_correction_expires_at: due,
+        },
+        new Date(now),
+      ),
+    ).toEqual({
+      asked: "13/10/2026 20:10",
+      askedDay: "13/10/2026",
+      deadline: { lastDay: "28/10/2026", countdown },
+    });
+  });
+
+  it("reads the last day on the Bangkok calendar, not the UTC date", () => {
+    // 25 Nov 03:00 in Bangkok is still 24 Nov in UTC.
+    expect(
+      payoutDetailsClock(
+        { payout_correction_expires_at: "2026-11-24T20:00:00.000Z" },
+        new Date("2026-11-20T03:00:00.000Z"),
+      ),
+    ).toEqual({
+      asked: null,
+      askedDay: null,
+      deadline: { lastDay: "25/11/2026", countdown: "Expires in 5 days" },
+    });
+  });
+
+  it("given an ask but no stored deadline > then the ask and no date, never the ask plus 15 days", () => {
+    const now = new Date("2026-10-14T03:00:00.000Z");
+    expect(
+      payoutDetailsClock({ payout_correction_requested_at: asked }, now),
+    ).toEqual({
+      asked: "13/10/2026 20:10",
+      askedDay: "13/10/2026",
+      deadline: null,
+    });
+    // An unreadable stored value counts as none.
+    expect(
+      payoutDetailsClock(
+        {
+          payout_correction_requested_at: asked,
+          payout_correction_expires_at: "not a date",
+        },
+        now,
+      )?.deadline,
+    ).toBeNull();
+  });
+
+  it("given neither an ask nor a deadline > then nothing", () => {
+    expect(payoutDetailsClock({})).toBeNull();
+    expect(
+      payoutDetailsClock({
+        payout_correction_requested_at: null,
+        payout_correction_expires_at: null,
+      }),
+    ).toBeNull();
   });
 });

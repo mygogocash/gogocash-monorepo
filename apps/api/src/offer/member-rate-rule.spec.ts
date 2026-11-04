@@ -11,6 +11,8 @@ import {
   memberCeiling,
   memberRateCheck,
   resolveMemberRateFeePercent,
+  xtraMemberRate,
+  xtraPartnerFractionFloor,
 } from './member-rate-rule';
 
 /*
@@ -186,6 +188,123 @@ describe('memberRateCheck (#3112 S4)', () => {
 
   it('an unusable fee is read as the 30% fallback', () => {
     expect(memberRateCheck(agoda, Number.NaN).fee_percent).toBe(30);
+  });
+});
+
+describe('xtraMemberRate (#3129 item 4)', () => {
+  it('is the partner percent x (1 - fee), cut to 2 decimals, as a fraction, never rounded', () => {
+    // 1.5% x 0.7 = 1.05. Stored fraction 0.015, member fraction 0.0105.
+    expect(xtraMemberRate(0.015, 30)).toBe(0.0105);
+    // 4.2% x 0.7 = 2.94.
+    expect(xtraMemberRate(0.042, 30)).toBe(0.0294);
+    // 1.05% x 0.7 = 0.735, cut to 0.73, never 0.74.
+    expect(xtraMemberRate(0.0105, 30)).toBe(0.0073);
+    expect(xtraMemberRate(0.0105, 30)).not.toBeCloseTo(0.0074, 4);
+    // 71.47% x 0.7 = 50.029, cut to 50.02.
+    expect(xtraMemberRate(0.7147, 30)).toBe(0.5002);
+    expect(xtraMemberRate(0, 30)).toBe(0);
+    expect(xtraMemberRate(Number.NaN, 30)).toBe(0);
+  });
+
+  it('follows Fee Structure, and an unusable fee counts as 30%', () => {
+    expect(xtraMemberRate(0.04, 25)).toBe(0.03);
+    expect(xtraMemberRate(0.04, Number.NaN)).toBe(xtraMemberRate(0.04, 30));
+  });
+
+  it('the min-rate floor is the lowest partner fraction that still shows that member rate', () => {
+    expect(xtraPartnerFractionFloor(0.02, 30)).toBeCloseTo(0.02 / 0.7, 12);
+    expect(xtraPartnerFractionFloor(0.02, 0)).toBe(0.02);
+    expect(xtraPartnerFractionFloor(0, 30)).toBe(0);
+    // A partner fraction at the floor shows at least the member minimum.
+    const floor = xtraPartnerFractionFloor(0.02, 30);
+    expect(xtraMemberRate(floor, 30)).toBeGreaterThanOrEqual(0.02);
+    expect(xtraMemberRate(floor - 0.0000001, 30)).toBeLessThan(0.02);
+  });
+});
+
+describe('classifyMemberRates upsize and Xtra (#3129 item 4)', () => {
+  const partner = {
+    source: 'involve',
+    offer_id: 4883,
+    offer_name: 'Agoda',
+    commission_store: 2.94,
+    commissions: [{ Commission: '4.2%' }],
+  };
+
+  it('flags an upsize above the ceiling and does not change the stored upsize', () => {
+    const row = {
+      ...partner,
+      upsize_special_commission: 4.9,
+      upsize_product_types: [{ name: 'Hotels', commission_info: '4.9' }],
+    };
+    const snapshot = JSON.stringify(row);
+    const result = classifyMemberRates(row, 30);
+    expect(result.status).toBe('over_ceiling');
+    expect(result.findings).toEqual([
+      expect.objectContaining({
+        field: 'upsize_special_commission',
+        member: '4.9%',
+        ceiling: '2.94%',
+      }),
+      expect.objectContaining({
+        field: 'upsize_product_type:Hotels',
+        member: '4.9%',
+        ceiling: '2.94%',
+      }),
+    ]);
+    expect(JSON.stringify(row)).toBe(snapshot);
+    expect(isMemberRateAbovePartner(result)).toBe(true);
+    // Flag, not a go-live block. A programme with a member rate still goes live.
+    expect(() => assertMemberRateForGoLive(row)).not.toThrow();
+  });
+
+  it('an upsize at the cut ceiling is not above it', () => {
+    const result = classifyMemberRates(
+      { ...partner, upsize_special_commission: 2.94 },
+      30,
+    );
+    expect(result.status).toBe('ok');
+    expect(result.findings).toEqual([]);
+  });
+
+  it('flags an Xtra shop whose stored fraction is above the partner rate, and leaves the fraction', () => {
+    const shop = {
+      shopId: 1001,
+      shopName: 'Boosted',
+      cashbackRate: 0.05,
+      commissionRateRaw: '0.042',
+    };
+    const row = { ...partner, xtra_shops: [shop] };
+    const result = classifyMemberRates(row, 30);
+    expect(result.status).toBe('over_ceiling');
+    expect(result.findings).toEqual([
+      {
+        field: 'xtra:Boosted',
+        member: '3.5%',
+        ceiling: '2.94%',
+        fix: 'Leave the stored partner rate. Members should see at most 2.94%.',
+      },
+    ]);
+    expect(shop.cashbackRate).toBe(0.05);
+  });
+
+  it('an Xtra shop in sync with its partner fraction is within the ceiling', () => {
+    const result = classifyMemberRates(
+      {
+        ...partner,
+        xtra_shops: [
+          {
+            shopId: 1001,
+            shopName: 'Boosted',
+            cashbackRate: 0.042,
+            commissionRateRaw: '0.0420',
+          },
+        ],
+      },
+      30,
+    );
+    expect(result.status).toBe('ok');
+    expect(result.findings).toEqual([]);
   });
 });
 

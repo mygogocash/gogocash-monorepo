@@ -1,5 +1,6 @@
 import { reviewedMerchantAuthorities } from './merchant-authorities';
 import {
+  accesstradeLinkRefused,
   AFFILIATE_MEMBER_TAG_UNAVAILABLE_CODE,
   isUntaggedAccesstradeRow,
   memberTagUnavailable,
@@ -75,5 +76,15 @@ describe('member tag helpers (#3111)', () => {
     expect(AFFILIATE_MEMBER_TAG_UNAVAILABLE_CODE).toBe(
       'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
     );
+  });
+
+  it('refuses an AccessTrade link on a programme that is not AccessTrade, with 422, the stable code and the AccessTrade-only message (#3808)', () => {
+    const error = accesstradeLinkRefused();
+    expect(error.getStatus()).toBe(422);
+    expect(error.getResponse()).toMatchObject({
+      code: AFFILIATE_MEMBER_TAG_UNAVAILABLE_CODE,
+      message:
+        'Only an AccessTrade programme can use an AccessTrade link. This programme cannot put the member tag on it, so orders through it could never be credited. Attach the AccessTrade programme instead.',
+    });
   });
 });

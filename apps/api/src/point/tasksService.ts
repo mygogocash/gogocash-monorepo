@@ -20,6 +20,7 @@ import {
   purchasePayoutRepairMode,
   type PurchasePayoutRepairMode,
 } from './purchase-payout-repair';
+import { classifyOwedPurchase } from './purchase-points-owed';
 import { Point } from './schemas/point.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import {
@@ -29,6 +30,7 @@ import {
 } from 'src/withdraw/conversion-offer-identity.util';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { purchaseTermsFieldsOf } from 'src/withdraw/withdraw-conversion-cap';
+import { referralFriendOf } from 'src/withdraw/conversion-user-id.util';
 import { ReferralPayout } from './schemas/referral-payout.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { buildReferralSignupAttributedHook } from 'src/analytics/referral-analytics.hooks';
@@ -42,11 +44,21 @@ import {
   unsettledBonusFilter,
   REFERRAL_DISPATCH_SWEEP_LIMIT,
 } from './referral-bonus-sweep';
+import {
+  referralBonusSettleMode,
+  settleReferralBonuses,
+  type ReferralBonusSettleMode,
+} from './referral-bonus-settle';
+import {
+  clawBackReferralBonuses,
+  referralBonusClawbackMode,
+} from './referral-bonus-clawback';
+import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { ReferralProgrammeService } from './referral-programme.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { User } from 'src/user/schemas/user.schema';
 import {
-  buildCashbackConfirmedNotifyHook,
+  buildReferralBonusClawbackNotifyHook,
   buildReferralBonusNotifyHook,
 } from 'src/notification/reward-notify.hooks';
 
@@ -87,6 +99,15 @@ export class TasksService {
     @Optional()
     @InjectModel(Offer.name)
     private readonly offerModel?: Model<Offer>,
+    /*
+     * 18B (#4812): where the clawback step writes the inviters' take-back and
+     * give-back lines. @Optional() and LAST like the two above;
+     * point.module.spec.ts pins the registration and the injection, because
+     * without them the step only logs that it is not wired.
+     */
+    @Optional()
+    @InjectModel(WalletAdjustment.name)
+    private readonly walletAdjustmentModel?: Model<WalletAdjustment>,
   ) {}
 
   /** One offers read per batch — never one per purchase. */
@@ -124,9 +145,14 @@ export class TasksService {
   private async repairPurchasePayoutEligibility(
     now: Date,
     mode: Exclude<PurchasePayoutRepairMode, 'off'>,
-  ) {
+  ): Promise<number> {
     const refused: Record<string, number> = {};
     let stamped = 0;
+    // #3100 slice 3: what the stamped purchases would credit, for the founder's
+    // check before apply. A USD purchase with no frozen amount is priced by the
+    // writer with that night's rate, so it is counted, not summed.
+    let stampedPoints = 0;
+    let stampedUsdUnpriced = 0;
 
     try {
       const candidates = await this.conversionModel
@@ -143,30 +169,60 @@ export class TasksService {
         .lean();
 
       for (const candidate of candidates) {
-        const plan = planPurchasePayoutStamp(
-          candidate as unknown as Record<string, unknown>,
-          now,
-        );
-        if (!plan.ok) {
-          const reason = 'reason' in plan ? plan.reason : 'unknown';
-          refused[reason] = (refused[reason] ?? 0) + 1;
-          continue;
-        }
-        stamped += 1;
-        if (mode !== 'apply') continue;
+        const row = candidate as unknown as Record<string, unknown>;
+        try {
+          /*
+           * The writer's own refusals first (no member, guest, unsupported
+           * currency, GoGoCash payout rows, no provider id...), so the repair
+           * never stamps a row the writer would refuse, and one unreadable row
+           * no longer stops the pass.
+           */
+          // `=== false`, not `!`: strictNullChecks is off, so `!` does not narrow.
+          const verdict = classifyOwedPurchase(row);
+          if (verdict.payable === false) {
+            refused[verdict.reason] = (refused[verdict.reason] ?? 0) + 1;
+            continue;
+          }
+          const plan = planPurchasePayoutStamp(row, now);
+          if (plan.ok === false) {
+            refused[plan.reason] = (refused[plan.reason] ?? 0) + 1;
+            continue;
+          }
+          if (
+            await this.pointService.hasOtherPurchaseCredit(
+              verdict.memberUserId,
+              row.conversion_id,
+              plan.payoutKey,
+            )
+          ) {
+            refused.legacy_point_exists =
+              (refused.legacy_point_exists ?? 0) + 1;
+            continue;
+          }
+          stamped += 1;
+          if (verdict.pointsDue === null) stampedUsdUnpriced += 1;
+          else stampedPoints += verdict.pointsDue;
+          if (mode !== 'apply') continue;
 
-        /*
-         * The refusals ride in the filter rather than only in the read above,
-         * so a row paid or quarantined between the two is not stamped anyway.
-         */
-        await this.conversionModel.updateOne(
-          {
-            _id: (candidate as { _id: unknown })._id,
-            add_point: { $ne: true },
-            legacy_point_reconciliation_status: { $ne: 'quarantined' },
-          },
-          { $set: plan.update },
-        );
+          /*
+           * The refusals ride in the filter rather than only in the read above,
+           * so a row paid or quarantined between the two is not stamped anyway.
+           */
+          await this.conversionModel.updateOne(
+            {
+              _id: (candidate as { _id: unknown })._id,
+              add_point: { $ne: true },
+              legacy_point_reconciliation_status: { $ne: 'quarantined' },
+            },
+            { $set: plan.update },
+          );
+        } catch (error) {
+          refused.error = (refused.error ?? 0) + 1;
+          this.logger.error(
+            `Purchase payout repair could not plan conversion ${String((candidate as { _id?: unknown })._id)}.`,
+            error instanceof Error ? error.stack : String(error),
+          );
+        }
       }
 
       const detail = Object.entries(refused)
@@ -175,6 +231,10 @@ export class TasksService {
       this.logger.log(
         `Purchase payout repair (${mode}): made payable=${stamped} ` +
           `skipped=${detail || 'none'}`,
+      );
+      this.logger.log(
+        `Purchase payout repair (${mode}): payable points=${stampedPoints} ` +
+          `usd_unpriced=${stampedUsdUnpriced} (balance only)`,
       );
       if (mode !== 'apply' && stamped > 0) {
         this.logger.warn(
@@ -190,7 +250,12 @@ export class TasksService {
         'Purchase payout repair failed.',
         error instanceof Error ? error.stack : String(error),
       );
+      // A repair that failed as a whole fails the run, like a row that threw.
+      refused.error = (refused.error ?? 0) + 1;
     }
+    // The count the run fails on: candidates whose own planning threw, plus one
+    // if the pass itself failed.
+    return refused.error ?? 0;
   }
 
   // Also invoked manually via GET /point/save-points (superadmin) — keep the
@@ -221,8 +286,12 @@ export class TasksService {
       cronEnabled: isLegacyCronEnabled(),
       repair: process.env.PURCHASE_PAYOUT_REPAIR,
     });
+    let repairErrors = 0;
     if (repairMode !== 'off') {
-      await this.repairPurchasePayoutEligibility(now, repairMode);
+      repairErrors = await this.repairPurchasePayoutEligibility(
+        now,
+        repairMode,
+      );
     }
 
     const identity = [
@@ -288,28 +357,205 @@ export class TasksService {
       notify: buildReferralBonusNotifyHook(this.notifications),
       onAttributed: buildReferralSignupAttributedHook(this.analytics),
     });
-    const notify = buildCashbackConfirmedNotifyHook(this.notifications);
     const offerMaxCaps = await this.offerMaxCapsFor(filterApproved);
 
+    /*
+     * No cashback.confirmed notice (#3100 review round 1). The notice calls the
+     * amount withdrawable cashback, but this award pays GGQ points, and a
+     * catch-up would send it months late, many to each member. A correct
+     * purchase notice is a follow-up.
+     */
     const triedThisPass = new Set<string>();
+    const tally = {
+      paid: 0,
+      points: 0,
+      failed: 0,
+      skipped: {} as Record<string, number>,
+    };
     for (const conversion of filterApproved) {
       triedThisPass.add(String((conversion as { _id?: unknown })._id));
-      await awardReconciledPurchaseConversion(conversion, {
-        conversionModel: this.conversionModel as never,
-        pointService: this.pointService,
-        thbPerUsd: rate['THB'],
-        referralBonus,
-        // Pins the rate this purchase was earned at, so a later edit on the
-        // admin screen never changes a bonus somebody already earned.
-        referralBonusPercent: liveReferralBonusPercent(
-          referralRateSources as never,
-        ),
-        offerMaxCaps,
-        notify,
-      });
+      try {
+        const result = await awardReconciledPurchaseConversion(conversion, {
+          conversionModel: this.conversionModel as never,
+          pointService: this.pointService,
+          thbPerUsd: rate['THB'],
+          referralBonus,
+          // Pins the rate this purchase was earned at, so a later edit on the
+          // admin screen never changes a bonus somebody already earned.
+          referralBonusPercent: liveReferralBonusPercent(
+            referralRateSources as never,
+          ),
+          offerMaxCaps,
+        });
+        if ('skipped' in result) {
+          tally.skipped[result.skipped] =
+            (tally.skipped[result.skipped] ?? 0) + 1;
+          this.logger.warn(
+            `Purchase payout skipped conversion ${String((conversion as { _id?: unknown })._id)}: ${result.skipped}`,
+          );
+        } else {
+          tally.paid += 1;
+          tally.points += result.amount;
+        }
+      } catch (error) {
+        // #3100: one purchase that cannot be paid must not stop the others.
+        tally.failed += 1;
+        this.logger.error(
+          `Purchase payout failed for conversion ${String((conversion as { _id?: unknown })._id)}.`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
     }
+    const skippedDetail = Object.entries(tally.skipped)
+      .map(([reason, count]) => `${reason}=${count}`)
+      .join(' ');
+    this.logger.log(
+      `Purchase payout award: paid=${tally.paid} points=${tally.points} skipped=${skippedDetail || 'none'} failed=${tally.failed}`,
+    );
 
     await this.sweepUnsettledReferralBonuses(now, referralBonus, triedThisPass);
+    /*
+     * #3484 S2a: the settle step, right after the sweep. It is off unless the
+     * stack owns the crons and REFERRAL_BONUS_SETTLE_ENABLED is set (see
+     * referral-bonus-settle.ts). A failed bonus is loud, like a failed purchase,
+     * and only after every other bonus has been settled.
+     *
+     * #3484: the admin Payouts hold (`referral_bonus_paused`) holds this step
+     * too, because a promotion is the moment a bonus is paid. While the hold is
+     * on, or when it cannot be read, the step runs as off: it reads and writes
+     * nothing, and every pending bonus waits for the first run after the hold
+     * is released. The hold is read only when the step would run.
+     */
+    const configuredSettleMode = referralBonusSettleMode({
+      cronEnabled: isLegacyCronEnabled(),
+      setting: process.env.REFERRAL_BONUS_SETTLE_ENABLED,
+    });
+    const settleHold =
+      configuredSettleMode === 'off'
+        ? 'clear'
+        : await this.referralBonusSettleHold(configuredSettleMode);
+    const settleMode = settleHold === 'clear' ? configuredSettleMode : 'off';
+    const settle = await settleReferralBonuses(
+      {
+        conversionModel: this.conversionModel,
+        referralPayoutModel: this.referralPayoutModel,
+        notify: buildReferralBonusNotifyHook(this.notifications),
+        analytics: buildReferralSignupAttributedHook(this.analytics),
+        logger: this.logger,
+      },
+      { mode: settleMode, now },
+    );
+    if (settleMode !== 'off') {
+      this.logger.log(
+        `Referral bonus settle (${settleMode}): scanned=${settle.scanned} promoted=${settle.promoted} voided=${settle.voided} waiting=${settle.waiting} unmatched=${settle.unmatched} lost=${settle.lost} repaired=${settle.repaired} failed=${settle.failed} capped=${settle.capped} would_promote=${settle.wouldPromote} would_void=${settle.wouldVoid}`,
+      );
+    }
+    /*
+     * 18B (#4812): the referral bonus clawback, right after the settle step
+     * (referral-bonus-clawback.ts). Only REFERRAL_BONUS_CLAWBACK_ENABLED=1
+     * takes a bonus back; any other value still gives back an open take-back,
+     * so a debit is never stranded. Like the settle step it needs the stack to
+     * own the crons and obeys the payouts hold: on hold, or a hold that cannot
+     * be read, it does nothing, and an unreadable hold fails the run last.
+     */
+    const clawbackMode = referralBonusClawbackMode({
+      cronEnabled: isLegacyCronEnabled(),
+      setting: process.env.REFERRAL_BONUS_CLAWBACK_ENABLED,
+    });
+    if (clawbackMode !== 'off' && !this.walletAdjustmentModel) {
+      this.logger.warn(
+        `Referral bonus clawback (${clawbackMode}) skipped: the wallet adjustment store is not wired.`,
+      );
+    }
+    const clawbackRuns =
+      clawbackMode !== 'off' && Boolean(this.walletAdjustmentModel);
+    const clawbackHold = clawbackRuns
+      ? await this.payoutsHoldFor(`Referral bonus clawback (${clawbackMode})`)
+      : 'clear';
+    let clawbackFailed = 0;
+    if (clawbackRuns && clawbackHold === 'clear') {
+      const clawback = await clawBackReferralBonuses(
+        {
+          conversionModel: this.conversionModel,
+          referralPayoutModel: this.referralPayoutModel,
+          walletAdjustmentModel: this.walletAdjustmentModel as never,
+          logger: this.logger,
+          notify: buildReferralBonusClawbackNotifyHook(this.notifications),
+        },
+        { mode: clawbackMode, now },
+      );
+      clawbackFailed = clawback.failed;
+      this.logger.log(
+        `Referral bonus clawback (${clawbackMode}): scanned=${clawback.scanned} took_back=${clawback.tookBack} restored=${clawback.restored} slots_freed=${clawback.slotsFreed} waiting=${clawback.waiting} unmatched=${clawback.unmatched} skipped=${clawback.skipped} lost=${clawback.lost} failed=${clawback.failed} capped=${clawback.capped} would_take_back=${clawback.wouldTakeBack} would_restore=${clawback.wouldRestore} notify_failed=${clawback.notifyFailed}`,
+      );
+    }
+    if (tally.failed > 0 || repairErrors > 0) {
+      // Still loud: the flow health record and GET /point/save-points see a
+      // failure, but only after every other purchase that night was paid.
+      throw new Error(
+        `Purchase payout: ${tally.failed} purchase(s) failed and ${repairErrors} could not be planned; see the log lines above.`,
+      );
+    }
+    if (settleHold === 'unreadable') {
+      // Fail closed and loud: nothing was settled tonight, and the run says so.
+      throw new Error(
+        'Referral bonus settle: the payouts hold could not be read, so nothing was settled; see the log line above.',
+      );
+    }
+    if (settle.failed > 0) {
+      throw new Error(
+        `Referral bonus settle: ${settle.failed} bonus(es) could not be settled; see the log lines above.`,
+      );
+    }
+    if (clawbackHold === 'unreadable') {
+      // Fail closed and loud, as the settle step does.
+      throw new Error(
+        'Referral bonus clawback: the payouts hold could not be read, so nothing was taken back or given back; see the log line above.',
+      );
+    }
+    if (clawbackFailed > 0) {
+      throw new Error(
+        `Referral bonus clawback: ${clawbackFailed} bonus(es) or page(s) could not be handled; see the log lines above.`,
+      );
+    }
+  }
+
+  /**
+   * #3484: whether the admin Payouts hold (`referral_bonus_paused`) lets the
+   * referral bonus settle step run tonight. Read exactly as the mint reads it
+   * in `buildReferralBonusHook`: only a stored `true` holds, and a composition
+   * without the programme service reads as running.
+   *
+   * A hold that cannot be read fails closed: the step is skipped, only the
+   * error's kind is logged (its text can carry member data), and `handleCron`
+   * fails the run after everything else in it has run.
+   */
+  private async referralBonusSettleHold(
+    mode: Exclude<ReferralBonusSettleMode, 'off'>,
+  ): Promise<'clear' | 'held' | 'unreadable'> {
+    return this.payoutsHoldFor(`Referral bonus settle (${mode})`);
+  }
+
+  /**
+   * 18B (#4812): the payouts hold for one nightly referral step, logged under
+   * that step's name, and read exactly as `referralBonusSettleHold` read it.
+   */
+  private async payoutsHoldFor(
+    step: string,
+  ): Promise<'clear' | 'held' | 'unreadable'> {
+    const programme = this.referralProgramme;
+    let settings: { referral_bonus_paused?: unknown } | undefined;
+    try {
+      settings = await programme?.rewardSettings();
+    } catch (error) {
+      this.logger.error(
+        `${step} skipped: the payouts hold could not be read (${referralDispatchErrorKind(error)}).`,
+      );
+      return 'unreadable';
+    }
+    if (settings?.referral_bonus_paused !== true) return 'clear';
+    this.logger.warn(`${step} skipped: payouts are on hold.`);
+    return 'held';
   }
 
   /**
@@ -348,8 +594,15 @@ export class TasksService {
         .referral_bonus_dispatch_percent;
       let plan;
       try {
+        const owner = String((row as { user_id?: unknown }).user_id ?? '');
         const outcome = await referralBonus({
-          refereeUserId: String((row as { user_id?: unknown }).user_id ?? ''),
+          // #4336 review round 1 money M3: the account whose tag or click
+          // made the order, never the account a merge moved it to.
+          refereeUserId: referralFriendOf(
+            row as { merged_from_user_id?: unknown },
+            owner,
+          ),
+          refereeSameAs: [owner],
           sourceRawPayout: Number((row as { payout?: unknown }).payout ?? 0),
           // Lazy: a failed offers read must not fail a purchase while payouts
           // are off or paused — that answers 'disabled' and spends no attempt.

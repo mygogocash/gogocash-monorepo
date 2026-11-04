@@ -219,6 +219,11 @@ describe("the scanner reads the real tree", () => {
       // states had never once been shown them.
       "controlDisabled",
       "controlPressed",
+      // Moved in from the tabs' own sheets by #2668.
+      "primaryLabel",
+      "secondaryButton",
+      "secondaryLabel",
+      "step",
     ]);
     expect(figureColour(blocks.get("messageBad")!)).toBe("colors.danger");
   });

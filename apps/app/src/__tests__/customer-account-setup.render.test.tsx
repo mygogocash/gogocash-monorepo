@@ -21,8 +21,8 @@ import { CustomerAccountSetupScreen } from "@mobile/screens/CustomerAccountSetup
 // is the RENDER suite: it MOUNTS the screen (react-native -> react-native-web, happy-dom) to
 // prove the multi-step form still renders after wrapping it in KeyboardAwareScreen, AND reads
 // the screen source to assert a behavior/source signal for each applied Wave A foundation
-// (KeyboardAwareScreen around the inputs; haptics.success on a saved method + haptics.error on
-// a validation failure). Skeleton/RefreshControl are intentionally NOT adopted here — this is
+// (KeyboardAwareScreen around the inputs; the saveLanded haptic moment on a saved method;
+// validation failures are silent). Skeleton/RefreshControl are intentionally NOT adopted here — this is
 // a form screen, not a data list. hitSlop is N/A: every Pressable/MotionPressable here is a
 // text-labeled control >= 44px (radio cards 56, alt-method cards 88, primary/secondary 48), so
 // none needs an expanded tap target.
@@ -51,9 +51,11 @@ describe("CustomerAccountSetupScreen — Wave B foundations adopted (source sign
     expect(setupSource).toContain("<KeyboardAwareScreen");
   });
 
-  it("imports haptics and fires success on a saved method + error on a validation failure", () => {
-    expect(setupSource).toContain('from "@mobile/lib/haptics"');
-    expect(setupSource).toContain("haptics.success(");
-    expect(setupSource).toContain("haptics.error(");
+  it("plays saveLanded on a saved method through the policy table; validation failures are silent", () => {
+    // Every check on this funnel runs on the device before anything is sent, so
+    // none of them buzzes (haptic language, 2026-10-22); the inline error says it.
+    expect(setupSource).toContain('from "@mobile/lib/hapticMoment"');
+    expect(setupSource).toContain('playHaptic("saveLanded")');
+    expect(setupSource).not.toContain('playHaptic("saveFailed")');
   });
 });

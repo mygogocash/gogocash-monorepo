@@ -36,6 +36,14 @@ RUN npm ci --legacy-peer-deps --ignore-scripts --include=dev
 # Copy the api source and build only its workspace (@swc/cli + .swcrc drive the
 # build; type-checking is a separate native `tsc --noEmit` gate in CI).
 COPY apps/api ./apps/api
+# Hidden code (#3663, as #2785 added for the admin and app-web images): Railway
+# builds this image for gogocash-api, gogocash-worker and the preview API
+# straight from the pushed branch, with no CI in between. Scan the API source
+# and the shared packages before `npm run build` compiles them. Read-only: it
+# never loads or runs what it scans. `npm ci` above runs with --ignore-scripts,
+# so no repository code executes before this line.
+COPY scripts/check-hidden-code.mjs ./scripts/check-hidden-code.mjs
+RUN node scripts/check-hidden-code.mjs --dir apps/api --dir packages
 # The spec prune happens HERE, in the build stage, so the runtime stage can copy
 # an already-pruned tree. It cannot be done in the runtime stage — see the long
 # note above `COPY --from=build /app/apps/api/src` below. Runs AFTER the build so
@@ -44,6 +52,16 @@ COPY apps/api ./apps/api
 RUN npm run build -w gogocash-api \
  && find /app/apps/api/src -name '*.spec.ts' -delete \
  && find /app/apps/api/dist -name '*.spec.*' -delete
+
+# braces leaves the tree HERE too, for the same reason as the spec prune: a
+# runtime-stage delete is lost on Railway, while the runtime's
+# `COPY --from=build /app/node_modules` is purely additive (#3872). braces 3.0.3
+# carries CVE-2026-93687 and has no fixed release. It arrives only through the
+# app workspace's bundler (metro-file-map -> micromatch) and dev tooling
+# (chokidar); nothing under apps/api, including the operational scripts,
+# imports braces, micromatch, metro or chokidar. After the build, so nothing
+# that runs in this stage needs it.
+RUN rm -rf /app/node_modules/braces /app/apps/api/node_modules/braces
 
 # ── Stage 2: production runtime ──────────────────────────────────────────────
 FROM node:26.5.1-alpine@sha256:233761595746769ebfdb6090f44fc7cdf818ae0ce62d2b37e0367723b9823e36
@@ -116,6 +134,14 @@ COPY --from=build /app/apps/api/node_modules ./apps/api/node_modules
 # removes the one package that carries findings, and takes ~54MB with it.
 RUN rm -rf ./node_modules/@typescript ./node_modules/typescript \
            ./apps/api/node_modules/@typescript ./apps/api/node_modules/typescript
+
+# Drop happy-dom from the runtime as well. It is the vitest DOM for render
+# tests, a devDependency the wholesale copy above carries in, and Trivy reported
+# HIGH CVE-2026-115895 in it on this image (app/node_modules/happy-dom), which
+# blocked the preview app repin. Nothing under apps/api imports it and no
+# runtime package depends on it. Same surgical rule as TypeScript: delete the
+# one package that carries the finding, not every devDependency.
+RUN rm -rf ./node_modules/happy-dom ./apps/api/node_modules/happy-dom
 
 # @react-email/render is hoisted to /app/node_modules and resolves `react` from
 # THERE — not from apps/api/node_modules. npm workspaces often nest react under

@@ -1,3 +1,4 @@
+import { queryReturning } from 'src/test-support/query-returning';
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
 
 import { ConversionIngestService } from './conversion-ingest.service';
@@ -122,6 +123,12 @@ describe('releaseQuarantinedAttribution', () => {
         release_note: 'reviewed',
       }),
     );
+    // The decision lives on the receipt; the raw copy above is forensic only.
+    expect(payload.hold_release).toEqual({
+      at: new Date('2026-08-17T00:00:00.000Z'),
+      by: 'ops',
+      reason: 'unmatched_attribution',
+    });
   });
 
   // THE case this method exists to get right.
@@ -240,6 +247,34 @@ describe('releaseQuarantinedAttribution', () => {
     },
   );
 
+  /*
+   * #3484 S1 review L6. A held row can carry a forged referral-bonus name behind
+   * a releasable reason. The release replays it into the lifecycle, so it must
+   * run the same integrity guard the claim-attach runs.
+   */
+  it('refuses a held row forged to read as a referral bonus, with integrity_hold, before any lifecycle write', async () => {
+    const { service, conversionModel, lifecycle } = build({
+      ...QUARANTINED_ROW,
+      offer_name: 'referral_bonus_conversion',
+    });
+
+    await expect(
+      service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' }),
+    ).resolves.toEqual({ released: false, reason: 'integrity_hold' });
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+    // The refusal is recorded on the row, so the Held screen stops offering a
+    // Release that the guard would refuse again (#3484 S1 review L6).
+    expect(conversionModel.updateOne).toHaveBeenCalledWith(
+      { conversion_id: '4242' },
+      {
+        $set: expect.objectContaining({
+          'raw.release_refused_reason': 'integrity_hold',
+          'raw.release_refused_by': 'ops',
+        }),
+      },
+    );
+  });
+
   it('refuses a row that is not quarantined', async () => {
     const { service } = build({
       ...QUARANTINED_ROW,
@@ -273,6 +308,11 @@ describe('releaseQuarantinedAttribution', () => {
     const { service, lifecycle } = build({
       ...QUARANTINED_ROW,
       conversion_status: 'pending',
+      hold_release: {
+        at: new Date('2026-08-17T00:00:00.000Z'),
+        by: 'ops',
+        reason: 'unmatched_attribution',
+      },
       raw: {
         original_conversion_status: 'pending',
         released_at: '2026-08-17T00:00:00.000Z',
@@ -285,6 +325,34 @@ describe('releaseQuarantinedAttribution', () => {
       expect.objectContaining({ released: false, reason: 'already_released' }),
     );
     expect(lifecycle.ingest).not.toHaveBeenCalled();
+  });
+
+  it('releases a hold whose raw carries a release a partner wrote, because only the receipt counts (#3108)', async () => {
+    // A postback writes `raw`, so a forged released_at there must neither block
+    // the release nor be taken for one; the receipt goes on the top-level field.
+    const { service, lifecycle } = build({
+      ...QUARANTINED_ROW,
+      raw: {
+        original_conversion_status: 'pending',
+        released_at: '2026-08-01T00:00:00.000Z',
+      },
+    });
+    const now = new Date('2026-08-17T00:00:00.000Z');
+
+    await expect(
+      service.releaseQuarantinedAttribution('4242', {
+        reviewedBy: 'ops',
+        now,
+      }),
+    ).resolves.toEqual(
+      expect.objectContaining({ released: true, restored_status: 'pending' }),
+    );
+    expect(lifecycle.ingest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hold_release: { at: now, by: 'ops', reason: 'unmatched_attribution' },
+      }),
+      expect.anything(),
+    );
   });
 
   it('refuses without a reviewer — money moving on judgement needs a name', async () => {
@@ -380,6 +448,11 @@ describe('releaseQuarantinedAttribution', () => {
       {
         ...QUARANTINED_ROW,
         conversion_status: 'pending',
+        hold_release: {
+          at: new Date('2026-08-17T00:00:00.000Z'),
+          by: 'ops',
+          reason: 'unmatched_attribution',
+        },
         raw: {
           original_conversion_status: 'pending',
           released_at: '2026-08-17T00:00:00.000Z',
@@ -419,6 +492,79 @@ describe('releaseQuarantinedAttribution', () => {
       expect.anything(),
       expect.objectContaining({ afterApplyInTransaction }),
     );
+  });
+
+  describe('approval time (#3107 D3)', () => {
+    const RELEASE_AT = new Date('2026-11-12T03:00:00.000Z');
+    const EARLIER = new Date('2026-09-01T00:00:00.000Z');
+    const APPROVED_HOLD = {
+      ...QUARANTINED_ROW,
+      raw: { original_conversion_status: 'approved' },
+    };
+
+    it('a release that restores approved writes the approval time with the status, dated the release', async () => {
+      const { service, lifecycle } = build(APPROVED_HOLD);
+
+      await expect(
+        service.releaseQuarantinedAttribution('4242', {
+          reviewedBy: 'ops',
+          now: RELEASE_AT,
+        }),
+      ).resolves.toEqual(
+        expect.objectContaining({
+          released: true,
+          restored_status: 'approved',
+        }),
+      );
+
+      const [payload] = lifecycle.ingest.mock.calls[0];
+      expect(payload).toMatchObject({
+        conversion_status: 'approved',
+        partner_approved_at: RELEASE_AT,
+      });
+    });
+
+    it('a held row that stores the approval time as null is stamped', async () => {
+      const { service, lifecycle } = build({
+        ...APPROVED_HOLD,
+        partner_approved_at: null,
+      });
+
+      await service.releaseQuarantinedAttribution('4242', {
+        reviewedBy: 'ops',
+        now: RELEASE_AT,
+      });
+
+      const [payload] = lifecycle.ingest.mock.calls[0];
+      expect(payload.partner_approved_at).toEqual(RELEASE_AT);
+    });
+
+    it('a release that restores pending writes no approval time', async () => {
+      const { service, lifecycle } = build(QUARANTINED_ROW);
+
+      await service.releaseQuarantinedAttribution('4242', {
+        reviewedBy: 'ops',
+        now: RELEASE_AT,
+      });
+
+      const [payload] = lifecycle.ingest.mock.calls[0];
+      expect(payload).not.toHaveProperty('partner_approved_at');
+    });
+
+    it('a release keeps an approval time the row already carries, so the stamp stays write-once', async () => {
+      const { service, lifecycle } = build({
+        ...APPROVED_HOLD,
+        partner_approved_at: EARLIER,
+      });
+
+      await service.releaseQuarantinedAttribution('4242', {
+        reviewedBy: 'ops',
+        now: RELEASE_AT,
+      });
+
+      const [payload] = lifecycle.ingest.mock.calls[0];
+      expect(payload.partner_approved_at).toEqual(EARLIER);
+    });
   });
 });
 
@@ -466,7 +612,7 @@ describe('recordQuarantineKeep', () => {
           'unconfirmed_first_approval',
         ],
       },
-      'raw.released_at': { $exists: false },
+      hold_release: { $exists: false },
     });
     expect(update).toEqual({
       $set: {
@@ -487,5 +633,358 @@ describe('recordQuarantineKeep', () => {
         now: new Date(),
       }),
     ).resolves.toBe(false);
+  });
+});
+
+/**
+ * #3108: Involve re-reads against a stored release. The lifecycle is mocked, as
+ * in the claim-attach re-read tests; the real-lifecycle proof is in
+ * conversion-hold-release.lifecycle.spec.ts. Most cases are guards that hold
+ * before and after the change. The predecessor-projection case pins the select
+ * that #4085 added, so it fails on the code before #4085. The read-count cases
+ * fail on the code that read the stored row a third time for its trust step.
+ * The block covers Involve pulls, Involve postbacks and the AccessTrade network
+ * postback.
+ */
+describe('Involve re-reads and a reviewed release (#3108)', () => {
+  const MEMBER = 'aaaaaaaaaaaaaaaaaaaa3516';
+  const OTHER_MEMBER = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+  const RECEIPT = {
+    at: new Date('2026-10-22T03:00:00.000Z'),
+    by: 'ops@gogocash.co',
+    reason: 'unmatched_attribution',
+  };
+
+  function buildReRead(stored: Record<string, unknown> | null) {
+    // Every `.select()` the service sends, so a test can see what a read asks for.
+    const projections: string[] = [];
+    const conversionModel = {
+      findOne: jest.fn(() => {
+        const query = queryReturning(stored);
+        return {
+          ...query,
+          select: (projection: string) => {
+            projections.push(projection);
+            return query;
+          },
+        };
+      }),
+      findOneAndUpdate: jest.fn(),
+      updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
+    };
+    const lifecycle = {
+      ingest: jest.fn().mockResolvedValue({ outcome: 'duplicate' }),
+    };
+    // The Lazada offer resolves to its merchant; no manual binding exists.
+    const offerModel = {
+      findOne: jest.fn((filter: Record<string, unknown>) =>
+        queryReturning(
+          filter.source === 'involve' && filter.offer_id === 4648
+            ? { merchant_id: 1 }
+            : null,
+        ),
+      ),
+    };
+    const service = new ConversionIngestService(
+      conversionModel as never,
+      offerModel as never,
+      { exists: jest.fn().mockResolvedValue(null) } as never,
+      { findById: jest.fn(() => queryReturning(null)) } as never,
+      lifecycle as never,
+    );
+    return { service, lifecycle, projections };
+  }
+
+  function pull(overrides: Record<string, unknown> = {}) {
+    return {
+      conversion_id: 900003516,
+      conversion_status: 'approved',
+      offer_id: 4648,
+      merchant_id: 1,
+      offer_name: 'Lazada Talent TH',
+      datetime_conversion: new Date('2026-07-31T05:00:00.000Z'),
+      currency: 'THB',
+      sale_amount: 1000,
+      payout: 30,
+      aff_sub1: '',
+      raw: { from: 'involve-api' },
+      ...overrides,
+    };
+  }
+
+  function written(lifecycle: { ingest: jest.Mock }) {
+    expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+    return lifecycle.ingest.mock.calls[0][0] as Record<string, unknown>;
+  }
+
+  it('a receipt for one member is no receipt for another, so a pull tagged for them is still held', async () => {
+    const { service, lifecycle } = buildReRead({
+      conversion_id: 900003516,
+      source: 'involve',
+      conversion_status: 'approved',
+      flag_reason: 'unmatched_attribution',
+      flagged: false,
+      offer_id: 4648,
+      merchant_id: 1,
+      aff_sub1: `user_id:${MEMBER}`,
+      user_id: MEMBER,
+      hold_release: RECEIPT,
+      raw: { original_conversion_status: 'approved' },
+    });
+
+    await service.upsertFromAuthoritativePull(
+      pull({ aff_sub1: `user_id:${OTHER_MEMBER}` }),
+      'involve',
+    );
+
+    expect(written(lifecycle)).toMatchObject({
+      conversion_status: 'quarantined',
+      flag_reason: 'unmatched_attribution',
+    });
+  });
+
+  it('a release that exists only in raw is not a receipt, so an approved pull is held', async () => {
+    const { service, lifecycle } = buildReRead({
+      conversion_id: 900003516,
+      source: 'involve',
+      conversion_status: 'quarantined',
+      flag_reason: 'unmatched_attribution',
+      flagged: true,
+      offer_id: 4648,
+      merchant_id: 1,
+      aff_sub1: `user_id:${MEMBER}`,
+      user_id: MEMBER,
+      raw: {
+        original_conversion_status: 'approved',
+        released_at: '2026-10-21T00:00:00.000Z',
+        released_by: 'ops@gogocash.co',
+      },
+    });
+
+    await service.upsertFromAuthoritativePull(
+      pull({ aff_sub1: `user_id:${MEMBER}` }),
+      'involve',
+    );
+
+    expect(written(lifecycle)).toMatchObject({
+      conversion_status: 'quarantined',
+    });
+  });
+
+  it('the predecessor read projects the receipt, the member and the raw release copy it decides on', async () => {
+    const { service, projections } = buildReRead({
+      conversion_id: 900003516,
+      source: 'involve',
+      conversion_status: 'approved',
+      flag_reason: 'unmatched_attribution',
+      flagged: false,
+      offer_id: 4648,
+      merchant_id: 1,
+      aff_sub1: `user_id:${MEMBER}`,
+      user_id: MEMBER,
+      hold_release: RECEIPT,
+      raw: {
+        original_conversion_status: 'approved',
+        released_at: '2026-10-22T03:00:00.000Z',
+        released_by: 'ops@gogocash.co',
+      },
+    });
+
+    await service.upsertFromAuthoritativePull(
+      pull({ aff_sub1: `user_id:${MEMBER}` }),
+      'involve',
+    );
+
+    expect(projections.map((fields) => fields.split(/\s+/))).toContainEqual(
+      expect.arrayContaining([
+        'hold_release',
+        'user_id',
+        'aff_sub1',
+        'raw.released_at',
+        'raw.released_by',
+      ]),
+    );
+  });
+
+  /** A row a reviewed release left: approved again, with its receipt. */
+  function releasedRow(): Record<string, unknown> {
+    return {
+      conversion_id: 900003516,
+      source: 'involve',
+      conversion_status: 'approved',
+      flag_reason: 'unmatched_attribution',
+      flagged: false,
+      offer_id: 4648,
+      merchant_id: 1,
+      aff_sub1: `user_id:${MEMBER}`,
+      user_id: MEMBER,
+      hold_release: RECEIPT,
+      raw: { original_conversion_status: 'approved' },
+    };
+  }
+
+  it('a postback is not a receipt, and it never re-holds a released row: an approved Involve postback is skipped', async () => {
+    const { service, lifecycle } = buildReRead(releasedRow());
+
+    await expect(
+      service.upsertFromPostback({
+        conversion_id: '900003516',
+        offer_id: '4648',
+        status: 'approved',
+        aff_sub: `user_id:${MEMBER}`,
+        currency: 'THB',
+        sale_amount: '1000',
+        payout: '30',
+        datetime_conversion: '2026-07-31 12:00:00',
+      }),
+    ).resolves.toBe('skipped');
+
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+  });
+
+  it('a network postback is not a receipt either, and it never re-holds a released row: an approved one is skipped', async () => {
+    const { service, lifecycle } = buildReRead(releasedRow());
+
+    await expect(
+      service.upsertFromNetworkPostback(
+        pull({ aff_sub1: `user_id:${MEMBER}` }),
+        'accesstrade',
+      ),
+    ).resolves.toBeNull();
+
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+  });
+
+  /** A held row with no receipt: the state a first partner read sees. */
+  function heldRowWithoutReceipt(): Record<string, unknown> {
+    return {
+      conversion_id: 900003516,
+      source: 'involve',
+      conversion_status: 'quarantined',
+      flag_reason: 'unmatched_attribution',
+      flagged: true,
+      offer_id: 4648,
+      merchant_id: 1,
+      aff_sub1: `user_id:${MEMBER}`,
+      user_id: MEMBER,
+      raw: { original_conversion_status: 'approved' },
+    };
+  }
+
+  /**
+   * How many reads of the stored row selected its release receipt. A write
+   * makes two: the decision read, and the compensation read at write time
+   * (#3114). The trust step must reuse the decision read, not read the row a
+   * third time.
+   */
+  function receiptReads(projections: string[]): number {
+    return projections.filter((fields) =>
+      fields.split(/\s+/).includes('hold_release'),
+    ).length;
+  }
+
+  it('a receipt the stored row cannot tie to a member is no receipt for a pull that names one (#3108)', async () => {
+    const { service, lifecycle } = buildReRead({
+      conversion_id: 900003516,
+      source: 'involve',
+      conversion_status: 'approved',
+      flag_reason: 'unmatched_attribution',
+      flagged: false,
+      offer_id: 4648,
+      merchant_id: 1,
+      hold_release: RECEIPT,
+      raw: { original_conversion_status: 'approved' },
+    });
+
+    await service.upsertFromAuthoritativePull(
+      pull({ aff_sub1: `user_id:${MEMBER}` }),
+      'involve',
+    );
+
+    expect(written(lifecycle)).toMatchObject({
+      conversion_status: 'quarantined',
+      flag_reason: 'unmatched_attribution',
+    });
+  });
+
+  it('a same-member pull re-read is kept by its receipt, and the payload is stamped with that receipt (#3108)', async () => {
+    const { service, lifecycle } = buildReRead({
+      conversion_id: 900003516,
+      source: 'involve',
+      conversion_status: 'approved',
+      flag_reason: 'unmatched_attribution',
+      flagged: false,
+      offer_id: 4648,
+      merchant_id: 1,
+      aff_sub1: `user_id:${MEMBER}`,
+      user_id: MEMBER,
+      hold_release: RECEIPT,
+      raw: { original_conversion_status: 'approved' },
+    });
+
+    await service.upsertFromAuthoritativePull(
+      pull({ aff_sub1: `user_id:${MEMBER}` }),
+      'involve',
+    );
+
+    const payload = written(lifecycle);
+    expect(payload.conversion_status).not.toBe('quarantined');
+    expect(payload.raw).toMatchObject({
+      attribution_receipt_source: 'hold_release',
+    });
+  });
+
+  it('a pull that names no member keeps the receipt of a released row that carries one (#3108)', async () => {
+    const { service, lifecycle } = buildReRead(releasedRow());
+
+    await service.upsertFromAuthoritativePull(
+      pull({ aff_sub1: '' }),
+      'involve',
+    );
+
+    const payload = written(lifecycle);
+    expect(payload.conversion_status).not.toBe('quarantined');
+    expect(payload.raw).toMatchObject({
+      attribution_receipt_source: 'hold_release',
+    });
+  });
+
+  it('an unmatched authoritative pull does not re-read the stored row for its trust step (#3108)', async () => {
+    const { service, projections } = buildReRead(heldRowWithoutReceipt());
+
+    await service.upsertFromAuthoritativePull(
+      pull({ aff_sub1: `user_id:${OTHER_MEMBER}` }),
+      'involve',
+    );
+
+    expect(receiptReads(projections)).toBe(2);
+  });
+
+  it('an unmatched Involve postback does not re-read the stored row for its trust step (#3108)', async () => {
+    const { service, projections } = buildReRead(heldRowWithoutReceipt());
+
+    await service.upsertFromPostback({
+      conversion_id: '900003516',
+      offer_id: '4648',
+      status: 'approved',
+      aff_sub: `user_id:${OTHER_MEMBER}`,
+      currency: 'THB',
+      sale_amount: '1000',
+      payout: '30',
+      datetime_conversion: '2026-07-31 12:00:00',
+    });
+
+    expect(receiptReads(projections)).toBe(2);
+  });
+
+  it('an unmatched network postback does not re-read the stored row for its trust step (#3108)', async () => {
+    const { service, projections } = buildReRead(heldRowWithoutReceipt());
+
+    await service.upsertFromNetworkPostback(
+      pull({ aff_sub1: `user_id:${OTHER_MEMBER}` }),
+      'accesstrade',
+    );
+
+    expect(receiptReads(projections)).toBe(2);
   });
 });

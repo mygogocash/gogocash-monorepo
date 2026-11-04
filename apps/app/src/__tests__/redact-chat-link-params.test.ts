@@ -151,7 +151,7 @@ describe("chat link params never reach PostHog raw", () => {
     );
   });
 
-  it("Expo Observe's route telemetry drops the chat params (and hides that URL)", () => {
+  it("Expo Observe's route telemetry drops the chat params and the reset code (and hides that URL)", () => {
     const layout = readFileSync(
       resolve(dirname(fileURLToPath(import.meta.url)), "../../app/_layout.tsx"),
       "utf8",
@@ -159,6 +159,7 @@ describe("chat link params never reach PostHog raw", () => {
     const list = /filteredParams:\s*\[([^\]]*)\]/.exec(layout)?.[1] ?? "";
     const keys = [...list.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
     expect(keys).toEqual(expect.arrayContaining(["context", "src"]));
+    expect(keys).toContain("oobCode");
   });
 
   it("is wired into the web client's before_send", () => {

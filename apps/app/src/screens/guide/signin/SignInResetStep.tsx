@@ -1,5 +1,6 @@
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import {
   GuideButton,
   GuideRoundButton,
@@ -157,7 +158,8 @@ export function SignInResetStep({
           </GText>
         </GText>
       ) : sent ? (
-        <Pressable
+        <MotionPressable
+          hoverLift={false}
           accessibilityRole="link"
           disabled={reset.disabled}
           onPress={reset.onSubmit}
@@ -171,7 +173,7 @@ export function SignInResetStep({
           >
             {tc("Send reset link")}
           </GText>
-        </Pressable>
+        </MotionPressable>
       ) : null}
     </View>
   );

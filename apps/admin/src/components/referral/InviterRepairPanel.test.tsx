@@ -17,9 +17,15 @@ const api = vi.hoisted(() => ({
   undoAttributionRepair: vi.fn(),
 }));
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+const perms = vi.hoisted(() => ({
+  apiRole: "superadmin" as string | undefined,
+}));
 
 vi.mock("@/lib/api/referralRepairApi", () => api);
 vi.mock("react-hot-toast", () => ({ default: toast }));
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({ apiRole: perms.apiRole }),
+}));
 
 import InviterRepairPanel from "./InviterRepairPanel";
 
@@ -41,6 +47,22 @@ const allowedPreview = {
   },
 };
 
+const SUPERADMIN_ONLY = "Only a Super Admin can apply or undo a repair.";
+const STANDING_REPAIR = {
+  id: "r1",
+  seq: 1,
+  action: "set",
+  friend_id: FRIEND,
+  from_inviter: null,
+  to_inviter: "inv-1",
+  actor_label: "ops@gogocash.co",
+  reason: "Ticket 4411",
+  occurred_at: "2026-09-28T03:00:00.000Z",
+  reverts: null,
+  hash_ok: true,
+  undone: false,
+};
+
 function renderPanel() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -54,6 +76,7 @@ function renderPanel() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  perms.apiRole = "superadmin";
   api.getAttributionRepairs.mockResolvedValue([]);
 });
 afterEach(cleanup);
@@ -176,5 +199,65 @@ describe("InviterRepairPanel", () => {
         "Wrong member",
       ),
     );
+  });
+});
+
+describe("InviterRepairPanel role gate (#2608 D17)", () => {
+  // 27 RED: main has no notice and shows Apply to every role
+  it("given an Admin (approver) > can preview, is told only a Super Admin applies, and gets no Apply", async () => {
+    perms.apiRole = "approver";
+    api.previewAttributionRepair.mockResolvedValue(allowedPreview);
+    renderPanel();
+    const user = userEvent.setup();
+
+    expect(screen.getByText(SUPERADMIN_ONLY)).toBeTruthy();
+    await user.type(screen.getByLabelText(/inviter id or code/i), "ABC123");
+    await user.click(screen.getByRole("button", { name: /preview/i }));
+
+    expect(await screen.findByText(/Somchai/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /apply repair/i })).toBeNull();
+    expect(screen.queryByLabelText(/reason \(required\)/i)).toBeNull();
+  });
+
+  // 28 RED: main shows Undo
+  it("given an Admin > lists a standing repair with no Undo", async () => {
+    perms.apiRole = "admin";
+    api.getAttributionRepairs.mockResolvedValue([STANDING_REPAIR]);
+    renderPanel();
+
+    expect(await screen.findByText(/Ticket 4411/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^undo$/i })).toBeNull();
+    expect(screen.queryByLabelText(/undo reason/i)).toBeNull();
+  });
+
+  // 29 RED: main shows both
+  it("given no role on the session > offers neither write", async () => {
+    perms.apiRole = undefined;
+    api.getAttributionRepairs.mockResolvedValue([STANDING_REPAIR]);
+    api.previewAttributionRepair.mockResolvedValue(allowedPreview);
+    renderPanel();
+    const user = userEvent.setup();
+
+    expect(await screen.findByText(/Ticket 4411/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^undo$/i })).toBeNull();
+    await user.type(screen.getByLabelText(/inviter id or code/i), "ABC123");
+    await user.click(screen.getByRole("button", { name: /preview/i }));
+    expect(await screen.findByText(/Somchai/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /apply repair/i })).toBeNull();
+  });
+
+  // 30 GREEN on main (boundary: the UI's super_admin id)
+  it("given the UI's super_admin id > offers Apply as for the API's superadmin", async () => {
+    perms.apiRole = "super_admin";
+    api.previewAttributionRepair.mockResolvedValue(allowedPreview);
+    renderPanel();
+    const user = userEvent.setup();
+
+    expect(screen.queryByText(SUPERADMIN_ONLY)).toBeNull();
+    await user.type(screen.getByLabelText(/inviter id or code/i), "ABC123");
+    await user.click(screen.getByRole("button", { name: /preview/i }));
+    expect(
+      await screen.findByRole("button", { name: /apply repair/i }),
+    ).toBeTruthy();
   });
 });

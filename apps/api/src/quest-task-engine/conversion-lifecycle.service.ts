@@ -62,6 +62,7 @@ const MERCHANT_ORDER_MATCH_LABEL: Record<
 > = {
   shopee_adv_sub1: 'Shopee order number and item',
   trip_booking: 'Trip.com booking number',
+  adv_sub2_line: 'Order number and item',
   adv_sub2: 'Order number',
 };
 
@@ -111,7 +112,8 @@ export type ConversionLifecycleOutcome = {
     | 'stale'
     | 'quarantined'
     | 'excluded_synthetic'
-    /** #3107 — the notice would move a final row back to open; not written. */
+    /** #3107 — the notice would move a final row back to open (or, on the
+     * legacy path, re-approve a rejected row without authority); not written. */
     | 'ignored_regression';
   event_type?: string;
   from_status?: string;
@@ -134,10 +136,30 @@ export type ConversionLifecycleOutcome = {
 };
 
 /**
+ * One status transition as the analytics builder needs it. The journal path
+ * fills it from the applied outcome. The legacy path has no journal event, so
+ * it sends no `eventType` and keys its `insertKey` on the canonical provider
+ * identity (source, provider account, provider conversion id), which every
+ * legacy row has.
+ */
+type LifecycleAnalyticsTransition = {
+  fromStatus: string | undefined;
+  toStatus: string;
+  /** Hashed into the insertId, so a replay of the same key dedupes. */
+  insertKey: string | undefined;
+  occurredAt: Date | undefined;
+  eventType?: string;
+  /** Used for conversion_id_hash only when the row carries no conversion_id. */
+  conversionIdFallback?: string;
+};
+
+/**
  * #3107 — reason on the `quest_conversion_quarantine` record of a partner
  * notice or re-read that was not written because it would have moved a final
- * conversion back to an open status. Recorded as already `dismissed`: there is
- * nothing to release, the stored row stays as it was.
+ * conversion back to an open status, or (legacy path) because a notice that is
+ * not authoritative would have re-approved a rejected conversion. Recorded as
+ * already `dismissed`: there is nothing to release, the stored row stays as it
+ * was.
  */
 const STATUS_REGRESSION_IGNORED_REASON = 'status_regression_ignored';
 
@@ -416,9 +438,12 @@ export class QuestConversionLifecycleService {
       // #3107 — production still writes through this path, which used to save
       // whichever notice arrived last: a late or repeated "pending" after
       // "approved" moved the order back and pulled the money out of Available.
+      // The same last-write-wins let a stale "approved" re-approve a rejected
+      // order, so that move is refused here too unless it is authoritative.
       if (
         existing &&
-        this.refusesBackwardsMove(existing, conversion, options)
+        (this.refusesBackwardsMove(existing, conversion, options) ||
+          this.refusesUnconfirmedReapproval(existing, conversion, options))
       ) {
         return this.recordIgnoredRegression(
           address,
@@ -580,6 +605,34 @@ export class QuestConversionLifecycleService {
         existing && fromStatus === toStatus
           ? { outcome: 'duplicate' }
           : { outcome: 'legacy_applied' };
+      if (legacyOutcome.outcome === 'legacy_applied') {
+        // #3923: emitted before the audit callback below. The row has already
+        // moved, so a throwing callback must not also lose the analytics event.
+        try {
+          this.emitConversionLifecycleEvent(
+            conversion,
+            {
+              fromStatus,
+              toStatus,
+              insertKey: `legacy:${canonicalConversionIdentity(conversion)}:${toStatus}`,
+              // Same rule as the v2 path: the stored purchase time wins, then the
+              // incoming one. Pull rows send datetime_conversion as a string.
+              occurredAt:
+                immutableConversionDate(existing?.datetime_conversion) ??
+                immutableConversionDate(conversion.datetime_conversion),
+            },
+            options,
+          );
+        } catch (error) {
+          // Analytics must never break the money write or skip the audit
+          // callback below.
+          this.logger.error(
+            `Analytics emit failed on the legacy lifecycle path: ${
+              error instanceof Error ? error.name : 'unknown error'
+            }`,
+          );
+        }
+      }
       if (
         options.afterApplyInTransaction &&
         legacyOutcome.outcome === 'legacy_applied'
@@ -668,10 +721,34 @@ export class QuestConversionLifecycleService {
     outcome: ConversionLifecycleOutcome,
     options: ConversionLifecycleOptions,
   ): void {
-    if (!this.analytics || outcome.outcome !== 'applied') return;
-    const fromStatus = outcome.from_status;
     const toStatus = outcome.to_status;
-    if (!toStatus) return;
+    if (outcome.outcome !== 'applied' || !toStatus) return;
+    this.emitConversionLifecycleEvent(
+      conversion,
+      {
+        fromStatus: outcome.from_status,
+        toStatus,
+        insertKey: outcome.source_event_id,
+        occurredAt: outcome.conversion_at,
+        eventType: outcome.event_type,
+        conversionIdFallback: outcome.source_event_id,
+      },
+      options,
+    );
+  }
+
+  /**
+   * #3923: the single builder for lifecycle analytics. The journal path above
+   * and the pre-task-v2 legacy path both call it, so both emit the same event
+   * names and property keys.
+   */
+  private emitConversionLifecycleEvent(
+    conversion: Record<string, unknown>,
+    transition: LifecycleAnalyticsTransition,
+    options: ConversionLifecycleOptions,
+  ): void {
+    if (!this.analytics) return;
+    const { fromStatus, toStatus } = transition;
 
     const affSub =
       typeof conversion.aff_sub1 === 'string' ? conversion.aff_sub1 : undefined;
@@ -688,13 +765,14 @@ export class QuestConversionLifecycleService {
     const amount =
       typeof conversion.payout === 'number' ? conversion.payout : undefined;
     const mode = ingestMode(options.adapter);
-    const occurredAtIso = outcome.conversion_at?.toISOString();
-    // source_event_id is already unique-per-transition (never reused across
-    // replays of the same version), so HMAC-ing it gives PostHog a
-    // deterministic, non-guessable $insert_id for outbox/SDK dedup without
-    // exposing the readable provider identity string itself.
-    const insertId = outcome.source_event_id
-      ? hashAnalyticsId('conversion', outcome.source_event_id)
+    const occurredAtIso = transition.occurredAt?.toISOString();
+    // insertKey is unique per transition (v2: source_event_id, never reused
+    // across replays of the same version; legacy: the provider identity and
+    // status).
+    // HMAC-ing it gives PostHog a deterministic, non-guessable $insert_id for
+    // outbox/SDK dedup without exposing the readable identity string itself.
+    const insertId = transition.insertKey
+      ? hashAnalyticsId('conversion', transition.insertKey)
       : undefined;
     // Pseudonymizes the conversion's own identity (stable across every
     // status transition it goes through) — distinct from `insertId`, which
@@ -702,7 +780,7 @@ export class QuestConversionLifecycleService {
     const rawConversionId =
       conversion.conversion_id != null
         ? String(conversion.conversion_id)
-        : outcome.source_event_id;
+        : transition.conversionIdFallback;
     const conversionIdHash = rawConversionId
       ? hashAnalyticsId('conversion', rawConversionId)
       : undefined;
@@ -742,7 +820,7 @@ export class QuestConversionLifecycleService {
           {
             from_status: fromStatus,
             to_status: toStatus,
-            reason: outcome.event_type,
+            reason: transition.eventType,
             amount_band: amountBand(amount),
             ingest_mode: mode,
             ...(occurredAtIso ? { occurred_at: occurredAtIso } : {}),
@@ -769,7 +847,7 @@ export class QuestConversionLifecycleService {
           {
             brand_id: brandId,
             network,
-            rejection_reason: outcome.event_type ?? toStatus,
+            rejection_reason: transition.eventType ?? toStatus,
             amount_band: amountBand(
               typeof conversion.payout === 'number'
                 ? conversion.payout
@@ -823,6 +901,12 @@ export class QuestConversionLifecycleService {
       base_payout: number(conversion.base_payout),
       bonus_payout: number(conversion.bonus_payout),
       quest_synthetic_reward: conversion.quest_synthetic_reward === true,
+      // #4336 review round 2 (MR2-2): the account whose tag or click made a
+      // moved or forwarded order, so the quest referral half reads the same
+      // friend as the cash bonus. Only on such rows; not in the payload hash.
+      ...(conversion.merged_from_user_id != null
+        ? { merged_from_user_id: String(conversion.merged_from_user_id) }
+        : {}),
       ...immutableAttributionBundle(conversion),
     };
   }
@@ -1200,8 +1284,10 @@ export class QuestConversionLifecycleService {
 
     // Protect rows created before the claim collection existed. The exact
     // normalized order is what new admin writes persist; the atomic claim
-    // below closes the race between two new ingresses. Shopee lines skip the
-    // scan: siblings share one order id and must not block each other (#3093).
+    // below closes the race between two new ingresses. Line claims skip the
+    // scan, because siblings share one order id and must not block each other
+    // (#3093). Line-item programmes still look for a manual admin row of the
+    // same order.
     const existingOwnerFilter = merchantOrderExistingOwnerFilter(claim);
     const existingOrder = existingOwnerFilter
       ? ((await this.conversionModel.findOne(
@@ -1299,6 +1385,28 @@ export class QuestConversionLifecycleService {
     return movesFinalConversionStatusBackwards(
       existing.conversion_status,
       status(conversion.conversion_status),
+    );
+  }
+
+  /**
+   * Legacy path only. A partner notice there carries no provider update time
+   * or version, so a stale "approved" redelivered after a newer "rejected"
+   * cannot be told apart from a genuine re-approval, and it used to win by
+   * arriving last, putting the order back into the withdrawable balance. Only
+   * an authoritative source (the partner re-read, an operator write) may move
+   * a rejected row to approved; anything else is ignored like a backwards
+   * move. Approved -> rejected is never refused: it never pays out. The
+   * durable path orders notices by `occurred_at` instead.
+   */
+  private refusesUnconfirmedReapproval(
+    existing: Record<string, unknown>,
+    conversion: Record<string, unknown>,
+    options: ConversionLifecycleOptions,
+  ): boolean {
+    return (
+      options.authoritative !== true &&
+      REJECTED_STATUSES.has(status(existing.conversion_status)) &&
+      status(conversion.conversion_status) === 'approved'
     );
   }
 

@@ -89,7 +89,7 @@ import {
   TAP_TARGET_HIT_SLOP,
 } from "@mobile/theme/tapTarget";
 import { copyToClipboard } from "@mobile/lib/clipboard";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { usePullToRefresh } from "@mobile/hooks/usePullToRefresh";
 import { useToast } from "@mobile/hooks/useToast";
 import {
@@ -416,7 +416,7 @@ function MissingOrdersSubmitNotice() {
         />
         <Text style={styles.submitNoticeText}>
           {tc(
-            "Cashback is only tracked when you start from GoGoCash. Reordering inside the shop's own app earns nothing.",
+            "One visit from GoGoCash tracks one order. Before your next order, start from GoGoCash again, or it may not earn cashback.",
           )}
         </Text>
       </View>
@@ -667,9 +667,11 @@ function MissingOrdersFormPanel({
      * lock.
      */
     if (submitting) return;
+    // The field and attachment checks below run before any request: the
+    // message says what is missing, and they make no haptic. Only the server's
+    // refusal (the catch further down) is a failure.
     if (env.accountDataSource !== "backend" && !hasAttachment) {
       setSubmitError(attachmentRequiredMessage);
-      haptics.error();
       return;
     }
 
@@ -687,7 +689,6 @@ function MissingOrdersFormPanel({
       ) {
         setSubmitError(MISSING_ORDER_REQUIRED_FIELDS_MESSAGE);
         setSubmitRetryAvailable(false);
-        haptics.error();
         return;
       }
 
@@ -764,7 +765,7 @@ function MissingOrdersFormPanel({
             );
           }
           setSubmitError(null);
-          haptics.success();
+          playHaptic("saveLanded");
           setSubmittedOpen(true);
           onSent?.(receiptFor(readMissingOrderClaimId(response)));
           onSubmitted();
@@ -794,7 +795,7 @@ function MissingOrdersFormPanel({
           setSubmitRetryAvailable(
             evidenceUploadEnabled && !isMissingOrderRepeatClaimError(error),
           );
-          haptics.error();
+          playHaptic("saveFailed");
         } finally {
           uploadAbortRef.current = null;
           setUploadProgress(null);
@@ -805,7 +806,7 @@ function MissingOrdersFormPanel({
     }
 
     setSubmitError(null);
-    haptics.success();
+    playHaptic("saveLanded");
     setSubmittedOpen(true);
     onSent?.(receiptFor(null));
     onSubmitted();
@@ -823,15 +824,14 @@ function MissingOrdersFormPanel({
       !amount.trim() ||
       !purchaseDate.trim() ||
       (env.accountDataSource === "backend" && !selectedOfferId);
+    // Checked on the device, nothing sent: no haptic.
     if (missingField) {
       setSubmitError(MISSING_GUIDE_REQUIRED_MESSAGE);
       setSubmitRetryAvailable(false);
-      haptics.error();
       return false;
     }
     if (env.accountDataSource !== "backend" && !hasAttachment) {
       setSubmitError(attachmentRequiredMessage);
-      haptics.error();
       return false;
     }
     setSubmitError(null);
@@ -1900,6 +1900,7 @@ function MissingOrderClaimCard({
           : webProfileHeroCard.copyFailedToast,
       ),
     );
+    if (copied) playHaptic("valueCopied");
   };
 
   return (

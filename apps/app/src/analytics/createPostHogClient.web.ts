@@ -1,4 +1,7 @@
-import posthog, { type CaptureLogOptions } from "posthog-js";
+import posthog, {
+  type CaptureLogOptions,
+  type CapturedNetworkRequest,
+} from "posthog-js";
 
 import {
   registerAnalyticsAdapter,
@@ -18,6 +21,7 @@ import {
   type PostHogPropertyValue,
 } from "./posthogContract";
 import { redactChatLinkParams, redactChatLinkText } from "./redactChatLinkParams";
+import { SENSITIVE_URL_PARAMS, scrubUrl } from "./sensitiveUrlParams";
 
 export {
   noOpPostHogClient,
@@ -81,22 +85,65 @@ function rebindFeatureFlagSubscriptions(): void {
   }
 }
 
+const TELEGRAM_SIGN_IN_KEY = /tgWebAppData/i;
+/** initData's auth_date and its 64-hex hash, matched together. */
+const INIT_DATA_AUTH_DATE = /auth_date=\d+/i;
+const INIT_DATA_HASH = /hash=[0-9a-f]{64}/i;
+
+/** Every string inside a log attribute value, at any depth. */
+function attributeStrings(value: unknown, seen = new Set<object>()): string[] {
+  if (typeof value === "string") return [value];
+  if (value === null || typeof value !== "object" || seen.has(value)) return [];
+  seen.add(value);
+  return Object.values(value).flatMap((item) => attributeStrings(item, seen));
+}
+
 /**
- * PostHog Logs stamps every record with `url.full` (the address at that
- * moment), outside the record this hook sees. While the address still carries
- * a chat link's `?context=` record id or a raw `?src=` (a landing, before the
- * thread clears them), the line is dropped rather than sent with it. Otherwise
- * any chat link in the line itself is scrubbed.
+ * True when the body or a string attribute holds the sign-in key, holds the live
+ * fragment while that fragment holds it, or holds raw initData (auth_date with a
+ * 64-hex hash).
  */
-function chatLinkSafeLogRecord(record: CaptureLogOptions): CaptureLogOptions | null {
-  const href = typeof window !== "undefined" ? window.location?.href : undefined;
-  if (typeof href === "string" && redactChatLinkText(href) !== href) return null;
+function carriesTelegramSignIn(record: CaptureLogOptions): boolean {
+  const hash = typeof window !== "undefined" ? (window.location?.hash ?? "") : "";
+  const liveFragmentIsSignIn = TELEGRAM_SIGN_IN_KEY.test(hash);
+  return [record.body, ...attributeStrings(record.attributes)].some(
+    (text) =>
+      TELEGRAM_SIGN_IN_KEY.test(text) ||
+      (liveFragmentIsSignIn && text.includes(hash)) ||
+      (INIT_DATA_AUTH_DATE.test(text) && INIT_DATA_HASH.test(text)),
+  );
+}
+
+/**
+ * PostHog Logs stamps every record with `url.full` from the live address, and
+ * posthog-js copies the record's own attributes over that stamp. So this hook
+ * stamps a scrubbed `url.full` on each line it keeps: no fragment (where Telegram
+ * keeps its sign-in data), no SENSITIVE_URL_PARAMS, and no chat link text. A
+ * buffered console line is stamped when the buffer replays it, so it carries the
+ * scrubbed address at that moment, not the address it was logged on. Chat links
+ * in the body and the attributes are scrubbed as before. A line whose body or
+ * string attributes carry the Telegram sign-in data is dropped (null), since any
+ * script on the page can print location.href or location.hash into a console line,
+ * and Telegram's initData is the same signed payload without the tgWebAppData key.
+ */
+function chatLinkSafeLogRecord(
+  record: CaptureLogOptions,
+): CaptureLogOptions | null {
+  if (carriesTelegramSignIn(record)) return null;
   const body = redactChatLinkText(record.body);
   const attributes = record.attributes
     ? redactChatLinkParams({ properties: record.attributes })?.properties
     : record.attributes;
-  if (body === record.body && attributes === record.attributes) return record;
-  return { ...record, body, attributes };
+  const href = typeof window !== "undefined" ? window.location?.href : undefined;
+  if (typeof href !== "string") return { ...record, body, attributes };
+  return {
+    ...record,
+    body,
+    attributes: {
+      ...attributes,
+      "url.full": redactChatLinkText(String(scrubUrl(href))),
+    },
+  };
 }
 
 function suppressVendorOptInEvent<T extends { event?: string }>(
@@ -108,60 +155,14 @@ function suppressVendorOptInEvent<T extends { event?: string }>(
   return event;
 }
 
-/**
- * Query params that identify a person or carry a credential — the same list as
- * the native Observe `filteredParams` in app/_layout.tsx (#2248). Invite links
- * land as `/?referral_id=<userId>`, and autocapture/$pageleave/heatmaps attach
- * the full page URL, so without this the inviter's id reached PostHog and stuck
- * in `$initial_*` person properties.
- */
-const SENSITIVE_URL_PARAMS = [
-  "access_token",
-  "callbackUrl",
-  "code",
-  "email",
-  "id_token",
-  "liff.state",
-  "phone",
-  "referral_id",
-  "refresh_token",
-  "state",
-  "tgWebAppData",
-  "token",
-];
 const URL_PROPERTIES = [
   "$current_url",
   "$referrer",
   "$initial_current_url",
   "$initial_referrer",
+  "$session_entry_url",
+  "$session_entry_referrer",
 ];
-
-function scrubUrl(value: unknown): unknown {
-  if (typeof value !== "string" || !/[?#]/.test(value)) {
-    return value;
-  }
-  try {
-    const url = new URL(value);
-    let changed = false;
-    // The fragment carries credentials too: Telegram Mini Apps put their signed
-    // sign-in payload there (`#tgWebAppData=…`, see auth/telegramMiniApp.ts),
-    // and OAuth implicit flows return tokens there. Nothing GoGoCash analyses
-    // lives in the fragment, so it is dropped whole rather than by name.
-    if (url.hash) {
-      url.hash = "";
-      changed = true;
-    }
-    for (const key of SENSITIVE_URL_PARAMS) {
-      if (url.searchParams.has(key)) {
-        url.searchParams.delete(key);
-        changed = true;
-      }
-    }
-    return changed ? url.toString() : value;
-  } catch {
-    return value;
-  }
-}
 
 function scrubUrlProperties(bag: unknown): void {
   if (!bag || typeof bag !== "object") {
@@ -175,14 +176,92 @@ function scrubUrlProperties(bag: unknown): void {
   }
 }
 
-function scrubSensitiveUrlParams<T extends { properties?: unknown }>(
-  event: T | null,
-): T | null {
+/**
+ * posthog-js keys `$heatmap_data` by the raw href, fragment included. Each key
+ * is rewritten through scrubUrl; keys that collapse to one URL keep all points.
+ */
+function scrubHeatmapData(data: unknown): unknown {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return data;
+  }
+  const scrubbed: Record<string, unknown> = {};
+  const entries = Object.entries(data as Record<string, unknown>);
+  for (const [url, points] of entries) {
+    const key = scrubUrl(url) as string;
+    const previous = scrubbed[key];
+    scrubbed[key] =
+      Array.isArray(previous) && Array.isArray(points)
+        ? [...previous, ...points]
+        : points;
+  }
+  return scrubbed;
+}
+
+/**
+ * Session replay keeps the URL of every network request it records, the page
+ * URL of the first navigation included (where a sign-in code lands), and
+ * posthog-js passes its replay meta and $url_changed hrefs through this same
+ * hook. Each URL loses its fragment and SENSITIVE_URL_PARAMS (#4941). Payloads,
+ * headers and notRestoredReasons (a navigation entry can carry the document URL
+ * there) are dropped, not passed through.
+ */
+function scrubCapturedRequestUrl(
+  request: CapturedNetworkRequest,
+): CapturedNetworkRequest {
+  // Once this hook is set, posthog-js stops scrubbing payloads itself. Body and
+  // header recording are off (recordBody, recordHeaders), so turning either on
+  // means payload scrubbing has to be added back here.
+  const scrubbed: CapturedNetworkRequest & { notRestoredReasons?: undefined } =
+    {
+      ...request,
+      name:
+        typeof request.name === "string"
+          ? String(scrubUrl(request.name))
+          : request.name,
+      requestBody: undefined,
+      responseBody: undefined,
+      requestHeaders: undefined,
+      responseHeaders: undefined,
+      notRestoredReasons: undefined,
+    };
+  return scrubbed;
+}
+
+const INITIAL_PERSON_INFO = "$initial_person_info";
+
+/**
+ * posthog-js stores the first landing page and its referrer once per browser
+ * (`$initial_person_info`, `{ r, u }`) and sends them with every /flags
+ * request as `$initial_current_url` and `$initial_referrer`, outside
+ * before_send. mask_personal_data_properties masks `u` only, and only when it
+ * is first stored. This rewrites the stored pair through scrubUrl, so the
+ * referrer, and a pair stored by a build before #4941, lose their codes too.
+ */
+function scrubStoredLandingInfo(): void {
+  const stored: unknown = posthog.get_property(INITIAL_PERSON_INFO);
+  if (!stored || typeof stored !== "object") return;
+  const info = stored as { r?: unknown; u?: unknown };
+  const r = scrubUrl(info.r);
+  const u = scrubUrl(info.u);
+  if (r === info.r && u === info.u) return;
+  posthog.register({ [INITIAL_PERSON_INFO]: { ...info, r, u } });
+}
+
+function scrubSensitiveUrlParams<
+  T extends { properties?: unknown; $set?: unknown; $set_once?: unknown },
+>(event: T | null): T | null {
+  // posthog-js puts $set and $set_once at the top level of the event, not in
+  // properties, so person-property URLs are scrubbed there as well.
+  scrubUrlProperties(event?.$set);
+  scrubUrlProperties(event?.$set_once);
   const properties = event?.properties as Record<string, unknown> | undefined;
   if (properties) {
     scrubUrlProperties(properties);
     scrubUrlProperties(properties.$set);
     scrubUrlProperties(properties.$set_once);
+    if ("$heatmap_data" in properties) {
+      properties.$heatmap_data = scrubHeatmapData(properties.$heatmap_data);
+    }
   }
   return event;
 }
@@ -303,6 +382,21 @@ export function createPostHogClient(
         capture_pageview: false,
         capture_pageleave: true,
         capture_heatmaps: true,
+        // Strips URL fragments from every URL posthog-js captures on its own:
+        // $current_url, $initial_current_url, $session_entry_url, the initial
+        // person properties sent to /flags, autocapture hrefs, heatmap keys,
+        // web vitals, replay meta, and logs url.full (buffered console lines
+        // too). The Telegram Mini App keeps its signed sign-in payload in the
+        // fragment (#3632).
+        disable_capture_url_hashes: true,
+        // #4941: posthog-js masks these query parameters itself wherever it
+        // builds a URL: $current_url, the first landing page it stores and
+        // sends with every /flags request, $session_entry_url, heatmap keys,
+        // web vitals and replay meta. Each value becomes "<masked>". The flag
+        // also masks ad click ids (gclid, fbclid, ...): posthog-js 1.438 has
+        // no way to mask only a custom list.
+        mask_personal_data_properties: true,
+        custom_personal_data_properties: SENSITIVE_URL_PARAMS,
         rageclick: true,
         opt_out_capturing_by_default: true,
         person_profiles: "identified_only",
@@ -315,6 +409,8 @@ export function createPostHogClient(
         // is already false; pin it so a later defaults bump cannot dark the
         // grant survey again.
         disable_surveys: false,
+        // #4941: Conversations would send the raw current_url; the app has its own support chat.
+        disable_conversations: true,
         disable_session_recording: true,
         // PH-0.2 — drop the vendor $opt_in noise that opt_in_capturing emits.
         // Chat links' `?context=` record id and a raw `?src=` never ride along
@@ -334,6 +430,8 @@ export function createPostHogClient(
           collectFonts: false,
           recordHeaders: false,
           recordBody: false,
+          // #4941: request URLs, the first navigation's page URL included.
+          maskCapturedNetworkRequestFn: scrubCapturedRequestUrl,
         },
       });
       initializedKey = config.posthogKey;
@@ -345,6 +443,10 @@ export function createPostHogClient(
       posthog.opt_in_capturing();
       capturingOptedIn = true;
     }
+    // #4941: after opt-in, whose $opt_in capture is where posthog-js first
+    // stores the landing pair, and before the first /flags request, which
+    // posthog-js sends on a 5 ms timer.
+    scrubStoredLandingInfo();
     live = true;
     // Drop any prior adapter then re-register against the live surface.
     unregisterAnalyticsAdapter("PH");

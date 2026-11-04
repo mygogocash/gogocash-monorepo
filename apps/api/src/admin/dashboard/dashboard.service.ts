@@ -2,17 +2,23 @@ import { ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, type PipelineStage } from 'mongoose';
 import { User } from 'src/user/schemas/user.schema';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import {
   cutMoney2,
   cutMoney2Expression,
+  cutMoneyToMinor,
   cutMoneyToMinorExpression,
   sumMoneyLines,
 } from 'src/withdraw/cut-money';
+import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
+import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
+import { UPSIZE_MAX_CAP_FIELDS } from 'src/withdraw/upsize-max-cap';
+import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import { Quest } from 'src/point/schemas/quest.schema';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -22,7 +28,13 @@ import {
 } from 'src/offer/offer-logo.util';
 import { FavoriteOffer } from 'src/offer/schemas/favorite-offer.schema';
 import { Point } from 'src/point/schemas/point.schema';
-import { BANGKOK_TIMEZONE, MS_DAY, dashboardRange } from './dashboard-range';
+import { PURCHASE_CREDIT_ACTIONS } from 'src/point/purchase-balance-only';
+import {
+  BANGKOK_TIMEZONE,
+  MS_DAY,
+  dashboardRange,
+  type DashboardRangeWindow,
+} from './dashboard-range';
 import {
   GROWTH_TRUTH_CACHE_KEY,
   GROWTH_TRUTH_CACHE_TTL_MS,
@@ -75,6 +87,9 @@ type RawConversionFacets = {
   topOffers?: unknown[];
   networkBreakdown?: unknown[];
   timeSeries?: unknown[];
+  priorCurrencyBreakdown?: unknown[];
+  topOfferCurrencies?: unknown[];
+  networkCurrencies?: unknown[];
 };
 
 type DashboardAlertRow = {
@@ -390,9 +405,9 @@ function dashboardCommercialConversionScope(
 
 /**
  * An assignment that resolved to no countries (for example a region scope
- * whose region record is missing) is refused. `marketScopeFilter([])` means
- * "no filter", so without this every dashboard block would read every market.
- * The other admin services guard the same case with `isEmptyCountryAssignment`.
+ * whose region record is missing) is refused. `marketScopeFilter([])` matches
+ * nothing, but several blocks here have no market on their rows and would
+ * still answer, so the dashboard refuses outright instead.
  */
 function refuseEmptyCountryAssignment(access: AdminGeoAccess): void {
   if (isEmptyCountryAssignment(access.countrySet)) {
@@ -515,6 +530,443 @@ function nativeFinanciallyEligibleAmount(field: string) {
       0,
     ],
   };
+}
+
+/**
+ * #3679 (D22, decided 25 Oct 2026): dashboard money is shown per currency,
+ * in that currency, and amounts in different currencies are never added
+ * together. One money line per currency: the conversions in that currency
+ * (every status, like the conversion counts) and the eligible sale and
+ * payout in that currency, each row cut to 2 decimals before the sum. It
+ * is the `currencyBreakdown` rule.
+ */
+function currencyMoneyAccumulators() {
+  return {
+    conversions: { $sum: 1 },
+    gmv: { $sum: nativeFinanciallyEligibleAmount('$sale_amount') },
+    payout: { $sum: nativeFinanciallyEligibleAmount('$payout') },
+  };
+}
+
+/** The currency a conversion's money is shown in: trimmed, upper case. */
+function conversionCurrencyKey() {
+  return normalizedMongoString('$currency', 'upper');
+}
+
+/**
+ * The Top brands row identity. `topOfferCurrencies` groups by the same keys
+ * plus the currency (#3679). The topOffers `$lookup` reads `_id.offerId`
+ * and `_id.networkId`, so keep these names.
+ */
+function topOfferGroupId() {
+  return {
+    networkId: { $toLower: { $ifNull: ['$source', 'involve'] } },
+    providerAccount: {
+      $ifNull: [
+        '$provider_account',
+        { $ifNull: ['$network_account', 'default'] },
+      ],
+    },
+    offerId: '$offer_id',
+  };
+}
+
+/** The By partner row identity (#3679, as `topOfferGroupId`). */
+function networkGroupId() {
+  return { $toLower: { $ifNull: ['$source', 'involve'] } };
+}
+
+/** One money line per currency, as `currencyBreakdown` rows (#3679). */
+type DashboardCurrencyMoney = {
+  currency: string;
+  conversions: number;
+  gmv: number;
+  payout: number;
+};
+
+function currencyMoneyLine(
+  currency: unknown,
+  row: Record<string, unknown>,
+): DashboardCurrencyMoney {
+  return {
+    currency: normalizeBreakdownLabel(currency, 'UNKNOWN').toUpperCase(),
+    conversions: finiteNumber(row.conversions),
+    gmv: moneyFigure(row.gmv),
+    payout: moneyFigure(row.payout),
+  };
+}
+
+/** Most conversions first, then by currency code, as the facets sort. */
+function byConversionsThenCurrency(
+  a: DashboardCurrencyMoney,
+  b: DashboardCurrencyMoney,
+): number {
+  if (a.conversions !== b.conversions) return b.conversions - a.conversions;
+  return a.currency < b.currency ? -1 : a.currency > b.currency ? 1 : 0;
+}
+
+/**
+ * #3679: per-currency money lines grouped by a row identity (the facet
+ * `_id` without its `currency`), so each Top brands and By partner row gets
+ * only its own lines.
+ */
+function currencyMoneyByRow(
+  rows: unknown[] | undefined,
+  keyOf: (id: Record<string, unknown>) => string,
+): Map<string, DashboardCurrencyMoney[]> {
+  const byRow = new Map<string, DashboardCurrencyMoney[]>();
+  for (const raw of rows ?? []) {
+    const row = raw as Record<string, unknown>;
+    const id = (row._id ?? {}) as Record<string, unknown>;
+    const key = keyOf(id);
+    const lines = byRow.get(key) ?? [];
+    lines.push(currencyMoneyLine(id.currency, row));
+    byRow.set(key, lines);
+  }
+  for (const lines of byRow.values()) lines.sort(byConversionsThenCurrency);
+  return byRow;
+}
+
+/*
+ * BE-27 (#4366, founder decision 1 Nov 2026: gross share). GoGoCash's share
+ * of partner commission, per currency: for the orders the commission
+ * (`payout`) counts, the commission minus the cashback members get for those
+ * orders, as their wallets show it. So commission = member cashback + share,
+ * to the satang. Referral bonuses, rewards, compensation, MyCashback and
+ * withdrawal fees stay their own figures and are not taken off.
+ */
+
+/**
+ * The Fee Structure the wallet prices each order with (`FeeRate.system` and
+ * `FeeRate.max_cap`), or null when either is not a finite number: the share
+ * is then left out, never worked out on a guessed fee.
+ */
+type WalletFee = { system: number; max_cap: number };
+
+function walletFeeOf(raw: unknown): WalletFee | null {
+  const fee = (raw ?? {}) as Record<string, unknown>;
+  const system = fee.system;
+  const maxCap = fee.max_cap;
+  return typeof system === 'number' &&
+    Number.isFinite(system) &&
+    typeof maxCap === 'number' &&
+    Number.isFinite(maxCap)
+    ? { system, max_cap: maxCap }
+    : null;
+}
+
+/**
+ * BE-27 (#4366): how long the share read may run on the database. It is the
+ * only dashboard read that joins `offers` once per order, so it is its own
+ * read with its own bound, beside the others: past the bound MongoDB stops
+ * it and the dashboard answers without the share, as when the fee cannot be
+ * read. The other blocks never wait on it for more than this.
+ */
+const SHARE_READ_MAX_TIME_MS = 3_000;
+
+/**
+ * The conversion fields the share read keeps: the window, status, currency
+ * and commission it groups, the offer join's identity, who the order
+ * belongs to, and what the wallet's `payoutNew` stages read. The spec walks
+ * the stages and fails when one they read is missing here. The raw partner
+ * payload never enters.
+ */
+const SHARE_CONVERSION_FIELDS = {
+  datetime_conversion: 1,
+  conversion_status: 1,
+  currency: 1,
+  payout: 1,
+  offer_id: 1,
+  offer_name: 1,
+  source: 1,
+  catalog_offer_id: 1,
+  catalog_offer_source: 1,
+  user_id: 1,
+  aff_sub1: 1,
+  createdAt: 1,
+  attribution_source: 1,
+  catalog_max_cap: 1,
+  catalog_policy_version: 1,
+  catalog_currency: 1,
+  original_currency: 1,
+  quest_synthetic_reward: 1,
+  terms_fee_percent: 1,
+  terms_max_cap: 1,
+  locked_cashback: 1,
+  upsize_window_matched: 1,
+  upsize_max_cap_snapshot: 1,
+} as const;
+
+/** The offer fields the wallet's Max cap reads (`buildConversionMaxCapExpression`). */
+const OFFER_CAP_FIELDS: Record<string, 1> = {
+  max_cap: 1,
+  ...Object.fromEntries(UPSIZE_MAX_CAP_FIELDS.map((field) => [field, 1])),
+};
+
+/**
+ * True when a member's wallet holds the order. The wallet reads a member's
+ * orders by `user_id` (an ObjectId) or, for a legacy row, by an `aff_sub1`
+ * of exactly `user_id:<their id>` (`buildUserConversionScopeFilter`). A
+ * guest click (`user_id:guest`), a hand-pasted link or no tag at all is in
+ * no wallet. `(?![\s\S])` ends the match at the end of the text, where `$`
+ * would also let a trailing newline through, which the wallet's exact match
+ * does not.
+ */
+function heldByAWallet() {
+  return {
+    $or: [
+      { $eq: [{ $type: '$user_id' }, 'objectId'] },
+      {
+        $regexMatch: {
+          input: {
+            $cond: [
+              { $eq: [{ $type: '$aff_sub1' }, 'string'] },
+              '$aff_sub1',
+              '',
+            ],
+          },
+          regex: '^user_id:[0-9a-f]{24}(?![\\s\\S])',
+        },
+      },
+    ],
+  };
+}
+
+/**
+ * What one order pays its member, as the wallet's totals read `payoutNew`
+ * (`payout > 0 ? payout : 0`, withdraw.service.ts), in whole satang or
+ * cents: a number above 0 is cut to 2 decimals; anything else adds 0, and
+ * so does an order no member's wallet holds, whose whole commission is
+ * GoGoCash's.
+ */
+function walletCashbackMinor() {
+  return {
+    $cond: [
+      {
+        $and: [
+          heldByAWallet(),
+          { $isNumber: '$payoutNew' },
+          { $gt: ['$payoutNew', 0] },
+        ],
+      },
+      cutMoneyToMinorExpression('$payoutNew'),
+      0,
+    ],
+  };
+}
+
+/**
+ * The share read. The orders whose commission counts (approved, pending and
+ * paid, the `nativeFinanciallyEligibleAmount` statuses) in this window and
+ * the one before, in the commission's own scope (the main read's first
+ * stage), each priced by the wallet's own offer join and `payoutNew` stages
+ * (#2848) on the commission as the commission sum reads it. One row per
+ * window and stored currency key, with the commission and the member
+ * cashback in whole satang or cents, so neither sum carries binary dust.
+ * One flat pass: each order is joined once, never per window.
+ */
+function currencySharePipeline(
+  window: DashboardRangeWindow,
+  countrySet: AdminCountrySet,
+  fee: WalletFee,
+): PipelineStage[] {
+  return [
+    dashboardCommercialConversionScope(
+      {
+        from: window.prior?.from ?? window.current.from,
+        to: window.current.to,
+      },
+      countrySet,
+    ),
+    // Only the orders the commission counts reach the offer join below.
+    {
+      $match: {
+        $expr: {
+          $in: [
+            normalizedMongoString('$conversion_status', 'lower'),
+            FINANCIAL_INCLUDED_STATUSES,
+          ],
+        },
+      },
+    },
+    { $project: SHARE_CONVERSION_FIELDS },
+    // The commission sum reads `payout` as a number (`numericMongoField`).
+    // The wallet's stages below do arithmetic on it, which MongoDB refuses
+    // for text and would fail the read, so they price that same number.
+    { $addFields: { payout: numericMongoField('$payout') } },
+    {
+      // The wallet's join (listCheckWithdrawNew): offer_id is unique only
+      // within a source, so the offer is matched on both, and `$limit: 1`
+      // keeps one row per order. Only the cap fields come along. Served by
+      // `offer_lookup_offer_id_v1` ({ offer_id: 1 }): the `$ifNull` around
+      // `source` keeps the { source, offer_id } index out of it.
+      $lookup: {
+        from: 'offers',
+        let: buildConversionOfferLookupVariables(),
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $and: [
+                  { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
+                  { $eq: ['$offer_id', '$$oid'] },
+                ],
+              },
+            },
+          },
+          { $limit: 1 },
+          { $project: OFFER_CAP_FIELDS },
+        ],
+        as: 'offer',
+      },
+    },
+    { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
+    ...buildConversionPayoutStages({
+      feeSystemPercent: fee.system,
+      feeMaxCap: fee.max_cap,
+      maxCapEnforceFrom: resolveMaxCapEnforceFrom(
+        process.env.MAX_CAP_ENFORCE_FROM,
+      ),
+    }),
+    {
+      $group: {
+        _id: {
+          // The scope holds both windows and nothing else, and the window
+          // before ends 1 ms before this one starts.
+          period: window.prior
+            ? {
+                $cond: [
+                  { $gte: ['$datetime_conversion', window.current.from] },
+                  'current',
+                  'prior',
+                ],
+              }
+            : 'current',
+          currency: conversionCurrencyKey(),
+        },
+        commission: {
+          $sum: cutMoneyToMinorExpression(numericMongoField('$payout')),
+        },
+        memberCashback: { $sum: walletCashbackMinor() },
+      },
+    },
+  ];
+}
+
+/** The share rows of each window, keyed as the money lines: `_id` is the stored currency key. */
+type CurrencyShareRows = { current: unknown[]; prior: unknown[] };
+
+/** The share read's rows split by window, or null when they are not rows. */
+function currencyShareRows(rows: unknown): CurrencyShareRows | null {
+  if (!Array.isArray(rows)) return null;
+  const split: CurrencyShareRows = { current: [], prior: [] };
+  for (const raw of rows) {
+    const row = (raw ?? {}) as Record<string, unknown>;
+    const id = (row._id ?? {}) as Record<string, unknown>;
+    if (id.period !== 'current' && id.period !== 'prior') return null;
+    split[id.period].push({ ...row, _id: id.currency });
+  }
+  return split;
+}
+
+/**
+ * A failed read in a log line: the error's name and, when it is one word,
+ * the server's code (for example MaxTimeMSExpired). Never the message,
+ * which can name hosts.
+ */
+function readFailure(error: unknown): string {
+  const name = error instanceof Error ? error.name : 'unknown error';
+  const codeName = (error as { codeName?: unknown } | null)?.codeName;
+  return typeof codeName === 'string' && /^[A-Za-z]+$/.test(codeName)
+    ? `${name} ${codeName}`
+    : name;
+}
+
+/** A period line, with GoGoCash's share when it can be worked out. */
+type DashboardPeriodMoney = DashboardCurrencyMoney & {
+  memberCashback?: number;
+  gogocashShare?: number;
+};
+
+/** A facet `_id` as a map key: the stored currency key, never its label. */
+function currencyRowKey(id: unknown): string {
+  return JSON.stringify(id ?? null);
+}
+
+/** A sum in whole satang or cents, or null when it is not one. */
+function wholeMinor(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value)
+    ? value
+    : null;
+}
+
+/** A line's currency in a log line: a 3-letter code or UNKNOWN, never stored text. */
+function loggedCurrency(label: string): string {
+  return /^[A-Z]{3}$/.test(label) ? label : 'UNKNOWN';
+}
+
+/**
+ * The period's lines (`currencyBreakdown`, `priorCurrencyBreakdown`). With
+ * share rows, each line also carries its member cashback and GoGoCash's
+ * share (`payout` minus the cashback), from the share row of the same
+ * stored currency key; a line with no share row had no order whose
+ * commission counts. A line keeps only its money, never a guessed share,
+ * when its row's sums are not whole satang or its commission is not the
+ * line's `payout` (an order that changed between the two reads, for
+ * example): `payout` = `memberCashback` + `gogocashShare` would not hold to
+ * the satang. Each such line is named in `dropped` (its currency code and
+ * the reason only), for one log line per request.
+ */
+function periodMoneyLines(
+  rows: unknown[] | undefined,
+  shareRows: unknown[] | null,
+  period: 'this period' | 'period before',
+  dropped: string[],
+): DashboardPeriodMoney[] {
+  const shares = new Map<string, Record<string, unknown>>();
+  for (const raw of shareRows ?? []) {
+    const row = raw as Record<string, unknown>;
+    shares.set(currencyRowKey(row._id), row);
+  }
+  return (rows ?? []).map((raw): DashboardPeriodMoney => {
+    const row = raw as Record<string, unknown>;
+    const line = currencyMoneyLine(row._id, row);
+    if (shareRows === null) return line;
+    const share = shares.get(currencyRowKey(row._id));
+    const commission = share ? wholeMinor(share.commission) : 0;
+    const memberCashback = share ? wholeMinor(share.memberCashback) : 0;
+    if (commission === null || memberCashback === null) {
+      dropped.push(
+        `${loggedCurrency(line.currency)} ${period}: not whole satang`,
+      );
+      return line;
+    }
+    if (commission !== cutMoneyToMinor(line.payout)) {
+      dropped.push(
+        `${loggedCurrency(line.currency)} ${period}: commission differs`,
+      );
+      return line;
+    }
+    return {
+      ...line,
+      memberCashback: memberCashback / 100,
+      gogocashShare: (commission - memberCashback) / 100,
+    };
+  });
+}
+
+/** A Top brands identity as a map key. Value types are kept, as Mongo groups them. */
+function topOfferKey(id: Record<string, unknown>): string {
+  return JSON.stringify([
+    id.networkId ?? null,
+    id.providerAccount ?? null,
+    id.offerId ?? null,
+  ]);
+}
+
+/** A By partner identity as a map key. */
+function networkKey(networkId: unknown): string {
+  return JSON.stringify(networkId ?? null);
 }
 
 function percentage(numerator: number, denominator: number): number | null {
@@ -868,9 +1320,85 @@ export class DashboardService {
     // resolves without module changes. Used to hold the growth_truth block for
     // 10 minutes so the dashboard poll cannot stampede the distinct queries.
     @Inject(CACHE_MANAGER) private readonly cacheManager: Cache,
+    // BE-27 (#4366): the Fee Structure the wallet prices member cashback
+    // with. AdminModule registers FeeRate; a spec may leave it out, and then
+    // GoGoCash's share is left out of the answer.
+    @InjectModel(FeeRate.name)
+    private readonly feeRateModel?: Model<FeeRate>,
   ) {}
 
   private readonly logger = new Logger(DashboardService.name);
+
+  /**
+   * BE-27 (#4366): the wallet's Fee Structure, or null. Never throws: when
+   * it cannot be read, GoGoCash's share is left out and the rest of the
+   * dashboard still answers.
+   */
+  private async readWalletFee(): Promise<WalletFee | null> {
+    if (!this.feeRateModel) return null;
+    let raw: unknown;
+    try {
+      raw = await this.feeRateModel.findOne().lean().exec();
+    } catch (error) {
+      this.logger.warn(
+        `GoGoCash's share left out: the Fee Structure read failed (${readFailure(error)})`,
+      );
+      return null;
+    }
+    const fee = walletFeeOf(raw);
+    if (!fee) {
+      // The reason only: the Fee Structure's values stay out of the log.
+      this.logger.warn(
+        raw
+          ? "GoGoCash's share left out: the Fee Structure has no finite fee and Max cap"
+          : "GoGoCash's share left out: there is no Fee Structure",
+      );
+    }
+    return fee;
+  }
+
+  /**
+   * BE-27 (#4366): the share rows of each window, or null when the Fee
+   * Structure or the share read cannot be read. Never throws.
+   */
+  private async readShare(
+    window: DashboardRangeWindow,
+    countrySet: AdminCountrySet,
+  ): Promise<CurrencyShareRows | null> {
+    const fee = await this.readWalletFee();
+    return fee ? this.readCurrencyShare(window, countrySet, fee) : null;
+  }
+
+  /**
+   * BE-27 (#4366): the share rows of each window, or null. Never throws.
+   * Bounded by `SHARE_READ_MAX_TIME_MS`: on a timeout or any other failure
+   * the share is left out and the rest of the dashboard still answers.
+   */
+  private async readCurrencyShare(
+    window: DashboardRangeWindow,
+    countrySet: AdminCountrySet,
+    fee: WalletFee,
+  ): Promise<CurrencyShareRows | null> {
+    let rows: unknown;
+    try {
+      rows = await this.conversionModel.aggregate(
+        currencySharePipeline(window, countrySet, fee),
+        { maxTimeMS: SHARE_READ_MAX_TIME_MS },
+      );
+    } catch (error) {
+      this.logger.warn(
+        `GoGoCash's share left out: the share read failed (${readFailure(error)})`,
+      );
+      return null;
+    }
+    const split = currencyShareRows(rows);
+    if (!split) {
+      this.logger.warn(
+        "GoGoCash's share left out: the share read answered no rows",
+      );
+    }
+    return split;
+  }
 
   async getStats(access: AdminGeoAccess = HQ_ACCESS) {
     refuseEmptyCountryAssignment(access);
@@ -908,6 +1436,10 @@ export class DashboardService {
     rawRange = '30d',
     access: AdminGeoAccess = HQ_ACCESS,
     market?: string,
+    // BE-27 (#4366, review round 2): GoGoCash's share is read only when the
+    // request asks for it (`include=share`, the Executive overview). Without
+    // it this read sends exactly the reads it sent before #4366.
+    { share = false }: { share?: boolean } = {},
   ) {
     // Resolved before anything is read, so a refused market costs no query.
     // Every market-scoped block below reads this set, never `access` directly.
@@ -951,6 +1483,22 @@ export class DashboardService {
     const priorTotals = window.prior
       ? [conversionMatch(window.prior), totalsGroup()]
       : [{ $match: { $expr: { $eq: [1, 0] } } }, totalsGroup()];
+    // #3679 (D22): the money lines behind `currencyBreakdown` for the
+    // period before, for the per-currency Up/Down lines. Matches nothing
+    // for the All range, which has no period before.
+    const priorCurrencyBreakdownStages: PipelineStage.FacetPipelineStage[] =
+      window.prior
+        ? [
+            conversionMatch(window.prior),
+            {
+              $group: {
+                _id: conversionCurrencyKey(),
+                ...currencyMoneyAccumulators(),
+              },
+            },
+            { $sort: { conversions: -1, _id: 1 } },
+          ]
+        : [{ $match: { $expr: { $eq: [1, 0] } } }];
 
     const [
       gogocashUsers,
@@ -970,6 +1518,7 @@ export class DashboardService {
       favoriteRows,
       pointFacetRows,
       priorNewUsersInPeriod,
+      shareRows,
     ] = await Promise.all([
       this.userModel.countDocuments(mergeMarketScope({}, countrySet)),
       this.myCashbackModel.countDocuments({}),
@@ -1108,17 +1657,38 @@ export class DashboardService {
               conversionMatch(window.current),
               {
                 $group: {
-                  _id: normalizedMongoString('$currency', 'upper'),
-                  conversions: { $sum: 1 },
-                  gmv: {
-                    $sum: nativeFinanciallyEligibleAmount('$sale_amount'),
-                  },
-                  payout: {
-                    $sum: nativeFinanciallyEligibleAmount('$payout'),
-                  },
+                  _id: conversionCurrencyKey(),
+                  ...currencyMoneyAccumulators(),
                 },
               },
               { $sort: { conversions: -1, _id: 1 } },
+            ],
+            priorCurrencyBreakdown: priorCurrencyBreakdownStages,
+            // #3679 (D22): per-currency money for each Top brands and By
+            // partner row, joined to those rows by their identity.
+            topOfferCurrencies: [
+              conversionMatch(window.current),
+              {
+                $group: {
+                  _id: {
+                    ...topOfferGroupId(),
+                    currency: conversionCurrencyKey(),
+                  },
+                  ...currencyMoneyAccumulators(),
+                },
+              },
+            ],
+            networkCurrencies: [
+              conversionMatch(window.current),
+              {
+                $group: {
+                  _id: {
+                    networkId: networkGroupId(),
+                    currency: conversionCurrencyKey(),
+                  },
+                  ...currencyMoneyAccumulators(),
+                },
+              },
             ],
             dataQuality: [
               conversionMatch(window.current),
@@ -1142,18 +1712,7 @@ export class DashboardService {
               conversionMatch(window.current),
               {
                 $group: {
-                  _id: {
-                    networkId: {
-                      $toLower: { $ifNull: ['$source', 'involve'] },
-                    },
-                    providerAccount: {
-                      $ifNull: [
-                        '$provider_account',
-                        { $ifNull: ['$network_account', 'default'] },
-                      ],
-                    },
-                    offerId: '$offer_id',
-                  },
+                  _id: topOfferGroupId(),
                   latest: {
                     $top: {
                       sortBy: { datetime_conversion: -1, _id: -1 },
@@ -1187,9 +1746,7 @@ export class DashboardService {
               conversionMatch(window.current),
               {
                 $group: {
-                  _id: {
-                    $toLower: { $ifNull: ['$source', 'involve'] },
-                  },
+                  _id: networkGroupId(),
                   offerIds: {
                     $addToSet: {
                       offerId: '$offer_id',
@@ -1575,7 +2132,8 @@ export class DashboardService {
               $switch: {
                 branches: [
                   {
-                    case: { $eq: ['$action', 'purchase'] },
+                    // #3100 slice 3: a balance-only purchase credit is still a purchase.
+                    case: { $in: ['$action', [...PURCHASE_CREDIT_ACTIONS]] },
                     then: 'purchase',
                   },
                   {
@@ -1641,6 +2199,12 @@ export class DashboardService {
       priorPeriodUserFilter
         ? this.userModel.countDocuments(priorPeriodUserFilter)
         : Promise.resolve<number | null>(null),
+      // BE-27 (#4366): GoGoCash's share, only when asked for: the Fee
+      // Structure read, then the share's own bounded read, both beside the
+      // reads above and sent after them, so those are sent as written.
+      share
+        ? this.readShare(window, countrySet)
+        : Promise.resolve<CurrencyShareRows | null>(null),
     ]);
 
     const facets = (conversionRows[0] ?? {}) as RawConversionFacets;
@@ -1704,15 +2268,35 @@ export class DashboardService {
     const latestConversionAt = isoDate(conversionQuality.latestConversionAt);
     const latestClickAt = isoDate(clickSummary.latestClickAt);
 
-    const currencyBreakdown = (facets.currencyBreakdown ?? []).map((raw) => {
-      const row = raw as Record<string, unknown>;
-      return {
-        currency: normalizeBreakdownLabel(row._id, 'UNKNOWN').toUpperCase(),
-        conversions: finiteNumber(row.conversions),
-        gmv: moneyFigure(row.gmv),
-        payout: moneyFigure(row.payout),
-      };
-    });
+    // BE-27 (#4366): the share rides on these lines only when it was read.
+    const shareDropped: string[] = [];
+    const currencyBreakdown = periodMoneyLines(
+      facets.currencyBreakdown,
+      shareRows?.current ?? null,
+      'this period',
+      shareDropped,
+    );
+    // #3679: null for the All range, which has no period before.
+    const priorCurrencyBreakdown = window.prior
+      ? periodMoneyLines(
+          facets.priorCurrencyBreakdown,
+          shareRows?.prior ?? null,
+          'period before',
+          shareDropped,
+        )
+      : null;
+    if (shareDropped.length > 0) {
+      this.logger.warn(
+        `GoGoCash's share left out on ${shareDropped.length} line(s): ${shareDropped.join(', ')}`,
+      );
+    }
+    const topOfferMoney = currencyMoneyByRow(
+      facets.topOfferCurrencies,
+      topOfferKey,
+    );
+    const networkMoney = currencyMoneyByRow(facets.networkCurrencies, (id) =>
+      networkKey(id.networkId),
+    );
 
     const growth = {
       newGoGoCashUsers: newUsersInPeriod,
@@ -1853,6 +2437,7 @@ export class DashboardService {
         gmv: moneyFigure(row.gmv),
         payout: moneyFigure(row.payout),
         currency: DASHBOARD_CURRENCY,
+        moneyByCurrency: topOfferMoney.get(topOfferKey(id)) ?? [],
       };
     });
 
@@ -1867,6 +2452,7 @@ export class DashboardService {
         gmv: moneyFigure(row.gmv),
         payout: moneyFigure(row.payout),
         currency: DASHBOARD_CURRENCY,
+        moneyByCurrency: networkMoney.get(networkKey(row._id)) ?? [],
       };
     });
 
@@ -2107,6 +2693,7 @@ export class DashboardService {
         attributionCoveragePct,
       },
       currencyBreakdown,
+      priorCurrencyBreakdown,
       intent,
       rewards,
       catalogHealth,

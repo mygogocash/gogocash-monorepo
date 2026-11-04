@@ -1,11 +1,18 @@
-import { useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
+import { Platform, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
+import { PaidOnlyWithdrawNotice } from "@mobile/components/PaidOnlyWithdrawNotice";
 import { GuideCopyPill } from "@mobile/design/guide/GuideBlocks";
 import { GuideButton, GuideRoundButton } from "@mobile/design/guide/GuideControls";
-import { GuideSheet } from "@mobile/design/guide/GuideSheet";
+import { useCountUp } from "@mobile/design/guide/useCountUp";
+import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
+import { GuideChevron, GuideCollapse } from "@mobile/design/guide/GuideCollapse";
+import { GuideSelectedFill, GuideSpinIn } from "@mobile/design/guide/GuideMotion";
+import { GuideSheet, GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_EDGE, GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useActiveLocale, useCopy } from "@mobile/i18n/useCopy";
@@ -19,7 +26,6 @@ import {
   CalendarDays,
   Check,
   CheckCircle,
-  ChevronDown,
   ChevronUp,
   Coins,
   HelpCircle,
@@ -36,7 +42,7 @@ import type { PayoutMethod } from "@mobile/withdraw/payoutMethodModel";
 import type { WithdrawAmountProblem } from "@mobile/withdraw/withdrawAmountProblem";
 import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
-import { WITHDRAW_QUICK_AMOUNTS, cutThb, withdrawAmountInput, withdrawGuideMethods, type WithdrawGuideReceipt } from "./withdrawGuideModel";
+import { WITHDRAW_CHIP_COUNT_MS, WITHDRAW_QUICK_AMOUNTS, cutThb, withdrawAmountInput, withdrawGuideMethods, type WithdrawGuideReceipt } from "./withdrawGuideModel";
 
 export type WithdrawGuideProps = {
   onBack(): void;
@@ -67,6 +73,13 @@ export type WithdrawGuideProps = {
   /** The plain fee per withdrawal, for the rules. */
   baseFee: number;
   minimum: number;
+  /**
+   * #3107: the paid-only cut-over the server announces (ISO instant); the
+   * notice sits under the amount. Null or absent shows nothing.
+   */
+  paidOnlyFrom?: string | null;
+  /** The business-day range shown to the member, for example "3-5". */
+  processingDays: string;
   /** MyCashback added to this withdrawal; 0 when none is. */
   myCashback: number;
   /** The member has MyCashback linked with some available. */
@@ -233,12 +246,18 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
           title={tc(withdrawCopy.screenTitle)}
         />
         <AmountBox props={props} />
+        <PaidOnlyWithdrawNotice
+          from={props.paidOnlyFrom}
+          style={styles.notice}
+          testID="withdraw-paid-only-notice"
+        />
         <View style={[styles.group, styles.accountGroup]}>
           <GText color={g.ink2} size={14}>
             {tc("Withdraw to account")}
           </GText>
           <View style={styles.dropdownWrap}>
-            <Pressable
+            <MotionPressable
+              hoverLift={false}
               accessibilityLabel={`${tc("Withdraw to account")}: ${selected ? words(selected).place : tc("Choose a payout method")}`}
               accessibilityRole="button"
               aria-expanded={menuOpen}
@@ -257,16 +276,20 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
                   </GText>
                 ) : null}
               </View>
-              {menuOpen ? <ChevronUp color={g.ink2} size={20} /> : <ChevronDown color={g.ink2} size={20} />}
-            </Pressable>
-            {menuOpen ? (
-              // RN's Role list has no "listbox"; react-native-web passes it straight to the DOM.
+              <GuideChevron color={g.ink2} open={menuOpen} />
+            </MotionPressable>
+            {/* The list hangs under the field; inside, it folds open and shut (founder option B, 2026-10-23). */}
+            <View style={styles.menuHang}>
+              <GuideCollapse open={menuOpen}>
+              {/* RN's Role list has no "listbox"; react-native-web passes it straight to the DOM. */}
               <View role={"listbox" as never} style={styles.menu}>
                 {methods.map((method) => {
                   const picked = method.id === props.selectedMethodId;
                   const w = words(method);
                   return (
-                    <Pressable
+                    <MotionPressable
+                      hoverLift={false}
+                      pressScale={motion.scale.subtlePress}
                       accessibilityLabel={w.place}
                       aria-selected={picked}
                       key={method.id}
@@ -287,10 +310,12 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
                         </GText>
                       </View>
                       {picked ? <Check color={g.green} size={20} /> : <View style={styles.tickSpace} />}
-                    </Pressable>
+                    </MotionPressable>
                   );
                 })}
-                <Pressable
+                <MotionPressable
+                  hoverLift={false}
+                  pressScale={motion.scale.subtlePress}
                   accessibilityLabel={tc("Add a withdrawal method")}
                   accessibilityRole="button"
                   onPress={() => {
@@ -303,8 +328,10 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
                   <GText color={g.greenText} size={16}>
                     {tc("Add a withdrawal method")}
                   </GText>
-                </Pressable>
-                <Pressable
+                </MotionPressable>
+                <MotionPressable
+                  hoverLift={false}
+                  pressScale={motion.scale.subtlePress}
                   accessibilityLabel={tc(withdrawCopy.manageMethod)}
                   accessibilityRole="button"
                   onPress={() => {
@@ -317,21 +344,24 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
                   <GText color={g.ink2} size={16}>
                     {tc(withdrawCopy.manageMethod)}
                   </GText>
-                </Pressable>
+                </MotionPressable>
               </View>
-            ) : null}
+              </GuideCollapse>
+            </View>
           </View>
         </View>
         {/* No sum under the coupon (owner, 2026-10-14): Next's check sheet shows the calculation. */}
         <CouponBox open={couponShown} onOpen={() => setCouponOpen((open) => !open)} props={props} />
         {checkOpen ? null : <Errors errors={props.errors} />}
         {/* The open list hangs over the page; a phone's scroll area does not count it, so room is added. */}
-        {menuOpen ? <View style={{ height: menuHeight(methods.length) }} testID="withdraw-guide-menu-room" /> : null}
+        <GuideCollapse open={menuOpen}>
+          <View style={{ height: menuHeight(methods.length) }} testID="withdraw-guide-menu-room" />
+        </GuideCollapse>
       </KeyboardAwareScreen>
       <BottomBar>
         <GuideButton label={tc("Next")} onPress={next} testID="withdraw-guide-next" />
       </BottomBar>
-      {checkOpen ? (
+      <GuideSheetPresence>{checkOpen ? (
         <GuideSheet onClose={closeCheck} testID="withdraw-guide-check" title={tc("Confirm your withdrawal")} visible>
           <View style={styles.checkHero}>
             <GText color={g.ink2} size={14}>
@@ -360,21 +390,21 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
           <View style={styles.note}>
             <ShieldCheck color={g.ink3} size={16} />
             <GText color={g.ink2} size={12} style={styles.noteWords}>
-              {tc("Our accountant checks every request, then pays into your account within 3 business days")}
+              {tc("Our accountant checks every request, then pays into your account within {days} business days", { days: props.processingDays })}
             </GText>
           </View>
           <Errors errors={props.errors} />
           <View>
             <GuideButton label={tc("Confirm and withdraw")} loading={props.withdrawing} onPress={props.onConfirm} testID="withdraw-guide-confirm" />
-            <Pressable accessibilityLabel={tc("Edit")} accessibilityRole="button" disabled={props.withdrawing} onPress={closeCheck} style={styles.textButton}>
+            <MotionPressable hoverLift={false} accessibilityLabel={tc("Edit")} accessibilityRole="button" disabled={props.withdrawing} onPress={closeCheck} style={styles.textButton}>
               <GText color={g.ink2} size={14} style={styles.underline}>
                 {tc("Edit")}
               </GText>
-            </Pressable>
+            </MotionPressable>
           </View>
         </GuideSheet>
-      ) : null}
-      {rulesOpen ? <RulesSheet onClose={() => setRulesOpen(false)} props={props} /> : null}
+      ) : null}</GuideSheetPresence>
+      <GuideSheetPresence>{rulesOpen ? <RulesSheet onClose={() => setRulesOpen(false)} props={props} /> : null}</GuideSheetPresence>
     </View>
   );
 }
@@ -384,36 +414,65 @@ function AmountBox({ props }: { props: WithdrawGuideProps }) {
   const g = useGuide();
   const tc = useCopy();
   const problem = props.amountProblem;
-  // The box is as wide as its number, so "THB" sits right after it (as drawn).
+  // "THB" sits right after the number (as drawn), the pair centred. On a phone
+  // the box sizes itself to its text in the same frame (native measure), so it
+  // never clips and scrolls a figure, typing or counting. A browser input
+  // cannot, so on the web the box takes a hidden copy's measured width.
+  const web = Platform.OS === "web";
   const [numberWidth, setNumberWidth] = useState(0);
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  // A quick amount counts up to it (founder option B, 2026-10-23), in the box
+  // itself: the form takes the final amount at once and only the shown figure
+  // moves. Typing never counts. Reduce Motion shows the amount at once.
+  const reducedMotion = useReducedMotion();
+  const [counting, setCounting] = useState(false);
+  const target = amountNumber(props.amount);
+  const count = useCountUp(target, { durationMs: WITHDRAW_CHIP_COUNT_MS, instant: !counting, paintMs: WITHDRAW_CHIP_COUNT_PAINT_MS });
+  useEffect(() => {
+    if (counting && count.value === target) setCounting(false);
+  }, [count.value, counting, target]);
+  const shown = counting ? withdrawAmountInput(count.value) : props.amount;
+  const pickAmount = (value: number) => {
+    // A chip ends typing: no caret or keyboard over the counting figure.
+    inputRef.current?.blur();
+    if (!reducedMotion) setCounting(true);
+    props.onChangeAmount(withdrawAmountInput(value));
+  };
+  const typeAmount = (text: string) => {
+    setCounting(false);
+    props.onChangeAmount(text);
+  };
   return (
     <View style={styles.amountBlock}>
       <GText color={g.ink2} size={14} style={styles.center}>
         {tc("Amount")}
       </GText>
       <View style={styles.amountRow}>
-        <GText
-          aria-hidden
-          bold
-          onLayout={(event) => setNumberWidth(event.nativeEvent.layout.width)}
-          size={44}
-          style={styles.amountTwin}
-        >
-          {props.amount || "0.00"}
-        </GText>
+        {web ? (
+          <GText
+            aria-hidden
+            bold
+            onLayout={(event) => setNumberWidth(event.nativeEvent.layout.width)}
+            size={44}
+            style={styles.amountTwin}
+          >
+            {shown || "0.00"}
+          </GText>
+        ) : null}
         <TextInput
           accessibilityLabel={tc("Amount")}
           // @ts-expect-error RN Web dataSet → data-ph-block (kept out of session replay, as today's box)
           dataSet={{ phBlock: "true" }}
           inputMode="decimal"
           keyboardType="decimal-pad"
-          onChangeText={props.onChangeAmount}
+          onChangeText={typeAmount}
           placeholder="0.00"
           placeholderTextColor={g.ink3}
-          style={[styles.amountInput, { outlineStyle: "none", width: Math.ceil(numberWidth) + 8 } as never]}
+          ref={inputRef}
+          style={[styles.amountInput, web ? ({ outlineStyle: "none", width: Math.ceil(numberWidth) + 8 } as never) : null]}
           testID="withdraw-guide-amount"
           textRole="guide"
-          value={props.amount}
+          value={shown}
         />
         <GText bold color={g.ink2} size={16} style={styles.amountUnitBig}>
           THB
@@ -432,11 +491,11 @@ function AmountBox({ props }: { props: WithdrawGuideProps }) {
       ) : null}
       <View style={styles.chips}>
         {WITHDRAW_QUICK_AMOUNTS.map((value) => (
-          <Chip key={value} label={`฿${value.toLocaleString("en-US")}`} onPress={() => props.onChangeAmount(withdrawAmountInput(value))} selected={props.amount === withdrawAmountInput(value)} />
+          <Chip key={value} label={`฿${value.toLocaleString("en-US")}`} onPress={() => pickAmount(value)} selected={props.amount === withdrawAmountInput(value)} />
         ))}
         <Chip
           label={tc("All")}
-          onPress={() => (props.available === null ? undefined : props.onChangeAmount(withdrawAmountInput(props.available)))}
+          onPress={() => (props.available === null ? undefined : pickAmount(props.available))}
           selected={props.available !== null && props.available > 0 && props.amount === withdrawAmountInput(props.available)}
         />
       </View>
@@ -444,17 +503,22 @@ function AmountBox({ props }: { props: WithdrawGuideProps }) {
   );
 }
 
+/** A chip's count is short (320 ms), so it paints every frame rather than every other one. */
+const WITHDRAW_CHIP_COUNT_PAINT_MS = 16;
+
 function Chip({ label, onPress, selected }: { label: string; onPress: () => void; selected: boolean }) {
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
   return (
-    <Pressable accessibilityLabel={label} accessibilityRole="button" aria-selected={selected} onPress={onPress} style={styles.chipHit}>
-      <View style={[styles.chip, selected ? styles.chipOn : null]}>
+    <MotionPressable hoverLift={false} accessibilityLabel={label} accessibilityRole="button" aria-selected={selected} onPress={onPress} style={styles.chipHit}>
+      <View style={styles.chip}>
+        {/* The chosen chip's fill fades in over its edge (founder option B, 2026-10-23). */}
+        <GuideSelectedFill borderColor={g.tint} color={g.tint} outset={1} radius={GUIDE_ROUND} selected={selected} />
         <GText bold={selected} color={selected ? g.green : g.ink} size={14}>
           {label}
         </GText>
       </View>
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -463,9 +527,14 @@ function CouponBox({ onOpen, open, props }: { onOpen: () => void; open: boolean;
   const g = useGuide();
   const tc = useCopy();
   const coupon = props.coupon;
+  // The mark spins only after a tap; the one the page opens with stays still.
+  const [tapped, setTapped] = useState(false);
   return (
     <View style={styles.couponCard}>
-      <Pressable accessibilityLabel={tc(withdrawCopy.couponLabel)} accessibilityRole="button" aria-expanded={open} onPress={onOpen} style={styles.couponHead}>
+      <MotionPressable hoverLift={false} accessibilityLabel={tc(withdrawCopy.couponLabel)} accessibilityRole="button" aria-expanded={open} onPress={() => {
+          setTapped(true);
+          onOpen();
+        }} style={styles.couponHead}>
         <View style={[styles.mark, styles.disc]}>
           <BadgePercent color={g.green} size={20} />
         </View>
@@ -482,9 +551,12 @@ function CouponBox({ onOpen, open, props }: { onOpen: () => void; open: boolean;
             {tc("Use a code to lower the withdrawal fee")}
           </GText>
         </View>
-        {open ? <ChevronUp color={g.ink2} size={20} /> : <Plus color={g.ink2} size={20} />}
-      </Pressable>
-      {open ? (
+        {/* The owner's two marks stay; a tap turns one into the other (founder option B, 2026-10-23). */}
+        <GuideSpinIn key={open ? "open" : "closed"} spin={tapped}>
+          {open ? <ChevronUp color={g.ink2} size={20} /> : <Plus color={g.ink2} size={20} />}
+        </GuideSpinIn>
+      </MotionPressable>
+      <GuideCollapse open={open}>
         <View style={styles.couponBody}>
           {coupon.applied ? (
             <View style={styles.couponApplied}>
@@ -496,9 +568,9 @@ function CouponBox({ onOpen, open, props }: { onOpen: () => void; open: boolean;
                   {tc("Coupon saves {amount} THB", { amount: cutThb(coupon.discount) })}
                 </GText>
               </View>
-              <Pressable accessibilityLabel={tc("Remove coupon")} accessibilityRole="button" onPress={coupon.onRemove} style={styles.iconButton}>
+              <MotionPressable hoverLift={false} accessibilityLabel={tc("Remove coupon")} accessibilityRole="button" onPress={coupon.onRemove} style={styles.iconButton}>
                 <X color={g.ink2} size={20} />
-              </Pressable>
+              </MotionPressable>
             </View>
           ) : (
             <View style={styles.couponRow}>
@@ -522,7 +594,7 @@ function CouponBox({ onOpen, open, props }: { onOpen: () => void; open: boolean;
             </GText>
           ) : null}
         </View>
-      ) : null}
+      </GuideCollapse>
     </View>
   );
 }
@@ -553,7 +625,7 @@ function RulesSheet({ onClose, props }: { onClose: () => void; props: WithdrawGu
       <Rule icon={Wallet} sub={tc("And no more than your withdrawable amount")} title={tc("Minimum withdrawal {amount} THB", { amount: cutThb(props.minimum) })} />
       <Rule icon={ReceiptText} sub={tc("A coupon code can lower the fee")} title={tc("Fee {amount} THB per withdrawal", { amount: cutThb(props.baseFee) })} />
       <Rule icon={ShieldCheck} sub={tc("Account details must be complete and correct")} title={tc("Our accountant checks every request")} />
-      <Rule icon={CalendarDays} sub={tc("Weekends and public holidays don't count")} title={tc("Paid into your account within 3 business days")} />
+      <Rule icon={CalendarDays} sub={tc("Weekends and public holidays don't count")} title={tc("Paid into your account within {days} business days", { days: props.processingDays })} />
       {props.hasMyCashback ? (
         <>
           <Rule icon={Coins} sub={tc("No fee · no more than your GoGoCash amount")} title={tc("MyCashback is added automatically")} />
@@ -626,7 +698,7 @@ function WithdrawSent({ props, receipt }: { props: WithdrawGuideProps; receipt: 
           <View style={styles.card}>
             <Step done sub={`${walletLongDate(receipt.at, locale === "th" ? "th" : "en")} · ${time}`} title={tc("Withdrawal requested")} />
             <Step done={false} sub={tc("Our accountant checks your request")} title={tc("Processing your withdrawal")} />
-            <Step done={false} last sub={tc("Within 3 business days")} title={tc("Paid out")} />
+            <Step done={false} last sub={tc("Within {days} business days", { days: receipt.processingDays })} title={tc("Paid out")} />
           </View>
         </View>
         <View style={[styles.card, styles.sentDetails]}>
@@ -643,11 +715,11 @@ function WithdrawSent({ props, receipt }: { props: WithdrawGuideProps; receipt: 
       </KeyboardAwareScreen>
       <BottomBar>
         <GuideButton label={tc("Back to my wallet")} onPress={props.onBackToWallet} />
-        <Pressable accessibilityLabel={tc("View withdrawal history")} accessibilityRole="button" onPress={props.onHistory} style={styles.textButton}>
+        <MotionPressable hoverLift={false} accessibilityLabel={tc("View withdrawal history")} accessibilityRole="button" onPress={props.onHistory} style={styles.textButton}>
           <GText color={g.ink2} size={14} style={styles.underline}>
             {tc("View withdrawal history")}
           </GText>
-        </Pressable>
+        </MotionPressable>
       </BottomBar>
     </View>
   );
@@ -670,7 +742,6 @@ const createStyles = (g: GuidePalette) =>
     checkHero: { alignItems: "center", gap: 4 },
     chip: { alignItems: "center", backgroundColor: g.card, borderColor: g.line, borderRadius: GUIDE_ROUND, borderWidth: 1, height: 36, justifyContent: "center", paddingHorizontal: 14 },
     chipHit: { height: 44, justifyContent: "center" },
-    chipOn: { backgroundColor: g.tint, borderColor: g.tint },
     chips: { flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "center", marginTop: 4 },
     couponApplied: { alignItems: "center", flexDirection: "row", gap: 8 },
     couponBody: { gap: 8, paddingBottom: 12, paddingHorizontal: 16 },
@@ -692,13 +763,15 @@ const createStyles = (g: GuidePalette) =>
     line: { alignItems: "center", flexDirection: "row", gap: 8, justifyContent: "space-between", minHeight: 24 },
     lineEnd: { alignItems: "center", flexDirection: "row", flexShrink: 1, gap: 8, justifyContent: "flex-end" },
     mark: { alignItems: "center", flexShrink: 0, justifyContent: "center" },
-    menu: { backgroundColor: g.card, borderColor: g.line, borderRadius: 16, borderWidth: 1, left: 0, overflow: "hidden", position: "absolute", right: 0, top: "100%", marginTop: 8, filter: "drop-shadow(0px 8px 24px rgba(16, 24, 20, 0.14))" } as never,
+    menu: { backgroundColor: g.card, borderColor: g.line, borderRadius: 16, borderWidth: 1, overflow: "hidden" },
+    menuHang: { left: 0, position: "absolute", right: 0, top: "100%", marginTop: 8, filter: "drop-shadow(0px 8px 24px rgba(16, 24, 20, 0.14))" } as never,
     menuAction: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 52, paddingHorizontal: 16 },
     menuLine: { borderBottomColor: g.line, borderBottomWidth: 1 },
     menuPicked: { backgroundColor: g.surface },
     menuRow: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 60, paddingHorizontal: 16, paddingVertical: 8 },
     note: { alignItems: "flex-start", backgroundColor: g.surface, borderRadius: 12, flexDirection: "row", gap: 8, padding: 12 },
     noteWords: { flex: 1 },
+    notice: { marginTop: 32 },
     page: { paddingHorizontal: GUIDE_EDGE },
     reference: { flexShrink: 1 },
     root: { backgroundColor: g.page, flex: 1 },

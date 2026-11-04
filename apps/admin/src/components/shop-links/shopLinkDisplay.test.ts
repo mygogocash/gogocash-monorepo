@@ -11,6 +11,7 @@ import {
   inputFromDraft,
   marketplaceForBrand,
   shopCountries,
+  shopOrdersLabel,
   shopsHref,
   xtraWindowLabel,
 } from "./shopLinkDisplay";
@@ -120,5 +121,33 @@ describe("formatShopRate", () => {
     [Number.NaN, "—"],
   ])("given %s > then %s, cut and never rounded (#3106)", (rate, label) => {
     expect(formatShopRate(rate)).toBe(label);
+  });
+});
+
+describe("shopOrdersLabel (#2835)", () => {
+  it("names the orders of the last 30 days and how many were same-shop", () => {
+    expect(
+      shopOrdersLabel({ ...SHOP, orders_30d: 1234, same_shop_orders_30d: 3 }),
+    ).toBe("1,234 orders, 3 same shop");
+  });
+
+  it("says order for exactly one", () => {
+    expect(
+      shopOrdersLabel({ ...SHOP, orders_30d: 1, same_shop_orders_30d: 0 }),
+    ).toBe("1 order, 0 same shop");
+  });
+
+  it.each<[string, number | null | undefined, number | null | undefined]>([
+    ["a username link", null, null],
+    ["an API without counts", undefined, undefined],
+    ["half an answer", 4, null],
+  ])("shows a dash for %s", (_label, orders, sameShop) => {
+    expect(
+      shopOrdersLabel({
+        ...SHOP,
+        orders_30d: orders,
+        same_shop_orders_30d: sameShop,
+      }),
+    ).toBe("—");
   });
 });

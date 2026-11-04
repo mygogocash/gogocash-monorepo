@@ -16,13 +16,13 @@ import { ConversionIngestService } from './conversion-ingest.service';
  * The conversions collection is a small in-memory stand-in that understands
  * exactly the filters these paths send and throws on anything else.
  */
-const USER_ID = '69633368bff67c7fc8e5c7c2';
+const USER_ID = 'aaaaaaaaaaaaaaaaaaaa3516';
 const OTHER_USER_ID = 'aaaaaaaaaaaaaaaaaaaaaaaa';
 
 type Doc = Record<string, unknown>;
 
 function same(left: unknown, right: unknown): boolean {
-  // Mongoose casts `conversion_id: '787184292'` to the schema's number.
+  // Mongoose casts `conversion_id: '900003516'` to the schema's number.
   return String(left) === String(right);
 }
 
@@ -97,7 +97,7 @@ function memoryConversions(initial: Doc[]) {
 
 const HELD_ROW: Doc = {
   _id: new Types.ObjectId(),
-  conversion_id: 787184292,
+  conversion_id: 900003516,
   source: 'involve',
   provider_account: 'default',
   conversion_status: 'quarantined',
@@ -161,6 +161,7 @@ function attach(
   service: ConversionIngestService,
   userId: string,
   audit = jest.fn(async () => undefined),
+  now?: Date,
 ) {
   return (
     service as unknown as {
@@ -169,19 +170,20 @@ function attach(
         input: Doc,
       ) => Promise<Doc>;
     }
-  ).attachClaimMemberToUnattributedConversion('787184292', {
+  ).attachClaimMemberToUnattributedConversion('900003516', {
     userId,
     reviewedBy: 'ops@gogocash.co',
-    reason: 'Member missing-order claim for order 1118418530280252',
-    orderId: '1118418530280252',
+    reason: 'Member missing-order claim for order 9000000000003516',
+    orderId: '9000000000003516',
     idempotencyKey: `key-${userId}-000000`,
     verifyStateHash: () => true,
     audit,
+    ...(now ? { now } : {}),
   });
 }
 
 const UNTAGGED_PULL: Doc = {
-  conversion_id: 787184292,
+  conversion_id: 900003516,
   conversion_status: 'approved',
   offer_id: 4648,
   merchant_id: 1,
@@ -221,7 +223,7 @@ describe('claim-attach on the legacy lifecycle path (#3103)', () => {
 
     await service.upsertFromAuthoritativePull({ ...UNTAGGED_PULL }, 'involve');
     await service.upsertFromPostback({
-      conversion_id: '787184292',
+      conversion_id: '900003516',
       offer_id: '4648',
       status: 'approved',
       currency: 'THB',
@@ -240,7 +242,7 @@ describe('claim-attach on the legacy lifecycle path (#3103)', () => {
     });
     expect(row().raw).toMatchObject({
       claim_attached_user_id: USER_ID,
-      claim_attach_order_id: '1118418530280252',
+      claim_attach_order_id: '9000000000003516',
     });
   });
 
@@ -298,5 +300,34 @@ describe('claim-attach on the legacy lifecycle path (#3103)', () => {
       { upsert: true },
     );
     expect(row().conversion_status).toBe('quarantined');
+  });
+});
+
+describe('claim-attach dates the approval it restores (#3107 D3)', () => {
+  const ATTACHED_AT = new Date('2026-10-22T05:00:00.000Z');
+
+  it('stores the approval time in the same write as the approved status', async () => {
+    const { service, row } = build();
+
+    await expect(
+      attach(service, USER_ID, undefined, ATTACHED_AT),
+    ).resolves.toMatchObject({ attached: true, restored_status: 'approved' });
+    expect(row()).toMatchObject({
+      conversion_status: 'approved',
+      partner_approved_at: ATTACHED_AT,
+    });
+  });
+
+  it('keeps the approval time through untagged Involve re-reads', async () => {
+    const { service, row } = build();
+    await attach(service, USER_ID, undefined, ATTACHED_AT);
+
+    await service.upsertFromAuthoritativePull({ ...UNTAGGED_PULL }, 'involve');
+    await service.upsertFromAuthoritativePull({ ...UNTAGGED_PULL }, 'involve');
+
+    expect(row()).toMatchObject({
+      conversion_status: 'approved',
+      partner_approved_at: ATTACHED_AT,
+    });
   });
 });

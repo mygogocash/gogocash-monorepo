@@ -81,7 +81,10 @@ export class BulkAttachTrackingRowDto {
   @IsNumber()
   default_rate?: number;
 
-  /** Optional ISO currency for flat commission labels (e.g. USD). */
+  /**
+   * ISO currency (e.g. USD). Required, as 3 letters, on a `flat` row, which
+   * stores `USD 9.10` (#5176); ignored on a `percent` row.
+   */
   @ApiPropertyOptional({ example: 'USD' })
   @IsOptional()
   @IsString()

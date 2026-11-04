@@ -1,7 +1,9 @@
 import { useRouter } from "expo-router";
 import { forwardRef, useMemo, useState } from "react";
-import { Image, Pressable, ScrollView, View, useWindowDimensions } from "react-native";
+import { Image, ScrollView, View, useWindowDimensions } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { useFavoriteBrands } from "@mobile/account/FavoriteBrandsProvider";
 import type { TopBrandCard } from "@mobile/account/topBrandResource";
@@ -23,6 +25,7 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import { resolveHomeCustomerServices } from "@mobile/navigation/customerServiceRegistry";
 import { useHomeServicePreference } from "@mobile/navigation/homeServicePreference";
 import { useCustomerServices } from "@mobile/navigation/useCustomerServices";
+import { InviteePhonePrompt } from "@mobile/referral/InviteePhonePrompt";
 import { HomeV2DailyRewardsCard } from "@mobile/screens/home/HomeV2DailyRewardsCard";
 import { selectHomePromotions } from "@mobile/screens/home/HomeV2PromotionsGrid";
 import { useServiceNavigation } from "@mobile/screens/home/HomeServiceLauncher";
@@ -35,7 +38,7 @@ import { guideMoneyText, useGuideWalletMetrics } from "../guideWalletMetrics";
 import { GuideFlashSaleBar } from "./GuideFlashSaleBar";
 import { HOME_GUIDE_COUPON_TINTS, HOME_GUIDE_COUPON_TINTS_DARK, homeGuideSampleCoupons, homeGuideTopRates } from "./homeGuideModel";
 
-/** "Popular shops" shows brands, so See all opens Explore Brands (owner, 2026-10-11), as the Shop tile. */
+/** "Popular brands" lists brands, so See all opens Explore Brands (owner, 2026-10-11), as the Shop tile. */
 const BRAND_PAGE_HREF = "/brand";
 /** Preview build only: the drawing's four favourites, taken from the real top shops. */
 const SAMPLE_FAVORITES = ["Shopee", "Lotus's", "Klook Travel", "Trip.com"] as const;
@@ -68,13 +71,15 @@ function ServiceGrid({ rates }: { rates: GuideServiceRates }) {
 function QuickCard({ icon: Icon, label, onPress, testID, value }: { icon: IconComponent; label: string; onPress: () => void; testID?: string; value: string }) {
   const g = useGuide();
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
       accessibilityLabel={`${label} ${value}`}
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => ({
+      pressedTint={g.surface}
+      style={{
         alignItems: "center",
-        backgroundColor: pressed ? g.surface : g.card,
+        backgroundColor: g.card,
         borderColor: g.line,
         borderRadius: 16,
         borderWidth: 1,
@@ -84,7 +89,7 @@ function QuickCard({ icon: Icon, label, onPress, testID, value }: { icon: IconCo
         justifyContent: "space-between",
         padding: 12,
         width: 150,
-      })}
+      }}
       testID={testID}
     >
       <View style={{ flexShrink: 1, minWidth: 0 }}>
@@ -98,7 +103,7 @@ function QuickCard({ icon: Icon, label, onPress, testID, value }: { icon: IconCo
       <View style={{ alignItems: "center", backgroundColor: g.tint, borderRadius: 12, flexShrink: 0, height: 32, justifyContent: "center", width: 32 }}>
         <Icon color={g.green} size={20} />
       </View>
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -146,14 +151,14 @@ function FavoriteShops({ topBrands }: { topBrands: readonly TopBrandCard[] }) {
     <GuideSection action={{ label: tc("See all"), onPress: () => router.push("/favorite") }} title={tc("My favorite shops")}>
       <View style={{ flexDirection: "row", gap: full ? 0 : 10, justifyContent: full ? "space-between" : "flex-start" }}>
         {chips.map((chip) => (
-          <Pressable accessibilityLabel={chip.name} accessibilityRole="link" key={chip.id} onPress={() => router.push(chip.href as never)} style={{ alignItems: "center", gap: 8, width: 64 }}>
+          <MotionPressable hoverLift={false} accessibilityLabel={chip.name} accessibilityRole="link" key={chip.id} onPress={() => router.push(chip.href as never)} style={{ alignItems: "center", gap: 8, width: 64 }}>
             <Image accessibilityIgnoresInvertColors source={{ uri: chip.logoUri }} style={{ backgroundColor: g.surface, borderRadius: GUIDE_ROUND, height: 56, width: 56 }} />
             <GText numberOfLines={1} size={12}>
               {chip.name}
             </GText>
-          </Pressable>
+          </MotionPressable>
         ))}
-        <Pressable accessibilityLabel={tc("Add")} accessibilityRole="button" onPress={() => router.push(ADD_FAVORITE_HREF as never)} style={{ alignItems: "center", gap: 8, width: 64 }}>
+        <MotionPressable hoverLift={false} accessibilityLabel={tc("Add")} accessibilityRole="button" onPress={() => router.push(ADD_FAVORITE_HREF as never)} style={{ alignItems: "center", gap: 8, width: 64 }}>
           <View
             style={{ alignItems: "center", borderColor: g.lineStrong, borderRadius: GUIDE_ROUND, borderStyle: "dashed", borderWidth: 1, height: 56, justifyContent: "center", width: 56 }}
           >
@@ -162,7 +167,7 @@ function FavoriteShops({ topBrands }: { topBrands: readonly TopBrandCard[] }) {
           <GText color={g.ink3} size={12}>
             {tc("Add")}
           </GText>
-        </Pressable>
+        </MotionPressable>
       </View>
     </GuideSection>
   );
@@ -199,7 +204,11 @@ function Deals({ topBrands }: { topBrands: readonly TopBrandCard[] }) {
   );
 }
 
-/** "ร้านยอดนิยม": two across, square logo with the heart, name, then "เงินคืนสูงสุด" in Ink 3 and the rate in 20 Bold. */
+/**
+ * "แบรนด์ยอดนิยม": two across, square logo with the heart, name, then "เงินคืนสูงสุด" in Ink 3 and the rate in 20 Bold.
+ * Every brand on the admin-curated Top Brands list shows (at most 30, `MAX_TOP_BRANDS` in the API), not only
+ * the first four (owner, 2026-10-22).
+ */
 const TopShops = forwardRef<View, { brands: readonly TopBrandCard[] }>(function TopShops({ brands }, ref) {
   const g = useGuide();
   const tc = useCopy();
@@ -209,10 +218,10 @@ const TopShops = forwardRef<View, { brands: readonly TopBrandCard[] }>(function 
   if (brands.length === 0) return null;
   return (
     <View collapsable={false} ref={ref}>
-      <GuideSection action={{ label: tc("See all"), onPress: () => router.push(BRAND_PAGE_HREF) }} title={tc("Popular shops")}>
-        <View style={{ columnGap: 12, flexDirection: "row", flexWrap: "wrap", rowGap: 20 }}>
+      <GuideSection action={{ label: tc("See all"), onPress: () => router.push(BRAND_PAGE_HREF) }} title={tc("Popular brands")}>
+        <View style={{ columnGap: 12, flexDirection: "row", flexWrap: "wrap", rowGap: 20 }} testID="guide-home-popular-brands">
           {brands.map((brand) => (
-            <Pressable accessibilityLabel={brand.brand} accessibilityRole="link" key={brand.id ?? brand.brand} onPress={() => router.push((brand.href ?? "/shops") as never)} style={{ width: side }}>
+            <MotionPressable hoverLift={false} pressScale={motion.scale.tilePress} accessibilityLabel={brand.brand} accessibilityRole="link" key={brand.id ?? brand.brand} onPress={() => router.push((brand.href ?? "/shops") as never)} style={{ width: side }}>
               <View>
                 <Image accessibilityIgnoresInvertColors source={{ uri: brand.logoUri }} style={{ backgroundColor: g.surface, borderRadius: 16, height: side, width: side }} />
                 <GuideHeart brand={brand} />
@@ -235,7 +244,7 @@ const TopShops = forwardRef<View, { brands: readonly TopBrandCard[] }>(function 
                   </GText>
                 </View>
               )}
-            </Pressable>
+            </MotionPressable>
           ))}
         </View>
       </GuideSection>
@@ -255,10 +264,12 @@ export const HomeGuideSheet = forwardRef<View, { brandCatalogData: unknown }>(fu
     <>
       <ServiceGrid rates={homeGuideTopRates(brandCatalogData, topBrands.map((brand) => brand.cashback))} />
       <QuickCards onCheckIn={checkInBuilt ? () => setCheckInOpen(true) : null} />
+      {/* #2586 D18: asks an invited friend to verify their phone; nothing for anyone else. */}
+      <InviteePhonePrompt />
       <GuideFlashSaleBar />
       <FavoriteShops topBrands={topBrands} />
       <Deals topBrands={topBrands} />
-      <TopShops brands={topBrands.slice(0, 4)} ref={topShopsRef} />
+      <TopShops brands={topBrands} ref={topShopsRef} />
       {checkInBuilt ? (
         <GuideSheet onClose={() => setCheckInOpen(false)} title={tc("Check in today")} visible={checkInOpen}>
           <HomeV2DailyRewardsCard embedded />

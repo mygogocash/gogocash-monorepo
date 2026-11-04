@@ -161,9 +161,11 @@ function form(id = "offer-1", commissionStore = 7): OfferRequestForm {
 function Harness({
   loadedForm,
   loadedOffer,
+  canEdit,
 }: {
   loadedForm: OfferRequestForm;
   loadedOffer: Offer;
+  canEdit?: boolean;
 }) {
   const [currentForm, setCurrentForm] = useState(loadedForm);
   const [loadedFormId, setLoadedFormId] = useState(loadedForm.id);
@@ -186,6 +188,7 @@ function Harness({
         setForm={setCurrentForm}
         isLoading={false}
         setIsLoading={vi.fn()}
+        canEdit={canEdit}
       />
     </>
   );
@@ -195,10 +198,15 @@ function root(
   queryClient: QueryClient,
   loadedForm: OfferRequestForm,
   loadedOffer: Offer,
+  canEdit?: boolean,
 ) {
   return (
     <QueryClientProvider client={queryClient}>
-      <Harness loadedForm={loadedForm} loadedOffer={loadedOffer} />
+      <Harness
+        loadedForm={loadedForm}
+        loadedOffer={loadedOffer}
+        canEdit={canEdit}
+      />
     </QueryClientProvider>
   );
 }
@@ -496,6 +504,356 @@ describe("FormOffer behavior", () => {
     expect(mocks.fetchOffers).toHaveBeenCalledTimes(1);
   });
 
+  // #4968 (founder decision, 1 Nov 2026): a brand on a category's terms
+  // follows the category, so a save stores no copy of the category's text.
+  describe("category terms are followed, not copied (#4968)", () => {
+    function categoriesAndPolicies(path: string) {
+      if (path === "/offer/admin/category/list") {
+        return Promise.resolve([
+          {
+            _id: "shopping",
+            name: "Shopping",
+            createdAt: "2026-01-01",
+            updatedAt: "2026-01-01",
+          },
+          {
+            _id: "travel",
+            name: "Travel",
+            createdAt: "2026-01-02",
+            updatedAt: "2026-01-02",
+          },
+        ]);
+      }
+      if (path === "/policy/category-list") {
+        return Promise.resolve([
+          {
+            category_id: "shopping",
+            terms: {
+              primary_locale: "en",
+              translations: { en: "Shopping terms" },
+            },
+          },
+          {
+            category_id: "travel",
+            terms: {
+              primary_locale: "en",
+              translations: { en: "Travel terms" },
+            },
+          },
+        ]);
+      }
+      return Promise.resolve({});
+    }
+
+    async function openPolicyEditor() {
+      const user = userEvent.setup();
+      await user.click(
+        within(section("offer-section-policy")).getByRole("button", {
+          name: "Edit",
+        }),
+      );
+      return user;
+    }
+
+    async function savePolicy(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(
+        within(section("offer-section-policy")).getByRole("button", {
+          name: "Save changes",
+        }),
+      );
+      await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
+      return mocks.patch.mock.calls[0]?.[1] as FormData;
+    }
+
+    it("saves an unedited brand-category template with no stored copy", async () => {
+      mocks.fetcher.mockImplementation(categoriesAndPolicies);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      render(root(queryClient, form(), offer()));
+      const user = await openPolicyEditor();
+      await waitFor(() => {
+        expect(policyTextarea()).toHaveValue("Shopping terms");
+      });
+
+      const submitted = await savePolicy(user);
+
+      expect(submitted.get("policy_category_id")).toBe("");
+      expect(submitted.get("custom_terms")).toBe("");
+      await waitFor(() => {
+        expect(screen.getByTestId("custom-terms")).toHaveTextContent("");
+      });
+      // The read view still shows the category's current terms.
+      expect(section("offer-section-policy")).toHaveTextContent(
+        "Shopping terms",
+      );
+    });
+
+    it("saves a picked category with no stored copy", async () => {
+      mocks.fetcher.mockImplementation(categoriesAndPolicies);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      render(root(queryClient, form(), offer()));
+      const user = await openPolicyEditor();
+      const picker = await waitFor(() => {
+        const select = document.getElementById("offer-policy-category");
+        if (!(select instanceof HTMLSelectElement)) {
+          throw new Error("Expected the terms template picker");
+        }
+        expect(
+          within(select).getByRole("option", { name: /Travel/ }),
+        ).toBeInTheDocument();
+        return select;
+      });
+      await user.selectOptions(picker, "travel");
+      await waitFor(() => {
+        expect(policyTextarea()).toHaveValue("Travel terms");
+      });
+
+      const submitted = await savePolicy(user);
+
+      expect(submitted.get("policy_category_id")).toBe("travel");
+      expect(submitted.get("custom_terms")).toBe("");
+    });
+
+    it("clears an old stored copy when the brand is saved unedited", async () => {
+      mocks.fetcher.mockImplementation(categoriesAndPolicies);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      render(
+        root(
+          queryClient,
+          {
+            ...form(),
+            policy_category_id: "travel",
+            custom_terms: "Travel terms",
+          },
+          offer(),
+        ),
+      );
+      const user = await openPolicyEditor();
+      await waitFor(() => {
+        expect(policyTextarea()).toHaveValue("Travel terms");
+      });
+
+      const submitted = await savePolicy(user);
+
+      expect(submitted.get("policy_category_id")).toBe("travel");
+      expect(submitted.get("custom_terms")).toBe("");
+    });
+
+    // #4968 H1: the member app shows a category's English text first and
+    // never its extra terms, so a Thai-first copy with extra terms is what
+    // members read only while it is stored.
+    const THAI_COPY = "ข้อกำหนดท่องเที่ยว\n\nไม่รวมค่าธรรมเนียม";
+
+    function thaiFirstTravel(path: string) {
+      if (path === "/policy/category-list") {
+        return Promise.resolve([
+          {
+            category_id: "shopping",
+            terms: {
+              primary_locale: "en",
+              translations: { en: "Shopping terms" },
+            },
+          },
+          {
+            category_id: "travel",
+            terms: {
+              primary_locale: "th",
+              translations: { th: "ข้อกำหนดท่องเที่ยว", en: "Travel terms" },
+              additional_terms: { th: "ไม่รวมค่าธรรมเนียม" },
+            },
+          },
+        ]);
+      }
+      return categoriesAndPolicies(path);
+    }
+
+    async function listsLoaded(queryClient: QueryClient) {
+      await waitFor(() => {
+        expect(queryClient.getQueryState(["policyList"])?.status).toBe(
+          "success",
+        );
+        expect(
+          queryClient.getQueryState(["getCategory", "form-offer-policy"])
+            ?.status,
+        ).toBe("success");
+      });
+    }
+
+    it("keeps a stored copy the app would show in another language and without its extra terms (H1)", async () => {
+      mocks.fetcher.mockImplementation(thaiFirstTravel);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      render(
+        root(
+          queryClient,
+          { ...form(), policy_category_id: "travel", custom_terms: THAI_COPY },
+          offer(),
+        ),
+      );
+      const user = await openPolicyEditor();
+      await listsLoaded(queryClient);
+      expect(policyTextarea()).toHaveValue(THAI_COPY);
+
+      const submitted = await savePolicy(user);
+
+      expect(submitted.get("policy_category_id")).toBe("travel");
+      expect(submitted.get("custom_terms")).toBe(THAI_COPY);
+    });
+
+    it("leaves a brand with no text of its own following when it is saved untouched, whatever the preview shows (H1)", async () => {
+      mocks.fetcher.mockImplementation(thaiFirstTravel);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      render(
+        root(
+          queryClient,
+          { ...form(), policy_category_id: "travel", custom_terms: "" },
+          offer(),
+        ),
+      );
+      const user = await openPolicyEditor();
+      await waitFor(() => {
+        expect(policyTextarea()).toHaveValue(THAI_COPY);
+      });
+
+      const submitted = await savePolicy(user);
+
+      expect(submitted.get("policy_category_id")).toBe("travel");
+      expect(submitted.get("custom_terms")).toBe("");
+    });
+
+    it("keeps an untouched brand following when the category text changes while Terms is open (F4)", async () => {
+      let shoppingTerms = "Shopping terms v1";
+      mocks.fetcher.mockImplementation((path: string) => {
+        if (path === "/policy/category-list") {
+          return Promise.resolve([
+            {
+              category_id: "shopping",
+              terms: {
+                primary_locale: "en",
+                translations: { en: shoppingTerms },
+              },
+            },
+          ]);
+        }
+        return categoriesAndPolicies(path);
+      });
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      render(root(queryClient, form(), offer()));
+      // Both lists are in once the read view shows the category's text.
+      await waitFor(() => {
+        expect(section("offer-section-policy")).toHaveTextContent(
+          "Shopping terms v1",
+        );
+      });
+      const user = await openPolicyEditor();
+      // Opening the editor pre-fills the category text into the form.
+      await waitFor(() => {
+        expect(screen.getByTestId("custom-terms")).toHaveTextContent(
+          "Shopping terms v1",
+        );
+      });
+      shoppingTerms = "Shopping terms v2";
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: ["policyList"] });
+      });
+      await waitFor(() => {
+        expect(
+          JSON.stringify(queryClient.getQueryData(["policyList"])),
+        ).toContain("Shopping terms v2");
+      });
+
+      const submitted = await savePolicy(user);
+
+      expect(submitted.get("policy_category_id")).toBe("");
+      expect(submitted.get("custom_terms")).toBe("");
+    });
+
+    it("compares against the saved brand category, not one still being edited in Brand info (F4)", async () => {
+      mocks.fetcher.mockImplementation(categoriesAndPolicies);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      // No pick, no saved label, partner feed "Shopping": the brand follows
+      // Shopping, so its stored copy of Travel's text is its own terms.
+      render(
+        root(queryClient, { ...form(), custom_terms: "Travel terms" }, offer()),
+      );
+      const user = userEvent.setup();
+      await user.click(
+        within(section("offer-section-brand")).getByRole("button", {
+          name: "Edit",
+        }),
+      );
+      const label = await waitFor(() => {
+        const select = document.getElementById("offer_tag_brand_category");
+        if (!(select instanceof HTMLSelectElement)) {
+          throw new Error("Expected the brand category select");
+        }
+        expect(select).not.toBeDisabled();
+        expect(
+          within(select).getByRole("option", { name: "Travel" }),
+        ).toBeInTheDocument();
+        return select;
+      });
+      // Picked in Brand info, never saved.
+      await user.selectOptions(label, "Travel");
+      await user.click(
+        within(section("offer-section-policy")).getByRole("button", {
+          name: "Edit",
+        }),
+      );
+      await listsLoaded(queryClient);
+
+      const submitted = await savePolicy(user);
+
+      expect(submitted.get("policy_category_id")).toBe("");
+      expect(submitted.get("custom_terms")).toBe("Travel terms");
+    });
+
+    // #4968 F3 (founder invariant): a brand on its own custom terms never
+    // loses them, even when they equal its category's text.
+    it("saves Custom Writing text as typed, even when it equals the category's text (F3)", async () => {
+      mocks.fetcher.mockImplementation(categoriesAndPolicies);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      render(
+        root(
+          queryClient,
+          {
+            ...form(),
+            policy_category_id: "custom",
+            custom_terms: "Shopping terms",
+          },
+          offer(),
+        ),
+      );
+      const user = await openPolicyEditor();
+      await listsLoaded(queryClient);
+      expect(
+        within(section("offer-section-policy")).getByRole("button", {
+          name: "Custom Writing",
+        }),
+      ).toHaveAttribute("aria-pressed", "true");
+      expect(policyTextarea()).toHaveValue("Shopping terms");
+
+      const submitted = await savePolicy(user);
+
+      expect(submitted.get("policy_category_id")).toBe("custom");
+      expect(submitted.get("custom_terms")).toBe("Shopping terms");
+    });
+  });
+
   it("surfaces the media API error inline and preserves the saved banner after a failed replacement", async () => {
     mocks.fetcher.mockResolvedValue([]);
     const queryClient = new QueryClient({
@@ -622,6 +980,70 @@ describe("FormOffer behavior", () => {
       expect(rawCommissionInput()).toHaveValue("10");
       expect(screen.getByTestId("commission-store")).toHaveTextContent("8");
     });
+  });
+
+  // #5125: a Create Brand row stores no partner rate (`commissions: []`) and
+  // its member rate in `commission_store`. Fetch-best answers 0 for it, never
+  // the member rate, so Auto must leave the member rate alone instead of
+  // taking the fee off it (5, then 3.5 on Save, then 2.45 on the next Auto).
+  it("Auto on a manual brand with no partner rate keeps the member rate and says no partner rate was found (#5125)", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
+    );
+    mocks.post.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === "/admin/commission-management/fetch-best"
+          ? {
+              data: {
+                bestRatePercent: 0,
+                partnerRates: [],
+                currency: "THB",
+                suggestedDeeplink: "",
+                trackingModel: "CPS",
+                offerName: "Manual Five",
+                affiliateNetworkId: "involve_asia",
+                affiliateNetworkName: "Involve Asia",
+                partnerMaxCap: null,
+                adminMaxCap: null,
+              },
+            }
+          : { data: {} },
+      ),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const manualOffer: Offer = {
+      ...offer("manual-5"),
+      source: "manual",
+      commissions: [],
+      commission_store: 5,
+    };
+    render(root(queryClient, form("manual-5", 5), manualOffer));
+    const user = userEvent.setup();
+
+    await user.click(
+      within(section("offer-section-cashback")).getByRole("button", {
+        name: "Edit",
+      }),
+    );
+    await user.click(
+      within(section("offer-section-cashback")).getByRole("button", {
+        name: "Auto applying with 30% fee",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        "No partner rate found. Set commission in Commission Management or switch to Manual.",
+      );
+    });
+    expect(mocks.post).toHaveBeenCalledWith(
+      "/admin/commission-management/fetch-best",
+      { offerId: "manual-5", affiliateNetworkId: "involve_asia" },
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(screen.getByTestId("commission-store")).toHaveTextContent("5");
   });
 
   // #518 — Edit Brand exposes the raw affiliate URL and auto-generates the app
@@ -801,6 +1223,8 @@ describe("FormOffer behavior", () => {
     // #516 regression guard: the whitelisted partner fields must still be sent.
     expect(submitted.get("affiliate_network_id")).toBe("involve_asia");
     expect(submitted.get("deeplink_store_id")).toBe("global");
+    // #3054: an untouched Shop now page is not sent, so this save keeps it.
+    expect(submitted.get("shop_now_url")).toBeNull();
     // Single-link mode carries no product_types.
     expect(submitted.get("product_types")).toBeNull();
     // The manual commission-deeplink mutation is gone — the app link is
@@ -810,6 +1234,172 @@ describe("FormOffer behavior", () => {
     );
     expect(deeplinkCall).toBeUndefined();
     expect(mocks.fetchOffers).toHaveBeenCalledTimes(1);
+  });
+
+  // #3054: the Shop now page sits under the merchant domains. It shows in the
+  // summary, is edited in the editor, and is sent with the same save only when
+  // the admin edits it.
+  it("shows the saved Shop now page, and saves an edit or a clear through update-offer", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+    const saved = "https://merchant.example/view/product/1729384756";
+    render(root(queryClient, form(), { ...offer(), shop_now_url: saved }));
+
+    const tracking = within(section("offer-section-tracking"));
+    expect(tracking.getByText(saved)).toBeInTheDocument();
+
+    await user.click(tracking.getByRole("button", { name: "Edit" }));
+    const page = trackingInput("offer_shop_now_url");
+    if (!page) throw new Error("Expected the Shop now page input to render");
+    expect(page).toHaveValue(saved);
+    expect(page).toHaveAccessibleName("Shop Now page");
+
+    fireEvent.change(page, {
+      target: { value: "https://merchant.example/view/product/42" },
+    });
+    await user.click(tracking.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
+    const edited = mocks.patch.mock.calls[0]?.[1] as FormData;
+    expect(edited.get("shop_now_url")).toBe(
+      "https://merchant.example/view/product/42",
+    );
+
+    await user.click(tracking.getByRole("button", { name: "Edit" }));
+    const again = trackingInput("offer_shop_now_url");
+    if (!again) throw new Error("Expected the Shop now page input to render");
+    fireEvent.change(again, { target: { value: "   " } });
+    await user.click(tracking.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(2));
+    const cleared = mocks.patch.mock.calls[1]?.[1] as FormData;
+    // An empty value is what clears it; the API turns "" into null.
+    expect(cleared.get("shop_now_url")).toBe("");
+  });
+
+  // #3054: the API refuses a page that is not a merchant page, here a page after
+  // the # in the link. The reason shows beside the field, and the field is
+  // described by it.
+  it("shows the API's Shop now refusal beside the field", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
+    );
+    const reason =
+      "This page lives after the # in the link, which is not stored. Paste the page's own link.";
+    // The API client rejects with the response, so the body sits on `data`.
+    mocks.patch.mockRejectedValueOnce({
+      status: 400,
+      data: { code: "SHOP_NOW_PAGE_REFUSED", message: reason },
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+    render(root(queryClient, form(), offer()));
+
+    const tracking = within(section("offer-section-tracking"));
+    await user.click(tracking.getByRole("button", { name: "Edit" }));
+    const page = trackingInput("offer_shop_now_url");
+    if (!page) throw new Error("Expected the Shop now page input to render");
+    fireEvent.change(page, {
+      target: { value: "https://merchant.example/#/view/product/42" },
+    });
+    await user.click(tracking.getByRole("button", { name: "Save changes" }));
+
+    expect(await tracking.findByText(reason)).toBeInTheDocument();
+    expect(page).toHaveAccessibleDescription(reason);
+    // The refusal moves focus to the field it names.
+    expect(page).toHaveFocus();
+  });
+
+  // #3054: checkShopNowUrl refuses every page on a manual programme,
+  // so the field and its summary row are not offered there.
+  it("hides the Shop now page on a manual programme, and an untouched save sends none", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+    render(root(queryClient, form(), { ...offer(), source: "manual" }));
+
+    const tracking = within(section("offer-section-tracking"));
+    expect(tracking.queryByText("Shop Now page")).toBeNull();
+
+    await user.click(tracking.getByRole("button", { name: "Edit" }));
+    expect(trackingInput("offer_shop_now_url")).toBeNull();
+    expect(tracking.queryByText("Shop Now page (optional)")).toBeNull();
+
+    await user.click(tracking.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
+    const submitted = mocks.patch.mock.calls[0]?.[1] as FormData;
+    expect(submitted.get("shop_now_url")).toBeNull();
+  });
+
+  // #3054: once a save succeeds, the page it saved stays on show but
+  // is not sent again, so a later save in the same editor does not re-check it.
+  it("does not send the Shop now page again on a later untouched save", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+    const saved = "https://merchant.example/view/product/42";
+    render(root(queryClient, form(), offer()));
+
+    const tracking = within(section("offer-section-tracking"));
+    await user.click(tracking.getByRole("button", { name: "Edit" }));
+    const page = trackingInput("offer_shop_now_url");
+    if (!page) throw new Error("Expected the Shop now page input to render");
+    fireEvent.change(page, { target: { value: saved } });
+    await user.click(tracking.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
+
+    await user.click(tracking.getByRole("button", { name: "Edit" }));
+    expect(trackingInput("offer_shop_now_url")).toHaveValue(saved);
+    await user.click(tracking.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(2));
+    const again = mocks.patch.mock.calls[1]?.[1] as FormData;
+    expect(again.get("shop_now_url")).toBeNull();
+  });
+
+  // #3054: a paste over the 2048-character cap is refused by the DTO
+  // before the service runs, with no code. Its message goes beside the field.
+  it("shows an over-long Shop now link's message beside the field, not in the banner", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
+    );
+    const message =
+      "shop_now_url must be shorter than or equal to 2048 characters";
+    // The sanitised filter joins the validator's messages into one string.
+    mocks.patch.mockRejectedValueOnce({
+      status: 400,
+      data: { statusCode: 400, message, path: "/admin/update-offer/offer-1" },
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+    render(root(queryClient, form(), offer()));
+
+    const tracking = within(section("offer-section-tracking"));
+    await user.click(tracking.getByRole("button", { name: "Edit" }));
+    const page = trackingInput("offer_shop_now_url");
+    if (!page) throw new Error("Expected the Shop now page input to render");
+    fireEvent.change(page, {
+      target: { value: `https://merchant.example/${"a".repeat(2100)}` },
+    });
+    await user.click(tracking.getByRole("button", { name: "Save changes" }));
+
+    expect(await tracking.findByText(message)).toBeInTheDocument();
+    expect(page).toHaveAccessibleDescription(message);
+    expect(tracking.getAllByText(message)).toHaveLength(1);
   });
 
   // #1203 / #1204 — product-type rows only differ by rate; tracking is brand-
@@ -1007,5 +1597,73 @@ describe("FormOffer partner allows cashback", () => {
 
     expect(brand.getByText("Partner allows cashback")).toBeInTheDocument();
     expect(brand.getByText("No")).toBeInTheDocument();
+  });
+});
+
+// #2890: every section saves through PATCH /admin/update-offer/:id, which only
+// a Super Admin may call. Without canEdit no section offers Edit.
+describe("FormOffer role gate (#2890)", () => {
+  const NOTICE_EDIT = "Only a Super Admin can change this brand's details.";
+
+  function renderOffer(canEdit?: boolean) {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(root(queryClient, form(), offer(), canEdit));
+  }
+
+  function editButtons() {
+    return screen.queryAllByRole("button", { name: /^Edit$/ });
+  }
+
+  beforeEach(() => {
+    cleanup();
+    mocks.fetcher.mockReset().mockResolvedValue([]);
+    mocks.get.mockReset().mockResolvedValue({ data: { data: [] } });
+    mocks.patch.mockReset().mockResolvedValue({ data: {} });
+    mocks.fetchOffers.mockReset();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("given canEdit false > then no section offers Edit, one line says who can, and nothing is saved", () => {
+    renderOffer(false);
+
+    expect(editButtons()).toHaveLength(0);
+    expect(screen.getByText(NOTICE_EDIT)).toBeInTheDocument();
+    expect(mocks.patch).not.toHaveBeenCalled();
+  });
+
+  it("given canEdit omitted > then all seven sections offer Edit and no notice shows", () => {
+    renderOffer();
+
+    expect(editButtons()).toHaveLength(7);
+    expect(screen.queryByText(NOTICE_EDIT)).toBeNull();
+  });
+
+  it("given canEdit true > then all seven sections offer Edit", () => {
+    renderOffer(true);
+
+    expect(editButtons()).toHaveLength(7);
+  });
+
+  it("given canEdit false > then the header says View offer and who edits, with no Editable fields chip", () => {
+    renderOffer(false);
+
+    expect(screen.queryByText("Edit offer")).toBeNull();
+    expect(screen.getByText("View offer")).toBeInTheDocument();
+    expect(screen.getByText("A Super Admin edits")).toBeInTheDocument();
+    expect(screen.queryByText("Editable fields below")).toBeNull();
+  });
+
+  it("PIN: given canEdit omitted > then the header keeps Edit offer, You edit and the Editable fields chip", () => {
+    renderOffer();
+
+    expect(screen.getByText("Edit offer")).toBeInTheDocument();
+    expect(screen.getByText("You edit")).toBeInTheDocument();
+    expect(screen.getByText("Editable fields below")).toBeInTheDocument();
   });
 });

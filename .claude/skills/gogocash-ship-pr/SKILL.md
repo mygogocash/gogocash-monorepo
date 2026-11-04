@@ -1,0 +1,175 @@
+---
+name: gogocash-ship-pr
+description: >
+  Commit, push and open a PR on mygogocash/gogocash-monorepo, and optionally
+  merge it and clean up. Use when the founder says "commit+pr", "commit+pr to
+  main", "if ci pass merge it", "cleanup worktree and branch", "combine into 1
+  pr", or asks whether finished work has been committed yet.
+---
+
+# Ship a PR: commit → push → PR → (merge) → (cleanup)
+
+Merge and promote rules: `gogocash-promote`. Red CI: `gogocash-depot-ci`.
+
+## What the words authorise
+
+| Founder says | Do | Do not |
+| --- | --- | --- |
+| `commit+pr` | Commit, push, and open a **ready** PR (not a draft). Money, security or privacy PR: open it as a **Draft** (see below) | Merge |
+| `… if ci pass merge it` | Also merge once `CI / CI gate` succeeds. **Do not ask again.** Money, security or privacy PR: only after its fresh review passes too | Merge while the gate is red, queued, or missing |
+| `… cleanup worktree and branch` | Also delete the remote and local branch, the worktree, and this session's leftovers | Leave "that one too" for them to point out |
+| a bare "yes" to a multi-option question | Only the reversible option | Push, merge, or restart anything |
+
+Promotion to preview or production is a separate instruction.
+
+## 1. Scope and account
+
+- List everything finished but not yet in a PR: `git status --short` and
+  `git log origin/main..HEAD --oneline`. Prefer **one PR** when the counted
+  diff stays small. Run `node scripts/pr-size.mjs` (advisory; exits 0 on size
+  findings). At ≥ ~400 counted lines (excl. lockfiles/generated), **split into
+  stacked, verifiable units** instead of one giant PR — see
+  `knowledge/delivery/stacked-prs.md`. Put a `## Stack` block in every PR body
+  (order, base branch, depends-on / unlocks). Do not open a new PR stacked on
+  another open PR for the same card (`Part of #N`); wait until that PR merges,
+  then branch from `main`. Stage explicit paths only.
+- **CI note:** Depot `ci.yml` / `devsecops.yml` only run for PRs into `main`.
+  Upper stack layers (base = another branch) get no CI until they retarget
+  `main` or the founder opts into CI-on-all-bases (Depot cost). Do **not**
+  widen those workflow branch filters yourself.
+- The `gh` account flips back to `kunanon-ui`, which cannot see the repo:
+
+```bash
+gh auth switch --user KunanonJ && gh auth setup-git
+export GH_TOKEN="$(gh auth token --user KunanonJ)"
+gh api repos/mygogocash/gogocash-monorepo --jq .permissions.push   # true
+```
+
+## 2. Commit and push
+
+- **Branch:** `git switch -c <type>/<area>-<slug> --no-track`. A branch that
+  tracks `origin/main` makes a plain push die with "upstream branch does not
+  match".
+- **Subject:** `type(scope): outcome`. The body is prose:
+  1. the problem;
+  2. the fix per surface (API / App / Admin);
+  3. scope negations ("No new route, no payout change");
+  4. the pinning test;
+  5. `JS-only, OTA` or `needs a native build`;
+  6. the flag posture;
+  7. `Part of #N`.
+- **Push:** `git push -u origin <branch>` in the background. The pre-push gate
+  takes 7-13 minutes for `apps/app` and tests the *working tree*, so do not edit
+  while it runs. Do not wait for the load to drop: many agents share this
+  machine, so it rarely does, and agents that waited for it deadlocked.
+- **Gate fails on a timeout or a flaky test** (one that passes when run alone,
+  or a different workspace failing on each try): push at most 3 times in
+  total, 2 minutes apart. Then stop. A subagent hands the branch, the SHA, the
+  failing step and the failing test names to the main session; the main
+  session reports the same to the founder. A test that also fails when run
+  alone is a bug to fix, not a retry. No `--no-verify` unless the founder says
+  so.
+- **Confirm it landed.** Exit codes lie here:
+  `git fetch origin <branch> && test "$(git rev-parse HEAD)" = "$(git rev-parse origin/<branch>)"`
+
+## 3. Open the PR
+
+```bash
+gh pr create --repo mygogocash/gogocash-monorepo --base main --head <branch> \
+  --title "<commit subject>" --body-file /tmp/pr-<branch>.md
+```
+
+Body:
+- `## Risk tier`: paste the output of
+  `node scripts/risk-tier.mjs --base origin/main` (SUGGESTED labels only —
+  never auto-apply them with `gh label` / the API).
+- `## What`: the change per surface, OTA or native, and the flag posture.
+- `## Blast radius` / `## Test-first evidence` / `## Proof artifacts` as in
+  `.github/pull_request_template.md`.
+- `## Verification`: each command with its PASS/FAIL count, plus RED-before-GREEN
+  evidence.
+- `## Proof`: attach verify-gogocash artifacts (screenshots / short video /
+  `verdict.md` / test stdout) from gitignored `.verify-evidence/<branch>/`.
+  Run `node .cursor/skills/verify-gogocash/scripts/doctor.mjs` then the matching
+  drive helper (admin sign-in is the default smoke). Done means proof on the
+  PR, not a prose claim. Mirror skill: `.claude/skills/gogocash-verify/`.
+- The attribution line.
+
+Link the PR to the T3 thread when `link_pull_request` exists.
+
+## 4. Merge on green
+
+A new PR's rollup starts **empty** and reads as all-green. `gh pr checks
+--watch` has the same flaw. Poll the gate by name:
+
+```bash
+gh api "repos/mygogocash/gogocash-monorepo/commits/<head-sha>/check-runs?filter=latest&per_page=100" \
+  --jq '.check_runs[] | select(.name=="CI / CI gate") | "\(.status) \(.conclusion)"'
+```
+
+Keep polling until it prints `completed success`. No output means the gate has
+not started. If it fails, fix it, push, and poll again. Then merge, bound to the
+SHA you checked:
+`gh pr merge <n> --squash --match-head-commit <head-sha>`.
+
+### Several PRs in one go
+
+`ci.yml` concurrency is `ci-${{ github.head_ref || github.sha }}` with
+`cancel-in-progress: true`. PR pushes key on the branch (`head_ref`), so a newer
+push cancels that PR's older run. Main pushes key on the commit SHA (`head_ref`
+is empty), so one main commit never cancels another. Path filters still compare
+each push against its parent only. Merge four PRs within a minute and the tip's
+green gate tests only the last PR's paths. After the tip's gate finishes, re-run
+the cancelled PR build whose filter covers the rest (a root `package.json`
+change schedules every area):
+
+```bash
+depot ci workflow list --org rf185j2sr5 --repo mygogocash/gogocash-monorepo --sha <prefix> -o json
+depot ci rerun <run_id> --workflow <workflow_id> --org rf185j2sr5
+```
+
+Re-running before the tip finishes cancels the tip. A later push to `main`
+cancels the re-run, but jobs that already finished still count, so read the
+per-job check-runs. The re-run reuses the gate's check-run id; poll on
+`started_at`, not on the id.
+
+## Money, security and privacy PRs
+
+Founder rule (26 Oct 2026): CI turns green long before a review round finishes,
+and a green ready PR gets merged from the GitHub page. #4085 merged with a known
+HIGH bug that way.
+
+1. Open as a Draft: `gh pr create --draft …` (or `gh pr ready <n> --undo`).
+   GitHub disables Merge on drafts; CI still runs.
+2. Run a fresh-context review (a separate agent that has not seen your
+   reasoning). Give it the diff, the facts, and what to attack. It writes its
+   report to a file and returns a short verdict.
+3. Fix its findings, then run round 2 on the fix commit. Fixes can break things
+   too.
+4. Mark ready (`gh pr ready <n>`) only when the review passes **and** the gate is
+   green; update the PR body with both. Then the founder's merge words apply.
+
+Prove the tests are not confirming their own premise: break each piece of the
+fix on purpose and check that a test goes red. Restore from a backup copy, not
+`git checkout`. A broken mutant that does not compile proves nothing; compare
+the total test count with a clean run.
+
+## 5. Cleanup
+
+Do this only after `gh pr view <n> --json state` shows `MERGED`.
+
+1. Delete the remote branch.
+2. Delete the local branch with `-D`. A squash is not an ancestor, so `-d`
+   refuses.
+3. Delete what this session created: `/tmp` scratch, other merged session
+   branches, recovered copies.
+4. Last: `git -C <primary checkout> worktree remove <path>`.
+
+Report each deletion.
+
+## Handoff
+
+- The PR URL, the merge SHA, and the gate result.
+- **OTA, or an iOS/Android build needed?** (`gogocash-ota-vs-native`)
+- Whether promote is still pending.
+- What was cleaned up.

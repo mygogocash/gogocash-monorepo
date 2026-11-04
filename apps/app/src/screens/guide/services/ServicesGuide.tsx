@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Animated, PanResponder, Pressable, ScrollView, StyleSheet, View, type AccessibilityActionEvent } from "react-native";
+import { Animated, PanResponder, ScrollView, StyleSheet, View, type AccessibilityActionEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import { GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { GUIDE_SERVICE_SOON_ICON, GuideServiceTile, guideServiceIcon } from "@mobile/design/guide/GuideServiceTile";
 import { GText } from "@mobile/design/guide/GuideText";
@@ -121,14 +122,14 @@ function PillButton({ icon: Icon, label, onPress }: { icon?: IconComponent; labe
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
   return (
-    <Pressable accessibilityLabel={label} accessibilityRole="button" onPress={onPress} style={styles.pillHit}>
+    <MotionPressable hoverLift={false} accessibilityLabel={label} accessibilityRole="button" onPress={onPress} style={styles.pillHit}>
       <View style={styles.pill}>
         {Icon ? <Icon color={g.green} size={16} /> : null}
         <GText bold color={g.green} size={14}>
           {label}
         </GText>
       </View>
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -184,7 +185,8 @@ function EditHome({ edit, onDragActiveChange }: { edit: ServicesGuideEdit; onDra
           </GText>
         </View>
       ) : null}
-      <Pressable
+      <MotionPressable
+        hoverLift={false}
         accessibilityLabel={tc("Reset to default")}
         accessibilityRole="button"
         accessibilityState={{ disabled: !edit.canReset }}
@@ -195,7 +197,7 @@ function EditHome({ edit, onDragActiveChange }: { edit: ServicesGuideEdit; onDra
         <GText color={edit.canReset ? g.ink2 : g.ink3} size={14} style={styles.underline}>
           {tc("Reset to default")}
         </GText>
-      </Pressable>
+      </MotionPressable>
     </View>
   );
 }
@@ -533,9 +535,9 @@ function IconButton({
   // Off: the guide's strong line grey.
   const glyph = <Icon color={disabled ? g.lineStrong : (iconColor ?? g.ink2)} size={disc ? 16 : 20} />;
   return (
-    <Pressable accessibilityHint={hint} accessibilityLabel={label} accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={styles.iconButton}>
+    <MotionPressable hoverLift={false} accessibilityHint={hint} accessibilityLabel={label} accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={styles.iconButton}>
       {disc ? <View style={[styles.smallDisc, { backgroundColor: disabled ? g.surface : disc }]}>{glyph}</View> : glyph}
-    </Pressable>
+    </MotionPressable>
   );
 }
 

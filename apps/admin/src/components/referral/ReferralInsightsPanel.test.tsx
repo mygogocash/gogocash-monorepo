@@ -1,6 +1,12 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -26,6 +32,12 @@ const FULL = {
   friendsShopped: 5,
   joinToShopPercent: 41.7,
   bonusPaid: 340.5,
+  bonusPaidOtherCurrencies: [] as {
+    currency: string;
+    count: number;
+    amount: number;
+  }[],
+  bonusPaidCurrencyUnknown: 0,
 };
 
 const EMPTY = {
@@ -36,6 +48,8 @@ const EMPTY = {
   friendsShopped: 0,
   joinToShopPercent: null,
   bonusPaid: 0,
+  bonusPaidOtherCurrencies: [],
+  bonusPaidCurrencyUnknown: 0,
 };
 
 function renderPanel() {
@@ -97,6 +111,161 @@ describe("ReferralInsightsPanel", () => {
     const link = tile("Paid bonus");
     expect(link.tagName).toBe("A");
     expect(link.getAttribute("href")).toBe("/referral-payouts");
+  });
+
+  /*
+   * #4361: Bonus paid is THB only. A bonus credited in another currency is a
+   * line of its own in its own money, never added to the THB figure, and one
+   * whose currency cannot be read is counted, never shown as THB.
+   */
+  it("keeps Bonus paid to THB and lists each other currency under it, never added", async () => {
+    api.getReferralInsights.mockResolvedValue({
+      ...FULL,
+      bonusPaidOtherCurrencies: [
+        { currency: "EUR", count: 1, amount: 1.5 },
+        { currency: "USD", count: 2, amount: 19.34 },
+      ],
+    });
+    renderPanel();
+
+    await waitFor(() =>
+      expect(within(tile("Paid bonus")).getByText("340.5")).toBeTruthy(),
+    );
+    const money = tile("Paid bonus");
+    expect(within(money).getByText("Also 1.5 EUR")).toBeTruthy();
+    expect(within(money).getByText("Also 19.34 USD")).toBeTruthy();
+    // #4361, the owner's call on 2026-10-31: the foot, and so THB, is read
+    // right after the figure; the lines in other currencies come after it.
+    expect(money.textContent).toBe(
+      "Paid bonus340.5THB · opens the payouts listAlso 1.5 EURAlso 19.34 USD",
+    );
+  });
+
+  it("counts a paid bonus whose currency cannot be read, in no total", async () => {
+    api.getReferralInsights.mockResolvedValue({
+      ...FULL,
+      bonusPaidCurrencyUnknown: 1,
+    });
+    renderPanel();
+
+    await waitFor(() =>
+      expect(
+        within(tile("Paid bonus")).getByText("1 bonus in an unknown currency"),
+      ).toBeTruthy(),
+    );
+    expect(within(tile("Paid bonus")).getByText("340.5")).toBeTruthy();
+  });
+
+  it("adds no line under Bonus paid when every paid bonus is THB", async () => {
+    renderPanel();
+
+    await waitFor(() =>
+      expect(within(tile("Paid bonus")).getByText("340.5")).toBeTruthy(),
+    );
+    expect(tile("Paid bonus").textContent).not.toMatch(/also|unknown/i);
+  });
+
+  it("lists the other currencies A to Z as the API sends them, then the unknown count", async () => {
+    api.getReferralInsights.mockResolvedValue({
+      ...FULL,
+      bonusPaidOtherCurrencies: [
+        { currency: "CHF", count: 1, amount: 150 },
+        { currency: "EUR", count: 1, amount: 1.5 },
+        { currency: "USD", count: 2, amount: 19.34 },
+      ],
+      bonusPaidCurrencyUnknown: 3,
+    });
+    renderPanel();
+
+    await waitFor(() =>
+      expect(within(tile("Paid bonus")).getByText("340.5")).toBeTruthy(),
+    );
+    const lines = within(tile("Paid bonus"))
+      .getAllByText(/^Also |in an unknown currency$/)
+      .map((line) => line.textContent);
+    expect(lines).toEqual([
+      "Also 150 CHF",
+      "Also 1.5 EUR",
+      "Also 19.34 USD",
+      "3 bonuses in an unknown currency",
+    ]);
+  });
+
+  /*
+   * 18B (#4812, R119): Bonus paid stays gross. How many of its THB bonuses the
+   * clawback took back is the first line under the THB figure and its foot,
+   * before any other currency; each other currency's line carries its own
+   * count. A bonus whose currency cannot be read joins no count.
+   */
+  it("says how many THB bonuses were taken back directly under Bonus paid, which stays gross (R119)", async () => {
+    api.getReferralInsights.mockResolvedValue({
+      ...FULL,
+      bonusPaidTakenBack: 2,
+    });
+    renderPanel();
+
+    await waitFor(() =>
+      expect(within(tile("Paid bonus")).getByText("2 taken back")).toBeTruthy(),
+    );
+    expect(tile("Paid bonus").textContent).toBe(
+      "Paid bonus340.5THB · opens the payouts list2 taken back",
+    );
+  });
+
+  it("puts the THB count before the other currencies, and each currency's count on its own line (R119)", async () => {
+    api.getReferralInsights.mockResolvedValue({
+      ...FULL,
+      bonusPaidOtherCurrencies: [
+        { currency: "EUR", count: 1, amount: 1.5 },
+        { currency: "USD", count: 2, amount: 19.34, takenBackCount: 1 },
+      ],
+      bonusPaidCurrencyUnknown: 1,
+      bonusPaidTakenBack: 3,
+    });
+    renderPanel();
+
+    await waitFor(() =>
+      expect(within(tile("Paid bonus")).getByText("3 taken back")).toBeTruthy(),
+    );
+    expect(tile("Paid bonus").textContent).toBe(
+      "Paid bonus340.5THB · opens the payouts list3 taken backAlso 1.5 EURAlso 19.34 USD · 1 taken back1 bonus in an unknown currency",
+    );
+  });
+
+  it("says a currency's count even when no THB bonus was taken back (R119)", async () => {
+    api.getReferralInsights.mockResolvedValue({
+      ...FULL,
+      bonusPaidOtherCurrencies: [
+        { currency: "USD", count: 2, amount: 19.34, takenBackCount: 2 },
+      ],
+    });
+    renderPanel();
+
+    await waitFor(() =>
+      expect(
+        within(tile("Paid bonus")).getByText("Also 19.34 USD · 2 taken back"),
+      ).toBeTruthy(),
+    );
+    expect(tile("Paid bonus").textContent).toBe(
+      "Paid bonus340.5THB · opens the payouts listAlso 19.34 USD · 2 taken back",
+    );
+  });
+
+  it("adds no taken-back words when none was taken back (R119)", async () => {
+    api.getReferralInsights.mockResolvedValue({
+      ...FULL,
+      bonusPaidOtherCurrencies: [
+        { currency: "USD", count: 2, amount: 19.34, takenBackCount: 0 },
+      ],
+      bonusPaidTakenBack: 0,
+    });
+    renderPanel();
+
+    await waitFor(() =>
+      expect(within(tile("Paid bonus")).getByText("340.5")).toBeTruthy(),
+    );
+    expect(tile("Paid bonus").textContent).not.toMatch(/taken back/);
+    expect(within(tile("Paid bonus")).getByText("Also 19.34 USD")).toBeTruthy();
   });
 
   it("re-reads the figures when the range changes", async () => {

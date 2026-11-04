@@ -106,16 +106,21 @@ describe('WalletsService', () => {
     const validId = new Types.ObjectId().toHexString();
     userModel.exec.mockResolvedValue({ _id: validId, wallet_frozen: true });
 
-    const result = await service.freeze(validId, {
-      id: 'admin1',
-      label: 'Admin',
-    });
+    const result = await service.freeze(
+      validId,
+      { reason: 'Suspected account takeover' },
+      { id: 'admin1', label: 'Admin' },
+    );
     expect(result.wallet_frozen).toBe(true);
-    expect(adminActivity.append).toHaveBeenCalledWith(
+    expect(adminActivity.appendRequired).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'wallet.frozen',
         entity_id: validId,
+        metadata: expect.objectContaining({
+          reason: 'Suspected account takeover',
+        }),
       }),
+      expect.anything(),
     );
   });
 
@@ -123,16 +128,21 @@ describe('WalletsService', () => {
     const validId = new Types.ObjectId().toHexString();
     userModel.exec.mockResolvedValue({ _id: validId, wallet_frozen: false });
 
-    const result = await service.unfreeze(validId, {
-      id: 'admin1',
-      label: 'Admin',
-    });
+    const result = await service.unfreeze(
+      validId,
+      { reason: 'Identity confirmed by support' },
+      { id: 'admin1', label: 'Admin' },
+    );
     expect(result.wallet_frozen).toBe(false);
-    expect(adminActivity.append).toHaveBeenCalledWith(
+    expect(adminActivity.appendRequired).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'wallet.unfrozen',
         entity_id: validId,
+        metadata: expect.objectContaining({
+          reason: 'Identity confirmed by support',
+        }),
       }),
+      expect.anything(),
     );
   });
 
@@ -141,7 +151,11 @@ describe('WalletsService', () => {
     userModel.exec.mockResolvedValue(null);
 
     await expect(
-      service.freeze(validId, { id: 'admin1', label: 'Admin' }),
+      service.freeze(
+        validId,
+        { reason: 'Suspected account takeover' },
+        { id: 'admin1', label: 'Admin' },
+      ),
     ).rejects.toThrow(NotFoundException);
   });
 
@@ -165,5 +179,107 @@ describe('WalletsService', () => {
       ),
     ).rejects.toThrow('Debit exceeds available balance (24.95 THB)');
     expect(walletAdjustmentModel.create).not.toHaveBeenCalled();
+  });
+
+  // #5124: decision A on #3504, "a frozen wallet is never paid". "Add extra
+  // cashback" refuses a credit to a frozen wallet and writes nothing; a debit
+  // (a take-back) still goes through.
+  describe('Add extra cashback on a frozen wallet (#5124)', () => {
+    const actor = { id: 'admin1', label: 'Admin' };
+    const credit = {
+      amount: 50,
+      currency: 'THB',
+      reason: 'Order not tracked',
+      type: 'credit',
+      reward_kind: 'prize',
+    };
+    const refusal = {
+      status: 403,
+      response: {
+        code: 'MEMBER_WALLET_FROZEN',
+        message:
+          "This member's wallet is frozen. Unfreeze it before giving a reward. Nothing was credited.",
+      },
+    };
+
+    it('given a frozen wallet > the credit is refused with a plain message, and nothing is written', async () => {
+      const validId = new Types.ObjectId().toHexString();
+      userModel.exec.mockResolvedValue({
+        _id: validId,
+        market: 'TH',
+        wallet_frozen: true,
+      });
+      walletAdjustmentModel.exec.mockResolvedValueOnce(null);
+
+      await expect(
+        service.adjust(validId, credit as never, actor, 'idem-frozen-credit'),
+      ).rejects.toMatchObject(refusal);
+      expect(walletAdjustmentModel.create).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it('given a wallet frozen after the scope read and before the write > the credit is still refused', async () => {
+      const validId = new Types.ObjectId().toHexString();
+      userModel.exec
+        // The scope read, before the transaction.
+        .mockResolvedValueOnce({ _id: validId, market: 'TH' })
+        // The lock inside the transaction sees the freeze.
+        .mockResolvedValueOnce({
+          _id: validId,
+          market: 'TH',
+          wallet_frozen: true,
+        });
+      walletAdjustmentModel.exec.mockResolvedValueOnce(null);
+
+      await expect(
+        service.adjust(validId, credit as never, actor, 'idem-frozen-race'),
+      ).rejects.toMatchObject(refusal);
+      expect(walletAdjustmentModel.create).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it('given a frozen wallet > a debit (a take-back) is still written', async () => {
+      const validId = new Types.ObjectId().toHexString();
+      userModel.exec.mockResolvedValue({
+        _id: validId,
+        market: 'TH',
+        wallet_frozen: true,
+      });
+      walletAdjustmentModel.exec.mockResolvedValueOnce(null);
+
+      await service.adjust(
+        validId,
+        { amount: 30, currency: 'THB', reason: 'Take back', type: 'debit' },
+        actor,
+        'idem-frozen-debit',
+      );
+
+      expect(walletAdjustmentModel.create).toHaveBeenCalledTimes(1);
+      expect(walletAdjustmentModel.create.mock.calls[0][0][0]).toMatchObject({
+        type: 'debit',
+        amount: 30,
+        currency: 'THB',
+      });
+      expect(adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+    });
+
+    it('control: given a wallet that is not frozen > the credit is written as before', async () => {
+      const validId = new Types.ObjectId().toHexString();
+      userModel.exec.mockResolvedValue({
+        _id: validId,
+        market: 'TH',
+        wallet_frozen: false,
+      });
+      walletAdjustmentModel.exec.mockResolvedValueOnce(null);
+
+      await service.adjust(validId, credit as never, actor, 'idem-open-credit');
+
+      expect(walletAdjustmentModel.create).toHaveBeenCalledTimes(1);
+      expect(walletAdjustmentModel.create.mock.calls[0][0][0]).toMatchObject({
+        type: 'credit',
+        amount: 50,
+        reward_kind: 'prize',
+      });
+    });
   });
 });

@@ -136,6 +136,37 @@ describe("fetchDashboardInsights", () => {
     expect(options.queryKey).toEqual(["dashboard", "insights", "30d", []]);
   });
 
+  it("given a picked market > then keys the cache by it and sends it (#3678)", async () => {
+    process.env.NEXT_PUBLIC_API_URL = "http://localhost:8080";
+    apiClientMock.getDashboardInsights.mockResolvedValue(INSIGHTS);
+    const { dashboardInsightsQueryOptions } =
+      await import("./dashboardQueries");
+
+    const options = dashboardInsightsQueryOptions("30d", "all", "VN");
+
+    expect(options.queryKey).toEqual([
+      "dashboard",
+      "insights",
+      "30d",
+      "all",
+      "VN",
+    ]);
+    await expect(options.queryFn()).resolves.toEqual(INSIGHTS);
+    expect(apiClientMock.getDashboardInsights).toHaveBeenCalledWith({
+      range: "30d",
+      market: "VN",
+    });
+  });
+
+  it("given an empty market > then it is the same query as no market", async () => {
+    const { dashboardInsightsQueryOptions } =
+      await import("./dashboardQueries");
+
+    expect(dashboardInsightsQueryOptions("30d", "all", "").queryKey).toEqual(
+      dashboardInsightsQueryOptions("30d", "all").queryKey,
+    );
+  });
+
   it("still enables the query for a country assignment without inventing market", async () => {
     process.env.NEXT_PUBLIC_API_URL = "http://localhost:8080";
     apiClientMock.getDashboardInsights.mockResolvedValue(INSIGHTS);

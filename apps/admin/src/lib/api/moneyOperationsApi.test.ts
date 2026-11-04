@@ -6,11 +6,15 @@ vi.mock("@/lib/axios/client", () => ({ default: mockClient }));
 import {
   adjudicateMyCashback,
   applyPartnerRefresh,
+  claimAttach,
   decideHeldConversion,
   describeRefreshResult,
   formatAmounts,
   listHeldConversions,
+  listHeldConversionsForReview,
+  listUnclaimedConversions,
   newIdempotencyKey,
+  previewClaimAttach,
   previewHeldConversion,
   previewMyCashbackAdjudication,
   previewPartnerRefresh,
@@ -81,6 +85,29 @@ describe("moneyOperationsApi (#2889)", () => {
     ).toBe(
       "Refreshed: 6 rows passed on · 1 skipped (would move backwards). Logged in activity.",
     );
+    // #4157: rows held back by the never-stored floor are named, not hidden,
+    // with the floor month the API reports.
+    expect(
+      describeRefreshResult({
+        operation_status: "completed",
+        replayed: false,
+        ingested: 1,
+        skipped_never_stored_before_floor: 7990,
+        never_stored_floor_cohort: "2026-03",
+      }),
+    ).toBe(
+      "Refreshed: 1 rows passed on · 7990 never-stored rows before 2026-03 not imported. Logged in activity.",
+    );
+    expect(
+      describeRefreshResult({
+        operation_status: "completed",
+        replayed: false,
+        ingested: 0,
+        skipped_never_stored_before_floor: 3,
+      }),
+    ).toBe(
+      "Refreshed: 0 rows passed on · 3 never-stored rows before the floor month not imported. Logged in activity.",
+    );
     expect(
       describeRefreshResult({
         operation_status: "completed",
@@ -98,10 +125,77 @@ describe("moneyOperationsApi (#2889)", () => {
     ).toBe("Not applied: reconciliation_disabled.");
   });
 
+  it("page 17's held list asks for the Review panel's facts with include_review=true (#5185)", async () => {
+    mockClient.get.mockClear();
+    mockClient.get.mockResolvedValue({ data: { rows: [] } });
+
+    await listHeldConversionsForReview();
+    await listHeldConversions();
+
+    expect(mockClient.get.mock.calls).toEqual([
+      [
+        "/admin/money-operations/held-conversions",
+        { params: { include_review: true } },
+      ],
+      ["/admin/money-operations/held-conversions"],
+    ]);
+  });
+
+  it("the held preview sends include_review only when page 17 asks; the classic panel's body is unchanged (#5185)", async () => {
+    mockClient.post.mockClear();
+    mockClient.post.mockResolvedValue({ data: { summary: {} } });
+
+    await previewHeldConversion("4242", { includeReview: true });
+    await previewHeldConversion("4243");
+    await previewHeldConversion("4244", { includeReview: false });
+
+    expect(mockClient.post.mock.calls).toEqual([
+      [
+        "/admin/money-operations/held-conversions/preview",
+        { conversion_id: "4242", include_review: true },
+      ],
+      [
+        "/admin/money-operations/held-conversions/preview",
+        { conversion_id: "4243" },
+      ],
+      [
+        "/admin/money-operations/held-conversions/preview",
+        { conversion_id: "4244" },
+      ],
+    ]);
+  });
+
   it("makes a distinct request id per attempt that passes the server's format", () => {
     const a = newIdempotencyKey();
     const b = newIdempotencyKey();
     expect(a).not.toBe(b);
     expect(a).toMatch(/^[A-Za-z0-9_-]{16,128}$/);
+  });
+
+  it("talks to the Unclaimed list and the claim-attach routes (#3108 slice 3)", async () => {
+    mockClient.get.mockClear();
+    mockClient.post.mockClear();
+    mockClient.get.mockResolvedValue({ data: { rows: [], total: 0 } });
+    mockClient.post.mockResolvedValue({ data: { ok: true } });
+    const member = "a".repeat(24);
+    const body = {
+      conversion_id: "900003516",
+      user_id: member,
+      order_id: "2208017777777",
+    };
+
+    await listUnclaimedConversions({ page: 2, limit: 25 });
+    await listUnclaimedConversions();
+    await previewClaimAttach(body);
+    await claimAttach({ ...confirm, ...body });
+
+    expect(mockClient.get.mock.calls).toEqual([
+      ["/admin/money-operations/unclaimed", { params: { page: 2, limit: 25 } }],
+      ["/admin/money-operations/unclaimed", { params: {} }],
+    ]);
+    expect(mockClient.post.mock.calls).toEqual([
+      ["/admin/money-operations/claim-attach/preview", body],
+      ["/admin/money-operations/claim-attach", { ...confirm, ...body }],
+    ]);
   });
 });

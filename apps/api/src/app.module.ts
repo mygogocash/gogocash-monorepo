@@ -24,6 +24,7 @@ import { SavedModule } from './saved/saved.module';
 import { CatalogModule } from './catalog/catalog.module';
 import { InvolveModule } from './involve/involve.module';
 import { InvolveXtraModule } from './involve-xtra/involve-xtra.module';
+import { ShopLinksMemberModule } from './shop-links/shop-links-member.module';
 import { FxModule } from './fx/fx.module';
 import { TasksModule } from './tasks/tasks.module';
 import { PdpaModule } from './pdpa/pdpa.module';
@@ -50,9 +51,13 @@ import { DailyCheckinModule } from './daily-checkin/daily-checkin.module';
 import { FlashSaleModule } from './flash-sale/flash-sale.module';
 import { FloatingWidgetModule } from './floating-widget/floating-widget.module';
 import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
+import { ShutdownModule } from './common/shutdown/shutdown.module';
 
 @Module({
   imports: [
+    // #4193: counts running HTTP handlers, so a deploy drains them before
+    // MongoDB closes.
+    ShutdownModule,
     // ScheduleModule stays the in-process scheduler (staging); feature/bug-old's
     // TasksController exposes the same jobs over HTTP as admin break-glass only
     // (hardened behind AuthAdminGuard — see tasks.controller).
@@ -117,6 +122,7 @@ import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
     FxModule,
     InvolveModule,
     InvolveXtraModule,
+    ShopLinksMemberModule,
     TasksModule,
     PartnerModule,
     SponsorModule,

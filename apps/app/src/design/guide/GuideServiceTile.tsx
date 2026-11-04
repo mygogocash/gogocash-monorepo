@@ -1,5 +1,7 @@
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { webHomePromoSections } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -97,7 +99,9 @@ export function GuideServiceTile({
   // The badge is read with the name, so a screen reader hears the rate too.
   const spoken = soon ? `${label}, ${tc("Coming soon")}` : rateWords ? `${label}, ${rateWords}` : label;
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
+      pressScale={motion.scale.tilePress}
       accessibilityLabel={spoken}
       accessibilityRole="button"
       accessibilityState={{ disabled: soon }}
@@ -120,6 +124,6 @@ export function GuideServiceTile({
       <GText color={soon ? g.ink3 : g.ink} numberOfLines={lines} size={12} style={lines === 2 ? { paddingHorizontal: 2, textAlign: "center" } : undefined}>
         {label}
       </GText>
-    </Pressable>
+    </MotionPressable>
   );
 }

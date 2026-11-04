@@ -1,7 +1,24 @@
 import { useRouter } from "expo-router";
-import { Image, Pressable, Share, View } from "react-native";
+import { useEffect, useMemo, useState } from "react";
+import { Image, Share, View } from "react-native";
 import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
 
+import { DAILY_BONUS_COPY } from "@mobile/ads/dailyBonusCopy";
+import { RewardedAdsSurface } from "@mobile/ads/RewardedAdsSurface";
+import {
+  REWARDED_AD_DOUBLE_COPY,
+  REWARDED_AD_DOUBLE_UI_FLAG,
+  doubleOfferKey,
+  findQuestTaskDoubleOffer,
+} from "@mobile/ads/rewardedAdDouble";
+import { rewardedAdPlatformClient } from "@mobile/ads/rewardedAdClient";
+import type { RewardedAdPlatformClient } from "@mobile/ads/rewardedAdClient.types";
+import type { RewardedAdsDoubleOffer } from "@mobile/ads/rewardedAdsApi";
+import { useRewardedAdPlay } from "@mobile/ads/useRewardedAdPlay";
+import { useUiFlag } from "@mobile/analytics/uiFlags";
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { isRewardedAdsEnabled } from "@mobile/config/featureFlags";
+import { motion } from "@mobile/theme/motion";
 import { countReferralInvites } from "@mobile/api/referralMapper";
 import { isReferralPointList, type ReferralPointRecord } from "@mobile/api/referralTypes";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
@@ -19,6 +36,7 @@ import { guideButtonIcon, guideButtonWords, GUIDE_DARK_CARD_STOPS, GUIDE_ROUND, 
 import { useCountUp } from "@mobile/design/guide/useCountUp";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { Check, CheckCircle, CoinVertical, Copy, Export, Info, PlayCircle } from "@mobile/theme/icons";
 import { useGuide, useGuideSoftCardStops } from "@mobile/design/guide/useGuide";
 
@@ -60,7 +78,8 @@ export function QuestTasksBand({ memoryKey, points }: { memoryKey: string; point
   const g = useGuide();
   const tc = useCopy();
   const total = points === null ? null : readQuestNumber(points);
-  const count = useCountUp(total, { memoryKey: `${memoryKey}:points` });
+  // Points are the server's and the member earned them: a rise lands with rewardLanded.
+  const count = useCountUp(total, { memoryKey: `${memoryKey}:points`, reward: true });
   return (
     <View style={{ alignItems: "center", paddingVertical: 8 }}>
       <View
@@ -150,11 +169,74 @@ function TaskPoints({ once, points }: { once: boolean; points: number }) {
   );
 }
 
-function TaskRow({ last, onGo, task }: { last: boolean; onGo: (task: QuestGuideTask) => void; task: QuestGuideTask }) {
+/**
+ * "Watch an ad to double it": what the task rows need from the Watch ads host.
+ * Null whenever no offer may show (UI flag off, ads off or unsupported, signed
+ * out, none left today, or the status not loaded yet).
+ */
+type QuestDoubleBinding = {
+  offers: readonly RewardedAdsDoubleOffer[];
+  pendingKeys: ReadonlySet<string>;
+  playing: boolean;
+  playingKey: string | null;
+  watch: (offer: RewardedAdsDoubleOffer) => void;
+};
+
+/**
+ * The double offer under a done task whose reward landed today: the server
+ * lists the task in `double.offers` with what the double pays. After the ad,
+ * the row says the bonus is being confirmed until the server shows it.
+ */
+function TaskDoubleOffer({ double, offer, taskKey }: { double: QuestDoubleBinding; offer: RewardedAdsDoubleOffer; taskKey: string }) {
+  const g = useGuide();
+  const tc = useCopy();
+  const key = doubleOfferKey(offer);
+  if (double.pendingKeys.has(key)) {
+    return (
+      <GText color={g.ink3} size={12} style={{ marginTop: 6 }}>
+        {tc(REWARDED_AD_DOUBLE_COPY.pending)}
+      </GText>
+    );
+  }
+  const busy = double.playingKey === key;
+  const label = busy ? tc(REWARDED_AD_DOUBLE_COPY.busy) : tc(REWARDED_AD_DOUBLE_COPY.offer, { points: offer.points });
+  return (
+    <MotionPressable
+      hoverLift={false}
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      accessibilityState={{ busy, disabled: double.playing }}
+      disabled={double.playing}
+      hitSlop={{ bottom: 6, top: 6 }}
+      {...(double.playing ? {} : { onPress: () => double.watch(offer) })}
+      pressedTint={g.greenPressed}
+      style={{ alignItems: "center", alignSelf: "flex-start", flexDirection: "row", gap: 4, marginTop: 6 }}
+      testID={`guide-quest-task-double-${taskKey}`}
+    >
+      <PlayCircle color={g.greenText} size={16} />
+      <GText bold color={g.greenText} size={12}>
+        {label}
+      </GText>
+    </MotionPressable>
+  );
+}
+
+function TaskRow({
+  double,
+  last,
+  onGo,
+  task,
+}: {
+  double: QuestDoubleBinding | null;
+  last: boolean;
+  onGo: (task: QuestGuideTask) => void;
+  task: QuestGuideTask;
+}) {
   const g = useGuide();
   const tc = useCopy();
   const title = task.title ?? (task.brand === "LINE" ? tc("Add LINE GoGoCash as a friend") : tc("Shop {brand} for the first time", { brand: task.brand }));
   const goLabel = task.action === "addFriend" ? tc("Add friend") : task.action === "invite" ? tc("Invite friends") : tc("Go shop");
+  const doubleOffer = task.done && double ? findQuestTaskDoubleOffer(double.offers, task.row?.questId, task.row?.taskKey) : null;
   return (
     <View
       style={{ alignItems: "center", borderBottomColor: g.line, borderBottomWidth: last ? 0 : 1, flexDirection: "row", gap: 12, paddingVertical: 12 }}
@@ -166,6 +248,7 @@ function TaskRow({ last, onGo, task }: { last: boolean; onGo: (task: QuestGuideT
           {title}
         </GText>
         <TaskPoints once={task.once} points={task.points} />
+        {doubleOffer && double ? <TaskDoubleOffer double={double} offer={doubleOffer} taskKey={task.key} /> : null}
       </View>
       {task.done ? (
         <View style={{ alignItems: "center", backgroundColor: g.surface, borderRadius: GUIDE_ROUND, flexDirection: "row", flexShrink: 0, gap: 4, height: 32, paddingHorizontal: 12 }}>
@@ -175,39 +258,102 @@ function TaskRow({ last, onGo, task }: { last: boolean; onGo: (task: QuestGuideT
           </GText>
         </View>
       ) : (
-        <Pressable
+        <MotionPressable
+          hoverLift={false}
           accessibilityRole="link"
           hitSlop={{ bottom: 6, top: 6 }}
           onPress={() => onGo(task)}
-          style={({ pressed }) => ({
+          pressedTint={g.greenPressed}
+          style={{
             alignItems: "center",
-            backgroundColor: pressed ? g.greenPressed : g.button,
+            backgroundColor: g.button,
             borderRadius: GUIDE_ROUND,
             flexShrink: 0,
             height: 32,
             justifyContent: "center",
             paddingHorizontal: 16,
-          })}
+          }}
         >
           <GText bold color={g.white} size={14} style={guideButtonWords()}>
             {goLabel}
           </GText>
-        </Pressable>
+        </MotionPressable>
       )}
     </View>
   );
 }
 
-/** Dark card, 200 as drawn (168 inside + 16 padding): "+10 / ครั้ง" pill, a white play button, the title and how many times this month. */
-function WatchAdsCard({ adsThisMonth, onPress }: { adsThisMonth: number | null; onPress: () => void }) {
+/**
+ * The Watch ads card (#4000). It plays the same rewarded ad as Home's Daily
+ * Bonus, through the same hook and the server's one `daily_bonus` allowance,
+ * and it never navigates. It shows only when an ad can really run, as Home
+ * decides: the build and the platform allow rewarded ads (`RewardedAdsSurface`),
+ * the member is signed in, and the server has answered with today's allowance
+ * (a 404 means ads are off server-side, and the card goes away).
+ */
+function QuestWatchAdsCard({ onDouble }: { onDouble: (binding: QuestDoubleBinding | null) => void }) {
+  return (
+    <RewardedAdsSurface client={rewardedAdPlatformClient} enabled={isRewardedAdsEnabled()}>
+      <QuestWatchAdsHost client={rewardedAdPlatformClient} onDouble={onDouble} />
+    </RewardedAdsSurface>
+  );
+}
+
+function QuestWatchAdsHost({ client, onDouble }: { client: RewardedAdPlatformClient; onDouble: (binding: QuestDoubleBinding | null) => void }) {
+  // Hidden until the status arrives, so a failed load has nothing to report.
+  const ad = useRewardedAdPlay(client, { sourceSection: "quest_tasks", toastStatusErrors: false });
+  const doubleFlag = useUiFlag(REWARDED_AD_DOUBLE_UI_FLAG, false, [false, true]);
+  // One status read serves both this card and the task rows' double offers.
+  const doubleOn = doubleFlag && ad.playable && !ad.unavailable && ad.remainingToday !== null && ad.remainingToday > 0;
+  const binding = useMemo<QuestDoubleBinding | null>(
+    () =>
+      doubleOn
+        ? {
+            offers: ad.doubleOffers,
+            pendingKeys: ad.doublePendingKeys,
+            playing: ad.playing,
+            playingKey: ad.doublePlayingKey,
+            watch: ad.watchDouble,
+          }
+        : null,
+    [ad.doubleOffers, ad.doublePendingKeys, ad.doublePlayingKey, ad.playing, ad.watchDouble, doubleOn],
+  );
+  useEffect(() => {
+    onDouble(binding);
+  }, [binding, onDouble]);
+  useEffect(() => () => onDouble(null), [onDouble]);
+  if (!ad.playable || ad.unavailable || ad.remainingToday === null) return null;
+  return <WatchAdsCard onPress={ad.watch} playing={ad.playing} remainingToday={ad.remainingToday} />;
+}
+
+/**
+ * Dark card, 200 as drawn (168 inside + 16 padding): a pill, a white play
+ * button, the title and how many ads are left today. The drawn "+10 / ครั้ง"
+ * had no source (points per ad are the server's and not in the status), so the
+ * pill says "Daily bonus" and carries no number. None left today disables it.
+ */
+function WatchAdsCard({ onPress, playing, remainingToday }: { onPress: () => void; playing: boolean; remainingToday: number }) {
   const g = useGuide();
   const tc = useCopy();
+  const atCap = remainingToday <= 0;
+  const disabled = atCap || playing;
+  const title = tc("Watch ads, get points");
+  const status = playing
+    ? tc(DAILY_BONUS_COPY.loading)
+    : atCap
+      ? tc(DAILY_BONUS_COPY.cap)
+      : tc(DAILY_BONUS_COPY.remaining, { remaining: remainingToday });
   return (
-    <Pressable
-      accessibilityLabel={tc("Watch ads, get points")}
-      accessibilityRole="link"
-      onPress={onPress}
+    <MotionPressable
+      hoverLift={false}
+      pressScale={disabled ? 1 : motion.scale.tilePress}
+      accessibilityLabel={`${title}, ${status}`}
+      accessibilityRole="button"
+      accessibilityState={{ busy: playing, disabled }}
+      disabled={disabled}
+      {...(disabled ? {} : { onPress })}
       style={{ borderRadius: 20, height: 200, justifyContent: "flex-end", overflow: "hidden", padding: 16 }}
+      testID="guide-quest-watch-ads"
     >
       <GuideGradientFill stops={GUIDE_DARK_CARD_STOPS} />
       <View
@@ -226,7 +372,7 @@ function WatchAdsCard({ adsThisMonth, onPress }: { adsThisMonth: number | null; 
       >
         <CoinVertical color={g.goldLight} size={16} weight="fill" />
         <GText bold color={g.white} size={12}>
-          {tc("+10 / time")}
+          {tc("Daily bonus")}
         </GText>
       </View>
       <View
@@ -238,6 +384,8 @@ function WatchAdsCard({ adsThisMonth, onPress }: { adsThisMonth: number | null; 
           borderRadius: GUIDE_ROUND,
           height: 56,
           justifyContent: "center",
+          // None left today: the play button fades, and the card does not press.
+          opacity: atCap ? 0.5 : 1,
           position: "absolute",
           top: 40,
           width: 56,
@@ -247,13 +395,13 @@ function WatchAdsCard({ adsThisMonth, onPress }: { adsThisMonth: number | null; 
       </View>
       <View style={{ alignItems: "flex-end", flexDirection: "row", justifyContent: "space-between" }}>
         <GText bold color={g.white} size={16}>
-          {tc("Watch ads, get points")}
+          {title}
         </GText>
         <GText color={g.onBandWordsSoft} size={12}>
-          {adsThisMonth === null ? tc("No limit") : tc("Unlimited · {count} this month", { count: adsThisMonth })}
+          {status}
         </GText>
       </View>
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -325,23 +473,25 @@ function InviteCard({ onShare, sampleFaces }: { onShare?: () => void; sampleFace
         {sampleFaces ? <AvatarStack letters={["A", "M", "+"]} /> : null}
       </View>
       <View style={{ flexDirection: "row", gap: 8 }}>
-        <Pressable
+        <MotionPressable
+          hoverLift={false}
           accessibilityRole="button"
           hitSlop={{ bottom: 2, top: 2 }}
           onPress={() => {
             if (onShare) return onShare();
             withInviteLink((url) => void Share.share({ message: url }).catch(() => undefined));
           }}
-          style={({ pressed }) => ({
+          pressedTint={g.greenPressed}
+          style={{
             alignItems: "center",
-            backgroundColor: pressed ? g.greenPressed : g.button,
+            backgroundColor: g.button,
             borderRadius: GUIDE_ROUND,
             flex: 1,
             flexDirection: "row",
             gap: 8,
             height: 40,
             justifyContent: "center",
-          })}
+          }}
         >
           <View style={guideButtonIcon()}>
             <Export color={g.white} size={20} />
@@ -349,8 +499,9 @@ function InviteCard({ onShare, sampleFaces }: { onShare?: () => void; sampleFace
           <GText bold color={g.white} size={14} style={guideButtonWords()}>
             {tc("Share link")}
           </GText>
-        </Pressable>
-        <Pressable
+        </MotionPressable>
+        <MotionPressable
+          hoverLift={false}
           accessibilityLabel={copied ? tc("Copied") : tc("Copy")}
           accessibilityRole="button"
           hitSlop={{ bottom: 2, top: 2 }}
@@ -359,25 +510,28 @@ function InviteCard({ onShare, sampleFaces }: { onShare?: () => void; sampleFace
               // Same channel the referral page reports for a copied link (the server keeps a fixed list).
               void reportReferralShare({ channel: "copy" });
               void copyToClipboard(url).then((ok) => {
-                if (ok) flagCopied();
+                if (!ok) return;
+                playHaptic("valueCopied");
+                flagCopied();
               });
             });
           }}
-          style={({ pressed }) => ({
+          pressedTint={g.surface}
+          style={{
             alignItems: "center",
-            backgroundColor: pressed ? g.surface : g.card,
+            backgroundColor: g.card,
             borderRadius: GUIDE_ROUND,
             flexDirection: "row",
             gap: 4,
             height: 40,
             paddingHorizontal: 14,
-          })}
+          }}
         >
           <CopyIcon color={g.greenText} size={16} />
           <GText bold color={g.greenText} size={14}>
             {copied ? tc("Copied") : tc("Copy")}
           </GText>
-        </Pressable>
+        </MotionPressable>
       </View>
     </View>
   );
@@ -385,13 +539,11 @@ function InviteCard({ onShare, sampleFaces }: { onShare?: () => void; sampleFace
 
 /** Tasks tab, the sheet half (drawing "Quest tasks"). */
 export function QuestTasksSheet({
-  adsThisMonth,
   onGo,
   onInviteShare,
   sample,
   tasks,
 }: {
-  adsThisMonth: number | null;
   onGo: (task: QuestGuideTask) => void;
   /** The invite card's Share link opens the Quest share sheet instead of the phone's. */
   onInviteShare?: () => void;
@@ -401,7 +553,7 @@ export function QuestTasksSheet({
 }) {
   const g = useGuide();
   const tc = useCopy();
-  const router = useRouter();
+  const [double, setDouble] = useState<QuestDoubleBinding | null>(null);
   return (
     <GuideSection title={tc("This month's tasks")}>
       <View style={{ alignItems: "flex-start", backgroundColor: g.tint, borderRadius: 12, flexDirection: "row", gap: 8, padding: 12 }}>
@@ -412,11 +564,11 @@ export function QuestTasksSheet({
       </View>
       <View style={{ marginTop: 4 }}>
         {tasks.map((task, index) => (
-          <TaskRow key={task.key} last={index === tasks.length - 1} onGo={onGo} task={task} />
+          <TaskRow double={double} key={task.key} last={index === tasks.length - 1} onGo={onGo} task={task} />
         ))}
       </View>
       <View style={{ gap: 12, marginTop: 16 }}>
-        <WatchAdsCard adsThisMonth={adsThisMonth} onPress={() => router.push("/" as never)} />
+        <QuestWatchAdsCard onDouble={setDouble} />
         <InviteCard onShare={onInviteShare} sampleFaces={sample} />
       </View>
     </GuideSection>

@@ -270,3 +270,60 @@ describe("change email copy and button (#3664)", () => {
     expect(PROFILE_INFO_CHANGE_READY.email).toBe(false);
   });
 });
+
+describe("change email: a stale Terms version (#3664)", () => {
+  const terms = {
+    code: "TERMS_REACCEPTANCE_REQUIRED",
+    message: "Review and accept the current Terms to continue.",
+    statusCode: 428,
+  };
+  const routes: Array<[string, (fetchImpl: typeof fetch) => Promise<unknown>]> =
+    [
+      [
+        "proveCurrentEmail",
+        (fetchImpl) =>
+          proveCurrentEmail({
+            apiUrl: API,
+            backendAccessToken: "jwt",
+            fetchImpl,
+            tempToken: "otp-temp",
+          }),
+      ],
+      [
+        "provePasswordForEmailChange",
+        (fetchImpl) =>
+          provePasswordForEmailChange({
+            apiUrl: API,
+            backendAccessToken: "jwt",
+            fetchImpl,
+            firebaseIdToken: "fresh",
+          }),
+      ],
+      [
+        "changeEmail",
+        (fetchImpl) =>
+          changeEmail({
+            apiUrl: API,
+            backendAccessToken: "jwt",
+            fetchImpl,
+            reauthProof: "proof",
+            tempToken: "new-temp",
+          }),
+      ],
+    ];
+
+  it.each(routes)(
+    "%s > given 428 TERMS_REACCEPTANCE_REQUIRED > then the Terms code, not a generic failure",
+    async (_name, call) => {
+      const error = await call(
+        respond(428, terms) as unknown as typeof fetch,
+      ).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(EmailLinkError);
+      expect(error).toMatchObject({
+        code: "TERMS_REACCEPTANCE_REQUIRED",
+        status: 428,
+      });
+    },
+  );
+});

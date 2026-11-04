@@ -247,6 +247,66 @@ describe("GoGoCash mobile secure session store", () => {
     expect(signOutFirebaseClient).toHaveBeenCalledTimes(1);
   });
 
+  it("session change > given a same-account field update or token rotation > then listeners are told the account did not change", async () => {
+    // Profile sync (wallet, avatar) and token refresh write through
+    // updateSessionIfAccessTokenMatches. They keep the account, so the query
+    // cache bridge must not throw away that account's freshly loaded data.
+    let webValue = JSON.stringify({
+      _id: "member-a",
+      access_token: "backend-user-a",
+    });
+    const webStore = createWebSessionStore({
+      getItem: vi.fn(() => webValue),
+      removeItem: vi.fn(() => {
+        webValue = "";
+      }),
+      setItem: vi.fn((_key: string, value: string) => {
+        webValue = value;
+      }),
+    });
+    const secureValues = new Map<string, string>([
+      [
+        mobileSessionStorageKey,
+        JSON.stringify({ _id: "member-a", access_token: "backend-user-a" }),
+      ],
+    ]);
+    const secureStore = createSecureSessionStore({
+      deleteItemAsync: vi.fn(async (key: string) => {
+        secureValues.delete(key);
+      }),
+      getItemAsync: vi.fn(async (key: string) => secureValues.get(key) ?? null),
+      setItemAsync: vi.fn(async (key: string, value: string) => {
+        secureValues.set(key, value);
+      }),
+    });
+
+    for (const store of [webStore, secureStore]) {
+      const changes: unknown[] = [];
+      const unsubscribe = subscribeMobileSessionChange((change) => {
+        changes.push(change);
+      });
+
+      await store?.updateSessionIfAccessTokenMatches?.("backend-user-a", {
+        wallet: "0",
+      });
+      await store?.updateSessionIfAccessTokenMatches?.("backend-user-a", {
+        access_token: "rotated-user-a",
+      });
+      await store?.updateSessionIfAccessTokenMatches?.("rotated-user-a", {
+        _id: "member-b",
+      });
+      await store?.setSession({ _id: "member-a", access_token: "backend-user-a" });
+      unsubscribe();
+
+      expect(changes).toEqual([
+        { sameAccount: true },
+        { sameAccount: true },
+        { sameAccount: false },
+        undefined,
+      ]);
+    }
+  });
+
   it("session store compare-and-swap > only the current access token can rotate or clear", async () => {
     let storedValue = JSON.stringify({
       access_token: "backend-user-a",

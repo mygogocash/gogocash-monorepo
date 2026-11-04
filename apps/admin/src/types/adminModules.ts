@@ -1,5 +1,7 @@
 /** Shared admin platform module types (mock-backed until real APIs ship). */
 
+import type { WithdrawRejectionCode } from "@gogocash/contracts";
+
 export type CreditTier = "bronze" | "silver" | "gold" | "platinum";
 
 export interface CreditScore {
@@ -51,6 +53,11 @@ export interface UserMembership {
   expiryDate: string;
   autoRenew: boolean;
   status: "active" | "expired" | "cancelled" | "pending" | "paused";
+  /**
+   * Who manages the row: `admin`, or the billing provider (`revenuecat`).
+   * Absent when the read has none; the API treats that as an admin row.
+   */
+  source?: string;
 }
 
 /**
@@ -78,7 +85,9 @@ export type AdminFeatureKey =
   | "notification_campaign_sending"
   | "quest_revisions"
   | "brand_affiliate_linking"
-  | "missing_order_evidence";
+  | "missing_order_evidence"
+  /** INVOLVE_RECONCILIATION_ENABLED: page 22, Refresh from partner (#4207). */
+  | "partner_reread";
 
 export interface AdminFeatureStatus {
   key: AdminFeatureKey;
@@ -137,16 +146,36 @@ export interface Referral {
   friendName: string;
   /** When the friend's account was created, ISO-8601. */
   createdAt: string;
-  /** Purchases by this friend that have paid the inviter. */
+  /** The friend's slots: every bonus except a voided one (#3484 S2b). */
   conversions: number;
-  /** Money credited to the inviter for them, in the market's own currency. */
+  /** Money credited to the inviter for them: paid bonuses only, in the market's own currency. */
   earned: number;
+  /** Money the inviter is owed for them that is still waiting for the partner (#3484 S2b). */
+  pending: number;
 }
 
-/** One conversion that paid the inviter, as the receipt panel prints it. */
+/**
+ * Where one referral bonus stands (#3484 S2b): waiting for the partner to mark
+ * the friend's purchase paid, paid, or voided.
+ */
+export type ReferralBonusState = "pending" | "paid" | "voided";
+
+/**
+ * 18B (#4812, R119): a paid bonus the clawback took back. `open` while it can
+ * still be given back; `final` once the friend's order ended rejected (never
+ * given back, and its slot is freed). The bonus stays paid and in every total
+ * (founder, R119); this only says so beside its amount.
+ */
+export type ReferralBonusTakenBack = "open" | "final";
+
+/** One conversion that earned the inviter a bonus, as the receipt panel prints it. */
 export interface ReferralReceiptLine {
   conversion_id: string;
-  /** When the bonus was credited, ISO-8601. Null when the record has no date. */
+  /** Where this line's bonus stands. */
+  state: ReferralBonusState;
+  /** 18B (#4812, R119): set only on a paid bonus the clawback took back. */
+  takenBack?: ReferralBonusTakenBack;
+  /** When the bonus was paid, ISO-8601. Null unless it is paid. */
   paid_at: string | null;
   /** What the friend received. Null on payouts written before it was recorded. */
   friend_received: number | null;
@@ -160,7 +189,13 @@ export interface ReferralReceipt {
   friend: { id: string; name: string; createdAt: string };
   maxConversions: number;
   lines: ReferralReceiptLine[];
-  totals: { conversions: number; friendReceived: number; earned: number };
+  /** `slots` is the "N of max" tile: every bonus but a voided one (#3484 S2b M2). */
+  totals: {
+    slots: number;
+    conversions: number;
+    friendReceived: number;
+    earned: number;
+  };
 }
 
 /** A page of referrals, plus the paying limit the counts are read against. */
@@ -170,15 +205,20 @@ export type ReferralPage = Paginated<Referral> & {
 };
 
 /**
- * One referral bonus that was actually paid, as the admin ledger reads it.
+ * One referral bonus, as the admin ledger reads it, with where it stands.
  *
- * One row is one purchase by one friend that paid one inviter. The friend's own
- * cashback and the percentage applied are deliberately not here — they are a
- * click away in the receipt, which keeps the ledger narrow enough to read.
+ * One row is one purchase by one friend that earned one inviter a bonus. The
+ * friend's own cashback and the percentage applied are deliberately not here —
+ * they are a click away in the receipt, which keeps the ledger narrow enough to
+ * read.
  */
 export interface ReferralPayoutRow {
   id: string;
-  /** When the bonus was credited, ISO-8601. */
+  /** Where the bonus stands (#3484 S2b). */
+  state: ReferralBonusState;
+  /** 18B (#4812, R119): set only on a paid bonus the clawback took back. */
+  takenBack?: ReferralBonusTakenBack;
+  /** When the bonus was paid, ISO-8601. Empty unless it is paid. */
   paidAt: string;
   /** The friend's purchase that earned it. */
   conversionId: string;
@@ -186,8 +226,14 @@ export interface ReferralPayoutRow {
   inviterName: string;
   friendId: string;
   friendName: string;
-  /** Money credited to the inviter, in the market's own currency. */
+  /** Money credited to the inviter, in `bonusCurrency`. */
   bonus: number;
+  /**
+   * #4361: the currency the bonus was credited in, from its bonus row (the
+   * payout row stores none). Null when it cannot be read: no bonus row, or a
+   * code that is not three letters. Never assumed to be THB.
+   */
+  bonusCurrency: string | null;
 }
 
 export type ReferralPayoutPage = Paginated<ReferralPayoutRow>;
@@ -232,9 +278,10 @@ export type ReferralUnpaidPage = Paginated<ReferralUnpaidRow> & {
  *
  * TWO ANCHORS, and the tiles say so. `inviters`, `friendsJoined`,
  * `friendsShopped` and the rate between the last two count by when the FRIEND
- * JOINED; `bonusPaid` counts by when the money went OUT. The money tile links
- * to the payout ledger, which filters on the payout date — anchoring it on the
- * join date instead would give a total the screen behind it contradicts.
+ * JOINED; `bonusPaid` counts by the day each paid bonus was paid, and a waiting or
+ * voided one by the day it was minted. The money tile links to the payout ledger,
+ * which windows on the same rule: anchoring it on the join date instead would give a
+ * total the screen behind it contradicts.
  */
 export interface ReferralInsights {
   /** The window these figures are true for, as the API resolved it. */
@@ -249,8 +296,35 @@ export interface ReferralInsights {
   friendsShopped: number;
   /** `friendsShopped` over `friendsJoined`. Null when nobody joined. */
   joinToShopPercent: number | null;
-  /** Bonus credited to inviters in the window, in `currency`. */
+  /** Bonus credited to inviters in the window, in `currency` (THB) only. */
   bonusPaid: number;
+  /**
+   * #4361: bonuses paid in the window in another currency, A to Z, each in
+   * its own money: never added to `bonusPaid` and never converted. Empty
+   * when there are none.
+   */
+  bonusPaidOtherCurrencies: {
+    currency: string;
+    count: number;
+    amount: number;
+    /**
+     * 18B (#4812, R119): of this currency's paid bonuses, how many the clawback
+     * took back. They stay in `count` and `amount`, which are gross (founder,
+     * R119). Absent when the API sends none.
+     */
+    takenBackCount?: number;
+  }[];
+  /**
+   * #4361: paid bonuses whose currency cannot be read; in no total. 18B
+   * (#4812, R119): and in no taken-back count either.
+   */
+  bonusPaidCurrencyUnknown: number;
+  /**
+   * 18B (#4812, R119): of the THB bonuses in `bonusPaid`, how many the clawback
+   * took back. They stay in `bonusPaid`, which is gross (founder, R119);
+   * another currency's count is on its own line. Absent when there are none.
+   */
+  bonusPaidTakenBack?: number;
 }
 
 /**
@@ -269,7 +343,26 @@ export type UserReferralSummary = ReferralPage & {
   };
   /** Who invited this member, or null when they joined on their own. */
   invitedBy: { id: string; username: string } | null;
-  totals: { friends: number; conversions: number; earned: number };
+  /** `pending` is the bonus still waiting for the partner, beside the paid `earned` (#3484 S2b). */
+  totals: {
+    friends: number;
+    conversions: number;
+    earned: number;
+    pending: number;
+  };
+};
+
+/** The Conversions filter's bands on a member's Referrals tab (#4067), as the API names them. */
+export type FriendConversionBand = "none" | "under_limit" | "at_limit";
+
+/** What the friends read on a member's Referrals tab takes (#4067). */
+export type ReferralFriendsQuery = {
+  page?: number;
+  limit?: number;
+  search?: string;
+  conversions?: FriendConversionBand;
+  /** The first Bangkok calendar day a friend joined on, YYYY-MM-DD. */
+  joined_from?: string;
 };
 
 // Missing Conversions contract lives in @gogocash/contracts (#19 P4-1);
@@ -316,6 +409,8 @@ export interface Transaction {
   metadata: Record<string, unknown>;
   isFlagged: boolean;
   flagReason: string | null;
+  /** Why the system ended a withdrawal, when it did (#3473). */
+  rejection_code?: WithdrawRejectionCode;
 }
 
 export type DiscoverSectionType =

@@ -21,8 +21,10 @@ import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { BrandPagesService } from './brand-pages.service';
 import {
+  BrandListSummaryQueryDto,
   ListBrandPagesQueryDto,
   SetBrandMainLinkDto,
+  SetBrandProgramOrderDto,
   UpdateBrandPageInfoDto,
 } from './dto/brand-pages.dto';
 
@@ -54,6 +56,19 @@ export class BrandPagesController {
   @Get('/')
   async list(@Query() query: ListBrandPagesQueryDto, @Req() req?: Request) {
     return this.brandPages.list(query, await this.resolveAccess(req));
+  }
+
+  /**
+   * #3971: count frames and country-tab totals for the redesigned Brands list.
+   * Declared before `:brandId/:country` so `/summary` is never read as an id.
+   */
+  @Roles('viewer')
+  @Get('summary')
+  async summary(
+    @Query() query: BrandListSummaryQueryDto,
+    @Req() req?: Request,
+  ) {
+    return this.brandPages.summary(query, await this.resolveAccess(req));
   }
 
   @Roles('viewer')
@@ -95,6 +110,28 @@ export class BrandPagesController {
       brandId,
       country,
       dto.offer_id,
+      await this.resolveAccess(req),
+      requireAdminActor(req),
+    );
+  }
+
+  /**
+   * #4537: move one program to a place in a country's order (0 = Primary).
+   * The same roles as the main-link save.
+   */
+  @Roles('superadmin')
+  @Put(':brandId/:country/order')
+  async setOrder(
+    @Param('brandId') brandId: string,
+    @Param('country') country: string,
+    @Body() dto: SetBrandProgramOrderDto,
+    @Req() req: Request,
+  ) {
+    return this.brandPages.setOrder(
+      brandId,
+      country,
+      dto.offer_id,
+      dto.place,
       await this.resolveAccess(req),
       requireAdminActor(req),
     );

@@ -163,6 +163,16 @@ node -r ./scripts/register-swc-runtime.cjs scripts/reconcile-legacy-quest-reward
 Any CAS conflict or index failure is a stop condition. Archive the apply report
 and rerun dry-run; never reuse the old checksum.
 
+The checksum confirms the data, not the code. Run the dry-run and the apply
+from the same commit, at or after `d86a7ec8d` (#3100 slice 3b), and
+before the apply check that no `purchase-state:` operation leaves a row
+`ready` without `legacy_point_balance_only: true`. Each operation that sets
+`legacy_point_reconciliation_status: 'ready'` must either also set the mark
+or target a row that already has it. An operation sets only the fields that
+change, so the report does not show a mark the row already has: look those
+rows up by the operation's `id` (see
+`docs/runbooks/3100-purchase-points-owed.md`).
+
 ## 2. Prepare reviewed manifest evidence
 
 Use one JSON file per quest. The file is an audit input, not an export inferred

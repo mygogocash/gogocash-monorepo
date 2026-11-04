@@ -54,14 +54,16 @@ describe("customer privacy center dark mode surfaces", () => {
     expect(source).toMatch(/acceptButtonQuiet:[\s\S]*borderColor: colors\.border/);
   });
 
-  it("toggle thumbs > given dark theme > then stay white against the track (privacy + GoGoTrack)", () => {
+  it("toggle thumbs > given dark theme > then stay white against the track (privacy)", () => {
     // Regression (user report 2026-07-10): the thumb used colors.field in dark
     // mode — a recessed dark surface — so the knob was invisible on the dark
     // off-track and read black on the mint on-track. A switch knob must
     // contrast with its TRACK, not recede into the card: it stays white in
     // both themes (matching the RN <Switch thumbColor={colors.white}> on the
-    // account settings screen).
-    for (const file of [privacyCenterFile, "src/gototrack/GoGoTrackPermissionGrantSection.tsx"]) {
+    // account settings screen). The GoGoTrack permission panel that shared
+    // this rule is gone; the GoGoTrack page uses the guide's SettingsSwitch,
+    // whose knob is white by day and night.
+    for (const file of [privacyCenterFile]) {
       const source = readMobileFile(file);
       expect(source).toMatch(/toggleThumb:[\s\S]*?backgroundColor: colors\.white/);
       expect(source).not.toMatch(

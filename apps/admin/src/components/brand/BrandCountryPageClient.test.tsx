@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   fetcher: vi.fn(),
   replace: vi.fn(),
   canManageBrands: true,
+  apiRole: "superadmin" as string | undefined,
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -41,6 +42,7 @@ vi.mock("@/lib/api", () => ({
 
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
+    apiRole: mocks.apiRole,
     can: (permission: string) =>
       permission === "brands:manage" && mocks.canManageBrands,
   }),
@@ -234,6 +236,7 @@ describe("BrandCountryPageClient", () => {
       warnings: [],
     });
     mocks.canManageBrands = true;
+    mocks.apiRole = "superadmin";
     mocks.replace.mockReset();
     mocks.fetcher.mockReset().mockResolvedValue([
       { _id: "c1", name: "Marketplace" },
@@ -635,6 +638,79 @@ describe("BrandCountryPageClient", () => {
     expect(mocks.getBrandDeleteWarnings).toHaveBeenCalledWith("b-shopee");
   });
 
+  // #2890 slice 2: PATCH /admin/brand-pages/:brandId/:country and PUT
+  // .../main-link are Super Admin only on the API, so only a Super Admin sees
+  // Brand info Edit and "Make main link".
+  // #4487 leftover: include admin and a custom role id (ops_lead). Treating
+  // either as Super Admin still passed the old lists. Pin the Super Admin
+  // wording of the two notes.
+  describe("who may change the brand page (#2890)", () => {
+    it.each([
+      ["approver"],
+      ["support"],
+      ["viewer"],
+      ["admin"],
+      ["ops_lead"],
+      [undefined],
+    ])(
+      "given the %s role > then Brand info has no Edit and says only a Super Admin can change it",
+      async (role) => {
+        mocks.apiRole = role;
+        renderPage();
+        const card = await brandInfoCard();
+
+        expect(card.queryByRole("button", { name: "Edit" })).toBeNull();
+        expect(
+          card.getByText("Only a Super Admin can change brand info."),
+        ).toBeInTheDocument();
+        expect(mocks.updateBrandPageInfo).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ["approver"],
+      ["support"],
+      ["viewer"],
+      ["admin"],
+      ["ops_lead"],
+      [undefined],
+    ])(
+      "given the %s role > then no programme offers Make main link, and the note says only a Super Admin can pick one",
+      async (role) => {
+        mocks.apiRole = role;
+        mocks.getBrandPage.mockResolvedValue(LAZADA);
+        renderPage("b-lazada");
+
+        expect(
+          await screen.findByText(
+            /No main link for TH yet\. Only a Super Admin can pick one\./,
+          ),
+        ).toBeInTheDocument();
+        await programmeRow("Lazada Talent (TH)");
+        expect(
+          screen.queryAllByRole("button", { name: /Make main link/ }),
+        ).toHaveLength(0);
+      },
+    );
+
+    it.each([["superadmin"], ["super_admin"]])(
+      "PIN: given the %s role > then Brand info offers Edit and a live programme offers Make main link",
+      async (role) => {
+        mocks.apiRole = role;
+        mocks.getBrandPage.mockResolvedValue(LAZADA);
+        renderPage("b-lazada");
+
+        const card = await brandInfoCard();
+        expect(card.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+        expect(
+          within(await programmeRow("Lazada Talent (TH)")).getByRole("button", {
+            name: /Make main link/,
+          }),
+        ).toBeInTheDocument();
+      },
+    );
+  });
+
   describe("suggested main link (#2879)", () => {
     const candidate = (
       over: Partial<LinkSuggestionCandidate>,
@@ -668,7 +744,7 @@ describe("BrandCountryPageClient", () => {
           current_main_offer_id: null,
           matches_main: false,
           reason: "close_call_shorter_approval",
-          rates_comparable: false,
+          rates_comparable: true,
           candidates: [
             candidate({}),
             candidate({
@@ -692,6 +768,30 @@ describe("BrandCountryPageClient", () => {
               eligible: false,
               excluded_reason: "not_live",
             }),
+          ],
+        },
+      ],
+    };
+
+    const LAZADA_NOT_COMPARABLE: BrandPageView = {
+      ...LAZADA,
+      link_suggestions: [
+        {
+          country: "TH",
+          suggested_offer_id: null,
+          current_main_offer_id: null,
+          matches_main: false,
+          reason: "rates_not_comparable",
+          rates_comparable: false,
+          candidates: [
+            candidate({
+              offer_id: "o-cps-l",
+              name: "Lazada - CPS",
+              partner: "AccessTrade",
+              source: "accesstrade",
+              rate: 2.4,
+            }),
+            candidate({}),
           ],
         },
       ],
@@ -733,15 +833,93 @@ describe("BrandCountryPageClient", () => {
       expect(mocks.setBrandMainLink).not.toHaveBeenCalled();
     });
 
-    it("given links from different partners > then it warns the rates may not compare", async () => {
+    it("given an admin who cannot pick the main link > then the suggestion says a Super Admin makes the change", async () => {
+      mocks.apiRole = "approver";
       mocks.getBrandPage.mockResolvedValue(LAZADA_SUGGESTED);
       renderPage("b-lazada");
       const panel = await suggestionPanel();
 
       expect(
+        panel.getByText(
+          "Nothing changes until a Super Admin makes it the main link.",
+        ),
+      ).toBeInTheDocument();
+      expect(panel.queryByText(/an admin uses “Make main link”/)).toBeNull();
+    });
+
+    it("given an admin who cannot pick the main link and rates that cannot be compared > then the warning asks a Super Admin to pick", async () => {
+      mocks.apiRole = "approver";
+      mocks.getBrandPage.mockResolvedValue(LAZADA_NOT_COMPARABLE);
+      renderPage("b-lazada");
+      const panel = await suggestionPanel();
+
+      expect(
+        panel.getByText(/then ask a Super Admin to pick the main link\./),
+      ).toBeInTheDocument();
+    });
+
+    it("given links whose rates cannot be compared (two partners) > then no link is named, the reason and the partner warning show, and the help names the member rate", async () => {
+      mocks.getBrandPage.mockResolvedValue(LAZADA_NOT_COMPARABLE);
+      renderPage("b-lazada");
+      const panel = await suggestionPanel();
+
+      expect(panel.getByText(/No link is suggested/)).toBeInTheDocument();
+      expect(
         panel.getByText(/partners report rates differently/i),
       ).toBeInTheDocument();
-      expect(panel.getByText(/highest rate \(Max %\)/)).toBeInTheDocument();
+      expect(panel.getByText(/member rate the app shows/)).toBeInTheDocument();
+      expect(panel.queryByText(/Nothing changes until/)).toBeNull();
+      expect(panel.queryByText(/highest rate \(Max %\)/)).toBeNull();
+      expect(
+        within(await programmeRow("Lazada Talent (TH)")).queryByText(
+          "Suggested",
+        ),
+      ).toBeNull();
+      expect(
+        within(await programmeRow("Lazada - CPS")).queryByText("Suggested"),
+      ).toBeNull();
+      expect(mocks.setBrandMainLink).not.toHaveBeenCalled();
+    });
+
+    it("given the only usable link pays a fixed amount > then the panel shows the amount the app shows, not a dash", async () => {
+      mocks.getBrandPage.mockResolvedValue({
+        ...LAZADA,
+        link_suggestions: [
+          {
+            country: "TH",
+            suggested_offer_id: "o-talent",
+            current_main_offer_id: null,
+            matches_main: false,
+            reason: "only_eligible_link",
+            rates_comparable: true,
+            candidates: [
+              candidate({ rate: null, member_rate: "USD 6.37" }),
+              candidate({
+                offer_id: "o-cps-l",
+                name: "Lazada - CPS",
+                eligible: false,
+                excluded_reason: "not_live",
+              }),
+            ],
+          },
+        ],
+      });
+      renderPage("b-lazada");
+      const panel = await suggestionPanel();
+      const talent = within(
+        panel
+          .getByText("Lazada Talent (TH)", {
+            selector: "[data-candidate-name]",
+          })
+          .closest("[data-candidate]") as HTMLElement,
+      );
+
+      expect(
+        panel.getByText(/\(Involve Asia\) · USD 6\.37 · 75 days approval/),
+      ).toBeInTheDocument();
+      expect(
+        talent.getByText(/Involve Asia · USD 6\.37 ·/),
+      ).toBeInTheDocument();
     });
 
     it("given compared links > then each shows whether it was left out, and its rate check and failed taps", async () => {

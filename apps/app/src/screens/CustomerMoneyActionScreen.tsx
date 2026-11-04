@@ -50,6 +50,8 @@ import {
 } from "@mobile/analytics/withdrawTelemetry";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
+import { paidOnlyNoticeFrom } from "@mobile/account/paidOnlyWithdrawNotice";
+import { PaidOnlyWithdrawNotice } from "@mobile/components/PaidOnlyWithdrawNotice";
 import { invalidateCustomerWalletQueries } from "@mobile/account/invalidateCustomerWalletQueries";
 import { shouldRenderMyCashbackFixtureSummary } from "@mobile/account/myCashbackSurfaces";
 import { useLinkedMyCashbackAvailableTHB } from "@mobile/account/useProfileWalletAmount";
@@ -81,8 +83,13 @@ import {
   playIntegrityErrorCopy,
   type PlayIntegrityHeaders,
 } from "@mobile/withdraw/playIntegrity";
+import {
+  PAYOUT_WALLET_COPY,
+  sendWithPayoutWalletProof,
+} from "@mobile/withdraw/payoutWalletStepUp";
 import { usePublicCountries } from "@mobile/i18n/usePublicCountries";
 import { resolveWithdrawFeeAndMin } from "@mobile/withdraw/resolveWithdrawFeeAndMin";
+import { isCheckWithdrawResponse, withdrawProcessingDaysLabel } from "@mobile/api/walletTypes";
 import {
   hasWithdrawCurrencyPrecision,
   isWithdrawAmountAboveAvailableBalance,
@@ -134,6 +141,7 @@ import { MethodGuide } from "@mobile/screens/guide/method/MethodGuide";
 import { NewMemberPayoutSaved } from "@mobile/screens/guide/newMember/NewMemberPayoutSaved";
 import { NEW_MEMBER_SOURCE } from "@mobile/screens/guide/newMember/newMemberModel";
 import { WithdrawGuide } from "@mobile/screens/guide/withdraw/WithdrawGuide";
+import { useAddSignInStepUp } from "@mobile/screens/guide/profileInfo/useAddSignInStepUp";
 import {
   withdrawConfirmationId,
   withdrawGuideMethods,
@@ -148,7 +156,7 @@ export {
 } from "@mobile/withdraw/withdrawWalletGate";
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
   toastErrorMessages,
@@ -213,6 +221,7 @@ export type WithdrawDecision =
 
 const WITHDRAW_METHOD_REQUIRED_MESSAGE =
   "Select a payout method before confirming withdrawal.";
+const WITHDRAW_BELOW_MINIMUM_MESSAGE = "Minimum withdrawal is {min} THB.";
 
 export function evaluateWithdraw(
   input: string,
@@ -242,7 +251,7 @@ export function evaluateWithdraw(
   if (amount < min) {
     // Return a parameterized template (not a pre-interpolated string) so tc() can reverse-resolve it
     // to Thai; the render site substitutes {min} with the formatted floor AFTER translation.
-    return { ok: false, error: "Minimum withdrawal is {min} THB." };
+    return { ok: false, error: WITHDRAW_BELOW_MINIMUM_MESSAGE };
   }
   const exceedsBalance = isWithdrawAmountAboveAvailableBalance(
     amount,
@@ -585,6 +594,9 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     ? "bank"
     : (payoutMethodTabs[0] ?? "bank");
   const { methods, saveMethod, findMethodById } = usePayoutMethods();
+  // #4661: "Confirm it's you" for a manual MiniPay payout to another wallet.
+  // Rendered once, in the withdraw form below; inert until the server asks.
+  const stepUp = useAddSignInStepUp();
   const {
     id: editMethodId,
     coupon: couponQuery,
@@ -650,6 +662,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     resourceId: "wallet",
     enabled: mode === "withdraw" && env.accountDataSource === "backend",
   });
+  // #3107: the paid-only cut-over the server announces on POST /withdraw/check.
+  const paidOnlyFrom = paidOnlyNoticeFrom(walletResource.data);
   const linkedMyCashbackTHB = useLinkedMyCashbackAvailableTHB();
   const balance = useMemo(() => {
     // A genuine zero-balance wallet normalizes to "ready" with netAmountTHB 0
@@ -714,6 +728,12 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       sessionMarket,
       registryCountries,
     ],
+  );
+
+  // The business-day range the guide quotes, from the same wallet check as the fee.
+  // The receipt takes this same value, so the sent page keeps what the member was shown.
+  const withdrawProcessingDays = withdrawProcessingDaysLabel(
+    isCheckWithdrawResponse(walletResource.data) ? walletResource.data.fee : undefined,
   );
 
   // Form states (methodCreate)
@@ -1167,6 +1187,9 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
           );
         }
         setErrors([]);
+        // A payout account saved is a committed money-path write: it answers
+        // back, as its failure below always did.
+        playHaptic("saveLanded");
 
         setPpCode("");
         setPpThaiName("");
@@ -1188,7 +1211,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
           }, 1000);
         }
       } catch (error) {
-        haptics.error();
+        playHaptic("saveFailed");
         const isDuplicateMethod = isDuplicateWithdrawMethodError(error);
         const isClientAccountValidation =
           error instanceof PayoutAccountValidationError;
@@ -1431,8 +1454,14 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         if (decision.error === WITHDRAW_METHOD_REQUIRED_MESSAGE) {
           setWithdrawMethodValidationAttempted(true);
         }
-        // Error buzz on a rejected attempt (invalid amount / insufficient / no method).
-        haptics.error();
+        // evaluateWithdraw decides this on the device before any request, and
+        // the message below says what to fix. An amount under the minimum is
+        // refused with the Warning feel (owner, 2026-10-24); an invalid amount,
+        // an insufficient balance or a missing method stays silent. Only a
+        // refusal from the server buzzes as a failure.
+        if (decision.error === WITHDRAW_BELOW_MINIMUM_MESSAGE) {
+          playHaptic("refused");
+        }
         withdrawFormAttemptRef.current += 1;
         const telemetry = mapWithdrawFormError(decision.error);
         if (telemetry) {
@@ -1465,7 +1494,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   };
 
   // What design B's "request sent" page shows, taken when the server (or a
-  // fixtures build, with no id) accepts the withdrawal.
+  // fixtures build, with no id) accepts the withdrawal. The range is the one the
+  // check sheet quoted when the member confirmed, not a later wallet refetch.
   const recordGuideReceipt = (amount: number, method: PayoutMethod, id: string | null) =>
     setGuideReceipt({
       amount,
@@ -1474,6 +1504,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       id,
       method,
       myCashback: includeMyCashbackNow ? myCashbackIncludedTHB : 0,
+      processingDays: withdrawProcessingDays,
       receive: youWillReceive,
     });
 
@@ -1483,6 +1514,9 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     if (!isMiniPayWithdraw && !selectedMethod) {
       return;
     }
+    // The member just committed real money: the harder knock, on the tap
+    // (haptic language, 2026-10-24). `rewardLanded` follows when it is confirmed.
+    playHaptic("commit");
 
     if (env.accountDataSource === "backend") {
       setWithdrawing(true);
@@ -1538,33 +1572,43 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             });
             withdrawCommandRef.current = command;
 
-            // Stablecoin-only markets use this rail on native Android too, so
-            // it is attested like bank transfer: a fresh challenge per attempt,
+            // #4661: the first attempt, and at most one more after "Confirm
+            // it's you" (sendWithPayoutWalletProof). Stablecoin-only markets
+            // use this rail on native Android too, so each attempt is attested
+            // like bank transfer: its own challenge (a nonce is single use),
             // bound to this command's Idempotency-Key. No headers on web/iOS.
-            integrity = await getPlayIntegrityHeaders({
-              action: "withdraw.manual",
-              idempotencyKey: command.key,
-              post: playIntegrityChallengePost(client, requestIdentity),
-            });
+            // Each attempt re-checks the account first. The proof rides only
+            // on the retry, as `reauth_proof`, and is kept nowhere.
+            const sendManual = async (reauthProof?: string) => {
+              const attestation = await getPlayIntegrityHeaders({
+                action: "withdraw.manual",
+                idempotencyKey: command.key,
+                post: playIntegrityChallengePost(client, requestIdentity),
+              });
+              integrity = attestation;
 
-            const submitScope = resolveWithdrawCommandUserScope(
-              await sessionStore.getSession(),
-            );
-            if (submitScope !== userScope) {
-              throw new Error(
-                "The signed-in account changed before withdrawal submission.",
+              const submitScope = resolveWithdrawCommandUserScope(
+                await sessionStore.getSession(),
               );
-            }
+              if (submitScope !== userScope) {
+                throw new Error(
+                  "The signed-in account changed before withdrawal submission.",
+                );
+              }
 
-            const confirmation = await withdrawApi.requestManual(
-              {
-                address: miniPayAddress,
-                amount: decision.amount,
-                currency: manualCurrency,
-              },
-              command.key,
-              integrity.headers,
-            );
+              return withdrawApi.requestManual(
+                {
+                  address: miniPayAddress,
+                  amount: decision.amount,
+                  currency: manualCurrency,
+                  ...(reauthProof ? { reauthProof } : {}),
+                },
+                command.key,
+                attestation.headers,
+              );
+            };
+            const { proven, result: confirmation } =
+              await sendWithPayoutWalletProof(sendManual, stepUp.requestProof);
             if (
               !mobileSessionMatchesIdentity(
                 await sessionStore.getSession(),
@@ -1586,7 +1630,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               command.key,
             );
             withdrawCommandRef.current = null;
-            haptics.success();
+            playHaptic("rewardLanded");
             setErrors([]);
             await invalidateCustomerWalletQueries(queryClient);
             // No client producer for withdraw_requested / cashback_withdraw_success:
@@ -1594,12 +1638,17 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             // `withdrawal.requested` from createManualWithdrawRequest). Firing them
             // here too would double-count every MiniPay withdrawal. Pinned by
             // analytics-intent-wiring.test.ts.
+            const submittedMessage = tc(
+              "Cashback withdrawal of {amount} {currency} to MiniPay submitted successfully!",
+            )
+              .replace("{amount}", formatWithdrawAmountText(decision.amount))
+              .replace("{currency}", manualCurrency);
+            // #4661: a payout made with a proof goes to another wallet, so it
+            // waits out the server's 72-hour cool-down. The member hears it here.
             setSuccessMsg(
-              tc(
-                "Cashback withdrawal of {amount} {currency} to MiniPay submitted successfully!",
-              )
-                .replace("{amount}", formatWithdrawAmountText(decision.amount))
-                .replace("{currency}", manualCurrency),
+              proven
+                ? `${submittedMessage} ${tc(PAYOUT_WALLET_COPY.PAYOUT_WALLET_COOLDOWN)}`
+                : submittedMessage,
             );
             return;
           }
@@ -1693,7 +1742,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             idempotencyKey,
           );
           withdrawCommandRef.current = null;
-          haptics.success();
+          playHaptic("rewardLanded");
           setErrors([]);
           await invalidateCustomerWalletQueries(queryClient);
           // withdraw_requested + cashback_withdraw_success are server-owned
@@ -1727,7 +1776,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             });
             withdrawCommandRef.current = null;
           }
-          haptics.error();
+          playHaptic("saveFailed");
           if (isPlayIntegrityRefusal(error)) {
             // Let Play offer its fix (update Play services, close a
             // screen-capturing app, …) before the copy below explains it.
@@ -1794,7 +1843,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     // backend-confirmed path above may fire Ads conversion events.
     // Client withdraw_requested is also backend-only (honest request funnel).
     if (isMiniPayWithdraw) {
-      haptics.success();
+      playHaptic("rewardLanded");
       setErrors([]);
       setFixturesWithdrawn((current) => current + decision.amount);
       setSuccessMsg(
@@ -1809,7 +1858,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     if (!selectedMethod) {
       return;
     }
-    haptics.success();
+    playHaptic("rewardLanded");
     setErrors([]);
     setFixturesWithdrawn((current) => current + decision.amount);
     setSuccessMsg(
@@ -1877,6 +1926,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             setSelectedMethodId(methodId);
             clearWithdrawMethodValidation();
           }}
+          paidOnlyFrom={paidOnlyFrom}
+          processingDays={withdrawProcessingDays}
           receipt={guideReceipt}
           receive={youWillReceive}
           selectedMethodId={selectedMethodId}
@@ -1964,6 +2015,11 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               ))}
             </View>
           ) : null}
+
+          <PaidOnlyWithdrawNotice
+            from={paidOnlyFrom}
+            testID="withdraw-paid-only-notice"
+          />
 
           <View style={styles.innerSection}>
             {/* Amount block — big centered input with the brand-green underline */}
@@ -2483,6 +2539,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             missing-order route, but nothing may sit between the amount and its own
             submit button. */}
         <ShortcutCardGroup cards={["missingOrders"]} />
+        {/* #4661: the "Confirm it's you" sheet for a manual payout to another wallet. */}
+        {stepUp.sheet}
       </View>
     );
 

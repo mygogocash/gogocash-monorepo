@@ -81,11 +81,57 @@ describe('UniversalSearchController (#3132)', () => {
     expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
     expect(universalSearch.search).toHaveBeenCalledWith(
       '763322654',
-      { limit: '5' },
+      { limit: '5', includeCompensations: true },
       countryAccess,
     );
     expect(universalSearch.search.mock.calls[0][2]).not.toBe(HQ_ACCESS);
   });
+
+  it.each([
+    'viewer',
+    'support',
+    'approver',
+    'superadmin',
+    'super_admin',
+    'admin',
+    'editor',
+    'accountant',
+  ])(
+    'lets the built-in role %s read compensations, as its Rewards history does',
+    async (role) => {
+      const { controller, universalSearch, req } = setup();
+
+      await controller.search({ q: '763322654' }, {
+        ...req,
+        user: { ...req.user, role },
+      } as never);
+
+      expect(universalSearch.search).toHaveBeenCalledWith(
+        '763322654',
+        expect.objectContaining({ includeCompensations: true }),
+        expect.anything(),
+      );
+    },
+  );
+
+  it.each(['ops_custom', 'custom-role-1'])(
+    'keeps compensations from the custom role %s, which cannot open the Rewards history',
+    async (role) => {
+      const { controller, universalSearch, req } = setup();
+
+      const body = await controller.search({ q: '763322654' }, {
+        ...req,
+        user: { ...req.user, role },
+      } as never);
+
+      expect(universalSearch.search).toHaveBeenCalledWith(
+        '763322654',
+        expect.objectContaining({ includeCompensations: false }),
+        expect.anything(),
+      );
+      expect(body).toEqual(result(true));
+    },
+  );
 
   it('writes every search to the access log with the members it returned', async () => {
     const { controller, activity, req } = setup();

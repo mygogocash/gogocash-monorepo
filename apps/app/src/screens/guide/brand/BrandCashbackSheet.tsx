@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import { resolveListRate } from "@mobile/components/v2/shops/shopListV2Model";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
@@ -75,7 +76,8 @@ export function BrandCashbackSheet({ onClose, shop, visible }: { onClose: () => 
               </View>
             ))}
             {rates.collapsible ? (
-              <Pressable
+              <MotionPressable
+                hoverLift={false}
                 accessibilityRole="button"
                 hitSlop={{ bottom: 12, top: 12 }}
                 onPress={() => setExpanded((open) => !open)}
@@ -85,7 +87,7 @@ export function BrandCashbackSheet({ onClose, shop, visible }: { onClose: () => 
                   {expanded ? tc("View less") : `${tc("View more")} (${rates.hiddenCount})`}
                 </GText>
                 <ChevronRight color={g.greenText} size={16} />
-              </Pressable>
+              </MotionPressable>
             ) : null}
           </View>
         ) : null}

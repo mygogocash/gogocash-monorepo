@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'crypto';
+import { createHash } from 'crypto';
 import { isIP } from 'net';
 
 import {
@@ -10,6 +10,8 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
+import { presentsAdminForwarderSecret } from './admin-forwarder.guard';
+import { resolveClientIp } from './client-ip';
 import {
   isThenable,
   rateLimitStoreFor,
@@ -22,8 +24,9 @@ import {
  * (isolated in tests via the Reflector identity). Production installs
  * MongoRateLimitHitStore (#2068) so API replicas share one budget.
  *
- * Applied via `@RateLimit({ windowMs, max })` on a route; falls back to the
- * defaults below when the decorator is omitted.
+ * Applied via `@RateLimit({ windowMs, max })` on a route or on its controller
+ * class; a handler-level decorator overrides a class-level one. Falls back to
+ * the defaults below when neither is present.
  */
 
 export const RATE_LIMIT_KEY = 'rate-limit:config';
@@ -72,9 +75,7 @@ export interface RateLimitOptions {
 
 const DEFAULTS: RateLimitOptions = { windowMs: 60_000, max: 20 };
 
-/** Proves a request came from our admin server (FE-1). */
-const ADMIN_FORWARDER_HEADER = 'x-admin-forwarder';
-/** Client IP the admin server observed; trusted only with the header above. */
+/** Client IP the admin server observed; trusted only with x-admin-forwarder. */
 const ADMIN_CLIENT_IP_HEADER = 'x-admin-client-ip';
 /** Longest subject value worth hashing; anything longer is not an email. */
 const MAX_SUBJECT_LENGTH = 320;
@@ -114,11 +115,13 @@ export class RateLimitGuard implements CanActivate {
       body?: unknown;
     }>();
 
+    // Handler metadata wins over class metadata. A class-level budget still
+    // buckets per route below (routeKey), unless it sets an explicit `key`.
     const opts =
-      this.reflector.get<RateLimitOptions>(
-        RATE_LIMIT_KEY,
+      this.reflector.getAllAndOverride<RateLimitOptions>(RATE_LIMIT_KEY, [
         context.getHandler(),
-      ) ?? DEFAULTS;
+        context.getClass(),
+      ]) ?? DEFAULTS;
 
     // Two independent dimensions, composed: `opts.key` groups distinct Express
     // routes into one shared budget (see RateLimitOptions.key), while
@@ -342,33 +345,25 @@ export function rateLimitClientKey(
     return (Array.isArray(v) ? v[0] : v)?.toString();
   };
 
-  const forwarderSecret = process.env.ADMIN_FORWARDER_SECRET?.trim();
-  if (forwarderSecret) {
-    const presented = header(ADMIN_FORWARDER_HEADER)?.trim();
-    if (presented && secretsMatch(presented, forwarderSecret)) {
-      const forwardedIp = header(ADMIN_CLIENT_IP_HEADER)?.trim().toLowerCase();
-      return forwardedIp && isIP(forwardedIp)
-        ? `fwd:${groupedClientIp(forwardedIp)}`
-        : 'forwarded-unknown';
-    }
+  if (presentsAdminForwarderSecret(req?.headers)) {
+    const forwardedIp = header(ADMIN_CLIENT_IP_HEADER)?.trim().toLowerCase();
+    return forwardedIp && isIP(forwardedIp)
+      ? `fwd:${groupedClientIp(forwardedIp)}`
+      : 'forwarded-unknown';
   }
 
-  const cfIp = header('cf-connecting-ip')?.trim();
-  const fwd = header('x-forwarded-for')?.split(',')[0]?.trim();
-  const clientIp = cfIp || fwd || req?.ip || req?.socket?.remoteAddress;
-
-  const edgeSecret = process.env.CF_EDGE_SECRET?.trim();
-  if (!edgeSecret) {
+  // #3478: the IP and the edge proof come from resolveClientIp, the one rule
+  // the member sign-in log shares.
+  const client = resolveClientIp(req);
+  if (!client.edgeSecretSet) {
     // Not yet locked to the edge (infra TODO). Preserve prior behavior.
     if (process.env.NODE_ENV === 'production') onSpoofableConfig?.();
-    return clientIp || 'unknown';
+    return client.ip || 'unknown';
   }
 
-  const headerName = process.env.CF_EDGE_HEADER?.trim() || 'x-edge-auth';
-  const presented = header(headerName)?.trim();
-  if (presented && secretsMatch(presented, edgeSecret)) {
+  if (client.trusted) {
     // Proven to have transited our Cloudflare edge: the client IP is trusted.
-    return clientIp || 'unknown';
+    return client.ip || 'unknown';
   }
 
   // Bypassed the edge (or forged headers): cannot trust any client IP. Pin all
@@ -404,13 +399,4 @@ function groupedClientIp(ip: string): string {
     .slice(0, 4)
     .map((hextet) => parseInt(hextet, 16).toString(16));
   return `${prefix.join(':')}::/64`;
-}
-
-function secretsMatch(a: string, b: string): boolean {
-  const bufA = Buffer.from(a);
-  const bufB = Buffer.from(b);
-  if (bufA.length !== bufB.length) {
-    return false;
-  }
-  return timingSafeEqual(bufA, bufB);
 }

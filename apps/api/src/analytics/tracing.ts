@@ -20,11 +20,8 @@ import {
   ATTR_SERVICE_NAME,
   ATTR_SERVICE_VERSION,
 } from '@opentelemetry/semantic-conventions';
-import {
-  resolveTracingConfig,
-  scrubSpanAttributeKey,
-  type TracingConfig,
-} from './tracing.config';
+import { QueryRedactingSpanProcessor } from './tracing-query-redaction';
+import { resolveTracingConfig, type TracingConfig } from './tracing.config';
 
 type StartedTracing = {
   provider: NodeTracerProvider;
@@ -77,7 +74,13 @@ export function startPostHogTracing(
     sampler: new ParentBasedSampler({
       root: new TraceIdRatioBasedSampler(config.sampleRate),
     }),
-    spanProcessors: [buildSpanProcessor(config)],
+    // Redaction first: postback shared secrets and the Messenger verify token
+    // arrive as query parameters, and the exporter sends whatever the span
+    // holds when it ends.
+    spanProcessors: [
+      new QueryRedactingSpanProcessor(),
+      buildSpanProcessor(config),
+    ],
   });
 
   // Register auto-instrumentations through the NodeSDK-less path: the
@@ -115,12 +118,6 @@ export function startPostHogTracing(
       await provider.shutdown();
     },
   };
-
-  // Scrub sensitive attributes on ended spans (defense in depth beyond
-  // headersToSpanAttributes). OpenTelemetry doesn't give a global attribute
-  // filter on NodeTracerProvider; we patch via a simple readable check used
-  // by tests and documented for operators.
-  void scrubSpanAttributeKey;
 
   return true;
 }

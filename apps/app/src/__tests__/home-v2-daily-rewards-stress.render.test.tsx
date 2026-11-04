@@ -73,6 +73,13 @@ vi.mock("@mobile/analytics/bus", async (importOriginal) => {
 vi.mock("@mobile/lib/hapticMoment", () => ({
   playHaptic: (moment: string) => state.haptic(moment),
 }));
+// The boost also waits on the rewarded-ad double's UI flag; these stress cases
+// run with it on (its off state is pinned in home-v2-daily-rewards.render.test).
+vi.mock("@mobile/analytics/uiFlags", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mobile/analytics/uiFlags")>()),
+  useUiFlag: <T,>(key: string, safeDefault: T) =>
+    (key === "rewarded-ad-double-v1" ? true : safeDefault) as T,
+}));
 vi.mock("@mobile/legal/legalAcceptanceRecheck", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@mobile/legal/legalAcceptanceRecheck")>();
   return { ...actual, requestLegalAcceptancePrompt: () => state.prompt() };

@@ -37,9 +37,32 @@ vi.mock("@/lib/api/referralRepairApi", () => ({
   applyAttributionRepair: vi.fn(),
   undoAttributionRepair: vi.fn(),
 }));
+// The repair panel offers apply and undo by role (#2608 D17); this tab's tests
+// sign in as a Super Admin so the panel renders as before.
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({ apiRole: "superadmin" }),
+}));
 vi.mock("react-hot-toast", () => ({
   default: { error: vi.fn(), success: vi.fn() },
 }));
+// #3482: https invite base so the classic tab shows the QR.
+vi.mock("@/lib/appLinks", () => ({
+  APP_BASE_URL: "https://app.gogocash.co",
+  appLinks: {
+    invite: (code: string) =>
+      `https://app.gogocash.co/?ref=${encodeURIComponent(code)}`,
+  },
+}));
+const inviteQr = vi.hoisted(() => ({
+  downloadInviteQrPng: vi.fn().mockResolvedValue(true),
+}));
+vi.mock("@/lib/inviteQr", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/inviteQr")>();
+  return {
+    ...actual,
+    downloadInviteQrPng: inviteQr.downloadInviteQrPng,
+  };
+});
 
 import UserReferralsTab from "./UserReferralsTab";
 
@@ -71,13 +94,14 @@ const NOK = {
   createdAt: "2026-07-01T00:00:00.000Z",
   conversions: 3,
   earned: 96,
+  pending: 0,
 };
 
 function summary(over: Record<string, unknown> = {}) {
   return {
     user: { id: "u-1", username: "Somchai", referralCode: "K7M2QX" },
     invitedBy: { id: "u-9", username: "Dao" },
-    totals: { friends: 4, conversions: 11, earned: 352 },
+    totals: { friends: 4, conversions: 11, earned: 352, pending: 0 },
     data: [NOK],
     page: 1,
     totalPages: 1,
@@ -153,6 +177,32 @@ describe("UserReferralsTab totals", () => {
     expect(within(friends).getByText("4")).toBeInTheDocument();
   });
 
+  /*
+   * #3484 S2b: the bonuses still waiting for the partner are said beside the
+   * earned figure, so the total is never read as the whole of what is owed.
+   */
+  it("given a bonus still waiting for the partner > then the earned tile says how much is pending beside it", async () => {
+    setViewport(1280);
+    api.getUserReferralSummary.mockResolvedValue(
+      summary({
+        totals: { friends: 4, conversions: 11, earned: 352, pending: 64 },
+      }),
+    );
+    renderTab();
+    const earned = await screen.findByRole("group", { name: /earned/i });
+    expect(within(earned).getByText("THB · 64 pending")).toBeInTheDocument();
+  });
+
+  it("given a row waiting for the partner > then its Earn says how much is pending beside it", async () => {
+    setViewport(1280);
+    api.getUserReferralSummary.mockResolvedValue(
+      summary({ data: [{ ...NOK, earned: 96, pending: 25.5 }] }),
+    );
+    renderTab();
+    const row = await screen.findByRole("row", { name: /Nok/ });
+    expect(within(row).getByText("THB · 25.5 pending")).toBeInTheDocument();
+  });
+
   it("given money earned > then the earned tile shows the amount in THB", async () => {
     setViewport(1280);
     renderTab();
@@ -208,10 +258,29 @@ describe("UserReferralsTab header", () => {
 
   it("given the member has a referral code > then their invite link can be copied", async () => {
     renderTab();
-    expect(await screen.findByText(/K7M2QX/)).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /copy invite link/i }),
+      await screen.findByRole("button", { name: /copy invite link/i }),
     ).toBeInTheDocument();
+    expect(screen.getAllByText(/K7M2QX/).length).toBeGreaterThan(0);
+  });
+
+  it("given a referral code > then the code row, QR, and download show (#3482)", async () => {
+    const { encodeInviteQr } = await import("@/lib/inviteQr");
+    const inviteUrl = "https://app.gogocash.co/?ref=K7M2QX";
+    expect((await encodeInviteQr(inviteUrl))?.text).toBe(inviteUrl);
+
+    renderTab();
+    expect(
+      await screen.findByRole("button", { name: /copy invite code/i }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("img", { name: "Invite link QR code" }),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /download qr/i }));
+    expect(inviteQr.downloadInviteQrPng).toHaveBeenCalledWith(
+      inviteUrl,
+      "K7M2QX",
+    );
   });
 
   /*
@@ -227,6 +296,15 @@ describe("UserReferralsTab header", () => {
     await screen.findByText("Nok");
     expect(
       screen.queryByRole("button", { name: /copy invite link/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /copy invite code/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("img", { name: "Invite link QR code" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /download qr/i }),
     ).not.toBeInTheDocument();
   });
 });

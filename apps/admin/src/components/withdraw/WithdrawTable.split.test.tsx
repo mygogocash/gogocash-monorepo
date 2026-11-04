@@ -164,6 +164,26 @@ describe("withdraw screen > the two tables", () => {
     ).toBeGreaterThan(0);
   });
 
+  it("shows an ended request as Expired in the handled table, and other rejections as rejected", async () => {
+    serve(
+      [],
+      [
+        { ...row("w_e", "rejected"), rejection_code: "payout_details_expired" },
+        row("w_r", "rejected"),
+      ],
+    );
+    render(<WithdrawTable />);
+
+    await waitFor(() =>
+      expect(
+        within(handledTable()).getAllByText("Expired").length,
+      ).toBeGreaterThan(0),
+    );
+    expect(
+      within(handledTable()).getAllByText("rejected").length,
+    ).toBeGreaterThan(0);
+  });
+
   it("says so when the queue is longer than one page, instead of stopping short in silence", async () => {
     // 100 rows returned, 139 actually waiting — exactly what the API's clamped
     // `limit` produces. Derived from the response, never from a local constant.
@@ -243,6 +263,39 @@ describe("withdraw screen > the two tables", () => {
     expect(handled.getByText(/^ORDER:/)).toBeInTheDocument();
     expect(
       handled.getByText(/Conversion IDs:|No Conversion IDs/),
+    ).toBeInTheDocument();
+  });
+
+  // #3106 owner call 3: a queue of USDC is totalled at six decimals, not 2.
+  it("totals a pending USDC queue at six decimals in the To transfer line", async () => {
+    serve(
+      [
+        {
+          ...row("w_u", "pending"),
+          method: "crypto",
+          currency: "USDC",
+          amount_total: 10.5555,
+          withdraw_fee_final: 0.335,
+        },
+      ],
+      [row("w_a", "approved")],
+    );
+    render(<WithdrawTable />);
+
+    await waitFor(() =>
+      expect(
+        within(handledTable()).queryAllByRole("row").length,
+      ).toBeGreaterThan(1),
+    );
+
+    expect(
+      within(pendingTable()).getByText((_, el) =>
+        Boolean(
+          el?.tagName === "P" &&
+          /To transfer:/.test(el.textContent ?? "") &&
+          /10\.2205 USDC/.test(el.textContent ?? ""),
+        ),
+      ),
     ).toBeInTheDocument();
   });
 

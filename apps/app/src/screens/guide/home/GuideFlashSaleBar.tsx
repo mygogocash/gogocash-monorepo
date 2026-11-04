@@ -1,5 +1,6 @@
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import { isFlashSaleEnabled } from "@mobile/config/featureFlags";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
@@ -56,20 +57,20 @@ function FlashBody({
       ? formatFlashSaleStart(view.startsAtMs, serverNowMs, locale, undefined, tc, "short")
       : flashSalePromise(view.campaign, serverNowMs, undefined, tc);
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
       accessibilityLabel={live ? flashSaleBarAccessibilityLabel(remainingMs, tc) : tc(FLASH_SALE_COPY.barTitle)}
       accessibilityRole="link"
       onPress={() => openLink(FLASH_SALE_PAGE_HREF)}
-      style={({ pressed }) => ({
+      style={{
         alignItems: "center",
         backgroundColor: dark ? FLASH_BG_DARK : FLASH_BG,
         borderRadius: 16,
         flexDirection: "row",
         gap: 12,
-        opacity: pressed ? 0.9 : 1,
         paddingHorizontal: 16,
         paddingVertical: 12,
-      })}
+      }}
       testID="guide-home-flash-sale"
     >
       <View style={{ alignItems: "center", backgroundColor: g.card, borderRadius: GUIDE_ROUND, height: 36, justifyContent: "center", width: 36 }}>
@@ -91,6 +92,6 @@ function FlashBody({
         </View>
       ) : null}
       <ChevronRight color={g.ink3} size={16} />
-    </Pressable>
+    </MotionPressable>
   );
 }

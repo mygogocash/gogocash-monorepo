@@ -1,0 +1,452 @@
+import { Types } from 'mongoose';
+
+import { assertSamePointLedgerEffect } from 'src/point/point-ledger-idempotency';
+
+/**
+ * In-memory stand-ins for the two collections the rewarded-ad double touches
+ * (`rewarded_ad_permits` and `points`), for specs only.
+ *
+ * The double's safety properties live in unique indexes: one issued permit per
+ * member, one SSV transaction per permit, one consumed permit per doubled
+ * grant, one ledger row per idempotency key. A per-call `mockResolvedValue`
+ * cannot prove any of them, and this repo has no mongodb-memory-server, so the
+ * fake enforces the same unique (partial) indexes the schemas declare and
+ * makes every operation yield to the event loop first, so two flows started
+ * with `Promise.all` really interleave. `findOneAndUpdate` is atomic per
+ * document, as in Mongo.
+ *
+ * Only the query operators the production code sends are supported; anything
+ * else throws, so a changed query fails loudly instead of matching by chance.
+ */
+
+type Doc = Record<string, unknown>;
+
+type UniqueIndex = {
+  readonly name: string;
+  readonly fields: readonly string[];
+  readonly partial?: (doc: Doc) => boolean;
+};
+
+const SUPPORTED_OPERATORS = new Set([
+  '$eq',
+  '$ne',
+  '$gt',
+  '$gte',
+  '$lt',
+  '$lte',
+  '$in',
+  '$type',
+  '$exists',
+]);
+
+function yieldTurn(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+function duplicateKey(collection: string, index: string): Error {
+  return Object.assign(
+    new Error(
+      `E11000 duplicate key error collection: ${collection} index: ${index}`,
+    ),
+    { code: 11000 },
+  );
+}
+
+function isObjectIdLike(value: unknown): boolean {
+  return value instanceof Types.ObjectId;
+}
+
+function comparable(value: unknown): unknown {
+  if (isObjectIdLike(value)) return String(value);
+  if (value instanceof Date) return value.getTime();
+  return value;
+}
+
+function valuesEqual(a: unknown, b: unknown): boolean {
+  if (b === null) return a === null || a === undefined;
+  return comparable(a) === comparable(b);
+}
+
+function isOperatorObject(value: unknown): value is Record<string, unknown> {
+  if (
+    value === null ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    isObjectIdLike(value) ||
+    value instanceof Date
+  ) {
+    return false;
+  }
+  const keys = Object.keys(value);
+  return keys.length > 0 && keys.every((key) => key.startsWith('$'));
+}
+
+function compare(a: unknown, b: unknown): number | null {
+  const left = comparable(a);
+  const right = comparable(b);
+  if (typeof left === 'string' && typeof right === 'string') {
+    return left < right ? -1 : left > right ? 1 : 0;
+  }
+  if (typeof left === 'number' && typeof right === 'number') {
+    return left - right;
+  }
+  return null;
+}
+
+function matchesCondition(value: unknown, condition: unknown): boolean {
+  if (!isOperatorObject(condition)) return valuesEqual(value, condition);
+  for (const [operator, operand] of Object.entries(condition)) {
+    if (!SUPPORTED_OPERATORS.has(operator)) {
+      throw new Error(`fake-ads-store: unsupported operator ${operator}`);
+    }
+    switch (operator) {
+      case '$eq':
+        if (!valuesEqual(value, operand)) return false;
+        break;
+      case '$ne':
+        if (valuesEqual(value, operand)) return false;
+        break;
+      case '$in':
+        if (!(operand as unknown[]).some((item) => valuesEqual(value, item))) {
+          return false;
+        }
+        break;
+      case '$type':
+        if (operand !== 'string') {
+          throw new Error(
+            `fake-ads-store: unsupported $type ${String(operand)}`,
+          );
+        }
+        if (typeof value !== 'string') return false;
+        break;
+      case '$exists':
+        if ((value !== undefined) !== Boolean(operand)) return false;
+        break;
+      default: {
+        const order = compare(value, operand);
+        if (order === null) return false;
+        if (operator === '$gt' && !(order > 0)) return false;
+        if (operator === '$gte' && !(order >= 0)) return false;
+        if (operator === '$lt' && !(order < 0)) return false;
+        if (operator === '$lte' && !(order <= 0)) return false;
+      }
+    }
+  }
+  return true;
+}
+
+function matches(doc: Doc, filter: Record<string, unknown>): boolean {
+  return Object.entries(filter).every(([field, condition]) => {
+    if (field.startsWith('$')) {
+      throw new Error(`fake-ads-store: unsupported top-level ${field}`);
+    }
+    return matchesCondition(doc[field], condition);
+  });
+}
+
+function sortDocs(docs: Doc[], spec?: Record<string, 1 | -1>): Doc[] {
+  if (!spec) return docs;
+  const entries = Object.entries(spec);
+  return [...docs].sort((a, b) => {
+    for (const [field, direction] of entries) {
+      const order = compare(a[field], b[field]) ?? 0;
+      if (order !== 0) return order * direction;
+    }
+    return 0;
+  });
+}
+
+class FakeQuery<T> implements PromiseLike<T> {
+  private sortSpec?: Record<string, 1 | -1>;
+  private limitCount?: number;
+
+  constructor(
+    private readonly run: (options: {
+      sort?: Record<string, 1 | -1>;
+      limit?: number;
+    }) => T,
+  ) {}
+
+  sort(spec: Record<string, 1 | -1>): this {
+    this.sortSpec = spec;
+    return this;
+  }
+
+  limit(count: number): this {
+    this.limitCount = count;
+    return this;
+  }
+
+  lean(): this {
+    return this;
+  }
+
+  select(): this {
+    return this;
+  }
+
+  session(): this {
+    return this;
+  }
+
+  async exec(): Promise<T> {
+    await yieldTurn();
+    return this.run({ sort: this.sortSpec, limit: this.limitCount });
+  }
+
+  then<R1 = T, R2 = never>(
+    onFulfilled?: ((value: T) => R1 | PromiseLike<R1>) | null,
+    onRejected?: ((reason: unknown) => R2 | PromiseLike<R2>) | null,
+  ): PromiseLike<R1 | R2> {
+    return this.exec().then(onFulfilled, onRejected);
+  }
+}
+
+export class FakeCollection {
+  readonly docs: Doc[] = [];
+
+  constructor(
+    readonly name: string,
+    private readonly uniques: readonly UniqueIndex[],
+    private readonly clock: () => Date,
+  ) {}
+
+  private assertUnique(candidate: Doc, self?: Doc): void {
+    for (const index of this.uniques) {
+      if (index.partial && !index.partial(candidate)) continue;
+      const clash = this.docs.find(
+        (doc) =>
+          doc !== self &&
+          (!index.partial || index.partial(doc)) &&
+          index.fields.every((field) =>
+            valuesEqual(doc[field], candidate[field]),
+          ),
+      );
+      if (clash) throw duplicateKey(this.name, index.name);
+    }
+  }
+
+  insert(input: Doc): Doc {
+    const now = this.clock();
+    const doc: Doc = {
+      _id: new Types.ObjectId(),
+      createdAt: now,
+      updatedAt: now,
+      ...input,
+    };
+    this.assertUnique(doc);
+    this.docs.push(doc);
+    return { ...doc };
+  }
+
+  find(filter: Record<string, unknown>): Doc[] {
+    return this.docs.filter((doc) => matches(doc, filter));
+  }
+
+  /** Atomic per document, like Mongo: match, check indexes, then replace. */
+  setOne(
+    filter: Record<string, unknown>,
+    set: Doc,
+    sort?: Record<string, 1 | -1>,
+  ): { before: Doc; after: Doc } | null {
+    const [doc] = sortDocs(this.find(filter), sort);
+    if (!doc) return null;
+    const before = { ...doc };
+    const next = { ...doc, ...set, updatedAt: this.clock() };
+    this.assertUnique(next, doc);
+    Object.assign(doc, next);
+    return { before, after: { ...doc } };
+  }
+}
+
+function setOf(update: unknown): Doc {
+  const keys = Object.keys((update ?? {}) as Doc);
+  if (keys.length !== 1 || keys[0] !== '$set') {
+    throw new Error(`fake-ads-store: only $set updates are supported`);
+  }
+  return (update as { $set: Doc }).$set;
+}
+
+function setOnInsertOf(update: unknown): Doc {
+  const keys = Object.keys((update ?? {}) as Doc);
+  if (keys.length !== 1 || keys[0] !== '$setOnInsert') {
+    throw new Error(`fake-ads-store: only $setOnInsert upserts are supported`);
+  }
+  return (update as { $setOnInsert: Doc }).$setOnInsert;
+}
+
+function permitModel(collection: FakeCollection) {
+  return {
+    findOne(filter: Record<string, unknown>) {
+      return new FakeQuery(({ sort }) => {
+        const [first] = sortDocs(collection.find(filter), sort);
+        return first ? { ...first } : null;
+      });
+    },
+    find(filter: Record<string, unknown>) {
+      return new FakeQuery(({ sort, limit }) => {
+        const rows = sortDocs(collection.find(filter), sort);
+        return (limit === undefined ? rows : rows.slice(0, limit)).map(
+          (row) => ({ ...row }),
+        );
+      });
+    },
+    findOneAndUpdate(
+      filter: Record<string, unknown>,
+      update: unknown,
+      options?: { returnDocument?: 'before' | 'after' },
+    ) {
+      return new FakeQuery(() => {
+        const result = collection.setOne(filter, setOf(update));
+        if (!result) return null;
+        return options?.returnDocument === 'after'
+          ? result.after
+          : result.before;
+      });
+    },
+    async create(docs: Doc[]) {
+      await yieldTurn();
+      return docs.map((doc) => collection.insert(doc));
+    },
+    countDocuments(filter: Record<string, unknown>) {
+      return new FakeQuery(() => collection.find(filter).length);
+    },
+    updateMany(filter: Record<string, unknown>, update: unknown) {
+      return new FakeQuery(() => {
+        const set = setOf(update);
+        let modifiedCount = 0;
+        for (const doc of collection.find(filter)) {
+          if (collection.setOne({ _id: doc._id }, set)) modifiedCount += 1;
+        }
+        return { modifiedCount };
+      });
+    },
+  };
+}
+
+function pointModel(collection: FakeCollection) {
+  return {
+    findOne(filter: Record<string, unknown>) {
+      return new FakeQuery(({ sort }) => {
+        const [first] = sortDocs(collection.find(filter), sort);
+        return first ? { ...first } : null;
+      });
+    },
+    find(filter: Record<string, unknown>) {
+      return new FakeQuery(({ sort, limit }) => {
+        const rows = sortDocs(collection.find(filter), sort);
+        return (limit === undefined ? rows : rows.slice(0, limit)).map(
+          (row) => ({ ...row }),
+        );
+      });
+    },
+    /**
+     * The upsert the double reversal makes. `$setOnInsert` is inserted only when
+     * no row carries the key, through the collection's insert so the unique
+     * index still applies. An existing row is left as it is.
+     */
+    updateOne(
+      filter: Record<string, unknown>,
+      update: unknown,
+      options?: { upsert?: boolean },
+    ) {
+      return new FakeQuery(() => {
+        if (collection.find(filter).length > 0) {
+          return { matchedCount: 1, modifiedCount: 0, upsertedCount: 0 };
+        }
+        if (!options?.upsert) {
+          return { matchedCount: 0, modifiedCount: 0, upsertedCount: 0 };
+        }
+        collection.insert(setOnInsertOf(update));
+        return { matchedCount: 0, modifiedCount: 0, upsertedCount: 1 };
+      });
+    },
+  };
+}
+
+/** The idempotent branch of `PointService.addPointsToUser`, over the fake ledger. */
+function pointService(collection: FakeCollection) {
+  return {
+    addPointsToUser: jest.fn(
+      async (
+        userId: string,
+        points: number,
+        conversionId: number,
+        action?: string,
+        idempotencyKey?: string,
+      ) => {
+        await yieldTurn();
+        if (!idempotencyKey) {
+          throw new Error('fake-ads-store: the double always sends a key');
+        }
+        const effect = {
+          user_id: new Types.ObjectId(userId),
+          point: points,
+          conversion_id: conversionId,
+          type: 'add',
+          action: action ?? 'purchase',
+          idempotency_key: idempotencyKey,
+        };
+        const [existing] = collection.find({ idempotency_key: idempotencyKey });
+        if (existing) return assertSamePointLedgerEffect(existing, effect);
+        try {
+          return collection.insert(effect);
+        } catch (error) {
+          if ((error as { code?: number }).code !== 11000) throw error;
+          const [winner] = collection.find({ idempotency_key: idempotencyKey });
+          return assertSamePointLedgerEffect(winner, effect);
+        }
+      },
+    ),
+  };
+}
+
+const nonEmptyString = (value: unknown) =>
+  typeof value === 'string' && value > '';
+
+/** One store per test: the permit and point collections plus their models. */
+export function createFakeAdsStore(clock: () => Date) {
+  const permits = new FakeCollection(
+    'rewarded_ad_permits',
+    [
+      { name: 'uniq_rewarded_ad_permit_id', fields: ['permit_id'] },
+      {
+        name: 'uniq_rewarded_ad_issued_permit_per_user',
+        fields: ['user_id'],
+        partial: (doc) => doc.status === 'issued',
+      },
+      {
+        name: 'uniq_rewarded_ad_ssv_transaction_id',
+        fields: ['ssv_transaction_id'],
+        partial: (doc) => nonEmptyString(doc.ssv_transaction_id),
+      },
+      {
+        name: 'uniq_rewarded_ad_consumed_grant',
+        fields: ['grant_key'],
+        partial: (doc) =>
+          doc.status === 'consumed' && nonEmptyString(doc.grant_key),
+      },
+    ],
+    clock,
+  );
+  const points = new FakeCollection(
+    'points',
+    [
+      {
+        name: 'uniq_point_idempotency_key',
+        fields: ['idempotency_key'],
+        partial: (doc) => nonEmptyString(doc.idempotency_key),
+      },
+    ],
+    clock,
+  );
+  return {
+    permits,
+    points,
+    permitModel: permitModel(permits),
+    pointModel: pointModel(points),
+    pointService: pointService(points),
+  };
+}
+
+export type FakeAdsStore = ReturnType<typeof createFakeAdsStore>;

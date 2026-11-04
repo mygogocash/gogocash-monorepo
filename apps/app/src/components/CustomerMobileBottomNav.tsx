@@ -34,7 +34,6 @@ import {
 import { Text } from "@mobile/theme/AppText";
 
 import { ProfileAvatarImage } from "@mobile/components/ProfileAvatarImage";
-import * as Haptics from "expo-haptics";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import {
@@ -59,7 +58,6 @@ import {
   GoLinkSoonBadge,
 } from "@mobile/components/goLinkNavTab";
 import { useWalletReveal } from "@mobile/hooks/useWalletReveal";
-import { haptics } from "@mobile/lib/haptics";
 import { measureWalletFabOrigin } from "@mobile/lib/measureWalletFabOrigin";
 import { normalizePathname } from "@mobile/auth/routeGuard";
 import { resolveProfileInitials } from "@mobile/account/profileIdentity";
@@ -342,12 +340,9 @@ export function CustomerMobileBottomNav({
   });
 
   function handleBottomNavPress(href: string) {
-    // checklist.design mobile tab bar: a selection haptic on every tab press.
-    // Fire-and-forget — navigation must never wait on the haptics engine —
-    // and native-only, since expo-haptics has no web implementation.
-    if (Platform.OS !== "web") {
-      void Haptics.selectionAsync();
-    }
+    // No haptic on any tab press: navigation is silent in the haptic language
+    // (owner, 2026-10-22; `motion.haptic.navigate` is "none"). The tab bar used
+    // to buzz twice per change: a raw native call plus the wrapper's.
     const protectedTarget = queueProtectedBottomNavWhileSessionHydrates(href, {
       isAuthed,
       ready,
@@ -381,16 +376,12 @@ export function CustomerMobileBottomNav({
       // land wherever the guard actually sends it (login), not on a wallet
       // reveal it's about to be redirected away from. A not-ready (hydrating)
       // session resolves to "/wallet" here too (queued), so it falls through
-      // to the reveal below exactly like the authed case.
+      // to the reveal below exactly like the authed case — and so does a
+      // signed-out tap under the new sign-in design, where the Wallet tab
+      // signs in in place and nothing redirects away from the reveal.
       if (protectedTarget && protectedTarget !== "/wallet") {
         router.push(protectedTarget as never);
         return;
-      }
-
-      // Fire-and-forget: selection feedback confirms the destination change and
-      // never delays the reveal or navigation.
-      if (ready && isAuthed && activeRouteId !== "wallet") {
-        void haptics.selection();
       }
 
       // Cancel any measurement still in flight from a previous tap before
@@ -408,11 +399,7 @@ export function CustomerMobileBottomNav({
       return;
     }
 
-    const routeChanged = bottomNavRouteIdFromHref(href) !== activeRouteId;
     if (protectedTarget) {
-      if (ready && isAuthed && protectedTarget === href && routeChanged) {
-        void haptics.selection();
-      }
       /*
        * `protectedTarget === href` is the tab the user asked for, so it dedupes
        * like any other tab. Anything else is the resolved /login redirect — a
@@ -426,9 +413,6 @@ export function CustomerMobileBottomNav({
       return;
     }
 
-    if (routeChanged) {
-      void haptics.selection();
-    }
     /*
      * navigate(), not push(): a dock tab is a destination you return to, not a
      * step forward. push() never dedupes, so Home -> Wallet -> Home used to

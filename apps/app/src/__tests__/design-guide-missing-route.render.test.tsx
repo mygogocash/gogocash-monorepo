@@ -127,7 +127,7 @@ describe("Missing orders · the picked page on the real screen", () => {
 
   it("page > given the mix off > keeps today's page", () => {
     backendClient();
-    vi.stubEnv("EXPO_PUBLIC_DESIGN_MIX", "");
+    vi.stubEnv("EXPO_PUBLIC_DESIGN_MIX", "none");
     renderScreen();
     expect(screen.queryByTestId("missing-guide-fill")).toBeNull();
     expect(screen.getByText("Clear Data")).toBeTruthy();

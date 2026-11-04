@@ -7,16 +7,45 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import {
+  ADMIN_V2_BRAND_LIST_WORLDWIDE,
+  ADMIN_V2_PROGRAM_STATES,
+  type AdminV2BrandListCounts,
+  type AdminV2BrandListSort,
+  type AdminV2BrandPartner,
+  type AdminV2BrandListSummary,
+  type AdminV2ProgramState,
+  type AdminV2SummaryResponse,
+} from '@gogocash/contracts';
 
-import { Brand, type BrandMainLink } from 'src/brand/schemas/brand.schema';
+import {
+  brandSlugConflictMessage,
+  brandSlugTakenFilter,
+  normalizeBrandSlugInput,
+} from 'src/brand/brand-slug';
+import {
+  Brand,
+  type BrandMainLink,
+  type BrandProgramOrder,
+} from 'src/brand/schemas/brand.schema';
 import { mongoSetUpdate } from 'src/common/mongo-query';
+import {
+  CASHBACK_ALLOWED_UNANSWERED,
+  isCashbackAllowedAnswered,
+} from 'src/offer/cashback-allowed';
+import {
+  rollupBrandCoupons,
+  rollupBrandUpsize,
+} from 'src/offer/auto-brand-card-tags';
 import {
   normalizeOfferDisplayTags,
   parseOfferDisplayTagsField,
 } from 'src/offer/offer-display-tags.util';
+import { Coupon } from 'src/offer/schemas/coupon.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import { toIso2Server } from 'src/utils/country';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
 import { AdminService } from '../admin.service';
 import { AdminActivityService } from '../activity/admin-activity.service';
@@ -26,9 +55,14 @@ import {
   assertInScope,
   assertOfferWritable,
   brandMediaEditRights,
+  isHqCountrySet,
   tokensFromOffer,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
+import {
+  adminV2SummaryBlock,
+  noSummaryPart,
+} from '../summary/admin-v2-summary';
 import {
   BRAND_PAGE_BRAND_FIELDS,
   BRAND_PAGE_OFFER_FIELDS as OFFER_FIELDS,
@@ -38,7 +72,9 @@ import {
   isWorldwideLink,
   linkCountries,
   orderProgrammes,
+  partnerRateFromMember,
   programmeView,
+  resolveBrandPageFeePercent,
   serving,
   type BrandPageMedia,
   type OfferMediaFields,
@@ -52,11 +88,36 @@ import {
   type LinkHealth,
   type LinkSuggestion,
 } from './link-suggestion.util';
+import {
+  countryName,
+  countryOrder,
+  defaultOrder,
+  joinNames,
+  moveInOrder,
+  orderChangeSummary,
+  orderSavedSummary,
+  placeWord,
+  programInUse,
+  savedOrderFor,
+} from './program-order.util';
 
 const BRAND_FIELDS = BRAND_PAGE_BRAND_FIELDS;
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
+
+/** Where the summary counts each programme state (#3971). */
+const PROGRAM_COUNT_KEY: Record<
+  AdminV2ProgramState,
+  keyof AdminV2BrandListCounts
+> = {
+  live: 'programs_live',
+  inactive: 'programs_inactive',
+  hidden_by_partner: 'programs_hidden_by_partner',
+  pending_review: 'programs_pending_review',
+  rejected: 'programs_rejected',
+  cashback_not_allowed: 'programs_cashback_not_allowed',
+};
 
 export type PageOffer = ProgrammeOffer & {
   _id: Types.ObjectId;
@@ -74,9 +135,13 @@ export type PageOffer = ProgrammeOffer & {
 export type PageBrand = BrandPageMedia & {
   _id: Types.ObjectId;
   brand_name?: string;
+  brand_slug?: string;
+  former_slugs?: string[];
   is_global?: boolean;
   default_country?: string;
   main_links?: BrandMainLink[];
+  /** #4537 */
+  program_orders?: BrandProgramOrder[];
 };
 
 export type BrandListQuery = {
@@ -86,6 +151,14 @@ export type BrandListQuery = {
   status?: string;
   page?: number | string;
   limit?: number | string;
+  /** #3971 */
+  state?: AdminV2ProgramState | string;
+  partner?: AdminV2BrandPartner | string;
+  sort?: AdminV2BrandListSort | string;
+};
+
+export type BrandListSummaryQuery = {
+  country: string;
 };
 
 export type BrandListRow = {
@@ -106,13 +179,44 @@ export type BrandListRow = {
   status: 'live' | 'inactive';
   /** Every link in the row is used worldwide. */
   worldwide: boolean;
+  /**
+   * #3971: one of the brand's programmes (any country) is its Top Brands
+   * link (`extra_store`), or this loose link is.
+   */
+  top_brand: boolean;
+};
+
+/** Internal list row plus partner sources for the partner filter (#3971). */
+type BuiltListRow = {
+  row: BrandListRow;
+  sources: string[];
 };
 
 export type BrandInfoUpdate = {
   name?: string;
+  /** #3980 — brand URL slug (lowercase letters, numbers, hyphens). */
+  slug?: string;
   top_brands?: boolean;
   platform?: boolean;
   offer_display_tags?: unknown;
+};
+
+/** A program on a country tab, with its place in the order (#4537). */
+type PlacedProgramme = ProgrammeView & {
+  /** 0 = Primary, 1 = 2nd …; null on the All tab (an order is per country). */
+  place: number | null;
+};
+
+/** One country's program order as the page and the customer list use it. */
+type CountryProgramOrder = {
+  /** Program ids, the Primary first. */
+  order: string[];
+  /** The admin's saved order; null until one is saved for the country. */
+  saved: BrandProgramOrder | null;
+  /** The program at place 0 once chosen; null while the country waits. */
+  primaryId: string | null;
+  /** The program customers get. */
+  inUseId: string | null;
 };
 
 type PageContext = {
@@ -127,9 +231,11 @@ type PageContext = {
   /** Countries the brand's links work in, in tab order. */
   countries: string[];
   mainByCountry: Map<string, string | null>;
-  /** Links shown on this tab, main link first. */
-  programmes: ProgrammeView[];
+  /** Links shown on this tab: in the order on a country tab (#4537). */
+  programmes: PlacedProgramme[];
   mainId: string | null;
+  /** This country tab's order; null on the All tab. */
+  order: CountryProgramOrder | null;
   isHq: boolean;
   /** Countries this admin may see (the whole list for HQ). */
   visible: string[];
@@ -194,7 +300,43 @@ function storedMain(brand: PageBrand, country: string): BrandMainLink | null {
   return entries.reduce((a, b) => (savedAt(b) >= savedAt(a) ? b : a));
 }
 
-/** The main link of every country the brand works in. */
+/**
+ * #4537: one country's order. A country with a saved order follows it: the
+ * Primary first, and when it cannot serve, the next live program in the order
+ * that can. Without one it keeps today's rule (`effectiveMainLinkId`), so a
+ * country with two live links and no choice still waits for an admin (#3883),
+ * and its first order is today's list order, the main link first.
+ * `programmes` are the links that work in the country.
+ */
+function programOrderIn(
+  brand: PageBrand,
+  programmes: readonly ProgrammeView[],
+  country: string,
+): CountryProgramOrder {
+  const saved =
+    country === ALL_VIEW || country === GLOBAL_TAB
+      ? null
+      : savedOrderFor(brand.program_orders, country);
+  if (!saved) {
+    const main = effectiveMainLinkId(programmes, ...pickedIds(brand, country));
+    return {
+      order: defaultOrder(programmes, main),
+      saved: null,
+      primaryId: main,
+      inUseId: main,
+    };
+  }
+  const order = countryOrder(programmes, saved.offer_ids ?? [], null);
+  const byId = new Map(programmes.map((p) => [p.offer_id, p]));
+  return {
+    order,
+    saved,
+    primaryId: order[0] ?? null,
+    inUseId: programInUse(order, byId),
+  };
+}
+
+/** The main link (the program customers get) of every country the brand works in. */
 export function mainsByCountry(
   brand: PageBrand,
   views: readonly ProgrammeView[],
@@ -203,9 +345,33 @@ export function mainsByCountry(
   return new Map(
     countries.map((c) => [
       c,
-      effectiveMainLinkId(serving(views, c), ...pickedIds(brand, c)),
+      programOrderIn(brand, serving(views, c), c).inUseId,
     ]),
   );
+}
+
+/**
+ * A pipeline `$set` value that drops a field's entries for `countries` and
+ * adds `entries`, in one write. Entries for other countries are kept as
+ * stored, not as read, so a colleague's save for another country survives.
+ */
+function replaceCountryEntries(
+  field: 'main_links' | 'program_orders',
+  countries: readonly string[],
+  entries: readonly unknown[],
+) {
+  return {
+    $concatArrays: [
+      {
+        $filter: {
+          input: { $ifNull: [`$${field}`, []] },
+          cond: { $not: [{ $in: ['$$this.country', countries] }] },
+        },
+      },
+      // $literal: stored exactly as given, never read as a path.
+      { $literal: entries },
+    ],
+  };
 }
 
 /** Links that are the main link in at least one country of the brand. */
@@ -237,11 +403,85 @@ function positiveInt(value: unknown, fallback: number, max: number): number {
   return Number.isFinite(n) && n >= 1 ? Math.min(n, max) : fallback;
 }
 
+function emptyBrandListCounts(): AdminV2BrandListCounts {
+  return {
+    brands_live: 0,
+    brands_inactive: 0,
+    programs_live: 0,
+    programs_inactive: 0,
+    programs_hidden_by_partner: 0,
+    programs_pending_review: 0,
+    programs_rejected: 0,
+    programs_cashback_not_allowed: 0,
+  };
+}
+
+function byListRowName(a: BuiltListRow, b: BuiltListRow): number {
+  return a.row.name.localeCompare(b.row.name);
+}
+
+/** #3971 `sort=live_rate`: live first, then higher rate (none last), then A–Z. */
+function byLiveThenRate(a: BuiltListRow, b: BuiltListRow): number {
+  const live =
+    (a.row.status === 'live' ? 0 : 1) - (b.row.status === 'live' ? 0 : 1);
+  const rate = (b.row.customer_rate ?? -1) - (a.row.customer_rate ?? -1);
+  return live || rate || byListRowName(a, b);
+}
+
+/** ISO-2 codes named by programmes, plus GLOBAL when a worldwide one exists. */
+function countryCodesFromOffers(offers: readonly PageOffer[]): string[] {
+  const codes = new Set<string>();
+  let worldwide = false;
+  for (const offer of offers) {
+    if (isWorldwideLink(offer)) {
+      worldwide = true;
+      continue;
+    }
+    for (const code of linkCountries(offer)) codes.add(code);
+  }
+  if (worldwide) codes.add(ADMIN_V2_BRAND_LIST_WORLDWIDE);
+  return [...codes].sort();
+}
+
+/**
+ * The checks a program passes before it is the main link, or the Primary of
+ * an order (#4537): live, the partner allows cashback, and "Partner allows
+ * cashback" answered (#3127 rule A2, #2879 S1; a row from before the question
+ * counts as unanswered). Picks already stored are not touched. `prefix` names
+ * the program when it is not the one being moved.
+ */
+function assertCanBePrimary(
+  offer: PageOffer,
+  view: ProgrammeView,
+  role: 'the main link' | 'the Primary',
+  prefix = '',
+): void {
+  if (view.state === 'cashback_not_allowed') {
+    throw new ConflictException(
+      `${prefix}The partner does not allow cashback on this programme, so it cannot be ${role}.`,
+    );
+  }
+  if (view.state !== 'live') {
+    throw new ConflictException(
+      `${prefix}Only a live programme can be ${role}. Switch it on first.`,
+    );
+  }
+  if (!isCashbackAllowedAnswered(offer.cashback_allowed)) {
+    throw new ConflictException({
+      statusCode: 409,
+      code: CASHBACK_ALLOWED_UNANSWERED,
+      message: `${prefix}Answer "Partner allows cashback" (Yes or No) on this programme before it can be ${role}.`,
+    });
+  }
+}
+
 @Injectable()
 export class BrandPagesService {
   constructor(
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
     @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
+    @InjectModel(Coupon.name) private readonly couponModel: Model<Coupon>,
+    @InjectModel(FeeRate.name) private readonly feeRateModel: Model<FeeRate>,
     private readonly adminService: AdminService,
     private readonly activity: AdminActivityService,
     private readonly categoryIntegrity: CategoryIntegrityService,
@@ -255,12 +495,62 @@ export class BrandPagesService {
     const everyOffer = (await this.offerModel
       .find({}, OFFER_FIELDS)
       .lean()) as unknown as PageOffer[];
+    const built = await this.buildListRows(everyOffer, country);
+    const filtered = this.filterAndSortListRows(built, query);
+
+    const limit = positiveInt(query.limit, DEFAULT_LIMIT, MAX_LIMIT);
+    const page = positiveInt(query.page, 1, Number.MAX_SAFE_INTEGER);
+    return {
+      data: filtered.slice((page - 1) * limit, page * limit).map((b) => b.row),
+      page,
+      limit,
+      total: filtered.length,
+      totalPages: Math.ceil(filtered.length / limit),
+    };
+  }
+
+  /**
+   * #3971: one country's count frames (every row, no list filters) plus a
+   * brand count per country tab for the admin's markets.
+   */
+  async summary(
+    query: BrandListSummaryQuery,
+    access: AdminGeoAccess,
+    asOf: Date = new Date(),
+  ): Promise<AdminV2SummaryResponse<AdminV2BrandListSummary>> {
+    const country = normalizeCountry(query.country);
+    assertInScope([country], access.countrySet);
+
+    const everyOffer = (await this.offerModel
+      .find({}, OFFER_FIELDS)
+      .lean()) as unknown as PageOffer[];
+    const rows = (await this.buildListRows(everyOffer, country)).map(
+      (b) => b.row,
+    );
+
+    return adminV2SummaryBlock(
+      {
+        counts: this.countListRows(rows),
+        totals: noSummaryPart(),
+        items: await this.countryTabItems(everyOffer, access),
+      },
+      asOf,
+    );
+  }
+
+  /** Grouped brands plus loose links for one country tab, before filters. */
+  private async buildListRows(
+    everyOffer: PageOffer[],
+    country: string,
+  ): Promise<BuiltListRow[]> {
     const offers = everyOffer.filter((o) => inCountry(o, country));
     const linksPerBrand = new Map<string, number>();
+    const topBrandIds = new Set<string>();
     for (const o of everyOffer) {
       if (!o.brand_id) continue;
       const key = String(o.brand_id);
       linksPerBrand.set(key, (linksPerBrand.get(key) ?? 0) + 1);
+      if (o.extra_store === true) topBrandIds.add(key);
     }
     const brandIds = [
       ...new Set(
@@ -288,42 +578,101 @@ export class BrandPagesService {
       grouped.set(key, [...(grouped.get(key) ?? []), offer]);
     }
 
-    // A brand with one link in total opens that link's own page.
-    const rows: BrandListRow[] = [
-      ...[...grouped].map(([key, members]) => {
-        const brand = brandById.get(key)!;
-        return (linksPerBrand.get(key) ?? 0) > 1
-          ? this.brandRow(brand, members, country)
-          : this.looseRow(members[0], brand);
-      }),
-      ...loose.map((offer) => this.looseRow(offer)),
-    ];
+    const built: BuiltListRow[] = [];
+    for (const [key, members] of grouped) {
+      const brand = brandById.get(key)!;
+      const topBrand = topBrandIds.has(key);
+      const sources = members.map(
+        (o) => text(o.source).toLowerCase() || 'manual',
+      );
+      built.push({
+        row:
+          (linksPerBrand.get(key) ?? 0) > 1
+            ? this.brandRow(brand, members, country, topBrand)
+            : this.looseRow(members[0], brand, topBrand),
+        sources,
+      });
+    }
+    for (const offer of loose) {
+      built.push({
+        row: this.looseRow(offer, undefined, offer.extra_store === true),
+        sources: [text(offer.source).toLowerCase() || 'manual'],
+      });
+    }
+    return built;
+  }
 
+  /** Today's multi/status/search plus #3971 state, partner and sort. */
+  private filterAndSortListRows(
+    rows: BuiltListRow[],
+    query: BrandListQuery,
+  ): BuiltListRow[] {
     const search = text(query.search).toLowerCase();
-    const filtered = rows
-      .filter((row) => query.multi !== 'true' || row.programmes.length > 1)
-      .filter((row) => !query.status || row.status === query.status)
+    const partnerKey = text(query.partner).toLowerCase();
+    const state = text(query.state) as AdminV2ProgramState | '';
+    const order = query.sort === 'live_rate' ? byLiveThenRate : byListRowName;
+
+    return rows
       .filter(
-        (row) =>
+        (built) => query.multi !== 'true' || built.row.programmes.length > 1,
+      )
+      .filter((built) => !query.status || built.row.status === query.status)
+      .filter(
+        (built) =>
+          !state ||
+          built.row.programmes.some((programme) => programme.state === state),
+      )
+      .filter((built) => !partnerKey || built.sources.includes(partnerKey))
+      .filter(
+        (built) =>
           !search ||
-          row.name.toLowerCase().includes(search) ||
-          row.programmes.some(
+          built.row.name.toLowerCase().includes(search) ||
+          built.row.programmes.some(
             (p) =>
               p.name.toLowerCase().includes(search) ||
               p.partner.toLowerCase().includes(search),
           ),
       )
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort(order);
+  }
 
-    const limit = positiveInt(query.limit, DEFAULT_LIMIT, MAX_LIMIT);
-    const page = positiveInt(query.page, 1, Number.MAX_SAFE_INTEGER);
-    return {
-      data: filtered.slice((page - 1) * limit, page * limit),
-      page,
-      limit,
-      total: filtered.length,
-      totalPages: Math.ceil(filtered.length / limit),
-    };
+  private countListRows(rows: BrandListRow[]): AdminV2BrandListCounts {
+    const counts = emptyBrandListCounts();
+    for (const row of rows) {
+      if (row.status === 'live') counts.brands_live += 1;
+      else counts.brands_inactive += 1;
+      for (const programme of row.programmes) {
+        if (
+          (ADMIN_V2_PROGRAM_STATES as readonly string[]).includes(
+            programme.state,
+          )
+        ) {
+          counts[PROGRAM_COUNT_KEY[programme.state as AdminV2ProgramState]] +=
+            1;
+        }
+      }
+    }
+    return counts;
+  }
+
+  /**
+   * Brand count per country tab: HQ sees every ISO-2 a programme names plus
+   * GLOBAL when a worldwide programme exists; a country team sees each of
+   * their markets.
+   */
+  private async countryTabItems(
+    everyOffer: PageOffer[],
+    access: AdminGeoAccess,
+  ): Promise<AdminV2BrandListSummary['items']> {
+    const codes = isHqCountrySet(access.countrySet)
+      ? countryCodesFromOffers(everyOffer)
+      : [...access.countrySet].sort();
+    const items: AdminV2BrandListSummary['items'] = {};
+    for (const code of codes) {
+      const rows = await this.buildListRows(everyOffer, code);
+      items[code] = { counts: { brands: rows.length } };
+    }
+    return items;
   }
 
   async get(brandId: string, country: string, access: AdminGeoAccess) {
@@ -358,7 +707,12 @@ export class BrandPagesService {
         dto.offer_display_tags,
       );
     }
-    if (!Object.keys(patch).length && dto.top_brands === undefined) {
+    const slugChange = await this.prepareSlugChange(ctx.brand, dto.slug);
+    if (
+      !Object.keys(patch).length &&
+      dto.top_brands === undefined &&
+      !slugChange
+    ) {
       throw new BadRequestException('Nothing to save.');
     }
     const holders = mainLinksAnywhere(ctx);
@@ -384,6 +738,9 @@ export class BrandPagesService {
         patch,
       );
     }
+    if (slugChange) {
+      await this.writeBrandSlug(ctx.brand._id, slugChange);
+    }
     let topBrandsSaved = false;
     try {
       if (setsTopBrands) {
@@ -397,6 +754,7 @@ export class BrandPagesService {
     } finally {
       const changed = [
         ...infoLabels(patch),
+        ...(slugChange ? ['Slug'] : []),
         ...(topBrandsSaved ? ['Top Brands'] : []),
       ];
       if (changed.length) {
@@ -407,17 +765,79 @@ export class BrandPagesService {
           action: 'brand.info.updated',
           entity_type: 'brand',
           entity_id: String(ctx.brand._id),
-          summary: `Changed the ${changed.join(', ')} on ${ctx.views.length} links`,
+          summary: slugChange
+            ? `Changed the slug from ${slugChange.before} to ${slugChange.after}`
+            : `Changed the ${changed.join(', ')} on ${ctx.views.length} links`,
           metadata: {
             ...activityGeoMetadata(ctx.countries, access),
             view: ctx.country,
-            fields: Object.keys(patch),
+            fields: [
+              ...Object.keys(patch),
+              ...(slugChange ? ['brand_slug'] : []),
+            ],
             top_brands: topBrandsSaved ? dto.top_brands : undefined,
+            ...(slugChange
+              ? {
+                  brand_slug_before: slugChange.before,
+                  brand_slug_after: slugChange.after,
+                }
+              : {}),
           },
         });
       }
     }
     return this.get(brandId, view, access);
+  }
+
+  /**
+   * #3980 — normalize and uniqueness-check a brand slug change. Returns null
+   * when the slug is unchanged or not supplied. Shared filter with #4365 so a
+   * retired slug stays reserved.
+   */
+  private async prepareSlugChange(
+    brand: PageBrand,
+    raw: string | undefined,
+  ): Promise<{ before: string; after: string; former_slugs: string[] } | null> {
+    if (raw === undefined) return null;
+    const current = text(brand.brand_slug);
+    const next = normalizeBrandSlugInput(raw);
+    if (!next) {
+      throw new BadRequestException(
+        'Slug must use lowercase letters, numbers and hyphens.',
+      );
+    }
+    if (next === current) return null;
+    const taken = await this.brandModel
+      .findOne(brandSlugTakenFilter(next, brand._id))
+      .lean();
+    if (taken) {
+      throw new ConflictException(brandSlugConflictMessage(next));
+    }
+    const former_slugs = [
+      ...new Set(
+        [...(brand.former_slugs ?? []), current]
+          .map((s) => text(s))
+          .filter((s) => s && s !== next),
+      ),
+    ];
+    return { before: current, after: next, former_slugs };
+  }
+
+  private async writeBrandSlug(
+    brandId: Types.ObjectId,
+    change: { after: string; former_slugs: string[] },
+  ): Promise<void> {
+    const updated = await this.brandModel
+      .findByIdAndUpdate(
+        brandId,
+        mongoSetUpdate({
+          brand_slug: change.after,
+          former_slugs: change.former_slugs,
+        }),
+        { returnDocument: 'after', runValidators: true },
+      )
+      .exec();
+    if (!updated) throw new NotFoundException('Brand not found.');
   }
 
   /** One write for every link's brand-info fields, and nothing else. */
@@ -441,6 +861,9 @@ export class BrandPagesService {
   /**
    * On a country tab the pick is for that country. On the All tab it is the
    * brand-wide pick: it replaces the country picks wherever that link works.
+   * The programme must be live, with "Partner allows cashback" answered Yes.
+   * #4537: a country with a saved order gets the new main link as its
+   * Primary in the same write, so the order and the main link always agree.
    */
   async setMainLink(
     brandId: string,
@@ -462,16 +885,7 @@ export class BrandPagesService {
       );
     }
     assertOfferWritable(tokensFromOffer(target), access);
-    if (targetView.state === 'cashback_not_allowed') {
-      throw new ConflictException(
-        'The partner does not allow cashback on this programme, so it cannot be the main link.',
-      );
-    }
-    if (targetView.state !== 'live') {
-      throw new ConflictException(
-        'Only a live programme can be the main link. Switch it on first.',
-      );
-    }
+    assertCanBePrimary(target, targetView, 'the main link');
 
     const affected =
       tab === ALL_VIEW
@@ -480,25 +894,297 @@ export class BrandPagesService {
           : targetView.countries
         : [tab];
     const cleared = tab === ALL_VIEW ? [ALL_VIEW, ...affected] : [tab];
+    const now = new Date();
     const entry: BrandMainLink = {
       country: ctx.country,
       offer_id: target._id,
       set_by: actor.label,
-      set_at: new Date(),
+      set_at: now,
     };
-    const entries = [entry, ...this.keptFromOldAllPick(ctx, affected)];
+    await this.savePrimary(
+      ctx,
+      {
+        affected,
+        cleared,
+        mainLinks: [entry, ...this.keptFromOldAllPick(ctx, affected)],
+        orders: this.ordersLedBy(ctx, affected, target, actor, now),
+      },
+      access,
+    );
+
+    await this.activity.append({
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label,
+      action: 'brand.main_link.set',
+      entity_type: 'brand',
+      entity_id: String(ctx.brand._id),
+      summary: this.madePrimarySummary(ctx, affected, targetView),
+      metadata: {
+        ...activityGeoMetadata(affected, access),
+        offer_id: idOf(target),
+        view: ctx.country,
+        previous_offer_id: ctx.mainId,
+      },
+    });
+    return this.get(brandId, view, access);
+  }
+
+  /**
+   * #4537: moves one program to a place in a country's order (0 = Primary);
+   * the programs between shift by one. Whichever program ends up Primary
+   * passes the same checks as Make main link when it changes (or when the
+   * country's first order is saved), and is saved as the country's main link
+   * in the same write, with Top Brands following it as it does there. A
+   * Primary that stopped working keeps its place, so the other places can
+   * still change while it is paused. One history line in the drawing's words.
+   */
+  async setOrder(
+    brandId: string,
+    view: string,
+    offerId: string,
+    place: number,
+    access: AdminGeoAccess,
+    actor: AdminActor,
+  ) {
+    const ctx = await this.load(brandId, view, access);
+    const country = ctx.country;
+    if (!ctx.order) {
+      throw new BadRequestException(
+        'Pick a country tab to set the order. Each country has its own order.',
+      );
+    }
+    const id = String(offerId);
+    const target = ctx.offers.find((o) => idOf(o) === id);
+    if (!target) {
+      throw new NotFoundException(
+        'That programme is not part of this brand in this country.',
+      );
+    }
+    assertOfferWritable(tokensFromOffer(target), access);
+
+    const { order, saved, primaryId } = ctx.order;
+    const last = order.length - 1;
+    if (!Number.isInteger(place) || place < 0 || place > last) {
+      throw new BadRequestException(
+        `Pick a place from Primary to ${placeWord(last)}.`,
+      );
+    }
+    const from = order.indexOf(id);
+    // A program kept in its place changes nothing once the order is saved.
+    // Until then the page shows today's order, and keeping a program where it
+    // is saves that order: Make primary on the first program listed in a
+    // country with no Primary, or Save this order (#4537 review).
+    if (from === place && saved) return this.present(ctx);
+    // #3883: a country with two live programs and no choice waits for an
+    // admin, so its first move picks the Primary, never a 2nd by itself.
+    if (!saved && !primaryId && place !== 0) {
+      throw new ConflictException(
+        `Choose the Primary in ${countryName(country)} first. Then set 2nd, 3rd and so on.`,
+      );
+    }
+
+    const next = moveInOrder(order, id, place);
+    const newPrimaryId = next[0];
+    const primaryChanges = newPrimaryId !== primaryId;
+    const offerById = new Map(ctx.offers.map((o) => [idOf(o), o]));
+    const viewById = new Map(ctx.programmes.map((p) => [p.offer_id, p]));
+    const nameOf = (offer: string) => viewById.get(offer)?.name ?? offer;
+    if (primaryChanges || !saved) {
+      const primary = offerById.get(newPrimaryId)!;
+      assertOfferWritable(tokensFromOffer(primary), access);
+      assertCanBePrimary(
+        primary,
+        viewById.get(newPrimaryId)!,
+        'the Primary',
+        newPrimaryId === id
+          ? ''
+          : newPrimaryId === primaryId
+            ? `${nameOf(newPrimaryId)} is the Primary. `
+            : `${nameOf(newPrimaryId)} would be the Primary. `,
+      );
+    }
+
+    const now = new Date();
+    const inUse = programInUse(next, viewById);
+    const orderEntry: BrandProgramOrder = {
+      country,
+      offer_ids: next.map((offer) => offerById.get(offer)!._id),
+      in_use_offer_id: inUse ? offerById.get(inUse)!._id : null,
+      set_by: actor.label,
+      set_at: now,
+    };
+    if (primaryChanges) {
+      await this.savePrimary(
+        ctx,
+        {
+          affected: [country],
+          cleared: [country],
+          mainLinks: [
+            {
+              country,
+              offer_id: offerById.get(newPrimaryId)!._id,
+              set_by: actor.label,
+              set_at: now,
+            },
+          ],
+          orders: [orderEntry],
+        },
+        access,
+      );
+    } else {
+      await this.brandModel.updateOne(
+        { _id: ctx.brand._id },
+        [
+          {
+            $set: {
+              program_orders: replaceCountryEntries(
+                'program_orders',
+                [country],
+                [orderEntry],
+              ),
+            },
+          },
+        ],
+        // Mongoose refuses an update pipeline without this.
+        { updatePipeline: true },
+      );
+    }
+
+    await this.activity.append({
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label,
+      action: 'brand.program_order.set',
+      entity_type: 'brand',
+      entity_id: String(ctx.brand._id),
+      summary:
+        from === place && !primaryChanges
+          ? orderSavedSummary(country, nameOf(newPrimaryId))
+          : orderChangeSummary({
+              name: nameOf(id),
+              country,
+              from,
+              to: place,
+              previousPrimary: primaryId ? nameOf(primaryId) : null,
+              newPrimary: nameOf(newPrimaryId),
+            }),
+      metadata: {
+        ...activityGeoMetadata([country], access),
+        view: country,
+        country,
+        offer_id: id,
+        place,
+        previous_place: from,
+        primary_offer_id: newPrimaryId,
+        previous_primary_offer_id: primaryId,
+        order: next,
+      },
+    });
+    return this.get(brandId, view, access);
+  }
+
+  /**
+   * #4537: the main-link save's history line in the drawing's words: "Made
+   * Shopee TH - App primary in Thailand (was Shopee TH - CPS)". The All tab
+   * names every country the pick applies to; "was" is said when those
+   * countries had one Primary before.
+   */
+  private madePrimarySummary(
+    ctx: PageContext,
+    affected: readonly string[],
+    target: ProgrammeView,
+  ): string {
+    const where = affected.length
+      ? joinNames(affected.map(countryName).sort((a, b) => a.localeCompare(b)))
+      : 'every country';
+    const before = [
+      ...new Set(
+        affected.map(
+          (c) => programOrderIn(ctx.brand, serving(ctx.views, c), c).primaryId,
+        ),
+      ),
+    ];
+    const was =
+      before.length === 1 && before[0] && before[0] !== target.offer_id
+        ? ctx.views.find((v) => v.offer_id === before[0])?.name
+        : undefined;
+    return `Made ${target.name} primary in ${where}${was ? ` (was ${was})` : ''}`;
+  }
+
+  /**
+   * #4537: the saved order of each of `countries` with `primary` moved to
+   * Primary. A country with no saved order gets none: it keeps today's rule.
+   */
+  private ordersLedBy(
+    ctx: PageContext,
+    countries: readonly string[],
+    primary: PageOffer,
+    actor: AdminActor,
+    now: Date,
+  ): BrandProgramOrder[] {
+    const ids = new Map(ctx.allOffers.map((o) => [idOf(o), o._id]));
+    return countries.flatMap((country) => {
+      const saved = savedOrderFor(ctx.brand.program_orders, country);
+      if (!saved) return [];
+      const here = serving(ctx.views, country);
+      const order = moveInOrder(
+        countryOrder(here, saved.offer_ids ?? [], null),
+        idOf(primary),
+        0,
+      );
+      const inUse = programInUse(
+        order,
+        new Map(here.map((v) => [v.offer_id, v])),
+      );
+      return [
+        {
+          country,
+          offer_ids: order.map((offer) => ids.get(offer)!),
+          in_use_offer_id: inUse ? ids.get(inUse)! : null,
+          set_by: actor.label,
+          set_at: now,
+        },
+      ];
+    });
+  }
+
+  /**
+   * Saves a new main link (and the saved orders it leads) in one write. Top
+   * Brands moves first and is put back if it fails, so a full curated list
+   * or an out-of-scope link never leaves a half-saved main link.
+   */
+  private async savePrimary(
+    ctx: PageContext,
+    change: {
+      /** Countries whose main link this save sets. */
+      affected: string[];
+      /** `main_links` countries replaced by `mainLinks`. */
+      cleared: string[];
+      mainLinks: BrandMainLink[];
+      /** Saved orders replaced, one per country. */
+      orders: BrandProgramOrder[];
+    },
+    access: AdminGeoAccess,
+  ): Promise<void> {
+    const { affected, cleared, mainLinks, orders } = change;
+    const orderCountries = orders.map((o) => o.country);
     const brandAfter: PageBrand = {
       ...ctx.brand,
       main_links: [
         ...(ctx.brand.main_links ?? []).filter(
           (l) => !cleared.includes(l.country),
         ),
-        ...entries,
+        ...mainLinks,
+      ],
+      program_orders: [
+        ...(ctx.brand.program_orders ?? []).filter(
+          (o) => !orderCountries.includes(o.country),
+        ),
+        ...orders,
       ],
     };
 
-    // Top Brands moves first and is put back if it fails, so a full curated
-    // list or an out-of-scope link never leaves a half-saved main link.
     let topBrandsMoved: TopBrandsMove[] = [];
     if (ctx.allOffers.some((o) => o.extra_store === true)) {
       const mainsAfter = mainsByCountry(brandAfter, ctx.views, ctx.countries);
@@ -525,27 +1211,27 @@ export class BrandPagesService {
     }
 
     // One write: drop the picks being replaced and add the new ones together,
-    // so a failure can never leave the brand with no main link. Other
-    // countries' picks are kept as stored, not as read, so a colleague's
-    // pick saved meanwhile for another country survives.
+    // so a failure can never leave the brand with no main link.
     try {
       await this.brandModel.updateOne(
         { _id: ctx.brand._id },
         [
           {
             $set: {
-              main_links: {
-                $concatArrays: [
-                  {
-                    $filter: {
-                      input: { $ifNull: ['$main_links', []] },
-                      cond: { $not: [{ $in: ['$$this.country', cleared] }] },
-                    },
-                  },
-                  // $literal: stored exactly as given, never read as a path.
-                  { $literal: entries },
-                ],
-              },
+              main_links: replaceCountryEntries(
+                'main_links',
+                cleared,
+                mainLinks,
+              ),
+              ...(orders.length
+                ? {
+                    program_orders: replaceCountryEntries(
+                      'program_orders',
+                      orderCountries,
+                      orders,
+                    ),
+                  }
+                : {}),
             },
           },
         ],
@@ -557,23 +1243,6 @@ export class BrandPagesService {
       await this.undoTopBrands(topBrandsMoved, access);
       throw error;
     }
-
-    await this.activity.append({
-      actor_type: 'admin',
-      actor_id: actor.id,
-      actor_label: actor.label,
-      action: 'brand.main_link.set',
-      entity_type: 'brand',
-      entity_id: String(ctx.brand._id),
-      summary: `Main link for ${tab === ALL_VIEW ? 'all countries' : tab}: ${targetView.name}`,
-      metadata: {
-        ...activityGeoMetadata(affected, access),
-        offer_id: idOf(target),
-        view: ctx.country,
-        previous_offer_id: ctx.mainId,
-      },
-    });
-    return this.get(brandId, view, access);
   }
 
   /**
@@ -697,9 +1366,20 @@ export class BrandPagesService {
     }
 
     const mainByCountry = mainsByCountry(brand, plain, countries);
+    // #4537: the Primary of each country's order. It differs from the
+    // program in use (`main_in`) while another program took over.
+    const primaryByCountry = new Map(
+      countries.map((c) => [
+        c,
+        programOrderIn(brand, serving(plain, c), c).primaryId,
+      ]),
+    );
     const views = plain.map((v) => ({
       ...v,
       main_in: countries.filter((c) => mainByCountry.get(c) === v.offer_id),
+      primary_in: countries.filter(
+        (c) => primaryByCountry.get(c) === v.offer_id,
+      ),
     }));
     const shown = view === ALL_VIEW ? views : serving(views, view);
     const mainId =
@@ -707,6 +1387,17 @@ export class BrandPagesService {
         ? effectiveMainLinkId(views, ...pickedIds(brand, ALL_VIEW))
         : (mainByCountry.get(view) ?? null);
     const shownIds = new Set(shown.map((v) => v.offer_id));
+    // #4537: a country tab lists its programs in the order, each with its
+    // place; the All tab keeps the main link first.
+    const order = view === ALL_VIEW ? null : programOrderIn(brand, shown, view);
+    const shownById = new Map(shown.map((v) => [v.offer_id, v]));
+    const programmes: PlacedProgramme[] = order
+      ? order.order.map((id, place) => ({
+          ...shownById.get(id)!,
+          is_main: id === mainId,
+          place,
+        }))
+      : orderProgrammes(shown, mainId).map((p) => ({ ...p, place: null }));
     return {
       brand,
       country: view,
@@ -715,8 +1406,9 @@ export class BrandPagesService {
       views,
       countries,
       mainByCountry,
-      programmes: orderProgrammes(shown, mainId),
+      programmes,
       mainId,
+      order,
       isHq,
       visible: isHq
         ? countries
@@ -730,7 +1422,7 @@ export class BrandPagesService {
     };
   }
 
-  private present(ctx: PageContext) {
+  private async present(ctx: PageContext) {
     const { brand, country, allOffers, views, countries, mainId } = ctx;
     const byId = new Map(allOffers.map((o) => [idOf(o), o]));
     const allPick = storedMain(brand, ALL_VIEW);
@@ -755,8 +1447,40 @@ export class BrandPagesService {
             v.is_worldwide || v.countries.some((c) => ctx.visible.includes(c)),
         ).length;
 
+    const now = new Date();
+    const upsize = rollupBrandUpsize(allOffers, now.getTime());
+    const offerIds = allOffers.map((o) => o._id).filter(Boolean);
+    const coupons =
+      offerIds.length === 0
+        ? []
+        : ((await this.couponModel
+            .find({
+              archived_at: { $exists: false },
+              offer_id: { $in: offerIds },
+            })
+            .lean()) as unknown as Record<string, unknown>[]);
+    const offersById = new Map(
+      views.map((v) => [v.offer_id, { name: v.name }] as const),
+    );
+    const coupon = rollupBrandCoupons({ coupons, offersById, now });
+
+    const feeRow = (await this.feeRateModel.findOne().lean().exec()) as {
+      system?: unknown;
+    } | null;
+    const fee_percent = resolveBrandPageFeePercent(feeRow?.system);
+    const mainView = views.find((v) => v.offer_id === mainId) ?? null;
+    const customer_rate = mainView?.highest_rate ?? null;
+    const partner_rate =
+      customer_rate == null
+        ? null
+        : partnerRateFromMember(customer_rate, fee_percent);
+
     return {
-      brand: { _id: String(brand._id), name: text(brand.brand_name) },
+      brand: {
+        _id: String(brand._id),
+        name: text(brand.brand_name),
+        slug: text(brand.brand_slug),
+      },
       view: country,
       tabs: this.tabs(ctx),
       countries: inScope(countries),
@@ -771,19 +1495,43 @@ export class BrandPagesService {
         ),
         top_brands: allOffers.some((o) => o.extra_store === true),
         platform: source?.is_platform === true,
+        // #3984 — read-only Brand info rows; ended upsizes / dead coupons drop off.
+        upsize,
+        coupon,
       },
       programmes: ctx.programmes.map((p) => ({
         ...p,
         countries: inScope(p.countries),
         main_in: inScope(p.main_in),
+        primary_in: inScope(p.primary_in ?? []),
       })),
       main_link: mainId ? this.mainLinkInfo(brand, country, mainId) : null,
-      customer_rate:
-        views.find((v) => v.offer_id === mainId)?.highest_rate ?? null,
+      // #4537: this country tab's order; null on the All tab.
+      program_order: ctx.order
+        ? {
+            country,
+            saved: ctx.order.saved !== null,
+            primary_offer_id: ctx.order.primaryId,
+            set_by: ctx.order.saved?.set_by ?? null,
+            set_at: ctx.order.saved?.set_at
+              ? new Date(ctx.order.saved.set_at).toISOString()
+              : null,
+          }
+        : null,
+      customer_rate,
+      // #3980 — main-link economics for the customers-see frame.
+      partner_rate,
+      fee_percent,
+      max_cap: mainView?.max_cap ?? null,
+      max_cap_currency: mainView?.currency ?? null,
       link_suggestions: this.suggestions(ctx),
+      // A country with a saved order has a Primary even when no program in
+      // it can serve right now (#4537 review): only a country still waiting
+      // for its first pick is listed.
       countries_without_main: ctx.visible.filter(
         (c) =>
           !ctx.mainByCountry.get(c) &&
+          !savedOrderFor(brand.program_orders, c) &&
           serving(views, c).filter((v) => v.state === 'live').length > 1,
       ),
     };
@@ -843,9 +1591,10 @@ export class BrandPagesService {
     brand: PageBrand,
     members: PageOffer[],
     country: string,
+    topBrand: boolean,
   ): BrandListRow {
     const views = members.map((o) => programmeView(o));
-    const mainId = effectiveMainLinkId(views, ...pickedIds(brand, country));
+    const mainId = programOrderIn(brand, views, country).inUseId;
     const ordered = orderProgrammes(views, mainId);
     const main = ordered.find((p) => p.is_main) ?? null;
     const mainOffer = members.find((o) => idOf(o) === mainId);
@@ -866,10 +1615,15 @@ export class BrandPagesService {
       customer_rate: main?.highest_rate ?? null,
       status: ordered.some((p) => p.state === 'live') ? 'live' : 'inactive',
       worldwide: ordered.every((p) => p.is_worldwide),
+      top_brand: topBrand,
     };
   }
 
-  private looseRow(offer: PageOffer, brand?: PageBrand): BrandListRow {
+  private looseRow(
+    offer: PageOffer,
+    brand: PageBrand | undefined,
+    topBrand: boolean,
+  ): BrandListRow {
     const view = programmeView(offer);
     const live = view.state === 'live';
     return {
@@ -892,6 +1646,7 @@ export class BrandPagesService {
       customer_rate: live ? view.highest_rate : null,
       status: live ? 'live' : 'inactive',
       worldwide: view.is_worldwide,
+      top_brand: topBrand,
     };
   }
 }

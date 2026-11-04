@@ -300,13 +300,29 @@ export type NotificationCampaign = {
   expires_at?: string | null;
   /**
    * True when the send needs `approved_by` from an admin other than the
-   * author: promotional, or `inbox` copy with a claim token.
+   * author and the last editor. Since D5 (#4232) the API answers true for
+   * every campaign that can still send (draft, scheduled, review_required)
+   * and for every campaign that started sending, or was cancelled before it
+   * started sending, under D5. A campaign that started sending before D5
+   * (then sent, or was cancelled mid-send), or was cancelled before D5,
+   * answers the earlier rule: true only for promotional, or `inbox` copy with
+   * a claim token.
    */
   approval_required?: boolean;
   /** Admin id of the second admin who approved the current copy. */
   approved_by?: string;
   /** ISO-8601 UTC. */
   approved_at?: string | null;
+  /**
+   * Set when a second admin sent the campaign back to draft (#4377 / BE-18).
+   * Cleared by a later edit or a fresh approval. Shape owned by
+   * `admin-v2-brands-marketing.ts` (`AdminV2CampaignSendBackRecord`).
+   */
+  send_back?: {
+    note: string;
+    by: string;
+    at: string;
+  } | null;
   /** ISO-8601 UTC. Set once; a retracted update is hidden from every member. */
   retracted_at?: string | null;
   retracted_by?: string;
@@ -438,12 +454,23 @@ export type AdminEmailMemberListResponse = {
   };
 };
 
+/** One locale's rendered sample words (#4262 / BE-21). */
+export type AdminEmailCatalogWords = {
+  /** Locale the copy actually resolved in (`"en"` in the Thai slot = missing translation). */
+  locale: string;
+  subject: string;
+  lines: string[];
+  push: { title: string; body: string };
+};
+
 export type AdminEmailCatalogEvent = {
   key: string;
   label: string;
   category: string;
   channels: string[];
   always_send: boolean;
+  /** #4262: sample English and Thai words from `renderNotificationCopy` (never member data). */
+  words: { en: AdminEmailCatalogWords; th: AdminEmailCatalogWords };
 };
 
 export type AdminEmailCatalogResponse = {

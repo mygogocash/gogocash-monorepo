@@ -1,0 +1,921 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  NotImplementedException,
+} from '@nestjs/common';
+import type { Model } from 'mongoose';
+import { Types } from 'mongoose';
+
+import {
+  ADMIN_V2_MEMBER_MERGE_ACCOUNT_BUSY_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_ACTIVITY_ACTION,
+  ADMIN_V2_MEMBER_MERGE_BAD_ID_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_BOTH_PASS_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_DELETION_SCHEDULED_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_ERASED_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_MARKET_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_NOT_FOUND_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_RUNNING_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_SAME_ACCOUNT_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_UNAVAILABLE_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_UNKNOWN_KEPT_NAME,
+  ADMIN_V2_MEMBER_MERGE_WITHDRAWAL_MESSAGE,
+  adminV2MemberMergeAlreadyMessage,
+  adminV2MemberMergeFrozenMessage,
+  type AdminV2MemberMergeResponse,
+} from '@gogocash/contracts';
+
+import type { AdminGeoAccess } from '../scope/admin-geo-scope';
+import { MEMBER_MERGE_MOVE_FIELDS } from './member-merge-collection-inventory';
+import {
+  MEMBER_MERGE_MOVERS,
+  emptyMemberMergeMoved,
+  memberMergeFieldsWithoutMover,
+  type MemberMergeMover,
+} from './member-merge-movers';
+import {
+  MemberMergeRetryLaterException,
+  runMemberMerge,
+  type MemberMergeWriteDeps,
+  type MemberMergeWriteInput,
+} from './member-merge-write';
+import { FIXTURE_NOW, IDS } from './testing/fake-member-merge-store';
+import {
+  FakeTxCollection,
+  fakeTxConnection,
+  fakeTxModel,
+  gate,
+  type Doc,
+  type Op,
+} from './testing/fake-member-merge-tx';
+
+/**
+ * #4336 slice B1: the safety frame of the merge write, against an in-memory
+ * store with transactions, write conflicts and the unique `merge_id` index
+ * (see the fake's header). The movers here are stand-ins that claim every
+ * `move` field of the inventory and move nothing, so a run shows exactly
+ * what the frame itself writes.
+ */
+
+const ALICE = IDS.alice.toHexString();
+const BEN = IDS.ben.toHexString();
+const NOK = IDS.nok.toHexString();
+const KEPT = IDS.kept.toHexString();
+const ACTOR = { id: 'admin-1', label: 'super.admin' };
+
+function store() {
+  FakeTxCollection.sessions = [];
+  const ops: Op[] = [];
+  const users = new FakeTxCollection('users', ops);
+  const merges = new FakeTxCollection('member_merges', ops, ['merge_id']);
+  const withdraws = new FakeTxCollection('withdraws', ops);
+  const memberships = new FakeTxCollection('memberships', ops);
+  const activity = new FakeTxCollection('admin_activity_events', ops);
+  const person = (id: Types.ObjectId, username: string, extra: Doc = {}) => ({
+    _id: id,
+    username,
+    market: 'TH',
+    wallet_frozen: false,
+    anonymized_at: null,
+    deletion_requested_at: null,
+    deletion_scheduled_for: null,
+    withdraw_lock_seq: 0,
+    quest_task_award_lock_seq: 0,
+    ...extra,
+  });
+  users.seed(
+    person(IDS.alice, 'Alice Smith'),
+    // A pre-#1890 account: no market, read as Thailand.
+    person(IDS.ben, 'Ben Lee', { market: undefined }),
+    person(IDS.nok, 'Nok P.'),
+    person(IDS.kept, 'Kept Account'),
+    person(IDS.linh, 'Linh V.', { market: 'VN' }),
+  );
+  // Ben has one unfinished withdrawal, under his string id (#2867).
+  withdraws.seed(
+    { user_id: BEN, status: 'pending', amount: 100 },
+    { user_id: IDS.alice, status: 'paid', amount: 50 },
+  );
+  memberships.seed({
+    user_id: IDS.alice,
+    source: 'revenuecat',
+    status: 'active',
+    provider_entitlement_id: 'gogopass',
+    provider_environment: 'production',
+    provider_status: 'active',
+    will_renew: true,
+    end_date: new Date('2027-01-15T00:00:00.000Z'),
+  });
+  const deps: MemberMergeWriteDeps = {
+    connection: fakeTxConnection() as never,
+    userModel: fakeTxModel(users) as unknown as Model<never>,
+    memberMergeModel: fakeTxModel(merges) as unknown as Model<never>,
+    withdrawModel: fakeTxModel(withdraws) as unknown as Model<never>,
+    membershipModel: fakeTxModel(memberships) as unknown as Model<never>,
+    adminActivity: {
+      appendRequired: async (input, session) => {
+        await fakeTxModel(activity).create([input as Doc], {
+          session: session as never,
+        });
+      },
+    },
+    movers: noopMovers(),
+  };
+  return { ops, users, merges, withdraws, memberships, activity, deps };
+}
+
+/** Claims every `move` field, moves nothing; `pause` holds it mid-transaction. */
+function noopMovers(pause?: () => Promise<void>): MemberMergeMover[] {
+  return [
+    {
+      fields: MEMBER_MERGE_MOVE_FIELDS,
+      move: async () => {
+        await pause?.();
+        return {};
+      },
+    },
+  ];
+}
+
+function input(
+  overrides: Partial<MemberMergeWriteInput> = {},
+): MemberMergeWriteInput {
+  return {
+    keptUserId: ALICE,
+    closedUserId: BEN,
+    reason: 'One person signed up twice.',
+    mergeId: 'merge-1',
+    pictures: [{ fileName: 'id-card.jpg', contentType: 'image/jpeg' }],
+    actor: ACTOR,
+    now: FIXTURE_NOW,
+    ...overrides,
+  };
+}
+
+type Store = ReturnType<typeof store>;
+
+function user(s: Store, id: Types.ObjectId): Doc {
+  const [row] = s.users.committed({ _id: id });
+  return row;
+}
+
+/** Everything a run can change, to compare before and after. */
+function state(s: Store) {
+  return {
+    users: s.users.committed(),
+    merges: s.merges.committed(),
+    withdraws: s.withdraws.committed(),
+    memberships: s.memberships.committed(),
+    activity: s.activity.committed(),
+  };
+}
+
+async function settle<T>(promise: Promise<T>): Promise<T | Error> {
+  try {
+    return await promise;
+  } catch (error) {
+    return error as Error;
+  }
+}
+
+const SAVED_SWITCH = process.env.MEMBER_MERGE_ENABLED;
+const SAVED_RC = process.env.REVENUECAT_ACCEPTED_ENVIRONMENT;
+beforeEach(() => {
+  process.env.MEMBER_MERGE_ENABLED = '1';
+  delete process.env.REVENUECAT_ACCEPTED_ENVIRONMENT;
+});
+afterAll(() => {
+  if (SAVED_SWITCH === undefined) delete process.env.MEMBER_MERGE_ENABLED;
+  else process.env.MEMBER_MERGE_ENABLED = SAVED_SWITCH;
+  if (SAVED_RC === undefined)
+    delete process.env.REVENUECAT_ACCEPTED_ENVIRONMENT;
+  else process.env.REVENUECAT_ACCEPTED_ENVIRONMENT = SAVED_RC;
+});
+
+describe('member merge write frame (#4336 slice B1)', () => {
+  let s: Store;
+  beforeEach(() => {
+    s = store();
+  });
+
+  describe('cannot merge without moving', () => {
+    it("with slice B1's movers (none) it refuses 501 before it reads or writes anything", async () => {
+      expect(MEMBER_MERGE_MOVERS).toEqual([]);
+      expect(memberMergeFieldsWithoutMover(MEMBER_MERGE_MOVERS)).toEqual(
+        MEMBER_MERGE_MOVE_FIELDS,
+      );
+      const before = state(s);
+      const run = runMemberMerge({ ...s.deps, movers: undefined }, input());
+      await expect(run).rejects.toThrow(
+        new NotImplementedException(ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE),
+      );
+      expect(s.ops).toEqual([]);
+      expect(state(s)).toEqual(before);
+    });
+
+    it('refuses while even one move field has no mover', async () => {
+      const partial: MemberMergeMover[] = [
+        { fields: MEMBER_MERGE_MOVE_FIELDS.slice(1), move: async () => ({}) },
+      ];
+      await expect(
+        runMemberMerge({ ...s.deps, movers: partial }, input()),
+      ).rejects.toThrow(NotImplementedException);
+      expect(s.ops).toEqual([]);
+      expect(user(s, IDS.ben).merged_into_user_id).toBeUndefined();
+    });
+
+    it('refuses 403 while the switch is off, before any read', async () => {
+      process.env.MEMBER_MERGE_ENABLED = '0';
+      await expect(runMemberMerge(s.deps, input())).rejects.toThrow(
+        new ForbiddenException(ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE),
+      );
+      expect(s.ops).toEqual([]);
+    });
+
+    // #5199 review L6: `deps.movers` is for specs. Outside Jest a caller that
+    // passes stand-in movers claiming every field still gets the 501.
+    it.each(['production', 'development', undefined])(
+      'outside tests (NODE_ENV %s), injected movers are refused 501 before any read',
+      async (nodeEnv) => {
+        const saved = process.env.NODE_ENV;
+        if (nodeEnv === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = nodeEnv;
+        try {
+          const before = state(s);
+          await expect(runMemberMerge(s.deps, input())).rejects.toThrow(
+            new NotImplementedException(
+              ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE,
+            ),
+          );
+          expect(s.ops).toEqual([]);
+          expect(state(s)).toEqual(before);
+        } finally {
+          if (saved === undefined) delete process.env.NODE_ENV;
+          else process.env.NODE_ENV = saved;
+        }
+      },
+    );
+  });
+
+  describe('a merge through the frame with movers that move nothing', () => {
+    it('answers 201 and changes only the record, the pointer, the lock counters and one activity entry', async () => {
+      const before = state(s);
+      const answer = await runMemberMerge(s.deps, input());
+
+      expect(answer).toEqual({
+        mergeId: 'merge-1',
+        duplicate: false,
+        mergedAt: FIXTURE_NOW.toISOString(),
+        mergedBy: 'super.admin',
+        keptUserId: ALICE,
+        keptName: 'Alice Smith',
+        closedUserId: BEN,
+        closedLabel: 'Merged into Alice Smith',
+        reason: 'One person signed up twice.',
+        pictures: [{ fileName: 'id-card.jpg', contentType: 'image/jpeg' }],
+        moved: emptyMemberMergeMoved(),
+        activityAction: ADMIN_V2_MEMBER_MERGE_ACTIVITY_ACTION,
+      });
+      const after = state(s);
+      expect(after.withdraws).toEqual(before.withdraws);
+      expect(after.memberships).toEqual(before.memberships);
+      // Users: Ben's pointer, Alice's list of the accounts merged into her
+      // (#4336 slice C review round 3 MR3-6, the same transaction), and both
+      // lock counters.
+      const bump = (row: Doc) => ({
+        ...row,
+        withdraw_lock_seq: 1,
+        quest_task_award_lock_seq: 1,
+      });
+      expect(after.users).toEqual(
+        before.users.map((row) => {
+          if ((row._id as Types.ObjectId).equals(IDS.alice)) {
+            return { ...bump(row), merged_account_ids: [IDS.ben] };
+          }
+          if ((row._id as Types.ObjectId).equals(IDS.ben)) {
+            return { ...bump(row), merged_into_user_id: IDS.alice };
+          }
+          return row;
+        }),
+      );
+      expect(after.merges).toEqual([
+        expect.objectContaining({
+          merge_id: 'merge-1',
+          status: 'done',
+          kept_user_id: IDS.alice,
+          closed_user_id: IDS.ben,
+          merged_by_id: 'admin-1',
+          merged_at: FIXTURE_NOW,
+          result: expect.objectContaining({ mergeId: 'merge-1' }),
+        }),
+      ]);
+      expect(after.activity).toEqual([
+        expect.objectContaining({
+          actor_type: 'admin',
+          actor_id: 'admin-1',
+          action: ADMIN_V2_MEMBER_MERGE_ACTIVITY_ACTION,
+          entity_type: 'user',
+          entity_id: ALICE,
+          metadata: expect.objectContaining({
+            merge_id: 'merge-1',
+            kept_user_id: ALICE,
+            closed_user_id: BEN,
+          }),
+        }),
+      ]);
+    });
+
+    it('writes every change inside the one transaction (AC 15), and the lookup before it', async () => {
+      await runMemberMerge(s.deps, input());
+      const writes = s.ops.filter((op) =>
+        ['create', 'updateOne', 'findOneAndUpdate'].includes(op.method),
+      );
+      expect(writes.length).toBeGreaterThan(0);
+      expect(writes.every((op) => op.session)).toBe(true);
+      const firstInTransaction = s.ops.findIndex((op) => op.session);
+      expect(s.ops[firstInTransaction]).toEqual({
+        model: 'member_merges',
+        method: 'create',
+        session: true,
+      });
+      expect(
+        s.ops.findIndex(
+          (op) => op.model === 'member_merges' && op.method === 'findOne',
+        ),
+      ).toBeLessThan(firstInTransaction);
+    });
+  });
+
+  describe('mergeId rules (contract, #5160 round-3 review F3)', () => {
+    it('rule 4: a finished id for the same pair replays 201 duplicate with the first result and writes nothing', async () => {
+      const first = await runMemberMerge(s.deps, input());
+      const before = state(s);
+      const again = await runMemberMerge(
+        s.deps,
+        input({ now: new Date('2026-11-02T00:00:00Z'), reason: 'Retry.' }),
+      );
+      expect(again).toEqual({ ...first, duplicate: true });
+      expect(state(s)).toEqual(before);
+    });
+
+    it('rule 1: the lookup runs before any refusal, so a replay is 201 even once the pair is blocked', async () => {
+      const first = await runMemberMerge(s.deps, input());
+      s.users.commitUpdate({ _id: IDS.ben }, { wallet_frozen: true });
+      s.users.commitUpdate({ _id: IDS.alice }, { anonymized_at: FIXTURE_NOW });
+      expect(await runMemberMerge(s.deps, input())).toEqual({
+        ...first,
+        duplicate: true,
+      });
+    });
+
+    it.each([
+      ['another pair', { keptUserId: ALICE, closedUserId: NOK }],
+      [
+        'the same pair with the sides swapped',
+        { keptUserId: BEN, closedUserId: ALICE },
+      ],
+    ])('rule 5: the same id for %s is 409', async (_label, pair) => {
+      await runMemberMerge(s.deps, input());
+      const before = state(s);
+      await expect(runMemberMerge(s.deps, input(pair))).rejects.toThrow(
+        new ConflictException(ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE),
+      );
+      expect(state(s)).toEqual(before);
+    });
+
+    it('rule 3: a refusal leaves no record, and the same id goes through once the block is gone', async () => {
+      s.users.commitUpdate({ _id: IDS.ben }, { wallet_frozen: true });
+      await expect(runMemberMerge(s.deps, input())).rejects.toThrow(
+        new ConflictException(adminV2MemberMergeFrozenMessage('Ben Lee')),
+      );
+      expect(s.merges.committed()).toEqual([]);
+      s.users.commitUpdate({ _id: IDS.ben }, { wallet_frozen: false });
+      const answer = await runMemberMerge(s.deps, input());
+      expect(answer.duplicate).toBe(false);
+    });
+
+    it('rule 2: a repeat of an id that is still running is 503 with Retry-After, never a 4xx', async () => {
+      const hold = gate();
+      const first = runMemberMerge(
+        { ...s.deps, movers: noopMovers(hold.wait) },
+        input(),
+      );
+      await waitFor(hold.reached);
+      const repeat = await settle(runMemberMerge(s.deps, input()));
+      expect(repeat).toBeInstanceOf(MemberMergeRetryLaterException);
+      expect((repeat as MemberMergeRetryLaterException).getStatus()).toBe(503);
+      expect((repeat as MemberMergeRetryLaterException).message).toBe(
+        ADMIN_V2_MEMBER_MERGE_RUNNING_MESSAGE,
+      );
+      expect((repeat as MemberMergeRetryLaterException).retryAfterSeconds).toBe(
+        5,
+      );
+      hold.open();
+      const done = await first;
+      expect(await runMemberMerge(s.deps, input())).toEqual({
+        ...done,
+        duplicate: true,
+      });
+      expect(s.activity.committed()).toHaveLength(1);
+    });
+
+    it('rule 2: a committed record still marked running is 503, not a replay or a 4xx', async () => {
+      s.merges.seed({
+        merge_id: 'merge-1',
+        status: 'running',
+        kept_user_id: IDS.alice,
+        closed_user_id: IDS.ben,
+      });
+      await expect(runMemberMerge(s.deps, input())).rejects.toThrow(
+        new MemberMergeRetryLaterException(
+          ADMIN_V2_MEMBER_MERGE_RUNNING_MESSAGE,
+        ),
+      );
+    });
+
+    it('a merge that commits between the lookup and the claim is replayed, not refused', async () => {
+      // The lookup misses; the claim then meets a committed record (E11000).
+      s.merges.beforeOp.set('create', () => {
+        s.merges.seed({
+          merge_id: 'merge-1',
+          status: 'done',
+          kept_user_id: IDS.alice,
+          closed_user_id: IDS.ben,
+          result: { mergeId: 'merge-1', keptUserId: ALICE },
+        });
+      });
+      expect(await runMemberMerge(s.deps, input())).toEqual({
+        mergeId: 'merge-1',
+        keptUserId: ALICE,
+        duplicate: true,
+      });
+      expect(user(s, IDS.ben).merged_into_user_id).toBeUndefined();
+    });
+  });
+
+  describe('one merge per account at a time, in either direction', () => {
+    it.each([
+      [
+        'the same pair with another id',
+        { mergeId: 'merge-2' },
+        'already_merged',
+      ],
+      [
+        'the opposite direction',
+        { mergeId: 'merge-2', keptUserId: BEN, closedUserId: ALICE },
+        'already_merged',
+      ],
+      [
+        'a third account into the closed one',
+        { mergeId: 'merge-2', keptUserId: KEPT, closedUserId: BEN },
+        'already_merged',
+      ],
+      [
+        'the kept account into a third one',
+        { mergeId: 'merge-2', keptUserId: KEPT, closedUserId: ALICE },
+        'goes through',
+      ],
+    ])(
+      'while one merge runs, %s answers 503; once it commits the retry sees the result',
+      async (_label, second, afterwards) => {
+        const hold = gate();
+        const first = runMemberMerge(
+          { ...s.deps, movers: noopMovers(hold.wait) },
+          input(),
+        );
+        await waitFor(hold.reached);
+        const during = await settle(runMemberMerge(s.deps, input(second)));
+        expect(during).toBeInstanceOf(MemberMergeRetryLaterException);
+        expect((during as Error).message).toBe(
+          ADMIN_V2_MEMBER_MERGE_ACCOUNT_BUSY_MESSAGE,
+        );
+        expect(s.merges.committed()).toEqual([]);
+        hold.open();
+        await first;
+
+        const retry = await settle(runMemberMerge(s.deps, input(second)));
+        if (afterwards === 'already_merged') {
+          expect(retry).toBeInstanceOf(ConflictException);
+          expect((retry as Error).message).toMatch(
+            /^Can't merge: this account was merged into /,
+          );
+          expect(s.merges.committed()).toHaveLength(1);
+          expect(s.activity.committed()).toHaveLength(1);
+        } else {
+          expect((retry as AdminV2MemberMergeResponse).duplicate).toBe(false);
+        }
+        expect(user(s, IDS.ben).merged_into_user_id).toEqual(IDS.alice);
+      },
+    );
+
+    it('two writes for one pair sent at the same moment: one merges, the other moves nothing', async () => {
+      const results = await Promise.all([
+        settle(runMemberMerge(s.deps, input({ mergeId: 'a' }))),
+        settle(runMemberMerge(s.deps, input({ mergeId: 'b' }))),
+      ]);
+      const merged = results.filter(
+        (r) => !(r instanceof Error),
+      ) as AdminV2MemberMergeResponse[];
+      const refused = results.filter((r) => r instanceof Error) as Error[];
+      expect(merged).toHaveLength(1);
+      expect(refused).toHaveLength(1);
+      expect(
+        refused[0] instanceof MemberMergeRetryLaterException ||
+          refused[0] instanceof ConflictException,
+      ).toBe(true);
+      expect(s.merges.committed()).toHaveLength(1);
+      expect(s.activity.committed()).toHaveLength(1);
+      expect(user(s, IDS.alice).withdraw_lock_seq).toBe(1);
+    });
+
+    it('two writes with the same id sent at the same moment: one merges, the other is 503 or the replay', async () => {
+      const results = await Promise.all([
+        settle(runMemberMerge(s.deps, input())),
+        settle(runMemberMerge(s.deps, input())),
+      ]);
+      for (const result of results) {
+        if (result instanceof Error) {
+          expect(result).toBeInstanceOf(MemberMergeRetryLaterException);
+        }
+      }
+      expect(s.merges.committed()).toHaveLength(1);
+      expect(s.activity.committed()).toHaveLength(1);
+    });
+
+    it('a change committed to an account after the merge began but before its lock is caught: 503, then the retry sees it', async () => {
+      // A freeze lands between the claim (the transaction's first write) and
+      // the lock: the lock write conflicts instead of reading a stale row.
+      s.users.beforeOp.set('findOneAndUpdate', () => {
+        s.users.commitUpdate({ _id: IDS.ben }, { wallet_frozen: true });
+      });
+      await expect(runMemberMerge(s.deps, input())).rejects.toThrow(
+        new MemberMergeRetryLaterException(
+          ADMIN_V2_MEMBER_MERGE_ACCOUNT_BUSY_MESSAGE,
+        ),
+      );
+      expect(s.merges.committed()).toEqual([]);
+      await expect(runMemberMerge(s.deps, input())).rejects.toThrow(
+        new ConflictException(adminV2MemberMergeFrozenMessage('Ben Lee')),
+      );
+    });
+
+    it('while a merge holds the lock, a withdrawal or freeze on either account conflicts instead of slipping in', async () => {
+      const hold = gate();
+      const first = runMemberMerge(
+        { ...s.deps, movers: noopMovers(hold.wait) },
+        input(),
+      );
+      await waitFor(hold.reached);
+      const other = await fakeTxConnection().startSession();
+      const freeze = settle(
+        other.withTransaction(async () => {
+          // What withdrawal creation and a wallet freeze write first.
+          s.users.update(
+            { _id: IDS.ben },
+            { $inc: { withdraw_lock_seq: 1 } },
+            other,
+          );
+          throw Object.assign(new Error('stop'), { code: 1 });
+        }),
+      );
+      // The fake gives up after its retries; the driver would keep retrying
+      // until the merge commits, then see the merged account.
+      const outcome = (await freeze) as { code?: number };
+      expect(outcome.code).toBe(112);
+      hold.open();
+      await first;
+    });
+  });
+
+  describe('every block is re-checked on the locked rows inside the transaction (spec AC 4)', () => {
+    it.each<[string, (s: Store) => void, string]>([
+      [
+        'erased',
+        (st) =>
+          st.users.commitUpdate(
+            { _id: IDS.ben },
+            { anonymized_at: FIXTURE_NOW },
+          ),
+        ADMIN_V2_MEMBER_MERGE_ERASED_MESSAGE,
+      ],
+      [
+        'deletion scheduled',
+        (st) =>
+          st.users.commitUpdate(
+            { _id: IDS.alice },
+            { deletion_requested_at: FIXTURE_NOW },
+          ),
+        ADMIN_V2_MEMBER_MERGE_DELETION_SCHEDULED_MESSAGE,
+      ],
+      [
+        'already merged',
+        (st) =>
+          st.users.commitUpdate(
+            { _id: IDS.ben },
+            { merged_into_user_id: IDS.kept },
+          ),
+        adminV2MemberMergeAlreadyMessage('Kept Account'),
+      ],
+      [
+        'already merged, through a pointer that is not an id (fail closed)',
+        (st) =>
+          st.users.commitUpdate(
+            { _id: IDS.ben },
+            { merged_into_user_id: 'garbage' },
+          ),
+        adminV2MemberMergeAlreadyMessage(
+          ADMIN_V2_MEMBER_MERGE_UNKNOWN_KEPT_NAME,
+        ),
+      ],
+      [
+        'the kept account already merged',
+        (st) =>
+          st.users.commitUpdate(
+            { _id: IDS.alice },
+            { merged_into_user_id: IDS.kept },
+          ),
+        adminV2MemberMergeAlreadyMessage('Kept Account'),
+      ],
+      // #5199 review L4: the re-check is the only guard on the kept side
+      // (the pointer write filters the closed row only).
+      [
+        'the kept account already merged, through a pointer that is not an id (fail closed)',
+        (st) =>
+          st.users.commitUpdate(
+            { _id: IDS.alice },
+            { merged_into_user_id: 'garbage' },
+          ),
+        adminV2MemberMergeAlreadyMessage(
+          ADMIN_V2_MEMBER_MERGE_UNKNOWN_KEPT_NAME,
+        ),
+      ],
+      [
+        'wallet frozen',
+        (st) =>
+          st.users.commitUpdate({ _id: IDS.alice }, { wallet_frozen: true }),
+        adminV2MemberMergeFrozenMessage('Alice Smith'),
+      ],
+      [
+        'both GoGoPass renewing, the second pass under the string id (L3)',
+        (st) =>
+          st.memberships.seed({
+            user_id: BEN,
+            source: 'revenuecat',
+            provider_entitlement_id: 'gogopass',
+            provider_environment: 'production',
+            provider_status: 'active',
+            will_renew: true,
+            end_date: new Date('2027-02-01T00:00:00.000Z'),
+          }),
+        ADMIN_V2_MEMBER_MERGE_BOTH_PASS_MESSAGE,
+      ],
+      [
+        'outside Thailand',
+        (st) => st.users.commitUpdate({ _id: IDS.ben }, { market: 'VN' }),
+        ADMIN_V2_MEMBER_MERGE_MARKET_MESSAGE,
+      ],
+      [
+        'a withdrawal in progress on both',
+        (st) =>
+          st.withdraws.seed({
+            user_id: IDS.alice,
+            status: 'awaiting_payout_details',
+          }),
+        ADMIN_V2_MEMBER_MERGE_WITHDRAWAL_MESSAGE,
+      ],
+    ])(
+      '%s: 409 with its message, and nothing moves',
+      async (_label, block, message) => {
+        block(s);
+        const before = state(s);
+        await expect(runMemberMerge(s.deps, input())).rejects.toThrow(
+          new ConflictException(message),
+        );
+        expect(state(s)).toEqual(before);
+      },
+    );
+
+    it('reads the blocks inside the transaction, after the lock', async () => {
+      await runMemberMerge(s.deps, input());
+      const lock = s.ops.findIndex((op) => op.method === 'findOneAndUpdate');
+      const reads = s.ops
+        .map((op, index) => ({ ...op, index }))
+        .filter((op) => ['withdraws', 'memberships'].includes(op.model));
+      expect(reads.length).toBeGreaterThanOrEqual(4);
+      for (const read of reads) {
+        expect(read.session).toBe(true);
+        expect(read.index).toBeGreaterThan(lock);
+      }
+    });
+  });
+
+  describe('an abort leaves nothing behind', () => {
+    it('a mover that fails rolls back the record, the pointer, the counters and the activity entry', async () => {
+      const before = state(s);
+      const failing: MemberMergeMover[] = [
+        {
+          fields: MEMBER_MERGE_MOVE_FIELDS,
+          move: async () => {
+            throw new Error('mover failed');
+          },
+        },
+      ];
+      await expect(
+        runMemberMerge({ ...s.deps, movers: failing }, input()),
+      ).rejects.toThrow('mover failed');
+      expect(state(s)).toEqual(before);
+    });
+
+    it('an activity entry that cannot be written aborts the merge (AC 15)', async () => {
+      const before = state(s);
+      s.activity.failNext = new Error('activity store down');
+      await expect(runMemberMerge(s.deps, input())).rejects.toThrow(
+        'activity store down',
+      );
+      expect(state(s)).toEqual(before);
+    });
+
+    it('never overwrites a merged-into pointer that appeared after the re-check: 409, and nothing is kept', async () => {
+      const before = state(s);
+      // A mover that (wrongly) points the closed account elsewhere.
+      const pointing: MemberMergeMover[] = [
+        {
+          fields: MEMBER_MERGE_MOVE_FIELDS,
+          move: async (context) => {
+            s.users.update(
+              { _id: context.closedId },
+              { $set: { merged_into_user_id: IDS.kept } },
+              context.session as never,
+            );
+            return {};
+          },
+        },
+      ];
+      await expect(
+        runMemberMerge({ ...s.deps, movers: pointing }, input()),
+      ).rejects.toThrow(
+        new ConflictException(
+          adminV2MemberMergeAlreadyMessage(
+            ADMIN_V2_MEMBER_MERGE_UNKNOWN_KEPT_NAME,
+          ),
+        ),
+      );
+      expect(state(s)).toEqual(before);
+    });
+
+    it('runs the movers in order with the locked pair, inside the transaction', async () => {
+      const seen: string[] = [];
+      const movers: MemberMergeMover[] = [
+        {
+          fields: MEMBER_MERGE_MOVE_FIELDS.slice(0, 1),
+          move: async (context) => {
+            seen.push(
+              `a:${context.keptId.toHexString()}>${context.closedId.toHexString()}:${context.mergeId}`,
+            );
+            return { conversions: 3 };
+          },
+        },
+        {
+          fields: MEMBER_MERGE_MOVE_FIELDS.slice(1),
+          move: async (context) => {
+            seen.push(`b:${context.session.inTransaction()}`);
+            return { friendsInvited: 2 };
+          },
+        },
+      ];
+      const answer = await runMemberMerge({ ...s.deps, movers }, input());
+      expect(seen).toEqual([`a:${ALICE}>${BEN}:merge-1`, 'b:true']);
+      expect(answer.moved).toEqual({
+        ...emptyMemberMergeMoved(),
+        conversions: 3,
+        friendsInvited: 2,
+      });
+    });
+
+    // #5199 review L5: a later mover may not overwrite an earlier mover's
+    // figure in the audit entry and the stored answer.
+    it('two movers reporting the same `moved` key abort the merge, and nothing is kept', async () => {
+      const before = state(s);
+      const movers: MemberMergeMover[] = [
+        {
+          fields: MEMBER_MERGE_MOVE_FIELDS.slice(0, 1),
+          move: async () => ({ walletBalance: 120.5, conversions: 3 }),
+        },
+        {
+          fields: MEMBER_MERGE_MOVE_FIELDS.slice(1),
+          move: async () => ({ walletBalance: 7 }),
+        },
+      ];
+      await expect(
+        runMemberMerge({ ...s.deps, movers }, input()),
+      ).rejects.toThrow('member merge: two movers report moved.walletBalance');
+      expect(state(s)).toEqual(before);
+    });
+
+    // #5199 review round 2, F4 (L5b): a key reported as `undefined` still
+    // counts, or it would silently blank the first mover's figure.
+    it('a second mover reporting the same `moved` key as undefined also aborts the merge', async () => {
+      const before = state(s);
+      const movers: MemberMergeMover[] = [
+        {
+          fields: MEMBER_MERGE_MOVE_FIELDS.slice(0, 1),
+          move: async () => ({ walletBalance: 120.5 }),
+        },
+        {
+          fields: MEMBER_MERGE_MOVE_FIELDS.slice(1),
+          move: async () => ({ walletBalance: undefined }),
+        },
+      ];
+      await expect(
+        runMemberMerge({ ...s.deps, movers }, input()),
+      ).rejects.toThrow('member merge: two movers report moved.walletBalance');
+      expect(state(s)).toEqual(before);
+    });
+  });
+
+  describe('refusals before the transaction and on the locked rows', () => {
+    it.each([
+      ['not hex', { keptUserId: 'nope' }, ADMIN_V2_MEMBER_MERGE_BAD_ID_MESSAGE],
+      [
+        'the same account twice',
+        { closedUserId: ALICE.toUpperCase() },
+        ADMIN_V2_MEMBER_MERGE_SAME_ACCOUNT_MESSAGE,
+      ],
+    ])(
+      '400 for an id that is %s, before any read',
+      async (_label, bad, message) => {
+        await expect(runMemberMerge(s.deps, input(bad))).rejects.toThrow(
+          new BadRequestException(message),
+        );
+        expect(s.ops).toEqual([]);
+      },
+    );
+
+    it('404 for an unknown member, with no record left', async () => {
+      await expect(
+        runMemberMerge(
+          s.deps,
+          input({ closedUserId: IDS.missing.toHexString() }),
+        ),
+      ).rejects.toThrow(
+        new NotFoundException(ADMIN_V2_MEMBER_MERGE_NOT_FOUND_MESSAGE),
+      );
+      expect(s.merges.committed()).toEqual([]);
+    });
+
+    it('403 for a member outside the admin markets, with nothing left', async () => {
+      const vietnam: AdminGeoAccess = {
+        scope: { kind: 'country', countryCodes: ['VN'] },
+        countrySet: ['VN'],
+      };
+      const before = state(s);
+      await expect(
+        runMemberMerge(s.deps, input({ access: vietnam })),
+      ).rejects.toThrow(ForbiddenException);
+      expect(state(s)).toEqual(before);
+    });
+
+    // #5199 review L4: the kept account is inside the admin's markets, only
+    // the closed one is outside, so the closed account's own check answers.
+    it('403 when only the closed account is outside the admin markets, with nothing left', async () => {
+      const vietnam: AdminGeoAccess = {
+        scope: { kind: 'country', countryCodes: ['VN'] },
+        countrySet: ['VN'],
+      };
+      const before = state(s);
+      await expect(
+        runMemberMerge(
+          s.deps,
+          input({
+            keptUserId: IDS.linh.toHexString(),
+            closedUserId: ALICE,
+            access: vietnam,
+          }),
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      expect(state(s)).toEqual(before);
+    });
+
+    it('503 while the merge record index cannot be built; nothing is claimed', async () => {
+      s.merges.failNext = new Error('createIndexes failed');
+      await expect(runMemberMerge(s.deps, input())).rejects.toThrow(
+        new MemberMergeRetryLaterException(
+          ADMIN_V2_MEMBER_MERGE_UNAVAILABLE_MESSAGE,
+        ),
+      );
+      expect(s.merges.committed()).toEqual([]);
+    });
+  });
+});
+
+async function waitFor(condition: () => boolean): Promise<void> {
+  for (let tries = 0; tries < 200 && !condition(); tries += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  if (!condition()) throw new Error('condition never held');
+}

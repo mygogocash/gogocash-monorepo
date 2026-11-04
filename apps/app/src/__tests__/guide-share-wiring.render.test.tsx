@@ -105,7 +105,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
 });
 
 describe("share sheet from any screen", () => {
@@ -153,7 +153,7 @@ describe("shop page share", () => {
   });
 
   it("piece off > given Share > the link is really copied now, then Copied to clipboard", async () => {
-    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     render(providers(createElement(ShopShareHarness)));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Shop share" }));

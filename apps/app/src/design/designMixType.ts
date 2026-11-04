@@ -166,7 +166,9 @@ export function applyDesignMixTextRules<T extends Record<string, unknown>>(
   return next as T;
 }
 
-let cachedMixRaw: string | undefined;
+// `null` means "not read yet". It cannot be `undefined`: an unset env is a real
+// value (the new design, owner 2026-10-23), and the first read must parse it.
+let cachedMixRaw: string | undefined | null = null;
 let cachedMixOn = false;
 
 /** Read once per env value: every Text render asks. */

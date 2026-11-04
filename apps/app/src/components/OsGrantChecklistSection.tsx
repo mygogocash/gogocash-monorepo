@@ -19,7 +19,7 @@ import { SYSTEM_CONSENT_CHECKLIST_COPY } from "@mobile/consent/systemConsentChec
 import type { GoGoTrackDetector } from "@mobile/gototrack/detector";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { openAppSettings } from "@mobile/lib/openAppSettings";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { motion } from "@mobile/theme/motion";
 import { Text } from "@mobile/theme/AppText";
@@ -75,7 +75,7 @@ export function useOsGrantChecklist({ detector, platformOS = Platform.OS }: OsGr
     // Today's card offers this on a turned-off row only; the design-guide page
     // also opens it from an allowed row, since that is where it is turned off.
     if (osGrantRowAction(row) !== "openSettings") return;
-    void haptics.impact();
+    playHaptic("primaryPress");
     switch (row.settingsSurface) {
       case "notifications":
         await openAppSettings({ surface: "notifications" });

@@ -16,6 +16,12 @@ function makeService() {
   const offerModel = {
     updateOne: jest.fn().mockResolvedValue({}),
     updateMany: jest.fn().mockResolvedValue({}),
+    find: jest.fn().mockReturnValue({
+      limit: () => ({
+        lean: () => Promise.resolve([]),
+      }),
+      lean: () => Promise.resolve([]),
+    }),
   };
   const deeplinkModel = {
     findOne: jest.fn().mockReturnValue(leanExec(null)),
@@ -63,7 +69,6 @@ describe('AccesstradeService', () => {
           $set: expect.objectContaining({
             source: 'accesstrade',
             sync_mode: 'managed',
-            partner_availability: 'available',
           }),
           $setOnInsert: expect.objectContaining({
             offer_id: 42,
@@ -71,10 +76,61 @@ describe('AccesstradeService', () => {
             provider_external_id: '42',
             status: 'pending_review',
             disabled: true,
+            partner_availability: 'available',
           }),
         },
         { upsert: true },
       );
+      expect(offerModel.updateOne.mock.calls[0][1].$set).not.toHaveProperty(
+        'partner_availability',
+      );
+    });
+
+    it('syncOffers > given a hidden campaign listed again > then the upsert leaves it hidden', async () => {
+      const { service, offerModel } = makeService();
+      const stored: Record<string, unknown>[] = [
+        {
+          source: 'accesstrade',
+          offer_id: 42,
+          status: 'approved',
+          partner_availability: 'unavailable',
+        },
+      ];
+      // Mongo applies $setOnInsert only when an upsert inserts, so a matched
+      // row keeps whatever availability it already has.
+      offerModel.updateOne.mockImplementation(
+        async (
+          filter: Record<string, unknown>,
+          update: {
+            $set?: Record<string, unknown>;
+            $setOnInsert?: Record<string, unknown>;
+          },
+          options?: { upsert?: boolean },
+        ) => {
+          const row = stored.find(
+            (candidate) =>
+              candidate.source === filter.source &&
+              candidate.offer_id === filter.offer_id,
+          );
+          if (row) {
+            Object.assign(row, update.$set);
+          } else if (options?.upsert) {
+            stored.push({ ...filter, ...update.$setOnInsert, ...update.$set });
+          }
+          return {};
+        },
+      );
+      spyPrivate(service, 'fetchAllCampaigns').mockResolvedValue([
+        { id: 42, name: 'Shopee', status: 'RUNNING' },
+      ] as never);
+
+      await service.syncOffers();
+
+      expect(stored[0]).toMatchObject({
+        status: 'approved',
+        partner_availability: 'unavailable',
+        partner_last_sync_state: 'succeeded',
+      });
     });
 
     // A source-less legacy doc is canonically an Involve offer (offer.schema.ts
@@ -115,10 +171,11 @@ describe('AccesstradeService', () => {
     });
 
     // Affiliated + unaffiliated is still a partial catalogue (applied/rejected
-    // live elsewhere). Sweeping "everything absent from this union" would
-    // disable a campaign the moment it left affiliated. No stale-sweep.
-    it('never sweeps: absence from the unaffiliated list means affiliated, not stale', async () => {
+    // live elsewhere). With the ended-programme switch off (default), absence
+    // from the list never hides — that would treat "on another list" as ended.
+    it('never hides from list absence alone while the ended-programme switch is off', async () => {
       const { service, offerModel } = makeService();
+      delete process.env.ACCESSTRADE_ENDED_PROGRAMME_HIDE_ENABLED;
       spyPrivate(service, 'fetchAllCampaigns').mockResolvedValue([
         { id: 42, name: 'Shopee', status: 'RUNNING' },
         { id: 43, name: 'Lazada', status: 'PAUSED' },
@@ -126,7 +183,126 @@ describe('AccesstradeService', () => {
 
       await service.syncOffers();
 
+      expect(offerModel.find).not.toHaveBeenCalled();
       expect(offerModel.updateMany).not.toHaveBeenCalled();
+    });
+
+    describe('ended-programme check (#3111)', () => {
+      const liveMissing = {
+        _id: new Types.ObjectId('aaaaaaaaaaaaaaaaaaaaaaaa'),
+        offer_id: 99,
+        source: 'accesstrade',
+        offer_name: 'Gone Shop',
+        status: 'approved',
+        disabled: false,
+        cashback_allowed: true,
+      };
+
+      function mockCandidateFind(
+        offerModel: ReturnType<typeof makeService>['offerModel'],
+        candidates: unknown[],
+        hideRows: unknown[] = candidates,
+      ) {
+        offerModel.find
+          .mockReturnValueOnce({
+            limit: () => ({
+              lean: () => Promise.resolve(candidates),
+            }),
+          })
+          .mockReturnValueOnce({
+            lean: () => Promise.resolve(hideRows),
+          });
+      }
+
+      it('hides a live programme only when the single-programme lookup answers not found', async () => {
+        process.env.ACCESSTRADE_ENDED_PROGRAMME_HIDE_ENABLED = '1';
+        const { service, offerModel } = makeService();
+        spyPrivate(service, 'fetchAllCampaigns').mockResolvedValue([
+          { id: 42, name: 'Shopee', status: 'RUNNING' },
+        ] as never);
+        mockCandidateFind(offerModel, [liveMissing]);
+        const lookup = spyPrivate(
+          service,
+          'findOfferByOfferId',
+        ).mockResolvedValueOnce(null as never);
+
+        await expect(service.syncOffers()).resolves.toEqual({ upserted: 1 });
+
+        expect(lookup).toHaveBeenCalledWith(99, { throwOnRequestError: true });
+        expect(offerModel.updateMany).toHaveBeenCalled();
+        const hideFilter = offerModel.find.mock.calls[1][0];
+        expect(hideFilter).toEqual(
+          expect.objectContaining({
+            source: 'accesstrade',
+            offer_id: { $in: [99] },
+          }),
+        );
+        expect(
+          offerModel.updateMany.mock.calls.some(
+            (call) => call[1]?.$set?.partner_availability === 'unavailable',
+          ),
+        ).toBe(true);
+      });
+
+      it('does not hide when the single-programme lookup still finds the campaign', async () => {
+        process.env.ACCESSTRADE_ENDED_PROGRAMME_HIDE_ENABLED = '1';
+        const { service, offerModel } = makeService();
+        spyPrivate(service, 'fetchAllCampaigns').mockResolvedValue([
+          { id: 42, name: 'Shopee', status: 'RUNNING' },
+        ] as never);
+        mockCandidateFind(offerModel, [liveMissing]);
+        spyPrivate(service, 'findOfferByOfferId').mockResolvedValueOnce({
+          offer_id: 99,
+        } as never);
+
+        await service.syncOffers();
+
+        expect(offerModel.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('does not hide when the single-programme lookup fails (outage)', async () => {
+        process.env.ACCESSTRADE_ENDED_PROGRAMME_HIDE_ENABLED = '1';
+        const { service, offerModel } = makeService();
+        spyPrivate(service, 'fetchAllCampaigns').mockResolvedValue([
+          { id: 42, name: 'Shopee', status: 'RUNNING' },
+        ] as never);
+        mockCandidateFind(offerModel, [liveMissing]);
+        spyPrivate(service, 'findOfferByOfferId').mockRejectedValueOnce(
+          new BadGatewayException({
+            code: 'ACCESSTRADE_UPSTREAM_ERROR',
+            upstreamStatusCode: 502,
+          }) as never,
+        );
+
+        await service.syncOffers();
+
+        expect(offerModel.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('skips the check entirely when this run saw no campaigns', async () => {
+        process.env.ACCESSTRADE_ENDED_PROGRAMME_HIDE_ENABLED = '1';
+        const { service, offerModel } = makeService();
+        spyPrivate(service, 'fetchAllCampaigns').mockResolvedValue([] as never);
+        const lookup = spyPrivate(service, 'findOfferByOfferId');
+
+        await service.syncOffers();
+
+        expect(offerModel.find).not.toHaveBeenCalled();
+        expect(lookup).not.toHaveBeenCalled();
+        expect(offerModel.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('treats values other than the literal 1 as off', async () => {
+        process.env.ACCESSTRADE_ENDED_PROGRAMME_HIDE_ENABLED = 'true';
+        const { service, offerModel } = makeService();
+        spyPrivate(service, 'fetchAllCampaigns').mockResolvedValue([
+          { id: 42, name: 'Shopee', status: 'RUNNING' },
+        ] as never);
+
+        await service.syncOffers();
+
+        expect(offerModel.find).not.toHaveBeenCalled();
+      });
     });
 
     it('does NOT sweep on an empty pull', async () => {
@@ -134,6 +310,127 @@ describe('AccesstradeService', () => {
       spyPrivate(service, 'fetchAllCampaigns').mockResolvedValue([] as never);
       await expect(service.syncOffers()).resolves.toEqual({ upserted: 0 });
       expect(offerModel.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('syncOffers intake rules (#3884)', () => {
+    const provision = { data: { userUid: 'uid-1', secretKey: 'sk-1' } };
+    afterEach(() => {
+      delete process.env.PROGRAMME_INTAKE_RULES_ENABLED;
+    });
+
+    it('#3884 > with the rules on, a campaign only on the unaffiliated list is not brought in', async () => {
+      process.env.PROGRAMME_INTAKE_RULES_ENABLED = '1';
+      const { service, offerModel } = makeService();
+      mockedAxios.get
+        .mockResolvedValueOnce(provision)
+        .mockResolvedValueOnce({
+          data: [{ id: 10, name: 'Approved Shop', url: 'https://atth.me/10' }],
+        })
+        .mockResolvedValueOnce({
+          data: [{ id: 20, name: 'Not Applied Shop' }],
+        });
+
+      await service.syncOffers();
+
+      expect(offerModel.updateOne).toHaveBeenCalledWith(
+        { source: 'accesstrade', offer_id: 10 },
+        expect.anything(),
+        { upsert: true },
+      );
+      expect(offerModel.updateOne).toHaveBeenCalledWith(
+        { source: 'accesstrade', offer_id: 20 },
+        expect.anything(),
+        { upsert: false },
+      );
+    });
+
+    it('#3884 > with the rules off, both lists are upserted as before', async () => {
+      delete process.env.PROGRAMME_INTAKE_RULES_ENABLED;
+      const { service, offerModel } = makeService();
+      mockedAxios.get
+        .mockResolvedValueOnce(provision)
+        .mockResolvedValueOnce({
+          data: [{ id: 10, name: 'Approved Shop', url: 'https://atth.me/10' }],
+        })
+        .mockResolvedValueOnce({
+          data: [{ id: 20, name: 'Not Applied Shop' }],
+        });
+
+      await service.syncOffers();
+
+      expect(offerModel.updateOne).toHaveBeenCalledWith(
+        { source: 'accesstrade', offer_id: 10 },
+        expect.anything(),
+        { upsert: true },
+      );
+      expect(offerModel.updateOne).toHaveBeenCalledWith(
+        { source: 'accesstrade', offer_id: 20 },
+        expect.anything(),
+        { upsert: true },
+      );
+    });
+
+    it('#3884 > the switch is read on every run, not once when the service is built', async () => {
+      delete process.env.PROGRAMME_INTAKE_RULES_ENABLED;
+      const { service, offerModel } = makeService();
+      mockedAxios.get
+        .mockResolvedValueOnce(provision)
+        .mockResolvedValueOnce({
+          data: [{ id: 10, name: 'Approved Shop', url: 'https://atth.me/10' }],
+        })
+        .mockResolvedValueOnce({
+          data: [{ id: 20, name: 'Not Applied Shop' }],
+        });
+
+      await service.syncOffers();
+      expect(offerModel.updateOne).toHaveBeenCalledWith(
+        { source: 'accesstrade', offer_id: 20 },
+        expect.anything(),
+        { upsert: true },
+      );
+
+      // The provisioned session is cached on the service, so the second run
+      // makes only the two list requests.
+      offerModel.updateOne.mockClear();
+      process.env.PROGRAMME_INTAKE_RULES_ENABLED = '1';
+      mockedAxios.get
+        .mockResolvedValueOnce({
+          data: [{ id: 10, name: 'Approved Shop', url: 'https://atth.me/10' }],
+        })
+        .mockResolvedValueOnce({
+          data: [{ id: 20, name: 'Not Applied Shop' }],
+        });
+
+      await service.syncOffers();
+      expect(offerModel.updateOne).toHaveBeenCalledWith(
+        { source: 'accesstrade', offer_id: 20 },
+        expect.anything(),
+        { upsert: false },
+      );
+    });
+
+    it('#3884 > fetchCampaignsWithAffiliation marks each row and keeps the affiliated one for an id on both lists', async () => {
+      const { service } = makeService();
+      mockedAxios.get
+        .mockResolvedValueOnce(provision)
+        .mockResolvedValueOnce({
+          data: [{ id: 42, name: 'Aff', url: 'https://atth.me/a' }],
+        })
+        .mockResolvedValueOnce({
+          data: [
+            { id: 42, name: 'Unaff' },
+            { id: 43, name: 'Other' },
+          ],
+        });
+
+      await expect(service.fetchCampaignsWithAffiliation()).resolves.toEqual([
+        {
+          item: { id: 42, name: 'Aff', url: 'https://atth.me/a' },
+          affiliated: true,
+        },
+        { item: { id: 43, name: 'Other' }, affiliated: false },
+      ]);
     });
   });
 
@@ -180,6 +477,83 @@ describe('AccesstradeService', () => {
       await expect(
         service.findOfferByOfferId(99, { throwOnRequestError: true }),
       ).rejects.toBeInstanceOf(BadGatewayException);
+    });
+  });
+
+  describe('readCachedDestinationLink (#3054 review)', () => {
+    const req = {
+      userId: '5f9d5510aaaaaaaaaaaaaaaa',
+      offerId: 42,
+      merchantId: 42,
+      targetUrl: 'https://shop.example/',
+    };
+
+    it('given the creative for this member and landing page already exists, then it is read with no creative and no tap written', async () => {
+      const { service, deeplinkModel } = makeService();
+      deeplinkModel.findOne.mockReturnValue(
+        leanExec({
+          deeplink: 'http://click.at/adv.php?rk=home',
+          destination_url: req.targetUrl,
+        }),
+      );
+      const creative = spyPrivate(service, 'createCustomCreative');
+
+      await expect(
+        service.readCachedDestinationLink(req),
+      ).resolves.toMatchObject({ deeplink: 'http://click.at/adv.php?rk=home' });
+      expect(creative).not.toHaveBeenCalled();
+      expect(deeplinkModel.create).not.toHaveBeenCalled();
+      expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('given no creative for this landing page, then it resolves null and creates nothing', async () => {
+      const { service, deeplinkModel } = makeService();
+      const creative = spyPrivate(service, 'createCustomCreative');
+
+      await expect(service.readCachedDestinationLink(req)).resolves.toBeNull();
+      expect(creative).not.toHaveBeenCalled();
+      expect(deeplinkModel.create).not.toHaveBeenCalled();
+    });
+
+    it('given a creative made for another landing page, then it resolves null rather than handing that link out', async () => {
+      const { service, deeplinkModel } = makeService();
+      deeplinkModel.findOne.mockReturnValue(
+        leanExec({
+          deeplink: 'http://click.at/adv.php?rk=other',
+          destination_url: 'https://shop.example/other',
+        }),
+      );
+
+      await expect(service.readCachedDestinationLink(req)).resolves.toBeNull();
+    });
+  });
+
+  describe('readCachedDestinationLink tap recorder (#3054 review round 2)', () => {
+    it('readCachedDestinationLink > given the creative exists > then the recorder appends the tap time once, and the read writes nothing', async () => {
+      const { service, deeplinkModel } = makeService();
+      deeplinkModel.findOne.mockReturnValue(
+        leanExec({
+          _id: 'dl-1',
+          deeplink: 'http://click.at/adv.php?rk=home',
+          destination_url: 'https://shop.example/',
+        }),
+      );
+
+      const served = await service.readCachedDestinationLink({
+        userId: '5f9d5510aaaaaaaaaaaaaaaa',
+        offerId: 42,
+        merchantId: 42,
+        targetUrl: 'https://shop.example/',
+      });
+      expect(served).not.toBeNull();
+      expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
+
+      served?.recordTap?.();
+      expect(deeplinkModel.updateOne).toHaveBeenCalledTimes(1);
+      expect(deeplinkModel.updateOne).toHaveBeenCalledWith(
+        { _id: 'dl-1' },
+        { $push: { click_date: expect.any(Date) } },
+      );
     });
   });
 

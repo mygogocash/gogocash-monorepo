@@ -8,7 +8,7 @@
 
 import { ConflictException } from '@nestjs/common';
 
-import { cutMoney2 } from './cut-money';
+import { cutMoney2, sumMoneyLines } from './cut-money';
 import {
   canonicalWithdrawStatus,
   isSettledWithdrawStatus,
@@ -48,7 +48,13 @@ export type DualPayoutSettlementFail = {
 export type DualPayoutSettlementResult =
   DualPayoutSettlementOk | DualPayoutSettlementFail;
 
-/** Money is compared at 2dp so binary drift never settles a shortfall. */
+/**
+ * The fee leg of the wire amount only. The withdrawal fee is charged in
+ * whole minor units when the withdrawal is booked (`resolve-withdraw-fee.ts`
+ * cuts a couponed fee, #3106 owner call 1), so a fee booked now reads
+ * unchanged here, and a fee stored earlier keeps the wire amount it was
+ * booked with.
+ */
 function money2(value: unknown): number {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return 0;
@@ -57,14 +63,15 @@ function money2(value: unknown): number {
 
 /**
  * Pairing rule: withdraw X pays min(X, available MCB) on the companion leg.
+ * Both sides are cut to 2 decimals, never rounded (#3106).
  * Returns 0 when either side is missing or non-positive.
  */
 export function expectedMyCashbackCompanionAmount(
   requestAmount: number,
   availableMcb: number,
 ): number {
-  const request = money2(requestAmount);
-  const available = money2(availableMcb);
+  const request = cutMoney2(Number(requestAmount));
+  const available = cutMoney2(Number(availableMcb));
   if (request <= 0 || available <= 0) return 0;
   return Math.min(request, available);
 }
@@ -75,7 +82,7 @@ export function expectedMyCashbackCompanionAmount(
  *
  * #3106 (founder approval 2026-10-21): each leg is cut to 2 decimals, never
  * rounded, like the amount operators paste into the bank app. The fee keeps
- * `money2`; this is not the dual-payout completion check below.
+ * `money2` (see there).
  */
 export function bankTransferPayoutAmount(
   ggc: unknown,
@@ -94,10 +101,11 @@ function liveCompanions<T extends DualPayoutCompanionRow>(
   return companions.filter((row) => row.mycashback_voided_at == null);
 }
 
+/** One companion leg, cut to 2 decimals, never rounded (#3106). */
 function companionLegAmount(row: DualPayoutCompanionRow): number {
   const net = Number(row.amount_net);
-  if (Number.isFinite(net)) return money2(net);
-  return money2(row.amount_total);
+  if (Number.isFinite(net)) return cutMoney2(net);
+  return cutMoney2(Number(row.amount_total));
 }
 
 export function liveCompanionMongoFilter(parentWithdrawId: unknown): {
@@ -108,6 +116,59 @@ export function liveCompanionMongoFilter(parentWithdrawId: unknown): {
     parent_withdraw_id: parentWithdrawId,
     mycashback_voided_at: null,
   };
+}
+
+/** #4809: the stable code of every refusal of a self-voided row. */
+const WITHDRAW_MCB_ROW_VOIDED = 'WITHDRAW_MCB_ROW_VOIDED';
+
+/**
+ * #4809: true when this row's OWN MyCashback void stamp is set (#810).
+ *
+ * A voided row no longer settles against a MyCashback balance (the member's
+ * deduction leaves it out), so its amount can be withdrawn again. Asking it
+ * for payout details, returning it to pending through the member's
+ * correction, approving it or marking it paid could pay the same money twice,
+ * and the SLA reminder must not page it. Rejecting it, and returning an
+ * approved one, stay allowed.
+ *
+ * `null` and a missing field both mean live, as in `liveCompanionMongoFilter`,
+ * so every row written before the field existed is unchanged.
+ */
+export function isSelfVoidedWithdraw(
+  row: { mycashback_voided_at?: unknown } | null | undefined,
+): boolean {
+  return row?.mycashback_voided_at != null;
+}
+
+/**
+ * The same rule as a Mongo clause: rows that are not themselves voided.
+ * `null` matches null and a missing field. A fresh object per call, because
+ * Mongoose mutates filter objects in place.
+ */
+export function notSelfVoidedMongoFilter(): { mycashback_voided_at: null } {
+  return { mycashback_voided_at: null };
+}
+
+const SELF_VOIDED_REFUSAL_COPY = {
+  admin:
+    'This MyCashback withdrawal was voided, so it cannot be moved toward payment. Nothing was changed.',
+  member:
+    'Our team is reviewing this withdrawal, so its bank details cannot be updated here. Contact support if you have questions.',
+} as const;
+
+/**
+ * #4809: the refusal for a self-voided row, thrown before any write, so
+ * nothing changes. The code reaches the client through the error filter
+ * (`FEATURE_ERROR_CODES`). The member copy never says "voided".
+ */
+export function selfVoidedWithdrawConflict(
+  audience: 'admin' | 'member',
+): ConflictException {
+  return new ConflictException({
+    statusCode: 409,
+    code: WITHDRAW_MCB_ROW_VOIDED,
+    message: SELF_VOIDED_REFUSAL_COPY[audience],
+  });
 }
 
 function fail(
@@ -131,6 +192,11 @@ function fail(
 /**
  * Fail-closed check before a parent may be marked settled (approved/paid).
  *
+ * #3106: both sides are cut to 2 decimals, never rounded. Each live leg is
+ * cut and the legs are added in whole satang (`sumMoneyLines`); the expected
+ * half is cut. The check compares the amount the wire transfer pays for the
+ * MyCashback half (`bankTransferPayoutAmount`).
+ *
  * `expectedCompanionAmount`:
  * - `> 0`: the matching MCB half MUST exist at that amount
  * - `0`: opt-out / no MCB half required
@@ -149,13 +215,13 @@ export function evaluateDualPayoutSettlement(input: {
   const next = canonicalWithdrawStatus(input.nextStatus);
   const previous = canonicalWithdrawStatus(input.previousStatus);
   const live = liveCompanions(input.companions);
-  const actualAmount = money2(
-    live.reduce((sum, row) => sum + companionLegAmount(row), 0),
+  const actualAmount = sumMoneyLines(
+    live.map((row) => companionLegAmount(row)),
   );
   const expected =
     input.expectedCompanionAmount == null
       ? null
-      : money2(input.expectedCompanionAmount);
+      : cutMoney2(Number(input.expectedCompanionAmount));
   const requiredAmount = expected ?? actualAmount;
 
   if (!isSettledWithdrawStatus(next)) {

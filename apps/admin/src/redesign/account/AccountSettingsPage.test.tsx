@@ -1,0 +1,737 @@
+// @vitest-environment happy-dom
+/**
+ * Page 83, boards 2A to 2D · Account settings (#4335, #5110). The real
+ * performAdminSignOut runs here, over the BFF transport this admin uses
+ * (isAdminDirectApiEnabled is always false). Only the edges are fakes: the
+ * session, NextAuth's signOut and apiClient, each in the shape it really has.
+ */
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const update = vi.hoisted(() => vi.fn());
+const signOut = vi.hoisted(() => vi.fn());
+const getProfile = vi.hoisted(() => vi.fn());
+const updateProfile = vi.hoisted(() => vi.fn());
+const changePassword = vi.hoisted(() => vi.fn());
+const logoutBffAdminSession = vi.hoisted(() => vi.fn());
+const logoutDirectAdminSession = vi.hoisted(() => vi.fn());
+const transport = vi.hoisted(() => ({ direct: false }));
+const theme = vi.hoisted(() => ({
+  theme: "light" as "light" | "dark",
+  hasExplicitPreference: false,
+  toggleTheme: vi.fn(),
+}));
+
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({
+    status: "authenticated",
+    data: {
+      user: {
+        name: "analyst",
+        email: "analyst@gogocash.co",
+        role: "viewer",
+      },
+    },
+    update,
+  }),
+  signOut,
+}));
+
+vi.mock("@/lib/api", () => ({
+  apiClient: {
+    getProfile,
+    updateProfile,
+    changePassword,
+    logoutDirectAdminSession,
+    logoutBffAdminSession,
+  },
+}));
+
+// Always false in this admin (lib/adminDirectApi.ts). One test turns it on to
+// pin the dormant direct branch's marker.
+vi.mock("@/lib/adminDirectApi", () => ({
+  isAdminDirectApiEnabled: () => transport.direct,
+}));
+
+vi.mock("@/context/ThemeContext", () => ({
+  useTheme: () => theme,
+}));
+
+// performAdminSignOut (lib/adminSignOut.ts) is deliberately not mocked.
+import AccountSettingsPage from "./AccountSettingsPage";
+
+const SIGN_IN_AFTER_CHANGE = "/signin?passwordChanged=1";
+const PASSWORD_BOXES = [
+  "Current password",
+  "New password",
+  "Confirm new password",
+];
+
+// How apiClient.request throws a refusal (lib/api.ts): through the BFF, an
+// Error carrying the API's words and status; in static mock mode, a plain
+// { message, status, errors } object.
+const refusedThroughApi = (message: string) =>
+  Object.assign(new Error(message), { status: 400, errors: undefined });
+const refusedByMock = (message: string) => ({
+  message,
+  status: 400,
+  errors: undefined,
+});
+
+// How apiClient.logoutBffAdminSession throws (lib/api.ts).
+const BFF_OFFLINE =
+  "Couldn't confirm server sign-out. Check your connection and try again.";
+const BFF_UNCONFIRMED =
+  "Server sign-out could not be confirmed. Your session was kept so you can retry.";
+const bffOffline = () => Object.assign(new Error(BFF_OFFLINE), { status: 0 });
+const bffUnconfirmed = () =>
+  Object.assign(new Error(BFF_UNCONFIRMED), { status: 503 });
+
+// The page's direct branch assigns window.location.href. Every test answers
+// that with this spy, so neither the page nor a mutant can navigate happy-dom.
+const realLocation = window.location;
+const opened = vi.fn();
+
+const box = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+
+function submitPasswords(current: string, next: string, confirm = next) {
+  fireEvent.change(box("Current password"), { target: { value: current } });
+  fireEvent.change(box("New password"), { target: { value: next } });
+  fireEvent.change(box("Confirm new password"), {
+    target: { value: confirm },
+  });
+  fireEvent.submit(
+    screen.getByRole("button", { name: "Update password" }).closest("form")!,
+  );
+}
+
+async function openPage() {
+  render(<AccountSettingsPage />);
+  await waitFor(() => expect(getProfile).toHaveBeenCalled());
+}
+
+type ProfileAnswer = { _id: string; username: string; email: string };
+
+/** Holds GET /admin/profile until the test answers it (#5147). */
+function holdProfile() {
+  let answer: (profile: ProfileAnswer) => void = () => {};
+  getProfile.mockImplementationOnce(
+    () =>
+      new Promise<ProfileAnswer>((resolve) => {
+        answer = resolve;
+      }),
+  );
+  return (profile: ProfileAnswer) => answer(profile);
+}
+
+beforeEach(() => {
+  transport.direct = false;
+  getProfile.mockResolvedValue({
+    _id: "a4",
+    username: "analyst",
+    email: "analyst@gogocash.co",
+  });
+  updateProfile.mockResolvedValue({
+    _id: "a4",
+    username: "Kunanon",
+    email: "analyst@gogocash.co",
+  });
+  // The API's answer to an accepted change (user-admin-service.ts).
+  changePassword.mockResolvedValue({
+    message: "Password updated. Please sign in again.",
+  });
+  logoutBffAdminSession.mockResolvedValue(undefined);
+  logoutDirectAdminSession.mockResolvedValue(undefined);
+  signOut.mockResolvedValue(undefined);
+  window.localStorage.setItem("mock_authenticated", "true");
+  theme.theme = "light";
+  theme.hasExplicitPreference = false;
+  theme.toggleTheme.mockReset();
+  Object.defineProperty(window, "location", {
+    configurable: true,
+    value: { ...realLocation, href: "" },
+  });
+  Object.defineProperty(window.location, "href", {
+    configurable: true,
+    set: opened,
+    get: () => "",
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  Object.defineProperty(window, "location", {
+    configurable: true,
+    value: realLocation,
+  });
+  vi.clearAllMocks();
+  window.localStorage.clear();
+});
+
+describe("2A · Account settings (page 83, #4335)", () => {
+  it("shows three parts and keeps each Save off until that part changes", async () => {
+    render(<AccountSettingsPage />);
+    await waitFor(() => expect(getProfile).toHaveBeenCalled());
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Account settings" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Display name" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Password" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Appearance" }),
+    ).toBeInTheDocument();
+
+    expect(
+      screen.getByRole("button", { name: "Save display name" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Update password" }),
+    ).toBeDisabled();
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Display name" }), {
+      target: { value: "Kunanon" },
+    });
+    expect(
+      screen.getByRole("button", { name: "Save display name" }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Update password" }),
+    ).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("Current password"), {
+      target: { value: "wrong" },
+    });
+    expect(
+      screen.getByRole("button", { name: "Update password" }),
+    ).toBeEnabled();
+
+    expect(
+      screen.getByText("Changing your password signs you out of this session."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Light or dark. This is saved in this browser, not on the account.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: "Appearance" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Light" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(screen.getByRole("radio", { name: "Dark" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+  });
+
+  it("given a viewer > then the page loads with own-account edits only", async () => {
+    render(<AccountSettingsPage />);
+    await waitFor(() => expect(getProfile).toHaveBeenCalled());
+
+    // Own display name and password only — no role/markets decision controls.
+    expect(
+      screen.getByRole("textbox", { name: "Display name" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: /^role$/i })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: /^markets$/i })).toBeNull();
+    expect(
+      screen.getByRole("textbox", { name: "Display name" }),
+    ).toHaveAccessibleName("Display name");
+    for (const name of [
+      "Current password",
+      "New password",
+      "Confirm new password",
+    ]) {
+      expect(screen.getByLabelText(name)).toHaveAccessibleName(name);
+    }
+    expect(
+      screen.getByRole("button", { name: "Save display name" }),
+    ).toHaveAccessibleName("Save display name");
+    expect(
+      screen.getByRole("button", { name: "Update password" }),
+    ).toHaveAccessibleName("Update password");
+    expect(
+      screen.getByRole("radiogroup", { name: "Appearance" }),
+    ).toHaveAccessibleName("Appearance");
+  });
+});
+
+describe("2B · Display name saved (page 83, #4335)", () => {
+  it("shows the green confirmation after a successful save", async () => {
+    render(<AccountSettingsPage />);
+    await waitFor(() => expect(getProfile).toHaveBeenCalled());
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Display name" }), {
+      target: { value: "Kunanon" },
+    });
+    fireEvent.submit(
+      screen
+        .getByRole("button", { name: "Save display name" })
+        .closest("form")!,
+    );
+
+    await waitFor(() => {
+      expect(updateProfile).toHaveBeenCalledWith({ username: "Kunanon" });
+    });
+    expect(update).toHaveBeenCalledWith({ name: "Kunanon" });
+    expect(screen.getByRole("status")).toHaveTextContent("Display name saved.");
+  });
+
+  it("given the server refuses the new name > then its words, never Display name saved., and the session name stays", async () => {
+    updateProfile.mockRejectedValueOnce(
+      refusedThroughApi("Display name must be between 2 and 80 characters"),
+    );
+    await openPage();
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Display name" }), {
+      target: { value: "Kunanon" },
+    });
+    fireEvent.submit(
+      screen
+        .getByRole("button", { name: "Save display name" })
+        .closest("form")!,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Display name must be between 2 and 80 characters"),
+      ).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Display name saved.")).toBeNull();
+    expect(update).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: "Display name" })).toHaveValue(
+      "Kunanon",
+    );
+  });
+});
+
+describe("2C · Password not changed (page 83, #4335)", () => {
+  it.each([
+    ["through the API", refusedThroughApi],
+    ["from the mock", refusedByMock],
+  ])(
+    "given a wrong current password (%s) > then the server's words, nothing revoked, nobody signed out, and the boxes keep their values",
+    async (_via, refused) => {
+      changePassword.mockRejectedValueOnce(
+        refused("Current password is incorrect"),
+      );
+      await openPage();
+      submitPasswords("wrong-secret", "new-secret1");
+
+      await waitFor(() => {
+        expect(
+          screen.getByText("Current password is incorrect"),
+        ).toBeInTheDocument();
+      });
+      expect(changePassword.mock.calls).toEqual([
+        [{ currentPassword: "wrong-secret", password: "new-secret1" }],
+      ]);
+      expect(logoutBffAdminSession).not.toHaveBeenCalled();
+      expect(logoutDirectAdminSession).not.toHaveBeenCalled();
+      expect(signOut).not.toHaveBeenCalled();
+      expect(window.localStorage.getItem("mock_authenticated")).toBe("true");
+      expect(box("Current password")).toHaveValue("wrong-secret");
+      expect(box("New password")).toHaveValue("new-secret1");
+      expect(box("Confirm new password")).toHaveValue("new-secret1");
+      expect(box("Current password")).toHaveAttribute("aria-invalid", "true");
+      expect(screen.queryByText(/Password updated/)).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Finish signing out" }),
+      ).toBeNull();
+      // The admin can correct a box and try again (#5147).
+      const button = screen.getByRole("button", { name: "Update password" });
+      expect(button).toBeEnabled();
+      expect(button).toHaveTextContent("Update password");
+    },
+  );
+
+  it.each([
+    [
+      "a new password under 8 characters",
+      "short",
+      "short",
+      "New password must be at least 8 characters.",
+    ],
+    [
+      "a confirmation that does not match",
+      "new-secret1",
+      "new-secret2",
+      "New password and confirmation do not match.",
+    ],
+  ])(
+    "given %s > then the page says so and sends nothing",
+    async (_case, next, confirm, words) => {
+      await openPage();
+      submitPasswords("old-secret", next, confirm);
+
+      expect(await screen.findByText(words)).toBeInTheDocument();
+      expect(changePassword).not.toHaveBeenCalled();
+      expect(logoutBffAdminSession).not.toHaveBeenCalled();
+      expect(signOut).not.toHaveBeenCalled();
+    },
+  );
+
+  it("given Update password while the change is on its way > then the button says Updating… and stays off", async () => {
+    let accept: (value: { message: string }) => void = () => {};
+    changePassword.mockImplementationOnce(
+      () =>
+        new Promise<{ message: string }>((resolve) => {
+          accept = resolve;
+        }),
+    );
+    await openPage();
+    submitPasswords("old-secret", "new-secret1");
+
+    const button = screen.getByRole("button", { name: "Update password" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveTextContent("Updating…");
+    await act(async () => {
+      accept({ message: "Password updated. Please sign in again." });
+    });
+    await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+    expect(changePassword).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("2D · Signed out after a password change (page 83, #4335, #5110)", () => {
+  it("given a changed password > then the change, then the BFF revoke, then NextAuth signOut to exactly /signin?passwordChanged=1; the mock flag is cleared and the boxes are empty", async () => {
+    await openPage();
+    submitPasswords("old-secret", "new-secret1");
+
+    await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+    expect(signOut.mock.calls).toEqual([
+      [{ callbackUrl: SIGN_IN_AFTER_CHANGE }],
+    ]);
+    expect(changePassword.mock.calls).toEqual([
+      [{ currentPassword: "old-secret", password: "new-secret1" }],
+    ]);
+    expect(logoutBffAdminSession).toHaveBeenCalledTimes(1);
+    expect(changePassword.mock.invocationCallOrder[0]).toBeLessThan(
+      logoutBffAdminSession.mock.invocationCallOrder[0],
+    );
+    expect(logoutBffAdminSession.mock.invocationCallOrder[0]).toBeLessThan(
+      signOut.mock.invocationCallOrder[0],
+    );
+    expect(logoutDirectAdminSession).not.toHaveBeenCalled();
+    expect(opened).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem("mock_authenticated")).toBeNull();
+    await waitFor(() => {
+      for (const label of PASSWORD_BOXES) expect(box(label)).toHaveValue("");
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("given the direct transport > then the direct session is revoked and the browser opens /signin?passwordChanged=1", async () => {
+    transport.direct = true;
+    await openPage();
+    submitPasswords("old-secret", "new-secret1");
+
+    await waitFor(() => expect(opened).toHaveBeenCalledTimes(1));
+    expect(opened).toHaveBeenCalledWith(SIGN_IN_AFTER_CHANGE);
+    expect(logoutDirectAdminSession).toHaveBeenCalledTimes(1);
+    expect(logoutDirectAdminSession.mock.invocationCallOrder[0]).toBeLessThan(
+      opened.mock.invocationCallOrder[0],
+    );
+    expect(logoutBffAdminSession).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem("mock_authenticated")).toBeNull();
+  });
+
+  it.each([
+    ["offline", bffOffline, BFF_OFFLINE],
+    ["a 503", bffUnconfirmed, BFF_UNCONFIRMED],
+  ])(
+    "given the change is accepted but the BFF sign-out cannot be confirmed (%s) > then Password updated, then the sign-out's words, no box marked invalid, this browser's session kept, and Finish signing out",
+    async (_case, failure, words) => {
+      logoutBffAdminSession.mockRejectedValueOnce(failure());
+      await openPage();
+      submitPasswords("old-secret", "new-secret1");
+
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toBe(
+        `Password updated. Please sign in again. ${words}`,
+      );
+      expect(changePassword).toHaveBeenCalledTimes(1);
+      expect(logoutBffAdminSession).toHaveBeenCalledTimes(1);
+      expect(signOut).not.toHaveBeenCalled();
+      expect(window.localStorage.getItem("mock_authenticated")).toBe("true");
+      for (const label of PASSWORD_BOXES) {
+        expect(box(label)).toHaveValue("");
+        expect(box(label)).not.toHaveAttribute("aria-invalid");
+      }
+      expect(
+        screen.getByRole("button", { name: "Update password" }),
+      ).toBeDisabled();
+      expect(
+        screen.getByRole("button", { name: "Finish signing out" }),
+      ).toBeEnabled();
+    },
+  );
+
+  it("given the BFF revoke succeeds but NextAuth's sign-out fails > then Password updated, then the page's words, never NextAuth's raw message", async () => {
+    signOut.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await openPage();
+    submitPasswords("old-secret", "new-secret1");
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(
+      "Password updated. Please sign in again. Couldn't finish signing out. Check your connection and try again.",
+    );
+    expect(screen.queryByText(/Failed to fetch/)).toBeNull();
+    expect(logoutBffAdminSession).toHaveBeenCalledTimes(1);
+    expect(signOut.mock.calls).toEqual([
+      [{ callbackUrl: SIGN_IN_AFTER_CHANGE }],
+    ]);
+    expect(window.localStorage.getItem("mock_authenticated")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Finish signing out" }),
+    ).toBeEnabled();
+  });
+
+  it("given Finish signing out after an unconfirmed sign-out > then it signs out again, busy until done, NextAuth last, to /signin?passwordChanged=1, and never resends the password", async () => {
+    let finishRevoke: () => void = () => {};
+    logoutBffAdminSession
+      .mockRejectedValueOnce(bffOffline())
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finishRevoke = resolve;
+          }),
+      );
+    await openPage();
+    submitPasswords("old-secret", "new-secret1");
+    await screen.findByRole("alert");
+
+    fireEvent.click(screen.getByRole("button", { name: "Finish signing out" }));
+
+    expect(logoutBffAdminSession).toHaveBeenCalledTimes(2);
+    const finish = screen.getByRole("button", { name: "Finish signing out" });
+    expect(finish).toBeDisabled();
+    expect(finish).toHaveTextContent("Signing out…");
+    await act(async () => {
+      finishRevoke();
+    });
+    await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+    expect(signOut.mock.calls).toEqual([
+      [{ callbackUrl: SIGN_IN_AFTER_CHANGE }],
+    ]);
+    expect(logoutBffAdminSession.mock.invocationCallOrder[1]).toBeLessThan(
+      signOut.mock.invocationCallOrder[0],
+    );
+    expect(window.localStorage.getItem("mock_authenticated")).toBeNull();
+    expect(changePassword).toHaveBeenCalledTimes(1);
+    expect(logoutDirectAdminSession).not.toHaveBeenCalled();
+  });
+});
+
+describe("2A · The name box keeps what the admin typed (page 83, #5147)", () => {
+  it("given the admin types before the profile answer lands > then the box keeps the typed name and Save sends it", async () => {
+    const answerProfile = holdProfile();
+    await openPage();
+    const nameBox = screen.getByRole("textbox", { name: "Display name" });
+
+    fireEvent.change(nameBox, { target: { value: "Kunanon" } });
+    await act(async () => {
+      answerProfile({
+        _id: "a4",
+        username: "Somchai Ops",
+        email: "analyst@gogocash.co",
+      });
+    });
+
+    expect(nameBox).toHaveValue("Kunanon");
+    const save = screen.getByRole("button", { name: "Save display name" });
+    expect(save).toBeEnabled();
+    fireEvent.submit(save.closest("form")!);
+    await waitFor(() => expect(updateProfile).toHaveBeenCalledTimes(1));
+    expect(updateProfile).toHaveBeenCalledWith({ username: "Kunanon" });
+  });
+
+  it("given nothing typed > then the box shows the session's name, then the API's once it lands, and Save stays off", async () => {
+    const answerProfile = holdProfile();
+    await openPage();
+    const nameBox = screen.getByRole("textbox", { name: "Display name" });
+    expect(nameBox).toHaveValue("analyst");
+
+    await act(async () => {
+      answerProfile({
+        _id: "a4",
+        username: "Somchai Ops",
+        email: "analyst@gogocash.co",
+      });
+    });
+
+    expect(nameBox).toHaveValue("Somchai Ops");
+    expect(
+      screen.getByRole("button", { name: "Save display name" }),
+    ).toBeDisabled();
+  });
+
+  it("given a save lands before a stale profile answer > then the box keeps the saved name and Save stays off", async () => {
+    const answerProfile = holdProfile();
+    await openPage();
+    const nameBox = screen.getByRole("textbox", { name: "Display name" });
+
+    fireEvent.change(nameBox, { target: { value: "Kunanon " } });
+    fireEvent.submit(
+      screen
+        .getByRole("button", { name: "Save display name" })
+        .closest("form")!,
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Display name saved.",
+    );
+    expect(updateProfile).toHaveBeenCalledWith({ username: "Kunanon" });
+    expect(nameBox).toHaveValue("Kunanon");
+
+    await act(async () => {
+      answerProfile({
+        _id: "a4",
+        username: "analyst",
+        email: "analyst@gogocash.co",
+      });
+    });
+
+    expect(nameBox).toHaveValue("Kunanon");
+    expect(
+      screen.getByRole("button", { name: "Save display name" }),
+    ).toBeDisabled();
+  });
+});
+
+describe("2B to 2D · One save and one password change at a time (page 83, #5147)", () => {
+  it("given two name submits before the page re-renders > then one save is sent", async () => {
+    let accept: (value: ProfileAnswer) => void = () => {};
+    updateProfile.mockImplementationOnce(
+      () =>
+        new Promise<ProfileAnswer>((resolve) => {
+          accept = resolve;
+        }),
+    );
+    await openPage();
+    fireEvent.change(screen.getByRole("textbox", { name: "Display name" }), {
+      target: { value: "Kunanon" },
+    });
+    const form = screen
+      .getByRole("button", { name: "Save display name" })
+      .closest("form")!;
+
+    // Both submits run before React re-renders, as two requestSubmit() calls
+    // in one task would, so both see the page as not busy.
+    await act(async () => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+
+    expect(updateProfile).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      accept({ _id: "a4", username: "Kunanon", email: "analyst@gogocash.co" });
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Display name saved.",
+    );
+    expect(updateProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it("given a refused name > then the next submit saves the corrected name", async () => {
+    updateProfile
+      .mockRejectedValueOnce(
+        refusedThroughApi("Display name must be between 2 and 80 characters"),
+      )
+      .mockResolvedValueOnce({
+        _id: "a4",
+        username: "Kunanon J",
+        email: "analyst@gogocash.co",
+      });
+    await openPage();
+    const nameBox = screen.getByRole("textbox", { name: "Display name" });
+    const form = screen
+      .getByRole("button", { name: "Save display name" })
+      .closest("form")!;
+
+    fireEvent.change(nameBox, { target: { value: "Kunanon" } });
+    fireEvent.submit(form);
+    expect(
+      await screen.findByText(
+        "Display name must be between 2 and 80 characters",
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.change(nameBox, { target: { value: "Kunanon J" } });
+    fireEvent.submit(form);
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Display name saved.",
+    );
+    expect(updateProfile.mock.calls).toEqual([
+      [{ username: "Kunanon" }],
+      [{ username: "Kunanon J" }],
+    ]);
+  });
+
+  it("given two password submits before the page re-renders > then one change is sent", async () => {
+    let accept: (value: { message: string }) => void = () => {};
+    changePassword.mockImplementationOnce(
+      () =>
+        new Promise<{ message: string }>((resolve) => {
+          accept = resolve;
+        }),
+    );
+    await openPage();
+    fireEvent.change(box("Current password"), {
+      target: { value: "old-secret" },
+    });
+    fireEvent.change(box("New password"), { target: { value: "new-secret1" } });
+    fireEvent.change(box("Confirm new password"), {
+      target: { value: "new-secret1" },
+    });
+    const form = screen
+      .getByRole("button", { name: "Update password" })
+      .closest("form")!;
+
+    // As above: both submits see the page as not busy.
+    await act(async () => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+
+    expect(changePassword).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      accept({ message: "Password updated. Please sign in again." });
+    });
+    await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+    expect(changePassword).toHaveBeenCalledTimes(1);
+    expect(logoutBffAdminSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("given a refused change > then the next submit sends the corrected change", async () => {
+    changePassword.mockRejectedValueOnce(
+      refusedThroughApi("Current password is incorrect"),
+    );
+    await openPage();
+    submitPasswords("wrong-secret", "new-secret1");
+    expect(
+      await screen.findByText("Current password is incorrect"),
+    ).toBeInTheDocument();
+
+    submitPasswords("old-secret", "new-secret1");
+
+    await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+    expect(changePassword.mock.calls).toEqual([
+      [{ currentPassword: "wrong-secret", password: "new-secret1" }],
+      [{ currentPassword: "old-secret", password: "new-secret1" }],
+    ]);
+  });
+});

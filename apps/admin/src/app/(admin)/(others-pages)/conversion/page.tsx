@@ -1,6 +1,9 @@
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import ConversionsRoute from "@/redesign/conversions/route";
+import CreatedConversionsRoute from "@/redesign/created-conversions/route";
 import { Metadata } from "next";
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
@@ -11,8 +14,7 @@ export const metadata: Metadata = {
   title: "Conversion | GoGoCash Admin",
 };
 
-export default async function ConversionPage(props: DefaultAppPageProps) {
-  await awaitPageDynamicProps(props);
+function ClassicConversionPage() {
   return (
     <div className="min-w-0">
       <PageBreadcrumb
@@ -36,4 +38,18 @@ export default async function ConversionPage(props: DefaultAppPageProps) {
       </div>
     </div>
   );
+}
+
+export default async function ConversionPage(props: DefaultAppPageProps) {
+  await awaitPageDynamicProps(props);
+  // Admin redesign v2 (#4357): pages 20 and 21 are tabs of this route. Each
+  // tab route wraps the page below as `legacy` and claims only its own tab;
+  // its page ticket replaces apps/admin/src/redesign/<piece>/route.tsx.
+  const conversions = isAdminDesignMixOn("conversions");
+  const created = isAdminDesignMixOn("created-conversions");
+  if (!conversions && !created) return <ClassicConversionPage />;
+  let page: ReactNode = <ClassicConversionPage />;
+  if (conversions) page = <ConversionsRoute legacy={page} />;
+  if (created) page = <CreatedConversionsRoute legacy={page} />;
+  return <Suspense fallback={null}>{page}</Suspense>;
 }

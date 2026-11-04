@@ -27,6 +27,23 @@ import {
   CreateSubscriptionPlanDto,
   UpdateSubscriptionPlanDto,
 } from './dto/subscription.dto';
+import { AdminActivityService } from '../activity/admin-activity.service';
+import type { AdminActor } from '../activity/admin-activity.actor';
+import {
+  diffActivityFields,
+  summarizeActivityChanges,
+} from '../activity/admin-activity-changes';
+
+const SUBSCRIPTION_PLAN_AUDIT_FIELDS = [
+  'name',
+  'description',
+  'price',
+  'currency',
+  'billing_cycle',
+  'features',
+  'trial_days',
+  'is_active',
+] as const;
 
 @Injectable()
 export class SubscriptionsService {
@@ -37,6 +54,7 @@ export class SubscriptionsService {
     private readonly subscriptionPlanModel: Model<SubscriptionPlan>,
     @InjectModel(Subscription.name)
     private readonly subscriptionModel: Model<Subscription>,
+    private readonly adminActivity: AdminActivityService,
   ) {}
 
   async getStats() {
@@ -82,13 +100,43 @@ export class SubscriptionsService {
     return this.subscriptionPlanModel.find().sort({ price: 1 }).lean().exec();
   }
 
-  async createPlan(data: CreateSubscriptionPlanDto) {
+  async createPlan(data: CreateSubscriptionPlanDto, actor?: AdminActor) {
     const plan = await this.subscriptionPlanModel.create(data);
-    return plan.toObject();
+    const row = plan.toObject() as unknown as Record<string, unknown>;
+    if (actor?.id) {
+      const changes = diffActivityFields(
+        Object.fromEntries(
+          SUBSCRIPTION_PLAN_AUDIT_FIELDS.map((field) => [field, null]),
+        ),
+        Object.fromEntries(
+          SUBSCRIPTION_PLAN_AUDIT_FIELDS.map((field) => [field, row[field]]),
+        ),
+        SUBSCRIPTION_PLAN_AUDIT_FIELDS,
+      );
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'subscription_plan.created',
+        entity_type: 'subscription_plan',
+        entity_id: String(plan._id),
+        summary: summarizeActivityChanges(changes),
+        metadata: { changes },
+      });
+    }
+    return row;
   }
 
-  async updatePlan(id: string, data: UpdateSubscriptionPlanDto) {
+  async updatePlan(
+    id: string,
+    data: UpdateSubscriptionPlanDto,
+    actor?: AdminActor,
+  ) {
     const planId = requireObjectId(id, 'plan id');
+    const before = await this.subscriptionPlanModel
+      .findById(planId)
+      .lean()
+      .exec();
     const patch: Partial<UpdateSubscriptionPlanDto> = {};
     if (data.name !== undefined) patch.name = data.name;
     if (data.description !== undefined) patch.description = data.description;
@@ -109,17 +157,60 @@ export class SubscriptionsService {
       throw new NotFoundException(`Plan ${id} not found`);
     }
 
+    if (actor?.id && before) {
+      const changes = diffActivityFields(
+        before as unknown as Record<string, unknown>,
+        plan as unknown as Record<string, unknown>,
+        Object.keys(patch),
+      );
+      if (changes.length > 0) {
+        await this.adminActivity.append({
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'subscription_plan.updated',
+          entity_type: 'subscription_plan',
+          entity_id: id,
+          summary: summarizeActivityChanges(changes),
+          metadata: { changes },
+        });
+      }
+    }
+
     return plan;
   }
 
-  async deletePlan(id: string) {
+  async deletePlan(id: string, actor?: AdminActor) {
     const planId = requireObjectId(id, 'plan id');
 
     const plan = await this.subscriptionPlanModel
-      .findByIdAndDelete(planId)
+      .findById(planId)
+      .lean()
       .exec();
     if (!plan) {
       throw new NotFoundException(`Plan ${id} not found`);
+    }
+
+    await this.subscriptionPlanModel.findByIdAndDelete(planId).exec();
+
+    if (actor?.id) {
+      const changes = diffActivityFields(
+        plan as unknown as Record<string, unknown>,
+        Object.fromEntries(
+          SUBSCRIPTION_PLAN_AUDIT_FIELDS.map((field) => [field, null]),
+        ),
+        SUBSCRIPTION_PLAN_AUDIT_FIELDS,
+      );
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'subscription_plan.deleted',
+        entity_type: 'subscription_plan',
+        entity_id: id,
+        summary: summarizeActivityChanges(changes),
+        metadata: { changes },
+      });
     }
 
     return { deleted: true };

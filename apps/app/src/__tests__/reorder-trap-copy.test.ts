@@ -15,7 +15,7 @@ import { translateCopy } from "@mobile/i18n/messages";
  * This pins the resolution so that reword can never land unnoticed.
  */
 const REORDER_TRAP_EN =
-  "Cashback is only tracked when you start from GoGoCash. Reordering inside the shop's own app earns nothing.";
+  "One visit from GoGoCash tracks one order. Before your next order, start from GoGoCash again, or it may not earn cashback.";
 
 const GOLINK_PER_VISIT_EN =
   "This link tracks cashback for this visit only. Start from GoGoCash again every time you shop.";
@@ -26,7 +26,16 @@ describe("reorder trap notice copy", () => {
 
     expect(thai).not.toBe(REORDER_TRAP_EN);
     expect(thai).toBe(
-      "เงินคืนจะถูกบันทึกเมื่อคุณเริ่มจาก GoGoCash เท่านั้น การสั่งซื้อซ้ำในแอปของร้านค้าจะไม่ได้รับเงินคืน",
+      "เข้าร้านผ่าน GoGoCash 1 ครั้ง บันทึกเงินคืนได้ 1 คำสั่งซื้อ ก่อนสั่งซื้อครั้งถัดไป กรุณาเริ่มจาก GoGoCash อีกครั้ง ไม่เช่นนั้นอาจไม่ได้รับเงินคืน",
+    );
+  });
+
+  it("resolves to Vietnamese, not back to the English source", () => {
+    const vietnamese = translateCopy(REORDER_TRAP_EN, "vi");
+
+    expect(vietnamese).not.toBe(REORDER_TRAP_EN);
+    expect(vietnamese).toBe(
+      "Mỗi lần vào cửa hàng từ GoGoCash chỉ ghi nhận một đơn hàng. Trước đơn hàng tiếp theo, hãy bắt đầu lại từ GoGoCash, nếu không đơn hàng có thể không được hoàn tiền.",
     );
   });
 

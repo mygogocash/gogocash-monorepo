@@ -2,11 +2,19 @@
  * Mock REST handlers for new admin feature modules (credit score, membership, etc.).
  * Routed from `handleMockApiRequest` when path starts with `admin/<feature>/...`.
  */
+import {
+  ADMIN_V2_REFERRAL_PAYOUT_STATE_MESSAGE,
+  ADMIN_V2_REFERRAL_PAYOUT_STATES,
+} from "@gogocash/contracts";
 import { mockUsers, setManualCashbackStatus } from "@/app/api/mock/data";
 import { MOCK_TRACKING_LINKS } from "@/data/mockDeeplinks";
 import { tierFromScore } from "@/lib/creditTier";
 import { sortMembers, type MemberSortKey } from "@/lib/memberSort";
 import type { MissingOrderStatus } from "@/types/adminModules";
+import type {
+  MemberActivityEvent,
+  MemberActivityPage,
+} from "@/types/memberActivity";
 
 /** Same shape as `MockApiInput` in mockApiCore (avoid circular import). */
 export type AdminFeatureMockInput = {
@@ -90,16 +98,73 @@ let scoringConfig = {
     { name: "platinum", min: 800, max: 1000 },
   ],
 };
-const creditAuditByUser: Record<
-  string,
-  {
-    adminId: string;
-    fromScore: number;
-    toScore: number;
-    reason: string;
-    timestamp: string;
-  }[]
-> = {};
+/**
+ * #4070: a stored `creditscoreaudits` row, as
+ * `GET /admin/credit-scores/:userId/audit` answers it (snake_case, newest
+ * first), so mock mode exercises the admin's translation instead of hiding a
+ * mismatch. Pinned to the API schema by creditScoreReads.contract-parity.test.ts.
+ */
+type MockCreditAuditRow = {
+  _id: string;
+  user_id: string;
+  previous_score: number;
+  new_score: number;
+  previous_tier: string;
+  new_tier: string;
+  change_type: "manual_override" | "calculated";
+  reason: string;
+  admin_id: string | null;
+  admin_label: string | null;
+  admin_role: string | null;
+  score_breakdown: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+};
+const creditAuditByUser: Record<string, MockCreditAuditRow[]> = {};
+
+/** The mock's signed-in admin, as the API reads it from the session. */
+const MOCK_CREDIT_ADMIN = {
+  id: "66f0c0ffee0000000000a001",
+  label: "verified-admin",
+  role: "superadmin",
+} as const;
+
+/** The API stores tier names capitalised ("Gold"). */
+function apiTierName(tier: string): string {
+  return tier.charAt(0).toUpperCase() + tier.slice(1);
+}
+
+/**
+ * #4070: the API's own answer for `GET /admin/credit-scores/:userId`
+ * (credit-scores.service.ts `getUserDetail`). `history` and `factors` are
+ * mock-only, declared in creditScoreReads.contract-parity.test.ts.
+ */
+function creditDetailAsApi(row: CreditScoreRow) {
+  return {
+    user: {
+      _id: row.userId,
+      email: row.email,
+      username: row.userName,
+      credit_score: row.currentScore,
+      credit_tier: apiTierName(row.tier),
+      createdAt: mockUsers.find((u) => u._id === row.userId)?.createdAt ?? "",
+    },
+    breakdown: {
+      conversion_count: 0,
+      total_spend: 0,
+      referral_count: 0,
+      account_age_days: 0,
+      weighted_conversion: 0,
+      weighted_spend: 0,
+      weighted_referral: 0,
+      weighted_age: 0,
+      raw_total: row.currentScore / 1000,
+      final_score: row.currentScore,
+    },
+    history: row.history,
+    factors: row.factors,
+  };
+}
 
 type MembershipTier = {
   id: string;
@@ -353,6 +418,37 @@ function subPageFriends(inviterId: string): ReferralRow[] {
   });
 }
 
+/**
+ * The Referrals tab's search and filters on one mock friend (#4067), read the
+ * way the API reads them: a name or a whole friend id, the paid conversions
+ * against the paying limit, and the Bangkok day the friend joined on or after.
+ * The tiles still describe every friend, as the API's own totals do.
+ */
+function mockFriendMatches(
+  friend: ReferralRow,
+  search: string,
+  params: URLSearchParams,
+): boolean {
+  const needle = search.toLowerCase();
+  if (
+    needle &&
+    !friend.username.toLowerCase().includes(needle) &&
+    friend._id !== search
+  ) {
+    return false;
+  }
+  const band = params.get("conversions") ?? "";
+  const friendBand =
+    friend.conversions <= 0
+      ? "none"
+      : friend.conversions >= MOCK_MAX_CONVERSIONS
+        ? "at_limit"
+        : "under_limit";
+  if (band && band !== friendBand) return false;
+  const since = Date.parse(`${params.get("joined_from") ?? ""}T00:00:00+07:00`);
+  return !Number.isFinite(since) || Date.parse(friend.createdAt) >= since;
+}
+
 /*
  * The payout ledger's rows (#2605). Built from the main table's referrals so a
  * payment always points at a pair that exists on screen elsewhere — a ledger
@@ -365,12 +461,45 @@ function subPageFriends(inviterId: string): ReferralRow[] {
  */
 type PayoutRow = {
   _id: string;
-  paid_at: string;
+  /** Where the bonus stands (#3484 S2b): the API's state word. */
+  state: "paid" | "pending" | "voided";
+  /** 18B (#4812, R119): set only on a paid bonus the clawback took back. */
+  taken_back?: "open" | "final";
+  /** When the bonus was paid, or null unless it is paid. */
+  paid_at: string | null;
+  /** When the bonus was minted: the day a waiting or voided one is filtered by. */
+  created_at: string;
   conversion_id: number;
   inviter: { _id: string; username: string };
   friend: { _id: string; username: string };
   bonus: number;
+  /** #4361: the currency its bonus row was credited in; null if unreadable. */
+  bonus_currency: string | null;
 };
+
+/** The day a row is filtered and ordered by: its paid day when it is paid (M1). */
+function payoutDay(row: PayoutRow): string {
+  return row.state === "paid" && row.paid_at ? row.paid_at : row.created_at;
+}
+
+/*
+ * 18B (#4812, R119): two paid bonuses the clawback took back, on the friend who
+ * already carries the waiting and voided samples, so the ledger, that
+ * friend's receipt and the insights all show both. The second paid bonus is
+ * still open (it can be given back); the third is final (the friend's order
+ * ended rejected, so its slot is freed). Both stay paid and in every total,
+ * as the API keeps them (founder, R119).
+ */
+function mockTakenBack(
+  friendId: string,
+  index: number,
+): { taken_back?: "open" | "final" } {
+  const sample = referrals.find((friend) => friend.conversions > 0);
+  if (!sample || sample._id !== friendId) return {};
+  if (index === 1) return { taken_back: "open" };
+  if (index === 2) return { taken_back: "final" };
+  return {};
+}
 
 function payoutLedger(): PayoutRow[] {
   const out: PayoutRow[] = [];
@@ -381,8 +510,13 @@ function payoutLedger(): PayoutRow[] {
         // Counting back from today, like the receipt: conversions dated in the
         // future made the newest-first ordering look broken when it was the
         // data that was wrong.
+        state: "paid",
+        ...mockTakenBack(friend._id, i),
         paid_at: new Date(
           Date.now() - (out.length + 1) * 86400000,
+        ).toISOString(),
+        created_at: new Date(
+          Date.now() - (out.length + 3) * 86400000,
         ).toISOString(),
         conversion_id: 4419023 - out.length * 1731,
         inviter: {
@@ -391,11 +525,47 @@ function payoutLedger(): PayoutRow[] {
         },
         friend: { _id: friend._id, username: friend.username },
         bonus: 32,
+        // #4361: every mock bonus is THB, as production's would be.
+        bonus_currency: "THB",
       });
     }
   }
-  // Newest first, as the API sorts it.
-  return out.sort((a, b) => b.paid_at.localeCompare(a.paid_at));
+  // A waiting bonus and a voided one, so the ledger shows every state (L6). Neither
+  // is paid, so each carries no paid day and is filtered by when it was minted.
+  const sample = referrals.find((friend) => friend.conversions > 0);
+  if (sample) {
+    const inviter = {
+      _id: sample.referred_by,
+      username: sample.referrer_username,
+    };
+    const friend = { _id: sample._id, username: sample.username };
+    out.push(
+      {
+        _id: "pay_waiting_1",
+        state: "pending",
+        paid_at: null,
+        created_at: new Date(Date.now() - 86400000).toISOString(),
+        conversion_id: 4419023 - out.length * 1731,
+        inviter,
+        friend,
+        bonus: 32,
+        bonus_currency: "THB",
+      },
+      {
+        _id: "pay_voided_1",
+        state: "voided",
+        paid_at: null,
+        created_at: new Date(Date.now() - 5 * 86400000).toISOString(),
+        conversion_id: 4419023 - (out.length + 1) * 1731,
+        inviter,
+        friend,
+        bonus: 32,
+        bonus_currency: "THB",
+      },
+    );
+  }
+  // Newest first, by the day each row is filtered by, as the API sorts it.
+  return out.sort((a, b) => payoutDay(b).localeCompare(payoutDay(a)));
 }
 
 /**
@@ -472,6 +642,9 @@ type MissingClaim = {
     timestamp: string;
   }[];
   rejectionReason: string | null;
+  partnerSubmittedAt?: string | null;
+  partnerSubmittedByName?: string | null;
+  offerSource?: string;
 };
 
 let missingClaims: MissingClaim[] = Array.from({ length: 18 }, (_, i) => ({
@@ -498,7 +671,20 @@ let missingClaims: MissingClaim[] = Array.from({ length: 18 }, (_, i) => ({
   evidence: ["/images/merchant-logos/gadgethub-th.png"],
   notes: [],
   rejectionReason: i % 3 === 2 && i % 2 === 0 ? "Insufficient evidence" : null,
+  offerSource: "involve",
 }));
+
+/**
+ * #3115 (D27): Submitted and sent to the partner 30 or more days ago. The
+ * mock has no partner-record sync, so no mock claim has a partner record.
+ */
+function isMockNoAnswer(claim: MissingClaim): boolean {
+  if (claim.status !== "under_review" || !claim.partnerSubmittedAt) {
+    return false;
+  }
+  const sent = Date.parse(claim.partnerSubmittedAt);
+  return Number.isFinite(sent) && sent <= Date.now() - 30 * 86_400_000;
+}
 
 type WalletRow = {
   userId: string;
@@ -532,6 +718,21 @@ const walletAdjustments: Record<
     reason: string;
     adminId: string;
     timestamp: string;
+    /** #3483: the one reward record. */
+    reward_kind?: string;
+    reference?: string;
+  }[]
+> = {};
+
+/** #3479: per-member freeze log, newest first, like the API's freeze-log. */
+const walletFreezeLog: Record<
+  string,
+  {
+    occurred_at: string;
+    action: "wallet.frozen" | "wallet.unfrozen";
+    reason: string | null;
+    actor_label: string | null;
+    actor_role: string | null;
   }[]
 > = {};
 
@@ -753,6 +954,88 @@ function filterCreditRows(
   });
 }
 
+/*
+ * Inviter repairs per member, in the API's own record shape (#2608). Each
+ * member starts with one repair that was undone and one still in place, so the
+ * Repair history shows both states and its Undo; writes here last until reload.
+ */
+type MockRepairRecord = {
+  id: string;
+  seq: number;
+  action: "set" | "undo";
+  friend_id: string;
+  from_inviter: string | null;
+  to_inviter: string | null;
+  /** #4067: the inviter's username beside the id, as the API now sends it. */
+  from_inviter_name: string;
+  to_inviter_name: string;
+  actor_label: string;
+  reason: string;
+  occurred_at: string;
+  reverts: string | null;
+  hash_ok: boolean;
+  undone: boolean;
+};
+
+const mockRepairs = new Map<string, MockRepairRecord[]>();
+
+function mockRepairRecord(
+  friendId: string,
+  seq: number,
+  patch: Partial<MockRepairRecord>,
+): MockRepairRecord {
+  return {
+    id: `repair_${friendId}_${seq}`,
+    seq,
+    action: "set",
+    friend_id: friendId,
+    from_inviter: null,
+    to_inviter: null,
+    from_inviter_name: "",
+    to_inviter_name: "",
+    actor_label: "admin@gogocash.co",
+    reason: "",
+    occurred_at: new Date().toISOString(),
+    reverts: null,
+    hash_ok: true,
+    undone: false,
+    ...patch,
+  };
+}
+
+function mockRepairsFor(friendId: string): MockRepairRecord[] {
+  const known = mockRepairs.get(friendId);
+  if (known) return known;
+  const first = mockRepairRecord(friendId, 1, {
+    to_inviter: "66e9a0b1c2d3e4f5a6b7c8d9",
+    to_inviter_name: "Suda Rattana",
+    actor_label: "nok.s",
+    reason: "Ticket 4410 · wrong code given by support",
+    occurred_at: "2026-09-20T09:40:00.000Z",
+  });
+  const seeded = [
+    first,
+    mockRepairRecord(friendId, 2, {
+      action: "undo",
+      from_inviter: first.to_inviter,
+      from_inviter_name: first.to_inviter_name,
+      actor_label: "nok.s",
+      reason: "code belonged to another member",
+      occurred_at: "2026-09-21T03:00:00.000Z",
+      reverts: first.id,
+    }),
+    mockRepairRecord(friendId, 3, {
+      to_inviter: "670a8b13c2d94e5f6a7b8c90",
+      to_inviter_name: "Mali Thongdee",
+      actor_label: "ploy.k",
+      reason: "Ticket 4821 · member showed the invite message",
+      occurred_at: "2026-10-02T04:15:00.000Z",
+    }),
+  ];
+  mockRepairs.set(friendId, seeded);
+  return seeded;
+}
+
 export function tryMockAdminFeaturesRequest(
   input: AdminFeatureMockInput,
 ): MockApiResult | null {
@@ -802,6 +1085,35 @@ export function tryMockAdminFeaturesRequest(
     return ok(paginate(rows, page, limit));
   }
 
+  /* ---------- Member activity timeline (#3477) ---------- */
+  if (
+    path[1] === "members" &&
+    path[2] &&
+    path[3] === "activity" &&
+    path.length === 4 &&
+    m === "GET"
+  ) {
+    return ok(mockMemberActivity(searchParams));
+  }
+
+  /* ---------- Member GoGoPass billing (#4069) ---------- */
+  // Mock mode has no ledger. The empty page is what the API returns while
+  // recording is off: no rows, trial unknown, never an invented payment.
+  if (
+    path[1] === "members" &&
+    path[2] &&
+    path[3] === "billing" &&
+    path.length === 4 &&
+    m === "GET"
+  ) {
+    return ok({
+      data: [],
+      meta: { total: 0, page: 1, limit: 100, totalPages: 0 },
+      trial: { status: "unknown", first_event_at: null },
+      recording: false,
+    });
+  }
+
   /* ---------- Tracking liveness ---------- */
   if (path[1] === "tracking-liveness") {
     return mockTrackingLiveness(m, path, searchParams, body, page, limit);
@@ -839,36 +1151,53 @@ export function tryMockAdminFeaturesRequest(
     }
     if (m === "GET" && path[2] && path[3] === "audit") {
       const uid = path[2];
-      return ok({ data: creditAuditByUser[uid] ?? [] });
+      // The API answers the stored rows as a bare array, newest first.
+      return ok(creditAuditByUser[uid] ?? []);
     }
     if (m === "GET" && path[2] && path[2] !== "config") {
       const uid = path[2];
       const row = creditScoreRows.find((x) => x.userId === uid);
-      return row ? ok(row) : ok(null);
+      return row ? ok(creditDetailAsApi(row)) : ok(null);
     }
     if (m === "PUT" && path[3] === "override" && path[2]) {
       const uid = path[2];
-      const b = body as {
-        newScore?: number;
-        reason?: string;
-        adminId?: string;
-      };
+      const b = (body || {}) as { newScore?: number; reason?: unknown };
       const row = creditScoreRows.find((x) => x.userId === uid);
       if (!row) return jsonErr(404, { message: "Not found" });
+      // #4070: the API refuses a blank reason with 400 before any write.
+      const reason = typeof b.reason === "string" ? b.reason.trim() : "";
+      if (!reason) {
+        return jsonErr(400, {
+          statusCode: 400,
+          message: "reason should not be empty",
+        });
+      }
       const from = row.currentScore;
+      const fromTier = row.tier;
       const to = Math.max(0, Math.min(1000, Number(b.newScore ?? from)));
       row.currentScore = to;
       row.tier = tierFromScore(to);
       row.lastUpdated = new Date().toISOString();
-      const entry = {
-        adminId: String(b.adminId || "admin"),
-        fromScore: from,
-        toScore: to,
-        reason: String(b.reason || "override"),
-        timestamp: new Date().toISOString(),
+      const now = new Date().toISOString();
+      const entry: MockCreditAuditRow = {
+        _id: `audit_${uid}_${(creditAuditByUser[uid]?.length ?? 0) + 1}`,
+        user_id: uid,
+        previous_score: from,
+        new_score: to,
+        previous_tier: apiTierName(fromTier),
+        new_tier: apiTierName(row.tier),
+        change_type: "manual_override",
+        reason,
+        admin_id: MOCK_CREDIT_ADMIN.id,
+        admin_label: MOCK_CREDIT_ADMIN.label,
+        admin_role: MOCK_CREDIT_ADMIN.role,
+        score_breakdown: {},
+        createdAt: now,
+        updatedAt: now,
       };
-      creditAuditByUser[uid] = [...(creditAuditByUser[uid] ?? []), entry];
-      return ok({ success: true, row });
+      creditAuditByUser[uid] = [entry, ...(creditAuditByUser[uid] ?? [])];
+      // The API answers the stored row.
+      return ok(entry);
     }
     return null;
   }
@@ -1059,6 +1388,93 @@ export function tryMockAdminFeaturesRequest(
     return null;
   }
 
+  /* ---------- Inviter repair (#2608), the member page's Repair history ---------- */
+  if (path[1] === "referrals" && path[3] === "attribution-repairs" && path[2]) {
+    const friendId = path[2];
+    const records = mockRepairsFor(friendId);
+    const inPlace = records.find(
+      (r) => r.action === "set" && !records.some((u) => u.reverts === r.id),
+    );
+    if (m === "GET" && path.length === 4) return ok({ items: records });
+    const input = (body ?? {}) as Record<string, unknown>;
+    const inviter = String(input.inviter ?? "").trim();
+    if (m === "POST" && path[4] === "preview") {
+      // Only a MISSING inviter can be added, as on the API.
+      return ok({
+        friend: { id: friendId, username: "" },
+        current_inviter: inPlace
+          ? { id: inPlace.to_inviter, username: "" }
+          : null,
+        proposed_inviter: inviter ? { id: inviter, username: "" } : null,
+        credited: { count: 0, total: 0 },
+        allowed: !inPlace,
+        blocked: inPlace
+          ? {
+              code: "inviter_already_recorded",
+              message: "This member already has an inviter recorded.",
+            }
+          : null,
+        effects: {
+          pays_now: 0,
+          future_paying_conversions: MOCK_MAX_CONVERSIONS,
+          summary: [
+            `${inviter} becomes the recorded inviter.`,
+            "Nothing is paid now. Purchases already settled are not reopened.",
+          ],
+        },
+      });
+    }
+    if (m === "POST" && path.length === 4) {
+      if (String(input.reason ?? "").trim().length < 5) {
+        return jsonErr(400, {
+          message: "A reason of at least 5 characters is required.",
+        });
+      }
+      records.push(
+        mockRepairRecord(friendId, records.length + 1, {
+          action: "set",
+          to_inviter: inviter,
+          to_inviter_name:
+            mockUsers.find((u) => u._id === inviter)?.username ?? "",
+          reason: String(input.reason).trim(),
+        }),
+      );
+      return ok({ status: "applied" });
+    }
+  }
+  if (
+    path[1] === "referral-attribution-repairs" &&
+    path[3] === "undo" &&
+    m === "POST"
+  ) {
+    const reason = String(
+      ((body ?? {}) as Record<string, unknown>).reason ?? "",
+    ).trim();
+    if (reason.length < 5) {
+      return jsonErr(400, {
+        message: "A reason of at least 5 characters is required.",
+      });
+    }
+    for (const [friendId, records] of mockRepairs) {
+      const original = records.find((r) => r.id === path[2]);
+      if (!original) continue;
+      if (records.some((r) => r.reverts === original.id)) {
+        return ok({ status: "already_undone" });
+      }
+      records.push(
+        mockRepairRecord(friendId, records.length + 1, {
+          action: "undo",
+          from_inviter: original.to_inviter,
+          from_inviter_name: original.to_inviter_name,
+          reason,
+          reverts: original.id,
+        }),
+      );
+      return ok({ status: "undone" });
+    }
+    return jsonErr(404, { message: "Repair not found" });
+  }
+
   /* ---------- Referral ---------- */
   if (path[1] === "referrals") {
     if (m === "GET" && path.length === 2) {
@@ -1155,6 +1571,9 @@ export function tryMockAdminFeaturesRequest(
        */
       const lines = Array.from({ length: friend.conversions }, (_, i) => ({
         conversion_id: String(4419023 - i * 1731),
+        state: "paid" as const,
+        // 18B (#4812, R119): the same two taken-back bonuses the ledger shows.
+        ...mockTakenBack(friend._id, i),
         paid_at: new Date(Date.now() - (i + 1) * 86400000 * 3).toISOString(),
         friend_received: 214,
         percent: 15,
@@ -1173,6 +1592,10 @@ export function tryMockAdminFeaturesRequest(
         max_conversions: MOCK_MAX_CONVERSIONS,
         lines,
         totals: {
+          // As the API counts slots: every bonus but a voided one, and but a
+          // final take-back, whose slot the clawback freed (18B, R119). Every
+          // line here is paid, so the paid totals stay gross.
+          slots: lines.filter((line) => line.taken_back !== "final").length,
           conversions: lines.length,
           friend_received: lines.length * 214,
           earned: friend.earned,
@@ -1191,7 +1614,11 @@ export function tryMockAdminFeaturesRequest(
       // Who invited THEM comes from the main list, which is where that fact
       // lives; this tab adds friends, it does not rewrite the chain.
       const ownRow = referrals.find((r) => r._id === uid);
-      const paged = paginate(friends, page, limit);
+      const paged = paginate(
+        friends.filter((f) => mockFriendMatches(f, search, searchParams)),
+        page,
+        limit,
+      );
       return ok({
         user: {
           _id: uid,
@@ -1235,8 +1662,24 @@ export function tryMockAdminFeaturesRequest(
     );
     const shopped = joined.filter((r) => r.conversions > 0).length;
     const bonusPaid = payoutLedger()
-      .filter((p) => p.paid_at >= window.from && p.paid_at <= window.to)
+      // The Paid tile counts paid bonuses only, by the day each was paid (M1).
+      .filter(
+        (p) =>
+          p.state === "paid" &&
+          payoutDay(p) >= window.from &&
+          payoutDay(p) <= window.to,
+      )
       .reduce((sum, p) => sum + p.bonus, 0);
+    // 18B (#4812, R119): how many of those THB bonuses the clawback took
+    // back. They stay in bonus_paid, which is gross; sent only when there is
+    // one.
+    const takenBack = payoutLedger().filter(
+      (p) =>
+        p.state === "paid" &&
+        p.taken_back !== undefined &&
+        payoutDay(p) >= window.from &&
+        payoutDay(p) <= window.to,
+    ).length;
 
     return ok({
       range: window.range,
@@ -1248,6 +1691,17 @@ export function tryMockAdminFeaturesRequest(
         ? Math.round((shopped / joined.length) * 1000) / 10
         : null,
       bonus_paid: Math.round(bonusPaid * 100) / 100,
+      /*
+       * 18B (#4812, R119): one other currency, with one of its bonuses taken
+       * back, so the tile's other-currency line and its count can be
+       * reviewed. Illustrative, like the summary frames' USD item
+       * (mockAdminV2Shared): the ledger's own bonuses stay THB, as
+       * production's would be.
+       */
+      bonus_paid_other_currencies: [
+        { currency: "USD", count: 2, amount: 3.5, taken_back_count: 1 },
+      ],
+      ...(takenBack > 0 ? { bonus_paid_taken_back: takenBack } : {}),
     });
   }
 
@@ -1360,7 +1814,22 @@ export function tryMockAdminFeaturesRequest(
 
   /* ---------- Referral payout ledger ---------- */
   if (path[1] === "referral-payouts" && m === "GET") {
+    // #4195 BE-30b: the split the Paid and "Waiting or voided" frames count.
+    // Any other value is 400 in the pipe's words, as the API refuses it.
+    const state = searchParams.get("state");
+    if (
+      state !== null &&
+      !ADMIN_V2_REFERRAL_PAYOUT_STATES.some((known) => known === state)
+    ) {
+      return jsonErr(400, {
+        statusCode: 400,
+        message: ADMIN_V2_REFERRAL_PAYOUT_STATE_MESSAGE,
+      });
+    }
+
     let rows = payoutLedger();
+    if (state === "paid") rows = rows.filter((r) => r.state === "paid");
+    if (state === "not_paid") rows = rows.filter((r) => r.state !== "paid");
 
     const term = search.trim();
     if (term) {
@@ -1376,8 +1845,9 @@ export function tryMockAdminFeaturesRequest(
 
     const from = searchParams.get("from")?.trim();
     const to = searchParams.get("to")?.trim();
-    if (from) rows = rows.filter((r) => r.paid_at >= `${from}T00:00:00.000Z`);
-    if (to) rows = rows.filter((r) => r.paid_at <= `${to}T23:59:59.999Z`);
+    if (from)
+      rows = rows.filter((r) => payoutDay(r) >= `${from}T00:00:00.000Z`);
+    if (to) rows = rows.filter((r) => payoutDay(r) <= `${to}T23:59:59.999Z`);
 
     const paged = paginate(rows, page, limit);
     return ok({
@@ -1397,11 +1867,22 @@ export function tryMockAdminFeaturesRequest(
       const pending = missingClaims.filter(
         (c) => c.status === "pending",
       ).length;
+      const countStatus = (status: string) =>
+        missingClaims.filter((claim) => claim.status === status).length;
       return ok({
         pendingReview: pending,
         approvedWeek: 4,
         rejectedWeek: 1,
         avgResolutionHours: 18,
+        byStage: {
+          toSend: countStatus("pending"),
+          submitted: countStatus("under_review"),
+          approved: countStatus("approved"),
+          paid: 0,
+          rejected: countStatus("rejected"),
+          noAnswer: missingClaims.filter(isMockNoAnswer).length,
+        },
+        stageCountCapped: false,
       });
     }
     if (m === "GET" && path.length === 2) {
@@ -1412,11 +1893,38 @@ export function tryMockAdminFeaturesRequest(
           (r) =>
             r.userName.toLowerCase().includes(s) ||
             r.merchantName.toLowerCase().includes(s) ||
+            r.orderId.toLowerCase().includes(s) ||
+            r.email.toLowerCase().includes(s) ||
+            r.userId.toLowerCase().includes(s) ||
             r.id.toLowerCase().includes(s),
         );
       }
+      // #3481: one member's claims, and a comma list of statuses.
+      const userId = searchParams.get("userId");
+      if (userId) rows = rows.filter((r) => r.userId === userId);
       const st = searchParams.get("status");
-      if (st) rows = rows.filter((r) => r.status === st);
+      if (st) {
+        const wanted = new Set(st.split(","));
+        rows = rows.filter((r) => wanted.has(r.status));
+      }
+      // #3502: partner network, and the frame. Paid is empty until a claim
+      // carries a partner paid word; Approved is every approved claim.
+      const partner = searchParams.get("partner");
+      if (partner) rows = rows.filter((r) => r.offerSource === partner);
+      const stage = searchParams.get("stage");
+      if (stage === "to_send") {
+        rows = rows.filter((r) => r.status === "pending");
+      } else if (stage === "submitted") {
+        rows = rows.filter((r) => r.status === "under_review");
+      } else if (stage === "approved") {
+        rows = rows.filter((r) => r.status === "approved");
+      } else if (stage === "rejected") {
+        rows = rows.filter((r) => r.status === "rejected");
+      } else if (stage === "no_answer") {
+        rows = rows.filter(isMockNoAnswer);
+      } else if (stage === "paid") {
+        rows = [];
+      }
       // Date-range filter on the claim's submitted date (yyyy-mm-dd compare).
       const from = searchParams.get("from");
       const to = searchParams.get("to");
@@ -1428,12 +1936,23 @@ export function tryMockAdminFeaturesRequest(
       const c = missingClaims.find((x) => x.id === path[2]);
       return c ? ok(c) : jsonErr(404, { message: "Not found" });
     }
-    if (m === "PUT" && path[2] && path[3] === "assign") {
-      const b = body as { assignee?: string };
+    // One-way, like the API (#3503): only a New claim can be submitted.
+    if (m === "PUT" && path[2] && path[3] === "submit") {
+      const current = missingClaims.find((c) => c.id === path[2]);
+      if (!current) return jsonErr(404, { message: "Not found" });
+      if (current.status !== "pending") {
+        return jsonErr(409, { message: "Only a New claim can be submitted." });
+      }
+      const submitted: MissingClaim = {
+        ...current,
+        status: "under_review",
+        partnerSubmittedAt: new Date().toISOString(),
+        partnerSubmittedByName: "Admin",
+      };
       missingClaims = missingClaims.map((c) =>
-        c.id === path[2] ? { ...c, assignedTo: String(b.assignee ?? "a1") } : c,
+        c.id === path[2] ? submitted : c,
       );
-      return ok({ success: true });
+      return ok(submitted);
     }
     if (m === "POST" && path[2] && path[3] === "notes") {
       const b = body as { note?: string; adminId?: string; adminName?: string };
@@ -1458,6 +1977,33 @@ export function tryMockAdminFeaturesRequest(
     return null;
   }
 
+  /* ---------- Rewards history (#3483) ---------- */
+  if (m === "GET" && path[1] === "rewards" && path.length === 2) {
+    const rows = Object.entries(walletAdjustments)
+      .flatMap(([uid, list]) =>
+        list
+          .filter((adj) => adj.type === "credit")
+          .map((adj, index) => ({
+            given_at: adj.timestamp,
+            user_id: uid,
+            username: wallets.find((w) => w.userId === uid)?.userName ?? null,
+            reward_kind: adj.reward_kind ?? null,
+            amount: adj.amount,
+            currency: adj.currency,
+            reason: adj.reason || null,
+            reference: adj.reference ?? null,
+            given_by: adj.adminId,
+            source: "wallet_adjustment" as const,
+            source_id: `${uid}-${index}`,
+          })),
+      )
+      .sort((a, b) => b.given_at.localeCompare(a.given_at));
+    return ok({
+      data: rows,
+      meta: { total: rows.length, page: 1, limit: 20, totalPages: 1 },
+    });
+  }
+
   /* ---------- Wallet ---------- */
   if (path[1] === "wallets") {
     if (m === "GET" && path.length === 2) {
@@ -1478,6 +2024,13 @@ export function tryMockAdminFeaturesRequest(
     if (m === "GET" && path[2] && path[3] === "adjustments") {
       return ok({ data: walletAdjustments[path[2]] ?? [] });
     }
+    if (m === "GET" && path[2] && path[3] === "freeze-log") {
+      const rows = walletFreezeLog[path[2]] ?? [];
+      return ok({
+        data: rows,
+        meta: { total: rows.length, page: 1, limit: 20, totalPages: 1 },
+      });
+    }
     if (m === "GET" && path[2]) {
       const w = wallets.find((x) => x.userId === path[2]);
       if (!w) return jsonErr(404, { message: "Not found" });
@@ -1486,17 +2039,47 @@ export function tryMockAdminFeaturesRequest(
         .slice(0, 20);
       return ok({ wallet: w, recentTransactions: recentTx });
     }
-    if (m === "PUT" && path[3] === "freeze" && path[2]) {
-      wallets = wallets.map((w) =>
-        w.userId === path[2] ? { ...w, status: "frozen" as const } : w,
+    if (m === "PUT" && (path[3] === "freeze" || path[3] === "unfreeze")) {
+      // #3479: mirror the API — a 5-500 character reason, and a 409 when the
+      // wallet is already in the requested state.
+      const uid = path[2];
+      const freezing = path[3] === "freeze";
+      const reason = String(
+        (body as { reason?: unknown })?.reason ?? "",
+      ).trim();
+      if (reason.length < 5 || reason.length > 500) {
+        return jsonErr(400, {
+          message: "reason must be between 5 and 500 characters",
+        });
+      }
+      const w = wallets.find((x) => x.userId === uid);
+      if (!w) return jsonErr(404, { message: "Not found" });
+      if ((w.status === "frozen") === freezing) {
+        return jsonErr(409, {
+          message: freezing
+            ? "This wallet is already frozen. Nothing was changed."
+            : "This wallet is not frozen. Nothing was changed.",
+        });
+      }
+      wallets = wallets.map((x) =>
+        x.userId === uid
+          ? {
+              ...x,
+              status: freezing ? ("frozen" as const) : ("active" as const),
+            }
+          : x,
       );
-      return ok({ success: true });
-    }
-    if (m === "PUT" && path[3] === "unfreeze" && path[2]) {
-      wallets = wallets.map((w) =>
-        w.userId === path[2] ? { ...w, status: "active" as const } : w,
-      );
-      return ok({ success: true });
+      walletFreezeLog[uid] = [
+        {
+          occurred_at: new Date().toISOString(),
+          action: freezing ? "wallet.frozen" : "wallet.unfrozen",
+          reason,
+          actor_label: "verified-admin",
+          actor_role: "superadmin",
+        },
+        ...(walletFreezeLog[uid] ?? []),
+      ];
+      return ok({ _id: uid, wallet_frozen: freezing });
     }
     if (m === "POST" && path[3] === "adjust" && path[2]) {
       const b = body as {
@@ -1504,6 +2087,8 @@ export function tryMockAdminFeaturesRequest(
         amount?: number;
         currency?: string;
         reason?: string;
+        reward_kind?: string;
+        reference?: string;
       };
       const uid = path[2];
       const adj = {
@@ -1514,6 +2099,8 @@ export function tryMockAdminFeaturesRequest(
         reason: String(b.reason || ""),
         adminId: "verified-admin",
         timestamp: new Date().toISOString(),
+        ...(b.reward_kind ? { reward_kind: b.reward_kind } : {}),
+        ...(b.reference ? { reference: b.reference } : {}),
       };
       walletAdjustments[uid] = [...(walletAdjustments[uid] ?? []), adj];
       wallets = wallets.map((w) => {
@@ -1847,12 +2434,12 @@ type MockLivenessRow = {
   offer_id: number;
   merchant_id: number;
   offer_name: string;
-  source: "involve";
+  source: "involve" | "accesstrade" | "optimise" | "impact";
   tracking_link_host: string;
   preview_host: string;
   provider_offer_id: number | null;
   provider_merchant_id: number | null;
-  partner_availability: "available" | "unavailable";
+  partner_availability: "available" | "unavailable" | "unknown";
   hop_class: MockHopClass;
   hop_probed_at: string | null;
   hop_status: number | null;
@@ -1946,6 +2533,108 @@ const mockLivenessRows: MockLivenessRow[] = [
       product_authority: "reviewed",
     },
   },
+  {
+    _id: "68ffba1ab92bdb08196e7bc3",
+    offer_id: 5510,
+    merchant_id: 88001,
+    offer_name: "Shopee TH",
+    source: "accesstrade",
+    tracking_link_host: "go.accesstrade.vn",
+    preview_host: "shopee.co.th",
+    provider_offer_id: null,
+    provider_merchant_id: null,
+    partner_availability: "unknown",
+    hop_class: "never_probed",
+    hop_probed_at: null,
+    hop_status: null,
+    hop_host: null,
+    hop_error: null,
+    remap_previous_offer_id: null,
+    remap_next_offer_id: null,
+    relinked_at: null,
+    relink_from_offer_id: null,
+    relink_to_offer_id: null,
+    applied_by_type: null,
+    applied_by_label: null,
+    applied_at: null,
+    unhide_override_reason: null,
+    skip_auto_hide: false,
+    can_relink: false,
+    can_unhide: false,
+    mintability: {
+      can_mint: true,
+      reason: "ok",
+      product_authority: "reviewed",
+    },
+  },
+  {
+    _id: "68ffba1ab92bdb08196e7bd4",
+    offer_id: 6102,
+    merchant_id: 77002,
+    offer_name: "Agoda",
+    source: "optimise",
+    tracking_link_host: "clk.omgt3.com",
+    preview_host: "agoda.com",
+    provider_offer_id: null,
+    provider_merchant_id: null,
+    partner_availability: "unavailable",
+    hop_class: "merchant",
+    hop_probed_at: "2026-08-22T14:05:00.000Z",
+    hop_status: 302,
+    hop_host: "agoda.com",
+    hop_error: null,
+    remap_previous_offer_id: null,
+    remap_next_offer_id: null,
+    relinked_at: null,
+    relink_from_offer_id: null,
+    relink_to_offer_id: null,
+    applied_by_type: "admin",
+    applied_by_label: "krit.s",
+    applied_at: "2026-08-22T14:05:00.000Z",
+    unhide_override_reason: null,
+    skip_auto_hide: false,
+    can_relink: false,
+    can_unhide: true,
+    mintability: {
+      can_mint: true,
+      reason: "ok",
+      product_authority: "reviewed",
+    },
+  },
+  {
+    _id: "68ffba1ab92bdb08196e7be5",
+    offer_id: 7203,
+    merchant_id: 66003,
+    offer_name: "Nike",
+    source: "impact",
+    tracking_link_host: "goto.nike.com",
+    preview_host: "nike.com",
+    provider_offer_id: null,
+    provider_merchant_id: null,
+    partner_availability: "unavailable",
+    hop_class: "paused_interstitial",
+    hop_probed_at: "2026-08-22T14:06:00.000Z",
+    hop_status: 200,
+    hop_host: "impact.com",
+    hop_error: null,
+    remap_previous_offer_id: null,
+    remap_next_offer_id: null,
+    relinked_at: null,
+    relink_from_offer_id: null,
+    relink_to_offer_id: null,
+    applied_by_type: "system",
+    applied_by_label: "catalog-probe",
+    applied_at: "2026-08-22T14:06:00.000Z",
+    unhide_override_reason: null,
+    skip_auto_hide: false,
+    can_relink: false,
+    can_unhide: false,
+    mintability: {
+      can_mint: false,
+      reason: "partner_unavailable",
+      product_authority: "reviewed",
+    },
+  },
 ];
 
 function mockTrackingLiveness(
@@ -1980,13 +2669,18 @@ function mockTrackingLiveness(
         paused_interstitial: mockLivenessRows.filter(
           (r) => r.hop_class === "paused_interstitial",
         ).length,
-        identity_remap: 0,
-        unknown: 0,
-        never_probed: 0,
+        identity_remap: mockLivenessRows.filter(
+          (r) => r.hop_class === "identity_remap",
+        ).length,
+        unknown: mockLivenessRows.filter((r) => r.hop_class === "unknown")
+          .length,
+        never_probed: mockLivenessRows.filter(
+          (r) => r.hop_class === "never_probed",
+        ).length,
         unavailable_count: mockLivenessRows.filter(
           (r) => r.partner_availability === "unavailable",
         ).length,
-        last_catalog_probe_at: "2026-08-22T14:03:00.000Z",
+        last_catalog_probe_at: "2026-08-22T14:06:00.000Z",
       },
     });
   }
@@ -2071,4 +2765,186 @@ function mockTrackingLiveness(
     return ok({ ...row, skip_auto_hide: false });
   }
   return jsonErr(404, { code: "JOB_NOT_FOUND", message: "Not found" });
+}
+
+/* ---------- Member activity timeline (#3477) ---------- */
+
+const MOCK_WITHDRAW_ID = "000000000000000000000a01";
+const MOCK_PURCHASE_ID = "000000000000000000000c01";
+
+/** Sample events, already newest first, in the API's exact shape. */
+const MOCK_MEMBER_ACTIVITY: MemberActivityEvent[] = [
+  {
+    id: `withdraw:${MOCK_WITHDRAW_ID}:paid`,
+    type: "withdrawal_paid",
+    title: "Withdrawal paid",
+    amount: 250,
+    currency: "THB",
+    status: "paid",
+    related_type: "withdraw",
+    related_id: MOCK_WITHDRAW_ID,
+    detail: null,
+    occurred_at: "2026-10-03T02:00:00.000Z",
+  },
+  {
+    id: `withdraw:${MOCK_WITHDRAW_ID}:approved`,
+    type: "withdrawal_approved",
+    title: "Withdrawal approved",
+    amount: 250,
+    currency: "THB",
+    status: "paid",
+    related_type: "withdraw",
+    related_id: MOCK_WITHDRAW_ID,
+    detail: null,
+    occurred_at: "2026-10-02T02:00:00.000Z",
+  },
+  {
+    id: `withdraw:${MOCK_WITHDRAW_ID}:requested`,
+    type: "withdrawal_requested",
+    title: "Withdrawal requested",
+    amount: 250,
+    currency: "THB",
+    status: "paid",
+    related_type: "withdraw",
+    related_id: MOCK_WITHDRAW_ID,
+    detail: null,
+    occurred_at: "2026-10-01T02:00:00.000Z",
+  },
+  {
+    id: "point:000000000000000000001001:earned",
+    type: "points_earned",
+    title: "Points earned",
+    amount: 30,
+    currency: "POINTS",
+    status: null,
+    related_type: "point",
+    related_id: "000000000000000000001001",
+    detail: "purchase",
+    occurred_at: "2026-09-21T05:00:00.000Z",
+  },
+  {
+    id: `conversion:${MOCK_PURCHASE_ID}:approved`,
+    type: "cashback_approved",
+    title: "Cashback approved",
+    amount: 70,
+    currency: "THB",
+    status: "approved",
+    related_type: "conversion",
+    related_id: MOCK_PURCHASE_ID,
+    detail: "Lazada",
+    occurred_at: "2026-09-20T05:00:00.000Z",
+  },
+  {
+    id: "conversion:000000000000000000000c05:invite_reward",
+    type: "invite_reward",
+    title: "Invite reward",
+    amount: 10.5,
+    currency: "THB",
+    status: "approved",
+    related_type: "conversion",
+    related_id: "000000000000000000000c05",
+    detail: null,
+    occurred_at: "2026-09-16T05:00:00.000Z",
+  },
+  {
+    id: "conversion:000000000000000000000c04:reward",
+    type: "reward",
+    title: "Reward",
+    amount: 20,
+    currency: "THB",
+    status: "approved",
+    related_type: "conversion",
+    related_id: "000000000000000000000c04",
+    detail: null,
+    occurred_at: "2026-09-15T05:00:00.000Z",
+  },
+  {
+    id: `conversion:${MOCK_PURCHASE_ID}:tracked`,
+    type: "cashback_tracked",
+    title: "Cashback tracked",
+    amount: 70,
+    currency: "THB",
+    status: "approved",
+    related_type: "conversion",
+    related_id: MOCK_PURCHASE_ID,
+    detail: "Lazada",
+    occurred_at: "2026-09-10T05:00:00.000Z",
+  },
+  {
+    id: "user:665f0c0ffee0000000000003:joined",
+    type: "invite_joined",
+    title: "Friend joined",
+    amount: null,
+    currency: null,
+    status: null,
+    related_type: "user",
+    related_id: "665f0c0ffee0000000000003",
+    detail: null,
+    occurred_at: "2026-09-05T03:00:00.000Z",
+  },
+  {
+    id: "wallet_adjustment:000000000000000000000e01:credit",
+    type: "wallet_credit",
+    title: "Admin credit",
+    amount: 15,
+    currency: "THB",
+    status: null,
+    related_type: "wallet_adjustment",
+    related_id: "000000000000000000000e01",
+    detail: "Goodwill for late payout",
+    occurred_at: "2026-09-01T05:00:00.000Z",
+  },
+];
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Bangkok midnight of a `YYYY-MM-DD` day, as epoch ms. */
+function bangkokDayStartMs(day: string): number {
+  return Date.parse(`${day}T00:00:00.000+07:00`);
+}
+
+/**
+ * `GET /admin/members/:userId/activity` in mock mode: the same filters,
+ * paging and envelope as the API (type, Bangkok-day range, search, page,
+ * limit capped at 100).
+ */
+function mockMemberActivity(searchParams: URLSearchParams): MemberActivityPage {
+  const types = new Set(
+    (searchParams.get("type") || "")
+      .split(",")
+      .map((t) => t.trim())
+      .filter(Boolean),
+  );
+  const from = searchParams.get("from");
+  const to = searchParams.get("to");
+  const q = (searchParams.get("search") || "").trim().toLowerCase();
+  const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+  const limit = Math.min(
+    100,
+    Math.max(1, parseInt(searchParams.get("limit") || "20", 10) || 20),
+  );
+  const rows = MOCK_MEMBER_ACTIVITY.filter((e) => {
+    const t = Date.parse(e.occurred_at);
+    if (types.size && !types.has(e.type)) return false;
+    if (from && t < bangkokDayStartMs(from)) return false;
+    if (to && t >= bangkokDayStartMs(to) + DAY_MS) return false;
+    if (
+      q &&
+      !e.title.toLowerCase().includes(q) &&
+      e.related_id !== q &&
+      !(e.detail ?? "").toLowerCase().includes(q)
+    ) {
+      return false;
+    }
+    return true;
+  });
+  return {
+    data: rows.slice((page - 1) * limit, page * limit),
+    meta: {
+      total: rows.length,
+      page,
+      limit,
+      totalPages: Math.ceil(rows.length / limit),
+    },
+  };
 }

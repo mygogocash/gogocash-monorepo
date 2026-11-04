@@ -6,6 +6,11 @@ import {
 } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
+import {
+  applyPostbackIntegrityQuarantine,
+  OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON,
+} from 'src/involve/postback-attribution';
 import { JobService } from 'src/withdraw/cronjob/job.service';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
@@ -115,6 +120,126 @@ class FakeStore {
     });
 }
 
+/*
+ * #5185 r2: fake deeplinks and offers for the ingest's own shop rule. They
+ * answer the filter shapes that rule sends (equality, an ObjectId, `$in` with
+ * null, `$exists`, `$or`, `$and`) and an ascending sort on one field the way
+ * Mongo does: an ObjectId matches only an ObjectId, and a value that is not a
+ * date sorts first.
+ */
+function fieldMatches(value: unknown, condition: unknown): boolean {
+  if (condition instanceof Types.ObjectId) {
+    return value instanceof Types.ObjectId && value.equals(condition);
+  }
+  if (condition !== null && typeof condition === 'object') {
+    const c = condition as Record<string, unknown>;
+    if ('$exists' in c) return (value !== undefined) === c.$exists;
+    if ('$in' in c) {
+      return (c.$in as unknown[]).some((candidate) =>
+        candidate === null
+          ? value === null || value === undefined
+          : fieldMatches(value, candidate),
+      );
+    }
+  }
+  return value === condition;
+}
+
+function docMatches(
+  doc: Record<string, unknown>,
+  filter: Record<string, unknown>,
+): boolean {
+  return Object.entries(filter).every(([key, condition]) => {
+    const clauses = condition as Record<string, unknown>[];
+    if (key === '$or') return clauses.some((c) => docMatches(doc, c));
+    if (key === '$and') return clauses.every((c) => docMatches(doc, c));
+    return fieldMatches(doc[key], condition);
+  });
+}
+
+function fakeModel(docs: () => Record<string, unknown>[]) {
+  const answer = (filter: Record<string, unknown>, one: boolean) => {
+    let sortKey: string | null = null;
+    const run = () => {
+      const hits = docs().filter((doc) => docMatches(doc, filter));
+      if (sortKey !== null) {
+        const key = sortKey;
+        const time = (doc: Record<string, unknown>) =>
+          doc[key] instanceof Date ? (doc[key] as Date).getTime() : -Infinity;
+        hits.sort((a, b) => time(a) - time(b));
+      }
+      return one ? (hits[0] ?? null) : hits;
+    };
+    const q = {
+      sort: (spec: Record<string, number>) => {
+        sortKey = Object.keys(spec)[0];
+        return q;
+      },
+      select: () => q,
+      lean: () => q,
+      exec: async () => run(),
+      then: (
+        onFulfilled: (value: unknown) => unknown,
+        onRejected?: (error: unknown) => unknown,
+      ) => Promise.resolve().then(run).then(onFulfilled, onRejected),
+    };
+    return q;
+  };
+  return {
+    find: (filter: Record<string, unknown>) => answer(filter, false),
+    findOne: (filter: Record<string, unknown>) => answer(filter, true),
+  };
+}
+
+/**
+ * The ingest's issuedMintIds and earliestIssuedMintAt, run on the fakes. Each
+ * is looked up when called, so a build without one fails only the tests that
+ * reach it.
+ */
+function realShopRule(
+  deeplinks: () => Record<string, unknown>[],
+  offers: () => Record<string, unknown>[],
+) {
+  const ingest = ConversionIngestService.prototype as unknown as Record<
+    string,
+    (this: unknown, ...args: unknown[]) => Promise<unknown>
+  >;
+  const self: Record<string, unknown> = {
+    deeplinkModel: fakeModel(deeplinks),
+    offerModel: fakeModel(offers),
+    relinkedInvolveMintIdentity: (...args: unknown[]) =>
+      ingest.relinkedInvolveMintIdentity.apply(self, args),
+  };
+  return {
+    issuedMintIds: (
+      userId: string,
+      offerId: number,
+      source: string,
+      merchantId: number,
+    ) =>
+      ingest.issuedMintIds.call(
+        self,
+        userId,
+        offerId,
+        source,
+        merchantId,
+      ) as Promise<string[]>,
+    earliestIssuedMintAt: (
+      userId: string,
+      offerId: number,
+      source: string,
+      merchantId: number,
+    ) =>
+      ingest.earliestIssuedMintAt.call(
+        self,
+        userId,
+        offerId,
+        source,
+        merchantId,
+      ) as Promise<Date | null>,
+  };
+}
+
 const USER_A = 'aaaaaaaaaaaaaaaaaaaaaaa1';
 const USER_B = 'aaaaaaaaaaaaaaaaaaaaaaa2';
 const ACCOUNT = 'bbbbbbbbbbbbbbbbbbbbbbbb';
@@ -124,7 +249,8 @@ function heldRow(overrides: Record<string, unknown> = {}) {
     _id: new Types.ObjectId(),
     conversion_id: '4242',
     offer_id: 10,
-    user_id: USER_A,
+    // #5185 r2 (review L1): production stores the member as an ObjectId.
+    user_id: new Types.ObjectId(USER_A),
     payout: 12.3456,
     currency: 'THB',
     conversion_status: 'quarantined',
@@ -148,6 +274,13 @@ function build(
     partnerPages?: PartnerPage[] | ((page: number) => PartnerPage);
     /** Our stored status per Involve conversion_id. */
     storedStatuses?: Record<number, string>;
+    /**
+     * #5185: the member's tracking links. The click proof's read gets all of
+     * them; the ingest's own shop rule (below) filters them as Mongo would.
+     */
+    links?: Record<string, unknown>[];
+    /** #5185 r2: catalogue offers, for the relinked Involve card lookup. */
+    offers?: Record<string, unknown>[];
   } = {},
 ) {
   const operations = new FakeStore(
@@ -171,6 +304,13 @@ function build(
   const emptyCollection = {
     collection: { find: () => ({ toArray: async () => [] }) },
   };
+  // #5185: the links read is a spy, so a test can pin its filter and fields.
+  const deeplinkFind = jest.fn(
+    (_filter: Record<string, unknown>, _options?: Record<string, unknown>) => ({
+      toArray: async () => options.links ?? [],
+    }),
+  );
+  const deeplinkModel = { collection: { find: deeplinkFind } };
 
   const users = options.users ?? [
     { _id: new Types.ObjectId(USER_A), mycashback_linked_ids: [] },
@@ -234,7 +374,18 @@ function build(
       };
     }),
   };
-  const conversionIngest = { recordQuarantineKeep: jest.fn(async () => true) };
+  // #5185 r2: the ingest's own shop rule runs for real (issuedMintIds,
+  // earliestIssuedMintAt and the relinked card lookup) over fake deeplinks
+  // and offers that answer its filters as Mongo does.
+  const shopRule = realShopRule(
+    () => options.links ?? [],
+    () => options.offers ?? [],
+  );
+  const conversionIngest = {
+    recordQuarantineKeep: jest.fn(async () => true),
+    issuedMintIds: jest.fn(shopRule.issuedMintIds),
+    earliestIssuedMintAt: jest.fn(shopRule.earliestIssuedMintAt),
+  };
 
   // The real re-read, over a fake Involve API and a fake conversions model.
   const pageOf = (page: number): PartnerPage => {
@@ -290,7 +441,7 @@ function build(
     operations as never,
     previews as never,
     conversionModel as never,
-    emptyCollection as never,
+    deeplinkModel as never,
     emptyCollection as never,
     userModel as never,
     myCashbackModel as never,
@@ -300,6 +451,7 @@ function build(
     conversionIngest as never,
     jobService,
     adminActivity as never,
+    {} as never,
   );
 
   return {
@@ -315,6 +467,7 @@ function build(
     syncConversion,
     adminActivity,
     userModel,
+    deeplinkFind,
     setConversion: (next: Record<string, unknown> | null) => {
       conversion = next;
     },
@@ -476,6 +629,30 @@ describe('AdminMoneyOperationsService — index fence', () => {
 });
 
 describe('AdminMoneyOperationsService — held conversions', () => {
+  /*
+   * #3484 S2b (S2a r2 L12): the list's projection left out conversion_status, so
+   * every held row read as no longer held. The fake ignores projections, so the
+   * test pins the field list the query asks for.
+   */
+  it('asks the held list for the status word and the amount, or every row reads as no longer held', async () => {
+    const ctx = build();
+    const selected: Record<string, unknown>[] = [];
+    ctx.conversionModel.find.mockImplementationOnce(() => {
+      const listQuery = query([]) as unknown as Record<string, unknown>;
+      listQuery.select = (projection: Record<string, unknown>) => {
+        selected.push(projection);
+        return listQuery;
+      };
+      return listQuery as never;
+    });
+
+    await ctx.service.listHeldConversions(HQ_ACCESS);
+
+    expect(selected[0]).toEqual(
+      expect.objectContaining({ conversion_status: 1, sale_amount: 1 }),
+    );
+  });
+
   it('lists held rows with evidence and exact per-currency totals', async () => {
     const { service } = build();
     const list = await service.listHeldConversions(HQ_ACCESS);
@@ -515,7 +692,18 @@ describe('AdminMoneyOperationsService — held conversions', () => {
     expect(list.rows[0]).toMatchObject({
       flag_reason: 'predates_mint',
       release: { possible: true, restores_to: 'approved' },
+      rule: expect.objectContaining({
+        flag_reason: 'predates_mint',
+        auto_enabled: false,
+      }),
     });
+  });
+
+  it('lists SEC-9 hold rules with auto_enabled false (#4955)', () => {
+    const { service } = build();
+    const body = service.listHeldConversionRules(HQ_ACCESS);
+    expect(body.rules).toHaveLength(2);
+    expect(body.rules.every((r) => r.auto_enabled === false)).toBe(true);
   });
 
   it.each(['predates_mint', 'unconfirmed_first_approval'])(
@@ -595,9 +783,19 @@ describe('AdminMoneyOperationsService — held conversions', () => {
       'it was already released',
       {
         conversion_status: 'approved',
-        raw: { original_conversion_status: 'approved', released_at: 'x' },
+        hold_release: {
+          at: new Date('2026-10-17T00:00:00.000Z'),
+          by: 'ops@gogocash.co',
+          reason: 'unmatched_attribution',
+        },
+        raw: { original_conversion_status: 'approved' },
       },
       'already_released',
+    ],
+    [
+      'it carries a forged referral-bonus offer name (#3484 S1 review L6)',
+      { offer_name: 'referral_bonus_conversion' },
+      'integrity_hold',
     ],
   ])('does not send a release when %s', async (_label, overrides, refusal) => {
     const ctx = build({ conversion: heldRow(overrides) });
@@ -609,6 +807,81 @@ describe('AdminMoneyOperationsService — held conversions', () => {
     expect(
       ctx.adminService.releaseQuarantinedConversion,
     ).not.toHaveBeenCalled();
+  });
+
+  it('offers no Release, and says why, for a held row that fails the integrity check (#3484 S1 review L6)', async () => {
+    const ctx = build({
+      conversion: heldRow({ offer_name: 'referral_bonus_conversion' }),
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+    expect(list.rows[0]).toMatchObject({
+      open_hold: true,
+      release: { possible: false, refusal: 'integrity_hold' },
+    });
+  });
+
+  it('releases a row whose raw carries a released_at a partner wrote, because only the receipt counts (#3108)', async () => {
+    const ctx = build({
+      conversion: heldRow({
+        raw: { original_conversion_status: 'approved', released_at: 'x' },
+      }),
+    });
+    await expect(releaseHeld(ctx)).resolves.toMatchObject({
+      released: true,
+      operation_status: 'completed',
+    });
+    expect(ctx.adminService.releaseQuarantinedConversion).toHaveBeenCalledTimes(
+      1,
+    );
+  });
+
+  it('keeps a hold open when its raw carries a released_at a partner wrote, so Keep is offered and completes (#3108)', async () => {
+    const ctx = build({
+      conversion: heldRow({
+        raw: { original_conversion_status: 'approved', released_at: 'x' },
+      }),
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+    expect(list.rows[0]).toMatchObject({
+      open_hold: true,
+      release: { possible: true },
+    });
+    const preview = await ctx.service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(preview.summary).toMatchObject({
+      open_hold: true,
+      keep: { possible: true },
+    });
+    await expect(releaseHeld(ctx, 'keep')).resolves.toMatchObject({
+      kept: true,
+      operation_status: 'completed',
+    });
+  });
+
+  it('offers no open hold and no Keep on a quarantined row that carries a valid release receipt (#3108)', async () => {
+    const ctx = build({
+      conversion: heldRow({
+        hold_release: {
+          at: new Date('2026-10-17T00:00:00.000Z'),
+          by: 'ops@gogocash.co',
+          reason: 'unmatched_attribution',
+        },
+      }),
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+    expect(list.rows[0]).toMatchObject({
+      open_hold: false,
+      release: { possible: false, refusal: 'already_released' },
+    });
+    const preview = await ctx.service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(preview.summary).toMatchObject({ keep: { possible: false } });
   });
 
   it('refuses to release without a preview, and never calls the release path', async () => {
@@ -909,7 +1182,14 @@ describe('AdminMoneyOperationsService — held conversions', () => {
       HQ_ACCESS,
     );
     setConversion(
-      heldRow({ conversion_status: 'approved', raw: { released_at: 'x' } }),
+      heldRow({
+        conversion_status: 'approved',
+        hold_release: {
+          at: new Date('2026-10-17T00:00:00.000Z'),
+          by: 'ops@gogocash.co',
+          reason: 'unmatched_attribution',
+        },
+      }),
     );
     await expect(
       service.decideHeldConversion(
@@ -1051,6 +1331,466 @@ describe('AdminMoneyOperationsService — held conversions', () => {
     );
     expect(result).toMatchObject({ kept: false, operation_status: 'refused' });
     expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+  });
+});
+
+describe('AdminMoneyOperationsService held rows: member, order date and click proof (#5185)', () => {
+  const ORDERED = new Date('2026-10-18T09:30:00.000Z');
+  const HELD = new Date('2026-10-19T01:00:00.000Z');
+  const NO_NAME = { displayName: null, source: null };
+  const REVIEW = { includeReview: true };
+  const MEMBER = new Types.ObjectId(USER_A);
+  const at = (day: number) => new Date(Date.UTC(2026, 9, day));
+  /** One of member A's links as the app mints it: offer 10 at merchant 77. */
+  const link = (overrides: Record<string, unknown> = {}) => ({
+    _id: new Types.ObjectId(),
+    user_id: MEMBER,
+    offer_id: 10,
+    merchant_id: 77,
+    source: 'involve',
+    createdAt: at(1),
+    click_date: [at(1)],
+    ...overrides,
+  });
+  /** Member A's held order at that shop, dated ORDERED. */
+  const order = (overrides: Record<string, unknown> = {}) =>
+    heldRow({ merchant_id: 77, datetime_conversion: ORDERED, ...overrides });
+
+  it('without include_review (the classic panel, the dashboard) sends no member, name or click proof, and reads nothing more', async () => {
+    const ctx = build({
+      conversion: order(),
+      users: [{ _id: MEMBER, username: 'nok.p' }],
+      links: [link()],
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+    for (const key of ['user_id', 'memberName', 'click_proof']) {
+      expect(list.rows[0]).not.toHaveProperty(key);
+    }
+    expect(list.rows[0]).toMatchObject({
+      member_ref: '...aaaaa1',
+      evidence: 'same_offer',
+    });
+    expect(ctx.userModel.find).not.toHaveBeenCalled();
+    expect(ctx.conversionIngest.issuedMintIds).not.toHaveBeenCalled();
+    expect(ctx.conversionIngest.earliestIssuedMintAt).not.toHaveBeenCalled();
+    expect(ctx.deeplinkFind.mock.calls[0][1]).toEqual({
+      projection: { offer_id: 1 },
+    });
+  });
+
+  it('without include_review the preview sends none of them either, and the stored preview holds no username', async () => {
+    const ctx = build({
+      conversion: order(),
+      users: [{ _id: MEMBER, username: 'nok.p' }],
+      links: [link()],
+    });
+    const preview = await ctx.service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+    );
+    for (const key of ['user_id', 'memberName', 'click_proof']) {
+      expect(preview.summary).not.toHaveProperty(key);
+    }
+    expect(JSON.stringify(ctx.previews.docs)).not.toContain('nok.p');
+    expect(ctx.userModel.find).not.toHaveBeenCalled();
+    expect(ctx.conversionIngest.issuedMintIds).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an ObjectId', MEMBER],
+    ['text', USER_A],
+  ])(
+    'with include_review sends the member in full and their username, trimmed (D3), when user_id is stored as %s, and keeps member_ref masked',
+    async (_label, stored) => {
+      const ctx = build({
+        conversion: heldRow({ user_id: stored }),
+        users: [{ _id: MEMBER, username: '  nok.p ' }],
+      });
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+      expect(list.rows[0]).toMatchObject({
+        member_ref: '...aaaaa1',
+        user_id: USER_A,
+        memberName: { displayName: 'nok.p', source: 'username' },
+      });
+    },
+  );
+
+  it('reads every username in one read that asks for the username only, never an email or phone', async () => {
+    const users = [
+      { _id: MEMBER, username: 'nok.p' },
+      { _id: new Types.ObjectId(USER_B), username: 'ploy.s' },
+    ];
+    const ctx = build({ users });
+    ctx.conversionModel.find.mockImplementationOnce(
+      () =>
+        query([
+          heldRow(),
+          heldRow({
+            conversion_id: '4243',
+            user_id: new Types.ObjectId(USER_B),
+          }),
+          heldRow({ conversion_id: '4244' }),
+        ]) as never,
+    );
+    const selected: unknown[] = [];
+    ctx.userModel.find.mockImplementation(() => {
+      const usersQuery = query(users) as unknown as Record<string, unknown>;
+      usersQuery.select = (fields: unknown) => {
+        selected.push(fields);
+        return usersQuery;
+      };
+      return usersQuery as never;
+    });
+
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+
+    expect(ctx.userModel.find).toHaveBeenCalledTimes(1);
+    expect(ctx.userModel.find).toHaveBeenCalledWith({
+      _id: { $in: [USER_A, USER_B] },
+    });
+    expect(selected).toEqual(['username']);
+    expect(list.rows.map((row) => row.memberName)).toEqual([
+      { displayName: 'nok.p', source: 'username' },
+      { displayName: 'ploy.s', source: 'username' },
+      { displayName: 'nok.p', source: 'username' },
+    ]);
+  });
+
+  it.each([
+    ['a blank username', [{ _id: MEMBER, username: '   ' }]],
+    ['no username', [{ _id: MEMBER }]],
+    ['no account', []],
+  ])(
+    'a member with %s gets a null name and keeps the user ID',
+    async (_label, users) => {
+      const ctx = build({ users });
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+      expect(list.rows[0]).toMatchObject({
+        user_id: USER_A,
+        memberName: NO_NAME,
+      });
+    },
+  );
+
+  it('a row that names no member sends no user ID, name or click proof, and reads no username or shop', async () => {
+    const ctx = build({ conversion: heldRow({ user_id: undefined }) });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+    expect(list.rows[0]).toMatchObject({
+      evidence: 'no_user',
+      user_id: null,
+      memberName: NO_NAME,
+      click_proof: null,
+    });
+    expect(ctx.userModel.find).not.toHaveBeenCalled();
+    expect(ctx.conversionIngest.issuedMintIds).not.toHaveBeenCalled();
+    expect(ctx.conversionIngest.earliestIssuedMintAt).not.toHaveBeenCalled();
+  });
+
+  it('takes the member from the aff_sub1 tag, in lower case, when the row has no user_id, as the click proof does', async () => {
+    const ctx = build({
+      conversion: heldRow({
+        user_id: undefined,
+        aff_sub1: `user_id:${USER_B.toUpperCase()}`,
+      }),
+      users: [{ _id: new Types.ObjectId(USER_B), username: 'ploy.s' }],
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+    expect(ctx.userModel.find).toHaveBeenCalledWith({
+      _id: { $in: [USER_B] },
+    });
+    expect(list.rows[0]).toMatchObject({
+      user_id: USER_B,
+      memberName: { displayName: 'ploy.s', source: 'username' },
+    });
+  });
+
+  it("sends the order date the partner sent and the order's network, with or without include_review", async () => {
+    const ctx = build({
+      conversion: heldRow({
+        datetime_conversion: ORDERED,
+        createdAt: HELD,
+        source: 'optimise',
+      }),
+    });
+    for (const options of [{}, REVIEW]) {
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, options);
+      expect(list.rows[0]).toMatchObject({
+        ordered_at: ORDERED,
+        held_since: HELD,
+        source: 'optimise',
+      });
+    }
+
+    const bare = build();
+    const plain = await bare.service.listHeldConversions(HQ_ACCESS);
+    expect(plain.rows[0]).toMatchObject({ ordered_at: null, source: null });
+  });
+
+  it('asks the held list for the order date and the network and merchant the first link is judged by', async () => {
+    const ctx = build();
+    const selected: Record<string, unknown>[] = [];
+    ctx.conversionModel.find.mockImplementationOnce(() => {
+      const listQuery = query([]) as unknown as Record<string, unknown>;
+      listQuery.select = (projection: Record<string, unknown>) => {
+        selected.push(projection);
+        return listQuery;
+      };
+      return listQuery as never;
+    });
+
+    await ctx.service.listHeldConversions(HQ_ACCESS);
+
+    expect(selected[0]).toEqual(
+      expect.objectContaining({
+        user_id: 1,
+        aff_sub1: 1,
+        datetime_conversion: 1,
+        merchant_id: 1,
+        source: 1,
+      }),
+    );
+  });
+
+  it('with include_review the links read also asks when each link was clicked', async () => {
+    const ctx = build({ conversion: order(), links: [link()] });
+    await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+    expect(ctx.deeplinkFind).toHaveBeenCalledTimes(1);
+    expect(ctx.deeplinkFind.mock.calls[0][1]).toEqual({
+      projection: { offer_id: 1, click_date: 1, createdAt: 1 },
+    });
+  });
+
+  it("counts the clicks in the 30 days up to the order (board 1B), on this shop and on the member's other links", async () => {
+    const ctx = build({
+      conversion: order(),
+      links: [
+        link({ click_date: [at(17), at(18)] }),
+        link({ click_date: [new Date('2026-10-18T10:00:00.000Z')] }),
+        link({ click_date: [new Date('2026-09-18T09:00:00.000Z'), at(5)] }),
+        link({
+          offer_id: 20,
+          merchant_id: 88,
+          click_date: [at(3), at(4), at(9)],
+        }),
+        link({
+          offer_id: 21,
+          merchant_id: 88,
+          click_date: [],
+          createdAt: at(2),
+        }),
+        link({ offer_id: 22, click_date: [], createdAt: undefined }),
+      ],
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+    expect(list.rows[0]).toMatchObject({
+      evidence: 'same_offer',
+      click_proof: {
+        window_days: 30,
+        this_shop_clicks: 3,
+        other_clicks: 4,
+        first_link_at: at(1),
+      },
+    });
+  });
+
+  it("counts the relinked card's links as this shop, the shop the first link and the hold judge (review M1)", async () => {
+    const ctx = build({
+      conversion: order({
+        offer_id: 777,
+        merchant_id: 8001,
+        flag_reason: 'unconfirmed_first_approval',
+      }),
+      offers: [
+        {
+          offer_id: 501,
+          merchant_id: 9001,
+          source: 'involve',
+          provider_offer_id: 777,
+        },
+      ],
+      links: [
+        link({
+          offer_id: 501,
+          merchant_id: 9001,
+          createdAt: at(2),
+          click_date: [at(2), at(12)],
+        }),
+        link({ offer_id: 20, merchant_id: 88, click_date: [at(3)] }),
+      ],
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+    expect(list.rows[0]).toMatchObject({
+      click_proof: {
+        this_shop_clicks: 2,
+        other_clicks: 1,
+        first_link_at: at(2),
+      },
+    });
+  });
+
+  it("never counts another network's offer with the same numbers as this shop (review M1)", async () => {
+    const ctx = build({
+      conversion: order({
+        offer_id: 777,
+        merchant_id: 5005,
+        source: 'optimise',
+      }),
+      links: [
+        link({
+          offer_id: 777,
+          merchant_id: 5005,
+          click_date: [at(10), at(11), at(12)],
+        }),
+        link({
+          offer_id: 777,
+          merchant_id: 5005,
+          source: 'optimise',
+          createdAt: at(4),
+          click_date: [at(14)],
+        }),
+      ],
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+    expect(list.rows[0]).toMatchObject({
+      click_proof: {
+        this_shop_clicks: 1,
+        other_clicks: 3,
+        first_link_at: at(4),
+      },
+    });
+  });
+
+  it('sends no click counts when the order date cannot be read, since the 30 days cannot be placed, but still the first link', async () => {
+    const ctx = build({
+      conversion: heldRow({ merchant_id: 77 }),
+      links: [link()],
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+    expect(list.rows[0]).toMatchObject({
+      click_proof: {
+        window_days: 30,
+        this_shop_clicks: null,
+        other_clicks: null,
+        first_link_at: at(1),
+      },
+    });
+  });
+
+  it("asks the hold's own rule with the order's network and merchant, and sends its first link, the date predates_mint compares with", async () => {
+    const ctx = build({
+      conversion: order({ source: 'optimise' }),
+      links: [
+        link({ source: 'optimise', createdAt: at(6) }),
+        link({ source: 'optimise', createdAt: at(3) }),
+      ],
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+    expect(ctx.conversionIngest.issuedMintIds).toHaveBeenCalledWith(
+      USER_A,
+      10,
+      'optimise',
+      77,
+    );
+    expect(ctx.conversionIngest.earliestIssuedMintAt).toHaveBeenCalledWith(
+      USER_A,
+      10,
+      'optimise',
+      77,
+    );
+    expect(list.rows[0]).toMatchObject({
+      click_proof: { first_link_at: at(3) },
+    });
+  });
+
+  it('judges a row stored with no network as Involve, and sends no first link when there is none', async () => {
+    const ctx = build({ conversion: order() });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+    expect(ctx.conversionIngest.earliestIssuedMintAt).toHaveBeenCalledWith(
+      USER_A,
+      10,
+      'involve',
+      77,
+    );
+    expect(list.rows[0]).toMatchObject({
+      click_proof: {
+        window_days: 30,
+        this_shop_clicks: 0,
+        other_clicks: 0,
+        first_link_at: null,
+      },
+    });
+  });
+
+  it("reads each member's links once, and each member and shop's links and first link once, in one list (review L2)", async () => {
+    const ctx = build({ links: [link()] });
+    ctx.conversionModel.find.mockImplementationOnce(
+      () =>
+        query([
+          order(),
+          order({ conversion_id: '4243' }),
+          order({ conversion_id: '4244', merchant_id: 78 }),
+          order({
+            conversion_id: '4245',
+            user_id: new Types.ObjectId(USER_B),
+          }),
+        ]) as never,
+    );
+    await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+    expect(ctx.userModel.find).toHaveBeenCalledTimes(1);
+    expect(ctx.deeplinkFind).toHaveBeenCalledTimes(2);
+    expect(ctx.conversionIngest.issuedMintIds).toHaveBeenCalledTimes(3);
+    expect(ctx.conversionIngest.earliestIssuedMintAt).toHaveBeenCalledTimes(3);
+  });
+
+  it('the preview with include_review sends the same member, order date, network and click proof as the list', async () => {
+    const ctx = build({
+      conversion: order({ createdAt: HELD }),
+      users: [{ _id: MEMBER, username: 'nok.p' }],
+      links: [link({ click_date: [at(10), at(12)] })],
+    });
+    const facts = {
+      user_id: USER_A,
+      memberName: { displayName: 'nok.p', source: 'username' },
+      ordered_at: ORDERED,
+      source: null,
+      click_proof: {
+        window_days: 30,
+        this_shop_clicks: 2,
+        other_clicks: 0,
+        first_link_at: at(1),
+      },
+    };
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+    const preview = await ctx.service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+      REVIEW,
+    );
+    expect(list.rows[0]).toMatchObject(facts);
+    expect(preview.summary).toMatchObject(facts);
+  });
+
+  it('keeps the new facts out of what Release and Keep check: a preview made after only they changed has the same state', async () => {
+    const users = [{ _id: MEMBER, username: 'nok.p' }];
+    const options: NonNullable<Parameters<typeof build>[0]> = {
+      conversion: order(),
+      users,
+      links: [],
+    };
+    const ctx = build(options);
+    await ctx.service.previewHeldConversion('4242', ADMIN, HQ_ACCESS, REVIEW);
+    users[0].username = 'nok.p2';
+    options.links = [link({ click_date: [at(10)] })];
+    await ctx.service.previewHeldConversion('4242', ADMIN, HQ_ACCESS, REVIEW);
+
+    const [first, second] = ctx.previews.docs;
+    expect(second.summary).toMatchObject({
+      memberName: { displayName: 'nok.p2', source: 'username' },
+      click_proof: { this_shop_clicks: 1, first_link_at: at(1) },
+    });
+    expect(second.state_hash).toBe(first.state_hash);
   });
 });
 
@@ -1374,6 +2114,577 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
     );
   });
 
+  it('before the floor month, counts never-stored rows as skipped, not new (#4157)', async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            {
+              conversion_id: 21,
+              conversion_status: 'approved',
+              payout: 4,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 22,
+              conversion_status: 'approved',
+              payout: 2,
+              currency: 'THB',
+            },
+          ],
+        },
+      ],
+      storedStatuses: { 22: 'pending' },
+    });
+    const preview = await ctx.service.previewInvolveRefresh(
+      { cohort: '2025-10' },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(preview.summary.note).toContain('only from 2026-01 on');
+    expect(preview.summary).toMatchObject({
+      partner_rows: 2,
+      new_rows: 0,
+      skipped_never_stored_before_floor: 1,
+      never_stored_floor_cohort: '2026-01',
+      transitions: {
+        'pending→approved': { count: 1, payout_by_currency: { THB: '2' } },
+      },
+      newly_approved: { count: 1 },
+    });
+  });
+
+  // #5211: the rows GoGoCash never stored, by the status Involve gives them,
+  // so page 22 can draw "New > Pending" with its commission.
+  it('previews the rows GoGoCash never stored by partner status, each with its count and exact commission per currency, in the shape of transitions (#5211)', async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            // Never stored. Grouped by the status the ingest would store:
+            // trimmed, lower case, paid folded into approved, and a missing
+            // status read as pending.
+            {
+              conversion_id: 41,
+              conversion_status: 'pending',
+              payout: 0.1,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 42,
+              conversion_status: 'paid',
+              payout: 4,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 43,
+              conversion_status: 'Rejected',
+              payout: 9,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 44,
+              conversion_status: ' PENDING ',
+              payout: 0.2,
+              currency: 'THB',
+            },
+            { conversion_id: 45, payout: '2.5', currency: 'USD' },
+            {
+              conversion_id: 46,
+              conversion_status: 'pending',
+              payout: 7,
+              currency: 'usd',
+            },
+            // Counted, with no amount to add.
+            {
+              conversion_id: 47,
+              conversion_status: 'rejected',
+              currency: 'THB',
+            },
+          ],
+          nextPage: true,
+        },
+        {
+          rows: [
+            // Stored rows are never new: a move, a held row, a row with no
+            // change and a move back the re-read skips.
+            {
+              conversion_id: 48,
+              conversion_status: 'approved',
+              payout: 100,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 49,
+              conversion_status: 'approved',
+              payout: 50,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 50,
+              conversion_status: 'approved',
+              payout: 30,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 51,
+              conversion_status: 'pending',
+              payout: 20,
+              currency: 'THB',
+            },
+          ],
+        },
+      ],
+      storedStatuses: {
+        48: 'pending',
+        49: 'quarantined',
+        50: 'approved',
+        51: 'approved',
+      },
+    });
+    const preview = await ctx.service.previewInvolveRefresh(
+      { cohort: '2026-08' },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    const summary = preview.summary as typeof preview.summary & {
+      new_rows_by_status: Record<string, Record<string, unknown>>;
+    };
+
+    // Exact decimals per currency: 0.1 + 0.2 is 0.3, never
+    // 0.30000000000000004, and THB and USD are never added together.
+    expect(summary.new_rows_by_status).toEqual({
+      approved: { count: 1, payout_by_currency: { THB: '4' } },
+      pending: { count: 4, payout_by_currency: { THB: '0.3', USD: '9.5' } },
+      rejected: { count: 2, payout_by_currency: { THB: '9' } },
+    });
+    // In key order, as transitions are, not in the order the rows came.
+    expect(Object.keys(summary.new_rows_by_status)).toEqual([
+      'approved',
+      'pending',
+      'rejected',
+    ]);
+    // Each status carries what each transition carries, and nothing more.
+    for (const entry of [
+      ...Object.values(summary.transitions),
+      ...Object.values(summary.new_rows_by_status),
+    ]) {
+      expect(Object.keys(entry).sort()).toEqual([
+        'count',
+        'payout_by_currency',
+      ]);
+    }
+    expect(summary).toMatchObject({
+      partner_rows: 11,
+      unchanged: 1,
+      new_rows: 7,
+      held_rows: 1,
+      skipped_backwards: 1,
+      newly_approved: { count: 2, payout_by_currency: { THB: '104' } },
+    });
+    expect(Object.values(summary.transitions)).toEqual([
+      { count: 1, payout_by_currency: { THB: '100' } },
+    ]);
+  });
+
+  it('before the floor month, sends new_rows_by_status empty, never absent: a row never stored there is skipped, not new (#5211)', async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            {
+              conversion_id: 21,
+              conversion_status: 'approved',
+              payout: 4,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 22,
+              conversion_status: 'approved',
+              payout: 2,
+              currency: 'THB',
+            },
+          ],
+        },
+      ],
+      storedStatuses: { 22: 'pending' },
+    });
+    const preview = await ctx.service.previewInvolveRefresh(
+      { cohort: '2025-10' },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(preview.summary).toMatchObject({
+      new_rows: 0,
+      skipped_never_stored_before_floor: 1,
+    });
+    expect(preview.summary.new_rows_by_status).toEqual({});
+  });
+
+  it('a partner status that names an object property (constructor, __proto__) is a status of its own, and no other object changes (#5211)', async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            {
+              conversion_id: 61,
+              conversion_status: 'constructor',
+              payout: 1,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 62,
+              conversion_status: '__proto__',
+              payout: 2,
+              currency: 'THB',
+            },
+          ],
+        },
+      ],
+    });
+    const preview = await ctx.service.previewInvolveRefresh(
+      { cohort: '2026-08' },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    const byStatus = preview.summary.new_rows_by_status as
+      Record<string, unknown> | undefined;
+    expect(Object.entries(byStatus ?? {})).toEqual([
+      ['__proto__', { count: 1, payout_by_currency: { THB: '2' } }],
+      ['constructor', { count: 1, payout_by_currency: { THB: '1' } }],
+    ]);
+    expect(Object.getPrototypeOf(byStatus)).toBe(Object.prototype);
+    expect(({} as Record<string, unknown>).count).toBeUndefined();
+    expect(preview.summary.new_rows).toBe(2);
+  });
+
+  // #5211 round 2 review M1: every payout shape the review found to fail the
+  // whole month preview, on a pending and on a rejected row. Each is read as
+  // the ingest's own amount guard reads it: no amount, an exact amount, or held
+  // as out of range, so not known. R1 and R1b are the review's own probes.
+  const PAYOUT_SHAPES: ReadonlyArray<{
+    shape: string;
+    payout: unknown;
+    money: Record<string, unknown>;
+  }> = [
+    { shape: "''", payout: '', money: { payout_by_currency: {} } },
+    { shape: "'   '", payout: '   ', money: { payout_by_currency: {} } },
+    {
+      shape: "'1,234.50'",
+      payout: '1,234.50',
+      money: { payout_by_currency: {}, payout_unknown: 1 },
+    },
+    {
+      shape: "'abc'",
+      payout: 'abc',
+      money: { payout_by_currency: {}, payout_unknown: 1 },
+    },
+    {
+      shape: "'.5'",
+      payout: '.5',
+      money: { payout_by_currency: { THB: '0.5' } },
+    },
+    {
+      shape: "'5.'",
+      payout: '5.',
+      money: { payout_by_currency: { THB: '5' } },
+    },
+    {
+      shape: "'+5'",
+      payout: '+5',
+      money: { payout_by_currency: { THB: '5' } },
+    },
+    {
+      shape: '1e-7',
+      payout: 1e-7,
+      money: { payout_by_currency: { THB: '0.0000001' } },
+    },
+    {
+      shape: '1e21',
+      payout: 1e21,
+      money: { payout_by_currency: {}, payout_unknown: 1 },
+    },
+  ];
+  const REVIEW_PROBES: Record<string, string> = {
+    "pending ''": ' (review R1)',
+    "rejected '1,234.50'": ' (review R1b)',
+  };
+  it.each(
+    ['pending', 'rejected'].flatMap((status) =>
+      PAYOUT_SHAPES.map(
+        (entry) =>
+          [
+            `${status}, payout ${entry.shape}${REVIEW_PROBES[`${status} ${entry.shape}`] ?? ''}`,
+            { ...entry, status },
+          ] as const,
+      ),
+    ),
+  )(
+    'a never-stored row, %s: the month preview answers, and the payout is read as the ingest reads it (#5211 round 2 review M1)',
+    async (_name, { status, payout, money }) => {
+      const ctx = build({
+        partnerPages: [
+          {
+            rows: [
+              {
+                conversion_id: 310,
+                conversion_status: status,
+                payout,
+                currency: 'THB',
+              },
+            ],
+          },
+        ],
+      });
+      const preview = await ctx.service.previewInvolveRefresh(
+        { cohort: '2026-08' },
+        ADMIN,
+        HQ_ACCESS,
+      );
+      expect(preview.summary).toMatchObject({ new_rows: 1 });
+      expect(preview.summary.new_rows_by_status).toEqual({
+        [status]: { count: 1, ...money },
+      });
+      // The commission is not known exactly when the ingest's own guard holds
+      // the row as out of range.
+      expect(
+        applyPostbackIntegrityQuarantine({ conversion_status: status, payout })
+          .flag_reason === OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON,
+      ).toBe('payout_unknown' in money);
+    },
+  );
+
+  it('a never-stored approved row whose payout is not known: newly_approved counts it, adds none of its money and says how many are not known (#5211 round 2 review M1)', async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            {
+              conversion_id: 321,
+              conversion_status: 'approved',
+              payout: '',
+              currency: 'THB',
+            },
+            {
+              conversion_id: 322,
+              conversion_status: 'approved',
+              payout: 'abc',
+              currency: 'THB',
+            },
+            // Neither a number nor text: not known either.
+            {
+              conversion_id: 323,
+              conversion_status: 'approved',
+              payout: true,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 324,
+              conversion_status: 'approved',
+              payout: 2.5,
+              currency: 'THB',
+            },
+            // A stored row that moves keeps its payout as sent, as before.
+            {
+              conversion_id: 325,
+              conversion_status: 'approved',
+              payout: 100,
+              currency: 'THB',
+            },
+          ],
+        },
+      ],
+      storedStatuses: { 325: 'pending' },
+    });
+    const preview = await ctx.service.previewInvolveRefresh(
+      { cohort: '2026-08' },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(preview.summary.new_rows_by_status).toEqual({
+      approved: {
+        count: 4,
+        payout_by_currency: { THB: '2.5' },
+        payout_unknown: 2,
+      },
+    });
+    expect(preview.summary.newly_approved).toEqual({
+      count: 5,
+      payout_by_currency: { THB: '102.5' },
+      payout_unknown: 2,
+    });
+    expect(Object.values(preview.summary.transitions)).toEqual([
+      { count: 1, payout_by_currency: { THB: '100' } },
+    ]);
+  });
+
+  it('counts a never-stored conversion ID read more than once as one row: the later read, unless it would move a final status back to an open one (#5211 round 2 review L1)', async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            {
+              conversion_id: 77,
+              conversion_status: 'pending',
+              payout: 10,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 78,
+              conversion_status: 'approved',
+              payout: 20,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 79,
+              conversion_status: 'rejected',
+              payout: 30,
+              currency: 'THB',
+            },
+            {
+              conversion_id: ' 080',
+              conversion_status: 'pending',
+              payout: 1,
+              currency: 'THB',
+            },
+            { conversion_status: 'pending', payout: 2, currency: 'THB' },
+          ],
+          nextPage: true,
+        },
+        {
+          rows: [
+            {
+              conversion_id: 77,
+              conversion_status: 'approved',
+              payout: 11,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 78,
+              conversion_status: 'pending',
+              payout: 21,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 79,
+              conversion_status: 'approved',
+              payout: 31,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 80,
+              conversion_status: 'approved',
+              payout: 3,
+              currency: 'THB',
+            },
+            { conversion_status: 'pending', payout: 4, currency: 'THB' },
+          ],
+        },
+      ],
+    });
+    const preview = await ctx.service.previewInvolveRefresh(
+      { cohort: '2026-08' },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    // 77: pending, then approved, a forward move: the later read. 78:
+    // approved, then pending, a move back the ingest refuses: the earlier
+    // read. 79: rejected, then approved, final to final: the later read.
+    // ' 080' and 80 are one ID, as the stored-row read matches them. The two
+    // rows with no ID are two rows.
+    expect(preview.summary).toMatchObject({ partner_rows: 10, new_rows: 6 });
+    expect(preview.summary.new_rows_by_status).toEqual({
+      approved: { count: 4, payout_by_currency: { THB: '65' } },
+      pending: { count: 2, payout_by_currency: { THB: '6' } },
+    });
+    expect(preview.summary.newly_approved).toEqual({
+      count: 4,
+      payout_by_currency: { THB: '65' },
+    });
+  });
+
+  it('groups a never-stored row whose status is not text as pending, and an empty or blank status as an empty one, as the ingest stores them (#5211 round 2 review L2)', async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            {
+              conversion_id: 91,
+              conversion_status: 7,
+              payout: 1,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 92,
+              conversion_status: null,
+              payout: 2,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 93,
+              conversion_status: '',
+              payout: 4,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 94,
+              conversion_status: '   ',
+              payout: 8,
+              currency: 'THB',
+            },
+          ],
+        },
+      ],
+    });
+    const preview = await ctx.service.previewInvolveRefresh(
+      { cohort: '2026-08' },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(preview.summary.new_rows_by_status).toEqual({
+      '': { count: 2, payout_by_currency: { THB: '12' } },
+      pending: { count: 2, payout_by_currency: { THB: '3' } },
+    });
+  });
+
+  it("sums a never-stored row's fractional satang and a negative payout exactly, never rounded or left out (#5211 round 2 review L2)", async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            {
+              conversion_id: 95,
+              conversion_status: 'pending',
+              payout: 0.105,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 96,
+              conversion_status: 'pending',
+              payout: -3.25,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 97,
+              conversion_status: 'rejected',
+              payout: '100.005',
+              currency: 'THB',
+            },
+          ],
+        },
+      ],
+    });
+    const preview = await ctx.service.previewInvolveRefresh(
+      { cohort: '2026-08' },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(preview.summary.new_rows_by_status).toEqual({
+      pending: { count: 2, payout_by_currency: { THB: '-3.145' } },
+      rejected: { count: 1, payout_by_currency: { THB: '100.005' } },
+    });
+  });
+
   it('in an older month, previews only rows still open, like the re-read', async () => {
     const ctx = build({
       partnerPages: [
@@ -1459,7 +2770,10 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
     const result = await run();
 
     expect(ctx.reconcile).toHaveBeenCalledTimes(1);
-    expect(ctx.reconcile).toHaveBeenCalledWith({ cohorts: ['2026-08'] });
+    expect(ctx.reconcile).toHaveBeenCalledWith({
+      cohorts: ['2026-08'],
+      reReadOpenTakeBack: true,
+    });
     expect(ctx.syncConversion).not.toHaveBeenCalled();
     // Row 7 (stored approved, partner pending) is never passed on.
     const ingestedIds = (
@@ -1516,6 +2830,28 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
     await expect(run()).resolves.toMatchObject({
       ingested: 1,
       skipped_final: 1,
+    });
+    expect(ctx.upsertFromAuthoritativePull).toHaveBeenCalledTimes(1);
+  });
+
+  it('before the floor month, the apply reports the never-stored rows it did not import (#4157)', async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            { conversion_id: 31, conversion_status: 'approved' },
+            { conversion_id: 32, conversion_status: 'approved' },
+          ],
+        },
+      ],
+      storedStatuses: { 32: 'pending' },
+    });
+    const run = await refresh(ctx, ADMIN, '2025-10');
+    await expect(run()).resolves.toMatchObject({
+      ingested: 1,
+      skipped_final: 0,
+      skipped_never_stored_before_floor: 1,
+      never_stored_floor_cohort: '2026-01',
     });
     expect(ctx.upsertFromAuthoritativePull).toHaveBeenCalledTimes(1);
   });
@@ -1593,5 +2929,205 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
     await expect(run()).rejects.toBeInstanceOf(ForbiddenException);
     expect(ctx.reconcile).not.toHaveBeenCalled();
     expect(ctx.upsertFromAuthoritativePull).not.toHaveBeenCalled();
+  });
+
+  // #5211: the single-ID re-read (PATCH /admin/update-conversion/:id) refuses
+  // through the same gate, so both read the same while the switch is off.
+  it('with the switch off, refuses with 403 in the words the single-ID re-read shares, before anything is written (#5211)', async () => {
+    const ctx = build({ partnerPages, storedStatuses });
+    const run = await refresh(ctx);
+    process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+
+    const refusal: unknown = await run().then(
+      () => 'not refused',
+      (error: unknown) => error,
+    );
+
+    expect(refusal).toBeInstanceOf(ForbiddenException);
+    expect((refusal as ForbiddenException).getStatus()).toBe(403);
+    expect((refusal as ForbiddenException).message).toBe(
+      'Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).',
+    );
+    expect(ctx.reconcile).not.toHaveBeenCalled();
+    expect(ctx.operations.docs).toHaveLength(0);
+  });
+
+  // #5211 review L1: the switch is checked where the month Apply always had
+  // it, after the head-office check and before the month check.
+  it('with the switch off, a country-scoped admin still gets the head-office words first (#5211)', async () => {
+    const ctx = build({ partnerPages, storedStatuses });
+    process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+
+    await expect(
+      ctx.service.applyInvolveRefresh(
+        {
+          cohort: '2026-08',
+          reason: REASON,
+          confirm: true,
+          preview_token: 'preview-token-000000000001',
+          idempotency_key: key(),
+        },
+        ADMIN,
+        COUNTRY_ACCESS,
+      ),
+    ).rejects.toThrow(new ForbiddenException(MONEY_OPERATIONS_HQ_ONLY));
+    expect(ctx.reconcile).not.toHaveBeenCalled();
+    expect(ctx.operations.docs).toHaveLength(0);
+  });
+
+  it('with the switch off, a month that is not a month gets the switch 403, not the month 400 (#5211)', async () => {
+    const ctx = build({ partnerPages, storedStatuses });
+    process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+
+    const refusal: unknown = await ctx.service
+      .applyInvolveRefresh(
+        {
+          cohort: '2026-13',
+          reason: REASON,
+          confirm: true,
+          preview_token: 'preview-token-000000000001',
+          idempotency_key: key(),
+        },
+        ADMIN,
+        HQ_ACCESS,
+      )
+      .then(
+        () => 'not refused',
+        (error: unknown) => error,
+      );
+
+    expect(refusal).toBeInstanceOf(ForbiddenException);
+    expect((refusal as ForbiddenException).getStatus()).toBe(403);
+    expect((refusal as ForbiddenException).message).toBe(
+      'Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).',
+    );
+    expect(ctx.reconcile).not.toHaveBeenCalled();
+  });
+
+  // The Partner refresh panel offers Apply only when the preview says the
+  // re-read can run, so `enabled` must follow the kill switch exactly: off
+  // only for the exact value `false`.
+  it.each([
+    [undefined, true],
+    ['', true],
+    ['0', true],
+    ['False', true],
+    ['false', false],
+  ])(
+    'with INVOLVE_RECONCILIATION_ENABLED=%p the preview reports enabled=%p',
+    async (value, enabled) => {
+      if (value === undefined)
+        delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+      else process.env.INVOLVE_RECONCILIATION_ENABLED = value;
+      const ctx = build({ partnerPages, storedStatuses });
+      const preview = await ctx.service.previewInvolveRefresh(
+        { cohort: '2026-08' },
+        ADMIN,
+        HQ_ACCESS,
+      );
+      expect(preview.summary.enabled).toBe(enabled);
+    },
+  );
+});
+
+describe('AdminMoneyOperationsService — partner refresh (#4955)', () => {
+  const body = {
+    reason: 'Checked the partner feed for this month.',
+    confirm: true as const,
+    preview_token: 'preview_token_abcdefgh',
+    idempotency_key: 'idem_key_abcdefghijkl',
+  };
+
+  it('refuses apply when ADMIN_PARTNER_REFRESH_APPLY_ENABLED is not 1', async () => {
+    delete process.env.ADMIN_PARTNER_REFRESH_APPLY_ENABLED;
+    const ctx = build();
+    await expect(
+      ctx.service.applyPartnerRefresh(
+        { ...body, partner: 'involve', cohort: '2026-08' },
+        ADMIN,
+        HQ_ACCESS,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('previews Involve with an offer_id filter without writing', async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            {
+              conversion_id: 1,
+              offer_id: 10,
+              status: 'pending',
+              payout: '1',
+            },
+            {
+              conversion_id: 2,
+              offer_id: 99,
+              status: 'pending',
+              payout: '1',
+            },
+          ],
+        },
+      ],
+    });
+    const preview = await ctx.service.previewPartnerRefresh(
+      { partner: 'involve', cohort: '2026-08', offer_id: 10 },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(preview.summary).toMatchObject({
+      partner: 'involve',
+      offer_id: 10,
+      apply_enabled: false,
+    });
+    expect(ctx.reconcile).not.toHaveBeenCalled();
+  });
+
+  it('its Involve month preview sends new_rows_by_status too, for the offer it is filtered to (#5211 round 2 review L2)', async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            {
+              conversion_id: 1,
+              offer_id: 10,
+              conversion_status: 'pending',
+              payout: '1.5',
+              currency: 'THB',
+            },
+            {
+              conversion_id: 2,
+              offer_id: 99,
+              conversion_status: 'approved',
+              payout: '7',
+              currency: 'THB',
+            },
+            {
+              conversion_id: 3,
+              offer_id: 10,
+              conversion_status: 'paid',
+              payout: 2,
+              currency: 'THB',
+            },
+          ],
+        },
+      ],
+    });
+    const preview = await ctx.service.previewPartnerRefresh(
+      { partner: 'involve', cohort: '2026-08', offer_id: 10 },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(preview.summary).toMatchObject({
+      partner: 'involve',
+      mode: 'cohort',
+      offer_id: 10,
+      new_rows: 2,
+    });
+    expect(preview.summary.new_rows_by_status).toEqual({
+      approved: { count: 1, payout_by_currency: { THB: '2' } },
+      pending: { count: 1, payout_by_currency: { THB: '1.5' } },
+    });
   });
 });

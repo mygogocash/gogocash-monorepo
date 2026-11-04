@@ -25,9 +25,11 @@ import SortByDropdown from "@/components/ui/button/SortByDropdown";
 import SearchBar from "@/components/ui/button/SearchBar";
 import toast from "react-hot-toast";
 import { formatDate } from "@/lib/dateFormat";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { CREDIT_TIER_BADGE } from "@/lib/creditTier";
 import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csvExport";
-import { useState } from "react";
+import { usePermissions } from "@/hooks/usePermissions";
+import { useId, useState } from "react";
 
 // Compact numeric filter input (matches the SearchBar/SortByDropdown header style).
 const SCORE_INPUT =
@@ -49,7 +51,18 @@ const CREDIT_SCORE_CSV_COLUMNS: readonly CsvColumn[] = [
   { key: "lastUpdated", header: "lastUpdated" },
 ];
 
+/** Beside the greyed Edit, for an admin outside head office (#5367). */
+const HEAD_OFFICE_NOTE =
+  "The scoring configuration is set by head office for every country, so it is read only here.";
+
 export default function CreditScoreManagement() {
+  // #5326 and #5367: the set-up scores members in every country, so only
+  // head office changes it, and the API refuses anyone else (403
+  // GLOBAL_SETTING_COUNTRY_SCOPED). Edit stays greyed until the admin's
+  // access is known, then opens for head office only.
+  const { canChangeGlobalSetting, ready } = usePermissions();
+  const canEditCfg = ready && canChangeGlobalSetting;
+  const headOfficeNoteId = useId();
   const cardList = useAdminCardList();
   const qc = useQueryClient();
   const [page, setPage] = useState(1);
@@ -66,6 +79,7 @@ export default function CreditScoreManagement() {
   // Local edits to the scoring config; falls back to the loaded server config.
   const [cfgEdits, setCfgEdits] = useState<ScoringConfig | null>(null);
   const [editingCfg, setEditingCfg] = useState(false);
+  const editing = editingCfg && canEditCfg;
 
   const listQ = useQuery({
     queryKey: ["admin", "credit", "list", page, filters],
@@ -93,6 +107,14 @@ export default function CreditScoreManagement() {
       void qc.invalidateQueries({ queryKey: ["admin", "credit"] });
       setEditingCfg(false);
     },
+    // #5326: the set-up applies to every country, so the API refuses a
+    // region lead or a country admin (403). Say why nothing saved, and keep
+    // the form open with the edits.
+    onError: (error) => {
+      toast.error(
+        `Not saved. ${getApiErrorMessage(error, "The server did not answer.")}`,
+      );
+    },
   });
 
   const submitConfig = () => {
@@ -115,7 +137,7 @@ export default function CreditScoreManagement() {
       toast.error("Each tier needs a valid min ≤ max.");
       return;
     }
-    void saveCfg.mutateAsync(cfg);
+    saveCfg.mutate(cfg);
   };
 
   const cancelEdit = () => {
@@ -143,10 +165,13 @@ export default function CreditScoreManagement() {
           <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
             Scoring configuration
           </h2>
-          {!editingCfg ? (
+          {!editing ? (
             <SecondaryButton
               onClick={() => setEditingCfg(true)}
-              disabled={!cfg}
+              disabled={!cfg || !canEditCfg}
+              aria-describedby={
+                ready && !canChangeGlobalSetting ? headOfficeNoteId : undefined
+              }
             >
               Edit
             </SecondaryButton>
@@ -159,6 +184,14 @@ export default function CreditScoreManagement() {
             </div>
           )}
         </div>
+        {ready && !canChangeGlobalSetting ? (
+          <p
+            id={headOfficeNoteId}
+            className="text-head-sm mt-2 text-gray-600 dark:text-gray-400"
+          >
+            {HEAD_OFFICE_NOTE}
+          </p>
+        ) : null}
 
         {!cfg ? (
           <p className="mt-4 text-sm text-gray-500 dark:text-gray-400">
@@ -168,7 +201,7 @@ export default function CreditScoreManagement() {
           <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
             <div className={INFO_CARD}>
               <h4 className={CARD_HEADING}>Scoring weights (%)</h4>
-              {editingCfg ? (
+              {editing ? (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <label className="text-sm text-gray-600 dark:text-gray-400">
@@ -249,7 +282,7 @@ export default function CreditScoreManagement() {
 
             <div className={INFO_CARD}>
               <h4 className={CARD_HEADING}>Tier thresholds</h4>
-              {editingCfg ? (
+              {editing ? (
                 <div className="space-y-2">
                   {cfg.tiers.map((t, idx) => (
                     <div

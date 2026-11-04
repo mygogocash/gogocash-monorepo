@@ -115,6 +115,24 @@ export function partnerTermsTextForRecord(raw: unknown): string {
   return partnerTermsPlainText(raw).slice(0, PARTNER_TERMS_TEXT_MAX);
 }
 
+/** #4419: dash-like characters read as "-", and the invisible soft hyphen is removed. */
+const DASH_LIKE = new RegExp(
+  `[${[0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2212, 0xfe63, 0xff0d]
+    .map((code) => String.fromCharCode(code))
+    .join('')}]`,
+  'g',
+);
+const SOFT_HYPHEN = new RegExp(String.fromCharCode(0x00ad), 'g');
+
+/**
+ * #4419: applied to the text the reader matches, never inside
+ * partnerTermsPlainText, which partnerTermsHash hashes. Changing the hash input
+ * would make every synced en-dash text look changed by the partner.
+ */
+export function normalisePartnerDashes(text: string): string {
+  return text.replace(SOFT_HYPHEN, '').replace(DASH_LIKE, '-');
+}
+
 const METHOD_PATTERNS: ReadonlyArray<[PromotionMethod, RegExp]> = [
   ['cashback', /cash\s?-?\s?back/],
   ['incentivised_loyalty', /incentivi[sz]ed|(?<![a-z])loyalty(?![a-z])/],
@@ -218,7 +236,7 @@ function inlineMethod(raw: string): PromotionMethod {
  * with no methods; nothing is ever read as allowed by default.
  */
 export function parsePartnerTerms(raw: unknown): PartnerTermsParse {
-  const text = partnerTermsPlainText(raw).toLowerCase();
+  const text = normalisePartnerDashes(partnerTermsPlainText(raw).toLowerCase());
   const prohibited = new Set<PromotionMethod>();
   const allowed = new Set<PromotionMethod>();
   let signal = false;

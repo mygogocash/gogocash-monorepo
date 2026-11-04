@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Image, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { openExternalUrl } from "@mobile/components/openExternalUrl";
 import { GuideSearch } from "@mobile/design/guide/GuideBlocks";
 import { GuideButton, GuideTextLink } from "@mobile/design/guide/GuideControls";
-import { GuideSheet } from "@mobile/design/guide/GuideSheet";
+import { GuideSheet, GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { webLineOfficialFab, webMissingOrdersPage } from "@mobile/design/webDesignParity";
@@ -133,7 +135,8 @@ export function MissingFillGuide(props: MissingFillGuideProps) {
           <GText bold size={14}>
             {tc("Store or marketplace")}
           </GText>
-          <Pressable
+          <MotionPressable
+            hoverLift={false}
             accessibilityLabel={`${tc("Store or marketplace")}, ${props.shop || tc("Choose a store")}`}
             accessibilityRole="button"
             onPress={() => setStoresOpen(true)}
@@ -145,7 +148,7 @@ export function MissingFillGuide(props: MissingFillGuideProps) {
               {props.shop || tc("Choose a store")}
             </GText>
             <ChevronDown color={g.ink2} size={20} />
-          </Pressable>
+          </MotionPressable>
         </View>
         <View style={[styles.field, styles.gap16]}>
           <GText bold size={14}>
@@ -189,8 +192,8 @@ export function MissingFillGuide(props: MissingFillGuideProps) {
         </View>
         <LineRow />
       </View>
-      {rulesOpen ? <RulesSheet onClose={() => setRulesOpen(false)} /> : null}
-      {storesOpen ? (
+      <GuideSheetPresence>{rulesOpen ? <RulesSheet onClose={() => setRulesOpen(false)} /> : null}</GuideSheetPresence>
+      <GuideSheetPresence>{storesOpen ? (
         <StoresSheet
           onClose={() => setStoresOpen(false)}
           onPick={(option) => {
@@ -202,8 +205,8 @@ export function MissingFillGuide(props: MissingFillGuideProps) {
           selected={props.shop}
           status={props.shopsStatus}
         />
-      ) : null}
-      {checkOpen ? (
+      ) : null}</GuideSheetPresence>
+      <GuideSheetPresence>{checkOpen ? (
         <GuideSheet centerTitle onClose={closeCheck} testID="missing-guide-check" title={tc("Check before sending")} visible>
           <MissingCard>
             <View style={styles.checkLines}>
@@ -250,7 +253,7 @@ export function MissingFillGuide(props: MissingFillGuideProps) {
             )}
           </View>
         </GuideSheet>
-      ) : null}
+      ) : null}</GuideSheetPresence>
     </MissingPage>
   );
 }
@@ -305,7 +308,8 @@ function RulesFrame({ onPress }: { onPress(): void }) {
   const g = useGuide();
   const tc = useCopy();
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
       accessibilityLabel={`${tc("Before you submit")}, ${tc("See the rules")}`}
       accessibilityRole="button"
       onPress={onPress}
@@ -325,7 +329,7 @@ function RulesFrame({ onPress }: { onPress(): void }) {
         {tc("See the rules")}
       </GText>
       <ChevronRight color={g.greenText} size={16} />
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -370,7 +374,8 @@ function Photos({ photos }: { photos: MissingFillGuideProps["photos"] }) {
               ) : (
                 <ImagePlus color={g.ink3} size={32} />
               )}
-              <Pressable
+              <MotionPressable
+                hoverLift={false}
                 accessibilityLabel={tc("Remove image")}
                 accessibilityRole="button"
                 hitSlop={10}
@@ -378,17 +383,17 @@ function Photos({ photos }: { photos: MissingFillGuideProps["photos"] }) {
                 style={styles.remove}
               >
                 <X color={g.white} size={12} />
-              </Pressable>
+              </MotionPressable>
             </View>
           );
         })}
         {photos.items.length < photos.max ? (
-          <Pressable accessibilityLabel={tc("Add images")} accessibilityRole="button" onPress={photos.onAdd} style={[styles.add, size]}>
+          <MotionPressable hoverLift={false} accessibilityLabel={tc("Add images")} accessibilityRole="button" onPress={photos.onAdd} style={[styles.add, size]}>
             <Plus color={g.greenText} size={20} />
             <GText bold color={g.greenText} size={12}>
               {tc("Add images")}
             </GText>
-          </Pressable>
+          </MotionPressable>
         ) : null}
       </View>
       {photos.failed ? (
@@ -409,11 +414,14 @@ function LineRow() {
   const g = useGuide();
   const tc = useCopy();
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
+      pressScale={motion.scale.subtlePress}
       accessibilityLabel={tc("Chat with us on LINE")}
       accessibilityRole="link"
       onPress={() => openExternalUrl(webLineOfficialFab.href)}
-      style={({ pressed }) => [styles.lineRow, pressed ? styles.pressed : null]}
+      pressedTint={g.surface}
+      style={[styles.lineRow]}
       testID="missing-guide-line"
     >
       <MissingDisc background={g.tint} color={g.green} icon={MessageCircle} weight="fill" />
@@ -424,7 +432,7 @@ function LineRow() {
         </GText>
       </View>
       <ExternalLink color={g.ink3} size={20} />
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -451,8 +459,8 @@ function RulesSheet({ onClose }: { onClose(): void }) {
     <GuideSheet centerTitle gap={8} onClose={onClose} testID="missing-guide-rules" title={tc("Before you submit")} visible>
       <Rule icon={CalendarDays} sub={tc("Counted from the purchase date")} title={tc("Send within 85 days of purchase")} />
       <Rule icon={Clock3} sub={tc("Reports before 3 days can't be sent yet")} title={tc("Wait 3 days after purchase to report")} />
-      <Rule icon={AlertCircle} sub={tc("CPC, CPO, CPI, CPUC and CPIO")} title={tc("Some commission types aren't covered")} />
-      <Rule icon={ShoppingBag} sub={tc("Reordering in the shop's own app earns no cashback")} title={tc("Start shopping from GoGoCash")} />
+      <Rule icon={AlertCircle} sub={tc("Clicks, app downloads and installs earn no cashback")} title={tc("Only completed purchases count")} />
+      <Rule icon={ShoppingBag} sub={tc("One visit tracks one order. Start from GoGoCash again before each new order")} title={tc("Start shopping from GoGoCash")} />
       <View style={styles.rulesButton}>
         <GuideButton label={tc("Understood")} onPress={onClose} />
       </View>
@@ -509,13 +517,16 @@ function StoresSheet({
           {shown.map((option) => {
             const picked = option.label === selected;
             return (
-              <Pressable
+              <MotionPressable
+                hoverLift={false}
+                pressScale={motion.scale.subtlePress}
                 accessibilityLabel={option.live ? option.label : `${option.label}, ${tc("No longer live")}`}
                 accessibilityRole="button"
                 accessibilityState={{ selected: picked }}
                 key={option.offerId || option.label}
                 onPress={() => onPick(option)}
-                style={({ pressed }) => [styles.storeRow, pressed ? styles.pressed : null]}
+                pressedTint={g.surface}
+                style={[styles.storeRow]}
               >
                 <MissingDisc />
                 <View style={missingStyles.words}>
@@ -527,7 +538,7 @@ function StoresSheet({
                   )}
                 </View>
                 {picked ? <Check color={g.green} size={20} /> : null}
-              </Pressable>
+              </MotionPressable>
             );
           })}
         </ScrollView>
@@ -559,7 +570,6 @@ const createStyles = (g: GuidePalette) =>
     photos: { gap: 12 },
     photosHead: { alignItems: "center", flexDirection: "row", gap: 8, justifyContent: "space-between" },
     photosOff: { backgroundColor: g.surface, borderRadius: 12, padding: 12 },
-    pressed: { backgroundColor: g.surface },
     remove: { alignItems: "center", backgroundColor: g.solid, borderRadius: GUIDE_ROUND, height: 24, justifyContent: "center", position: "absolute", right: -8, top: -8, width: 24 },
     rule: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 52 },
     rules: { alignItems: "center", backgroundColor: g.tint, borderColor: g.tintEdge, borderRadius: 16, borderWidth: 1, flexDirection: "row", gap: 8, marginBottom: 24, minHeight: 72, paddingHorizontal: 16, paddingVertical: 12 },

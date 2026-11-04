@@ -2,6 +2,8 @@ import { Metadata } from "next";
 import { Suspense } from "react";
 
 import BrandCountryPageClient from "@/components/brand/BrandCountryPageClient";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import BrandPage from "@/redesign/brands/brandPage/BrandPage";
 import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
@@ -26,6 +28,17 @@ function first(value: string | string[] | undefined): string {
 export default async function BrandCountryPage(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
   const params = await props.params;
+  if (isAdminDesignMixOn("brands")) {
+    // Redesign Page 6 (#3513), the brand page.
+    return (
+      <Suspense fallback={null}>
+        <BrandPage
+          brandId={first(params.brandId)}
+          country={first(params.country).toUpperCase()}
+        />
+      </Suspense>
+    );
+  }
   return (
     <Suspense
       fallback={

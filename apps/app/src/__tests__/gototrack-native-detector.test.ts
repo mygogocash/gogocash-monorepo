@@ -43,6 +43,36 @@ describe("GoGoTrack native Android detector adapter", () => {
     await expect(detector.openNotificationListenerSettings()).resolves.toBeUndefined();
   });
 
+  it("notifications permission > given the native bridge > then check, ask and open settings are forwarded", async () => {
+    // The "Remind me with a notification" switch reads and asks for the
+    // permission through these (GototrackDetectorModule.kt F3 functions).
+    const hasNotificationPermission = vi.fn(async () => false);
+    const requestNotificationPermission = vi.fn(async () => true);
+    const openNotificationSettings = vi.fn(async () => undefined);
+    const detector = createNativeAndroidDetector(
+      createNative({
+        hasNotificationPermission,
+        openNotificationSettings,
+        requestNotificationPermission,
+      }),
+    );
+
+    await expect(detector.hasNotificationPermission?.()).resolves.toBe(false);
+    await expect(detector.requestNotificationPermission?.()).resolves.toBe(true);
+    await detector.openNotificationSettings?.();
+    expect(hasNotificationPermission).toHaveBeenCalledOnce();
+    expect(requestNotificationPermission).toHaveBeenCalledOnce();
+    expect(openNotificationSettings).toHaveBeenCalledOnce();
+  });
+
+  it("notifications permission > given a native build without it > then the detector leaves it out (unknown)", () => {
+    const detector = createNativeAndroidDetector(createNative());
+
+    expect(detector.hasNotificationPermission).toBeUndefined();
+    expect(detector.requestNotificationPermission).toBeUndefined();
+    expect(detector.openNotificationSettings).toBeUndefined();
+  });
+
   it("prompt dismissal > given native bridge > then forwards, and resolves when the bridge omits it", async () => {
     // #2379 — the /gototrack/activate route clears the served prompt on
     // arrival through this bridge.

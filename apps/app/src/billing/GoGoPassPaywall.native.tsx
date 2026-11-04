@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { isGoGoPassEnabled } from "@mobile/config/featureFlags";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 
 import { GoGoPassBrandedCheckout } from "./GoGoPassBrandedCheckout";
 import type { GoGoPassPaywallProps } from "./GoGoPassPaywall.types";
@@ -25,6 +25,8 @@ export function GoGoPassPaywall({
       annualSelected={annualSelected}
       onDismiss={onDismiss}
       onPurchase={async () => {
+        // The tap that spends real money gets the harder knock (haptic language, 2026-10-24).
+        playHaptic("commit");
         setPurchaseBusy(true);
         try {
           await performPurchase(annualSelected ? "annual" : "monthly");
@@ -41,11 +43,12 @@ export function GoGoPassPaywall({
         }
       }}
       onSelectAnnual={() => {
-        void haptics.impact();
+        // Picking the other plan is a selection change, not a press; the picked one is silent.
+        if (!annualSelected) playHaptic("segmentChange");
         setAnnualSelected(true);
       }}
       onSelectMonthly={() => {
-        void haptics.impact();
+        if (annualSelected) playHaptic("segmentChange");
         setAnnualSelected(false);
       }}
       purchaseBusy={purchaseBusy}

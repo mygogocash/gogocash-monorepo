@@ -3,7 +3,9 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -20,9 +22,16 @@ import {
   countryIsoInTokens,
   splitCountryList,
 } from 'src/utils/country';
-import { Brand, BrandDocument } from './schemas/brand.schema';
+import {
+  Brand,
+  BrandDocument,
+  type BrandSwitchedOff,
+} from './schemas/brand.schema';
 import { Offer, OfferDocument } from '../offer/schemas/offer.schema';
-import { ACTIVE_OFFER_FILTER } from '../offer/active-offer-filter';
+import {
+  ACTIVE_OFFER_FILTER,
+  isActiveOffer,
+} from '../offer/active-offer-filter';
 import {
   assertCashbackAllowedAnswered,
   cashbackAllowedAnswerToSave,
@@ -33,6 +42,12 @@ import {
   memberRateCheck,
   resolveMemberRateFeePercent,
 } from '../offer/member-rate-rule';
+import {
+  enforceMemberRateCeiling,
+  memberRateRefuseMode,
+  type MemberRateRefuseMode,
+  type MemberRateSavePath,
+} from '../offer/member-rate-refusal';
 import { ProgrammeRulesService } from '../programme-rules/programme-rules.service';
 import { BrandRoute, BrandRouteDocument } from './schemas/brand-route.schema';
 import {
@@ -63,6 +78,7 @@ import {
 } from 'src/policy/policy-media-write.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { assertSafeTrackingLink } from '../offer/safe-tracking-link';
+import { assertMaxCapNotNegative } from '../offer/negative-max-cap';
 import {
   projectBrandPresentation,
   projectIntegrationWithBrandPresentation,
@@ -75,6 +91,12 @@ import {
   type ManagedAffiliateSource,
 } from 'src/affiliate/affiliate-commercial-sync';
 import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
+import { PARTNER_HIDDEN_CLEARED } from 'src/affiliate/catalogue-visibility';
+import {
+  accesstradeLinkRefused,
+  assertGoLiveLinkCarriesMemberTag,
+} from 'src/affiliate/member-tag';
+import { isAccesstradeTrackingLink } from 'src/affiliate/tracking-link-authority';
 import {
   isValidImpactTrackingLink,
   parseImpactClickPath,
@@ -88,10 +110,16 @@ import {
 } from './bulk-attach-commission';
 import {
   lookupStemFromBrand,
+  brandSlugConflictMessage,
+  brandSlugTakenFilter,
   normalizeBrandSlugInput,
+  shopSlugConflictMessage,
+  shopSlugTakenFilter,
   slugifyBrandName,
 } from './brand-slug';
 import { FeeRate } from '../withdraw/schemas/feeRate.schema';
+import { BrandTermsVersion } from '../withdraw/schemas/brand-terms-version.schema';
+import { offerTermsVersionRecord } from '../withdraw/brand-terms-versions';
 import {
   HQ_ACCESS,
   activityGeoMetadata,
@@ -112,6 +140,14 @@ import {
 } from 'src/admin/scope/admin-geo-scope';
 import { pickPublicOfferDetail } from 'src/offer/public-offer-fields';
 import { toPublicBrand, type PublicBrand } from './public-brand';
+import { BrandCategoryResolver } from './brand-category-resolver';
+import {
+  ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH,
+  ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE,
+  type AdminV2BrandSwitchedOff,
+  type AdminV2BrandSwitchRequest,
+  type AdminV2BrandSwitchResponse,
+} from '@gogocash/contracts';
 
 /**
  * `GET /brand/resolve/:slug` is unauthenticated, so its variant passes the
@@ -145,7 +181,9 @@ export type BrandMediaFiles = {
   logo_circle?: Express.Multer.File[];
   banner?: Express.Multer.File[];
 };
-export interface BrandWithVariants extends BrandLean {
+export interface BrandWithVariants extends Omit<BrandLean, 'switched_off'> {
+  /** #3981: while the brand is switched off; never the program ids. */
+  switched_off?: AdminV2BrandSwitchedOff;
   variants: VariantLean[];
   routes?: BrandRouteLean[];
 }
@@ -450,6 +488,16 @@ export class BrandService {
     private readonly brandGroupingModel: Model<BrandGrouping>,
     // #3130 slice D: going live needs the programme's rules record.
     private readonly programmeRules: ProgrammeRulesService,
+    // #3106: the brand-terms history a Max cap or member rate save appends to.
+    // Optional so specs that build the service without it keep working;
+    // production registers it in BrandModule.
+    @Optional()
+    @InjectModel(BrandTermsVersion.name)
+    private readonly brandTermsVersionModel?: Model<BrandTermsVersion>,
+    // #4365: brand writes take categories from the category list. Without a
+    // provider (specs), a write that needs the list fails closed (503).
+    @Optional()
+    private readonly categoryResolver: BrandCategoryResolver = new BrandCategoryResolver(),
   ) {}
 
   /** Fee Structure `system` % with the same 30% fallback as admin offer forms. */
@@ -593,29 +641,23 @@ export class BrandService {
     session?: ClientSession,
   ): Promise<void> {
     if (brandSlug) {
-      let query = this.brandModel.findOne({
-        brand_slug: brandSlug,
-        ...(excludeBrandId ? { _id: { $ne: excludeBrandId } } : {}),
-      });
+      let query = this.brandModel.findOne(
+        brandSlugTakenFilter(brandSlug, excludeBrandId),
+      );
       if (session) query = query.session(session);
       const existing = await query.lean();
       if (existing) {
-        throw new ConflictException(
-          `A brand with slug "${brandSlug}" already exists. Pass a different brand_slug or update the existing record.`,
-        );
+        throw new ConflictException(brandSlugConflictMessage(brandSlug));
       }
     }
     if (shopSlug) {
-      let query = this.brandModel.findOne({
-        shop_slug: shopSlug,
-        ...(excludeBrandId ? { _id: { $ne: excludeBrandId } } : {}),
-      });
+      let query = this.brandModel.findOne(
+        shopSlugTakenFilter(shopSlug, excludeBrandId),
+      );
       if (session) query = query.session(session);
       const existing = await query.lean();
       if (existing) {
-        throw new ConflictException(
-          `Shop slug "${shopSlug}" is already used by another brand.`,
-        );
+        throw new ConflictException(shopSlugConflictMessage(shopSlug));
       }
     }
   }
@@ -640,10 +682,14 @@ export class BrandService {
         'Global brands must specify a `default_country` so customers without a dedicated variant can be routed to it.',
       );
     }
+    const categories = await this.categoryResolver.resolveForWrite(
+      dto.categories,
+    );
     const createPayload = {
       ...dto,
       brand_slug: slug,
       ...(shopSlug !== undefined ? { shop_slug: shopSlug } : {}),
+      ...(categories !== undefined ? { categories } : {}),
     };
     const created = await this.categoryIntegrity.withNormalWrite({
       legacy: async () => {
@@ -708,6 +754,9 @@ export class BrandService {
         'Global brands must specify a `default_country` so customers without a dedicated variant can be routed to it.',
       );
     }
+    const categories = await this.categoryResolver.resolveForWrite(
+      dto.categories,
+    );
     const ownerId = new Types.ObjectId();
     const requestKey = `brand-create:${ownerId.toHexString()}:${randomUUID()}`;
     const uploads = [
@@ -740,7 +789,7 @@ export class BrandService {
         brand_name: dto.brand_name,
         brand_slug: slug,
         default_country: dto.default_country ?? null,
-        categories: dto.categories ?? [],
+        categories: categories ?? [],
         uploads: {
           logo: uploadedFileIdentity(logoFile),
           logo_circle: uploadedFileIdentity(logoCircleFile),
@@ -760,6 +809,7 @@ export class BrandService {
               _id: ownerId,
               brand_slug: slug,
               ...(shopSlug !== undefined ? { shop_slug: shopSlug } : {}),
+              ...(categories !== undefined ? { categories } : {}),
               ...(assets.logo
                 ? { logo: assets.logo.url, logo_asset: assets.logo }
                 : {}),
@@ -1028,9 +1078,11 @@ export class BrandService {
     // The pre-pagination ID filter guarantees this has no empty groups in
     // country mode; retain the guard as protection from concurrent deletes.
     // Offer-less parents intentionally have zero variants — do not drop them.
+    // The list never holds a disabled brand, so no row here was deleted
+    // after a switch-off.
     const brands: BrandWithVariants[] = brandsRaw
       .map((b) => ({
-        ...projectBrandPresentation(b as BrandLean),
+        ...adminBrandView(projectBrandPresentation(b as BrandLean)),
         variants: (variantsByBrand.get(String(b._id)) ?? []).map((variant) =>
           projectIntegrationWithBrandPresentation(
             b as BrandLean,
@@ -1107,8 +1159,12 @@ export class BrandService {
       : variants.filter((variant) =>
           offerIsReadable(tokensFromOffer(variant), access.countrySet),
         );
+    const deleted = await this.deletedAfterSwitchOff([brand as SwitchRead]);
     return {
-      ...projectBrandPresentation(brand as BrandLean),
+      ...adminBrandView(
+        projectBrandPresentation(brand as BrandLean),
+        deleted.has(String(brand._id)),
+      ),
       variants: visibleVariants.map((variant) =>
         projectIntegrationWithBrandPresentation(
           brand as BrandLean,
@@ -1130,7 +1186,10 @@ export class BrandService {
     userCountry: string | null,
   ): Promise<BrandResolveResponse> {
     const rawBrand = await this.brandModel
-      .findOne({ brand_slug: brandSlug, disabled: false })
+      .findOne({
+        disabled: false,
+        $or: [{ brand_slug: brandSlug }, { former_slugs: brandSlug }],
+      })
       .lean();
     if (!rawBrand) throw new NotFoundException('Brand not found.');
     const brand = rawBrand as BrandLean;
@@ -1243,6 +1302,8 @@ export class BrandService {
     actor: BrandMutationActor,
   ): Promise<VariantLean> {
     const brandId = requireObjectId(id, 'brand id');
+    // #2837: a negative Max cap is refused before any read or write.
+    assertMaxCapNotNegative(dto.max_cap, 'Max cap');
     const countries = normalizedCountries(dto.countries);
     const auditActor = this.requireMutationActor(actor);
     this.assertBrandAffiliateIndexesReady();
@@ -1345,6 +1406,10 @@ export class BrandService {
         );
       }
       const trackingLink = assertSafeTrackingLink(dto.tracking_link);
+      // #3808: an AccessTrade link cannot carry the member tag, so refuse it.
+      if (isAccesstradeTrackingLink(trackingLink)) {
+        throw accesstradeLinkRefused();
+      }
       const ownerId = new Types.ObjectId();
       const manualId = manualIntegrationNumericId(ownerId);
       const created = await this.offerModel.create(
@@ -1470,6 +1535,8 @@ export class BrandService {
       dto.cashback_allowed,
     );
     if (candidate.status !== 'approved' || candidate.disabled === true) {
+      // #3808: an AccessTrade link cannot go live on a non-AccessTrade row.
+      assertGoLiveLinkCarriesMemberTag(candidate);
       assertCashbackAllowedAnswered(
         cashbackAllowed ?? candidate.cashback_allowed,
       );
@@ -1562,7 +1629,9 @@ export class BrandService {
   ): Promise<void> {
     const current = await this.offerModel
       .findOne({ _id: integrationId, brand_id: brandId })
-      .select('status disabled cashback_allowed commission_store product_type')
+      .select(
+        'status disabled cashback_allowed commission_store product_type partner_availability source tracking_link',
+      )
       .lean();
     if (!current)
       throw new NotFoundException('Affiliate integration not found.');
@@ -1576,6 +1645,14 @@ export class BrandService {
     // #3112 S4: a link that is live after this write and was not before
     // needs a member rate, stored or sent with it. Approving a link that
     // stays off is not live yet; its switch-on is checked when it happens.
+    // #3825: "live" is the serving rule (`isActiveOffer`), so showing a hidden
+    // link (partner_availability) is a go-live as well.
+    const before = {
+      disabled: current.disabled,
+      status: current.status,
+      partner_availability: current.partner_availability,
+      cashback_allowed: current.cashback_allowed,
+    };
     const nextDisabled =
       dto.enabled !== undefined ? !dto.enabled : current.disabled === true;
     const nextStatus =
@@ -1584,13 +1661,31 @@ export class BrandService {
           ? 'approved'
           : 'pending_review'
         : current.status;
-    const reviewed = (status: unknown) =>
-      status !== 'pending_review' && status !== 'rejected';
-    const liveBefore = current.disabled !== true && reviewed(current.status);
-    const liveAfter = !nextDisabled && reviewed(nextStatus);
-    if (liveAfter && !liveBefore) {
+    // A sent null is the value null (#3825), not "left out": `??` would read
+    // it as the stored value.
+    const after = {
+      ...before,
+      disabled: nextDisabled,
+      status: nextStatus,
+      partner_availability:
+        dto.partner_availability !== undefined
+          ? dto.partner_availability
+          : current.partner_availability,
+    };
+    if (isActiveOffer(after) && !isActiveOffer(before)) {
+      // #3808: an AccessTrade link cannot go live on a non-AccessTrade row.
+      assertGoLiveLinkCarriesMemberTag({
+        source: current.source,
+        tracking_link:
+          dto.tracking_link !== undefined
+            ? dto.tracking_link
+            : current.tracking_link,
+      });
       assertMemberRateForGoLive({
-        commission_store: dto.commission_store ?? current.commission_store,
+        commission_store:
+          dto.commission_store !== undefined
+            ? dto.commission_store
+            : current.commission_store,
         product_type: current.product_type,
       });
       // #3130 slice D: and a rules record that allows cashback.
@@ -1599,15 +1694,18 @@ export class BrandService {
   }
 
   /**
-   * #3112 S4: flags (never blocks) a saved member rate above partner x
-   * (1 - fee), cut to 2 decimals, in the admin activity log, with the same
-   * action as the brand page editor's save. Reads the link as saved.
+   * #3112 S4: flags a saved member rate above partner x (1 - fee), cut to 2
+   * decimals, in the admin activity log, with the same action as the brand
+   * page editor's save. Reads the link as saved. It never blocks: a raise is
+   * refused earlier, and only while the #4939 switch is `1`.
    */
   private async flagMemberRateAbovePartner(
     actor: BrandMutationActor,
     saved: unknown,
     brandId: Types.ObjectId,
     feePercent: number,
+    /** #4939: the save went through only because the refusal is at `dry-run`. */
+    wouldRefuse = false,
   ): Promise<void> {
     const row = (
       saved && typeof (saved as { toObject?: unknown }).toObject === 'function'
@@ -1633,7 +1731,40 @@ export class BrandService {
         findings: check.findings
           .filter((finding) => finding.ceiling !== null)
           .map(({ field, member, ceiling }) => ({ field, member, ceiling })),
+        ...(wouldRefuse ? { would_refuse: true } : {}),
       },
+    });
+  }
+
+  /**
+   * #4939: the stored rates against the rates a write leaves (the stored row
+   * with `patch` applied), by the shared rule, before the write. Throws 409
+   * `MEMBER_RATE_ABOVE_PARTNER` at `1`; returns true at `dry-run` when the
+   * write would be refused. A missing row is left to the caller's not-found
+   * answer.
+   */
+  private async checkMemberRateCeiling(input: {
+    filter: Record<string, unknown>;
+    patch: Record<string, unknown>;
+    feePercent: number;
+    mode: MemberRateRefuseMode;
+    offerId: string;
+    path: MemberRateSavePath;
+  }): Promise<boolean> {
+    const stored = await this.offerModel
+      .findOne(input.filter)
+      .select(
+        'source offer_id commission_store commissions product_type upsize_special_commission upsize_product_types',
+      )
+      .lean();
+    if (!stored) return false;
+    return enforceMemberRateCeiling({
+      mode: input.mode,
+      before: stored,
+      after: { ...stored, ...input.patch },
+      feePercent: input.feePercent,
+      offerId: input.offerId,
+      path: input.path,
     });
   }
 
@@ -1776,6 +1907,14 @@ export class BrandService {
     const countriesFallback = (dto.countries ?? [])
       .map((c) => c.trim())
       .filter(Boolean);
+    // #4939: behind MEMBER_RATE_CEILING_REFUSE_ENABLED, a row that would raise
+    // a member rate above the limit goes to `errors` with its rate unwritten;
+    // the other rows go on. The rule's fee is read once, after the preview.
+    const memberRateRefuse = memberRateRefuseMode();
+    const memberRateFee =
+      memberRateRefuse !== 'off'
+        ? await this.loadMemberRateFeePercent()
+        : undefined;
 
     // Matched (new attach / slug) + commission-update (already-attached) rows.
     // Re-running commission-only never calls attachIntegration again.
@@ -1836,25 +1975,60 @@ export class BrandService {
           ) {
             patch.commission_store = row.proposed_commission_store;
           }
-          const updated = await this.offerModel.findOneAndUpdate(
-            {
-              _id: requireObjectId(integrationId, 'integration id'),
-              brand_id: requireObjectId(row.brand_id, 'brand id'),
-              source: 'impact',
-            },
-            { $set: patch },
-            { returnDocument: 'after', runValidators: true },
-          );
-          if (!updated) {
+          if (memberRateFee !== undefined && 'commission_store' in patch) {
+            await this.checkMemberRateCeiling({
+              filter: {
+                _id: requireObjectId(integrationId, 'integration id'),
+                brand_id: requireObjectId(row.brand_id, 'brand id'),
+                source: 'impact',
+              },
+              patch,
+              feePercent: memberRateFee,
+              mode: memberRateRefuse,
+              offerId: integrationId,
+              path: 'bulk-commit',
+            });
+          }
+          // #4554: the write returns the link as it found it, so the terms
+          // version below names the values this row replaced, even when
+          // another save lands at the same moment. Read raw, as the brand-page
+          // save reads its before.
+          const replaced = await this.offerModel
+            .findOneAndUpdate(
+              {
+                _id: requireObjectId(integrationId, 'integration id'),
+                brand_id: requireObjectId(row.brand_id, 'brand id'),
+                source: 'impact',
+              },
+              { $set: patch },
+              { returnDocument: 'before', runValidators: true },
+            )
+            .lean();
+          if (!replaced) {
             throw new NotFoundException(
               'Impact integration not found for commission update.',
             );
           }
+          // #4554: a member rate the import moved is a brand-terms version, as
+          // a brand-page save is. The import writes no Max cap, so the cap
+          // after the write is the cap it found. A version that cannot be
+          // written is logged and the row stands (recordBrandTermsVersion).
+          await this.recordBrandTermsVersion(
+            replaced,
+            {
+              max_cap: replaced.max_cap,
+              commission_store:
+                'commission_store' in patch
+                  ? patch.commission_store
+                  : replaced.commission_store,
+            },
+            auditActor,
+          );
           await this.adminActivity.append(
             this.integrationActivity(
               auditActor,
               'brand.integration.updated',
-              updated._id,
+              replaced._id,
               row.brand_id,
               'Updated affiliate integration commercial state',
               { fields: Object.keys(patch).sort(), source: 'impact_bulk_csv' },
@@ -2335,6 +2509,8 @@ export class BrandService {
   ): Promise<VariantLean> {
     const brandId = requireObjectId(id, 'brand id');
     const integrationId = requireObjectId(integrationIdValue, 'integration id');
+    // #2837: a negative Max cap is refused before any read or write.
+    assertMaxCapNotNegative(dto.max_cap, 'Max cap');
     const auditActor = this.requireMutationActor(actor);
     const brand = await this.brandModel.findById(brandId).lean();
     if (!brand) throw new NotFoundException('Brand not found.');
@@ -2344,6 +2520,11 @@ export class BrandService {
     }
     if (dto.partner_availability !== undefined) {
       patch.partner_availability = dto.partner_availability;
+      // #4108: every write of availability clears all five saved-reason fields.
+      // A hide then carries no automatic reason, so the auto-return never revives
+      // an admin hide, and a link shown again (or 'unknown', which is live too)
+      // starts with none, as the auto-return leaves it.
+      Object.assign(patch, PARTNER_HIDDEN_CLEARED);
     }
     if (dto.commission_store !== undefined) {
       patch.commission_store = dto.commission_store;
@@ -2358,7 +2539,25 @@ export class BrandService {
         'No editable integration fields were supplied.',
       );
     }
-    if (dto.approved === true || dto.enabled === true) {
+    // #3808: only an AccessTrade integration can take an AccessTrade link (any
+    // other cannot carry the member tag). The row is read only for an AccessTrade
+    // link, and before any write. A missing row is left to the not-found answer.
+    if (isAccesstradeTrackingLink(patch.tracking_link)) {
+      const row = await this.offerModel
+        .findOne({ _id: integrationId, brand_id: brandId })
+        .select('source')
+        .lean();
+      if (row && row.source !== 'accesstrade') {
+        throw accesstradeLinkRefused();
+      }
+    }
+    // #3825: the check works out the before and after state itself, so any
+    // liveness change goes through it (approve, switch, or any availability).
+    if (
+      dto.approved !== undefined ||
+      dto.enabled !== undefined ||
+      dto.partner_availability !== undefined
+    ) {
       await this.assertIntegrationGoLiveAnswered(brandId, integrationId, dto);
     }
     // #3112 S4: a member rate above partner x (1 - fee) is flagged; the fee
@@ -2367,6 +2566,28 @@ export class BrandService {
       dto.commission_store !== undefined
         ? await this.loadMemberRateFeePercent()
         : undefined;
+    // #4939: behind MEMBER_RATE_CEILING_REFUSE_ENABLED, raising it above the
+    // limit is refused here, before anything is written.
+    const memberRateRefuse = memberRateRefuseMode();
+    const memberRateWouldRefuse =
+      memberRateFee !== undefined && memberRateRefuse !== 'off'
+        ? await this.checkMemberRateCeiling({
+            filter: { _id: integrationId, brand_id: brandId },
+            patch: { commission_store: dto.commission_store },
+            feePercent: memberRateFee,
+            mode: memberRateRefuse,
+            offerId: String(integrationId),
+            path: 'integration-patch',
+          })
+        : false;
+    // #3106: the stored Max cap and member rate before the write, read with the
+    // same filter, so a change to either appends a brand-terms version.
+    const termsBefore = this.brandTermsVersionModel
+      ? await this.offerModel
+          .findOne({ _id: integrationId, brand_id: brandId })
+          .select('source offer_id max_cap commission_store')
+          .lean()
+      : null;
     const updated = await this.offerModel.findOneAndUpdate(
       { _id: integrationId, brand_id: brandId },
       { $set: patch },
@@ -2374,6 +2595,7 @@ export class BrandService {
     );
     if (!updated)
       throw new NotFoundException('Affiliate integration not found.');
+    await this.recordBrandTermsVersion(termsBefore, updated, auditActor);
     await this.adminActivity.append(
       this.integrationActivity(
         auditActor,
@@ -2390,9 +2612,46 @@ export class BrandService {
         updated,
         brandId,
         memberRateFee,
+        memberRateWouldRefuse,
       );
     }
     return projectIntegrationMutationResponse(brand as BrandLean, updated);
+  }
+
+  /**
+   * #3106: a brand-integration save that moves the Max cap or member rate
+   * appends a terms version, effective now, naming the admin. The save runs
+   * outside a transaction, so a failed write is logged and the save stands,
+   * as the admin save does outside one.
+   */
+  private async recordBrandTermsVersion(
+    before: {
+      _id?: unknown;
+      source?: unknown;
+      offer_id?: unknown;
+      max_cap?: unknown;
+      commission_store?: unknown;
+    } | null,
+    after: { max_cap?: unknown; commission_store?: unknown },
+    actor: BrandMutationActor,
+  ): Promise<void> {
+    if (!this.brandTermsVersionModel) return;
+    const record = offerTermsVersionRecord({
+      before,
+      after,
+      effectiveFrom: new Date(),
+      actor,
+    });
+    if (!record) return;
+    try {
+      await this.brandTermsVersionModel.create([record]);
+    } catch (error) {
+      new Logger('BrandService').error(
+        `brand_terms_version_not_recorded offer=${String(before?._id)} reason=${
+          error instanceof Error ? error.name : 'UnknownError'
+        }`,
+      );
+    }
   }
 
   /**
@@ -2487,7 +2746,6 @@ export class BrandService {
       partner_last_synced_at: syncedAt,
       partner_last_sync_state: state,
       partner_last_sync_error: failureCode,
-      ...(state === 'succeeded' ? { partner_availability: 'available' } : {}),
     };
     const activity = this.integrationActivity(
       actor,
@@ -2534,9 +2792,9 @@ export class BrandService {
     return {
       integration_id: String(updated._id),
       source,
-      partner_availability:
-        updated.partner_availability ??
-        (state === 'succeeded' ? 'available' : 'unknown'),
+      // What the row stores after this write. A sync never sets availability,
+      // so a row the partner hid still reports unavailable.
+      partner_availability: updated.partner_availability ?? 'unknown',
       partner_last_synced_at: updated.partner_last_synced_at ?? syncedAt,
       partner_last_sync_state:
         updated.partner_last_sync_state === 'succeeded' ||
@@ -3122,7 +3380,10 @@ export class BrandService {
     const brandId = requireObjectId(id, 'brand id');
     assertNoDirectBrandMedia(dto);
     const needsExistingForSlug =
-      dto.brand_slug !== undefined || dto.shop_slug !== undefined;
+      dto.brand_slug !== undefined ||
+      dto.shop_slug !== undefined ||
+      // #4365: categories the brand already has are kept as stored.
+      (dto.categories?.length ?? 0) > 0;
     const needsExistingForScope =
       !isHqCountrySet(access.countrySet) &&
       (dto.is_global !== undefined || dto.default_country !== undefined);
@@ -3156,6 +3417,20 @@ export class BrandService {
           throw new BadRequestException('brand_slug cannot be empty.');
         }
         patch.brand_slug = nextBrandSlug;
+        // #3980 — keep the old slug so customer links still resolve, and so
+        // nobody else can take it. Drop the new slug from the retained list.
+        const retained = [
+          ...new Set(
+            [
+              ...((existing as { former_slugs?: string[] } | null)
+                ?.former_slugs ?? []),
+              current,
+            ]
+              .map((s) => s.trim())
+              .filter((s) => s && s !== nextBrandSlug),
+          ),
+        ];
+        (patch as { former_slugs?: string[] }).former_slugs = retained;
       }
     }
     if (dto.default_country !== undefined)
@@ -3165,7 +3440,14 @@ export class BrandService {
     if (dto.logo_circle !== undefined) patch.logo_circle = dto.logo_circle;
     if (dto.banner !== undefined) patch.banner = dto.banner;
     if (dto.description !== undefined) patch.description = dto.description;
-    if (dto.categories !== undefined) patch.categories = dto.categories;
+    if (dto.categories !== undefined) {
+      patch.categories = await this.categoryResolver.resolveForWrite(
+        dto.categories,
+        (existing?.categories ?? []).filter(
+          (value): value is string => typeof value === 'string',
+        ),
+      );
+    }
     if (dto.shop_slug !== undefined) {
       const raw = dto.shop_slug.trim();
       const current = (existing?.shop_slug ?? '').trim();
@@ -3342,6 +3624,9 @@ export class BrandService {
         const brand = await this.brandModel.findById(brandId);
         if (!brand) throw new NotFoundException('Brand not found.');
         brand.disabled = true;
+        // #3981: a deleted brand keeps no switch-off record, so it can never
+        // be switched on again.
+        brand.switched_off = undefined;
         await brand.save();
         await this.offerModel.updateMany(
           { brand_id: brand._id },
@@ -3354,7 +3639,7 @@ export class BrandService {
           await guard(session);
           const brand = await this.brandModel.findByIdAndUpdate(
             brandId,
-            { $set: { disabled: true } },
+            { $set: { disabled: true }, $unset: { switched_off: 1 } },
             { returnDocument: 'after', session },
           );
           if (!brand) throw new NotFoundException('Brand not found.');
@@ -3379,6 +3664,269 @@ export class BrandService {
     return forced
       ? { id: result.id, disabled: true, forced: true }
       : { id: result.id, disabled: true };
+  }
+
+  /**
+   * #3981: switch a brand off with a recorded reason, or back on.
+   *
+   * Member reads hide a program by its own `disabled` flag (browse, shop
+   * detail and the mint path), not by the brand's, so switching off switches
+   * off every program of the brand that is on and records exactly which ones
+   * on the brand, with the reason and the admin. Switching on shows those
+   * programs again, only while they are still linked to this brand and still
+   * off, and removes the record. Links (`brand_id`), main links, review
+   * status, partner state, conversions and missing-conversion claims are not
+   * written. Unlike `softDelete`, nothing blocks it: the programs are kept.
+   *
+   * Same scope as the delete. Each switch is one admin activity event, in the
+   * same transaction as the writes once integrity v2 is active.
+   */
+  async switchBrand(
+    id: string,
+    input: AdminV2BrandSwitchRequest,
+    access: AdminGeoAccess,
+    actor: BrandMutationActor,
+  ): Promise<AdminV2BrandSwitchResponse> {
+    const brandId = requireObjectId(id, 'brand id');
+    const admin = this.requireMutationActor(actor);
+    const on = input.on === true;
+    const reason = switchReason(input.reason, on);
+    await this.assertExistingBrandMutable(id, access);
+    const brand = (await this.brandModel
+      .findById(
+        brandId,
+        'brand_name is_global default_country disabled switched_off',
+      )
+      .lean()) as SwitchTarget | null;
+    if (!brand) throw new NotFoundException('Brand not found.');
+    const name = brand.brand_name?.trim() || 'This brand';
+    const geo = activityGeoMetadata(
+      brand.is_global ? [] : [brand.default_country ?? ''],
+      access,
+    );
+    const event = {
+      actor_type: 'admin' as const,
+      actor_id: admin.id,
+      actor_label: admin.label,
+      entity_type: 'brand',
+      entity_id: String(brandId),
+    };
+
+    if (!on) {
+      if (brand.disabled === true || brand.switched_off) {
+        throw new ConflictException(brandAlreadyOffBody(name));
+      }
+      const record: BrandSwitchedOff = {
+        reason,
+        by_id: admin.id,
+        by: admin.label,
+        at: new Date(),
+        offer_ids: [],
+      };
+      const switchOff = async (session?: ClientSession) => {
+        const options = session ? { session } : {};
+        const live = (await this.offerModel
+          .find({ brand_id: brandId, disabled: { $ne: true } }, '_id', options)
+          .lean()) as unknown as Array<{ _id: Types.ObjectId }>;
+        record.offer_ids = (live ?? []).map((row) => row._id);
+        // The event first, as the forced delete does: before integrity v2
+        // there is no transaction, and a switch must never land unrecorded.
+        await this.adminActivity.appendRequired(
+          {
+            ...event,
+            action: 'brand.switched_off',
+            summary: `Switched the brand off: ${reason}`,
+            metadata: {
+              ...geo,
+              brand_name: brand.brand_name,
+              reason,
+              program_count: record.offer_ids.length,
+            },
+          },
+          session,
+        );
+        // Then the brand, with the record, before any program: two admins
+        // switching it off at once cannot both record a hidden set, and if
+        // hiding the programs fails the record still names every one of them
+        // (switching on and off again finishes it).
+        const claimed = await this.brandModel
+          .findOneAndUpdate(
+            {
+              _id: brandId,
+              disabled: { $ne: true },
+              switched_off: { $exists: false },
+            },
+            { $set: { disabled: true, switched_off: record } },
+            { returnDocument: 'after', ...options },
+          )
+          .lean();
+        if (!claimed) throw new ConflictException(brandAlreadyOffBody(name));
+        if (record.offer_ids.length > 0) {
+          await this.offerModel.updateMany(
+            {
+              _id: { $in: record.offer_ids },
+              brand_id: brandId,
+              disabled: { $ne: true },
+            },
+            { $set: { disabled: true } },
+            options,
+          );
+        }
+      };
+      await this.categoryIntegrity.withNormalWrite({
+        legacy: () => switchOff(),
+        enforced: () =>
+          this.categoryIntegrity.withIntegrityMutation((session) =>
+            switchOff(session),
+          ),
+      });
+      return {
+        id: String(brandId),
+        on: false,
+        programs: record.offer_ids.length,
+        switched_off: switchedOffView(record),
+      };
+    }
+
+    if (!brand.switched_off) {
+      throw new ConflictException(brandNotSwitchedOffBody(name, brand));
+    }
+    const switchOn = async (session?: ClientSession) => {
+      const options = session ? { session } : {};
+      // Read again in the write (and on every retry of it): another switch
+      // or a delete may have landed since the read above.
+      const current = (await this.brandModel
+        .findById(brandId, 'disabled switched_off', options)
+        .lean()) as SwitchTarget | null;
+      const cleared = current?.switched_off;
+      if (!cleared) {
+        throw new ConflictException(
+          brandNotSwitchedOffBody(name, current ?? brand),
+        );
+      }
+      // DELETE /brand/:id now clears the record, but a brand deleted before
+      // it did still carries one, so a delete since the switch-off is also
+      // read from the events the delete records. Switching on must not bring
+      // a deleted brand back.
+      if (await this.deletedSince(brandId, cleared.at)) {
+        throw new ConflictException(brandDeletedAfterSwitchOffBody(name));
+      }
+      // Exactly the programs the switch-off hid that are still this brand's
+      // and still off.
+      const hidden = cleared.offer_ids ?? [];
+      const restorable =
+        hidden.length > 0
+          ? ((await this.offerModel
+              .find(
+                { _id: { $in: hidden }, brand_id: brandId, disabled: true },
+                '_id',
+                options,
+              )
+              .lean()) as unknown as Array<{ _id: Types.ObjectId }>)
+          : [];
+      const ids = (restorable ?? []).map((row) => row._id);
+      await this.adminActivity.appendRequired(
+        {
+          ...event,
+          action: 'brand.switched_on',
+          summary: reason
+            ? `Switched the brand on again: ${reason}`
+            : 'Switched the brand on again',
+          metadata: {
+            ...geo,
+            brand_name: brand.brand_name,
+            ...(reason ? { reason } : {}),
+            program_count: ids.length,
+            switched_off_program_count: hidden.length,
+            switched_off_reason: cleared.reason,
+            switched_off_by: cleared.by,
+            switched_off_at: cleared.at,
+          },
+        },
+        session,
+      );
+      // The programs before the record: if this fails part-way before
+      // integrity v2, the record is still there and a retry restores the rest.
+      if (ids.length > 0) {
+        await this.offerModel.updateMany(
+          { _id: { $in: ids }, brand_id: brandId, disabled: true },
+          { $set: { disabled: false } },
+          options,
+        );
+      }
+      const switchedOn = await this.brandModel
+        .findOneAndUpdate(
+          { _id: brandId, 'switched_off.at': cleared.at },
+          { $set: { disabled: false }, $unset: { switched_off: 1 } },
+          { returnDocument: 'after', ...options },
+        )
+        .lean();
+      if (!switchedOn) {
+        // Before integrity v2 only: another request switched it since the
+        // read above. Say what it is now.
+        const now = (await this.brandModel
+          .findById(brandId, 'disabled switched_off', options)
+          .lean()) as SwitchTarget | null;
+        throw new ConflictException(
+          now?.switched_off
+            ? brandAlreadyOffBody(name)
+            : brandNotSwitchedOffBody(name, now ?? brand),
+        );
+      }
+      return ids.length;
+    };
+    const programs = await this.categoryIntegrity.withNormalWrite({
+      legacy: () => switchOn(),
+      enforced: () =>
+        this.categoryIntegrity.withIntegrityMutation((session) =>
+          switchOn(session),
+        ),
+    });
+    return { id: String(brandId), on: true, programs, switched_off: null };
+  }
+
+  /**
+   * #3981: the brands among `rows` deleted after they were switched off. They
+   * still carry the record (DELETE predates the switch), but an admin read
+   * must show them as deleted, not as switched off. Only a disabled row with
+   * a record is checked.
+   */
+  private async deletedAfterSwitchOff(
+    rows: readonly SwitchRead[],
+  ): Promise<Set<string>> {
+    const deleted = new Set<string>();
+    for (const row of rows) {
+      const at = row.switched_off?.at;
+      if (row.disabled !== true || !at || row._id == null) continue;
+      const id = new Types.ObjectId(String(row._id));
+      if (await this.deletedSince(id, at)) deleted.add(String(row._id));
+    }
+    return deleted;
+  }
+
+  /**
+   * #3981: whether DELETE /brand/:id ran on this brand at or after `since`,
+   * read from the events `softDelete` records. Head office access: any delete
+   * counts, whatever the markets of the admin asking.
+   */
+  private async deletedSince(
+    brandId: Types.ObjectId,
+    since: Date,
+  ): Promise<boolean> {
+    for (const action of BRAND_DELETE_ACTIONS) {
+      const { total } = await this.adminActivity.list(
+        {
+          entity_type: 'brand',
+          entity_id: String(brandId),
+          action,
+          from: new Date(since).toISOString(),
+          limit: 1,
+        },
+        HQ_ACCESS,
+      );
+      if (total > 0) return true;
+    }
+    return false;
   }
 
   /**
@@ -3496,6 +4044,94 @@ type BrandDeleteBlockers = {
   liveLinkedOffers: number;
   activeGroupings: Array<{ id: string; country: string }>;
 };
+
+/** A stored brand as the admin reads see it (#3981). */
+type SwitchRead = {
+  _id?: unknown;
+  disabled?: boolean;
+  switched_off?: BrandSwitchedOff | null;
+};
+
+/** The fields `switchBrand` reads (#3981). */
+type SwitchTarget = {
+  brand_name?: string;
+  is_global?: boolean;
+  default_country?: string;
+  disabled?: boolean;
+  switched_off?: BrandSwitchedOff | null;
+};
+
+/**
+ * The trimmed reason (#3981): required to switch off, optional to switch on.
+ * `SwitchBrandDto` checks the same over HTTP; this keeps any other caller
+ * from switching a brand off without one.
+ */
+function switchReason(value: unknown, on: boolean): string {
+  const reason = typeof value === 'string' ? value.trim() : '';
+  if (!on && !reason) {
+    throw new BadRequestException(
+      ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE,
+    );
+  }
+  if ([...reason].length > ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH) {
+    throw new BadRequestException(
+      `reason must be shorter than or equal to ${ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH} characters`,
+    );
+  }
+  return reason;
+}
+
+/** What an admin may see of a switch-off record: never the program ids. */
+function switchedOffView(record: BrandSwitchedOff): AdminV2BrandSwitchedOff {
+  return {
+    reason: record.reason,
+    by: record.by,
+    at: new Date(record.at).toISOString(),
+    program_count: record.offer_ids?.length ?? 0,
+  };
+}
+
+/**
+ * An admin brand read (#3981): a switch-off record is shown as who, when, why
+ * and how many programs; the program ids stay server-side. A brand deleted
+ * after it was switched off shows no record: it is deleted.
+ */
+function adminBrandView<T extends { switched_off?: BrandSwitchedOff | null }>(
+  brand: T,
+  deletedAfterSwitchOff = false,
+): Omit<T, 'switched_off'> & { switched_off?: AdminV2BrandSwitchedOff } {
+  const { switched_off: record, ...rest } = brand;
+  return record && !deletedAfterSwitchOff
+    ? { ...rest, switched_off: switchedOffView(record) }
+    : rest;
+}
+
+/** The actions `softDelete` records for a delete (#2875), forced or not. */
+const BRAND_DELETE_ACTIONS = ['brand.disabled.forced', 'brand.disabled'];
+
+function brandDeletedAfterSwitchOffBody(name: string) {
+  return {
+    code: 'BRAND_DELETED_AFTER_SWITCH_OFF',
+    message: `${name} was deleted after it was switched off, so it cannot be switched on again here.`,
+  };
+}
+
+function brandAlreadyOffBody(name: string) {
+  return {
+    code: 'BRAND_ALREADY_OFF',
+    message: `${name} is already switched off.`,
+  };
+}
+
+function brandNotSwitchedOffBody(name: string, brand: SwitchTarget) {
+  return {
+    code: 'BRAND_NOT_SWITCHED_OFF',
+    message:
+      brand.disabled === true
+        ? `${name} was deleted, not switched off, so there is no record of which programs to switch back on.`
+        : `${name} is already on.`,
+  };
+}
 
 /** Machine code of the 409 a blocked brand delete returns (#2875). */
 const BRAND_DELETE_BLOCKED = 'BRAND_DELETE_BLOCKED';

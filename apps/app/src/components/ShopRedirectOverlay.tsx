@@ -11,7 +11,10 @@ import {
 import logoMarkImage from "../../assets/nav/logo.png";
 import { motion } from "@mobile/theme/motion";
 import { Text } from "@mobile/theme/AppText";
-import type { MintFailureKind } from "@mobile/features/mintFailureKind";
+import {
+  isRetryableMintFailureKind,
+  type MintFailureKind,
+} from "@mobile/features/mintFailureKind";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -25,6 +28,14 @@ import { radii, typography } from "@mobile/theme/tokens";
 // signals the hand-off.
 const REDIRECT_BRAND_GREEN = "#00B14F";
 const PENDING_ESCAPE_AFTER_MS = 12_000;
+
+/**
+ * What the parent decides when a pending redirect outlives the timer:
+ * `retrying` (it started the one automatic retry and restarts the timer),
+ * `show_escape` (reveal "Stay on GoGoCash") or `show_continue` (it switches
+ * to the failed wall).
+ */
+export type PendingRedirectTimeout = "retrying" | "show_escape" | "show_continue";
 
 /**
  * What the member is told, keyed on the failure itself.
@@ -68,9 +79,12 @@ export function ShopRedirectOverlay({
   logoUri,
   onCancel,
   onCancelPending,
+  onPendingTimeout,
   onRetry,
   onReviewTerms,
+  pendingEpoch = 0,
   pendingEscapeAfterMs = PENDING_ESCAPE_AFTER_MS,
+  retryExhausted = false,
 }: {
   brand: string;
   /** A failed mint stays closed until the member explicitly chooses a path. */
@@ -86,6 +100,22 @@ export function ShopRedirectOverlay({
   onCancel?: () => void;
   /** Lets a member leave a redirect that never commits navigation. */
   onCancelPending?: () => void;
+  /**
+   * Fires when a pending redirect outlives `pendingEscapeAfterMs`.
+   * `retrying` restarts the timer. `show_escape` reveals Stay.
+   * `show_continue` lets the parent switch to the failed wall.
+   */
+  onPendingTimeout?: () => PendingRedirectTimeout;
+  /**
+   * Bumps to restart the stall timer: when an automatic retry starts, and
+   * when a web navigation is issued.
+   */
+  pendingEpoch?: number;
+  /**
+   * The one automatic retry already failed or the redirect is still stalled.
+   * Changes the copy only on a wall that offers Try again.
+   */
+  retryExhausted?: boolean;
   /**
    * Offered ONLY for transient mint failures (#1251). The caller decides
    * retryability; passing this for a deterministic failure would promise a
@@ -105,6 +135,14 @@ export function ShopRedirectOverlay({
   const tc = useCopy();
   const fade = useRef(new Animated.Value(0)).current;
   const [escapeVisible, setEscapeVisible] = useState(false);
+  const onPendingTimeoutRef = useRef(onPendingTimeout);
+  onPendingTimeoutRef.current = onPendingTimeout;
+  // #5242: "Try again, or go back" promises a Try again button, so like every
+  // sentence on this wall it follows the failure kind, never a callback: only
+  // a kind a retry can help gets it. A consent, quota or unrecoverable wall
+  // keeps its own disclosure and "Stay on GoGoCash" after the automatic retry.
+  const showRetryExhausted =
+    retryExhausted && isRetryableMintFailureKind(failureKind);
 
   useEffect(() => {
     Animated.timing(fade, {
@@ -115,15 +153,22 @@ export function ShopRedirectOverlay({
     }).start();
   }, [fade]);
 
+  // #5242 review N1: the timer depends on whether a cancel handler exists,
+  // not on its identity, so a parent re-render never restarts it.
+  const hasCancelPending = onCancelPending != null;
+
   useEffect(() => {
     setEscapeVisible(false);
-    if (failed || !onCancelPending) return;
-    const timer = setTimeout(
-      () => setEscapeVisible(true),
-      pendingEscapeAfterMs,
-    );
+    if (failed || !hasCancelPending) return;
+    const timer = setTimeout(() => {
+      const handler = onPendingTimeoutRef.current;
+      const decision = handler?.();
+      if (!handler || decision === "show_escape") {
+        setEscapeVisible(true);
+      }
+    }, pendingEscapeAfterMs);
     return () => clearTimeout(timer);
-  }, [failed, onCancelPending, pendingEscapeAfterMs]);
+  }, [failed, hasCancelPending, pendingEpoch, pendingEscapeAfterMs]);
 
   /*
    * The interstitial heading paints the brand in the partner green, so it needs
@@ -191,7 +236,11 @@ export function ShopRedirectOverlay({
               )}
             </Text>
             <Text style={styles.failureDisclosure}>
-              {tc(FAILURE_DISCLOSURE[failureKind])}
+              {showRetryExhausted
+                ? tc(
+                    "The cashback link did not open. Try again, or go back.",
+                  )
+                : tc(FAILURE_DISCLOSURE[failureKind])}
             </Text>
             <View style={styles.failureActions}>
               {/*
@@ -233,7 +282,7 @@ export function ShopRedirectOverlay({
                 style={[styles.failureButton, styles.cancelButton]}
               >
                 <Text style={styles.cancelButtonText}>
-                  {tc("Stay on GoGoCash")}
+                  {showRetryExhausted ? tc("Go back") : tc("Stay on GoGoCash")}
                 </Text>
               </Pressable>
             </View>

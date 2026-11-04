@@ -8,7 +8,8 @@
  * Required env (never paste values in chat):
  *   MONGO_URI
  *   GOGOCASH_ADMIN_ACCESS_TOKEN or ADMIN_JWT
- *     (ADMIN_EMAIL + ADMIN_PASSWORD falls back to POST /admin/login)
+ *     (the API refuses direct password sign-in since #4065, so an email and
+ *     password cannot be used here)
  *   --apply also requires:
  *     CONFIRM_TIKTOK_SHOP_1525_CLEAR=tiktok-shop-1525-clear
  *     API_URL (no production default)
@@ -128,7 +129,7 @@ async function main() {
   if (args.apply && !tokenResult.token) {
     throw new TiktokShop1525Error(
       "ADMIN_CREDENTIALS_REQUIRED",
-      "--apply requires GOGOCASH_ADMIN_ACCESS_TOKEN or ADMIN_JWT, or ADMIN_EMAIL + ADMIN_PASSWORD.",
+      "--apply requires GOGOCASH_ADMIN_ACCESS_TOKEN or ADMIN_JWT.",
     );
   }
 
@@ -137,8 +138,7 @@ async function main() {
     if (!tokenResult.token) {
       audit.admin = {
         status: "skipped",
-        reason:
-          "No GOGOCASH_ADMIN_ACCESS_TOKEN, ADMIN_JWT, or ADMIN_EMAIL/PASSWORD",
+        reason: "No GOGOCASH_ADMIN_ACCESS_TOKEN or ADMIN_JWT",
       };
       console.log(JSON.stringify(audit, null, 2));
       return;
@@ -176,9 +176,7 @@ async function main() {
   console.log("\n=== Admin stuck-reservation clear ===\n");
 
   if (!tokenResult.token) {
-    console.log(
-      "Skipped: set GOGOCASH_ADMIN_ACCESS_TOKEN (or ADMIN_JWT), or ADMIN_EMAIL + ADMIN_PASSWORD.",
-    );
+    console.log("Skipped: set GOGOCASH_ADMIN_ACCESS_TOKEN or ADMIN_JWT.");
     return;
   }
 

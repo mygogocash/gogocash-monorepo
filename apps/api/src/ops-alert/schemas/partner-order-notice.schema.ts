@@ -6,7 +6,8 @@ import { HydratedDocument } from 'mongoose';
  * to it: saved, held, dropped or save failed, and why.
  *
  * Readers: the 24-hour Involve silence alert and the notice totals on the
- * 06:00 daily ops report. Bookkeeping only: nothing on the money path reads
+ * 06:00 daily ops report, which also counts the postbacks that waited for the
+ * daily pull (#3107 D36). Bookkeeping only: nothing on the money path reads
  * it, and a write that fails never fails or delays the postback.
  *
  * Privacy (PDPA) and the postback security boundary: the partner, the
@@ -50,7 +51,7 @@ export class PartnerOrderNotice {
   @Prop({ type: Date, required: true })
   received_at: Date;
 
-  /** Affiliate network, lower case: `involve`. */
+  /** Affiliate network, lower case: `involve`, `optimise` or `accesstrade`. */
   @Prop({ type: String, required: true })
   partner: string;
 

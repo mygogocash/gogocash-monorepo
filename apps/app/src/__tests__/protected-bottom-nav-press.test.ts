@@ -34,7 +34,22 @@ describe("queueProtectedBottomNavWhileSessionHydrates", () => {
     expect(
       queueProtectedBottomNavWhileSessionHydrates("/profile", { isAuthed: false, ready: true }),
     ).toBe("/profile");
-    // Wallet keeps its login redirect.
+  });
+
+  it("given the new sign-in design > when a logged-out member taps Wallet > then the Wallet tab opens, so sign-in keeps the tab bar", () => {
+    // Owner, 2026-10-23: Wallet should show the same sign-in as Profile, with the dock.
+    // (tabs)/wallet.tsx renders sign-in in place; /login sits outside (tabs).
+    gate.signsInInPlace = true;
+    expect(
+      queueProtectedBottomNavWhileSessionHydrates("/wallet", { isAuthed: false, ready: true }),
+    ).toBe("/wallet");
+    // Favorites is not a dock tab and keeps its login redirect.
+    expect(
+      queueProtectedBottomNavWhileSessionHydrates("/favorite", { isAuthed: false, ready: true }),
+    ).toBe("/login?callbackUrl=%2Ffavorite");
+  });
+
+  it("given the old sign-in design > when a logged-out member taps Wallet > then it still redirects to the login callback", () => {
     expect(
       queueProtectedBottomNavWhileSessionHydrates("/wallet", { isAuthed: false, ready: true }),
     ).toBe("/login?callbackUrl=%2Fwallet");

@@ -30,16 +30,39 @@ export async function updateWithdrawUserProfile(body: {
   userId: string;
   emails?: string[];
   mobiles?: string[];
-  fullName: string;
+  /** A new username: the API stores `fullName` as the username (#5314). */
+  fullName?: string;
   gender: string;
   birthdate: string;
 }): Promise<void> {
   await client.post("/withdraw/update-withdraw-user", body);
 }
 
-/** Irreversible GDPR-style removal of user-associated data (mock clears in-memory demo state). */
+/**
+ * What POST /withdraw/delete-user-data answers (#4066,
+ * AdminMemberErasureService). Only `scheduled` started a deletion.
+ * `deletionScheduledFor` is when the nightly purge anonymizes the account;
+ * `anonymizedAt` is set once it has. `mergedAccountIds` names the closed
+ * accounts merged into this one that are erased with it (#4336); empty when
+ * there are none.
+ */
+export type DeleteWithdrawUserDataResult = {
+  status: "scheduled" | "already_scheduled" | "already_deleted";
+  deletionScheduledFor: string | null;
+  anonymizedAt: string | null;
+  mergedAccountIds: string[];
+};
+
+/**
+ * Starts the member's own 30-day account deletion (Super Admin only).
+ * #4422: returns the answer, so the page can say what actually happened.
+ */
 export async function deleteWithdrawUserData(params: {
   userId: string;
-}): Promise<void> {
-  await client.post("/withdraw/delete-user-data", params);
+}): Promise<DeleteWithdrawUserDataResult> {
+  const res = await client.post<DeleteWithdrawUserDataResult>(
+    "/withdraw/delete-user-data",
+    params,
+  );
+  return res.data;
 }

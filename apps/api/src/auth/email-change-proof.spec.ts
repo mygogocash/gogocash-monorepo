@@ -18,6 +18,10 @@ jest.mock('./firebase-admin.provider', () => ({
   __esModule: true,
   getAdminAuth: jest.fn(() => ({ verifyIdToken: verifyIdTokenMock })),
   verifyFirebaseIdToken: jest.fn((token: string) => verifyIdTokenMock(token)),
+  verifyFirebaseIdTokenWithProject: jest.fn(async (token: string) => ({
+    decoded: await verifyIdTokenMock(token),
+    project: 'primary',
+  })),
   getSecondaryAdminAuth: jest.fn(() => null),
 }));
 
@@ -113,6 +117,8 @@ type Member = {
   email_verified?: boolean;
   id_password?: string;
   id_google?: string;
+  firebase_uids_pending_delete?: string[];
+  retired_password_uids?: string[];
   disabled?: boolean;
   sessions_revoked_at?: Date;
 };
@@ -189,13 +195,18 @@ function makeHarness(options: { wireProofs?: boolean } = {}) {
       ),
   );
   // Mirrors UserService.replaceVerifiedEmail: compare-and-set on the stored
-  // verified address, and the UNIQUE email index as the last word.
+  // verified address, the UNIQUE email index as the last word, and the old
+  // password logins queued or retired in the same write (#3664).
   const replaceVerifiedEmail = jest.fn(
     async (
       id: Types.ObjectId,
       expectedEmail: string,
       newEmail: string,
       passwordUid?: string,
+      oldPasswordLogins: { remove: string[]; retire: string[] } = {
+        remove: [],
+        retire: [],
+      },
     ) => {
       const member = byId(id);
       if (
@@ -213,6 +224,22 @@ function makeHarness(options: { wireProofs?: boolean } = {}) {
       member.email = newEmail;
       member.email_verified = true;
       if (passwordUid) member.id_password = passwordUid;
+      if (oldPasswordLogins.remove.length > 0) {
+        member.firebase_uids_pending_delete = [
+          ...new Set([
+            ...(member.firebase_uids_pending_delete ?? []),
+            ...oldPasswordLogins.remove,
+          ]),
+        ];
+      }
+      if (oldPasswordLogins.retire.length > 0) {
+        member.retired_password_uids = [
+          ...new Set([
+            ...(member.retired_password_uids ?? []),
+            ...oldPasswordLogins.retire,
+          ]),
+        ];
+      }
       return member;
     },
   );
@@ -799,6 +826,129 @@ describe('POST /auth/email/change: never attaches an email another account owns 
   });
 });
 
+describe('POST /auth/email/change: the old address stops signing in (#3664 slice 1)', () => {
+  it('queues the old password login of a member who linked email from Profile, in the same write', async () => {
+    const { service, byId, replaceVerifiedEmail } = makeHarness();
+    const { reauth_proof } = await service.proveCurrentEmail(
+      await codeFor(service, EMAIL_A),
+      MEMBER_A.toHexString(),
+    );
+
+    await service.changeEmail({
+      userId: MEMBER_A.toHexString(),
+      tempToken: await codeFor(service, NEW_EMAIL),
+      reauthProof: reauth_proof,
+      firebaseIdToken: 'new-pw',
+    });
+
+    expect(replaceVerifiedEmail.mock.calls[0][4]).toEqual({
+      remove: ['pw-uid-a'],
+      retire: [],
+    });
+    expect(byId(MEMBER_A)).toMatchObject({
+      id_password: 'pw-uid-new',
+      firebase_uids_pending_delete: ['pw-uid-a'],
+    });
+    expect(byId(MEMBER_A)?.retired_password_uids).toBeUndefined();
+  });
+
+  it("retires a password sign-up's main login instead of queueing it", async () => {
+    const { service, byId } = makeHarness();
+    const { reauth_proof } = await service.provePasswordForEmailChange(
+      'pw-b',
+      MEMBER_B.toHexString(),
+    );
+
+    await service.changeEmail({
+      userId: MEMBER_B.toHexString(),
+      tempToken: await codeFor(service, NEW_EMAIL),
+      reauthProof: reauth_proof,
+      firebaseIdToken: 'new-pw',
+    });
+
+    expect(byId(MEMBER_B)).toMatchObject({
+      id_firebase: 'pw-uid-b',
+      id_password: 'pw-uid-new',
+      retired_password_uids: ['pw-uid-b'],
+    });
+    expect(byId(MEMBER_B)?.firebase_uids_pending_delete).toBeUndefined();
+  });
+
+  it('retires the main login of a Google sign-up too, so a password added to it later does not sign in (#4430 item 1)', async () => {
+    const { service, replaceVerifiedEmail } = makeHarness();
+    const { reauth_proof } = await service.proveCurrentEmail(
+      await codeFor(service, EMAIL_GOOGLE),
+      MEMBER_GOOGLE.toHexString(),
+    );
+
+    await service.changeEmail({
+      userId: MEMBER_GOOGLE.toHexString(),
+      tempToken: await codeFor(service, NEW_EMAIL),
+      reauthProof: reauth_proof,
+    });
+
+    expect(replaceVerifiedEmail.mock.calls[0][4]).toEqual({
+      remove: [],
+      retire: ['google-uid-g'],
+    });
+  });
+
+  it('after a password sign-up changes its email, the old password no longer proves it is them', async () => {
+    const { service } = makeHarness();
+    const { reauth_proof } = await service.provePasswordForEmailChange(
+      'pw-b',
+      MEMBER_B.toHexString(),
+    );
+    await service.changeEmail({
+      userId: MEMBER_B.toHexString(),
+      tempToken: await codeFor(service, NEW_EMAIL),
+      reauthProof: reauth_proof,
+      firebaseIdToken: 'new-pw',
+    });
+
+    const error = await refusal(
+      service.provePasswordForEmailChange('pw-b', MEMBER_B.toHexString()),
+    );
+    expect(error.getResponse()).toMatchObject({
+      code: 'CURRENT_PASSWORD_MISMATCH',
+    });
+    await expect(
+      service.provePasswordForEmailChange('new-pw', MEMBER_B.toHexString()),
+    ).resolves.toMatchObject({ purpose: 'email_change' });
+  });
+
+  it('#4430 item 1: a password sign-up whose last sign-in was Google > the change retires its login, and the old password no longer proves it is them', async () => {
+    const { service, byId, replaceVerifiedEmail } = makeHarness();
+    const memberB = byId(MEMBER_B);
+    if (!memberB) throw new Error('fixture MEMBER_B is missing');
+    // signInFirebase rewrites provider on every sign-in through id_firebase,
+    // so a Google sign-in on the same Firebase login leaves 'google.com'.
+    memberB.provider = 'google.com';
+    const { reauth_proof } = await service.proveCurrentEmail(
+      await codeFor(service, EMAIL_B),
+      MEMBER_B.toHexString(),
+    );
+
+    await service.changeEmail({
+      userId: MEMBER_B.toHexString(),
+      tempToken: await codeFor(service, NEW_EMAIL),
+      reauthProof: reauth_proof,
+    });
+
+    expect(replaceVerifiedEmail.mock.calls[0][4]).toEqual({
+      remove: [],
+      retire: ['pw-uid-b'],
+    });
+    expect(byId(MEMBER_B)?.retired_password_uids).toEqual(['pw-uid-b']);
+    const error = await refusal(
+      service.provePasswordForEmailChange('pw-b', MEMBER_B.toHexString()),
+    );
+    expect(error.getResponse()).toMatchObject({
+      code: 'CURRENT_PASSWORD_MISMATCH',
+    });
+  });
+});
+
 describe('POST /auth/reauth/email: a code to the current email (#3664)', () => {
   it('issues a single-use proof bound to the member and the current email', async () => {
     const { service, proofModel } = makeHarness();
@@ -1108,6 +1258,7 @@ describe('email-change routes: wiring and rate limits (#3664)', () => {
             getResponse: () => ({ setHeader: jest.fn() }),
           }),
           getHandler: () => proto[handler],
+          getClass: () => AuthController,
         }) as unknown as ExecutionContext;
 
       expect(Reflect.getMetadata(RATE_LIMIT_KEY, proto[handler])).toMatchObject(
@@ -1166,7 +1317,9 @@ describe('email-change routes: wiring and rate limits (#3664)', () => {
 
   it('step 3 passes the proof through and sends the email-changed alert, keyed without the address', async () => {
     const changeEmail = jest.fn().mockResolvedValue({ user: {} });
-    const { controller, dispatch } = controllerWith({ changeEmail });
+    const { controller, dispatch } = controllerWith({
+      changeEmailKeepingThisSession: changeEmail,
+    });
 
     await controller.changeEmail(
       { user: { sub: MEMBER_A.toHexString() } } as never,
@@ -1190,7 +1343,9 @@ describe('email-change routes: wiring and rate limits (#3664)', () => {
 
   it('a failed alert does not fail a change that already landed, and a refused change sends none', async () => {
     const changeEmail = jest.fn().mockResolvedValue({ user: { email: 'x' } });
-    const { controller, dispatch } = controllerWith({ changeEmail });
+    const { controller, dispatch } = controllerWith({
+      changeEmailKeepingThisSession: changeEmail,
+    });
     dispatch.mockRejectedValue(new Error('mailer down'));
     const req = { user: { sub: MEMBER_A.toHexString() } } as never;
     const body = { reauth_proof: 'p', temp_token: 't' };

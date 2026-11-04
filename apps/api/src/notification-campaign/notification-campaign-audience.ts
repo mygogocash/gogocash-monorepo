@@ -9,6 +9,15 @@ import {
   type PushNotificationPayload,
   type UserLocale,
 } from '@gogocash/contracts';
+import { ForbiddenException } from '@nestjs/common';
+
+import {
+  ADMIN_GEO_OUT_OF_SCOPE,
+  assertInScope,
+  isHqCountrySet,
+  type AdminGeoAccess,
+} from 'src/admin/scope/admin-geo-scope';
+import { requireAdminCmsMarket } from 'src/utils/strict-cms-market';
 
 /**
  * THE ONE audience query path.
@@ -54,6 +63,36 @@ export function buildCampaignAudienceFilter(
     ...(countries.length > 0 ? { country: { $in: countries } } : {}),
     ...(tiers.length > 0 ? { membership_tier: { $in: tiers } } : {}),
   };
+}
+
+/**
+ * The one CMS market an admin request reads, kept inside the admin's markets.
+ *
+ * `?market=TH` and no market both parse to the TH kind, so whether a market was
+ * asked for is read from the query itself. An explicit market, TH included,
+ * must be one of the admin's markets or the request is refused with 403. No
+ * market keeps meaning TH whenever the admin may read TH, because the admin
+ * client leaves `market` off for TH; otherwise it is the admin's first market.
+ * An assignment that resolved to no markets has no default and is refused,
+ * never widened. HQ reads any registered market, as before.
+ */
+export function scopedAdminCampaignMarket(
+  market: string | undefined,
+  registered: readonly string[],
+  access: AdminGeoAccess,
+): string {
+  const parsed = requireAdminCmsMarket(market, registered);
+  if (market?.trim()) {
+    const requested = parsed.kind === 'market' ? parsed.code : 'TH';
+    assertInScope([requested], access.countrySet);
+    return requested;
+  }
+  if (isHqCountrySet(access.countrySet) || access.countrySet.includes('TH')) {
+    return 'TH';
+  }
+  const first = access.countrySet[0];
+  if (!first) throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+  return first;
 }
 
 /**

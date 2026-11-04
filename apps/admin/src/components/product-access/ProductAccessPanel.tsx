@@ -1,7 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition, useCallback, useEffect, useState } from "react";
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useId,
+  useState,
+} from "react";
 import toast from "react-hot-toast";
 
 import { WITHDRAW_MARKETS } from "@gogocash/contracts";
@@ -9,6 +15,7 @@ import { WITHDRAW_MARKETS } from "@gogocash/contracts";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import NoData from "@/components/common/NoData";
 import ProductAccessGrantPicker from "@/components/product-access/ProductAccessGrantPicker";
+import { usePermissions } from "@/hooks/usePermissions";
 import apiClient, {
   type AppChromeView,
   type ProductAccessGrantRow,
@@ -25,7 +32,19 @@ const MODES: ReadonlyArray<{ value: ProductAccessMode; label: string }> = [
   { value: "everyone", label: "Everyone" },
 ];
 
+/** Above both products, for an admin outside head office (#5367). */
+const HEAD_OFFICE_NOTE =
+  "Who can use each product is set by head office for every country, so it is read only here. You can still add and remove members on a product's list.";
+
 export default function ProductAccessPanel() {
+  // #5326 and #5367: who can use each product is one setting for every
+  // country, so only head office changes it, and the API refuses anyone else
+  // (403 GLOBAL_SETTING_COUNTRY_SCOPED). The choice stays off until the
+  // admin's access is known. Adding and removing members follow the admin's
+  // countries (#5342) and are unchanged.
+  const { canChangeGlobalSetting, ready } = usePermissions();
+  const headOfficeOnly = ready && !canChangeGlobalSetting;
+  const headOfficeNoteId = useId();
   const [view, setView] = useState<ProductAccessView | null>(null);
   const [chrome, setChrome] = useState<AppChromeView | null>(null);
   const [loading, setLoading] = useState(true);
@@ -67,12 +86,22 @@ export default function ProductAccessPanel() {
         Country On is Markets. This page is who can use it. Empty allowlist
         means nobody.
       </p>
+      {headOfficeOnly ? (
+        <p
+          id={headOfficeNoteId}
+          className="text-head-sm text-gray-600 dark:text-gray-400"
+        >
+          {HEAD_OFFICE_NOTE}
+        </p>
+      ) : null}
       <ProductCard
         title="GoGoSpend"
         product="spend"
         mode={view.spend.mode}
         grantCount={view.spend.grant_count}
         chrome={chrome}
+        modeOff={!ready || !canChangeGlobalSetting}
+        modeNoteId={headOfficeOnly ? headOfficeNoteId : undefined}
         onChanged={load}
       />
       <ProductCard
@@ -82,6 +111,8 @@ export default function ProductAccessPanel() {
         grantCount={view.compare.grant_count}
         chrome={chrome}
         apiBrakeOn={view.compare.api_brake_on}
+        modeOff={!ready || !canChangeGlobalSetting}
+        modeNoteId={headOfficeOnly ? headOfficeNoteId : undefined}
         onChanged={load}
       />
     </div>
@@ -95,6 +126,8 @@ function ProductCard({
   grantCount,
   chrome,
   apiBrakeOn,
+  modeOff,
+  modeNoteId,
   onChanged,
 }: {
   title: string;
@@ -103,6 +136,10 @@ function ProductCard({
   grantCount: number;
   chrome: AppChromeView | null;
   apiBrakeOn?: boolean;
+  /** Who is off: the admin is not head office, or their access is not known yet. */
+  modeOff: boolean;
+  /** The head-office note, when that is why Who is off (#5367). */
+  modeNoteId?: string;
   onChanged: () => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
@@ -184,11 +221,17 @@ function ProductCard({
         <legend className="mb-2 text-sm text-gray-700 dark:text-gray-300">
           Who can use it
         </legend>
-        <div role="radiogroup" className="flex flex-wrap gap-2">
+        <div
+          role="radiogroup"
+          aria-describedby={modeNoteId}
+          className="flex flex-wrap gap-2"
+        >
           {MODES.map((option) => (
             <label
               key={option.value}
-              className={`cursor-pointer rounded-lg border px-3 py-2 text-sm ${
+              className={`rounded-lg border px-3 py-2 text-sm ${
+                modeNoteId ? "cursor-not-allowed opacity-50" : "cursor-pointer"
+              } ${
                 mode === option.value
                   ? "border-brand-400 bg-brand-50/60 dark:border-brand-500/40 dark:bg-brand-500/10"
                   : "border-gray-200 dark:border-gray-800"
@@ -199,7 +242,7 @@ function ProductCard({
                 name={`${product}-mode`}
                 value={option.value}
                 checked={mode === option.value}
-                disabled={busy}
+                disabled={busy || modeOff}
                 className="mr-2"
                 onChange={() => {
                   void setMode(option.value);

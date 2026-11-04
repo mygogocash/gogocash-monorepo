@@ -1,6 +1,7 @@
 import {
   InvolveAffiliateProvider,
   involveTermsObservations,
+  stampInvolveSyncApproval,
 } from './involve.provider';
 
 describe('InvolveAffiliateProvider', () => {
@@ -8,6 +9,7 @@ describe('InvolveAffiliateProvider', () => {
     findAll: jest.Mock;
     createAffiliate: jest.Mock;
     findOfferByOfferId: jest.Mock;
+    readCachedDestinationForUser: jest.Mock;
   };
   let programmeRules: { recordPartnerTerms: jest.Mock };
   let provider: InvolveAffiliateProvider;
@@ -18,6 +20,7 @@ describe('InvolveAffiliateProvider', () => {
       findAll: jest.fn(),
       createAffiliate: jest.fn(),
       findOfferByOfferId: jest.fn(),
+      readCachedDestinationForUser: jest.fn(),
     };
     programmeRules = {
       recordPartnerTerms: jest.fn().mockResolvedValue({ failed: false }),
@@ -164,6 +167,62 @@ describe('InvolveAffiliateProvider', () => {
         await expect(withAutoReturn.syncOffers()).rejects.toThrow();
         expect(autoReturn.returnRelistedInvolve).not.toHaveBeenCalled();
       });
+
+      // #3884 slice 2: the auto-live step runs last, after the auto-return.
+      it('runs the auto-live step after the auto-return, with this sync list', async () => {
+        const order: string[] = [];
+        programmeRules.recordPartnerTerms.mockImplementation(async () => {
+          order.push('terms');
+          return { failed: false };
+        });
+        const autoReturn = {
+          returnRelistedInvolve: jest.fn(async () => {
+            order.push('auto-return');
+            return {};
+          }),
+        };
+        const autoLive = {
+          goLiveApprovedInvolve: jest.fn(async () => {
+            order.push('auto-live');
+            return {};
+          }),
+        };
+        const rows = [{ offer_id: 3317 }];
+        involveService.findAll.mockResolvedValue(rows);
+        const withAutoLive = new InvolveAffiliateProvider(
+          involveService as never,
+          programmeRules as never,
+          autoReturn as never,
+          autoLive as never,
+        );
+
+        await expect(withAutoLive.syncOffers()).resolves.toEqual({
+          upserted: 1,
+        });
+
+        expect(autoLive.goLiveApprovedInvolve).toHaveBeenCalledWith([
+          {
+            offer_id: 3317,
+            application_status: 'Approved',
+            offer_status: 'Active',
+          },
+        ]);
+        expect(order).toEqual(['terms', 'auto-return', 'auto-live']);
+      });
+
+      it('never runs the auto-live step when the sync fails', async () => {
+        const autoLive = { goLiveApprovedInvolve: jest.fn() };
+        involveService.findAll.mockRejectedValue(new Error('upstream down'));
+        const withAutoLive = new InvolveAffiliateProvider(
+          involveService as never,
+          programmeRules as never,
+          undefined,
+          autoLive as never,
+        );
+
+        await expect(withAutoLive.syncOffers()).rejects.toThrow();
+        expect(autoLive.goLiveApprovedInvolve).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -178,6 +237,42 @@ describe('InvolveAffiliateProvider', () => {
           { offer_id: '12', description: 'b' },
         ]),
       ).toEqual([{ programme_id: '12', programme_name: null, text: 'b' }]);
+    });
+  });
+
+  describe('stampInvolveSyncApproval (#3884 slice 2b)', () => {
+    it('fills Approved and Active only when the list row omitted them', () => {
+      expect(
+        stampInvolveSyncApproval([
+          { offer_id: 1 },
+          {
+            offer_id: 2,
+            application_status: 'Pending',
+            offer_status: 'Paused',
+          },
+          null,
+          'x',
+        ]),
+      ).toEqual([
+        {
+          offer_id: 1,
+          application_status: 'Approved',
+          offer_status: 'Active',
+        },
+        {
+          offer_id: 2,
+          application_status: 'Pending',
+          offer_status: 'Paused',
+        },
+        null,
+        'x',
+      ]);
+    });
+
+    it('does not mutate the original sync rows', () => {
+      const rows = [{ offer_id: 9 }];
+      stampInvolveSyncApproval(rows);
+      expect(rows).toEqual([{ offer_id: 9 }]);
     });
   });
 
@@ -222,6 +317,30 @@ describe('InvolveAffiliateProvider', () => {
       );
     });
 
+    it('mintTrackingLink > given a Shop now page destination > then passes the page marker to createAffiliate', async () => {
+      involveService.createAffiliate.mockResolvedValue({
+        deeplink: 'https://track.example/page',
+      });
+
+      await provider.mintTrackingLink({
+        userId: 'user-3',
+        offerId: 1,
+        merchantId: 2,
+        targetUrl: 'https://shop.example/shop/now',
+        shopNowPage: true,
+      });
+
+      expect(involveService.createAffiliate).toHaveBeenCalledWith(
+        {
+          offer_id: 1,
+          merchant_id: 2,
+          deeplink: 'https://shop.example/shop/now',
+        },
+        'user-3',
+        { shopNowPage: true },
+      );
+    });
+
     it('mintTrackingLink > given a doc without a deeplink field > then normalizes to an empty string', async () => {
       involveService.createAffiliate.mockResolvedValue({});
 
@@ -248,6 +367,48 @@ describe('InvolveAffiliateProvider', () => {
         'https://invol.co/campaign',
       ),
     ).toBe(false);
+  });
+
+  describe('readCachedDestinationLink (#3054 review round 2)', () => {
+    it('readCachedDestinationLink > given a cached row for the destination > then reads it through the observe-only service read and keeps its tap recorder', async () => {
+      const recordTap = jest.fn();
+      involveService.readCachedDestinationForUser.mockResolvedValue({
+        deeplink: 'https://go.invol.co/legacy',
+        recordTap,
+      });
+
+      const result = await provider.readCachedDestinationLink({
+        userId: 'user-4',
+        offerId: 1,
+        merchantId: 2,
+        targetUrl: 'https://shop.example/shop/now',
+      });
+
+      expect(involveService.readCachedDestinationForUser).toHaveBeenCalledWith(
+        {
+          offer_id: 1,
+          merchant_id: 2,
+          deeplink: 'https://shop.example/shop/now',
+        },
+        'user-4',
+      );
+      expect(result).toEqual({
+        deeplink: 'https://go.invol.co/legacy',
+        recordTap,
+      });
+    });
+
+    it('readCachedDestinationLink > given nothing cached > then resolves null', async () => {
+      involveService.readCachedDestinationForUser.mockResolvedValue(null);
+
+      await expect(
+        provider.readCachedDestinationLink({
+          userId: 'user-5',
+          offerId: 1,
+          merchantId: 2,
+        }),
+      ).resolves.toBeNull();
+    });
   });
 
   describe('refreshOffer', () => {

@@ -4,6 +4,7 @@ import {
   PUBLIC_OFFER_DETAIL_FIELDS,
   PUBLIC_OFFER_EXTRA_POINT_FIELDS,
   PUBLIC_OFFER_LIST_FIELDS,
+  PUBLIC_PRODUCT_TYPE_ROW_FIELDS,
   RAW_PARTNER_LINK_FIELDS,
 } from './public-offer-fields';
 
@@ -301,6 +302,38 @@ describe('public offer > no raw partner link (#3130)', () => {
     expect(fields.length).toBeGreaterThan(0);
     for (const field of rawLinks) {
       expect(fields).not.toContain(field);
+    }
+  });
+});
+
+/*
+ * #3130 slice A: a product-type row keeps the app's keys and nothing else, so
+ * a row's own partner link (`deeplink`) never reaches a public response. The
+ * list is read from the app type, so the two cannot drift apart.
+ */
+describe('public product-type rows > customer app contract (#3130)', () => {
+  it('allows exactly the keys the app type ProductTypeCashbackRow declares', () => {
+    const fields = declaredFields(
+      offerCashbackFormat,
+      'ProductTypeCashbackRow',
+    );
+
+    expect([...PUBLIC_PRODUCT_TYPE_ROW_FIELDS].sort()).toEqual(
+      [...fields].sort(),
+    );
+  });
+
+  it('never lists a row link key', () => {
+    const appRowFields = declaredFields(
+      offerCashbackFormat,
+      'ProductTypeCashbackRow',
+    );
+
+    for (const field of ['deeplink', 'url', ...RAW_PARTNER_LINK_FIELDS]) {
+      expect(PUBLIC_PRODUCT_TYPE_ROW_FIELDS as readonly string[]).not.toContain(
+        field,
+      );
+      expect(appRowFields).not.toContain(field);
     }
   });
 });

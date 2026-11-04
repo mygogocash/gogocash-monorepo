@@ -19,19 +19,25 @@ const TABULAR: TextStyle = { fontVariant: ["tabular-nums"] };
  * Screen readers get the final figure, not the steps.
  */
 export function GuideAnimatedNumber({
+  durationMs,
   format = formatCountUp,
   memoryKey,
+  reward,
   style,
   value,
   ...text
 }: Omit<GTextProps, "children"> & {
+  /** The count's length, when the caller picks it (see countUpDurationFor). */
+  durationMs?: number;
   /** How each step reads; grouped whole numbers by default ("1,250"). */
   format?: (value: number) => string;
   /** Remember the figure under this key so a re-mount starts from it (see useCountUp). */
   memoryKey?: string;
+  /** A figure the member earns: a rise plays rewardLanded as it lands (see useCountUp). */
+  reward?: boolean;
   value: number;
 }) {
-  const count = useCountUp(value, { memoryKey });
+  const count = useCountUp(value, { durationMs, memoryKey, reward });
   return (
     <GText accessibilityLabel={format(value)} {...text} style={[TABULAR, style]}>
       {format(count.value)}
@@ -42,8 +48,9 @@ export function GuideAnimatedNumber({
 /**
  * "+N" that rises and fades once over a figure that just went up. Mount it with
  * `key={gain.id}` from useCountUp so each rise plays once. Decorative (the
- * figure itself carries the value), no haptic: the motion policy keeps those
- * for rewards the server confirmed. Reduce Motion shows nothing.
+ * figure itself carries the value), no haptic of its own: the count under it
+ * plays rewardLanded as it lands (useCountUp `reward`). Reduce Motion shows
+ * nothing.
  */
 export function GuideGainPop({ amount, color, size = 16, style }: { amount: number; color: string; size?: GuideSize; style?: ViewStyle }) {
   const reducedMotion = useReducedMotion();

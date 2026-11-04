@@ -1,5 +1,4 @@
 import { ForbiddenException } from '@nestjs/common';
-import { sumAccumulator } from '../../test-support/payout-new-evaluator';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { ReferralsService } from './referrals.service';
 
@@ -18,26 +17,54 @@ const EMPTY_ACCESS: AdminGeoAccess = {
   countrySet: [],
 };
 
+function chain(result: unknown) {
+  const query = {
+    exec: jest.fn().mockResolvedValue(result),
+    lean: jest.fn(),
+    limit: jest.fn(),
+    select: jest.fn(),
+    skip: jest.fn(),
+    sort: jest.fn(),
+  };
+  for (const key of ['lean', 'limit', 'select', 'skip', 'sort'] as const) {
+    query[key].mockReturnValue(query);
+  }
+  return query;
+}
+
+/*
+ * #3484 S2b (M3): the money is read as the window's payouts plus their bonus rows,
+ * in one query each, and summed in TypeScript with `referralBonusStateOf`. The
+ * people are still read by an aggregate, which is unchanged.
+ */
 function makeService(
   people: unknown[] = [],
-  money: unknown[] = [],
+  payouts: Record<string, unknown>[] = [],
+  bonusRows: Record<string, unknown>[] = [],
 ): {
   service: ReferralsService;
   userAggregate: jest.Mock;
-  payoutAggregate: jest.Mock;
+  payoutFind: jest.Mock;
+  conversionFind: jest.Mock;
 } {
   const userAggregate = jest.fn().mockResolvedValue(people);
-  const payoutAggregate = jest.fn().mockResolvedValue(money);
+  const payoutFind = jest.fn(() => chain(payouts));
+  const conversionFind = jest.fn(() => chain(bonusRows));
   const service = new ReferralsService(
     { aggregate: userAggregate } as never,
-    { aggregate: payoutAggregate } as never,
+    { find: payoutFind } as never,
     {
       rewardSettings: jest
         .fn()
         .mockResolvedValue({ inviter_max_conversions: 10 }),
     } as never,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { find: conversionFind } as never,
   );
-  return { service, userAggregate, payoutAggregate };
+  return { service, userAggregate, payoutFind, conversionFind };
 }
 
 /** The `$match` stage of whichever pipeline the mock was handed. */
@@ -47,11 +74,79 @@ function matchStage(mock: jest.Mock): Record<string, unknown> {
   return (stage?.$match ?? {}) as Record<string, unknown>;
 }
 
+const BEFORE_CUTOVER = new Date('2026-10-20T03:00:00.000Z');
+const AFTER_CUTOVER = new Date('2026-10-29T03:00:00.000Z');
+
+const payout = (
+  key: string,
+  bonusAmount: unknown,
+  createdAt: Date = BEFORE_CUTOVER,
+) => ({
+  idempotency_key: key,
+  bonus_amount: bonusAmount,
+  createdAt,
+  voided_at: null,
+});
+const approved = (key: string) => ({
+  referral_bonus_payout_key: key,
+  conversion_status: 'approved',
+});
+const waiting = (key: string) => ({
+  referral_bonus_payout_key: key,
+  conversion_status: 'pending',
+});
+const voided = (key: string) => ({
+  referral_bonus_payout_key: key,
+  conversion_status: 'rejected',
+  referral_bonus_void_reason: 'source_rejected',
+});
+
 describe('ReferralsService.getInsights', () => {
+  /*
+   * #3484 S2b: bonus money counts as paid only once its bonus row is approved. A
+   * waiting or voided bonus adds nothing, and a payout with no bonus row counts as
+   * paid only when it predates the cut-over. #4361: such a bonus has no
+   * currency to read, so it is counted apart and never added to THB.
+   */
+  it('sums only the paid bonuses, reading the window and its bonus rows in one query each', async () => {
+    const { service, payoutFind, conversionFind } = makeService(
+      [],
+      [
+        payout('k-a', 100),
+        payout('k-b', 50),
+        payout('k-c', 25),
+        payout('k-d', 10),
+      ],
+      [approved('k-a'), waiting('k-b'), voided('k-c')],
+    );
+
+    const result = await service.getInsights({ range: '30d' }, TH_ACCESS);
+
+    // k-a in THB; k-d is paid with no bonus row, so its currency is unknown.
+    expect(result.bonus_paid).toBe(100);
+    expect(result.bonus_paid_currency_unknown).toBe(1);
+    expect(payoutFind).toHaveBeenCalledTimes(1);
+    expect(conversionFind.mock.calls[0]?.[0]).toEqual({
+      referral_bonus_payout_key: {
+        $in: ['k-a', 'k-b', 'k-c', 'k-d'],
+        $type: 'string',
+      },
+    });
+  });
+
+  it('reads a payout with no bonus row after the cut-over as waiting, never as paid', async () => {
+    const { service } = makeService([], [payout('k-e', 40, AFTER_CUTOVER)], []);
+
+    const result = await service.getInsights({ range: '30d' }, TH_ACCESS);
+
+    expect(result.bonus_paid).toBe(0);
+  });
+
   it('reports the people, the money and the join-to-shop rate', async () => {
     const { service } = makeService(
       [{ friends_joined: 12, friends_shopped: 5, inviters: 8 }],
-      [{ bonus_paid_satang: 34050 }],
+      [payout('k-a', 340.5)],
+      [approved('k-a')],
     );
 
     await expect(
@@ -74,26 +169,17 @@ describe('ReferralsService.getInsights', () => {
    * + 97.87000000000012 is 123.12, where a rounded float sum says 123.13.
    */
   it('adds the paid bonuses as cut lines in whole satang, never rounding the total (#3106)', async () => {
-    const paid = [
-      { bonus_amount: 24.958 },
-      { bonus_amount: 0.1 },
-      { bonus_amount: 0.2 },
-      { bonus_amount: 97.87000000000012 },
-      // A row that is not a number counts as nothing, as MongoDB's $sum does.
-      { bonus_amount: null },
-    ];
-    const { service, payoutAggregate } = makeService([]);
-    payoutAggregate.mockImplementation(
-      async (pipeline: Record<string, unknown>[]) => {
-        const group = pipeline.find((stage) => '$group' in stage)?.$group as
-          Record<string, unknown> | undefined;
-        if (!group) return [];
-        const row: Record<string, number> = {};
-        for (const [field, accumulator] of Object.entries(group)) {
-          if (field !== '_id') row[field] = sumAccumulator(accumulator, paid);
-        }
-        return [row];
-      },
+    const { service } = makeService(
+      [],
+      [
+        payout('k-1', 24.958),
+        payout('k-2', 0.1),
+        payout('k-3', 0.2),
+        payout('k-4', 97.87000000000012),
+        // A row that is not a number counts as nothing, as MongoDB's $sum does.
+        payout('k-5', null),
+      ],
+      ['k-1', 'k-2', 'k-3', 'k-4', 'k-5'].map(approved),
     );
 
     const result = await service.getInsights({ range: '30d' }, TH_ACCESS);
@@ -107,7 +193,7 @@ describe('ReferralsService.getInsights', () => {
    * opposite of what happened.
    */
   it('leaves the rate empty when nobody joined, rather than reporting 0%', async () => {
-    const { service } = makeService([], []);
+    const { service } = makeService([], [], []);
 
     const result = await service.getInsights({ range: '7d' }, TH_ACCESS);
 
@@ -143,16 +229,21 @@ describe('ReferralsService.getInsights', () => {
    * silently drops them is a total that disagrees with the table.
    */
   it('drops the date bound entirely for All time', async () => {
-    const { service, userAggregate, payoutAggregate } = makeService();
+    const { service, userAggregate, payoutFind } = makeService();
 
     await service.getInsights({ range: 'all' }, TH_ACCESS);
 
     expect(matchStage(userAggregate)).not.toHaveProperty('createdAt');
-    expect(matchStage(payoutAggregate)).not.toHaveProperty('createdAt');
+    expect(payoutFind.mock.calls[0]?.[0]).toEqual({});
   });
 
-  it('bounds both the people and the money by the chosen window', async () => {
-    const { service, userAggregate, payoutAggregate } = makeService();
+  /*
+   * #3484 S2b (M1): the paid tile is a paid-date window. A bonus paid inside the
+   * window counts, even when it was minted earlier, and a waiting or voided one is
+   * dated by when it was minted.
+   */
+  it('bounds the people by when they joined and the money by when it was paid, over one window', async () => {
+    const { service, userAggregate, payoutFind } = makeService();
 
     await service.getInsights(
       { range: 'custom:2026-09-01:2026-09-30' },
@@ -163,25 +254,34 @@ describe('ReferralsService.getInsights', () => {
       $gte: Date;
       $lte: Date;
     };
-    const money = matchStage(payoutAggregate).createdAt as {
-      $gte: Date;
-      $lte: Date;
+    const filter = payoutFind.mock.calls[0]?.[0] as {
+      $or: [
+        { paid_at: { $gte: Date; $lte: Date } },
+        { paid_at: null; createdAt: { $gte: Date; $lte: Date } },
+      ];
     };
     expect(people.$gte.toISOString()).toBe('2026-08-31T17:00:00.000Z');
-    expect(money.$gte.toISOString()).toBe('2026-08-31T17:00:00.000Z');
+    expect(filter.$or[0].paid_at.$gte.toISOString()).toBe(
+      '2026-08-31T17:00:00.000Z',
+    );
+    expect(filter.$or[1].createdAt.$gte.toISOString()).toBe(
+      '2026-08-31T17:00:00.000Z',
+    );
     // Same window on both, so the money tile and the people tiles describe one
     // period rather than two that happen to share a label.
-    expect(money.$lte.toISOString()).toBe(people.$lte.toISOString());
+    expect(filter.$or[0].paid_at.$lte.toISOString()).toBe(
+      people.$lte.toISOString(),
+    );
   });
 
   it('returns zeros for an admin with no countries, without querying', async () => {
-    const { service, userAggregate, payoutAggregate } = makeService();
+    const { service, userAggregate, payoutFind } = makeService();
 
     await expect(
       service.getInsights({ range: '30d' }, EMPTY_ACCESS),
     ).resolves.toMatchObject({ friends_joined: 0, bonus_paid: 0 });
     expect(userAggregate).not.toHaveBeenCalled();
-    expect(payoutAggregate).not.toHaveBeenCalled();
+    expect(payoutFind).not.toHaveBeenCalled();
   });
 
   /*
@@ -191,12 +291,12 @@ describe('ReferralsService.getInsights', () => {
    * would read as "the programme has paid nothing".
    */
   it('refuses an admin who cannot see Thailand', async () => {
-    const { service, payoutAggregate } = makeService();
+    const { service, payoutFind } = makeService();
 
     await expect(
       service.getInsights({ range: '30d' }, VN_ACCESS),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(payoutAggregate).not.toHaveBeenCalled();
+    expect(payoutFind).not.toHaveBeenCalled();
   });
 
   it('defaults to the last 30 days when no range is asked for', async () => {

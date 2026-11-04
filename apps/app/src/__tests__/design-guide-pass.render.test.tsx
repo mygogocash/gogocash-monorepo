@@ -144,7 +144,7 @@ describe("GoGoPass in the design guide", () => {
 
   it("piece off > given today's page > its back is a button that goes back too, not a link to Profile", () => {
     const pieces = process.env.EXPO_PUBLIC_DESIGN_MIX;
-    process.env.EXPO_PUBLIC_DESIGN_MIX = "";
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     try {
       render(createElement(CustomerMembershipScreen));
       expect(screen.queryByTestId("pass-guide-screen")).toBeNull();

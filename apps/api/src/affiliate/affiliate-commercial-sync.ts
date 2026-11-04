@@ -64,6 +64,8 @@ export const AFFILIATE_SYNC_FORBIDDEN_FIELDS = [
   // Reviewed routing authority. Provider payloads must never manufacture or
   // erase merchant authorization; #1516 backfills it only from reviewed proof.
   'merchant_domains',
+  // #3054: admin-reviewed Shop now page, the same class as merchant_domains.
+  'shop_now_url',
   'brand_id',
   'offer_name',
   'offer_name_display',
@@ -108,7 +110,10 @@ export const AFFILIATE_SYNC_FORBIDDEN_FIELDS = [
   'tracking_liveness_unhide_override_reason',
   'tracking_liveness_skip_auto_hide',
   // #3112: "Partner allows cashback" is the admin's answer. A new row is born
-  // unanswered (null, in $setOnInsert below); no feed ever writes it.
+  // unanswered (null, in $setOnInsert below); no feed ever writes it on a
+  // stored row. #3884: with PROGRAMME_INTAKE_RULES_ENABLED=1 the Involve sync
+  // seeds a NEW row with the answer its own terms give
+  // (programme-intake-rules.ts), on insert only.
   'cashback_allowed',
   // #3112 S1: why a programme is hidden is written by the hide itself.
   'partner_hidden_reason',
@@ -116,6 +121,8 @@ export const AFFILIATE_SYNC_FORBIDDEN_FIELDS = [
   'partner_hidden_by_type',
   'partner_hidden_by_id',
   'partner_hidden_by_label',
+  // #4108 N1: whether the row was live before its hide, written by the hide too.
+  'partner_hidden_was_live',
 ] as const;
 
 /**
@@ -317,7 +324,6 @@ export function buildManagedAffiliateSyncUpdate(
       // normalization, not a presentation or curation mutation.
       source,
       sync_mode: 'managed',
-      partner_availability: 'available',
       partner_last_synced_at: now,
       partner_last_sync_state: 'succeeded',
       partner_last_sync_error: null,
@@ -329,9 +335,15 @@ export function buildManagedAffiliateSyncUpdate(
       // New partner campaigns are review candidates, never customer cards.
       status: 'pending_review',
       disabled: true,
+      // Seeded on insert only. A resync never changes availability, so a hidden
+      // programme stays hidden; a new one is born available but is not
+      // customer-live, because it is also pending_review and disabled.
+      partner_availability: 'available',
       // #3112: no default. Null = nobody has answered "Partner allows
       // cashback"; the admin API refuses to approve or switch the row on
       // until it is answered (see offer/cashback-allowed.ts).
+      // #3884: the Involve sync may seed the partner's own answer on insert
+      // (programme-intake-rules.ts).
       cashback_allowed: null,
       ...seedInsertCountries(mapped.countries, market),
       ...(seededTrackingLink ? { tracking_link: seededTrackingLink } : {}),
@@ -408,7 +420,8 @@ export function seedOnlyPartnerPreviewUrl(
 /**
  * Builds a commercial-only patch for one existing, verified integration. This
  * intentionally has no identity or $setOnInsert behavior: an admin refresh
- * must never discover, attach, approve, or re-home a campaign.
+ * must never discover, attach, approve, or re-home a campaign. It carries no
+ * availability either, so a refresh cannot revive a hidden programme.
  */
 export function buildManagedAffiliateRefreshPatch(
   mapped: Record<string, unknown>,
@@ -416,7 +429,6 @@ export function buildManagedAffiliateRefreshPatch(
 ): Record<string, unknown> {
   return {
     ...commercialFields(mapped),
-    partner_availability: 'available' as const,
     partner_last_synced_at: now,
     partner_last_sync_state: 'succeeded' as const,
     partner_last_sync_error: null,
@@ -427,16 +439,6 @@ export function buildManagedAffiliateRefreshPatch(
 export function unavailableAffiliateSyncPatch(now = new Date()) {
   return {
     partner_availability: 'unavailable' as const,
-    partner_last_synced_at: now,
-    partner_last_sync_state: 'succeeded' as const,
-    partner_last_sync_error: null,
-  };
-}
-
-/** Inverse of {@link unavailableAffiliateSyncPatch} — used when a mint recovers. */
-export function availableAffiliateSyncPatch(now = new Date()) {
-  return {
-    partner_availability: 'available' as const,
     partner_last_synced_at: now,
     partner_last_sync_state: 'succeeded' as const,
     partner_last_sync_error: null,

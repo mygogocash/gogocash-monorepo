@@ -7,6 +7,7 @@ import React, { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { apiClient } from "@/lib/api";
 import { devError } from "@/lib/devConsole";
+import { linkEmail } from "@/lib/linkEmail";
 import { AuthShell } from "@/components/auth/ForgotPasswordForm";
 
 const MIN_PASSWORD = 8;
@@ -14,7 +15,7 @@ const MIN_PASSWORD = 8;
 export default function ResetPasswordForm() {
   const params = useSearchParams();
   const token = params.get("token") ?? "";
-  const email = params.get("email") ?? "";
+  const email = linkEmail(params.get("email")) ?? "";
 
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");

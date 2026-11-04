@@ -1,10 +1,14 @@
 import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
 import { FirebaseAuthGuard } from './firebase-auth.guard';
-import { verifyFirebaseIdToken } from './firebase-admin.provider';
+import {
+  verifyFirebaseIdToken,
+  verifyFirebaseIdTokenWithProject,
+} from './firebase-admin.provider';
 
 jest.mock('./firebase-admin.provider', () => ({
   getAdminAuth: jest.fn(),
   verifyFirebaseIdToken: jest.fn(),
+  verifyFirebaseIdTokenWithProject: jest.fn(),
 }));
 
 type DecodedToken = {
@@ -47,7 +51,13 @@ describe('FirebaseAuthGuard (Firebase ID token path)', () => {
                 ...storedState,
               }
             : null;
-          const clauses = (query?.$or ?? []) as Record<string, unknown>[];
+          // #4336 review round 3 (R3-1): the guard asks by uid (an `$or` of
+          // its logins) first, and only then by verified email (a plain
+          // filter), so both shapes are answered.
+          const clauses = (query?.$or ?? (query ? [query] : [])) as Record<
+            string,
+            unknown
+          >[];
           const matches =
             row !== null &&
             clauses.some((clause) =>
@@ -85,6 +95,12 @@ describe('FirebaseAuthGuard (Firebase ID token path)', () => {
   beforeEach(() => {
     verifyIdToken = verifyFirebaseIdToken as jest.Mock;
     verifyIdToken.mockReset();
+    const verifyWithProject = verifyFirebaseIdTokenWithProject as jest.Mock;
+    verifyWithProject.mockReset();
+    verifyWithProject.mockImplementation(async (token: string) => ({
+      decoded: await verifyIdToken(token),
+      project: 'primary',
+    }));
     storedState = {};
     findOne = buildFindOne();
     const userModel = { findOne } as never;
@@ -356,6 +372,312 @@ describe('FirebaseAuthGuard (Firebase ID token path)', () => {
       await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
         UnauthorizedException,
       );
+    });
+
+    it('given a phone sign-up stamped with its own sign-in time > then that sign-in authenticates and an older one is rejected (#2816)', async () => {
+      const signUpSeconds = epochSeconds('2026-10-28T10:00:00.000Z');
+      storedState = { sessions_revoked_at: new Date(signUpSeconds * 1000) };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        auth_time: signUpSeconds,
+      } satisfies DecodedToken);
+
+      await expect(
+        guard.canActivate(
+          contextFor(`signup-same-second-${Date.now()}`).context,
+        ),
+      ).resolves.toBe(true);
+
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        auth_time: signUpSeconds - 1,
+      } satisfies DecodedToken);
+
+      await expect(
+        guard.canActivate(
+          contextFor(`signup-older-session-${Date.now()}`).context,
+        ),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+  });
+
+  /*
+   * Decision 15 (2026-10-25). The staging Firebase project is a secondary login
+   * only. Its token resolves an account by uid alone, never by verified email,
+   * and a uid that is not a real Firebase uid is refused before any lookup.
+   */
+  describe('secondary (staging) project token', () => {
+    const STAGING_UID = 'stagingUid' + '0'.repeat(18);
+    const OTHER_UID = 'a'.repeat(28);
+
+    const secondaryToken = (decoded: Record<string, unknown>) => {
+      // The primary verifier is primed too, so a guard that ignores the
+      // project still reaches its lookups.
+      verifyIdToken.mockResolvedValue(decoded);
+      (verifyFirebaseIdTokenWithProject as jest.Mock).mockResolvedValueOnce({
+        decoded,
+        project: 'secondary',
+      });
+    };
+
+    const spyOnWarn = () =>
+      jest
+        .spyOn(
+          (guard as unknown as { logger: { warn: (msg: string) => void } })
+            .logger,
+          'warn',
+        )
+        .mockImplementation(() => undefined);
+
+    it('given a staging token whose uid is the stored id_firebase > then resolves that user and logs the allowed line', async () => {
+      storedState = { id_firebase: STAGING_UID };
+      secondaryToken({
+        uid: STAGING_UID,
+        firebase: { sign_in_provider: 'phone' },
+      });
+      const warn = spyOnWarn();
+      const { context, request } = contextFor(`secondary-uid-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect((request.user as { sub: string }).sub).toBe(VICTIM_ID);
+      expect(warn).toHaveBeenCalledWith(
+        `firebase_secondary_login path=guard outcome=allowed reason=- provider=phone user=${VICTIM_ID}`,
+      );
+    });
+
+    it('given a staging token with another real uid and a verified email of a member > then rejects, and the email is never queried', async () => {
+      secondaryToken({
+        uid: OTHER_UID,
+        email: VICTIM_EMAIL,
+        email_verified: true,
+        firebase: { sign_in_provider: 'google.com' },
+      });
+      const warn = spyOnWarn();
+      const { context, request } = contextFor(`secondary-email-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(request.user).toBeUndefined();
+      expect(JSON.stringify(findOne.mock.calls)).not.toContain(VICTIM_EMAIL);
+      expect(warn).toHaveBeenCalledWith(
+        'firebase_secondary_login path=guard outcome=refused reason=unlinked provider=google.com user=-',
+      );
+    });
+
+    it('given a staging token whose made-up uid equals a stored made-up id_firebase > then rejects before any lookup', async () => {
+      const uid = 'email_victim@x.com';
+      storedState = { id_firebase: uid };
+      secondaryToken({ uid, firebase: { sign_in_provider: 'password' } });
+      const { context, request } = contextFor(
+        `secondary-made-up-${Date.now()}`,
+      );
+
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(findOne).not.toHaveBeenCalled();
+      expect(request.user).toBeUndefined();
+    });
+
+    it('given a staging phone token whose number is not the verified phone of its account > then rejects it (#2816)', async () => {
+      storedState = {
+        id_firebase: STAGING_UID,
+        verified_phone_e164: '+66899999999',
+      };
+      secondaryToken({
+        uid: STAGING_UID,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+      spyOnWarn();
+      const { context, request } = contextFor(
+        `secondary-replaced-phone-${Date.now()}`,
+      );
+
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(request.user).toBeUndefined();
+    });
+  });
+
+  describe('a password login retired by an email change (#3664)', () => {
+    it('given a password sign-in through the retired uid > then rejects it', async () => {
+      storedState = {
+        id_password: 'pw-new',
+        retired_password_uids: [VICTIM_UID],
+      };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        email: 'old.address@example.com',
+        email_verified: true,
+        firebase: { sign_in_provider: 'password' },
+      });
+      const { context, request } = contextFor(`retired-password-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(request.user).toBeUndefined();
+    });
+
+    it('given a Google sign-in on that same uid > then resolves the account', async () => {
+      storedState = {
+        id_password: 'pw-new',
+        retired_password_uids: [VICTIM_UID],
+      };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        email: VICTIM_EMAIL,
+        email_verified: true,
+        firebase: { sign_in_provider: 'google.com' },
+      });
+      const { context, request } = contextFor(`retired-google-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(request.user).toMatchObject({ sub: VICTIM_ID });
+    });
+
+    it('given the retired uid is the account password login again > then resolves the account', async () => {
+      storedState = {
+        id_password: VICTIM_UID,
+        retired_password_uids: [VICTIM_UID],
+      };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        email: VICTIM_EMAIL,
+        email_verified: true,
+        firebase: { sign_in_provider: 'password' },
+      });
+      const { context } = contextFor(`reacquired-password-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+    });
+  });
+
+  describe('a phone login the account moved off (#2816)', () => {
+    it('given a phone sign-in whose number is not the verified phone > then rejects it', async () => {
+      storedState = { verified_phone_e164: '+66899999999' };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+      const { context, request } = contextFor(`replaced-phone-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(request.user).toBeUndefined();
+    });
+
+    it('given a phone sign-in with the verified phone > then resolves the account', async () => {
+      storedState = { verified_phone_e164: '+66812345678' };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+      const { context, request } = contextFor(`current-phone-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(request.user).toMatchObject({ sub: VICTIM_ID });
+    });
+
+    it('given an account with no verified phone > then a phone sign-in still resolves it', async () => {
+      storedState = {};
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+      const { context } = contextFor(`no-verified-phone-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+    });
+
+    it('given a Google sign-in on an account that moved its phone > then resolves the account', async () => {
+      storedState = { verified_phone_e164: '+66899999999' };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        email: VICTIM_EMAIL,
+        email_verified: true,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'google.com' },
+      });
+      const { context } = contextFor(`moved-phone-google-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+    });
+
+    it('given the same old-number phone token sent twice > then rejects both requests, so the refusal is never served from the token cache', async () => {
+      // The #2816 check runs before the decoded token is cached. If it ran
+      // after the cache write, the first request would cache the token and the
+      // second would pass on the cache hit.
+      storedState = { verified_phone_e164: '+66899999999' };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+      const token = `replaced-phone-twice-${Date.now()}`;
+
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const { context, request } = contextFor(token);
+
+        await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+          UnauthorizedException,
+        );
+        expect(request.user).toBeUndefined();
+      }
+    });
+
+    it('given a password sign-in on a phone sign-up own login > then rejects it', async () => {
+      // Whoever still holds a session for a recycled number's old login can
+      // add a password to it at Firebase, with no SMS. The app never does.
+      storedState = { provider: 'phone', verified_phone_e164: '+66812345678' };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        email: 'old.owner@example.com',
+        email_verified: true,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'password' },
+      });
+      const { context, request } = contextFor(
+        `phone-signup-password-${Date.now()}`,
+      );
+
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(request.user).toBeUndefined();
+    });
+
+    it('given a phone sign-in on a phone sign-up own login > then resolves the account', async () => {
+      storedState = { provider: 'phone', verified_phone_e164: '+66812345678' };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+      const { context } = contextFor(`phone-signup-phone-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+    });
+
+    it('given a Google login linked from Profile on a phone sign-up > then resolves the account', async () => {
+      storedState = { provider: 'phone', id_google: 'linked-google-uid' };
+      verifyIdToken.mockResolvedValue({
+        uid: 'linked-google-uid',
+        firebase: { sign_in_provider: 'google.com' },
+      });
+      const { context, request } = contextFor(
+        `phone-signup-linked-google-${Date.now()}`,
+      );
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(request.user).toMatchObject({ sub: VICTIM_ID });
     });
   });
 });

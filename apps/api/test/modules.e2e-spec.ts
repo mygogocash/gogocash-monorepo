@@ -5,6 +5,10 @@
 import request from 'supertest';
 
 const API_URL = process.env.E2E_API_URL ?? 'http://localhost:8080';
+// Off localhost the API sits behind the admin forwarder gate (#4065): direct
+// sign-in is refused with 403 ADMIN_FORWARDER_REQUIRED instead of answered.
+const forwarderGated =
+  !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(API_URL);
 
 async function apiReachable(): Promise<boolean> {
   try {
@@ -62,26 +66,46 @@ suite('Admin HTTP (e2e-live)', () => {
     up = await apiReachable();
   });
 
-  it('POST /admin/login rejects invalid credentials', async () => {
-    if (!up) return;
-    const res = await request(API_URL)
-      .post('/admin/login')
-      .send({ email: 'nobody@gogocash.co', password: 'wrong' });
-    expect(res.status).toBe(401);
-  });
+  it(
+    forwarderGated
+      ? 'POST /admin/login without the admin forwarder is refused (403 ADMIN_FORWARDER_REQUIRED)'
+      : 'POST /admin/login rejects invalid credentials',
+    async () => {
+      if (!up) return;
+      const res = await request(API_URL)
+        .post('/admin/login')
+        .send({ email: 'nobody@gogocash.co', password: 'wrong' });
+      if (forwarderGated) {
+        expect(res.status).toBe(403);
+        expect(res.body.code).toBe('ADMIN_FORWARDER_REQUIRED');
+      } else {
+        expect(res.status).toBe(401);
+      }
+    },
+  );
 
-  it('POST /admin/login accepts seeded superadmin', async () => {
-    if (!up) return;
-    const res = await request(API_URL)
-      .post('/admin/login')
-      .send({ email: 'admin@gogocash.co', password: '1234' });
-    if (res.status === 429) {
-      expect(process.env.E2E_ADMIN_TOKEN).toBeTruthy();
-      return;
-    }
-    expect(res.status).toBe(201);
-    expect(res.body.token).toBeTruthy();
-  });
+  it(
+    forwarderGated
+      ? 'POST /admin/login for the seeded superadmin without the admin forwarder is refused (403 ADMIN_FORWARDER_REQUIRED)'
+      : 'POST /admin/login accepts seeded superadmin',
+    async () => {
+      if (!up) return;
+      const res = await request(API_URL)
+        .post('/admin/login')
+        .send({ email: 'admin@gogocash.co', password: '1234' });
+      if (forwarderGated) {
+        expect(res.status).toBe(403);
+        expect(res.body.code).toBe('ADMIN_FORWARDER_REQUIRED');
+        return;
+      }
+      if (res.status === 429) {
+        expect(process.env.E2E_ADMIN_TOKEN).toBeTruthy();
+        return;
+      }
+      expect(res.status).toBe(201);
+      expect(res.body.token).toBeTruthy();
+    },
+  );
 });
 
 suite('Brand directory HTTP (e2e-live)', () => {

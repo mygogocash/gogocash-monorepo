@@ -1,9 +1,13 @@
+import { readAddRouteStepUp } from "@mobile/auth/addSignInProof";
+
 export type EmailLinkErrorCode =
+  | "ADD_SIGN_IN_PROOF_REQUIRED"
   | "AUTH_SERVICE_UNAVAILABLE"
   | "CURRENT_EMAIL_MISMATCH"
   | "CURRENT_EMAIL_PROOF_REQUIRED"
   | "CURRENT_PASSWORD_MISMATCH"
   | "EMAIL_ALREADY_LINKED"
+  | "EMAIL_INVALID"
   | "EMAIL_LINK_FAILED"
   | "EMAIL_OTP_COOLDOWN"
   | "EMAIL_OTP_EXPIRED"
@@ -15,7 +19,10 @@ export type EmailLinkErrorCode =
   | "NEW_EMAIL_CODE_REQUIRED"
   | "NEW_EMAIL_PASSWORD_REQUIRED"
   | "NO_CURRENT_EMAIL"
-  | "SESSION_REAUTH_REQUIRED";
+  | "PROOF_METHOD_NOT_AVAILABLE"
+  | "SESSION_REAUTH_REQUIRED"
+  | "SUPPORT_REQUIRED"
+  | "TERMS_REACCEPTANCE_REQUIRED";
 
 const EMAIL_LINK_ERROR_MESSAGES: Record<EmailLinkErrorCode, string> = {
   AUTH_SERVICE_UNAVAILABLE: "Email verification service is unavailable.",
@@ -25,6 +32,7 @@ const EMAIL_LINK_ERROR_MESSAGES: Record<EmailLinkErrorCode, string> = {
   CURRENT_PASSWORD_MISMATCH: "The password was not for this account.",
   EMAIL_ALREADY_LINKED:
     "This email is already linked to another account. Sign in with that account or use a different email.",
+  EMAIL_INVALID: "Please enter a valid email address.",
   EMAIL_LINK_FAILED: "The verified email could not be linked.",
   EMAIL_UNCHANGED: "The new email is the one already on this account.",
   FRESH_EMAIL_CODE_REQUIRED: "A fresh code to the current email is required.",
@@ -42,6 +50,14 @@ const EMAIL_LINK_ERROR_MESSAGES: Record<EmailLinkErrorCode, string> = {
     "Verify this email with a new code before creating the password.",
   SESSION_REAUTH_REQUIRED:
     "Your sign-in session is required to link this email.",
+  ADD_SIGN_IN_PROOF_REQUIRED:
+    "For your security, confirm it's you first, then try again.",
+  PROOF_METHOD_NOT_AVAILABLE:
+    "This way can't confirm it's you right now. Choose another way.",
+  SUPPORT_REQUIRED:
+    "For your safety, our support team will confirm it's you before you add a new way to sign in.",
+  TERMS_REACCEPTANCE_REQUIRED:
+    "Review and accept the updated Terms of Service first, then try again.",
 };
 
 export class EmailLinkError extends Error {
@@ -121,6 +137,13 @@ export async function requestEmailOtp(input: {
         cooldownSeconds,
       );
     }
+    // #3664: the server's IsEmail refuses `a@b.c`, which the app's shape check lets through.
+    if (
+      response.status === 400 &&
+      getResponseMessage(payload).includes("valid email address")
+    ) {
+      throw new EmailLinkError("EMAIL_INVALID", response.status);
+    }
     throw new EmailLinkError("EMAIL_LINK_FAILED", response.status);
   }
 }
@@ -147,6 +170,10 @@ export async function verifyEmailOtp(input: {
   );
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
+    // #3664: a rate limit or an outage is not an expired code.
+    if (response.status === 429 || response.status >= 500) {
+      throw new EmailLinkError("AUTH_SERVICE_UNAVAILABLE", response.status);
+    }
     // #2217 — a wrong code and an expired one need opposite next steps.
     // The API already splits them (401 vs 400 expired); do not flatten them
     // back into one sentence here. Other 400s (lockout, spent-code budget)
@@ -177,9 +204,12 @@ export async function linkEmailPassword(input: {
   backendAccessToken: string;
   firebaseIdToken: string;
   tempToken: string;
+  /** #4417: the `email_password_link` proof, sent only after the server asked for it. */
+  reauthProof?: string;
   fetchImpl?: typeof fetch;
 }): Promise<{ email?: string }> {
   const storedToken = input.backendAccessToken.trim();
+  const reauthProof = input.reauthProof?.trim() ?? "";
   if (!storedToken) {
     throw new EmailLinkError("SESSION_REAUTH_REQUIRED");
   }
@@ -188,6 +218,7 @@ export async function linkEmailPassword(input: {
     {
       body: JSON.stringify({
         idToken: input.firebaseIdToken,
+        ...(reauthProof ? { reauth_proof: reauthProof } : {}),
         temp_token: input.tempToken,
       }),
       headers: {
@@ -200,6 +231,14 @@ export async function linkEmailPassword(input: {
   );
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
+    // #4417: the link asks for step 1 or for support (only while a server switch is on).
+    const stepUp = readAddRouteStepUp(response.status, payload);
+    if (stepUp === "STEP_UP_REQUIRED") {
+      throw new EmailLinkError("ADD_SIGN_IN_PROOF_REQUIRED", response.status);
+    }
+    if (stepUp === "SUPPORT_REQUIRED") {
+      throw new EmailLinkError("SUPPORT_REQUIRED", response.status);
+    }
     const message = getResponseMessage(payload);
     if (response.status === 409 || message.includes("already linked")) {
       throw new EmailLinkError("EMAIL_ALREADY_LINKED", response.status);
@@ -228,8 +267,9 @@ export async function linkEmailPassword(input: {
 //      (registerWithEmail(newEmail, samePassword)), so sign-in moves with it.
 //
 // The proof is single-use and lasts 10 minutes. Keep it in memory only; never
-// store or log it, and never put it in a URL. The Personal Information button
-// stays hidden (PROFILE_INFO_CHANGE_READY.email) until the screens ship.
+// store or log it, and never put it in a URL. The screens are
+// ProfileInfoEmailChangeSheet; its button stays hidden until
+// PROFILE_INFO_CHANGE_READY.email is turned on.
 
 /**
  * Screen copy for each change-email refusal, in English; screens pass it
@@ -246,6 +286,7 @@ export const EMAIL_CHANGE_ERROR_COPY: Record<EmailLinkErrorCode, string> = {
     "That password is for a different account. Enter the password you use to sign in to this one.",
   EMAIL_ALREADY_LINKED:
     "This email is already linked to another account. Use a different email.",
+  EMAIL_INVALID: "Please enter a valid email address.",
   EMAIL_LINK_FAILED:
     "We couldn't change your email right now. Please try again.",
   EMAIL_OTP_COOLDOWN:
@@ -266,6 +307,14 @@ export const EMAIL_CHANGE_ERROR_COPY: Record<EmailLinkErrorCode, string> = {
     "This account has no verified email yet. Add an email from Profile instead.",
   SESSION_REAUTH_REQUIRED:
     "Your sign-in session expired. Sign in again, then change your email.",
+  ADD_SIGN_IN_PROOF_REQUIRED:
+    "For your security, confirm it's you first, then try again.",
+  PROOF_METHOD_NOT_AVAILABLE:
+    "This way can't confirm it's you right now. Choose another way.",
+  SUPPORT_REQUIRED:
+    "For your safety, our support team will confirm it's you before you change your email.",
+  TERMS_REACCEPTANCE_REQUIRED:
+    "Review and accept the updated Terms of Service first, then try again.",
 };
 
 const EMAIL_CHANGE_SERVER_CODES: ReadonlySet<string> =
@@ -280,6 +329,8 @@ const EMAIL_CHANGE_SERVER_CODES: ReadonlySet<string> =
     "NEW_EMAIL_CODE_REQUIRED",
     "NEW_EMAIL_PASSWORD_REQUIRED",
     "NO_CURRENT_EMAIL",
+    "PROOF_METHOD_NOT_AVAILABLE",
+    "SUPPORT_REQUIRED",
   ]);
 
 function getResponseCode(payload: unknown): string {
@@ -291,6 +342,11 @@ function getResponseCode(payload: unknown): string {
 /** One refusal from the change-email routes, read by its `code`. */
 function emailChangeError(status: number, payload: unknown): EmailLinkError {
   const code = getResponseCode(payload);
+  // The Terms guard on these routes (428 TERMS_REACCEPTANCE_REQUIRED): the
+  // remedy is the Terms, not another try.
+  if (status === 428 || code === "TERMS_REACCEPTANCE_REQUIRED") {
+    return new EmailLinkError("TERMS_REACCEPTANCE_REQUIRED", status);
+  }
   if (EMAIL_CHANGE_SERVER_CODES.has(code)) {
     return new EmailLinkError(code as EmailLinkErrorCode, status);
   }
@@ -411,6 +467,9 @@ export async function provePasswordForEmailChange(input: {
  * #3664 step 3: spend the step-1 proof with the new email's verifyEmailOtp
  * temp token. `firebaseIdToken` is the password login for the new address;
  * required when the account signs in with email and password.
+ * #4430 item 2: the answer also carries `token` and `refresh_token`, a fresh
+ * backend pair for this device (the server ended every other session); it is
+ * returned only when both are present.
  */
 export async function changeEmail(input: {
   apiUrl: string;
@@ -419,7 +478,10 @@ export async function changeEmail(input: {
   tempToken: string;
   firebaseIdToken?: string;
   fetchImpl?: typeof fetch;
-}): Promise<{ email?: string }> {
+}): Promise<{
+  email?: string;
+  session?: { accessToken: string; refreshToken: string };
+}> {
   const reauthProof = input.reauthProof.trim();
   if (!reauthProof) {
     throw new EmailLinkError("CURRENT_EMAIL_PROOF_REQUIRED");
@@ -441,5 +503,68 @@ export async function changeEmail(input: {
   const user =
     isRecord(payload) && isRecord(payload.user) ? payload.user : null;
   const email = user && typeof user.email === "string" ? user.email : undefined;
-  return email ? { email } : {};
+  // #4430 item 2: only a whole pair counts; an older API that sends none
+  // leaves this device's session as it is.
+  const accessToken =
+    isRecord(payload) && typeof payload.token === "string"
+      ? payload.token.trim()
+      : "";
+  const refreshToken =
+    isRecord(payload) && typeof payload.refresh_token === "string"
+      ? payload.refresh_token.trim()
+      : "";
+  return {
+    ...(email ? { email } : {}),
+    ...(accessToken && refreshToken
+      ? { session: { accessToken, refreshToken } }
+      : {}),
+  };
+}
+
+/**
+ * #3664: the signed-in account's id and email, from GET /user/profile with the
+ * stored session. It reads only `_id` and `email`, and nothing here logs them.
+ * An email of the text "undefined" is no email.
+ */
+export async function readAccountEmail(input: {
+  apiUrl: string;
+  backendAccessToken: string;
+  fetchImpl?: typeof fetch;
+}): Promise<{ accountId: string; email: string }> {
+  const storedToken = input.backendAccessToken.trim();
+  if (!storedToken) {
+    throw new EmailLinkError("SESSION_REAUTH_REQUIRED");
+  }
+  const apiUrl = input.apiUrl.trim().replace(/\/+$/, "");
+  if (!apiUrl) {
+    throw new EmailLinkError("AUTH_SERVICE_UNAVAILABLE");
+  }
+  let response: Response;
+  try {
+    response = await (input.fetchImpl ?? fetch)(`${apiUrl}/user/profile`, {
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${storedToken}`,
+      },
+      method: "GET",
+    });
+  } catch {
+    throw new EmailLinkError("AUTH_SERVICE_UNAVAILABLE");
+  }
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new EmailLinkError("AUTH_SERVICE_UNAVAILABLE", response.status);
+  }
+  const accountId =
+    isRecord(payload) && typeof payload._id === "string"
+      ? payload._id.trim()
+      : "";
+  if (!accountId) {
+    throw new EmailLinkError("AUTH_SERVICE_UNAVAILABLE", response.status);
+  }
+  const email =
+    isRecord(payload) && typeof payload.email === "string"
+      ? payload.email.trim()
+      : "";
+  return { accountId, email: email === "undefined" ? "" : email };
 }

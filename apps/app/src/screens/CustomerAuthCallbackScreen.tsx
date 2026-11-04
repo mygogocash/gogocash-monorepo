@@ -17,7 +17,7 @@ import {
 } from "@mobile/components/CustomerRouteState";
 import { getMobileEnv, isProductionMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 
 type CallbackState = "error" | "missing" | "pending" | "success";
 
@@ -106,9 +106,9 @@ export function CustomerAuthCallbackScreen() {
   // states. No-op on web; failures are swallowed inside the haptics wrapper.
   useEffect(() => {
     if (state === "success") {
-      void haptics.success();
+      playHaptic("saveLanded");
     } else if (state === "error" || state === "missing") {
-      void haptics.error();
+      playHaptic("saveFailed");
     }
   }, [state]);
 

@@ -26,16 +26,26 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.withdrawal.requested',
   'ops.withdrawal.paid',
   'ops.withdrawal.sla_due',
+  'ops.withdrawal.sla_overdue',
+  'ops.withdrawal.payout_details_expired',
+  'ops.withdrawal.payout_details_expiry_blocked',
+  'ops.withdrawal.payout_details_notice_undelivered',
   'ops.offers.pending_review_batch',
   'ops.affiliate.stuck_mint_reservations',
   'ops.conversion.attributed_quarantine',
+  'ops.referral.bonus_pending_overdue',
   'ops.conversion.merchant_order_identity_conflict',
+  'ops.conversion.floor_skipped_member_tag',
   'ops.fx.rate_fetch_failed',
+  'ops.fx.bot_rate_unavailable',
   'ops.conversion.involve_notice_silence',
   'ops.conversion.save_failed',
   'ops.conversion.overdue_confirmation',
+  'ops.conversion.payment_overdue',
   'ops.conversion.partner_reread_unhealthy',
   'ops.conversion.untagged_orders',
+  'ops.tracking.taps_vs_conversions',
+  'ops.tracking.shop_orders_drop',
   'ops.scheduler.heartbeat_stale',
   'ops.scheduler.heartbeat_conflict',
   'ops.affiliate.tracking_hop_hidden_batch',
@@ -47,6 +57,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.affiliate.catalogue_short_list',
   'ops.affiliate.catalogue_brands_hidden',
   'ops.affiliate.catalogue_brands_returned',
+  'ops.archive.partner_orders_failed',
 ] as const;
 
 export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
@@ -84,7 +95,28 @@ export interface OpsAlertVars {
   readonly reference?: string;
   /** MASKED member reference, e.g. the last 6 hex of the ObjectId. Never PII. */
   readonly userRef?: string;
+  /** #4157: the Involve month (`YYYY-MM`) a re-read judged. Never a member. */
+  readonly cohort?: string;
+  /**
+   * #4157: set when the re-read stopped before the month's last page, so a list
+   * built from it may be partial.
+   */
+  readonly partial?: string;
   readonly count?: string;
+  /** #3107: the approval age, in whole days, that the payment-overdue list judges by. */
+  readonly days?: string;
+  /**
+   * #3484 S2b: the referral bonuses waiting more than 45 days, grouped by the
+   * network of the friend's purchase, e.g. "Involve Asia: 4, No matching friend
+   * order: 1". Counts only, never a member.
+   */
+  readonly networks?: string;
+  /** #3484 S2b (M4): how many waiting bonuses a re-sync can settle, listed below. */
+  readonly resyncCount?: string;
+  /** #3484 S2b (M4): how many waiting bonuses cannot settle under the current rule. */
+  readonly decisionCount?: string;
+  /** #3484 S2b (M4): how many waiting bonuses have no single friend order. */
+  readonly unmatchedCount?: string;
   /**
    * How many distinct BRANDS a batch touches, when that is a different number
    * from `count`. The stuck-shopping alert counts people in `count` and brands
@@ -95,6 +127,11 @@ export interface OpsAlertVars {
   /** Pre-truncated, comma-joined names for a batch alert. */
   /** How many records a capped digest could not list. Only when truly trimmed. */
   readonly overflowCount?: string;
+  /**
+   * #3473: how a digest of deadline notices that did not go out splits by reason,
+   * in plain words, e.g. "send failed: 2, no verified email: 1".
+   */
+  readonly outcomes?: string;
   /** Which service reported, e.g. the scheduler owner's name. Never a member. */
   readonly machine?: string;
   /** The shop or partner programme a single record belongs to. Never a member. */
@@ -115,8 +152,27 @@ export interface OpsAlertVars {
    */
   readonly loginsPending?: string;
   readonly occurredAt?: string;
-  /** Pre-formatted Bangkok due date for the 3-working-day bank SLA. */
+  /**
+   * Pre-formatted Bangkok due date: the 3-working-day bank SLA, or the
+   * payout-details deadline (#3473).
+   */
   readonly dueAt?: string;
+  /**
+   * #3113: Thai bank working days the withdrawal spent waiting for the
+   * member's bank details, already worded (`3 working days`). They do not
+   * count against the 3-working-day promise.
+   */
+  readonly pausedDays?: string;
+  /**
+   * #3473: why an automated payout-details expiry stopped on this request, in
+   * plain words. Never a member's name or contact.
+   */
+  readonly blockedReason?: string;
+  /**
+   * #3473: `yes` only when the ending could not be confirmed, so the request may
+   * already have ended. The alert then does not say the money is still reserved.
+   */
+  readonly unconfirmed?: string;
   /**
    * #2878 daily report. Each is a count, or one of `DAILY_REPORT_COULD_NOT_READ`
    * / `DAILY_REPORT_NOT_AVAILABLE` when the section has no number to give.
@@ -131,6 +187,18 @@ export interface OpsAlertVars {
    */
   readonly claimsDueSoon?: string;
   readonly claimsDueFirst?: string;
+  /**
+   * #3115 (D27): claims sent to the partner 30 or more days ago that still
+   * have no partner record, and the Bangkok day the oldest of them was sent.
+   */
+  readonly claimsNoAnswer?: string;
+  readonly claimsNoAnswerOldest?: string;
+  /**
+   * #3115: the partner-record sync in words (DAILY_REPORT_PARTNER_RECORD_SYNC).
+   * While it is not on, an order the partner reported is not linked to its
+   * claim, so the claim still counts as having no partner answer.
+   */
+  readonly partnerRecordSync?: string;
   /** Brand-and-country pairs with more than one live partner link. */
   readonly refreshPairs?: string;
   /** Distinct links in those pairs, and how the 05:00 refresh left each. */
@@ -155,6 +223,25 @@ export interface OpsAlertVars {
   readonly involveNoticesDropped?: string;
   readonly involveNoticesSaveFailed?: string;
   /**
+   * #3107 D36 — Involve postbacks yesterday (Bangkok day) that waited for the
+   * nightly re-read instead of approving an order or marking it paid, the
+   * orders they name, and how many of those orders the re-read has confirmed
+   * since (or `DAILY_REPORT_COULD_NOT_READ`). Counts only, never a conversion
+   * id or a member.
+   */
+  readonly postbacksAwaitingPull?: string;
+  readonly postbacksAwaitingPullOrders?: string;
+  readonly postbacksAwaitingPullConfirmed?: string;
+  /**
+   * #3100: approved member purchases still without their GGQ points, approved
+   * more than 2 days ago. A count, never a member.
+   */
+  readonly pointsOwed?: string;
+  /** #3100: of those, the ones outside the nightly points job's 90-day reach. */
+  readonly pointsOwedTooOld?: string;
+  /** #3100: the nightly points job, in words: paying, reporting only, or off. */
+  readonly pointsJob?: string;
+  /**
    * #3133 — a closed-vocabulary cause code, e.g. `ingest_exception`. A code,
    * never an error message or free text from a partner.
    */
@@ -176,6 +263,13 @@ export interface OpsAlertVars {
   readonly threshold?: string;
   readonly week?: string;
   /**
+   * #3096: last week's successful Shop Now taps we recorded (or
+   * `DAILY_REPORT_NOT_AVAILABLE` while tap recording did not cover the
+   * week), and the conversions we received in the same week. Counts only.
+   */
+  readonly recordedTaps?: string;
+  readonly trackedConversions?: string;
+  /**
    * #3130 slice D: what a programme's rules say about cashback after the
    * change, already worded (`Prohibited`, `Allowed`, `Not clear from the
    * text`). Programme data only, never a member.
@@ -192,6 +286,27 @@ export interface OpsAlertVars {
 export const DAILY_REPORT_COULD_NOT_READ = 'Could not be read';
 /** #2878: printed while tap recording (#2873) has no data for the day. */
 export const DAILY_REPORT_NOT_AVAILABLE = 'Not available yet';
+/**
+ * #3100: the nightly points job in words. Only `apply` stamps rows for payment.
+ * `dry` and `off` stamp nothing, but the award loop still pays any row already
+ * stamped `ready`, so neither label may say the job does not pay.
+ */
+export const DAILY_REPORT_POINTS_JOB = {
+  apply: 'Paying',
+  dry: 'Reporting only: stamps nothing, pays rows already stamped ready',
+  off: 'Off: stamps nothing, pays rows already stamped ready',
+} as const;
+
+/**
+ * #3115: the partner-record sync, switched by
+ * MISSING_ORDER_PARTNER_RECORD_SYNC_ENABLED, in words. Only `apply` links a
+ * claim to the order the partner reported.
+ */
+export const DAILY_REPORT_PARTNER_RECORD_SYNC = {
+  apply: 'On',
+  'dry-run': 'Counting only: links no claim',
+  off: 'Off: links no claim',
+} as const;
 
 /** One labelled fact, rendered as a row in the email's detail box. */
 export interface OpsAlertRow {
@@ -287,6 +402,11 @@ function money(vars: OpsAlertVars): string {
   return currency ? `${amount} ${currency}` : amount;
 }
 
+/** True when the blocked alert's ending could not be confirmed (#3473). */
+function endingUnconfirmed(vars: OpsAlertVars): boolean {
+  return vars.unconfirmed === 'yes';
+}
+
 /**
  * `01-09-2026 (14:22)` on the Bangkok clock.
  *
@@ -327,6 +447,18 @@ function adminUrl(path: string): string {
   return `${base}${path}`;
 }
 
+/**
+ * #3097 (D7 follow-up): the closed cause codes `bot-fx-rates.ts` reports, in
+ * words. An unknown code prints no row, so free text never reaches the email.
+ */
+const BOT_FX_OUTAGE_CAUSES: ReadonlyMap<string, string> = new Map([
+  ['key_missing', 'The server has no Bank of Thailand key, so it does not ask'],
+  [
+    'request_failed',
+    'The Bank of Thailand did not answer, or refused the request',
+  ],
+]);
+
 function optionalRow(
   label: string,
   value?: string,
@@ -362,14 +494,46 @@ function countOf(value?: string): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+/** The line that says how many records a capped digest did not list, if any. */
+function digestOverflow(vars: OpsAlertVars): readonly string[] {
+  const overflow = vars.overflowCount?.trim();
+  if (!overflow) return [];
+  return [
+    `${overflow} more ${countOf(overflow) === 1 ? 'is' : 'are'} not listed.`,
+  ];
+}
+
+/**
+ * #3100: owed purchases the nightly job can still reach, past the grace period.
+ * The count before it includes purchases outside the job's reach, which the job
+ * cannot fail, so the subject and the closing line count only this difference.
+ */
+function owedPointsInReach(vars: OpsAlertVars): number {
+  return Math.max(0, countOf(vars.pointsOwed) - countOf(vars.pointsOwedTooOld));
+}
+
+/**
+ * #3107 D36: orders named by yesterday's Involve postbacks that waited for the
+ * nightly re-read, less those it has confirmed since. Zero when the confirmed
+ * count could not be read: the "could not be read" line says so instead, and
+ * the subject never guesses.
+ */
+function awaitingPullUnconfirmed(vars: OpsAlertVars): number {
+  const confirmed = vars.postbacksAwaitingPullConfirmed?.trim();
+  if (confirmed === DAILY_REPORT_COULD_NOT_READ) return 0;
+  return countOf(vars.postbacksAwaitingPullOrders) - countOf(confirmed);
+}
+
 /** True when the daily report was handed any section at all. */
 function hasDailyReportData(vars: OpsAlertVars): boolean {
   return [
     vars.unsentClaims,
     vars.claimsDueSoon,
+    vars.claimsNoAnswer,
     vars.refreshLinks,
     vars.failedTaps,
     vars.involveNotices,
+    vars.pointsOwed,
   ].some((v) => (v?.trim() ?? '') !== '');
 }
 
@@ -377,10 +541,14 @@ function dailyReportUnreadable(vars: OpsAlertVars): boolean {
   return [
     vars.unsentClaims,
     vars.claimsDueSoon,
+    vars.claimsNoAnswer,
     vars.refreshLinks,
     vars.failedTaps,
     vars.droppedTaps,
     vars.involveNotices,
+    vars.postbacksAwaitingPull,
+    vars.postbacksAwaitingPullConfirmed,
+    vars.pointsOwed,
   ].some((v) => v?.trim() === DAILY_REPORT_COULD_NOT_READ);
 }
 
@@ -392,11 +560,95 @@ function saveFailedReasonWords(reason?: string): string {
       return '';
     case 'ingest_exception':
       return 'Saving stopped with an error';
+    case 'lookup_exception':
+      return 'A lookup before the save failed';
     case 'refused':
       return 'Saving was refused: the order could not be priced, or it had no conversion ID';
     default:
       return 'Not recorded';
   }
+}
+
+/**
+ * #3133 F3: the one partner a save-failure email may promise two things
+ * for: it sends a notice again after an error answer, and Conversion
+ * Management re-reads one of its orders by hand (Partner sync). Matched on
+ * the label the notice service sends (`partnerLabel('involve')`), because
+ * this catalog has no imports. partner-order-notice.service.spec.ts renders
+ * a real dispatch to keep the two in step.
+ */
+const SAVE_FAILED_REREAD_PARTNER = 'Involve Asia';
+
+/**
+ * #3111: a closed Impact read failure, in words, never the code. A code this
+ * does not know returns undefined, and its row is left out.
+ */
+function partnerReadReasonWords(reason?: string): string | undefined {
+  const code = reason?.trim() ?? '';
+  const upstream = /^IMPACT_UPSTREAM_ERROR upstream_status=(\d+)$/.exec(code);
+  if (upstream) {
+    return upstream[1] === '0'
+      ? 'Impact did not answer'
+      : `Impact answered HTTP ${upstream[1]}`;
+  }
+  switch (code) {
+    case 'IMPACT_UPSTREAM_ERROR':
+      return 'Impact did not answer';
+    case 'IMPACT_UNEXPECTED_RESPONSE':
+      return 'Impact sent a reply that was not an order list';
+    case 'IMPACT_CONVERSIONS_PAGE_CAP':
+      return 'Impact had more orders than one run reads';
+    case 'IMPACT_ACTION_NO_CURRENCY':
+      return 'Impact sent orders with no currency';
+    case 'IMPACT_NOT_CONFIGURED':
+      return 'Impact credentials are not set';
+    default:
+      return undefined;
+  }
+}
+
+/** #3110: the archive job's closed failure reasons, in words. */
+function partnerArchiveReasonWords(reason?: string): string | undefined {
+  switch (reason?.trim()) {
+    case 'not_configured':
+      return 'The archive storage is switched on, but its settings are missing or wrong.';
+    case 'too_many_rows':
+      return 'The month has more rows than one archive file holds.';
+    case 'upload_failed':
+      return 'The storage did not accept the file after three tries.';
+    case 'built_file_invalid':
+    case 'restore_check_failed':
+    case 'stored_file_invalid':
+      return 'The stored copy did not read back correctly.';
+    case 'storage_or_database_error':
+      return 'The storage or the database did not answer.';
+    default:
+      return undefined;
+  }
+}
+
+/** #3133 F3: Optimise, AccessTrade or any partner other than Involve. */
+function isOtherSaveFailedPartner(vars: OpsAlertVars): boolean {
+  const partner = vars.machine?.trim();
+  return Boolean(partner) && partner !== SAVE_FAILED_REREAD_PARTNER;
+}
+
+/** #3133 F3: what happened, and whether the partner sends the notice again. */
+function saveFailedLine(vars: OpsAlertVars): string {
+  const reason = vars.reason?.trim();
+  if (reason !== 'ingest_exception' && reason !== 'lookup_exception') {
+    return 'A partner sent an order notice and GoGoCash could not save it. The partner was told the notice arrived, so it will not send it again by itself.';
+  }
+  return isOtherSaveFailedPartner(vars)
+    ? 'A partner sent an order notice and GoGoCash could not save it. The partner got an error back, but it is not known whether this partner sends the notice again.'
+    : 'A partner sent an order notice and GoGoCash could not save it. The partner got an error back, so it will send that notice again.';
+}
+
+/** #3133 F3: the reader's next step. Only Involve orders re-read by hand. */
+function saveFailedNextStep(vars: OpsAlertVars): string {
+  return isOtherSaveFailedPartner(vars)
+    ? `Conversion Management re-reads single orders from Involve only. Check this order on the ${vars.machine?.trim()} dashboard, and send this email to a developer.`
+    : 'Open Conversion Management and re-read this order from the partner. If it still does not save, send this email to a developer.';
 }
 
 /** Links the 05:00 refresh did not leave fresh: failed plus never refreshed. */
@@ -406,13 +658,17 @@ function staleLinks(vars: OpsAlertVars): number {
 
 /**
  * #2878 — the 06:00 daily ops report, owner-approved contents (26 Sep 2026):
- *  1. missing-order claims not yet sent to a partner (still at New), and
- *     (#3115) the ones whose partner deadline is 7 days away or less;
+ *  1. missing-order claims not yet sent to a partner (still at New),
+ *     (#3115) the ones whose partner deadline is 7 days away or less, and
+ *     (#3115, D27) the claims sent to a partner 30 or more days ago that
+ *     still have no partner record, with whether the partner-record sync is on;
  *  2. the 05:00 multi-partner rate refresh (#2834): which links refreshed,
  *     which failed and why;
  *  3. yesterday's failed taps per shop and partner (#2873), and how many taps
  *     were not recorded because the tap writer was saturated (#3109);
- *  4. (#3133 C1) yesterday's Involve order notices by outcome.
+ *  4. (#3133 C1) yesterday's Involve order notices by outcome;
+ *  5. (#3100) approved member purchases still without their GGQ points, counted
+ *     and whether the nightly points job is paying.
  *
  * REPORT ONLY: it changes nothing. Sent every morning, a quiet one included,
  * so a missing report is itself the signal that the worker is down. Counts
@@ -429,6 +685,10 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     if (due > 0) parts.push(`${due} claim(s) due to a partner within 7 days`);
     const claims = countOf(vars.unsentClaims);
     if (claims > 0) parts.push(`${claims} claim(s) not sent to a partner`);
+    const noAnswer = countOf(vars.claimsNoAnswer);
+    if (noAnswer > 0) {
+      parts.push(`${noAnswer} claim(s) with no partner answer after 30 days`);
+    }
     const stale = staleLinks(vars);
     if (stale > 0) parts.push(`${stale} partner link(s) not refreshed`);
     const taps = countOf(vars.failedTaps);
@@ -439,6 +699,15 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     if (saveFailed > 0) {
       parts.push(`${saveFailed} Involve notice(s) not saved`);
     }
+    const unconfirmed = awaitingPullUnconfirmed(vars);
+    if (unconfirmed > 0) {
+      parts.push(
+        `${unconfirmed} Involve order(s) not confirmed by the re-read`,
+      );
+    }
+    const owedPoints = owedPointsInReach(vars);
+    if (owedPoints > 0)
+      parts.push(`up to ${owedPoints} purchase(s) still without points`);
     if (parts.length > 0) return `Daily ops report — ${parts.join(', ')}`;
     if (dailyReportUnreadable(vars)) {
       return 'Daily ops report — some numbers could not be read';
@@ -465,6 +734,13 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     ),
     ...optionalRow('First partner deadline', vars.claimsDueFirst, 1),
     ...optionalRow(
+      'Claims with no partner answer after 30 days',
+      vars.claimsNoAnswer,
+      1,
+    ),
+    ...optionalRow('Oldest sent to the partner', vars.claimsNoAnswerOldest, 1),
+    ...optionalRow('Partner-record sync', vars.partnerRecordSync, 1),
+    ...optionalRow(
       'Shops with more than one partner link',
       vars.refreshPairs?.trim()
         ? `${vars.refreshPairs.trim()} shop and country pairs`
@@ -486,6 +762,28 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     ...optionalRow('Held', vars.involveNoticesHeld, 4),
     ...optionalRow('Dropped', vars.involveNoticesDropped, 4),
     ...optionalRow('Not saved', vars.involveNoticesSaveFailed, 4),
+    ...optionalRow(
+      'Postbacks waiting for the nightly re-read',
+      vars.postbacksAwaitingPull,
+      4,
+    ),
+    ...optionalRow('Orders they are for', vars.postbacksAwaitingPullOrders, 4),
+    ...optionalRow(
+      'Of those, confirmed by the re-read since',
+      vars.postbacksAwaitingPullConfirmed,
+      4,
+    ),
+    ...optionalRow(
+      'Approved purchases still without points (upper bound)',
+      vars.pointsOwed,
+      5,
+    ),
+    ...optionalRow(
+      "Of those, outside the nightly points job's reach",
+      vars.pointsOwedTooOld,
+      5,
+    ),
+    ...optionalRow('Nightly points job', vars.pointsJob, 5),
   ],
   // One table for all three sections: the first column says which.
   tableHeader: ['Section', 'Shop', 'Partner', 'Country', 'Result'],
@@ -501,6 +799,19 @@ const dailyOpsReport: OpsAlertEventDefinition = {
       out.push(
         'Claims not sent: open Missing Orders, filter by New, send each claim to the partner\'s claim tool, then press "Mark sent to partner".',
       );
+    }
+    if (countOf(vars.claimsNoAnswer) > 0) {
+      out.push(
+        'Claims with no partner answer: we sent these to the partner 30 or more days ago and the partner has still not reported the order. ' +
+          'Open Missing Orders, press "Show only no partner answer", and follow each claim up with the partner.',
+      );
+      const sync = vars.partnerRecordSync?.trim();
+      if (sync && sync !== DAILY_REPORT_PARTNER_RECORD_SYNC.apply) {
+        out.push(
+          'The partner-record sync is not on, so an order the partner has already reported is not linked to its claim yet and still counts here. ' +
+            'Open a claim to see any order the partner reported.',
+        );
+      }
     }
     const links = countOf(vars.refreshLinks);
     if (
@@ -545,6 +856,23 @@ const dailyOpsReport: OpsAlertEventDefinition = {
         'No Involve order notice arrived yesterday. Gaps of up to about 17 hours are normal; a full day with none is not. Check that the Involve postback URL is still set up.',
       );
     }
+    if (awaitingPullUnconfirmed(vars) > 0) {
+      out.push(
+        'Involve orders not confirmed by the re-read: Involve sent a postback saying these orders were approved or paid. An order changes only once our own nightly re-read of Involve confirms it, and the re-read has not confirmed these yet. If this count is above zero two days in a row, send this email to a developer.',
+      );
+    }
+    if (owedPointsInReach(vars) > 0) {
+      out.push(
+        vars.pointsJob?.trim() === DAILY_REPORT_POINTS_JOB.apply
+          ? 'Purchases still without points (an upper bound: some may already have been paid by the retired job): the nightly points job is paying, so these could not be paid as stored or the job failed. Send this email to a developer.'
+          : 'Purchases still without points (an upper bound: some may already have been paid by the retired job): these approved purchases may be owed GGQ points, and the nightly points job is not stamping them for payment. Send this email to a developer.',
+      );
+    }
+    if (countOf(vars.pointsOwedTooOld) > 0) {
+      out.push(
+        "Of those, the ones outside the nightly job's reach need a one-time catch-up.",
+      );
+    }
     if (dailyReportUnreadable(vars)) {
       out.push(
         'Some numbers could not be read. The worker logs say why. Send this email to a developer.',
@@ -562,7 +890,9 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     },
   ],
   cta: (vars) =>
-    countOf(vars.unsentClaims) > 0 || countOf(vars.claimsDueSoon) > 0
+    countOf(vars.unsentClaims) > 0 ||
+    countOf(vars.claimsDueSoon) > 0 ||
+    countOf(vars.claimsNoAnswer) > 0
       ? { label: 'Open Missing Orders', href: adminUrl('/missing-orders') }
       : undefined,
 };
@@ -632,12 +962,142 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       ...optionalRow('Requested at', bangkokDateTime(vars.occurredAt), 1),
       ...optionalRow('Due by', vars.dueAt, 1),
       ...optionalRow('Working days used', vars.count, 1),
+      ...optionalRow('Paused for member details', vars.pausedDays, 1),
       ...optionalRow('Method', vars.method, 1),
       ...optionalRow('Withdrawal id', vars.reference, 2),
       ...optionalRow('Member ref', vars.userRef, 2),
     ],
     closingLines: () => [
       'Transfer today so the member is paid inside the 2–3 working-day promise.',
+    ],
+    cta: (vars) => {
+      const id = vars.reference?.trim();
+      return id
+        ? { label: 'Open withdrawal', href: adminUrl(`/withdraw/${id}`) }
+        : undefined;
+    },
+  },
+  // #3473: the requests that ended at their payout-details deadline on this
+  // Bangkok day, one digest a tick. Their money is back in the balances, so the
+  // team has nothing to transfer.
+  'ops.withdrawal.payout_details_expired': {
+    key: 'ops.withdrawal.payout_details_expired',
+    label: 'Withdrawals ended without payout details (ops)',
+    tag: 'Withdrawals',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      return count
+        ? `${count} withdrawal(s) ended without updated bank details`
+        : 'Withdrawals ended without updated bank details';
+    },
+    lines: () => [
+      "Withdrawals waiting for updated bank details passed their deadline and have ended. The full amounts are back in the members' balances.",
+    ],
+    items: (vars) => bulletItems(vars.items),
+    itemsLabel: 'Withdrawal ids:',
+    closingLines: (vars) => [
+      ...digestOverflow(vars),
+      'The members have been sent the expiry notice where a channel is available. No transfer is needed.',
+    ],
+  },
+  // #3473: the requests listed on this Bangkok day, one digest a tick: a deadline
+  // notice that did not go out, or a request held because its member has no
+  // verified email or no account (founder option B).
+  'ops.withdrawal.payout_details_notice_undelivered': {
+    key: 'ops.withdrawal.payout_details_notice_undelivered',
+    label: 'Payout-details deadline notice not delivered (ops)',
+    tag: 'Withdrawals',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      return count
+        ? `${count} payout-details notice(s) not delivered`
+        : 'Payout-details notices not delivered';
+    },
+    lines: () => [
+      'Withdrawals waiting for updated bank details were not sent their deadline notice today.',
+    ],
+    rows: (vars) => optionalRow('Why not sent', vars.outcomes, 1),
+    items: (vars) => bulletItems(vars.items),
+    itemsLabel: 'Withdrawal ids:',
+    closingLines: (vars) => [
+      ...digestOverflow(vars),
+      'A request whose notice did not send stays open, and the notice is tried again at the next daily run.',
+      'A request whose member has no verified email or no account never ends automatically. Its deadline is cleared while it is held, and once the member can be emailed it gets a fresh deadline and notice. Ops contacts the member or rejects the request by hand.',
+    ],
+  },
+  // #3473: the expiry could not run for this request (a release failed, or a
+  // MyCashback half is still reserved elsewhere). It stays reserved and the
+  // expiry is tried again each day, one alert per request per day. When the
+  // ending could not be confirmed the request may already have ended, so the
+  // copy says only that, and asks ops to check it (R3-L1).
+  'ops.withdrawal.payout_details_expiry_blocked': {
+    key: 'ops.withdrawal.payout_details_expiry_blocked',
+    label: 'Withdrawal expiry blocked (ops)',
+    tag: 'Withdrawals',
+    subject: (vars) =>
+      endingUnconfirmed(vars)
+        ? `Withdrawal expiry could not be confirmed: ${money(vars)}`
+        : `Withdrawal expiry blocked: ${money(vars)}`,
+    lines: (vars) =>
+      endingUnconfirmed(vars)
+        ? [
+            `The ending of a withdrawal waiting for updated bank details could not be confirmed at its deadline (${money(vars)}).`,
+          ]
+        : [
+            `A withdrawal waiting for updated bank details could not be ended at its deadline. ${money(vars)} is still reserved.`,
+          ],
+    rows: (vars) => [
+      {
+        label: endingUnconfirmed(vars) ? 'Amount' : 'Amount still reserved',
+        value: money(vars),
+        group: 1,
+      },
+      ...optionalRow('Why it stopped', vars.blockedReason, 1),
+      ...optionalRow('Method', vars.method, 1),
+      ...optionalRow('Withdrawal id', vars.reference, 2),
+      ...optionalRow('Member ref', vars.userRef, 2),
+    ],
+    closingLines: (vars) =>
+      endingUnconfirmed(vars)
+        ? [
+            'If it is still waiting, the next daily run looks at it again.',
+            'Open the request to check whether it is still reserved.',
+            'If it ended, tell the member.',
+          ]
+        : [
+            'If it is still waiting, the next daily run looks at it again.',
+            'Open the request to see its current state.',
+          ],
+    cta: (vars) => {
+      const id = vars.reference?.trim();
+      return id
+        ? { label: 'Open withdrawal', href: adminUrl(`/withdraw/${id}`) }
+        : undefined;
+    },
+  },
+  // #3113: the day after the due date, once per withdrawal. The due date
+  // has already moved on by any days spent waiting for the member's bank
+  // details.
+  'ops.withdrawal.sla_overdue': {
+    key: 'ops.withdrawal.sla_overdue',
+    label: 'Withdrawal past 3 Thai bank working days (ops)',
+    tag: 'Withdrawals',
+    subject: (vars) => `Overdue: transfer ${money(vars)} now`,
+    lines: (vars) => [
+      `A pending bank withdrawal has missed the 3 Thai bank working-day promise: ${money(vars)}.`,
+    ],
+    rows: (vars) => [
+      { label: 'To transfer', value: money(vars), group: 1 },
+      ...optionalRow('Requested at', bangkokDateTime(vars.occurredAt), 1),
+      ...optionalRow('Was due by', vars.dueAt, 1),
+      ...optionalRow('Working days used', vars.count, 1),
+      ...optionalRow('Paused for member details', vars.pausedDays, 1),
+      ...optionalRow('Method', vars.method, 1),
+      ...optionalRow('Withdrawal id', vars.reference, 2),
+      ...optionalRow('Member ref', vars.userRef, 2),
+    ],
+    closingLines: () => [
+      'Transfer today. The member was promised the money within 3 Thai bank working days.',
     ],
     cta: (vars) => {
       const id = vars.reference?.trim();
@@ -776,6 +1236,59 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     cta: () => ({ label: 'Review now', href: adminUrl('/conversion') }),
   },
   /**
+   * #3484 S2b: a referral bonus waits until the partner marks the friend's purchase
+   * paid. This daily digest lists the bonuses that have waited more than 45 days,
+   * so a purchase the partner never confirms is seen rather than left to sit.
+   */
+  'ops.referral.bonus_pending_overdue': {
+    key: 'ops.referral.bonus_pending_overdue',
+    label: 'Referral bonuses waiting too long (ops)',
+    tag: 'Conversions',
+    subject: (vars) =>
+      `${vars.count?.trim() || 'Some'} referral bonus(es) waiting more than 45 days for the partner`,
+    lines: (vars) => [
+      "Each bonus waits for the partner to mark the friend's purchase as paid. Until then the inviter cannot withdraw it.",
+      // The re-sync action, for the bonuses listed below only (M4).
+      ...(vars.resyncCount?.trim() && vars.resyncCount.trim() !== '0'
+        ? [
+            "For each one listed below, open the friend's purchase in Conversion Management and check it with the partner. If the partner has paid it and our record has not caught up, re-sync that conversion, and the next nightly run settles the bonus.",
+          ]
+        : []),
+      // A bonus whose friend's purchase is not Involve can never settle under decision D.
+      ...(vars.decisionCount?.trim()
+        ? [
+            'These cannot settle under the current rule (only Involve paid counts); they stay pending until their order is rejected. A founder decision is needed to settle them.',
+          ]
+        : []),
+      ...(vars.unmatchedCount?.trim()
+        ? [
+            `${vars.unmatchedCount.trim()} have no single matching friend order, so no re-sync can reach them. Look at each one by hand.`,
+          ]
+        : []),
+      // A trimmed list has to say so, as the on-hold digest does.
+      ...(vars.overflowCount?.trim()
+        ? [
+            `Showing the oldest 20 a re-sync can settle. ${vars.overflowCount.trim()} more are not listed.`,
+          ]
+        : []),
+    ],
+    rows: (vars) => [
+      ...(vars.networks?.trim()
+        ? [{ label: 'By friend-order source', value: vars.networks.trim() }]
+        : []),
+      ...(vars.decisionCount?.trim()
+        ? [
+            {
+              label: 'Cannot settle under the current rule',
+              value: vars.decisionCount.trim(),
+            },
+          ]
+        : []),
+    ],
+    tableHeader: ['Payout key'],
+    cta: () => ({ label: 'Review now', href: adminUrl('/conversion') }),
+  },
+  /**
    * #3093 — the merchant-order fence held back an update because a different
    * conversion already holds the same order number. That is the guard against
    * paying one order twice; when the order number was read wrongly it is also
@@ -807,6 +1320,73 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       'If the two are separate purchases, send this email to a developer. Do not pay the member by hand: that is how one order gets paid twice.',
       'Other orders from this shop held back today are logged without another email.',
     ],
+    cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
+  },
+  /**
+   * #4157: partner rows the never-stored floor skipped named a member. An
+   * Involve re-read did not import them, so the reader checks each order on
+   * Involve and imports it by hand. One email per month per Bangkok day, listing
+   * up to 20 Involve conversion IDs and counting the rest. Month, IDs, count and
+   * time only: never the member or the tag.
+   */
+  'ops.conversion.floor_skipped_member_tag': {
+    key: 'ops.conversion.floor_skipped_member_tag',
+    label: 'Legacy row named a member (ops)',
+    tag: 'Conversions',
+    subject: (vars) => {
+      const count = countOf(vars.count);
+      const rows =
+        count === 1
+          ? '1 partner row'
+          : count > 1
+            ? `${count} partner rows`
+            : 'Partner rows';
+      const cohort = vars.cohort?.trim();
+      return cohort
+        ? `${rows} from ${cohort} skipped by the 2026-01 floor named a member`
+        : `${rows} skipped by the 2026-01 floor named a member`;
+    },
+    // The first line names the list, because the HTML email shows the items
+    // without itemsLabel.
+    lines: (vars) =>
+      countOf(vars.count) === 1
+        ? [
+            'An Involve re-read did not import the row with the Involve conversion ID listed below, because GoGoCash has never stored it and its month is before 2026-01.',
+            "It names a member, which was not expected, so it may be a member's order.",
+          ]
+        : [
+            'An Involve re-read did not import the rows with the Involve conversion IDs listed below, because GoGoCash has never stored them and their month is before 2026-01.',
+            "They name a member, which was not expected, so they may be members' orders.",
+          ],
+    rows: (vars) => [
+      ...optionalRow('Month', vars.cohort, 1),
+      ...optionalRow('Rows', vars.count, 1),
+      ...optionalRow('Noticed at', bangkokDateTime(vars.occurredAt), 2),
+    ],
+    items: (vars) => bulletItems(vars.items),
+    itemsLabel: 'Involve conversion IDs:',
+    closingLines: (vars) => {
+      const overflow = vars.overflowCount?.trim();
+      const one = countOf(vars.count) === 1;
+      return [
+        ...(overflow
+          ? [
+              `${overflow} more ${countOf(overflow) === 1 ? 'is' : 'are'} not listed; the API log line involve_reconciliation_floor_skipped_member_tag names every row.`,
+            ]
+          : []),
+        ...(vars.partial?.trim()
+          ? [
+              // Not "more may follow later": a page-cap stop repeats every run.
+              "This month's re-read stopped before its last page, so this list may be incomplete.",
+            ]
+          : []),
+        // Partner sync looks up one ID per request; IDs joined with | fail.
+        one
+          ? 'Check the order on Involve. To import it, open Conversions, enter its Involve conversion ID under Partner sync, and press Sync now.'
+          : 'Check each order on Involve. To import one, open Conversions, enter one Involve conversion ID at a time under Partner sync, and press Sync now.',
+        'Rows counts the run that sent this email. A later run on the same Bangkok day sends no second email.',
+      ];
+    },
     cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
   },
   /**
@@ -842,6 +1422,34 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     ],
   },
   /**
+   * #3097 (D7 follow-up) — with the Bank of Thailand switch on, BOT has given
+   * no rate for 24 hours in a row, so every currency is priced by the free
+   * backup site. Raised by `BotFxOutageService` at most once per Bangkok day.
+   * Times and a closed cause code only: no order, no member, no key.
+   */
+  'ops.fx.bot_rate_unavailable': {
+    key: 'ops.fx.bot_rate_unavailable',
+    label: 'Bank of Thailand rate unavailable (ops)',
+    tag: 'Exchange rate',
+    subject: () =>
+      'The Bank of Thailand exchange rate has not worked for a day',
+    lines: () => [
+      'For at least 24 hours in a row we could not get an exchange rate from the Bank of Thailand, our main rate source.',
+      'No order is lost. While the free backup website answers, orders are priced from it.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Failing since', bangkokDateTime(vars.occurredAt)),
+      ...optionalRow('Last failure', bangkokDateTime(vars.occurredAtFailure)),
+      ...optionalRow(
+        'Cause',
+        BOT_FX_OUTAGE_CAUSES.get(vars.reason?.trim() ?? ''),
+      ),
+    ],
+    closingLines: () => [
+      'Send this email to a developer: the key and the server log show why. While the outage lasts, this email comes once a day.',
+    ],
+  },
+  /**
    * #3133 C1. Raised by `InvolveNoticeSilenceService` when no Involve order
    * notice has been logged for 24 hours. Gaps of up to ~17 hours are normal;
    * a silent stop would otherwise go unseen. OPT-IN via
@@ -873,14 +1481,16 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     ],
   },
   /**
-   * #3133 F3. Raised when a partner order notice could not be saved. One email
-   * per conversion, reason and Bangkok day, so a partner retry does not page
-   * again and a new day of the same loss does. OPT-IN via
-   * `CONVERSION_SAVE_FAILURE_ALERT_ENABLED=1`.
+   * #3133 F3. Raised when an Involve, Optimise or AccessTrade order notice
+   * could not be saved. One email per partner, conversion, reason and Bangkok
+   * day, so a partner retry does not page again and a new day of the same loss
+   * does. OPT-IN via `CONVERSION_SAVE_FAILURE_ALERT_ENABLED=1`.
    *
-   * `ingest_exception`: saving threw and the postback answered with an error,
-   * so the partner sends the notice again. Any other reason was answered
-   * 200 OK, so the partner will not send it again by itself.
+   * `ingest_exception` and `lookup_exception`: saving, or a lookup before the
+   * save, threw and the postback answered with an error. Involve sends the
+   * notice again; Optimise and AccessTrade are not known to. Any other reason
+   * was answered 200 OK, so the partner will not send it again by itself.
+   * Only Involve orders can be re-read by hand (`saveFailedNextStep`).
    */
   'ops.conversion.save_failed': {
     key: 'ops.conversion.save_failed',
@@ -892,11 +1502,7 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
         ? `An order notice from ${partner} could not be saved`
         : 'An order notice could not be saved';
     },
-    lines: (vars) => [
-      vars.reason?.trim() === 'ingest_exception'
-        ? 'A partner sent an order notice and GoGoCash could not save it. The partner got an error back, so it will send that notice again.'
-        : 'A partner sent an order notice and GoGoCash could not save it. The partner was told the notice arrived, so it will not send it again by itself.',
-    ],
+    lines: (vars) => [saveFailedLine(vars)],
     rows: (vars) => [
       ...optionalRow('Why', saveFailedReasonWords(vars.reason), 1),
       ...optionalRow('Partner', vars.machine, 1),
@@ -904,9 +1510,7 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       ...optionalRow('Conversion ID', vars.reference, 2),
       ...optionalRow('When', bangkokDateTime(vars.occurredAt), 2),
     ],
-    closingLines: () => [
-      'Open Conversion Management and re-read this order from the partner. If it still does not save, send this email to a developer.',
-    ],
+    closingLines: (vars) => [saveFailedNextStep(vars)],
     cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
   },
   /**
@@ -946,11 +1550,45 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
   },
   /**
+   * #3107: a daily list of approved Involve orders that Involve has not marked
+   * paid more than `days` days after their stamped approval (Involve TH pays
+   * about 45 days after approval). Sent with the overdue-confirmation list,
+   * OPT-IN via `OVERDUE_CONFIRMATION_ALERT_ENABLED=1`. Shop, conversion id and
+   * dates only, never a member.
+   */
+  'ops.conversion.payment_overdue': {
+    key: 'ops.conversion.payment_overdue',
+    label: 'Approved orders Involve has not paid (ops)',
+    tag: 'Conversions',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      return count
+        ? `${count} approved Involve order(s) are still waiting for Involve's payment`
+        : "Approved Involve orders are still waiting for Involve's payment";
+    },
+    lines: (vars) => {
+      const days = vars.days?.trim();
+      return [
+        `Involve approved these orders${days ? ` more than ${days} days ago` : ''} and has not marked them paid yet. Involve usually pays about 45 days after it approves an order. Once paid-only withdrawals are on, the member cannot withdraw this cashback until Involve pays.`,
+        ...(vars.overflowCount?.trim()
+          ? [
+              `Showing the oldest 50. ${vars.overflowCount.trim()} more are not listed.`,
+            ]
+          : []),
+      ];
+    },
+    tableHeader: ['Shop', 'Conversion ID', 'Approved day', 'Waiting'],
+    closingLines: () => [
+      'Check each order on the Involve dashboard. If Involve shows it paid, the nightly re-read records that by the next morning. If it is still unpaid, ask Involve when it will pay. Do not change the order by hand.',
+    ],
+    cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
+  },
+  /**
    * #3110: the regular read of a partner's orders (the trusted way statuses
    * settle and lost notices are found) failed twice in a row, or answered
    * with no orders at all for 24 hours. A failed read writes nothing, so the
    * reader learns which partner and since when, that nothing changed, and
-   * when to get a developer. Partner name, counts and months only.
+   * when to get a developer. Partner name, counts, months and, for Impact, the closed error in words only.
    */
   'ops.conversion.partner_reread_unhealthy': {
     key: 'ops.conversion.partner_reread_unhealthy',
@@ -978,6 +1616,7 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       ...optionalRow('Partner', vars.partner),
       ...optionalRow('Failed runs in a row', vars.count),
       ...optionalRow('Months that failed', vars.failedMonths),
+      ...optionalRow('Last error', partnerReadReasonWords(vars.reason)),
       ...optionalRow(
         'No orders for',
         vars.quietHours?.trim() ? `${vars.quietHours.trim()} hours` : undefined,
@@ -1031,6 +1670,112 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     cta: () => ({
       label: 'Open untagged orders',
       href: adminUrl('/conversion/untagged'),
+    }),
+  },
+  /**
+   * #3096. The Monday report of the last completed Bangkok ISO week: the Shop
+   * Now taps we recorded next to the conversions we received, per partner
+   * programme, until Involve offers a click report. Raised by
+   * `TapsVsConversionsWeeklyService`, one email per week (occurrence
+   * `taps-vs-conversions:<week>`). OPT-IN via
+   * `TAPS_VS_CONVERSIONS_WEEKLY_ENABLED=1`. Counts and shop names only: no
+   * member, link or order number.
+   */
+  'ops.tracking.taps_vs_conversions': {
+    key: 'ops.tracking.taps_vs_conversions',
+    label: 'Recorded taps vs tracked conversions (weekly, ops)',
+    tag: 'Tracking',
+    subject: (vars) => {
+      const taps = vars.recordedTaps?.trim();
+      const conversions = vars.trackedConversions?.trim();
+      if (conversions && taps && taps !== DAILY_REPORT_NOT_AVAILABLE) {
+        return `Last week: ${taps} recorded tap(s), ${conversions} tracked conversion(s)`;
+      }
+      if (conversions) {
+        return `Last week: ${conversions} tracked conversion(s), recorded taps not available yet`;
+      }
+      return 'Last week: recorded taps vs tracked conversions';
+    },
+    lines: () => [
+      'These are GoGoCash numbers only: the Shop Now taps we recorded, next to the conversions we received for the same partner programmes.',
+      'Involve click counts are not included until Involve offers a click report. A shop with conversions and few or no recorded taps usually means taps we never recorded.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Week (Bangkok)', vars.week),
+      ...optionalRow('Recorded taps', vars.recordedTaps),
+      ...optionalRow('Tracked conversions', vars.trackedConversions),
+      ...optionalRow('Shops listed', vars.count),
+    ],
+    tableHeader: [
+      'Partner',
+      'Shop',
+      'Recorded taps',
+      'Tracked conversions',
+      'Conversions per tap',
+    ],
+    closingLines: (vars) => [
+      ...(vars.overflowCount?.trim()
+        ? [
+            `Showing the 60 busiest shops. ${vars.overflowCount.trim()} more are not listed.`,
+          ]
+        : []),
+      ...(vars.recordedTaps?.trim() === DAILY_REPORT_NOT_AVAILABLE
+        ? [
+            'Recorded taps are left out this week because tap recording did not cover the whole week.',
+          ]
+        : []),
+      "Conversions per tap is the shop's tracked conversions divided by its recorded taps. It is not Involve's click-to-order rate. If it stays low on a large shop for two weeks, run a real Shop Now test order on Android and iOS.",
+    ],
+    cta: () => ({
+      label: 'Open conversion management',
+      href: adminUrl('/conversion'),
+    }),
+  },
+  /**
+   * #3133 F2: shops whose orders per recorded Shop Now tap fell sharply in
+   * the last 7 days against their own 14 days before. Raised by
+   * `ShopOrdersWatchService`, at most one email per Bangkok day (occurrence
+   * `shop-orders-drop:<day>`). OPT-IN via `SHOP_ORDERS_WATCH_ENABLED=1`.
+   * Counts and shop names only: no member, link or order number.
+   */
+  'ops.tracking.shop_orders_drop': {
+    key: 'ops.tracking.shop_orders_drop',
+    label: 'Shops with far fewer orders per tap (daily, ops)',
+    tag: 'Tracking',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      return count
+        ? `${count} shop(s) got far fewer orders per tap`
+        : 'Shops got far fewer orders per tap';
+    },
+    lines: () => [
+      'Each shop below got far fewer orders for its recorded Shop Now taps in the last 7 days than its own rate in the 14 days before would give. Tracking may have broken for the shop: a lost member tag, a broken link or landing page, or the partner not reporting orders.',
+      'The 7 days end 2 days ago, so orders that reach us late are counted. Small shops are not judged.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Last 7 days (Bangkok)', vars.week),
+      ...optionalRow('Shops flagged', vars.count),
+    ],
+    tableHeader: [
+      'Partner',
+      'Shop',
+      'Taps (7 days)',
+      'Orders (7 days)',
+      'Orders expected',
+      'Orders per tap before',
+      'Orders per tap now',
+    ],
+    closingLines: (vars) => [
+      ...(vars.overflowCount?.trim()
+        ? [
+            `Showing the 30 largest drops. ${vars.overflowCount.trim()} more are not listed.`,
+          ]
+        : []),
+      'For each shop, place a real Shop Now test order on Android and iOS and record it in Conversion Management, Test orders. If the order is not tracked, check the link and ask the partner.',
+    ],
+    cta: () => ({
+      label: 'Open conversion management',
+      href: adminUrl('/conversion'),
     }),
   },
   /**
@@ -1205,6 +1950,34 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       ...optionalRow('Night of', vars.occurredAt),
     ],
   },
+  /**
+   * #3110: the monthly archive of orders, taps and missing-order claims
+   * (member id only, private storage, kept two years) did not finish. Month,
+   * the reason in words and when; never a member, a file or a storage address.
+   */
+  'ops.archive.partner_orders_failed': {
+    key: 'ops.archive.partner_orders_failed',
+    label: 'Monthly orders archive not stored (ops)',
+    tag: 'Privacy',
+    subject: (vars) => {
+      const month = vars.cohort?.trim();
+      return month
+        ? `The orders archive for ${month} was not stored`
+        : 'The monthly orders archive was not stored';
+    },
+    lines: () => [
+      "Each month we keep a private copy of the month's orders, taps and missing-order claims, with the member id only, for two years. This month's copy did not finish.",
+      'Nothing in the database changed: the archive is a copy, and it is tried again every morning.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Month', vars.cohort),
+      ...optionalRow('What went wrong', partnerArchiveReasonWords(vars.reason)),
+      ...optionalRow('Noticed at', bangkokDateTime(vars.occurredAt)),
+    ],
+    closingLines: () => [
+      'If this email comes again tomorrow, send it to a developer.',
+    ],
+  },
   'ops.affiliate.involve_mint_quota_warn': {
     key: 'ops.affiliate.involve_mint_quota_warn',
     label: 'Tracking links running low (ops)',
@@ -1346,21 +2119,33 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     key: 'ops.affiliate.catalogue_brands_hidden',
     label: 'Brands hidden because the partner stopped listing them (ops)',
     tag: 'Catalog',
+    // #4108: the mint circuit hides a brand whose shopping links kept failing.
+    // It is still listed, so the "no longer listed" copy is wrong for it. The
+    // failures may be the partner's or our own allowlist refusing its host (N2),
+    // so the copy names the links, not the partner.
     subject: (vars) => {
       const count = vars.count?.trim();
       const partner = vars.partner?.trim() || 'the partner';
+      const why =
+        vars.reason === 'mint_failures'
+          ? `shopping links kept failing for ${partner}`
+          : `no longer listed by ${partner}`;
       return count
-        ? `${count} brand(s) hidden: no longer listed by ${partner}`
-        : `Brands hidden: no longer listed by ${partner}`;
+        ? `${count} brand(s) hidden: ${why}`
+        : `Brands hidden: ${why}`;
     },
-    lines: () => [
-      "These brands are no longer in the partner's brand list, so they are hidden from members. Nothing was switched off or deleted.",
+    lines: (vars) => [
+      vars.reason === 'mint_failures'
+        ? 'Shopping links for these brands failed 10 times in a row, so they are hidden from members. Nothing was switched off or deleted.'
+        : "These brands are no longer in the partner's brand list, so they are hidden from members. Nothing was switched off or deleted.",
     ],
     items: (vars) => bulletItems(vars.items),
     itemsLabel: 'Brands:',
     footerRows: (vars) => [...optionalRow('Batch ref', vars.reference)],
-    closingLines: () => [
-      'A brand comes back by itself when the partner lists it again and its link opens the shop.',
+    closingLines: (vars) => [
+      vars.reason === 'mint_failures'
+        ? 'A brand comes back by itself after a 6-hour wait, at the next catalogue run, once it is still listed and its link opens the shop. A brand whose rules or partner terms prohibit cashback, or with no member rate, stays hidden until an admin acts.'
+        : 'A brand comes back by itself when the partner lists it again and its link opens the shop. A brand whose rules or partner terms prohibit cashback, or with no member rate, stays hidden until an admin acts.',
     ],
     cta: () => ({
       label: 'Open tracking health',
@@ -1371,14 +2156,16 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     key: 'ops.affiliate.catalogue_brands_returned',
     label: 'Hidden brands brought back (ops)',
     tag: 'Catalog',
+    // #4108 N2: a return passes the auto-return checks whatever hid the brand, so
+    // the copy does not say why it was hidden.
     subject: (vars) => {
       const count = vars.count?.trim();
       return count
-        ? `${count} brand(s) are back: listed again and the link opens the shop`
-        : 'Brands are back: listed again and the link opens the shop';
+        ? `${count} brand(s) are back: they passed the auto-return checks again`
+        : 'Brands are back: they passed the auto-return checks again';
     },
     lines: () => [
-      'These brands were hidden because the partner dropped or paused them. The partner lists them again and their link opens the shop, so members can see them again.',
+      'These brands passed the auto-return checks again, so members can see them again.',
     ],
     items: (vars) => bulletItems(vars.items),
     itemsLabel: 'Brands:',

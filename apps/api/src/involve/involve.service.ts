@@ -18,6 +18,8 @@ import {
   CreateAffiliateDto,
   RequestGetConversion,
 } from './dto/create-involve.dto';
+import { INVOLVE_GENERAL_DESTINATION_SENTINEL } from './involve-general-destination';
+import { assertLegacyMintDestination } from './legacy-mint-destination';
 import { UpdateInvolveDto } from './dto/update-involve.dto';
 import axios from 'axios';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
@@ -37,7 +39,6 @@ import { ResponseGenerateDeeplink } from './dto/deeplink.dto';
 import {
   assertBrandMintCircuitAllowsAttempt,
   brandMintCircuitShouldHideCatalog,
-  brandMintCircuitState,
   brandMintFailureCircuitInc,
   brandMintSuccessCircuitSet,
   mintOfferLookupAvailabilityFilter,
@@ -50,6 +51,12 @@ import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.
 import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
 import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
 import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
+import { resolvePaidOnlyWithdrawFrom } from 'src/common/confirmed-conversion';
+import {
+  memberConversionStatusWord,
+  memberHoldFactsProjection,
+  memberPaidOnlyFactsProjection,
+} from 'src/withdraw/member-conversion-status';
 import {
   resolveManualActivationRetentionMs,
   resolveTrackingPeriod,
@@ -65,13 +72,22 @@ import {
   InvolveShop,
 } from 'src/involve-xtra/schemas/involve-shop.schema';
 import { STUCK_RESERVATION_GRACE_MS } from 'src/ops-alert/stuck-mint-reservation-alert.service';
-import { isTrustedInvolveTrackingLink } from 'src/affiliate/tracking-link-authority';
+import {
+  isAccesstradeTrackingLink,
+  isTrustedInvolveTrackingLink,
+} from 'src/affiliate/tracking-link-authority';
+import { memberTagUnavailable } from 'src/affiliate/member-tag';
 import type {
   CatalogueSyncOptions,
   OfferLookupOptions,
 } from 'src/affiliate/affiliate-provider.interface';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
-import { CASHBACK_ALLOWED_CLAUSE } from 'src/offer/cashback-allowed';
+import {
+  assertInvolveCardAllowsCashback,
+  assertInvolveWrappedProgrammeAllowsCashback,
+  CASHBACK_ALLOWED_CLAUSE,
+  involveProgrammeForbidsCashback,
+} from 'src/offer/cashback-allowed';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 import {
   AFFILIATE_MINT_RESERVATION_COLLECTION,
@@ -90,11 +106,16 @@ import {
   keepStoredPayoutCap,
   missingFromFeedUnavailableFilter,
   resolveConfiguredSyncMarket,
-  availableAffiliateSyncPatch,
   unavailableAffiliateSyncPatch,
 } from 'src/affiliate/affiliate-commercial-sync';
 import {
+  involveProgrammeIntake,
+  withIntakeAnswer,
+} from 'src/affiliate/programme-intake-rules';
+import {
   auditCatalogueVisibility,
+  auditPartnerSyncCommercialChange,
+  catalogueRowName,
   catalogueSyncActor,
   hideProgrammesMissingFromFeed,
   isFeedRefused,
@@ -105,6 +126,7 @@ import {
   type CatalogueVisibilityRow,
   type FeedVerdict,
 } from 'src/affiliate/catalogue-visibility';
+import { PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS } from 'src/admin/activity/offer-programme-activity';
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
 import {
   dispatchCatalogueShortListAlert,
@@ -164,13 +186,6 @@ const MINT_CIRCUIT_ACTOR = {
   label: 'Involve mint circuit',
 };
 
-function omitAvailabilityRevive(
-  update: NonNullable<ReturnType<typeof buildManagedAffiliateSyncUpdate>>,
-) {
-  const { partner_availability: _availability, ...restSet } = update.$set;
-  return { $set: restSet, $setOnInsert: update.$setOnInsert };
-}
-
 export class InvolveConversionSyncError extends Error {
   readonly code: string;
   readonly statusCode?: number;
@@ -194,8 +209,6 @@ const GOGOSENSE_UPSTREAM_AUTH_FAILED = 'GOGOSENSE_UPSTREAM_AUTH_FAILED';
 const GOGOSENSE_DEEPLINK_UNAVAILABLE = 'GOGOSENSE_DEEPLINK_UNAVAILABLE';
 const AFFILIATE_SOURCE = 'involve';
 const DESTINATION_IDENTITY_INDEX = 'affiliate_destination_identity_unique_v1';
-const GENERAL_DESTINATION_SENTINEL =
-  'gogocash:affiliate:general-destination:v1';
 // One mint can include authentication, a 401 refresh, and one retried provider
 // request. Keep the lease longer than that bounded sequence so a successful
 // owner still has time to durably fence the provider result.
@@ -384,7 +397,7 @@ function destinationHash(destination: string): string {
 
 function destinationIdentityHash(destination: string): string {
   return destinationHash(
-    destination ? destination : GENERAL_DESTINATION_SENTINEL,
+    destination ? destination : INVOLVE_GENERAL_DESTINATION_SENTINEL,
   );
 }
 
@@ -546,6 +559,13 @@ function providerRejectionException(
     upstreamStatusCode: status,
   });
 }
+
+/**
+ * #3054: how a mint was asked for. `shopNowPage` marks a mint whose destination is
+ * the offer's Shop now page, which stays out of the brand mint circuit and the
+ * tracking relink.
+ */
+export type InvolveMintOptions = { shopNowPage?: boolean };
 
 @Injectable()
 export class InvolveService implements OnModuleInit {
@@ -1051,7 +1071,11 @@ export class InvolveService implements OnModuleInit {
     return createLink;
   }
 
-  async createAffiliate(createInvolveDto: CreateAffiliateDto, id: string) {
+  async createAffiliate(
+    createInvolveDto: CreateAffiliateDto,
+    id: string,
+    options?: InvolveMintOptions,
+  ) {
     if (!isValidObjectId(id)) {
       throw new BadRequestException(
         'Invalid user_id: expected a 24-character hexadecimal ObjectId',
@@ -1061,7 +1085,20 @@ export class InvolveService implements OnModuleInit {
     if (!user) {
       throw new NotFoundException('User not found');
     }
-    return this.createAffiliateForUser(createInvolveDto, user._id.toString());
+    return this.createAffiliateForUser(
+      createInvolveDto,
+      user._id.toString(),
+      options,
+    );
+  }
+
+  /**
+   * #2835: POST /involve/create-affiliate only. The checks the member mint
+   * makes before this route mints (see assertLegacyMintDestination). Not used
+   * by the member mint, which checks in resolveMintTarget, or by GoGoTrack.
+   */
+  checkLegacyMintDestination(dto: CreateAffiliateDto): Promise<void> {
+    return assertLegacyMintDestination(this.offerModel, dto);
   }
 
   /**
@@ -1091,9 +1128,57 @@ export class InvolveService implements OnModuleInit {
         'Invalid user_id: expected a 24-character hexadecimal ObjectId',
       );
     }
+    // #3118: the poll hands back a cached link, so it refuses a programme the
+    // partner forbids cashback on, as a new mint does, including the programme
+    // a relinked card wraps. It only reads.
+    await assertInvolveCardAllowsCashback(
+      this.offerModel,
+      Number(createInvolveDto.offer_id),
+    );
     return this.findExactDestination(
       this.destinationIdentity(createInvolveDto, userId),
     );
+  }
+
+  /**
+   * #3054 (R2-M1): the observe-only read the Shop now page fallback uses. It mirrors
+   * createAffiliateForUser's cache branch and writes nothing: the #3118 check, the
+   * exact row, then (general identity only) the legacy general row, which the mint
+   * reuses too. No reservation, quota check or partner call. The tap time is recorded
+   * only by the returned recordTap, which the mint-path fallback calls (R2-L3).
+   */
+  async readCachedDestinationForUser(
+    createInvolveDto: CreateAffiliateDto,
+    userId: string,
+  ): Promise<{ deeplink: string; recordTap: () => void } | null> {
+    if (!isValidObjectId(userId)) {
+      throw new BadRequestException(
+        'Invalid user_id: expected a 24-character hexadecimal ObjectId',
+      );
+    }
+    const identity = this.destinationIdentity(createInvolveDto, userId);
+    await assertInvolveCardAllowsCashback(this.offerModel, identity.offer_id);
+    const exact = await this.findExactDestination(identity);
+    if (exact) {
+      return {
+        deeplink: exact.deeplink,
+        recordTap: () => {
+          void this.recordExactTap(identity);
+        },
+      };
+    }
+    if (!identity.destination_url) {
+      const legacy = await this.findLegacyGeneralDestination(identity);
+      if (legacy) {
+        return {
+          deeplink: legacy.deeplink,
+          recordTap: () => {
+            void this.recordLegacyTap(legacy);
+          },
+        };
+      }
+    }
+    return null;
   }
 
   /**
@@ -1336,6 +1421,20 @@ export class InvolveService implements OnModuleInit {
         'Manual offer provider attribution is not configured',
       );
     }
+    // #3808: an AccessTrade link ignores the member tag, so an order through it
+    // could never be credited. Refused before any write.
+    if (isAccesstradeTrackingLink(offer.tracking_link)) {
+      throw memberTagUnavailable();
+    }
+
+    // #3118: the manual link earns on the Involve programme it wraps, so that
+    // programme's answer applies too, whether the Involve row keeps the
+    // programme's id as offer_id or stores it in provider_offer_id after a
+    // relink.
+    await assertInvolveWrappedProgrammeAllowsCashback(
+      this.offerModel,
+      Number(offer.provider_offer_id),
+    );
 
     const activationId = new Types.ObjectId();
     const tracked = new URL(canonicalTrackedDestination(offer.tracking_link));
@@ -1542,6 +1641,24 @@ export class InvolveService implements OnModuleInit {
     } catch (error) {
       this.logger.warn(
         `Legacy tracking link ${String(legacy._id)}: tap time not recorded (${
+          error instanceof Error ? error.message : 'unknown error'
+        })`,
+      );
+    }
+  }
+
+  /**
+   * Best effort, as the reuse paths are: the tap time is appended to the served exact
+   * row. The member's tap must never fail because its time could not be saved.
+   */
+  private async recordExactTap(identity: DestinationIdentity): Promise<void> {
+    try {
+      await this.deeplinkModel.updateOne(this.destinationHashFilter(identity), {
+        $push: { click_date: new Date() },
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Tracking link tap time not recorded (${
           error instanceof Error ? error.message : 'unknown error'
         })`,
       );
@@ -2293,6 +2410,9 @@ export class InvolveService implements OnModuleInit {
     let updated: {
       consecutive_mint_failures?: number;
       tracking_liveness_skip_auto_hide?: boolean;
+      offer_id?: number;
+      offer_name?: string;
+      offer_name_display?: string;
     } | null = null;
     try {
       updated = await this.offerModel
@@ -2305,7 +2425,7 @@ export class InvolveService implements OnModuleInit {
           {
             returnDocument: 'after',
             projection:
-              'consecutive_mint_failures tracking_liveness_skip_auto_hide',
+              'consecutive_mint_failures tracking_liveness_skip_auto_hide offer_id offer_name offer_name_display',
           },
         )
         .lean();
@@ -2322,32 +2442,84 @@ export class InvolveService implements OnModuleInit {
     ) {
       return;
     }
-    // #3112 S1: the hide saves why, but only on a row not hidden already,
-    // so an older hide keeps its own reason and date. A row already hidden
-    // gets the same write as before.
-    const fresh = await this.offerModel
+    // #4108 N1: the hide decides whether the programme was serving, as the probe
+    // hide does (involve-tracking-liveness-persist.ts). The first write hides only
+    // a row that is customer-live when it lands (ACTIVE_OFFER_FILTER), and marks it
+    // live. A row still listed but not live gets the second write, marked not live.
+    // The counter write's snapshot is not used: a row switched off after it was
+    // read is not live when it is hidden. The same answer feeds the audit and the
+    // ops email below.
+    const liveHide = await this.offerModel
       .updateOne(
         {
           _id: offerObjectId,
           tracking_liveness_skip_auto_hide: { $ne: true },
-          partner_availability: { $ne: 'unavailable' },
+          ...ACTIVE_OFFER_FILTER,
         },
         {
           $set: {
             ...unavailableAffiliateSyncPatch(now),
-            ...partnerHiddenFields('mint_failures', MINT_CIRCUIT_ACTOR, now),
+            ...partnerHiddenFields(
+              'mint_failures',
+              MINT_CIRCUIT_ACTOR,
+              now,
+              true,
+            ),
           },
         },
       )
       .catch(() => undefined);
+    const live = (liveHide?.matchedCount ?? 0) > 0;
+    // #3112 S1: the hide saves why, but only on a row not hidden already,
+    // so an older hide keeps its own reason and date. A row already hidden
+    // gets the same write as before.
+    const fresh = live
+      ? liveHide
+      : await this.offerModel
+          .updateOne(
+            {
+              _id: offerObjectId,
+              tracking_liveness_skip_auto_hide: { $ne: true },
+              partner_availability: { $ne: 'unavailable' },
+            },
+            {
+              $set: {
+                ...unavailableAffiliateSyncPatch(now),
+                ...partnerHiddenFields(
+                  'mint_failures',
+                  MINT_CIRCUIT_ACTOR,
+                  now,
+                  false,
+                ),
+              },
+            },
+          )
+          .catch(() => undefined);
     if ((fresh?.matchedCount ?? 0) > 0) {
       await auditCatalogueVisibility(this.adminActivity, {
         kind: 'hidden',
         reason: 'mint_failures',
         actor: MINT_CIRCUIT_ACTOR,
-        rows: [{ _id: offerObjectId, name: String(offerObjectId) }],
+        rows: [{ _id: offerObjectId, name: catalogueRowName(updated), live }],
         now,
       });
+      // #4108 M1: ops hears of a circuit hide as it hears of a sweep hide. The
+      // write above hid a row that was not unavailable, and the live-only write
+      // says whether it was serving. The helper's own switch decides the send,
+      // and it never throws, so a failed email cannot fail this mint. Not
+      // awaited: a member's mint must not wait on an ops email. #4108 N3: the
+      // hide time is the occurrence, so each circuit hide emails once.
+      if (live) {
+        void dispatchCatalogueVisibilityAlert(this.opsAlerts, {
+          kind: 'hidden',
+          source: 'involve',
+          programmeIds: [String(offerObjectId)],
+          names: [catalogueRowName(updated)],
+          reason: 'mint_failures',
+          now,
+          occurredAt: now,
+        });
+      }
       return;
     }
     await this.offerModel
@@ -2361,6 +2533,10 @@ export class InvolveService implements OnModuleInit {
       .catch(() => undefined);
   }
 
+  /**
+   * Resets the circuit only. A mint never writes availability, so a row the
+   * circuit hid stays hidden after a success.
+   */
   private async recordBrandMintCircuitSuccess(
     offerObjectId: Types.ObjectId | undefined,
   ): Promise<void> {
@@ -2369,12 +2545,7 @@ export class InvolveService implements OnModuleInit {
     await this.offerModel
       .updateOne(
         { _id: offerObjectId },
-        {
-          $set: {
-            ...brandMintSuccessCircuitSet(now),
-            ...availableAffiliateSyncPatch(now),
-          },
-        },
+        { $set: brandMintSuccessCircuitSet(now) },
       )
       .catch(() => undefined);
   }
@@ -2385,6 +2556,7 @@ export class InvolveService implements OnModuleInit {
     identity: DestinationIdentity,
     ownerToken: string,
     attemptToken: string,
+    options?: InvolveMintOptions,
   ): Promise<DeeplinkCacheRow> {
     const storedOffer = await this.offerModel
       .findOne(
@@ -2396,11 +2568,11 @@ export class InvolveService implements OnModuleInit {
           // #2874: a programme the partner forbids cashback on falls through
           // to the "not available" refusal below, like a disabled row.
           ...CASHBACK_ALLOWED_CLAUSE,
-          // Circuit-hidden rows must still load so half-open can recover and
-          // clear partner_availability. Browse stays on ACTIVE_OFFER_FILTER.
+          // A mint_failures hide loads once the circuit has tripped, so a
+          // half-open trial can run. Any other hide stays unloadable.
           ...mintOfferLookupAvailabilityFilter(),
         },
-        'offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id consecutive_mint_failures mint_circuit_last_failure_at partner_availability',
+        'offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id consecutive_mint_failures mint_circuit_last_failure_at',
       )
       .lean<{
         _id?: Types.ObjectId;
@@ -2413,7 +2585,6 @@ export class InvolveService implements OnModuleInit {
         provider_merchant_id?: number;
         consecutive_mint_failures?: number;
         mint_circuit_last_failure_at?: Date | null;
-        partner_availability?: string;
       } | null>();
     if (!storedOffer) {
       // #2156 — a delisted/disabled row must not mint under the caller's
@@ -2437,20 +2608,8 @@ export class InvolveService implements OnModuleInit {
       }
     }
     assertBrandMintCircuitAllowsAttempt(storedOffer);
-    // Half-open: put the card back in browse before the recovery mint so a
-    // success (or a later member retry) is not stranded behind unavailable.
-    if (
-      storedOffer?._id &&
-      storedOffer.partner_availability === 'unavailable' &&
-      brandMintCircuitState(storedOffer, new Date()) === 'half_open'
-    ) {
-      await this.offerModel
-        .updateOne(
-          { _id: storedOffer._id },
-          { $set: availableAffiliateSyncPatch(new Date()) },
-        )
-        .catch(() => undefined);
-    }
+    // A half-open trial mints on the row as it stands. Nothing here changes
+    // its availability.
     const liveIds = storedOffer ? liveInvolveGenerateIds(storedOffer) : null;
     const providerInput = {
       offer_id: liveIds?.offer_id ?? identity.offer_id,
@@ -2486,6 +2645,7 @@ export class InvolveService implements OnModuleInit {
         providerInput,
         token,
         storedOffer,
+        options,
       );
     } catch (error) {
       // #2153 — the provider answered and we refused its tracking host. Not
@@ -2495,7 +2655,10 @@ export class InvolveService implements OnModuleInit {
       // instead of the permanent `provider_started` fence that left SHEIN at
       // 0/31 for 30 days (#2149). The cooldown still bounds retry spend.
       if (error instanceof ProviderTrackingUrlRejected) {
-        await this.recordBrandMintCircuitFailure(storedOffer?._id);
+        // #3054: a Shop now page refusal never counts toward the brand circuit.
+        if (!options?.shopNowPage) {
+          await this.recordBrandMintCircuitFailure(storedOffer?._id);
+        }
         await this.fenceProviderRejection(
           identity,
           ownerToken,
@@ -2507,7 +2670,9 @@ export class InvolveService implements OnModuleInit {
       }
       if (isDefinitiveProviderRejection(error)) {
         const status = providerHttpStatus(error) ?? 400;
-        await this.recordBrandMintCircuitFailure(storedOffer?._id);
+        if (!options?.shopNowPage) {
+          await this.recordBrandMintCircuitFailure(storedOffer?._id);
+        }
         await this.fenceProviderRejection(
           identity,
           ownerToken,
@@ -2516,9 +2681,11 @@ export class InvolveService implements OnModuleInit {
         );
         throw providerRejectionException(status, error);
       }
-      await this.recordBrandMintCircuitFailure(storedOffer?._id, {
-        hideCatalog: false,
-      });
+      if (!options?.shopNowPage) {
+        await this.recordBrandMintCircuitFailure(storedOffer?._id, {
+          hideCatalog: false,
+        });
+      }
       const statusCode = providerHttpStatus(error);
       this.logAffiliateMintReservationDiagnostic({
         level: 'warn',
@@ -2561,6 +2728,8 @@ export class InvolveService implements OnModuleInit {
       attemptToken,
       trackedDeeplink,
     );
+    // #3054: a Shop now page success counts toward the circuit too. It shows the
+    // programme mints, so it resets the count like any other success.
     await this.recordBrandMintCircuitSuccess(storedOffer?._id);
     return this.finalizePersistedProviderResult(
       createInvolveDto,
@@ -2575,6 +2744,7 @@ export class InvolveService implements OnModuleInit {
     createInvolveDto: CreateAffiliateDto,
     userId: string,
     identity: DestinationIdentity,
+    options?: InvolveMintOptions,
   ): Promise<DeeplinkCacheRow> {
     const ownerToken = randomUUID();
     const attemptToken = randomUUID();
@@ -2609,6 +2779,7 @@ export class InvolveService implements OnModuleInit {
           identity,
           ownerToken,
           attemptToken,
+          options,
         );
       }
 
@@ -2699,8 +2870,18 @@ export class InvolveService implements OnModuleInit {
   private async createAffiliateForUser(
     createInvolveDto: CreateAffiliateDto,
     userId: string,
+    options?: InvolveMintOptions,
   ): Promise<DeeplinkCacheRow> {
     const identity = this.destinationIdentity(createInvolveDto, userId);
+    // #3118: before the cache read. A cached or legacy link was made before the
+    // partner's "No" and would otherwise be handed back unchecked. A new mint is
+    // refused here too, before any quota or reservation is spent. The check is
+    // not inside findExactDestination: the mint ledger calls that as well.
+    // #3118 follow-up: an in-place relinked card mints the programme in its
+    // provider_offer_id (runOwnedMintAttempt, liveInvolveGenerateIds), so that
+    // programme's own "No" refuses the card too, even when the card's row is
+    // unflagged.
+    await assertInvolveCardAllowsCashback(this.offerModel, identity.offer_id);
     const cached = await this.findExactDestination(identity);
     if (cached) {
       // A matching row is only a unique durable authority while the exact
@@ -2761,6 +2942,7 @@ export class InvolveService implements OnModuleInit {
       createInvolveDto,
       userId,
       identity,
+      options,
     );
     this.inFlightAffiliateMints.set(inFlightKey, mint);
     try {
@@ -3186,10 +3368,14 @@ export class InvolveService implements OnModuleInit {
       provider_offer_id?: number;
       provider_merchant_id?: number;
     } | null,
+    options?: InvolveMintOptions,
   ): Promise<ResponseGenerateDeeplink> {
     try {
       return await this.createDeeplinkInvolveWithToken(providerInput, token);
     } catch (error) {
+      // #3054: a Shop now page refusal is never relinked. The relink rewrites the
+      // offer row to another campaign, which a refused page does not justify.
+      if (options?.shopNowPage) throw error;
       const status = providerHttpStatus(error);
       if (
         !isDefinitiveProviderRejection(error) ||
@@ -3242,8 +3428,34 @@ export class InvolveService implements OnModuleInit {
       ...index.values(),
     ]);
     if (!replacement) return null;
-    const patch = buildInPlaceInvolveTrackingRelinkPatch(replacement);
-    if (!patch) return null;
+    const built = buildInPlaceInvolveTrackingRelinkPatch(replacement);
+    if (!built) return null;
+    // #3118: never move a card onto a programme the partner forbids cashback
+    // on. Returning null makes the caller answer with the partner's own
+    // refusal, exactly as when no replacement is found.
+    // #4414: a failed read of that flag returns null too. The partner has
+    // already refused this mint for certain, so null keeps that refusal
+    // definite: the caller fences it and the member gets the partner's own
+    // answer. A read error that escaped would look like an uncertain partner
+    // failure instead, leaving the reservation provider_started and the
+    // member a 502. A flag that was not read never relinks or mints.
+    let replacementForbidsCashback: boolean;
+    try {
+      replacementForbidsCashback = await involveProgrammeForbidsCashback(
+        this.offerModel,
+        built.provider_offer_id,
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Involve relink skipped for offer ${storedOffer.offer_id}: the cashback flag of replacement programme ${built.provider_offer_id} could not be read (${sanitizedIndexErrorContext(error)}), so the partner refusal stands.`,
+      );
+      replacementForbidsCashback = true;
+    }
+    if (replacementForbidsCashback) return null;
+    // The link is repaired and the id claimed, but a mint never revives the
+    // row. The shared builder also sets availability for the gated admin
+    // relink, so it is dropped at this call site only.
+    const { partner_availability: _availability, ...patch } = built;
     await this.offerModel.updateOne({ _id: storedOffer._id }, { $set: patch });
     return {
       provider_offer_id: patch.provider_offer_id,
@@ -3656,29 +3868,30 @@ export class InvolveService implements OnModuleInit {
         }>
       >();
 
-    const catalogUnavailableIds = new Set<number>();
-    for (const row of catalog) {
-      if (row.partner_availability !== 'unavailable') continue;
-      const catalogId = Number(row.offer_id);
-      if (Number.isFinite(catalogId) && catalogId > 0) {
-        catalogUnavailableIds.add(catalogId);
-      }
-      const bound = Number(row.provider_offer_id);
-      if (Number.isFinite(bound) && bound > 0) {
-        catalogUnavailableIds.add(bound);
-      }
-    }
-
     const claimedFeedOfferIds = await relinkMissingInvolveTrackingIdentities(
       this.offerModel,
       catalog,
       feedRows,
       now,
       session,
+      // A sync never revives a hidden row. The relink still repairs the link and
+      // claims the id, but leaves availability alone.
+      async () => false,
     );
 
     const ids: number[] = [];
     const writeOptions = session ? { session } : {};
+    const syncActor = catalogueSyncActor('involve');
+    const commercialSelect = [
+      '_id',
+      'brand_id',
+      'offer_name',
+      'offer_name_display',
+      'currency',
+      'source',
+      'offer_id',
+      ...PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS,
+    ].join(' ');
     for (const mapped of feedRows) {
       const offerId = Number(mapped.offer_id);
       const built = buildManagedAffiliateSyncUpdate(
@@ -3692,28 +3905,94 @@ export class InvolveService implements OnModuleInit {
         ? keepStoredPayoutCap(built)
         : built;
       ids.push(offerId);
-      const keepUnavailable =
-        !claimedFeedOfferIds.has(offerId) && catalogUnavailableIds.has(offerId);
-      const nextUpdate = keepUnavailable
-        ? omitAvailabilityRevive(update)
-        : update;
       if (claimedFeedOfferIds.has(offerId)) {
         // Brand already exists; refresh commercial fields on that card only.
+        const claimedFilter: Record<string, unknown> = {
+          source: { $in: ['involve', null] },
+          $or: [{ offer_id: offerId }, { provider_offer_id: offerId }],
+        };
+        const claimedQuery = this.offerModel
+          .findOne(claimedFilter)
+          .select(commercialSelect);
+        if (session) claimedQuery.session(session);
+        const beforeClaimed = await claimedQuery.lean().exec();
         await this.offerModel.updateOne(
-          {
-            source: { $in: ['involve', null] },
-            $or: [{ offer_id: offerId }, { provider_offer_id: offerId }],
-          },
-          { $set: nextUpdate.$set },
+          claimedFilter,
+          { $set: update.$set },
           writeOptions,
         );
+        // #3982: best-effort partner sync rate/cap history; never fails the sync.
+        await auditPartnerSyncCommercialChange(this.adminActivity, {
+          actor: syncActor,
+          before: beforeClaimed as unknown as Record<string, unknown> | null,
+          afterPatch: update.$set,
+          now,
+        });
         continue;
       }
-      await this.offerModel.updateOne(
-        { source: { $in: ['involve', null] }, offer_id: offerId },
-        nextUpdate,
-        { upsert: true, ...writeOptions },
+      // #3884: a NEW programme enters by the partner's own terms
+      // (programme-intake-rules.ts). Off, or a programme already stored:
+      // exactly as before. A skipped insert still refreshes a stored row.
+      const intake = involveProgrammeIntake(mapped);
+      const intakeUpdate = withIntakeAnswer(update, intake);
+      const refreshFilter: Record<string, unknown> = {
+        source: { $in: ['involve', null] },
+        offer_id: offerId,
+      };
+      const refreshQuery = this.offerModel
+        .findOne(refreshFilter)
+        .select(commercialSelect);
+      if (session) refreshQuery.session(session);
+      const beforeRefresh = await refreshQuery.lean().exec();
+      const written = await this.offerModel.updateOne(
+        refreshFilter,
+        intakeUpdate,
+        { upsert: intake.insert, ...writeOptions },
       );
+      // #3982: refresh of a stored programme — record commercial before/after.
+      if (beforeRefresh && written.upsertedId == null) {
+        await auditPartnerSyncCommercialChange(this.adminActivity, {
+          actor: syncActor,
+          before: beforeRefresh as unknown as Record<string, unknown>,
+          afterPatch: intakeUpdate.$set ?? {},
+          now,
+        });
+      }
+      // #3884: an answer the sync seeded on a NEW programme gets a system row,
+      // so admin can tell it from a person's answer. On the transactional path
+      // the row takes the insert's session; the legacy path has none, so there
+      // the row is not atomic with the insert. A refresh matches a stored row
+      // (no upsertedId).
+      if (
+        intake.insert &&
+        intake.cashbackAllowed !== null &&
+        written.upsertedId != null
+      ) {
+        const actor = catalogueSyncActor('involve');
+        // #4419: the market this insert seeded (seedInsertCountries), so an admin
+        // scoped to a country sees the row. A global row has no market key.
+        const seededMarket = intakeUpdate.$setOnInsert.countries_iso;
+        await this.adminActivity?.appendRequired(
+          {
+            occurred_at: now,
+            actor_type: 'system',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: 'offer.cashback_allowed.updated',
+            entity_type: 'offer',
+            entity_id: String(written.upsertedId),
+            summary: `Set "Partner allows cashback" to ${intake.cashbackAllowed ? 'Yes' : 'No'} from the partner terms`,
+            metadata: {
+              cashback_allowed_before: null,
+              cashback_allowed: intake.cashbackAllowed,
+              ...(Array.isArray(seededMarket) && seededMarket.length > 0
+                ? { market: seededMarket }
+                : {}),
+            },
+          },
+          session,
+        );
+      }
     }
     if (options?.markMissingUnavailable !== false) {
       // #3112 S1: "refuse to hide anything when the list is under ~80% of the
@@ -3748,8 +4027,8 @@ export class InvolveService implements OnModuleInit {
   /**
    * Involve can still list a campaign while the tracking hop is a pause
    * interstitial. Mark those catalog cards unavailable so Shop Now cannot
-   * send a member there. Never unhides — feed presence already revived
-   * live campaigns, and unavailable rows stay down unless this run relinked.
+   * send a member there. Never unhides: a sync no longer revives a hidden row,
+   * and `CatalogueAutoReturnService` is the automatic way back.
    */
   private async hidePausedInvolveTrackingHops() {
     if (!isTrackingLivenessProbesEnabled()) return;
@@ -3791,7 +4070,6 @@ export class InvolveService implements OnModuleInit {
         actor,
         activity: this.adminActivity,
         label: name,
-        wasLive: true,
       });
       if (persist.hidden) {
         hidden += 1;
@@ -3851,11 +4129,11 @@ export class InvolveService implements OnModuleInit {
     allowAuthRetry = true,
   ) {
     if (!isValidObjectId(id)) {
-      throw new Error('User not found');
+      throw new NotFoundException('User not found');
     }
     const user = await this.userModel.findOne({ _id: new Types.ObjectId(id) });
     if (!user) {
-      throw new Error('User not found');
+      throw new NotFoundException('User not found');
     }
     const id_user = user._id.toString();
     let token = await this.cacheManager.get('access_token_involve');
@@ -4091,11 +4369,11 @@ export class InvolveService implements OnModuleInit {
       payload = payload.data as RequestGetConversion;
     }
     if (!isValidObjectId(id)) {
-      throw new Error('User not found');
+      throw new NotFoundException('User not found');
     }
     const user = await this.userModel.findOne({ _id: new Types.ObjectId(id) });
     if (!user) {
-      throw new Error('User not found');
+      throw new NotFoundException('User not found');
     }
     const fee = await this.feeRateModel.findOne().exec();
     if (!fee) {
@@ -4106,6 +4384,9 @@ export class InvolveService implements OnModuleInit {
     const maxCapEnforceFrom = resolveMaxCapEnforceFrom(
       process.env.MAX_CAP_ENFORCE_FROM,
     );
+    // #3107 D3: the cut-over the member's words read. Unset, blank or
+    // invalid is off: no order waits for the partner's payment.
+    const paidOnlyFrom = resolvePaidOnlyWithdrawFrom();
     // const allConversions = await this.conversionModel
     //   .find({
     //     aff_sub1: { $regex: `user_id:${id}` },
@@ -4116,6 +4397,22 @@ export class InvolveService implements OnModuleInit {
       .aggregate([
         {
           $match: buildUserConversionScopeFilter(user._id),
+        },
+        {
+          // #3095, #3107: the stored facts the member's word reads, taken
+          // before the next stage rewrites conversion_status (a legacy
+          // `paid` row counts as partner-paid only while it still reads
+          // `paid`). Removed from every row below, so no fact reaches a
+          // response.
+          $addFields: {
+            member_hold: {
+              ...memberHoldFactsProjection(),
+              original_conversion_status: '$raw.original_conversion_status',
+            },
+            ...(paidOnlyFrom
+              ? { member_paid_only: memberPaidOnlyFactsProjection() }
+              : {}),
+          },
         },
         {
           // Canonicalise conversion_status ONCE, up front: lowercased, and
@@ -4231,6 +4528,9 @@ export class InvolveService implements OnModuleInit {
             payoutNew: 1,
             catalog_policy_resolved: 1,
             _id: 1,
+            // #3095, #3107: the facts added above, removed in the loop below.
+            member_hold: 1,
+            ...(paidOnlyFrom ? { member_paid_only: 1 } : {}),
           },
         },
         // {
@@ -4248,11 +4548,29 @@ export class InvolveService implements OnModuleInit {
         },
       ])
       .exec();
-    // #3131 — the same server-decided rejection fields as list-check. This
-    // route is member-only, so a typed rejected order also loses the
-    // partner's own note in the rows it returns.
+    // #3131 — the same server-decided rejection fields as list-check, from
+    // the stored status. This route is member-only, so a typed rejected
+    // order also loses the partner's own note in the rows it returns.
+    // #3095, #3107: then each row is sent as pending, approved or rejected
+    // (`memberConversionStatusWord`), so the totals below follow the
+    // member's words. Amounts are not read or changed here.
     for (const item of allConversions) {
+      // The facts never leave this loop.
+      const holdFacts = item.member_hold;
+      const paidOnlyFacts = item.member_paid_only;
+      delete item.member_hold;
+      delete item.member_paid_only;
       Object.assign(item, resolveMemberRejectionFields(item));
+      const word = memberConversionStatusWord(
+        {
+          conversion_status: item.conversion_status,
+          original_conversion_status: holdFacts?.original_conversion_status,
+        },
+        holdFacts,
+        paidOnlyFacts,
+        paidOnlyFrom,
+      );
+      if (word !== item.conversion_status) item.conversion_status = word;
     }
     const memberConversions = withoutPartnerRejectionNotes(allConversions);
     // const fee = await this.feeRateModel.findOne().exec();

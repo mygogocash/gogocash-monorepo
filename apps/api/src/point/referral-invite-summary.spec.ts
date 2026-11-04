@@ -42,6 +42,9 @@ const get = (
     hasShopped: false,
     bonusConversionCount: 0,
     bonusEarned: 0,
+    bonusPending: 0,
+    bonusPendingCount: 0,
+    bonusTakenBackCount: 0,
   };
 
 describe('summariseReferralFriends > given an approved purchase > then the friend has shopped', () => {
@@ -60,7 +63,7 @@ describe('summariseReferralFriends > given an approved purchase > then the frien
     // released after approval. If the conversion query missed it (a legacy row
     // whose user_id was never backfilled, say), the payout is still proof.
     const result = summary({
-      payouts: [{ refereeId: 'friend-c', bonusAmount: 12 }],
+      payouts: [{ refereeId: 'friend-c', state: 'paid', bonusAmount: 12 }],
     });
     expect(get(result, 'friend-c').hasShopped).toBe(true);
   });
@@ -71,9 +74,9 @@ describe('summariseReferralFriends > given referral payouts > then it counts and
     const result = summary({
       approvedPurchaserIds: ['friend-a'],
       payouts: [
-        { refereeId: 'friend-a', bonusAmount: 10 },
-        { refereeId: 'friend-a', bonusAmount: 25.5 },
-        { refereeId: 'friend-a', bonusAmount: 4.5 },
+        { refereeId: 'friend-a', state: 'paid', bonusAmount: 10 },
+        { refereeId: 'friend-a', state: 'paid', bonusAmount: 25.5 },
+        { refereeId: 'friend-a', state: 'paid', bonusAmount: 4.5 },
       ],
     });
     expect(get(result, 'friend-a').bonusConversionCount).toBe(3);
@@ -83,8 +86,8 @@ describe('summariseReferralFriends > given referral payouts > then it counts and
   it('keeps each friend’s money separate', () => {
     const result = summary({
       payouts: [
-        { refereeId: 'friend-a', bonusAmount: 10 },
-        { refereeId: 'friend-b', bonusAmount: 70 },
+        { refereeId: 'friend-a', state: 'paid', bonusAmount: 10 },
+        { refereeId: 'friend-b', state: 'paid', bonusAmount: 70 },
       ],
     });
     expect(get(result, 'friend-a').bonusEarned).toBe(10);
@@ -99,6 +102,9 @@ describe('summariseReferralFriends > given referral payouts > then it counts and
       hasShopped: true,
       bonusConversionCount: 0,
       bonusEarned: 0,
+      bonusPending: 0,
+      bonusPendingCount: 0,
+      bonusTakenBackCount: 0,
     });
   });
 
@@ -107,8 +113,8 @@ describe('summariseReferralFriends > given referral payouts > then it counts and
     // number is rendered next to a member's money.
     const result = summary({
       payouts: [
-        { refereeId: 'friend-a', bonusAmount: 0.1 },
-        { refereeId: 'friend-a', bonusAmount: 0.2 },
+        { refereeId: 'friend-a', state: 'paid', bonusAmount: 0.1 },
+        { refereeId: 'friend-a', state: 'paid', bonusAmount: 0.2 },
       ],
     });
     expect(get(result, 'friend-a').bonusEarned).toBe(0.3);
@@ -119,9 +125,13 @@ describe('summariseReferralFriends > given referral payouts > then it counts and
     // 24.96 + 1.00 and invent two satang the member was never paid.
     const result = summary({
       payouts: [
-        { refereeId: 'friend-a', bonusAmount: 24.958 },
-        { refereeId: 'friend-a', bonusAmount: 0.999 },
-        { refereeId: 'friend-a', bonusAmount: 97.87000000000012 },
+        { refereeId: 'friend-a', state: 'paid', bonusAmount: 24.958 },
+        { refereeId: 'friend-a', state: 'paid', bonusAmount: 0.999 },
+        {
+          refereeId: 'friend-a',
+          state: 'paid',
+          bonusAmount: 97.87000000000012,
+        },
       ],
     });
     expect(get(result, 'friend-a').bonusEarned).toBe(123.81);
@@ -130,13 +140,99 @@ describe('summariseReferralFriends > given referral payouts > then it counts and
   it('ignores a payout with an unusable amount rather than poisoning the total', () => {
     const result = summary({
       payouts: [
-        { refereeId: 'friend-a', bonusAmount: 10 },
-        { refereeId: 'friend-a', bonusAmount: Number.NaN },
+        { refereeId: 'friend-a', state: 'paid', bonusAmount: 10 },
+        { refereeId: 'friend-a', state: 'paid', bonusAmount: Number.NaN },
       ],
     });
     expect(get(result, 'friend-a').bonusEarned).toBe(10);
     // The row still happened, so it still counts as a purchase that earned.
     expect(get(result, 'friend-a').bonusConversionCount).toBe(2);
+  });
+});
+
+/*
+ * #3484 S2b: a bonus waiting for the partner is money the inviter has not been
+ * paid, so it is not earned. It is shown beside the earned total as pending. A
+ * voided bonus is neither.
+ */
+describe('summariseReferralFriends > given bonuses waiting for the partner > then earned and pending are kept apart', () => {
+  it('counts a paid bonus as earned and a pending one as pending, and marks the friend as shopped', () => {
+    const result = summary({
+      payouts: [
+        { refereeId: 'friend-a', state: 'paid', bonusAmount: 10 },
+        { refereeId: 'friend-a', state: 'pending', bonusAmount: 25.5 },
+      ],
+    });
+    expect(get(result, 'friend-a')).toEqual({
+      hasShopped: true,
+      bonusConversionCount: 2,
+      bonusEarned: 10,
+      bonusPending: 25.5,
+      bonusPendingCount: 1,
+      bonusTakenBackCount: 0,
+    });
+  });
+
+  it('leaves a voided bonus out of both the earned and the pending totals', () => {
+    const result = summary({
+      payouts: [
+        { refereeId: 'friend-a', state: 'voided', bonusAmount: 4.5 },
+        { refereeId: 'friend-a', state: 'paid', bonusAmount: 10 },
+      ],
+    });
+    expect(get(result, 'friend-a').bonusEarned).toBe(10);
+    expect(get(result, 'friend-a').bonusPending).toBe(0);
+  });
+
+  /*
+   * #3484 S2b: a dot is one of the friend's slots. A voided bonus frees its slot,
+   * so it draws no dot.
+   */
+  it('a voided bonus draws no dot', () => {
+    const result = summary({
+      payouts: [
+        { refereeId: 'friend-a', state: 'paid', bonusAmount: 10 },
+        { refereeId: 'friend-a', state: 'voided', bonusAmount: 4.5 },
+      ],
+    });
+    expect(get(result, 'friend-a').bonusConversionCount).toBe(1);
+  });
+
+  /*
+   * #3484 S2b: a waiting bonus holds its slot and draws a dot beside a paid one.
+   * Only a voided bonus frees its slot.
+   */
+  it('a waiting bonus holds a dot beside the paid ones, and a voided one frees its own', () => {
+    const result = summary({
+      payouts: [
+        { refereeId: 'friend-a', state: 'paid', bonusAmount: 10 },
+        { refereeId: 'friend-a', state: 'pending', bonusAmount: 25.5 },
+        { refereeId: 'friend-a', state: 'voided', bonusAmount: 4.5 },
+      ],
+    });
+    expect(get(result, 'friend-a').bonusConversionCount).toBe(2);
+  });
+});
+
+/*
+ * #3484 S2b (L2): a voided bonus is proof of a rejected purchase, so it does not
+ * mark the friend as having shopped. A waiting one was minted on an approved order.
+ */
+describe('summariseReferralFriends > given only a voided bonus > then the friend has not shopped (#3484 S2b L2)', () => {
+  it('does not mark the friend as shopped when the only bonus is voided', () => {
+    const result = summary({
+      payouts: [{ refereeId: 'friend-a', state: 'voided', bonusAmount: 4.5 }],
+    });
+
+    expect(get(result, 'friend-a').hasShopped).toBe(false);
+  });
+
+  it('still marks the friend as shopped when a waiting bonus is the only one', () => {
+    const result = summary({
+      payouts: [{ refereeId: 'friend-a', state: 'pending', bonusAmount: 4.5 }],
+    });
+
+    expect(get(result, 'friend-a').hasShopped).toBe(true);
   });
 });
 
@@ -147,7 +243,7 @@ describe('summariseReferralFriends > given nothing at all > then it answers empt
 
   it('never returns a negative or fractional count', () => {
     const result = summary({
-      payouts: [{ refereeId: 'friend-a', bonusAmount: 5 }],
+      payouts: [{ refereeId: 'friend-a', state: 'paid', bonusAmount: 5 }],
     });
     const count = get(result, 'friend-a').bonusConversionCount;
     expect(Number.isInteger(count)).toBe(true);

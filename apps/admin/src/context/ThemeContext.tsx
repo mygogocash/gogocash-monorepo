@@ -51,6 +51,8 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
     hasExplicitPreference: false,
   }));
   const [isInitialized, setIsInitialized] = useState(false);
+  // The redesigned frame follows this choice as the classic one does (D2,
+  // #4348; #4358); it no longer holds the page light.
 
   // Hydrate from localStorage + system preference (matches inline script in root layout).
   useEffect(() => {

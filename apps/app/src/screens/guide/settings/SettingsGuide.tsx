@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 
+import { GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { GuideButton, GuideSection } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import type { OsGrantRowAction } from "@mobile/consent/osGrantChecklist";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import {
   Activity,
   Bell,
@@ -26,6 +28,7 @@ import {
   SquaresFour,
   Translate,
   Trash,
+  Vibrate,
   type IconComponent,
 } from "@mobile/theme/icons";
 import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
@@ -61,6 +64,8 @@ export type SettingsGuideProps = {
   country: { flag: string; locked: boolean; onPick(code: string): void; options: readonly PickOption[]; picked: string; value: string };
   deletion: { checking: boolean; onDelete(): void };
   email: { disabled: boolean; on: boolean; onToggle(next: boolean): void; sub: string | null };
+  /** The Haptics switch (on by default, this device only); null hides the row, as on the web, which has none. */
+  hapticFeedback: { on: boolean; onToggle(next: boolean): void } | null;
   language: { onPick(code: string): void; picked: string; value: string };
   /** A switch once the API reports a LINE sender; null shows "Coming soon". */
   line: (ChannelRowState & { onToggle(next: boolean): void }) | null;
@@ -123,7 +128,7 @@ function ScheduledCard({ scheduled }: { scheduled: NonNullable<SettingsGuideProp
 export function SettingsGuide(props: SettingsGuideProps) {
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
-  const { biometric, community, country, deletion, email, language, line, look, membership, navigation, onBack, onDownload, onOpenCommunity, onTerms, password, permissions, promos, push, scheduled, signOut } = props;
+  const { biometric, community, country, deletion, email, hapticFeedback, language, line, look, membership, navigation, onBack, onDownload, onOpenCommunity, onTerms, password, permissions, promos, push, scheduled, signOut } = props;
   const tc = useCopy();
   const [sheet, setSheet] = useState<OpenSheet>(null);
   const close = () => setSheet(null);
@@ -147,9 +152,27 @@ export function SettingsGuide(props: SettingsGuideProps) {
                 end={<ValueCaret value={tc(navigation.value)} />}
                 icon={SquaresFour}
                 label={tc(COPY.navigation)}
-                last
+                last={!hapticFeedback}
                 onPress={() => setSheet("navigation")}
               />
+              {hapticFeedback ? (
+                <SettingsRow
+                  accessibilityRole="switch"
+                  checked={hapticFeedback.on}
+                  end={<SettingsSwitch dim={false} on={hapticFeedback.on} />}
+                  icon={Vibrate}
+                  label={tc(COPY.haptics)}
+                  last
+                  onPress={() => {
+                    const next = !hapticFeedback.on;
+                    // Switch first, so turning it on is the first haptic it allows; turning it off is silent.
+                    hapticFeedback.onToggle(next);
+                    if (next) playHaptic("toggle");
+                  }}
+                  sub={tc(COPY.hapticsSub)}
+                  testID="settings-guide-haptics"
+                />
+              ) : null}
             </SettingsList>
             <View style={styles.look}>
               <GText color={g.ink2} size={14}>
@@ -168,7 +191,10 @@ export function SettingsGuide(props: SettingsGuideProps) {
               end={<SettingsSwitch dim={email.sub != null} on={email.on} />}
               icon={Envelope}
               label={tc(COPY.email)}
-              onPress={() => email.onToggle(!email.on)}
+              onPress={() => {
+                playHaptic("toggle");
+                email.onToggle(!email.on);
+              }}
               sub={email.sub ? tc(email.sub) : null}
             />
             <SettingsRow
@@ -178,7 +204,12 @@ export function SettingsGuide(props: SettingsGuideProps) {
               end={push.busy ? <RowSpinner /> : <SettingsSwitch dim={push.disabled} on={push.on} />}
               icon={DeviceMobile}
               label={tc(COPY.phone)}
-              onPress={push.onPress}
+              onPress={() => {
+                // Only switching it off flips the value here; switching it on
+                // opens the permission primer first, and a blocked one opens settings.
+                if (push.action === "disable") playHaptic("toggle");
+                push.onPress();
+              }}
               sub={push.sub ? tc(push.sub) : null}
             />
             {line ? (
@@ -189,7 +220,10 @@ export function SettingsGuide(props: SettingsGuideProps) {
                 end={<SettingsSwitch dim={line.sub != null} on={line.on} />}
                 icon={MessageCircle}
                 label={tc(COPY.line)}
-                onPress={() => line.onToggle(!line.on)}
+                onPress={() => {
+                  playHaptic("toggle");
+                  line.onToggle(!line.on);
+                }}
                 sub={line.sub ? tc(line.sub) : null}
               />
             ) : (
@@ -203,7 +237,10 @@ export function SettingsGuide(props: SettingsGuideProps) {
               icon={Megaphone}
               label={tc(COPY.promos)}
               last
-              onPress={() => promos.onToggle(!promos.on)}
+              onPress={() => {
+                playHaptic("toggle");
+                promos.onToggle(!promos.on);
+              }}
               sub={promos.sub ? tc(promos.sub) : null}
               testID="settings-guide-promos"
             />
@@ -296,7 +333,7 @@ export function SettingsGuide(props: SettingsGuideProps) {
           </View>
         )}
       </View>
-      {sheet === "language" ? (
+      <GuideSheetPresence>{sheet === "language" ? (
         <PickSheet
           onClose={close}
           onPick={(code) => {
@@ -308,8 +345,8 @@ export function SettingsGuide(props: SettingsGuideProps) {
           title={tc(COPY.language)}
           value={language.picked}
         />
-      ) : null}
-      {sheet === "country" ? (
+      ) : null}</GuideSheetPresence>
+      <GuideSheetPresence>{sheet === "country" ? (
         <PickSheet
           onClose={close}
           onPick={(code) => {
@@ -321,8 +358,8 @@ export function SettingsGuide(props: SettingsGuideProps) {
           title={tc(COPY.country)}
           value={country.picked}
         />
-      ) : null}
-      {sheet === "navigation" ? (
+      ) : null}</GuideSheetPresence>
+      <GuideSheetPresence>{sheet === "navigation" ? (
         <PickSheet
           note={tc(COPY.navigationHelp)}
           onClose={close}
@@ -335,11 +372,11 @@ export function SettingsGuide(props: SettingsGuideProps) {
           title={tc(COPY.navigation)}
           value={navigation.picked}
         />
-      ) : null}
-      {sheet === "password" && password?.kind === "change" ? (
+      ) : null}</GuideSheetPresence>
+      <GuideSheetPresence>{sheet === "password" && password?.kind === "change" ? (
         <ProfileInfoPasswordSheet actions={password.actions} onClose={close} />
-      ) : null}
-      {sheet === "signOut" ? (
+      ) : null}</GuideSheetPresence>
+      <GuideSheetPresence>{sheet === "signOut" ? (
         <SignOutSheet
           onCancel={close}
           onConfirm={() => {
@@ -349,7 +386,7 @@ export function SettingsGuide(props: SettingsGuideProps) {
           }}
           pending={signOut.pending}
         />
-      ) : null}
+      ) : null}</GuideSheetPresence>
     </ScrollView>
   );
 }

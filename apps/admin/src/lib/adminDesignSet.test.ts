@@ -3,6 +3,14 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  REDESIGN_DIR,
+  REDESIGN_TEXT_COLORS,
+  REDESIGN_TEXT_SIZES,
+} from "../../scripts/design-set.mjs";
+import {
+  ADMIN_REDESIGN_DIR,
+  ADMIN_REDESIGN_TEXT_COLORS,
+  ADMIN_REDESIGN_TEXT_SIZES,
   ADMIN_STATUS_TAG_COLORS,
   ADMIN_TEXT_COLORS,
   ADMIN_TEXT_ROLES,
@@ -137,5 +145,108 @@ describe("admin status tag exception", () => {
     ].sort();
 
     expect([...ADMIN_STATUS_TAG_COLORS].sort()).toEqual(used);
+  });
+});
+
+// The redesign guide's type styles, one size per name. Weights are not sizes:
+// body-strong, label and caption-strong are body and caption in a heavier
+// font-* class, so they have no entry of their own.
+// Source: docs/design/admin-redesign/canvas/project/ds/ggcadmin/tokens.json.
+const GUIDE_SIZES: Array<[className: string, px: number, lineHeight: number]> =
+  [
+    ["text-ggc-page-title", 28, 36],
+    ["text-ggc-section-title", 20, 28],
+    ["text-ggc-card-title", 16, 24],
+    ["text-ggc-body", 14, 20],
+    ["text-ggc-caption", 12, 16],
+    ["text-ggc-stat-large", 28, 36],
+    ["text-ggc-stat", 20, 28],
+    ["text-ggc-id", 12, 16],
+    ["text-ggc-id-body", 14, 20],
+    // The small control's text: 32px buttons in table rows, pagers and
+    // attention rows (our guide's Button card, owner, 24 Oct 2026).
+    ["text-ggc-control-sm", 13, 18],
+  ];
+
+describe("admin redesign exception", () => {
+  it("given the linter's copy > then it matches the file developers read", () => {
+    expect(REDESIGN_DIR).toBe(ADMIN_REDESIGN_DIR);
+    expect([...REDESIGN_TEXT_SIZES]).toEqual([...ADMIN_REDESIGN_TEXT_SIZES]);
+    expect([...REDESIGN_TEXT_COLORS]).toEqual([...ADMIN_REDESIGN_TEXT_COLORS]);
+  });
+
+  it("given the folder > then it is the one the redesign lives in", () => {
+    expect(ADMIN_REDESIGN_DIR).toBe("src/redesign/");
+  });
+
+  it("given the guide's sizes > then they are exactly its type styles, one per name", () => {
+    expect([...ADMIN_REDESIGN_TEXT_SIZES]).toEqual(
+      GUIDE_SIZES.map(([className]) => className),
+    );
+  });
+
+  it("given each guide size > then the stylesheet defines it with its line height", () => {
+    const css = globals();
+    for (const [className, px, lineHeight] of GUIDE_SIZES) {
+      const token = className.replace(/^text-/, "");
+      expect(css, `${className} size`).toContain(`--text-${token}: ${px}px;`);
+      expect(css, `${className} line height`).toContain(
+        `--text-${token}--line-height: ${lineHeight}px;`,
+      );
+    }
+  });
+
+  it("given the redesign font > then it is declared inline, so it resolves on the element where next/font sets the face", () => {
+    const css = globals();
+    const inline = /@theme inline\s*{([^}]*)}/.exec(css)?.[1] ?? "";
+    expect(inline).toMatch(/--font-ggc:\s*var\(--font-ggc-face\)/);
+    // Not in the plain @theme too: there it resolves on :root, where the
+    // face's variable does not exist, and the pages fall back to Outfit.
+    const plain = css.replace(/@theme inline\s*{[^}]*}/g, "");
+    expect(plain).not.toMatch(/--font-ggc:/);
+  });
+
+  it("given the guide's colours > then all forty-one are registered, no repeats", () => {
+    expect(ADMIN_REDESIGN_TEXT_COLORS).toHaveLength(41);
+    expect(new Set(ADMIN_REDESIGN_TEXT_COLORS).size).toBe(41);
+    for (const color of ADMIN_REDESIGN_TEXT_COLORS) {
+      expect(color, color).toMatch(/^ggc-[a-z]+(?:-[a-z]+)*$/);
+    }
+  });
+
+  it("given each guide colour > then the stylesheet defines it", () => {
+    const css = globals();
+    for (const color of ADMIN_REDESIGN_TEXT_COLORS) {
+      expect(css, color).toContain(`--color-${color}:`);
+    }
+  });
+
+  it("given the guide > then the stylesheet carries its light values", () => {
+    const css = globals();
+    expect(css).toContain("--color-ggc-page: #f4f6f5;");
+    expect(css).toContain("--color-ggc-ink: #1f2421;");
+    expect(css).toContain("--color-ggc-accent: #00805f;");
+    expect(css).toContain("--color-ggc-accent-soft: #e7f6f0;");
+  });
+
+  it("given a guide name > then it is never both a size and a colour", () => {
+    const sizes = ADMIN_REDESIGN_TEXT_SIZES.map((c) => c.replace(/^text-/, ""));
+    for (const color of ADMIN_REDESIGN_TEXT_COLORS) {
+      expect(sizes, color).not.toContain(color);
+    }
+  });
+
+  it("given the guide > then none of it overlaps the owner's set", () => {
+    const ownerClasses = Object.values(ADMIN_TEXT_ROLES).map(
+      (r) => r.className,
+    );
+    const ownerColors: readonly string[] =
+      Object.values(ADMIN_TEXT_COLORS).flat();
+    for (const size of ADMIN_REDESIGN_TEXT_SIZES) {
+      expect(ownerClasses, size).not.toContain(size);
+    }
+    for (const color of ADMIN_REDESIGN_TEXT_COLORS) {
+      expect(ownerColors, color).not.toContain(color);
+    }
   });
 });

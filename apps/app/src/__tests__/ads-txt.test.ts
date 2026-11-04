@@ -87,13 +87,14 @@ describe("ads.txt delivery (source-pinned)", () => {
     expect(block).toContain("try_files $uri =404");
   });
 
-  it("index.html carries the AdSense verification snippet for the same publisher", () => {
+  it("index.html carries the AdSense verification tag for the same publisher", () => {
     const html = readFileSync(
       join(__dirname, "..", "..", "public", "index.html"),
       "utf8",
     );
+    // The Auto ads script itself loads after launch (src/ads/adsenseLoader.ts).
     expect(html).toContain(
-      "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5764948750549562",
+      '<meta name="google-adsense-account" content="ca-pub-5764948750549562" />',
     );
   });
 

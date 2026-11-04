@@ -10,6 +10,14 @@ import { defineConfig } from "vitest/config";
 // Used only by `npm run test:coverage`. Thresholds are calibrated to the
 // measured baseline (ratchet floors) so the gate passes today and blocks
 // regressions.
+// CI runs three coverage shards side by side (see .depot/workflows/ci.yml). A shard
+// sees only a third of the suite, so it skips the thresholds, but only when BOTH
+// the env flag and a --shard argument are present. A merge run, a plain run or a
+// stray env var can never skip them.
+const coverageShard =
+  process.env.VITEST_COVERAGE_SHARD === "1" &&
+  process.argv.some((a) => a === "--shard" || a.startsWith("--shard="));
+
 export default defineConfig({
   root: __dirname,
   test: {
@@ -49,12 +57,16 @@ export default defineConfig({
       // Ratchet floors ~3 pts below the measured MERGED baseline
       // (stmts 73.8 / branch 65.8 / funcs 70.2 / lines 74.3, unit + render).
       // Raise these as coverage improves; never lower without discussion.
-      thresholds: {
-        statements: 70,
-        branches: 62,
-        functions: 66,
-        lines: 71,
-      },
+      ...(coverageShard
+        ? {}
+        : {
+            thresholds: {
+              statements: 70,
+              branches: 62,
+              functions: 66,
+              lines: 71,
+            },
+          }),
     },
   },
 });

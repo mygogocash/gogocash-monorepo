@@ -1,0 +1,1006 @@
+// @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { PageCrumbsProvider, PagePlaceProvider } from "../frame/pageCrumbs";
+
+import MemberHub from "./MemberHub";
+import MemberRoute from "./MemberRoute";
+import { memberLinks } from "./memberLinks";
+import { buildMemberHub, type MemberSource } from "./memberModel";
+
+const h = vi.hoisted(() => ({
+  search: "",
+  record: { phase: "loading" } as unknown,
+  apiRole: "admin" as string | undefined,
+  ready: true,
+  replace: vi.fn(),
+  getMemberSignIns: vi.fn(),
+  lookupMember: vi.fn(),
+}));
+
+vi.mock("next/navigation", () => ({
+  useParams: () => ({ id: "user-1" }),
+  usePathname: () => "/withdraw/user-1",
+  useSearchParams: () => new URLSearchParams(h.search),
+  useRouter: () => ({ push: vi.fn(), replace: h.replace }),
+}));
+
+vi.mock("./useMemberRecord", () => ({
+  useMemberRecord: () => h.record,
+}));
+
+vi.mock("@/lib/api/adminModulesApi", () => ({
+  getSubscriptions: async () => ({ data: [] }),
+  getMembershipUsers: async () => ({ data: [] }),
+  getMembershipTiers: async () => [],
+  getSubscriptionPlans: async () => [],
+  getCreditScoreDetail: async () => null,
+  getCreditScoreAudit: async () => [],
+  getCreditScoreConfig: async () => null,
+  putMembershipUserAction: async () => ({}),
+  putSubscriptionAction: async () => ({}),
+  putCreditScoreOverride: async () => ({}),
+  getMissingOrders: async () => ({ data: [] }),
+  putMissingOrderSubmit: async () => ({}),
+  getWalletDetail: async () => ({ wallet: { status: "active" } }),
+  getWalletFreezeLog: async () => ({ data: [] }),
+  putWalletFreeze: async () => ({}),
+  putWalletUnfreeze: async () => ({}),
+}));
+
+vi.mock("@/lib/axios/client", () => ({
+  fetcher: async () => ({}),
+  fetcherPost: async () => ({}),
+}));
+
+vi.mock("@/lib/api/adminV2MembersQuestApi", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/lib/api/adminV2MembersQuestApi")
+  >()),
+  getMemberSignIns: h.getMemberSignIns,
+}));
+
+// The merge page's Other account box (#4337) looks the account up here.
+vi.mock("@/lib/api/adminV2SharedApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/adminV2SharedApi")>()),
+  lookupMember: h.lookupMember,
+}));
+
+const quests = vi.hoisted(() => ({
+  list: [] as unknown[],
+  board: null as unknown,
+  listReads: 0,
+  boardReads: [] as [string, string][],
+}));
+
+vi.mock("@/lib/query/questQueries", () => ({
+  questListQueryKey: ["quest", "list"],
+  questMemberLeaderboardQueryKey: (questId: string, userId: string) => [
+    "quest",
+    questId,
+    "leaderboard",
+    "member",
+    userId,
+  ],
+  fetchAdminQuests: async () => {
+    quests.listReads += 1;
+    return quests.list;
+  },
+  fetchQuestMemberLeaderboard: async (questId: string, userId: string) => {
+    quests.boardReads.push([questId, userId]);
+    return quests.board;
+  },
+}));
+
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    apiRole: h.apiRole,
+    ready: h.ready,
+    can: () => true,
+    isHq: true,
+  }),
+}));
+
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({ data: null, status: "authenticated" }),
+}));
+
+beforeEach(() => {
+  h.getMemberSignIns.mockResolvedValue({
+    data: [],
+    meta: { total: 0, page: 1, limit: 7, totalPages: 0 },
+  });
+  // The lookup route's answer for no match, so a test that types into Other
+  // account gets a reply the box handles, never undefined (#3667 review L2).
+  h.lookupMember.mockResolvedValue({ member: null, ambiguous: false });
+});
+
+afterEach(() => {
+  cleanup();
+  h.search = "";
+  h.apiRole = "admin";
+  h.ready = true;
+  h.replace.mockReset();
+  h.getMemberSignIns.mockReset();
+  h.lookupMember.mockReset();
+});
+
+const ready: MemberSource = {
+  routeUserId: "user-1",
+  fromMyCashback: false,
+  creditScoreEnabled: false,
+  gogoPassEnabled: false,
+  user: {
+    username: "somchai.p",
+    fullName: "Somchai Jaidee",
+    email: "somchai@example.com",
+  },
+  myCashbackOnly: false,
+  totals: [{ status: "approved", totalTHB: 10 }],
+  withdrawals: [],
+  ggcPending: false,
+  ggcError: false,
+  ggcNet: 10,
+  mcb: { isPending: false, isError: false },
+  myCashback: null,
+  myCashbackState: "ready",
+  membership: null,
+  subscription: null,
+  wallet: { state: "active" },
+  referral: {
+    state: "ready",
+    friends: 0,
+    conversions: 0,
+    earned: 0,
+    inviteUrl: "https://app.example/?ref=K7M2QX",
+  },
+  activity: {
+    state: "ready",
+    events: [
+      {
+        id: "e1",
+        type: "cashback_approved",
+        title: "Cashback approved",
+        amount: 78.4,
+        currency: "THB",
+        status: "approved",
+        related_type: "conversion",
+        related_id: "c1",
+        detail: "Shopee",
+        occurred_at: new Date(2026, 9, 10, 14, 2).toISOString(),
+      },
+      {
+        id: "e2",
+        type: "cashback_tracked",
+        title: "Cashback tracked",
+        amount: 28.8,
+        currency: "THB",
+        status: "pending",
+        related_type: "conversion",
+        related_id: "c2",
+        detail: "Lazada",
+        occurred_at: new Date(2026, 9, 9, 19, 47).toISOString(),
+      },
+    ],
+  },
+  tracking: {
+    state: "ready",
+    links: [
+      {
+        id: "t1",
+        userId: "user-1",
+        email: "",
+        source: "involve",
+        offerId: 1,
+        offerName: "Shopee",
+        deeplink: "",
+        clicks: 1,
+        lastClickAt: new Date(2026, 9, 10, 13, 58).toISOString(),
+        createDate: "",
+        updateDate: "",
+      },
+    ],
+  },
+  claims: { state: "ready", open: 2, fresh: 1 },
+  signIns: { state: "ready", rows: [] },
+};
+
+const pending = {
+  id: "w1",
+  status: "pending",
+  createdAt: new Date(2026, 9, 14, 9, 12),
+  amountNet: 1980,
+  amountTotal: 2000,
+  wallet: "GGC" as const,
+  destination: "Kasikorn Bank",
+};
+
+function classesOf(el: Element | null | undefined): string[] {
+  return (el?.getAttribute("class") ?? "").split(/\s+/);
+}
+
+function renderHub(source: MemberSource = ready, sample = false) {
+  return render(
+    <MemberHub
+      model={buildMemberHub(source)}
+      links={memberLinks("user-1", null, false)}
+      sample={sample}
+    />,
+  );
+}
+
+function cardOf(title: string): HTMLElement {
+  const card = screen.getByRole("heading", { name: title }).closest("section");
+  if (!card) throw new Error(`no card ${title}`);
+  return card as HTMLElement;
+}
+
+describe("MemberHub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
+  it("header > the back arrow, Sample data on the mock API, Edit member and a More actions button that does nothing yet", () => {
+    renderHub(ready, true);
+    const back = screen.getByRole("link", { name: "Withdraw requests" });
+    expect(back.querySelector("path")?.getAttribute("d")).toBe(
+      "M19 12H5M11 6l-6 6 6 6",
+    );
+    const name = screen.getByRole("heading", {
+      level: 1,
+      name: "Somchai Jaidee",
+    });
+    expect(
+      within(name.parentElement as HTMLElement).getByText("Sample data"),
+    ).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Edit member" })).toBeTruthy();
+    const more = screen.getByRole("button", { name: "More actions" });
+    expect(more.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByText("Last login")).toBeTruthy();
+    expect(screen.getByText("Not recorded")).toBeTruthy();
+  });
+
+  it("cards > the board's grid of 400px columns, 18px by 20px inside, lists 340px tall", () => {
+    renderHub();
+    const profile = cardOf("Profile details");
+    expect(classesOf(profile.parentElement)).toContain(
+      "grid-cols-[repeat(auto-fit,minmax(min(400px,100%),1fr))]",
+    );
+    expect(classesOf(profile)).toEqual(
+      expect.arrayContaining(["px-5", "py-[18px]", "rounded-ggc-2xl"]),
+    );
+    for (const title of [
+      "Withdrawals",
+      "Activity",
+      "Login and tracking history",
+    ]) {
+      expect(classesOf(cardOf(title))).toContain("h-[340px]");
+    }
+  });
+
+  it("needs attention > the notice line, a tile per row and a filled Review", () => {
+    renderHub({ ...ready, withdrawals: [pending] });
+    const card = cardOf("Needs attention");
+    expect(classesOf(card)).toEqual(
+      expect.arrayContaining(["border-ggc-notice-line", "col-span-full"]),
+    );
+    const review = within(card).getByRole("link", { name: "Review" });
+    expect(classesOf(review)).toEqual(
+      expect.arrayContaining(["bg-ggc-accent", "h-8"]),
+    );
+    const row = review.closest("li") as HTMLElement;
+    expect(classesOf(row.firstElementChild)).toEqual(
+      expect.arrayContaining(["h-9", "w-9", "rounded-ggc-lg"]),
+    );
+  });
+
+  it("rows > each card's label column from the board, a copy button in its own 28px column", () => {
+    renderHub();
+    const email = within(cardOf("Profile details"))
+      .getByText("Email")
+      .closest("div") as HTMLElement;
+    expect(email.style.gridTemplateColumns).toBe("110px minmax(0, 1fr) 28px");
+    const earned = within(cardOf("Wallet and conversions"))
+      .getByText("Cashback earned")
+      .closest("div") as HTMLElement;
+    expect(earned.style.gridTemplateColumns).toBe("150px minmax(0, 1fr)");
+  });
+
+  it("activity > a dated timeline with a dot per event and the line between them", () => {
+    renderHub();
+    const card = cardOf("Activity");
+    const items = within(card).getAllByRole("listitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "10/10/2026 · 14:02Cashback approved · 78.40 THBShopee",
+      "09/10/2026 · 19:47Cashback tracked · 28.80 THBLazada",
+    ]);
+    expect(
+      within(card)
+        .getByRole("link", { name: "View all Activity" })
+        .getAttribute("href"),
+    ).toContain("section=activity");
+  });
+
+  it("login and tracking > the brands the member opened, the partner on the right", () => {
+    renderHub();
+    const card = cardOf("Login and tracking history");
+    expect(within(card).getByText("Opened Shopee")).toBeTruthy();
+    expect(within(card).getByText("Involve")).toBeTruthy();
+    expect(
+      within(card)
+        .getByRole("link", { name: "View all Login and tracking history" })
+        .getAttribute("href"),
+    ).toContain("section=login");
+  });
+
+  it("login and tracking > the brand links stay, with a line that the sign-ins could not load (#3478)", () => {
+    renderHub({ ...ready, signIns: { state: "error" } });
+    const card = cardOf("Login and tracking history");
+    expect(within(card).getByText("Opened Shopee")).toBeTruthy();
+    expect(within(card).getByText("Could not load the sign-ins.")).toBeTruthy();
+    expect(
+      within(card).queryByText("No sign-ins or brand links yet."),
+    ).toBeNull();
+  });
+
+  it("delete > the danger line round the card", () => {
+    renderHub();
+    expect(classesOf(cardOf("Delete personal data"))).toContain(
+      "border-[#F3C2AE]",
+    );
+  });
+});
+
+describe("MemberHub", () => {
+  it("renders the member and leaves a QR off the page", () => {
+    renderHub();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Somchai Jaidee" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /qr/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
+    expect(screen.queryByText("Sample data")).toBeNull();
+    const profile = screen
+      .getByRole("heading", { name: "Profile details" })
+      .closest("section");
+    expect(profile).toBeTruthy();
+    expect(
+      within(profile as HTMLElement)
+        .getByRole("link", { name: "View all Profile details" })
+        .getAttribute("href"),
+    ).toContain("section=profile");
+  });
+});
+
+/** Where the route tells the frame the member page lives in the menu. */
+const placed = vi.fn();
+
+function renderRoute({ merge }: { merge?: boolean } = {}) {
+  const publish = vi.fn();
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({
+          defaultOptions: { queries: { enabled: false, retry: false } },
+        })
+      }
+    >
+      <PagePlaceProvider value={placed}>
+        <PageCrumbsProvider value={publish}>
+          <MemberRoute legacy={<p>Old member page</p>} merge={merge} />
+        </PageCrumbsProvider>
+      </PagePlaceProvider>
+    </QueryClientProvider>,
+  );
+  return publish;
+}
+
+describe("MemberRoute > where a member lives (owner, 25 Oct 2026)", () => {
+  it("given a member opened from Withdraw requests > then the menu and breadcrumb still place them under GoGoCash users", () => {
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=profile";
+    renderRoute();
+    expect(placed).toHaveBeenLastCalledWith("/users");
+  });
+
+  it("given a MyCashback-only member > then under MyCashback users", () => {
+    h.record = { phase: "ready", source: { ...ready, myCashbackOnly: true } };
+    renderRoute();
+    expect(placed).toHaveBeenLastCalledWith("/users/mycashback");
+  });
+
+  it("given a member still loading from the MyCashback list > then already under MyCashback users", () => {
+    h.record = { phase: "loading" };
+    h.search = "from=mycashback";
+    renderRoute();
+    expect(placed).toHaveBeenLastCalledWith("/users/mycashback");
+  });
+});
+
+describe("MemberRoute", () => {
+  it("given a loaded member > then the frame's breadcrumb ends with their name, and the mock API shows Sample data", () => {
+    h.record = { phase: "ready", source: ready };
+    const publish = renderRoute();
+    expect(publish).toHaveBeenLastCalledWith(["Somchai Jaidee"]);
+    expect(screen.getByText("Sample data")).toBeTruthy();
+  });
+
+  it("given a member with no name or username > then the heading and breadcrumb are the user ID, never 'Member' (D3)", () => {
+    h.record = {
+      phase: "ready",
+      source: { ...ready, user: { email: "somchai@example.com" } },
+    };
+    const publish = renderRoute();
+    expect(publish).toHaveBeenLastCalledWith(["user-1"]);
+    expect(
+      screen.getByRole("heading", { level: 1, name: "user-1" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Member" })).toBeNull();
+  });
+
+  it("given Profile details > then the breadcrumb ends Somchai Jaidee › Profile details", () => {
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=profile";
+    const publish = renderRoute();
+    expect(publish).toHaveBeenLastCalledWith([
+      "Somchai Jaidee",
+      "Profile details",
+    ]);
+  });
+
+  it("given Edit > then the edit page, and the breadcrumb ends Profile details › Edit", () => {
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=profile-edit";
+    const publish = renderRoute();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Edit profile details" }),
+    ).toBeTruthy();
+    expect(publish).toHaveBeenLastCalledWith([
+      "Somchai Jaidee",
+      "Profile details",
+      "Edit",
+    ]);
+  });
+
+  it("given Benefits > then board 3A, and the breadcrumb ends Benefits and scoring", () => {
+    h.record = {
+      phase: "ready",
+      source: { ...ready, creditScoreEnabled: true, gogoPassEnabled: true },
+    };
+    h.search = "section=benefits";
+    const publish = renderRoute();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Benefits and scoring" }),
+    ).toBeTruthy();
+    expect(publish).toHaveBeenLastCalledWith([
+      "Somchai Jaidee",
+      "Benefits and scoring",
+    ]);
+  });
+
+  it("given Wallet > then board 4A, and the breadcrumb ends Wallet and conversions", () => {
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=wallet";
+    const publish = renderRoute();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Wallet and conversions" }),
+    ).toBeTruthy();
+    expect(publish).toHaveBeenLastCalledWith([
+      "Somchai Jaidee",
+      "Wallet and conversions",
+    ]);
+  });
+
+  it("given Withdrawals > then board 5A, and the breadcrumb ends Withdrawals", () => {
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=withdrawals";
+    const publish = renderRoute();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Withdrawals" }),
+    ).toBeTruthy();
+    expect(publish).toHaveBeenLastCalledWith(["Somchai Jaidee", "Withdrawals"]);
+  });
+
+  it("given Activity > then board 6A, and the breadcrumb ends Activity", () => {
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=activity";
+    const publish = renderRoute();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Activity" }),
+    ).toBeTruthy();
+    expect(publish).toHaveBeenLastCalledWith(["Somchai Jaidee", "Activity"]);
+  });
+
+  it("given Login > then board 7A, and the breadcrumb ends Login and tracking history", () => {
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=login";
+    const publish = renderRoute();
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Login and tracking history",
+      }),
+    ).toBeTruthy();
+    expect(publish).toHaveBeenLastCalledWith([
+      "Somchai Jaidee",
+      "Login and tracking history",
+    ]);
+  });
+
+  it("given Referrals > then board 8A, and the breadcrumb ends Referrals", () => {
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=referrals";
+    const publish = renderRoute();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Referrals" }),
+    ).toBeTruthy();
+    expect(publish).toHaveBeenLastCalledWith(["Somchai Jaidee", "Referrals"]);
+  });
+
+  it("given Delete > then board 9A, and the breadcrumb ends Delete personal data", () => {
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=delete";
+    const publish = renderRoute();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Delete personal data" }),
+    ).toBeTruthy();
+    expect(publish).toHaveBeenLastCalledWith([
+      "Somchai Jaidee",
+      "Delete personal data",
+    ]);
+  });
+
+  it("keeps today's page when classic=1", () => {
+    h.search = "classic=1&tab=user";
+    render(<MemberRoute legacy={<p>Old member page</p>} />);
+    expect(screen.getByText("Old member page")).toBeTruthy();
+    expect(
+      screen.queryByRole("heading", { name: "Somchai Jaidee" }),
+    ).toBeNull();
+  });
+});
+
+describe("MemberRoute > Merge two accounts (#4337, board 1A)", () => {
+  const more = () => screen.getByRole("button", { name: "More actions" });
+
+  it("given the merge piece off > then More actions stays disabled, and section=merge shows the hub", () => {
+    h.apiRole = "superadmin";
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=merge";
+    const publish = renderRoute();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Somchai Jaidee" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("heading", { level: 1, name: "Merge two accounts" }),
+    ).toBeNull();
+    expect(more().getAttribute("aria-disabled")).toBe("true");
+    expect(more().getAttribute("aria-haspopup")).toBeNull();
+    expect(publish).toHaveBeenLastCalledWith(["Somchai Jaidee"]);
+    expect(h.replace).not.toHaveBeenCalled();
+  });
+
+  it("given a Super Admin with the piece on > then More actions opens a menu with Merge with another account", () => {
+    h.apiRole = "superadmin";
+    h.record = { phase: "ready", source: ready };
+    renderRoute({ merge: true });
+    expect(more().getAttribute("aria-disabled")).toBeNull();
+    expect(more().getAttribute("aria-haspopup")).toBe("menu");
+    expect(more().getAttribute("aria-expanded")).toBe("false");
+    expect(more().className).toContain("h-9");
+    fireEvent.click(more());
+    expect(more().getAttribute("aria-expanded")).toBe("true");
+    const menu = screen.getByRole("menu", { name: "More actions" });
+    const item = within(menu).getByRole("menuitem", {
+      name: "Merge with another account",
+    });
+    expect(item.getAttribute("href")).toBe("/withdraw/user-1?section=merge");
+  });
+
+  it("given the menu open > then Esc closes it and focus returns to More actions", () => {
+    h.apiRole = "super_admin";
+    h.record = { phase: "ready", source: ready };
+    renderRoute({ merge: true });
+    fireEvent.click(more());
+    expect(screen.getByRole("menu")).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(more());
+  });
+
+  it("given the menu open > then a click outside closes it, and a press inside does not", () => {
+    h.apiRole = "superadmin";
+    h.record = { phase: "ready", source: ready };
+    renderRoute({ merge: true });
+    fireEvent.click(more());
+    fireEvent.mouseDown(screen.getByRole("menuitem"));
+    expect(screen.getByRole("menu")).toBeTruthy();
+    fireEvent.mouseDown(
+      screen.getByRole("heading", { level: 1, name: "Somchai Jaidee" }),
+    );
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("given the menu open > then Tab out of it closes it, and the item shows a focus ring", () => {
+    h.apiRole = "superadmin";
+    h.record = { phase: "ready", source: ready };
+    renderRoute({ merge: true });
+    fireEvent.click(more());
+    const item = screen.getByRole("menuitem", {
+      name: "Merge with another account",
+    });
+    expect(document.activeElement).toBe(item);
+    expect(item.className).toContain("focus-visible:outline-ggc-focus");
+    // Focus moving between the button and the item keeps it open.
+    fireEvent.focusOut(item, { relatedTarget: more() });
+    expect(screen.getByRole("menu")).toBeTruthy();
+    // Tab on to the next control on the page closes it.
+    fireEvent.focusOut(screen.getByRole("menuitem"), {
+      relatedTarget: screen.getByRole("link", { name: "Edit member" }),
+    });
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("given the menu open > then a blur with no new target keeps it open, so a click on More actions closes it (Safari, review L2 on #5141)", () => {
+    h.apiRole = "superadmin";
+    h.record = { phase: "ready", source: ready };
+    renderRoute({ merge: true });
+    fireEvent.click(more());
+    // Safari does not focus a clicked button: a click on More actions first
+    // blurs the item with no new target, then toggles the menu.
+    fireEvent.focusOut(screen.getByRole("menuitem"), { relatedTarget: null });
+    expect(screen.getByRole("menu")).toBeTruthy();
+    fireEvent.click(more());
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(more().getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("given the menu open > then Shift+Tab from the item closes it and focus goes back to More actions (review L3 on #5141)", () => {
+    h.apiRole = "superadmin";
+    h.record = { phase: "ready", source: ready };
+    renderRoute({ merge: true });
+    fireEvent.click(more());
+    const item = screen.getByRole("menuitem", {
+      name: "Merge with another account",
+    });
+    expect(document.activeElement).toBe(item);
+    fireEvent.keyDown(item, { key: "Tab", shiftKey: true });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(more().getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(more());
+  });
+
+  it.each(["approver", "admin", "support", "viewer", "accountant"])(
+    "given the %s role with the piece on > then no Merge item: More actions stays disabled and the hub loads",
+    (role) => {
+      h.apiRole = role;
+      h.record = { phase: "ready", source: ready };
+      renderRoute({ merge: true });
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Somchai Jaidee" }),
+      ).toBeTruthy();
+      expect(more().getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(more());
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(screen.queryByText("Merge with another account")).toBeNull();
+    },
+  );
+
+  it.each(["approver", "admin", "support", "viewer", "accountant"])(
+    "given the %s role on section=merge > then Access denied names the member page (/403?from=)",
+    (role) => {
+      h.apiRole = role;
+      h.record = { phase: "ready", source: ready };
+      h.search = "section=merge";
+      renderRoute({ merge: true });
+      expect(h.replace).toHaveBeenCalledWith("/403?from=%2Fwithdraw%2Fuser-1");
+      expect(
+        screen.queryByRole("heading", { level: 1, name: "Merge two accounts" }),
+      ).toBeNull();
+    },
+  );
+
+  it("given the session still loading on section=merge > then it waits and sends nobody to Access denied", () => {
+    h.apiRole = undefined;
+    h.ready = false;
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=merge";
+    renderRoute({ merge: true });
+    expect(h.replace).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("heading", { level: 1, name: "Merge two accounts" }),
+    ).toBeNull();
+  });
+
+  it("given a Super Admin on section=merge > then board 10A, and the breadcrumb ends Merge two accounts", () => {
+    h.apiRole = "superadmin";
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=merge";
+    const publish = renderRoute({ merge: true });
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Merge two accounts" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Other account" })).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Somchai Jaidee" }).getAttribute("href"),
+    ).toBe("/withdraw/user-1");
+    expect(publish).toHaveBeenLastCalledWith([
+      "Somchai Jaidee",
+      "Merge two accounts",
+    ]);
+    expect(h.replace).not.toHaveBeenCalled();
+  });
+
+  it("given a Super Admin whose lookup finds nobody > then Other account says so and no compare sheet draws (#3667 review L2)", async ({
+    onTestFinished,
+  }) => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    h.apiRole = "superadmin";
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=merge";
+    renderRoute({ merge: true });
+    fireEvent.change(screen.getByRole("textbox", { name: "Other account" }), {
+      target: { value: "nobody@example.com" },
+    });
+    expect(
+      await screen.findByText(
+        "No member with this member ID, email or phone. Check it and try again.",
+        undefined,
+        { timeout: 5000 },
+      ),
+    ).toBeTruthy();
+    expect(h.lookupMember).toHaveBeenCalledWith("nobody@example.com");
+    expect(
+      document.querySelector('table[aria-label="Compare the two accounts"]'),
+    ).toBeNull();
+  });
+});
+
+describe("MemberRoute > the merge page gets the member's username (D3, #3667; review L4 on #5328)", () => {
+  // MemberRoute passes the merge page the member's username, or null when the
+  // account has none. Only the sheet that waits on the server (a real API
+  // before #4336) draws it, so these tests point the page at a real API and
+  // find the other account there.
+  const OTHER_HIT = {
+    userId: "665f0c0ffee00000000000a1",
+    name: { displayName: "ben.lee", source: "username" },
+    status: "active",
+    walletFrozen: false,
+    walletFrozenAt: null,
+    matchedBy: "email",
+  };
+  /** The compare sheet's two column heads, the profile member first. */
+  const heads = () =>
+    Array.from(
+      document.querySelectorAll<HTMLElement>(
+        `table[aria-label="Compare the two accounts"] th[scope="col"]`,
+      ),
+    );
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  /** section=merge for a Super Admin on a real API, with the other account found. */
+  async function openWaitingSheet(source: MemberSource) {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
+    h.lookupMember.mockResolvedValue({ member: OTHER_HIT, ambiguous: false });
+    h.apiRole = "superadmin";
+    h.record = { phase: "ready", source };
+    h.search = "section=merge";
+    renderRoute({ merge: true });
+    fireEvent.change(screen.getByRole("textbox", { name: "Other account" }), {
+      target: { value: "ben.merge@example.com" },
+    });
+    expect(
+      await screen.findByText("Member found by email.", undefined, {
+        timeout: 5000,
+      }),
+    ).toBeTruthy();
+    expect(h.lookupMember).toHaveBeenCalledWith("ben.merge@example.com");
+    expect(screen.getAllByText("Waiting on the server")).toHaveLength(2);
+    expect(heads()).toHaveLength(2);
+  }
+
+  it("given a member with a username and a full name > then the waiting sheet names them by the username, not the heading's full name", async () => {
+    await openWaitingSheet(ready);
+    const [left] = heads();
+    expect(within(left).getByText("somchai.p")).toBeTruthy();
+    expect(within(left).queryByText("Somchai Jaidee")).toBeNull();
+    expect(
+      left.querySelector('button[aria-label="Copy user ID of somchai.p"]'),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("I checked both accounts belong to somchai.p"),
+    ).toBeTruthy();
+  });
+
+  it("given a member with a full name and no username > then the waiting sheet shows the user ID alone, not the heading's full name", async () => {
+    await openWaitingSheet({
+      ...ready,
+      user: { fullName: "Somchai Jaidee", email: "somchai@example.com" },
+    });
+    const [left] = heads();
+    expect(within(left).getAllByText("user-1")).toHaveLength(1);
+    expect(within(left).queryByText("Somchai Jaidee")).toBeNull();
+    expect(
+      left.querySelector('button[aria-label="Copy user ID"]'),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("I checked both accounts belong to user-1"),
+    ).toBeTruthy();
+  });
+});
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * A live sponsor quest that started a day ago, the live October GGQ that
+ * started two days ago, and last month's closed GGQ. The windows come from
+ * Date.now(), so the test does not depend on the month it runs in.
+ */
+function questFixtures() {
+  const now = Date.now();
+  const at = (days: number) => new Date(now + days * DAY_MS).toISOString();
+  const ggqId = "64d1f0a1b2c3d4e5f6a7b8c1";
+  return {
+    ggqId,
+    list: [
+      {
+        _id: "64d1f0a1b2c3d4e5f6a7b8c2",
+        name: "Shop sponsor",
+        quest_type: "sponsor",
+        status: "open",
+        start_date: at(-1),
+        end_date: at(20),
+      },
+      {
+        _id: ggqId,
+        name: "GGQ October 2026",
+        status: "open",
+        start_date: at(-2),
+        end_date: at(20),
+      },
+      {
+        _id: "64d1f0a1b2c3d4e5f6a7b8c0",
+        name: "GGQ September 2026",
+        status: "close",
+        start_date: at(-40),
+        end_date: at(-10),
+      },
+    ],
+    board: {
+      data_source: "quest_range",
+      quest: {
+        _id: ggqId,
+        start_date: at(-2),
+        end_date: at(20),
+        status: "open",
+      },
+      rewards: [],
+      data: [
+        {
+          rank: 1,
+          user_id: "user-leader",
+          username: "leader",
+          email: "",
+          point: 9000,
+        },
+        {
+          rank: 7,
+          user_id: "user-1",
+          username: "somchai.p",
+          email: "",
+          point: 1240,
+        },
+      ],
+    },
+  };
+}
+
+describe("MemberRoute > the hub's sign-ins (#3478)", () => {
+  it("given the hub > then Last login is the newest sign-in in the viewer's zone, read as the newest 7 for this member", async () => {
+    h.getMemberSignIns.mockResolvedValue({
+      data: [
+        {
+          at: new Date(2026, 9, 28, 0, 5).toISOString(),
+          action: "sign_in",
+          authMethod: "line",
+          ip: "203.0.113.24",
+          ipTrusted: true,
+          platform: null,
+          appVersion: null,
+        },
+      ],
+      meta: { total: 1, page: 1, limit: 7, totalPages: 1 },
+    });
+    h.record = { phase: "ready", source: { ...ready, signIns: undefined } };
+    h.search = "";
+    renderRoute();
+    const lastLogin = screen.getByText("Last login").parentElement;
+    await waitFor(() =>
+      expect(lastLogin?.textContent).toBe("Last login28/10/2026 · 00:05"),
+    );
+    expect(h.getMemberSignIns).toHaveBeenCalledWith("user-1", {
+      page: 1,
+      limit: 7,
+    });
+  });
+
+  it("given a section page > then the sign-ins are never read, nor logged as read", async () => {
+    h.record = { phase: "ready", source: { ...ready, signIns: undefined } };
+    h.search = "section=wallet";
+    renderRoute();
+    await act(async () => {});
+    expect(h.getMemberSignIns).not.toHaveBeenCalled();
+  });
+});
+
+describe("MemberRoute > Profile details > quest points (#4068)", () => {
+  beforeEach(() => {
+    quests.list = [];
+    quests.board = null;
+    quests.listReads = 0;
+    quests.boardReads = [];
+  });
+
+  it("given a GoGoPass member on Profile details > then the live GGQ's name and this member's points, with the board read once for them", async () => {
+    const fixtures = questFixtures();
+    quests.list = fixtures.list;
+    quests.board = fixtures.board;
+    h.record = {
+      phase: "ready",
+      source: { ...ready, gogoPassEnabled: true, routeUserId: "user-1" },
+    };
+    h.search = "section=profile";
+    renderRoute();
+    expect(
+      await screen.findByText("GGQ October 2026 · 1,240 points"),
+    ).toBeTruthy();
+    expect(quests.boardReads).toEqual([[fixtures.ggqId, "user-1"]]);
+  });
+
+  it("given the hub > then the quest list and the board are never read", async () => {
+    const fixtures = questFixtures();
+    quests.list = fixtures.list;
+    quests.board = fixtures.board;
+    h.record = {
+      phase: "ready",
+      source: { ...ready, gogoPassEnabled: true, routeUserId: "user-1" },
+    };
+    h.search = "";
+    renderRoute();
+    await act(async () => {});
+    expect(quests.listReads).toBe(0);
+    expect(quests.boardReads).toEqual([]);
+  });
+
+  it("given a MyCashback-only member on Profile details > then neither the quest list nor the board is read", async () => {
+    const fixtures = questFixtures();
+    quests.list = fixtures.list;
+    quests.board = fixtures.board;
+    h.record = {
+      phase: "ready",
+      source: {
+        ...ready,
+        gogoPassEnabled: true,
+        myCashbackOnly: true,
+        routeUserId: "user-1",
+      },
+    };
+    h.search = "section=profile";
+    renderRoute();
+    await act(async () => {});
+    expect(quests.listReads).toBe(0);
+    expect(quests.boardReads).toEqual([]);
+  });
+});

@@ -11,6 +11,7 @@ import {
   type RefreshOfferOptions,
 } from 'src/affiliate/affiliate-provider.interface';
 import {
+  ACCESSTRADE_TRUSTED_TRACKING_HOSTS,
   belongsToTrustedTrackingAuthority,
   configuredTrackingAuthorities,
 } from 'src/affiliate/tracking-link-authority';
@@ -65,14 +66,24 @@ export class AccesstradeAffiliateProvider implements AffiliateNetworkProvider {
     return { deeplink: (doc as { deeplink?: string } | null)?.deeplink ?? '' };
   }
 
+  /**
+   * #3054: the observe-only read the Shop now page fallback uses. It is not the
+   * poll contract, so AccessTrade's mint keeps its blocking contract.
+   */
+  async readCachedDestinationLink(req: {
+    userId: string;
+    offerId: number;
+    merchantId: number;
+    targetUrl?: string;
+  }): Promise<{ deeplink: string; recordTap?: () => void } | null> {
+    return this.accesstradeService.readCachedDestinationLink(req);
+  }
+
   isTrustedTrackingLink(deeplink: string, offerTrackingLink: unknown): boolean {
     return belongsToTrustedTrackingAuthority(deeplink, [
       offerTrackingLink,
       // Regional and shortened redirect authorities documented by AccessTrade.
-      'atth.me',
-      'accesstrade.in.th',
-      'accesstrade.co.id',
-      'asean-accesstrade.net',
+      ...ACCESSTRADE_TRUSTED_TRACKING_HOSTS,
       ...configuredTrackingAuthorities(process.env.ACCESSTRADE_TRACKING_HOSTS),
     ]);
   }

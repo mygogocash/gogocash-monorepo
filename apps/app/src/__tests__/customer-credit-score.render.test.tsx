@@ -3,8 +3,8 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createElement } from "react";
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 // CustomerCreditScoreScreen renders inside AccountPageShell, which reaches i18n/LocaleProvider
 // (-> CustomerLocaleRegionControl -> expo-localization -> expo-modules-core, which touches the
@@ -28,6 +28,7 @@ vi.mock("@mobile/rating/useUserRating", async () => {
   };
 });
 
+import { haptics } from "@mobile/lib/haptics";
 import { CustomerCreditScoreScreen } from "@mobile/screens/CustomerCreditScoreScreen";
 
 // Wave B (B5) per-screen UX adoption for the "My Rating Score" credit dashboard (score hero,
@@ -39,11 +40,10 @@ import { CustomerCreditScoreScreen } from "@mobile/screens/CustomerCreditScoreSc
 // tc("...") returns the English literal verbatim — getByText asserts against English copy.
 //
 // Applied here:
-//  - haptics.impact() on the screen's key CTAs: the breakdown row CTAs ("Start earning →" /
-//    "Complete profile →") and the boost-card CTA. Each is a `Link asChild` navigation, so the
-//    haptic is wired onto the inner Pressable's onPress (an additive selection cue) — the Link
-//    still drives navigation. impact() (not success()) is the meaningful cue: these are
-//    navigations to other screens, not a confirmation of a completed action on THIS screen.
+//  - Haptics by the policy table: the breakdown row CTAs ("Start earning →" / "Complete
+//    profile →") and the boost-card CTA are `Link asChild` navigations, so they play the
+//    `navigate` moment, which is silent (haptic language, 2026-10-24; they used to buzz). Only
+//    the load-failure Retry, which starts an action on THIS screen, plays `primaryPress`.
 //  - Thai-truncation: numberOfLines on the copy that grows in Thai inside fixed-size chrome —
 //    the tier label + points-to-trusted line, the score-row title/sublabel, the benefit
 //    title/note, and the boost body.
@@ -83,18 +83,27 @@ describe("CustomerCreditScoreScreen (render)", () => {
 });
 
 describe("CustomerCreditScoreScreen — Wave B (B5) foundations adopted (source signals)", () => {
-  it("imports haptics and fires impact() on the screen's key CTAs", () => {
-    // Wired onto the EXISTING row-CTA + boost-CTA Pressables (a selection cue), not a new path.
-    expect(creditScoreSource).toContain('from "@mobile/lib/haptics"');
-    expect(creditScoreSource).toContain("haptics.impact(");
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
-  it("fires the impact() haptic from the boost CTA Pressable onPress", () => {
-    // The boost button is the primary CTA — its Pressable must fire the haptic on press.
+  it("names its moments through the policy table: navigate on the Link CTAs, primaryPress on Retry", () => {
+    expect(creditScoreSource).toContain('from "@mobile/lib/hapticMoment"');
+    expect(creditScoreSource).not.toContain('from "@mobile/lib/haptics"');
     // Format-agnostic (\s*[\s\S]*?) so a Prettier reflow doesn't break the assertion.
     expect(creditScoreSource).toMatch(
-      /onPress=\{\(\) => \{?\s*[\s\S]*?haptics\.impact\(\)[\s\S]*?style=\{styles\.boostButton\}/
+      /onPress=\{\(\) => \{?\s*[\s\S]*?playHaptic\("navigate"\)[\s\S]*?style=\{styles\.boostButton\}/
     );
+    expect(creditScoreSource).toMatch(/playHaptic\("primaryPress"\);\s*onRetry\(\);/);
+  });
+
+  it("the CTAs that only navigate are silent (haptic language: navigate is none)", () => {
+    const moment = vi.spyOn(haptics, "moment").mockResolvedValue();
+    render(createElement(CustomerCreditScoreScreen));
+
+    for (const cta of screen.getAllByText("Start earning →")) fireEvent.click(cta);
+
+    expect(moment).not.toHaveBeenCalled();
   });
 
   it("caps the tier label and points-to-trusted copy with numberOfLines (Thai truncation)", () => {

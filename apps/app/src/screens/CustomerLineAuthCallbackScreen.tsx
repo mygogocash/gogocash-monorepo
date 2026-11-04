@@ -1,6 +1,8 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { SocialLinkStepUpClosedError } from "@mobile/account/socialLinkOutcome";
+import type { RequestStepUpProof } from "@mobile/auth/addSignInProof";
 import {
   clearPendingLineLinkOwnerScope,
   exchangeLineAuth,
@@ -44,12 +46,13 @@ import {
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { haptics } from "@mobile/lib/haptics";
-import { useRuntimeLegalDocument } from "@mobile/legal/useRuntimeLegalDocument";
+import { playHaptic } from "@mobile/lib/hapticMoment";
+import { useRuntimeLegalRevision } from "@mobile/legal/useRuntimeLegalDocument";
 import {
   getRegistrationTermsEvidence,
   type RegistrationTermsEvidence,
 } from "@mobile/legal/registrationTermsEvidence";
+import { useAddSignInStepUp } from "@mobile/screens/guide/profileInfo/useAddSignInStepUp";
 
 type LineCallbackState =
   | "account-disabled"
@@ -123,6 +126,10 @@ const lineLinkCopy: Partial<
   },
 };
 
+// #4417 s3d-2: at most this many "confirm it's you" rounds for one link, as
+// the Profile page allows (useSocialLinks).
+const MAX_LINE_LINK_STEP_UP_ROUNDS = 2;
+
 export function CustomerLineAuthCallbackScreen() {
   const params = useLocalSearchParams<{
     callbackUrl?: string | string[];
@@ -130,11 +137,16 @@ export function CustomerLineAuthCallbackScreen() {
   }>();
   const { replace } = useRouter();
   const tc = useCopy();
-  const termsDocument = useRuntimeLegalDocument("terms-of-service").document;
-  const registrationTermsEvidence = getRegistrationTermsEvidence(termsDocument);
+  const termsRevision = useRuntimeLegalRevision("terms-of-service").revision;
+  const registrationTermsEvidence = getRegistrationTermsEvidence(termsRevision);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<LineCallbackState>("pending");
   const completionRef = useRef<Promise<void> | null>(null);
+  // #4417 s3d-2: this page's own "Confirm it's you" sheet, for a link the
+  // server asks to confirm. The latest requester is used.
+  const stepUp = useAddSignInStepUp();
+  const requestProofRef = useRef<RequestStepUpProof>(stepUp.requestProof);
+  requestProofRef.current = stepUp.requestProof;
   const isLinkIntent = isLineLinkIntent(params.intent);
   const callbackPath = useMemo(
     () =>
@@ -156,7 +168,9 @@ export function CustomerLineAuthCallbackScreen() {
     const completion =
       completionRef.current ??
       (isLinkIntent
-        ? completeLineLink(getMobileEnv().apiUrl)
+        ? completeLineLink(getMobileEnv().apiUrl, (request) =>
+            requestProofRef.current(request),
+          )
         : completeLineCallback(getMobileEnv().apiUrl, registrationTermsEvidence));
     completionRef.current = completion;
 
@@ -166,13 +180,20 @@ export function CustomerLineAuthCallbackScreen() {
           return;
         }
         setState("success");
-        void haptics.success();
+        playHaptic("saveLanded");
         navigateAfterLineAuthSuccess(callbackPath, (href) => {
           replace(href as never);
         });
       },
       (error: unknown) => {
         if (cancelled) {
+          return;
+        }
+        // #4417 s3d-2: the member closed "Confirm it's you". Nothing was linked
+        // and nothing needs saying, as on the Profile page: back to where the
+        // link started.
+        if (error instanceof SocialLinkStepUpClosedError) {
+          replace(callbackPath as never);
           return;
         }
         const failureState = toLineCallbackFailureState(error);
@@ -187,7 +208,7 @@ export function CustomerLineAuthCallbackScreen() {
             title: failureCopy.title,
           });
         }
-        void haptics.error();
+        playHaptic("saveFailed");
       },
     );
 
@@ -217,39 +238,42 @@ export function CustomerLineAuthCallbackScreen() {
   const backToSignIn = { href: signInHref, label: tc("Back to sign in") };
 
   return (
-    <CustomerRouteState
-      action={
-        retryable
-          ? { label: tc("Try again"), onPress: retry }
-          : state === "account-disabled" || state === "session-expired"
-            ? isLinkIntent && state === "session-expired"
+    <>
+      <CustomerRouteState
+        action={
+          retryable
+            ? { label: tc("Try again"), onPress: retry }
+            : state === "account-disabled" || state === "session-expired"
+              ? isLinkIntent && state === "session-expired"
+                ? backToProfile
+                : backToSignIn
+              : undefined
+        }
+        body={tc(copy.body)}
+        loadingPresentation="status"
+        secondaryAction={
+          retryable
+            ? isLinkIntent
               ? backToProfile
               : backToSignIn
-            : undefined
-      }
-      body={tc(copy.body)}
-      loadingPresentation="status"
-      secondaryAction={
-        retryable
-          ? isLinkIntent
-            ? backToProfile
-            : backToSignIn
-          : isLinkIntent && state === "session-expired"
-            ? backToSignIn
-            : undefined
-      }
-      testID="line-auth-callback-state"
-      title={tc(copy.title)}
-      variant={
-        state === "pending"
-          ? "loading"
-          : state === "success"
-            ? "success"
-            : state === "session-expired"
-              ? "unauthenticated"
-              : "error"
-      }
-    />
+            : isLinkIntent && state === "session-expired"
+              ? backToSignIn
+              : undefined
+        }
+        testID="line-auth-callback-state"
+        title={tc(copy.title)}
+        variant={
+          state === "pending"
+            ? "loading"
+            : state === "success"
+              ? "success"
+              : state === "session-expired"
+                ? "unauthenticated"
+                : "error"
+        }
+      />
+      {stepUp.sheet}
+    </>
   );
 }
 
@@ -296,8 +320,17 @@ async function completeLineCallback(
  * Link path: the LIFF credential is attached to the session the member already
  * holds. Nothing is persisted locally — the account row changed server-side, and
  * the Profile section re-reads `/auth/social-links` when it mounts.
+ *
+ * #4417 s3d-2: while a server switch is on, the link may ask "confirm it's
+ * you" first. Step 1 runs here, in this page's sheet, after the return from
+ * LINE, and the same LIFF token then goes again with the proof: the server
+ * checks it with LINE on every try and never burns it. The proof lives only
+ * in this call, so it never crosses the LINE redirect and is never stored.
  */
-async function completeLineLink(apiUrl: string): Promise<void> {
+async function completeLineLink(
+  apiUrl: string,
+  requestProof: RequestStepUpProof,
+): Promise<void> {
   const { accessToken, profile } = await resumeLineLogin();
   const pendingOwnerScope = peekPendingLineLinkOwnerScope();
   const store = await getSharedSessionStore();
@@ -316,12 +349,51 @@ async function completeLineLink(apiUrl: string): Promise<void> {
     throw new SocialLinkError("SESSION_REAUTH_REQUIRED");
   }
 
-  await linkLineAccount({
-    apiUrl,
-    backendAccessToken: requestIdentity.accessToken,
-    idLine: profile.userId,
-    lineAccessToken: accessToken,
-  });
+  // Round 0 is today's request. After step 1 the proof goes only with the
+  // account that started the link, and with its current token.
+  let backendAccessToken = requestIdentity.accessToken;
+  let reauthProof: string | undefined;
+  for (let round = 0; ; round += 1) {
+    try {
+      await linkLineAccount({
+        apiUrl,
+        backendAccessToken,
+        idLine: profile.userId,
+        lineAccessToken: accessToken,
+        ...(reauthProof ? { reauthProof } : {}),
+      });
+      break;
+    } catch (error) {
+      if (
+        !(error instanceof SocialLinkError) ||
+        (error.code !== "STEP_UP_REQUIRED" &&
+          error.code !== "SUPPORT_REQUIRED") ||
+        round >= MAX_LINE_LINK_STEP_UP_ROUNDS
+      ) {
+        throw error;
+      }
+      const proof = await requestProof({
+        again: reauthProof !== undefined,
+        purpose: "line_link",
+        support: error.code === "SUPPORT_REQUIRED",
+      });
+      if (!proof) {
+        clearPendingLineLinkOwnerScope();
+        throw new SocialLinkStepUpClosedError();
+      }
+      const current = await store.getSession();
+      if (
+        !current ||
+        !mobileSessionMatchesIdentity(current, requestIdentity) ||
+        !hasUsableMobileSessionToken(current, getMobileEnv().accountDataSource)
+      ) {
+        clearPendingLineLinkOwnerScope();
+        throw new SocialLinkError("SESSION_REAUTH_REQUIRED");
+      }
+      backendAccessToken = String(current.access_token);
+      reauthProof = proof;
+    }
+  }
   if (!mobileSessionMatchesIdentity(await store.getSession(), requestIdentity)) {
     clearPendingLineLinkOwnerScope();
     throw new SocialLinkError("SESSION_REAUTH_REQUIRED");

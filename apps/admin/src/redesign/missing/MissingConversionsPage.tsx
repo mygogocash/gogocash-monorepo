@@ -1,0 +1,553 @@
+"use client";
+
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useSession } from "next-auth/react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+
+import { usePermissions } from "@/hooks/usePermissions";
+import {
+  getMissingOrders,
+  getMissingOrderStats,
+} from "@/lib/api/adminModulesApi";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { presetRangeDates } from "@/lib/insightRange";
+import { canFetchForCountrySet } from "@/lib/rbac";
+import type { MissingOrderClaim } from "@/types/adminModules";
+
+import PageHeader from "../PageHeader";
+import { formatDateTimeLine, formatMoney } from "../format";
+import Button from "../ui/Button";
+import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DateTimeCell from "../ui/DateTimeCell";
+import DetailPanelDock from "../ui/DetailPanelDock";
+import FilterBar from "../ui/FilterBar";
+import MemberCell from "../ui/MemberCell";
+import RangeToggle, { FILED_RANGES, type FiledRange } from "../ui/RangeToggle";
+import StatusPill from "../ui/StatusPill";
+import SummaryFrames, {
+  type SummaryTotal,
+  type SummaryType,
+} from "../ui/SummaryFrames";
+import ClaimPanel, { CLAIM_QUERY_ROOT } from "./ClaimPanel";
+import {
+  PARTNER_FILTER_OPTIONS,
+  STAGE_FILTER_OPTIONS,
+  STAGE_PILL,
+  TRACKING_NOTE_TEXT,
+  claimStage,
+  partnerName,
+  purchaseDay,
+  stageCounts,
+  stageFilterCaption,
+  statusSub,
+  trackingNote,
+  type PartnerFilter,
+  type StageFilter,
+} from "./claimView";
+
+const RANGE_PRESET = {
+  "7D": "7d",
+  "30D": "30d",
+  "90D": "90d",
+  All: "all",
+} as const satisfies Record<FiledRange, string>;
+
+const SEARCH_DEBOUNCE_MS = 300;
+const CLAIM_ID = /^[0-9a-f]{24}$/i;
+
+function claims(count: number) {
+  return count === 1 ? "claim" : "claims";
+}
+
+function useDebounced(value: string, ms: number): string {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return debounced;
+}
+
+/** The route's redesigned page; `useSearchParams` needs the boundary. */
+export default function MissingConversionsRoute() {
+  return (
+    <Suspense
+      fallback={
+        <p role="status" className="text-ggc-body text-ggc-ink-muted m-0">
+          Loading…
+        </p>
+      }
+    >
+      <MissingConversionsPage />
+    </Suspense>
+  );
+}
+
+/**
+ * Missing conversions (redesign Page 5, #3512, #4371; board `Missing.dc.html`,
+ * approved 15 Oct 2026). Members' claims for purchases that never tracked.
+ * Same data, permissions and react-query keys as the old page; the only
+ * write besides notes is the one-way submit tick in the claim panel, and
+ * both need `brands:manage` (the API's submit and note routes), so a viewer
+ * reads only.
+ */
+function MissingConversionsPage() {
+  const { countrySet = "all", can } = usePermissions();
+  const canFetch = canFetchForCountrySet(countrySet);
+  const canWrite = can("brands:manage");
+  const { data: session } = useSession();
+  const adminName =
+    session?.user?.name?.trim() || session?.user?.email?.trim() || null;
+
+  // #3132: `?claim=<id>` (from the linked search) opens that claim.
+  const searchParams = useSearchParams();
+  const [claimId, setClaimId] = useState<string | null>(() => {
+    const linked = searchParams?.get("claim")?.trim() ?? "";
+    return CLAIM_ID.test(linked) ? linked : null;
+  });
+  const [searchInput, setSearchInput] = useState(
+    () => searchParams?.get("search")?.trim() ?? "",
+  );
+  const search = useDebounced(searchInput.trim(), SEARCH_DEBOUNCE_MS);
+  const [stage, setStage] = useState<StageFilter>("");
+  const [partner, setPartner] = useState<PartnerFilter>("");
+  const [range, setRange] = useState<FiledRange>("All");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  // A new search starts at page 1.
+  const [searched, setSearched] = useState(search);
+  if (searched !== search) {
+    setSearched(search);
+    setPage(1);
+  }
+
+  const { from, to } = presetRangeDates(RANGE_PRESET[range], new Date());
+  const ranged = range !== "All";
+
+  const statsQ = useQuery({
+    queryKey: [...CLAIM_QUERY_ROOT, "stats", countrySet],
+    queryFn: getMissingOrderStats,
+    enabled: canFetch,
+  });
+  const listQ = useQuery({
+    queryKey: [
+      ...CLAIM_QUERY_ROOT,
+      "list",
+      {
+        page,
+        pageSize,
+        stage,
+        partner,
+        search,
+        from: ranged ? from : "",
+        to: ranged ? to : "",
+      },
+      countrySet,
+    ],
+    queryFn: () =>
+      getMissingOrders({
+        page,
+        limit: pageSize,
+        stage: stage || undefined,
+        partner: partner || undefined,
+        search: search || undefined,
+        from: ranged ? from : undefined,
+        to: ranged ? to : undefined,
+      }),
+    enabled: canFetch,
+    placeholderData: keepPreviousData,
+  });
+
+  const rows = listQ.data?.data ?? [];
+  const total = listQ.data?.total ?? 0;
+  const row = rows.find((claim) => claim.id === claimId);
+  const noAnswer = statsQ.data ? stageCounts(statsQ.data).noAnswer : null;
+  const stageOptions = STAGE_FILTER_OPTIONS.map((option) =>
+    option.value === "no_answer" && noAnswer != null
+      ? { ...option, label: `${option.label} · ${noAnswer}` }
+      : option,
+  );
+
+  const pickStage = (next: StageFilter) => {
+    setStage(next);
+    setPage(1);
+  };
+
+  return (
+    <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
+      <PageHeader
+        title="Missing conversions"
+        icon="search"
+        tile="warning"
+        subtitle="Members' claims for purchases that never tracked. Send each one to the partner. The member is paid only after the partner pays GoGoCash for the order."
+      />
+
+      <Counts
+        stats={statsQ.data}
+        loading={statsQ.isLoading}
+        error={statsQ.isError ? statsQ.error : null}
+        onRetry={() => void statsQ.refetch()}
+        pressed={stage}
+        onToggle={(key) => pickStage(stage === key ? "" : key)}
+      />
+
+      <section
+        aria-labelledby="claims-heading"
+        className="flex min-w-0 flex-col gap-3"
+      >
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <h2
+            id="claims-heading"
+            className="text-ggc-card-title text-ggc-ink m-0 font-bold"
+          >
+            Claims
+          </h2>
+          {listQ.data ? (
+            <span className="rounded-ggc-pill border-ggc-line bg-ggc-subtle text-ggc-caption text-ggc-ink-muted border px-2 py-0.5 tabular-nums">
+              {`${rows.length} of ${total}`}
+            </span>
+          ) : null}
+          <div className="ml-auto">
+            <RangeToggle
+              label="Filed in"
+              options={FILED_RANGES}
+              value={range}
+              onChange={(next) => {
+                setRange(next);
+                setPage(1);
+              }}
+            />
+          </div>
+        </div>
+        <p className="text-ggc-body text-ggc-ink-muted m-0">
+          {stageFilterCaption(
+            stage,
+            ranged ? range.replace("D", " days") : null,
+          )}
+        </p>
+
+        <FilterBar
+          searchLabel="Search claims"
+          searchPlaceholder="Order ID, member, email or brand"
+          searchValue={searchInput}
+          onSearchChange={setSearchInput}
+          filters={[
+            {
+              label: "Status",
+              value: stage,
+              options: stageOptions,
+              onChange: (value) => pickStage(value as StageFilter),
+            },
+            {
+              label: "Partner",
+              value: partner,
+              options: PARTNER_FILTER_OPTIONS,
+              onChange: (value) => {
+                setPartner(value as PartnerFilter);
+                setPage(1);
+              },
+            },
+          ]}
+        />
+
+        {listQ.isError ? (
+          <div className="rounded-ggc-xl border-ggc-line flex flex-col items-start gap-3 border px-4 py-5">
+            <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+              {`Could not load claims. ${getApiErrorMessage(listQ.error)}`}
+            </p>
+            <Button variant="secondary" onClick={() => void listQ.refetch()}>
+              Try again
+            </Button>
+          </div>
+        ) : listQ.isLoading ? (
+          <p
+            role="status"
+            className="rounded-ggc-xl border-ggc-line text-ggc-body text-ggc-ink-muted m-0 border px-4 py-5"
+          >
+            Loading claims…
+          </p>
+        ) : rows.length === 0 ? (
+          <p className="rounded-ggc-xl border-ggc-line text-ggc-body text-ggc-ink-muted m-0 border px-4 py-5">
+            {search || stage || partner || ranged
+              ? "No claims match these filters."
+              : "No missing conversion claims yet."}
+          </p>
+        ) : (
+          <DataTable
+            title="Claims"
+            columns={columns((id) => setClaimId(id))}
+            rows={rows}
+            rowKey={(claim) => claim.id}
+            selectedKey={claimId}
+            minWidth={1000}
+            pager={{
+              page,
+              pageSize,
+              total,
+              onPageChange: setPage,
+              onPageSizeChange: (size) => {
+                setPageSize(size);
+                setPage(1);
+              },
+            }}
+          />
+        )}
+      </section>
+
+      <DetailPanelDock>
+        <ClaimPanel
+          claimId={claimId}
+          row={row}
+          countrySet={countrySet}
+          canFetch={canFetch}
+          canWrite={canWrite}
+          adminName={adminName}
+          onClose={() => setClaimId(null)}
+        />
+      </DetailPanelDock>
+    </div>
+  );
+}
+
+function columns(
+  open: (id: string) => void,
+): DataTableColumn<MissingOrderClaim>[] {
+  return [
+    {
+      key: "filed",
+      header: "Filed",
+      width: "96px",
+      cell: (claim) => <DateTimeCell value={claim.submittedDate} />,
+    },
+    {
+      key: "member",
+      header: "Member",
+      width: "204px",
+      cell: (claim) => <MemberCell name={claim.userName} id={claim.userId} />,
+    },
+    {
+      key: "order",
+      header: "Brand and order",
+      width: "minmax(0, 1.4fr)",
+      cell: (claim) => {
+        const partner = partnerName(claim);
+        const note = trackingNote(claim);
+        return (
+          <TextCell
+            strong
+            sub={[partner, purchaseDay(claim)].filter(Boolean).join(" · ")}
+            id={{
+              value: claim.orderId,
+              copyLabel: `Copy order ID ${claim.orderId}`,
+            }}
+            foot={note ? TRACKING_NOTE_TEXT[note] : undefined}
+          >
+            {claim.merchantName}
+          </TextCell>
+        );
+      },
+    },
+    {
+      key: "amount",
+      header: "Sale amount",
+      width: "110px",
+      cell: (claim) => (
+        <TextCell strong>
+          {formatMoney(claim.orderAmount, claim.currency || "THB")}
+        </TextCell>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      width: "minmax(0, 1fr)",
+      cell: (claim) => (
+        <StatusPill
+          status={STAGE_PILL[claimStage(claim)]}
+          sub={statusSub(claim)}
+        />
+      ),
+    },
+    {
+      key: "action",
+      header: "Action",
+      hideHeader: true,
+      width: "84px",
+      cell: (claim) => {
+        const toSend = claimStage(claim) === "new";
+        return (
+          <Button
+            size="sm"
+            variant={toSend ? "primary" : "secondary"}
+            aria-label={`${toSend ? "Review" : "View"} claim for order ${claim.orderId}`}
+            onClick={() => open(claim.id)}
+          >
+            {toSend ? "Review" : "View"}
+          </Button>
+        );
+      },
+    },
+  ];
+}
+
+type Stats = Awaited<ReturnType<typeof getMissingOrderStats>>;
+
+/** A small frame's key is the API stage it filters by, so a wrong key does not compile. */
+type FrameStage = Exclude<StageFilter, "" | "no_answer">;
+type StageFrame = SummaryType & { key: FrameStage };
+
+/**
+ * The summary frames (#3502 `byStage`, all time; they ignore the list's
+ * filters). Open is to send, submitted and approved but not paid yet;
+ * Closed is paid and rejected. Each small frame filters the list by its
+ * stage, the same rule the API counts with.
+ */
+function Counts({
+  stats,
+  loading,
+  error,
+  onRetry,
+  pressed,
+  onToggle,
+}: {
+  stats: Stats | undefined;
+  loading: boolean;
+  error: unknown;
+  onRetry: () => void;
+  pressed: StageFilter;
+  onToggle: (stage: FrameStage) => void;
+}) {
+  if (error) {
+    return (
+      <div className="rounded-ggc-2xl border-ggc-line flex flex-col items-start gap-3 border px-6 py-5">
+        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+          {`Could not load the claim counts. ${getApiErrorMessage(error)}`}
+        </p>
+        <Button variant="secondary" onClick={onRetry}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+  const { toSend, submitted, approved, paid, rejected, noAnswer, capped } =
+    stageCounts(stats ?? {});
+  const known = !loading && Boolean(stats);
+  const shown = (count: number | null) =>
+    known && count != null ? String(count) : "—";
+  const unit = (count: number | null) => claims(count ?? 0);
+  const open = approved == null ? null : toSend + submitted + approved;
+  const closed = paid == null ? null : paid + rejected;
+  // Past the API's cap the paid check read only the newest 200 approved
+  // claims and counts every other approved claim as not paid: approved (and
+  // so Open) is at most, paid (and so Closed) at least the true count.
+  const atMost = capped ? "at most " : "";
+  const atLeast = capped ? "at least " : "";
+  const approvedWord = approved == null ? "not known" : `${atMost}${approved}`;
+  const paidWord = paid == null ? "not known" : `${atLeast}${paid}`;
+
+  const totals: SummaryTotal[] = [
+    {
+      label: "Open claims",
+      value: shown(open),
+      unit: unit(open),
+      sub:
+        known && approved != null
+          ? `${toSend} to send · ${submitted} submitted · ${approvedWord} approved`
+          : undefined,
+      barLabel: `To send ${toSend}, submitted ${submitted}, approved ${approvedWord}`,
+      segments: [
+        { value: toSend, color: "blue" },
+        { value: submitted, color: "grey" },
+        { value: approved ?? 0, color: "mint" },
+      ],
+    },
+    {
+      label: "Closed claims",
+      value: shown(closed),
+      unit: unit(closed),
+      sub:
+        known && paid != null
+          ? `${paidWord} paid · ${rejected} rejected`
+          : undefined,
+      barLabel: `Paid ${paidWord}, rejected ${rejected}`,
+      segments: [
+        { value: paid ?? 0, color: "green" },
+        { value: rejected, color: "red" },
+      ],
+    },
+  ];
+  const oldest = stats?.oldestPendingAt;
+  const types: StageFrame[] = [
+    {
+      key: "to_send",
+      label: "To send",
+      color: "blue",
+      value: shown(toSend),
+      unit: unit(toSend),
+      sub: oldest ? `oldest filed ${formatDateTimeLine(oldest)}` : undefined,
+      title: "Show only claims to send",
+      pressedTitle: "Show all claims",
+    },
+    {
+      key: "submitted",
+      label: "Submitted",
+      color: "grey",
+      value: shown(submitted),
+      unit: unit(submitted),
+      sub:
+        known && noAnswer != null
+          ? `no answer yet · ${noAnswer} over 30 days`
+          : "no answer yet",
+      title: "Show only submitted claims",
+      pressedTitle: "Show all claims",
+    },
+    {
+      key: "approved",
+      label: "Approved",
+      color: "mint",
+      value: shown(approved),
+      unit: unit(approved),
+      sub: capped
+        ? "not paid yet · at most: paid was checked on the newest 200 approved"
+        : "not paid yet",
+      title: "Show only approved claims",
+      pressedTitle: "Show all claims",
+    },
+    {
+      key: "paid",
+      label: "Paid",
+      color: "green",
+      value: shown(paid),
+      unit: unit(paid),
+      sub: capped
+        ? "partner paid GoGoCash · at least: checked on the newest 200 approved"
+        : "partner paid GoGoCash",
+      title: "Show only paid claims",
+      pressedTitle: "Show all claims",
+    },
+    {
+      key: "rejected",
+      label: "Rejected",
+      color: "red",
+      value: shown(rejected),
+      unit: unit(rejected),
+      sub: "partner's reason on each claim",
+      title: "Show only rejected claims",
+      pressedTitle: "Show all claims",
+    },
+  ];
+  return (
+    <SummaryFrames
+      totals={totals}
+      types={types}
+      typeMinWidth={180}
+      pressedKey={pressed || null}
+      onToggle={(key) => {
+        const frame = types.find((type) => type.key === key);
+        if (frame) onToggle(frame.key);
+      }}
+    />
+  );
+}

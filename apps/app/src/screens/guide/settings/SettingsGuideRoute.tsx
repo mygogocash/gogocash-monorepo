@@ -2,6 +2,8 @@ import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Linking, Platform } from "react-native";
 
+import { GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
+import { closurePayoutNotice } from "@mobile/account/accountClosurePayout";
 import { useAccountDataRights } from "@mobile/account/useAccountDataRights";
 import { useEmailPasswordReset } from "@mobile/account/useEmailPasswordReset";
 import { useNotificationSettings } from "@mobile/account/useNotificationSettings";
@@ -30,7 +32,8 @@ import { useNavDensityPreference } from "@mobile/navigation/NavDensityProvider";
 import { CreditCard } from "@mobile/theme/icons";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { goBackOr } from "@mobile/navigation/goBackOr";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
+import { setHapticsEnabled, useHapticsEnabled } from "@mobile/lib/hapticsPreference";
 
 import { useProfileInfoPassword } from "../profileInfo/useProfileInfoPassword";
 import { DeleteAccountGuide, type DeleteAccountGuideProps } from "./DeleteAccountGuide";
@@ -84,6 +87,7 @@ export function SettingsGuideRoute() {
   const session = useMobileSessionSnapshot();
   const membershipMarket = sessionMembershipMarket(session);
   const { preference, setPreference } = useTheme();
+  const hapticsOn = useHapticsEnabled();
   const notifications = useNotificationSettings();
   const channelPending = notifications.pendingChannel !== null;
   const lineRow = lineRowState(notifications.preferences.line, notifications.loaded, channelPending);
@@ -138,11 +142,13 @@ export function SettingsGuideRoute() {
 
   const page = rights.confirmingDeletion ? (
     <DeleteAccountGuide
+      closure={closurePayoutNotice(rights.closurePayout)}
       onBack={rights.closeDeletion}
       onCancel={rights.closeDeletion}
       onDelete={() => void rights.requestAccountDeletion()}
       onDownload={() => setDownloadOpen(true)}
       onText={rights.setDeletionConfirmText}
+      onWithdrawFirst={() => router.push("/withdraw" as never)}
       pass={pass}
       pending={rights.deletionPending}
       text={rights.deletionConfirmText}
@@ -164,6 +170,7 @@ export function SettingsGuideRoute() {
         ...emailRowState(notifications.preferences.email, notifications.loaded, channelPending),
         onToggle: (next) => void notifications.submitEmailToggle(next),
       }}
+      hapticFeedback={Platform.OS === "web" ? null : { on: hapticsOn, onToggle: (next) => void setHapticsEnabled(next) }}
       language={{
         onPick: (code) => {
           if (isSupportedLocale(code)) setLocale(code);
@@ -207,7 +214,7 @@ export function SettingsGuideRoute() {
           if (!row) return;
           pressGrantRow(row, {
             ask: (grant) => {
-              void haptics.impact();
+              playHaptic("primaryPress");
               void requestOsGrant(grant).then(refreshGrants);
             },
             askPush: () => void notifications.submitPushEnable(),
@@ -249,13 +256,13 @@ export function SettingsGuideRoute() {
   return (
     <>
       {page}
-      {downloadOpen ? (
+      <GuideSheetPresence>{downloadOpen ? (
         <DownloadSheet email={maskedEmail} onCancel={() => setDownloadOpen(false)} onSend={() => void sendExport()} pending={rights.exportPending} />
-      ) : null}
+      ) : null}</GuideSheetPresence>
       {/* The OS asks only after this in-app primer, and only from here (#2650). */}
-      {notifications.showPushPrimer ? (
+      <GuideSheetPresence>{notifications.showPushPrimer ? (
         <PushPermissionPrimer onCancel={notifications.dismissPushPrimer} onContinue={notifications.confirmPushPrimer} />
-      ) : null}
+      ) : null}</GuideSheetPresence>
     </>
   );
 }

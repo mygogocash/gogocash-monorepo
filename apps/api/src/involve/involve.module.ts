@@ -5,12 +5,15 @@ import { InvolveController } from './involve.controller';
 import { InvolveTokenPrewarmCron } from './involve-token-prewarm.cron';
 import { InvolveTrackingLivenessCron } from './involve-tracking-liveness.cron';
 import { InvolveTrackingLivenessService } from './involve-tracking-liveness.service';
+import { MintLedgerRetentionCron } from './mint-ledger-retention.cron';
+import { MintLedgerRetentionService } from './mint-ledger-retention.service';
 import {
   InvolveTrackingLivenessRun,
   InvolveTrackingLivenessRunSchema,
 } from './schemas/involve-tracking-liveness-run.schema';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
+import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module';
 import { ConversionIngestService } from './conversion-ingest.service';
 import { CacheModule } from '@nestjs/cache-manager';
 import { MongooseModule } from '@nestjs/mongoose';
@@ -24,7 +27,15 @@ import {
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
+import {
+  BrandTermsVersion,
+  BrandTermsVersionSchema,
+} from 'src/withdraw/schemas/brand-terms-version.schema';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import {
+  WalletAdjustment,
+  WalletAdjustmentSchema,
+} from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import {
   AffiliateMintReservation,
   AffiliateMintReservationSchema,
@@ -44,6 +55,7 @@ import {
   InvolveShopSchema,
 } from 'src/involve-xtra/schemas/involve-shop.schema';
 import { RejectionReasonService } from './rejection-reason.service';
+import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
 import {
   PartnerFeedBaseline,
   PartnerFeedBaselineSchema,
@@ -66,12 +78,17 @@ import {
     // SILENTLY (no emails, no error), so involve.module.spec asserts it is here.
     NotificationModule,
     // Same shape for #3133: ConversionIngestService injects
-    // PartnerOrderNoticeService @Optional() to log every Involve order notice
-    // and alert on a failed save, and the tracking-hop hidden-shop alert needs
-    // OpsAlertService. A missing import fails silently (notices nobody counts,
-    // losses nobody hears about), so involve.module.spec asserts this too.
+    // PartnerOrderNoticeService @Optional() to log every Involve, Optimise and
+    // AccessTrade order notice and alert on a failed save (the Optimise and
+    // AccessTrade controllers use this same instance), and the tracking-hop
+    // hidden-shop alert needs OpsAlertService. A missing import fails silently
+    // (notices nobody counts, losses nobody hears about), so
+    // involve.module.spec asserts this too.
     OpsAlertModule,
     AdminActivityModule,
+    // #3825 — the unhide go-live gate injects ProgrammeRulesService REQUIRED.
+    // Leaf-only imports (see programme-rules.module.ts), so no cycle.
+    ProgrammeRulesModule,
     QuestTaskEngineModule,
     QuestProvisionalScoreModule,
     // #2464 — optional SponsorAttributionService observer. Leaf module only:
@@ -88,6 +105,7 @@ import {
       { name: Category.name, schema: CategorySchema },
       { name: Conversion.name, schema: ConversionSchema },
       { name: FeeRate.name, schema: FeeRateSchema },
+      { name: BrandTermsVersion.name, schema: BrandTermsVersionSchema },
       { name: InvolveShop.name, schema: InvolveShopSchema },
       {
         name: AffiliateMintReservation.name,
@@ -122,6 +140,13 @@ import {
         name: PartnerFeedBaseline.name,
         schema: PartnerFeedBaselineSchema,
       },
+      // #3114: ConversionIngestService reads a member's compensations to hold
+      // a partner row for an order already compensated. @Optional(), so a
+      // dropped registration would stop the hold without any boot error.
+      {
+        name: WalletAdjustment.name,
+        schema: WalletAdjustmentSchema,
+      },
     ]),
   ],
   controllers: [InvolveController],
@@ -134,10 +159,16 @@ import {
     InvolveTrackingLivenessService,
     InvolveTrackingLivenessCron,
     InvolveTokenPrewarmCron,
+    // #3109 (D28): the mint ledger keeps a row by its member's order status.
+    MintLedgerRetentionService,
+    MintLedgerRetentionCron,
     ConversionIngestService,
     // #3131 — injected @Optional() into ConversionIngestService, so
     // involve.module.spec asserts it stays registered here.
     RejectionReasonService,
+    // #3118 item 5: injected @Optional() into ConversionIngestService, so
+    // involve.module.spec asserts it stays registered here.
+    FlaggedProgrammeHoldService,
     JwtService,
     RateLimitGuard,
   ],

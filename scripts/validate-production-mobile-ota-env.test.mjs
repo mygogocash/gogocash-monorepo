@@ -5,6 +5,7 @@ import test from "node:test";
 import { createHash } from "node:crypto";
 
 import { validateProductionMobileOtaEnv as validateProductionMobileOtaEnvRaw } from "./validate-production-mobile-ota-env.mjs";
+import { APPROVED_PRODUCTION_PUBLIC_VALUE_SHA256 } from "./mobile-production-public-identities.mjs";
 import { validateProductionMobileOtaChannel } from "./validate-production-mobile-ota-channel.mjs";
 
 function validEnv(overrides = {}) {
@@ -27,8 +28,9 @@ function validEnv(overrides = {}) {
     EXPO_PUBLIC_FIREBASE_PROJECT_ID: "gogocash-7518f",
     EXPO_PUBLIC_FRONTEND_URL: "https://app.gogocash.co",
     EXPO_PUBLIC_GOLINK_COMING_SOON: "0",
+    EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER: "1",
     EXPO_PUBLIC_LINE_CHANNEL_ID: "2009098578",
-    EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "line",
+    EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "line,facebook",
     EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID:
       "production-ios.apps.googleusercontent.com",
     EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID:
@@ -109,30 +111,29 @@ test("production OTA preflight > accepts Android-only production-closed without 
   );
 });
 
-test("production OTA preflight > publishes without native Facebook config now that the button is withdrawn", () => {
-  // #1777 removed Facebook from native sign-in and stopped consulting
-  // nativeFacebookEnabled. The Meta SDK values were never provisioned in the EAS
-  // production environment and no fingerprint was ever pinned for them, so
-  // requiring them blocked every production OTA on credentials for a feature
-  // that no longer ships. Absent values must not fail the lane.
+test("production OTA preflight > rejects an update without the Meta values now that production builds carry Facebook", () => {
+  // 1.0.12 production binaries are built with native Facebook Login (owner,
+  // 2026-10-24). An update missing the App ID or client token would hide the
+  // button the binary was built for, so both are required again. They were
+  // optional while native Facebook was withdrawn (#1777).
   const env = validEnv({
     EXPO_PUBLIC_FACEBOOK_APP_ID: "",
     EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN: "",
   });
 
-  const result = validateProductionMobileOtaEnv({
-    env,
-    readAppConfig: () => validAppConfig(env),
-  });
-
-  assert.equal(result.channel, "production");
-  assert.equal(result.runtime, "0.6.0");
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnv({
+        env,
+        readAppConfig: () => validAppConfig(env),
+      }),
+    /EXPO_PUBLIC_FACEBOOK_APP_ID is required[\s\S]*EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN is required/,
+  );
 });
 
 test("production OTA preflight > still rejects a Facebook identity that is set but unpinned", () => {
-  // Optional is not unchecked. Setting a Meta app id without an approved
-  // fingerprint is the one case where an unreviewed identity would otherwise
-  // ride into an update bundle unnoticed.
+  // A Meta app id that is not the approved one must never ride into an update
+  // bundle unnoticed.
   const env = validEnv({ EXPO_PUBLIC_FACEBOOK_APP_ID: "9999999999" });
 
   assert.throws(
@@ -194,6 +195,37 @@ test("production OTA preflight > requires approved Meta identity fingerprints", 
         /EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN approved production identity fingerprint is required/,
       );
       assert.doesNotMatch(error.message, /public-client-token|1234567890/);
+      return true;
+    },
+  );
+});
+
+test("production OTA preflight > pins the Facebook client token as a SHA-256 digest", () => {
+  assert.match(
+    APPROVED_PRODUCTION_PUBLIC_VALUE_SHA256.EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN,
+    /^[a-f0-9]{64}$/,
+  );
+});
+
+test("production OTA preflight > rejects a synthetic wrong client token against the real pin", () => {
+  // Uses the committed pinned map (no test override) and a synthetic token, so
+  // the production pin is exercised without touching the real value.
+  const env = validEnv({
+    EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN: "synthetic-wrong-client-token",
+  });
+
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnvRaw({
+        env,
+        readAppConfig: () => validAppConfig(env),
+      }),
+    (error) => {
+      assert.match(
+        error.message,
+        /EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN must match the approved production identity/,
+      );
+      assert.doesNotMatch(error.message, /synthetic-wrong-client-token/);
       return true;
     },
   );
@@ -273,6 +305,95 @@ test("production OTA preflight > rejects an OTA that would re-hide launched GoGo
         readAppConfig: () => validAppConfig(env),
       }),
     /EXPO_PUBLIC_GOLINK_COMING_SOON/,
+  );
+});
+
+test("production OTA preflight > rejects an OTA that leaves the GoGoLink server resolver unset", () => {
+  // The server resolver is launched by founder decision D32 (#2587). eas.json
+  // and the web Dockerfiles pin "1", but an OTA reads only the EAS production
+  // environment. A missing value would ship installed apps on the client
+  // resolver with no signal, so the preflight must refuse it.
+  const env = validEnv();
+  delete env.EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER;
+
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnv({
+        env,
+        readAppConfig: () => validAppConfig(env),
+      }),
+    /EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER must equal the production release contract/,
+  );
+});
+
+test("production OTA preflight > rejects an OTA that pins the GoGoLink server resolver off", () => {
+  // "0" is the rollback. The preflight refuses an EAS-only "0" while the pin
+  // says "1", so the rollback sets the pin and the EAS production value to "0"
+  // in the same change.
+  const env = validEnv({ EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER: "0" });
+
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnv({
+        env,
+        readAppConfig: () => validAppConfig(env),
+      }),
+    /EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER must equal the production release contract/,
+  );
+});
+
+test("production OTA preflight > rejects a pinned flag with surrounding whitespace, because the update bundles the raw value", () => {
+  // #2587: the app turns the GoGoLink server resolver on only for the literal
+  // "1" (featureFlags.ts). A trimmed comparison let "1 " pass this check while
+  // every installed app read the flag as off.
+  const env = validEnv({ EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER: "1 " });
+
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnv({
+        env,
+        readAppConfig: () => validAppConfig(env),
+      }),
+    /EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER must not start or end with whitespace/,
+  );
+});
+
+test("production OTA preflight > rejects a padded public identity without printing it", () => {
+  // The fingerprint check hashed the trimmed value, so a client token with a
+  // trailing newline matched its approved fingerprint and shipped padded.
+  const env = validEnv({
+    EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN: "public-client-token\n",
+  });
+
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnv({
+        env,
+        readAppConfig: () => validAppConfig(env),
+      }),
+    (error) => {
+      assert.match(
+        error.message,
+        /EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN must not start or end with whitespace/,
+      );
+      assert.doesNotMatch(error.message, /public-client-token/);
+      return true;
+    },
+  );
+});
+
+test("production OTA preflight > rejects any padded EXPO_PUBLIC_ value, pinned or not", () => {
+  // Every EXPO_PUBLIC_ value is inlined into the bundle as it is, so the rule
+  // also covers values this check does not pin, such as the design mix.
+  const env = validEnv({ EXPO_PUBLIC_DESIGN_MIX: " all" });
+
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnv({
+        env,
+        readAppConfig: () => validAppConfig(env),
+      }),
+    /EXPO_PUBLIC_DESIGN_MIX must not start or end with whitespace/,
   );
 });
 

@@ -157,10 +157,74 @@ describe('Conversion schema source default', () => {
     });
   });
 
+  it('Conversion > keeps the release receipt a reviewed release writes (#3108)', () => {
+    const at = new Date('2026-10-22T03:00:00.000Z');
+    const receipt = {
+      at,
+      by: 'ops@gogocash.co',
+      reason: 'unmatched_attribution',
+    };
+
+    expect(makeDoc({ hold_release: receipt }).hold_release).toEqual(receipt);
+  });
+
+  it('Conversion > keeps the partner approval time the ingest stamps (#3107 D3)', () => {
+    const approvedAt = new Date('2026-11-20T03:00:00.000Z');
+
+    expect(
+      makeDoc({ partner_approved_at: approvedAt }).partner_approved_at,
+    ).toEqual(approvedAt);
+  });
+
+  it('Conversion > keeps which rate priced an ingest FX row (#3097)', () => {
+    const doc = makeDoc({
+      ingest_fx_source: 'bot.or.th/Stat-ExchangeRate/v2/DAILY_AVG_EXG_RATE',
+      ingest_fx_bot_day: '2026-10-02',
+      ingest_fx_last_good: true,
+    });
+    expect({
+      source: doc.ingest_fx_source,
+      botDay: doc.ingest_fx_bot_day,
+      lastGood: doc.ingest_fx_last_good,
+    }).toEqual({
+      source: 'bot.or.th/Stat-ExchangeRate/v2/DAILY_AVG_EXG_RATE',
+      botDay: '2026-10-02',
+      lastGood: true,
+    });
+  });
+
   it('preserves the write-once manual conversion effect hash', () => {
     const effectHash = 'a'.repeat(64);
     expect(
       makeDoc({ admin_manual_effect_hash: effectHash }).toObject(),
     ).toMatchObject({ admin_manual_effect_hash: effectHash });
+  });
+
+  it('Conversion > keeps the Shopee shop fields the ingest stamps (#2835)', () => {
+    expect(
+      makeDoc({
+        provider_shop_id: '123456789',
+        provider_shop_type: 'PREFERRED_CB',
+        provider_same_shop: false,
+      }).toObject(),
+    ).toMatchObject({
+      provider_shop_id: '123456789',
+      provider_shop_type: 'PREFERRED_CB',
+      provider_same_shop: false,
+    });
+  });
+
+  it('Conversion > stores the Shopee shop id as text, never a number (#2835)', () => {
+    expect(makeDoc({ provider_shop_id: 123456789 }).provider_shop_id).toBe(
+      '123456789',
+    );
+  });
+
+  it('Conversion > keeps the flagged-programme hold time the ingest sets (#3118 item 5)', () => {
+    const heldAt = new Date('2026-10-30T04:00:00.000Z');
+    expect(
+      makeDoc({ programme_cashback_held_at: heldAt })
+        .programme_cashback_held_at,
+    ).toEqual(heldAt);
   });
 });

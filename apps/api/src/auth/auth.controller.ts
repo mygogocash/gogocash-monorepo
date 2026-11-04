@@ -33,6 +33,7 @@ import {
   LineAuthDto,
   LinkEmailPasswordDto,
   LinkLineDto,
+  MiniPayReauthNonceDto,
   MiniPaySiweDto,
   MiniPaySiweLinkDto,
   MobileAuthCallbackDto,
@@ -40,6 +41,8 @@ import {
   ProveCurrentEmailDto,
   ProveCurrentPasswordDto,
   ProveCurrentPhoneDto,
+  ProveForPhoneAddDto,
+  ProveForSignInAddDto,
   RefreshTokenDto,
   RequestOtpDto,
   SignInAiDto,
@@ -68,6 +71,8 @@ import { CrossmintAuthGuard } from './jwt-auth.guard';
 import { isLinkableSocialProvider } from './social-link-policy';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
+import type { AdminV2SignInMethod } from '@gogocash/contracts';
+import { MemberSignInService } from 'src/member-sign-in/member-sign-in.service';
 
 // Route-scoped strict validation for the UNAUTHENTICATED OTP endpoints. These
 // take `email` straight into a Mongo selector (otp.service `findOne({ email })`),
@@ -101,6 +106,12 @@ export class AuthController {
      * sign-in fails.
      */
     @Optional() private readonly users?: UserService,
+    /**
+     * #3478: the member sign-in log. Optional like `users` above; AuthModule
+     * always supplies it (member-sign-in.module.spec.ts). A missing service
+     * records nothing, never fails a sign-in.
+     */
+    @Optional() private readonly memberSignIns?: MemberSignInService,
   ) {}
 
   /**
@@ -246,6 +257,21 @@ export class AuthController {
     }
   }
 
+  /**
+   * #3478: one sign-in log row for a sign-in or registration that just
+   * succeeded (MEMBER_SIGN_IN_LOG_ENABLED). Called beside notifyNewSignIn, not
+   * inside it, because that one returns early for a registration. Not
+   * awaited: `record` catches its own errors, so the log never delays or
+   * fails a sign-in.
+   */
+  private recordSignIn(
+    req: Request,
+    outcome: unknown,
+    authMethod: AdminV2SignInMethod,
+  ): void {
+    void this.memberSignIns?.record(req, outcome, authMethod);
+  }
+
   @Post('sign-in')
   @UseGuards(CrossmintAuthGuard)
   @ApiOperation({
@@ -284,6 +310,7 @@ export class AuthController {
       allowPhoneRegistration: false,
     });
 
+    this.recordSignIn(req, user, 'firebase');
     await this.notifyNewSignIn(user, 'firebase');
 
     // Track login event
@@ -368,6 +395,8 @@ export class AuthController {
       allowPasswordRegistration: true,
     });
 
+    // The sign-in log records registrations too (#3478).
+    this.recordSignIn(req, user, 'firebase');
     // Skips itself when auth_flow is 'register'; this endpoint also serves
     // existing members, who do get the alert.
     await this.notifyNewSignIn(user, 'firebase');
@@ -453,6 +482,7 @@ export class AuthController {
   @ApiResponse({ status: 201, description: 'MiniPay SIWE login successful' })
   async loginMiniPaySiwe(@Req() req: Request, @Body() body: MiniPaySiweDto) {
     const user = await this.auth.signInMiniPaySiwe(body);
+    this.recordSignIn(req, user, 'minipay');
     await this.notifyNewSignIn(user, 'minipay');
     await this.linkPdpaConsentIfPresent(req, user.user?._id?.toString());
     return { message: 'Login successful!', ...user };
@@ -467,6 +497,7 @@ export class AuthController {
     // The global pipe enforces the signed-field allowlist; AuthService verifies
     // the Telegram HMAC and freshness before any account lookup or mutation.
     const user = await this.auth.signInTelegram(body);
+    this.recordSignIn(req, user, 'telegram');
     await this.notifyNewSignIn(user, 'telegram');
     await this.linkPdpaConsentIfPresent(req, user.user?._id?.toString());
     return { message: 'Login successful!', ...user };
@@ -497,6 +528,7 @@ export class AuthController {
       body.market,
       body.referral_id,
     );
+    this.recordSignIn(req, user, 'telegram_miniapp');
     await this.notifyNewSignIn(user, 'telegram_miniapp');
     await this.linkPdpaConsentIfPresent(req, user.user?._id?.toString());
     return { message: 'Login successful!', ...user };
@@ -521,7 +553,8 @@ export class AuthController {
   /**
    * Link a Firebase-verified phone to the signed-in member. Replacing a
    * different verified phone also needs `reauth_proof` from
-   * POST /auth/reauth/phone (#3665).
+   * POST /auth/reauth/phone (#3665). Adding a first phone needs `reauth_proof`
+   * from POST /auth/reauth/add-phone while PHONE_ADD_STEP_UP_ENABLED=1 (#3670).
    *
    * Rate-limited per member (#3665): each call verifies a Firebase token and
    * may spend a proof.
@@ -581,6 +614,132 @@ export class AuthController {
     return this.auth.proveCurrentPhone(body.idToken, id);
   }
 
+  /**
+   * #3670 (D19) step 1 of adding a first phone: prove it is you by how you
+   * sign in (a fresh password or main Facebook sign-in, a fresh Telegram
+   * confirmation through the main Telegram login, a fresh LINE sign-in
+   * through the main LINE login, a fresh signature by the main MiniPay
+   * wallet over a nonce from POST /auth/reauth/minipay-nonce, or a code to
+   * the account's
+   * email; a Google member uses the code). Returns a single-use
+   * `reauth_proof` (10 minutes) for POST /auth/firebase, which needs it only
+   * while PHONE_ADD_STEP_UP_ENABLED=1 or ADD_SIGN_IN_STEP_UP_ENABLED=1. The
+   * proof is never logged, and only its hash is stored.
+   */
+  @Post('reauth/add-phone')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('essential')
+  @RateLimit({
+    windowMs: 60_000,
+    max: 5,
+    authenticatedPrincipal: { maxPerClient: 30 },
+  })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: ProveForPhoneAddDto })
+  @ApiOperation({
+    summary: "Prove it's you before adding a phone number (single-use proof)",
+  })
+  @ApiResponse({ status: 201, description: 'Proof issued' })
+  async proveForPhoneAdd(
+    @Req() req: Request,
+    @Body() body: ProveForPhoneAddDto,
+  ) {
+    const id = (req['user'] as { sub?: string })?.sub ?? '';
+    return this.auth.proveForPhoneAdd({
+      userId: id,
+      tempToken: body.temp_token,
+      firebaseIdToken: body.idToken,
+      telegram: body.telegram,
+      lineIdToken: body.line_id_token,
+      miniPay: body.minipay,
+    });
+  }
+
+  /**
+   * #4417 step 1 of adding any sign-in method: prove it is you by how you
+   * sign in (a fresh password, main Facebook or phone sign-up sign-in, a
+   * fresh Telegram confirmation through the main Telegram login, a fresh
+   * LINE sign-in through the main LINE login, a fresh signature by the main
+   * MiniPay wallet, or a
+   * code to the account's verified email; a Google member uses the code).
+   * Returns a single-use `reauth_proof` (10 minutes) for the one add route
+   * named by `purpose`: `phone_add` for POST /auth/firebase, `social_link` for
+   * POST /auth/link/social, `email_password_link` for POST
+   * /auth/link/email-password, and `line_link`, `telegram_link` and
+   * `minipay_link` for the LINE, Telegram and MiniPay links. Those routes need it while
+   * ADD_SIGN_IN_STEP_UP_ENABLED=1 (a first phone also while
+   * PHONE_ADD_STEP_UP_ENABLED=1). The proof is never logged, and only its
+   * hash is stored.
+   */
+  @Post('reauth/add-sign-in')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('essential')
+  @RateLimit({
+    windowMs: 60_000,
+    max: 5,
+    authenticatedPrincipal: { maxPerClient: 30 },
+  })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: ProveForSignInAddDto })
+  @ApiOperation({
+    summary:
+      "Prove it's you before adding a sign-in method (single-use proof for one route)",
+  })
+  @ApiResponse({ status: 201, description: 'Proof issued' })
+  async proveForSignInAdd(
+    @Req() req: Request,
+    @Body() body: ProveForSignInAddDto,
+  ) {
+    const id = (req['user'] as { sub?: string })?.sub ?? '';
+    return this.auth.proveForSignInAdd({
+      userId: id,
+      purpose: body.purpose,
+      tempToken: body.temp_token,
+      firebaseIdToken: body.idToken,
+      telegram: body.telegram,
+      lineIdToken: body.line_id_token,
+      miniPay: body.minipay,
+    });
+  }
+
+  /**
+   * #3670 slice 2c: step 1a of a MiniPay "prove it's you": a single-use SIWE
+   * nonce bound to the member, the account's main MiniPay wallet and one add
+   * purpose, for the `minipay` body of POST /auth/reauth/add-phone
+   * (`phone_add`) or POST /auth/reauth/add-sign-in. It lasts five minutes,
+   * is issued only while PHONE_ADD_STEP_UP_ENABLED=1 or
+   * ADD_SIGN_IN_STEP_UP_ENABLED=1 and only for a member whose main login is
+   * a MiniPay wallet, and MiniPay sign-in never accepts it.
+   */
+  @Post('reauth/minipay-nonce')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('essential')
+  @RateLimit({
+    windowMs: 60_000,
+    max: 5,
+    authenticatedPrincipal: { maxPerClient: 30 },
+  })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: MiniPayReauthNonceDto })
+  @ApiOperation({
+    summary:
+      "Get a MiniPay sign-in nonce to prove it's you before adding a sign-in method",
+  })
+  @ApiResponse({ status: 201, description: 'Nonce issued' })
+  async issueMiniPayReauthNonce(
+    @Req() req: Request,
+    @Body() body: MiniPayReauthNonceDto,
+  ) {
+    const id = (req['user'] as { sub?: string })?.sub ?? '';
+    return this.auth.issueMiniPayReauthNonce({
+      userId: id,
+      purpose: body.purpose,
+    });
+  }
+
   @Post('link/email-password')
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
   @TermsAccess('current_required')
@@ -602,7 +761,12 @@ export class AuthController {
     if (!body.temp_token) {
       throw new UnauthorizedException('Missing email verification token');
     }
-    return this.auth.linkEmailPassword(body.idToken, id, body.temp_token);
+    return this.auth.linkEmailPassword(
+      body.idToken,
+      id,
+      body.temp_token,
+      body.reauth_proof,
+    );
   }
 
   // ── Change email (#3664) ───────────────────────────────────────────────────
@@ -682,7 +846,9 @@ export class AuthController {
   @ApiResponse({ status: 201, description: 'Email changed' })
   async changeEmail(@Req() req: Request, @Body() body: ChangeEmailDto) {
     const id = (req['user'] as { sub?: string })?.sub ?? '';
-    const result = await this.auth.changeEmail({
+    // #4430 item 2: the change ends every other session; this device gets a
+    // fresh pair in the answer: { user, token, refresh_token }.
+    const result = await this.auth.changeEmailKeepingThisSession({
       userId: id,
       tempToken: body.temp_token,
       reauthProof: body.reauth_proof,
@@ -746,7 +912,7 @@ export class AuthController {
     const id = (req['user'] as { sub?: string })?.sub ?? '';
     const token = body.idToken ? body.idToken : null;
     if (!token) throw new UnauthorizedException('Missing token');
-    return this.auth.linkFirebaseSocialIdentity(token, id);
+    return this.auth.linkFirebaseSocialIdentity(token, id, body.reauth_proof);
   }
 
   @Post('link/line')
@@ -770,6 +936,7 @@ export class AuthController {
       accessToken: lineAccessToken?.trim() || undefined,
       idLine: body.id_line,
       userId: id,
+      reauthProof: body.reauth_proof,
     });
   }
 
@@ -784,7 +951,11 @@ export class AuthController {
   @ApiResponse({ status: 201, description: 'Identity linked' })
   async linkTelegram(@Req() req: Request, @Body() body: TelegramAuthDto) {
     const id = (req['user'] as { sub?: string })?.sub ?? '';
-    return this.auth.linkTelegramIdentity({ telegram: body, userId: id });
+    return this.auth.linkTelegramIdentity({
+      telegram: body,
+      userId: id,
+      reauthProof: body.reauth_proof,
+    });
   }
 
   @Delete('link/:provider')
@@ -934,6 +1105,7 @@ export class AuthController {
     const tempToken = req.headers['x-otp-token'] as string | undefined;
 
     const result = await this.auth.signInLine(body, accessToken, tempToken);
+    this.recordSignIn(req, result, 'line');
     await this.notifyNewSignIn(result, 'line');
     await this.linkPdpaConsentIfPresent(req, result.user?._id?.toString());
     return { message: 'Login successful!', ...result };

@@ -1,14 +1,20 @@
+import { cutMoney2 } from "@gogocash/contracts";
+
+import type { WalletMetricView } from "@mobile/api/walletMapper";
 import type { WalletTxRow } from "@mobile/api/walletTransactions";
 import { GUIDE, type GuidePalette } from "@mobile/design/guide/guideTokens";
 
 /**
  * Wallet page from the design guide (owner, Wallet "flow 1", 2026-10-08):
- * one month pill (this month first), tabs All / Cashback / Withdraw, search,
- * five rows then "View more", a detail sheet per row. Months are 0-based.
+ * one month pill, tabs All / Cashback / Withdraw, search, five rows then
+ * "View more", a detail sheet per row. Months are 0-based.
+ *
+ * The pill opens on "All time" (owner, 2026-10-22): `month` and `year` are
+ * both null until the member picks a month, so every transaction shows.
  */
 export type WalletGuideTab = "all" | "earn" | "withdraw";
-export type WalletGuideFilter = { month: number; query: string; tab: WalletGuideTab; year: number };
-export type WalletRowKind = "shop" | "referral" | "quest" | "withdraw";
+export type WalletGuideFilter = { month: number | null; query: string; tab: WalletGuideTab; year: number | null };
+export type WalletRowKind = "shop" | "referral" | "quest" | "withdraw" | "adjustment";
 export type WalletGuideLocale = "th" | "en" | "vi";
 
 /** How many rows the Wallet page shows before "View more". */
@@ -18,12 +24,19 @@ export function filterWalletRows(rows: readonly WalletTxRow[], filter: WalletGui
   const query = filter.query.trim().toLowerCase();
   return rows.filter((row) => {
     const date = new Date(row.ts);
-    if (date.getFullYear() !== filter.year || date.getMonth() !== filter.month) return false;
+    if (isWalletMonthPicked(filter) && (date.getFullYear() !== filter.year || date.getMonth() !== filter.month)) return false;
     if (filter.tab !== "all" && row.kind !== filter.tab) return false;
     if (!query) return true;
     const haystack = [row.brand, row.info, ...row.identifiers.map((slot) => slot.value)].join(" ").toLowerCase();
     return haystack.includes(query);
   });
+}
+
+/** True once the member has picked a month; false means All time. */
+export function isWalletMonthPicked(
+  filter: Pick<WalletGuideFilter, "month" | "year">,
+): filter is { month: number; year: number } {
+  return filter.month !== null && filter.year !== null;
 }
 
 export function isFutureMonth(year: number, month: number, now: Date): boolean {
@@ -79,6 +92,7 @@ export function walletLongDate(ts: number, locale: WalletGuideLocale): string {
 
 export function walletRowKind(row: WalletTxRow): WalletRowKind {
   if (row.kind === "withdraw") return "withdraw";
+  if (row.kind === "adjustment") return "adjustment";
   if (row.brandIsLabel && row.brand === "Referral bonus") return "referral";
   if (row.brandIsLabel && row.brand === "GoGoQuest prize") return "quest";
   return "shop";
@@ -103,6 +117,78 @@ export const WALLET_STATUS_WORD: Record<WalletTxRow["status"], string> = {
   pending: "Pending",
   success: "Success",
 };
+
+/**
+ * The rows that make the Wallet add up (2026-10-24). The page showed Total
+ * earned ฿406.36, Withdrawable ฿306.36 and Withdrawn ฿80.00: the ฿20 fee on the
+ * one withdrawal came off the balance and showed nowhere. With these,
+ * Total earned − Total withdrawn − Withdrawal fees − Withdrawals in progress
+ * ± Balance adjustments = Withdrawable.
+ *
+ * Keyed rows for `mapCheckWithdrawToWalletMetrics` (#1347), read by the guide
+ * page only; the older summary keeps its six. The amounts are placeholders and
+ * never render as live money: the mapper replaces them with list-check figures
+ * or 0.
+ */
+export const WALLET_GUIDE_LEDGER_METRICS = [
+  {
+    amount: "0.00",
+    currency: "THB",
+    hint: "The fee taken on each withdrawal already sent.",
+    label: "Withdrawal fees",
+    metricId: "withdrawalFees",
+    primary: false,
+  },
+  {
+    amount: "0.00",
+    currency: "THB",
+    hint: "Withdrawals requested and not yet sent, fee included.",
+    label: "Withdrawals in progress",
+    metricId: "withdrawalsInProgress",
+    primary: false,
+  },
+  {
+    amount: "0.00",
+    currency: "THB",
+    hint: "Credits and debits made to your balance by our team.",
+    label: "Balance adjustments",
+    metricId: "walletAdjustments",
+    primary: false,
+  },
+] as const;
+
+export type WalletGuideLedgerMoney = {
+  /** Always shown, ฿0.00 when there are none. */
+  fees: string;
+  /** null hides the tile: nothing in progress. */
+  inProgress: string | null;
+  /** Signed ("-฿6.36", "+฿15.00"); null hides the tile: no adjustment. */
+  adjustments: string | null;
+};
+
+/** Below one satang once cut to 2 decimals (#3106) is nothing to show. */
+function hasMoney(amountTHB: number): boolean {
+  return Number.isFinite(amountTHB) && cutMoney2(Math.abs(amountTHB)) > 0;
+}
+
+/**
+ * The status grid's three balance tiles from the mapped metrics. A row that is
+ * missing (a fixture build, which has no live figures) reads as zero, never as
+ * the placeholder amount.
+ */
+export function walletGuideLedgerMoney(metrics: readonly Pick<WalletMetricView, "amount" | "amountTHB" | "metricId">[]): WalletGuideLedgerMoney {
+  const pick = (id: WalletMetricView["metricId"]) => metrics.find((metric) => metric.metricId === id);
+  const fees = pick("withdrawalFees");
+  const inProgress = pick("withdrawalsInProgress");
+  const adjustments = pick("walletAdjustments");
+  const inProgressTHB = inProgress?.amountTHB ?? 0;
+  const adjustmentsTHB = adjustments?.amountTHB ?? 0;
+  return {
+    adjustments: adjustments && hasMoney(adjustmentsTHB) ? `${adjustmentsTHB < 0 ? "-" : "+"}฿${adjustments.amount}` : null,
+    fees: fees?.amountTHB !== undefined ? `฿${fees.amount}` : "฿0.00",
+    inProgress: inProgress && hasMoney(inProgressTHB) ? `฿${inProgress.amount}` : null,
+  };
+}
 
 const DAY_MS = 86_400_000;
 

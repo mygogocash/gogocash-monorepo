@@ -42,13 +42,14 @@ import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { pickThemed } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
+import { useAddSignInStepUp } from "@mobile/screens/guide/profileInfo/useAddSignInStepUp";
 import { useSecureWindow } from "../../modules/secure-window/useSecureWindow";
 
 // Tap-target expansion for icon/text-only buttons shorter than the 44px minimum
@@ -64,7 +65,13 @@ const TAP_TARGET_HIT_SLOP = {
 type PhoneMode = "otp" | "phone";
 
 type OtpFlowErrorKind =
-  "conflict" | "currentPhone" | "link" | "otp" | "session" | "system";
+  | "conflict"
+  | "currentPhone"
+  | "link"
+  | "otp"
+  | "session"
+  | "stepUp"
+  | "system";
 
 const OTP_FLOW_ERROR_COPY: Record<OtpFlowErrorKind, string> = {
   conflict:
@@ -78,6 +85,8 @@ const OTP_FLOW_ERROR_COPY: Record<OtpFlowErrorKind, string> = {
   otp: "That code is invalid or expired. Check the code or request a new one.",
   session:
     "Your sign-in session expired. Sign in again with your original method, then return to Profile > Verify Phone.",
+  // #3670: "confirm it's you" could not finish after two proofs.
+  stepUp: "For your security, confirm it's you first, then try again.",
   system:
     "We couldn't finish linking your phone. Please try again. Your original sign-in still works.",
 };
@@ -139,12 +148,13 @@ function PhoneNumberScreen() {
   const handleSendCode = async () => {
     if (!isPhoneLinkSupported) {
       setSendError(tc(NATIVE_PHONE_LINK_UNAVAILABLE_COPY));
-      void haptics.error();
+      playHaptic("saveFailed");
       return;
     }
 
+    // An invalid number is checked here, before any request: the helper text
+    // already says so, and the haptic language keeps on-device validation silent.
     if (!isValid || isSubmitting || !formReady) {
-      if (!isValid) void haptics.error();
       return;
     }
 
@@ -183,11 +193,11 @@ function PhoneNumberScreen() {
         ownerIdentity,
         phoneE164,
       });
-      void haptics.success();
+      playHaptic("saveLanded");
       router.push("/profile/cf-phone");
     } catch (error) {
       setSendError(tc(sendErrorCopy[toSendErrorKind(error)]));
-      void haptics.error();
+      playHaptic("saveFailed");
     } finally {
       setSubmitting(false);
     }
@@ -304,6 +314,8 @@ function PhoneOtpScreen() {
   }, [activeSession?._id, activeSession?.access_token, attempt]);
   const [code, setCode] = useState("");
   const [errorKind, setErrorKind] = useState<OtpFlowErrorKind | null>(null);
+  // #3670: the page's "Confirm it's you" sheet; the hook owns the per-opening resolver.
+  const stepUp = useAddSignInStepUp();
   const [isSubmitting, setSubmitting] = useState(false);
   // Swap the resting border for a brand-green focus ring (and suppress the orange OS-accent UA
   // outline) while the code field is focused on web.
@@ -317,8 +329,8 @@ function PhoneOtpScreen() {
   };
 
   const handleConfirmCode = async () => {
+    // A code that is not 6 digits never leaves the device; no haptic for it.
     if (!ownedAttempt || !canSubmit) {
-      if (!canSubmit) void haptics.error();
       return;
     }
 
@@ -362,11 +374,48 @@ function PhoneOtpScreen() {
       }
       const currentAccessToken = String(currentSession.access_token);
 
-      const linked = await linkVerifiedPhone({
-        apiUrl: env.apiUrl,
-        backendAccessToken: currentAccessToken,
-        firebaseIdToken: idToken,
-      });
+      // #3670 / #4417: while a server switch is on, a first phone may ask
+      // "confirm it's you" first. Step 1 runs in the hook's sheet, then the
+      // same phone sign-in goes again with the proof. Twice at most; the
+      // proof lives only in this call.
+      let linked: { mobile?: string } | null = null;
+      let reauthProof: string | undefined;
+      for (let round = 0; linked === null; round += 1) {
+        let accessToken = currentAccessToken;
+        if (round > 0) {
+          const again = await store.getSession();
+          if (!again || !mobileSessionMatchesIdentity(again, initiatingIdentity)) {
+            throw new PhoneLinkError("SESSION_REAUTH_REQUIRED");
+          }
+          accessToken = String(again.access_token);
+        }
+        try {
+          linked = await linkVerifiedPhone({
+            apiUrl: env.apiUrl,
+            backendAccessToken: accessToken,
+            firebaseIdToken: idToken,
+            ...(reauthProof ? { reauthProof } : {}),
+          });
+        } catch (linkError) {
+          if (
+            !(linkError instanceof PhoneLinkError) ||
+            (linkError.code !== "ADD_PHONE_PROOF_REQUIRED" &&
+              linkError.code !== "SUPPORT_REQUIRED") ||
+            round >= 2
+          ) {
+            throw linkError;
+          }
+          const proof = await stepUp.requestProof({
+            again: reauthProof !== undefined,
+            purpose: "phone_add",
+            support: linkError.code === "SUPPORT_REQUIRED",
+          });
+          // Closed, or the page went (the hook answers null): nothing was linked.
+          if (!proof) return;
+          reauthProof = proof;
+        }
+      }
+      if (!linked) throw new PhoneLinkError("PHONE_LINK_FAILED");
       const sessionAfterLink = await store.getSession();
       if (
         !sessionAfterLink ||
@@ -390,7 +439,7 @@ function PhoneOtpScreen() {
         throw new PhoneLinkError("SESSION_REAUTH_REQUIRED");
       }
       clearProfilePhoneAttempt();
-      void haptics.success();
+      playHaptic("saveLanded");
       router.replace("/profile/info");
     } catch (error) {
       if (isOtpCodeError(error)) {
@@ -406,13 +455,18 @@ function PhoneOtpScreen() {
           setErrorKind("currentPhone");
         } else if (error.code === "PHONE_LINK_FAILED") {
           setErrorKind("link");
+        } else if (
+          error.code === "ADD_PHONE_PROOF_REQUIRED" ||
+          error.code === "SUPPORT_REQUIRED"
+        ) {
+          setErrorKind("stepUp");
         } else {
           setErrorKind("system");
         }
       } else {
         setErrorKind("system");
       }
-      void haptics.error();
+      playHaptic("saveFailed");
     } finally {
       setSubmitting(false);
     }
@@ -516,6 +570,7 @@ function PhoneOtpScreen() {
       <Text style={styles.resendText}>
         {tc("Didn't receive a code? Go back and request a new one.")}
       </Text>
+      {stepUp.sheet}
     </PhoneSubPage>
   );
 }

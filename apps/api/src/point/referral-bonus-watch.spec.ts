@@ -134,6 +134,60 @@ describe('classifyBonusDebt > a bonus nothing is moving', () => {
       ).verdict,
     ).toBe('waiting');
   });
+
+  it('given an unpaid bonus whose purchase the partner later rejected > then nothing is owed, however long it sat', () => {
+    /*
+     * The sweep only retries a bonus whose purchase is still approved, so a
+     * reversed purchase's row never moves again. Counted by its clock alone it
+     * would be "stuck" debt on every nightly report, forever.
+     */
+    for (const status of ['pending', 'failed', 'exhausted']) {
+      expect(
+        classifyBonusDebt(
+          {
+            referral_bonus_dispatch_status: status,
+            referral_bonus_dispatch_next_attempt_at: new Date(
+              '2026-09-01T00:00:00.000Z',
+            ),
+            conversion_status: 'rejected',
+          },
+          NOW,
+        ),
+      ).toEqual({ verdict: 'no_debt', reason: 'source_not_approved' });
+    }
+  });
+
+  it('given a stuck bonus whose purchase is still approved, in either stored spelling > then it is still owed', () => {
+    for (const conversion_status of ['approved', 'paid', ' Approved ']) {
+      expect(
+        classifyBonusDebt(
+          {
+            referral_bonus_dispatch_status: 'pending',
+            referral_bonus_dispatch_next_attempt_at: new Date(
+              '2026-09-01T00:00:00.000Z',
+            ),
+            conversion_status,
+          },
+          NOW,
+        ),
+      ).toEqual({ verdict: 'owed', reason: 'stuck' });
+    }
+  });
+
+  it('given a settled bonus whose purchase was later rejected > then it is judged on its settlement, as before', () => {
+    // Clawing back a bonus already paid is a separate question; this only
+    // stops a reversed purchase from reading as unpaid debt.
+    expect(
+      classifyBonusDebt(
+        {
+          referral_bonus_dispatch_status: 'settled',
+          referral_bonus_dispatch_outcome: 'paid',
+          conversion_status: 'rejected',
+        },
+        NOW,
+      ),
+    ).toEqual({ verdict: 'no_debt', reason: 'paid' });
+  });
 });
 
 describe('bonusOwedSatang', () => {

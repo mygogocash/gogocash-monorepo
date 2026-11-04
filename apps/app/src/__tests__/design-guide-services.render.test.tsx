@@ -173,7 +173,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
   vi.useRealTimers();
 });
 
@@ -189,7 +189,9 @@ describe("All services · the page", () => {
       "Promos",
       "My favorites",
       "GoLink, Coming soon",
-      "GoGoTrack, Coming soon",
+      // GoGoTrack page redesign (2026-10-23): where GoGoTrack is on, the tile
+      // opens its page, as Profile does; only GoLink stays Soon.
+      "GoGoTrack",
     ]);
     expect(tileLabels("rewards")).toEqual(["Quests", "Invite friends"]);
     expect(tileLabels("money")).toEqual(["My Rating Score"]);
@@ -203,13 +205,20 @@ describe("All services · the page", () => {
     expect(screen.getAllByText(/^Up to /)).toHaveLength(2);
   });
 
-  it("soon > given GoLink and GoGoTrack > disabled, and a tap goes nowhere", () => {
+  it("soon > given GoLink > disabled, and a tap goes nowhere", () => {
     render(createElement(CustomerServicesScreen));
 
     const golink = screen.getByLabelText("GoLink, Coming soon");
     expect(golink.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(golink);
     expect(nav.open).not.toHaveBeenCalled();
+  });
+
+  it("GoGoTrack > given GoGoTrack on for this build > the tile opens the GoGoTrack page, as Profile does", () => {
+    render(createElement(CustomerServicesScreen));
+
+    fireEvent.click(screen.getByLabelText("GoGoTrack"));
+    expect(nav.open.mock.calls).toEqual([["/gototrack"]]);
   });
 
   it("tap > given Shop > the brand page, as Home's Shop tile; any other its own page", () => {
@@ -250,7 +259,7 @@ describe("All services · the page", () => {
   });
 
   it("mix off > given a phone > today's page", () => {
-    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     render(createElement(CustomerServicesScreen));
 
     expect(screen.queryByTestId("guide-services-screen")).toBeNull();

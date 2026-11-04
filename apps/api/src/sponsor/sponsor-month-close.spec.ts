@@ -17,6 +17,22 @@ describe('sponsor-month-close CSV (#2466)', () => {
     cpa_value_satang: 5000,
     slot_fee_satang: 100_000,
   };
+  const percentTerms = {
+    month: '2026-09',
+    quest_id: 'quest_1',
+    campaign_id: 'camp_1',
+    cpa_type: 'percent_gmv' as const,
+    cpa_percent_bps: 250,
+    slot_fee_satang: 0,
+  };
+  const confirmEvent = (gmv_satang: number) => ({
+    type: 'confirm',
+    mission_id: 'm1',
+    quest_id: 'quest_1',
+    sponsor_campaign_id: 'camp_1',
+    gmv_satang,
+    billable: true,
+  });
 
   it('aggregates clicks/track/confirm without PII columns', () => {
     const csv = renderBrandMonthCloseCsv(terms, [
@@ -100,5 +116,21 @@ describe('sponsor-month-close CSV (#2466)', () => {
     expect(csv).toContain('billable_count');
     expect(csv).toContain('slot_fee_thb');
     expect(csv).not.toContain('user_id_internal');
+  });
+
+  it('cuts the percent-of-GMV CPA estimate to whole satang, never rounds up (#3106)', () => {
+    const [row] = aggregateMonthCloseRows(percentTerms, [confirmEvent(12_345)]);
+    expect({ gmv: row?.confirmed_gmv_thb, cpa: row?.cpa_estimate_thb }).toEqual(
+      { gmv: '123.45', cpa: '3.08' },
+    );
+  });
+
+  it('settles float noise in the CPA estimate, so a whole satang is never lost (#3106)', () => {
+    // 1.15 x 100 is 114.99999999999999 in binary: a bare Math.trunc gives 114.
+    const [row] = aggregateMonthCloseRows(
+      { ...percentTerms, cpa_percent_bps: 10_000 },
+      [confirmEvent(115)],
+    );
+    expect(row?.cpa_estimate_thb).toBe('1.15');
   });
 });

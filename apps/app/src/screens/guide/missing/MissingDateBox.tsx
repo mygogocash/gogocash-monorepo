@@ -1,6 +1,7 @@
 import { useRef, type ChangeEvent } from "react";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import { BirthDateField } from "@mobile/components/BirthDateField";
 import { GText } from "@mobile/design/guide/GuideText";
 import { type GuidePalette } from "@mobile/design/guide/guideTokens";
@@ -51,7 +52,8 @@ export function MissingDateBox({ label, onChange, value }: { label: string; onCh
   }
 
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
       accessibilityLabel={`${label}, ${shown || tc("Choose a date")}`}
       accessibilityRole="button"
       onPress={() => {
@@ -83,7 +85,7 @@ export function MissingDateBox({ label, onChange, value }: { label: string; onCh
         type="date"
         value={dmyToIso(value)}
       />
-    </Pressable>
+    </MotionPressable>
   );
 }
 

@@ -5,6 +5,7 @@ import {
   upsizeMaxCapEnforceFromEnv,
   type UpsizeMaxCapFields,
 } from './upsize-max-cap';
+import { offCapOf } from './withdraw-conversion-cap';
 
 /**
  * Resolve the GoGoCash catalogue row whose customer-facing rules apply to a
@@ -24,9 +25,11 @@ export function buildConversionOfferLookupVariables() {
 }
 
 /**
- * Manual conversions use the cap snapshotted at click time. Missing manual
- * policy is fail-closed at zero; only non-manual rows keep the legacy
- * offer/global fallback. A cap of 0 is a cap (main's rule; #2844 undecided).
+ * Manual conversions use the cap snapshotted at click time. A snapshot at or
+ * below 0 is Off (#2837 / D1) and pays `offCapOf` (the global limit, or 0 when
+ * it is not readable); a missing snapshot is fail-closed (null). Only non-manual
+ * rows keep the legacy offer/global fallback, where a shop cap at or below 0 is
+ * Off as well.
  *
  * #2845: when the upsize cap is enforced (`upsizeEnforceFrom` set), a
  * non-manual purchase's saved upsize snapshot, or for a purchase with no
@@ -37,7 +40,16 @@ export function buildConversionMaxCapExpression(
   globalMaxCap: number,
   upsizeEnforceFrom: Date | null = upsizeMaxCapEnforceFromEnv(),
 ) {
-  const baseCap = { $ifNull: ['$offer.max_cap', globalMaxCap] };
+  // #2837 / D1: a numeric shop cap at or below 0 is Off and pays offCap; a
+  // missing cap uses the global limit, exactly as before.
+  const offCap = offCapOf(globalMaxCap);
+  const baseCap = {
+    $cond: [
+      { $isNumber: '$offer.max_cap' },
+      { $cond: [{ $gt: ['$offer.max_cap', 0] }, '$offer.max_cap', offCap] },
+      globalMaxCap,
+    ],
+  };
   return {
     $cond: [
       {
@@ -46,7 +58,21 @@ export function buildConversionMaxCapExpression(
           { $eq: ['$attribution_source', 'shop_detail_manual'] },
         ],
       },
-      { $ifNull: ['$catalog_max_cap', null] },
+      // #2837 / D1: a numeric snapshot at or below 0 is Off (offCap); a missing
+      // one is null (fail-closed).
+      {
+        $cond: [
+          { $isNumber: '$catalog_max_cap' },
+          {
+            $cond: [
+              { $gt: ['$catalog_max_cap', 0] },
+              '$catalog_max_cap',
+              offCap,
+            ],
+          },
+          null,
+        ],
+      },
       upsizeEnforceFrom
         ? { $ifNull: [buildUpsizeMaxCapExpression(upsizeEnforceFrom), baseCap] }
         : baseCap,

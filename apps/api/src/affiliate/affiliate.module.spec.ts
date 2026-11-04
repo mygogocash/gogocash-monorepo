@@ -1,10 +1,89 @@
+import { Global, Module } from '@nestjs/common';
+import { MODULE_METADATA } from '@nestjs/common/constants';
+import { getConnectionToken } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
+import { AnalyticsService } from 'src/analytics/analytics.service';
+import { ImpactAffiliateProvider } from 'src/impact/impact.provider';
+import { LegalDocumentService } from 'src/legal-documents/legal-document.service';
+import {
+  AFFILIATE_PROVIDERS,
+  AffiliateNetworkProvider,
+} from './affiliate-provider.interface';
 import { AffiliateModule } from './affiliate.module';
+import { InvolveAffiliateProvider } from './involve.provider';
 import { MultiLinkRateRefreshCron } from './multi-link-rate-refresh.cron';
 import { MultiLinkRateRefreshService } from './multi-link-rate-refresh.service';
 import { CatalogueAutoReturnService } from './catalogue-auto-return.service';
 import { CatalogueDailyRunCron } from './catalogue-daily-run.cron';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
+
+/** The Mongo connection the app's `MongooseModule.forRoot` makes global. */
+@Global()
+@Module({
+  providers: [{ provide: getConnectionToken(), useValue: {} }],
+  exports: [getConnectionToken()],
+})
+class FakeConnectionModule {}
+
+/**
+ * The @Global services app.module gets from AnalyticsModule and
+ * LegalDocumentModule, stubbed: this test compiles the wiring and never calls
+ * them.
+ */
+@Global()
+@Module({
+  providers: [
+    { provide: AnalyticsService, useValue: {} },
+    { provide: LegalDocumentService, useValue: {} },
+  ],
+  exports: [AnalyticsService, LegalDocumentService],
+})
+class FakeGlobalServicesModule {}
+
+/**
+ * Every Mongoose model the module graph registers, found by walking imports
+ * (forwardRef and dynamic modules included). Each one is stubbed in the test,
+ * so no database is opened. A stub replaces a model only where a module
+ * registers it, so a module that does not register a model still fails to
+ * resolve it.
+ */
+function modelTokensOf(root: unknown): string[] {
+  const names = new Set<string>();
+  const seen = new Set<unknown>();
+  const visit = (entry: unknown): void => {
+    const target =
+      entry && typeof entry === 'object' && 'forwardRef' in entry
+        ? (entry as { forwardRef: () => unknown }).forwardRef()
+        : entry;
+    if (!target || seen.has(target)) return;
+    seen.add(target);
+    if (typeof target === 'function') {
+      const imports =
+        (Reflect.getMetadata(MODULE_METADATA.IMPORTS, target) as unknown[]) ??
+        [];
+      imports.forEach(visit);
+      return;
+    }
+    const dynamic = target as {
+      module?: unknown;
+      providers?: Array<{ provide?: unknown }>;
+      imports?: unknown[];
+    };
+    for (const provider of dynamic.providers ?? []) {
+      if (
+        typeof provider.provide === 'string' &&
+        provider.provide.endsWith('Model')
+      ) {
+        names.add(provider.provide);
+      }
+    }
+    visit(dynamic.module);
+    (dynamic.imports ?? []).forEach(visit);
+  };
+  visit(root);
+  return [...names];
+}
 
 describe('AffiliateModule', () => {
   /** An unregistered cron never fires and logs nothing — a silent failure. */
@@ -34,10 +113,55 @@ describe('AffiliateModule', () => {
     );
   });
 
+  /**
+   * #3884 slice 2: the auto-live step is injected @Optional() into the Involve
+   * provider, so a dropped registration fails silently. Matched by class name,
+   * so this file needs no import of the service and fails for "not registered".
+   */
+  it('registers the programme auto-live step', () => {
+    const providers = Reflect.getMetadata('providers', AffiliateModule) ?? [];
+    expect(
+      providers.map((provider: { name?: unknown }) => provider.name),
+    ).toContain('ProgrammeAutoLiveService');
+  });
+
   it('imports the audit trail and the ops alerts the auto-return uses', () => {
     const imports = Reflect.getMetadata('imports', AffiliateModule) ?? [];
     expect(imports).toEqual(
       expect.arrayContaining([AdminActivityModule, OpsAlertModule]),
     );
+  });
+
+  /**
+   * #3111: the Impact provider AffiliateModule declares mints through the
+   * Deeplink receipt, so AffiliateModule must register that model itself. A
+   * provider resolves its @InjectModel tokens only from its own module or from
+   * an import that exports them, so without the registration the app fails to
+   * boot. This compiles the module the way programme-rules.module.spec.ts does.
+   */
+  it('#3111 > compiles, so the Impact provider it mints through resolves its Deeplink model', async () => {
+    let builder = Test.createTestingModule({
+      imports: [
+        FakeConnectionModule,
+        FakeGlobalServicesModule,
+        AffiliateModule,
+      ],
+    });
+    for (const token of modelTokensOf(AffiliateModule)) {
+      builder = builder.overrideProvider(token).useValue({});
+    }
+    const moduleRef = await builder.compile();
+
+    // #3884 slice 2: the auto-live step is injected @Optional() into the Involve
+    // provider. A dropped provider leaves the injection undefined, silently.
+    expect(
+      moduleRef.get(InvolveAffiliateProvider)['autoLive']?.constructor?.name,
+    ).toBe('ProgrammeAutoLiveService');
+
+    const providers =
+      moduleRef.get<AffiliateNetworkProvider[]>(AFFILIATE_PROVIDERS);
+    expect(
+      providers.find((provider) => provider.source === 'impact'),
+    ).toBeInstanceOf(ImpactAffiliateProvider);
   });
 });

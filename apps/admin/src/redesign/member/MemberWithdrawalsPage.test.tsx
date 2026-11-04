@@ -1,0 +1,192 @@
+// @vitest-environment happy-dom
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import MemberWithdrawalsPage from "./MemberWithdrawalsPage";
+import { memberLinks } from "./memberLinks";
+
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
+const h = vi.hoisted(() => ({ fetcherPost: vi.fn() }));
+
+vi.mock("@/lib/axios/client", () => ({
+  default: { patch: vi.fn() },
+  fetcherPost: h.fetcherPost,
+  fetcher: vi.fn(),
+}));
+vi.mock("@/lib/api", () => ({ apiClient: { markWithdrawPaid: vi.fn() } }));
+vi.mock("@/hooks/useObjectUrl", () => ({ useObjectUrl: () => null }));
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({ apiRole: "admin", can: () => true, isHq: true }),
+}));
+
+const at = (y: number, m: number, d: number, h = 0, min = 0) =>
+  new Date(y, m - 1, d, h, min).toISOString();
+
+const base = {
+  address: "",
+  account_number: "0123456789",
+  account_name: "สมชาย ใจดี | Somchai Jaidee",
+  bank_name: "Kasikorn Bank",
+  percent_fee: 1,
+  method: "bank_transfer",
+  tx_hash: "",
+  tx_hash_record: "",
+  user_id: "u1",
+  conversion_id: [],
+  currency: "THB",
+  __v: 0,
+};
+
+beforeEach(() => {
+  h.fetcherPost.mockResolvedValue({
+    user: { _id: "u1", username: "somchai.p", email: "s@example.com" },
+    withdrawMethods: [
+      {
+        _id: "m1",
+        account_no: "0123456789",
+        account_name: "สมชาย ใจดี | Somchai Jaidee",
+        bank_name: "Kasikorn Bank",
+        method: "bank_transfer",
+        is_default: true,
+      },
+    ],
+    withdrawList: [
+      {
+        ...base,
+        _id: "w1",
+        amount_total: 2000,
+        amount_net: 1980,
+        status: "pending",
+        mycashback_id: [],
+        slip_file: "",
+        createdAt: at(2026, 10, 14, 9, 12),
+        updatedAt: at(2026, 10, 14, 9, 12),
+      },
+      // w1's MCB leg: its own row, pointing at the GoGoCash request.
+      {
+        ...base,
+        _id: "w1-mcb",
+        amount_total: 300,
+        amount_net: 300,
+        status: "pending",
+        mycashback_id: ["mcb2"],
+        parent_withdraw_id: "w1",
+        slip_file: "",
+        createdAt: at(2026, 10, 14, 9, 12),
+        updatedAt: at(2026, 10, 14, 9, 12),
+      },
+      {
+        ...base,
+        _id: "w2",
+        amount_total: 2500,
+        amount_net: 2480,
+        status: "approved",
+        mycashback_id: ["mcb1"],
+        slip_file: "slip.png",
+        createdAt: at(2026, 9, 28, 10, 5),
+        updatedAt: at(2026, 9, 28, 10, 5),
+      },
+    ],
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+function renderPage() {
+  return render(
+    <QueryClientProvider client={makeTestQueryClient()}>
+      <MemberWithdrawalsPage
+        userId="u1"
+        heading="Somchai Jaidee"
+        chip={{ initials: "SJ", text: "Somchai Jaidee · somchai.p" }}
+        links={memberLinks("u1", null, true)}
+      />
+    </QueryClientProvider>,
+  );
+}
+
+describe("MemberWithdrawalsPage as board 5A draws it (owner, 25 Oct 2026)", () => {
+  it("figures > requested, rejected, returned and withdrawn", async () => {
+    renderPage();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Withdrawals" }),
+    ).toBeTruthy();
+    expect(
+      await screen.findByText("1 request · asked 2,300.00 THB"),
+    ).toBeTruthy();
+    expect(screen.getByText("Requested withdraw")).toBeTruthy();
+    expect(screen.getByText("Total withdrawn")).toBeTruthy();
+  });
+
+  it("payout methods > the saved account with both names and Default", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Payout methods" });
+    expect(within(table).getByText("Kasikorn Bank")).toBeTruthy();
+    expect(within(table).getByText("สมชาย ใจดี")).toBeTruthy();
+    expect(within(table).getByText("✓ Default")).toBeTruthy();
+    expect(screen.getByText("1 saved")).toBeTruthy();
+    // The member's payout form asks for no address (owner, 25 Oct 2026).
+    expect(
+      within(table).queryByRole("columnheader", { name: "Address" }),
+    ).toBeNull();
+    // What the admin types into the bank app, one copy button each.
+    for (const name of [
+      "Copy bank name",
+      "Copy account name",
+      "Copy account number",
+    ]) {
+      expect(within(table).getByRole("button", { name })).toBeTruthy();
+    }
+  });
+
+  it("requests > Update opens the review panel; the Wallet filter narrows", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", {
+      name: "Withdrawal requests",
+    });
+    // The MCB leg folds into its request: one row, GGC + MCB.
+    expect(screen.getByText("2 total")).toBeTruthy();
+    expect(within(table).getByText("GGC + MCB")).toBeTruthy();
+    expect(within(table).getByText("2,300.00 THB")).toBeTruthy();
+    expect(within(table).getByText("2,280.00 THB")).toBeTruthy();
+    expect(within(table).getByText("Attached")).toBeTruthy();
+    // Details: bank, ac. no., TH name, EN name, each with a copy button.
+    for (const name of [
+      "Copy bank name",
+      "Copy account number",
+      "Copy account name (TH)",
+      "Copy account name (EN)",
+    ]) {
+      expect(within(table).getAllByRole("button", { name })).toHaveLength(2);
+    }
+    // Ac. no., TH name and EN name share one font and size (owner, 25 Oct 2026).
+    const [number] = within(table).getAllByText("0123456789");
+    const [thai] = within(table).getAllByText("สมชาย ใจดี");
+    const [english] = within(table).getAllByText("Somchai Jaidee");
+    expect(number?.className).toBe(thai?.className);
+    expect(english?.className).toBe(thai?.className);
+    fireEvent.click(within(table).getByRole("button", { name: "Update" }));
+    expect(
+      screen.getByRole("dialog", { name: "Review withdrawal" }),
+    ).toBeTruthy();
+    fireEvent.change(
+      within(
+        screen.getByRole("search", { name: "Search withdrawal requests" }),
+      ).getByLabelText("Wallet"),
+      { target: { value: "GGC" } },
+    );
+    expect(within(table).queryByRole("button", { name: "View" })).toBeNull();
+    expect(within(table).getByRole("button", { name: "Update" })).toBeTruthy();
+  });
+});

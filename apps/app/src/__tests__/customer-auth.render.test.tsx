@@ -129,10 +129,15 @@ describe("CustomerAuthScreen — Wave B foundations adopted (source signals)", (
     expect(authSource).toContain("<KeyboardAwareScreen");
   });
 
-  it("imports haptics and fires success on verified OTP sign-in + error on an invalid code", () => {
-    expect(authSource).toContain('from "@mobile/lib/haptics"');
-    expect(authSource).toContain("haptics.success(");
-    expect(authSource).toContain("haptics.error(");
+  it("plays saveLanded on verified OTP sign-in + saveFailed on an invalid code, through the policy table", () => {
+    expect(authSource).toContain('from "@mobile/lib/hapticMoment"');
+    expect(authSource).not.toContain('from "@mobile/lib/haptics"');
+    expect(authSource).toContain('playHaptic("saveLanded")');
+    expect(authSource).toContain('playHaptic("saveFailed")');
+    // A live code that is not 6 digits is refused on the device before Firebase
+    // is asked, so it is silent (haptic language, 2026-10-22).
+    expect(authSource).not.toMatch(/code\.length !== 6\) \{\s*setOtpFailure\("code"\);\s*playHaptic\(/);
+    // Each digit typed is silent too (2026-10-24); customer-auth-signin.render.test.tsx drives it.
   });
 
   it("gates the screen-local Animated timelines behind useReducedMotion", () => {

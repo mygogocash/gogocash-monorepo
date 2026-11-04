@@ -46,7 +46,10 @@ import {
 import { ReferralFunnelDay } from './schemas/referral-funnel-day.schema';
 import { referralVisitDevice } from './referral-device';
 import { convertReferralVisitToMember } from './referral-visit-conversion';
-import { routeConfirmsInviter } from './referral-attribution';
+import {
+  openedBeforeJoining,
+  routeConfirmsInviter,
+} from './referral-attribution';
 import {
   NAME_MY_INVITER_SOURCES,
   type NameMyInviterSource,
@@ -82,6 +85,13 @@ import {
   type FirebaseLoginField,
   isSyntheticFirebaseId,
 } from 'src/auth/social-link-policy';
+import { type OldPasswordLogins } from 'src/auth/retired-password-login';
+import {
+  RETIRED_PASSWORD_UIDS_INDEX,
+  isRetiredPasswordUidsIndexReady,
+  retiredPasswordUidFilter,
+} from './retired-password-uids-index.migration';
+import { isQuestTaskV2Enabled } from 'src/quest-task-engine/quest-task-v2-enabled';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AnalyticsService } from 'src/analytics/analytics.service';
@@ -96,17 +106,35 @@ import { PlayIntegrityMemberDataService } from 'src/play-integrity/play-integrit
 import { SavedItemsMemberDataService } from 'src/saved/saved-items-member-data.service';
 import { DailyCheckinMemberDataService } from 'src/daily-checkin/daily-checkin-member-data.service';
 import { TrackingTapMemberDataService } from 'src/tracking-tap/tracking-tap-member-data.service';
+import { MemberSignInService } from 'src/member-sign-in/member-sign-in.service';
 import { CampaignInboxMemberDataService } from 'src/notification-campaign/campaign-inbox-member-data.service';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
 import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { routeBlankContactsToUnset } from './unique-contact-fields';
 import { InjectModel } from '@nestjs/mongoose';
-import { User } from './schemas/user.schema';
+import {
+  ACCOUNT_DELETION_GRACE_DAYS,
+  accountDeletionRequestFilter,
+  accountDeletionRequestUpdate,
+} from './account-deletion-schedule';
+import { User, type UserDocument } from './schemas/user.schema';
+import {
+  MERGED_LIST_PROJECTION,
+  closedAccountsOf,
+  rawMergeLinkLoader,
+  readMergedPointer,
+  storedObjectId,
+  type MergeLinkRow,
+  type MergedListRow,
+} from './merged-account';
 import { Model, Types, isValidObjectId } from 'mongoose';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
+import { UserIdentityService } from './user-identity.service';
 import { resolveLinkedMyCashbackIds } from './mycashback-link';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
+import { adminListPaging } from 'src/common/admin-list-paging';
 import { toIso2Server } from 'src/utils/country';
 import { marketListFilterMatch, parseMarketListFilter } from 'src/utils/market';
 import {
@@ -153,7 +181,6 @@ function withCanonicalCountry<T extends { country?: string | null }>(
  * from a user-facing request.
  */
 const SELF_EDITABLE_PROFILE_FIELDS = [
-  'address',
   'username',
   'country',
   'birthdate',
@@ -181,6 +208,18 @@ const SELF_EDITABLE_PROFILE_FIELDS = [
 // legacy migration data, stored values are untouched, and it is still returned
 // in the PDPA profile export. Reinstate a write path deliberately — with a link
 // flow, not an allowlist entry — if the product ever needs one.
+
+// `address` was removed from the list above (#4655). It is the crypto payout
+// wallet, and POST /withdraw/signature authorized payouts to it, so a session
+// alone could point a member's payout at any wallet. Only a MiniPay SIWE proof
+// sets it to a wallet now (AuthService.signInMiniPaySiwe and
+// linkMiniPayIdentity); other writes only clear or keep it, and
+// the signature is issued only for the account's MiniPay sign-in wallet
+// (withdraw/payout-wallet.ts). Like `email_mcb`, it is dropped rather than
+// rejected: UpdateUserDto still declares it, so an old client that sends it
+// does not 400 the whole save under `forbidNonWhitelisted`. No first-party
+// client sends it: Personal Information writes its street address as
+// `legal_address` (apps/app/src/account/profileUpdatePayload.ts).
 
 const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
@@ -434,6 +473,20 @@ export class UserService {
     @Optional()
     @InjectModel(ReferralProgramme.name)
     private readonly referralProgrammeModel?: Model<ReferralProgramme>,
+    /**
+     * #4644: the member's sign-in identities (`user_identities`), erased with
+     * the account. Optional like the rest; the module graph always supplies
+     * it (UserModule provides UserIdentityService).
+     */
+    @Optional()
+    private readonly userIdentities?: UserIdentityService,
+    /**
+     * #3478: the member's sign-in log rows, erased with the account.
+     * Optional like the rest; the module graph always supplies it (pinned by
+     * member-sign-in.module.spec.ts).
+     */
+    @Optional()
+    private readonly memberSignIns?: MemberSignInService,
   ) {}
 
   /**
@@ -1055,43 +1108,28 @@ export class UserService {
           .exec(),
       ]);
 
-      const joinedAt = UserService.validDate(
-        (friend as { createdAt?: unknown } | null)?.createdAt,
-      );
-      if (!joinedAt) return 'inviter_reported';
-      const openedBeforeJoining = (
+      // The shared rule (`openedBeforeJoining`): with no readable join time
+      // no row counts, so the answer is `inviter_reported`.
+      const joinedAt = (friend as { createdAt?: unknown } | null)?.createdAt;
+      const beforeJoining = (
         (visits ?? []) as {
           converted_at?: unknown;
           first_seen_at?: unknown;
           referral_code?: unknown;
         }[]
-      ).filter((visit) => {
-        const firstSeen = UserService.validDate(visit.first_seen_at);
-        return firstSeen !== null && firstSeen.getTime() <= joinedAt.getTime();
-      });
+      ).filter((visit) => openedBeforeJoining(visit, joinedAt));
 
       return routeConfirmsInviter({
         inviterCode: (inviter as { referral_code?: string } | null)
           ?.referral_code,
         inviterId,
-        visits: openedBeforeJoining,
+        visits: beforeJoining,
       })
         ? 'route'
         : 'inviter_reported';
     } catch {
       return 'inviter_reported';
     }
-  }
-
-  /** A stored date, or null when it is missing or unreadable. */
-  private static validDate(value: unknown): Date | null {
-    const at =
-      value instanceof Date
-        ? value
-        : typeof value === 'string'
-          ? new Date(value)
-          : null;
-    return at && Number.isFinite(at.getTime()) ? at : null;
   }
 
   /**
@@ -1268,7 +1306,7 @@ export class UserService {
   }
 
   async createFromFirebase(createUserDto: CreateUserDto) {
-    if (process.env.QUEST_TASK_V2_ENABLED?.trim().toLowerCase() === 'true') {
+    if (isQuestTaskV2Enabled()) {
       throw new ServiceUnavailableException({
         code: 'CENTRAL_REGISTRATION_REQUIRED',
         message:
@@ -1286,8 +1324,8 @@ export class UserService {
   }
 
   async findAll(
-    page: number = 1,
-    limit: number = 10,
+    requestedPage?: number,
+    requestedLimit?: number,
     search?: string,
     /**
      * #1890 — optional launch-market scope. An unsupported or absent value
@@ -1296,6 +1334,8 @@ export class UserService {
     market?: string,
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
+    // #4703: every caller gets at most 100 rows from a real page.
+    const { page, limit } = adminListPaging(requestedPage, requestedLimit);
     const skip = (page - 1) * limit;
     const clamped = clampRequestedMarket(market, access.countrySet);
     if (clamped.kind === 'empty') {
@@ -1363,6 +1403,19 @@ export class UserService {
   }
 
   /**
+   * #4336 slice C (#5165 L4): one account's merge link (`_id` and
+   * `merged_into_user_id`), read raw. `findOne` returns a full document,
+   * which drops a pointer it cannot cast and so reads a broken one as "not
+   * merged"; sign-in, refresh and hand-off decide forwarding from this read
+   * instead. Null when there is no such account.
+   */
+  findMergeLink(id: unknown): Promise<MergeLinkRow | null> {
+    const objectId = storedObjectId(id);
+    if (!objectId) return Promise.resolve(null);
+    return rawMergeLinkLoader(this.userModel)(objectId);
+  }
+
+  /**
    * How many users match `data`, capped at `limit`.
    *
    * `findOne` silently returns an ARBITRARY document when an identity field is
@@ -1387,11 +1440,16 @@ export class UserService {
    *
    * `id_password` is the password credential's Firebase uid. LINE accounts
    * keep `id_firebase = line_<id>`; email login resolves this field instead.
+   *
+   * `now` stamps `email_linked_at` (#3670): this path needs only the session,
+   * so the email and password login it attaches wait 7 days before they can
+   * prove a first phone.
    */
   async claimVerifiedEmail(
     id: Types.ObjectId | string,
     email: string,
     passwordUid?: string,
+    now: Date = new Date(),
   ) {
     const normalized = email.trim().toLowerCase();
     if (!normalized) {
@@ -1407,6 +1465,7 @@ export class UserService {
           $set: {
             email: normalized,
             email_verified: true,
+            email_linked_at: now,
             ...(passwordId ? { id_password: passwordId } : {}),
           },
         },
@@ -1435,12 +1494,23 @@ export class UserService {
    *
    * `passwordUid` is the Firebase password login for the new address. When
    * given it replaces `id_password`, so email sign-in moves to the new address.
+   *
+   * `oldPasswordLogins` (#3664) are the old address's password logins, from
+   * `oldPasswordLoginsOf`: `remove` joins `firebase_uids_pending_delete` for
+   * the nightly run, `retire` joins `retired_password_uids`. Both land in this
+   * same compare-and-set, so a refused change queues and retires nothing.
+   *
+   * `endSessionsAt` (#4430 item 2) ends every session of the account in the
+   * same write, as {@link incrementSessionVersion} does: session_version goes
+   * up by one and sessions_revoked_at is stamped. A refused change ends nothing.
    */
   async replaceVerifiedEmail(
     id: Types.ObjectId | string,
     expectedEmail: string,
     newEmail: string,
     passwordUid?: string,
+    oldPasswordLogins: OldPasswordLogins = { remove: [], retire: [] },
+    endSessionsAt?: Date,
   ) {
     const normalized = newEmail.trim().toLowerCase();
     if (!normalized || !expectedEmail) {
@@ -1449,15 +1519,32 @@ export class UserService {
       );
     }
     const passwordId = passwordUid?.trim() ?? '';
+    const listed = (uids: readonly string[]) => [
+      ...new Set(uids.map((uid) => uid.trim()).filter(Boolean)),
+    ];
+    const remove = listed(oldPasswordLogins.remove);
+    const retire = listed(oldPasswordLogins.retire);
+    const addToSet: Record<string, { $each: string[] }> = {};
+    if (remove.length > 0) {
+      addToSet.firebase_uids_pending_delete = { $each: remove };
+    }
+    if (retire.length > 0) {
+      addToSet.retired_password_uids = { $each: retire };
+    }
     try {
       return await this.userModel.findOneAndUpdate(
         { _id: id, email: expectedEmail, email_verified: true },
         {
           $set: {
+            // email_linked_at is carried over unchanged (#3670).
             email: normalized,
             email_verified: true,
             ...(passwordId ? { id_password: passwordId } : {}),
+            // #4430 item 2: the sign-out-everywhere stamp, in this same write.
+            ...(endSessionsAt ? { sessions_revoked_at: endSessionsAt } : {}),
           },
+          ...(endSessionsAt ? { $inc: { session_version: 1 } } : {}),
+          ...(Object.keys(addToSet).length > 0 ? { $addToSet: addToSet } : {}),
         },
         { returnDocument: 'after', runValidators: true },
       );
@@ -1611,12 +1698,29 @@ export class UserService {
     }
   }
 
-  /** One clause per field that can hold a Firebase login, for an `$or`. */
+  /**
+   * One clause per field that can hold a Firebase login, for an `$or`. Each is
+   * `$eq` with `$type: 'string'`: on `id_google`, `id_facebook` and
+   * `id_password` the `$type` makes it imply the partial unique index filter,
+   * which a bare equality does not, so the `$or` can use those indexes.
+   * `id_firebase` has a full unique index, where the same shape is harmless.
+   * See `pointLedgerKeyFilter`. Every check builds its clauses here, so none
+   * can drift from the others.
+   *
+   * #4430: a uid that is not a non-empty string throws. It would match no row
+   * and read as "free"; no caller passes one (each uid comes from a verified
+   * token or a stored login), so the check fails closed instead.
+   */
   private static firebaseLoginClauses(
     firebaseUid: string,
     fields: readonly FirebaseLoginField[] = FIREBASE_LOGIN_FIELDS,
   ) {
-    return fields.map((field) => ({ [field]: firebaseUid }));
+    if (typeof firebaseUid !== 'string' || firebaseUid.trim() === '') {
+      throw new Error('A Firebase login lookup needs a non-empty uid.');
+    }
+    return fields.map((field) => ({
+      [field]: { $eq: firebaseUid, $type: 'string' as const },
+    }));
   }
 
   /**
@@ -1635,6 +1739,17 @@ export class UserService {
    * No index spans the four fields, so this is check-then-write: two requests
    * for the same login landing at the same moment can both pass. Both need the
    * credential owner.
+   *
+   * #4430: `retired_password_uids` is asked too, once its index is attested
+   * (RETIRED_PASSWORD_UIDS_INDEX_READY exactly `true`), and only after those
+   * fields miss. Unlinking Google or Facebook removes only that field, so a
+   * password login an email change retired can be left only in this list, and
+   * linking it here would capture that sign-in the same way registration
+   * would. The list is its own query, hinted to `user_retired_password_uids_v1`,
+   * so a missing index fails the lookup instead of scanning users. The linking
+   * account is left out, so a member can re-link a uid they themselves retired.
+   * A failed lookup refuses the link. Until the flag is exactly `true` the list
+   * is not asked. Phone history and LINE or Telegram ids are not this list.
    */
   async firebaseLoginHeldByAnotherAccount(
     userId: Types.ObjectId | string,
@@ -1645,7 +1760,71 @@ export class UserService {
       _id: { $ne: userId },
       $or: UserService.firebaseLoginClauses(firebaseUid, fields),
     });
-    return Boolean(holder);
+    if (holder) return true;
+    if (!isRetiredPasswordUidsIndexReady()) return false;
+    let retiredHolder: unknown;
+    try {
+      retiredHolder = await this.userModel
+        .exists({
+          _id: { $ne: userId },
+          ...retiredPasswordUidFilter(firebaseUid),
+        })
+        .hint(RETIRED_PASSWORD_UIDS_INDEX.name);
+    } catch (error) {
+      // The driver's message can quote the query, uid included, so only the
+      // error's name is logged, as the registration lookup does.
+      this.logger.error(
+        `Retired password login lookup failed (${
+          error instanceof Error ? error.name : 'unknown'
+        }) (#4430)`,
+      );
+      throw new Error('The retired password login lookup failed (#4430).');
+    }
+    return Boolean(retiredHolder);
+  }
+
+  /**
+   * #4430: whether any account, erased ones included, already holds this
+   * Firebase login in a field that signs in with it (`FIREBASE_LOGIN_FIELDS`).
+   * Registration asks before it makes an account whose `id_firebase` would be
+   * this login: sign-in looks `id_firebase` up first, so that new account
+   * would capture the holder's linked Google, Facebook or password sign-in.
+   *
+   * `firebase_phone_uids` is not asked: it is history, not a sign-in (see
+   * `loginInUseByLiveAccount`), and a phone login moves with its number to
+   * whoever holds the number now (#2803).
+   *
+   * `retired_password_uids` is asked too, once its index is attested
+   * (RETIRED_PASSWORD_UIDS_INDEX_READY exactly `true`): unlinking Google or
+   * Facebook removes only that field, so a password login an email change
+   * retired can be left only in this list. It is its own query, hinted to
+   * `user_retired_password_uids_v1`, so a missing index makes the lookup fail
+   * instead of scanning users, and a failed lookup refuses the registration.
+   * The sign-in link check asks this same list and leaves the linking account
+   * out. Until the flag is exactly `true` neither check asks the list.
+   */
+  async firebaseLoginHeldByAnyAccount(firebaseUid: string): Promise<boolean> {
+    const holder = await this.userModel.exists({
+      $or: UserService.firebaseLoginClauses(firebaseUid),
+    });
+    if (holder) return true;
+    if (!isRetiredPasswordUidsIndexReady()) return false;
+    let retiredHolder: unknown;
+    try {
+      retiredHolder = await this.userModel
+        .exists(retiredPasswordUidFilter(firebaseUid))
+        .hint(RETIRED_PASSWORD_UIDS_INDEX.name);
+    } catch (error) {
+      // The driver's message can quote the query, uid included, so only the
+      // error's name is logged, as the order-key search does.
+      this.logger.error(
+        `Retired password login lookup failed (${
+          error instanceof Error ? error.name : 'unknown'
+        }) (#4430)`,
+      );
+      throw new Error('The retired password login lookup failed (#4430).');
+    }
+    return Boolean(retiredHolder);
   }
 
   /**
@@ -1672,9 +1851,13 @@ export class UserService {
       );
     } catch (error) {
       if ((error as { code?: number })?.code === 11000) {
-        throw new ConflictException(
-          'This account is already linked to another GoGoCash member. Sign in with that account, or unlink it there first.',
-        );
+        // Same coded conflict as the pre-check. A message-only ConflictException
+        // reaches the client without a code the app can branch on (#4542).
+        throw new ConflictException({
+          code: 'SOCIAL_LINK_IDENTITY_TAKEN',
+          message:
+            'This account is already linked to another GoGoCash member. Sign in with that account, or unlink it there first.',
+        });
       }
       throw error;
     }
@@ -1738,9 +1921,14 @@ export class UserService {
     if (updateUserDto && 'data' in updateUserDto && updateUserDto.data) {
       updateUserDto = updateUserDto.data;
     }
+    // #2812 — a blank email / mobile / verified_phone_e164 (for example
+    // `doc.email || data.email` with both sides empty) is removed, never
+    // written as '': production's UNIQUE sparse indexes treat '' as a key.
     return this.userModel.findByIdAndUpdate(
       id,
-      withCanonicalCountry(updateUserDto),
+      routeBlankContactsToUnset(
+        withCanonicalCountry(updateUserDto) as Record<string, unknown>,
+      ),
       { returnDocument: 'after' },
     );
   }
@@ -1777,10 +1965,19 @@ export class UserService {
       throw new UnauthorizedException('User not found');
     }
 
+    // Only delete the previous object when it is one of our own avatar
+    // uploads. avatar_url once held client-supplied values (LINE sign-in), so
+    // a foreign ref here must never turn an avatar upload into a delete of
+    // someone else's slip, evidence or export.
     const avatar_url = await this.storedMediaService.replace(
       file,
       MEDIA_FOLDER.PROFILE_AVATARS,
-      user.avatar_url,
+      this.storedMediaService.isStoredInFolder(
+        user.avatar_url,
+        MEDIA_FOLDER.PROFILE_AVATARS,
+      )
+        ? user.avatar_url
+        : undefined,
     );
 
     return this.userModel.findByIdAndUpdate(
@@ -1796,23 +1993,64 @@ export class UserService {
       throw new UnauthorizedException('Avatar not found');
     }
 
-    return this.storedMediaService.getReadableStream(ref);
+    // The ref must also be an avatar object: matching avatar_url alone is not
+    // enough, because avatar_url is not proof the object is an avatar.
+    return this.storedMediaService.getReadableStream(ref, {
+      folders: [MEDIA_FOLDER.PROFILE_AVATARS],
+      legacyDriveIds: false,
+    });
   }
 
   private readonly deletionLogger = new Logger('AccountDeletion');
 
   /** 30-day grace window before the anonymizing purge (Play soft-delete). */
-  static readonly DELETION_GRACE_DAYS = 30;
+  static readonly DELETION_GRACE_DAYS = ACCOUNT_DELETION_GRACE_DAYS;
+
+  /**
+   * #3113 decision 17 (founder, 30 Oct 2026): files the account-closure payout.
+   * Set at boot by AccountClosurePayoutService (WithdrawModule): this module
+   * cannot import WithdrawModule without a cycle (WithdrawModule > PointModule
+   * > PartnerModule > UserModule). Unset in tests that do not set it.
+   */
+  private accountClosurePayout?: (userId: string) => Promise<unknown>;
+
+  setAccountClosurePayout(handler: (userId: string) => Promise<unknown>): void {
+    this.accountClosurePayout = handler;
+  }
+
+  /**
+   * The deletion request waits for the filing: usually a few seconds, and at
+   * worst about two minutes of transaction retries while another withdrawal
+   * by the same member holds its lock. The payout never fails the deletion:
+   * the schedule is already written, and every error is caught here (#3113
+   * slice 2, review LOW 1). The error log carries the error class and
+   * `userRef`, the last 6 characters of the member id, as the withdrawal ops
+   * alerts do (review LOW 4); never an email, a phone number or a name.
+   */
+  private async runAccountClosurePayout(userId: string): Promise<void> {
+    const handler = this.accountClosurePayout;
+    if (!handler) return;
+    const userRef = String(userId).slice(-6);
+    try {
+      await handler(userId);
+    } catch (error) {
+      this.deletionLogger.error(
+        `Account closure payout failed: ${
+          error instanceof Error ? error.name : 'unknown error'
+        } userRef=${userRef}`,
+      );
+    }
+  }
 
   async requestAccountDeletion(id: string, now: Date = new Date()) {
-    const scheduledFor = new Date(
-      now.getTime() + UserService.DELETION_GRACE_DAYS * 24 * 60 * 60 * 1000,
-    );
+    const update = accountDeletionRequestUpdate(now);
+    const scheduledFor = update.deletion_scheduled_for;
     const updated = await this.userModel.findOneAndUpdate(
       // Only untouched accounts transition; a repeat request must not push
-      // the purge date out indefinitely.
-      { _id: new Types.ObjectId(id), deletion_requested_at: null },
-      { deletion_requested_at: now, deletion_scheduled_for: scheduledFor },
+      // the purge date out indefinitely. The admin "Delete personal data"
+      // action uses the same rule (#4066, account-deletion-schedule.ts).
+      accountDeletionRequestFilter(new Types.ObjectId(id)),
+      update,
       { returnDocument: 'after' },
     );
     if (updated) {
@@ -1834,6 +2072,9 @@ export class UserService {
             ),
           );
       }
+      // #3113 decision 17: on closure, file the Confirmed balance as one
+      // fee-free bank withdrawal. After the schedule is written; never fails it.
+      await this.runAccountClosurePayout(id);
       return {
         deletionScheduledFor: updated.deletion_scheduled_for ?? scheduledFor,
       };
@@ -1848,10 +2089,18 @@ export class UserService {
     if (!pending?.deletion_scheduled_for) {
       throw new UnauthorizedException('User not found');
     }
+    // A repeat request retries a payout that failed or was not filed yet; the
+    // payout itself files at most one per account.
+    await this.runAccountClosurePayout(id);
     return { deletionScheduledFor: pending.deletion_scheduled_for };
   }
 
   async cancelAccountDeletion(id: string) {
+    // #4336 review round 2 (MR2-1, L-b): one write, nothing after it. A closed
+    // account whose deletion follows this one (`deletion_follows_user_id`)
+    // is not touched here: the nightly purge takes its stamp back once it
+    // sees this account is no longer being deleted, and a closed account's
+    // own deletion stays its own (founder answer 3 B).
     await this.userModel.findOneAndUpdate(
       // Once purged there is nothing to restore.
       { _id: new Types.ObjectId(id), anonymized_at: null },
@@ -2206,6 +2455,7 @@ export class UserService {
       id_facebook?: string;
       id_password?: string;
       firebase_phone_uids?: string[];
+      firebase_uids_pending_delete?: string[];
     },
     userIdHex: string,
     foundByPhone: string[],
@@ -2214,6 +2464,16 @@ export class UserService {
     const logins = new Set([
       ...UserService.firebaseLoginsOf(user),
       ...foundByPhone,
+      // #3664: a login an email change queued while the account was live. The
+      // anonymize write replaces the queue with what is left here, so it is
+      // tried here too, or a failure tonight would drop it from the queue.
+      ...(Array.isArray(user.firebase_uids_pending_delete)
+        ? user.firebase_uids_pending_delete
+        : []
+      )
+        .filter((uid): uid is string => typeof uid === 'string')
+        .map((uid) => uid.trim())
+        .filter((uid) => UserService.hasFirebaseLogin(uid)),
     ]);
     for (const firebaseUid of logins) {
       let usedElsewhere: boolean;
@@ -2265,6 +2525,10 @@ export class UserService {
           firebase_uids_pending_delete: 1,
           firebase_uid_pending_delete: 1,
           firebase_phones_pending_lookup: 1,
+          id_firebase: 1,
+          id_google: 1,
+          id_facebook: 1,
+          id_password: 1,
         },
       )
       .exec();
@@ -2302,8 +2566,19 @@ export class UserService {
         }
         const queued = [...new Set([...queuedLogins, ...foundByPhone])];
 
+        // #3664: an email change queues the old address's password login on a
+        // LIVE account. If that account signs in with the login again, it is in
+        // use: leave it at Google and stop queueing it. An erased row names no
+        // login any more, so this never matches one.
+        const ownLogins = new Set(UserService.firebaseLoginsOf(user));
         const remaining: string[] = [];
         for (const uid of queued) {
+          if (ownLogins.has(uid)) {
+            this.deletionLogger.warn(
+              `A pending login of user ${userIdHex} is that account's own login again, left in place and no longer queued`,
+            );
+            continue;
+          }
           // Each login on its own: the check now reads from Google, and one
           // login it cannot read must not hold back the others.
           let inUse: boolean;
@@ -2368,6 +2643,288 @@ export class UserService {
     return stillPending;
   }
 
+  /**
+   * #4336 slice C: which merged (closed) accounts the nightly purge erases,
+   * and after which account. Review rounds 1 and 2 (money M2, L4, MR2-1,
+   * L-a, L-b) and the founder's answer 3 B of 1 Nov 2026:
+   *
+   * - Erasing a KEPT account erases the closed accounts merged into it
+   *   (straight or along a chain), each only AFTER the kept account's
+   *   anonymizing write succeeded in this run. They are found by `_id` from
+   *   the kept account's `merged_account_ids` (slice B2 writes it), never by
+   *   a scan. One with no deletion of its own is stamped due first, marked
+   *   `deletion_follows_user_id: <kept>`, so a run that stops in between finds
+   *   it again; one with its own deletion keeps its stamp untouched.
+   * - A closed account due with that mark waits for its kept account: it is
+   *   erased once that account is anonymized, waits while that account's
+   *   deletion is pending, and has its stamp taken back once that deletion
+   *   was cancelled. So a cancel on the kept account needs no cascade.
+   * - A closed account due on its own (no mark: an admin deleted it) is
+   *   erased alone and never schedules the kept account (answer 3 B).
+   * - Pointers are read raw. A due account whose pointer is malformed is not
+   *   erased tonight: logged by id only and counted in the nightly alert.
+   *
+   * Money records stay, as for every erasure.
+   */
+  private async mergedErasurePlan(
+    due: UserDocument[],
+    now: Date,
+  ): Promise<{
+    queue: UserDocument[];
+    /** Merged account id → the kept account id it must wait for tonight. */
+    waitsFor: Map<string, string>;
+    /** Account ids not erased tonight: a malformed pointer, or a read that failed. */
+    refused: Set<string>;
+    /**
+     * Review round 3 MR3-1: kept accounts kept out of tonight's run because
+     * their closed accounts could not be read or stamped. Counted in the
+     * nightly alert; the next run retries each with its list.
+     */
+    deferred: Set<string>;
+  }> {
+    const waitsFor = new Map<string, string>();
+    const refused = new Set<string>();
+    const deferred = new Set<string>();
+    if (due.length === 0) return { queue: [], waitsFor, refused, deferred };
+
+    const links = (await this.userModel
+      .find(
+        { _id: { $in: due.map((user) => user._id) } },
+        {
+          _id: 1,
+          merged_into_user_id: 1,
+          merged_account_ids: 1,
+          deletion_follows_user_id: 1,
+        },
+        { lean: true },
+      )
+      .exec()) as unknown as (MergeLinkRow & {
+      merged_account_ids?: unknown;
+      deletion_follows_user_id?: unknown;
+    })[];
+    const linkOf = new Map(links.map((link) => [String(link._id), link]));
+    const roots: UserDocument[] = [];
+    const mergedDue: UserDocument[] = [];
+    for (const user of due) {
+      const pointer = readMergedPointer(
+        linkOf.get(String(user._id))?.merged_into_user_id,
+      );
+      (pointer.state === 'none' ? roots : mergedDue).push(user);
+    }
+    const rootIds = new Set(roots.map((user) => String(user._id)));
+    const dueIds = new Set(due.map((user) => String(user._id)));
+    const readByIds = async (ids: Types.ObjectId[]) =>
+      (await this.userModel
+        .find({ _id: { $in: ids } }, MERGED_LIST_PROJECTION, { lean: true })
+        .exec()) as unknown as MergedListRow[];
+
+    // Down the link: the closed accounts each due kept account lists.
+    const withRoot = new Map<string, UserDocument[]>();
+    const stamped = new Map<string, Types.ObjectId[]>();
+    for (const root of roots) {
+      const rootHex = String(root._id);
+      const listed = linkOf.get(rootHex)?.merged_account_ids;
+      if (!Array.isArray(listed) || listed.length === 0) continue;
+      try {
+        const closed = (
+          await closedAccountsOf(
+            { _id: root._id, merged_account_ids: listed },
+            readByIds,
+            (listedId, listedBy) =>
+              this.deletionLogger.error(
+                `Account ${listedId} is listed as merged into ${listedBy} but does not point there; not erased with it (#4336)`,
+              ),
+          )
+        ).filter((row) => !dueIds.has(String(row._id)));
+        if (closed.length === 0) continue;
+        for (const row of closed) {
+          if (row.deletion_requested_at != null) continue;
+          await this.userModel.updateOne(
+            { _id: row._id, anonymized_at: null, deletion_requested_at: null },
+            {
+              $set: {
+                deletion_requested_at: now,
+                deletion_scheduled_for: now,
+                deletion_follows_user_id: root._id,
+              },
+            },
+          );
+          stamped.set(rootHex, [
+            ...(stamped.get(rootHex) ?? []),
+            new Types.ObjectId(String(row._id)),
+          ]);
+        }
+        const accounts = (await this.userModel
+          .find({
+            _id: { $in: closed.map((row) => row._id) },
+            anonymized_at: null,
+          })
+          .exec()) as UserDocument[];
+        withRoot.set(rootHex, accounts);
+      } catch (error) {
+        // Review round 3 MR3-1: erasing the kept account now would leave a
+        // closed account nothing ever looks at again (the kept account is no
+        // longer due once erased). So the kept account waits too.
+        deferred.add(rootHex);
+        withRoot.delete(rootHex);
+        this.deletionLogger.error(
+          `Merged-account lookup failed for account ${rootHex}; it is not erased tonight, and is retried with its merged accounts next run (#4336)`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
+    }
+
+    // A kept account whose deletion was cancelled since the due read above:
+    // the stamps written for it are taken back, and neither is erased.
+    const cancelled = new Set<string>();
+    for (const rootHex of withRoot.keys()) {
+      try {
+        if (!(await this.deletionStillPending(rootHex))) {
+          cancelled.add(rootHex);
+          await this.takeBackFollowerStamps(
+            stamped.get(rootHex) ?? [],
+            rootHex,
+          );
+          this.deletionLogger.warn(
+            `Deletion of account ${rootHex} was cancelled during the run; it and its merged accounts are not erased (#4336)`,
+          );
+        }
+      } catch (error) {
+        // Review round 3 MR3-2: fail closed for this kept account only.
+        deferred.add(rootHex);
+        this.deletionLogger.error(
+          `Re-checking the deletion of account ${rootHex} failed; it and its merged accounts are retried next run (#4336)`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
+    }
+
+    const downTheLink: UserDocument[] = [];
+    for (const [rootHex, accounts] of withRoot) {
+      if (cancelled.has(rootHex) || deferred.has(rootHex)) continue;
+      for (const account of accounts) {
+        waitsFor.set(String(account._id), rootHex);
+        this.deletionLogger.log(
+          `Erasing merged account ${String(account._id)} after the account it was merged into, ${rootHex} (#4336)`,
+        );
+        downTheLink.push(account);
+      }
+    }
+
+    // Closed accounts due themselves: as their kept account's followers, or
+    // on their own (founder answer 3 B).
+    const mergedQueue: UserDocument[] = [];
+    for (const user of mergedDue) {
+      const userIdHex = String(user._id);
+      const link = linkOf.get(userIdHex);
+      if (readMergedPointer(link?.merged_into_user_id).state === 'malformed') {
+        refused.add(userIdHex);
+        mergedQueue.push(user);
+        this.deletionLogger.error(
+          `Merged account ${userIdHex} is not erased: its merge link cannot be followed (malformed) — needs engineering (#4336)`,
+        );
+        continue;
+      }
+      const follows = storedObjectId(link?.deletion_follows_user_id);
+      if (!follows) {
+        mergedQueue.push(user);
+        continue;
+      }
+      const followsHex = follows.toHexString();
+      if (deferred.has(followsHex)) {
+        // Its kept account waits for next run; so does it.
+        waitsFor.set(userIdHex, followsHex);
+        mergedQueue.push(user);
+        continue;
+      }
+      if (rootIds.has(followsHex) && !cancelled.has(followsHex)) {
+        waitsFor.set(userIdHex, followsHex);
+        mergedQueue.push(user);
+        continue;
+      }
+      // Review round 3 MR3-2: each follower's own reads and writes fail
+      // only that follower, which is refused tonight and counted.
+      try {
+        const kept = (await this.userModel.findById(
+          follows,
+          { deletion_scheduled_for: 1, anonymized_at: 1 },
+          { lean: true },
+        )) as {
+          deletion_scheduled_for?: unknown;
+          anonymized_at?: unknown;
+        } | null;
+        if (kept?.anonymized_at) {
+          mergedQueue.push(user);
+          continue;
+        }
+        if (kept?.deletion_scheduled_for && !cancelled.has(followsHex)) {
+          this.deletionLogger.log(
+            `Merged account ${userIdHex} waits for account ${followsHex}, whose deletion is not due yet (#4336)`,
+          );
+          continue;
+        }
+        await this.takeBackFollowerStamps([user._id], followsHex);
+        this.deletionLogger.warn(
+          `Merged account ${userIdHex} is not erased: the deletion of account ${followsHex}, which it follows, was cancelled (#4336)`,
+        );
+      } catch (error) {
+        refused.add(userIdHex);
+        mergedQueue.push(user);
+        this.deletionLogger.error(
+          `Merged account ${userIdHex} is not erased tonight: reading the account it follows failed — retrying next run (#4336)`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
+    }
+
+    return {
+      queue: [
+        ...roots.filter(
+          (user) =>
+            !cancelled.has(String(user._id)) && !deferred.has(String(user._id)),
+        ),
+        ...downTheLink,
+        ...mergedQueue,
+      ],
+      waitsFor,
+      refused,
+      deferred,
+    };
+  }
+
+  /** Whether an account's deletion is still pending (not cancelled). */
+  private async deletionStillPending(idHex: string): Promise<boolean> {
+    const state = (await this.userModel.findById(
+      new Types.ObjectId(idHex),
+      { deletion_scheduled_for: 1, anonymized_at: 1 },
+      { lean: true },
+    )) as { deletion_scheduled_for?: unknown; anonymized_at?: unknown } | null;
+    return Boolean(state?.deletion_scheduled_for || state?.anonymized_at);
+  }
+
+  /**
+   * #4336 review round 2 (L-a, L-b): takes back the deletion stamps written
+   * because `keptHex` was being deleted. Only a stamp that names it is
+   * cleared: a closed account's own deletion is never touched.
+   */
+  private async takeBackFollowerStamps(
+    ids: readonly unknown[],
+    keptHex: string,
+  ): Promise<void> {
+    if (ids.length === 0) return;
+    await this.userModel.updateMany(
+      {
+        _id: { $in: [...ids] },
+        anonymized_at: null,
+        deletion_follows_user_id: new Types.ObjectId(keptHex),
+      },
+      {
+        $set: { deletion_requested_at: null, deletion_scheduled_for: null },
+        $unset: { deletion_follows_user_id: '' },
+      },
+    );
+  }
+
   async purgeDueAccountDeletions(now: Date): Promise<number> {
     const tally: ErasureTally = {
       due: 0,
@@ -2404,10 +2961,29 @@ export class UserService {
         anonymized_at: null,
       })
       .exec();
+    // #4336 slice C: the accounts merged into a due account are erased in
+    // this run AFTER it, and a merged account due on its own alone (founder
+    // answer 3 B). See mergedErasurePlan.
+    // Review round 3 MR3-2: counted before the plan, so a plan that fails
+    // still reaches the nightly alert.
     tally.due = due.length;
+    const plan = await this.mergedErasurePlan(due, now);
+    tally.due = plan.queue.length + plan.deferred.size;
+    const erasedThisRun = new Set<string>();
 
-    for (const user of due) {
+    for (const user of plan.queue) {
       const userIdHex = String(user._id);
+      // Logged by the plan; counted in tonight's alert.
+      if (plan.refused.has(userIdHex)) continue;
+      // Review round 1 money M2: never erased while the account it was
+      // merged into is live. It stays due and is retried next run.
+      const keptHex = plan.waitsFor.get(userIdHex);
+      if (keptHex && !erasedThisRun.has(keptHex)) {
+        this.deletionLogger.warn(
+          `Merged account ${userIdHex} waits for account ${keptHex}, whose erasure did not finish — retrying next run (#4336)`,
+        );
+        continue;
+      }
 
       // #2781 — the logins live at Google, and a Google failure used to skip
       // this person's erasure entirely, every night. Our own erasure no longer
@@ -2453,7 +3029,12 @@ export class UserService {
       }
 
       try {
-        await this.goGoPassAccountLifecycle.prepareAnonymization(user._id, now);
+        // The RevenueCat id is still on `user` here: the write below clears it.
+        await this.goGoPassAccountLifecycle.prepareAnonymization(
+          user._id,
+          now,
+          user.revenuecat_app_user_id,
+        );
       } catch (error) {
         this.deletionLogger.error(
           `GoGoPass account cleanup failed for user ${userIdHex} — retrying next run`,
@@ -2624,6 +3205,49 @@ export class UserService {
         continue;
       }
 
+      // The uploaded avatar is a public object (profile-avatars is not a
+      // private folder), so blanking avatar_url below left the photo served at
+      // its URL. Delete it here, before the anonymizing $set, for the same
+      // reason as the PDPA exports above. Only our own profile-avatars object
+      // goes, and only when no other account points at it: the key names no
+      // owner, and avatar_url once took client-supplied values. A LINE picture
+      // or any other ref is left alone. The Drive archive copy and the edge
+      // cache are not handled here.
+      try {
+        const avatar = user.avatar_url;
+        if (
+          this.storedMediaService.isStoredInFolder(
+            avatar,
+            MEDIA_FOLDER.PROFILE_AVATARS,
+          )
+        ) {
+          const shared = await this.userModel.exists({
+            _id: { $ne: user._id },
+            avatar_url: avatar,
+          });
+          if (shared) {
+            this.deletionLogger.warn(
+              `Avatar of user ${userIdHex} is also another account's avatar_url — left in place`,
+            );
+          } else if (
+            await this.storedMediaService.deleteStoredInFolderStrict(
+              avatar,
+              MEDIA_FOLDER.PROFILE_AVATARS,
+            )
+          ) {
+            this.deletionLogger.log(
+              `Deleted the uploaded avatar for anonymized user ${userIdHex}`,
+            );
+          }
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Avatar delete failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
       // #2292 — detach PDPA consent account-link bridge rows. Under PDPA s.33
       // (Right to Erasure) and s.39 (Consent Accountability), historical consent
       // audit events are retained for 5 years per statutory obligation (Notice row 12),
@@ -2665,6 +3289,48 @@ export class UserService {
       } catch (error) {
         this.deletionLogger.error(
           `Converted referral visit purge failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
+      // #4644: the member's sign-in identities (`user_identities`): the
+      // wallet, LINE, Telegram, Google and Facebook ids the write below
+      // removes from the account. An active row kept the pair claimed, so
+      // with the read canary on a MiniPay sign-in by that wallet found this
+      // erased account and the wallet could never register again. Deleted,
+      // not released (UserIdentityService.purgeForUser says why). Before the
+      // anonymizing write, with the same retry rule as every step above.
+      try {
+        const wiped = await this.userIdentities?.purgeForUser(user._id);
+        if ((wiped?.identities ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged ${wiped?.identities} sign-in identity record(s) for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Sign-in identity purge failed for user ${userIdHex}, retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
+      // #3478: the member's sign-in log (`member_sign_in_events`: time, IP,
+      // User-Agent and any app build). Its 90-day expiry is retention, not
+      // erasure, so the rows go with the account. Same retry rule as every
+      // step above. A second, best-effort purge follows the anonymizing
+      // write below.
+      try {
+        const wiped = await this.memberSignIns?.purgeForUser(user._id);
+        if ((wiped?.signIns ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged ${wiped?.signIns} sign-in log row(s) for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Sign-in log purge failed for user ${userIdHex}, retrying next run`,
           error instanceof Error ? error.stack : String(error),
         );
         continue;
@@ -2732,6 +3398,8 @@ export class UserService {
               // (docs/mongo-index-baseline.md). Registration omits them the same
               // way.
               email: '',
+              // #3670: when that email was attached. It goes with the address.
+              email_linked_at: '',
               mobile: '',
               membership_tier: '',
               revenuecat_app_user_id: '',
@@ -2751,6 +3419,9 @@ export class UserService {
               id_google: '',
               id_facebook: '',
               id_password: '',
+              // #3664: the retired password logins. Each one is also a login
+              // field above, so the removal step already covered it.
+              retired_password_uids: '',
               // #2803 — the phone logins. Any not removed yet are queued above.
               firebase_phone_uids: '',
               // Legacy identity documents. No longer schema fields, so `$set: ''`
@@ -2776,11 +3447,31 @@ export class UserService {
         );
         continue;
       }
+      erasedThisRun.add(userIdHex);
       if (releasedMyCashbackIds.length > 0) {
         this.deletionLogger.log(
           `Released MyCashback link(s) for anonymized user ${String(user._id)}: ${releasedMyCashbackIds
             .map(String)
             .join(', ')}`,
+        );
+      }
+
+      // #3478 review L4: a sign-in that read this account before the
+      // anonymizing write can land its log row after the purge above. The
+      // account is now disabled, so later sign-ins are refused: purge once
+      // more to catch that row. Best effort: the account is already erased,
+      // so a failure is only logged, and the 90-day expiry removes the row.
+      try {
+        const late = await this.memberSignIns?.purgeForUser(user._id);
+        if ((late?.signIns ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged ${late?.signIns} late sign-in log row(s) for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Second sign-in log purge failed for anonymized user ${userIdHex}; its rows expire within 90 days`,
+          error instanceof Error ? error.stack : String(error),
         );
       }
 

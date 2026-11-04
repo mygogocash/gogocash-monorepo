@@ -72,7 +72,13 @@ import {
   canResumeMintOnSession,
   decideShopNowPath,
 } from "@mobile/features/firstShopPath";
+import {
+  decideMintRecovery,
+  isAutoRetryableMintFailure,
+} from "@mobile/features/mintRetry";
 import { mapPublicShopCoupons } from "@mobile/api/shopCouponMapper";
+import { useProgrammeShopLinks } from "@mobile/api/programmeShopLinks";
+import type { ProgrammeShopLink } from "@mobile/api/programmeShopLinksModel";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
 import { listedRateOutcome } from "@mobile/api/compareRank";
 import {
@@ -102,12 +108,18 @@ import { ShopV2ReferralCard } from "@mobile/screens/v2/shop/ShopV2ReferralCard";
 import { ShopV2RelatedBrands } from "@mobile/screens/v2/shop/ShopV2RelatedBrands";
 import { ActivateConfirmSheet } from "@mobile/webmcp/ActivateConfirmSheet";
 import { getWebMcpSession, useWebMcpSnapshot } from "@mobile/webmcp/session";
-import type { CashbackActivationLastStage } from "@gogocash/analytics-schema";
+import type {
+  CashbackActivationLastStage,
+  MintRetryStage,
+} from "@gogocash/analytics-schema";
 import {
   trackAffiliateLinkFailed,
   trackAffiliateLinkOpened,
   trackCashbackActivationAbandoned,
   trackCashbackActivationStarted,
+  trackMintRetryAttempted,
+  trackMintRetryFailed,
+  trackMintRetrySucceeded,
   type CashbackActivationDetailArgs,
 } from "@mobile/analytics/events";
 import { captureHandledException } from "@mobile/observability/client";
@@ -126,6 +138,7 @@ import {
 } from "@mobile/api/referralBonusCopy";
 import { buildLoginRedirectWithCallback } from "@mobile/auth/routeGuard";
 import {
+  clearPendingShopNowIntent,
   consumePendingShopNowIntentDetails,
   peekPendingShopNowIntent,
   setPendingShopNowIntent,
@@ -143,7 +156,10 @@ import { usePullToRefresh } from "@mobile/hooks/usePullToRefresh";
 import { useWindowLayout } from "@mobile/hooks/useWindowLayout";
 import { ShopCashbackTipsPanel } from "@mobile/components/shop/ShopCashbackTipsPanel";
 import { ShopCouponDeals } from "@mobile/components/shop/ShopCouponDeals";
-import { ShopRedirectOverlay } from "@mobile/components/ShopRedirectOverlay";
+import {
+  ShopRedirectOverlay,
+  type PendingRedirectTimeout,
+} from "@mobile/components/ShopRedirectOverlay";
 import {
   isRetryableMintFailureKind,
   mintFailureKind,
@@ -153,6 +169,7 @@ import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceReche
 import { Skeleton, SkeletonText } from "@mobile/components/Skeleton";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { openTrackedDestination } from "@mobile/lib/openTrackedDestination";
 import {
   getDesktopShellOffset,
@@ -170,6 +187,7 @@ import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 import type { ShopDetail } from "@mobile/screens/customerShopDetail/shopDetailModel";
 import { translateTrackingDetail } from "@mobile/screens/customerShopDetail/ShopTrackingPeriod";
 import { useShopShare } from "@mobile/screens/customerShopDetail/useShopShare";
+import { ShopLinksSection } from "@mobile/screens/customerShopDetail/ShopLinksSection";
 import { BrandGuideBody } from "@mobile/screens/guide/brand/BrandGuide";
 import { brandGuideSampleCoupons } from "@mobile/screens/guide/brand/brandGuideModel";
 
@@ -201,6 +219,13 @@ function currentClickoutRoute(): string | null {
   if (typeof window === "undefined" || !window.location) return null;
   return `${window.location.pathname}${window.location.search}`;
 }
+
+/**
+ * #5242 review N1: a stall timer is set for 12 s after the web navigation. One
+ * that runs later than this was frozen with a hidden or suspended tab, so it
+ * never retries.
+ */
+const STALL_RETRY_LATE_AFTER_MS = 20_000;
 
 export function CustomerShopDetailScreen({
   shopId,
@@ -249,6 +274,14 @@ export function CustomerShopDetailScreen({
   // `redirectFailed` because the wall is shown for every failure, but only a
   // transient one may advertise recovery.
   const [failureKind, setFailureKind] = useState<MintFailureKind | null>(null);
+  const [retryExhausted, setRetryExhausted] = useState(false);
+  const [pendingEpoch, setPendingEpoch] = useState(0);
+  // Shop Now could not open the shop: one failure haptic each time the
+  // fail-closed wall appears (mint refused, open refused, or the account
+  // changed mid-redirect). Try again clears it, so a second failure buzzes again.
+  useEffect(() => {
+    if (redirectFailed) playHaptic("saveFailed");
+  }, [redirectFailed]);
   // The exact click-out to re-run on "Try again". Each begin* path stores its
   // own re-invocation here so a retry reproduces that path (shop mint / coupon
   // / manual / Xtra) rather than collapsing them into one generic remint.
@@ -328,6 +361,20 @@ export function CustomerShopDetailScreen({
   const shopPull = usePullToRefresh(() => Promise.all([merchantResource.retry(), couponResource.retry()]));
   const { colors: themeColors } = useTheme();
   const coupons = mapPublicShopCoupons(couponResource.data);
+  // #2835 (D15): the programme's shops inside Shopee or Lazada, read only for
+  // a live partner programme (not a manual offer, not an Xtra shop page). The
+  // server lists none while SHOP_LINKS_MEMBER_ENABLED is off, and the page is
+  // then exactly as before.
+  const shopLinks = useProgrammeShopLinks({
+    enabled:
+      merchantReady &&
+      merchantResource.source === "backend" &&
+      shop.source !== "manual" &&
+      !liveXtra,
+    merchantId: shop.merchantId,
+    offerId: shop.offerId,
+    source: affiliateMintSource(shop.source),
+  });
   const shopTerms = resolveShopTerms({
     customTerms: shop.customTerms,
     fallback: shop.terms,
@@ -355,6 +402,18 @@ export function CustomerShopDetailScreen({
   type ClickoutAttempt = {
     identity: MobileSessionIdentity;
     route: string | null;
+    /**
+     * Set when the member closes this attempt on purpose: Stay on GoGoCash,
+     * Go back, or Review Terms. A mint that settles after that changes
+     * nothing: no overlay, no retry, no navigation, no login detour.
+     */
+    dismissed: boolean;
+    /**
+     * This attempt's own mint failure. Kept on the attempt, not on the
+     * screen, so a late fallback from an earlier attempt never steers the
+     * attempt on screen now.
+     */
+    failure: { reason: MintFallbackReason; status?: number } | null;
   };
   const clickoutAttemptRef = useRef<ClickoutAttempt | null>(null);
   const mintedLinkRef = useRef<Promise<string | null> | null>(null);
@@ -364,6 +423,23 @@ export function CustomerShopDetailScreen({
   const redirectOpenedRef = useRef(false);
   // Activation funnel timing for D9 affiliate click-out telemetry.
   const activationStartedAtRef = useRef<number | null>(null);
+  const autoRetriesUsedRef = useRef(0);
+  const retryTerminalRef = useRef<"none" | "succeeded" | "failed">("none");
+  const retryExhaustedRef = useRef(false);
+  const exhaustedLastStageRef = useRef<CashbackActivationLastStage>("mint_failed");
+  const lastRetryStageRef = useRef<MintRetryStage>("affiliate_link_failed");
+  const lastRetryReasonRef = useRef("unknown");
+  const pendingEpochRef = useRef(0);
+  // #5242 review N1 (web): when this attempt's navigation was issued, and
+  // whether the page was hidden after it, which means the browser handed the
+  // link to the merchant's app and kept this page.
+  const navigationIssuedAtRef = useRef<number | null>(null);
+  const navigationLeftRef = useRef(false);
+  type LoginResume =
+    | { kind: "shop" }
+    | { kind: "coupon"; couponId: string }
+    | { kind: "shop_link" };
+  const loginResumeRef = useRef<LoginResume>({ kind: "shop" });
 
   const isStaleClickout = (attempt: ClickoutAttempt) =>
     clickoutAttemptRef.current !== attempt ||
@@ -395,6 +471,8 @@ export function CustomerShopDetailScreen({
   ) => {
     if (redirectOpenedRef.current) return;
     if (!destination) return;
+    // #5242: a link minted after the member closed this attempt never opens.
+    if (attempt.dismissed) return;
     if (isStaleClickout(attempt)) {
       abandonStaleClickout();
       return;
@@ -426,6 +504,7 @@ export function CustomerShopDetailScreen({
       });
       return;
     }
+    if (attempt.dismissed) return;
     if (isStaleClickout(attempt)) {
       abandonStaleClickout();
       return;
@@ -453,6 +532,13 @@ export function CustomerShopDetailScreen({
       // overlay.
       if (Platform.OS !== "web") {
         setRedirecting(false);
+      } else {
+        // #5242: the stall timer counts from this navigation, not from the tap.
+        // A mint that took 11 s must not make a page that only just started
+        // loading the merchant look stalled one second later.
+        navigationIssuedAtRef.current = Date.now();
+        navigationLeftRef.current = false;
+        restartStallTimer();
       }
       trackAffiliateLinkOpened(null, {
         brandId: shop.id,
@@ -460,15 +546,23 @@ export function CustomerShopDetailScreen({
         timeToOpenMs,
         ...shopActivationDetail(shop, liveXtra, xtraShopId),
       });
+      if (
+        autoRetriesUsedRef.current > 0 &&
+        retryTerminalRef.current === "none"
+      ) {
+        retryTerminalRef.current = "succeeded";
+        trackMintRetrySucceeded(null, {
+          stage: lastRetryStageRef.current,
+          reason: lastRetryReasonRef.current,
+        });
+      }
       clickoutInFlightRef.current = false;
       return;
     }
     // Genuinely reachable now, on both platforms: a native openURL rejection or
     // a web location.assign throw. Show the same fail-closed wall a mint
-    // failure shows and HOLD the single-flight guard — `retryFailedRedirect` is
+    // failure shows and HOLD the single-flight guard: `retryFailedRedirect` is
     // the sole releaser, exactly as on the mint-failure path.
-    setRedirectFailed(true);
-    setFailureKind("transient");
     redirectOpenedRef.current = false;
     trackAffiliateLinkFailed(null, {
       brandId: shop.id,
@@ -487,6 +581,17 @@ export function CustomerShopDetailScreen({
         $exception_fingerprint: openFingerprint,
       },
     );
+    // #5242: an open failure is never retried without a tap. A blocked
+    // navigation (a sandboxed frame, no window, an unusable URL) fails the
+    // same way again, and every retry mints again. Try again stays on the wall.
+    const recovery = applyMintRecovery({
+      stage: "affiliate_link_failed",
+      reason: outcome.reason,
+      retryable: false,
+    });
+    if (recovery !== "show") return;
+    setRedirectFailed(true);
+    setFailureKind("transient");
   };
 
   // Redirect the moment the mint resolves. A failed/slow mint holds the overlay
@@ -498,20 +603,53 @@ export function CustomerShopDetailScreen({
       await openDestination(minted, attempt);
       return;
     }
+    // #5242: the member closed this attempt while its mint was running (Stay on
+    // GoGoCash). A failure that arrives now must not re-open the overlay,
+    // retry, or send them to /login, and must not file a second funnel row:
+    // the attempt was filed when it was closed.
+    if (attempt.dismissed) return;
     if (isStaleClickout(attempt)) {
       abandonStaleClickout();
       return;
     }
+    const failure = attempt.failure;
+    // A null mint that named no reason stays on the unrecoverable wall.
+    // Auto-retry only runs for a classified, retryable failure.
+    if (!failure) {
+      if (!redirectOpenedRef.current) setRedirectFailed(true);
+      return;
+    }
+    const reason = failure.reason;
+    const needsLogin = reason === "missing_auth" || reason === "unauthorized";
+    const recovery = applyMintRecovery({
+      stage: needsLogin ? "login_required" : "affiliate_link_failed",
+      reason,
+      // #5242: only a transient failure retries without a tap. A provider
+      // failure keeps the manual Try again (see isAutoRetryableMintFailure).
+      retryable: needsLogin
+        ? false
+        : isAutoRetryableMintFailure(reason, failure.status),
+    });
+    if (recovery !== "show") return;
     if (!redirectOpenedRef.current) {
       setRedirectFailed(true);
     }
   };
 
-  const reportMintFallback = (
+  // #5242: one reporter per attempt. The failure is recorded on that attempt, so
+  // a late fallback from an attempt the member already closed cannot relabel
+  // the wall of the attempt on screen now.
+  const mintFallbackReporter = (attempt: ClickoutAttempt) => (
     reason: MintFallbackReason,
     detail?: MintFallbackDetail,
   ) => {
-    setFailureKind(mintFailureKind(reason, detail?.status));
+    attempt.failure = {
+      reason,
+      ...(typeof detail?.status === "number" ? { status: detail.status } : {}),
+    };
+    if (!attempt.dismissed) {
+      setFailureKind(mintFailureKind(reason, detail?.status));
+    }
     if (frozenTrackingShouldReturnHome(reason, detail?.status)) {
       toast.show(tc(FROZEN_SHOP_COPY));
       router.replace(FROZEN_SHOP_HOME_HREF as never);
@@ -560,12 +698,18 @@ export function CustomerShopDetailScreen({
     const attempt: ClickoutAttempt = {
       identity: requestIdentity,
       route: currentClickoutRoute(),
+      dismissed: false,
+      failure: null,
     };
+    const reportMintFallback = mintFallbackReporter(attempt);
     clickoutAttemptRef.current = attempt;
     clickoutInFlightRef.current = true;
     redirectOpenedRef.current = false;
     setRedirectFailed(false);
     setFailureKind(null);
+    setRetryExhausted(false);
+    retryExhaustedRef.current = false;
+    loginResumeRef.current = { kind: "shop" };
     retryRedirectRef.current = beginShopNowRedirect;
     // Manual catalogue identity is authoritative over the route's query marker:
     // `?xtra=1` is client-controlled and must never route a synthetic manual id
@@ -657,12 +801,18 @@ export function CustomerShopDetailScreen({
     const attempt: ClickoutAttempt = {
       identity: requestIdentity,
       route: currentClickoutRoute(),
+      dismissed: false,
+      failure: null,
     };
+    const reportMintFallback = mintFallbackReporter(attempt);
     clickoutAttemptRef.current = attempt;
     clickoutInFlightRef.current = true;
     redirectOpenedRef.current = false;
     setRedirectFailed(false);
     setFailureKind(null);
+    setRetryExhausted(false);
+    retryExhaustedRef.current = false;
+    loginResumeRef.current = { kind: "coupon", couponId: coupon.id };
     // Capture THIS coupon so a retry re-runs the coupon click-out.
     retryRedirectRef.current = () => beginCouponRedirect(coupon);
     mintedLinkRef.current = mintUserTrackingLink({
@@ -678,6 +828,220 @@ export function CustomerShopDetailScreen({
     });
     setRedirecting(true);
     void openMerchantUrl(attempt);
+  };
+
+  // #2835 (D15): one shop inside Shopee or Lazada. The same click-out as Shop
+  // Now (overlay, fail-closed wall, Try again), but the member mint opens that
+  // shop's own page, so the partner can count the order as same-shop.
+  const beginShopLinkRedirect = (shopLink: ProgrammeShopLink) => {
+    if (clickoutInFlightRef.current) return;
+    const requestIdentity = screenOwnerRef.current;
+    if (
+      !requestIdentity ||
+      !mobileSessionMatchesIdentity(session, requestIdentity)
+    ) {
+      return;
+    }
+    const attempt: ClickoutAttempt = {
+      identity: requestIdentity,
+      route: currentClickoutRoute(),
+      dismissed: false,
+      failure: null,
+    };
+    const reportMintFallback = mintFallbackReporter(attempt);
+    clickoutAttemptRef.current = attempt;
+    clickoutInFlightRef.current = true;
+    redirectOpenedRef.current = false;
+    setRedirectFailed(false);
+    setFailureKind(null);
+    setRetryExhausted(false);
+    retryExhaustedRef.current = false;
+    loginResumeRef.current = { kind: "shop_link" };
+    // Capture THIS shop so a retry re-opens the same shop page, never the home page.
+    retryRedirectRef.current = () => beginShopLinkRedirect(shopLink);
+    mintedLinkRef.current = mintUserTrackingLink({
+      apiUrl: getMobileEnv().apiUrl,
+      deeplink: shopLink.shopUrl,
+      merchantId: shop.merchantId,
+      offerId: shop.offerId,
+      onFallback: reportMintFallback,
+      requestIdentity,
+      source: affiliateMintSource(shop.source),
+    });
+    setRedirecting(true);
+    void openMerchantUrl(attempt);
+  };
+
+  const resetAutoRetryBudget = () => {
+    autoRetriesUsedRef.current = 0;
+    retryTerminalRef.current = "none";
+  };
+
+  const clearRetryWall = () => {
+    setRetryExhausted(false);
+    retryExhaustedRef.current = false;
+  };
+
+  // Restarts the overlay's 12 s stall timer: `pendingEpoch` is in its deps.
+  const restartStallTimer = () => {
+    pendingEpochRef.current += 1;
+    setPendingEpoch(pendingEpochRef.current);
+  };
+
+  const routeLoginThenMint = (resume: LoginResume) => {
+    const decision = decideMintRecovery({
+      stage: "login_required",
+      retriesUsed: 0,
+      isGuest: true,
+      retryable: false,
+    });
+    if (decision !== "login_then_mint") return;
+
+    trackCashbackActivationAbandoned(null, {
+      brandId: shop.id,
+      lastStage: "login_required",
+      elapsedMs:
+        activationStartedAtRef.current == null
+          ? undefined
+          : Date.now() - activationStartedAtRef.current,
+    });
+
+    if (resume.kind === "coupon") {
+      setPendingShopNowIntent(shop.id, { couponId: resume.couponId });
+    } else if (resume.kind === "shop_link") {
+      // No resume of this shop page after sign-in. Drop any older Shop Now
+      // intent so login never opens the offer home in its place.
+      clearPendingShopNowIntent();
+    } else {
+      setPendingShopNowIntent(shop.id);
+    }
+
+    const callback =
+      resume.kind === "shop" && liveXtra && xtraShopId
+        ? `/shop/${shop.id}?xtra=1&xtraShopId=${encodeURIComponent(String(xtraShopId))}`
+        : `/shop/${shop.id}`;
+
+    setRedirecting(false);
+    setRedirectFailed(false);
+    setFailureKind(null);
+    clearRetryWall();
+    clickoutInFlightRef.current = false;
+    redirectOpenedRef.current = false;
+    router.push(buildLoginRedirectWithCallback(callback) as never);
+  };
+
+  const replayClickout = () => {
+    const retry = retryRedirectRef.current;
+    if (!retry) return;
+    setRedirectFailed(false);
+    setFailureKind(null);
+    clearRetryWall();
+    clickoutInFlightRef.current = false;
+    retry();
+  };
+
+  const noteRetryFailed = (stage: MintRetryStage, reason: string) => {
+    if (autoRetriesUsedRef.current < 1) return;
+    if (retryTerminalRef.current === "failed") return;
+    retryTerminalRef.current = "failed";
+    trackMintRetryFailed(null, { stage, reason });
+    retryExhaustedRef.current = true;
+    setRetryExhausted(true);
+    exhaustedLastStageRef.current =
+      stage === "redirect_stalled" ? "redirect_stalled" : "mint_failed";
+  };
+
+  const startAutoRetry = (stage: MintRetryStage, reason: string) => {
+    autoRetriesUsedRef.current += 1;
+    retryTerminalRef.current = "none";
+    lastRetryStageRef.current = stage;
+    lastRetryReasonRef.current = reason;
+    restartStallTimer();
+    trackMintRetryAttempted(null, { stage, reason });
+    replayClickout();
+  };
+
+  const applyMintRecovery = (input: {
+    stage: "affiliate_link_failed" | "redirect_stalled" | "login_required";
+    reason: string;
+    retryable: boolean;
+  }): "retrying" | "routed" | "show" => {
+    const decision = decideMintRecovery({
+      stage: input.stage,
+      retriesUsed: autoRetriesUsedRef.current,
+      isGuest: !isAuthed,
+      retryable: input.retryable,
+    });
+    const retryStage: MintRetryStage =
+      input.stage === "redirect_stalled"
+        ? "redirect_stalled"
+        : "affiliate_link_failed";
+    if (decision === "login_then_mint") {
+      // #5242: an automatic retry that ends in the login detour still gets its
+      // terminal event, or the funnel holds a retry that neither succeeded
+      // nor failed.
+      if (
+        autoRetriesUsedRef.current > 0 &&
+        retryTerminalRef.current === "none"
+      ) {
+        retryTerminalRef.current = "failed";
+        trackMintRetryFailed(null, { stage: retryStage, reason: input.reason });
+      }
+      routeLoginThenMint(loginResumeRef.current);
+      return "routed";
+    }
+    if (decision === "auto_retry") {
+      startAutoRetry(retryStage, input.reason);
+      return "retrying";
+    }
+    noteRetryFailed(retryStage, input.reason);
+    return "show";
+  };
+
+  /**
+   * The overlay's 12 s timer fired. Since #5242 the timer restarts at every
+   * web navigation, so once a link opened this runs 12 s after
+   * `location.assign`, never 12 s after the tap.
+   *
+   * Only one state is a stall worth one more mint: a navigation was issued for
+   * the attempt on screen, nothing is still in flight, and the page is still
+   * here and visible. Every other state shows "Stay on GoGoCash", exactly as
+   * before the automatic retry existed: a mint still running, a native open
+   * still in flight, an attempt that is gone or whose route changed, or a
+   * hidden page.
+   */
+  const handlePendingTimeout = (): PendingRedirectTimeout => {
+    const attempt = clickoutAttemptRef.current;
+    const navigationIssued =
+      redirectOpenedRef.current && !clickoutInFlightRef.current;
+    const pageHidden =
+      typeof document !== "undefined" && document.visibilityState === "hidden";
+    // A timer that runs far later than it was set for was frozen with its tab,
+    // so the member may have been at the merchant all along (#5242 review N1).
+    const firedLate =
+      navigationIssuedAtRef.current !== null &&
+      Date.now() - navigationIssuedAtRef.current > STALL_RETRY_LATE_AFTER_MS;
+    if (
+      !navigationIssued ||
+      !attempt ||
+      isStaleClickout(attempt) ||
+      pageHidden ||
+      navigationLeftRef.current ||
+      firedLate
+    ) {
+      return "show_escape";
+    }
+    const recovery = applyMintRecovery({
+      stage: "redirect_stalled",
+      reason: "redirect_timeout",
+      retryable: true,
+    });
+    if (recovery === "retrying" || recovery === "routed") {
+      return "retrying";
+    }
+    setFailureKind("transient");
+    setRedirectFailed(true);
+    return "show_continue";
   };
 
   const handleShopNow = () => {
@@ -708,26 +1072,11 @@ export function CustomerShopDetailScreen({
     });
 
     switch (shopNowPath) {
-      case "login_then_mint": {
-        trackCashbackActivationAbandoned(null, {
-          brandId: shop.id,
-          lastStage: "login_required",
-          elapsedMs:
-            activationStartedAtRef.current == null
-              ? undefined
-              : Date.now() - activationStartedAtRef.current,
-        });
-        setPendingShopNowIntent(shop.id);
-        // Preserve the Xtra marker so the post-login redirect still takes the
-        // Xtra click path (API-tagged pre-minted link) rather than minting (#711).
-        const callback =
-          liveXtra && xtraShopId
-            ? `/shop/${shop.id}?xtra=1&xtraShopId=${encodeURIComponent(String(xtraShopId))}`
-            : `/shop/${shop.id}`;
-        router.push(buildLoginRedirectWithCallback(callback) as never);
+      case "login_then_mint":
+        routeLoginThenMint({ kind: "shop" });
         return;
-      }
       case "mint_on_session":
+        resetAutoRetryBudget();
         beginShopNowRedirect();
         return;
       default: {
@@ -740,15 +1089,18 @@ export function CustomerShopDetailScreen({
   const handleShopNowRef = useRef(handleShopNow);
   handleShopNowRef.current = handleShopNow;
 
-  useEffect(() => {
-    getWebMcpSession().setCheckoutOpener(() => {
-      clickoutInFlightRef.current = false;
-      handleShopNowRef.current();
-    });
-    return () => {
-      getWebMcpSession().setCheckoutOpener(null);
-    };
-  }, []);
+  // WebMCP open_tracked_checkout re-runs Shop Now for THIS shop, so the opener
+  // is registered under this shop's id and the session refuses it for any other
+  // confirmed shop. Keyed on shop.id: the screen starts on the fixture shop and
+  // swaps to the live one. The release removes only this screen's opener.
+  useEffect(
+    () =>
+      getWebMcpSession().setCheckoutOpener(shop.id, () => {
+        clickoutInFlightRef.current = false;
+        handleShopNowRef.current();
+      }),
+    [shop.id],
+  );
 
   const confirmWebMcpActivate = () => {
     getWebMcpSession().confirmActivate(shop.id);
@@ -790,23 +1142,53 @@ export function CustomerShopDetailScreen({
     });
 
     switch (shopNowPath) {
-      case "login_then_mint": {
-        trackCashbackActivationAbandoned(null, {
-          brandId: shop.id,
-          lastStage: "login_required",
-          elapsedMs:
-            activationStartedAtRef.current == null
-              ? undefined
-              : Date.now() - activationStartedAtRef.current,
-        });
-        setPendingShopNowIntent(shop.id, { couponId: coupon.id });
-        router.push(
-          buildLoginRedirectWithCallback(`/shop/${shop.id}`) as never,
-        );
+      case "login_then_mint":
+        routeLoginThenMint({ kind: "coupon", couponId: coupon.id });
         return;
-      }
       case "mint_on_session":
+        resetAutoRetryBudget();
         beginCouponRedirect(coupon);
+        return;
+      default: {
+        const _exhaustive: never = shopNowPath;
+        return _exhaustive;
+      }
+    }
+  };
+
+  const handleOpenShopLink = (shopLink: ProgrammeShopLink) => {
+    if (clickoutInFlightRef.current) return;
+
+    const shopNowPath = decideShopNowPath({
+      authReady,
+      isAuthed,
+      hasSessionIdentity,
+    });
+    if (shopNowPath === "wait") {
+      return;
+    }
+
+    activationStartedAtRef.current = Date.now();
+    trackCashbackActivationStarted(null, {
+      brandId: shop.id,
+      offerId: shop.offerId,
+      cashbackRate: shop.cashback,
+      source: "shop_detail_shop_link",
+      ...shopActivationDetail(shop, liveXtra, xtraShopId),
+      destinationKind: "shop",
+      destinationUrl: shopLink.shopUrl,
+      shopName: shopLink.shopName,
+    });
+
+    switch (shopNowPath) {
+      case "login_then_mint":
+        // No resume of this shop page after sign-in: the member taps it again.
+        // routeLoginThenMint clears any older Shop Now intent for shop_link.
+        routeLoginThenMint({ kind: "shop_link" });
+        return;
+      case "mint_on_session":
+        resetAutoRetryBudget();
+        beginShopLinkRedirect(shopLink);
         return;
       default: {
         const _exhaustive: never = shopNowPath;
@@ -825,12 +1207,8 @@ export function CustomerShopDetailScreen({
    * swallow the retry silently and the button would look broken.
    */
   const retryFailedRedirect = () => {
-    const retry = retryRedirectRef.current;
-    if (!retry) return;
-    setRedirectFailed(false);
-    setFailureKind(null);
-    clickoutInFlightRef.current = false;
-    retry();
+    resetAutoRetryBudget();
+    replayClickout();
   };
 
   /**
@@ -845,9 +1223,16 @@ export function CustomerShopDetailScreen({
    * after accepting), distinguishing property.
    */
   const finishFailedRedirect = (lastStage: CashbackActivationLastStage) => {
+    // #5242: the member chose to leave this attempt. Its mint may still be
+    // running, and nothing it returns may re-open the overlay, retry or
+    // navigate (openMerchantUrl and openDestination return early).
+    if (clickoutAttemptRef.current) {
+      clickoutAttemptRef.current.dismissed = true;
+    }
     setRedirecting(false);
     setRedirectFailed(false);
     setFailureKind(null);
+    clearRetryWall();
     clickoutInFlightRef.current = false;
     if (activationStartedAtRef.current !== null) {
       trackCashbackActivationAbandoned(null, {
@@ -858,7 +1243,12 @@ export function CustomerShopDetailScreen({
     }
   };
 
-  const cancelFailedRedirect = () => finishFailedRedirect("mint_failed");
+  const cancelFailedRedirect = () =>
+    finishFailedRedirect(
+      retryExhaustedRef.current
+        ? exhaustedLastStageRef.current
+        : "mint_failed",
+    );
   const stopWaitingForRedirect = () => finishFailedRedirect("redirect_stalled");
 
   /**
@@ -933,6 +1323,34 @@ export function CustomerShopDetailScreen({
     return () => window.removeEventListener("pageshow", handlePageShow);
   }, []);
 
+  /**
+   * #5242 review N1: on web a browser can hand the merchant link to the
+   * merchant's app and keep this page. A hide after the navigation means the
+   * member left for the merchant: that attempt never takes the stall retry,
+   * and when the page shows again the overlay closes quietly, as the native
+   * AppState handler below does.
+   */
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    if (typeof document === "undefined" || !document.addEventListener) return;
+    const handleVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        if (redirectOpenedRef.current) navigationLeftRef.current = true;
+        return;
+      }
+      if (!navigationLeftRef.current) return;
+      navigationLeftRef.current = false;
+      setRedirecting(false);
+      setRedirectFailed(false);
+      setFailureKind(null);
+      redirectOpenedRef.current = false;
+      clickoutInFlightRef.current = false;
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () =>
+      document.removeEventListener("visibilitychange", handleVisibility);
+  }, []);
+
   useEffect(() => {
     if (Platform.OS === "web") return;
     const subscription = AppState.addEventListener("change", (next) => {
@@ -976,6 +1394,7 @@ export function CustomerShopDetailScreen({
 
     const intent = consumePendingShopNowIntentDetails(shop.id);
     if (!intent) return;
+    resetAutoRetryBudget();
     if (intent.couponId) {
       const coupon = coupons.find(
         (candidate) =>
@@ -1115,6 +1534,11 @@ export function CustomerShopDetailScreen({
             onUseCoupon={handleUseCoupon}
             status={couponResource.status}
             title={shop.deals.title}
+          />
+          <ShopLinksSection
+            brand={shop.brand}
+            onOpenShop={handleOpenShopLink}
+            shops={shopLinks}
           />
           <ShopCashbackTipsPanel shop={shop} />
         </View>
@@ -1329,6 +1753,13 @@ export function CustomerShopDetailScreen({
         onUseCoupon={handleUseCoupon}
         refreshControl={refreshControl}
         shop={shop}
+        shopLinksSlot={
+          <ShopLinksSection
+            brand={shop.brand}
+            onOpenShop={handleOpenShopLink}
+            shops={shopLinks}
+          />
+        }
         topInset={insets.top}
       />
     ) : null;
@@ -1345,12 +1776,15 @@ export function CustomerShopDetailScreen({
       logoUri={shop.logoUri}
       onCancel={cancelFailedRedirect}
       onCancelPending={stopWaitingForRedirect}
+      onPendingTimeout={handlePendingTimeout}
       onRetry={
         isRetryableMintFailureKind(failureKind)
           ? retryFailedRedirect
           : undefined
       }
       onReviewTerms={reviewTermsForFailedRedirect}
+      pendingEpoch={pendingEpoch}
+      retryExhausted={retryExhausted}
     />
   ) : null;
 
@@ -1477,6 +1911,8 @@ function ShopHeroSummaryCard({
     if (!showFavorite) {
       return;
     }
+    // A heart flipped is a value changed (the heart updates at once).
+    playHaptic("toggle");
     toggleFavorite(shop.id, { sourceSection: "shop_detail" });
   };
   // #427 — banner already represents the brand on this page; do not show the
@@ -1707,6 +2143,16 @@ function ShopCashbackRail({
             <Text style={[styles.tagText, styles.tagStrong]}>
               {tc(compareCopy.bestRateNow)}
             </Text>
+          </View>
+        ) : null}
+        {shop.isPlatform === true ? (
+          <View style={styles.extraTag} testID="shop-detail-platform-brand-tag">
+            <Text style={styles.tagText}>{tc("Platform brand")}</Text>
+          </View>
+        ) : null}
+        {shop.isTopBrand === true ? (
+          <View style={styles.extraTag} testID="shop-detail-top-brand-tag">
+            <Text style={styles.tagText}>{tc("Top brand")}</Text>
           </View>
         ) : null}
         {shop.showExtraCashbackTag === true ? (

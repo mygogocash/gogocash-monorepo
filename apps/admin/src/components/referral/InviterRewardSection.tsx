@@ -100,9 +100,17 @@ function startLineFrom(res: ProgrammeResponse | undefined): Date | null {
   return parsed && !Number.isNaN(parsed.getTime()) ? parsed : null;
 }
 
+/** In place of Edit, for an admin who may manage fees but is not head office (#5367). */
+const HEAD_OFFICE_NOTE =
+  "The inviter reward is set by head office for every country, so it is read only here.";
+
 export default function InviterRewardSection() {
-  const { can } = usePermissions();
-  const canManage = can("fee:manage");
+  const { can, canChangeGlobalSetting } = usePermissions();
+  const roleCanManage = can("fee:manage");
+  // #5326 and #5367: the programme is one offer for every country, so only
+  // head office changes it, and the API refuses anyone else (403
+  // GLOBAL_SETTING_COUNTRY_SCOPED).
+  const canManage = roleCanManage && canChangeGlobalSetting;
 
   /*
    * When the programme first paid anybody, or null before it ever has.
@@ -211,12 +219,48 @@ export default function InviterRewardSection() {
     }
     setSaving(true);
     try {
-      // All three, every time. The API judges the record the save would leave
-      // behind, so sending only what changed is what lets a partial write land
-      // a combination nobody chose.
-      const res = await apiClient.saveReferralProgramme<ProgrammeResponse>(
-        draft as unknown as Record<string, string>,
+      /*
+       * #5239: THE HOLD IS SAVED ON ITS OWN. The API refuses a save that
+       * carries `referral_bonus_paused` with any other setting, so a form
+       * opened before somebody put payouts on hold can never release the hold
+       * by saving the rules. The hold is sent only when it was changed here:
+       * put on hold first and released last, so a failure in between leaves
+       * payouts held, never running.
+       *
+       * The rules still go all five together whenever any of them changed.
+       * The API judges the record the save would leave behind, so sending only
+       * what changed is what lets a partial write land a combination nobody
+       * chose.
+       */
+      const rules = {
+        inviter_reward_percent: draft.inviter_reward_percent,
+        inviter_max_cap: draft.inviter_max_cap,
+        inviter_max_conversions: draft.inviter_max_conversions,
+        friend_purchase_window_days: draft.friend_purchase_window_days,
+        referral_bonus_enabled: draft.referral_bonus_enabled,
+      };
+      const rulesChanged = (Object.keys(rules) as (keyof typeof rules)[]).some(
+        (field) => rules[field] !== saved[field],
       );
+      const holdChanged =
+        draft.referral_bonus_paused !== saved.referral_bonus_paused;
+      const send = (body: Record<string, number | boolean>) =>
+        apiClient.saveReferralProgramme<ProgrammeResponse>(
+          body as unknown as Record<string, string>,
+        );
+
+      let res: ProgrammeResponse | undefined;
+      if (holdChanged && draft.referral_bonus_paused) {
+        res = await send({ referral_bonus_paused: true });
+        setSaved((current) => ({ ...current, referral_bonus_paused: true }));
+      }
+      if (rulesChanged) {
+        res = await send(rules);
+        setSaved((current) => ({ ...current, ...rules }));
+      }
+      if (holdChanged && !draft.referral_bonus_paused) {
+        res = await send({ referral_bonus_paused: false });
+      }
       const next: RewardSettings = {
         inviter_reward_percent: num(
           res?.reward?.inviter_reward_percent,
@@ -279,6 +323,11 @@ export default function InviterRewardSection() {
             What a member earns when someone they invited shops. Paid out of
             GoGoCash&apos;s own fee, so the friend&apos;s cashback is untouched.
           </p>
+          {roleCanManage && !canChangeGlobalSetting ? (
+            <p className="text-head-sm mt-2 max-w-xl text-gray-600 dark:text-gray-400">
+              {HEAD_OFFICE_NOTE}
+            </p>
+          ) : null}
         </div>
         {!canManage ? null : !editing ? (
           <SecondaryButton

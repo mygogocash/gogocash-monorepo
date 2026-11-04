@@ -1,3 +1,5 @@
+import { memberCashbackRate } from 'src/offer/member-cashback-rate';
+
 import type { ProgrammeView } from './brand-page.util';
 import {
   CLOSE_CALL_POINTS,
@@ -13,8 +15,14 @@ function view(overrides: Partial<ProgrammeView>): ProgrammeView {
     source: 'involve',
     state: 'live',
     highest_rate: null,
+    max_cap: null,
+    currency: 'THB',
     total_approval_days: 60,
     approval_is_default: false,
+    tracking_days: 30,
+    confirm_days: 30,
+    flow_type: 'three_step',
+    state_at: null,
     is_main: false,
     is_worldwide: false,
     countries: ['TH'],
@@ -34,11 +42,16 @@ function run(
   health: Record<string, LinkHealth> = {},
   currentMainId: string | null = null,
 ) {
+  // The suggestion reads each link's member rate from the offer's own
+  // fields (#3129), as the brand page passes the offer. These cases give
+  // the stored Cashback % through the view's highest_rate.
+  const stored = (id: string) =>
+    links.find((l) => l.offer_id === id)?.highest_rate ?? 0;
   return suggestMainLink({
     country: 'TH',
     links,
     currentMainId,
-    healthOf: (id) => health[id] ?? OK,
+    healthOf: (id) => ({ commission_store: stored(id), ...(health[id] ?? OK) }),
   });
 }
 
@@ -348,5 +361,173 @@ describe('suggestMainLink', () => {
     expect(
       run([view({ offer_id: 'a', highest_rate: 3 })]).rates_comparable,
     ).toBe(true);
+  });
+
+  it('given a link whose Cashback % is 0 but a product-type row shows 6.66% (#3129) > then it can be suggested, at the rate the app shows', () => {
+    const rowsHealth: LinkHealth = {
+      ...OK,
+      commission_store: 0,
+      product_type: [{ name: 'All products', commission_info: '6.66' }],
+    };
+    const s = run(
+      [
+        view({ offer_id: 'rows', name: 'Rows', highest_rate: null }),
+        view({ offer_id: 'flat', name: 'Flat', highest_rate: 2 }),
+      ],
+      { rows: rowsHealth },
+    );
+
+    expect(s.suggested_offer_id).toBe('rows');
+    expect(s.reason).toBe('highest_rate');
+    expect(s.rates_comparable).toBe(true);
+    const rows = s.candidates.find((c) => c.offer_id === 'rows');
+    expect(rows).toMatchObject({
+      eligible: true,
+      excluded_reason: null,
+      rate: 6.66,
+      member_rate: '6.66%',
+    });
+    expect(rows?.member_rate).toBe(memberCashbackRate(rowsHealth));
+  });
+
+  it('given Cashback % above 0 beside a higher product-type row > then the Cashback % is the rate, as the app shows it', () => {
+    const s = run(
+      [
+        view({ offer_id: 'cs', highest_rate: 1.5 }),
+        view({ offer_id: 'other', highest_rate: 1 }),
+      ],
+      {
+        cs: {
+          ...OK,
+          commission_store: 1.5,
+          product_type: [{ commission_info: '9' }],
+        },
+      },
+    );
+
+    expect(s.suggested_offer_id).toBe('cs');
+    expect(s.candidates.find((c) => c.offer_id === 'cs')).toMatchObject({
+      rate: 1.5,
+      member_rate: '1.5%',
+    });
+  });
+
+  it('given the only usable link pays a fixed amount (USD 6.37) > then it is suggested and shows the amount', () => {
+    const s = run(
+      [
+        view({ offer_id: 'cash', highest_rate: null }),
+        view({ offer_id: 'off', state: 'inactive', highest_rate: 3 }),
+      ],
+      {
+        cash: {
+          ...OK,
+          commission_store: 0,
+          product_type: [
+            { name: 'Plan', pay_in: 'cash', amount: 6.37, currency: 'USD' },
+          ],
+        },
+      },
+    );
+
+    expect(s.suggested_offer_id).toBe('cash');
+    expect(s.reason).toBe('only_eligible_link');
+    expect(s.rates_comparable).toBe(true);
+    expect(s.candidates.find((c) => c.offer_id === 'cash')).toMatchObject({
+      eligible: true,
+      rate: null,
+      member_rate: 'USD 6.37',
+    });
+  });
+
+  it('given two usable links where one pays a fixed amount > then nothing is suggested, because a fixed amount has no percent to rank', () => {
+    const s = run(
+      [
+        view({ offer_id: 'pct', highest_rate: 2 }),
+        view({ offer_id: 'cash', highest_rate: null }),
+      ],
+      {
+        cash: {
+          ...OK,
+          commission_store: 0,
+          product_type: [
+            { name: 'Plan', pay_in: 'cash', amount: 6.37, currency: 'USD' },
+          ],
+        },
+      },
+    );
+
+    expect(s).toMatchObject({
+      suggested_offer_id: null,
+      reason: 'rates_not_comparable',
+      rates_comparable: false,
+      matches_main: false,
+    });
+    expect(s.candidates.map((c) => [c.offer_id, c.eligible])).toEqual([
+      ['pct', true],
+      ['cash', true],
+    ]);
+  });
+
+  it.each([
+    ['a range', [{ commission_info: '0.49% - 2.45%' }]],
+    ['a tagline', [{ is_tagline: true, commission_info: '5' }]],
+  ])(
+    'given product-type rows the app does not show and Cashback % 0 > then the link still has no member rate',
+    (_label, rows) => {
+      const s = run(
+        [
+          view({ offer_id: 'x', highest_rate: null }),
+          view({ offer_id: 'y', highest_rate: 1 }),
+        ],
+        { x: { ...OK, commission_store: 0, product_type: rows } },
+      );
+
+      expect(s.candidates.find((c) => c.offer_id === 'x')).toMatchObject({
+        excluded_reason: 'no_member_rate',
+      });
+      expect(s.suggested_offer_id).toBe('y');
+    },
+  );
+
+  it('given usable links from two partners > then nothing is suggested, the reason says the rates cannot be compared, and the current main link is left as it is', () => {
+    const s = run(
+      [
+        view({ offer_id: 'inv', highest_rate: 3 }),
+        view({
+          offer_id: 'at',
+          partner: 'AccessTrade',
+          source: 'accesstrade',
+          highest_rate: 1,
+        }),
+      ],
+      {},
+      'at',
+    );
+
+    expect(s).toMatchObject({
+      suggested_offer_id: null,
+      reason: 'rates_not_comparable',
+      rates_comparable: false,
+      current_main_offer_id: 'at',
+      matches_main: false,
+    });
+    expect(s.candidates.map((c) => [c.offer_id, c.eligible])).toEqual([
+      ['inv', true],
+      ['at', true],
+    ]);
+  });
+
+  it('given two partners where only one link is usable > then that link is suggested, as there is nothing to compare', () => {
+    const s = run(
+      [
+        view({ offer_id: 'inv', highest_rate: 1 }),
+        view({ offer_id: 'at', source: 'accesstrade', highest_rate: 5 }),
+      ],
+      { at: { ...OK, cashback_allowed: null } },
+    );
+
+    expect(s.suggested_offer_id).toBe('inv');
+    expect(s.reason).toBe('only_eligible_link');
+    expect(s.rates_comparable).toBe(true);
   });
 });

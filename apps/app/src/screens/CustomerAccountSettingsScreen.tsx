@@ -31,6 +31,7 @@ import {
 import { AppearanceSection } from "@mobile/components/AppearanceSection";
 import { NavigationBarSection } from "@mobile/components/NavigationBarSection";
 import { BiometricUnlockSection } from "@mobile/components/BiometricUnlockSection";
+import { HapticsSection } from "@mobile/components/HapticsSection";
 import { SignOutEverywhereSection } from "@mobile/components/SignOutEverywhereSection";
 import { LanguageRegionSection } from "@mobile/components/LanguageRegionSection";
 import { LineAppIcon } from "@mobile/components/LineAppIcon";
@@ -42,16 +43,22 @@ import { openAppSettings } from "@mobile/lib/openAppSettings";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { isGoGoPassSubscriptionStatus } from "@mobile/api/billingTypes";
 import { maskEmailForDisplay } from "@mobile/auth/maskEmail";
+import { forgetRememberedSignIn } from "@mobile/auth/rememberedSignIn";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import {
   mobileSessionMatchesIdentity,
-  resolveMobileSessionFirebaseId,
+  resolveMobileSessionFirebaseIds,
   resolveMobileSessionIdentity,
 } from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useEmailPasswordReset } from "@mobile/account/useEmailPasswordReset";
+import {
+  CLOSURE_PAYOUT_COPY,
+  closurePayoutNotice,
+} from "@mobile/account/accountClosurePayout";
+import { useAccountClosurePayoutStep } from "@mobile/account/useAccountClosurePayoutStep";
 import { getMobileEnv } from "@mobile/config/env";
-import { useCopy } from "@mobile/i18n/useCopy";
+import { useCopy, useCopyLine } from "@mobile/i18n/useCopy";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import {
   authEmailErrorMessages,
@@ -167,6 +174,8 @@ export function CustomerAccountSettingsScreen() {
       <LanguageRegionSection />
       <AppearanceSection />
       <NavigationBarSection />
+      {/* Owner, 2026-10-22: how this phone feels, beside how it looks. Absent on web. */}
+      <HapticsSection />
       <ChangePasswordSection />
       <ResetPasswordViaEmailSection />
       {/* GoGoPass rollout flag: the Stripe subscription card is a GoGoPass
@@ -247,8 +256,8 @@ function ChangePasswordSection() {
             ? sessionSnapshot.email.trim().toLowerCase()
             : "";
         const firebaseEmail = firebaseOwner?.email?.trim().toLowerCase() ?? "";
-        const backendFirebaseId =
-          resolveMobileSessionFirebaseId(sessionSnapshot);
+        const backendFirebaseIds =
+          resolveMobileSessionFirebaseIds(sessionSnapshot);
         const identitiesAgree =
           Boolean(formOwnerRef.current && firebaseOwner) &&
           Boolean(
@@ -257,8 +266,7 @@ function ChangePasswordSection() {
           ) &&
           Boolean(
             firebaseOwner &&
-            backendFirebaseId &&
-            backendFirebaseId === firebaseOwner.uid,
+            backendFirebaseIds.includes(firebaseOwner.uid),
           ) &&
           Boolean(
             backendEmail && firebaseEmail && backendEmail === firebaseEmail,
@@ -1040,6 +1048,14 @@ function PdpaDataRightsSection() {
   const { locale } = useLocale();
   const toast = useToast();
   const { logout } = useMobileLogout();
+  const copyLine = useCopyLine();
+  // #3113 decision 17: the balance step's read; the design-mix page runs the
+  // same hook through useAccountDataRights.
+  const {
+    read: readClosurePayout,
+    reset: resetClosurePayout,
+    state: closurePayoutState,
+  } = useAccountClosurePayoutStep();
   const [confirmingDeletion, setConfirmingDeletion] = useState(false);
   const [deletionBillingCheck, setDeletionBillingCheck] = useState<
     "active" | "idle" | "inactive" | "unknown"
@@ -1102,8 +1118,14 @@ function PdpaDataRightsSection() {
       setDeletionConfirmText("");
       setDeletionBillingCheck("idle");
       setDeletionManagementUrl(null);
+      resetClosurePayout();
     }
-  }, [confirmingDeletion, sessionSnapshot, snapshotIdentity]);
+  }, [
+    confirmingDeletion,
+    resetClosurePayout,
+    sessionSnapshot,
+    snapshotIdentity,
+  ]);
 
   // Read the pending-deletion state so the grace window is visible and
   // cancellable. Best-effort: a failed profile read must not block the export or
@@ -1215,6 +1237,9 @@ function PdpaDataRightsSection() {
           toast.show(tc(toastErrorMessages.submitRequestFailed));
           return;
         }
+        // #3113 decision 17: the balance read runs beside the GoGoPass check
+        // and is never awaited, so it can neither block nor slow a deletion.
+        void readClosurePayout(ownerIdentity);
         let billingCheck: "active" | "inactive" | "unknown" = "unknown";
         let managementUrl: string | null = null;
         try {
@@ -1243,6 +1268,7 @@ function PdpaDataRightsSection() {
         setDeletionManagementUrl(managementUrl);
         setConfirmingDeletion(true);
       } catch {
+        resetClosurePayout();
         toast.show(tc(toastErrorMessages.submitRequestFailed));
       } finally {
         setDeletionCheckPending(false);
@@ -1280,6 +1306,9 @@ function PdpaDataRightsSection() {
       await client.post("/user/account-deletion", undefined, undefined, {
         expectedSessionIdentity: requestIdentity,
       });
+      // Sign-in B1: Welcome back must not greet a deleted account by name.
+      // Forgotten whoever is signed in by now: the phone holds one memory.
+      await forgetRememberedSignIn();
       toast.show(
         tc(
           "Deletion scheduled. Your account will be permanently removed in 30 days.",
@@ -1302,6 +1331,7 @@ function PdpaDataRightsSection() {
       setDeletionConfirmText("");
       setDeletionBillingCheck("idle");
       setDeletionManagementUrl(null);
+      resetClosurePayout();
     }
   };
 
@@ -1335,6 +1365,11 @@ function PdpaDataRightsSection() {
       setCancelPending(false);
     }
   };
+
+  // #3113 decision 17: the balance box shows only inside the confirm step.
+  const closureNotice = confirmingDeletion
+    ? closurePayoutNotice(closurePayoutState)
+    : null;
 
   return (
     <View style={styles.pdpaSection}>
@@ -1487,6 +1522,33 @@ function PdpaDataRightsSection() {
                     {tc("Check GoGoPass before deleting")}
                   </Text>
                 </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+          {closureNotice ? (
+            <View
+              style={styles.deletionBillingWarning}
+              testID="deletion-closure-payout"
+            >
+              {closureNotice.title ? (
+                <Text style={styles.pdpaCardTitle}>
+                  {copyLine(closureNotice.title)}
+                </Text>
+              ) : null}
+              <Text style={styles.deletionBillingWarningText}>
+                {copyLine(closureNotice.body)}
+              </Text>
+              {closureNotice.withdrawFirst ? (
+                <Link asChild href="/withdraw">
+                  <Pressable
+                    accessibilityRole="link"
+                    style={styles.subscriptionButton}
+                  >
+                    <Text style={styles.subscriptionButtonText}>
+                      {tc(CLOSURE_PAYOUT_COPY.withdrawFirst)}
+                    </Text>
+                  </Pressable>
+                </Link>
               ) : null}
             </View>
           ) : null}

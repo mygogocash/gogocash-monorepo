@@ -78,6 +78,12 @@ export type AwaitingPayoutCorrection = {
    * or absent for an identifier hold (money still reserved).
    */
   returned?: boolean;
+  /**
+   * #3473: the stored payout-details deadline (`payout_correction_expires_at`,
+   * an ISO instant), on a hold only. The daily job stamps it; it is absent
+   * until then, and always for a member the job cannot email.
+   */
+  expiresAt?: string;
 };
 
 export function isAwaitingPayoutDetailsStatus(value: unknown): boolean {
@@ -115,6 +121,10 @@ export function selectAwaitingPayoutCorrections(
       (fixedAt == null || fixedAt === "");
     if (!returned && !isAwaitingPayoutDetailsStatus(row.status)) continue;
     if (String(row.method ?? "").toLowerCase() !== "bank_transfer") continue;
+    const deadline =
+      !returned && typeof row.payout_correction_expires_at === "string"
+        ? row.payout_correction_expires_at.trim()
+        : "";
     rows.push({
       id: String(row._id ?? ""),
       amountNet: Number(row.amount_net) || 0,
@@ -127,7 +137,32 @@ export function selectAwaitingPayoutCorrections(
         : [],
       note: String(row.payout_correction_note ?? "").trim(),
       returned,
+      ...(deadline ? { expiresAt: deadline } : {}),
     });
   }
   return rows;
+}
+
+/** Asia/Bangkok is UTC+7 all year (no daylight saving). */
+const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+/**
+ * #3473: the last day a member can update their bank details, as a Bangkok
+ * calendar day "YYYY-MM-DD", from the earliest stored deadline among the holds.
+ * The server sets the deadline to the first instant after that day, so the day
+ * is read 1 ms before it, as the member's notice does. Null when no hold has a
+ * usable deadline.
+ */
+export function payoutCorrectionLastDay(
+  rows: readonly AwaitingPayoutCorrection[],
+): string | null {
+  let earliest: number | null = null;
+  for (const row of rows) {
+    if (row.returned === true || !row.expiresAt) continue;
+    const at = Date.parse(row.expiresAt);
+    if (Number.isNaN(at)) continue;
+    if (earliest === null || at < earliest) earliest = at;
+  }
+  if (earliest === null) return null;
+  return new Date(earliest - 1 + BANGKOK_OFFSET_MS).toISOString().slice(0, 10);
 }

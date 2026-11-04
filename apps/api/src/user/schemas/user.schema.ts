@@ -4,7 +4,7 @@ import {
   type UserLocale,
 } from '@gogocash/contracts';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
 export type UserDocument = HydratedDocument<User>;
 
@@ -308,6 +308,19 @@ export class User {
   id_password?: string;
 
   /**
+   * #3664: password logins this account retired by changing its email while
+   * the same Firebase uid is still its main login (a password sign-up) or a
+   * linked Google or Facebook login, so the login cannot be removed at
+   * Google. The old address and password still sign in there;
+   * `signInFirebase` and `FirebaseAuthGuard` refuse those password sign-ins
+   * unless the uid is the account's current `id_password` again. Erasure
+   * unsets it. `default: undefined` so Mongoose does not stamp `[]` on every
+   * user.
+   */
+  @Prop({ type: [String], required: false, default: undefined })
+  retired_password_uids?: string[];
+
+  /**
    * #2803 — Firebase phone logins made on this account. Every phone check in
    * the app (Profile, or phone sign-in to an account made another way) signs in
    * to Firebase as a login of its own, which holds the number at Google.
@@ -321,6 +334,17 @@ export class User {
 
   @Prop({ default: false })
   email_verified: boolean;
+
+  /**
+   * #3670: when an email, and with it any password login, was attached by a
+   * path that needs only the session: POST /auth/link/email-password, or a
+   * sign-in that fills a blank email. A proof by that email or that password
+   * login counts only once it is PHONE_ADD_LINKED_LOGIN_MIN_AGE_MS old.
+   * Registration and the proof-gated email change (#3664) never set it, and
+   * the email change carries it over unchanged.
+   */
+  @Prop({ type: Date, required: false })
+  email_linked_at?: Date;
 
   // `id_card` (Thai 13-digit national ID) and `passport` were removed here.
   //
@@ -442,6 +466,44 @@ export class User {
   anonymized_at: Date | null;
 
   /**
+   * #4336: the account this one was merged into, set once by the admin merge
+   * and never cleared. The merge preview reads it (`already_merged`); nothing
+   * writes it until the merge write ships (#4336 slice B, behind
+   * MEMBER_MERGE_ENABLED). No default, so no other write stamps it.
+   */
+  @Prop({ type: MongooseSchema.Types.ObjectId, required: false })
+  merged_into_user_id?: Types.ObjectId;
+
+  /**
+   * #4336 review round 2 (MR2-1): on a KEPT account, the closed accounts
+   * merged straight into it. Slice B2's merge writes it (`$addToSet` in the
+   * merge transaction); nothing in slice C writes it. Erasure and the admin
+   * "Delete personal data" find a kept account's closed accounts through
+   * this list, by `_id` (`closedAccountsOf`), never by searching for who
+   * points here: `merged_into_user_id` has no index, so that search reads
+   * the whole collection. Until B2 writes it, they find nothing. No default,
+   * so no other write stamps it.
+   */
+  @Prop({
+    type: [MongooseSchema.Types.ObjectId],
+    required: false,
+    default: undefined,
+  })
+  merged_account_ids?: Types.ObjectId[];
+
+  /**
+   * #4336 review round 2 (L-a, L-b): on a CLOSED account whose deletion was
+   * stamped because its kept account is being deleted, that kept account.
+   * The nightly purge erases such an account only after the kept account,
+   * and takes the stamp back when the kept account's deletion was cancelled.
+   * A deletion without it is the closed account's own (founder answer 3 B):
+   * independent of the kept account. Written by the purge and the admin
+   * delete of the kept account; cleared with the stamp.
+   */
+  @Prop({ type: MongooseSchema.Types.ObjectId, required: false })
+  deletion_follows_user_id?: Types.ObjectId;
+
+  /**
    * #2781 — superseded by `firebase_uids_pending_delete` (#2800). Read only, so
    * a login queued before the list existed is still retried; the retry clears
    * it. Nothing writes it any more.
@@ -453,7 +515,10 @@ export class User {
    * #2781 / #2800 — Firebase logins of an erased account that could not be
    * removed yet: the main one and any linked from Profile. Our own data is
    * erased without waiting on Google; these are the only identifiers kept, and
-   * only until a later run removes each login. Absent on every other account.
+   * only until a later run removes each login. #3664: also the old address's
+   * password login on a live account that changed its email; the nightly run
+   * removes it unless that account signs in with it again. Absent on every
+   * other account.
    * `default: undefined` so Mongoose does not stamp `[]` on every user.
    */
   @Prop({ type: [String], required: false, default: undefined })

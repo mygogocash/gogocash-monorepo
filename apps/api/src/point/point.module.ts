@@ -9,6 +9,7 @@ import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { Point, PointSchema } from './schemas/point.schema';
 import { CacheModule } from '@nestjs/cache-manager';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { JwtService } from '@nestjs/jwt';
 import { Category, CategorySchema } from 'src/offer/schemas/category.schema';
@@ -26,6 +27,10 @@ import {
   ReferralPayout,
   ReferralPayoutSchema,
 } from './schemas/referral-payout.schema';
+import {
+  WalletAdjustment,
+  WalletAdjustmentSchema,
+} from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import {
   ReferralProgramme,
   ReferralProgrammeSchema,
@@ -99,6 +104,9 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
       { name: User.name, schema: UserSchema },
       { name: Point.name, schema: PointSchema },
       { name: Offer.name, schema: OfferSchema },
+      // Read-only (#2839, #2872): the customer quest reads name a shop after its
+      // linked Brand. Injected @Optional(), so point.module.spec pins it.
+      { name: Brand.name, schema: BrandSchema },
       { name: Deeplink.name, schema: DeeplinkSchema },
       { name: Category.name, schema: CategorySchema },
       { name: Conversion.name, schema: ConversionSchema },
@@ -108,6 +116,9 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
       { name: MembershipTier.name, schema: MembershipTierSchema },
       { name: SocialReward.name, schema: SocialRewardSchema },
       { name: ReferralPayout.name, schema: ReferralPayoutSchema },
+      // 18B (#4812): the nightly referral bonus clawback writes the inviters'
+      // take-back lines. Injected @Optional(), so point.module.spec pins it.
+      { name: WalletAdjustment.name, schema: WalletAdjustmentSchema },
       { name: ReferralProgramme.name, schema: ReferralProgrammeSchema },
       {
         name: QuestMediaWriteCommand.name,

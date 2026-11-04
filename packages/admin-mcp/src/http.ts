@@ -12,7 +12,7 @@ import {
   type AccessOAuthEnv,
 } from "./access-oauth.js";
 import { createAdminMcpClient, exchangeMcpSession } from "./client.js";
-import { isAllowedAdminMcpApiUrl } from "./config.js";
+import { adminMcpWritesAllowed, isAllowedAdminMcpApiUrl } from "./config.js";
 import {
   SERVER_INSTRUCTIONS,
   TOOL_DESCRIPTIONS,
@@ -435,7 +435,10 @@ export async function handleAdminMcpHttp(
   const createClient = deps.createClient ?? createAdminMcpClient;
   const ctx: AdminMcpToolContext = {
     client: createClient({ apiUrl, accessToken: adminToken }),
-    writesEnabled: deps.env.GOGOCASH_ADMIN_MCP_WRITES === "1",
+    writesEnabled: adminMcpWritesAllowed(
+      apiUrl,
+      deps.env.GOGOCASH_ADMIN_MCP_WRITES,
+    ),
   };
   const dispatched = await dispatchRpc(message, ctx);
   if (dispatched.kind === "notification") {

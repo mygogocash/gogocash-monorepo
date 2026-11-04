@@ -11,7 +11,7 @@ import { SanitisedExceptionFilter } from './common/sanitised-exception.filter';
 import { sanitiseLogUrl } from './common/sanitise-log-url';
 import {
   API_CORS_ALLOWED_HEADERS,
-  API_PREVIEW_CORS_ORIGINS,
+  apiBaseCorsOrigins,
   buildCorsAllowSet,
   isCorsOriginAllowed,
 } from './common/cors-origins';
@@ -27,6 +27,8 @@ import {
   getDeploymentProofIfAvailable,
 } from './offer/deployment-proof';
 import { registerApiBodyParsers } from './common/register-api-body-parsers';
+import { DrainingExpressAdapter } from './common/shutdown/draining-express-adapter';
+import { GracefulDrainService } from './common/shutdown/graceful-drain.service';
 
 async function bootstrap() {
   // Safety prologue shared with src/worker.ts (withdrawal containment assert,
@@ -37,10 +39,20 @@ async function bootstrap() {
   runHttpBootstrapPreflight();
   // rawBody preserves the unparsed buffer on request.rawBody for routes that
   // verify HMAC signatures (e.g. catalog webhooks).
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
-    rawBody: true,
-    ...bootstrapOptions,
-  });
+  // #4193: the adapter waits for running handlers in beforeClose(), which Nest
+  // awaits before the destroy hooks. Its waitForHandlers is wired before shutdown.
+  const adapter = new DrainingExpressAdapter();
+  const app = await NestFactory.create<NestExpressApplication>(
+    AppModule,
+    adapter,
+    {
+      rawBody: true,
+      // #4193: a request that arrives after shutdown starts gets a clean 503
+      // (Connection: close) instead of reaching an app that is closing.
+      return503OnClosing: true,
+      ...bootstrapOptions,
+    },
+  );
   const deploymentProof = getDeploymentProofIfAvailable();
   if (deploymentProof) {
     app.use((_req: Request, res: Response, next: NextFunction) => {
@@ -89,38 +101,7 @@ async function bootstrap() {
   // Browsers reject `origin: '*'` when `credentials: true`. Use an explicit
   // allow-list and fall through to reflect the origin for non-credentialed
   // requests (useful for public GETs, curl, Swagger UI, etc.).
-  const CORS_ALLOWLIST = [
-    // Dev (nested env)
-    // Staging (nested env)
-    'https://app.staging.gogocash.co',
-    'https://admin.staging.gogocash.co',
-    // Staging (legacy hyphenated hostnames — keep until fully migrated)
-    'https://app-staging.gogocash.co',
-    'https://admin-staging.gogocash.co',
-    'https://staging.gogocash.co',
-    'https://gogocash-staging-637d5.web.app',
-    'https://gogocash-web--gogocash-app-staging.us-central1.hosted.app',
-    // AI test
-    'https://app-ai-test.gogocash.co',
-    'https://admin-ai-test.gogocash.co',
-    'https://gogocash-admin-ai-test.web.app',
-    'https://gogocash-web-ai-test--gogocash-app-staging.us-central1.hosted.app',
-    // Railway preview custom domains
-    ...API_PREVIEW_CORS_ORIGINS,
-    // Local dev
-    'http://localhost:3000',
-    'http://localhost:3001',
-    'http://localhost:3002',
-    // Expo web dev server (apps/mobile)
-    'http://localhost:8081',
-    'http://localhost:19006',
-    // Production
-    'https://app.gogocash.co',
-    'https://admin.gogocash.co',
-    // Path B readiness: Expo on apex (+ www before edge 301) — safe no-op for Path A
-    'https://gogocash.co',
-    'https://www.gogocash.co',
-  ];
+  const CORS_ALLOWLIST = apiBaseCorsOrigins(process.env);
   // Extra origins supplied at deploy time via CORS_EXTRA_ORIGINS (comma-separated,
   // exact-match only — no wildcards): the Railway preview hosts during migration
   // testing and the production custom domains, without a per-environment code
@@ -182,8 +163,13 @@ async function bootstrap() {
   // signal, so AnalyticsService.onModuleDestroy() (PostHog flush) is dead code
   // and every Railway redeploy/scale-down drops buffered events and resets
   // in-flight connections. enableShutdownHooks() wires Nest's own SIGTERM/SIGINT
-  // handling, which stops accepting new connections and awaits app.close()
-  // (running destroy hooks) before exit.
+  // handling and awaits app.close() (running destroy hooks) before exit. The
+  // draining HTTP adapter waits for running handlers in beforeClose(), before any
+  // destroy hook, while the server keeps listening and answers 503 until
+  // dispose(), so it does not stop accepting connections at the signal (#4193).
+  // The drain does not guarantee that no request is left running against a
+  // closed client: guards, @Res() handlers and the 20 s cap are known gaps.
+  adapter.waitForHandlers = () => app.get(GracefulDrainService).drain();
   app.enableShutdownHooks();
 
   await app.listen(process.env.PORT ?? 8080);

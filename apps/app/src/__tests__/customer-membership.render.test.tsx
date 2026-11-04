@@ -31,6 +31,7 @@ vi.mock("@mobile/billing/GoGoPassPaywall", () => ({
 
 import { CustomerMembershipScreen } from "@mobile/screens/CustomerMembershipScreen";
 import { useGoGoPassPurchase } from "@mobile/billing/useGoGoPassPurchase";
+import { haptics } from "@mobile/lib/haptics";
 
 function purchaseHookState(
   overrides: Partial<ReturnType<typeof useGoGoPassPurchase>> = {},
@@ -80,10 +81,10 @@ function purchaseHookState(
 // each APPLIED Wave A foundation.
 //
 // APPLIED here:
-//  - haptics.impact() on billing-cycle (Monthly / Annual) selection — the in-screen
-//    "selection" action; fire-and-forget, web no-op.
-//  - haptics.success() on the subscribe/checkout CTA ("Get ฿X" link) — wired onto an
-//    additive onPress; navigation to /pricing still proceeds.
+//  - Haptics through the policy table (haptic language, 2026-10-24): picking the other
+//    billing cycle (Monthly / Annual) is `segmentChange` (a selection tick, not a press);
+//    the purchase CTA is `commit` (the harder knock for real money); GoGoPass activated or
+//    restored is `rewardLanded`.
 //  - Thai-truncation: numberOfLines on plan/billing titles, perk rows, and FAQ labels
 //    that interpolate Thai copy and previously had no line clamp (overflow risk at 320px).
 //
@@ -152,6 +153,27 @@ describe("CustomerMembershipScreen (render)", () => {
     fireEvent.click(screen.getByText("Restore purchases"));
 
     expect(restore).toHaveBeenCalledOnce();
+  });
+
+  it("haptics > picking the other plan ticks once, the picked one is silent, buying knocks then lands", async () => {
+    const moment = vi.spyOn(haptics, "moment").mockResolvedValue();
+    try {
+      render(createElement(CustomerMembershipScreen));
+
+      fireEvent.click(screen.getByText("Annual")); // already picked: no change, no tick
+      expect(moment).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText("Monthly"));
+      expect(moment.mock.calls).toEqual([["valueChanged"]]);
+
+      fireEvent.click(screen.getByText("Start free for 3 months — then ฿49/month"));
+      // The commit knock is on the tap, before the store answers; the reward when it activates.
+      await vi.waitFor(() => {
+        expect(moment.mock.calls).toEqual([["valueChanged"], ["commit"], ["success"]]);
+      });
+      expect(purchase).toHaveBeenCalledWith("monthly");
+    } finally {
+      moment.mockRestore();
+    }
   });
 
   /**
@@ -509,16 +531,20 @@ describe("CustomerMembershipScreen (render)", () => {
 });
 
 describe("CustomerMembershipScreen — Wave B foundations adopted (source signals)", () => {
-  it("imports the shared haptics utility", () => {
-    expect(membershipSource).toContain('from "@mobile/lib/haptics"');
+  it("plays its haptics through the policy table, never the engine directly", () => {
+    expect(membershipSource).toContain('from "@mobile/lib/hapticMoment"');
+    expect(membershipSource).not.toContain('from "@mobile/lib/haptics"');
   });
 
-  it("fires impact haptics on billing-cycle selection", () => {
-    expect(membershipSource).toContain("haptics.impact(");
+  it("ticks segmentChange when the billing cycle changes", () => {
+    expect(membershipSource).toContain('if (!billingAnnual) playHaptic("segmentChange")');
+    expect(membershipSource).toContain('if (billingAnnual) playHaptic("segmentChange")');
   });
 
-  it("fires success haptics on the subscribe/checkout CTA", () => {
-    expect(membershipSource).toContain("haptics.success(");
+  it("knocks commit on the purchase tap and lands rewardLanded when GoGoPass activates or restores", () => {
+    expect(membershipSource).toMatch(/onPurchase: async \(\) => \{[\s\S]{0,200}playHaptic\("commit"\);\s*const activated = await billing\.purchase/);
+    expect(membershipSource).toContain('if (activated) playHaptic("rewardLanded")');
+    expect(membershipSource).toContain('if (restored) playHaptic("rewardLanded")');
   });
 
   it("applies numberOfLines Thai-truncation to overflow-prone labels", () => {

@@ -50,8 +50,8 @@ const { CustomerProfileScreen } = await import("@mobile/screens/CustomerProfileS
 // Wave B (B2) per-screen UX adoption for the account-hub screen. RENDER suite: it
 // MOUNTS the screen (react-native -> react-native-web, happy-dom) to prove the hub
 // still renders after the additive changes, AND reads the screen source to assert a
-// behavior/source signal for each applied Wave A foundation (haptics.success on the
-// confirmed logout, a useToast copy confirmation reusing an existing translated
+// behavior/source signal for each applied Wave A foundation (a silent confirmed
+// logout, a useToast copy confirmation reusing an existing translated
 // string, and a hitSlop on the sub-44px Copy-Link button). KeyboardAwareScreen and
 // Skeleton stays delegated to CustomerAccountResourceState. Pull-to-refresh is
 // owned by AccountPageShell so the same outer scroller handles both the gesture
@@ -60,7 +60,7 @@ const profileSource = readFileSync(
   resolve(dirname(fileURLToPath(import.meta.url)), "../screens/CustomerProfileScreen.tsx"),
   "utf8"
 );
-// Logout teardown (incl. the success haptic) is centralized in the shared hook.
+// Logout teardown (incl. its haptic moment, which is silent) is centralized in the shared hook.
 const logoutSource = readFileSync(
   resolve(dirname(fileURLToPath(import.meta.url)), "../auth/useMobileLogout.ts"),
   "utf8"
@@ -115,11 +115,12 @@ describe("CustomerProfileScreen (render)", () => {
 });
 
 describe("CustomerProfileScreen — Wave B foundations adopted (source signals)", () => {
-  it("fires a success haptic on the confirmed logout", () => {
-    // The screen drives logout through the shared hook, which fires the haptic.
+  it("a confirmed logout is silent: the signedOut moment, never a success (owner, 2026-10-24)", () => {
+    // The screen drives logout through the shared hook, which names the moment.
     expect(profileSource).toContain("useMobileLogout");
-    expect(logoutSource).toContain('from "@mobile/lib/haptics"');
-    expect(logoutSource).toContain("haptics.success(");
+    expect(logoutSource).toContain('from "@mobile/lib/hapticMoment"');
+    expect(logoutSource).toContain('playHaptic("signedOut")');
+    expect(logoutSource).not.toContain('from "@mobile/lib/haptics"');
   });
 
   it("shows a toast confirmation on copy, reusing an existing translated string", () => {

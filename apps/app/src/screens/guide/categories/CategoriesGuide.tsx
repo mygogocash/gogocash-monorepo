@@ -1,7 +1,9 @@
 import { Link } from "expo-router";
-import { Image, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { Image, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { trackCategorySelect } from "@mobile/analytics/events";
 import { GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
@@ -72,9 +74,9 @@ export function CategoriesGuide(props: CategoriesGuideProps) {
             value={props.query}
           />
           {props.query ? (
-            <Pressable accessibilityLabel={tc("Clear search")} accessibilityRole="button" hitSlop={12} onPress={() => props.onQuery("")}>
+            <MotionPressable hoverLift={false} accessibilityLabel={tc("Clear search")} accessibilityRole="button" hitSlop={12} onPress={() => props.onQuery("")}>
               <XCircle color={g.ink3} size={20} />
-            </Pressable>
+            </MotionPressable>
           ) : null}
         </View>
         {props.rows.length > 0 ? (
@@ -114,7 +116,9 @@ function CategoryRow({ row }: { row: CategoryGuideRow }) {
   return (
     // Today's merchant_category_select fires on the Link, before it navigates.
     <Link asChild href={row.href as never} onPress={() => trackCategorySelect(null, { categoryName: row.title, source: "category_directory" })}>
-      <Pressable
+      <MotionPressable
+        hoverLift={false}
+        pressScale={motion.scale.subtlePress}
         accessibilityLabel={`${tc(row.title)} ${shops}`}
         accessibilityRole="link"
         // A plain style: the Link's Slot drops a pressed-state style function on web.
@@ -148,7 +152,7 @@ function CategoryRow({ row }: { row: CategoryGuideRow }) {
           ))}
         </View>
         <ChevronRight color={g.ink3} size={16} />
-      </Pressable>
+      </MotionPressable>
     </Link>
   );
 }

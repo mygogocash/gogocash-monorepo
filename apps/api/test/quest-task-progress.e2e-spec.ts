@@ -89,6 +89,11 @@ import {
   MembershipTierSchema,
 } from '../src/admin/membership/schemas/membership-tier.schema';
 import { MembershipService } from '../src/admin/membership/membership.service';
+import { AdminActivityService } from '../src/admin/activity/admin-activity.service';
+import {
+  AdminActivityEvent,
+  AdminActivityEventSchema,
+} from '../src/admin/activity/schemas/admin-activity-event.schema';
 
 jest.setTimeout(120_000);
 
@@ -443,6 +448,7 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
           { name: User.name, schema: UserSchema },
           { name: Membership.name, schema: MembershipSchema },
           { name: MembershipTier.name, schema: MembershipTierSchema },
+          { name: AdminActivityEvent.name, schema: AdminActivityEventSchema },
           { name: Point.name, schema: PointSchema },
           { name: Quest.name, schema: QuestSchema },
           { name: Offer.name, schema: OfferSchema },
@@ -482,6 +488,7 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
         QuestTaskProgressService,
         QuestTaskStateInspectorService,
         MembershipService,
+        AdminActivityService,
         { provide: QuestEngineFailureInjectionHook, useValue: failureHook },
         { provide: QUEST_FX_RATE_PROVIDER, useValue: fx },
       ],

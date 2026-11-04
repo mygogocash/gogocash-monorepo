@@ -71,6 +71,14 @@ apps/app/public/_md/
 *.bak
 *.orig
 
+# Per-PR local verification proof (screenshots, video, verdict). Attach to the
+# PR — never commit. Owned by .cursor/skills/verify-gogocash/.
+.verify-evidence/
+
+# Downloaded MongoDB builds for the real-Mongo integration specs
+# (scripts/mongo-test-replset.mjs). Binaries; never commit.
+.cache/
+
 # misc
 .worktrees/
 .superpowers/
@@ -87,6 +95,8 @@ apps/app/public/_md/
 .DS_Store
 *.log
 coverage/
+# Shard reports from an npm -w sharded run in apps/app (CI writes them on the runner).
+apps/app/.vitest-reports/
 test-results/
 **/test-results/
 .idea/

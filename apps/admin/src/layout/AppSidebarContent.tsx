@@ -34,6 +34,7 @@ import {
 } from "../icons/index";
 import { usePermissions } from "@/hooks/usePermissions";
 import type { Permission } from "@/lib/rbac";
+import { marketsRoutePermission } from "@/lib/rbac/permissions";
 import { meetsApiRoleFloor, type ApiRoleFloor } from "@/lib/rbac/roles";
 import { filterHiddenAdminItems } from "@/config/featureFlags";
 import AdminBrandMark from "@/components/common/AdminBrandMark";
@@ -335,14 +336,17 @@ export const navItems: NavItem[] = [
     icon: <PieChartIcon />,
     name: "Markets",
     subItems: [
-      // superadmin-only, matching the API's @Roles('superadmin') on the PATCH —
-      // same reasoning as the /auth-providers entry above. Closing a market
-      // stops account placement and releasing a brake opens payout intake.
+      // superadmin-only on the classic page, matching the API's
+      // @Roles('superadmin') on the PATCH — same reasoning as the
+      // /auth-providers entry above. Closing a market stops account placement
+      // and releasing a brake opens payout intake. With the redesigned page on
+      // (piece `markets`, #4263) every role reads it, as the route guard lets
+      // them: `marketsRoutePermission` is the one answer for both.
       {
         name: "Markets",
         path: "/markets",
         pro: false,
-        permission: "adminUsers:manage",
+        permission: marketsRoutePermission(),
       },
       {
         name: "Product access",
@@ -541,7 +545,7 @@ export const navItems: NavItem[] = [
     subItems: [
       { name: "Quest", path: "/quest", pro: false, permission: "quest:view" },
       {
-        name: "Create Reward",
+        name: "Rewards and compensation",
         path: "/reward",
         pro: false,
         permission: "quest:view",
@@ -565,6 +569,28 @@ export const navItems: NavItem[] = [
 /** Secondary sidebar group; keep empty until more items belong under "Others". */
 export const othersItems: NavItem[] = [];
 
+export type NavSubItem = NonNullable<NavItem["subItems"]>[number];
+
+/** Whether a sub-item's role gates admit this admin. The NEXT_PUBLIC_ENABLE_*
+ *  gates run after it, over the whole list (`filterHiddenAdminItems`). Shared
+ *  with the redesign frame's menu (`@/redesign/frame/frameNav`). */
+export function isNavSubItemVisible(
+  subItem: NavSubItem,
+  check: (permission: Permission) => boolean,
+  apiRole?: string | null,
+): boolean {
+  if (subItem.requireSuperadmin && apiRole !== "superadmin") {
+    return false;
+  }
+  if (subItem.apiRoleFloor) {
+    const permission = subItem.permission;
+    return meetsApiRoleFloor(apiRole, subItem.apiRoleFloor, () =>
+      permission ? check(permission) : false,
+    );
+  }
+  return !subItem.permission || check(subItem.permission);
+}
+
 /** Hide nav entries the current role can't view (subitems filtered first; a
  *  section with subitems disappears once none of them are visible). */
 function filterNav(
@@ -575,18 +601,9 @@ function filterNav(
   return (
     items
       .map((item) => {
-        const permitted = item.subItems?.filter((si) => {
-          if (si.requireSuperadmin && apiRole !== "superadmin") {
-            return false;
-          }
-          if (si.apiRoleFloor) {
-            const permission = si.permission;
-            return meetsApiRoleFloor(apiRole, si.apiRoleFloor, () =>
-              permission ? check(permission) : false,
-            );
-          }
-          return !si.permission || check(si.permission);
-        });
+        const permitted = item.subItems?.filter((si) =>
+          isNavSubItemVisible(si, check, apiRole),
+        );
         // Drop pre-launch sub-items (Membership/Subscription/Credit score) whose
         // NEXT_PUBLIC_ENABLE_* flag is "0"; default-on so nothing changes unless a
         // flag is explicitly set. See @/config/featureFlags.
@@ -613,14 +630,12 @@ function filterNav(
   );
 }
 
-type SubItem = NonNullable<NavItem["subItems"]>[number];
-
 function SidebarSubmenuLink({
   subItem,
   active,
   closeMobileSidebar,
 }: {
-  subItem: SubItem;
+  subItem: NavSubItem;
   active: boolean;
   closeMobileSidebar: () => void;
 }) {

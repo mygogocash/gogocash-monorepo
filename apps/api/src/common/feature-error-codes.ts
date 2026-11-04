@@ -1,0 +1,92 @@
+/**
+ * #4558: app-authored, stable error codes outside the sign-in flows that a
+ * client (the app or the admin) branches on. The global error filter passes
+ * only allowlisted codes to the client, so each one must be listed here.
+ */
+export const FEATURE_ERROR_CODES = [
+  // Affiliate click-out (apps/app/src/api/affiliateDeeplink.ts).
+  'MINT_IDENTITY_INVALID',
+  'OFFER_NOT_ACTIVE',
+  'OFFER_NOT_AVAILABLE',
+  'OFFER_MANUAL_NO_PROVIDER',
+  'AFFILIATE_DESTINATION_UNVERIFIED',
+  'INVOLVE_MINT_QUOTA_RATIONED',
+  // GoGoTrack kill switch (apps/app/src/gototrack/useGoGoTrackSettings.ts).
+  'GOTOTRACK_DISABLED',
+  // Withdraw replay refused as settled (apps/app/src/withdraw/staleWithdrawCommand.ts).
+  'IDEMPOTENCY_KEY_ALREADY_SETTLED',
+  // Spend import and bank link (apps/app/src/screens/CustomerSpendImportScreen.tsx).
+  'BANK_LINK_UNAVAILABLE',
+  'IN_FLIGHT',
+  // Policy category retire and delete content (apps/admin/src/components/policy/PolicyTable.tsx).
+  'POLICY_CATEGORY_REVISION_CONFLICT',
+  // Quest referral task rules (apps/admin/src/components/quest/QuestTable.tsx).
+  'QUEST_REFERRAL_CAP_REQUIRED',
+  'QUEST_REFERRAL_TASK_DUPLICATE',
+  // Quest task config (QuestTable.tsx save mapper).
+  'QUEST_TASK_CONFIG_FROZEN',
+  'QUEST_CONFIG_REVISION_CONFLICT',
+  // Reward grant actor check (apps/admin/src/redesign/rewards/RewardsPage.tsx).
+  'ADMIN_ACTOR_PRECONDITION_FAILED',
+  // Stale stock save on page 69 (adminV2SettingsInboxStoreApi.ts, #4369).
+  'CATALOG_PRODUCT_CHANGED',
+  // Withdrawal whose own MyCashback void stamp is set (#810), refused on the
+  // ask, the member's correction, approve and paid (withdraw-dual-payout.ts, #4809).
+  'WITHDRAW_MCB_ROW_VOIDED',
+  // Manual MiniPay payout to a wallet other than the sign-in wallet (#4661,
+  // manual-payout-wallet.ts): refused while step-up is off, a proof needed
+  // while it is on, and mark-paid waits out the cool-down.
+  'PAYOUT_WALLET_NOT_SIGN_IN_WALLET',
+  'PAYOUT_WALLET_PROOF_REQUIRED',
+  'PAYOUT_WALLET_COOLDOWN',
+  // Admin credits refused on a frozen wallet (Create Reward, Add extra
+  // cashback, Give points now) or a closed account (Give points now, #5124;
+  // Create Reward, #3504 S0), or a disabled account (Give points now), #5325
+  // (src/admin/wallets/frozen-wallet-refusal.ts).
+  'MEMBER_WALLET_FROZEN',
+  'MEMBER_ACCOUNT_CLOSED',
+  'MEMBER_ACCOUNT_DISABLED',
+  // A money write to an account merged into another one: the per-member
+  // lock's 409 (#4336, src/user/merged-account-lock.ts).
+  'MEMBER_ACCOUNT_MERGED',
+  // Admin save that raises a member rate above the partner limit (#4939,
+  // member-rate-refusal.ts): FormOffer and the v2 Cashback section show the
+  // message, which carries the numbers.
+  'MEMBER_RATE_ABOVE_PARTNER',
+  // A positive upsize Max cap saved with no currency (#4365, review round 5,
+  // src/admin/admin.service.ts): only a page loaded before both upsize saves
+  // sent the currency sends one. The admin shows the message, which says to
+  // reload the page and save again.
+  'UPSIZE_MAX_CAP_CURRENCY_REQUIRED',
+  // A reward above 10,000.00 THB or 300.00 USD on Create Reward (#3504 S0,
+  // src/admin/rewards/reward-cap.ts).
+  'REWARD_OVER_CAP',
+  // The v2 reward list switched off, and a list row that pays later while
+  // later payouts are not built (#3504 S1, src/admin/rewards/reward-list.service.ts).
+  'REWARD_BATCH_DISABLED',
+  'REWARD_SCHEDULE_DISABLED',
+  // Cancelling a later payout that already paid, or that is no longer
+  // scheduled (cancelled, not given or failed) (#3504 S2b,
+  // src/admin/rewards/scheduled-reward-cancel.service.ts).
+  'REWARD_ALREADY_PAID',
+  'REWARD_NOT_SCHEDULED',
+  // Anyone but head office (a region lead or a country team) saving a setting
+  // that applies to every country (#5301, #5326,
+  // src/admin/scope/global-setting-write.ts): the referral offer card, a paid
+  // product's access mode and the credit-score set-up; since #5366 also a
+  // region lead changing the Fee structure's referral bonus or creating the
+  // fee record (a country team is refused the whole Fee structure first).
+  // The admin shows the message as written; the words can name a more
+  // precise reason (a fee record with no referral bonus yet), so a client
+  // branches on the code, never the words.
+  'GLOBAL_SETTING_COUNTRY_SCOPED',
+  // A product access grant add or remove for a member outside the admin's
+  // countries, or a member id nobody holds: one 404 for both, so it does not
+  // reveal the member (#5342, src/product-access/product-access.service.ts).
+  // The admin shows the message as written.
+  'USER_NOT_FOUND',
+  // A membership tier delete refused because RevenueCat maps the tier, even
+  // with no member on it (#4367 OD1, src/admin/membership/membership.service.ts):
+  // the Membership page explains it and offers no "Turn tier off".
+  'MEMBERSHIP_TIER_REVENUECAT_MAPPED',
+] as const;

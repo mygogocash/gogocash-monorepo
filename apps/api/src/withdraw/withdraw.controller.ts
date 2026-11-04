@@ -1,5 +1,4 @@
 import {
-  ConflictException,
   Controller,
   Get,
   Optional,
@@ -13,7 +12,7 @@ import {
   UseGuards,
   Req,
 } from '@nestjs/common';
-import { WithdrawService } from './withdraw.service';
+import { BALANCE_READ_FX, WithdrawService } from './withdraw.service';
 import {
   CreateManualWithdrawRequestDto,
   CreateWithdrawDto,
@@ -27,11 +26,13 @@ import {
 import { CreateWithdrawMethod } from './dto/update-withdraw.dto';
 import { CorrectWithdrawPayoutDetailsDto } from './dto/correct-withdraw-payout-details.dto';
 import {
+  DeleteWithdrawUserDataDto,
   SendUserContactOtpDto,
   UpdateWithdrawUserDto,
   VerifyUserContactOtpDto,
 } from './dto/user-contact-otp.dto';
 import { UserContactOtpService } from './user-contact-otp.service';
+import { AdminMemberErasureService } from './admin-member-erasure.service';
 import {
   ApiBearerAuth,
   ApiBody,
@@ -52,6 +53,7 @@ import { Roles } from 'src/admin/roles.decorator';
 import { RequirePermission } from 'src/admin/permissions.decorator';
 import { MoneyApproval } from 'src/admin/money-approval';
 import {
+  assertExpectedAdminActor,
   requireAdminActor,
   requireMoneyApprovalActor,
 } from 'src/admin/activity/admin-activity.actor';
@@ -66,31 +68,13 @@ import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { PlayIntegrityGuard } from 'src/play-integrity/play-integrity.guard';
 import { PlayIntegrityAction } from 'src/play-integrity/play-integrity-action.decorator';
 import {
+  toMemberCheckWithdraw,
   toMemberListCheck,
   toMemberWithdrawCommand,
   toMemberWithdrawDetail,
   toMemberWithdrawPage,
 } from './member-withdraw';
-
-const ADMIN_ACTOR_PRECONDITION_FAILED = 'ADMIN_ACTOR_PRECONDITION_FAILED';
-
-function assertExpectedAdminActor(
-  expectedActorIdRaw: string | undefined,
-  authenticatedActorId: string,
-): void {
-  const expectedActorId = String(expectedActorIdRaw ?? '').trim();
-  if (
-    !expectedActorId ||
-    expectedActorId.length > 128 ||
-    expectedActorId !== authenticatedActorId
-  ) {
-    throw new ConflictException({
-      code: ADMIN_ACTOR_PRECONDITION_FAILED,
-      message:
-        'The signed-in admin changed after this reward was reviewed. Review it again before submitting.',
-    });
-  }
-}
+import { withPaidOnlyNotice } from './paid-only-notice';
 
 @Controller('withdraw')
 @TermsAccess('essential')
@@ -99,6 +83,7 @@ export class WithdrawController {
     private readonly withdrawService: WithdrawService,
     private readonly userContactOtpService: UserContactOtpService,
     private readonly adminActivity: AdminActivityService,
+    private readonly adminMemberErasure: AdminMemberErasureService,
     @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
@@ -171,6 +156,29 @@ export class WithdrawController {
     );
   }
 
+  // #4066 (D20, decided 25 Oct 2026): the admin "Delete personal data"
+  // action starts the member flow's own account deletion: the same 30-day
+  // schedule, after which the nightly purge anonymizes the account and keeps
+  // its money records. Super Admin only; the request and its activity event
+  // are written in one transaction. The classic member page calls this path
+  // (apps/admin/src/lib/api/withdrawUserContactApi.ts).
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('superadmin')
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: DeleteWithdrawUserDataDto })
+  @Post('delete-user-data')
+  async deleteUserData(
+    @Body() body: DeleteWithdrawUserDataDto,
+    @Req() req: Request,
+  ) {
+    return this.adminMemberErasure.scheduleErasure(
+      body.userId,
+      requireAdminActor(req),
+      await this.resolveAccess(req),
+    );
+  }
+
   // Play Integrity v1: PlayIntegrityGuard runs LAST on every customer money
   // route — after authentication, so a nonce is only ever consumed for a
   // signed-in member. It is a no-op while PLAY_INTEGRITY_MODE is unset/off.
@@ -189,10 +197,24 @@ export class WithdrawController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('check')
-  checkWithdraw(@Req() req: Request) {
+  async checkWithdraw(@Req() req: Request) {
     const user = req['user'] as any;
     const id = user?.sub;
-    return this.withdrawService.checkWithdraw(id);
+    // #3928 — a balance read: answer from the rate table we have rather than
+    // wait on the FX site. `undefined` keeps the default (unscoped) access.
+    // #3130: the member gets only six identity fields per row (no postback,
+    // staff note or joined offer document).
+    // #3107: while the paid-only cut-over is announced, the answer also
+    // carries it, so the wallet and withdraw screens can show the notice.
+    return withPaidOnlyNotice(
+      toMemberCheckWithdraw(
+        await this.withdrawService.checkWithdraw(
+          id,
+          undefined,
+          BALANCE_READ_FX,
+        ),
+      ),
+    );
   }
 
   // POST that only reads: a body-carrying lookup of one user's withdraw
@@ -211,6 +233,7 @@ export class WithdrawController {
     const result = await this.withdrawService.checkWithdraw(
       userId,
       await this.resolveAccess(req),
+      BALANCE_READ_FX,
     );
     await recordAdminRead(this.adminActivity, req, {
       action: 'withdraw.user_summary_viewed',
@@ -229,11 +252,17 @@ export class WithdrawController {
   async listCheckWithdraw(@Req() req: Request) {
     const user = req['user'] as any;
     const id = user?.sub;
-    // Same computation as the admin route below; the member gets the withdraw
-    // rows through the allowlist (`member-withdraw.ts`). Amounts and totals are
-    // passed through untouched.
+    // The admin route's computation, with the member's status words (#3095,
+    // owner rule D1): a hold the team can still release is sent as pending.
+    // The member gets the withdraw rows through the allowlist
+    // (`member-withdraw.ts`). Amounts are passed through untouched.
     return toMemberListCheck(
-      await this.withdrawService.listCheckWithdrawNew(id),
+      await this.withdrawService.listCheckWithdrawNew(
+        id,
+        undefined,
+        BALANCE_READ_FX,
+        { memberStatusWords: true },
+      ),
     );
   }
 
@@ -249,6 +278,9 @@ export class WithdrawController {
     const result = await this.withdrawService.listCheckWithdrawNew(
       userId,
       await this.resolveAccess(req),
+      BALANCE_READ_FX,
+      // #3483: reward rows labelled for the member page (admin only).
+      { adminRewardRows: true },
     );
     await recordAdminRead(this.adminActivity, req, {
       action: 'withdraw.user_summary_viewed',
@@ -267,7 +299,12 @@ export class WithdrawController {
   checkWithdrawMyCashback(@Req() req: Request) {
     const user = req['user'] as any;
     const id = user?.sub;
-    return this.withdrawService.checkWithdrawMyCashback(id);
+    return this.withdrawService.checkWithdrawMyCashback(
+      id,
+      undefined,
+      undefined,
+      BALANCE_READ_FX,
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -284,6 +321,7 @@ export class WithdrawController {
       userId,
       undefined,
       await this.resolveAccess(req),
+      BALANCE_READ_FX,
     );
     await recordAdminRead(this.adminActivity, req, {
       action: 'withdraw.user_summary_viewed',

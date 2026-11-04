@@ -103,6 +103,7 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"
+          package-manager-cache: false
 
       - name: Validate environment-scoped public web build config
         env:
@@ -244,6 +245,13 @@ jobs:
           LANE: ${{ steps.lane.outputs.group }}
         run: |
           set -euo pipefail
+          # Fail-closed on HIGH/CRITICAL. Unlike DevSecOps trivy-fs (day-keyed
+          # Depot Cache), this job always warms a fresh Trivy DB above — so a
+          # newly published advisory can turn Candidate · scan · promote digest
+          # red while DevSecOps is still green on a stale cache hit. That
+          # asymmetry is intentional: the image gate must not inherit
+          # yesterday's DB. Fix the finding (apk upgrade / lockfile pin) or add
+          # an exact, expiring .trivyignore.yaml purl — do not mark this job advisory.
           inspect_digest() {
             docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' \
               | node -e '

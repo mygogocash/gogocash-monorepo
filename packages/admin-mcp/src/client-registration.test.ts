@@ -10,6 +10,9 @@ describe("client registration policy", () => {
       "http://[::1]:8080/cb",
       "cursor://anysphere.cursor-mcp/oauth/callback",
       "vscode://vscode.mcp/callback",
+      "vscode-insiders://vscode.mcp/callback",
+      // RFC 8252 7.1 reverse-DNS private-use scheme.
+      "com.example.mcpclient:/oauth/callback",
       "https://claude.ai/api/mcp/auth_callback",
       "https://claude.com/api/mcp/auth_callback",
     ]) {
@@ -28,6 +31,19 @@ describe("client registration policy", () => {
       "javascript:alert(1)",
       "data:text/html,hi",
       "file:///etc/passwd",
+      // Not a known client and not reverse-DNS: browsers and operating systems
+      // can route schemes like these to a web origin, so a denylist never
+      // proves the redirect stays on the operator's device.
+      "x-safari-https://evil.example/cb",
+      "intent://evil.example/#Intent;scheme=https;end",
+      "googlechrome://evil.example/cb",
+      "microsoft-edge:https://evil.example/cb",
+      "mailto:attacker@evil.example",
+      // A web page can claim these with navigator.registerProtocolHandler.
+      "web+mcp://cb",
+      "magnet:?xt=urn:x",
+      "webcal://evil.example/cb",
+      "irc://evil.example/cb",
       "not a url",
       42,
     ]) {

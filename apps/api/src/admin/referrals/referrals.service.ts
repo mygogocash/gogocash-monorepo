@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Injectable,
   Logger,
   NotFoundException,
@@ -7,11 +8,33 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import {
+  ADMIN_V2_INVITE_CODE_BAD_MESSAGE,
+  ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX,
+  ADMIN_V2_REFERRAL_PAYOUT_STATES,
+  ADMIN_V2_REFERRAL_UNPAID_REASONS,
+  type AdminV2ReferralPayoutState,
+  type AdminV2ReferralPayoutsCounts,
+  type AdminV2ReferralPayoutsSummary,
+  type AdminV2ReferralUnpaidMeta,
+  type AdminV2ReferralUnpaidReason,
+  type AdminV2ReferralUnpaidResponse,
+  type AdminV2SummaryResponse,
+} from '@gogocash/contracts';
+import {
   mongoCaseInsensitiveRegex,
   requireObjectId,
+  requireOneOf,
 } from 'src/common/mongo-query';
+import { bangkokDayRange, isCalendarDay } from 'src/common/bangkok-calendar';
 import { User } from 'src/user/schemas/user.schema';
 import { ReferralPayout } from 'src/point/schemas/referral-payout.schema';
+import {
+  referralBonusPaidAt,
+  referralBonusStateOf,
+  referralBonusTakenBackOf,
+  type ReferralBonusState,
+  type ReferralBonusTakenBack,
+} from 'src/point/referral-bonus-state';
 import { ReferralProgrammeService } from 'src/point/referral-programme.service';
 import { dashboardRange } from '../dashboard/dashboard-range';
 import { bangkokDayKey } from 'src/ads/rewarded-ads-day';
@@ -31,10 +54,7 @@ import {
   loadOfferMaxCapIndex,
 } from 'src/withdraw/conversion-offer-identity.util';
 import { PURCHASE_TERMS_NET_FIELDS } from 'src/withdraw/withdraw-conversion-cap';
-import {
-  cutMoneyToMinorExpression,
-  sumMoneyLines,
-} from 'src/withdraw/cut-money';
+import { cutMoneyToMinor, sumMoneyLines } from 'src/withdraw/cut-money';
 import { ReferralClaim } from 'src/user/schemas/referral-claim.schema';
 import {
   QuestOutbox,
@@ -54,6 +74,15 @@ import {
   type ReferralJourneyVisit,
 } from './referral-journey';
 import { ReferralLinkOpen } from 'src/user/schemas/referral-link-open.schema';
+import { normalizeReferralLinkValue } from 'src/user/referral-link-open';
+import {
+  INVITE_CODE_JOURNEY_FIELDS,
+  inviteCodeJourneysSince,
+  memberIdOf,
+  shapeInviteCodeJourneys,
+  type InviteCodeJourneysSearch,
+  type InviteCodeJourneyVisit,
+} from './referral-invite-code-journeys';
 import {
   type ReferralFunnelDeadLinkRow,
   type ReferralFunnelTallyRow,
@@ -69,16 +98,27 @@ const REFERRAL_DEAD_LINK_MIN_OPENS = 5;
 
 /** The panel is a worklist, not a report. Beyond this nobody acts on it. */
 const REFERRAL_DEAD_LINK_LIMIT = 20;
-import { summariseFriendEarnings } from './referral-friend-earnings';
+import {
+  FRIEND_CONVERSION_BANDS,
+  friendConversionBand,
+  summariseFriendEarnings,
+  type FriendConversionBand,
+} from './referral-friend-earnings';
 import { buildReferralReceipt } from './referral-receipt';
 import {
   HQ_ACCESS,
   assertInScope,
   isEmptyCountryAssignment,
   marketCodesOf,
+  marketScopeFilter,
   mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
+import {
+  ADMIN_V2_SUMMARY_MAX_TIME_MS,
+  adminV2SummaryBlock,
+  thbSummaryTotal,
+} from '../summary/admin-v2-summary';
 
 /**
  * The one market the Referrals table reads. Tied to the THB label the table
@@ -92,6 +132,61 @@ const REFERRAL_LIST_MARKET = 'TH';
  * carries, named separately so widening one without the other is visible.
  */
 const REFERRAL_CURRENCY = 'THB';
+
+/** A whole user id as typed into the search box (#4067). */
+const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
+
+/**
+ * The Conversions filter as asked (#4067), or null for every friend.
+ *
+ * A band is worked out per friend from the payout ledger, over every
+ * candidate, so it is offered on one member's friends only: the main list's
+ * DTO has no such key, and this refusal stops an internal caller from turning
+ * it into a read of the whole table.
+ */
+function conversionBandOf(query: {
+  conversions?: string;
+  inviter_id?: string;
+}): FriendConversionBand | null {
+  if (query.conversions === undefined || query.conversions === '') return null;
+  const band = requireOneOf(
+    query.conversions,
+    FRIEND_CONVERSION_BANDS,
+    'conversions filter',
+  );
+  if (!query.inviter_id) {
+    throw new BadRequestException(
+      'The conversions filter reads one member at a time.',
+    );
+  }
+  return band;
+}
+
+/**
+ * The Joined window as Bangkok calendar days (#4067), read the way the member
+ * Activity read reads its Date filter: from 00:00 on `from` up to, and not
+ * including, 00:00 on the day after `to`. Either end may be left open.
+ */
+function joinedWindowOf(
+  from: string | undefined,
+  to: string | undefined,
+): { start?: Date; endExclusive?: Date } {
+  for (const day of [from, to]) {
+    if (day && !isCalendarDay(day)) {
+      throw new BadRequestException(
+        'Dates must be real calendar days written YYYY-MM-DD.',
+      );
+    }
+  }
+  if (from && to && from > to) {
+    throw new BadRequestException('The start date is after the end date.');
+  }
+  const bounds = bangkokDayRange(from || '1970-01-01', to || '9999-12-31');
+  return {
+    start: from ? bounds.start : undefined,
+    endExclusive: to ? bounds.endExclusive : undefined,
+  };
+}
 
 /**
  * What counts as the friend having shopped.
@@ -113,7 +208,30 @@ export type ReferralInsights = {
   friends_shopped: number;
   /** `null`, never 0, when nobody joined: a rate with no denominator. */
   join_to_shop_percent: number | null;
+  /** #4361: THB only. */
   bonus_paid: number;
+  /**
+   * #4361: paid bonuses credited in another currency, A to Z, each with its
+   * count and its amount cut to 2 decimals, never added to `bonus_paid` and
+   * never converted. Sent only when there is one.
+   */
+  bonus_paid_other_currencies?: {
+    currency: string;
+    count: number;
+    amount: number;
+    /** 18B (#4812): how many of them were taken back; sent only when one was. */
+    taken_back_count?: number;
+  }[];
+  /**
+   * #4361: paid bonuses whose currency cannot be read (no bonus row, or a
+   * code that is not three letters), in no total. Sent only when there is one.
+   */
+  bonus_paid_currency_unknown?: number;
+  /**
+   * 18B (#4812): of the THB bonuses in `bonus_paid`, how many the clawback took
+   * back. They stay in `bonus_paid`, which is gross. Sent only when there is one.
+   */
+  bonus_paid_taken_back?: number;
 };
 
 type ReferralInsightPeopleRow = {
@@ -147,6 +265,223 @@ function countOf(value: unknown): number {
 function percentOf(part: number, whole: number): number | null {
   if (whole <= 0) return null;
   return Math.round((part / whole) * 1000) / 10;
+}
+
+/**
+ * #3484 S2b (M1): the date window a payout is filtered by. A paid bonus is dated by
+ * when it was paid (`paid_at`). A waiting or voided one, and a pre-cut-over paid one
+ * that has no stamp, are dated by when they were minted (`createdAt`).
+ */
+function paidOrMintedWithin(
+  range: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    $or: [{ paid_at: range }, { paid_at: null, createdAt: range }],
+  };
+}
+
+/**
+ * #4195 BE-30: the "why not paid" filter as asked, or null for every owed
+ * bonus. The pipe already refuses any other value (`ReferralUnpaidQueryDto`);
+ * this stops an internal caller from reading a misspelt reason as "nothing
+ * owed".
+ */
+function unpaidReasonOf(
+  reason: string | undefined,
+): AdminV2ReferralUnpaidReason | null {
+  if (reason === undefined) return null;
+  return requireOneOf(
+    reason,
+    ADMIN_V2_REFERRAL_UNPAID_REASONS,
+    'reason filter',
+  );
+}
+
+/**
+ * #4195 BE-30b: the payout ledger's state filter as asked, or null for every
+ * row. The pipe already refuses any other value
+ * (`ReferralPayoutListQueryDto`); this stops an internal caller's misspelt
+ * state, or a row state such as `pending`, from reading as every row.
+ */
+function payoutFrameOf(
+  state: string | undefined,
+): AdminV2ReferralPayoutState | null {
+  if (state === undefined) return null;
+  return requireOneOf(state, ADMIN_V2_REFERRAL_PAYOUT_STATES, 'state filter');
+}
+
+/**
+ * #4195 BE-30b: whether a payout in this state belongs to the asked frame,
+ * by the split the summary counts: `paid`, or `not_paid` (waiting for the
+ * partner, or voided).
+ */
+function inPayoutFrame(
+  state: ReferralBonusState,
+  frame: AdminV2ReferralPayoutState,
+): boolean {
+  return frame === 'paid' ? state === 'paid' : state !== 'paid';
+}
+
+/** The payout fields the ledger reads for its rows and their states. */
+const PAYOUT_LEDGER_FIELDS =
+  'referrer_id referee_id source_conversion_id bonus_amount idempotency_key voided_at createdAt';
+
+/** A payout row as the ledger reads it, lean. */
+type LedgerPayoutRow = Record<string, unknown> & {
+  _id?: { toString(): string };
+  voided_at?: unknown;
+  createdAt?: unknown;
+};
+
+/** The key a payout shares with its bonus row; '' when it has none. */
+function payoutKeyOf(row: Record<string, unknown>): string {
+  return String(row.idempotency_key ?? '');
+}
+
+/**
+ * #4195 BE-30: what is owed split by why, over every owed bonus whatever the
+ * filter asks for. Each reason adds whole satang and divides by 100 once, as
+ * `owedTotal` does, so the split and the total agree to the satang (adding
+ * satang / 100 per bonus left binary dust such as 1.3900000000000001). An
+ * unvalued bonus is counted and adds 0.
+ */
+function unpaidByReason(
+  owed: readonly {
+    reason: AdminV2ReferralUnpaidReason;
+    satang: number | null;
+  }[],
+): AdminV2ReferralUnpaidMeta['byReason'] {
+  const totals = new Map<
+    AdminV2ReferralUnpaidReason,
+    { satang: number; count: number }
+  >();
+  for (const o of owed) {
+    const at = totals.get(o.reason) ?? { satang: 0, count: 0 };
+    at.satang += o.satang ?? 0;
+    at.count += 1;
+    totals.set(o.reason, at);
+  }
+  const byReason: AdminV2ReferralUnpaidMeta['byReason'] = {};
+  for (const [reason, at] of totals) {
+    byReason[reason] = { owed: at.satang / 100, count: at.count };
+  }
+  return byReason;
+}
+
+/**
+ * #3484 S2b (M3): the paid bonuses among payouts read with their states, in
+ * whole satang. Each bonus is cut before it is added, and only a bonus that
+ * reads as paid counts. The insights' Bonus paid and the #4361 Paid frame
+ * total through this one rule.
+ */
+function paidSatangOf(
+  rows: readonly { state: ReferralBonusState; bonus_amount?: unknown }[],
+): number {
+  let total = 0;
+  for (const row of rows) {
+    if (row.state !== 'paid') continue;
+    total +=
+      typeof row.bonus_amount === 'number'
+        ? cutMoneyToMinor(row.bonus_amount)
+        : 0;
+  }
+  return total;
+}
+
+/**
+ * #4361: the currency a bonus row was credited in, read as the payout writer
+ * reads a purchase's (`legacy-purchase-writer.ts`), because the writer
+ * decided what was paid. Blank (`''`, null or missing) is THB, as the
+ * writer's `|| 'THB'` reads it; a string is upper-cased, never trimmed. Null
+ * when it cannot be read: any other non-string, or a string that is not then
+ * three letters A to Z (the ISO 4217 shape, not checked against the list),
+ * such as 764, 'BAHT' or ' USD'. A payout with no bonus row never reaches
+ * this: `payoutBonusCurrencyOf` reads it as unknown.
+ */
+function bonusCurrencyCodeOf(value: unknown): string | null {
+  if ((value ?? '') === '') return 'THB';
+  if (typeof value !== 'string') return null;
+  const code = value.toUpperCase();
+  return /^[A-Z]{3}$/.test(code) ? code : null;
+}
+
+/**
+ * #4361: the currency a payout's bonus was credited in, from its bonus row;
+ * the payout row stores none. Null, never THB, when there is no bonus row (a
+ * Point-era payout or damaged data): that currency cannot be known.
+ */
+function payoutBonusCurrencyOf(
+  bonus: Record<string, unknown> | undefined,
+): string | null {
+  return bonus ? bonusCurrencyCodeOf(bonus.currency) : null;
+}
+
+/** #4361: a payout row with the state and the currency of its bonus row. */
+type PayoutWithState = Record<string, unknown> & {
+  state: ReferralBonusState;
+  bonus_currency: string | null;
+  /** 18B (#4812): a paid bonus taken back; it stays paid and in every total. */
+  taken_back?: ReferralBonusTakenBack;
+};
+
+/**
+ * #4361: the paid bonuses among payouts read with their states, split by the
+ * currency each was credited in. One rule for the insights' Bonus paid and
+ * the summary's paid total: THB in whole satang; each other currency, A to
+ * Z, with its count and minor units, never added to THB and never converted;
+ * and how many cannot be read, which join no total. Each bonus is cut to the
+ * cent before it is added (`paidSatangOf`).
+ */
+function paidByCurrencyOf(rows: readonly PayoutWithState[]): {
+  thbSatang: number;
+  others: { currency: string; count: number; minor: number }[];
+  unknown: number;
+} {
+  const byCurrency = new Map<string, PayoutWithState[]>();
+  let unknown = 0;
+  for (const row of rows) {
+    if (row.state !== 'paid') continue;
+    if (row.bonus_currency === null) {
+      unknown += 1;
+      continue;
+    }
+    const bonuses = byCurrency.get(row.bonus_currency) ?? [];
+    bonuses.push(row);
+    byCurrency.set(row.bonus_currency, bonuses);
+  }
+  const others = [...byCurrency.keys()]
+    .sort()
+    .filter((code) => code !== REFERRAL_CURRENCY)
+    .map((code) => {
+      const bonuses = byCurrency.get(code);
+      return {
+        currency: code,
+        count: bonuses.length,
+        minor: paidSatangOf(bonuses),
+      };
+    });
+  return {
+    thbSatang: paidSatangOf(byCurrency.get(REFERRAL_CURRENCY) ?? []),
+    others,
+    unknown,
+  };
+}
+
+/**
+ * 18B (#4812): how many paid bonuses the clawback took back, per currency, for
+ * the insights to show beside Bonus paid. It follows `paidByCurrencyOf`: a
+ * bonus whose currency cannot be read joins no count, as it joins no total.
+ */
+function takenBackByCurrencyOf(
+  rows: readonly PayoutWithState[],
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    if (row.state !== 'paid' || row.taken_back === undefined) continue;
+    if (row.bonus_currency === null) continue;
+    counts.set(row.bonus_currency, (counts.get(row.bonus_currency) ?? 0) + 1);
+  }
+  return counts;
 }
 
 @Injectable()
@@ -222,21 +557,34 @@ export class ReferralsService {
    *
    * Owed is decided by the same functions the nightly report uses, so this
    * screen and the 6am note can never disagree about what a purchase owes.
+   *
+   * #4195 BE-30: `reason` keeps only that reason's bonuses in `data`,
+   * `total`, `totalPages` and `owedTotal`, before the page is cut;
+   * `byReason` still splits every owed bonus. Both add whole satang and
+   * divide by 100 once.
    */
   async listUnpaid(
-    query: { page?: string; limit?: string } = {},
+    query: { page?: string; limit?: string; reason?: string } = {},
     access: AdminGeoAccess = HQ_ACCESS,
     now: Date = new Date(),
-  ) {
+  ): Promise<AdminV2ReferralUnpaidResponse> {
     assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
+    const reason = unpaidReasonOf(query.reason);
 
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(1000, Math.max(1, Number(query.limit) || 20));
 
     if (!this.conversionModel || !this.feeRateModel || !this.offerModel) {
       return {
-        data: [] as unknown[],
-        meta: { total: 0, page, limit, totalPages: 1, owedTotal: 0 },
+        data: [],
+        meta: {
+          total: 0,
+          page,
+          limit,
+          totalPages: 1,
+          owedTotal: 0,
+          byReason: {},
+        },
       };
     }
 
@@ -255,6 +603,8 @@ export class ReferralsService {
             'referral_bonus_dispatch_status referral_bonus_dispatch_outcome ' +
             'referral_bonus_dispatch_next_attempt_at ' +
             'referral_bonus_dispatch_percent createdAt updatedAt ' +
+            // A purchase reversed after its bonus was marked is no debt.
+            'conversion_status ' +
             // Which catalogue row owns the friend's Max cap (#2847).
             CONVERSION_CAP_IDENTITY_FIELDS.join(' ') +
             ' ' +
@@ -267,7 +617,7 @@ export class ReferralsService {
 
     const owed: {
       doc: Record<string, unknown>;
-      reason: string;
+      reason: AdminV2ReferralUnpaidReason;
       satang: number | null;
       /** The friend's cashback the bonus was valued on. */
       netCashback: number | undefined;
@@ -295,7 +645,8 @@ export class ReferralsService {
       }
       owed.push({
         doc,
-        reason: verdict.reason,
+        // `classifyBonusDebt` owes for gave_up, rounded_away or stuck only.
+        reason: verdict.reason as AdminV2ReferralUnpaidReason,
         satang,
         netCashback: row.netCashback,
       });
@@ -304,8 +655,14 @@ export class ReferralsService {
     // Largest first: the row that decides whether anybody acts goes on top.
     owed.sort((a, b) => (b.satang ?? 0) - (a.satang ?? 0));
 
-    const owedTotalSatang = owed.reduce((sum, o) => sum + (o.satang ?? 0), 0);
-    const pageRows = owed.slice((page - 1) * limit, (page - 1) * limit + limit);
+    // #4195 BE-30: the filter keeps one reason's bonuses before the total
+    // and the page are taken. `byReason` below still reads `owed`.
+    const listed = reason ? owed.filter((o) => o.reason === reason) : owed;
+    const owedTotalSatang = listed.reduce((sum, o) => sum + (o.satang ?? 0), 0);
+    const pageRows = listed.slice(
+      (page - 1) * limit,
+      (page - 1) * limit + limit,
+    );
 
     const friendIds = [
       ...new Set(
@@ -375,10 +732,10 @@ export class ReferralsService {
         };
       }),
       meta: {
-        total: owed.length,
+        total: listed.length,
         page,
         limit,
-        totalPages: Math.max(1, Math.ceil(owed.length / limit)),
+        totalPages: Math.max(1, Math.ceil(listed.length / limit)),
         // Everything matching, not the page on screen: finance opens this to
         // total it, and a page total is wrong in the quiet way that gets
         // believed.
@@ -389,15 +746,7 @@ export class ReferralsService {
          * rounding" and "฿12 that broke" are the same number and call for
          * completely different things.
          */
-        byReason: owed.reduce<Record<string, { owed: number; count: number }>>(
-          (acc, o) => {
-            const at = (acc[o.reason] ??= { owed: 0, count: 0 });
-            at.owed += (o.satang ?? 0) / 100;
-            at.count += 1;
-            return acc;
-          },
-          {},
-        ),
+        byReason: unpaidByReason(owed),
       },
     };
   }
@@ -526,12 +875,25 @@ export class ReferralsService {
       limit?: string;
       search?: string;
       inviter_id?: string;
+      conversions?: string;
+      joined_from?: string;
+      joined_to?: string;
     },
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
     const skip = (page - 1) * limit;
+    // #4067: a malformed filter is refused the same way for every admin,
+    // before anything is read.
+    const band = conversionBandOf(query);
+    const joined = joinedWindowOf(query.joined_from, query.joined_to);
+    /*
+     * Read once. The Conversions filter bands each friend against this limit,
+     * and the table prints the same number under every count ("3 of 10"), so
+     * a row the filter keeps can never contradict its own column.
+     */
+    const reward = await this.referralProgramme.rewardSettings();
     if (isEmptyCountryAssignment(access.countrySet)) {
       return {
         data: [],
@@ -540,8 +902,7 @@ export class ReferralsService {
           page,
           limit,
           totalPages: 0,
-          max_conversions: (await this.referralProgramme.rewardSettings())
-            .inviter_max_conversions,
+          max_conversions: reward.inviter_max_conversions,
         },
       };
     }
@@ -580,10 +941,49 @@ export class ReferralsService {
 
     if (query.search) {
       const searchRegex = mongoCaseInsensitiveRegex(query.search);
-      filter.$or = [{ email: searchRegex }, { username: searchRegex }];
+      const clauses: Record<string, unknown>[] = [
+        { email: searchRegex },
+        { username: searchRegex },
+      ];
+      /*
+       * #4067: support is often handed a user id, and the box says it takes
+       * one. A whole id joins the email and username matches rather than
+       * replacing them, and it lives inside `$or`, so the top-level `_id`
+       * stays free for the Conversions filter below.
+       */
+      const typed = query.search.trim();
+      if (OBJECT_ID_HEX.test(typed)) {
+        clauses.push({ _id: new Types.ObjectId(typed) });
+      }
+      filter.$or = clauses;
     }
 
-    const scopedFilter = mergeMarketScope(filter, access.countrySet);
+    if (joined.start || joined.endExclusive) {
+      filter.createdAt = {
+        ...(joined.start ? { $gte: joined.start } : {}),
+        ...(joined.endExclusive ? { $lt: joined.endExclusive } : {}),
+      };
+    }
+
+    /*
+     * A new object, never `filter` changed in place: the candidate read inside
+     * `friendIdsInBand` is handed `filter`, and must keep the question it asked.
+     */
+    const pageFilter: Record<string, any> = band
+      ? {
+          ...filter,
+          _id: {
+            $in: await this.friendIdsInBand(
+              filter,
+              band,
+              reward.inviter_max_conversions,
+              access,
+            ),
+          },
+        }
+      : filter;
+
+    const scopedFilter = mergeMarketScope(pageFilter, access.countrySet);
 
     const [users, total] = await Promise.all([
       this.userModel
@@ -637,18 +1037,19 @@ export class ReferralsService {
       .filter((id): id is NonNullable<typeof id> => Boolean(id));
     const friendIds = friendObjectIds.map((id) => id.toString());
 
-    const [payouts, reward] = await Promise.all([
-      friendObjectIds.length
-        ? this.referralPayoutModel
+    // #3484 S2b: each payout is read as the state of its bonus row, so earned
+    // counts only what was paid and the waiting money is shown as pending.
+    const payouts = friendObjectIds.length
+      ? await this.payoutsWithStates(
+          (await this.referralPayoutModel
             .find(
               { referee_id: { $in: friendObjectIds } },
-              'referee_id bonus_amount',
+              'referee_id bonus_amount idempotency_key voided_at createdAt',
             )
             .lean()
-            .exec()
-        : Promise.resolve([]),
-      this.referralProgramme.rewardSettings(),
-    ]);
+            .exec()) as unknown as Record<string, unknown>[],
+        )
+      : [];
 
     const earnings = summariseFriendEarnings(payouts, friendIds);
 
@@ -658,6 +1059,7 @@ export class ReferralsService {
       const earned = (id ? earnings.get(id) : undefined) ?? {
         conversions: 0,
         earned: 0,
+        pending: 0,
       };
       return {
         _id: id,
@@ -670,6 +1072,7 @@ export class ReferralsService {
         createdAt: (u as any).createdAt,
         conversions: earned.conversions,
         earned: earned.earned,
+        pending: earned.pending,
       };
     });
 
@@ -690,6 +1093,53 @@ export class ReferralsService {
         max_conversions: reward.inviter_max_conversions,
       },
     };
+  }
+
+  /**
+   * The friends, among every one `filter` matches, whose paid-conversion
+   * count falls in `band` (#4067).
+   *
+   * Counted by `summariseFriendEarnings`, the function that fills the table's
+   * Conversions column, from the same payout rows. Read over every candidate,
+   * never a page of them: banding page one alone would hide matches on page
+   * two. Bounded by one member's friends (see `conversionBandOf`).
+   */
+  private async friendIdsInBand(
+    filter: Record<string, any>,
+    band: FriendConversionBand,
+    maxConversions: number,
+    access: AdminGeoAccess,
+  ) {
+    const candidates = await this.userModel
+      .find(mergeMarketScope(filter, access.countrySet))
+      .select('_id')
+      .lean()
+      .exec();
+    const ids = candidates
+      .map((u) => u._id)
+      .filter((id): id is NonNullable<typeof id> => Boolean(id));
+    if (!ids.length) return [];
+    // #3484 S2b: a voided bonus frees its slot, so the band is read from the states.
+    const payouts = await this.payoutsWithStates(
+      (await this.referralPayoutModel
+        .find(
+          { referee_id: { $in: ids } },
+          'referee_id bonus_amount idempotency_key voided_at createdAt',
+        )
+        .lean()
+        .exec()) as unknown as Record<string, unknown>[],
+    );
+    const earnings = summariseFriendEarnings(
+      payouts,
+      ids.map((id) => id.toString()),
+    );
+    return ids.filter(
+      (id) =>
+        friendConversionBand(
+          earnings.get(id.toString())?.conversions ?? 0,
+          maxConversions,
+        ) === band,
+    );
   }
 
   /**
@@ -721,7 +1171,7 @@ export class ReferralsService {
       this.referralPayoutModel
         .find(
           { referee_id: friendObjectId },
-          'source_conversion_id source_net_cashback percent bonus_amount createdAt',
+          'source_conversion_id source_net_cashback percent bonus_amount createdAt idempotency_key voided_at',
         )
         .lean()
         .exec(),
@@ -730,6 +1180,11 @@ export class ReferralsService {
 
     const receipt = buildReferralReceipt(
       payouts as unknown as Record<string, unknown>[],
+      await this.bonusRowsByPayoutKey(
+        (payouts as unknown as Record<string, unknown>[]).map((row) =>
+          String(row.idempotency_key ?? ''),
+        ),
+      ),
     );
 
     return {
@@ -912,6 +1367,9 @@ export class ReferralsService {
    * Scoped like the receipt it sits beside: the friend has to be inside this
    * operator's markets before anything is read about them.
    *
+   * A visit without the friend's consent answers no landing time and no step
+   * time (#5392): `serializeReferralJourney` holds that line for every visit.
+   *
    * Answers an empty list rather than a 404 when nothing was recorded. A member
    * who joined before tracking existed, signed up on a different install from
    * the one that opened the invite, or stayed away ninety days before signing
@@ -923,7 +1381,9 @@ export class ReferralsService {
 
     const friend = await this.userModel
       .findById(friendObjectId)
-      .select('username')
+      // `market` is what the scope check reads. Without it every country
+      // admin was refused every friend, their own country's too (#5392).
+      .select('username market')
       .lean()
       .exec();
     if (!friend) {
@@ -949,6 +1409,137 @@ export class ReferralsService {
   }
 
   /**
+   * One invite code's journeys, for page 46's side panel (#4971, BE-19).
+   *
+   * Joined friends only (founder decision, 1 Nov 2026): the members who
+   * opened this invite before their account was made, inside the record
+   * window, each with the steps already kept and, only for those who
+   * accepted cookies, their times. Opened is not credited: sign-up stamps
+   * every invite the phone opened, so a friend credited to another inviter
+   * can be listed here too. A visitor who never joined is counted on the
+   * funnel above it, never listed. Thailand only, like that funnel: an admin
+   * whose markets leave out Thailand is refused, an empty assignment reads
+   * nothing, and a friend whose market is not Thailand is left out even for
+   * head office.
+   *
+   * The code is read exactly as sign-up reads it, so the panel finds what the
+   * funnel recorded. A friend who arrived on the inviter's `referral_id` link
+   * is recorded under the inviter's member id, so the search asks for both.
+   * A code nobody joined through answers no journeys; the answer never says
+   * whether the code exists. The inviter, when a member holds the code, goes
+   * back beside the answer for the access log, never inside it.
+   */
+  async getInviteCodeJourneys(
+    query: { code?: string },
+    access: AdminGeoAccess = HQ_ACCESS,
+    now: Date = new Date(),
+  ): Promise<InviteCodeJourneysSearch> {
+    const code = normalizeReferralLinkValue(query?.code);
+    if (!code) throw new BadRequestException(ADMIN_V2_INVITE_CODE_BAD_MESSAGE);
+    const since = inviteCodeJourneysSince(now);
+    const nobody = (inviterId: string | null) => ({
+      answer: shapeInviteCodeJourneys({
+        code,
+        since,
+        visits: [],
+        friends: new Map(),
+      }),
+      inviterId,
+    });
+
+    if (isEmptyCountryAssignment(access.countrySet)) return nobody(null);
+    assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
+    if (!this.referralVisitModel) return nobody(null);
+
+    const invite = await this.inviteCodeLinkValues(code);
+    // A sign-in converts a row only once the account exists, so a row whose
+    // account was made inside the window converted inside it too: the
+    // `converted_at` bound never drops a friend the window keeps. The read
+    // is bounded; one row past the bound only proves a longer history.
+    const read = (await this.referralVisitModel
+      .find({
+        referral_code: { $in: invite.values },
+        converted_user_id: { $ne: null },
+        converted_at: { $gte: since },
+      })
+      .select(INVITE_CODE_JOURNEY_FIELDS)
+      .sort({ converted_at: -1, _id: -1 })
+      .limit(ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX + 1)
+      .lean()
+      .exec()) as unknown as InviteCodeJourneyVisit[];
+    const capped = read.length > ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX;
+    const visits = capped
+      ? read.slice(0, ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX)
+      : read;
+    if (visits.length === 0) return nobody(invite.inviterId);
+
+    // Each friend once, as stored, in the order of their latest conversion.
+    const friendIds = new Map<string, unknown>();
+    for (const visit of visits) {
+      const id = memberIdOf(visit.converted_user_id);
+      if (id && !friendIds.has(id)) friendIds.set(id, visit.converted_user_id);
+    }
+    // Thailand, with an unset market read as Thailand: the market fold every
+    // country-scoped member list uses. The admin's own markets were checked
+    // above and include Thailand, so they cannot narrow this further. The
+    // creation time is what each row is judged and dated against.
+    const friends = await this.userModel
+      .find({
+        _id: { $in: [...friendIds.values()] },
+        ...marketScopeFilter([REFERRAL_LIST_MARKET]),
+      })
+      .select('_id createdAt')
+      .lean()
+      .exec();
+
+    return {
+      answer: shapeInviteCodeJourneys({
+        code,
+        since,
+        visits,
+        friends: new Map(
+          (friends as { _id?: unknown; createdAt?: unknown }[]).map(
+            (friend) => [memberIdOf(friend._id), friend.createdAt],
+          ),
+        ),
+        capped,
+      }),
+      inviterId: invite.inviterId,
+    };
+  }
+
+  /**
+   * Every value one invite is recorded under: the code, and its inviter's
+   * member id (a `referral_id` link), whichever of the two was typed. Also
+   * the inviter, when a member holds it: the access log names them.
+   */
+  private async inviteCodeLinkValues(
+    code: string,
+  ): Promise<{ values: string[]; inviterId: string | null }> {
+    if (memberIdOf(code)) {
+      const inviter = await this.userModel
+        .findById(code)
+        .select('referral_code')
+        .lean()
+        .exec();
+      const own = normalizeReferralLinkValue(
+        (inviter as { referral_code?: string } | null)?.referral_code,
+      );
+      return {
+        values: own ? [code, own] : [code],
+        inviterId: inviter ? code : null,
+      };
+    }
+    const inviter = await this.userModel
+      .findOne({ referral_code: code })
+      .select('_id')
+      .lean()
+      .exec();
+    const id = memberIdOf((inviter as { _id?: unknown } | null)?._id);
+    return { values: id ? [code, id] : [code], inviterId: id || null };
+  }
+
+  /**
    * Everything the Referrals tab on one member's own page shows: who invited
    * them, their own invite code, the friends they invited, and the totals over
    * all of them.
@@ -958,10 +1549,20 @@ export class ReferralsService {
    * table and this tab read one code path, so they can never print different
    * numbers for the same friend — the failure that made the old referral
    * screens untrustworthy (#2604).
+   *
+   * The friends filters (#4067) narrow the rows only; the totals stay over
+   * every friend, for the reason given on friendTotals.
    */
   async getUserSummary(
     userId: string,
-    query: { page?: string; limit?: string },
+    query: {
+      page?: string;
+      limit?: string;
+      search?: string;
+      conversions?: string;
+      joined_from?: string;
+      joined_to?: string;
+    },
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const userObjectId = requireObjectId(userId, 'user id');
@@ -983,7 +1584,9 @@ export class ReferralsService {
       ),
       inviterId
         ? this.userModel
-            .findById(inviterId)
+            // The inviter can live in another market. An admin who cannot see
+            // that market gets no header rather than the inviter's name.
+            .findOne(mergeMarketScope({ _id: inviterId }, access.countrySet))
             .select('username')
             .lean()
             .exec()
@@ -1022,9 +1625,14 @@ export class ReferralsService {
   private async friendTotals(
     inviterObjectId: Types.ObjectId,
     access: AdminGeoAccess,
-  ): Promise<{ friends: number; conversions: number; earned: number }> {
+  ): Promise<{
+    friends: number;
+    conversions: number;
+    earned: number;
+    pending: number;
+  }> {
     if (isEmptyCountryAssignment(access.countrySet)) {
-      return { friends: 0, conversions: 0, earned: 0 };
+      return { friends: 0, conversions: 0, earned: 0, pending: 0 };
     }
 
     const friends = await this.userModel
@@ -1045,13 +1653,19 @@ export class ReferralsService {
       .map((f) => f._id)
       .filter((id): id is NonNullable<typeof id> => Boolean(id));
     if (!friendObjectIds.length) {
-      return { friends: 0, conversions: 0, earned: 0 };
+      return { friends: 0, conversions: 0, earned: 0, pending: 0 };
     }
 
-    const payouts = await this.referralPayoutModel
-      .find({ referee_id: { $in: friendObjectIds } }, 'referee_id bonus_amount')
-      .lean()
-      .exec();
+    // #3484 S2b: paid bonuses are the earned total; the waiting ones are pending.
+    const payouts = await this.payoutsWithStates(
+      (await this.referralPayoutModel
+        .find(
+          { referee_id: { $in: friendObjectIds } },
+          'referee_id bonus_amount idempotency_key voided_at createdAt',
+        )
+        .lean()
+        .exec()) as unknown as Record<string, unknown>[],
+    );
 
     const earnings = summariseFriendEarnings(
       payouts,
@@ -1060,9 +1674,11 @@ export class ReferralsService {
 
     let conversions = 0;
     const earned: number[] = [];
+    const pending: number[] = [];
     for (const entry of earnings.values()) {
       conversions += entry.conversions;
       earned.push(entry.earned);
+      pending.push(entry.pending);
     }
 
     return {
@@ -1071,6 +1687,7 @@ export class ReferralsService {
       // #3106: a total of figures already cut to the satang, added in whole
       // satang and never rounded.
       earned: sumMoneyLines(earned),
+      pending: sumMoneyLines(pending),
     };
   }
 
@@ -1084,12 +1701,13 @@ export class ReferralsService {
    * deliberate increase — with no way to tell afterwards whether it worked.
    *
    * TWO ANCHORS, ON PURPOSE. The four people figures count by when the FRIEND
-   * JOINED; `bonus_paid` counts by when the money went OUT. They are different
+   * JOINED; `bonus_paid` counts by the day each paid bonus was paid (`paid_at`),
+   * and a waiting or voided bonus by the day it was minted. They are different
    * questions and one range cannot answer both: a friend who joined in May and
    * shopped in September costs September's budget and belongs to May's cohort.
-   * The money tile links to the payout ledger, which filters on the payout date
-   * — so anchoring it anywhere else would hand an operator a total that the
-   * screen behind it contradicts. Each tile prints its own anchor.
+   * The money tile links to the payout ledger, which windows on the same rule —
+   * so anchoring it anywhere else would hand an operator a total that the screen
+   * behind it contradicts. Each tile prints its own anchor.
    *
    * THAILAND ONLY, and it refuses rather than empties — the same call the
    * payout ledger makes, for the same reason. A payout row carries no country
@@ -1122,7 +1740,17 @@ export class ReferralsService {
             },
           };
 
-    const [people, money] = await Promise.all([
+    // #3484 S2b (M1): the money is windowed by when each bonus was paid, and a waiting
+    // or voided one by when it was minted. The people keep their own window.
+    const paidWindow =
+      window.range === 'all'
+        ? {}
+        : paidOrMintedWithin({
+            $gte: window.current.from,
+            $lte: window.current.to,
+          });
+
+    const [people, payouts] = await Promise.all([
       this.userModel.aggregate<ReferralInsightPeopleRow>([
         {
           $match: {
@@ -1192,24 +1820,29 @@ export class ReferralsService {
        * the total is a whole number of satang and never a rounding of a float
        * sum. A row that is not a number adds nothing, as `$sum` would skip it.
        */
-      this.referralPayoutModel.aggregate<{ bonus_paid_satang?: number }>([
-        { $match: { ...withinWindow } },
-        {
-          $group: {
-            _id: null,
-            bonus_paid_satang: {
-              $sum: {
-                $cond: [
-                  { $isNumber: '$bonus_amount' },
-                  cutMoneyToMinorExpression('$bonus_amount'),
-                  0,
-                ],
-              },
-            },
-          },
-        },
-      ]),
+      /*
+       * #3484 S2b (M3): the window's payouts, read once. Their bonus rows are read
+       * next, and the money is summed in TypeScript from the states they give, so no
+       * join runs inside the database.
+       */
+      this.referralPayoutModel
+        .find(
+          paidWindow,
+          'idempotency_key bonus_amount voided_at createdAt paid_at',
+        )
+        .lean()
+        .exec(),
     ]);
+    // #4361: Bonus paid is THB only; a bonus credited in another currency is
+    // listed apart, and one whose currency cannot be read is counted apart.
+    const withStates = await this.payoutsWithStates(
+      payouts as unknown as Record<string, unknown>[],
+    );
+    const paid = paidByCurrencyOf(withStates);
+    // 18B (#4812): of the paid bonuses, how many the clawback took back, split
+    // by currency as Bonus paid is. They stay in Bonus paid, which is gross
+    // (founder, R119).
+    const takenBack = takenBackByCurrencyOf(withStates);
 
     const row = people[0];
     const friendsJoined = countOf(row?.friends_joined);
@@ -1222,14 +1855,38 @@ export class ReferralsService {
       friends_joined: friendsJoined,
       friends_shopped: friendsShopped,
       join_to_shop_percent: percentOf(friendsShopped, friendsJoined),
-      // Whole satang added in MongoDB, shown in baht: the sum of the cut lines
-      // in the ledger behind the tile, never cut or rounded again.
-      bonus_paid: countOf(money[0]?.bonus_paid_satang) / 100,
+      // Whole satang, summed in TypeScript from the paid THB bonuses of the
+      // window and shown in baht. Each line was cut before it was added, so
+      // nothing is rounded.
+      bonus_paid: paid.thbSatang / 100,
+      // #4361: sent only when there is one, so an all-THB answer is as before.
+      ...(paid.others.length > 0
+        ? {
+            bonus_paid_other_currencies: paid.others.map((other) => ({
+              currency: other.currency,
+              count: other.count,
+              amount: other.minor / 100,
+              // 18B (#4812): sent only when one of them was taken back.
+              ...(takenBack.has(other.currency)
+                ? { taken_back_count: takenBack.get(other.currency) }
+                : {}),
+            })),
+          }
+        : {}),
+      ...(paid.unknown > 0
+        ? { bonus_paid_currency_unknown: paid.unknown }
+        : {}),
+      // 18B (#4812): of the THB bonuses in Bonus paid, how many were taken
+      // back; sent only when there is one.
+      ...(takenBack.has(REFERRAL_CURRENCY)
+        ? { bonus_paid_taken_back: takenBack.get(REFERRAL_CURRENCY) }
+        : {}),
     };
   }
 
   /**
-   * The payout ledger: every referral bonus that has actually been paid.
+   * The payout ledger: every referral bonus the programme has recorded, with where
+   * each one stands (paid, waiting for the partner, or voided), #3484 S2b.
    *
    * The only surface on the money this programme spends. Until it existed
    * nobody could answer "who was paid this, and why" — not support, not
@@ -1245,6 +1902,11 @@ export class ReferralsService {
    * refuses anyone who cannot see Thailand. When a second market starts paying,
    * the row needs a country stamped on it at write time — far cheaper now,
    * while the collection is still empty.
+   *
+   * #4195 BE-30b: `state` keeps one frame's rows, `paid` or `not_paid`
+   * (waiting for the partner, or voided), by the split the summary counts,
+   * narrowed before the page is cut. It only narrows: a kept row is the row
+   * the unfiltered ledger shows.
    */
   async listPayouts(
     query: {
@@ -1253,10 +1915,12 @@ export class ReferralsService {
       search?: string;
       from?: string;
       to?: string;
+      state?: string;
     },
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
+    const frame = payoutFrameOf(query.state);
 
     const page = Math.max(1, Number(query.page) || 1);
     // A thousand, not the list's hundred: the CSV export asks for everything
@@ -1265,47 +1929,14 @@ export class ReferralsService {
     const limit = Math.min(1000, Math.max(1, Number(query.limit) || 20));
     const skip = (page - 1) * limit;
 
-    const filter: Record<string, any> = {};
+    const filter = this.payoutLedgerFilter(query);
+    if (!filter) return this.emptyPayoutPage(page, limit);
 
-    const search = query.search?.trim() ?? '';
-    if (search) {
-      if (/^\d+$/.test(search)) {
-        filter.source_conversion_id = Number(search);
-      } else if (Types.ObjectId.isValid(search)) {
-        // Either side of the payment. Support is handed a user id without being
-        // told whether that person invited or was invited.
-        const id = new Types.ObjectId(search);
-        filter.$or = [{ referrer_id: id }, { referee_id: id }];
-      } else {
-        /*
-         * Neither an order number nor an id. Answer with nothing rather than
-         * dropping the clause: a narrow question answered with the whole ledger
-         * reads as "these are the matches".
-         */
-        return this.emptyPayoutPage(page, limit);
-      }
-    }
-
-    const from = this.dayStart(query.from);
-    const to = this.dayEnd(query.to);
-    if (from || to) {
-      filter.createdAt = {
-        ...(from ? { $gte: from } : {}),
-        ...(to ? { $lte: to } : {}),
-      };
-    }
-
-    const [rows, total] = await Promise.all([
-      this.referralPayoutModel
-        .find(filter)
-        .select('referrer_id referee_id source_conversion_id bonus_amount')
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean()
-        .exec(),
-      this.referralPayoutModel.countDocuments(filter).exec(),
-    ]);
+    // #3484 S2b: each payout shows the state of its bonus row, read with it.
+    const { rows, total, bonusByKey } =
+      frame === null
+        ? await this.payoutLedgerPage(filter, skip, limit)
+        : await this.payoutLedgerFramePage(filter, frame, skip, limit);
 
     const partyIds = [
       ...new Set(
@@ -1333,15 +1964,30 @@ export class ReferralsService {
     };
 
     return {
-      data: rows.map((r) => ({
-        _id: r._id?.toString(),
-        paid_at: (r as { createdAt?: unknown }).createdAt,
-        conversion_id: (r as { source_conversion_id?: number })
-          .source_conversion_id,
-        inviter: party((r as { referrer_id?: unknown }).referrer_id),
-        friend: party((r as { referee_id?: unknown }).referee_id),
-        bonus: (r as { bonus_amount?: number }).bonus_amount ?? 0,
-      })),
+      data: rows.map((r) => {
+        const input = {
+          bonus: bonusByKey.get(payoutKeyOf(r)),
+          payout: r as { voided_at?: unknown; createdAt?: unknown },
+        };
+        return {
+          _id: r._id?.toString(),
+          state: referralBonusStateOf(input),
+          // Set only for a paid bonus: a waiting or voided one has no paid date.
+          paid_at: referralBonusPaidAt(input),
+          // 18B (#4812): a paid bonus taken back stays paid; this says so.
+          ...(referralBonusTakenBackOf(input)
+            ? { taken_back: referralBonusTakenBackOf(input) }
+            : {}),
+          conversion_id: (r as { source_conversion_id?: number })
+            .source_conversion_id,
+          inviter: party((r as { referrer_id?: unknown }).referrer_id),
+          friend: party((r as { referee_id?: unknown }).referee_id),
+          bonus: (r as { bonus_amount?: number }).bonus_amount ?? 0,
+          // #4361: the currency its bonus row was credited in, or null when
+          // it cannot be read; the payout row stores none.
+          bonus_currency: payoutBonusCurrencyOf(input.bonus),
+        };
+      }),
       meta: {
         total,
         page,
@@ -1349,6 +1995,263 @@ export class ReferralsService {
         totalPages: Math.max(1, Math.ceil(total / limit)),
       },
     };
+  }
+
+  /**
+   * The ledger's page with no state filter, read as before: one page of
+   * payouts, newest first, counted in Mongo, and the bonus rows of that page.
+   */
+  private async payoutLedgerPage(
+    filter: Record<string, any>,
+    skip: number,
+    limit: number,
+  ): Promise<{
+    rows: LedgerPayoutRow[];
+    total: number;
+    bonusByKey: Map<string, Record<string, unknown>>;
+  }> {
+    const [page, total] = await Promise.all([
+      this.referralPayoutModel
+        .find(filter)
+        .select(PAYOUT_LEDGER_FIELDS)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean()
+        .exec(),
+      this.referralPayoutModel.countDocuments(filter).exec(),
+    ]);
+    const rows = page as unknown as LedgerPayoutRow[];
+    const bonusByKey = await this.bonusRowsByPayoutKey(rows.map(payoutKeyOf));
+    return { rows, total, bonusByKey };
+  }
+
+  /**
+   * #4195 BE-30b: one frame's page. A row's state is read from its bonus row,
+   * in another collection, so Mongo cannot count a frame: this reads every
+   * payout the search and period match, newest first, and their bonus rows,
+   * both bounded at the summary's time limit (a read that runs out fails the
+   * list, never an empty page). It keeps the rows whose state is in the
+   * frame, by the rule the summary counts with, then cuts the page, so
+   * `total` is the frame's count.
+   */
+  private async payoutLedgerFramePage(
+    filter: Record<string, any>,
+    frame: AdminV2ReferralPayoutState,
+    skip: number,
+    limit: number,
+  ): Promise<{
+    rows: LedgerPayoutRow[];
+    total: number;
+    bonusByKey: Map<string, Record<string, unknown>>;
+  }> {
+    const payouts = (await this.referralPayoutModel
+      .find(filter)
+      .select(PAYOUT_LEDGER_FIELDS)
+      .sort({ createdAt: -1 })
+      .lean()
+      .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
+      .exec()) as unknown as LedgerPayoutRow[];
+    const bonusByKey = await this.bonusRowsByPayoutKey(
+      payouts.map(payoutKeyOf),
+      ADMIN_V2_SUMMARY_MAX_TIME_MS,
+    );
+    const kept = payouts.filter((row) =>
+      inPayoutFrame(
+        referralBonusStateOf({
+          bonus: bonusByKey.get(payoutKeyOf(row)),
+          payout: row,
+        }),
+        frame,
+      ),
+    );
+    return {
+      rows: kept.slice(skip, skip + limit),
+      total: kept.length,
+      bonusByKey,
+    };
+  }
+
+  /**
+   * #4361 (BE-02, page 13): `GET /admin/referral-payouts/summary`, the Paid
+   * and Not paid frames above the payout ledger. Both count the ledger's own
+   * rows for the same search and period (paging ignored), by the state each
+   * row shows: Paid, or Not paid (waiting for the partner, or voided), so the
+   * two add up to the ledger's total. The paid total adds each paid THB bonus
+   * cut to whole satang, by the rule the insights' Bonus paid uses. A bonus
+   * credited in another currency (its bonus row says which; the payout row
+   * stores none) totals in its own item, never added to THB and never
+   * converted, and one whose currency cannot be read is counted apart and
+   * added to no total. Thailand only and refused like the ledger; every read
+   * is bounded.
+   */
+  async referralPayoutsSummary(
+    query: { search?: string; from?: string; to?: string } = {},
+    access: AdminGeoAccess = HQ_ACCESS,
+    now: Date = new Date(),
+  ): Promise<AdminV2SummaryResponse<AdminV2ReferralPayoutsSummary>> {
+    assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
+    const counts: AdminV2ReferralPayoutsCounts = { paid: 0, not_paid: 0 };
+    let thbSatang = 0;
+    const items: AdminV2ReferralPayoutsSummary['items'] = {};
+    const filter = this.payoutLedgerFilter(query);
+    if (filter) {
+      const payouts = (await this.referralPayoutModel
+        .find(filter, 'idempotency_key bonus_amount voided_at createdAt')
+        .lean()
+        .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
+        .exec()) as unknown as Record<string, unknown>[];
+      const rows = await this.payoutsWithStates(
+        payouts,
+        ADMIN_V2_SUMMARY_MAX_TIME_MS,
+      );
+      counts.paid = rows.filter((row) => row.state === 'paid').length;
+      counts.not_paid = rows.length - counts.paid;
+      // #4361: each paid bonus totals in the currency its bonus row was
+      // credited in, read with its state. THB is the paid total; any other
+      // currency is an item of its own, A to Z, never added to THB and never
+      // converted.
+      const paid = paidByCurrencyOf(rows);
+      // Counted apart and added to no total. Sent only when there is one, so
+      // an all-THB answer is the one #4734 sent.
+      if (paid.unknown > 0) counts.paid_currency_unknown = paid.unknown;
+      thbSatang = paid.thbSatang;
+      for (const other of paid.others) {
+        // Whole cents added and divided once, as `thbSummaryTotal` cuts THB.
+        items[other.currency] = {
+          counts: { paid: other.count },
+          totals: {
+            paid: { amount: other.minor / 100, currency: other.currency },
+          },
+        };
+      }
+    }
+    return adminV2SummaryBlock(
+      {
+        counts,
+        totals: { paid: thbSummaryTotal(thbSatang / 100) },
+        items,
+      },
+      now,
+    );
+  }
+
+  /**
+   * #4361: the payout ledger's filter for its search and period, shared by
+   * the rows (`listPayouts`) and the Paid and Not paid frames
+   * (`referralPayoutsSummary`) so the two cannot drift. Null is the ledger's
+   * answer for a search that is neither an order number nor an id: nothing.
+   */
+  private payoutLedgerFilter(query: {
+    search?: string;
+    from?: string;
+    to?: string;
+  }): Record<string, any> | null {
+    const filter: Record<string, any> = {};
+
+    const search = query.search?.trim() ?? '';
+    if (search) {
+      if (/^\d+$/.test(search)) {
+        filter.source_conversion_id = Number(search);
+      } else if (Types.ObjectId.isValid(search)) {
+        // Either side of the payment. Support is handed a user id without being
+        // told whether that person invited or was invited.
+        const id = new Types.ObjectId(search);
+        filter.$or = [{ referrer_id: id }, { referee_id: id }];
+      } else {
+        /*
+         * Neither an order number nor an id. Answer with nothing rather than
+         * dropping the clause: a narrow question answered with the whole ledger
+         * reads as "these are the matches".
+         */
+        return null;
+      }
+    }
+
+    const from = this.dayStart(query.from);
+    const to = this.dayEnd(query.to);
+    if (from || to) {
+      // #3484 S2b (M1): the window reads a paid bonus by its paid day, and a waiting
+      // or voided one by its mint day. `$and` keeps it apart from the search's `$or`.
+      filter.$and = [
+        ...(filter.$and ?? []),
+        paidOrMintedWithin({
+          ...(from ? { $gte: from } : {}),
+          ...(to ? { $lte: to } : {}),
+        }),
+      ];
+    }
+    return filter;
+  }
+
+  /**
+   * #3484 S2b: the bonus rows behind a set of payouts, keyed by payout key. A
+   * payout's key is its bonus row's `referral_bonus_payout_key`, so one `$in`
+   * reads them all. Without the conversion model no bonus row is found, and each
+   * payout reads from its own row. #4361: with the currency each bonus was
+   * credited in, so every caller reads the state and the currency together.
+   */
+  private async bonusRowsByPayoutKey(
+    keys: readonly string[],
+    maxTimeMS?: number,
+  ): Promise<Map<string, Record<string, unknown>>> {
+    const unique = [...new Set(keys.filter((key) => key !== ''))];
+    if (unique.length === 0) return new Map();
+    // #3484 S2b (L1): without the Conversion model a payout cannot be told paid from
+    // waiting. The read fails loudly rather than returning an empty map, which would
+    // read every payout as paid.
+    if (!this.conversionModel) {
+      throw new Error(
+        'The referral bonus rows cannot be read: the Conversion model is not injected.',
+      );
+    }
+    const read = this.conversionModel
+      .find(
+        { referral_bonus_payout_key: { $in: unique, $type: 'string' } },
+        'referral_bonus_payout_key conversion_status referral_bonus_settled_at currency referral_bonus_reversal_open_at referral_bonus_reversal_final_at',
+      )
+      .lean();
+    // #4361: the summary bounds this read; every other caller reads unbounded.
+    if (maxTimeMS !== undefined) read.maxTimeMS(maxTimeMS);
+    const rows = (await read.exec()) as unknown as Record<string, unknown>[];
+    return new Map(
+      rows.map((row) => [String(row.referral_bonus_payout_key), row]),
+    );
+  }
+
+  /**
+   * #3484 S2b: each payout row, with the state of its bonus row. A payout with no
+   * bonus row reads from its own void stamp, as `referralBonusStateOf` decides.
+   * #4361: and the currency its bonus row was credited in, from the same read.
+   */
+  private async payoutsWithStates(
+    rows: Record<string, unknown>[],
+    maxTimeMS?: number,
+  ): Promise<PayoutWithState[]> {
+    const bonusByKey = await this.bonusRowsByPayoutKey(
+      rows.map((row) => String(row.idempotency_key ?? '')),
+      maxTimeMS,
+    );
+    let unbacked = 0;
+    const withStates = rows.map((row) => {
+      const bonus = bonusByKey.get(String(row.idempotency_key ?? ''));
+      const state = referralBonusStateOf({ bonus, payout: row });
+      // Minted after the cut-over with no bonus row: damaged data, read as waiting.
+      if (!bonus && state === 'pending') unbacked += 1;
+      const takenBack = referralBonusTakenBackOf({ bonus, payout: row });
+      return {
+        ...row,
+        state,
+        bonus_currency: payoutBonusCurrencyOf(bonus),
+        ...(takenBack ? { taken_back: takenBack } : {}),
+      };
+    });
+    if (unbacked > 0) {
+      this.logger.warn(
+        `${unbacked} referral payout(s) have no bonus row and were minted after the partner-paid cut-over; they read as waiting.`,
+      );
+    }
+    return withStates;
   }
 
   private emptyPayoutPage(page: number, limit: number) {

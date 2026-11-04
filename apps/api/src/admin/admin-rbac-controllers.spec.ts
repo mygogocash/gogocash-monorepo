@@ -31,9 +31,15 @@ import { ShopLinksController } from './shop-links/shop-links.controller';
 import { FeatureStatusController } from './feature-status/feature-status.controller';
 import { RejectionReasonsAdminController } from './rejection-reasons/rejection-reasons-admin.controller';
 import { UniversalSearchController } from './universal-search/universal-search.controller';
+import { MemberActivityController } from './member-activity/member-activity.controller';
+import { MemberLookupController } from './member-lookup/member-lookup.controller';
+import { AdminGoGoPassController } from './gogopass/admin-gogopass.controller';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
+import { ShopOrdersWatchAdminController } from './shop-orders-watch/shop-orders-watch-admin.controller';
 import { ProgrammeRulesController } from 'src/programme-rules/programme-rules.controller';
 import { PartnerListsController } from './partner-lists/partner-lists.controller';
+import { RewardsController } from './rewards/rewards.controller';
+import { RewardGiveController } from './rewards/reward-give.controller';
 
 const GUARDS = '__guards__';
 const rolesOnMethod = (C: unknown, m: string): string[] => {
@@ -81,10 +87,22 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     FeatureStatusController,
     RejectionReasonsAdminController,
     UniversalSearchController,
+    // #3477: one member's money history.
+    MemberActivityController,
+    // #4363: the member lookup the v2 pages share.
+    MemberLookupController,
+    // #4209: the GoGoPass pilot members, their waivers and bonus points.
+    AdminGoGoPassController,
     UntaggedOrdersAdminController,
+    // #3133 F2: the saved shop-orders-watch runs, head office only.
+    ShopOrdersWatchAdminController,
     ProgrammeRulesController,
     // #3112: accepting a smaller partner list as the new baseline.
     PartnerListsController,
+    // #3483, #4177 and #4178: the Rewards history, its totals and the Given by list.
+    RewardsController,
+    // #3504 S1: giving a list of rewards.
+    RewardGiveController,
   ];
 
   it('all attach RolesGuard at the class level', () => {
@@ -113,6 +131,18 @@ describe('Admin money/sensitive controllers enforce roles', () => {
       (MissingOrdersController.prototype as unknown as Record<string, unknown>)
         .reject,
     ).toBeUndefined();
+    // #3503: Submit is one-way and nobody is assigned a claim, so neither the
+    // undo nor the assign route exists to guard.
+    for (const method of ['unsubmit', 'assign']) {
+      expect(
+        (
+          MissingOrdersController.prototype as unknown as Record<
+            string,
+            unknown
+          >
+        )[method],
+      ).toBeUndefined();
+    }
     /*
      * ReferralsController's `approve` and `updateConfig` are gone (#2604). Both
      * were dead: approve acted on a Point row nothing creates any more, and the
@@ -131,12 +161,17 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     ]) {
       expect(rolesOnMethod(ReferralsController, method)).toContain('viewer');
     }
-    // Adding a missing inviter changes who earns from whom (#2608): both
-    // writes stay at the claim-settling bar; history and preview write nothing.
+    // Adding a missing inviter changes who earns from whom (#2608). Founder
+    // decision D17: applying a repair, and undoing it, is superadmin only,
+    // with no permission a custom role could use to get below it. History
+    // and preview write nothing and stay `viewer`.
     for (const method of ['apply', 'undo']) {
       expect(
         rolesOnMethod(ReferralAttributionRepairController, method),
-      ).toContain('approver');
+      ).toEqual(['superadmin']);
+      expect(
+        permissionsOnMethod(ReferralAttributionRepairController, method),
+      ).toEqual([]);
     }
     for (const method of ['history', 'preview']) {
       expect(
@@ -181,6 +216,9 @@ describe('Admin money/sensitive controllers enforce roles', () => {
   it('money-operation routes keep their tiers', () => {
     const C = AdminMoneyOperationsController;
     expect(rolesOnMethod(C, 'listHeld')).toEqual(['viewer']);
+    // #3108 slice 3: read-only, HQ-only in the service, no permission.
+    expect(rolesOnMethod(C, 'listUnclaimed')).toEqual(['viewer']);
+    expect(permissionsOnMethod(C, 'listUnclaimed')).toEqual([]);
     for (const method of [
       'previewHeld',
       'decideHeld',
@@ -188,6 +226,9 @@ describe('Admin money/sensitive controllers enforce roles', () => {
       // #3103: changes who a held untagged Involve order is credited to.
       'previewClaimAttach',
       'claimAttach',
+      // #5211: page 22's IDs box, the floor of the single-ID re-read.
+      'previewInvolveRereadIds',
+      'applyInvolveRereadIds',
     ]) {
       expect(rolesOnMethod(C, method)).toEqual(['approver']);
       expect(permissionsOnMethod(C, method)).toEqual(['conversion:manage']);
@@ -223,6 +264,33 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     const C = UntaggedOrdersAdminController;
     expect(rolesOnMethod(C, 'weekly')).toEqual(['viewer']);
     expect(permissionsOnMethod(C, 'weekly')).toEqual([]);
+    expect(rolesOnMethod(C, 'getSettings')).toEqual(['viewer']);
+    expect(permissionsOnMethod(C, 'getSettings')).toEqual([]);
+    expect(rolesOnMethod(C, 'patchSettings')).toEqual(['approver']);
+    expect(permissionsOnMethod(C, 'patchSettings')).toEqual([
+      'conversion:manage',
+    ]);
+    expect(classGuards(C)).toEqual([AuthAdminGuard, RolesGuard]);
+  });
+
+  // #3133 F2: the saved shop-orders-watch runs are a read at `viewer`; the
+  // controller refuses anyone below head office.
+  it('shop orders watch runs are a viewer read', () => {
+    const C = ShopOrdersWatchAdminController;
+    expect(rolesOnMethod(C, 'list')).toEqual(['viewer']);
+    expect(permissionsOnMethod(C, 'list')).toEqual([]);
+    expect(classGuards(C)).toEqual([AuthAdminGuard, RolesGuard]);
+  });
+
+  // #3483, #4177 and #4178: the Rewards history, its totals and the Given by
+  // list are reads at `viewer` with no permission; the service applies the
+  // country scope.
+  it('rewards history, totals and Given by list are viewer reads', () => {
+    const C = RewardsController;
+    for (const method of ['listHistory', 'summary', 'listGivers']) {
+      expect(rolesOnMethod(C, method)).toEqual(['viewer']);
+      expect(permissionsOnMethod(C, method)).toEqual([]);
+    }
     expect(classGuards(C)).toEqual([AuthAdminGuard, RolesGuard]);
   });
 
@@ -291,9 +359,42 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     expect(classGuards(UniversalSearchController)).toContain(AuthAdminGuard);
   });
 
+  // #3477: the member activity timeline is a member read like list-check-admin.
+  it('member activity timeline is a viewer read', () => {
+    expect(rolesOnMethod(MemberActivityController, 'list')).toEqual(['viewer']);
+    expect(classGuards(MemberActivityController)).toContain(AuthAdminGuard);
+  });
+
+  // #4363: `viewer` on the guard with no permission list, so a custom role is
+  // refused there; the handler admits support and up and the built-in
+  // Accountant (pinned in admin-rbac-guards.spec.ts).
+  it('member lookup is a viewer route with no permission list', () => {
+    expect(rolesOnMethod(MemberLookupController, 'lookup')).toEqual(['viewer']);
+    expect(permissionsOnMethod(MemberLookupController, 'lookup')).toEqual([]);
+    expect(classGuards(MemberLookupController)).toContain(AuthAdminGuard);
+  });
+
+  // #4209: the GoGoPass admin reads are member reads at the viewer floor,
+  // like the member billing read, with no permission list.
+  it('GoGoPass summary, list and member are viewer reads with no permission list', () => {
+    for (const method of ['summary', 'members', 'member']) {
+      expect(rolesOnMethod(AdminGoGoPassController, method)).toEqual([
+        'viewer',
+      ]);
+      expect(permissionsOnMethod(AdminGoGoPassController, method)).toEqual([]);
+    }
+    expect(classGuards(AdminGoGoPassController)).toEqual([
+      AuthAdminGuard,
+      RolesGuard,
+    ]);
+  });
+
   it('config controllers carry a class-level minimum tier', () => {
     expect(rolesOnClass(SubscriptionsController)).toContain('superadmin');
     expect(rolesOnClass(MembershipController)).toContain('superadmin');
+    // #5133 L2: DiscoverController keeps the fail-closed support default on
+    // the class so a future route without its own @Roles is not open to a
+    // viewer. Only the read overrides it with viewer + brands:view.
     expect(rolesOnClass(DiscoverController)).toContain('support');
     // SearchController deliberately has NO class-level tier since #279 —
     // reads are viewer-open, writes are support-gated per route
@@ -323,16 +424,15 @@ describe('Admin Phase-2 RBAC gap closures', () => {
     expect(rolesOnMethod(MissingOrdersController, 'addNote')).toContain(
       'support',
     );
-    // Marking a claim as sent to the partner (and undoing it) is case work,
-    // like a note: support and up, never a read-only viewer.
-    for (const method of ['submit', 'unsubmit']) {
-      expect(rolesOnMethod(MissingOrdersController, method)).toContain(
-        'support',
-      );
-      expect(permissionsOnMethod(MissingOrdersController, method)).toContain(
-        'brands:manage',
-      );
-    }
+    // Marking a claim as sent to the partner is case work, like a note:
+    // support and up, never a read-only viewer. It is one-way (#3503), so
+    // there is no undo route to guard.
+    expect(rolesOnMethod(MissingOrdersController, 'submit')).toContain(
+      'support',
+    );
+    expect(permissionsOnMethod(MissingOrdersController, 'submit')).toContain(
+      'brands:manage',
+    );
     // Dead create() stub — guarded so it cannot be silently implemented open.
     expect(rolesOnMethod(AdminController, 'create')).toContain('superadmin');
   });
@@ -365,6 +465,20 @@ describe('Admin Phase-2 RBAC gap closures', () => {
     ]);
     expect(
       permissionsOnMethod(AdminController, 'getOfferMemberRateCheck'),
+    ).toEqual(['brands:view']);
+  });
+
+  // #3106: the brand terms history is a read for the brand page; it writes
+  // nothing, so it sits at the same bar as the member-rate check.
+  it('offer terms history is a viewer read with brands:view', () => {
+    expect(methodGuards(AdminController, 'getOfferTermsHistory')).toEqual(
+      expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+    );
+    expect(rolesOnMethod(AdminController, 'getOfferTermsHistory')).toEqual([
+      'viewer',
+    ]);
+    expect(
+      permissionsOnMethod(AdminController, 'getOfferTermsHistory'),
     ).toEqual(['brands:view']);
   });
 
@@ -444,6 +558,20 @@ describe('Admin Phase-2 RBAC gap closures', () => {
     expect(permissionsOnMethod(BrandController, 'remove')).toEqual([
       'brands:manage',
     ]);
+  });
+
+  // #3981: switching a brand off (and on again) hides it from members like
+  // the delete does, so it has the delete's bar (support + brands:manage).
+  it('brand switch uses the same tier and permission as the delete', () => {
+    expect(methodGuards(BrandController, 'switchBrand')).toEqual(
+      expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+    );
+    expect(rolesOnMethod(BrandController, 'switchBrand')).toEqual(
+      rolesOnMethod(BrandController, 'remove'),
+    );
+    expect(permissionsOnMethod(BrandController, 'switchBrand')).toEqual(
+      permissionsOnMethod(BrandController, 'remove'),
+    );
   });
 
   it('affiliate integration routes preserve their stricter money-path tiers', () => {
@@ -526,6 +654,25 @@ describe('Admin Phase-2 RBAC gap closures', () => {
     expect(permissionsOnMethod(DiscoverController, 'addItem')).toEqual([
       'brands:manage',
     ]);
+    // #5127: viewers with brands:view read the sections; every write stays
+    // support + brands:manage.
+    expect(rolesOnMethod(DiscoverController, 'getSections')).toEqual([
+      'viewer',
+    ]);
+    expect(permissionsOnMethod(DiscoverController, 'getSections')).toEqual([
+      'brands:view',
+    ]);
+    for (const write of [
+      'reorderItems',
+      'addItem',
+      'updateItem',
+      'deleteItem',
+    ]) {
+      expect(rolesOnMethod(DiscoverController, write)).toEqual(['support']);
+      expect(permissionsOnMethod(DiscoverController, write)).toEqual([
+        'brands:manage',
+      ]);
+    }
     expect(permissionsOnMethod(PolicyController, 'upsert')).toEqual([
       'brands:manage',
     ]);

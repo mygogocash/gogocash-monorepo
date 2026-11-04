@@ -80,6 +80,16 @@ function promisesInviterCash(vars: NotificationEventVars): boolean {
 }
 
 /**
+ * Whether the tracked notice says the cashback becomes withdrawable once the
+ * store has paid GoGoCash rather than once it confirms the order (#3107
+ * paid-only). Only the exact value the sender writes counts, so a missing or
+ * mistyped selector keeps today's sentence.
+ */
+function withdrawableOncePaid(vars: NotificationEventVars): boolean {
+  return vars.withdrawableWhen === 'partner_paid';
+}
+
+/**
  * "25.00 USDT" — the amount and currency exactly as the caller formatted them.
  *
  * Only the no-amount fallback is localized. Translating the number itself (Thai
@@ -101,6 +111,47 @@ function referenceLine(
   return reference ? [`${label}: ${reference}`] : [];
 }
 
+/**
+ * Words around an optional amount, with no doubled space when the caller sent
+ * none (18B, #4812): "Your 25.00 THB Referral bonus was taken back", or "Your
+ * Referral bonus was taken back".
+ */
+function aroundMoney(
+  vars: NotificationEventVars,
+  before: string,
+  after: string,
+): string {
+  return [before, money(vars, ''), after].filter(Boolean).join(' ');
+}
+
+/**
+ * The payout-details deadline as a day, in the reader's language (#3473).
+ *
+ * The format is the app's member date format (`formatDayIn` in
+ * `apps/app/src/i18n/dateLocale.ts`): day, short month, year, with the same
+ * locale per language. Read on the Bangkok calendar, because a deadline is a
+ * Bangkok day and this server runs in UTC. Undefined when the instant is missing
+ * or unreadable, and the copy then says "within 15 days" instead of a date.
+ */
+function dueDayIn(
+  vars: NotificationEventVars,
+  locale: string,
+): string | undefined {
+  const raw = vars.dueAt?.trim();
+  if (!raw) return undefined;
+  const at = new Date(raw);
+  if (Number.isNaN(at.getTime())) return undefined;
+  return at.toLocaleDateString(locale, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'Asia/Bangkok',
+  });
+}
+const enDueDay = (vars: NotificationEventVars) => dueDayIn(vars, 'en-GB');
+const thDueDay = (vars: NotificationEventVars) => dueDayIn(vars, 'th-TH');
+const viDueDay = (vars: NotificationEventVars) => dueDayIn(vars, 'vi-VN');
+
 /* -------------------------------------------------------------------------- */
 /* English — the floor                                                         */
 /* -------------------------------------------------------------------------- */
@@ -120,11 +171,17 @@ const en: NotificationLocaleCopy = {
     subject: (vars) => `We tracked ${enMoney(vars)} cashback on your purchase`,
     lines: (vars) => [
       `We tracked your purchase at ${vars.merchant?.trim() || 'a partner store'}. ${enMoney(vars)} cashback is now pending.`,
-      'Pending means the store still has to confirm your order. Once it does, the cashback moves to your withdrawable balance. Cancelled, refunded or returned orders do not earn cashback.',
+      withdrawableOncePaid(vars)
+        ? 'Pending means the store still has to confirm your order and pay GoGoCash for it. Once the store has paid, the cashback moves to your withdrawable balance. Cancelled, refunded or returned orders do not earn cashback.'
+        : 'Pending means the store still has to confirm your order. Once it does, the cashback moves to your withdrawable balance. Cancelled, refunded or returned orders do not earn cashback.',
       'You do not need to do anything. We will let you know when it is confirmed.',
       ...enReference(vars),
     ],
   },
+  // #3107: nothing sends this notice today (#4158 removed the purchase
+  // payout's sender). A new sender must send it only when
+  // `isConfirmedConversion(row, resolvePaidOnlyWithdrawFrom())` first turns
+  // true, so that under paid-only it waits for the partner's payment.
   'cashback.confirmed': {
     subject: (vars) => `Your ${enMoney(vars)} cashback is confirmed`,
     lines: (vars) => [
@@ -185,6 +242,60 @@ const en: NotificationLocaleCopy = {
       ...enReference(vars),
     ],
   },
+  // #3473. The request is still open: the member has a deadline, and the money
+  // stays reserved until then. Without a usable deadline the copy says 15 days.
+  'withdrawal.payout_details_requested': {
+    subject: (vars) => {
+      const due = enDueDay(vars);
+      return due
+        ? `Update your bank details by ${due}`
+        : 'Update your bank details to keep your withdrawal';
+    },
+    lines: (vars) => {
+      const due = enDueDay(vars);
+      return [
+        `We need updated bank details before we can send your ${enMoney(vars)} withdrawal.`,
+        due
+          ? `Please update them in the GoGoCash app by ${due}.`
+          : 'Please update them in the GoGoCash app within 15 days.',
+        'Until then, the money stays reserved for this withdrawal, so it cannot be withdrawn twice.',
+        'If the details are not updated in time, the request ends and the full amount, including the withdrawal fee, goes back to your GoGoCash balance.',
+        ...enReference(vars),
+      ];
+    },
+  },
+  // #3473: the day-12 reminder. It repeats the deadline and what happens after
+  // it, in the first notice's words. It is only sent with a deadline; the
+  // fallback keeps it readable without one.
+  'withdrawal.payout_details_reminder': {
+    subject: (vars) => {
+      const due = enDueDay(vars);
+      return due
+        ? `Reminder: update your bank details by ${due}`
+        : 'Reminder: update your bank details for your withdrawal';
+    },
+    lines: (vars) => {
+      const due = enDueDay(vars);
+      return [
+        `Your ${enMoney(vars)} withdrawal is still waiting for updated bank details.`,
+        due
+          ? `Please update them in the GoGoCash app by ${due}.`
+          : 'Please update them in the GoGoCash app as soon as you can.',
+        'If the details are not updated in time, the request ends and the full amount, including the withdrawal fee, goes back to your GoGoCash balance.',
+        ...enReference(vars),
+      ];
+    },
+  },
+  // #3473. The request ended at its deadline; the money is back in the balance.
+  'withdrawal.payout_details_expired': {
+    subject: (vars) => `Your ${enMoney(vars)} withdrawal has ended`,
+    lines: (vars) => [
+      `We did not receive updated bank details for your ${enMoney(vars)} withdrawal within 15 days, so the request has ended.`,
+      'The full amount, including the withdrawal fee, is back in your GoGoCash balance.',
+      'To withdraw, update your bank details in the GoGoCash app and request the withdrawal again.',
+      ...enReference(vars),
+    ],
+  },
   'quest.points_earned': {
     subject: (vars) => `You earned ${vars.points?.trim() || 'new'} points`,
     lines: (vars) => [
@@ -223,6 +334,29 @@ const en: NotificationLocaleCopy = {
       ...enReference(vars),
     ],
   },
+  // 18B (#4812): what happened, what it means for the balance, then that there
+  // is nothing to do. It says "Referral bonus", never the friend's shop, never
+  // points, and never asks for money back.
+  'referral.bonus_taken_back': {
+    subject: (vars) =>
+      aroundMoney(vars, 'Your', 'Referral bonus was taken back'),
+    lines: (vars) => [
+      `Your friend's purchase that earned this Referral bonus was cancelled, refunded or reversed, so we took back ${money(vars, 'the bonus')} from your GoGoCash balance.`,
+      'If your balance was less than this amount, the rest comes off your next cashback; you never pay anything back.',
+      'You do not need to do anything.',
+      ...enReference(vars),
+    ],
+  },
+  'referral.bonus_restored': {
+    subject: (vars) =>
+      aroundMoney(vars, 'Your', 'Referral bonus was given back'),
+    lines: (vars) => [
+      `Your friend's purchase that earned this Referral bonus was confirmed again, so we gave back ${money(vars, 'the bonus')}.`,
+      'It is back in your GoGoCash balance.',
+      'You do not need to do anything.',
+      ...enReference(vars),
+    ],
+  },
   'security.email_changed': {
     subject: () => 'Your GoGoCash account email was changed',
     lines: (vars) => [
@@ -255,7 +389,9 @@ const th: Partial<NotificationLocaleCopy> = {
     subject: (vars) => `เราบันทึกเงินคืน ${thMoney(vars)} จากการซื้อของคุณแล้ว`,
     lines: (vars) => [
       `เราบันทึกการซื้อของคุณที่ ${vars.merchant?.trim() || 'ร้านค้าพันธมิตร'} แล้ว เงินคืน ${thMoney(vars)} อยู่ระหว่างรอดำเนินการ`,
-      'รอดำเนินการหมายความว่าร้านค้ายังต้องยืนยันคำสั่งซื้อของคุณ เมื่อยืนยันแล้ว เงินคืนจะเข้าสู่ยอดที่ถอนได้ของคุณ คำสั่งซื้อที่ถูกยกเลิก คืนเงิน หรือส่งคืนจะไม่ได้รับเงินคืน',
+      withdrawableOncePaid(vars)
+        ? 'รอดำเนินการหมายความว่าร้านค้ายังต้องยืนยันคำสั่งซื้อของคุณและชำระเงินให้ GoGoCash เมื่อร้านค้าชำระเงินแล้ว เงินคืนจะเข้าสู่ยอดที่ถอนได้ของคุณ คำสั่งซื้อที่ถูกยกเลิก คืนเงิน หรือส่งคืนจะไม่ได้รับเงินคืน'
+        : 'รอดำเนินการหมายความว่าร้านค้ายังต้องยืนยันคำสั่งซื้อของคุณ เมื่อยืนยันแล้ว เงินคืนจะเข้าสู่ยอดที่ถอนได้ของคุณ คำสั่งซื้อที่ถูกยกเลิก คืนเงิน หรือส่งคืนจะไม่ได้รับเงินคืน',
       'คุณไม่ต้องทำอะไรเพิ่ม เราจะแจ้งให้ทราบเมื่อเงินคืนได้รับการยืนยัน',
       ...thReference(vars),
     ],
@@ -317,6 +453,57 @@ const th: Partial<NotificationLocaleCopy> = {
       ...thReference(vars),
     ],
   },
+  // #3473: see the English entry. The date is the Thai member format (Buddhist
+  // year, as the app shows it).
+  'withdrawal.payout_details_requested': {
+    subject: (vars) => {
+      const due = thDueDay(vars);
+      return due
+        ? `อัปเดตข้อมูลบัญชีธนาคารภายในวันที่ ${due}`
+        : 'อัปเดตข้อมูลบัญชีธนาคารสำหรับคำขอถอนเงินของคุณ';
+    },
+    lines: (vars) => {
+      const due = thDueDay(vars);
+      return [
+        `เรายังต้องใช้ข้อมูลบัญชีธนาคารที่อัปเดตแล้ว ก่อนที่เราจะโอนเงินที่ถอน ${thMoney(vars)} ให้คุณ`,
+        due
+          ? `โปรดอัปเดตข้อมูลในแอป GoGoCash ภายในวันที่ ${due}`
+          : 'โปรดอัปเดตข้อมูลในแอป GoGoCash ภายใน 15 วัน',
+        'ระหว่างนี้ เงินจำนวนนี้ยังถูกพักไว้สำหรับคำขอถอนเงินนี้ จึงไม่สามารถถอนซ้ำได้',
+        'หากไม่อัปเดตทันเวลา คำขอจะสิ้นสุดลง และยอดเต็มจำนวน รวมค่าธรรมเนียมการถอน จะถูกคืนเข้ายอดเงิน GoGoCash ของคุณ',
+        ...thReference(vars),
+      ];
+    },
+  },
+  // #3473: see the English entry.
+  'withdrawal.payout_details_reminder': {
+    subject: (vars) => {
+      const due = thDueDay(vars);
+      return due
+        ? `เตือนความจำ: อัปเดตข้อมูลบัญชีธนาคารภายในวันที่ ${due}`
+        : 'เตือนความจำ: อัปเดตข้อมูลบัญชีธนาคารสำหรับคำขอถอนเงินของคุณ';
+    },
+    lines: (vars) => {
+      const due = thDueDay(vars);
+      return [
+        `คำขอถอนเงิน ${thMoney(vars)} ของคุณยังรอข้อมูลบัญชีธนาคารที่อัปเดตแล้ว`,
+        due
+          ? `โปรดอัปเดตข้อมูลในแอป GoGoCash ภายในวันที่ ${due}`
+          : 'โปรดอัปเดตข้อมูลในแอป GoGoCash โดยเร็วที่สุด',
+        'หากไม่อัปเดตทันเวลา คำขอจะสิ้นสุดลง และยอดเต็มจำนวน รวมค่าธรรมเนียมการถอน จะถูกคืนเข้ายอดเงิน GoGoCash ของคุณ',
+        ...thReference(vars),
+      ];
+    },
+  },
+  'withdrawal.payout_details_expired': {
+    subject: (vars) => `คำขอถอนเงิน ${thMoney(vars)} ของคุณสิ้นสุดลงแล้ว`,
+    lines: (vars) => [
+      `เราไม่ได้รับข้อมูลบัญชีธนาคารที่อัปเดตแล้วสำหรับคำขอถอนเงิน ${thMoney(vars)} ภายใน 15 วัน คำขอนี้จึงสิ้นสุดลง`,
+      'ยอดเต็มจำนวน รวมค่าธรรมเนียมการถอน ได้คืนเข้ายอดเงิน GoGoCash ของคุณแล้ว',
+      'หากต้องการถอนเงิน โปรดอัปเดตข้อมูลบัญชีธนาคารในแอป GoGoCash แล้วส่งคำขอถอนเงินอีกครั้ง',
+      ...thReference(vars),
+    ],
+  },
   'quest.points_earned': {
     subject: (vars) => `คุณได้รับ ${vars.points?.trim() || 'คะแนนใหม่'} คะแนน`,
     lines: (vars) => [
@@ -343,6 +530,27 @@ const th: Partial<NotificationLocaleCopy> = {
     lines: (vars) => [
       'เพื่อนที่คุณแนะนำเพิ่งได้รับเงินคืน เราจึงเพิ่มส่วนแบ่งของคุณให้แล้ว',
       `เพิ่มเข้ายอดที่ถอนได้: ${thMoney(vars)}`,
+      ...thReference(vars),
+    ],
+  },
+  // 18B (#4812): see the English entry. Not yet reviewed by a Thai speaker.
+  'referral.bonus_taken_back': {
+    subject: (vars) =>
+      aroundMoney(vars, 'โบนัสแนะนำเพื่อน', 'ของคุณถูกเรียกคืน'),
+    lines: (vars) => [
+      `การซื้อของเพื่อนที่ทำให้คุณได้รับโบนัสแนะนำเพื่อนนี้ถูกยกเลิก คืนเงิน หรือย้อนกลับ เราจึงเรียกคืน ${money(vars, 'โบนัสนี้')} จากยอดเงิน GoGoCash ของคุณ`,
+      'หากยอดเงินของคุณน้อยกว่านี้ ส่วนที่เหลือจะหักจากเงินคืนครั้งถัดไปของคุณ คุณไม่ต้องจ่ายเงินใดๆ ทั้งสิ้น',
+      'คุณไม่ต้องทำอะไรเพิ่ม',
+      ...thReference(vars),
+    ],
+  },
+  'referral.bonus_restored': {
+    subject: (vars) =>
+      aroundMoney(vars, 'โบนัสแนะนำเพื่อน', 'ของคุณได้รับคืนแล้ว'),
+    lines: (vars) => [
+      `การซื้อของเพื่อนที่ทำให้คุณได้รับโบนัสแนะนำเพื่อนนี้ได้รับการยืนยันอีกครั้ง เราจึงคืน ${money(vars, 'โบนัสนี้')} ให้คุณ`,
+      'ยอดนี้กลับเข้ายอดเงิน GoGoCash ของคุณแล้ว',
+      'คุณไม่ต้องทำอะไรเพิ่ม',
       ...thReference(vars),
     ],
   },
@@ -379,7 +587,9 @@ const vi: Partial<NotificationLocaleCopy> = {
       `Đã ghi nhận ${viMoney(vars)} hoàn tiền cho đơn hàng của bạn`,
     lines: (vars) => [
       `Chúng tôi đã ghi nhận đơn hàng của bạn tại ${vars.merchant?.trim() || 'cửa hàng đối tác'}. Khoản hoàn tiền ${viMoney(vars)} đang chờ xử lý.`,
-      'Chờ xử lý nghĩa là cửa hàng vẫn cần xác nhận đơn hàng của bạn. Khi được xác nhận, khoản hoàn tiền sẽ chuyển vào số dư có thể rút của bạn. Đơn hàng bị hủy, hoàn tiền hoặc trả lại sẽ không được hoàn tiền.',
+      withdrawableOncePaid(vars)
+        ? 'Chờ xử lý nghĩa là cửa hàng vẫn cần xác nhận đơn hàng của bạn và thanh toán cho GoGoCash. Khi cửa hàng đã thanh toán, khoản hoàn tiền sẽ chuyển vào số dư có thể rút của bạn. Đơn hàng bị hủy, hoàn tiền hoặc trả lại sẽ không được hoàn tiền.'
+        : 'Chờ xử lý nghĩa là cửa hàng vẫn cần xác nhận đơn hàng của bạn. Khi được xác nhận, khoản hoàn tiền sẽ chuyển vào số dư có thể rút của bạn. Đơn hàng bị hủy, hoàn tiền hoặc trả lại sẽ không được hoàn tiền.',
       'Bạn không cần làm gì thêm. Chúng tôi sẽ báo cho bạn khi khoản này được xác nhận.',
       ...viReference(vars),
     ],
@@ -444,6 +654,56 @@ const vi: Partial<NotificationLocaleCopy> = {
       ...viReference(vars),
     ],
   },
+  // #3473: see the English entry.
+  'withdrawal.payout_details_requested': {
+    subject: (vars) => {
+      const due = viDueDay(vars);
+      return due
+        ? `Cập nhật thông tin ngân hàng chậm nhất vào ngày ${due}`
+        : 'Cập nhật thông tin ngân hàng cho khoản rút tiền của bạn';
+    },
+    lines: (vars) => {
+      const due = viDueDay(vars);
+      return [
+        `Chúng tôi cần thông tin ngân hàng đã được cập nhật trước khi chuyển khoản rút ${viMoney(vars)} của bạn.`,
+        due
+          ? `Hãy cập nhật trong ứng dụng GoGoCash chậm nhất vào ngày ${due}.`
+          : 'Hãy cập nhật trong ứng dụng GoGoCash trong vòng 15 ngày.',
+        'Trong thời gian này, số tiền vẫn được giữ cho yêu cầu rút tiền này, nên không thể rút trùng.',
+        'Nếu không cập nhật kịp thời, yêu cầu sẽ kết thúc và toàn bộ số tiền, kể cả phí rút tiền, sẽ được hoàn vào số dư GoGoCash của bạn.',
+        ...viReference(vars),
+      ];
+    },
+  },
+  // #3473: see the English entry.
+  'withdrawal.payout_details_reminder': {
+    subject: (vars) => {
+      const due = viDueDay(vars);
+      return due
+        ? `Nhắc nhở: cập nhật thông tin ngân hàng chậm nhất vào ngày ${due}`
+        : 'Nhắc nhở: cập nhật thông tin ngân hàng cho khoản rút tiền của bạn';
+    },
+    lines: (vars) => {
+      const due = viDueDay(vars);
+      return [
+        `Khoản rút ${viMoney(vars)} của bạn vẫn đang chờ thông tin ngân hàng đã được cập nhật.`,
+        due
+          ? `Hãy cập nhật trong ứng dụng GoGoCash chậm nhất vào ngày ${due}.`
+          : 'Hãy cập nhật trong ứng dụng GoGoCash sớm nhất có thể.',
+        'Nếu không cập nhật kịp thời, yêu cầu sẽ kết thúc và toàn bộ số tiền, kể cả phí rút tiền, sẽ được hoàn vào số dư GoGoCash của bạn.',
+        ...viReference(vars),
+      ];
+    },
+  },
+  'withdrawal.payout_details_expired': {
+    subject: (vars) => `Khoản rút ${viMoney(vars)} của bạn đã kết thúc`,
+    lines: (vars) => [
+      `Chúng tôi chưa nhận được thông tin ngân hàng đã cập nhật cho khoản rút ${viMoney(vars)} trong vòng 15 ngày, nên yêu cầu này đã kết thúc.`,
+      'Toàn bộ số tiền, kể cả phí rút tiền, đã được hoàn vào số dư GoGoCash của bạn.',
+      'Để rút tiền, hãy cập nhật thông tin ngân hàng trong ứng dụng GoGoCash rồi gửi lại yêu cầu rút tiền.',
+      ...viReference(vars),
+    ],
+  },
   'quest.points_earned': {
     subject: (vars) => `Bạn đã nhận ${vars.points?.trim() || 'điểm mới'} điểm`,
     lines: (vars) => [
@@ -469,6 +729,27 @@ const vi: Partial<NotificationLocaleCopy> = {
     lines: (vars) => [
       'Một người bạn giới thiệu vừa nhận hoàn tiền, nên chúng tôi đã cộng phần của bạn.',
       `Đã cộng vào số dư có thể rút: ${viMoney(vars)}.`,
+      ...viReference(vars),
+    ],
+  },
+  // 18B (#4812): see the English entry. Not yet reviewed by a Vietnamese speaker.
+  'referral.bonus_taken_back': {
+    subject: (vars) =>
+      aroundMoney(vars, 'Thưởng giới thiệu', 'của bạn đã bị thu hồi'),
+    lines: (vars) => [
+      `Đơn hàng của bạn bè, vốn mang lại Thưởng giới thiệu này cho bạn, đã bị hủy, hoàn tiền hoặc đảo ngược, nên chúng tôi đã thu hồi ${money(vars, 'khoản thưởng này')} từ số dư GoGoCash của bạn.`,
+      'Nếu số dư của bạn thấp hơn số tiền này, phần còn lại sẽ được trừ vào tiền hoàn tiếp theo của bạn; bạn không bao giờ phải trả bất kỳ khoản tiền nào.',
+      'Bạn không cần làm gì thêm.',
+      ...viReference(vars),
+    ],
+  },
+  'referral.bonus_restored': {
+    subject: (vars) =>
+      aroundMoney(vars, 'Thưởng giới thiệu', 'của bạn đã được trả lại'),
+    lines: (vars) => [
+      `Đơn hàng của bạn bè, vốn mang lại Thưởng giới thiệu này cho bạn, đã được xác nhận lại, nên chúng tôi đã trả lại ${money(vars, 'khoản thưởng này')}.`,
+      'Khoản này đã được cộng lại vào số dư GoGoCash của bạn.',
+      'Bạn không cần làm gì thêm.',
       ...viReference(vars),
     ],
   },

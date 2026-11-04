@@ -10,6 +10,7 @@ import { GUIDE_ON_BAND, GUIDE_ROUND, type GuidePalette, type GuideStop } from "@
 import { useAnimatedFraction } from "@mobile/design/guide/useCountUp";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { useCopy } from "@mobile/i18n/useCopy";
+import type { QuestPrize } from "@mobile/quest/questRankMapper";
 import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 import { HOME_TOP_BRANDS_HREF } from "@mobile/screens/home/homeSectionFocus";
 import { CircleUserRound, CoinVertical, Info, PlayCircle, SealCheck, Storefront, Trophy, type IconComponent } from "@mobile/theme/icons";
@@ -17,7 +18,7 @@ import { motion } from "@mobile/theme/motion";
 import { timingConfig } from "@mobile/theme/reanimatedMotion";
 import { useGuide } from "@mobile/design/guide/useGuide";
 
-import { QUEST_GUIDE_PRIZE_BANDS, groupNumber, questTimelineMood, questTimelinePulseMs } from "./questGuideModel";
+import { groupNumber, questPrizeBands, questPrizeTopRank, questTimelineMood, questTimelinePulseMs } from "./questGuideModel";
 
 const DOT = 14;
 /** The line fills from the round's start to today once, as the tab opens. */
@@ -114,16 +115,16 @@ function QuestRoundLine({ daysLeft, endLabel, progress }: { daysLeft: number; en
   );
 }
 
-/** How tab, the band half: "ช้อป 1 บาท = 1 คะแนน" and the round line with today's dot. */
+/** How tab, the band half: "1 บาท = 1 คะแนน" (owner, 2026-10-22) and the round line with today's dot. */
 export function QuestHowBand({ daysLeft, endLabel, progress, startLabel }: { daysLeft: number; endLabel: string; progress: number; startLabel: string }) {
   const g = useGuide();
   const tc = useCopy();
   return (
     <View style={{ alignItems: "center", gap: 16, paddingVertical: 8 }}>
       <GText bold color={g.white} numberOfLines={1} size={28} style={{ textAlign: "center" }}>
-        {tc("Shop 1 baht")}{" "}
+        {tc("1 Baht")}{" "}
         <GText bold color={g.goldLight} size={28}>
-          {tc("= 1 point")}
+          {tc("= 1 Point")}
         </GText>
       </GText>
       <View style={{ alignSelf: "stretch", gap: 8 }}>
@@ -199,11 +200,12 @@ function ExampleLine({ label, note, value }: { label: string; note: string; valu
   );
 }
 
-/** How tab, the sheet half (drawing "Quest how-to"). */
-export function QuestHowSheet() {
+/** How tab, the sheet half (drawing "Quest how-to"). The cash line follows the quest's own prizes, and is left out when it has none. */
+export function QuestHowSheet({ prizes }: { prizes: readonly QuestPrize[] }) {
   const g = useGuide();
   const tc = useCopy();
   const router = useRouter();
+  const bands = questPrizeBands(prizes);
   const unlimited: WayTag = { label: tc("No limit"), tone: "green" };
   return (
     <>
@@ -223,31 +225,33 @@ export function QuestHowSheet() {
           />
           <Way icon={PlayCircle} line={tc("+10 points each time")} tag={unlimited} title={tc("Watch ads")} />
           <Way icon={CircleUserRound} line={tc("+50 points per friend")} tag={unlimited} title={tc("Invite friends")} />
-          <View style={{ flexDirection: "row", gap: 12 }}>
-            <View style={{ alignItems: "center", backgroundColor: g.amberBg, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 44, justifyContent: "center", width: 44 }}>
-              <Trophy color={g.gold} size={24} weight="fill" />
-            </View>
-            <View style={{ flex: 1, gap: 2, paddingTop: 2 }}>
-              <GText bold size={16}>
-                {tc("Finish in the top 10 to win cash")}
-              </GText>
-              <GText color={g.ink2} size={14}>
-                {tc("When the round ends")}
-              </GText>
-              <View style={{ backgroundColor: g.surface, borderRadius: 12, gap: 8, marginTop: 8, padding: 12 }}>
-                {QUEST_GUIDE_PRIZE_BANDS.map((band) => (
-                  <View key={band.label} style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                    <GText color={g.ink2} size={14}>
-                      {tc("Rank {rank}", { rank: band.label })}
-                    </GText>
-                    <GText bold size={14}>
-                      {tc("{amount} baht", { amount: groupNumber(band.prize) })}
-                    </GText>
-                  </View>
-                ))}
+          {bands.length > 0 ? (
+            <View style={{ flexDirection: "row", gap: 12 }}>
+              <View style={{ alignItems: "center", backgroundColor: g.amberBg, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 44, justifyContent: "center", width: 44 }}>
+                <Trophy color={g.gold} size={24} weight="fill" />
+              </View>
+              <View style={{ flex: 1, gap: 2, paddingTop: 2 }}>
+                <GText bold size={16}>
+                  {tc("Finish in the top {count} to win cash", { count: questPrizeTopRank(prizes) })}
+                </GText>
+                <GText color={g.ink2} size={14}>
+                  {tc("When the round ends")}
+                </GText>
+                <View style={{ backgroundColor: g.surface, borderRadius: 12, gap: 8, marginTop: 8, padding: 12 }}>
+                  {bands.map((band) => (
+                    <View key={band.label} style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                      <GText color={g.ink2} size={14}>
+                        {tc("Rank {rank}", { rank: band.label })}
+                      </GText>
+                      <GText bold size={14}>
+                        {tc("{amount} baht", { amount: groupNumber(band.prize) })}
+                      </GText>
+                    </View>
+                  ))}
+                </View>
               </View>
             </View>
-          </View>
+          ) : null}
         </View>
       </GuideSection>
       <GuideSection title={tc("How points add up")}>

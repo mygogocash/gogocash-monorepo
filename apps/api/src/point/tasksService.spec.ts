@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { REFERRAL_REWARD_DEFAULTS } from './referral-reward-settings';
 import { TasksService } from './tasksService';
 
@@ -13,9 +14,29 @@ const noCappedShops = () => ({
   find: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue([]) }),
 });
 
+/*
+ * Nest's logger, silenced for one test and read back by the test. Every spy is
+ * restored after each test, so a failing test cannot leak a silenced logger
+ * into the next one.
+ */
+const loggerSpies: jest.SpyInstance[] = [];
+afterEach(() => {
+  while (loggerSpies.length) loggerSpies.pop()?.mockRestore();
+});
+function silenceLogger(method: 'log' | 'warn' | 'error') {
+  const spy = jest
+    .spyOn(Logger.prototype, method)
+    .mockImplementation(() => undefined);
+  loggerSpies.push(spy);
+  return spy;
+}
+
 describe('Point TasksService legacy purchase writer', () => {
   let service: TasksService;
-  let pointService: { addPointsToUser: jest.Mock };
+  let pointService: {
+    addPointsToUser: jest.Mock;
+    hasOtherPurchaseCredit: jest.Mock;
+  };
   let notifications: { dispatch: jest.Mock };
   let conversionModel: {
     find: jest.Mock;
@@ -41,7 +62,11 @@ describe('Point TasksService legacy purchase writer', () => {
   };
 
   beforeEach(() => {
-    pointService = { addPointsToUser: jest.fn().mockResolvedValue({}) };
+    pointService = {
+      addPointsToUser: jest.fn().mockResolvedValue({}),
+      // #3100: nothing in these fixtures is already credited by the retired job.
+      hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+    };
     conversionModel = {
       find: jest.fn().mockReturnValue({
         lean: jest.fn().mockResolvedValue([]),
@@ -201,21 +226,38 @@ describe('Point TasksService legacy purchase writer', () => {
     expect(conversionModel.updateMany).not.toHaveBeenCalled();
   });
 
-  // Wiring proof for the cashback.confirmed notification: the cron composes the
-  // notify hook and passes it into the purchase writer.
-  it('given a reconciled conversion > then dispatches cashback.confirmed keyed on the payout key', async () => {
+  // #3100 review round 1: the payout sends no cashback.confirmed notice. The
+  // notice calls the amount withdrawable cashback, and the payout pays points.
+  it('given a reconciled conversion > then pays the points and sends no cashback.confirmed notice', async () => {
     conversionModel.find.mockReturnValue({
       lean: jest.fn().mockResolvedValue([conversion]),
     });
 
     await service.handleCron();
 
-    expect(notifications.dispatch).toHaveBeenCalledWith({
-      userId: '507f1f77bcf86cd799439011',
-      event: 'cashback.confirmed',
-      occurrenceId: conversion.legacy_point_payout_key,
-      vars: { amount: '250', currency: 'points', reference: '701' },
+    expect(pointService.addPointsToUser).toHaveBeenCalledTimes(1);
+    expect(notifications.dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'cashback.confirmed' }),
+    );
+  });
+
+  it('given two paid purchases > then neither sends a cashback.confirmed notice', async () => {
+    const purchase = (conversionId: number) => ({
+      ...conversion,
+      _id: `paid-${conversionId}`,
+      conversion_id: conversionId,
+      legacy_point_payout_key: `legacy:purchase:conversion:involve:default:${conversionId}`,
     });
+    conversionModel.find.mockReturnValueOnce({
+      lean: jest.fn().mockResolvedValue([purchase(801), purchase(802)]),
+    });
+
+    await service.handleCron();
+
+    expect(pointService.addPointsToUser).toHaveBeenCalledTimes(2);
+    expect(notifications.dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'cashback.confirmed' }),
+    );
   });
 
   it('uses the same durable purchase key in concurrent workers', async () => {
@@ -245,7 +287,17 @@ describe('Point TasksService legacy purchase writer', () => {
       .mockRejectedValueOnce(new Error('crash after point'))
       .mockResolvedValueOnce({ modifiedCount: 1, matchedCount: 1 });
 
-    await expect(service.handleCron()).rejects.toThrow('crash after point');
+    const errored = silenceLogger('error');
+
+    // #3100: the pass now fails after every other purchase is paid, and the
+    // cause is logged against the conversion rather than thrown unchanged.
+    await expect(service.handleCron()).rejects.toThrow(
+      'Purchase payout: 1 purchase(s) failed',
+    );
+    expect(errored).toHaveBeenCalledWith(
+      expect.stringContaining('Purchase payout failed for conversion'),
+      expect.stringContaining('crash after point'),
+    );
     await expect(service.handleCron()).resolves.toBeUndefined();
 
     expect(pointService.addPointsToUser).toHaveBeenCalledTimes(2);
@@ -278,9 +330,154 @@ describe('Point TasksService legacy purchase writer', () => {
     ]);
   });
 
+  it('given one purchase fails to pay > then the rest of the night is still paid, the sweep still runs, and the pass fails loudly at the end', async () => {
+    delete process.env.PURCHASE_PAYOUT_REPAIR;
+    const logged = silenceLogger('log');
+    const errored = silenceLogger('error');
+    const purchase = (conversionId: number) => ({
+      ...conversion,
+      _id: `row-${conversionId}`,
+      conversion_id: conversionId,
+      legacy_point_payout_key: `legacy:purchase:conversion:involve:default:${conversionId}`,
+    });
+    conversionModel.find.mockReturnValueOnce({
+      lean: jest
+        .fn()
+        .mockResolvedValue([purchase(701), purchase(702), purchase(703)]),
+    });
+    pointService.addPointsToUser
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(new Error('ledger unavailable'))
+      .mockResolvedValueOnce({});
+
+    await expect(service.handleCron()).rejects.toThrow(
+      'Purchase payout: 1 purchase(s) failed',
+    );
+
+    expect(pointService.addPointsToUser).toHaveBeenCalledTimes(3);
+    const completed = conversionModel.updateOne.mock.calls
+      .filter(([, update]: any[]) => update?.$set?.add_point === true)
+      .map(([filter]: any[]) => filter._id);
+    expect(completed).toEqual(['row-701', 'row-703']);
+    // The award scan, then the unsettled-bonus sweep.
+    expect(conversionModel.find).toHaveBeenCalledTimes(2);
+    expect(logged).toHaveBeenCalledWith(
+      'Purchase payout award: paid=2 points=500 skipped=none failed=1',
+    );
+    expect(errored).toHaveBeenCalledWith(
+      'Purchase payout failed for conversion row-702.',
+      expect.any(String),
+    );
+  });
+
+  it('given a ready purchase the retired job already credited > then the pass skips it as legacy_point_exists, pays nobody and does not throw', async () => {
+    delete process.env.PURCHASE_PAYOUT_REPAIR;
+    const logged = silenceLogger('log');
+    conversionModel.find.mockReturnValueOnce({
+      lean: jest.fn().mockResolvedValue([conversion]),
+    });
+    pointService.hasOtherPurchaseCredit.mockResolvedValue(true);
+
+    await expect(service.handleCron()).resolves.toBeUndefined();
+
+    expect(pointService.hasOtherPurchaseCredit).toHaveBeenCalledWith(
+      '507f1f77bcf86cd799439011',
+      701,
+      'legacy:purchase:conversion:involve:default:701',
+    );
+    expect(pointService.addPointsToUser).not.toHaveBeenCalled();
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    expect(logged).toHaveBeenCalledWith(
+      'Purchase payout award: paid=0 points=0 skipped=legacy_point_exists=1 failed=0',
+    );
+  });
+
+  it('given a ready purchase the retired job already credited > then it names the skip in a WARN line with its conversion id', async () => {
+    delete process.env.PURCHASE_PAYOUT_REPAIR;
+    silenceLogger('log');
+    const warned = silenceLogger('warn');
+    conversionModel.find.mockReturnValueOnce({
+      lean: jest.fn().mockResolvedValue([conversion]),
+    });
+    pointService.hasOtherPurchaseCredit.mockResolvedValue(true);
+
+    await service.handleCron();
+
+    expect(warned).toHaveBeenCalledWith(
+      'Purchase payout skipped conversion mongo-conversion-id: legacy_point_exists',
+    );
+  });
+
+  it('given two paid purchases of 200 and 50 points and one skipped purchase of 300 > then the award line totals only the paid ones, as 250', async () => {
+    delete process.env.PURCHASE_PAYOUT_REPAIR;
+    const logged = silenceLogger('log');
+    silenceLogger('warn');
+    const purchase = (conversionId: number, points: number) => ({
+      ...conversion,
+      _id: `row-${conversionId}`,
+      conversion_id: conversionId,
+      legacy_point_payout_key: `legacy:purchase:conversion:involve:default:${conversionId}`,
+      legacy_point_amount: points,
+    });
+    pointService.hasOtherPurchaseCredit.mockImplementation(
+      async (_userId: string, conversionId: number) => conversionId === 903,
+    );
+    conversionModel.find.mockReturnValueOnce({
+      lean: jest
+        .fn()
+        .mockResolvedValue([
+          purchase(901, 200),
+          purchase(902, 50),
+          purchase(903, 300),
+        ]),
+    });
+
+    await service.handleCron();
+
+    expect(logged).toHaveBeenCalledWith(
+      'Purchase payout award: paid=2 points=250 skipped=legacy_point_exists=1 failed=0',
+    );
+  });
+
+  describe('the referral bonus settle step (#3484 S2a)', () => {
+    const original = process.env.REFERRAL_BONUS_SETTLE_ENABLED;
+    afterEach(() => {
+      if (original === undefined)
+        delete process.env.REFERRAL_BONUS_SETTLE_ENABLED;
+      else process.env.REFERRAL_BONUS_SETTLE_ENABLED = original;
+    });
+
+    it('runs in the nightly pass and reads the pending minted bonuses', async () => {
+      process.env.REFERRAL_BONUS_SETTLE_ENABLED = 'dry-run';
+      Object.assign(service as object, {
+        referralProgramme: {
+          ensureStartLine: jest.fn().mockResolvedValue(null),
+          ensureReferralV2StartLine: jest.fn().mockResolvedValue(null),
+          rewardSettings: jest.fn().mockResolvedValue({
+            ...REFERRAL_REWARD_DEFAULTS,
+          }),
+        },
+      });
+
+      await service.handleCron();
+
+      const settleRead = conversionModel.find.mock.calls.find(
+        ([filter]: any[]) =>
+          filter?.offer_name === 'referral_bonus_conversion' &&
+          filter?.conversion_status === 'pending',
+      );
+      expect(settleRead).toBeDefined();
+    });
+  });
+
   describe('referral bonus wiring (friend stamped eligible at sign-up, #3101)', () => {
     const original = process.env.REFERRAL_BONUS_ENABLED;
+    // Minted before the #3484 cut-over, so the bonus is written approved here.
+    beforeEach(() =>
+      jest.useFakeTimers().setSystemTime(new Date('2026-10-27T12:00:00+07:00')),
+    );
     afterEach(() => {
+      jest.useRealTimers();
       if (original === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
       else process.env.REFERRAL_BONUS_ENABLED = original;
     });
@@ -476,6 +673,109 @@ describe('Point TasksService legacy purchase writer', () => {
         (settled![1] as { $set: Record<string, unknown> }).$set
           .referral_bonus_dispatch_status,
       ).toBe('settled');
+    });
+  });
+
+  /*
+   * #4336 review round 2 (L-d, mutants SWEEP1 and SWEEP2): the nightly sweep
+   * asks the bonus about the account whose tag or click made the purchase
+   * (the merge pin), and counts the purchase's owner as the friend too.
+   */
+  describe('a purchase a merge moved to the kept account (#4336)', () => {
+    const KEPT = '507f1f77bcf86cd799439011';
+    const CLOSED = '507f1f77bcf86cd7994390cc';
+    const INVITER = '507f1f77bcf86cd7994390aa';
+
+    const owed = {
+      ...conversion,
+      _id: 'moved-owed-id',
+      add_point: true,
+      legacy_point_reconciliation_status: 'completed',
+      referral_bonus_dispatch_status: 'pending',
+      referral_bonus_dispatch_attempts: 2,
+      referral_bonus_dispatch_percent: 15,
+      lifecycle_occurred_at: new Date('2026-09-25T00:00:00.000Z'),
+      merged_from_user_id: CLOSED,
+    };
+
+    function nightlyPass(users: Record<string, Record<string, unknown>>) {
+      conversionModel.find.mockImplementation(
+        (filter: Record<string, unknown> | undefined) => ({
+          lean: jest
+            .fn()
+            .mockResolvedValue(
+              filter?.referral_bonus_dispatch_status ? [owed] : [],
+            ),
+        }),
+      );
+      const userModel = {
+        findById: jest.fn((id: unknown) => ({
+          lean: jest.fn().mockResolvedValue(users[String(id)] ?? null),
+        })),
+      };
+      const referralPayoutModel = {
+        updateOne: jest.fn().mockResolvedValue({ upsertedCount: 1 }),
+        countDocuments: jest.fn().mockResolvedValue(0),
+      };
+      const svc = new TasksService(
+        pointService as never,
+        conversionModel as never,
+        { findOne: jest.fn() } as never,
+        userModel as never,
+        {
+          findOne: jest.fn().mockReturnValue({
+            lean: jest.fn().mockResolvedValue({ referral_bonus_percent: 15 }),
+          }),
+        } as never,
+        referralPayoutModel as never,
+        notifications as never,
+        { capture: jest.fn().mockResolvedValue(undefined) } as never,
+        undefined,
+        {
+          ensureStartLine: jest.fn().mockResolvedValue(null),
+          ensureReferralV2StartLine: jest.fn().mockResolvedValue(null),
+          rewardSettings: jest.fn().mockResolvedValue({
+            ...REFERRAL_REWARD_DEFAULTS,
+            inviter_bonus_started_at: new Date('2026-09-22T14:27:00.000Z'),
+          }),
+        } as never,
+        noCappedShops() as never,
+      );
+      return { svc, userModel, referralPayoutModel };
+    }
+
+    const planFor = () =>
+      conversionModel.updateOne.mock.calls.find(
+        (args: unknown[]) =>
+          (args[0] as { _id?: unknown })?._id === 'moved-owed-id',
+      )?.[1] as { $set: Record<string, unknown> } | undefined;
+
+    it('given a pinned purchase > the sweep reads the closed account as the friend, never the kept owner', async () => {
+      const { svc, userModel } = nightlyPass({
+        [CLOSED]: { referred_by: INVITER, referral_bonus_eligible: false },
+        [KEPT]: { referred_by: INVITER, referral_bonus_eligible: false },
+      });
+
+      await svc.handleCron();
+
+      expect(String(userModel.findById.mock.calls[0][0])).toBe(CLOSED);
+      expect(planFor()?.$set.referral_bonus_dispatch_outcome).toBe(
+        'ineligible',
+      );
+    });
+
+    it('given the closed account was invited by the kept owner > the sweep settles it as a self-referral and pays nobody', async () => {
+      const { svc, referralPayoutModel } = nightlyPass({
+        [CLOSED]: { referred_by: KEPT, referral_bonus_eligible: true },
+        [KEPT]: {},
+      });
+
+      await svc.handleCron();
+
+      expect(planFor()?.$set.referral_bonus_dispatch_outcome).toBe(
+        'self_referral',
+      );
+      expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
     });
   });
 
@@ -943,11 +1243,10 @@ describe('Point TasksService legacy purchase writer', () => {
     });
 
     /*
-     * Main's Max cap rule, unchanged by #2847: a shop cap of 0 caps the
-     * friend at 0 in the wallet, so a share of it is 0 too. Whether 0 should
-     * mean "Off" is the founder's #2844 decision, not this fix.
+     * #2837 / D1: a shop Max cap of 0 is Off, so the wallet caps the friend at
+     * the global safety limit, and the inviter is paid their share of that.
      */
-    it('given the shop has a Max cap of 0 > then the friend is paid 0 by the wallet and the inviter nothing', async () => {
+    it('given the shop has a Max cap of 0 > then the global safety limit applies, as in the wallet', async () => {
       const { svc, referralPayoutModel } = harness(
         [{ offer_id: PARTNER_OFFER_ID, source: 'involve', max_cap: 0 }],
         { award: [purchase({ _id: 'zero-cap' })] },
@@ -955,19 +1254,10 @@ describe('Point TasksService legacy purchase writer', () => {
 
       await svc.handleCron();
 
-      expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
-      const outcome = conversionModel.updateOne.mock.calls.find(
-        ([filter, update]: [
-          { _id?: unknown },
-          { $set?: Record<string, unknown> },
-        ]) =>
-          filter?._id === 'zero-cap' &&
-          update?.$set?.referral_bonus_dispatch_outcome !== undefined,
-      );
-      expect(outcome?.[1].$set).toMatchObject({
-        referral_bonus_dispatch_status: 'settled',
-        referral_bonus_dispatch_outcome: 'zero_bonus',
-      });
+      // 1,400 is under the 100,000 safety limit, so the friend keeps it all.
+      const [audit] = auditRows(referralPayoutModel);
+      expect(audit.source_net_cashback).toBe(1400);
+      expect(audit.bonus_amount).toBe(210);
     });
 
     it('given the shop has no Max cap of its own > then the global safety limit applies, as in the wallet', async () => {
@@ -1195,10 +1485,18 @@ describe('Point TasksService purchase payout repair', () => {
   const originalCron = process.env.CRON_ENABLED;
 
   let service: TasksService;
+  let pointService: {
+    addPointsToUser: jest.Mock;
+    hasOtherPurchaseCredit: jest.Mock;
+  };
   let conversionModel: { find: jest.Mock; updateOne: jest.Mock };
 
   beforeEach(() => {
     delete process.env.CRON_ENABLED;
+    pointService = {
+      addPointsToUser: jest.fn(),
+      hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+    };
     conversionModel = {
       find: jest.fn().mockReturnValue({
         lean: jest.fn().mockResolvedValue([]),
@@ -1209,7 +1507,7 @@ describe('Point TasksService purchase payout repair', () => {
     };
     const bare = { findOne: jest.fn().mockReturnValue({ lean: jest.fn() }) };
     service = new TasksService(
-      { addPointsToUser: jest.fn() } as never,
+      pointService as never,
       conversionModel as never,
       bare as never,
       { findById: jest.fn().mockReturnValue({ lean: jest.fn() }) } as never,
@@ -1301,6 +1599,9 @@ describe('Point TasksService purchase payout repair', () => {
             conversion_id: 991,
             source: 'involve',
             provider_account: 'default',
+            // A genuinely payable purchase: a member and a sale amount.
+            user_id: '507f1f77bcf86cd799439011',
+            sale_amount: 250,
             payout: 1000,
           },
         ]),
@@ -1321,6 +1622,889 @@ describe('Point TasksService purchase payout repair', () => {
     expect(update.$set).toMatchObject({
       legacy_point_reconciliation_status: 'ready',
       legacy_point_reconciliation_version: 1,
+      // #3100 slice 3: the stamp carries the balance-only mark to the writer.
+      legacy_point_balance_only: true,
     });
+  });
+
+  it('#3100 slice 3b > given apply > then the purchase the repair stamps is paid that night under purchase_balance_only, from the row as the repair wrote it', async () => {
+    process.env.PURCHASE_PAYOUT_REPAIR = 'apply';
+    const logged = silenceLogger('log');
+    const MEMBER = '507f1f77bcf86cd799439011';
+    const candidate = {
+      _id: 'c1',
+      conversion_id: 991,
+      source: 'involve',
+      provider_account: 'default',
+      user_id: MEMBER,
+      sale_amount: 250,
+      payout: 1000,
+    };
+    /*
+     * One stored row. Every conversion write lands on it, and the award scan
+     * reads it back after the repair has written, as the database would. So
+     * the mark has to travel through the repair's real write to reach the
+     * writer: a stamp that drops it, or a scan that loses it, fails here.
+     */
+    const stored: Record<string, unknown> = { ...candidate };
+    conversionModel.updateOne.mockImplementation(
+      async (_filter: unknown, update: { $set?: Record<string, unknown> }) => {
+        Object.assign(stored, update.$set ?? {});
+        return { matchedCount: 1, modifiedCount: 1 };
+      },
+    );
+    conversionModel.find
+      .mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue([{ ...candidate }]),
+      })
+      .mockReturnValueOnce({ lean: jest.fn(async () => [{ ...stored }]) });
+
+    await expect(service.handleCron()).resolves.toBeUndefined();
+
+    // The award scan (the second find) reads the whole row: a projection that
+    // left out `legacy_point_balance_only` would pay this purchase as
+    // `purchase`, and the fake above would not notice (the #4731 review F3).
+    expect(conversionModel.find.mock.calls[1]).toHaveLength(1);
+    expect(pointService.addPointsToUser).toHaveBeenCalledTimes(1);
+    expect(pointService.addPointsToUser).toHaveBeenCalledWith(
+      MEMBER,
+      250,
+      991,
+      'purchase_balance_only',
+      'legacy:purchase:conversion:involve:default:991',
+    );
+    expect(stored).toMatchObject({
+      add_point: true,
+      legacy_point_reconciliation_status: 'completed',
+      legacy_point_amount: 250,
+      legacy_point_balance_only: true,
+    });
+    expect(logged).toHaveBeenCalledWith(
+      'Purchase payout award: paid=1 points=250 skipped=none failed=0',
+    );
+  });
+
+  describe('#3100: the repair refuses what the writer would refuse', () => {
+    const MEMBER = '507f1f77bcf86cd799439011';
+    const OTHER_MEMBER = '507f1f77bcf86cd799439012';
+
+    /** One candidate each: a clean purchase, one the retired job paid, a guest click, and one with no conversion id. */
+    const fourCandidates = () => [
+      {
+        _id: 'clean',
+        conversion_id: 1001,
+        source: 'involve',
+        provider_account: 'default',
+        user_id: MEMBER,
+        currency: 'THB',
+        sale_amount: 250,
+        payout: 100,
+      },
+      {
+        _id: 'legacy',
+        conversion_id: 1002,
+        source: 'involve',
+        provider_account: 'default',
+        user_id: OTHER_MEMBER,
+        currency: 'THB',
+        sale_amount: 250,
+        payout: 100,
+      },
+      {
+        _id: 'guest',
+        conversion_id: 1003,
+        source: 'involve',
+        provider_account: 'default',
+        aff_sub1: 'user_id:guest',
+        currency: 'THB',
+        sale_amount: 250,
+        payout: 100,
+      },
+      {
+        _id: 'no-id',
+        source: 'involve',
+        provider_account: 'default',
+        user_id: MEMBER,
+        currency: 'THB',
+        sale_amount: 250,
+        payout: 100,
+      },
+    ];
+
+    const arrangeFourCandidates = () => {
+      pointService.hasOtherPurchaseCredit.mockImplementation(
+        async (_userId: string, conversionId: number) => conversionId === 1002,
+      );
+      conversionModel.find
+        .mockReturnValueOnce({
+          lean: jest.fn().mockResolvedValue(fourCandidates()),
+        })
+        .mockReturnValueOnce({ lean: jest.fn().mockResolvedValue([]) });
+    };
+
+    it('given apply > then only the clean purchase is stamped, the other three are refused and counted, and the pass does not throw', async () => {
+      process.env.PURCHASE_PAYOUT_REPAIR = 'apply';
+      const logged = silenceLogger('log');
+      arrangeFourCandidates();
+
+      await expect(service.handleCron()).resolves.toBeUndefined();
+
+      expect(conversionModel.updateOne).toHaveBeenCalledTimes(1);
+      const [filter, write] = conversionModel.updateOne.mock.calls[0];
+      expect(filter).toMatchObject({ _id: 'clean' });
+      expect(write.$set).toMatchObject({
+        legacy_point_reconciliation_status: 'ready',
+        legacy_point_reconciliation_version: 1,
+        legacy_point_balance_only: true,
+      });
+      expect(logged).toHaveBeenCalledWith(
+        'Purchase payout repair (apply): made payable=1 skipped=legacy_point_exists=1 guest=1 no_conversion_identity=1',
+      );
+    });
+
+    it('given report mode > then nothing is written and the report counts the same refusals', async () => {
+      process.env.PURCHASE_PAYOUT_REPAIR = 'dry';
+      const logged = silenceLogger('log');
+      silenceLogger('warn');
+      arrangeFourCandidates();
+
+      await expect(service.handleCron()).resolves.toBeUndefined();
+
+      expect(conversionModel.updateOne).not.toHaveBeenCalled();
+      expect(logged).toHaveBeenCalledWith(
+        'Purchase payout repair (dry): made payable=1 skipped=legacy_point_exists=1 guest=1 no_conversion_identity=1',
+      );
+    });
+
+    it('#3100 slice 3 > given report mode > then a second repair line gives the points the stamped purchases would credit, and counts USD purchases priced at award time', async () => {
+      process.env.PURCHASE_PAYOUT_REPAIR = 'dry';
+      const logged = silenceLogger('log');
+      silenceLogger('warn');
+      pointService.hasOtherPurchaseCredit.mockImplementation(
+        async (_userId: string, conversionId: number) => conversionId === 1002,
+      );
+      const [clean, legacy] = fourCandidates();
+      conversionModel.find
+        .mockReturnValueOnce({
+          lean: jest.fn().mockResolvedValue([
+            clean,
+            legacy,
+            {
+              _id: 'usd',
+              conversion_id: 1005,
+              source: 'involve',
+              provider_account: 'default',
+              user_id: MEMBER,
+              currency: 'USD',
+              sale_amount: 10,
+              payout: 100,
+            },
+          ]),
+        })
+        .mockReturnValueOnce({ lean: jest.fn().mockResolvedValue([]) });
+
+      await expect(service.handleCron()).resolves.toBeUndefined();
+
+      expect(logged).toHaveBeenCalledWith(
+        'Purchase payout repair (dry): made payable=2 skipped=legacy_point_exists=1',
+      );
+      expect(logged).toHaveBeenCalledWith(
+        'Purchase payout repair (dry): payable points=250 usd_unpriced=1 (balance only)',
+      );
+    });
+
+    it('given apply and a ledger read that fails for one of two clean purchases > then the other is still stamped, the repair line counts error=1, and the pass fails at the end', async () => {
+      process.env.PURCHASE_PAYOUT_REPAIR = 'apply';
+      const logged = silenceLogger('log');
+      silenceLogger('error');
+      pointService.hasOtherPurchaseCredit.mockImplementation(
+        async (_userId: string, conversionId: number) => {
+          if (conversionId === 1201) throw new Error('ledger read failed');
+          return false;
+        },
+      );
+      const clean = (id: string, conversionId: number) => ({
+        _id: id,
+        conversion_id: conversionId,
+        source: 'involve',
+        provider_account: 'default',
+        user_id: MEMBER,
+        currency: 'THB',
+        sale_amount: 250,
+        payout: 100,
+      });
+      conversionModel.find
+        .mockReturnValueOnce({
+          lean: jest
+            .fn()
+            .mockResolvedValue([
+              clean('unreadable', 1201),
+              clean('readable', 1202),
+            ]),
+        })
+        .mockReturnValueOnce({ lean: jest.fn().mockResolvedValue([]) });
+
+      await expect(service.handleCron()).rejects.toThrow(
+        'could not be planned',
+      );
+
+      expect(conversionModel.updateOne).toHaveBeenCalledTimes(1);
+      const [filter, write] = conversionModel.updateOne.mock.calls[0];
+      expect(filter).toMatchObject({ _id: 'readable' });
+      expect(write.$set).toMatchObject({
+        legacy_point_reconciliation_status: 'ready',
+      });
+      expect(logged).toHaveBeenCalledWith(expect.stringContaining('error=1'));
+    });
+
+    it('given apply and the whole candidate query fails > then the award still pays the ready purchase, the sweep still runs, and the pass fails at the end', async () => {
+      process.env.PURCHASE_PAYOUT_REPAIR = 'apply';
+      const logged = silenceLogger('log');
+      silenceLogger('error');
+      conversionModel.find
+        .mockReturnValueOnce({
+          lean: jest
+            .fn()
+            .mockRejectedValue(new Error('candidate query failed')),
+        })
+        .mockReturnValueOnce({
+          lean: jest.fn().mockResolvedValue([
+            {
+              _id: 'ready-row',
+              conversion_id: 1301,
+              source: 'involve',
+              provider_account: 'default',
+              user_id: MEMBER,
+              currency: 'THB',
+              sale_amount: 250,
+              payout: 100,
+              legacy_point_reconciliation_status: 'ready',
+              legacy_point_reconciliation_version: 1,
+              legacy_point_payout_key:
+                'legacy:purchase:conversion:involve:default:1301',
+              legacy_point_amount: 250,
+            },
+          ]),
+        });
+
+      await expect(service.handleCron()).rejects.toThrow(
+        'could not be planned',
+      );
+
+      expect(pointService.addPointsToUser).toHaveBeenCalledWith(
+        MEMBER,
+        250,
+        1301,
+        undefined,
+        'legacy:purchase:conversion:involve:default:1301',
+      );
+      expect(logged).toHaveBeenCalledWith(
+        'Purchase payout award: paid=1 points=250 skipped=none failed=0',
+      );
+      // The repair query, the award scan, and the unsettled-bonus sweep.
+      expect(conversionModel.find).toHaveBeenCalledTimes(3);
+    });
+  });
+});
+
+/*
+ * #3484: the admin "Payouts: On hold" toggle (`referral_bonus_paused`) holds the
+ * nightly settle step too, because promoting a pending bonus is the moment it is
+ * paid. Every service here is built with its FULL argument list: the programme
+ * service is the tenth argument and @Optional(), and the fixtures above stop
+ * before it, so a test built like them could never see the hold.
+ */
+describe('the referral bonus settle step obeys the payouts hold (#3484)', () => {
+  const originalSettle = process.env.REFERRAL_BONUS_SETTLE_ENABLED;
+  const originalCron = process.env.CRON_ENABLED;
+  const originalRepair = process.env.PURCHASE_PAYOUT_REPAIR;
+  const FRIEND_KEY = 'legacy:purchase:conversion:involve:default:701';
+  const BONUS_KEY = `referral:bonus:v1:source:${FRIEND_KEY}`;
+  const HOLD_UNREADABLE =
+    'Referral bonus settle: the payouts hold could not be read, so nothing was settled; see the log line above.';
+  // A bonus minted pending after the partner-paid cut-over.
+  const pendingBonus = {
+    _id: 'bonus-701',
+    offer_name: 'referral_bonus_conversion',
+    conversion_status: 'pending',
+    referral_bonus_payout_key: BONUS_KEY,
+    referral_bonus_source_conversion_id: 701,
+    user_id: '507f1f77bcf86cd799439022',
+    payout: 15,
+    currency: 'THB',
+    datetime_conversion: new Date('2026-10-28T03:00:00.000Z'),
+  };
+  // Its friend's order: approved and paid by Involve, so tonight's settle step
+  // would promote the bonus.
+  const paidFriendOrder = {
+    _id: 'friend-701',
+    conversion_id: 701,
+    legacy_point_payout_key: FRIEND_KEY,
+    source: 'involve',
+    conversion_status: 'approved',
+    partner_status: 'paid',
+    partner_paid_at: new Date('2026-10-28T05:00:00.000Z'),
+  };
+
+  let conversionModel: {
+    find: jest.Mock;
+    findOne: jest.Mock;
+    updateOne: jest.Mock;
+    updateMany: jest.Mock;
+  };
+  let referralPayoutModel: { find: jest.Mock; updateOne: jest.Mock };
+  let notifications: { dispatch: jest.Mock };
+
+  beforeEach(() => {
+    process.env.REFERRAL_BONUS_SETTLE_ENABLED = '1';
+    delete process.env.CRON_ENABLED;
+    delete process.env.PURCHASE_PAYOUT_REPAIR;
+    conversionModel = {
+      // The settle step's two reads answer with the bonus and its friend's
+      // order. Every other read of the nightly pass finds nothing to do.
+      find: jest.fn().mockImplementation((filter: any) => ({
+        lean: jest
+          .fn()
+          .mockResolvedValue(
+            filter?.offer_name === 'referral_bonus_conversion' &&
+              filter?.conversion_status === 'pending'
+              ? [pendingBonus]
+              : filter?.conversion_id?.$in
+                ? [paidFriendOrder]
+                : [],
+          ),
+      })),
+      findOne: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue(null),
+      }),
+      updateOne: jest
+        .fn()
+        .mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
+      updateMany: jest.fn().mockResolvedValue({ modifiedCount: 0 }),
+    };
+    referralPayoutModel = {
+      find: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue([]),
+      }),
+      updateOne: jest
+        .fn()
+        .mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
+    };
+    notifications = {
+      dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+    };
+  });
+
+  afterEach(() => {
+    if (originalSettle === undefined)
+      delete process.env.REFERRAL_BONUS_SETTLE_ENABLED;
+    else process.env.REFERRAL_BONUS_SETTLE_ENABLED = originalSettle;
+    if (originalCron === undefined) delete process.env.CRON_ENABLED;
+    else process.env.CRON_ENABLED = originalCron;
+    if (originalRepair === undefined) delete process.env.PURCHASE_PAYOUT_REPAIR;
+    else process.env.PURCHASE_PAYOUT_REPAIR = originalRepair;
+  });
+
+  /** The service with every constructor argument; the programme is the tenth. */
+  function serviceWith(referralProgramme: unknown): TasksService {
+    return new TasksService(
+      {
+        addPointsToUser: jest.fn().mockResolvedValue({}),
+        hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+      } as never,
+      conversionModel as never,
+      { findOne: jest.fn().mockReturnValue({ lean: jest.fn() }) } as never,
+      { findById: jest.fn().mockReturnValue({ lean: jest.fn() }) } as never,
+      { findOne: jest.fn().mockReturnValue({ lean: jest.fn() }) } as never,
+      referralPayoutModel as never,
+      notifications as never,
+      { capture: jest.fn().mockResolvedValue(undefined) } as never,
+      undefined,
+      referralProgramme as never,
+      noCappedShops() as never,
+    );
+  }
+
+  function programmeWith(rewardSettings: jest.Mock) {
+    return {
+      ensureStartLine: jest.fn().mockResolvedValue(null),
+      ensureReferralV2StartLine: jest.fn().mockResolvedValue(null),
+      rewardSettings,
+    };
+  }
+
+  const settingsWith = (paused: boolean) =>
+    jest.fn().mockResolvedValue({
+      ...REFERRAL_REWARD_DEFAULTS,
+      referral_bonus_paused: paused,
+    });
+
+  /** Writes to the bonus row: a promotion or a void is a compare-and-set on it. */
+  const bonusWrites = () =>
+    conversionModel.updateOne.mock.calls.filter(
+      ([filter]: any[]) => filter?._id === 'bonus-701',
+    );
+  /** The settle step's reads: its slot repair and its pending page. */
+  const settleReads = () =>
+    conversionModel.find.mock.calls.filter(
+      ([filter]: any[]) => filter?.offer_name === 'referral_bonus_conversion',
+    );
+  const creditNotices = () =>
+    notifications.dispatch.mock.calls.filter(
+      ([input]: any[]) => input?.event === 'referral.bonus_credited',
+    );
+  /** The lines one logger spy received about the settle step. */
+  const settleLines = (spy: jest.SpyInstance) =>
+    spy.mock.calls
+      .map(([message]) => String(message))
+      .filter((message) => message.startsWith('Referral bonus settle'));
+
+  // T1
+  it('given payouts on hold and the switch at 1 > then the settle step reads nothing, writes nothing, sends no notice and logs one line', async () => {
+    const warned = silenceLogger('warn');
+    const logged = silenceLogger('log');
+    const rewardSettings = settingsWith(true);
+
+    await expect(
+      serviceWith(programmeWith(rewardSettings)).handleCron(),
+    ).resolves.toBeUndefined();
+
+    expect(bonusWrites()).toEqual([]);
+    expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+    expect(creditNotices()).toEqual([]);
+    expect(settleReads()).toEqual([]);
+    expect(settleLines(warned)).toEqual([
+      'Referral bonus settle (apply) skipped: payouts are on hold.',
+    ]);
+    expect(settleLines(logged)).toEqual([]);
+    expect(rewardSettings).toHaveBeenCalledTimes(1);
+  });
+
+  // T2
+  it('given payouts on hold and the switch at dry-run > then the dry run is skipped with the same one line', async () => {
+    process.env.REFERRAL_BONUS_SETTLE_ENABLED = 'dry-run';
+    const warned = silenceLogger('warn');
+    const logged = silenceLogger('log');
+
+    await serviceWith(programmeWith(settingsWith(true))).handleCron();
+
+    expect(settleReads()).toEqual([]);
+    expect(settleLines(warned)).toEqual([
+      'Referral bonus settle (dry-run) skipped: payouts are on hold.',
+    ]);
+    expect(settleLines(logged)).toEqual([]);
+  });
+
+  // T3
+  it('given the payouts hold cannot be read > then the settle step is skipped, only the error kind is logged, and the run fails after everything else ran', async () => {
+    const errored = silenceLogger('error');
+    silenceLogger('warn');
+    silenceLogger('log');
+    const rewardSettings = jest
+      .fn()
+      .mockRejectedValue(
+        new TypeError('programme read failed for 507f1f77bcf86cd799439022'),
+      );
+
+    await expect(
+      serviceWith(programmeWith(rewardSettings)).handleCron(),
+    ).rejects.toThrow(HOLD_UNREADABLE);
+
+    expect(bonusWrites()).toEqual([]);
+    expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+    expect(settleReads()).toEqual([]);
+    expect(settleLines(errored)).toEqual([
+      'Referral bonus settle (apply) skipped: the payouts hold could not be read (TypeError).',
+    ]);
+    // The error's text can carry member data, so it never reaches the log.
+    expect(JSON.stringify(errored.mock.calls)).not.toContain(
+      '507f1f77bcf86cd799439022',
+    );
+  });
+
+  // T4 (PIN: passes on main)
+  it('given payouts running > then the partner-paid bonus is promoted and announced as before', async () => {
+    const logged = silenceLogger('log');
+    silenceLogger('warn');
+
+    await serviceWith(programmeWith(settingsWith(false))).handleCron();
+
+    expect(bonusWrites()).toEqual([
+      [
+        { _id: 'bonus-701', conversion_status: 'pending' },
+        {
+          $set: {
+            conversion_status: 'approved',
+            referral_bonus_settled_at: expect.any(Date),
+          },
+        },
+      ],
+    ]);
+    expect(creditNotices()).toHaveLength(1);
+    expect(settleLines(logged)).toEqual([
+      'Referral bonus settle (apply): scanned=1 promoted=1 voided=0 waiting=0 unmatched=0 lost=0 repaired=0 failed=0 capped=false would_promote=0 would_void=0',
+    ]);
+  });
+
+  // T5 (PIN: passes on main)
+  it('given the settle switch off > then the hold is never read and the settle step logs nothing', async () => {
+    process.env.REFERRAL_BONUS_SETTLE_ENABLED = '0';
+    const warned = silenceLogger('warn');
+    const logged = silenceLogger('log');
+    const rewardSettings = settingsWith(true);
+
+    await serviceWith(programmeWith(rewardSettings)).handleCron();
+
+    expect(rewardSettings).not.toHaveBeenCalled();
+    expect(settleReads()).toEqual([]);
+    expect(settleLines(warned)).toEqual([]);
+    expect(settleLines(logged)).toEqual([]);
+  });
+
+  // T6 (PIN: passes on main)
+  it('given a composition without the programme service > then the hold reads as running, as the mint reads it', async () => {
+    silenceLogger('log');
+    silenceLogger('warn');
+
+    await serviceWith(undefined).handleCron();
+
+    expect(bonusWrites()).toHaveLength(1);
+  });
+
+  // T7 (PIN: passes on main)
+  it('given a purchase repair that could not be planned and a hold that cannot be read > then the run fails with the purchase error, and the settle step stays skipped', async () => {
+    process.env.PURCHASE_PAYOUT_REPAIR = 'apply';
+    const errored = silenceLogger('error');
+    silenceLogger('warn');
+    silenceLogger('log');
+    // The repair's candidate query is the nightly pass's first read.
+    conversionModel.find.mockImplementationOnce(() => ({
+      lean: jest.fn().mockRejectedValue(new Error('candidate query failed')),
+    }));
+    const rewardSettings = jest
+      .fn()
+      .mockRejectedValue(new TypeError('programme read failed'));
+
+    // Both failures are owed tonight: the purchase one is thrown, and the hold
+    // one is still logged.
+    await expect(
+      serviceWith(programmeWith(rewardSettings)).handleCron(),
+    ).rejects.toThrow(
+      'Purchase payout: 0 purchase(s) failed and 1 could not be planned; see the log lines above.',
+    );
+    expect(bonusWrites()).toEqual([]);
+    expect(settleReads()).toEqual([]);
+    expect(settleLines(errored)).toEqual([
+      'Referral bonus settle (apply) skipped: the payouts hold could not be read (TypeError).',
+    ]);
+  });
+});
+
+/*
+ * 18B (#4812): the nightly referral bonus clawback runs right after the settle
+ * step, obeys the payouts hold, and fails the run last. Every constructor
+ * argument is passed: the wallet adjustment model is the twelfth, @Optional().
+ */
+describe('the referral bonus clawback step (#4812)', () => {
+  const names = [
+    'REFERRAL_BONUS_CLAWBACK_ENABLED',
+    'REFERRAL_BONUS_SETTLE_ENABLED',
+    'CRON_ENABLED',
+    'PURCHASE_PAYOUT_REPAIR',
+  ];
+  const saved = names.map((name) => [name, process.env[name]] as const);
+  const FRIEND_KEY = 'legacy:purchase:conversion:involve:default:701';
+  const BONUS_KEY = `referral:bonus:v1:source:${FRIEND_KEY}`;
+  const INVITER_ID = '507f1f77bcf86cd799439022';
+  const paidBonus = {
+    _id: 'bonus-701',
+    offer_name: 'referral_bonus_conversion',
+    conversion_status: 'approved',
+    referral_bonus_payout_key: BONUS_KEY,
+    referral_bonus_source_conversion_id: 701,
+    user_id: INVITER_ID,
+    payout: 15,
+    currency: 'THB',
+    datetime_conversion: new Date('2026-10-29T03:00:00.000Z'),
+  };
+  const rejectedOrder = {
+    _id: 'order-701',
+    conversion_id: 701,
+    legacy_point_payout_key: FRIEND_KEY,
+    source: 'involve',
+    conversion_status: 'rejected',
+  };
+  const leanOf = (value: unknown) => ({
+    lean: jest.fn().mockResolvedValue(value),
+  });
+  let conversionModel: Record<string, jest.Mock>;
+  let referralPayoutModel: Record<string, jest.Mock>;
+  let adjustments: Record<string, jest.Mock>;
+
+  beforeEach(() => {
+    process.env.REFERRAL_BONUS_CLAWBACK_ENABLED = '1';
+    for (const name of names.slice(1)) delete process.env[name];
+    conversionModel = {
+      // The take-back page answers with the paid bonus, the friend read with its
+      // rejected order; every other read of the nightly pass finds nothing.
+      find: jest
+        .fn()
+        .mockImplementation((filter: any) =>
+          leanOf(
+            filter?.referral_bonus_reversal_open_at?.$not
+              ? [paidBonus]
+              : filter?.conversion_id?.$in
+                ? [rejectedOrder]
+                : [],
+          ),
+        ),
+      findOne: jest.fn().mockReturnValue(leanOf(null)),
+      updateOne: jest
+        .fn()
+        .mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
+      updateMany: jest.fn().mockResolvedValue({ modifiedCount: 0 }),
+    };
+    referralPayoutModel = {
+      find: jest.fn().mockReturnValue(leanOf([])),
+      updateOne: jest
+        .fn()
+        .mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
+    };
+    adjustments = {
+      find: jest.fn().mockReturnValue(leanOf([])),
+      findOne: jest.fn().mockReturnValue(leanOf(null)),
+      create: jest.fn().mockResolvedValue({}),
+    };
+  });
+  afterEach(() => {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  const serviceWith = (
+    programme: unknown,
+    store: unknown,
+    notifications: unknown = {
+      dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+    },
+  ) =>
+    new TasksService(
+      {
+        addPointsToUser: jest.fn().mockResolvedValue({}),
+        hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+      } as never,
+      conversionModel as never,
+      { findOne: jest.fn().mockReturnValue(leanOf(null)) } as never,
+      { findById: jest.fn().mockReturnValue(leanOf(null)) } as never,
+      { findOne: jest.fn().mockReturnValue(leanOf(null)) } as never,
+      referralPayoutModel as never,
+      notifications as never,
+      { capture: jest.fn().mockResolvedValue(undefined) } as never,
+      undefined,
+      programme as never,
+      noCappedShops() as never,
+      store as never,
+    );
+  const programmeWith = (rewardSettings: jest.Mock) => ({
+    ensureStartLine: jest.fn().mockResolvedValue(null),
+    ensureReferralV2StartLine: jest.fn().mockResolvedValue(null),
+    rewardSettings,
+  });
+  const settingsWith = (paused: boolean) =>
+    jest.fn().mockResolvedValue({
+      ...REFERRAL_REWARD_DEFAULTS,
+      referral_bonus_paused: paused,
+    });
+  /** The step's page reads: both filters carry the marker field. */
+  const clawbackReads = () =>
+    conversionModel.find.mock.calls.filter(
+      ([filter]: any[]) =>
+        filter && 'referral_bonus_reversal_open_at' in filter,
+    );
+  const clawbackLines = (spy: jest.SpyInstance) =>
+    spy.mock.calls
+      .map(([message]) => String(message))
+      .filter((message) => message.startsWith('Referral bonus clawback'));
+  const LINE = (mode: string, counts: string) =>
+    `Referral bonus clawback (${mode}): scanned=1 ${counts} capped=false would_take_back=0 would_restore=0 notify_failed=0`;
+
+  it('W1 given the switch at 1 and payouts running > then the paid bonus of a rejected friend order is taken back, and one line is logged', async () => {
+    const logged = silenceLogger('log');
+    silenceLogger('warn');
+    await expect(
+      serviceWith(programmeWith(settingsWith(false)), adjustments).handleCron(),
+    ).resolves.toBeUndefined();
+    expect(adjustments.create).toHaveBeenCalledTimes(1);
+    expect(adjustments.create.mock.calls[0][0]).toMatchObject({
+      type: 'debit',
+      amount: 15,
+      currency: 'THB',
+      admin_id: 'system:referral-bonus-reversal',
+      idempotency_key: 'referral-bonus-reversal:bonus-701:1:take_back',
+      partner_reversal: {
+        kind: 'take_back',
+        subject: 'referral_bonus',
+        bonus_conversion_object_id: 'bonus-701',
+        conversion_object_id: 'order-701',
+        episode: 1,
+      },
+    });
+    expect(String(adjustments.create.mock.calls[0][0].user_id)).toBe(
+      INVITER_ID,
+    );
+    expect(conversionModel.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: 'bonus-701' }),
+      {
+        $set: {
+          referral_bonus_reversal_open_at: expect.any(Date),
+          referral_bonus_reversal_count: 1,
+          referral_bonus_reversal_final_at: expect.any(Date),
+        },
+      },
+    );
+    expect(referralPayoutModel.updateOne).toHaveBeenCalledWith(
+      { idempotency_key: BONUS_KEY, voided_at: null },
+      { $set: { voided_at: expect.any(Date) } },
+    );
+    expect(clawbackLines(logged)).toEqual([
+      LINE(
+        'apply',
+        'took_back=1 restored=0 slots_freed=1 waiting=0 unmatched=0 skipped=0 lost=0 failed=0',
+      ),
+    ]);
+  });
+
+  it('W2 given payouts on hold > then the step reads and writes nothing and logs one line', async () => {
+    const warned = silenceLogger('warn');
+    const logged = silenceLogger('log');
+    const rewardSettings = settingsWith(true);
+    await serviceWith(programmeWith(rewardSettings), adjustments).handleCron();
+    expect(adjustments.create).not.toHaveBeenCalled();
+    expect(clawbackReads()).toEqual([]);
+    expect(clawbackLines(warned)).toEqual([
+      'Referral bonus clawback (apply) skipped: payouts are on hold.',
+    ]);
+    expect(clawbackLines(logged)).toEqual([]);
+    expect(rewardSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('W3 given a hold that cannot be read > then the step is skipped, only the error kind is logged, and the run fails last', async () => {
+    const errored = silenceLogger('error');
+    silenceLogger('warn');
+    silenceLogger('log');
+    const rewardSettings = jest
+      .fn()
+      .mockRejectedValue(
+        new TypeError(`programme read failed for ${INVITER_ID}`),
+      );
+    await expect(
+      serviceWith(programmeWith(rewardSettings), adjustments).handleCron(),
+    ).rejects.toThrow(
+      'Referral bonus clawback: the payouts hold could not be read, so nothing was taken back or given back; see the log line above.',
+    );
+    expect(clawbackReads()).toEqual([]);
+    expect(clawbackLines(errored)).toEqual([
+      'Referral bonus clawback (apply) skipped: the payouts hold could not be read (TypeError).',
+    ]);
+    expect(JSON.stringify(errored.mock.calls)).not.toContain(INVITER_ID);
+  });
+
+  it('W4 given the switch unset > then the step only gives back, and logs restores-only', async () => {
+    delete process.env.REFERRAL_BONUS_CLAWBACK_ENABLED;
+    const logged = silenceLogger('log');
+    silenceLogger('warn');
+    await serviceWith(
+      programmeWith(settingsWith(false)),
+      adjustments,
+    ).handleCron();
+    expect([
+      adjustments.create.mock.calls.length,
+      referralPayoutModel.updateOne.mock.calls.length,
+    ]).toEqual([0, 0]);
+    expect(clawbackLines(logged)).toEqual([
+      LINE(
+        'restores-only',
+        'took_back=0 restored=0 slots_freed=0 waiting=0 unmatched=0 skipped=0 lost=0 failed=0',
+      ),
+    ]);
+  });
+
+  it('W5 given no wallet adjustment model > then the step only warns that it is not wired, and reads no hold', async () => {
+    const warned = silenceLogger('warn');
+    silenceLogger('log');
+    const rewardSettings = settingsWith(false);
+    await serviceWith(programmeWith(rewardSettings), undefined).handleCron();
+    expect(clawbackLines(warned)).toEqual([
+      'Referral bonus clawback (apply) skipped: the wallet adjustment store is not wired.',
+    ]);
+    expect(rewardSettings).not.toHaveBeenCalled();
+    expect(clawbackReads()).toEqual([]);
+  });
+
+  it('W6 given a take-back that throws > then the run fails after everything else, with the clawback error', async () => {
+    silenceLogger('error');
+    silenceLogger('warn');
+    const logged = silenceLogger('log');
+    adjustments.create.mockRejectedValue(new TypeError('write failed'));
+    await expect(
+      serviceWith(programmeWith(settingsWith(false)), adjustments).handleCron(),
+    ).rejects.toThrow(
+      'Referral bonus clawback: 1 bonus(es) or page(s) could not be handled; see the log lines above.',
+    );
+    expect(clawbackLines(logged)[0]).toContain(' failed=1 ');
+  });
+
+  it('W7 given both steps on and a hold that cannot be read > then the settle error is thrown first and both are logged', async () => {
+    process.env.REFERRAL_BONUS_SETTLE_ENABLED = '1';
+    const errored = silenceLogger('error');
+    silenceLogger('warn');
+    silenceLogger('log');
+    await expect(
+      serviceWith(
+        programmeWith(
+          jest.fn().mockRejectedValue(new TypeError('read failed')),
+        ),
+        adjustments,
+      ).handleCron(),
+    ).rejects.toThrow(
+      'Referral bonus settle: the payouts hold could not be read, so nothing was settled; see the log line above.',
+    );
+    expect(
+      errored.mock.calls
+        .map(([message]) => String(message))
+        .filter((message) => message.includes('hold could not be read')),
+    ).toEqual([
+      'Referral bonus settle (apply) skipped: the payouts hold could not be read (TypeError).',
+      'Referral bonus clawback (apply) skipped: the payouts hold could not be read (TypeError).',
+    ]);
+  });
+
+  it('W8 given a take-back written tonight > then the inviter is sent one referral.bonus_taken_back notice, keyed by the line', async () => {
+    silenceLogger('log');
+    silenceLogger('warn');
+    const notifications = {
+      dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+    };
+    await serviceWith(
+      programmeWith(settingsWith(false)),
+      adjustments,
+      notifications,
+    ).handleCron();
+    expect(
+      notifications.dispatch.mock.calls.filter(([input]: any[]) =>
+        String(input?.event).startsWith('referral.bonus_'),
+      ),
+    ).toEqual([
+      [
+        {
+          userId: INVITER_ID,
+          event: 'referral.bonus_taken_back',
+          occurrenceId: 'referral-bonus-reversal:bonus-701:1:take_back',
+          vars: { amount: '15.00', currency: 'THB', reference: '701' },
+        },
+      ],
+    ]);
   });
 });

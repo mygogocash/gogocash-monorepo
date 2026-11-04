@@ -6,6 +6,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "@mobile/api/client";
+import {
+  resetMobileSessionSnapshotCacheForTests,
+  writeMobileSessionSnapshotCache,
+} from "@mobile/auth/mobileSessionSnapshotCache";
 import { useGoGoTrackSettings } from "@mobile/gototrack/useGoGoTrackSettings";
 
 function createSettingsTestWrapper(queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
@@ -256,6 +261,159 @@ describe("useGoGoTrackSettings (render)", () => {
     // Monitor sync fires exactly once for the batch, not once per key.
     expect(syncMonitor).toHaveBeenCalledTimes(1);
     expect(syncMonitor).toHaveBeenCalledWith(true);
+  });
+
+  it("kill switch > given GET /gototrack/settings reports feature_enabled false > then featureEnabled is false", async () => {
+    // gototrack-gate.ts: the server mirrors GOGOTRACK_ENABLED as
+    // `feature_enabled` so the app can show a paused page instead of a
+    // Turn on button whose every save would 503.
+    const api = {
+      getSettings: vi.fn(async () => ({ enabled: true, feature_enabled: false })),
+      updateSettings: vi.fn(async () => ({})),
+    };
+
+    const { result } = renderHook(() => useGoGoTrackSettings(api), {
+      wrapper: createSettingsTestWrapper(),
+    });
+
+    await waitFor(() => expect(result.current.settingsKnown).toBe(true));
+    expect(result.current.featureEnabled).toBe(false);
+    expect(result.current.settings).not.toHaveProperty("featureEnabled");
+  });
+
+  it("kill switch > given the field is missing (older API) > then featureEnabled stays true", async () => {
+    const api = {
+      getSettings: vi.fn(async () => ({ enabled: false })),
+      updateSettings: vi.fn(async () => ({})),
+    };
+
+    const { result } = renderHook(() => useGoGoTrackSettings(api), {
+      wrapper: createSettingsTestWrapper(),
+    });
+
+    await waitFor(() => expect(result.current.settingsKnown).toBe(true));
+    expect(result.current.featureEnabled).toBe(true);
+  });
+
+  it("kill switch > given a save answered 503 GOTOTRACK_DISABLED > then featureEnabled turns false and the write rolls back", async () => {
+    const api = {
+      getSettings: vi.fn(async () => ({ enabled: false, feature_enabled: true })),
+      updateSettings: vi.fn(async () => {
+        throw new ApiError("GoGoTrack is temporarily paused.", 503, "GOTOTRACK_DISABLED");
+      }),
+    };
+
+    const { result } = renderHook(() => useGoGoTrackSettings(api), {
+      wrapper: createSettingsTestWrapper(),
+    });
+    await waitFor(() => expect(result.current.settingsKnown).toBe(true));
+
+    act(() => {
+      result.current.setFields({ enabled: true, usageStatsEnabled: true });
+    });
+
+    await waitFor(() => expect(result.current.featureEnabled).toBe(false));
+    expect(result.current.settings.enabled).toBe(false);
+  });
+
+  it("kill switch > given a save answered a bare 503 (the API sanitiser drops the code) > then the settings are re-read and the pause shows", async () => {
+    // apps/api SanitisedExceptionFilter passes only allowlisted codes, and
+    // GOTOTRACK_DISABLED is not on it, so production 503s arrive without it.
+    const getSettings = vi
+      .fn<() => Promise<unknown>>()
+      .mockResolvedValueOnce({ enabled: false, feature_enabled: true })
+      .mockResolvedValue({ enabled: false, feature_enabled: false });
+    const api = {
+      getSettings,
+      updateSettings: vi.fn(async () => {
+        throw new ApiError("GoGoTrack is temporarily paused.", 503);
+      }),
+    };
+
+    const { result } = renderHook(() => useGoGoTrackSettings(api), {
+      wrapper: createSettingsTestWrapper(),
+    });
+    await waitFor(() => expect(result.current.settingsKnown).toBe(true));
+    expect(result.current.featureEnabled).toBe(true);
+
+    act(() => {
+      result.current.setFields({ enabled: true, usageStatsEnabled: true });
+    });
+
+    await waitFor(() => expect(result.current.featureEnabled).toBe(false));
+    expect(getSettings).toHaveBeenCalledTimes(2);
+    expect(result.current.settings.enabled).toBe(false);
+  });
+
+  it("settingsFailed > given the GET fails > then not known (no defaults shown as the member's choice); a retry re-reads", async () => {
+    const getSettings = vi
+      .fn<() => Promise<unknown>>()
+      .mockRejectedValueOnce(new ApiError("Forbidden", 403))
+      .mockResolvedValue({ enabled: true });
+    const api = { getSettings, updateSettings: vi.fn(async () => ({})) };
+
+    const { result } = renderHook(() => useGoGoTrackSettings(api), {
+      wrapper: createSettingsTestWrapper(),
+    });
+
+    await waitFor(() => expect(result.current.settingsFailed).toBe(true));
+    expect(result.current.settingsKnown).toBe(false);
+
+    act(() => {
+      result.current.retrySettings();
+    });
+
+    await waitFor(() => expect(result.current.settingsKnown).toBe(true));
+    expect(result.current.settingsFailed).toBe(false);
+    expect(result.current.settings.enabled).toBe(true);
+  });
+
+  it("settingsKnown > given the live settings are still loading > then false; once loaded > then true", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    const api = {
+      getSettings: vi.fn(() => new Promise((resolveSettings) => (answer = resolveSettings))),
+      updateSettings: vi.fn(async () => ({})),
+    };
+
+    const { result } = renderHook(() => useGoGoTrackSettings(api), {
+      wrapper: createSettingsTestWrapper(),
+    });
+
+    expect(result.current.settingsKnown).toBe(false);
+    await act(async () => {
+      answer({ enabled: true });
+    });
+    await waitFor(() => expect(result.current.settingsKnown).toBe(true));
+    expect(result.current.settings.enabled).toBe(true);
+  });
+
+  it("settingsKnown > given no api at all (offline / fixtures) > then known at once from the device defaults", () => {
+    const { result } = renderHook(() => useGoGoTrackSettings(null), {
+      wrapper: createSettingsTestWrapper(),
+    });
+
+    expect(result.current.settingsKnown).toBe(true);
+    expect(result.current.featureEnabled).toBe(true);
+    expect(result.current.isSettingsReady).toBe(false);
+  });
+
+  it("settingsKnown > given a live backend JWT whose api client is still being built > then not known yet", () => {
+    // The render setup imports this hook before the file's vi.mock calls are
+    // registered, so the real env and session modules answer here: a backend
+    // build, a signed-in snapshot, and the real useGoGoTrackApi, which is null
+    // on its first render while it builds the client.
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+    writeMobileSessionSnapshotCache({ _id: "member-1", access_token: "live-backend-jwt" } as never);
+    try {
+      const { result } = renderHook(() => useGoGoTrackSettings(), {
+        wrapper: createSettingsTestWrapper(),
+      });
+
+      expect(result.current.settingsKnown).toBe(false);
+    } finally {
+      resetMobileSessionSnapshotCacheForTests();
+      vi.unstubAllEnvs();
+    }
   });
 
   it("setField > usage stats toggle > does not touch the monitor sync", async () => {

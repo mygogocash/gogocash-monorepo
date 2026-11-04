@@ -1,14 +1,17 @@
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { type GuidePalette } from "@mobile/design/guide/guideTokens";
-import { webAuthPage } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import type { AuthV2Country } from "@mobile/screens/v2/auth/AuthCountrySheetV2";
 import { Text } from "@mobile/theme/AppText";
 import { Check } from "@mobile/theme/icons";
 import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
+
+import { SIGN_IN_B1_COPY } from "./signInB1Copy";
 
 /**
  * Tapping the flag in the phone field (not drawn on the canvas: built from the
@@ -37,24 +40,24 @@ export function SignInCountrySheet({
       gap={8}
       onClose={onClose}
       testID="guide-signin-country-sheet"
-      title={tc(webAuthPage.selectCountryLabel)}
+      // Sentence case (B1); today's page keeps its own "Select Country".
+      title={tc(SIGN_IN_B1_COPY.selectCountry)}
       visible={visible}
     >
       <View>
         {countries.map((country, index) => {
           const selected = country.code === selectedCode;
           return (
-            <Pressable
+            <MotionPressable
+              hoverLift={false}
+              pressScale={motion.scale.subtlePress}
               accessibilityLabel={`${tc(country.label)} ${country.dialCode}`}
               accessibilityRole="radio"
               accessibilityState={{ checked: selected }}
               key={country.code}
               onPress={() => onSelect(country)}
-              style={({ pressed }) => [
-                styles.row,
-                index > 0 ? styles.rowRule : null,
-                pressed ? { backgroundColor: g.surface } : null,
-              ]}
+              pressedTint={g.surface}
+              style={[styles.row, index > 0 ? styles.rowRule : null]}
             >
               <Text style={styles.flag}>{country.flag}</Text>
               <GText size={16} style={styles.name}>
@@ -68,7 +71,7 @@ export function SignInCountrySheet({
                   <Check color={g.greenText} size={20} weight="bold" />
                 ) : null}
               </View>
-            </Pressable>
+            </MotionPressable>
           );
         })}
       </View>

@@ -1,7 +1,10 @@
 import { Types } from 'mongoose';
 
 import { buildReferralAttributionRepairedOutboxDoc } from '../quest-task-engine/referral-phone-verified-recovery';
-import { resolveReferralAttribution } from './referral-attribution';
+import {
+  openedBeforeJoining,
+  resolveReferralAttribution,
+} from './referral-attribution';
 import { inviterChainReaches, referredByReader } from './referral-chain';
 import { NO_INVITER_YET, recordInviterIfUnset } from './referral-claim-settle';
 
@@ -226,23 +229,17 @@ export async function reconcileReferralAttribution(
      * person in (#2819). One opened later is an existing member tapping a
      * friend's share; earlier sign-ins and refreshes converted rows like that,
      * so they are in the collection and have to be refused here. With no
-     * creation time to judge against, nothing counts.
+     * creation time to judge against, nothing counts. The rule is shared
+     * with every other reader of converted rows (`openedBeforeJoining`).
      */
-    const joinedAt = dateOrNull((friend as { createdAt?: unknown }).createdAt);
-    const openedBeforeJoining = joinedAt
-      ? (visits ?? []).filter((visit) => {
-          const firstSeen = dateOrNull(
-            (visit as { first_seen_at?: unknown }).first_seen_at,
-          );
-          return (
-            firstSeen !== null && firstSeen.getTime() <= joinedAt.getTime()
-          );
-        })
-      : [];
+    const joinedAt = (friend as { createdAt?: unknown }).createdAt;
+    const beforeJoining = (visits ?? []).filter((visit) =>
+      openedBeforeJoining(visit as { first_seen_at?: unknown }, joinedAt),
+    );
 
     const attribution = resolveReferralAttribution({
       referredBy: (friend as { referred_by?: unknown }).referred_by,
-      visits: openedBeforeJoining,
+      visits: beforeJoining,
     });
     if (!attribution.candidate) continue;
 
@@ -371,14 +368,4 @@ function objectId(value: unknown): Types.ObjectId | null {
   if (value instanceof Types.ObjectId) return value;
   const raw = typeof value === 'string' ? value.trim() : '';
   return Types.ObjectId.isValid(raw) ? new Types.ObjectId(raw) : null;
-}
-
-function dateOrNull(value: unknown): Date | null {
-  const at =
-    value instanceof Date
-      ? value
-      : typeof value === 'string'
-        ? new Date(value)
-        : null;
-  return at && Number.isFinite(at.getTime()) ? at : null;
 }

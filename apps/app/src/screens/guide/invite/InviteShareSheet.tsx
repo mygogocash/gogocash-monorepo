@@ -1,6 +1,8 @@
-import { Platform, Pressable, View } from "react-native";
+import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { useGuideCopiedFlag } from "@mobile/design/guide/GuideBlocks";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { guideShareChannels, type GuideShareChannel } from "@mobile/design/guide/guideShareModel";
@@ -34,14 +36,15 @@ function CopyField({ code = false, copyLabel, label, onCopy, value }: { code?: b
         <GText bold={code} numberOfLines={1} size={code ? 16 : 14} style={[{ flex: 1, minWidth: 0 }, code ? { letterSpacing: 2 } : null]}>
           {value}
         </GText>
-        <Pressable
+        <MotionPressable
+          hoverLift={false}
           accessibilityLabel={copyLabel}
           accessibilityRole="button"
           onPress={onCopy}
           style={{ alignItems: "center", height: 44, justifyContent: "center", marginRight: -8, width: 44 }}
         >
           <Copy color={g.greenText} size={20} />
-        </Pressable>
+        </MotionPressable>
       </View>
     </View>
   );
@@ -51,14 +54,14 @@ function CopyField({ code = false, copyLabel, label, onCopy, value }: { code?: b
 function RoundAction({ icon: Icon, label, onPress }: { icon: IconComponent; label: string; onPress(): void }) {
   const g = useGuide();
   return (
-    <Pressable accessibilityLabel={label} accessibilityRole="button" onPress={onPress} style={{ alignItems: "center", gap: 8 }}>
+    <MotionPressable hoverLift={false} pressScale={motion.scale.tilePress} accessibilityLabel={label} accessibilityRole="button" onPress={onPress} style={{ alignItems: "center", gap: 8 }}>
       <View style={{ alignItems: "center", backgroundColor: g.tint, borderRadius: GUIDE_ROUND, height: 56, justifyContent: "center", width: 56 }}>
         <Icon color={g.green} size={24} />
       </View>
       <GText size={14} style={{ textAlign: "center" }}>
         {label}
       </GText>
-    </Pressable>
+    </MotionPressable>
   );
 }
 

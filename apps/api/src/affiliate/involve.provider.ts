@@ -16,6 +16,7 @@ import {
   type RefreshOfferOptions,
 } from './affiliate-provider.interface';
 import { CatalogueAutoReturnService } from './catalogue-auto-return.service';
+import { ProgrammeAutoLiveService } from './programme-auto-live.service';
 import { isTrustedInvolveTrackingLink } from './tracking-link-authority';
 
 /**
@@ -33,6 +34,8 @@ export class InvolveAffiliateProvider implements AffiliateNetworkProvider {
     // #3112 S2. Optional for hand-built specs; affiliate.module.spec asserts
     // the service is registered.
     @Optional() private readonly autoReturn?: CatalogueAutoReturnService,
+    // #3884 slice 2; module spec pins injection.
+    @Optional() private readonly autoLive?: ProgrammeAutoLiveService,
   ) {}
 
   isEnabled(): boolean {
@@ -59,6 +62,13 @@ export class InvolveAffiliateProvider implements AffiliateNetworkProvider {
     // After the terms record, so the rules gate reads this run's terms.
     // Never throws.
     if (this.autoReturn) await this.autoReturn.returnRelistedInvolve(rows);
+    // #3884 slice 2: after the auto-return. Off / dry-run / apply. Never throws.
+    // The Involve list omits application_status and offer_status; the sync
+    // already asked for Approved + Active, so stamp that onto a copy for the
+    // auto-live check only (never mutates the rows the sync upserted).
+    if (this.autoLive) {
+      await this.autoLive.goLiveApprovedInvolve(stampInvolveSyncApproval(rows));
+    }
     return { upserted: rows.length };
   }
 
@@ -67,8 +77,36 @@ export class InvolveAffiliateProvider implements AffiliateNetworkProvider {
     offerId: number;
     merchantId: number;
     targetUrl?: string;
+    shopNowPage?: boolean;
   }): Promise<{ deeplink: string }> {
-    const doc = await this.involveService.createAffiliate(
+    const input = {
+      offer_id: req.offerId,
+      merchant_id: req.merchantId,
+      deeplink: req.targetUrl ?? '',
+    };
+    // #3054: a page mint is marked, so Involve keeps it out of the brand mint
+    // circuit and the tracking relink. Every other mint is called exactly as before.
+    const doc = req.shopNowPage
+      ? await this.involveService.createAffiliate(input, req.userId, {
+          shopNowPage: true,
+        })
+      : await this.involveService.createAffiliate(input, req.userId);
+    return { deeplink: (doc as { deeplink?: string } | null)?.deeplink ?? '' };
+  }
+
+  /**
+   * #3054 (R2-M1): the observe-only read the Shop now page fallback uses. It reads the
+   * exact row and, for the general destination, the legacy general row, so a member
+   * whose only default link is legacy still gets it. readCachedTrackingLink, the poll
+   * contract, is unchanged.
+   */
+  async readCachedDestinationLink(req: {
+    userId: string;
+    offerId: number;
+    merchantId: number;
+    targetUrl?: string;
+  }): Promise<{ deeplink: string; recordTap?: () => void } | null> {
+    const cached = await this.involveService.readCachedDestinationForUser(
       {
         offer_id: req.offerId,
         merchant_id: req.merchantId,
@@ -76,7 +114,9 @@ export class InvolveAffiliateProvider implements AffiliateNetworkProvider {
       },
       req.userId,
     );
-    return { deeplink: (doc as { deeplink?: string } | null)?.deeplink ?? '' };
+    return typeof cached?.deeplink === 'string' && cached.deeplink.trim()
+      ? { deeplink: cached.deeplink, recordTap: cached.recordTap }
+      : null;
   }
 
   isTrustedTrackingLink(deeplink: string, offerTrackingLink: unknown): boolean {
@@ -186,4 +226,26 @@ export function involveTermsObservations(
     });
   }
   return out;
+}
+
+/**
+ * #3884 slice 2b: Involve's `/offers/all` list rows omit `application_status`
+ * and `offer_status`, but the catalogue sync requests Approved + Active. Stamp
+ * those filter values onto a shallow copy when the row left them out, so the
+ * auto-live approval check can fire. A status the provider already sent is
+ * left alone (and may still fail the check). Never mutates `rows`.
+ */
+export function stampInvolveSyncApproval(rows: readonly unknown[]): unknown[] {
+  return rows.map((row) => {
+    if (!row || typeof row !== 'object') return row;
+    const record = row as Record<string, unknown>;
+    const stamped: Record<string, unknown> = { ...record };
+    if (typeof stamped.application_status !== 'string') {
+      stamped.application_status = 'Approved';
+    }
+    if (typeof stamped.offer_status !== 'string') {
+      stamped.offer_status = 'Active';
+    }
+    return stamped;
+  });
 }

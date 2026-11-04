@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   formProps: [] as Array<Record<string, unknown>>,
   searchParams: new URLSearchParams(),
   countrySet: "all" as "all" | string[],
+  apiRole: "superadmin" as string | undefined,
+  brandsManage: true,
 }));
 
 vi.mock("@/lib/axios/client", () => ({ fetcher: mocks.fetcher }));
@@ -27,7 +29,9 @@ vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     countrySet: mocks.countrySet,
     isHq: mocks.countrySet === "all",
-    can: (permission: string) => permission === "brands:manage",
+    apiRole: mocks.apiRole,
+    can: (permission: string) =>
+      permission === "brands:manage" && mocks.brandsManage,
   }),
 }));
 vi.mock("next/navigation", () => ({
@@ -48,6 +52,18 @@ vi.mock("@/components/offer/FormOffer", () => ({
     mocks.formProps.push(props);
     return <div data-testid="form-offer" />;
   },
+}));
+vi.mock("@/components/offer/OfferTermsHistoryCard", () => ({
+  default: (props: {
+    offerId: string;
+    currency: string;
+    maxCap: number | null;
+    memberRate: number | null;
+  }) => (
+    <div data-testid="offer-terms-history">
+      {`${props.offerId}|${props.currency}|${String(props.maxCap)}|${String(props.memberRate)}`}
+    </div>
+  ),
 }));
 
 import BrandDetailRouteClient from "./BrandDetailRouteClient";
@@ -124,6 +140,8 @@ describe("BrandDetailRouteClient > programme of a brand", () => {
     mocks.getBrandPage.mockReset().mockResolvedValue(PAGE);
     mocks.searchParams = new URLSearchParams();
     mocks.countrySet = "all";
+    mocks.apiRole = "superadmin";
+    mocks.brandsManage = true;
   });
 
   afterEach(() => cleanup());
@@ -318,5 +336,100 @@ describe("BrandDetailRouteClient > programme of a brand", () => {
     expect(
       await screen.findByText(/the brand's own cover/),
     ).toBeInTheDocument();
+  });
+
+  it("given a programme > then the page shows its cashback terms history with the Max cap currency and the stored terms (#3106)", async () => {
+    mocks.fetcher.mockResolvedValue({
+      ...PROGRAMME,
+      currency: "VND",
+      max_cap: 12.5,
+      commission_store: 4,
+    });
+    renderRoute();
+    expect((await screen.findByTestId("offer-terms-history")).textContent).toBe(
+      "o-cps|USD|12.5|4",
+    );
+  });
+});
+
+// #2890: the header's logo and cover Edit follows the API floor of its save.
+// Without a brand the save is PATCH /admin/update-offer (superadmin only); with
+// a brand it is POST /brand/:id/media (support, or brands:manage).
+describe("BrandDetailRouteClient > role gates (#2890)", () => {
+  beforeEach(() => {
+    cleanup();
+    mocks.formProps.length = 0;
+    mocks.fetcher.mockReset();
+    mocks.getBrandPage.mockReset().mockResolvedValue(PAGE);
+    mocks.searchParams = new URLSearchParams();
+    mocks.countrySet = "all";
+    mocks.apiRole = "superadmin";
+    mocks.brandsManage = true;
+  });
+
+  afterEach(() => cleanup());
+
+  it.each([
+    ["superadmin", true],
+    ["super_admin", true],
+    ["approver", false],
+    ["support", false],
+    ["ops_lead", false],
+    [undefined, false],
+  ] as Array<[string | undefined, boolean]>)(
+    "given apiRole %s on a link that is not in a brand > then the form can edit: %s",
+    async (apiRole, expected) => {
+      mocks.apiRole = apiRole;
+      mocks.fetcher.mockResolvedValue({ ...PROGRAMME, brand_id: null });
+      renderRoute();
+
+      await waitFor(() =>
+        expect(mocks.formProps.at(-1)?.canEdit).toBe(expected),
+      );
+    },
+  );
+
+  it("given an approver with brands:manage on a link that is not in a brand > then there is no Edit logo and cover", async () => {
+    mocks.apiRole = "approver";
+    mocks.fetcher.mockResolvedValue({ ...PROGRAMME, brand_id: null });
+    renderRoute();
+
+    expect(await screen.findByText(/One tracking link/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Edit logo and cover" }),
+    ).toBeNull();
+  });
+
+  it("given a superadmin on a link that is not in a brand > then Edit logo and cover is offered", async () => {
+    mocks.fetcher.mockResolvedValue({ ...PROGRAMME, brand_id: null });
+    renderRoute();
+
+    expect(
+      await screen.findByRole("button", { name: "Edit logo and cover" }),
+    ).toBeInTheDocument();
+  });
+
+  it("given support with brands:manage on a brand with one link > then Edit logo and cover is offered, since the brand media save allows support", async () => {
+    mocks.apiRole = "support";
+    mocks.fetcher.mockResolvedValue(PROGRAMME);
+    mocks.getBrandPage.mockResolvedValue({ ...PAGE, link_total: 1 });
+    renderRoute();
+
+    expect(
+      await screen.findByRole("button", { name: "Edit logo and cover" }),
+    ).toBeInTheDocument();
+  });
+
+  it("given a viewer without brands:manage on a brand with one link > then there is no Edit logo and cover", async () => {
+    mocks.apiRole = "viewer";
+    mocks.brandsManage = false;
+    mocks.fetcher.mockResolvedValue(PROGRAMME);
+    mocks.getBrandPage.mockResolvedValue({ ...PAGE, link_total: 1 });
+    renderRoute();
+
+    expect(await screen.findByText(/One tracking link/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Edit logo and cover" }),
+    ).toBeNull();
   });
 });

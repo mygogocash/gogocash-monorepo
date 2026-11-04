@@ -29,6 +29,13 @@ export type AttributionRepairRecord = {
   friend_id: string;
   from_inviter: string | null;
   to_inviter: string | null;
+  /**
+   * #4067: each inviter's username, read by the server beside the id. Empty
+   * for nobody, for an inviter outside the operator's markets, and missing
+   * from a server older than this field.
+   */
+  from_inviter_name?: string;
+  to_inviter_name?: string;
   actor_label: string;
   reason: string;
   occurred_at: string;

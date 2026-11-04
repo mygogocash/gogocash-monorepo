@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { Request, Response } from 'express';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
@@ -14,11 +15,16 @@ import { AdminScopeService } from './scope/admin-scope.service';
 import { AdminMyCashbackClaimService } from './mycashback-claim/admin-mycashback-claim.service';
 import { AdminActivityService } from './activity/admin-activity.service';
 import { HQ_ACCESS } from './scope/admin-geo-scope';
-import { ADMIN_READ_OPERATION_KEY } from './jwt-auth-admin.guard';
+import {
+  ADMIN_READ_OPERATION_KEY,
+  AuthAdminGuard,
+} from './jwt-auth-admin.guard';
+import { RolesGuard } from './roles.guard';
 import { ListMyCashbackUsersDto } from './dto/update-admin.dto';
 import { ROLES_KEY } from './roles.decorator';
 import { PERMISSIONS_KEY } from './permissions.decorator';
-import { RATE_LIMIT_KEY } from 'src/auth/rate-limit.guard';
+import { AdminForwarderGuard } from 'src/auth/admin-forwarder.guard';
+import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { AdminLoginLockedException } from './user-admin/admin-login-lockout';
 import { markMoneyApprover } from './money-approval';
 
@@ -48,6 +54,12 @@ describe('AdminController', () => {
   let adminActivity: { appendRead: jest.Mock };
 
   const RETURN = Symbol('service-return');
+  // A non-HQ access, so a test that asserts it was forwarded fails if the
+  // controller hard-codes HQ_ACCESS instead of resolving the caller's scope.
+  const TH_ACCESS = {
+    scope: { kind: 'country', countryCodes: ['TH'] },
+    countrySet: ['TH'],
+  };
   const adminRequest = (user?: Record<string, unknown>) =>
     ({
       user: {
@@ -74,6 +86,8 @@ describe('AdminController', () => {
       getConversionInWithdraw: stub(),
       getFeeRate: stub(),
       updateFeeRate: stub(),
+      getFeeRateHistory: stub(),
+      getOfferTermsHistory: stub(),
       updateRequestWithdraw: stub(),
       update: stub(),
       remove: stub(),
@@ -462,14 +476,19 @@ describe('AdminController', () => {
             id: 'super_admin',
             label: 'Super Admin',
             system: true,
+            adminCount: 0,
           }),
           expect.objectContaining({
             id: 'viewer',
             label: 'Viewer',
             system: true,
+            adminCount: 0,
           }),
         ]),
       );
+      for (const role of result.data) {
+        expect(typeof role.adminCount).toBe('number');
+      }
     });
 
     it('getRoles > given built-in roles > then catalog/inventory/orders permissions are present', async () => {
@@ -529,14 +548,18 @@ describe('AdminController', () => {
   });
 
   describe('register', () => {
-    it('register > given a register dto > then it delegates to UserAdminService.register', () => {
+    it('register > given a register dto > then it delegates with the actor and the resolved geo scope', async () => {
+      adminScope.resolveFromRequest.mockResolvedValueOnce(TH_ACCESS);
       const dto = { email: 'x@gogocash.co' };
-      controller.register(dto as never, adminRequest());
+      const req = adminRequest();
+      await controller.register(dto as never, req);
 
-      expect(userAdminService.register).toHaveBeenCalledWith(dto, {
-        id: 'admin-root',
-        label: 'root@gogocash.co',
-      });
+      expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
+      expect(userAdminService.register).toHaveBeenCalledWith(
+        dto,
+        { id: 'admin-root', label: 'root@gogocash.co' },
+        TH_ACCESS,
+      );
     });
   });
 
@@ -769,14 +792,33 @@ describe('AdminController', () => {
   describe('updateFeeRate', () => {
     // Fee-rate is money config; the controller must pass the dto + the path id
     // (in that order) so the right fee document is updated.
-    it('updateFeeRate > given an id and dto > then it forwards (dto, id, access)', async () => {
+    it('updateFeeRate > given an id and dto > then it forwards (dto, id, access, acting admin)', async () => {
       const dto = { system: 5, store: 2 };
-      await controller.updateFeeRate('fee-1', dto as never);
+      await controller.updateFeeRate(
+        'fee-1',
+        dto as never,
+        adminRequest({ username: 'ploy.k', role: 'superadmin' }),
+      );
 
-      expect(adminService.updateFeeRate).toHaveBeenCalledWith(dto, 'fee-1', {
-        scope: { kind: 'hq' },
-        countrySet: 'all',
-      });
+      expect(adminService.updateFeeRate).toHaveBeenCalledWith(
+        dto,
+        'fee-1',
+        { scope: { kind: 'hq' }, countrySet: 'all' },
+        { id: 'admin-root', label: 'ploy.k', role: 'superadmin' },
+      );
+    });
+
+    it('updateFeeRate > given a session with no identity > then it refuses before the service runs (#3962)', async () => {
+      await expect(
+        controller.updateFeeRate(
+          'fee-1',
+          { system: 5 } as never,
+          {
+            user: {},
+          } as unknown as Request,
+        ),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(adminService.updateFeeRate).not.toHaveBeenCalled();
     });
 
     it('updateFeeRate > requires superadmin rank plus fee:manage', () => {
@@ -789,6 +831,33 @@ describe('AdminController', () => {
           AdminController.prototype.updateFeeRate,
         ),
       ).toEqual(['fee:manage']);
+    });
+  });
+
+  describe('getFeeRateHistory', () => {
+    it('getFeeRateHistory > given a page > then it forwards the query and returns the service result', () => {
+      expect(controller.getFeeRateHistory({ page: 2, limit: 10 })).toBe(RETURN);
+      expect(adminService.getFeeRateHistory).toHaveBeenCalledWith({
+        page: 2,
+        limit: 10,
+      });
+    });
+
+    it('getFeeRateHistory > is gated like get-fee-rate (viewer and up)', () => {
+      expect(
+        Reflect.getMetadata(
+          ROLES_KEY,
+          AdminController.prototype.getFeeRateHistory,
+        ),
+      ).toEqual(
+        Reflect.getMetadata(ROLES_KEY, AdminController.prototype.getFeeRate),
+      );
+      expect(
+        Reflect.getMetadata(
+          ROLES_KEY,
+          AdminController.prototype.getFeeRateHistory,
+        ),
+      ).toEqual(['viewer']);
     });
   });
 
@@ -847,35 +916,53 @@ describe('AdminController', () => {
   // ─── Admin record management ────────────────────────────────────────────
 
   describe('update', () => {
-    it('update > given id and dto > then it forwards the verified actor', () => {
+    it('update > given id and dto > then it forwards the verified actor and geo scope', async () => {
+      adminScope.resolveFromRequest.mockResolvedValueOnce(TH_ACCESS);
       const dto = { role: 'viewer' };
-      controller.update('admin-9', dto as never, adminRequest());
+      const req = adminRequest();
+      await controller.update('admin-9', dto as never, req);
 
-      expect(adminService.update).toHaveBeenCalledWith('admin-9', dto, {
-        id: 'admin-root',
-        label: 'root@gogocash.co',
-      });
+      expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
+      expect(adminService.update).toHaveBeenCalledWith(
+        'admin-9',
+        dto,
+        { id: 'admin-root', label: 'root@gogocash.co' },
+        TH_ACCESS,
+      );
     });
   });
 
   describe('remove', () => {
-    it('remove > given an id > then it forwards the verified actor', () => {
-      controller.remove('admin-9', adminRequest());
+    it('remove > given an id > then it forwards the verified actor and geo scope', async () => {
+      adminScope.resolveFromRequest.mockResolvedValueOnce(TH_ACCESS);
+      const req = adminRequest();
+      await controller.remove('admin-9', req);
 
-      expect(adminService.remove).toHaveBeenCalledWith('admin-9', {
-        id: 'admin-root',
-        label: 'root@gogocash.co',
-      });
+      expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
+      expect(adminService.remove).toHaveBeenCalledWith(
+        'admin-9',
+        { id: 'admin-root', label: 'root@gogocash.co' },
+        TH_ACCESS,
+      );
     });
   });
 
   describe('updateUser', () => {
-    it('updateUser > given an id and dto > then it forwards id and the mobile field only', () => {
-      controller.updateUser('user-7', { mobile: '0812345678' } as never);
+    it('updateUser > given an id and dto > then it forwards the mobile, geo scope and actor', async () => {
+      adminScope.resolveFromRequest.mockResolvedValueOnce(TH_ACCESS);
+      const req = adminRequest();
+      await controller.updateUser(
+        'user-7',
+        { mobile: '0812345678' } as never,
+        req,
+      );
 
+      expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
       expect(adminService.updateUser).toHaveBeenCalledWith(
         'user-7',
         '0812345678',
+        TH_ACCESS,
+        expect.objectContaining({ id: 'admin-root' }),
       );
     });
   });
@@ -941,10 +1028,13 @@ describe('AdminController', () => {
 
         const arg = adminService.updateOffer.mock.calls[0][1];
         expect(arg.cashback_allowed).toBe(forwarded);
-        // The answer is audited with who saved it; other saves need no actor.
-        expect(adminService.updateOffer.mock.calls[0][3]).toEqual(
-          forwarded === undefined ? undefined : { id: 'admin-7', label: 'ops' },
-        );
+        // The answer is audited with who saved it. Every other save from a
+        // session that names an admin carries that admin too, so a brand-terms
+        // version records who saved it (#3106).
+        expect(adminService.updateOffer.mock.calls[0][3]).toEqual({
+          id: 'admin-7',
+          label: 'ops',
+        });
       },
     );
 
@@ -978,6 +1068,55 @@ describe('AdminController', () => {
       ).rejects.toThrow('missing an identity');
       expect(adminService.updateOffer).not.toHaveBeenCalled();
     });
+
+    // #3054: the Shop now page rides the same multipart save. "" clears it,
+    // absent leaves it alone, so an unrelated section save never wipes it.
+    it.each([
+      [
+        ' https://shop.tiktok.com/view/product/1729384756102938475 ',
+        'https://shop.tiktok.com/view/product/1729384756102938475',
+      ],
+      ['', null],
+      ['undefined', undefined],
+      [undefined, undefined],
+    ])(
+      'updateOffer > given shop_now_url %j > then it forwards %j',
+      async (sent, forwarded) => {
+        await controller.updateOffer(
+          'offer-1',
+          { shop_now_url: sent } as never,
+          {},
+        );
+
+        const arg = adminService.updateOffer.mock.calls[0][1];
+        expect(arg.shop_now_url).toBe(forwarded);
+      },
+    );
+
+    // #4365, review round 3, finding L1 (mutant R3-09): the upsize Max cap
+    // currency reaches the service, which checks it against the cap, so the
+    // check runs on the real route. "" is a sent empty currency (null), which
+    // the check refuses with a positive cap; absent or "undefined" sends none.
+    it.each([
+      [' usd ', 'usd'],
+      ['USD', 'USD'],
+      ['', null],
+      ['undefined', undefined],
+      [undefined, undefined],
+    ])(
+      'updateOffer > given upsize_max_cap_currency %j with a cap > then it forwards %j with the cap',
+      async (sent, forwarded) => {
+        await controller.updateOffer(
+          'offer-1',
+          { upsize_max_cap: '500', upsize_max_cap_currency: sent } as never,
+          {},
+        );
+
+        const arg = adminService.updateOffer.mock.calls[0][1];
+        expect(arg.upsize_max_cap).toBe(500);
+        expect(arg.upsize_max_cap_currency).toBe(forwarded);
+      },
+    );
 
     it('updateOffer > given a cashback answer from a session with no identity > then it is refused before any save (#3112)', async () => {
       await expect(
@@ -1291,6 +1430,33 @@ describe('AdminController', () => {
       expect(arg.banner_mobile).toBeNull();
       expect(arg.logo_circle).toBeNull();
     });
+
+    // #3106: a Max-cap-only save names who saved it, for the brand-terms history.
+    it('updateOffer > given a Max-cap-only save from a signed-in admin > then it passes who saved, for the terms history (#3106)', async () => {
+      await controller.updateOffer(
+        'offer-1',
+        { max_cap: 10 as never } as never,
+        {},
+        { user: { sub: 'admin-7', username: 'ops' } } as never,
+      );
+
+      expect(adminService.updateOffer.mock.calls[0][3]).toEqual({
+        id: 'admin-7',
+        label: 'ops',
+      });
+    });
+
+    it('updateOffer > given a Max-cap-only save from a session with no identity > then it still saves, with no actor', async () => {
+      await controller.updateOffer(
+        'offer-1',
+        { max_cap: 10 as never } as never,
+        {},
+        { user: {} } as never,
+      );
+
+      expect(adminService.updateOffer).toHaveBeenCalledTimes(1);
+      expect(adminService.updateOffer.mock.calls[0][3]).toBeUndefined();
+    });
   });
 
   // ─── Approve / reject offer: admin attribution ──────────────────────────
@@ -1350,6 +1516,21 @@ describe('AdminController', () => {
       expect(adminService.getOfferMemberRateCheck).toHaveBeenCalledWith(
         'offer-5',
         { scope: { kind: 'hq' }, countrySet: 'all' },
+      );
+    });
+  });
+
+  describe('getOfferTermsHistory', () => {
+    it("getOfferTermsHistory > given an offer id > then it reads with the caller's resolved geo scope (#3106)", async () => {
+      adminScope.resolveFromRequest.mockResolvedValueOnce(TH_ACCESS);
+      const req = adminRequest();
+      await expect(
+        controller.getOfferTermsHistory('66f1c2a9e4b07d3a1c5e8f20', req),
+      ).resolves.toBe(RETURN);
+      expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
+      expect(adminService.getOfferTermsHistory).toHaveBeenCalledWith(
+        '66f1c2a9e4b07d3a1c5e8f20',
+        TH_ACCESS,
       );
     });
   });
@@ -1436,6 +1617,7 @@ describe('AdminController', () => {
           banner,
         },
         hqAccess,
+        undefined,
       );
     });
 
@@ -1449,6 +1631,7 @@ describe('AdminController', () => {
           banner: null,
         },
         hqAccess,
+        undefined,
       );
     });
 
@@ -1465,6 +1648,7 @@ describe('AdminController', () => {
           banner: null,
         },
         hqAccess,
+        undefined,
       );
     });
 
@@ -1583,6 +1767,7 @@ describe('AdminController', () => {
           enabled_1: true,
         }),
         expect.objectContaining({ countrySet: 'all' }),
+        undefined,
       );
     });
   });
@@ -1610,6 +1795,7 @@ describe('AdminController', () => {
           enabled_1: true,
         }),
         expect.objectContaining({ countrySet: 'all' }),
+        undefined,
         undefined,
       );
       const dto = adminService.updateSpecificPageBanner.mock.calls[0][1];
@@ -1662,9 +1848,23 @@ describe('AdminController', () => {
       expect(adminService.getAllBrandBanner).toHaveBeenCalledTimes(1);
     });
 
-    it('getDeepLinkList > then it delegates to the service', () => {
-      expect(controller.getDeepLinkList()).toBe(RETURN);
-      expect(adminService.getDeepLinkList).toHaveBeenCalledTimes(1);
+    it('getDeepLinkList > then it passes the resolved geo scope and records the read', async () => {
+      adminScope.resolveFromRequest.mockResolvedValueOnce(TH_ACCESS);
+      adminService.getDeepLinkList.mockResolvedValue([
+        { _id: 'dl-1', user_id: 'user-1', user: { email: 'a@example.com' } },
+      ]);
+      const req = adminRequest();
+
+      await controller.getDeepLinkList(req);
+
+      expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
+      expect(adminService.getDeepLinkList).toHaveBeenCalledWith(TH_ACCESS);
+      expect(adminActivity.appendRead).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'tracking_link.list_viewed',
+          entity_type: 'tracking_link',
+        }),
+      );
     });
 
     it('viewMyCahsback > given a user id > then it delegates to getMyCashBackUser', async () => {
@@ -1733,11 +1933,22 @@ describe('AdminController', () => {
       );
     });
 
-    it('updateConversionDataByConversionId > given an id > then it forwards the id', () => {
-      controller.updateConversionDataByConversionId('conv-1');
+    // #5211 (founder, 4 Nov 2026): the re-read is limited to the admin's own
+    // markets, so the service gets the caller's scope, never head office's.
+    it("updateConversionDataByConversionId > given an id > then it forwards the id with the caller's markets (#5211)", async () => {
+      const req = adminRequest();
+      adminScope.resolveFromRequest.mockResolvedValueOnce(TH_ACCESS);
+
+      const result = await controller.updateConversionDataByConversionId(
+        'conv-1',
+        req,
+      );
+
       expect(
         adminService.updateConversionDataByConversionId,
-      ).toHaveBeenCalledWith('conv-1');
+      ).toHaveBeenCalledWith('conv-1', TH_ACCESS);
+      expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
+      expect(result).toBe(RETURN);
     });
 
     it('updateConversionDataByConversionId > requires approver rank plus conversion:manage', () => {
@@ -1847,7 +2058,8 @@ describe('AdminController', () => {
       ).toEqual(['withdraw:manage']);
     });
 
-    it('update admin role > given an authenticated superadmin > then it forwards actor identity', () => {
+    it('update admin role > given an authenticated superadmin > then it forwards actor identity', async () => {
+      adminScope.resolveFromRequest.mockResolvedValueOnce(TH_ACCESS);
       const dto = { role: 'support' };
       const req = {
         user: {
@@ -1856,12 +2068,14 @@ describe('AdminController', () => {
         },
       } as unknown as Request;
 
-      controller.update('admin-target', dto as never, req);
+      await controller.update('admin-target', dto as never, req);
 
-      expect(adminService.update).toHaveBeenCalledWith('admin-target', dto, {
-        id: 'admin-root',
-        label: 'root@gogocash.co',
-      });
+      expect(adminService.update).toHaveBeenCalledWith(
+        'admin-target',
+        dto,
+        { id: 'admin-root', label: 'root@gogocash.co' },
+        TH_ACCESS,
+      );
     });
 
     it('create > given a create dto > then it delegates to AdminService.create', () => {
@@ -1869,5 +2083,39 @@ describe('AdminController', () => {
       controller.create(dto as never);
       expect(adminService.create).toHaveBeenCalledWith(dto);
     });
+  });
+});
+
+/**
+ * Security decision 05 (2026-10-25). The four pre-auth admin routes run
+ * AdminForwarderGuard first, so a refused request never reaches the Mongo-backed
+ * RateLimitGuard. Read as guard metadata: the guard's own behaviour is pinned in
+ * admin-forwarder.guard.spec.ts.
+ */
+describe('AdminController pre-auth route guards (decision 05)', () => {
+  it.each([
+    'login',
+    'acceptInvite',
+    'forgotPassword',
+    'resetPassword',
+  ] as const)(
+    '%s > given a pre-auth route > then AdminForwarderGuard runs before RateLimitGuard',
+    (handler) => {
+      expect(
+        Reflect.getMetadata(
+          GUARDS_METADATA,
+          AdminController.prototype[handler],
+        ),
+      ).toEqual([AdminForwarderGuard, RateLimitGuard]);
+    },
+  );
+
+  it('inviteClosedBeta > given a superadmin bearer route > then keeps its guards', () => {
+    expect(
+      Reflect.getMetadata(
+        GUARDS_METADATA,
+        AdminController.prototype.inviteClosedBeta,
+      ),
+    ).toEqual([RateLimitGuard, AuthAdminGuard, RolesGuard]);
   });
 });

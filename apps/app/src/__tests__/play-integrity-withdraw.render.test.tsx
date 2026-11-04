@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
@@ -261,7 +261,10 @@ describe("Play Integrity on the withdraw screen", () => {
       expect.anything(),
     );
 
-    // A second tap is a new attempt: fresh challenge, same command key.
+    // A second tap is a new attempt: fresh challenge, same command key. Let the
+    // refusal's state settle first: under CI load a click on the button as it
+    // leaves its busy state is dropped (the #2219 findBy-then-click race).
+    await act(async () => {});
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
     await waitFor(() => expect(bankTransferCalls()).toHaveLength(2));
     expect(integrity.getPlayIntegrityHeaders).toHaveBeenCalledTimes(2);

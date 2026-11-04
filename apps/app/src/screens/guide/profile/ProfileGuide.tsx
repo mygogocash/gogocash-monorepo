@@ -1,6 +1,7 @@
 import { useRouter } from "expo-router";
-import { Image, Pressable, ScrollView, View } from "react-native";
+import { Image, ScrollView, View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { countReferralInvites } from "@mobile/api/referralMapper";
 import { referralCashBonusPercent, useReferralProgramme } from "@mobile/api/referralProgramme";
@@ -16,6 +17,7 @@ import { GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT } from "@mobile/referral/referralRewardCards";
 import {
   ArrowRight,
@@ -24,6 +26,7 @@ import {
   ChatCircleDots,
   ChevronRight,
   Copy,
+  DeviceMobile,
   ExternalLink,
   FileText,
   Gear,
@@ -61,6 +64,7 @@ const ICON_BY_LABEL: Record<string, IconComponent> = {
   "GoGoCash Terms and Conditions": FileText,
   "GoGoCash updates": Megaphone,
   "GoGoQuest History": Trophy,
+  "Home screen widget": DeviceMobile,
   "Missing Orders": FileText,
   "My Rating Score": Star,
   "My Wallet": Wallet,
@@ -71,7 +75,7 @@ const ICON_BY_LABEL: Record<string, IconComponent> = {
 /** Which group each row sits in (drawing "Profile"); the four shortcuts and the invite card take the rest. */
 const GROUPS: ReadonlyArray<{ title: string; labels: readonly string[] }> = [
   { labels: ["My Wallet", "GoGoQuest History"], title: "Cashback and rewards" },
-  { labels: ["Personal Information", "My Rating Score", "Withdraw Methods", "Account Setting", "Age Verification"], title: "Account" },
+  { labels: ["Personal Information", "My Rating Score", "Withdraw Methods", "Account Setting", "Home screen widget", "Age Verification"], title: "Account" },
   { labels: ["Missing Orders", "GoGoSpend", "GoGoPass"], title: "Shopping help" },
 ];
 const SHOWN_ELSEWHERE: ReadonlySet<string> = new Set(["Profile", "Invite your Friends", "Activity", "GoGoTrack", "Favorite Brands", "Help Center"]);
@@ -90,12 +94,12 @@ export function groupGuideProfileItems(items: readonly GuideProfileItem[]) {
 function Shortcut({ icon: Icon, label, onPress }: { icon: IconComponent; label: string; onPress: () => void }) {
   const g = useGuide();
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={{ alignItems: "center", flex: 1, gap: 8 }}>
+    <MotionPressable hoverLift={false} accessibilityRole="button" onPress={onPress} style={{ alignItems: "center", flex: 1, gap: 8 }}>
       <View style={{ alignItems: "center", borderColor: g.line, borderRadius: GUIDE_ROUND, borderWidth: 1, height: 56, justifyContent: "center", width: 56 }}>
         <Icon color={g.ink} size={24} />
       </View>
       <GText size={12}>{label}</GText>
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -139,31 +143,35 @@ function InviteCard() {
         <GText color={g.ink2} numberOfLines={1} size={14} style={{ flex: 1, minWidth: 0 }}>
           {shownLink}
         </GText>
-        <Pressable
+        <MotionPressable
+          hoverLift={false}
           accessibilityLabel={copied ? tc("Copied") : tc("Copy")}
           accessibilityRole="button"
           hitSlop={{ bottom: 2, top: 2 }}
           onPress={() => {
             void copyToClipboard(inviteLink.inviteUrl).then((ok) => {
-              if (ok) flagCopied();
+              if (!ok) return;
+              playHaptic("valueCopied");
+              flagCopied();
             });
           }}
-          style={({ pressed }) => ({
+          pressedTint={g.solidPressed}
+          style={{
             alignItems: "center",
-            backgroundColor: pressed ? g.solidPressed : g.solid,
+            backgroundColor: g.solid,
             borderRadius: GUIDE_ROUND,
             flexDirection: "row",
             gap: 8,
             height: 40,
             paddingHorizontal: 16,
-          })}
+          }}
           testID="guide-profile-copy-link"
         >
           <CopyIcon color={g.white} size={20} />
           <GText bold color={g.white} size={14}>
             {copied ? tc("Copied") : tc("Copy")}
           </GText>
-        </Pressable>
+        </MotionPressable>
       </View>
       <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
         <GText color={g.ink2} size={12}>
@@ -183,7 +191,8 @@ function RecommendedShops() {
   if (shops.length === 0) return null;
   return (
     <View style={{ gap: 12 }}>
-      <Pressable
+      <MotionPressable
+        hoverLift={false}
         accessibilityRole="button"
         hitSlop={{ bottom: 11, top: 11 }}
         // These are brands, so the heading opens Explore Brands (owner, 2026-10-11: brand > brand page).
@@ -194,10 +203,11 @@ function RecommendedShops() {
           {tc("Recommended for you")}
         </GText>
         <ChevronRight color={g.ink2} size={20} />
-      </Pressable>
+      </MotionPressable>
       <ScrollView contentContainerStyle={{ gap: 8, paddingRight: 16 }} horizontal showsHorizontalScrollIndicator={false} style={{ marginRight: -16 }}>
         {shops.map((shop) => (
-          <Pressable
+          <MotionPressable
+            hoverLift={false}
             accessibilityRole="link"
             key={shop.id ?? shop.brand}
             onPress={() => (shop.href ? router.push(shop.href as never) : undefined)}
@@ -207,7 +217,7 @@ function RecommendedShops() {
             <GText numberOfLines={1} size={12}>
               {shop.brand}
             </GText>
-          </Pressable>
+          </MotionPressable>
         ))}
       </ScrollView>
     </View>
@@ -256,13 +266,16 @@ export function ProfileGuidePage({
               <GText accessibilityRole="header" bold size={22} testID="guide-profile-name">
                 {identity.name}
               </GText>
-              <Pressable
+              <MotionPressable
+                hoverLift={false}
                 accessibilityLabel={`${tc("Copy")} ${identity.userId}`}
                 accessibilityRole="button"
                 hitSlop={{ bottom: 12, top: 12 }}
                 onPress={() => {
                   void copyToClipboard(identity.userId).then((ok) => {
-                    if (ok) toast.show(tc("Copied to clipboard"));
+                    if (!ok) return;
+                    toast.show(tc("Copied to clipboard"));
+                    playHaptic("valueCopied");
                   });
                 }}
                 style={{ alignItems: "center", flexDirection: "row", gap: 8 }}
@@ -271,7 +284,7 @@ export function ProfileGuidePage({
                   {tc("ID {id}", { id: identity.maskedId })}
                 </GText>
                 <Copy color={g.ink2} size={16} />
-              </Pressable>
+              </MotionPressable>
             </View>
             <GuideRoundButton
               accessibilityLabel={tc("Account Setting")}

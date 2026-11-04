@@ -25,6 +25,7 @@ import {
   formatReferralEarned,
   referralFriendTally,
   referralInviteProgress,
+  referralInviteTakenBack,
 } from "@mobile/referral/referralInviteRow";
 import { mapReferralPointsToInviteRows, type ReferralInviteRow } from "@mobile/api/referralMapper";
 import { isReferralPointList } from "@mobile/api/referralTypes";
@@ -39,7 +40,7 @@ import { canStillNameInviter } from "@mobile/referral/nameInviterEligibility";
 import { trackReferralLinkShared } from "@mobile/analytics/events";
 import { reportReferralShare } from "@mobile/auth/referralShare";
 import { copyToClipboard } from "@mobile/lib/clipboard";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { TAP_TARGET_HIT_SLOP } from "@mobile/theme/tapTarget";
 import { LinearGradientFill } from "@mobile/components/GradientFill";
@@ -267,7 +268,7 @@ function useCopyWithToast(): (text: string) => Promise<boolean> {
         return false;
       }
       toast.show(tc("Copied to clipboard"));
-      void haptics.success();
+      playHaptic("valueCopied");
       return true;
     });
 }
@@ -967,6 +968,14 @@ function ReferralInviteRow({ friendPurchaseLimit, row }: { friendPurchaseLimit: 
           {formatReferralEarned(row.bonusEarned, row.bonusCurrency)}
         </Text>
         <Text style={styles.inviteEarnedCaption}>{tc("earned")}</Text>
+        {referralInviteTakenBack(row) ? (
+          <Text
+            style={styles.inviteEarnedCaption}
+            testID="referral-invite-taken-back"
+          >
+            {tc("Taken back")}
+          </Text>
+        ) : null}
       </View>
     </View>
   );

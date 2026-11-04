@@ -11,8 +11,10 @@ import {
 import ModalWithdraw from "./ModalWithdraw";
 import PayoutAccountNameCopy from "./PayoutAccountNameCopy";
 import WithdrawAmountCell from "./WithdrawAmountCell";
-import { sumPendingTransfersByCurrency } from "./withdrawAmountBreakdown";
-import { formatMoney } from "@/lib/currencyFormat";
+import {
+  formatWithdrawAmount,
+  sumPendingTransfersByCurrency,
+} from "./withdrawAmountBreakdown";
 import { formatPrice } from "@/utils/helper";
 import { useRouter, useSearchParams } from "next/navigation";
 import CopyButton from "@/components/ui/CopyButton";
@@ -25,7 +27,11 @@ import {
   parseWithdrawStatusFilter,
   withdrawPathWithStatus,
 } from "@/lib/withdrawStatusFilter";
-import { withdrawWalletLabel } from "@/lib/withdrawRowDisplay";
+import {
+  payoutDetailsClock,
+  withdrawStatusLabel,
+  withdrawWalletLabel,
+} from "@/lib/withdrawRowDisplay";
 import {
   hasInvalidMarketParam,
   marketCellLabel,
@@ -42,6 +48,34 @@ import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
 import { buildWithdrawRowActions } from "./withdrawRowActions";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
+
+/**
+ * #3473: what a request waiting on the member shows under its status: the
+ * countdown to the last day the expiry job stored, and the day the member was
+ * asked. No stored deadline, no countdown. Only a request still waiting shows
+ * them: a member's fix and an admin's decision leave both dates on the row.
+ */
+function payoutDetailsLines(list: DataWithdrawsList): string[] {
+  if ((list.status || "").trim().toLowerCase() !== "awaiting_payout_details") {
+    return [];
+  }
+  const clock = payoutDetailsClock(list);
+  if (!clock) return [];
+  return [
+    clock.deadline?.countdown ?? null,
+    clock.askedDay ? `Asked ${clock.askedDay}` : null,
+  ].filter((line): line is string => line !== null);
+}
+
+/** The same lines as one fact on the phone-width card, or none. */
+function payoutDetailsFacts(
+  list: DataWithdrawsList,
+): { label: string; value: string }[] {
+  const lines = payoutDetailsLines(list);
+  return lines.length > 0
+    ? [{ label: "Bank details request", value: lines.join(" · ") }]
+    : [];
+}
 
 export default function WithdrawTable() {
   const cardList = useAdminCardList();
@@ -380,7 +414,7 @@ export default function WithdrawTable() {
             <span
               className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${statusBadgeClass(list.status)}`}
             >
-              {list.status || "—"}
+              {withdrawStatusLabel(list.status, list.rejection_code) || "—"}
             </span>
           }
           facts={[
@@ -402,6 +436,7 @@ export default function WithdrawTable() {
               label: "Created",
               value: formatDate(list.createdAt.toString()),
             },
+            ...payoutDetailsFacts(list),
           ]}
           onClick={() => openWithdrawRow(list)}
           actions={withdrawRowActions(list)}
@@ -563,8 +598,16 @@ export default function WithdrawTable() {
                 <span
                   className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${statusBadgeClass(list.status)}`}
                 >
-                  {list.status || "—"}
+                  {withdrawStatusLabel(list.status, list.rejection_code) || "—"}
                 </span>
+                {payoutDetailsLines(list).map((line) => (
+                  <div
+                    key={line}
+                    className="text-head-sm-desc mt-0.5 text-gray-600 dark:text-gray-400"
+                  >
+                    {line}
+                  </div>
+                ))}
               </td>
               <td className="relative px-6 py-4 text-sm font-medium whitespace-nowrap">
                 {withdrawRowActions(list)}
@@ -762,7 +805,7 @@ export default function WithdrawTable() {
                           .map(({ currency, amount }) =>
                             currency === "UNKNOWN"
                               ? formatPrice(amount)
-                              : formatMoney(amount, currency, { decimals: 2 }),
+                              : `${formatWithdrawAmount(amount, currency)} ${currency}`,
                           )
                           .join(" + ")}
                       </span>

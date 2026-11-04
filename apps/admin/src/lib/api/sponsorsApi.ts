@@ -7,11 +7,15 @@ import client from "@/lib/axios/client";
 
 export type SponsorAccountRow = {
   _id: string;
-  display_name: string;
+  /** Classic mock / older clients; live API uses legal_name. */
+  display_name?: string;
   legal_name?: string;
+  legal_name_th?: string;
   tax_id?: string;
   status: string;
   contact_email?: string;
+  billing_email?: string;
+  partner_type?: string;
 };
 
 export type SponsorCampaignRow = {
@@ -24,6 +28,7 @@ export type SponsorCampaignRow = {
   slot_fee_satang?: number;
   cpa_type?: string;
   cpa_value_satang?: number;
+  cpa_percent_bps?: number;
   attr_window_days?: number;
   slot_exception_unpaid_live?: boolean;
 };
@@ -55,6 +60,39 @@ export type SponsorInvoiceRow = {
   kind: string;
   status: string;
   amount_satang?: number;
+};
+
+export type CreateSponsorAccountBody = {
+  legal_name: string;
+  tax_id: string;
+  billing_email: string;
+  partner_type: "ecom" | "saas";
+  legal_name_th?: string;
+  billing_phone?: string;
+};
+
+export type CreateSponsorCampaignBody = {
+  account_id: string;
+  quest_id: string;
+  month: string;
+  sku?: "spark" | "launch";
+  slot_fee_satang: number;
+  cpa_type: "fixed_thb" | "percent_gmv";
+  cpa_value_satang?: number;
+  cpa_percent_bps?: number;
+  multiplier_cap: number;
+  margin_worksheet_url: string;
+};
+
+export type CreateSponsoredMissionBody = {
+  campaign_id: string;
+  title_th: string;
+  title_en?: string;
+  cta_label_th: string;
+  creative_url: string;
+  destination_url: string;
+  multiplier: number;
+  sponsored_badge_required?: boolean;
 };
 
 export async function listSponsorAccounts(): Promise<SponsorAccountRow[]> {
@@ -92,6 +130,21 @@ export async function listSponsorInvoices(): Promise<SponsorInvoiceRow[]> {
   const { data } = await client.get<SponsorInvoiceRow[]>(
     "/admin/sponsors/invoices",
   );
+  return data;
+}
+
+export async function createSponsorAccount(body: CreateSponsorAccountBody) {
+  const { data } = await client.post("/admin/sponsors/accounts", body);
+  return data;
+}
+
+export async function createSponsorCampaign(body: CreateSponsorCampaignBody) {
+  const { data } = await client.post("/admin/sponsors/campaigns", body);
+  return data;
+}
+
+export async function createSponsoredMission(body: CreateSponsoredMissionBody) {
+  const { data } = await client.post("/admin/sponsors/missions", body);
   return data;
 }
 

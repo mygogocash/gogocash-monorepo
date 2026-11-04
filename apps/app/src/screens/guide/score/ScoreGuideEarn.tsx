@@ -1,5 +1,7 @@
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { GuideProgressBar } from "@mobile/design/guide/GuideAnimatedNumber";
 import { GuideSection } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND, guideButtonWords, type GuidePalette } from "@mobile/design/guide/guideTokens";
@@ -51,22 +53,24 @@ function TodoItem({ last, onGo, row }: { last: boolean; onGo: (href: RatingRowHr
           ) : null}
         </View>
         {progress !== null ? (
-          <View style={styles.track}>
-            <View style={[styles.fill, { width: `${Math.round(progress * 100)}%` }]} />
+          <View style={styles.bar}>
+            <GuideProgressBar color={g.green} fraction={progress} height={4} testID={`score-guide-bar-${row.label}`} track={g.line} />
           </View>
         ) : null}
       </View>
-      <Pressable
+      <MotionPressable
+        hoverLift={false}
         accessibilityLabel={action}
         accessibilityRole="link"
         hitSlop={{ bottom: 6, top: 6 }}
         onPress={() => onGo(row.href)}
-        style={({ pressed }) => [styles.go, pressed ? styles.goPressed : null]}
+        pressedTint={g.greenPressed}
+        style={styles.go}
       >
         <GText bold color={g.white} size={14} style={guideButtonWords()}>
           {action}
         </GText>
-      </Pressable>
+      </MotionPressable>
     </View>
   );
 }
@@ -132,9 +136,7 @@ const createStyles = (g: GuidePalette) =>
     disc: { alignItems: "center", borderRadius: GUIDE_ROUND, flexShrink: 0, height: 40, justifyContent: "center", width: 40 },
     discGrey: { backgroundColor: g.surface },
     discTint: { backgroundColor: g.tint },
-    fill: { backgroundColor: g.green, borderRadius: GUIDE_ROUND, height: 4 },
     go: { alignItems: "center", backgroundColor: g.button, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 32, justifyContent: "center", paddingHorizontal: 16 },
-    goPressed: { backgroundColor: g.greenPressed },
     got: { alignItems: "center", backgroundColor: g.surface, borderRadius: GUIDE_ROUND, flexDirection: "row", flexShrink: 0, gap: 4, height: 32, paddingHorizontal: 12 },
     list: { borderColor: g.line, borderRadius: 16, borderWidth: 1, overflow: "hidden" },
     middle: { flex: 1, gap: 4, minWidth: 0 },
@@ -142,5 +144,5 @@ const createStyles = (g: GuidePalette) =>
     rowEdge: { borderBottomColor: g.line, borderBottomWidth: 1 },
     second: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 8 },
     sections: { gap: 24 },
-    track: { backgroundColor: g.line, borderRadius: GUIDE_ROUND, height: 4, marginTop: 4, overflow: "hidden" },
+    bar: { marginTop: 4 },
   });

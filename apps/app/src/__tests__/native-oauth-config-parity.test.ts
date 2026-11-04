@@ -41,8 +41,10 @@ describe("native oauth config parity", () => {
     expect(easJson.build.preview?.env?.EXPO_PUBLIC_LINE_CHANNEL_ID).toBe(
       "2009098578",
     );
+    // Production builds carry native Facebook from 1.0.12 (owner, 2026-10-24); the
+    // OTA preflight pins the same value for updates.
     expect(easJson.build.production?.env?.EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS).toBe(
-      "line",
+      "line,facebook",
     );
     expect(easJson.build.production?.env?.EXPO_PUBLIC_LINE_CHANNEL_ID).toBe(
       "2009098578",

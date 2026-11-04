@@ -37,7 +37,7 @@ import {
   subscribeLegalAcceptancePrompt,
   subscribeLegalAcceptanceRecheck,
 } from "./legalAcceptanceRecheck";
-import { useRuntimeLegalDocument } from "./useRuntimeLegalDocument";
+import { useRuntimeLegalRevision } from "./useRuntimeLegalDocument";
 
 type GateState =
   | { kind: "loading" }
@@ -81,7 +81,7 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
    */
   const [promptCrossesAllowlist, setPromptCrossesAllowlist] = useState(false);
   const [api, setApi] = useState<LegalAcceptanceApi | null>(null);
-  const termsDocument = useRuntimeLegalDocument("terms-of-service");
+  const termsRevision = useRuntimeLegalRevision("terms-of-service");
   const sessionUserId = session?._id ?? "";
   const requestIdentity = resolveMobileSessionIdentity(session);
   const sessionIdentity = `${sessionUserId}:${session?.access_token ?? ""}`;
@@ -261,7 +261,7 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
 
   const canAccept = canAcceptTermsRevision(
     state.status,
-    termsDocument.document,
+    termsRevision.revision,
   );
   const recordingDecision = accepting || declining;
   return (

@@ -1,0 +1,188 @@
+{
+  "version": 2,
+  "tokenFiles": [
+    "apps/app/src/theme/tokens.ts",
+    "apps/app/src/theme/colorPalettes.ts",
+    "apps/app/src/theme/v2Tokens.ts",
+    "apps/app/src/theme/motion.ts",
+    "apps/app/src/theme/elevation.ts",
+    "apps/app/src/theme/serviceColors.ts",
+    "apps/app/src/theme/themeSurfaces.ts",
+    "apps/app/src/design/guide/guideTokens.ts",
+    "apps/app/src/design/designMixType.ts",
+    "apps/admin/src/lib/adminMuiTheme.ts",
+    "apps/admin/src/lib/adminDesignSet.ts",
+    "apps/admin/src/components/ui/control/controlTokens.ts"
+  ],
+  "allow": [
+    {
+      "id": "partner-brand-colours",
+      "reason": "Sign-in, social and messaging partners fix these colours in their brand rules. Allowed only in the files that draw those partners' marks.",
+      "categories": ["color"],
+      "paths": [
+        "apps/app/src/components/ProfileSocialBrandIcons.tsx",
+        "apps/app/src/components/SocialBrandIcons.tsx",
+        "apps/app/src/screens/guide/settings/SettingsGuideCommunity.tsx",
+        "apps/app/src/components/CustomerLineOfficialFab.tsx",
+        "apps/app/src/screens/CustomerAuthScreen.tsx",
+        "apps/admin/src/components/auth/SignUpForm.tsx"
+      ],
+      "values": [
+        "#06C755",
+        "#00C500",
+        "#1877F2",
+        "#4285F4",
+        "#34A853",
+        "#FBBC05",
+        "#EB4335",
+        "#FBBB00",
+        "#518EF8",
+        "#28B446",
+        "#F14336",
+        "#2AABEE",
+        "#229ED9",
+        "#F1511B",
+        "#80CC28",
+        "#00ADEF",
+        "#FBBC09",
+        "#3B99FC",
+        "#0A66C2",
+        "#E4405F",
+        "#E1306C",
+        "#0F1419",
+        "#5865F2",
+        "#181717",
+        "#146AFF"
+      ]
+    },
+    {
+      "id": "partner-mark-black-white-red",
+      "reason": "X and AngelList are black, YouTube is pure red, and partner marks draw white glyphs. Allowed only in the three files that do nothing but draw those marks.",
+      "categories": ["color"],
+      "paths": [
+        "apps/app/src/components/ProfileSocialBrandIcons.tsx",
+        "apps/app/src/components/SocialBrandIcons.tsx",
+        "apps/app/src/screens/guide/settings/SettingsGuideCommunity.tsx"
+      ],
+      "values": ["#000000", "#FFFFFF", "#FF0000"]
+    },
+    {
+      "id": "thai-bank-colours",
+      "reason": "The brand colour of each Thai bank, listed in the bank table and compared in the bank mark.",
+      "categories": ["color"],
+      "paths": [
+        "apps/app/src/screens/guide/method/thaiBanks.ts",
+        "apps/app/src/screens/guide/method/MethodMark.tsx"
+      ],
+      "values": [
+        "#138F2D",
+        "#4E2A84",
+        "#1E4598",
+        "#00A4E4",
+        "#FEC43B",
+        "#0050F0",
+        "#EB198D",
+        "#4B9B2F",
+        "#F57F20",
+        "#3A4A5C",
+        "#0B3979",
+        "#7E2F36",
+        "#635AA6",
+        "#6D6E71",
+        "#12549F",
+        "#C4161C",
+        "#184D2C",
+        "#FF6F00"
+      ]
+    },
+    {
+      "id": "illustrations",
+      "reason": "The palette of five SVG illustrations. Interface colours in the same files still count: a light value paired with a theme token, a badge style, and the brand green that the art can read from the theme.",
+      "categories": ["color"],
+      "paths": [
+        "apps/app/src/components/WithdrawMethodEmptyIllustration.tsx",
+        "apps/app/src/components/golink/GoLinkGuidelineIllustrations.tsx",
+        "apps/app/src/components/shop/CashbackTipIllustration.tsx",
+        "apps/app/src/components/QuestCoinIcon.tsx",
+        "apps/app/src/components/GoGoPassMark.tsx"
+      ],
+      "values": [
+        "#4A5250",
+        "#242A28",
+        "#EFEFEF",
+        "#B9B9B9",
+        "#B4B4B4",
+        "#B7B7B7",
+        "#B6B6B6",
+        "#B3B3B3",
+        "#D4A574",
+        "#B8956A",
+        "rgba(0, 204, 153, 0.18)",
+        "rgba(94, 234, 212, 0.16)",
+        "rgba(0, 170, 128, 0.12)",
+        "rgba(0, 204, 153, 0.14)",
+        "#DFFFF7",
+        "#00926E",
+        "#D4AF37",
+        "#F4E4A8",
+        "#C9A227",
+        "#FFE680",
+        "#8B6914"
+      ]
+    },
+    {
+      "id": "admin-chart-colours-until-3356",
+      "reason": "ApexCharts and Recharts take literal colours in their options. Temporary: #3356 keeps one chart library and maps it to the ggc chart tokens, then this rule is deleted.",
+      "categories": ["color"],
+      "paths": [
+        "apps/admin/src/components/ecommerce/StatisticsChart.tsx",
+        "apps/admin/src/components/executive/ExecutiveBarChart.tsx",
+        "apps/admin/src/components/executive/ExecutiveLineChart.tsx",
+        "apps/admin/src/components/credit-score/UserScoringPanel.tsx",
+        "apps/admin/src/constants/statisticsChartTheme.ts"
+      ],
+      "values": [
+        "#374151",
+        "#D1D5DB",
+        "#4B5563",
+        "#9CA3AF",
+        "#E5E7EB",
+        "#6B7280",
+        "#FFF",
+        "#FFFFFF",
+        "#465FFF",
+        "#1D2939",
+        "#F3F4F6",
+        "#111827",
+        "#10B981",
+        "#7C3AED",
+        "#3B82F6",
+        "#F59E0B",
+        "#93C5FD"
+      ]
+    },
+    {
+      "id": "admin-chart-text-sizes-until-3356",
+      "reason": "Axis and label sizes in the same chart options. Temporary, as above.",
+      "categories": ["fontSize"],
+      "paths": [
+        "apps/admin/src/components/ecommerce/StatisticsChart.tsx",
+        "apps/admin/src/components/executive/ExecutiveBarChart.tsx",
+        "apps/admin/src/components/executive/ExecutiveLineChart.tsx",
+        "apps/admin/src/components/credit-score/UserScoringPanel.tsx"
+      ],
+      "values": ["10", "11", "12"]
+    },
+    {
+      "id": "admin-chart-radius-until-3356",
+      "reason": "Bar and tooltip corners in the same chart options. Temporary, as above.",
+      "categories": ["radius"],
+      "paths": [
+        "apps/admin/src/components/ecommerce/StatisticsChart.tsx",
+        "apps/admin/src/components/executive/ExecutiveBarChart.tsx",
+        "apps/admin/src/components/executive/ExecutiveLineChart.tsx"
+      ],
+      "values": ["8", "10"]
+    }
+  ]
+}

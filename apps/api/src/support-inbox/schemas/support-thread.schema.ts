@@ -35,6 +35,29 @@ const SupportThreadCsatSchema = new MongooseSchema<SupportThreadCsat>(
   { _id: false },
 );
 
+/**
+ * #4273: an in-app chat blocked by staff (the v2 inbox). The reason is free
+ * text about a member: it is shown to admins and joins the member's data
+ * export, and is never logged. The admin is kept as Platform activity names
+ * admins.
+ */
+export type SupportThreadBlock = {
+  reason: string;
+  at: Date;
+  by_admin_id: string;
+  by_label: string;
+};
+
+const SupportThreadBlockSchema = new MongooseSchema<SupportThreadBlock>(
+  {
+    reason: { type: String, required: true },
+    at: { type: Date, required: true },
+    by_admin_id: { type: String, required: true },
+    by_label: { type: String, required: true },
+  },
+  { _id: false },
+);
+
 export type SupportThreadDocument = HydratedDocument<SupportThread>;
 
 /**
@@ -124,6 +147,28 @@ export class SupportThread {
   /** Staff mute (S14): member sends are refused until this instant. */
   @Prop({ type: Date, required: false, default: null })
   support_blocked_until: Date | null;
+
+  /**
+   * #4273 (v2 inbox): staff block of an in-app chat, with no end date. While
+   * set, every member send returns 403 `SUPPORT_CHAT_PAUSED`, as a mute does.
+   */
+  @Prop({ type: SupportThreadBlockSchema, required: false, default: null })
+  support_block: SupportThreadBlock | null;
+
+  /**
+   * #4273 team flags, shared by every admin. Absent reads as false, so rows
+   * written before them stay valid and unchanged until touched.
+   * `staff_marked_unread`: "Mark as unread"; staff reading the chat clears it.
+   */
+  @Prop({ type: Boolean, required: false, default: null })
+  staff_marked_unread: boolean | null;
+
+  @Prop({ type: Boolean, required: false, default: null })
+  staff_following: boolean | null;
+
+  /** Alerts off: no new-message alert; the member can still write. */
+  @Prop({ type: Boolean, required: false, default: null })
+  staff_alerts_muted: boolean | null;
 
   /**
    * Last activity + 730 days (D-13). Maintained on every write from S4. Read

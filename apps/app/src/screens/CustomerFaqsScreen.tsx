@@ -28,6 +28,8 @@ import {
 } from "@mobile/navigation/appChrome";
 import { referralCashBonusPercent, useReferralProgramme } from "@mobile/api/referralProgramme";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { HowItWorksFaqRow } from "@mobile/howItWorks/HowItWorksFaqRow";
+import { useHowItWorksEntry } from "@mobile/howItWorks/useHowItWorksEntry";
 import { FaqsGuideRoute } from "@mobile/screens/guide/faqs/FaqsGuideRoute";
 import { useQuestTaskRows } from "@mobile/quest/questTaskResource";
 import { liveReferralRules } from "@mobile/referral/referralRewardCards";
@@ -55,6 +57,8 @@ export function CustomerFaqsScreen() {
   // FAQs design A (owner, 2026-10-15): phones only, behind its design-mix piece.
   const guide = width < mobileShellLayout.desktopBreakpoint && isDesignMixOn("guideFaqs");
   const tc = useCopy();
+  // "How GoGoCash works" heads the page (design C1) while `how-it-works-v1` is on.
+  const openHowItWorks = useHowItWorksEntry();
   // Same per-market switch the Referral screen reads: a market with referral
   // hidden should not answer questions about a programme it does not run.
   const chrome = useSessionAppChrome();
@@ -113,7 +117,14 @@ export function CustomerFaqsScreen() {
   };
 
   if (guide) {
-    return <FaqsGuideRoute groups={groups} onBack={goBackFromFaqs} section={section} />;
+    return (
+      <FaqsGuideRoute
+        groups={groups}
+        onBack={goBackFromFaqs}
+        onHowItWorks={openHowItWorks ?? undefined}
+        section={section}
+      />
+    );
   }
 
   return (
@@ -122,6 +133,7 @@ export function CustomerFaqsScreen() {
       scrollRef={pageScrollRef}
       title={tc("FAQs")}
     >
+      {openHowItWorks ? <HowItWorksFaqRow onPress={openHowItWorks} /> : null}
       {groups.map((group) => (
         <View
           key={group.heading}

@@ -39,6 +39,17 @@ export type UnmappedRejectionNoteRow = {
   example_conversion_ids: number[];
 };
 
+/** Saved note → type rows for `GET /admin/rejection-reasons/mapped` (#4201). */
+export type SavedRejectionNoteRow = {
+  note_key: string;
+  sample_note: string | null;
+  source: string | null;
+  type: ConversionRejectionReasonType;
+  mapped_by: string;
+  mapped_at: Date;
+  sightings: number;
+};
+
 export class RejectionNoteMapError extends Error {
   constructor(readonly code: 'note_required' | 'type_invalid') {
     super(code);
@@ -100,7 +111,8 @@ export class RejectionReasonService {
   /**
    * Sets `rejection_reason_type` on `conversion` (in place) when it is a
    * rejected order, and queues a note the rules could not sort. Any other row
-   * is left exactly as it came in.
+   * is left exactly as it came in. `source` and the order's `raw` payload let
+   * an Optimise rejection code or a partner status word type it (#3131 S1).
    */
   async stampAndQueue(
     conversion: Record<string, unknown>,
@@ -122,6 +134,8 @@ export class RejectionReasonService {
       note,
       status: conversion.conversion_status,
       overrides,
+      source,
+      raw: conversion.raw,
     });
     conversion.rejection_reason_type = classified.type;
 
@@ -209,10 +223,7 @@ export class RejectionReasonService {
 
   /** Open notes, most recently seen first. */
   async listOpen(limit?: number): Promise<UnmappedRejectionNoteRow[]> {
-    const bounded =
-      typeof limit === 'number' && Number.isFinite(limit)
-        ? Math.min(Math.max(Math.trunc(limit), 1), LIST_MAX_LIMIT)
-        : LIST_DEFAULT_LIMIT;
+    const bounded = this.boundListLimit(limit);
     const rows = await this.unmappedModel
       .find({ open: true })
       .sort({ last_seen_at: -1 })
@@ -230,6 +241,70 @@ export class RejectionReasonService {
         ? row.example_conversion_ids.map(Number).filter(Number.isFinite)
         : [],
     }));
+  }
+
+  /**
+   * Saved note→type mappings, newest save first (#4201 / BE-15). Joins closed
+   * unmapped rows for sample_note / source / sightings when the note was once
+   * on the unsorted list; typed-before-list notes still appear with nulls and
+   * zero sightings.
+   */
+  async listMapped(limit?: number): Promise<SavedRejectionNoteRow[]> {
+    const bounded = this.boundListLimit(limit);
+    const maps = await this.mapModel
+      .find({})
+      .sort({ mapped_at: -1 })
+      .limit(bounded)
+      .lean()
+      .exec();
+    if (maps.length === 0) return [];
+
+    const keys = maps.map((row) => String(row.note_key));
+    const closed = await this.unmappedModel
+      .find({ note_key: { $in: keys } })
+      .lean()
+      .exec();
+    const byKey = new Map<
+      string,
+      { sample_note: string; source: string; sightings: number }
+    >();
+    for (const row of closed) {
+      const key = String(row.note_key);
+      const existing = byKey.get(key);
+      const sightings = Number(row.sightings) || 0;
+      if (!existing || sightings > existing.sightings) {
+        byKey.set(key, {
+          sample_note: String(row.sample_note ?? ''),
+          source: String(row.source ?? 'involve'),
+          sightings,
+        });
+      }
+    }
+
+    const items: SavedRejectionNoteRow[] = [];
+    for (const row of maps) {
+      if (!isConversionRejectionReasonType(row.type)) continue;
+      const noteKey = String(row.note_key);
+      const fromList = byKey.get(noteKey);
+      items.push({
+        note_key: noteKey,
+        sample_note: fromList?.sample_note?.trim()
+          ? fromList.sample_note
+          : null,
+        source: fromList?.source ?? null,
+        type: row.type,
+        mapped_by: String(row.mapped_by ?? ''),
+        mapped_at: row.mapped_at,
+        sightings: fromList?.sightings ?? 0,
+      });
+    }
+    return items;
+  }
+
+  private boundListLimit(limit?: number): number {
+    return typeof limit === 'number' && Number.isFinite(limit)
+      ? Math.min(Math.max(Math.trunc(limit), 1), LIST_MAX_LIMIT)
+      : LIST_DEFAULT_LIMIT;
   }
 
   /**

@@ -1,4 +1,4 @@
-import { ValidateBy } from 'class-validator';
+import { ValidateBy, type ValidationOptions } from 'class-validator';
 
 /** Shared ceiling for admin-authored balance grants. */
 export const MAX_ADMIN_MONEY_AMOUNT = 100_000_000;
@@ -25,16 +25,22 @@ export function hasAtMostDecimalPlaces(
   );
 }
 
-export const HasAtMostDecimalPlaces = (maximum: number) =>
-  ValidateBy({
-    name: 'hasAtMostDecimalPlaces',
-    constraints: [maximum],
-    validator: {
-      validate: (value: unknown) => hasAtMostDecimalPlaces(value, maximum),
-      defaultMessage: () =>
-        `amount must have at most ${maximum} decimal places`,
+export const HasAtMostDecimalPlaces = (
+  maximum: number,
+  validationOptions?: ValidationOptions,
+) =>
+  ValidateBy(
+    {
+      name: 'hasAtMostDecimalPlaces',
+      constraints: [maximum],
+      validator: {
+        validate: (value: unknown) => hasAtMostDecimalPlaces(value, maximum),
+        defaultMessage: () =>
+          `amount must have at most ${maximum} decimal places`,
+      },
     },
-  });
+    validationOptions,
+  );
 
 export function isBoundedAdminMoneyAmount(
   value: unknown,

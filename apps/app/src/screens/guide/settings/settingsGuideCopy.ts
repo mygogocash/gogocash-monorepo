@@ -65,6 +65,9 @@ export const SETTINGS_GUIDE_COPY = {
   scheduledTitle: "Account deletion scheduled",
   scheduledDate: "Permanently deleted on {date}",
   keepAccount: "Keep account",
+  // The Haptics switch (owner, 2026-10-22): on by default, this device only.
+  haptics: "Haptics",
+  hapticsSub: "Vibrate on taps and results",
   // Owner, 2026-10-18: today's page parts the drawing left out, in today's words.
   navigation: "Navigation bar",
   navigationHelp: "Choose 3 tabs or 5. Hidden items stay in Profile.",

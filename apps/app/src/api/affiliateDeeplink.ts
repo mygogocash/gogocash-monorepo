@@ -262,7 +262,10 @@ export function mintFallbackReasonForHttpError(
     (code === "OFFER_NOT_AVAILABLE" ||
       code === "OFFER_NOT_ACTIVE" ||
       code === "OFFER_MANUAL_NO_PROVIDER" ||
-      code === "MINT_IDENTITY_INVALID")
+      code === "MINT_IDENTITY_INVALID" ||
+      // #3054 — the offer's admin-set Shop now page is invalid or off its
+      // merchant domains: a catalogue fault the member cannot retry past.
+      code === "SHOP_NOW_PAGE_REFUSED")
   ) {
     return "offer_unavailable";
   }

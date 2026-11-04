@@ -1,5 +1,15 @@
-import { ForbiddenException } from '@nestjs/common';
-import { sumAccumulator } from '../../test-support/payout-new-evaluator';
+import { ForbiddenException, Logger } from '@nestjs/common';
+import { Types } from 'mongoose';
+import {
+  PAYOUT_PARITY_CASES,
+  PAYOUT_PARITY_FEE,
+  payoutNewOf,
+  sumAccumulator,
+} from '../../test-support/payout-new-evaluator';
+import { buildConversionOfferLookupVariables } from '../../withdraw/conversion-offer-identity.util';
+import { buildConversionPayoutStages } from '../../withdraw/conversion-payout-stages';
+import { cutMoneyToMinor } from '../../withdraw/cut-money';
+import { resolveMaxCapEnforceFrom } from '../../withdraw/withdraw-conversion-cap';
 import { HQ_ACCESS as HQ } from '../scope/admin-geo-scope';
 import {
   DashboardService,
@@ -494,6 +504,11 @@ describe('DashboardService response contract', () => {
     expect(pointFacet.summary[0]).toEqual({ $match: { type: 'add' } });
     expect(pointFacet.byCategory[0]).toEqual({ $match: { type: 'add' } });
     expect(pointFacet.revoked[0]).toEqual({ $match: { type: 'remove' } });
+    // #3100 slice 3: a balance-only purchase credit is still a purchase.
+    expect(
+      pointModel.aggregate.mock.calls[0][0][1].$project.category.$switch
+        .branches[0].case,
+    ).toEqual({ $in: ['$action', ['purchase', 'purchase_balance_only']] });
     const offerPipeline = JSON.stringify(offerModel.aggregate.mock.calls[0][0]);
     for (const field of [
       '"logo_desktop"',
@@ -527,6 +542,7 @@ describe('DashboardService response contract', () => {
         'networkBreakdown',
         'payoutRatio',
         'period',
+        'priorCurrencyBreakdown',
         'quests',
         'range',
         'rewards',
@@ -1449,6 +1465,1234 @@ describe('DashboardService response contract', () => {
       // The fee is the cut total less the cut net: 10.55 - 9.99.
       expect(sumAccumulator(group.feeAmount, withdrawals)).toBeCloseTo(0.56, 9);
     });
+  });
+
+  /*
+   * #3679 (D22, decided 25 Oct 2026): money per currency, in that currency.
+   * Amounts in different currencies are never added together; the THB
+   * fields stay for the pages that still read them.
+   */
+  describe('money per currency, in that currency (#3679)', () => {
+    const offerKey = (offerId: number, currency?: string) => ({
+      networkId: 'involve',
+      providerAccount: 'default',
+      offerId,
+      ...(currency ? { currency } : {}),
+    });
+
+    function primeInsights(facets: Record<string, unknown>) {
+      userModel.countDocuments.mockResolvedValue(0);
+      myCashbackModel.countDocuments.mockResolvedValue(0);
+      conversionModel.aggregate.mockResolvedValueOnce([facets]);
+      withdrawModel.aggregate.mockResolvedValueOnce([]);
+      withdrawModel.countDocuments.mockResolvedValueOnce(0);
+    }
+
+    it('insights > given THB and MYR conversions > then Top brands, By partner and the period before carry one money line per currency', async () => {
+      primeInsights({
+        currentTotals: [{ count: 5, totalPayout: 30, totalSaleAmount: 300 }],
+        priorTotals: [{ count: 2, totalPayout: 10, totalSaleAmount: 100 }],
+        currencyBreakdown: [
+          { _id: 'THB', conversions: 3, gmv: 300, payout: 30 },
+          { _id: 'MYR', conversions: 2, gmv: 50.559, payout: 5.999 },
+        ],
+        priorCurrencyBreakdown: [
+          { _id: 'THB', conversions: 1, gmv: 100, payout: 10 },
+          { _id: 'MYR', conversions: 1, gmv: 20, payout: 2 },
+        ],
+        topOffers: [
+          {
+            _id: offerKey(101),
+            latest: { offerName: 'Shop' },
+            conversions: 5,
+            gmv: 300,
+            payout: 30,
+          },
+        ],
+        topOfferCurrencies: [
+          {
+            _id: offerKey(101, 'MYR'),
+            conversions: 2,
+            gmv: 50.559,
+            payout: 5.999,
+          },
+          { _id: offerKey(101, 'THB'), conversions: 3, gmv: 300, payout: 30 },
+          { _id: offerKey(202, 'THB'), conversions: 9, gmv: 1, payout: 1 },
+        ],
+        networkBreakdown: [
+          {
+            _id: 'involve',
+            offerIds: [101, 202],
+            conversions: 5,
+            gmv: 300,
+            payout: 30,
+          },
+        ],
+        networkCurrencies: [
+          {
+            _id: { networkId: 'involve', currency: 'MYR' },
+            conversions: 2,
+            gmv: 50.559,
+            payout: 5.999,
+          },
+          {
+            _id: { networkId: 'involve', currency: 'THB' },
+            conversions: 3,
+            gmv: 300,
+            payout: 30,
+          },
+        ],
+      });
+
+      const result = await service.getInsights('30d');
+
+      const thb = { currency: 'THB', conversions: 3, gmv: 300, payout: 30 };
+      const myr = { currency: 'MYR', conversions: 2, gmv: 50.55, payout: 5.99 };
+      expect(result.priorCurrencyBreakdown).toEqual([
+        { currency: 'THB', conversions: 1, gmv: 100, payout: 10 },
+        { currency: 'MYR', conversions: 1, gmv: 20, payout: 2 },
+      ]);
+      // Offer 202's THB line belongs to offer 202, not to offer 101.
+      expect(result.topOffers[0].moneyByCurrency).toEqual([thb, myr]);
+      expect(result.networkBreakdown[0].moneyByCurrency).toEqual([thb, myr]);
+      expect(result.topOffers[0]).toMatchObject({
+        gmv: 300,
+        payout: 30,
+        currency: 'THB',
+      });
+      expect(result.currencyBreakdown).toEqual([thb, myr]);
+    });
+
+    it('insights > given a Top brands row with no per-currency lines > then its moneyByCurrency is an empty list', async () => {
+      primeInsights({
+        topOffers: [
+          {
+            _id: offerKey(303),
+            latest: { offerName: 'Shop' },
+            conversions: 1,
+            gmv: 1,
+            payout: 1,
+          },
+        ],
+      });
+
+      const result = await service.getInsights('30d');
+
+      expect(result.topOffers[0].moneyByCurrency).toEqual([]);
+    });
+
+    it('insights > given the All range > then there is no period before, so priorCurrencyBreakdown is null and its facet matches nothing', async () => {
+      primeInsights({});
+
+      const result = await service.getInsights('all');
+
+      expect(result.priorCurrencyBreakdown).toBeNull();
+      const facet = conversionModel.aggregate.mock.calls[0][0][2].$facet;
+      expect(facet.priorCurrencyBreakdown).toEqual([
+        { $match: { $expr: { $eq: [1, 0] } } },
+      ]);
+    });
+
+    it('pipelines > each per-currency facet groups by the Top brands or By partner identity plus the currency, so currencies are never added together', async () => {
+      primeInsights({});
+
+      await service.getInsights('30d');
+
+      const facet = conversionModel.aggregate.mock.calls[0][0][2].$facet;
+      expect(facet).toHaveProperty('topOfferCurrencies');
+      expect(facet).toHaveProperty('networkCurrencies');
+      expect(facet).toHaveProperty('priorCurrencyBreakdown');
+      const currencyKey = facet.currencyBreakdown[1].$group._id;
+      expect(facet.topOfferCurrencies[0]).toEqual(facet.topOffers[0]);
+      expect(facet.topOfferCurrencies[1].$group._id).toEqual({
+        ...facet.topOffers[1].$group._id,
+        currency: currencyKey,
+      });
+      expect(facet.networkCurrencies[1].$group._id).toEqual({
+        networkId: facet.networkBreakdown[1].$group._id,
+        currency: currencyKey,
+      });
+      expect(facet.priorCurrencyBreakdown[0]).toEqual(facet.priorTotals[0]);
+      expect(facet.priorCurrencyBreakdown[1].$group._id).toEqual(currencyKey);
+      // One currency's rows: eligible statuses only, each cut before the sum.
+      const myr = [
+        {
+          currency: 'MYR',
+          conversion_status: 'approved',
+          sale_amount: 10.559,
+          payout: 1.009,
+        },
+        {
+          currency: ' myr ',
+          conversion_status: 'pending',
+          sale_amount: 0.999,
+          payout: 0.999,
+        },
+        {
+          currency: 'MYR',
+          conversion_status: 'reversed',
+          sale_amount: 5,
+          payout: 5,
+        },
+      ];
+      for (const group of [
+        facet.topOfferCurrencies[1].$group,
+        facet.networkCurrencies[1].$group,
+        facet.priorCurrencyBreakdown[1].$group,
+      ]) {
+        expect(sumAccumulator(group.gmv, myr)).toBeCloseTo(11.54, 9);
+        expect(sumAccumulator(group.payout, myr)).toBeCloseTo(1.99, 9);
+        expect(sumAccumulator(group.conversions, myr)).toBe(3);
+      }
+    });
+  });
+
+  /*
+   * BE-27 (#4366, founder decision 1 Nov 2026: gross share). GoGoCash's share
+   * of partner commission, per currency: for the orders the commission
+   * (`payout`) counts, the commission minus the cashback members get for
+   * those orders, as their wallets show it. So commission = member cashback
+   * + GoGoCash's share, to the satang. Never added across currencies.
+   *
+   * Review round 1 (L1): the share is its own read, sent after the main
+   * conversion read and bounded by `maxTimeMS`, so it can never fail or hold
+   * up the rest of the dashboard.
+   *
+   * Review round 2 (L1): the share is read only when the request asks for it
+   * (`include=share`, the Executive overview). Without it the read is
+   * `main`'s: no Fee Structure read and no share read.
+   */
+  describe("GoGoCash's share of partner commission (#4366)", () => {
+    const feeRateModel = { findOne: jest.fn() };
+    /** What the controller passes for `include=share`. */
+    const SHARE = { share: true } as const;
+    /** A purchase time after the Max cap cutoff, for the wallet's `$$NOW`. */
+    const PRICED_AT = new Date('2026-10-01T00:00:00.000Z');
+    /** A member: the wallet reads orders by an ObjectId `user_id`. */
+    const MEMBER = new Types.ObjectId('665f0c0ffee0000000000001');
+    /** The share read's bound (`SHARE_READ_MAX_TIME_MS`). */
+    const SHARE_BOUND = { maxTimeMS: 3_000 };
+    let shareService: DashboardService;
+    let warn: jest.SpyInstance;
+
+    function feeReads(read: () => Promise<unknown>) {
+      feeRateModel.findOne.mockReturnValue({
+        lean: () => ({ exec: read }),
+      });
+    }
+
+    function serviceWithFee(model: unknown = feeRateModel) {
+      return new DashboardService(
+        userModel as never,
+        myCashbackModel as never,
+        conversionModel as never,
+        withdrawModel as never,
+        questModel as never,
+        deeplinkModel as never,
+        offerModel as never,
+        favoriteOfferModel as never,
+        pointModel as never,
+        cacheManager as never,
+        model as never,
+      );
+    }
+
+    /** The share read's rows for one window's `{ _id: code, ... }` rows. */
+    function shareAnswer(
+      current: unknown[] = [],
+      prior: unknown[] = [],
+    ): Record<string, unknown>[] {
+      const tagged = (period: string, rows: unknown[]) =>
+        rows.map((raw) => {
+          const { _id, ...sums } = raw as Record<string, unknown>;
+          return { _id: { period, currency: _id }, ...sums };
+        });
+      return [...tagged('current', current), ...tagged('prior', prior)];
+    }
+
+    /**
+     * The main read answers `facets` without the share keys; when the share
+     * read is expected (`shareRead`), it answers the share keys' rows.
+     */
+    function primeInsights(
+      facets: Record<string, unknown>,
+      shareRead: 'answers' | 'not sent' = 'answers',
+    ) {
+      const { currencyShare, priorCurrencyShare, ...main } = facets;
+      userModel.countDocuments.mockResolvedValue(0);
+      myCashbackModel.countDocuments.mockResolvedValue(0);
+      conversionModel.aggregate.mockResolvedValueOnce([main]);
+      if (shareRead === 'answers') {
+        conversionModel.aggregate.mockResolvedValueOnce(
+          shareAnswer(
+            currencyShare as unknown[] | undefined,
+            priorCurrencyShare as unknown[] | undefined,
+          ),
+        );
+      }
+      withdrawModel.aggregate.mockResolvedValueOnce([]);
+      withdrawModel.countDocuments.mockResolvedValueOnce(0);
+    }
+
+    function mainPipeline() {
+      return conversionModel.aggregate.mock.calls[0][0];
+    }
+
+    function mainFacet() {
+      return mainPipeline()[2].$facet;
+    }
+
+    /** The share read: the second conversion read sent. */
+    function sharePipeline(): Record<string, unknown>[] {
+      expect(conversionModel.aggregate).toHaveBeenCalledTimes(2);
+      return conversionModel.aggregate.mock.calls[1][0];
+    }
+
+    /** The one `$group` stage of a facet's stages. */
+    function groupOf(stages: Record<string, unknown>[]) {
+      const groups = stages.filter((stage) => '$group' in stage);
+      expect(groups).toHaveLength(1);
+      return groups[0].$group as Record<string, unknown>;
+    }
+
+    /** True when a `$match` `$expr` keeps the row (the evaluator runs it). */
+    function keeps(expr: unknown, row: Record<string, unknown>): boolean {
+      return sumAccumulator({ $sum: { $cond: [expr, 1, 0] } }, [row]) === 1;
+    }
+
+    /** Which window a `$group` period key puts one row in (the evaluator runs it). */
+    function keyOf(expr: unknown, row: Record<string, unknown>) {
+      return ['current', 'prior'].find((window) =>
+        keeps({ $eq: [expr, window] }, row),
+      );
+    }
+
+    /** Every `$field` path an expression reads; `$$` variables are not fields. */
+    function fieldPaths(value: unknown, into: string[] = []): string[] {
+      if (typeof value === 'string') {
+        if (value.startsWith('$') && !value.startsWith('$$')) {
+          into.push(value.slice(1));
+        }
+      } else if (Array.isArray(value)) {
+        for (const item of value) fieldPaths(item, into);
+      } else if (
+        value &&
+        typeof value === 'object' &&
+        !(value instanceof Date)
+      ) {
+        for (const item of Object.values(value)) fieldPaths(item, into);
+      }
+      return into;
+    }
+
+    beforeEach(() => {
+      feeReads(() => Promise.resolve({ ...PAYOUT_PARITY_FEE }));
+      shareService = serviceWithFee();
+      warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+      warn.mockRestore();
+      // A queued answer a test did not use must not reach the next test.
+      conversionModel.aggregate.mockReset();
+    });
+
+    it('insights > given orders in THB and USD > then each line carries the member cashback and the share, and commission = cashback + share to the satang', async () => {
+      primeInsights({
+        currencyBreakdown: [
+          { _id: 'THB', conversions: 3, gmv: 300, payout: 30.999 },
+          { _id: 'USD', conversions: 2, gmv: 50, payout: 2.03 },
+          // Only a rejected order: no commission, so no share row either.
+          { _id: 'MYR', conversions: 1, gmv: 0, payout: 0 },
+        ],
+        currencyShare: [
+          { _id: 'THB', commission: 3099, memberCashback: 2169 },
+          { _id: 'USD', commission: 203, memberCashback: 142 },
+        ],
+        priorCurrencyBreakdown: [
+          { _id: 'THB', conversions: 1, gmv: 100, payout: 10 },
+        ],
+        priorCurrencyShare: [
+          { _id: 'THB', commission: 1000, memberCashback: 700 },
+        ],
+      });
+
+      const result = await shareService.getInsights(
+        '30d',
+        HQ,
+        undefined,
+        SHARE,
+      );
+
+      expect(result.currencyBreakdown).toEqual([
+        {
+          currency: 'THB',
+          conversions: 3,
+          gmv: 300,
+          payout: 30.99,
+          memberCashback: 21.69,
+          gogocashShare: 9.3,
+        },
+        {
+          currency: 'USD',
+          conversions: 2,
+          gmv: 50,
+          payout: 2.03,
+          memberCashback: 1.42,
+          gogocashShare: 0.61,
+        },
+        {
+          currency: 'MYR',
+          conversions: 1,
+          gmv: 0,
+          payout: 0,
+          memberCashback: 0,
+          gogocashShare: 0,
+        },
+      ]);
+      expect(result.priorCurrencyBreakdown).toEqual([
+        {
+          currency: 'THB',
+          conversions: 1,
+          gmv: 100,
+          payout: 10,
+          memberCashback: 7,
+          gogocashShare: 3,
+        },
+      ]);
+      for (const line of [
+        ...result.currencyBreakdown,
+        ...(result.priorCurrencyBreakdown ?? []),
+      ]) {
+        expect([line.currency, cutMoneyToMinor(line.payout)]).toEqual([
+          line.currency,
+          cutMoneyToMinor(line.memberCashback!) +
+            cutMoneyToMinor(line.gogocashShare!),
+        ]);
+      }
+      // The THB-only figures and the Top brands rows stay as they were.
+      expect(result.currency).toBe('THB');
+      expect(result.topOffers).toEqual([]);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['no options', [] as unknown[]],
+      ['share: false', [HQ, undefined, { share: false }]],
+    ])(
+      'reads > given a request without include=share (%s, page 7) > then no Fee Structure read and no share read are sent: every read is the one a service without the share sends, and no line carries the share',
+      async (_label, args) => {
+        const facets = {
+          currentTotals: [{ count: 2, totalPayout: 10, totalSaleAmount: 100 }],
+          currencyBreakdown: [
+            { _id: 'THB', conversions: 2, gmv: 100, payout: 10 },
+          ],
+          priorCurrencyBreakdown: [
+            { _id: 'THB', conversions: 1, gmv: 50, payout: 5 },
+          ],
+        };
+        const models = {
+          userModel,
+          myCashbackModel,
+          conversionModel,
+          withdrawModel,
+          questModel,
+          deeplinkModel,
+          offerModel,
+          favoriteOfferModel,
+          pointModel,
+          cacheManager,
+        };
+        /** Every read each model was sent, with its arguments, in order. */
+        const sent = () =>
+          JSON.stringify(
+            Object.entries(models).map(([name, model]) => [
+              name,
+              Object.entries(model).map(([method, mock]) => [
+                method,
+                (mock as jest.Mock).mock.calls,
+              ]),
+            ]),
+          );
+        // The read as `main` sends it: a service with no Fee Structure model.
+        primeInsights(facets, 'not sent');
+        const before = await service.getInsights('30d');
+        const reads = sent();
+        jest.clearAllMocks();
+
+        primeInsights(facets, 'not sent');
+        const result = await (
+          shareService.getInsights as (...args: unknown[]) => Promise<unknown>
+        )('30d', ...args);
+
+        expect(feeRateModel.findOne).not.toHaveBeenCalled();
+        expect(conversionModel.aggregate).toHaveBeenCalledTimes(1);
+        expect(sent()).toBe(reads);
+        expect(result).toEqual(before);
+        const lines = result as typeof before;
+        expect(lines.currencyBreakdown).toEqual([
+          { currency: 'THB', conversions: 2, gmv: 100, payout: 10 },
+        ]);
+        expect(lines.priorCurrencyBreakdown).toEqual([
+          { currency: 'THB', conversions: 1, gmv: 50, payout: 5 },
+        ]);
+        expect(warn).not.toHaveBeenCalled();
+      },
+    );
+
+    it('reads > given include=share > then the Fee Structure read and the share read run beside the other reads: none of them waits for the fee', async () => {
+      let release: (fee: unknown) => void = () => undefined;
+      feeReads(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+      );
+      primeInsights({
+        currencyBreakdown: [
+          { _id: 'THB', conversions: 1, gmv: 100, payout: 10 },
+        ],
+        currencyShare: [{ _id: 'THB', commission: 1000, memberCashback: 700 }],
+      });
+
+      const pending = shareService.getInsights('30d', HQ, undefined, SHARE);
+      for (let tick = 0; tick < 10; tick += 1) await Promise.resolve();
+      const sentBeforeTheFee = {
+        fee: feeRateModel.findOne.mock.calls.length,
+        conversion: conversionModel.aggregate.mock.calls.length,
+        withdraw: withdrawModel.aggregate.mock.calls.length,
+        users: userModel.countDocuments.mock.calls.length > 0,
+      };
+      // Released before any check, so a failed check cannot leave this read
+      // pending with answers queued for the next test.
+      release({ ...PAYOUT_PARITY_FEE });
+      const result = await pending;
+
+      // The fee was still being read, and every other read was already sent.
+      expect(sentBeforeTheFee).toEqual({
+        fee: 1,
+        conversion: 1,
+        withdraw: 1,
+        users: true,
+      });
+
+      expect(conversionModel.aggregate).toHaveBeenCalledTimes(2);
+      expect(conversionModel.aggregate.mock.calls[1][1]).toEqual(SHARE_BOUND);
+      expect(result.currencyBreakdown[0]).toMatchObject({
+        memberCashback: 7,
+        gogocashShare: 3,
+      });
+    });
+
+    it('reads > the share is its own read, sent after the main conversion read and bounded by maxTimeMS; the main read carries none of it', async () => {
+      primeInsights({});
+
+      await shareService.getInsights('30d', HQ, undefined, SHARE);
+
+      expect(conversionModel.aggregate).toHaveBeenCalledTimes(2);
+      expect(conversionModel.aggregate.mock.calls[1][1]).toEqual(SHARE_BOUND);
+      // The main read is today's: no bound, no wallet pricing, no offer join
+      // per order, and none of the wallet's fields in its projection.
+      expect(conversionModel.aggregate.mock.calls[0][1]).toBeUndefined();
+      const main = JSON.stringify(mainPipeline());
+      expect(main).not.toContain('payoutNew');
+      expect(main).not.toContain('locked_cashback');
+      expect(main).not.toContain('"currencyShare"');
+      expect(Object.keys(mainFacet())).not.toContain('priorCurrencyShare');
+    });
+
+    it('insights > given the share read times out > then no line carries the share, the rest of the dashboard answers, and one warning names the timeout and nothing else', async () => {
+      primeInsights(
+        {
+          currentTotals: [{ count: 2, totalPayout: 10, totalSaleAmount: 100 }],
+          currencyBreakdown: [
+            { _id: 'THB', conversions: 2, gmv: 100, payout: 10 },
+          ],
+          priorCurrencyBreakdown: [
+            { _id: 'THB', conversions: 1, gmv: 50, payout: 5 },
+          ],
+        },
+        'not sent',
+      );
+      conversionModel.aggregate.mockRejectedValueOnce(
+        Object.assign(
+          new Error('operation exceeded time limit on host db.internal'),
+          { name: 'MongoServerError', codeName: 'MaxTimeMSExpired' },
+        ),
+      );
+
+      const result = await shareService.getInsights(
+        '30d',
+        HQ,
+        undefined,
+        SHARE,
+      );
+
+      expect(result.currencyBreakdown).toEqual([
+        { currency: 'THB', conversions: 2, gmv: 100, payout: 10 },
+      ]);
+      expect(result.priorCurrencyBreakdown).toEqual([
+        { currency: 'THB', conversions: 1, gmv: 50, payout: 5 },
+      ]);
+      expect(result.kpis.current.conversionCount).toBe(2);
+      expect(warn.mock.calls).toEqual([
+        [
+          "GoGoCash's share left out: the share read failed (MongoServerError MaxTimeMSExpired)",
+        ],
+      ]);
+    });
+
+    it.each([
+      ['rows of a window it does not know', [{ _id: { period: 'next' } }]],
+      ['no rows at all', null],
+    ])(
+      'insights > given the share read answers %s > then no line carries the share, with one warning',
+      async (_label, answer) => {
+        primeInsights(
+          {
+            currencyBreakdown: [
+              { _id: 'THB', conversions: 1, gmv: 100, payout: 10 },
+            ],
+          },
+          'not sent',
+        );
+        conversionModel.aggregate.mockResolvedValueOnce(answer);
+
+        const result = await shareService.getInsights(
+          '30d',
+          HQ,
+          undefined,
+          SHARE,
+        );
+
+        expect(result.currencyBreakdown).toEqual([
+          { currency: 'THB', conversions: 1, gmv: 100, payout: 10 },
+        ]);
+        expect(warn.mock.calls).toEqual([
+          ["GoGoCash's share left out: the share read answered no rows"],
+        ]);
+      },
+    );
+
+    it('insights > given a locked cashback above a later, lower commission > then the share is below 0 and still adds up', async () => {
+      primeInsights({
+        currencyBreakdown: [
+          { _id: 'THB', conversions: 1, gmv: 100, payout: 5 },
+        ],
+        currencyShare: [{ _id: 'THB', commission: 500, memberCashback: 700 }],
+      });
+
+      const result = await shareService.getInsights(
+        '30d',
+        HQ,
+        undefined,
+        SHARE,
+      );
+
+      expect(result.currencyBreakdown[0]).toMatchObject({
+        payout: 5,
+        memberCashback: 7,
+        gogocashShare: -2,
+      });
+    });
+
+    it('insights > given lines whose orders do not add up to their commission > then those lines leave the share out, never a wrong one, and one warning names each by code and reason only', async () => {
+      primeInsights({
+        currencyBreakdown: [
+          { _id: 'THB', conversions: 2, gmv: 200, payout: 30 },
+          { _id: 'USD', conversions: 1, gmv: 20, payout: 2 },
+          { _id: 'MYR', conversions: 1, gmv: 10, payout: 1 },
+          { _id: 'SGD', conversions: 1, gmv: 10, payout: 1 },
+          { _id: 'VND', conversions: 1, gmv: 10, payout: 1 },
+          { _id: 'PHP', conversions: 1, gmv: 10, payout: 1 },
+          // Stored text that is not a code never reaches the log.
+          { _id: 'a@b.co', conversions: 1, gmv: 10, payout: 1 },
+        ],
+        currencyShare: [
+          // 29.99 counted for the share, 30.00 for the commission.
+          { _id: 'THB', commission: 2999, memberCashback: 2100 },
+          { _id: 'USD', commission: 200, memberCashback: 140 },
+          // Not whole satang: not this file's sums.
+          { _id: 'MYR', commission: 100, memberCashback: 70.5 },
+          { _id: 'SGD', commission: 100.5, memberCashback: 70 },
+          { _id: 'VND', commission: 100, memberCashback: 'x' },
+          // PHP has commission but no share row at all.
+          { _id: 'a@b.co', commission: 99, memberCashback: 70 },
+        ],
+        priorCurrencyBreakdown: [
+          { _id: 'THB', conversions: 1, gmv: 10, payout: 1 },
+        ],
+        priorCurrencyShare: [
+          { _id: 'THB', commission: 101, memberCashback: 70 },
+        ],
+      });
+
+      const result = await shareService.getInsights(
+        '30d',
+        HQ,
+        undefined,
+        SHARE,
+      );
+
+      expect(result.currencyBreakdown).toEqual([
+        { currency: 'THB', conversions: 2, gmv: 200, payout: 30 },
+        {
+          currency: 'USD',
+          conversions: 1,
+          gmv: 20,
+          payout: 2,
+          memberCashback: 1.4,
+          gogocashShare: 0.6,
+        },
+        { currency: 'MYR', conversions: 1, gmv: 10, payout: 1 },
+        { currency: 'SGD', conversions: 1, gmv: 10, payout: 1 },
+        { currency: 'VND', conversions: 1, gmv: 10, payout: 1 },
+        { currency: 'PHP', conversions: 1, gmv: 10, payout: 1 },
+        { currency: 'A@B.CO', conversions: 1, gmv: 10, payout: 1 },
+      ]);
+      expect(result.priorCurrencyBreakdown).toEqual([
+        { currency: 'THB', conversions: 1, gmv: 10, payout: 1 },
+      ]);
+      expect(warn.mock.calls).toEqual([
+        [
+          "GoGoCash's share left out on 7 line(s): THB this period: commission differs, MYR this period: not whole satang, SGD this period: not whole satang, VND this period: not whole satang, PHP this period: commission differs, UNKNOWN this period: commission differs, THB period before: commission differs",
+        ],
+      ]);
+    });
+
+    it('insights > given two stored codes that show as one label > then each line takes its own share row by the stored code', async () => {
+      primeInsights({
+        currencyBreakdown: [
+          { _id: 'US  D', conversions: 1, gmv: 10, payout: 1 },
+          { _id: 'US D', conversions: 1, gmv: 10, payout: 2 },
+        ],
+        currencyShare: [
+          { _id: 'US D', commission: 200, memberCashback: 150 },
+          { _id: 'US  D', commission: 100, memberCashback: 70 },
+        ],
+      });
+
+      const result = await shareService.getInsights(
+        '30d',
+        HQ,
+        undefined,
+        SHARE,
+      );
+
+      expect(
+        result.currencyBreakdown.map((line) => [
+          line.currency,
+          line.payout,
+          line.memberCashback,
+          line.gogocashShare,
+        ]),
+      ).toEqual([
+        ['US D', 1, 0.7, 0.3],
+        ['US D', 2, 1.5, 0.5],
+      ]);
+    });
+
+    it.each([
+      [
+        'no Fee Structure',
+        () => Promise.resolve(null),
+        "GoGoCash's share left out: there is no Fee Structure",
+      ],
+      [
+        'no Max cap',
+        () => Promise.resolve({ system: 30 }),
+        "GoGoCash's share left out: the Fee Structure has no finite fee and Max cap",
+      ],
+      [
+        'a fee as text',
+        () => Promise.resolve({ system: '30', max_cap: 1000 }),
+        "GoGoCash's share left out: the Fee Structure has no finite fee and Max cap",
+      ],
+      [
+        'a fee that is not finite',
+        () => Promise.resolve({ system: Infinity, max_cap: 1000 }),
+        "GoGoCash's share left out: the Fee Structure has no finite fee and Max cap",
+      ],
+      [
+        'a Max cap that is not finite',
+        () => Promise.resolve({ system: 30, max_cap: Infinity }),
+        "GoGoCash's share left out: the Fee Structure has no finite fee and Max cap",
+      ],
+      [
+        'a Max cap that is not a number',
+        () => Promise.resolve({ system: 30, max_cap: Number.NaN }),
+        "GoGoCash's share left out: the Fee Structure has no finite fee and Max cap",
+      ],
+      [
+        'a failed read',
+        () => Promise.reject(new Error('fee read failed on host db.internal')),
+        "GoGoCash's share left out: the Fee Structure read failed (Error)",
+      ],
+    ])(
+      'insights > given %s > then no line carries the share, the share read is never sent, one warning gives the reason, and the dashboard still answers',
+      async (_label, read, reason) => {
+        feeReads(read as () => Promise<unknown>);
+        primeInsights(
+          {
+            currencyBreakdown: [
+              { _id: 'THB', conversions: 1, gmv: 100, payout: 10 },
+              // No commission: a share of 0 would still be a guess.
+              { _id: 'MYR', conversions: 1, gmv: 0, payout: 0 },
+            ],
+            priorCurrencyBreakdown: [
+              { _id: 'THB', conversions: 1, gmv: 100, payout: 10 },
+            ],
+          },
+          'not sent',
+        );
+
+        const result = await shareService.getInsights(
+          '30d',
+          HQ,
+          undefined,
+          SHARE,
+        );
+
+        expect(result.currencyBreakdown).toEqual([
+          { currency: 'THB', conversions: 1, gmv: 100, payout: 10 },
+          { currency: 'MYR', conversions: 1, gmv: 0, payout: 0 },
+        ]);
+        expect(result.priorCurrencyBreakdown).toEqual([
+          { currency: 'THB', conversions: 1, gmv: 100, payout: 10 },
+        ]);
+        expect(conversionModel.aggregate).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls).toEqual([[reason]]);
+      },
+    );
+
+    it('insights > given a service built without the Fee Structure model > then no line carries the share and no share read is sent', async () => {
+      primeInsights(
+        {
+          currencyBreakdown: [
+            { _id: 'THB', conversions: 1, gmv: 100, payout: 10 },
+          ],
+        },
+        'not sent',
+      );
+
+      const result = await service.getInsights('30d', HQ, undefined, SHARE);
+
+      expect(result.currencyBreakdown).toEqual([
+        { currency: 'THB', conversions: 1, gmv: 100, payout: 10 },
+      ]);
+      expect(conversionModel.aggregate).toHaveBeenCalledTimes(1);
+    });
+
+    it('insights > given the All range > then there is no period before, so every share row is this period', async () => {
+      primeInsights({
+        currencyBreakdown: [
+          { _id: 'THB', conversions: 1, gmv: 100, payout: 10 },
+        ],
+        currencyShare: [{ _id: 'THB', commission: 1000, memberCashback: 700 }],
+      });
+
+      const result = await shareService.getInsights(
+        'all',
+        HQ,
+        undefined,
+        SHARE,
+      );
+
+      expect(result.priorCurrencyBreakdown).toBeNull();
+      expect(result.currencyBreakdown[0]).toMatchObject({
+        memberCashback: 7,
+        gogocashShare: 3,
+      });
+      const stages = sharePipeline();
+      expect(stages[0]).toEqual(mainPipeline()[0]);
+      expect((groupOf(stages)._id as Record<string, unknown>).period).toBe(
+        'current',
+      );
+    });
+
+    it("pipelines > the share read takes the commission's own orders: same scope, both windows, same statuses, same currency key", async () => {
+      primeInsights({});
+
+      await shareService.getInsights('30d', HQ, undefined, SHARE);
+
+      const stages = sharePipeline();
+      const facet = mainFacet();
+      // The main read's own first stage: both windows, the request's
+      // countries, never a quest reward.
+      expect(stages[0]).toEqual(mainPipeline()[0]);
+      const current = facet.currencyBreakdown[0].$match.datetime_conversion;
+      const prior = facet.priorCurrencyBreakdown[0].$match.datetime_conversion;
+      expect(stages[0].$match).toMatchObject({
+        datetime_conversion: { $gte: prior.$gte, $lte: current.$lte },
+      });
+      // Each order is in one window: the window before ends 1 ms before.
+      const period = (groupOf(stages)._id as Record<string, unknown>).period;
+      const at = (date: Date) => keyOf(period, { datetime_conversion: date });
+      expect(at(current.$gte)).toBe('current');
+      expect(at(current.$lte)).toBe('current');
+      expect(at(prior.$lte)).toBe('prior');
+      expect(at(prior.$gte)).toBe('prior');
+      expect(prior.$lte.getTime()).toBe(current.$gte.getTime() - 1);
+      expect((groupOf(stages)._id as Record<string, unknown>).currency).toEqual(
+        groupOf(facet.currencyBreakdown)._id,
+      );
+      const rows = [
+        { currency: 'THB', conversion_status: 'approved', payout: 24.958 },
+        { currency: ' thb ', conversion_status: ' PAID ', payout: 0.999 },
+        { currency: 'THB', conversion_status: 'Pending', payout: 1 },
+        { currency: 'THB', conversion_status: 'reversed', payout: 5 },
+        { currency: 'THB', conversion_status: 'rejected', payout: 5 },
+        { currency: 'THB', conversion_status: 'quarantined', payout: 5 },
+        { currency: 'THB', payout: 5 },
+      ];
+      const keep = (stages[1].$match as Record<string, unknown>).$expr;
+      const kept = rows.filter((row) => keeps(keep, row));
+      expect(kept.map((row) => row.conversion_status)).toEqual([
+        'approved',
+        ' PAID ',
+        'Pending',
+      ]);
+      // The commission it adds (whole satang) is the line's payout.
+      const share = groupOf(stages);
+      const money = groupOf(facet.currencyBreakdown);
+      expect(sumAccumulator(share.commission, kept)).toBe(2694);
+      expect(cutMoneyToMinor(sumAccumulator(money.payout, rows))).toBe(2694);
+      // The offer join comes after the status cut, so only those orders
+      // reach it.
+      const lookupAt = stages.findIndex((stage) => '$lookup' in stage);
+      expect(lookupAt).toBeGreaterThan(1);
+    });
+
+    it('pipelines > the share read prices each order exactly as the wallet does, through the wallet join', async () => {
+      primeInsights({});
+
+      await shareService.getInsights('30d', HQ, undefined, SHARE);
+
+      const stages = sharePipeline();
+      expect(
+        PAYOUT_PARITY_CASES.map(({ name, conversion }) => [
+          name,
+          payoutNewOf(stages, conversion, PRICED_AT),
+        ]),
+      ).toEqual(PAYOUT_PARITY_CASES.map(({ name, wallet }) => [name, wallet]));
+      // The offer join is the wallet's: pinned to the conversion's source.
+      const lookup = stages.find(
+        (stage: Record<string, unknown>) => '$lookup' in stage,
+      )!.$lookup as Record<string, unknown> & { pipeline: unknown[] };
+      expect(lookup.from).toBe('offers');
+      expect(lookup.as).toBe('offer');
+      expect(lookup.let).toEqual(buildConversionOfferLookupVariables());
+      expect(lookup.pipeline[0]).toEqual({
+        $match: {
+          $expr: {
+            $and: [
+              { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
+              { $eq: ['$offer_id', '$$oid'] },
+            ],
+          },
+        },
+      });
+      expect(lookup.pipeline).toContainEqual({ $limit: 1 });
+      expect(stages).toContainEqual({
+        $unwind: { path: '$offer', preserveNullAndEmptyArrays: true },
+      });
+    });
+
+    it("pipelines > each member's order adds its wallet amount cut to whole satang; none, null, 0 or below adds 0", async () => {
+      primeInsights({});
+
+      await shareService.getInsights('30d', HQ, undefined, SHARE);
+
+      const group = groupOf(sharePipeline());
+      const paid = (payoutNew: unknown) =>
+        sumAccumulator(group.memberCashback, [{ payoutNew, user_id: MEMBER }]);
+      // 50.935 x 0.7 = 35.6545: cut to 35.65, never rounded to 35.66.
+      expect(paid(35.6545)).toBe(3565);
+      expect(paid(1400)).toBe(140000);
+      expect(paid(0.999)).toBe(99);
+      // Binary dust: 1.13 x 100 is 112.99999999999999 and 0.29 x 100 is
+      // 28.999999999999996. Both are whole satang already.
+      expect(paid(1.13)).toBe(113);
+      expect(paid(0.29)).toBe(29);
+      expect(paid(0)).toBe(0);
+      expect(paid(-3.5)).toBe(0);
+      expect(paid(null)).toBe(0);
+      expect(paid(undefined)).toBe(0);
+      expect(paid('12')).toBe(0);
+      // Every parity order added up as whole satang.
+      const rows = PAYOUT_PARITY_CASES.map(({ wallet }) => ({
+        payoutNew: wallet,
+        user_id: MEMBER,
+      }));
+      expect(sumAccumulator(group.memberCashback, rows)).toBe(
+        PAYOUT_PARITY_CASES.reduce(
+          (sum, { wallet }) => sum + cutMoneyToMinor(wallet),
+          0,
+        ),
+      );
+      // The commission: each order cut to whole satang, as the line's payout.
+      expect(
+        sumAccumulator(group.commission, [
+          { payout: 24.958 },
+          { payout: '0.999' },
+          { payout: null },
+          { payout: 1.13 },
+        ]),
+      ).toBe(2707);
+    });
+
+    it("pipelines > an order no member's wallet holds adds 0 cashback, so its whole commission is GoGoCash's; the wallet's own two keys count", async () => {
+      primeInsights({});
+
+      await shareService.getInsights('30d', HQ, undefined, SHARE);
+
+      const group = groupOf(sharePipeline());
+      const hex = MEMBER.toString();
+      const paid = (owner: Record<string, unknown>) =>
+        sumAccumulator(group.memberCashback, [{ payoutNew: 7, ...owner }]);
+      // The wallet's keys (buildUserConversionScopeFilter): an ObjectId
+      // user_id, or an aff_sub1 of exactly `user_id:<id>`.
+      expect(paid({ user_id: MEMBER })).toBe(700);
+      expect(paid({ aff_sub1: `user_id:${hex}` })).toBe(700);
+      expect(paid({ user_id: MEMBER, aff_sub1: 'user_id:guest' })).toBe(700);
+      // No wallet reads these.
+      expect(paid({})).toBe(0);
+      expect(paid({ user_id: null, aff_sub1: null })).toBe(0);
+      expect(paid({ aff_sub1: 'user_id:guest' })).toBe(0);
+      expect(paid({ aff_sub1: 'partner-link' })).toBe(0);
+      expect(paid({ user_id: hex })).toBe(0);
+      expect(paid({ aff_sub1: `user_id:${hex.toUpperCase()}` })).toBe(0);
+      expect(paid({ aff_sub1: ` user_id:${hex}` })).toBe(0);
+      expect(paid({ aff_sub1: `user_id:${hex}\n` })).toBe(0);
+      expect(paid({ aff_sub1: `user_id:${hex}0` })).toBe(0);
+      expect(paid({ aff_sub1: 12345 })).toBe(0);
+    });
+
+    it('pipelines > a commission stored as text is priced as the number the commission adds, so the wallet stages never do arithmetic on text', async () => {
+      primeInsights({});
+
+      await shareService.getInsights('30d', HQ, undefined, SHARE);
+
+      const stages = sharePipeline();
+      const walletStart = stages.findIndex(
+        (stage) =>
+          '$addFields' in stage &&
+          'max_cap' in (stage.$addFields as Record<string, unknown>),
+      );
+      expect(walletStart).toBeGreaterThan(0);
+      // MongoDB refuses `$multiply` and `$subtract` on text, which would fail
+      // the share read. One stage before the wallet's turns the commission
+      // into the number the commission sum adds.
+      const before = stages
+        .slice(0, walletStart)
+        .filter((stage) => '$addFields' in stage);
+      expect(before).toHaveLength(1);
+      const fields = before[0].$addFields as Record<string, unknown>;
+      expect(Object.keys(fields)).toEqual(['payout']);
+      const asNumber = (payout: unknown) =>
+        sumAccumulator({ $sum: fields.payout }, [{ payout }]);
+      expect(asNumber('2000')).toBe(2000);
+      expect(asNumber(24.958)).toBe(24.958);
+      expect(asNumber('not a number')).toBe(0);
+      expect(asNumber(null)).toBe(0);
+      expect(asNumber(undefined)).toBe(0);
+      // The wallet then prices that number, and the commission adds the same.
+      expect(
+        payoutNewOf(
+          stages,
+          {
+            payout: asNumber('2000'),
+            datetime_conversion: PRICED_AT,
+            offer: { max_cap: 50 },
+          },
+          PRICED_AT,
+        ),
+      ).toBe(50);
+      expect(
+        sumAccumulator(groupOf(stages).commission, [{ payout: '2000' }]),
+      ).toBe(200000);
+    });
+
+    it('pipelines > every conversion field the share stages read is kept by its projection, and every offer field the join keeps', async () => {
+      const saved = {
+        lock: process.env.CASHBACK_LOCK_ENABLED,
+        upsize: process.env.UPSIZE_MAX_CAP_ENFORCE_FROM,
+      };
+      // Both switches on, so the stages read every field they can.
+      process.env.CASHBACK_LOCK_ENABLED = '1';
+      process.env.UPSIZE_MAX_CAP_ENFORCE_FROM = '2026-08-01T00:00:00.000Z';
+      try {
+        primeInsights({});
+        await shareService.getInsights('30d', HQ, undefined, SHARE);
+      } finally {
+        for (const [key, value] of [
+          ['CASHBACK_LOCK_ENABLED', saved.lock],
+          ['UPSIZE_MAX_CAP_ENFORCE_FROM', saved.upsize],
+        ] as const) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+      }
+
+      const pipeline = sharePipeline();
+      const projectAt = pipeline.findIndex((stage) => '$project' in stage);
+      expect(projectAt).toBe(2);
+      const projected = new Set(
+        Object.keys(pipeline[projectAt].$project as Record<string, unknown>),
+      );
+      const stages = pipeline.slice(projectAt + 1);
+      const lookup = stages.find((stage) => '$lookup' in stage)!
+        .$lookup as Record<string, unknown> & {
+        pipeline: Record<string, unknown>[];
+      };
+      const offerKept = new Set(
+        Object.keys(
+          lookup.pipeline.find((stage) => '$project' in stage)!
+            .$project as Record<string, unknown>,
+        ),
+      );
+      const added = new Set<string>();
+      const missing: string[] = [];
+      const offerMissing: string[] = [];
+      const read: string[] = [];
+      for (const stage of stages) {
+        const [op, spec] = Object.entries(stage)[0] as [
+          string,
+          Record<string, unknown>,
+        ];
+        // The join's inner pipeline reads offers, not conversions.
+        const paths = fieldPaths(op === '$lookup' ? spec.let : spec);
+        for (const path of paths) {
+          read.push(path);
+          const [root, child] = path.split('.');
+          if (root === 'offer' && child && !offerKept.has(child)) {
+            offerMissing.push(path);
+          }
+          if (!projected.has(root) && !added.has(root)) missing.push(path);
+        }
+        if (op === '$lookup') added.add(String(spec.as));
+        if (op === '$addFields') {
+          for (const name of Object.keys(spec)) added.add(name);
+        }
+      }
+      expect(missing).toEqual([]);
+      expect(offerMissing).toEqual([]);
+      // Sanity: the walk saw the fields the switches add, and the owner keys.
+      expect(read).toEqual(
+        expect.arrayContaining([
+          'locked_cashback',
+          'terms_fee_percent',
+          'upsize_max_cap_snapshot',
+          'offer.max_cap',
+          'offer.upsize_max_cap',
+          'catalog_max_cap',
+          'createdAt',
+          'user_id',
+          'aff_sub1',
+          'datetime_conversion',
+        ]),
+      );
+      // The raw partner payload never enters the share read.
+      expect(projected.has('raw')).toBe(false);
+    });
+
+    it("pipelines > given MAX_CAP_ENFORCE_FROM > then the share read prices with the wallet's own Max cap start: an order before it is not held to a Max cap", async () => {
+      const saved = process.env.MAX_CAP_ENFORCE_FROM;
+      // A start after PRICED_AT (the default start is before it).
+      const start = new Date('2026-12-01T00:00:00.000Z');
+      process.env.MAX_CAP_ENFORCE_FROM = start.toISOString();
+      let wallet: unknown[];
+      try {
+        primeInsights({});
+        await shareService.getInsights('30d', HQ, undefined, SHARE);
+        wallet = buildConversionPayoutStages({
+          feeSystemPercent: PAYOUT_PARITY_FEE.system,
+          feeMaxCap: PAYOUT_PARITY_FEE.max_cap,
+          maxCapEnforceFrom: resolveMaxCapEnforceFrom(
+            process.env.MAX_CAP_ENFORCE_FROM,
+          ),
+        });
+      } finally {
+        if (saved === undefined) delete process.env.MAX_CAP_ENFORCE_FROM;
+        else process.env.MAX_CAP_ENFORCE_FROM = saved;
+      }
+
+      const stages = sharePipeline();
+      // The wallet's own stages for that start, in order.
+      const at = stages.findIndex(
+        (stage) => JSON.stringify(stage) === JSON.stringify(wallet[0]),
+      );
+      expect(at).toBeGreaterThan(0);
+      expect(stages.slice(at, at + wallet.length)).toEqual(wallet);
+      const order = (when: Date) => ({
+        payout: 2000,
+        datetime_conversion: when,
+        offer: { max_cap: 50 },
+      });
+      // Before the start: the fee only (2000 less 30%), no Max cap.
+      expect(payoutNewOf(stages, order(PRICED_AT), PRICED_AT)).toBe(1400);
+      // From the start: held to the offer's Max cap.
+      const after = new Date('2026-12-02T00:00:00.000Z');
+      expect(payoutNewOf(stages, order(after), after)).toBe(50);
+    });
+
+    it('logs > given stored currency text that only starts with a code > then the warning names it UNKNOWN, never the stored text', async () => {
+      primeInsights({
+        currencyBreakdown: [
+          { _id: 'THB john@x.co', conversions: 1, gmv: 10, payout: 1 },
+        ],
+        currencyShare: [
+          { _id: 'THB john@x.co', commission: 99, memberCashback: 70 },
+        ],
+      });
+
+      await shareService.getInsights('30d', HQ, undefined, SHARE);
+
+      expect(warn.mock.calls).toEqual([
+        [
+          "GoGoCash's share left out on 1 line(s): UNKNOWN this period: commission differs",
+        ],
+      ]);
+    });
+
+    it.each([
+      ['a codeName with a space', 'Max time on db.internal'],
+      [
+        'a codeName that only starts with a word',
+        'MaxTimeMSExpired:db.internal',
+      ],
+      ['a codeName of a word and a newline', 'MaxTimeMSExpired\n'],
+      ['an empty codeName', ''],
+      ['a codeName that is not text', 50],
+    ])(
+      'logs > given a failed share read with %s > then the warning names the error name only',
+      async (_label, codeName) => {
+        primeInsights(
+          {
+            currencyBreakdown: [
+              { _id: 'THB', conversions: 1, gmv: 100, payout: 10 },
+            ],
+          },
+          'not sent',
+        );
+        conversionModel.aggregate.mockRejectedValueOnce(
+          Object.assign(new Error('failed on host db.internal'), {
+            name: 'MongoServerError',
+            codeName,
+          }),
+        );
+
+        await shareService.getInsights('30d', HQ, undefined, SHARE);
+
+        expect(warn.mock.calls).toEqual([
+          [
+            "GoGoCash's share left out: the share read failed (MongoServerError)",
+          ],
+        ]);
+      },
+    );
   });
 
   // #3113: a returned bank transfer released its reservation like a reject.

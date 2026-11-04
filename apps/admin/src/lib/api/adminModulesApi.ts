@@ -1,4 +1,9 @@
 import type {
+  AdminV2ReferralPayoutsQuery,
+  AdminV2RewardHistoryStatus,
+  AdminV2RewardRowStatus,
+  AdminV2RewardScheduleNotGivenCode,
+  AdminV2TransactionType,
   AuthPlatform,
   AuthProviderAvailability,
   AuthProviderId,
@@ -18,12 +23,15 @@ import type {
   Paginated,
   Referral,
   ReferralClaim,
+  ReferralFriendsQuery,
   ReferralFunnel,
   ReferralJourney,
   ReferralInsights,
   ReferralPage,
   ReferralPayoutPage,
   ReferralUnpaidPage,
+  ReferralBonusState,
+  ReferralBonusTakenBack,
   ReferralReceipt,
   ScoringConfig,
   SearchRule,
@@ -203,6 +211,9 @@ function userMembershipFromApi(value: unknown): UserMembership {
         ? row.autoRenew
         : row.will_renew === true,
     status: String(row.status ?? "") as UserMembership["status"],
+    ...(typeof row.source === "string" && row.source.trim()
+      ? { source: row.source.trim() }
+      : {}),
   };
 }
 
@@ -312,52 +323,114 @@ export async function putCreditScoreConfig(body: ScoringConfig) {
   return data;
 }
 
+/**
+ * #4070: `GET /admin/credit-scores/:userId` answers `{ user: { _id, email,
+ * username, credit_score, credit_tier, createdAt }, breakdown }`
+ * (credit-scores.service.ts `getUserDetail`), not the `CreditScore` names.
+ * Read as a `CreditScore`, every field was undefined, so the live card showed
+ * 0 and the tier fell back to Bronze. The API sends no time the score last
+ * changed (`createdAt` is when the account was opened), so `lastUpdated`
+ * stays empty; `history` and `factors` are read only when the answer carries
+ * them.
+ */
+function creditScoreDetailFromApi(value: unknown): CreditScore | null {
+  if (!isRecord(value) || !isRecord(value.user)) return null;
+  const user = value.user;
+  return {
+    userId: String(user._id ?? ""),
+    userName: String(user.username ?? ""),
+    email: String(user.email ?? ""),
+    currentScore: numberOrDefault(user.credit_score, 0),
+    tier: creditTierFromApi(user.credit_tier),
+    lastUpdated: "",
+    history: Array.isArray(value.history)
+      ? (value.history as CreditScore["history"])
+      : [],
+    factors: Array.isArray(value.factors)
+      ? (value.factors as CreditScore["factors"])
+      : [],
+  };
+}
+
 export async function getCreditScoreDetail(userId: string) {
   if (!userId) return null;
   try {
-    const { data } = await client.get<CreditScore | null>(
+    const { data } = await client.get<unknown>(
       `/admin/credit-scores/${userId}`,
     );
-    return isRecord(data) ? (data as CreditScore) : null;
+    return creditScoreDetailFromApi(data);
   } catch (error) {
     if (isNotFound(error)) return null;
     throw error;
   }
 }
 
-export async function getCreditScoreAudit(userId: string) {
+type CreditScoreAuditRow = {
+  adminId: string;
+  /** #4070: who made the change, as stored on the row; "" on older rows. */
+  adminLabel: string;
+  adminRole: string;
+  fromScore: number;
+  toScore: number;
+  reason: string;
+  timestamp: string;
+};
+
+/**
+ * The API answers its stored `creditscoreaudits` rows (`admin_id`,
+ * `admin_label`, `admin_role`, `previous_score`, `new_score`, `createdAt`), and
+ * the mock serves the same shape (#4070). The camelCase names are still read
+ * for older fixtures.
+ */
+function creditScoreAuditFromApi(value: unknown): CreditScoreAuditRow {
+  const row = isRecord(value) ? value : {};
+  const text = (...keys: string[]) =>
+    String(keys.map((key) => row[key]).find((v) => v != null) ?? "");
+  const score = (...keys: string[]) =>
+    numberOrDefault(
+      keys.map((key) => row[key]).find((v) => v != null),
+      0,
+    );
+  return {
+    adminId: text("adminId", "admin_id"),
+    adminLabel: text("adminLabel", "admin_label"),
+    adminRole: text("adminRole", "admin_role"),
+    fromScore: score("fromScore", "previous_score"),
+    toScore: score("toScore", "new_score"),
+    reason: text("reason"),
+    timestamp: text("timestamp", "createdAt"),
+  };
+}
+
+export async function getCreditScoreAudit(
+  userId: string,
+): Promise<CreditScoreAuditRow[]> {
   if (!userId) return [];
   try {
-    const { data } = await client.get<{
-      data?: {
-        adminId: string;
-        fromScore: number;
-        toScore: number;
-        reason: string;
-        timestamp: string;
-      }[];
-    }>(`/admin/credit-scores/${userId}/audit`);
-    return dataArray<{
-      adminId: string;
-      fromScore: number;
-      toScore: number;
-      reason: string;
-      timestamp: string;
-    }>(data);
+    const { data } = await client.get<unknown>(
+      `/admin/credit-scores/${userId}/audit`,
+    );
+    return dataArray<unknown>(data).map(creditScoreAuditFromApi);
   } catch (error) {
     if (isNotFound(error)) return [];
     throw error;
   }
 }
 
+/**
+ * #4070: the API takes the acting admin from the session, and its
+ * `OverrideCreditScoreDto` declares only `newScore` and `reason`. The global
+ * ValidationPipe (`forbidNonWhitelisted`) answers 400 to any other body key,
+ * so only these two are sent, whatever the caller passes.
+ */
 export async function putCreditScoreOverride(
   userId: string,
-  body: { newScore: number; reason: string; adminId: string },
+  body: { newScore: number; reason: string },
 ) {
-  const { data } = await client.put(
-    `/admin/credit-scores/${userId}/override`,
-    body,
-  );
+  const { data } = await client.put(`/admin/credit-scores/${userId}/override`, {
+    newScore: body.newScore,
+    reason: body.reason,
+  });
   return data;
 }
 
@@ -570,10 +643,40 @@ interface ReferralRowResponse {
   createdAt?: string;
   conversions?: number;
   earned?: number;
+  pending?: number;
 }
 
 function num(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+/**
+ * #3484 S2b: a payout's state as the API sends it. Anything other than paid or
+ * voided reads as pending, so a value the screen does not know is never shown
+ * as paid.
+ */
+function bonusState(value: unknown): ReferralBonusState {
+  return value === "paid" || value === "voided" ? value : "pending";
+}
+
+/**
+ * 18B (#4812, R119): `taken_back` as the API sends it on a paid bonus the
+ * clawback took back. Only `open` and `final` are read; anything else, or
+ * nothing, is absent, so a value the screen does not know never says taken
+ * back.
+ */
+function takenBackOf(value: unknown): { takenBack?: ReferralBonusTakenBack } {
+  return value === "open" || value === "final" ? { takenBack: value } : {};
+}
+
+/**
+ * 18B (#4812, R119): a count of bonuses taken back, as the insights send it.
+ * Only a whole number, never below 0, is read; anything else is not.
+ */
+function wholeCountOf(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0
+    ? value
+    : undefined;
 }
 
 /**
@@ -591,6 +694,7 @@ function toReferralRow(row: ReferralRowResponse): Referral {
     createdAt: row.createdAt ?? "",
     conversions: num(row.conversions),
     earned: num(row.earned),
+    pending: num(row.pending),
   };
 }
 
@@ -638,6 +742,9 @@ export async function getReferrals(params: {
  * is carried as a STRING even though the API sends a number — it is an
  * identifier to copy and paste, never a figure to do arithmetic on, and a long
  * one would lose its last digits to a float.
+ *
+ * `state` (#4195 BE-30b) keeps one frame's rows, paid or "Waiting or voided",
+ * as `AdminV2ReferralPayoutsQuery` types it.
  */
 export async function getReferralPayouts(params: {
   page?: number;
@@ -645,15 +752,21 @@ export async function getReferralPayouts(params: {
   search?: string;
   from?: string;
   to?: string;
+  state?: AdminV2ReferralPayoutsQuery["state"];
 }): Promise<ReferralPayoutPage> {
   const { data } = await client.get<{
     data?: {
       _id?: string;
+      state?: string;
+      /** 18B (#4812, R119): a paid bonus the clawback took back. */
+      taken_back?: string;
       paid_at?: string;
       conversion_id?: number | string;
       inviter?: { _id?: string; username?: string };
       friend?: { _id?: string; username?: string };
       bonus?: number;
+      /** #4361: the bonus row's currency; null when it cannot be read. */
+      bonus_currency?: string | null;
     }[];
     meta?: {
       page?: number;
@@ -667,6 +780,8 @@ export async function getReferralPayouts(params: {
   return {
     data: (data?.data ?? []).map((row) => ({
       id: row._id ?? "",
+      state: bonusState(row.state),
+      ...takenBackOf(row.taken_back),
       paidAt: row.paid_at ?? "",
       conversionId:
         row.conversion_id === undefined || row.conversion_id === null
@@ -677,6 +792,8 @@ export async function getReferralPayouts(params: {
       friendId: row.friend?._id ?? "",
       friendName: row.friend?.username ?? "",
       bonus: num(row.bonus),
+      // #4361: null, never THB, when the API cannot read the currency.
+      bonusCurrency: row.bonus_currency || null,
     })),
     page: meta.page ?? params.page ?? 1,
     limit: meta.limit ?? params.limit ?? 20,
@@ -769,8 +886,25 @@ export async function getReferralInsights(params: {
     friends_shopped?: number;
     join_to_shop_percent?: number | null;
     bonus_paid?: number;
+    bonus_paid_other_currencies?: {
+      currency?: string;
+      count?: number;
+      amount?: number;
+      /**
+       * 18B (#4812, R119): of these, how many were taken back; sent only when >
+       * 0.
+       */
+      taken_back_count?: number;
+    }[];
+    bonus_paid_currency_unknown?: number;
+    /**
+     * 18B (#4812, R119): of the THB bonuses, how many were taken back; sent
+     * only when > 0.
+     */
+    bonus_paid_taken_back?: number;
   }>("/admin/referral-insights", { params: qp(params) });
 
+  const takenBack = wholeCountOf(data?.bonus_paid_taken_back);
   return {
     range: data?.range ?? params.range ?? "30d",
     currency: data?.currency ?? "THB",
@@ -782,6 +916,27 @@ export async function getReferralInsights(params: {
         ? data.join_to_shop_percent
         : null,
     bonusPaid: num(data?.bonus_paid),
+    // #4361: what Bonus paid (THB only) leaves out. Each other currency keeps
+    // its own code and money; nothing is converted or added to THB.
+    bonusPaidOtherCurrencies: (data?.bonus_paid_other_currencies ?? []).map(
+      (other) => {
+        // 18B (#4812, R119): how many of this currency's bonuses were taken
+        // back; its count and money stay gross (founder, R119).
+        const takenBackCount = wholeCountOf(other.taken_back_count);
+        return {
+          currency: other.currency ?? "",
+          count: num(other.count),
+          amount: num(other.amount),
+          ...(takenBackCount === undefined ? {} : { takenBackCount }),
+        };
+      },
+    ),
+    bonusPaidCurrencyUnknown: num(data?.bonus_paid_currency_unknown),
+    // 18B (#4812, R119): of the THB bonuses in Bonus paid, how many were taken
+    // back, read only above 0; Bonus paid above stays gross (founder, R119).
+    ...(takenBack !== undefined && takenBack > 0
+      ? { bonusPaidTakenBack: takenBack }
+      : {}),
   };
 }
 
@@ -959,12 +1114,17 @@ export async function getReferralFunnel(params: {
  */
 export async function getUserReferralSummary(
   userId: string,
-  params: { page?: number; limit?: number } = {},
+  params: ReferralFriendsQuery = {},
 ): Promise<UserReferralSummary> {
   const { data } = await client.get<{
     user?: { _id?: string; username?: string; referral_code?: string };
     invited_by?: { _id?: string; username?: string } | null;
-    totals?: { friends?: number; conversions?: number; earned?: number };
+    totals?: {
+      friends?: number;
+      conversions?: number;
+      earned?: number;
+      pending?: number;
+    };
     data?: ReferralRowResponse[];
     meta?: {
       page?: number;
@@ -997,6 +1157,7 @@ export async function getUserReferralSummary(
       friends: num(totals.friends),
       conversions: num(totals.conversions),
       earned: num(totals.earned),
+      pending: num(totals.pending),
     },
     data: (data?.data ?? []).map(toReferralRow),
     page: meta.page ?? params.page ?? 1,
@@ -1024,12 +1185,16 @@ export async function getReferralReceipt(
     max_conversions?: number;
     lines?: {
       conversion_id?: string;
+      state?: string;
+      /** 18B (#4812, R119): a paid bonus the clawback took back. */
+      taken_back?: string;
       paid_at?: string | null;
       friend_received?: number | null;
       percent?: number;
       bonus?: number;
     }[];
     totals?: {
+      slots?: number;
       conversions?: number;
       friend_received?: number;
       earned?: number;
@@ -1049,6 +1214,8 @@ export async function getReferralReceipt(
     maxConversions: num(data?.max_conversions),
     lines: (data?.lines ?? []).map((line) => ({
       conversion_id: line.conversion_id ?? "",
+      state: bonusState(line.state),
+      ...takenBackOf(line.taken_back),
       paid_at: line.paid_at ?? null,
       friend_received:
         typeof line.friend_received === "number" &&
@@ -1060,6 +1227,7 @@ export async function getReferralReceipt(
     })),
     totals: {
       conversions: num(data?.totals?.conversions),
+      slots: num(data?.totals?.slots),
       friendReceived: num(data?.totals?.friend_received),
       earned: num(data?.totals?.earned),
     },
@@ -1075,6 +1243,23 @@ export async function getMissingOrderStats() {
     approvedWeek: number;
     rejectedWeek: number;
     avgResolutionHours: number;
+    /** #3676: when the oldest claim still to send was filed; null when none. */
+    oldestPendingAt?: string | null;
+    /**
+     * #3502 frame counts. `approved` is not paid yet. `paid` is the partner
+     * paid word. `stageCountCapped` means the paid split did not read every
+     * approved claim.
+     */
+    byStage?: {
+      toSend: number;
+      submitted: number;
+      approved: number;
+      paid: number;
+      rejected: number;
+      /** #3115: sent 30 or more days ago, no partner record yet. Absent on an older API. */
+      noAnswer?: number;
+    };
+    stageCountCapped?: boolean;
   }>("/admin/missing-orders/stats");
   return data;
 }
@@ -1083,10 +1268,17 @@ export async function getMissingOrders(params: {
   page?: number;
   limit?: number;
   search?: string;
+  /** One status, or a comma list such as `pending,under_review` (#3481). */
   status?: string;
   from?: string;
   to?: string;
   offerId?: string;
+  /** Only this member's claims (#3481). */
+  userId?: string;
+  /** Partner network: involve, optimise, manual, accesstrade, impact (#3502). */
+  partner?: string;
+  /** Frame: to_send, submitted, approved, paid, rejected (#3502), or no_answer (#3115). */
+  stage?: string;
 }) {
   const { data } = await client.get<Paginated<MissingOrderClaim>>(
     "/admin/missing-orders",
@@ -1120,21 +1312,15 @@ export async function getMissingOrderDetail(id: string) {
 
 // #3115: there is no approve or reject call. Only the partner's own record
 // decides a claim (the API's partner-record sync).
+// #3503: there is no undo or assign call. Submit is one-way, and nobody is
+// assigned a claim.
 
-export async function putMissingOrderAssign(id: string) {
-  const { data } = await client.put(`/admin/missing-orders/${id}/assign`, {});
-  return data;
-}
-
-/** New → Sent to partner: an admin sent this claim to the partner's claim tool. */
+/**
+ * New → Sent to partner: an admin sent this claim to the partner's claim tool.
+ * One-way (#3503): the API records who and when, and nothing undoes it.
+ */
 export async function putMissingOrderSubmit(id: string) {
   const { data } = await client.put(`/admin/missing-orders/${id}/submit`, {});
-  return data;
-}
-
-/** Sent to partner → New: undo a send recorded by mistake. */
-export async function putMissingOrderUnsubmit(id: string) {
-  const { data } = await client.put(`/admin/missing-orders/${id}/unsubmit`, {});
   return data;
 }
 
@@ -1161,13 +1347,52 @@ export async function getWalletAdjustments(userId: string) {
   return data.data;
 }
 
-export async function putWalletFreeze(userId: string) {
-  const { data } = await client.put(`/admin/wallets/${userId}/freeze`, {});
+/** #3479: freezing or unfreezing needs a stated reason (5-500 characters). */
+export async function putWalletFreeze({
+  userId,
+  reason,
+}: {
+  userId: string;
+  reason: string;
+}) {
+  const { data } = await client.put(`/admin/wallets/${userId}/freeze`, {
+    reason,
+  });
   return data;
 }
 
-export async function putWalletUnfreeze(userId: string) {
-  const { data } = await client.put(`/admin/wallets/${userId}/unfreeze`, {});
+export async function putWalletUnfreeze({
+  userId,
+  reason,
+}: {
+  userId: string;
+  reason: string;
+}) {
+  const { data } = await client.put(`/admin/wallets/${userId}/unfreeze`, {
+    reason,
+  });
+  return data;
+}
+
+/** One row of a member's freeze log (#3479). Older rows carry no reason or role. */
+export type WalletFreezeLogRow = {
+  occurred_at: string;
+  action: "wallet.frozen" | "wallet.unfrozen";
+  reason: string | null;
+  actor_label: string | null;
+  actor_role: string | null;
+};
+
+export async function getWalletFreezeLog(
+  userId: string,
+  params: { page?: number; limit?: number } = {},
+) {
+  const { data } = await client.get<{
+    data: WalletFreezeLogRow[];
+    meta: { total: number; page: number; limit: number; totalPages: number };
+  }>(`/admin/wallets/${userId}/freeze-log`, {
+    params: { page: params.page ?? 1, limit: params.limit ?? 20 },
+  });
   return data;
 }
 
@@ -1178,6 +1403,13 @@ export async function postWalletAdjust(
     amount: number;
     currency: WalletAdjustment["currency"];
     reason: string;
+    /** #3483: a credit with a type is the one reward record. */
+    reward_kind?: RewardHistoryKind;
+    reference?: string;
+    /** #3114: a compensation names its order: partner, shop offer ID, order number. */
+    order_partner?: "involve";
+    order_shop_offer_id?: number;
+    order_number?: string;
   },
   idempotencyKey: string,
 ) {
@@ -1185,6 +1417,76 @@ export async function postWalletAdjust(
     headers: { "Idempotency-Key": idempotencyKey },
   });
   return data;
+}
+
+/* Rewards and compensation (#3483) */
+export type RewardHistoryKind = "prize" | "giveaway" | "compensation";
+
+/** One row of `GET /admin/rewards`: any of the three reward record shapes. */
+export type RewardHistoryRow = {
+  given_at: string | null;
+  user_id: string | null;
+  username: string | null;
+  reward_kind: RewardHistoryKind | null;
+  amount: number;
+  currency: string;
+  reason: string | null;
+  reference: string | null;
+  given_by: string | null;
+  /** #3504 S2b: `scheduled_reward` is a later payout not paid (yet). */
+  source: "wallet_adjustment" | "reward_conversion" | "scheduled_reward";
+  source_id: string;
+  /** #3504 S2b: `given`, or a later payout's state. An older API sends none: given. */
+  status?: AdminV2RewardRowStatus;
+  /** The later payout this row is, or that paid it. */
+  scheduled_id?: string;
+  /** When the later payout was set to pay (UTC). */
+  pay_at?: string;
+  /** On a row a later payout paid: paid more than 5 minutes after `pay_at`. */
+  late?: boolean;
+  /** On a `not_given` row. */
+  not_given_code?: AdminV2RewardScheduleNotGivenCode;
+  /** On a `cancelled` row: when, by whom (the admin's name) and why. */
+  cancelled_at?: string;
+  cancelled_by?: string;
+  cancel_reason?: string;
+};
+
+export async function getRewardHistory(
+  params: {
+    page?: number;
+    limit?: number;
+    user?: string;
+    kind?: RewardHistoryKind;
+    from?: string;
+    to?: string;
+    /** #4178: the admin ID from `getRewardGivers`. */
+    given_by?: string;
+    /** #4178: part of a username, member ID, reason or reference. */
+    q?: string;
+    /** #3504 S2b: a later payout's state, or `all`; omit for `given`, today's answer. */
+    status?: AdminV2RewardHistoryStatus;
+  } = {},
+) {
+  const { data } = await client.get<{
+    data: RewardHistoryRow[];
+    meta: { total: number; page: number; limit: number; totalPages: number };
+  }>("/admin/rewards", { params });
+  return data;
+}
+
+/**
+ * #4178: one admin in the Given by filter of `GET /admin/rewards`: an ID and a
+ * username, never an email.
+ */
+export type RewardGiver = { id: string; name: string };
+
+/** #4178: the admins who gave a reward this admin can see. */
+export async function getRewardGivers(): Promise<RewardGiver[]> {
+  const { data } = await client.get<{ data: RewardGiver[] }>(
+    "/admin/rewards/givers",
+  );
+  return dataArray<RewardGiver>(data);
 }
 
 export async function resolveCashbackRequest(
@@ -1217,27 +1519,65 @@ export async function getTransactions(params: {
   return { ...page, data: page.data.map(transactionFromApi) };
 }
 
-export async function getTransactionExport() {
-  const { data } = await client.get<{ csv: string }>(
-    "/admin/transactions/export",
-  );
-  return data;
+/**
+ * Export (`GET /admin/transactions/export`, support and up). The API sends
+ * text/csv; the admin mock still answers `{ csv }` (mockAdminFeatures.ts), so
+ * both are read, and anything else is no file. A leading byte-order mark is
+ * dropped from either, as a browser drops it, so the page adds exactly one.
+ * Read as the redesign's `exportTransactionsCsv` reads it (#5304: reading
+ * `data.csv` from the API's text gave a file that said "undefined").
+ */
+export async function getTransactionExport(): Promise<string> {
+  const { data } = await client.get<unknown>("/admin/transactions/export");
+  const csv =
+    typeof data === "string"
+      ? data
+      : isRecord(data) && typeof data.csv === "string"
+        ? data.csv
+        : null;
+  if (csv === null) throw new Error("The server sent no file.");
+  return csv.replace(/^\uFEFF/, "");
 }
 
+/**
+ * One transaction (`GET /admin/transactions/:id`): the API's mapped row with
+ * the stored record as `raw`. `transactionFromApi` keeps every field it does
+ * not rename, so the classic window reads the flag from this answer as the
+ * redesign does (`readFlagState`: `_id`, `flagged`, `status`, `raw`). The id
+ * is encoded, as the flag write's is.
+ */
 export async function getTransactionDetail(id: string) {
-  const { data } = await client.get<Transaction>(`/admin/transactions/${id}`);
+  const { data } = await client.get<Transaction>(
+    `/admin/transactions/${encodeURIComponent(id)}`,
+  );
   return transactionFromApi(data);
 }
 
-export async function putTransactionFlag(
-  id: string,
-  flagged: boolean,
-  reason: string,
-) {
-  const { data } = await client.put(`/admin/transactions/${id}/flag`, {
-    flagged,
-    reason,
-  });
+/** What the API's `FlagTransactionDto` reads: all three fields are required. */
+type TransactionFlagWrite = {
+  id: string;
+  type: AdminV2TransactionType;
+  flagged: boolean;
+  /** Trimmed, 1 to 500 characters: the API refuses anything else. */
+  reason: string;
+};
+
+/**
+ * Flag or Remove flag (`PUT /admin/transactions/:id/flag`, approver with
+ * conversion:manage). Without `type` the API answers 400 and saves nothing
+ * (#5304). Clearing a flag releases a hold, so the classic page sends
+ * `flagged: false` only on an admin's flag (`TransactionDetail.tsx`).
+ */
+export async function putTransactionFlag({
+  id,
+  type,
+  flagged,
+  reason,
+}: TransactionFlagWrite): Promise<unknown> {
+  const { data } = await client.put<unknown>(
+    `/admin/transactions/${encodeURIComponent(id)}/flag`,
+    { type, flagged, reason },
+  );
   return data;
 }
 

@@ -13,6 +13,7 @@ import {
   INVOLVE_MINT_QUOTA_RATIONED_MESSAGE,
   classifyInvolveMintTier,
   involveMintQuotaWarns,
+  involveMintQuotaWindowStart,
   readInvolveMintQuotaPolicy,
   shouldRationInvolveMint,
   type InvolveMintQuotaPolicy,
@@ -31,7 +32,8 @@ export type InvolveMintQuotaSnapshot = {
   readonly used_by_tier: Readonly<Record<InvolveMintQuotaTier, number>>;
 };
 
-const INVOLVE_MINT_MATCH = {
+/** Rows that spend Involve mint quota. Xtra clicks are not mints. */
+export const INVOLVE_MINT_QUOTA_MATCH = {
   source: { $ne: XTRA_CLICK_SOURCE },
 } as const;
 
@@ -80,7 +82,7 @@ export class InvolveMintQuotaService {
 
     const merchants = await this.deeplinkModel.distinct('merchant_id', {
       user_id: new Types.ObjectId(userId),
-      ...INVOLVE_MINT_MATCH,
+      ...INVOLVE_MINT_QUOTA_MATCH,
     });
     const alreadyHasBrand = merchants.some(
       (id) => Number(id) === Number(merchantId),
@@ -107,7 +109,7 @@ export class InvolveMintQuotaService {
   }
 
   private windowStart(policy: InvolveMintQuotaPolicy): Date {
-    return new Date(Date.now() - policy.windowDays * 24 * 60 * 60 * 1000);
+    return involveMintQuotaWindowStart(policy);
   }
 
   private async rollingUsage(policy: InvolveMintQuotaPolicy): Promise<{
@@ -118,13 +120,13 @@ export class InvolveMintQuotaService {
     const [windowRows, allTimeBrands] = await Promise.all([
       this.deeplinkModel
         .find({
-          ...INVOLVE_MINT_MATCH,
+          ...INVOLVE_MINT_QUOTA_MATCH,
           createdAt: { $gte: since },
         })
         .select('user_id')
         .lean(),
       this.deeplinkModel.aggregate<{ _id: Types.ObjectId; n: number }>([
-        { $match: INVOLVE_MINT_MATCH },
+        { $match: INVOLVE_MINT_QUOTA_MATCH },
         {
           $group: {
             _id: '$user_id',

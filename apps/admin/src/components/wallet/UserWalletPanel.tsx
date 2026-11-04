@@ -11,7 +11,18 @@ import {
   clearConfirmedWalletAdjustmentCommand,
   getOrCreatePendingWalletAdjustmentCommand,
 } from "@/lib/walletAdjustmentCommandStorage";
-import { isValidCashbackAddition } from "@/lib/walletAdjustment";
+import {
+  COMPENSATION_PARTNERS,
+  COMPENSATION_PARTNER_LABELS,
+  WALLET_FREEZE_REASON_MAX,
+  isValidRewardCredit,
+  isValidWalletFreezeReason,
+  normalizeCompensationOrderNumber,
+  parseCompensationShopOfferId,
+  type CompensationPartner,
+  type RewardCreditKind,
+} from "@/lib/walletAdjustment";
+import WalletFreezeLog from "./WalletFreezeLog";
 import SecondaryButton from "@/components/ui/button/SecondaryButton";
 import Switch from "@/components/form/switch/Switch";
 import Input from "@/components/form/input/InputField";
@@ -28,10 +39,45 @@ type Props = {
   onClose?: () => void;
 };
 
+const EMPTY_CREDIT: {
+  amount: string;
+  kind: RewardCreditKind | "";
+  reason: string;
+  reference: string;
+  /** #3114: the compensation's order (compensation only). */
+  partner: CompensationPartner | "";
+  shopOfferId: string;
+  orderNumber: string;
+} = {
+  amount: "",
+  kind: "",
+  reason: "",
+  reference: "",
+  partner: "",
+  shopOfferId: "",
+  orderNumber: "",
+};
+
+/**
+ * The class string both selects in this panel share. The design-set gate counts
+ * literals per file, so the partner select reuses it instead of repeating it.
+ */
+const SELECT_CLASS =
+  "focus:border-brand-300 focus:ring-brand-500/10 h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm focus:ring-3 dark:border-gray-700 dark:bg-gray-900";
+
+function selectClass(empty: boolean): string {
+  return `${SELECT_CLASS} ${
+    empty
+      ? "text-gray-500 dark:text-gray-400"
+      : "text-gray-800 dark:text-white/90"
+  }`;
+}
+
 /**
  * Self-contained wallet controls for a single user: Freeze / Unfreeze and an
- * "add extra cashback" form (credits the wallet's cashback balance for a stated
- * reason). Each addition also surfaces in the user's All Conversions table.
+ * "add extra cashback" form. A credit is the one reward record (#3483): a
+ * type (prize, giveaway, compensation), a free-text reason and a reference.
+ * It shows in the member's All Conversions as "reason · given by <admin>".
  * Used in the user detail (Cashback Wallet) view.
  */
 export default function UserWalletPanel({
@@ -40,13 +86,12 @@ export default function UserWalletPanel({
   onClose,
 }: Props) {
   const qc = useQueryClient();
-  const [adj, setAdj] = useState({ amount: "", reason: "", otherReason: "" });
+  const [adj, setAdj] = useState(EMPTY_CREDIT);
   // Pending Freeze/Unfreeze choice — applied on Save, not immediately.
   // `null` means "follow the loaded wallet status" (no change yet).
   const [freezeChecked, setFreezeChecked] = useState<boolean | null>(null);
-  // The recorded reason: the chosen preset, or the typed text when "Others".
-  const effectiveReason =
-    adj.reason === "Others" ? adj.otherReason : adj.reason;
+  // #3479: a freeze or unfreeze must say why (5-500 characters).
+  const [freezeReason, setFreezeReason] = useState("");
 
   const detailQ = useQuery({
     queryKey: ["admin", "wallet", "detail", userId],
@@ -70,11 +115,42 @@ export default function UserWalletPanel({
   });
   const addCashback = useMutation({
     mutationFn: async () => {
+      if (!adj.kind) throw new Error("Choose a type for the credit.");
+      const reference = adj.reference.trim();
+      // #3114: a compensation names its order. The order number is folded the
+      // way the API folds it, so the API's hash of this effect equals ours.
+      const compensation = adj.kind === "compensation";
+      const shopOfferId = compensation
+        ? parseCompensationShopOfferId(adj.shopOfferId)
+        : null;
+      const orderNumber = compensation
+        ? normalizeCompensationOrderNumber(adj.orderNumber)
+        : null;
+      if (
+        compensation &&
+        (!adj.partner || shopOfferId === null || orderNumber === null)
+      ) {
+        throw new Error(
+          "Name the partner, shop offer ID and order number for the compensation.",
+        );
+      }
       const effect = {
         amount: Number(adj.amount),
         currency: "THB",
-        reason: effectiveReason.trim(),
+        reason: adj.reason.trim(),
         type: "credit",
+        reward_kind: adj.kind,
+        ...(reference ? { reference } : {}),
+        ...(compensation &&
+        adj.partner &&
+        shopOfferId !== null &&
+        orderNumber !== null
+          ? {
+              order_partner: adj.partner,
+              order_shop_offer_id: shopOfferId,
+              order_number: orderNumber,
+            }
+          : {}),
       } as const;
       // Persist before the request so a lost response or panel remount retries
       // the exact server command instead of issuing a second wallet credit.
@@ -96,7 +172,7 @@ export default function UserWalletPanel({
     },
     onSuccess: () => {
       toast.success("Cashback added");
-      setAdj({ amount: "", reason: "", otherReason: "" });
+      setAdj(EMPTY_CREDIT);
       onAdjusted?.();
       void qc.invalidateQueries({ queryKey: ["admin", "wallet"] });
       onClose?.();
@@ -111,23 +187,42 @@ export default function UserWalletPanel({
   const frozen = detailQ.data.wallet.status === "frozen";
   // The Freeze toggle and the cashback form are both committed by Save.
   const freezeChanged = freezeChecked !== null && freezeChecked !== frozen;
-  const validCashback = isValidCashbackAddition(adj.amount, effectiveReason);
-  // Partially-typed cashback (an amount or reason, but not a valid pair) — block
+  const freezeReasonValid = isValidWalletFreezeReason(freezeReason);
+  // A freeze change without a valid reason blocks Save entirely.
+  const freezeBlocked = freezeChanged && !freezeReasonValid;
+  const validCashback = isValidRewardCredit(adj);
+  // Partially-typed cashback (some fields, but not a valid credit) — block
   // Save so a half-entered cashback request isn't silently dropped.
   const cashbackPartial =
-    !validCashback && (adj.amount.trim() !== "" || adj.reason !== "");
+    !validCashback &&
+    (adj.amount.trim() !== "" ||
+      adj.kind !== "" ||
+      adj.reason.trim() !== "" ||
+      adj.reference.trim() !== "");
 
   const handleSave = async () => {
     if (isSaving) return;
     if (cashbackPartial) {
-      toast.error("Enter a positive amount and a reason, or clear the fields");
+      toast.error(
+        "Enter an amount (at most 2 decimals), a type and a reason. For a compensation, also name the partner, shop offer ID and order number. Or clear the fields",
+      );
+      return;
+    }
+    if (freezeBlocked) {
+      toast.error(
+        "Enter a reason of 5 to 500 characters for the freeze change",
+      );
       return;
     }
     if (!freezeChanged && !validCashback) return;
     if (!confirm("Save changes to this user's wallet?")) return;
     try {
       if (freezeChanged) {
-        await (freezeChecked ? freeze : unfreeze).mutateAsync(userId);
+        await (freezeChecked ? freeze : unfreeze).mutateAsync({
+          userId,
+          reason: freezeReason.trim(),
+        });
+        setFreezeReason("");
       }
       if (validCashback) {
         // addCashback.onSuccess resets the form, refreshes, and closes.
@@ -157,6 +252,26 @@ export default function UserWalletPanel({
           disabled={isSaving}
           onChange={setFreezeChecked}
         />
+        {freezeChanged && (
+          <Input
+            className="mt-2"
+            disabled={isSaving}
+            ariaLabel={
+              freezeChecked
+                ? "Reason for freezing (required)"
+                : "Reason for unfreezing (required)"
+            }
+            placeholder={
+              freezeChecked
+                ? "Reason for freezing (required, 5-500 characters)"
+                : "Reason for unfreezing (required, 5-500 characters)"
+            }
+            maxLength={WALLET_FREEZE_REASON_MAX}
+            value={freezeReason}
+            error={freezeReason !== "" && !freezeReasonValid}
+            onChange={(e) => setFreezeReason(e.target.value)}
+          />
+        )}
         <div className="mt-4 flex flex-wrap items-baseline gap-2">
           <p className="font-medium text-gray-900 dark:text-white">
             Add extra cashback
@@ -175,35 +290,83 @@ export default function UserWalletPanel({
           />
           <select
             disabled={isSaving}
-            className={`focus:border-brand-300 focus:ring-brand-500/10 h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm focus:ring-3 dark:border-gray-700 dark:bg-gray-900 ${
-              adj.reason === ""
-                ? "text-gray-500 dark:text-gray-400"
-                : "text-gray-800 dark:text-white/90"
-            }`}
-            value={adj.reason}
-            onChange={(e) => setAdj({ ...adj, reason: e.target.value })}
+            className={selectClass(adj.kind === "")}
+            aria-label="Type (required)"
+            value={adj.kind}
+            onChange={(e) =>
+              setAdj({
+                ...adj,
+                kind: e.target.value as RewardCreditKind | "",
+              })
+            }
           >
-            <option value="">Reason (required)</option>
-            <option value="Giveaway">Giveaway</option>
-            <option value="Reward">Reward</option>
-            <option value="Others">Others</option>
+            <option value="">Type (required)</option>
+            <option value="prize">Prize</option>
+            <option value="giveaway">Giveaway</option>
+            <option value="compensation">Compensation</option>
           </select>
         </div>
-        {adj.reason === "Others" && (
+        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
           <Input
-            className="mt-2"
             disabled={isSaving}
-            placeholder="Type the reason"
-            value={adj.otherReason}
-            onChange={(e) => setAdj({ ...adj, otherReason: e.target.value })}
+            placeholder="Reason (required)"
+            maxLength={500}
+            value={adj.reason}
+            onChange={(e) => setAdj({ ...adj, reason: e.target.value })}
           />
+          <Input
+            disabled={isSaving}
+            placeholder="Reference (optional)"
+            maxLength={200}
+            value={adj.reference}
+            onChange={(e) => setAdj({ ...adj, reference: e.target.value })}
+          />
+        </div>
+        {adj.kind === "compensation" && (
+          <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <select
+              disabled={isSaving}
+              className={selectClass(adj.partner === "")}
+              aria-label="Partner (required)"
+              value={adj.partner}
+              onChange={(e) =>
+                setAdj({
+                  ...adj,
+                  partner: e.target.value as CompensationPartner | "",
+                })
+              }
+            >
+              <option value="">Partner (required)</option>
+              {COMPENSATION_PARTNERS.map((partner) => (
+                <option key={partner} value={partner}>
+                  {COMPENSATION_PARTNER_LABELS[partner]}
+                </option>
+              ))}
+            </select>
+            <Input
+              disabled={isSaving}
+              inputMode="numeric"
+              placeholder="Shop: partner offer ID (required)"
+              maxLength={20}
+              value={adj.shopOfferId}
+              onChange={(e) => setAdj({ ...adj, shopOfferId: e.target.value })}
+            />
+            <Input
+              disabled={isSaving}
+              placeholder="Order number (required)"
+              maxLength={64}
+              value={adj.orderNumber}
+              onChange={(e) => setAdj({ ...adj, orderNumber: e.target.value })}
+            />
+          </div>
         )}
         <div className="mt-2 flex gap-2">
           <SecondaryButton
             disabled={isSaving}
             onClick={() => {
-              setAdj({ amount: "", reason: "", otherReason: "" });
+              setAdj(EMPTY_CREDIT);
               setFreezeChecked(null);
+              setFreezeReason("");
               onClose?.();
             }}
           >
@@ -211,12 +374,15 @@ export default function UserWalletPanel({
           </SecondaryButton>
           <SecondaryButton
             variant="blue"
-            disabled={isSaving || !(freezeChanged || validCashback)}
+            disabled={
+              isSaving || freezeBlocked || !(freezeChanged || validCashback)
+            }
             onClick={() => void handleSave()}
           >
             Save
           </SecondaryButton>
         </div>
+        <WalletFreezeLog userId={userId} frozen={frozen} />
       </div>
     </div>
   );

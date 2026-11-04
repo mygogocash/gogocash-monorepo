@@ -129,12 +129,13 @@ describe("UntaggedOrdersWeeklyPanel", () => {
     ).toBeTruthy();
   });
 
-  it("links to the held conversions list instead of repeating it", async () => {
+  it("links to the unclaimed orders list, because untagged orders held for review are not on Held", async () => {
     api.getUntaggedOrdersWeekly.mockResolvedValue(report);
     renderPanel();
 
-    const link = await screen.findByRole("link", { name: "Held conversions" });
-    expect(link.getAttribute("href")).toBe("/conversion/held");
+    const link = await screen.findByRole("link", { name: "Unclaimed orders" });
+    expect(link.getAttribute("href")).toBe("/conversion/unclaimed");
+    expect(screen.queryByRole("link", { name: "Held conversions" })).toBeNull();
   });
 
   it("shows no order numbers or member ids", async () => {

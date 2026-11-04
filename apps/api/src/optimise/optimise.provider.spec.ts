@@ -6,6 +6,17 @@ const makeService = () => ({
   findOfferByOfferId: jest.fn(),
 });
 
+const makeAutoReturn = () => ({
+  returnRelistedOptimise: jest.fn().mockResolvedValue({
+    enabled: false,
+    candidates: 0,
+    returned: [],
+    wouldReturn: [],
+    kept: [],
+    returnedUnreviewed: [],
+  }),
+});
+
 describe('OptimiseAffiliateProvider', () => {
   const OLD = process.env.OPTIMISE_API_KEY;
   const OLD_CONTACT = process.env.OPTIMISE_CONTACT_ID;
@@ -66,13 +77,41 @@ describe('OptimiseAffiliateProvider', () => {
     });
   });
 
-  it('syncOffers delegates to the service', async () => {
+  it('syncOffers delegates to the service and returns only upserted', async () => {
     const service = makeService();
-    service.syncOffers.mockResolvedValue({ upserted: 7 });
+    service.syncOffers.mockResolvedValue({
+      upserted: 7,
+      feedRows: [{ offer_id: 1 }],
+    });
     const provider = new OptimiseAffiliateProvider(service as never);
 
     await expect(provider.syncOffers()).resolves.toEqual({ upserted: 7 });
     expect(service.syncOffers).toHaveBeenCalledTimes(1);
+  });
+
+  it('syncOffers > after the feed lands > runs the Optimise auto-return with that list (#3112)', async () => {
+    const service = makeService();
+    const feedRows = [{ offer_id: 1001 }, { offer_id: 1002 }];
+    service.syncOffers.mockResolvedValue({ upserted: 2, feedRows });
+    const autoReturn = makeAutoReturn();
+    const provider = new OptimiseAffiliateProvider(
+      service as never,
+      autoReturn as never,
+    );
+
+    await expect(provider.syncOffers()).resolves.toEqual({ upserted: 2 });
+    expect(autoReturn.returnRelistedOptimise).toHaveBeenCalledWith(feedRows);
+  });
+
+  it('syncOffers > without an auto-return injected > still returns upserted', async () => {
+    const service = makeService();
+    service.syncOffers.mockResolvedValue({
+      upserted: 1,
+      feedRows: [{ offer_id: 9 }],
+    });
+    const provider = new OptimiseAffiliateProvider(service as never);
+
+    await expect(provider.syncOffers()).resolves.toEqual({ upserted: 1 });
   });
 
   describe('mintTrackingLink', () => {

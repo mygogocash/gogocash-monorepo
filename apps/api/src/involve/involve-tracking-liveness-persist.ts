@@ -6,6 +6,7 @@ import {
   partnerHiddenFields,
   type CatalogueActivityWriter,
 } from 'src/affiliate/catalogue-visibility';
+import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import type { Offer } from 'src/offer/schemas/offer.schema';
 
 import type { InvolveTrackingHopObservation } from './involve-tracking-hop';
@@ -38,6 +39,12 @@ function hideMatched(result: { matchedCount?: number; n?: number }): boolean {
  * date. That is the first write; a row already hidden falls through to the
  * hide exactly as before. A system probe that hides a row also appends one
  * audit row (`activity`); an admin probe is audited by its caller.
+ *
+ * #4108 N1: the first write hides only a row that is customer-live when it
+ * lands (`ACTIVE_OFFER_FILTER`) and marks it `partner_hidden_was_live: true`.
+ * A row still listed but not live gets the second write, marked `false`. The
+ * caller does not say whether the row was live: the write decides, so a draft
+ * probed by the catalog job is never marked live.
  */
 export async function persistHopObservationAndMaybeHide(input: {
   offerModel: Model<Offer>;
@@ -48,8 +55,6 @@ export async function persistHopObservationAndMaybeHide(input: {
   activity?: CatalogueActivityWriter;
   /** The programme's name, for the audit summary. */
   label?: string;
-  /** The caller only probes live rows (`ACTIVE_OFFER_FILTER`). */
-  wasLive?: boolean;
 }): Promise<PersistHopResult> {
   const now = input.now ?? new Date();
   const hopFields = trackingHopPersistFields(input.observation, now);
@@ -69,19 +74,35 @@ export async function persistHopObservationAndMaybeHide(input: {
     tracking_liveness_applied_by_label: input.actor.label,
     tracking_liveness_applied_at: now,
   };
-  const fresh = await input.offerModel.updateOne(
+  const liveHide = await input.offerModel.updateOne(
     {
       _id: input.offerId,
       tracking_liveness_skip_auto_hide: { $ne: true },
-      partner_availability: { $ne: 'unavailable' },
+      ...ACTIVE_OFFER_FILTER,
     },
     {
       $set: {
         ...hideSet,
-        ...partnerHiddenFields('link_paused', input.actor, now),
+        ...partnerHiddenFields('link_paused', input.actor, now, true),
       },
     },
   );
+  const wasLive = hideMatched(liveHide);
+  const fresh = wasLive
+    ? liveHide
+    : await input.offerModel.updateOne(
+        {
+          _id: input.offerId,
+          tracking_liveness_skip_auto_hide: { $ne: true },
+          partner_availability: { $ne: 'unavailable' },
+        },
+        {
+          $set: {
+            ...hideSet,
+            ...partnerHiddenFields('link_paused', input.actor, now, false),
+          },
+        },
+      );
   if (hideMatched(fresh)) {
     if (input.actor.type === 'system') {
       await auditCatalogueVisibility(input.activity, {
@@ -92,7 +113,7 @@ export async function persistHopObservationAndMaybeHide(input: {
           {
             _id: input.offerId,
             name: input.label?.trim() || String(input.offerId),
-            ...(input.wasLive === undefined ? {} : { live: input.wasLive }),
+            live: wasLive,
           },
         ],
         now,

@@ -9,6 +9,7 @@ import {
   type UniversalSearchResult,
 } from "@/lib/api/universalSearchApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { withdrawStatusLabel } from "@/lib/withdrawRowDisplay";
 import {
   claimSearchHref,
   conversionSearchHref,
@@ -19,13 +20,14 @@ import {
 const RESULTS_LIMIT = 10;
 
 const HOW_TO_SEARCH =
-  "Search by a member's id, email or phone number; a partner record (conversion) id; a claim id or the order number on a claim; a tap id (t_…); or a payout id. Matches are exact.";
+  "Search by a member's id, email or phone number; a partner record (conversion) id; a claim id; an order number; a tap id (t_…); or a payout id. Matches are exact.";
 
 const MATCH_LABEL: Record<UniversalSearchMatchKind, string> = {
   member: "member",
   partner_record: "partner record",
   claim: "claim",
   order_number: "order number on a claim",
+  order_key: "order number on a partner record",
   tap: "tap",
   payout: "payout",
 };
@@ -36,7 +38,9 @@ type Props = {
 
 /**
  * #3132 — the linked chain for one query, read-only: member, partner records,
- * claims, taps and payouts. Each row opens the screen that already shows it.
+ * claims, taps, payouts and compensations. Each row but a compensation opens
+ * the screen that already shows it. A compensation has no screen of its own
+ * (the member's wallet lists it), so its row carries no link.
  */
 export default function UniversalSearchResults({ query }: Props) {
   const trimmed = query.trim();
@@ -102,7 +106,9 @@ function UniversalSearchResultsLoaded({ query }: { query: string }) {
   const notices: string[] = [];
   if (result.searched_as.includes("order_number")) {
     notices.push(
-      "Order numbers are matched on missing-order claims. To find an order nobody claimed, search its partner record (conversion) id or its member.",
+      result.order_key_unavailable
+        ? "Order numbers are matched on missing-order claims. To find an order nobody claimed, search its partner record (conversion) id or its member."
+        : "Order numbers are matched on partner records and on missing-order claims. If an order does not show (an older order, or one from a partner that sends no order number), search its partner record (conversion) id or its member.",
     );
   }
   if (result.claims_unavailable) {
@@ -112,6 +118,16 @@ function UniversalSearchResultsLoaded({ query }: { query: string }) {
   }
   if (result.taps_unavailable) {
     notices.push("Taps could not be read just now; they are not shown.");
+  }
+  if (result.compensations_hidden) {
+    notices.push(
+      "Compensations are not shown: your role cannot open the Rewards and compensation history.",
+    );
+  }
+  if (result.compensations_unavailable) {
+    notices.push(
+      "Compensations could not be read just now; they are not shown. Try again in a moment.",
+    );
   }
   if (result.truncated) {
     notices.push(
@@ -273,7 +289,32 @@ function ChainBlock({ chain }: { chain: UniversalSearchChain }) {
               >
                 {payout.amount_net ?? "—"} {payout.currency ?? ""}
               </Link>
-              <Detail parts={[payout.status, formatDate(payout.created_at)]} />
+              <Detail
+                parts={[
+                  withdrawStatusLabel(payout.status, payout.rejection_code),
+                  formatDate(payout.created_at),
+                ]}
+              />
+            </li>
+          ))}
+        </HitList>
+      ) : null}
+
+      {chain.compensations.length > 0 ? (
+        <HitList title="Compensations">
+          {chain.compensations.map((c) => (
+            <li key={c._id}>
+              {c.amount === undefined
+                ? "Compensation"
+                : `${c.amount} ${c.currency ?? ""}`.trim()}
+              <Detail
+                parts={[
+                  c.order_number && `order ${c.order_number}`,
+                  c.shop_name,
+                  c.order_partner,
+                  formatDate(c.created_at),
+                ]}
+              />
             </li>
           ))}
         </HitList>

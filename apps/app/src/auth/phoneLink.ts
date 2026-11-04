@@ -2,10 +2,15 @@ export type PhoneLinkErrorCode =
   | "AUTH_SERVICE_UNAVAILABLE"
   | "CURRENT_PHONE_MISMATCH"
   | "CURRENT_PHONE_PROOF_REQUIRED"
+  | "NO_CURRENT_PHONE"
   | "PHONE_ALREADY_LINKED"
   | "PHONE_LINK_FAILED"
   | "PHONE_VERIFICATION_REQUIRED"
-  | "SESSION_REAUTH_REQUIRED";
+  | "SESSION_REAUTH_REQUIRED"
+  /** #3670: the server asks "confirm it's you" before a first phone. */
+  | "ADD_PHONE_PROOF_REQUIRED"
+  /** #3670: no proof counts for this member; support confirms it is them. */
+  | "SUPPORT_REQUIRED";
 
 const PHONE_LINK_ERROR_MESSAGES: Record<PhoneLinkErrorCode, string> = {
   AUTH_SERVICE_UNAVAILABLE: "Phone verification service is unavailable.",
@@ -13,11 +18,16 @@ const PHONE_LINK_ERROR_MESSAGES: Record<PhoneLinkErrorCode, string> = {
     "The code was not for the phone number on this account.",
   CURRENT_PHONE_PROOF_REQUIRED:
     "Changing the phone number needs a code to the current number first.",
+  NO_CURRENT_PHONE: "This account has no verified phone number to confirm.",
   PHONE_ALREADY_LINKED: "This phone number cannot be linked to this account.",
   PHONE_LINK_FAILED: "The verified phone number could not be linked.",
   PHONE_VERIFICATION_REQUIRED: "A fresh phone verification code is required.",
   SESSION_REAUTH_REQUIRED:
     "Your sign-in session is required to link this phone number.",
+  ADD_PHONE_PROOF_REQUIRED:
+    "For your security, confirm it's you first, then try again.",
+  SUPPORT_REQUIRED:
+    "For your safety, our support team will confirm it's you before you add a phone number.",
 };
 
 export class PhoneLinkError extends Error {
@@ -162,6 +172,16 @@ export async function linkVerifiedPhone({
     const payload = await response.json().catch(() => null);
 
     if (!response.ok) {
+      // #3670: a first phone asks for step 1 or for support (only while a
+      // server switch is on). Read here, not through addSignInProof, which
+      // imports this file.
+      const code = getResponseCode(payload);
+      if (response.status === 400 && code === "ADD_PHONE_PROOF_REQUIRED") {
+        throw new PhoneLinkError("ADD_PHONE_PROOF_REQUIRED", response.status);
+      }
+      if (response.status === 400 && code === "SUPPORT_REQUIRED") {
+        throw new PhoneLinkError("SUPPORT_REQUIRED", response.status);
+      }
       if (getResponseCode(payload) === "CURRENT_PHONE_PROOF_REQUIRED") {
         throw new PhoneLinkError(
           "CURRENT_PHONE_PROOF_REQUIRED",
@@ -253,7 +273,10 @@ export async function proveCurrentPhone({
 
     if (!response.ok) {
       const code = getResponseCode(payload);
-      if (code === "CURRENT_PHONE_MISMATCH" || code === "NO_CURRENT_PHONE") {
+      if (code === "NO_CURRENT_PHONE") {
+        throw new PhoneLinkError("NO_CURRENT_PHONE", response.status);
+      }
+      if (code === "CURRENT_PHONE_MISMATCH") {
         throw new PhoneLinkError("CURRENT_PHONE_MISMATCH", response.status);
       }
       if (
@@ -293,3 +316,31 @@ export async function proveCurrentPhone({
     throw new PhoneLinkError("AUTH_SERVICE_UNAVAILABLE");
   }
 }
+
+/**
+ * #3665 screen copy for each change-phone refusal, in English; the Personal
+ * Information pop-up passes it through `tc()`. Every entry reads in Thai and
+ * Vietnamese (the mobile overlay).
+ */
+export const PHONE_CHANGE_ERROR_COPY: Record<PhoneLinkErrorCode, string> = {
+  AUTH_SERVICE_UNAVAILABLE:
+    "We couldn't change your phone number right now. Please try again.",
+  CURRENT_PHONE_MISMATCH:
+    "This number is not the verified number on your account. Contact support to change it.",
+  CURRENT_PHONE_PROOF_REQUIRED:
+    "For your security, confirm the code sent to your current number again.",
+  NO_CURRENT_PHONE:
+    "This account has no verified phone number yet. Verify a number instead.",
+  PHONE_ALREADY_LINKED:
+    "This phone number is already linked to another account. Use a different number.",
+  PHONE_LINK_FAILED:
+    "We couldn't change your phone number right now. Please try again.",
+  PHONE_VERIFICATION_REQUIRED:
+    "That code is invalid or expired. Check the code or request a new one.",
+  SESSION_REAUTH_REQUIRED:
+    "Your sign-in session expired. Sign in again, then change your phone number.",
+  ADD_PHONE_PROOF_REQUIRED:
+    "For your security, confirm it's you first, then try again.",
+  SUPPORT_REQUIRED:
+    "For your safety, our support team will confirm it's you before you add a phone number.",
+};

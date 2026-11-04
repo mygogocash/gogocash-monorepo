@@ -8,14 +8,19 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { User } from 'src/user/schemas/user.schema';
 import { Deeplink } from './schemas/deeplink.schema';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
+import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module';
 import { SponsorAttributionModule } from 'src/sponsor/sponsor-attribution.module';
 import { InvolveModule } from './involve.module';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
 import { InvolveTrackingLivenessRun } from './schemas/involve-tracking-liveness-run.schema';
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
 import { RejectionReasonService } from './rejection-reason.service';
+import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
 import { RejectionReasonNoteMap } from './schemas/rejection-reason-note-map.schema';
 import { UnmappedRejectionNote } from './schemas/unmapped-rejection-note.schema';
+import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
+import { MintLedgerRetentionCron } from './mint-ledger-retention.cron';
+import { MintLedgerRetentionService } from './mint-ledger-retention.service';
 
 /**
  * Boot guard for the models `ConversionIngestService` injects NON-optionally.
@@ -93,8 +98,23 @@ describe('InvolveModule wiring', () => {
     );
   });
 
+  // #3114: ConversionIngestService reads a member's compensation for an order
+  // through WalletAdjustment, injected @Optional(). Unregistered, the hold never
+  // happens and a compensated order is paid a second time.
+  it('registers the WalletAdjustment model the compensation hold reads', () => {
+    expect(registeredModelTokens()).toContain(
+      getModelToken(WalletAdjustment.name),
+    );
+  });
+
   it('imports AdminActivityModule for tracking liveness mutation audit', () => {
     expect(importedModules()).toContain(AdminActivityModule);
+  });
+
+  // #3825 — the unhide go-live gate injects ProgrammeRulesService REQUIRED. A
+  // missing import fails Nest bootstrap, so this only pins the wiring on purpose.
+  it('imports ProgrammeRulesModule for the tracking liveness go-live gate', () => {
+    expect(importedModules()).toContain(ProgrammeRulesModule);
   });
 
   it('registers InvolveMintQuotaService so a dropped provider cannot silently skip #2258', () => {
@@ -102,6 +122,20 @@ describe('InvolveModule wiring', () => {
       (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as
         unknown[] | undefined) ?? [];
     expect(providers).toContain(InvolveMintQuotaService);
+  });
+
+  // #3109 (D28): unregistered, nothing fails at boot; mint-ledger rows just
+  // keep expiring 90 days after their last write, whatever their orders say.
+  it('registers the mint-ledger retention service and its daily run', () => {
+    const providers =
+      (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as
+        unknown[] | undefined) ?? [];
+    expect(providers).toEqual(
+      expect.arrayContaining([
+        MintLedgerRetentionService,
+        MintLedgerRetentionCron,
+      ]),
+    );
   });
 
   // #3131 — ConversionIngestService injects RejectionReasonService
@@ -122,5 +156,15 @@ describe('InvolveModule wiring', () => {
         getModelToken(RejectionReasonNoteMap.name),
       ]),
     );
+  });
+
+  // #3118 item 5: ConversionIngestService injects FlaggedProgrammeHoldService
+  // @Optional(), so a dropped provider would stop holding new orders on a
+  // programme marked "Partner allows cashback: No", with no boot error.
+  it('registers FlaggedProgrammeHoldService, the read behind the flagged-programme hold', () => {
+    const providers =
+      (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as
+        unknown[] | undefined) ?? [];
+    expect(providers).toContain(FlaggedProgrammeHoldService);
   });
 });

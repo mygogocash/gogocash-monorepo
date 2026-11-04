@@ -2,6 +2,7 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Share, View } from "react-native";
 
+import { GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { useLoginState } from "@mobile/analytics/useLoginState";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { openExternalUrl } from "@mobile/components/openExternalUrl";
@@ -30,7 +31,7 @@ import { QuestRankingBand, QuestRankingSheet, type QuestGuideMine } from "./Ques
 import { QuestTasksBand, QuestTasksSheet, useInviteLinkOrSignIn } from "./QuestGuideTasks";
 import { QuestShareSheetLive } from "./QuestShareSheet";
 import type { QuestShareMode } from "./questShareModel";
-import { questCountKey, questDaysLeft, questDaysLeftLine, questGuideSampleTasks, questGuideTaskFromRow, questRound, questRoundProgress, type QuestGuideTask } from "./questGuideModel";
+import { questCountKey, questDaysLeft, questDaysLeftLine, questGuidePrizes, questGuideSampleTasks, questGuideTaskFromRow, questRound, questRoundProgress, type QuestGuideTask } from "./questGuideModel";
 
 export type QuestGuideTab = "leaderboard" | "tasks" | "how-to-win";
 
@@ -80,7 +81,7 @@ function QuestTasksLive({ onInviteShare, questId, sample }: { onInviteShare?: ()
     if (task.action === "invite") return router.push("/referral");
     return router.push(HOME_TOP_BRANDS_HREF as never);
   };
-  return <QuestTasksSheet adsThisMonth={sample ? 3 : null} onGo={go} onInviteShare={onInviteShare} sample={sample} tasks={tasks} />;
+  return <QuestTasksSheet onGo={go} onInviteShare={onInviteShare} sample={sample} tasks={tasks} />;
 }
 
 /** The Quest page from the design guide (drawings "Quest board", "Quest tasks", "Quest how-to"). */
@@ -119,6 +120,8 @@ export function QuestGuidePage({ liveRefreshActive, questId }: { liveRefreshActi
     tab === "leaderboard" && rankSettled && window ? `${window.startPath}/${window.endPath}` : null,
     myRank.data.rankValue ?? "-",
   );
+  // The quest's own prizes (what the payout pays); the drawing's sample only in the design preview.
+  const prizes = questGuidePrizes(sample, window);
   const now = new Date();
   const round = questRound(window, now);
   const daysLeft = questDaysLeft(round, now);
@@ -138,7 +141,7 @@ export function QuestGuidePage({ liveRefreshActive, questId }: { liveRefreshActi
         <GuideSegmented onChange={pickTab} options={tabs} tone="onBand" value={tab} />
         {/* The band's own 16 between its pieces, kept inside the fade. */}
         <GuideFadeIn animate={switched} gap={16} key={`band-${tab}`} testID="guide-quest-tab-band">
-          {tab === "leaderboard" ? <QuestRankingBand memoryKey={countKey} mine={mine} onSeeAll={() => setAllRanks(true)} rows={leaderboard.rows} /> : null}
+          {tab === "leaderboard" ? <QuestRankingBand memoryKey={countKey} mine={mine} onSeeAll={() => setAllRanks(true)} prizes={prizes} rows={leaderboard.rows} /> : null}
           {/* Until my rank settles the total is a placeholder 0; holding it keeps the first real total from popping "+N". */}
           {tab === "tasks" ? <QuestTasksBand memoryKey={countKey} points={rankSettled ? mine.pointsValue : null} /> : null}
           {tab === "how-to-win" ? (
@@ -154,13 +157,13 @@ export function QuestGuidePage({ liveRefreshActive, questId }: { liveRefreshActi
       <QuestSheet>
         {/* The sheet's own 32 between sections, kept inside the fade. */}
         <GuideFadeIn animate={switched} gap={32} key={`sheet-${tab}`} testID="guide-quest-tab-sheet">
-          {tab === "leaderboard" ? <QuestRankingSheet /> : null}
+          {tab === "leaderboard" ? <QuestRankingSheet prizes={prizes} /> : null}
           {tab === "tasks" ? <QuestTasksLive onInviteShare={() => openShare("invite")} questId={questId} sample={sample} /> : null}
-          {tab === "how-to-win" ? <QuestHowSheet /> : null}
+          {tab === "how-to-win" ? <QuestHowSheet prizes={prizes} /> : null}
         </GuideFadeIn>
       </QuestSheet>
-      <QuestRanksSheet onClose={() => setAllRanks(false)} rows={leaderboard.rows} visible={allRanks} />
-      {share ? (
+      <QuestRanksSheet onClose={() => setAllRanks(false)} prizes={prizes} rows={leaderboard.rows} visible={allRanks} />
+      <GuideSheetPresence>{share ? (
         <QuestShareSheetLive
           endLabel={walletShortDate(round.end.getTime(), loc)}
           initialMode={share.mode}
@@ -171,7 +174,7 @@ export function QuestGuidePage({ liveRefreshActive, questId }: { liveRefreshActi
           round={round}
           sample={sample}
         />
-      ) : null}
+      ) : null}</GuideSheetPresence>
     </View>
   );
 }

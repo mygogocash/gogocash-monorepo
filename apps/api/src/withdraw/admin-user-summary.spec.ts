@@ -173,4 +173,62 @@ describe('buildWithdrawUserSummary', () => {
       expect(summary.hasLinkedMyCashback).toBe(false);
     });
   });
+
+  it('given a deletion that is scheduled > then the summary carries the request and purge dates (#4066)', () => {
+    const summary = buildWithdrawUserSummary({
+      ...baseUser,
+      deletion_requested_at: new Date('2026-10-28T10:00:00.000Z'),
+      deletion_scheduled_for: new Date('2026-11-27T10:00:00.000Z'),
+      anonymized_at: null,
+    });
+
+    expect(summary).toMatchObject({
+      deletionRequestedAt: '2026-10-28T10:00:00.000Z',
+      deletionScheduledFor: '2026-11-27T10:00:00.000Z',
+      anonymizedAt: null,
+    });
+  });
+
+  it('given no deletion > then the three fields are null, never missing', () => {
+    const summary = buildWithdrawUserSummary(baseUser);
+
+    expect(summary.deletionRequestedAt).toBeNull();
+    expect(summary.deletionScheduledFor).toBeNull();
+    expect(summary.anonymizedAt).toBeNull();
+  });
+
+  it('given an anonymized account > then anonymizedAt is set', () => {
+    const summary = buildWithdrawUserSummary({
+      ...baseUser,
+      anonymized_at: new Date('2026-12-01T20:00:00.000Z'),
+    });
+
+    expect(summary.anonymizedAt).toBe('2026-12-01T20:00:00.000Z');
+  });
+
+  /**
+   * #4066 leftover (named while planning #4379): the nightly purge unsets
+   * email and keeps email_verified. The summary must not hide that flag
+   * just because the address is gone, or an erased member who had verified
+   * email would read as unverified.
+   */
+  it('given an anonymized account whose email is gone and email_verified is still true > then email is omitted and emailVerified stays true (#4066 leftover)', () => {
+    const summary = buildWithdrawUserSummary({
+      _id: baseUser._id,
+      email_verified: true,
+      country: 'TH',
+      createdAt: baseUser.createdAt,
+      credit_score: 0,
+      anonymized_at: new Date('2026-12-01T20:00:00.000Z'),
+      deletion_requested_at: new Date('2026-10-28T10:00:00.000Z'),
+      deletion_scheduled_for: new Date('2026-11-27T10:00:00.000Z'),
+    });
+
+    expect(summary.email).toBeUndefined();
+    expect(summary.emailVerified).toBe(true);
+    expect(summary.phoneVerified).toBe(false);
+    expect(summary.creditScore).toBe(0);
+    expect(summary.country).toBe('TH');
+    expect(summary.anonymizedAt).toBe('2026-12-01T20:00:00.000Z');
+  });
 });

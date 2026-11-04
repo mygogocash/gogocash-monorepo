@@ -1,14 +1,16 @@
 import { useState, type ReactNode } from "react";
-import { Linking, Platform, Pressable, Share, View } from "react-native";
+import { Linking, Platform, Share, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { playHaptic } from "@mobile/lib/hapticMoment";
 import { CoinVertical, DotsThree, FacebookLogo, Link, MessengerLogo } from "@mobile/theme/icons";
 
 import { useGuideCopiedFlag } from "./GuideBlocks";
-import { GuideSheet } from "./GuideSheet";
+import { GuideSheet, GuideSheetPresence } from "./GuideSheet";
 import { GUIDE_SHARE_COPY as COPY } from "./guideShareCopy";
 import {
   facebookShareUrl,
@@ -30,12 +32,12 @@ function readableLink(url: string): string {
 /** One channel: a 56 tile and its 12 name under it; the whole column is the touch. */
 export function GuideShareTile({ label, name, onPress, tile }: { label: string; name: string; onPress(): void; tile: ReactNode }) {
   return (
-    <Pressable accessibilityLabel={label} accessibilityRole="button" onPress={onPress} style={{ alignItems: "center", flex: 1, gap: 8, minWidth: 0 }}>
+    <MotionPressable accessibilityLabel={label} accessibilityRole="button" hoverLift={false} onPress={onPress} pressScale={motion.scale.tilePress} style={{ alignItems: "center", flex: 1, gap: 8, minWidth: 0 }}>
       {tile}
       <GText numberOfLines={1} size={12} style={{ textAlign: "center" }}>
         {name}
       </GText>
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -276,13 +278,15 @@ export type GuideShareOptions = {
 
 /**
  * Open the share sheet from any screen: `open` shows it with these words and
- * link, `sheet` is the element to place at the screen's root (it is null while
- * closed). Close puts it away.
+ * link, `sheet` is the element to place at the screen's root (always an
+ * element: a presence that draws nothing while closed, and keeps the sheet on
+ * screen while it slides out). Close puts it away.
  */
 export function useGuideShareSheet(): { open(options: GuideShareOptions): void; sheet: ReactNode } {
   const [options, setOptions] = useState<GuideShareOptions | null>(null);
   return {
     open: setOptions,
-    sheet: options ? <GuideShareSheet {...options} onClose={() => setOptions(null)} /> : null,
+    // Wrapped so closing slides the sheet out instead of removing it at once.
+    sheet: <GuideSheetPresence>{options ? <GuideShareSheet {...options} onClose={() => setOptions(null)} /> : null}</GuideSheetPresence>,
   };
 }

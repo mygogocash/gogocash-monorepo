@@ -15,6 +15,7 @@ describe('AdminActivityService', () => {
   beforeEach(async () => {
     const leanExec = jest.fn().mockResolvedValue([]);
     const chain = {
+      select: jest.fn().mockReturnThis(),
       sort: jest.fn().mockReturnThis(),
       skip: jest.fn().mockReturnThis(),
       limit: jest.fn().mockReturnThis(),
@@ -124,6 +125,123 @@ describe('AdminActivityService', () => {
     ).rejects.toThrow('mongo down');
   });
 
+  // #4537: the program order notices a takeover from the event that caused
+  // it (a pause, a switch-off), so the brand history can say why.
+  describe('onAppended (#4537)', () => {
+    const event = {
+      actor_type: 'system' as const,
+      action: 'catalogue.brand_hidden',
+      entity_type: 'offer',
+      entity_id: 'offer-1',
+      summary: 'Involve paused Shopee TH - App',
+      metadata: { brand_id: 'brand-1' },
+    };
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+    it('given a saved event > then each listener hears it after the write, without the caller waiting', async () => {
+      const heard: unknown[] = [];
+      let created = false;
+      activityModel.create.mockImplementation(async () => {
+        created = true;
+        return {};
+      });
+      service.onAppended((input) => {
+        heard.push({ action: input.action, created });
+      });
+
+      await service.append(event);
+      await flush();
+
+      expect(heard).toEqual([
+        { action: 'catalogue.brand_hidden', created: true },
+      ]);
+    });
+
+    it('given a write that fails > then no listener hears it', async () => {
+      const listener = jest.fn();
+      service.onAppended(listener);
+      activityModel.create.mockRejectedValue(new Error('mongo down'));
+
+      await expect(service.append(event)).rejects.toThrow('mongo down');
+      await flush();
+
+      expect(listener).not.toHaveBeenCalled();
+    });
+
+    it('given a listener that throws > then the append still succeeds and the others still hear it', async () => {
+      const other = jest.fn();
+      service.onAppended(() => {
+        throw new Error('listener broke');
+      });
+      service.onAppended(async () => {
+        throw new Error('async listener broke');
+      });
+      service.onAppended(other);
+
+      await expect(service.append(event)).resolves.toBeUndefined();
+      await flush();
+
+      expect(other).toHaveBeenCalledTimes(1);
+    });
+
+    it('given a transaction session > then listeners hear it only once the session ends, so they read what was committed', async () => {
+      const listener = jest.fn();
+      service.onAppended(listener);
+      const handlers: Array<() => void> = [];
+      const session = {
+        once: jest.fn((name: string, fn: () => void) => {
+          if (name === 'ended') handlers.push(fn);
+        }),
+      };
+
+      await service.appendRequired(event, session as never);
+      await flush();
+      expect(listener).not.toHaveBeenCalled();
+
+      handlers.forEach((fn) => fn());
+      await flush();
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    it('given appendRequired without a session > then listeners hear it at once', async () => {
+      const listener = jest.fn();
+      service.onAppended(listener);
+
+      await service.appendRequired(event);
+      await flush();
+
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    it('given a listener removed > then it hears nothing more', async () => {
+      const listener = jest.fn();
+      const stop = service.onAppended(listener);
+      stop();
+
+      await service.append(event);
+      await flush();
+
+      expect(listener).not.toHaveBeenCalled();
+    });
+
+    it('given an admin read > then no listener hears it (reads change nothing)', async () => {
+      const listener = jest.fn();
+      service.onAppended(listener);
+
+      await service.appendRead({
+        actor_id: 'admin-1',
+        actor_label: 'ops@gogocash.com',
+        action: 'user.balance_viewed',
+        entity_type: 'user',
+        entity_id: 'u1',
+        summary: 'Viewed member balance',
+      });
+      await flush();
+
+      expect(listener).not.toHaveBeenCalled();
+    });
+  });
+
   it('list > given filters > then queries newest first with pagination', async () => {
     const result = await service.list({
       page: 2,
@@ -169,6 +287,44 @@ describe('AdminActivityService', () => {
       previous_slip_file: '[redacted]',
       status: 'approved',
     });
+    // Equal redaction markers are not a change (#4176 LOW).
+    expect(result.data[0].changes).toEqual([]);
+  });
+
+  it('list > adds changes[] from the same parser as the CSV export (#3960)', async () => {
+    const leanExec = jest.fn().mockResolvedValue([
+      {
+        action: 'withdraw.status_changed',
+        summary: 'Withdraw status pending to rejected',
+        metadata: { from: 'pending', to: 'rejected', market: 'TH' },
+      },
+      {
+        action: 'banner.note',
+        summary: 'Summary only',
+        metadata: { note: 'saved' },
+      },
+    ]);
+    activityModel.find.mockReturnValue({
+      sort: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockReturnValue({ exec: leanExec }),
+      exec: leanExec,
+    });
+
+    const result = await service.list({ page: 1, limit: 20 });
+
+    expect(result.data[0].changes).toEqual([
+      {
+        field: null,
+        country: null,
+        before: 'pending',
+        after: 'rejected',
+        before_unit: null,
+        after_unit: null,
+      },
+    ]);
+    expect(result.data[1].changes).toEqual([]);
   });
 
   it('list > redacts returned-transfer evidence like a payout slip (#3113)', async () => {
@@ -219,6 +375,41 @@ describe('AdminActivityService', () => {
       access_kind: { $ne: 'read' },
       'metadata.market': { $in: ['TH'] },
     });
+  });
+
+  it('listEntityHistory > queries one entity and the named actions, newest first, writes only (#3479)', async () => {
+    const result = await service.listEntityHistory({
+      entity_type: 'user',
+      entity_id: 'u1',
+      actions: ['wallet.frozen', 'wallet.unfrozen'],
+      page: '3',
+      limit: '5',
+    });
+
+    const filter = {
+      entity_type: 'user',
+      entity_id: 'u1',
+      action: { $in: ['wallet.frozen', 'wallet.unfrozen'] },
+      access_kind: { $ne: 'read' },
+    };
+    expect(activityModel.find).toHaveBeenCalledWith(filter);
+    expect(activityModel.countDocuments).toHaveBeenCalledWith(filter);
+    const chain = activityModel.find.mock.results[0].value;
+    expect(chain.sort).toHaveBeenCalledWith({ occurred_at: -1 });
+    expect(chain.skip).toHaveBeenCalledWith(10);
+    expect(chain.limit).toHaveBeenCalledWith(5);
+    expect(result).toEqual({ rows: [], total: 0, page: 3, limit: 5 });
+  });
+
+  it('listEntityHistory > refuses a page size above the activity maximum', async () => {
+    await expect(
+      service.listEntityHistory({
+        entity_type: 'user',
+        entity_id: 'u1',
+        actions: ['wallet.frozen'],
+        limit: '101',
+      }),
+    ).rejects.toThrow(BadRequestException);
   });
 
   it('appendRead > given a registered read action > then stamps access_kind and expire_at', async () => {
@@ -297,6 +488,22 @@ describe('AdminActivityService', () => {
     });
   });
 
+  it('list > brand_id matches the brand row and its programmes (#3982)', async () => {
+    await service.list({
+      page: 1,
+      limit: 20,
+      brand_id: 'brand-1',
+      entity_type: 'brand',
+    });
+    expect(activityModel.find).toHaveBeenCalledWith({
+      $or: [
+        { entity_type: 'brand', entity_id: 'brand-1' },
+        { 'metadata.brand_id': 'brand-1' },
+        { 'metadata.subject_ids': 'brand-1' },
+      ],
+    });
+  });
+
   it.each([
     [{ page: 0 }, 'page'],
     [{ limit: 101 }, 'limit'],
@@ -308,5 +515,147 @@ describe('AdminActivityService', () => {
       BadRequestException,
     );
     expect(activityModel.find).not.toHaveBeenCalled();
+  });
+
+  describe('exportCsv (#3960)', () => {
+    const countryAccess = {
+      scope: { kind: 'country' as const, countryCodes: ['TH'] },
+      countrySet: ['TH'],
+    };
+    const exportQuery = {
+      action: 'withdraw.status_changed',
+      search: 'rejected',
+      from: '2026-10-01T00:00:00.000Z',
+      to: '2026-10-27T00:00:00.000Z',
+      include_reads: true,
+    };
+    const exportRow = (overrides: Record<string, unknown> = {}) => ({
+      _id: 'e1',
+      occurred_at: new Date('2026-10-20T03:04:05.000Z'),
+      actor_type: 'admin',
+      actor_id: 'a1',
+      actor_label: 'ops@gogocash.co',
+      action: 'withdraw.status_changed',
+      entity_type: 'withdraw',
+      entity_id: 'w1',
+      summary: 'Withdraw status pending to rejected',
+      metadata: { from: 'pending', to: 'rejected', market: 'TH' },
+      ...overrides,
+    });
+    const queryReturning = (rows: unknown[]) => {
+      const exec = jest.fn().mockResolvedValue(rows);
+      return {
+        select: jest.fn().mockReturnThis(),
+        sort: jest.fn().mockReturnThis(),
+        skip: jest.fn().mockReturnThis(),
+        limit: jest.fn().mockReturnThis(),
+        lean: jest.fn().mockReturnValue({ exec }),
+        exec,
+      };
+    };
+    const countReturning = (count: number) => ({
+      exec: jest.fn().mockResolvedValue(count),
+    });
+    const refusalOf = (promise: Promise<unknown>) =>
+      promise.then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+
+    it('takes the same filter as the list, with the same country scope', async () => {
+      await service.list({ page: 1, limit: 20, ...exportQuery }, countryAccess);
+      await service.exportCsv(exportQuery, countryAccess);
+
+      const listFilter = activityModel.find.mock.calls[0][0];
+      expect(listFilter).toMatchObject({
+        'metadata.market': { $in: ['TH'] },
+      });
+      expect(activityModel.find.mock.calls[1][0]).toEqual(listFilter);
+      expect(activityModel.countDocuments.mock.calls[1][0]).toEqual(listFilter);
+    });
+
+    it('redacts payout evidence files, and the bucket path never reaches the CSV', async () => {
+      activityModel.find.mockReturnValueOnce(
+        queryReturning([
+          exportRow({
+            action: 'withdraw.slip_updated',
+            metadata: {
+              slip_file: 'gs://bucket/slip.png',
+              previous_slip_file: 'gs://bucket/old.png',
+              return_evidence_file: 'gs://bucket/return.png',
+              status: 'approved',
+            },
+          }),
+        ]),
+      );
+
+      const { csv } = await service.exportCsv(exportQuery, countryAccess);
+
+      expect(csv).toContain('[redacted]');
+      expect(csv).not.toContain('gs://bucket');
+    });
+
+    it('sorts newest first, reads one row past the cap, and selects only the export columns', async () => {
+      const chain = queryReturning([]);
+      activityModel.find.mockReturnValueOnce(chain);
+
+      await service.exportCsv(exportQuery, countryAccess);
+
+      expect(chain.select).toHaveBeenCalledWith(
+        'occurred_at actor_type actor_id actor_label action entity_type entity_id summary metadata access_kind',
+      );
+      expect(chain.sort).toHaveBeenCalledWith({ occurred_at: -1 });
+      expect(chain.limit).toHaveBeenCalledWith(10001);
+    });
+
+    it('refuses more than 10,000 matches before it reads a row', async () => {
+      activityModel.countDocuments.mockReturnValueOnce(countReturning(10001));
+
+      const failure = await refusalOf(
+        service.exportCsv(exportQuery, countryAccess),
+      );
+
+      expect(failure).toBeInstanceOf(BadRequestException);
+      expect((failure as BadRequestException).message).toContain(
+        'Narrow the dates or filters',
+      );
+      expect(activityModel.find).not.toHaveBeenCalled();
+    });
+
+    it('refuses when the read returns more rows than the count allowed', async () => {
+      activityModel.countDocuments.mockReturnValueOnce(countReturning(10000));
+      activityModel.find.mockReturnValueOnce(
+        queryReturning(
+          Array.from({ length: 10001 }, (_, index) =>
+            exportRow({ _id: `e${index}` }),
+          ),
+        ),
+      );
+
+      const failure = await refusalOf(
+        service.exportCsv(exportQuery, countryAccess),
+      );
+
+      expect(failure).toBeInstanceOf(BadRequestException);
+      expect((failure as BadRequestException).message).toContain(
+        'Narrow the dates or filters',
+      );
+    });
+
+    it('returns the CSV and the row count', async () => {
+      activityModel.countDocuments.mockReturnValueOnce(countReturning(2));
+      activityModel.find.mockReturnValueOnce(
+        queryReturning([exportRow({ _id: 'e1' }), exportRow({ _id: 'e2' })]),
+      );
+
+      const result = await service.exportCsv(exportQuery, countryAccess);
+
+      expect(result.rowCount).toBe(2);
+      const lines = result.csv.split('\n');
+      expect(lines).toHaveLength(4);
+      expect(lines[1].startsWith('e1,')).toBe(true);
+      expect(lines[2].startsWith('e2,')).toBe(true);
+      expect(lines[3]).toBe('');
+    });
   });
 });

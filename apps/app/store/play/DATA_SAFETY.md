@@ -46,9 +46,9 @@ process data for us (Expo, PostHog, Google/Firebase, the API host) are not
 
 | Type | Collected | Purpose | Notes |
 | --- | --- | --- | --- |
-| Name | Yes | Account management | Profile display name when provided |
-| Email address | Yes | Account management | Email/password + Google sign-in |
-| User IDs | Yes | Account management, Analytics | Internal account id / auth uid |
+| Name | Yes | Account management | Profile display name when provided, or from Facebook sign-in (1.0.12+) |
+| Email address | Yes | Account management | Email/password, Google sign-in and Facebook sign-in (1.0.12+) |
+| User IDs | Yes | Account management, Analytics | Internal account id / auth uid (a Facebook sign-in links its Firebase uid, 1.0.12+) |
 | Address | Yes | Account management | **Optional.** Profile legal address, province, city and postcode fields |
 | Phone number | Yes | Account management, App functionality | Firebase Phone OTP auth |
 | Other info | Yes | App functionality, Account management | **Optional.** Date of birth, entered on the profile or age-verification page |
@@ -157,6 +157,24 @@ Rollout and operations: [docs/PLAY_INTEGRITY_PLAN.md](../../../../docs/PLAY_INTE
 
 ---
 
+## Facebook Login (1.0.12+) — DRAFT, owner review before submitting
+
+Production builds from 1.0.12 offer native Facebook sign-in (Meta's Facebook
+SDK; Limited Login on iOS). What GoGoCash's build does, verifiable in code:
+
+- Automatic app events are **off** and advertiser-ID collection is **off**
+  (`autoLogAppEventsEnabled: false`, `advertiserIDCollectionEnabled: false` in
+  `app.config.js`); Meta's process-start initializer is removed and the SDK is
+  initialised only after both legal-consent boxes (`knowledge/identity/auth-providers.md`).
+- The SDK's token goes to Firebase Auth and our API, which stores the linked
+  Firebase uid (`id_facebook`). Name and email come from the member's Facebook
+  profile under the default `public_profile` / `email` permissions.
+
+**Open before submit:** confirm against Meta's own Play Data safety guidance for
+the Facebook SDK whether its login traffic must be declared as data **shared
+with Meta** (device or other IDs, app info). Do not mark it "No" from this draft
+alone.
+
 ## Data sharing
 
 For every type marked Collected except **Device or other IDs**: **Data is not
@@ -171,9 +189,13 @@ Operational processors (Firebase Auth, Railway API host, PostHog under consent,
 Expo for over-the-air updates and EAS Observe, Google Play Integrity,
 payment/payout rails) stay service providers under our privacy notice.
 
-Before rewarded ads are switched on (`EXPO_PUBLIC_ENABLE_REWARDED_ADS`), add
-the data types Google's Mobile Ads SDK collects for advertising (approximate
-location, app interactions, diagnostics) as **shared with Google**.
+Rewarded ads were switched on on 24 Oct 2026 (`EXPO_PUBLIC_ENABLE_REWARDED_ADS`
+is `"1"` on the store profiles). The same day the Play Console answers
+were updated for the data Google's Mobile Ads SDK collects for advertising:
+**approximate location, app interactions and diagnostics** are each marked
+**shared** (purpose: advertising or marketing), with advertising added to
+their collection purposes. Keep those three shared answers while the ads SDK
+ships.
 
 **DECISION PENDING:** shop links carry the member's account ID to affiliate
 networks for cashback attribution. Confirm whether that is a User IDs share

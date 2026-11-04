@@ -46,6 +46,7 @@ import {
   summarizeShopMediaAudit,
 } from '../src/offer/shop-media-audit';
 import {
+  neutraliseCsvFormula,
   parseReadOnlyAuditArgs,
   ReadOnlyAuditUsageError,
   runReadOnlyAuditCli,
@@ -111,15 +112,9 @@ export function parseShopMediaAuditArgs(
   );
 }
 
-// A cell starting with one of these opens as a formula in a spreadsheet.
-// Names come from partner feeds, so prefix a quote to keep them as text.
-const CSV_FORMULA_TRIGGER = /^[=+\-@\t\r]/;
-
 function csvCell(value: string | number | null): string {
   let cell = value === null ? '' : String(value);
-  if (typeof value === 'string' && CSV_FORMULA_TRIGGER.test(cell)) {
-    cell = `'${cell}`;
-  }
+  if (typeof value === 'string') cell = neutraliseCsvFormula(cell);
   return /[",\s]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell;
 }
 

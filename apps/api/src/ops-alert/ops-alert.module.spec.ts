@@ -28,6 +28,14 @@ import { InvolveNoticeSilenceService } from './involve-notice-silence.service';
 import { OverdueConfirmationService } from './overdue-confirmation.service';
 import { UntaggedOrdersWeeklyCron } from './untagged-orders-weekly.cron';
 import { UntaggedOrdersWeeklyService } from './untagged-orders-weekly.service';
+import { UntaggedOrderAlertSettingsService } from './untagged-order-alert-settings.service';
+import { UntaggedOrderAlertSettings } from './schemas/untagged-order-alert-settings.schema';
+import { TapsVsConversionsWeeklyCron } from './taps-vs-conversions-weekly.cron';
+import { TapsVsConversionsWeeklyService } from './taps-vs-conversions-weekly.service';
+import { ShopOrdersWatchCron } from './shop-orders-watch.cron';
+import { ShopOrdersWatchService } from './shop-orders-watch.service';
+import { ShopOrdersWatchRun } from './schemas/shop-orders-watch-run.schema';
+import { ShopOrdersWatchRunsService } from './shop-orders-watch-runs.service';
 
 const schedulerHeartbeatModelStub = () => ({
   find: jest.fn(),
@@ -65,6 +73,15 @@ describe('OpsAlertModule wiring', () => {
       .useValue(schedulerHeartbeatModelStub())
       .overrideProvider(getModelToken(PartnerOrderNotice.name))
       .useValue({ create: jest.fn(), findOne: jest.fn(), aggregate: jest.fn() })
+      .overrideProvider(getModelToken(ShopOrdersWatchRun.name))
+      .useValue({
+        replaceOne: jest.fn(),
+        deleteMany: jest.fn(),
+        find: jest.fn(),
+        findOne: jest.fn(),
+      })
+      .overrideProvider(getModelToken(UntaggedOrderAlertSettings.name))
+      .useValue({ findById: jest.fn(), findByIdAndUpdate: jest.fn() })
       .overrideProvider(EmailService)
       .useValue({ sendEmail: jest.fn() })
       .compile();
@@ -87,6 +104,31 @@ describe('OpsAlertModule wiring', () => {
     expect(moduleRef.get(UntaggedOrdersWeeklyCron)).toBeInstanceOf(
       UntaggedOrdersWeeklyCron,
     );
+    // #3096: the weekly taps report and its cron resolve too.
+    expect(moduleRef.get(TapsVsConversionsWeeklyService)).toBeInstanceOf(
+      TapsVsConversionsWeeklyService,
+    );
+    expect(moduleRef.get(TapsVsConversionsWeeklyCron)).toBeInstanceOf(
+      TapsVsConversionsWeeklyCron,
+    );
+    // #3133 F2: the daily shop orders watch and its cron resolve too.
+    expect(moduleRef.get(ShopOrdersWatchService)).toBeInstanceOf(
+      ShopOrdersWatchService,
+    );
+    expect(moduleRef.get(ShopOrdersWatchCron)).toBeInstanceOf(
+      ShopOrdersWatchCron,
+    );
+    // #3133 F2: the run record the watch saves each run, and the read behind the admin page.
+    expect(moduleRef.get(ShopOrdersWatchRunsService)).toBeInstanceOf(
+      ShopOrdersWatchRunsService,
+    );
+  });
+
+  it('exports ShopOrdersWatchRunsService so the admin page reads the saved runs (#3133)', () => {
+    const exports =
+      (Reflect.getMetadata(MODULE_METADATA.EXPORTS, OpsAlertModule) as
+        unknown[] | undefined) ?? [];
+    expect(exports).toContain(ShopOrdersWatchRunsService);
   });
 
   it('exports PartnerOrderNoticeService so the Involve postback can log notices (#3133)', () => {
@@ -101,6 +143,7 @@ describe('OpsAlertModule wiring', () => {
       (Reflect.getMetadata(MODULE_METADATA.EXPORTS, OpsAlertModule) as
         unknown[] | undefined) ?? [];
     expect(exports).toContain(UntaggedOrdersWeeklyService);
+    expect(exports).toContain(UntaggedOrderAlertSettingsService);
   });
 
   /**
@@ -142,6 +185,15 @@ describe('OpsAlertModule wiring', () => {
           findOne: jest.fn(),
           aggregate: jest.fn(),
         })
+        .overrideProvider(getModelToken(ShopOrdersWatchRun.name))
+        .useValue({
+          replaceOne: jest.fn(),
+          deleteMany: jest.fn(),
+          find: jest.fn(),
+          findOne: jest.fn(),
+        })
+        .overrideProvider(getModelToken(UntaggedOrderAlertSettings.name))
+        .useValue({ findById: jest.fn(), findByIdAndUpdate: jest.fn() })
         .overrideProvider(EmailService)
         .useValue({ sendEmail: jest.fn() })
         .compile();

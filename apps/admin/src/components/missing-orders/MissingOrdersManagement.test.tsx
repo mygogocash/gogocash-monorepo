@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,9 +20,7 @@ const api = vi.hoisted(() => ({
   getMissingOrders: vi.fn(),
   getMissingOrderStats: vi.fn(),
   postMissingOrderNote: vi.fn(),
-  putMissingOrderAssign: vi.fn(),
   putMissingOrderSubmit: vi.fn(),
-  putMissingOrderUnsubmit: vi.fn(),
 }));
 
 const permissionMocks = vi.hoisted(() => ({
@@ -297,10 +296,12 @@ describe("MissingOrdersManagement real API states", () => {
     expect(screen.queryByTitle("Copy email")).not.toBeInTheDocument();
   });
 
-  it("#379 table > given phone-only customer > still shows username and user id without inventing email", async () => {
+  it("#379 table > given a phone-only claimant with no username (D3, #3667) > the user ID alone, an empty Username in User info, never a placeholder or the phone", async () => {
+    // The API names a claimant with no username by an empty string, never
+    // "Customer" (missionOrderCustomerDisplayName, D3 #3667).
     const phoneOnlyClaim = {
       ...claim,
-      userName: "Customer",
+      userName: "",
       email: null,
       phone: "+66812345678",
     };
@@ -315,10 +316,68 @@ describe("MissingOrdersManagement real API states", () => {
 
     renderManagement();
 
-    expect(await screen.findByText("Customer")).toBeInTheDocument();
-    expect(screen.getByText("user-1")).toBeInTheDocument();
-    expect(screen.getByTitle("Copy user ID")).toBeInTheDocument();
+    // The list's User cell: an empty name line over the user ID and its copy button.
+    const userCell = (await screen.findByText("user-1")).closest(
+      "td",
+    ) as HTMLElement;
+    expect(userCell.textContent).toBe("user-1");
+    expect(within(userCell).getByTitle("Copy user ID")).toBeInTheDocument();
+    expect(screen.queryByText("Customer")).not.toBeInTheDocument();
+
+    // The claim's User info: the Username row stays empty.
+    fireEvent.click(screen.getByRole("button", { name: /actions/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+    const userFrame = (
+      await screen.findByRole("heading", { name: "User info" })
+    ).parentElement as HTMLElement;
+    expect(
+      within(userFrame).getByText("Username").nextElementSibling?.textContent,
+    ).toBe("");
+    expect(userFrame).toHaveTextContent("user-1");
+    expect(userFrame).not.toHaveTextContent("Customer");
+  });
+
+  it("#379 table > given a claimant with an email and no username (D3, #3667) > the user ID alone in the list, and the email only in User info's Email row, never as the name", async () => {
+    const emailOnlyClaim = {
+      ...claim,
+      userName: "",
+      email: "nameless@example.com",
+      phone: null,
+    };
+    api.getMissingOrders.mockResolvedValue({
+      data: [emailOnlyClaim],
+      page: 1,
+      limit: 10,
+      total: 1,
+      totalPages: 1,
+    });
+    api.getMissingOrderDetail.mockResolvedValue(emailOnlyClaim);
+
+    renderManagement();
+
+    // The list: the User cell is the user ID alone, and the email is nowhere.
+    const userCell = (await screen.findByText("user-1")).closest(
+      "td",
+    ) as HTMLElement;
+    expect(userCell.textContent).toBe("user-1");
+    expect(screen.queryByText(/nameless@example\.com/)).not.toBeInTheDocument();
     expect(screen.queryByTitle("Copy email")).not.toBeInTheDocument();
+
+    // User info: an empty Username, and the email once, in its own row.
+    fireEvent.click(screen.getByRole("button", { name: /actions/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+    const userFrame = (
+      await screen.findByRole("heading", { name: "User info" })
+    ).parentElement as HTMLElement;
+    expect(
+      within(userFrame).getByText("Username").nextElementSibling?.textContent,
+    ).toBe("");
+    expect(
+      within(userFrame).getByText("Email").nextElementSibling?.textContent,
+    ).toBe("nameless@example.com");
+    expect(
+      within(userFrame).getAllByText(/nameless@example\.com/),
+    ).toHaveLength(1);
   });
 
   it("detail > groups fields into Partner tracking, User info, and the note box", async () => {
@@ -737,7 +796,8 @@ describe("MissingOrdersManagement real API states", () => {
     ).toHaveClass("bg-brand-500", "text-white");
   });
 
-  it("detail > given a submitted claim > shows who sent it, hides Submit and offers Undo", async () => {
+  // #3503 (owner decision 15 Oct 2026): a submit cannot be undone.
+  it("detail > given a submitted claim > shows who sent it and when, with no Submit and no Undo", async () => {
     api.getMissingOrderDetail.mockResolvedValue({
       ...claim,
       status: "under_review",
@@ -746,7 +806,6 @@ describe("MissingOrdersManagement real API states", () => {
       partnerSubmittedAt: "2026-07-02T03:20:00.000Z",
       partnerSubmittedByName: "Ploy",
     });
-    api.putMissingOrderUnsubmit.mockResolvedValue({ ...claim });
     renderManagement();
 
     fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
@@ -760,11 +819,9 @@ describe("MissingOrdersManagement real API states", () => {
     expect(
       screen.queryByRole("button", { name: "Mark sent to partner" }),
     ).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    await waitFor(() => {
-      expect(api.putMissingOrderUnsubmit).toHaveBeenCalledWith("claim-1");
-    });
+    expect(
+      screen.queryByRole("button", { name: "Undo" }),
+    ).not.toBeInTheDocument();
   });
 
   it("does not fetch when the country assignment is empty", async () => {
@@ -850,7 +907,8 @@ describe("MissingOrdersManagement real API states", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("list > the Actions menu offers Open and Assign me only", async () => {
+  // #3503: nobody is assigned a claim, so there is no "Assign me".
+  it("list > the Actions menu offers Open only", async () => {
     renderManagement();
 
     fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
@@ -858,7 +916,7 @@ describe("MissingOrdersManagement real API states", () => {
     const items = screen
       .getAllByRole("menuitem")
       .map((item) => item.textContent?.trim());
-    expect(items).toEqual(["Open", "Assign me"]);
+    expect(items).toEqual(["Open"]);
   });
 
   it("says customers cannot attach proof yet while evidence uploads are off (#2886)", async () => {
@@ -902,5 +960,205 @@ describe("MissingOrdersManagement real API states", () => {
     expect(image?.getAttribute("src")).toBe(
       "/api/backend/admin/stored-media/stream?ref=https%3A%2F%2Fpublic.example.com%2Fmissing-orders%2Freceipt.png",
     );
+  });
+
+  /*
+   * #3115 (D27): the no-answer count tile and the toggle that shows only those
+   * claims. The list keeps its previous rows while the frame reloads, so the
+   * date-range control stays mounted across the click.
+   */
+  it("#3115 stats > shows how many claims have had no partner answer for 30 days", async () => {
+    api.getMissingOrderStats.mockResolvedValue({
+      byStatus: { pending: 1, under_review: 4 },
+      pendingReview: 5,
+      approvedWeek: 0,
+      rejectedWeek: 0,
+      avgResolutionHours: 6.5,
+      byStage: {
+        toSend: 1,
+        submitted: 4,
+        approved: 0,
+        paid: 0,
+        rejected: 0,
+        noAnswer: 3,
+      },
+    });
+    renderManagement();
+
+    const label = await screen.findByText("No partner answer (30+ days)");
+    expect(label.nextElementSibling?.textContent).toBe("3");
+  });
+
+  it("#3115 stats > given an API that does not count them yet > shows 0", async () => {
+    renderManagement();
+
+    const label = await screen.findByText("No partner answer (30+ days)");
+    expect(label.nextElementSibling?.textContent).toBe("0");
+  });
+
+  it("#3115 list > the no-answer toggle asks the API for that frame, and back again", async () => {
+    const user = userEvent.setup();
+    renderManagement();
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Show only no partner answer",
+        pressed: false,
+      }),
+    );
+    await screen.findByRole("button", {
+      name: "Show only no partner answer",
+      pressed: true,
+    });
+    await waitFor(() => {
+      expect(api.getMissingOrders.mock.calls.at(-1)?.[0]).toEqual({
+        page: 1,
+        limit: 10,
+        from: undefined,
+        to: undefined,
+        offerId: undefined,
+        stage: "no_answer",
+      });
+    });
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Show only no partner answer",
+        pressed: true,
+      }),
+    );
+    await screen.findByRole("button", {
+      name: "Show only no partner answer",
+      pressed: false,
+    });
+    await waitFor(() => {
+      const args = api.getMissingOrders.mock.calls.at(-1)?.[0] as
+        Record<string, unknown> | undefined;
+      expect(args).toEqual({
+        page: 1,
+        limit: 10,
+        from: undefined,
+        to: undefined,
+        offerId: undefined,
+      });
+      expect(args).not.toHaveProperty("stage");
+    });
+  });
+
+  it("#3115 list > turning the toggle on goes back to page 1", async () => {
+    api.getMissingOrders.mockResolvedValue({
+      data: [claim],
+      page: 1,
+      limit: 10,
+      total: 25,
+      totalPages: 3,
+    });
+    const user = userEvent.setup();
+    renderManagement();
+
+    expect(await screen.findByText("ORDER-9")).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Next" }));
+    await waitFor(() => {
+      expect(api.getMissingOrders).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 2 }),
+      );
+    });
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Show only no partner answer",
+        pressed: false,
+      }),
+    );
+    await waitFor(() => {
+      expect(api.getMissingOrders).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, stage: "no_answer" }),
+      );
+    });
+  });
+
+  it("#3115 list > the no-answer toggle keeps the page's date range mounted", async () => {
+    let resolveNoAnswer!: (value: {
+      data: (typeof claim)[];
+      page: number;
+      limit: number;
+      total: number;
+      totalPages: number;
+    }) => void;
+    const noAnswerPending = new Promise<{
+      data: (typeof claim)[];
+      page: number;
+      limit: number;
+      total: number;
+      totalPages: number;
+    }>((resolve) => {
+      resolveNoAnswer = resolve;
+    });
+    const settledPage = {
+      data: [claim],
+      page: 1,
+      limit: 10,
+      total: 1,
+      totalPages: 1,
+    };
+    api.getMissingOrders.mockImplementation((args?: { stage?: string }) =>
+      args?.stage === "no_answer"
+        ? noAnswerPending
+        : Promise.resolve(settledPage),
+    );
+
+    const user = userEvent.setup();
+    renderManagement();
+    expect(await screen.findByText("ORDER-9")).toBeInTheDocument();
+
+    await user.click(
+      await screen.findByRole("button", { name: "30d", pressed: false }),
+    );
+    await screen.findByRole("button", { name: "30d", pressed: true });
+    await waitFor(() => {
+      expect(api.getMissingOrders).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+          to: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+        }),
+      );
+    });
+    const ranged = api.getMissingOrders.mock.calls.at(-1)?.[0] as {
+      from: string;
+      to: string;
+    };
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Show only no partner answer",
+        pressed: false,
+      }),
+    );
+
+    // While the no-answer list is still loading, the range control must stay
+    // up. Without keepPreviousData the page swaps to AdminTableSkeleton and
+    // this fails.
+    expect(
+      screen.getByRole("group", { name: "Insight time range" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "30d", pressed: true }),
+    ).toBeInTheDocument();
+
+    resolveNoAnswer(settledPage);
+
+    await waitFor(() => {
+      expect(api.getMissingOrders).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          page: 1,
+          stage: "no_answer",
+          from: ranged.from,
+          to: ranged.to,
+        }),
+      );
+    });
+    expect(
+      screen.getByRole("button", { name: "30d", pressed: true }),
+    ).toBeInTheDocument();
   });
 });

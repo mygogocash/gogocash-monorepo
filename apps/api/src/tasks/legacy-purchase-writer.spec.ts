@@ -40,7 +40,10 @@ describe('awardReconciledPurchaseConversion', () => {
       updateOne: jest.fn(),
       findOne: jest.fn(),
     };
-    const pointService = { addPointsToUser: jest.fn() };
+    const pointService = {
+      addPointsToUser: jest.fn(),
+      hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+    };
 
     await expect(
       awardReconciledPurchaseConversion(conversion, {
@@ -96,6 +99,7 @@ describe('awardReconciledPurchaseConversion', () => {
           payoutKey: string,
         ) => effects.set(payoutKey, amount),
       ),
+      hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
     };
 
     await expect(
@@ -130,7 +134,10 @@ describe('awardReconciledPurchaseConversion', () => {
     const conversion = readyConversion({
       aff_sub1: `user_id:${new Types.ObjectId().toHexString()}`,
     });
-    const pointService = { addPointsToUser: jest.fn() };
+    const pointService = {
+      addPointsToUser: jest.fn(),
+      hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+    };
 
     await expect(
       awardReconciledPurchaseConversion(conversion, {
@@ -151,7 +158,10 @@ describe('awardReconciledPurchaseConversion', () => {
       sale_amount: 100,
       legacy_point_amount: 100,
     });
-    const pointService = { addPointsToUser: jest.fn() };
+    const pointService = {
+      addPointsToUser: jest.fn(),
+      hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+    };
 
     await expect(
       awardReconciledPurchaseConversion(conversion, {
@@ -190,7 +200,10 @@ describe('awardReconciledPurchaseConversion', () => {
 
     await awardReconciledPurchaseConversion(conversion, {
       conversionModel: conversionModel as never,
-      pointService: { addPointsToUser: jest.fn(async () => ({})) },
+      pointService: {
+        addPointsToUser: jest.fn(async () => ({})),
+        hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+      },
       thbPerUsd: 35,
       referralBonus,
       offerMaxCaps: new Map(),
@@ -219,7 +232,10 @@ describe('awardReconciledPurchaseConversion', () => {
       }),
       findOne: jest.fn(),
     };
-    const pointService = { addPointsToUser: jest.fn(async () => ({})) };
+    const pointService = {
+      addPointsToUser: jest.fn(async () => ({})),
+      hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+    };
     const referralBonus = jest.fn(
       async (_input: Parameters<ReferralBonusHook>[0]) => ({
         status: 'paid' as const,
@@ -242,6 +258,8 @@ describe('awardReconciledPurchaseConversion', () => {
     expect(referralBonus).toHaveBeenCalledTimes(1);
     expect(referralBonus).toHaveBeenCalledWith({
       refereeUserId: conversion.user_id,
+      // #4336: the order's owner is the friend too (self_referral).
+      refereeSameAs: [conversion.user_id],
       sourceRawPayout: 100,
       // Handed over unresolved: the hook asks only once payouts are on.
       sourceMaxCap: expect.any(Function),
@@ -258,6 +276,44 @@ describe('awardReconciledPurchaseConversion', () => {
     expect(referralBonus.mock.calls[0][0].sourceMaxCap?.()).toBeNull();
     // referee credited before the referrer bonus hook fires
     expect(pointService.addPointsToUser).toHaveBeenCalledTimes(1);
+  });
+
+  // #4336 review round 1 money M3: a merge pays or takes back no referral
+  // bonus. A purchase a merge moved to the kept account is the closed
+  // account's purchase for the inviter bonus.
+  it('given a purchase a merge moved to the kept account > then the hook is asked about the account whose tag or click made it', async () => {
+    const closed = new Types.ObjectId().toHexString();
+    const conversion = readyConversion({ merged_from_user_id: closed });
+    const state = { ...conversion } as Record<string, unknown>;
+    const conversionModel = {
+      updateOne: jest.fn(async (_filter: unknown, update: { $set: any }) => {
+        Object.assign(state, update.$set);
+        return { modifiedCount: 1, matchedCount: 1 };
+      }),
+      findOne: jest.fn(),
+    };
+    const referralBonus = jest.fn(
+      async (_input: Parameters<ReferralBonusHook>[0]) => ({
+        status: 'paid' as const,
+      }),
+    );
+
+    await awardReconciledPurchaseConversion(conversion, {
+      conversionModel: conversionModel as never,
+      pointService: {
+        addPointsToUser: jest.fn(async () => ({})),
+        hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+      },
+      thbPerUsd: 35,
+      referralBonus,
+      offerMaxCaps: new Map(),
+    });
+
+    expect(referralBonus).toHaveBeenCalledTimes(1);
+    expect(referralBonus.mock.calls[0][0]).toMatchObject({
+      refereeUserId: closed,
+      refereeSameAs: [conversion.user_id],
+    });
   });
 
   /*
@@ -291,7 +347,10 @@ describe('awardReconciledPurchaseConversion', () => {
         updateOne: jest.fn(async () => ({ modifiedCount: 1, matchedCount: 1 })),
         findOne: jest.fn(),
       } as never,
-      pointService: { addPointsToUser: jest.fn(async () => ({})) },
+      pointService: {
+        addPointsToUser: jest.fn(async () => ({})),
+        hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+      },
       thbPerUsd: 35,
       referralBonus,
       offerMaxCaps,
@@ -314,7 +373,10 @@ describe('awardReconciledPurchaseConversion', () => {
         return { status: 'paid' as const };
       },
     );
-    const pointService = { addPointsToUser: jest.fn(async () => ({})) };
+    const pointService = {
+      addPointsToUser: jest.fn(async () => ({})),
+      hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+    };
 
     await awardReconciledPurchaseConversion(conversion, {
       conversionModel: {
@@ -363,7 +425,10 @@ describe('awardReconciledPurchaseConversion', () => {
         }),
         findOne: jest.fn(),
       } as never,
-      pointService: { addPointsToUser: jest.fn(async () => ({})) },
+      pointService: {
+        addPointsToUser: jest.fn(async () => ({})),
+        hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+      },
       thbPerUsd: 35,
       referralBonus,
     });
@@ -385,7 +450,10 @@ describe('awardReconciledPurchaseConversion', () => {
       }),
       findOne: jest.fn(),
     };
-    const pointService = { addPointsToUser: jest.fn(async () => ({})) };
+    const pointService = {
+      addPointsToUser: jest.fn(async () => ({})),
+      hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+    };
 
     await expect(
       awardReconciledPurchaseConversion(conversion, {
@@ -411,7 +479,10 @@ describe('awardReconciledPurchaseConversion', () => {
       }),
       findOne: jest.fn(),
     };
-    const pointService = { addPointsToUser: jest.fn(async () => ({})) };
+    const pointService = {
+      addPointsToUser: jest.fn(async () => ({})),
+      hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+    };
     const notify = jest.fn(async () => undefined);
 
     await awardReconciledPurchaseConversion(conversion, {
@@ -443,7 +514,10 @@ describe('awardReconciledPurchaseConversion', () => {
       }),
       findOne: jest.fn(),
     };
-    const pointService = { addPointsToUser: jest.fn(async () => ({})) };
+    const pointService = {
+      addPointsToUser: jest.fn(async () => ({})),
+      hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+    };
 
     await expect(
       awardReconciledPurchaseConversion(conversion, {
@@ -473,7 +547,10 @@ describe('awardReconciledPurchaseConversion', () => {
       }),
       findOne: jest.fn(),
     };
-    const pointService = { addPointsToUser: jest.fn(async () => ({})) };
+    const pointService = {
+      addPointsToUser: jest.fn(async () => ({})),
+      hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+    };
     const referralBonus = jest.fn(async () => {
       throw Object.assign(new Error('E11000 duplicate key'), { code: 11000 });
     });
@@ -517,7 +594,10 @@ describe('awardReconciledPurchaseConversion', () => {
       }),
       findOne: jest.fn(),
     };
-    const pointService = { addPointsToUser: jest.fn(async () => ({})) };
+    const pointService = {
+      addPointsToUser: jest.fn(async () => ({})),
+      hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+    };
     // Stands in for the process dying the instant the purchase completes: the
     // bonus never gets to run, so the record must already exist without it.
     const referralBonus = jest.fn(async () => {
@@ -561,7 +641,10 @@ describe('awardReconciledPurchaseConversion', () => {
       }),
       findOne: jest.fn(),
     };
-    const pointService = { addPointsToUser: jest.fn(async () => ({})) };
+    const pointService = {
+      addPointsToUser: jest.fn(async () => ({})),
+      hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+    };
     const referralBonus = jest.fn(async () => ({ status: 'paid' as const }));
     const referralBonusPercent = jest.fn(async () => 15);
 
@@ -605,7 +688,10 @@ describe('awardReconciledPurchaseConversion', () => {
       }),
       findOne: jest.fn(),
     };
-    const pointService = { addPointsToUser: jest.fn(async () => ({})) };
+    const pointService = {
+      addPointsToUser: jest.fn(async () => ({})),
+      hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+    };
     const referralBonus = jest.fn(async () => ({
       status: 'friend_limit_reached' as const,
     }));
@@ -643,7 +729,10 @@ describe('awardReconciledPurchaseConversion', () => {
       }),
       findOne: jest.fn(),
     };
-    const pointService = { addPointsToUser: jest.fn(async () => ({})) };
+    const pointService = {
+      addPointsToUser: jest.fn(async () => ({})),
+      hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+    };
     const referralBonus = jest.fn(async () => ({
       status: 'disabled' as const,
     }));
@@ -678,7 +767,10 @@ describe('awardReconciledPurchaseConversion', () => {
       }),
       findOne: jest.fn(),
     };
-    const pointService = { addPointsToUser: jest.fn(async () => ({})) };
+    const pointService = {
+      addPointsToUser: jest.fn(async () => ({})),
+      hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+    };
     const referralBonus = jest.fn(async () => ({ status: 'paid' as const }));
 
     await awardReconciledPurchaseConversion(conversion, {
@@ -720,7 +812,10 @@ describe('awardReconciledPurchaseConversion', () => {
       ),
       findOne: jest.fn(),
     };
-    const pointService = { addPointsToUser: jest.fn(async () => ({})) };
+    const pointService = {
+      addPointsToUser: jest.fn(async () => ({})),
+      hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+    };
     const referralBonus = jest.fn(async () => {
       throw Object.assign(
         new Error('E11000 dup key user_id 6512abcd phone 0812345678'),
@@ -756,7 +851,10 @@ describe('awardReconciledPurchaseConversion', () => {
       }),
       findOne: jest.fn(),
     };
-    const pointService = { addPointsToUser: jest.fn(async () => ({})) };
+    const pointService = {
+      addPointsToUser: jest.fn(async () => ({})),
+      hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+    };
 
     await expect(
       awardReconciledPurchaseConversion(conversion, {
@@ -765,5 +863,202 @@ describe('awardReconciledPurchaseConversion', () => {
         thbPerUsd: 35,
       }),
     ).resolves.toMatchObject({ amount: 200 });
+  });
+
+  describe('#3100: what the writer must not pay', () => {
+    it('given the retired job already credited this purchase > then it skips it as legacy_point_exists and writes, pays, notifies and bonuses nothing', async () => {
+      const conversion = readyConversion({ currency: 'THB', sale_amount: 200 });
+      const conversionModel = {
+        updateOne: jest
+          .fn()
+          .mockResolvedValue({ modifiedCount: 1, matchedCount: 1 }),
+        findOne: jest.fn(),
+      };
+      const pointService = {
+        addPointsToUser: jest.fn(async () => ({})),
+        hasOtherPurchaseCredit: jest.fn().mockResolvedValue(true),
+      };
+      const referralBonus = jest.fn(async () => ({ status: 'paid' }));
+      const notify = jest.fn(async () => ({}));
+
+      await expect(
+        awardReconciledPurchaseConversion(conversion, {
+          conversionModel: conversionModel as never,
+          pointService,
+          thbPerUsd: 35,
+          referralBonus,
+          notify,
+        }),
+      ).resolves.toEqual({
+        payout_key: conversion.legacy_point_payout_key,
+        amount: null,
+        skipped: 'legacy_point_exists',
+      });
+      expect(pointService.hasOtherPurchaseCredit).toHaveBeenCalledWith(
+        conversion.user_id,
+        conversion.conversion_id,
+        conversion.legacy_point_payout_key,
+      );
+      expect(pointService.addPointsToUser).not.toHaveBeenCalled();
+      expect(conversionModel.updateOne).not.toHaveBeenCalled();
+      expect(referralBonus).not.toHaveBeenCalled();
+      expect(notify).not.toHaveBeenCalled();
+    });
+
+    it('given a USD purchase with no frozen amount and no exchange rate > then it skips as no_usd_rate and writes nothing', async () => {
+      const conversion = readyConversion({ currency: 'USD', sale_amount: 10 });
+      const conversionModel = {
+        updateOne: jest
+          .fn()
+          .mockResolvedValue({ modifiedCount: 1, matchedCount: 1 }),
+        findOne: jest.fn(),
+      };
+      const pointService = {
+        addPointsToUser: jest.fn(async () => ({})),
+        hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+      };
+
+      await expect(
+        awardReconciledPurchaseConversion(conversion, {
+          conversionModel: conversionModel as never,
+          pointService,
+          // rateCurrencyUSD() returns [] when its read fails, so this is undefined.
+          thbPerUsd: undefined as unknown as number,
+        }),
+      ).resolves.toEqual({
+        payout_key: conversion.legacy_point_payout_key,
+        amount: null,
+        skipped: 'no_usd_rate',
+      });
+      expect(pointService.addPointsToUser).not.toHaveBeenCalled();
+      expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('given a USD purchase with no frozen amount and a rate of 0 > then it skips as no_usd_rate and freezes no 0-point amount', async () => {
+      const conversion = readyConversion({ currency: 'USD', sale_amount: 10 });
+      const conversionModel = {
+        updateOne: jest
+          .fn()
+          .mockResolvedValue({ modifiedCount: 1, matchedCount: 1 }),
+        findOne: jest.fn(),
+      };
+      const pointService = {
+        addPointsToUser: jest.fn(async () => ({})),
+        hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+      };
+
+      await expect(
+        awardReconciledPurchaseConversion(conversion, {
+          conversionModel: conversionModel as never,
+          pointService,
+          thbPerUsd: 0,
+        }),
+      ).resolves.toEqual({
+        payout_key: conversion.legacy_point_payout_key,
+        amount: null,
+        skipped: 'no_usd_rate',
+      });
+      expect(conversionModel.updateOne).not.toHaveBeenCalled();
+      expect(pointService.addPointsToUser).not.toHaveBeenCalled();
+    });
+
+    it('given a USD purchase whose amount is already frozen > then it pays the frozen amount with no exchange rate at all', async () => {
+      const conversion = readyConversion({
+        currency: 'USD',
+        sale_amount: 10,
+        legacy_point_amount: 350,
+      });
+      const state = { ...conversion } as Record<string, unknown>;
+      const conversionModel = {
+        updateOne: jest.fn(
+          async (
+            _filter: unknown,
+            update: { $set: Record<string, unknown> },
+          ) => {
+            Object.assign(state, update.$set);
+            return { modifiedCount: 1, matchedCount: 1 };
+          },
+        ),
+        findOne: jest.fn(),
+      };
+      const pointService = {
+        addPointsToUser: jest.fn(async () => ({})),
+        hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+      };
+
+      await expect(
+        awardReconciledPurchaseConversion(conversion, {
+          conversionModel: conversionModel as never,
+          pointService,
+          thbPerUsd: undefined as unknown as number,
+        }),
+      ).resolves.toEqual({
+        payout_key: conversion.legacy_point_payout_key,
+        amount: 350,
+      });
+      expect(pointService.addPointsToUser).toHaveBeenCalledWith(
+        conversion.user_id,
+        350,
+        conversion.conversion_id,
+        undefined,
+        conversion.legacy_point_payout_key,
+      );
+      expect(state).toMatchObject({
+        add_point: true,
+        legacy_point_reconciliation_status: 'completed',
+      });
+    });
+  });
+  describe('#3100 slice 3: a purchase the repair stamped credits the balance only', () => {
+    it('given the repair stamped it balance-only > then the points are credited under purchase_balance_only with the same payout key, the purchase completes, and the referral bonus still runs', async () => {
+      const conversion = readyConversion({
+        currency: 'THB',
+        sale_amount: 200,
+        legacy_point_balance_only: true,
+      });
+      const state = { ...conversion } as Record<string, unknown>;
+      const conversionModel = {
+        updateOne: jest.fn(
+          async (
+            _filter: unknown,
+            update: { $set?: Record<string, unknown> },
+          ) => {
+            Object.assign(state, update.$set ?? {});
+            return { modifiedCount: 1, matchedCount: 1 };
+          },
+        ),
+        findOne: jest.fn(),
+      };
+      const pointService = {
+        addPointsToUser: jest.fn(async () => ({})),
+        hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+      };
+      const referralBonus = jest.fn(async () => ({ status: 'no_referrer' }));
+
+      await expect(
+        awardReconciledPurchaseConversion(conversion, {
+          conversionModel: conversionModel as never,
+          pointService,
+          thbPerUsd: 35,
+          referralBonus,
+        }),
+      ).resolves.toEqual({
+        payout_key: conversion.legacy_point_payout_key,
+        amount: 200,
+      });
+      expect(pointService.addPointsToUser).toHaveBeenCalledWith(
+        conversion.user_id,
+        200,
+        conversion.conversion_id,
+        'purchase_balance_only',
+        conversion.legacy_point_payout_key,
+      );
+      expect(state).toMatchObject({
+        add_point: true,
+        legacy_point_reconciliation_status: 'completed',
+        legacy_point_amount: 200,
+      });
+      expect(referralBonus).toHaveBeenCalledTimes(1);
+    });
   });
 });

@@ -11,6 +11,8 @@ import {
 } from "@/lib/api/adminModulesApi";
 import type { Referral } from "@/types/adminModules";
 import { appLinks } from "@/lib/appLinks";
+import { canDrawInviteQr, downloadInviteQrPng } from "@/lib/inviteQr";
+import InviteQrMark from "@/components/referral/InviteQrMark";
 import ReferralPersonCell from "@/components/referral/ReferralPersonCell";
 import {
   REFERRAL_SECTION_HEADING,
@@ -142,7 +144,12 @@ export default function UserReferralsTab({ userId }: { userId: string }) {
   const summary = summaryQ.data;
   const rows = summary?.data ?? [];
   const maxConversions = summary?.maxConversions ?? 0;
-  const totals = summary?.totals ?? { friends: 0, conversions: 0, earned: 0 };
+  const totals = summary?.totals ?? {
+    friends: 0,
+    conversions: 0,
+    earned: 0,
+    pending: 0,
+  };
   // Empty until the code is allocated. An invite link built around a blank code
   // would be a live URL that silently credits nobody.
   const inviteCode = summary?.user.referralCode ?? "";
@@ -183,7 +190,9 @@ export default function UserReferralsTab({ userId }: { userId: string }) {
         {r.earned > 0 ? r.earned.toLocaleString() : "—"}
       </div>
       <div className="text-head-sm-desc text-gray-600 dark:text-gray-400">
-        {EARN_CURRENCY}
+        {r.pending > 0
+          ? `${EARN_CURRENCY} · ${r.pending.toLocaleString()} pending`
+          : EARN_CURRENCY}
       </div>
     </>
   );
@@ -232,6 +241,37 @@ export default function UserReferralsTab({ userId }: { userId: string }) {
               <CopyButton value={inviteUrl} title="Copy invite link" />
             </div>
           )}
+
+          {inviteCode ? (
+            <div className="text-head-sm-desc flex flex-wrap items-center gap-1 text-gray-600 dark:text-gray-400">
+              <span>Invite code</span>
+              <span className="min-w-0 font-mono break-all text-gray-900 dark:text-white">
+                {inviteCode}
+              </span>
+              <CopyButton value={inviteCode} title="Copy invite code" />
+            </div>
+          ) : null}
+
+          {inviteUrl && canDrawInviteQr(inviteUrl) ? (
+            <div className="text-head-sm-desc flex flex-wrap items-start gap-3 text-gray-600 dark:text-gray-400">
+              <span className="pt-1">QR code</span>
+              {/* dark-ok: QR plate stays white so the mark scans in dark mode. */}
+              <InviteQrMark
+                inviteUrl={inviteUrl}
+                size={110}
+                className="rounded-lg border border-gray-200"
+              />
+              <button
+                type="button"
+                className="text-head-sm rounded-lg border border-gray-200 bg-white px-3 py-1.5 font-medium text-gray-900 hover:bg-gray-50 dark:border-gray-800 dark:bg-white/[0.03] dark:text-white dark:hover:bg-white/[0.06]"
+                onClick={() => {
+                  void downloadInviteQrPng(inviteUrl, inviteCode);
+                }}
+              >
+                Download QR
+              </button>
+            </div>
+          ) : null}
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -249,7 +289,11 @@ export default function UserReferralsTab({ userId }: { userId: string }) {
           <Tile
             label="Earned"
             value={totals.earned > 0 ? totals.earned.toLocaleString() : "—"}
-            foot={EARN_CURRENCY}
+            foot={
+              totals.pending > 0
+                ? `${EARN_CURRENCY} · ${totals.pending.toLocaleString()} pending`
+                : EARN_CURRENCY
+            }
           />
         </div>
 
@@ -286,6 +330,15 @@ export default function UserReferralsTab({ userId }: { userId: string }) {
                         ? `${r.earned.toLocaleString()} ${EARN_CURRENCY}`
                         : "—",
                   },
+                  // #3484 S2b: the waiting money, shown only when there is some.
+                  ...(r.pending > 0
+                    ? [
+                        {
+                          label: "Pending",
+                          value: `${r.pending.toLocaleString()} ${EARN_CURRENCY}`,
+                        },
+                      ]
+                    : []),
                 ]}
                 actions={actionsMenu(r)}
               />

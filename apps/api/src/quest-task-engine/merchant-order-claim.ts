@@ -20,15 +20,16 @@ export const MERCHANT_ORDER_IDENTITY_CONFLICT_REASON =
  * it never carries the order text itself.
  */
 export type MerchantOrderIdentityStrategy =
-  'shopee_adv_sub1' | 'trip_booking' | 'adv_sub2';
+  'shopee_adv_sub1' | 'trip_booking' | 'adv_sub2' | 'adv_sub2_line';
 
 export type MerchantOrderIdentity = {
   merchantId: number;
   normalizedOrderId: string;
   /**
    * Set when one merchant order legitimately carries several conversions
-   * (Shopee reports one conversion per order line). Each line then reserves
-   * its own claim, so siblings never block each other.
+   * (Shopee and the line-item programmes report one conversion per order
+   * line). Each line then reserves its own claim, so siblings never block
+   * each other.
    */
   lineItemKey: string | null;
   strategy: MerchantOrderIdentityStrategy;
@@ -70,17 +71,22 @@ function normalizeToken(value: unknown): string {
 
 /**
  * The advertiser sub fields, Unicode-normalised and trimmed, for the fence
- * only. Absent and non-string fields stay absent.
+ * only. Finite numbers are kept as their decimal text so a numeric product
+ * id on the task-v2 durable path keys the same line as its string form
+ * (#4952); other non-string fields stay absent.
  */
 export function merchantOrderAdvSubFields(
   conversion: Record<string, unknown>,
 ): Partial<Record<(typeof MERCHANT_ORDER_ADV_SUB_FIELDS)[number], string>> {
   return Object.fromEntries(
-    MERCHANT_ORDER_ADV_SUB_FIELDS.flatMap((field) =>
-      typeof conversion[field] === 'string'
-        ? [[field, normalizeToken(conversion[field])]]
-        : [],
-    ),
+    MERCHANT_ORDER_ADV_SUB_FIELDS.flatMap((field) => {
+      const raw = conversion[field];
+      if (typeof raw === 'string') return [[field, normalizeToken(raw)]];
+      if (typeof raw === 'number' && Number.isFinite(raw)) {
+        return [[field, String(raw)]];
+      }
+      return [];
+    }),
   );
 }
 
@@ -98,6 +104,29 @@ export function looksLikeMerchantOrderId(value: string): boolean {
   return !/^\d{4}-\d{2}-\d{2}/.test(token);
 }
 
+/**
+ * Programmes that report one conversion per order LINE under one adv_sub2
+ * order number (#3093, read-only production checks 27 Oct 2026): every
+ * multi-conversion order belongs to one member and no order repeats a
+ * product. Listed by Involve merchant id, so a same-named shop elsewhere is
+ * never matched; a new programme id falls back to the whole-order claim,
+ * whose siblings park and raise the daily ops email.
+ *
+ * Add an id only after the same read-only check passes for it. The scoped
+ * claim backfill (`migrate:merchant-order-claims --line-item-programmes`)
+ * reads this same set (#4952).
+ */
+export const LINE_ITEM_MERCHANT_IDS: ReadonlySet<number> = new Set([
+  103606, // Lotus's TH - CPS
+  103889, // Shein SEA - CPS
+  103962, // Big C (TH) - CPS
+]);
+
+function isLineItemMerchant(merchantId: unknown): boolean {
+  const id = Number(merchantId);
+  return Number.isSafeInteger(id) && LINE_ITEM_MERCHANT_IDS.has(id);
+}
+
 function offerNetwork(offerName: unknown): 'shopee' | 'trip' | 'other' {
   const name = normalizeToken(offerName).toLowerCase();
   if (name.includes('shopee')) return 'shopee';
@@ -105,7 +134,10 @@ function offerNetwork(offerName: unknown): 'shopee' | 'trip' | 'other' {
   return 'other';
 }
 
-function isSyntheticReward(conversion: Record<string, unknown>): boolean {
+/** A quest reward row: it reuses the adv_sub fields for labels and names no order. */
+export function isSyntheticReward(
+  conversion: Record<string, unknown>,
+): boolean {
   return (
     conversion.quest_synthetic_reward === true ||
     (typeof conversion.reward_idempotency_key === 'string' &&
@@ -122,6 +154,24 @@ function lineItemKeyOf(conversion: Record<string, unknown>): string | null {
   if (raw === undefined || raw === null) return null;
   const key = String(raw).trim();
   return key || null;
+}
+
+/**
+ * The line key for a line-item programme: its product (adv_sub3) when the
+ * partner sends one, otherwise the conversion's own id. Prefixed so a
+ * product id can never equal a conversion id. Null when neither is known.
+ */
+function lineItemProgrammeKey(
+  conversion: Record<string, unknown>,
+): string | null {
+  const raw = conversion.adv_sub3;
+  const product =
+    typeof raw === 'number' && Number.isFinite(raw)
+      ? String(raw)
+      : normalizeToken(raw);
+  if (product) return `product:${product}`;
+  const conversionKey = lineItemKeyOf(conversion);
+  return conversionKey ? `conversion:${conversionKey}` : null;
 }
 
 /** Shopee TH: adv_sub1 is `checkout_id | order_id`; adv_sub2 is the product. */
@@ -151,7 +201,12 @@ function tripBookingId(conversion: Record<string, unknown>): string | null {
  *   line key. A Shopee row without that pair (a manual entry, another Shopee
  *   programme) falls back to the adv_sub2 rule below.
  * - Trip.com: the booking id from the adv_sub fields; adv_sub2 is the type.
- * - Everyone else: adv_sub2, as before, when it reads as an order number.
+ * - Lotus's TH (103606), Shein SEA (103889) and Big C (TH) (103962), matched by
+ *   Involve merchant id: adv_sub2 is the order id, and the line key is the
+ *   product (adv_sub3), or the conversion's own id when no product is sent
+ *   (#3093). A partner line also looks for a manual admin row of its order.
+ * - Every other programme: adv_sub2, as before, when it reads as an order
+ *   number.
  *
  * Null means no real order number is known. Callers skip the fence rather
  * than claim a product name or booking type, which is what parked 715 Shopee
@@ -160,9 +215,23 @@ function tripBookingId(conversion: Record<string, unknown>): string | null {
 export function resolveMerchantOrderIdentity(
   conversion: Record<string, unknown>,
 ): MerchantOrderIdentity | null {
-  if (isSyntheticReward(conversion)) return null;
   const merchantId = Number(conversion.merchant_id);
   if (!Number.isSafeInteger(merchantId) || merchantId <= 0) return null;
+  const reading = readMerchantOrder(conversion);
+  return reading ? { merchantId, ...reading } : null;
+}
+
+/**
+ * Which order a conversion names, read per network (#3093), without the
+ * merchant check of {@link resolveMerchantOrderIdentity}. #3114 keys a
+ * compensation on the order number alone, so a row whose merchant id is missing
+ * or 0 (an Involve offer that is not in the catalogue) still counts for the
+ * order it names. Every other caller uses the gated reader.
+ */
+export function readMerchantOrder(
+  conversion: Record<string, unknown>,
+): Omit<MerchantOrderIdentity, 'merchantId'> | null {
+  if (isSyntheticReward(conversion)) return null;
 
   const network = offerNetwork(conversion.offer_name);
   if (network === 'shopee') {
@@ -170,7 +239,6 @@ export function resolveMerchantOrderIdentity(
     const lineItemKey = lineItemKeyOf(conversion);
     if (orderId && lineItemKey) {
       return {
-        merchantId,
         normalizedOrderId: orderId,
         lineItemKey,
         strategy: 'shopee_adv_sub1',
@@ -181,7 +249,6 @@ export function resolveMerchantOrderIdentity(
     const bookingId = tripBookingId(conversion);
     return bookingId
       ? {
-          merchantId,
           normalizedOrderId: bookingId,
           lineItemKey: null,
           strategy: 'trip_booking',
@@ -189,10 +256,21 @@ export function resolveMerchantOrderIdentity(
       : null;
   }
 
+  if (isLineItemMerchant(conversion.merchant_id)) {
+    const orderId = normalizeToken(conversion.adv_sub2);
+    const lineItemKey = lineItemProgrammeKey(conversion);
+    if (looksLikeMerchantOrderId(orderId) && lineItemKey) {
+      return {
+        normalizedOrderId: orderId,
+        lineItemKey,
+        strategy: 'adv_sub2_line',
+      };
+    }
+  }
+
   const advSub2 = normalizeToken(conversion.adv_sub2);
   if (!looksLikeMerchantOrderId(advSub2)) return null;
   return {
-    merchantId,
     normalizedOrderId: advSub2,
     lineItemKey: null,
     strategy: 'adv_sub2',
@@ -202,11 +280,24 @@ export function resolveMerchantOrderIdentity(
 /**
  * Filter for conversion rows written before the claim collection existed that
  * already hold this merchant order. Null for Shopee lines: siblings share the
- * order id and must not block each other.
+ * order id and must not block each other. A line of Lotus's TH (103606), Shein
+ * SEA (103889) or Big C (TH) (103962) looks instead for a manual admin row of
+ * the same order (#3093), so a partner line of an order an admin entered by
+ * hand is refused.
  */
 export function merchantOrderExistingOwnerFilter(
   identity: MerchantOrderIdentity,
 ): Record<string, unknown> | null {
+  if (identity.strategy === 'adv_sub2_line') {
+    // A line claim never meets a manual entry's whole-order claim, so look
+    // for the manual row itself: a partner line of an order an admin already
+    // recorded by hand is a conflict, never a second payment.
+    return {
+      merchant_id: identity.merchantId,
+      adv_sub2: identity.normalizedOrderId,
+      provider_conversion_id: { $regex: '^admin-order:' },
+    };
+  }
   if (identity.lineItemKey !== null) return null;
   if (identity.strategy === 'trip_booking') {
     return {

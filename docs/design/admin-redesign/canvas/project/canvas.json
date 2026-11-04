@@ -1,0 +1,930 @@
+{
+ "v": 3,
+ "attachments": {},
+ "boards": {
+  "Brands.dc.html": {
+   "expand": "fill",
+   "h": 1662,
+   "is_interactive": true,
+   "page": "p6",
+   "title": "6 · page 1A · Brands list",
+   "w": 1440,
+   "x": 0,
+   "y": 1291
+  },
+  "BrandsCreate.dc.html": {
+   "expand": "fill",
+   "h": 900,
+   "is_interactive": true,
+   "page": "p6",
+   "title": "6 · page 4A · Create brand",
+   "w": 1440,
+   "x": 0,
+   "y": 8022
+  },
+  "BrandsEdit.dc.html": {
+   "expand": "fill",
+   "h": 3722,
+   "is_interactive": true,
+   "page": "p6",
+   "title": "6 · page 3B · Program page on edit mode",
+   "w": 1440,
+   "x": 4560,
+   "y": 3902
+  },
+  "BrandsInfoEdit.dc.html": {
+   "expand": "fill",
+   "h": 2470,
+   "is_interactive": true,
+   "page": "p6",
+   "title": "6 · page 2B · Brand main page on edit mode",
+   "w": 1440,
+   "x": 3040,
+   "y": 1291
+  },
+  "BrandsOff.dc.html": {
+   "expand": "fill",
+   "h": 2373,
+   "is_interactive": true,
+   "page": "p6",
+   "title": "6 · page 2D · Switch off",
+   "w": 1440,
+   "x": 4560,
+   "y": 1291
+  },
+  "BrandsPage.dc.html": {
+   "expand": "fill",
+   "h": 2373,
+   "is_interactive": true,
+   "page": "p6",
+   "title": "6 · page 2A · Brand main page",
+   "w": 1440,
+   "x": 1520,
+   "y": 1291
+  },
+  "BrandsProgram.dc.html": {
+   "expand": "fill",
+   "h": 2612,
+   "is_interactive": true,
+   "page": "p6",
+   "title": "6 · page 3A · Program page",
+   "w": 1440,
+   "x": 3040,
+   "y": 3902
+  },
+  "BrandsProgramUpsize.dc.html": {
+   "expand": "fill",
+   "h": 2849,
+   "is_interactive": true,
+   "page": "p6",
+   "title": "6 · page 3C · Program page on upsize edit",
+   "w": 1440,
+   "x": 6080,
+   "y": 3902
+  },
+  "BrandsReview.dc.html": {
+   "expand": "fill",
+   "h": 2373,
+   "is_interactive": true,
+   "page": "p6",
+   "title": "6 · page 2C · Waiting for review",
+   "w": 1440,
+   "x": 0,
+   "y": 3902
+  },
+  "BrandsStates.dc.html": {
+   "expand": "fill",
+   "h": 1465,
+   "is_interactive": true,
+   "page": "p6",
+   "title": "6 · page 1B · Other states",
+   "w": 1120,
+   "x": 1520,
+   "y": 3902
+  },
+  "Dashboard.dc.html": {
+   "expand": "fill",
+   "h": 1592,
+   "is_interactive": true,
+   "page": "p7",
+   "title": "7 · page 1A · Platform dashboard",
+   "w": 1440,
+   "x": 0,
+   "y": 0
+  },
+  "DashboardCountry.dc.html": {
+   "expand": "fill",
+   "h": 1592,
+   "is_interactive": true,
+   "page": "p7",
+   "title": "7 · page 1C · Country menu open",
+   "w": 1440,
+   "x": 3040,
+   "y": 0
+  },
+  "DashboardOpen.dc.html": {
+   "expand": "fill",
+   "h": 1592,
+   "is_interactive": true,
+   "page": "p7",
+   "title": "7 · page 1B · Tasks open",
+   "w": 1440,
+   "x": 1520,
+   "y": 0
+  },
+  "Ink.dc.html": {
+   "expand": "fill",
+   "h": 1200,
+   "is_interactive": true,
+   "page": "p1",
+   "title": "1 · page 1B · Dark mode",
+   "w": 1440,
+   "x": 1520,
+   "y": 0
+  },
+  "Main.dc.html": {
+   "expand": "fill",
+   "h": 1200,
+   "is_interactive": true,
+   "page": "p1",
+   "title": "1 · page 1A · Light mode",
+   "w": 1440,
+   "x": 0,
+   "y": 0
+  },
+  "MemberC.dc.html": {
+   "expand": "fill",
+   "h": 1780,
+   "is_interactive": true,
+   "page": "p3",
+   "title": "3 · page 1A · Member profile",
+   "w": 1440,
+   "x": 0,
+   "y": 0
+  },
+  "MemberCActivity.dc.html": {
+   "expand": "fill",
+   "h": 1000,
+   "is_interactive": true,
+   "page": "p3",
+   "title": "3 · page 6A · Activity",
+   "w": 1440,
+   "x": 0,
+   "y": 2680
+  },
+  "MemberCBenefits.dc.html": {
+   "expand": "fill",
+   "h": 2480,
+   "is_interactive": true,
+   "page": "p3",
+   "title": "3 · page 3A · Benefits and scoring",
+   "w": 1440,
+   "x": 4560,
+   "y": 0
+  },
+  "MemberCConversions.dc.html": {
+   "expand": "fill",
+   "h": 2405,
+   "is_interactive": true,
+   "page": "p3",
+   "title": "3 · page 4A · Wallet and conversions",
+   "w": 1440,
+   "x": 6080,
+   "y": 0
+  },
+  "MemberCDelete.dc.html": {
+   "expand": "fill",
+   "h": 580,
+   "is_interactive": true,
+   "page": "p3",
+   "title": "3 · page 9A · Delete personal data",
+   "w": 1440,
+   "x": 4560,
+   "y": 2680
+  },
+  "MemberCLogin.dc.html": {
+   "expand": "fill",
+   "h": 1383,
+   "is_interactive": true,
+   "page": "p3",
+   "title": "3 · page 7A · Login and tracking",
+   "w": 1440,
+   "x": 1520,
+   "y": 2680
+  },
+  "MemberCProfile.dc.html": {
+   "expand": "fill",
+   "h": 2075,
+   "is_interactive": true,
+   "page": "p3",
+   "title": "3 · page 2A · Profile details",
+   "w": 1440,
+   "x": 1520,
+   "y": 0
+  },
+  "MemberCProfileEdit.dc.html": {
+   "expand": "fill",
+   "h": 1120,
+   "is_interactive": true,
+   "page": "p3",
+   "title": "3 · page 2B · Profile details on edit mode",
+   "w": 1440,
+   "x": 3040,
+   "y": 0
+  },
+  "MemberCReferrals.dc.html": {
+   "expand": "fill",
+   "h": 1840,
+   "is_interactive": true,
+   "page": "p3",
+   "title": "3 · page 8A · Referrals",
+   "w": 1440,
+   "x": 3040,
+   "y": 2680
+  },
+  "MemberCWithdrawals.dc.html": {
+   "expand": "fill",
+   "h": 1170,
+   "is_interactive": true,
+   "page": "p3",
+   "title": "3 · page 5A · Withdrawals",
+   "w": 1440,
+   "x": 7600,
+   "y": 0
+  },
+  "Missing.dc.html": {
+   "expand": "fill",
+   "h": 1634,
+   "is_interactive": true,
+   "page": "p5",
+   "title": "5 · page 1A · Claims list",
+   "w": 1440,
+   "x": 0,
+   "y": 0
+  },
+  "MissingApproved.dc.html": {
+   "expand": "fill",
+   "h": 1634,
+   "is_interactive": true,
+   "page": "p5",
+   "title": "5 · page 2E · Approved",
+   "w": 1440,
+   "x": 3040,
+   "y": 1820
+  },
+  "MissingPaid.dc.html": {
+   "expand": "fill",
+   "h": 1517,
+   "is_interactive": true,
+   "page": "p5",
+   "title": "5 · page 2F · Paid",
+   "w": 1440,
+   "x": 0,
+   "y": 3640
+  },
+  "MissingPhoto.dc.html": {
+   "expand": "fill",
+   "h": 1634,
+   "is_interactive": true,
+   "page": "p5",
+   "title": "5 · page 2B · Proof photo open",
+   "w": 1440,
+   "x": 3040,
+   "y": 0
+  },
+  "MissingRejected.dc.html": {
+   "expand": "fill",
+   "h": 1517,
+   "is_interactive": true,
+   "page": "p5",
+   "title": "5 · page 2G · Rejected",
+   "w": 1440,
+   "x": 1520,
+   "y": 3640
+  },
+  "MissingReview.dc.html": {
+   "expand": "fill",
+   "h": 1634,
+   "is_interactive": true,
+   "page": "p5",
+   "title": "5 · page 2A · Claim, new",
+   "w": 1440,
+   "x": 1520,
+   "y": 0
+  },
+  "MissingSubmitted.dc.html": {
+   "expand": "fill",
+   "h": 1634,
+   "is_interactive": true,
+   "page": "p5",
+   "title": "5 · page 2D · Submitted",
+   "w": 1440,
+   "x": 1520,
+   "y": 1820
+  },
+  "MissingTracking.dc.html": {
+   "expand": "fill",
+   "h": 1634,
+   "is_interactive": true,
+   "page": "p5",
+   "title": "5 · page 2C · Tracking",
+   "w": 1440,
+   "x": 0,
+   "y": 1820
+  },
+  "Option2.dc.html": {
+   "expand": "fill",
+   "h": 1760,
+   "is_interactive": true,
+   "page": "p2",
+   "title": "2 · page 1A · Withdraw overview",
+   "w": 1440,
+   "x": 0,
+   "y": 0
+  },
+  "Option2Pending.dc.html": {
+   "expand": "fill",
+   "h": 1200,
+   "is_interactive": true,
+   "page": "p2",
+   "title": "2 · page 2A · Pending requests",
+   "w": 1440,
+   "x": 1520,
+   "y": 0
+  },
+  "Panel.dc.html": {
+   "expand": "fill",
+   "h": 1440,
+   "is_interactive": true,
+   "page": "p2",
+   "title": "2 · page 2B · Approve",
+   "w": 480,
+   "x": 0,
+   "y": 1960
+  },
+  "PanelApproved.dc.html": {
+   "expand": "fill",
+   "h": 1250,
+   "is_interactive": true,
+   "page": "p2",
+   "title": "2 · page 2H · Approved",
+   "w": 480,
+   "x": 0,
+   "y": 3720
+  },
+  "PanelAsk.dc.html": {
+   "expand": "fill",
+   "h": 1500,
+   "is_interactive": true,
+   "page": "p2",
+   "title": "2 · page 2E · Ask member to update",
+   "w": 480,
+   "x": 1680,
+   "y": 1960
+  },
+  "PanelAwaiting.dc.html": {
+   "expand": "fill",
+   "h": 1480,
+   "is_interactive": true,
+   "page": "p2",
+   "title": "2 · page 2F · Awaiting details",
+   "w": 480,
+   "x": 2240,
+   "y": 1960
+  },
+  "PanelConfirm.dc.html": {
+   "expand": "fill",
+   "h": 1560,
+   "is_interactive": true,
+   "page": "p2",
+   "title": "2 · page 2C · Approve, confirm",
+   "w": 480,
+   "x": 560,
+   "y": 1960
+  },
+  "PanelCrypto.dc.html": {
+   "expand": "fill",
+   "h": 900,
+   "is_interactive": true,
+   "page": "p2",
+   "title": "2 · page 2G · Crypto payout",
+   "w": 480,
+   "x": 2800,
+   "y": 1960
+  },
+  "PanelExpired.dc.html": {
+   "expand": "fill",
+   "h": 940,
+   "is_interactive": true,
+   "page": "p2",
+   "title": "2 · page 2L · Expired",
+   "w": 480,
+   "x": 2240,
+   "y": 3720
+  },
+  "PanelPaid.dc.html": {
+   "expand": "fill",
+   "h": 620,
+   "is_interactive": true,
+   "page": "p2",
+   "title": "2 · page 2I · Paid",
+   "w": 480,
+   "x": 560,
+   "y": 3720
+  },
+  "PanelReject.dc.html": {
+   "expand": "fill",
+   "h": 1400,
+   "is_interactive": true,
+   "page": "p2",
+   "title": "2 · page 2D · Reject",
+   "w": 480,
+   "x": 1120,
+   "y": 1960
+  },
+  "PanelRejected.dc.html": {
+   "expand": "fill",
+   "h": 880,
+   "is_interactive": true,
+   "page": "p2",
+   "title": "2 · page 2J · Rejected",
+   "w": 480,
+   "x": 1120,
+   "y": 3720
+  },
+  "PanelReturned.dc.html": {
+   "expand": "fill",
+   "h": 1160,
+   "is_interactive": true,
+   "page": "p2",
+   "title": "2 · page 2K · Returned",
+   "w": 480,
+   "x": 1680,
+   "y": 3720
+  },
+  "Rewards.dc.html": {
+   "expand": "fill",
+   "h": 2880,
+   "is_interactive": true,
+   "page": "p4",
+   "title": "4 · page 1A · Rewards",
+   "w": 1440,
+   "x": 0,
+   "y": 0
+  },
+  "RewardsDone.dc.html": {
+   "expand": "fill",
+   "h": 2160,
+   "is_interactive": true,
+   "page": "p4",
+   "title": "4 · page 1B · Rewards given",
+   "w": 1440,
+   "x": 1520,
+   "y": 0
+  },
+  "RewardsIdCheck.dc.html": {
+   "expand": "fill",
+   "h": 670,
+   "is_interactive": true,
+   "page": "p4",
+   "title": "4 · page 1C · Member ID check",
+   "w": 1120,
+   "x": 3040,
+   "y": 0
+  },
+  "BrandsCreateInfo.dc.html": {
+   "expand": "fill",
+   "h": 1300,
+   "is_interactive": true,
+   "page": "p6",
+   "title": "6 · page 4B · Create brand, pick the brand group",
+   "w": 1440,
+   "x": 1520,
+   "y": 8022
+  },
+  "BrandsCreateJoined.dc.html": {
+   "expand": "fill",
+   "h": 3397,
+   "is_interactive": true,
+   "page": "p6",
+   "title": "6 · page 4C · Create brand, joined, info to check",
+   "w": 1440,
+   "x": 3040,
+   "y": 8022
+  },
+  "BrandsCreateUsed.dc.html": {
+   "expand": "fill",
+   "h": 900,
+   "is_interactive": true,
+   "page": "p6",
+   "title": "6 · page 4D · Create brand, link already added",
+   "w": 1440,
+   "x": 4560,
+   "y": 8022
+  },
+  "BrandsCreateNew.dc.html": {
+   "expand": "fill",
+   "h": 4291,
+   "is_interactive": true,
+   "page": "p6",
+   "title": "6 · page 4E · Create brand, create new, brand in some countries",
+   "w": 1440,
+   "x": 6080,
+   "y": 8022
+  },
+  "BrandsCreateNewAll.dc.html": {
+   "expand": "fill",
+   "h": 4367,
+   "is_interactive": true,
+   "page": "p6",
+   "title": "6 · page 4F · Create brand, create new, brand in every country",
+   "w": 1440,
+   "x": 7600,
+   "y": 8022
+  },
+  "Fee.dc.html": {
+   "expand": "fill",
+   "h": 1700,
+   "is_interactive": true,
+   "page": "p8",
+   "title": "8 · page 1A · Fee structure",
+   "w": 1440,
+   "x": 0,
+   "y": 0
+  },
+  "FeeCashEdit.dc.html": {
+   "expand": "fill",
+   "h": 1738,
+   "is_interactive": true,
+   "page": "p8",
+   "title": "8 · page 1B · Cashback fee on edit mode",
+   "w": 1440,
+   "x": 1520,
+   "y": 0
+  },
+  "FeeWdEdit.dc.html": {
+   "expand": "fill",
+   "h": 1961,
+   "is_interactive": true,
+   "page": "p8",
+   "title": "8 · page 1C · Withdrawal fee on edit mode",
+   "w": 1440,
+   "x": 3040,
+   "y": 0
+  }
+ },
+ "createdOnFiles": {
+  "at": "2026-10-19T05:43:00Z",
+  "v": 1
+ },
+ "designSystems": [
+  {
+   "artifact": "https://claude.ai/artifact/R6Jkd4akstQDJma8hDSsxq",
+   "copiedAt": "2026-10-19T06:40:00Z",
+   "namespace": "ggcadmin",
+   "title": "GoGoCash Admin Design Guide",
+   "version": "1792390969-7a4e"
+  }
+ ],
+ "launch": {
+  "page": "p6",
+  "view": "canvas"
+ },
+ "notes": {
+  "d_p1": {
+   "fill": "gray",
+   "page": "p1",
+   "size": 40,
+   "text": "Drawn from the real admin, 14 Oct 2026: the Withdraw queue (/withdraw) and every admin menu path. Built from it: the frame only (icon rail, section menu, header, search).",
+   "w": 1000,
+   "x": 800,
+   "y": -480
+  },
+  "d_p2": {
+   "fill": "gray",
+   "page": "p2",
+   "size": 40,
+   "text": "Drawn from the real admin, 14 Oct 2026: Withdraw (/withdraw) and its decision box: approve with a slip, reject with a reason, ask the member to update details, crypto mark as paid, transfer returned. Waits on: method split and THB totals, #3473 (expire after 15 days), #3675 (16 Oct withdraw fixes into V2).",
+   "w": 1000,
+   "x": 800,
+   "y": -480
+  },
+  "d_p3": {
+   "fill": "gray",
+   "page": "p3",
+   "size": 40,
+   "text": "Drawn from the real admin, 14–15 Oct 2026: the member page (/withdraw/[id], 7 tabs), every field kept. Waits on: #3477 to #3484 (activity, sign-ins, freeze log, score range, open claims, invite QR, one rewards record, referral bonus rule) and #3667 (member full name).",
+   "w": 1000,
+   "x": 800,
+   "y": -480
+  },
+  "d_p4": {
+   "fill": "gray",
+   "page": "p4",
+   "size": 40,
+   "text": "Drawn from the real admin, 15 Oct 2026: Growth › Rewards and compensation (prizes, giveaways, compensation). Waits on: #3504 (give several at once, scheduled payout, ID check as you type) and #3483 (one rewards record).",
+   "w": 1000,
+   "x": 800,
+   "y": -480
+  },
+  "d_p5": {
+   "fill": "gray",
+   "page": "p5",
+   "size": 40,
+   "text": "Drawn from the real admin, 15 Oct 2026: Brands and catalog › Missing conversions (members' claims). Waits on: #3502 (status filter, search, counts, partner's conversion in the panel) and #3503 (one-way Submit; no Undo or Assign me).",
+   "w": 1000,
+   "x": 800,
+   "y": -480
+  },
+  "d_p6": {
+   "fill": "gray",
+   "page": "p6",
+   "size": 40,
+   "text": "Drawn from the real admin, 15 Oct 2026: Brands and Create brand (/brands). Server gaps to file once the team is done: change history log, Add program, category dropdown, shop slug check, upsize cap currency. Found 22 Oct: auto-pick only suggests today (#2879, phase 2 not built), and new AccessTrade programs still wait for an admin to switch them on. App side of the tag change filed as #3885 (22 Oct): the app stops showing Extra cashback, Grab Coupon and Expire in X days; category pill and Top/Platform tags are open questions. New 22 Oct: a GoGoCash fee per program (Manual). Today the fee is one platform setting (Fee Structure) and Manual means typing the members' rate, so the server needs a per-program fee. Filed 22 Oct: #3883 (auto-pick sets the main link by itself) and #3884 (partner approved = active). Also found 22 Oct: a partner resync rewrites the rate, so a Manual fee would be undone; rates come in monthly (the 1st, 12:00) because the daily 05:00 run is off, and its per-run limits are too small for 10,000 brands. Countries: several countries are saved on the program (offer countries); the brand itself keeps only Worldwide or one default country, so Create brand with \"Brand only\" and several countries needs the brand to hold a country list. Filed 22 Oct: #3890 (Find the partner campaign from a pasted tracking link; what each partner API gives). Countries list: today's admin offers 8 countries; brands in 30+ countries need the full list with regions from the server.",
+   "w": 1000,
+   "x": 800,
+   "y": -1136
+  },
+  "d_p7": {
+   "fill": "gray",
+   "page": "p7",
+   "size": 40,
+   "text": "Drawn from the real admin, 19 Oct 2026: Overview › Platform dashboard. Built 20 Oct behind the off switch (V2 #26). Waits on: #3679 (money in each country's own currency).",
+   "w": 1000,
+   "x": 800,
+   "y": -480
+  },
+  "f_p6": {
+   "kind": "title1",
+   "maxW": 5680,
+   "page": "p6",
+   "text": "6 · Brands · pages",
+   "w": 240,
+   "x": 0,
+   "y": 1131
+  },
+  "guide2": {
+   "fill": "gray",
+   "page": "p1",
+   "size": 40,
+   "text": "One tab per admin page, with every flow of that page. All boards are clickable. Guide: claude.ai/artifact/R6Jkd4akstQDJma8hDSsxq",
+   "w": 520,
+   "x": 3040,
+   "y": 0
+  },
+  "nAsk": {
+   "page": "p2",
+   "size": 40,
+   "text": "Ask member to update details (your rule, 20 Oct). Only 2 reasons: \"Account name does not match\" or \"Wrong bank or account no.\" How we find out: the admin picks the member's bank and types the account no. in the bank app, and the bank shows the real account name. If it shows another name, or finds no account, tick what is wrong and the member re-checks it in the app.",
+   "w": 640,
+   "x": 3360,
+   "y": 1960
+  },
+  "s_p1": {
+   "fill": "teal",
+   "page": "p1",
+   "size": 40,
+   "text": "Done · approved 14 Oct 2026. Since 16 Oct only the frame (menu, header, search) gets built. Withdraw work is on tab 2. 22 Oct: buttons and input boxes are 36px (guide updated).",
+   "w": 720,
+   "x": 0,
+   "y": -480
+  },
+  "s_p2": {
+   "fill": "teal",
+   "page": "p2",
+   "size": 40,
+   "text": "Done · approved 14–15 Oct 2026. 22 Oct: buttons and input boxes are 36px (guide updated).",
+   "w": 720,
+   "x": 0,
+   "y": -480
+  },
+  "s_p3": {
+   "fill": "teal",
+   "page": "p3",
+   "size": 40,
+   "text": "Done · approved 14–15 Oct 2026. 22 Oct: buttons and input boxes are 36px (guide updated).",
+   "w": 720,
+   "x": 0,
+   "y": -480
+  },
+  "s_p4": {
+   "fill": "teal",
+   "page": "p4",
+   "size": 40,
+   "text": "Done · approved 14–15 Oct 2026. 22 Oct: every frame uses one layout: label, number, small line under it, bar. 22 Oct: buttons and input boxes are 36px (guide updated).",
+   "w": 720,
+   "x": 0,
+   "y": -480
+  },
+  "s_p5": {
+   "fill": "teal",
+   "page": "p5",
+   "size": 40,
+   "text": "Done · approved 15 Oct 2026. 22 Oct: every frame uses one layout: label, number, small line under it, bar. 22 Oct: buttons and input boxes are 36px (guide updated).",
+   "w": 720,
+   "x": 0,
+   "y": -480
+  },
+  "s_p6": {
+   "page": "p6",
+   "size": 40,
+   "text": "Done · all pages approved (23 Oct 2026). 3A approved (23 Oct). 3B (edit mode) is in 3A's layout, with Cashback (upsize inside it) and Competitor rate from the approved draft. 4A to 4D Create brand drawn 23 Oct (owner brief): a tracking link is always needed, so the page opens with only the link frame (partner > link > Get info). Get info > 2 · Brand group: 'From the link' shows name and category, then countries (owner 23 Oct); the list is grouped under country headings, so each row names only the brand; one brand per country; matches marked Recommended come ticked; \"Add to Shopee\" (a new country for Shopee) when the brand is not in that country yet; search for other brands; Create new. Confirm > 4C: the joined brand's logo and cover, the campaign (read only), then Cashback, Tracking period, Terms and Program rules on edit mode as on 3B, filled from the partner (owner 23 Oct; no Save per section, no upsize, no On upsize column; the bar's button saves); Add to Shopee; the toast offers Undo. 4D: the exact link was added before > \"We have already promoted this brand\" with View (opens that program). 4A to 4D APPROVED (23 Oct). 4E Create new: 2 · Brand group shows Create new (Change), then 3 · Brand (name, category from the partner; countries from the link), 4 · Logo and cover (square logo required, cover optional), 5 · Shop profile (optional), then the same sections as 4C; Create brand needs the square logo. Create new still checks the brand per country (owner 23 Oct): 4E = Shopee already in Thailand and Singapore > a 'We have already promoted this brand' box for each inside 3 · Brand with Link (Link > green 'Linked to Shopee in …' with Undo), those countries start unticked, only Malaysia is created; 4F = Shopee in every country > a box for each, no countries left, section 4 and below switched off (greyed), the bar offers Add to Shopee once every country is linked. Approved: 1A, 1B, 2A, 2B, 2C, 2D, 3A, 3B, 3C, 4A, 4B, 4C, 4D, 4E, 4F (23 Oct 2026). 23 Oct: brand card tags = only Grab Coupon (automatic while a live discount code exists) and Extra cashback (automatic while an upsize runs); Top brand gets its own section. 23 Oct: Cashback, Upsize event and Competitor rate APPROVED (from the owner's work-flow brief) and applied to 3A and 3B; the draft is deleted. Cashback = All product types or Product types base > Default rate (Cash or %) > GoGoCash fee Auto (Fee Structure %) or Manual (members get the exact number) > GoGoCash rate > Max cap; one product type list with taglines and descriptions; Upsize event follows Cashback and picks lines from the list; once saved it is a blue-outlined frame between the Cashback frame and the list showing only its status (Live or Scheduled) and start and end, and its lines are blue in the list. The button next to Cashback's Edit reads \"Plan an upsize event\" (none saved) or \"Edit upsize event\"; the set-up opens in that same frame. Edit mode shows only what can be changed. Backend note (owner): Edit opens only the Cashback frame and Add to the list; Edit upsize event opens only the upsize frame; one part is edited and saved at a time (3B = Cashback and the other sections on edit mode; 3C = upsize edit only). Server and app gaps get filed after the design is done. Server and app gaps get filed after the design is done. 22 Oct: country picker B chosen; table changes applied. 22 Oct: every frame uses one layout: label, number, small line under it, bar. 22 Oct: Brand info is two frames on the brand page; an active one gets the green check. 22 Oct: Brand info edit mode drawn (2b); the 4 old tag switches (brand category pill, Extra cashback, Grab Coupon, Expire in X days) are dropped. 22 Oct: program page (5) opens as values; each section has its own Edit (5b); \"Name members see\" removed (set in Brand info). 22 Oct: program page re-drawn to today's admin fields + partner data (program rules added; Shop Now page and the max cap switch removed). 22 Oct: Approval row = C (app tracking period, small). 22 Oct: Cashback rows = Default rate, GoGoCash fee (30% or Manual with a box), GoGoCash rate. 22 Oct: buttons and input boxes are 36px on every page (guide updated). 22 Oct: Cashback holds the product types (One rate or Per product type); the highest type is the main rate on the brand card; Upsize uses the same list, raise some types and the rest stay the same (5c). 22 Oct: one place each: \"From the partner\" and \"Partner and tracking link\" are one section at the top (only the link details can be changed); the partner's days moved into Tracking period as its timeline, with where they come from. 22 Oct: one table for product types and upsize rates; the upsize event (on/off, dates, upsize max cap) moved into Cashback, so one Edit and one Save; upsize-only lines for a coupon list. 22 Oct: \"Main · on the card\" tag removed; the upsize frames get the blue outline (the guide's Scheduled colour) so they stand out. 22 Oct: program page order: Partner and tracking link, Program, Cashback, Tracking period, Terms and conditions, Program rules, Competitor rate. 5b and 5c removed by you; board 5 is the one program page. 22 Oct: upsize set-up chosen = B's \"Plan an upsize campaign\" button next to Edit + A's set-up inside Cashback; start and end each with date and time on one line; \"Upsize event\" is now \"Upsize campaign\". 22 Oct: board 5 opens with no upsize campaign (the Plan an upsize campaign button shows). 22 Oct: board 5 opens on the upsize campaign set-up (two lines raised, not saved); Cancel shows the page with no campaign. 22 Oct: board 5 shows every section in edit mode (each Cancel or Save closes only its section). 22 Oct: \"Store name at the partner\" is now \"Partner store code\" (sample shopee_cps; the partner's code for this shop, added to the GoGoCash app link).\n22 Oct · Tracking period kept together in one frame: Steps, then Tracking days (Auto/Manual + days + note), then Confirm days (Auto/Manual + days + note).\n22 Oct · Tracking and Confirm days: the choice, the days box and the note sit on one line when there is space.\n22 Oct · Default rate and GoGoCash rate read as plain text in edit too (nobody types them). Under Default rate: \"Updated from Involve Asia · 22/10/2026 · 05:00\".\n22 Oct · Terms: \"Template\" row renamed \"Category template\"; its list is the brand categories, default = the brand's own category (Marketplace).\n22 Oct (after Done) · Create brand: \"Default country\" and the \"Available worldwide\" switch become one Countries box. Pick one or more countries, or Worldwide (first in the list, stands alone).\n22 Oct (after Done) · Create brand: \"Shop link name\" renamed \"Shop slug\" (the shop profile link; not the brand Slug on the brand page).\n22 Oct (after Done) · Create brand drawn three times, 1 > 2 > 3: pick a partn",
+   "w": 720,
+   "x": 0,
+   "y": -1136
+  },
+  "s_p7": {
+   "fill": "teal",
+   "page": "p7",
+   "size": 40,
+   "text": "Done · approved 19 Oct 2026; built 20 Oct behind the off switch. 22 Oct: buttons and input boxes are 36px (guide updated).",
+   "w": 720,
+   "x": 0,
+   "y": -480
+  },
+  "t_p1": {
+   "kind": "title1",
+   "maxW": 2960,
+   "page": "p1",
+   "text": "1 · Admin frame",
+   "w": 240,
+   "x": 0,
+   "y": -640
+  },
+  "t_p2": {
+   "kind": "title1",
+   "maxW": 3280,
+   "page": "p2",
+   "text": "2 · Withdraw",
+   "w": 240,
+   "x": 0,
+   "y": -640
+  },
+  "t_p3": {
+   "kind": "title1",
+   "maxW": 8000,
+   "page": "p3",
+   "text": "3 · Member profile",
+   "w": 240,
+   "x": 0,
+   "y": -640
+  },
+  "t_p4": {
+   "kind": "title1",
+   "maxW": 4160,
+   "page": "p4",
+   "text": "4 · Rewards",
+   "w": 240,
+   "x": 0,
+   "y": -640
+  },
+  "t_p5": {
+   "kind": "title1",
+   "maxW": 4480,
+   "page": "p5",
+   "text": "5 · Missing conversions",
+   "w": 240,
+   "x": 0,
+   "y": -640
+  },
+  "t_p6": {
+   "kind": "title1",
+   "maxW": 5680,
+   "page": "p6",
+   "text": "6 · Brands",
+   "w": 240,
+   "x": 0,
+   "y": -1296
+  },
+  "t_p7": {
+   "kind": "title1",
+   "maxW": 4480,
+   "page": "p7",
+   "text": "7 · Platform dashboard",
+   "w": 240,
+   "x": 0,
+   "y": -640
+  },
+  "t_p8": {
+   "kind": "title1",
+   "maxW": 4480,
+   "page": "p8",
+   "text": "8 · Fee structure",
+   "w": 240,
+   "x": 0,
+   "y": -640
+  },
+  "s_p8": {
+   "fill": "teal",
+   "page": "p8",
+   "size": 40,
+   "text": "Designing · 8A, 8B, 8C APPROVED 23 Oct 2026. The side bar on these pages shows a draft of the regrouped menu, still being designed. 8B and 8C drawn: Edit opens one section at a time (as 3B); 8B = only the cashback fee, on one line with what members get and a worked example, Save cashback fee; 8C = default fee, minimum and currency as boxes, the country table as boxes with an Action menu each, Add a country adds a highlighted row at the bottom (minimum must be more than the fee), Save withdrawal fees. 8A drawn 23 Oct 2026 (owner: go). Owner decisions: (1) cashback max caps dropped (stored but nothing reads them); (2) referral bonus shown as live (10%) while the owner checks the 15% rule with the team; (3) Change history added (who, when, old to new; needs the server to record changes). 8A = header rule, 3 summary frames (Cashback fee 30% with members/GoGoCash bar; Referral bonus with friend/inviter/GoGoCash split on a 100.00 THB payout; Withdrawal fee 20.00 THB, minimum 50.00 THB), Cashback fee section (Edit), Withdrawal fee section (Edit) with the default and one country table, Change history. Refs: Etsy fees, Square and Zillow fee groups, Google Ads change history, Square activity log. 23 Oct: the Referral bonus frame now says the inviter earns only on the friend's first 10 approved conversions; the Cashback fee section has a 'Paid on' row for that number (live it is set on the Referral page as Earned conversions, with the inviter reward %). 23 Oct (owner): frames are Cashback fee, Withdrawal fee, Withdrawal minimum amount; Referral bonus is read only here (A), changed only on the Referral page, with a link. 23 Oct: the Cashback fee section keeps only Cashback fee and Members get; its line reads 'Applied to all brands and programs'; the Example / Applies to rows and the referral box are removed. Still to draw: confirm before save, saved, failed to load, view only.",
+   "w": 720,
+   "x": 0,
+   "y": -1741
+  },
+  "d_p8": {
+   "fill": "gray",
+   "page": "p8",
+   "size": 40,
+   "text": "Drawn from the real admin, 23 Oct 2026 (read only): Fee › Fee Structure (FeeForm.tsx). Live values: cashback fee 30, referral bonus 10, global max cap 30% (per country: TH and US 30%, the rest 0); withdrawal default 20 / 50 THB; TH 20 / 50 THB, US VN PH LA ID SG MY MM 1 / 5 USD. Server: GET /admin/get-fee-rate (viewer), PATCH /admin/update-fee-rate/:id (superadmin, fee:manage, HQ only), one record, no change history. Cashback max caps are stored but nothing reads them.",
+   "w": 1000,
+   "x": 800,
+   "y": -1741
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Ink.dc.html",
+  "Option2.dc.html",
+  "Option2Pending.dc.html",
+  "Panel.dc.html",
+  "PanelConfirm.dc.html",
+  "PanelReject.dc.html",
+  "PanelAsk.dc.html",
+  "PanelAwaiting.dc.html",
+  "PanelCrypto.dc.html",
+  "PanelApproved.dc.html",
+  "PanelPaid.dc.html",
+  "PanelRejected.dc.html",
+  "PanelReturned.dc.html",
+  "PanelExpired.dc.html",
+  "MemberC.dc.html",
+  "MemberCProfile.dc.html",
+  "MemberCProfileEdit.dc.html",
+  "MemberCBenefits.dc.html",
+  "MemberCConversions.dc.html",
+  "MemberCWithdrawals.dc.html",
+  "MemberCActivity.dc.html",
+  "MemberCLogin.dc.html",
+  "MemberCReferrals.dc.html",
+  "MemberCDelete.dc.html",
+  "Rewards.dc.html",
+  "RewardsDone.dc.html",
+  "RewardsIdCheck.dc.html",
+  "Missing.dc.html",
+  "MissingReview.dc.html",
+  "MissingPhoto.dc.html",
+  "MissingTracking.dc.html",
+  "MissingSubmitted.dc.html",
+  "MissingApproved.dc.html",
+  "MissingPaid.dc.html",
+  "MissingRejected.dc.html",
+  "Dashboard.dc.html",
+  "DashboardOpen.dc.html",
+  "DashboardCountry.dc.html",
+  "Brands.dc.html",
+  "BrandsPage.dc.html",
+  "BrandsInfoEdit.dc.html",
+  "BrandsReview.dc.html",
+  "BrandsStates.dc.html",
+  "BrandsOff.dc.html",
+  "BrandsProgram.dc.html",
+  "BrandsEdit.dc.html",
+  "BrandsProgramUpsize.dc.html",
+  "BrandsCreate.dc.html",
+  "BrandsCreateInfo.dc.html",
+  "BrandsCreateJoined.dc.html",
+  "BrandsCreateUsed.dc.html",
+  "BrandsCreateNew.dc.html",
+  "BrandsCreateNewAll.dc.html",
+  "Fee.dc.html",
+  "FeeCashEdit.dc.html",
+  "FeeWdEdit.dc.html"
+ ],
+ "pages": [
+  {
+   "id": "p1",
+   "name": "1 · Admin frame · Done"
+  },
+  {
+   "id": "p2",
+   "name": "2 · Withdraw · Done"
+  },
+  {
+   "id": "p3",
+   "name": "3 · Member profile · Done"
+  },
+  {
+   "id": "p4",
+   "name": "4 · Rewards · Done"
+  },
+  {
+   "id": "p5",
+   "name": "5 · Missing conversions · Done"
+  },
+  {
+   "id": "p6",
+   "name": "6 · Brands · Done"
+  },
+  {
+   "id": "p7",
+   "name": "7 · Platform dashboard · Done"
+  },
+  {
+   "id": "p8",
+   "name": "8 · Fee structure · Designing"
+  }
+ ],
+ "title": "Admin design study"
+}

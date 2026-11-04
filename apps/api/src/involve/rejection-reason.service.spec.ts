@@ -162,6 +162,50 @@ describe('RejectionReasonService (#3131)', () => {
 
       expect(conversion.rejection_reason_type).toBe('item_no_earn');
     });
+
+    it('types an Optimise rejection from its code and an AccessTrade cancel from its word (#3131 S1)', async () => {
+      const { service, unmapped } = makeModels();
+      const optimiseRow: Row = {
+        conversion_id: 7,
+        conversion_status: 'rejected',
+        raw: {
+          status: 'rejected',
+          rejectionCode: 321,
+          source: 'optimise_pull',
+        },
+      };
+      const accesstradeRow: Row = {
+        conversion_id: 8,
+        conversion_status: 'rejected',
+        raw: { status: 'cancel', source: 'accesstrade_pull' },
+      };
+
+      await service.stampAndQueue(optimiseRow, 'optimise');
+      await service.stampAndQueue(accesstradeRow, 'accesstrade');
+
+      expect(optimiseRow.rejection_reason_type).toBe('cancelled_or_returned');
+      expect(accesstradeRow.rejection_reason_type).toBe(
+        'cancelled_or_returned',
+      );
+      expect(unmapped.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('PIN: queues an Optimise note the rules cannot sort under the optimise source', async () => {
+      const { service, unmapped } = makeModels();
+      const conversion: Row = {
+        conversion_id: 9,
+        conversion_status: 'rejected',
+        affiliate_remarks: 'Advertiser review outcome 7',
+        raw: { status: 'rejected' },
+      };
+
+      await service.stampAndQueue(conversion, 'optimise');
+
+      expect(conversion.rejection_reason_type).toBe('other');
+      expect(unmapped.updateOne.mock.calls[0][1].$set).toEqual(
+        expect.objectContaining({ source: 'optimise' }),
+      );
+    });
   });
 
   describe('mapNote', () => {
@@ -265,6 +309,76 @@ describe('RejectionReasonService (#3131)', () => {
       ]);
       await service.listOpen();
       expect(limit).toHaveBeenLastCalledWith(100);
+    });
+  });
+
+  describe('listMapped (#4201)', () => {
+    it('returns saved maps with closed-list sample and sightings', async () => {
+      const { service, unmapped, map } = makeModels();
+      const mappedAt = new Date('2026-10-20T07:00:00.000Z');
+      const limit = jest.fn().mockReturnValue(
+        leanExec([
+          {
+            note_key: 'weird partner wording',
+            type: 'item_no_earn',
+            mapped_by: 'admin-1',
+            mapped_at: mappedAt,
+          },
+          {
+            note_key: 'typed before list',
+            type: 'other',
+            mapped_by: 'admin-2',
+            mapped_at: new Date('2026-10-01T00:00:00.000Z'),
+          },
+        ]),
+      );
+      map.find.mockReturnValue({
+        sort: jest.fn().mockReturnValue({ limit }),
+      });
+      unmapped.find.mockReturnValue(
+        leanExec([
+          {
+            note_key: 'weird partner wording',
+            sample_note: 'Weird partner wording',
+            source: 'involve',
+            sightings: 4,
+          },
+        ]),
+      );
+
+      const rows = await service.listMapped(50);
+
+      expect(limit).toHaveBeenCalledWith(50);
+      expect(rows).toEqual([
+        {
+          note_key: 'weird partner wording',
+          sample_note: 'Weird partner wording',
+          source: 'involve',
+          type: 'item_no_earn',
+          mapped_by: 'admin-1',
+          mapped_at: mappedAt,
+          sightings: 4,
+        },
+        {
+          note_key: 'typed before list',
+          sample_note: null,
+          source: null,
+          type: 'other',
+          mapped_by: 'admin-2',
+          mapped_at: new Date('2026-10-01T00:00:00.000Z'),
+          sightings: 0,
+        },
+      ]);
+    });
+
+    it('bounds an oversize limit like listOpen', async () => {
+      const { service, map } = makeModels();
+      const limit = jest.fn().mockReturnValue(leanExec([]));
+      map.find.mockReturnValue({
+        sort: jest.fn().mockReturnValue({ limit }),
+      });
+      await service.listMapped(9_999);
+      expect(limit).toHaveBeenCalledWith(500);
     });
   });
 });

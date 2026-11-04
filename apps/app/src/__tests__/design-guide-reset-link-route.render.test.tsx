@@ -224,7 +224,7 @@ describe("Reset link page · rules", () => {
 
 describe("/auth/action", () => {
   afterEach(() => {
-    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
   });
 
   it("route > given the mix piece is on > shows the reset-link page", async () => {

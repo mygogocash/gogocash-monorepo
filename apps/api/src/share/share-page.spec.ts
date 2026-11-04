@@ -101,9 +101,7 @@ describe('sharePageHtml', () => {
     expect(metaContent(html, 'og:image:width')).toBe('1200');
     expect(metaContent(html, 'og:image:height')).toBe('630');
     expect(metaContent(html, 'twitter:card')).toBe('summary_large_image');
-    expect(html).toContain(
-      `<link rel="canonical" href="${APP}/q/${QUEST_ID}?ref=K7M2QX">`,
-    );
+    expect(html).not.toContain('rel="canonical"');
     expect(html).toContain(
       `<meta http-equiv="refresh" content="0;url=${APP}/quest/${QUEST_ID}?ref=K7M2QX">`,
     );
@@ -136,6 +134,16 @@ describe('sharePageHtml', () => {
     );
     expect(html).not.toContain('<script>x');
     expect(html).toContain('<title>GoGoQuest · &lt;script&gt;x&lt;/script&gt;');
+  });
+
+  // A canonical tells search engines "this page is that one"; noindex says
+  // "leave this page out". An unknown id's page used to name the app home as
+  // its canonical, so the two contradicted each other about the home page.
+  it('given an unknown id > then the page stays out of search and names no canonical', () => {
+    const html = sharePageHtml(sharePage(genericCard(), APP, 'K7M2QX'));
+    expect(html).toContain('<meta name="robots" content="noindex">');
+    expect(html).not.toContain('rel="canonical"');
+    expect(metaContent(html, 'og:url')).toBe(`${APP}/`);
   });
 
   it('given the page > then the CSP allows exactly its one inline script', () => {

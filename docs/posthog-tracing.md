@@ -36,8 +36,12 @@ Then open PostHog → **App monitoring → Tracing** and hit a few API routes
 - Default **off** (`POSTHOG_TRACING_ENABLED` must be the literal `true`)
 - Default sample rate **0.1** (raise only after cost check)
 - Health/Swagger routes ignored
-- Request headers/bodies are not copied onto spans; attribute keys matching
-  auth/cookie/token/email/phone patterns are scrubbed from the allowlist helper
+- Request headers/bodies are not copied onto spans
+- Every query-string value is redacted before export (`url.full`, `url.query`,
+  `http.target`, `http.url`; parameter names kept), by
+  `QueryRedactingSpanProcessor` in `apps/api/src/analytics/tracing-query-redaction.ts`.
+  Postback shared secrets (`?token=`) and the Messenger `hub.verify_token`
+  arrive this way. Attribute keys are not filtered by name.
 - Mongo remains authoritative for money; traces are diagnostic only
 
 ## Disable / rollback

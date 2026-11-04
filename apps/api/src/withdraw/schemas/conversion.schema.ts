@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
 export type ConversionDocument = HydratedDocument<Conversion>;
 
@@ -75,9 +75,11 @@ export class Conversion {
    * Affiliate network of origin. `'involve'` default keeps every pre-existing
    * conversion valid without a backfill migration — the source-scoped balance
    * joins read a missing field as 'involve', so legacy money math is unchanged.
-   * New networks namespace their `conversion_id` as `'opt:<id>'` / `'act:<id>'`
-   * (string-prefixed) so the existing unique `conversion_id` index stays
-   * collision-free even when two networks reuse the same numeric id.
+   * Optimise and AccessTrade rows store a numeric `conversion_id` derived from
+   * the network's own order id (`networkConversionId`, #3110): 52 bits of
+   * SHA-256 in a range no Involve, reward, synthetic or admin id uses. Rows
+   * stored before #3110 keep the 31-bit id they were saved under, and
+   * `provider_conversion_id` keeps the network's own id.
    */
   @Prop({
     default: 'involve',
@@ -135,6 +137,16 @@ export class Conversion {
   @Prop({ type: Types.ObjectId, required: false, index: true })
   user_id?: Types.ObjectId;
 
+  /**
+   * #4336 review round 1 money M3: the account whose tag or click made this
+   * order, when a member merge moved it (or ingest forwarded it) to the kept
+   * account. Written only by `mergedConversionAttribution`; read by the
+   * inviter bonus (`referralFriendOf`), so a merge pays or takes back no
+   * referral bonus. Declared because the schema is strict.
+   */
+  @Prop({ type: MongooseSchema.Types.ObjectId, required: false })
+  merged_from_user_id?: Types.ObjectId;
+
   /** Verified click receipt linkage used to establish catalogue attribution. */
   @Prop({ type: String, required: false })
   attribution_source?: string;
@@ -158,9 +170,96 @@ export class Conversion {
   @Prop({ required: false })
   adv_sub5: string;
 
+  /**
+   * #3132: every order-number key this partner row names, upper case, from the
+   * key builder the compensation hold and claim-attach share
+   * (`orderNumberKeysOf`, admin/rewards/compensation-order.ts). The admin
+   * universal search finds an order by number through it. Ours: set by the
+   * ingest on every write (an empty list when the row names no order) and on
+   * older rows by `backfill:conversion-order-number-keys`; no feed may set it.
+   * Absent means not keyed yet. `default: undefined`, so Mongoose stamps no
+   * `[]` on a row it did not key.
+   */
+  @Prop({ type: [String], required: false, default: undefined })
+  order_number_keys?: string[];
+
+  /*
+   * #2835 — Shopee's own shop on an Involve Shopee TH order, read from
+   * `adv_sub5` (`<shop id> | <shop type> | <attribution>`) by
+   * `stampProviderShop` and the `backfill:provider-shop` script. Written once
+   * (only while the shop id is absent or null) and never changed or cleared;
+   * a feed cannot set them. Bookkeeping: no status, hold, payout, rate or
+   * withdrawal path reads them; the admin Shops page counts orders per shop.
+   * No index.
+   */
+
+  /** Shopee's shop id, digits only, e.g. `123456789`. */
+  @Prop({ type: String, required: false })
+  provider_shop_id?: string;
+
+  /** Shopee's shop type word, e.g. `PREFERRED_CB`. */
+  @Prop({ type: String, required: false })
+  provider_shop_type?: string;
+
+  /**
+   * True for `ORDERED_IN_SAME_SHOP`, false for `ORDERED_IN_DIFFERENT_SHOP`,
+   * absent for any other word.
+   */
+  @Prop({ type: Boolean, required: false })
+  provider_same_shop?: boolean;
+
   // Status & time
   @Prop({ required: true, index: true })
   conversion_status: string; // approved | pending | rejected | paid
+
+  /**
+   * #3484: the partner's own status word, trimmed and lower-cased, as it arrived
+   * BEFORE the paid -> approved fold, so `paid` survives in a row whose
+   * `conversion_status` reads `approved`. It is the LAST word the ingest
+   * accepted, not the latest: an out-of-order `approved` can follow `paid` and
+   * replace it. The paid signal is `partner_paid_at`, which never moves. Written
+   * by ingest only; a feed cannot set it. Declared because the schema is strict:
+   * without a @Prop the write is dropped silently. No index.
+   */
+  @Prop({ type: String, required: false })
+  partner_status?: string;
+
+  /**
+   * #3484: when an Involve partner word first read `paid`. Set once by a guarded
+   * write (only while absent or null), so a later read never clears or moves it.
+   * Read through `isPartnerPaidConversion`. No index.
+   */
+  @Prop({ type: Date, required: false })
+  partner_paid_at?: Date;
+
+  /**
+   * #3107 D3: when a partner ingest first moved this row into approved (or paid).
+   * Set once by a guarded write (only while absent or null) after a lifecycle
+   * write that changed the status into approved, never on a duplicate notice. A
+   * v2 write names its prior status only once the row's lifecycle is initialized,
+   * so a write that names none stamps only a row this ingest first stored. A row
+   * with no stamp is judged by its purchase time instead. Written by ingest only;
+   * a feed cannot set it. Read through `isConfirmedConversion`. No index.
+   */
+  @Prop({ type: Date, required: false })
+  partner_approved_at?: Date;
+
+  /**
+   * #3107 D3-B: when the open take-back line for a partner reversal after
+   * Confirmed was written (`applyPartnerReversal`); removed when the partner
+   * confirms the order again and the restore line is written. The order keeps
+   * its status and amounts. Written by ingest only; a feed cannot set it. No
+   * index.
+   */
+  @Prop({ type: Date, required: false })
+  partner_reversal_open_at?: Date;
+
+  /**
+   * #3107 D3-B: take-back lines written for this order so far; never goes
+   * down. Numbers the lines' idempotency keys. Written by ingest only.
+   */
+  @Prop({ type: Number, required: false, min: 1 })
+  partner_reversal_count?: number;
 
   @Prop({ required: true, index: true })
   datetime_conversion: Date;
@@ -197,7 +296,8 @@ export class Conversion {
 
   /**
    * The Max cap this purchase was paid under. Absent when it had no cap
-   * (bought before the cap was shown). A cap of 0 is a cap.
+   * (bought before the cap was shown). A cap of 0 or below is Off (#2837 / D1):
+   * it pays the global safety limit, or 0 when that limit is not readable.
    */
   @Prop({ type: Number, required: false })
   terms_max_cap?: number;
@@ -208,6 +308,28 @@ export class Conversion {
 
   @Prop({ type: Date, required: false })
   terms_snapshot_at?: Date;
+
+  /*
+   * #3106 — the member cashback locked when this order became Confirmed (the
+   * #3107 rule, `isConfirmedConversion`), written ONCE by
+   * `lockConfirmedCashback` while CASHBACK_LOCK_ENABLED is `1` and never
+   * changed. While the switch is on the wallet, the withdrawal gate, the
+   * referral friend net and the missing-order claim panel pay
+   * `locked_cashback`; `payout` keeps the partner's latest amount, so a later
+   * partner change is recorded but no longer re-prices the order. Written by
+   * ingest only; a feed cannot set them. No index.
+   */
+
+  /** The member cashback, cut to 2 decimals (`purchaseTermsNet`). */
+  @Prop({ type: Number, required: false })
+  locked_cashback?: number;
+
+  /** The partner payout the locked cashback was worked out from. */
+  @Prop({ type: Number, required: false })
+  locked_payout?: number;
+
+  @Prop({ type: Date, required: false })
+  locked_at?: Date;
 
   @Prop({ required: false })
   affiliate_remarks: string;
@@ -275,6 +397,29 @@ export class Conversion {
   @Prop({ type: Boolean, required: false })
   ingest_fx_pending?: boolean;
 
+  /**
+   * #3097 — which table priced `ingest_fx_rate`, written in the same write as
+   * a fresh rate and never on a re-pull at the pinned rate (see
+   * `involve/conversion-currency-normalization.ts`). The provider string is
+   * the one `fx_rate_snapshots.source` stores: the Bank of Thailand daily
+   * average or exchangerate-api.com. Null when the pricing call did not say.
+   * Absent on every row priced before this field; never back-filled.
+   */
+  @Prop({ type: String, required: false })
+  ingest_fx_source?: string | null;
+
+  /** #3097 — the Bank of Thailand day (YYYY-MM-DD) whose rate priced the row; null for any other provider. */
+  @Prop({ type: String, required: false })
+  ingest_fx_bot_day?: string | null;
+
+  /**
+   * #3097 — true when a last-good table priced the row because the live
+   * fetch failed or was backing off (process memory past its ten-minute
+   * window, or the stored snapshot); false for a live fetch.
+   */
+  @Prop({ type: Boolean, required: false })
+  ingest_fx_last_good?: boolean | null;
+
   // Optional: keep original payload for audit/debug
   @Prop({ type: Object, required: false })
   raw: Record<string, any>;
@@ -297,6 +442,31 @@ export class Conversion {
    */
   @Prop({ type: String, required: false })
   admin_flag_reason: string;
+
+  /**
+   * #3108: the reviewed release receipt for a held conversion: when it was
+   * released, by whom (the reviewer, or `authoritative_pull` for a SEC-9
+   * confirmation) and the reason released. Written only by the release, by the
+   * authoritative pull's confirmation, and once, for a release made before
+   * receipts existed, by `backfill:hold-release-receipts` (#3108 item 2), from
+   * that release's audit entry. Partner payloads never carry it,
+   * because ingest strips it first, and every decision reads this top-level
+   * field, never `raw`. Declared because the schema is strict: without a @Prop
+   * the write is dropped silently. No index.
+   */
+  @Prop({ type: Object, required: false })
+  hold_release?: { at: Date; by: string; reason: string };
+
+  /**
+   * #3118 item 5: when the ingest first held this order because its programme
+   * is marked "Partner allows cashback: No". Written once, by the ingest only:
+   * partner payloads never carry it (ingest strips it first), and while it is
+   * set and PROGRAMME_NO_CASHBACK_HOLD_ENABLED is on, every later write keeps
+   * the hold until a reviewed release. Declared because the schema is strict:
+   * without a @Prop the write is dropped silently. No index.
+   */
+  @Prop({ type: Date, required: false })
+  programme_cashback_held_at?: Date;
 
   /** Current immutable lifecycle high-water projection. */
   @Prop({ type: Number, required: false, min: 0, default: 0 })
@@ -363,6 +533,59 @@ export class Conversion {
    */
   @Prop({ type: Number, required: false })
   referral_bonus_source_conversion_id?: number;
+
+  /**
+   * #3484 S2a: when a minted bonus was promoted to withdrawable by the settle
+   * step (`referral-bonus-settle.ts`). Written in the same compare-and-set that
+   * moves the bonus from `pending` to `approved`. Declared because the schema is
+   * strict: without a @Prop the write is dropped silently.
+   */
+  @Prop({ type: Date, required: false })
+  referral_bonus_settled_at?: Date;
+
+  /**
+   * #3484 S2a: why a pending bonus was voided. The settle step writes it with the
+   * compare-and-set to `rejected`, and the value is the friend's own rejected
+   * status word (`source_rejected`, `source_reversed`, and so on). Declared
+   * because the schema is strict.
+   */
+  @Prop({ type: String, required: false })
+  referral_bonus_void_reason?: string;
+
+  /**
+   * #3484 S2b: when a void freed the friend's payout slot. The settle step writes
+   * it after freeing the slot, and the start-of-run repair skips a bonus that
+   * carries it, so the repair's cost follows the crash leftovers. Declared
+   * because the schema is strict.
+   */
+  @Prop({ type: Date, required: false })
+  referral_bonus_slot_freed_at?: Date;
+
+  /**
+   * 18B (#4812): set while this paid bonus is taken back
+   * (`point/referral-bonus-clawback.ts`): when its take-back line was written.
+   * Removed when the bonus is given back; the bonus keeps its status. Feeds
+   * cannot set it (the ingest strips every `referral_bonus_*` field). No index.
+   */
+  @Prop({ type: Date, required: false })
+  referral_bonus_reversal_open_at?: Date;
+
+  /**
+   * 18B (#4812): take-backs written for this bonus so far; never goes down. It
+   * numbers the lines' keys (`referral-bonus-reversal:<bonus _id>:<n>:...`).
+   */
+  @Prop({ type: Number, required: false, min: 1 })
+  referral_bonus_reversal_count?: number;
+
+  /**
+   * 18B (#4812): when the take-back turned final, because the friend's order
+   * ended rejected. Set once, with the marker or by the give-back pass. A final
+   * take-back is never given back ("A final rejection has no restore") and its
+   * marker stays open. Feeds cannot set it (the ingest strips every
+   * `referral_bonus_*` field). No index.
+   */
+  @Prop({ type: Date, required: false })
+  referral_bonus_reversal_final_at?: Date;
 
   /**
    * Whether this purchase still owes its buyer's INVITER a referral bonus.
@@ -482,6 +705,17 @@ export class Conversion {
 
   @Prop({ type: Date, required: false })
   legacy_point_reversed_at?: Date;
+
+  /**
+   * #3100 slice 3: set by the nightly payout repair together with its `ready`
+   * stamp. The writer then credits this purchase's GGQ points under
+   * `purchase_balance_only`, which raises the balance and no leaderboard month.
+   * Declared because the schema is strict: without a @Prop the stamp would drop
+   * it silently and the purchase would be paid as a normal, leaderboard-counted
+   * credit.
+   */
+  @Prop({ type: Boolean, required: false })
+  legacy_point_balance_only?: boolean;
 }
 
 export const ConversionSchema = SchemaFactory.createForClass(Conversion);
@@ -541,9 +775,10 @@ ConversionSchema.index({ aff_sub1: 1, conversion_status: 1 });
  * wants, but production only gains it through a controlled migration.
  *
  * That migration now exists (#1919 review): `migrate:money-collection-indexes`
- * owns THIS index on `conversions` — and only this one, since the compound
- * `(user_id, conversion_status)` above has its own audited rollout and the
- * unique indexes below need duplicate audits of their own. Until it is run the
+ * owns THIS index on `conversions`, and `uniq_referral_bonus_payout` (#3484)
+ * beside it. The compound `(user_id, conversion_status)` above has its own
+ * audited rollout, and the other unique indexes below need duplicate audits of
+ * their own. Until it is run the
  * scoped list is a collscan: acceptable for a paginated operator screen, and
  * never on a customer path. Its default dry run reports whether it has been.
  */
@@ -575,10 +810,12 @@ ConversionSchema.index(
     },
   },
 );
+// A database-level guard against a double referral bonus payout; built by migrate:money-collection-indexes.
+export const REFERRAL_BONUS_PAYOUT_INDEX_NAME = 'uniq_referral_bonus_payout';
 ConversionSchema.index(
   { referral_bonus_payout_key: 1 },
   {
-    name: 'uniq_referral_bonus_payout',
+    name: REFERRAL_BONUS_PAYOUT_INDEX_NAME,
     unique: true,
     partialFilterExpression: {
       referral_bonus_payout_key: { $type: 'string' },
@@ -591,3 +828,18 @@ ConversionSchema.index(REWARD_CONVERSION_IDEMPOTENCY_INDEX.key, {
   partialFilterExpression:
     REWARD_CONVERSION_IDEMPOTENCY_INDEX.partialFilterExpression,
 });
+
+/** #3132: the field and index the admin search reads order numbers through. */
+export const CONVERSION_ORDER_NUMBER_KEYS_FIELD = 'order_number_keys' as const;
+export const CONVERSION_ORDER_NUMBER_KEYS_INDEX =
+  'conversion_order_number_keys_v1';
+/**
+ * INERT like every declaration in this file (`autoIndex: false`). Created only
+ * by `npm run migrate:conversion-order-number-keys-index` (dry run by
+ * default). Until it exists, the search's hinted read fails closed: it scans
+ * nothing and says the order key is unavailable.
+ */
+ConversionSchema.index(
+  { order_number_keys: 1 },
+  { name: CONVERSION_ORDER_NUMBER_KEYS_INDEX },
+);

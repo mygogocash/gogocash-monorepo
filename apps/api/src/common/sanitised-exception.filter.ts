@@ -26,6 +26,12 @@ import {
   PROGRAMME_RULES_PROHIBIT_CASHBACK,
 } from '../programme-rules/programme-rules.policy';
 import { ADD_CONVERSION_FROZEN } from '../admin/add-conversion-frozen';
+import {
+  CATALOG_PRODUCT_CHANGED,
+  safeCatalogProductCurrentStock,
+} from '../catalog/catalog-product-conflict';
+import { AUTH_FLOW_ERROR_CODES } from '../auth/auth-flow-error-codes';
+import { FEATURE_ERROR_CODES } from './feature-error-codes';
 import { sanitiseLogUrl } from './sanitise-log-url';
 import {
   PLAY_INTEGRITY_FAILED,
@@ -105,8 +111,8 @@ const PLAY_INTEGRITY_ERROR_CODES = new Set<string>([
  *   `DAILY_CHECKIN_ERROR_CODES` in `@gogocash/contracts`.
  * - `HOME_FEED_CURSOR_INVALID` (400): the app resets the feed to page 1.
  * Flash Sale and the floating widget answer flag-off with a 200 body and use
- * no codes. (v2 also lists `REWARDED_ADS_PERMIT_BUSY`, from the ad boost,
- * which this port leaves out.)
+ * no codes. (`REWARDED_ADS_PERMIT_BUSY`, which v2 listed for the ad boost, is
+ * allowlisted with the rewarded-ad double below.)
  */
 const ENGAGEMENT_ERROR_CODES = new Set<string>([
   ...DAILY_CHECKIN_ERROR_CODES,
@@ -120,6 +126,13 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   'POLICY_CATEGORY_REFERENCED',
   'WITHDRAW_METHOD_DUPLICATE',
   'REWARDED_ADS_DAILY_CAP',
+  // Rewarded-ad double: 403 when the named reward cannot be doubled (the app
+  // hides the offer), 409 when another rewarded ad is starting (retry).
+  'REWARDED_ADS_DOUBLE_UNAVAILABLE',
+  'REWARDED_ADS_PERMIT_BUSY',
+  // Admin pre-auth routes (login, invites, password resets) refuse a caller
+  // that is not the admin server (security decision 05). Only the code passes.
+  'ADMIN_FORWARDER_REQUIRED',
   ...RATE_LIMIT_ERROR_CODES,
   ...SLIP_READ_ERROR_CODES,
   ...PLAY_INTEGRITY_ERROR_CODES,
@@ -135,6 +148,10 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // code, and for MISSING_ORDER_ALREADY_TRACKED from the closed-set
   // `tracked_status` that alone rides with it. Nothing else passes.
   ...MISSING_ORDER_REPEAT_CLAIM_ERROR_CODES,
+  // #4542: the auth flow codes the app branches on.
+  ...AUTH_FLOW_ERROR_CODES,
+  // #4558: app-authored feature codes a client branches on (feature-error-codes.ts).
+  ...FEATURE_ERROR_CODES,
   // Programme delete refused because it has orders, taps or claims (#3112):
   // the admin offers "Switch off" on this code. Only the code passes; the
   // message names what the programme has.
@@ -165,9 +182,18 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // code passes; no account details ride with it.
   'PAYOUT_ACCOUNT_RETURNED',
   'PAYOUT_CORRECTION_ACCOUNT_AMBIGUOUS',
+  // Admin write refused for an open partner take-back (#3107 D3-B follow-up 2):
+  // an admin or break-glass write that would move the order off approved answers
+  // 409. Only the code and the message pass (`PARTNER_REVERSAL_OPEN_CODE`).
+  'PARTNER_REVERSAL_OPEN',
   // Admin "Add conversion" frozen (#3114): POST /admin/add-conversion answers
   // 410 with this code for every body. Only the code passes.
   ADD_CONVERSION_FROZEN,
+  // Shop now page refused (#3054): the admin field shows the refusal beside the
+  // page, so it needs the code. Only the code and the message pass.
+  'SHOP_NOW_PAGE_REFUSED',
+  // Sign-in refuses a staging-project Firebase token it cannot bind to an account (security decision 15). Only the code passes.
+  'APP_UPDATE_REQUIRED',
 ]);
 
 /** Only a flat object whose values are all finite numbers is surfaced. */
@@ -218,6 +244,54 @@ function safeRateLimitBucket(value: unknown): string | undefined {
     : undefined;
 }
 
+/**
+ * A client refusal that body-parser raises before any controller runs: an
+ * `http-errors` object that asserts `expose: true` with a 4xx status. A 413 is
+ * an over-limit body; a 415 is a compressed body or a charset body-parser does
+ * not take. Nest's global exception layer hands these to the filters unchanged,
+ * and without a branch for them they fall through to the generic 500.
+ *
+ * Only the status and body-parser's short `type` token are kept. The message is
+ * never used, because body-parser copies the raw charset name into it.
+ */
+interface ClientRefusal {
+  status: number;
+  type: string | undefined;
+}
+
+const BODY_PARSER_TYPE = /^[a-z.]{1,40}$/;
+
+function clientStatus(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isInteger(value)) return undefined;
+  return value >= 400 && value <= 499 ? value : undefined;
+}
+
+function clientRefusalOf(exception: unknown): ClientRefusal | undefined {
+  if (typeof exception !== 'object' || exception === null) return undefined;
+  const error = exception as {
+    expose?: unknown;
+    status?: unknown;
+    statusCode?: unknown;
+    type?: unknown;
+  };
+  if (error.expose !== true) return undefined;
+  const status = clientStatus(error.status) ?? clientStatus(error.statusCode);
+  if (status === undefined) return undefined;
+  const type =
+    typeof error.type === 'string' && BODY_PARSER_TYPE.test(error.type)
+      ? error.type
+      : undefined;
+  return { status, type };
+}
+
+/** Fixed client copy for a body-parser refusal, chosen by status only. */
+function clientRefusalMessage(status: number): string {
+  if (status === 400) return 'Bad request';
+  if (status === 413) return 'Request body is too large';
+  if (status === 415) return 'Unsupported request body encoding';
+  return 'Request failed';
+}
+
 @Catch()
 export class SanitisedExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(SanitisedExceptionFilter.name);
@@ -227,6 +301,26 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
     const safeUrl = sanitiseLogUrl(request.url);
+
+    // body-parser refusals are client errors: keep the status, drop the raw
+    // message, and log at warn so they do not raise error-level alerts.
+    const refusal =
+      exception instanceof HttpException
+        ? undefined
+        : clientRefusalOf(exception);
+    if (refusal) {
+      const typeSuffix = refusal.type ? ` ${refusal.type}` : '';
+      this.logger.warn(
+        `${request.method} ${safeUrl} → ${refusal.status}${typeSuffix}`,
+      );
+      response.status(refusal.status).json({
+        statusCode: refusal.status,
+        message: clientRefusalMessage(refusal.status),
+        timestamp: new Date().toISOString(),
+        path: safeUrl,
+      });
+      return;
+    }
 
     const status =
       exception instanceof HttpException
@@ -287,6 +381,13 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
         isMissingOrderTrackedStatus(rawTrackedStatus)
           ? rawTrackedStatus
           : undefined;
+      // #4369: the product's stock now, and only on the one code.
+      const currentStock =
+        code === CATALOG_PRODUCT_CHANGED
+          ? safeCatalogProductCurrentStock(
+              (body as { current_stock?: unknown }).current_stock,
+            )
+          : undefined;
       return {
         code,
         ...(referenceCounts ? { reference_counts: referenceCounts } : {}),
@@ -296,6 +397,7 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
         ...(bucket ? { bucket } : {}),
         ...(remediation ? { remediation } : {}),
         ...(trackedStatus ? { tracked_status: trackedStatus } : {}),
+        ...(currentStock ? { current_stock: currentStock } : {}),
       };
     })();
 

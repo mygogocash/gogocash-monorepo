@@ -20,14 +20,48 @@
  * an open status is not passed on (statuses only move forward). The rule
  * itself lives in `movesFinalConversionStatusBackwards`, which the conversion
  * lifecycle also applies to every partner notice (#3107).
+ *
+ * #4157: a row we have never stored is imported only from
+ * `INVOLVE_NEVER_STORED_FLOOR_COHORT` on. Rows we hold are re-read in every
+ * month as above.
+ *
+ * #3107: an approved Involve order is re-read until Involve marks it paid (only
+ * the pull records `paid` since D36), and an older month also stays in the
+ * re-read while it holds an open row that is not exactly `pending` but that the
+ * pull can settle. See `isAwaitingPartnerPayment` and
+ * `openNotPendingConversionMongoMatch`; the nightly run applies them unless
+ * `INVOLVE_REREAD_UNTIL_PAID_ENABLED=false`.
  */
 
 import {
   isFinalConversionStatus,
   movesFinalConversionStatusBackwards,
 } from 'src/common/conversion-status';
+import {
+  isPartnerPaidConversion,
+  isPartnerPaidSource,
+} from 'src/common/partner-paid';
+import {
+  POSTBACK_TRUST_QUARANTINE_REASONS,
+  QUARANTINE_STATUS,
+} from 'src/involve/postback-attribution';
+import {
+  isSyntheticPayoutConversion,
+  notASyntheticPayoutFilter,
+} from 'src/withdraw/synthetic-payout-conversion';
 
 export const INVOLVE_FINAL_STATUS_LOOKBACK_MONTHS = 4;
+
+/**
+ * #4157: the first month in which a partner row we have never stored is
+ * imported, whatever its status. The partner's history before it belongs to
+ * the legacy programmes (conversion dates September 2025 to early January
+ * 2026). None of it names a member, and importing it quarantined 32,874 rows
+ * between 23 and 27 Oct 2026. The floor is a month, so never-stored legacy
+ * rows dated 1 to 7 January 2026 can still come in; a floor on the row's own
+ * date would exclude them.
+ */
+export const INVOLVE_NEVER_STORED_FLOOR_COHORT = '2026-01';
 
 /**
  * Per-run limits, so a large backlog cannot make one cron run unbounded.
@@ -66,6 +100,24 @@ export const REJECTED_CONVERSION_STATUSES = [
 
 /** Missing-order claims still waiting for the partner's answer (#3115). */
 export const OPEN_CLAIM_STATUSES = ['pending', 'under_review'] as const;
+
+/**
+ * #3107: Involve TH pays GGC about 45 days after it approves an order. An
+ * approved order still unpaid this many days after its stamped approval goes
+ * on the daily payment-overdue list: 30 days more than the terms, so one
+ * monthly payment run and the nightly re-read that records it never alert.
+ */
+export const INVOLVE_PAYMENT_OVERDUE_DAYS = 75;
+
+/**
+ * #3107: purchases from this instant on (1 October 2026 UTC, a month start in
+ * the calendar the months use) are re-read until paid even without an approval
+ * stamp. #4458 began stamping approvals in October 2026; an approved order
+ * bought earlier without a stamp was approved before the stamp existed, and is
+ * left to the windows above, so this rule never re-reads, and so never
+ * re-prices, an order settled long ago.
+ */
+const AWAITING_PAYMENT_PURCHASE_FLOOR_MS = Date.UTC(2026, 9, 1);
 
 const COHORT_RE = /^(\d{4})-(\d{2})$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -154,6 +206,10 @@ export type StatusBasedCohortSources = {
   readonly rejectedRecentCohorts: readonly string[];
   /** Purchase months of open missing-order claims. */
   readonly openClaimCohorts: readonly string[];
+  /** #3107: months with an open row that is not exactly Pending. */
+  readonly openCohorts?: readonly string[];
+  /** #3107: months with an approved row still waiting for Involve's payment. */
+  readonly awaitingPaymentCohorts?: readonly string[];
 };
 
 /**
@@ -171,6 +227,8 @@ export function selectStatusBasedReconciliationCohorts(
         ...sources.confirmedRecentCohorts,
         ...sources.rejectedRecentCohorts,
         ...sources.openClaimCohorts,
+        ...(sources.openCohorts ?? []),
+        ...(sources.awaitingPaymentCohorts ?? []),
       ].filter(isInvolveCohort),
     ),
   ].sort();
@@ -271,12 +329,165 @@ export function pickOlderPendingCohorts(
   };
 }
 
+/** A real Date, the only stored value a Mongo `$type: 'date'` matches. */
+function storedDate(value: unknown): Date | null {
+  return value instanceof Date && Number.isFinite(value.getTime())
+    ? value
+    : null;
+}
+
+/**
+ * #3107: an open take-back the Refresh re-read follows at any age. A string
+ * marker does not count, matching {@link storedDate}.
+ */
+export function hasOpenTakeBackDate(value: unknown): boolean {
+  return storedDate(value) !== null;
+}
+
+/**
+ * #3107 D3-B (review r2 LOW 6): the oldest take-back the until-paid re-read
+ * still follows. Involve reversed such an order after it was Confirmed, so it
+ * will not pay it; it stays approved only so its take-back line and the order
+ * cancel. It is re-read for the window a rejected order gets
+ * (`REJECTED_REREAD_DAYS`, #3110), counted from the take-back, so a partner
+ * re-approval inside it is read and the line restored; after it, the order
+ * leaves the until-paid re-read, as a rejected order leaves the status
+ * windows. An admin Refresh from partner still re-reads it at any time.
+ */
+function takeBackRereadFrom(now: Date): Date {
+  return rereadWindowStart(now, REJECTED_REREAD_DAYS);
+}
+
+/**
+ * #3107: an approved Involve order (or one with no source) that Involve has not
+ * yet marked paid, which the nightly re-read keeps reading until it is paid or
+ * rejected. Exact `approved` only (a legacy `paid` row is paid), a real partner
+ * id, a real purchase date, and either an approval stamp or a purchase from 1
+ * October 2026 on. A payout GoGoCash minted is never waiting for Involve: a
+ * referral bonus row has a negative id, but a Create Reward or quest rank payout
+ * has a positive one (a hash, plus one), so the id test does not exclude it and
+ * the payout check does. Twin of {@link awaitingPartnerPaymentMongoMatch}; the
+ * spec checks they agree. An order with an open take-back line counts only
+ * while the take-back is inside the re-read window ({@link takeBackRereadFrom});
+ * `now` is the instant the run judges it at.
+ */
+export function isAwaitingPartnerPayment(
+  row: Record<string, unknown>,
+  now: Date,
+): boolean {
+  if (row.conversion_status !== 'approved') return false;
+  if (!isPartnerPaidSource(row.source)) return false;
+  if (isSyntheticPayoutConversion(row)) return false;
+  if (typeof row.conversion_id !== 'number' || !(row.conversion_id > 0)) {
+    return false;
+  }
+  if (isPartnerPaidConversion(row)) return false;
+  // #3107 D3-B: an open take-back older than the re-read window is not
+  // waiting for Involve any more (`takeBackRereadFrom`).
+  const takenBackAt = storedDate(row.partner_reversal_open_at);
+  if (
+    takenBackAt &&
+    takenBackAt.getTime() < takeBackRereadFrom(now).getTime()
+  ) {
+    return false;
+  }
+  const purchasedAt = storedDate(row.datetime_conversion);
+  if (!purchasedAt) return false;
+  if (storedDate(row.partner_approved_at)) return true;
+  return purchasedAt.getTime() >= AWAITING_PAYMENT_PURCHASE_FLOOR_MS;
+}
+
+/**
+ * The Mongo twin of {@link isAwaitingPartnerPayment}, for the month lookup. One
+ * clause per branch, and the payout exclusion is the filter the purchase queries
+ * share (`notASyntheticPayoutFilter`). Built fresh on every call, because
+ * Mongoose mutates filters. `partner_paid_at: null` matches a missing or null
+ * field.
+ */
+export function awaitingPartnerPaymentMongoMatch(
+  now: Date,
+): Record<string, unknown> {
+  return {
+    conversion_status: 'approved',
+    source: { $in: ['involve', null] },
+    conversion_id: { $gt: 0 },
+    partner_paid_at: null,
+    partner_status: { $ne: 'paid' },
+    datetime_conversion: { $type: 'date' },
+    // #3107 D3-B: no take-back, or one inside the re-read window. `$not`
+    // also matches a missing, null or non-date marker, as `storedDate` reads
+    // them.
+    partner_reversal_open_at: { $not: { $lt: takeBackRereadFrom(now) } },
+    ...notASyntheticPayoutFilter,
+    $or: [
+      { partner_approved_at: { $type: 'date' } },
+      {
+        datetime_conversion: {
+          $gte: new Date(AWAITING_PAYMENT_PURCHASE_FLOOR_MS),
+        },
+      },
+    ],
+  };
+}
+
+/**
+ * #3107: the daily payment-overdue list. Approved Involve orders not yet marked
+ * paid whose stamped approval is at or before `approvedBy`. An order without a
+ * stamp has no approval time to judge and is not listed (the re-read still
+ * reads it). An order with an open take-back line is never listed. Built fresh
+ * on every call.
+ */
+export function partnerPaymentOverdueMongoMatch(
+  approvedBy: Date,
+): Record<string, unknown> {
+  return {
+    conversion_status: 'approved',
+    source: { $in: ['involve', null] },
+    conversion_id: { $gt: 0 },
+    partner_paid_at: null,
+    partner_status: { $ne: 'paid' },
+    // #3107 D3-B (review r2 LOW 6): Involve reversed an order with an open
+    // take-back line, so it will not pay it: never overdue.
+    partner_reversal_open_at: { $not: { $type: 'date' } },
+    ...notASyntheticPayoutFilter,
+    partner_approved_at: {
+      $type: 'date',
+      $lte: new Date(approvedBy.getTime()),
+    },
+  };
+}
+
+/**
+ * #3107 (#4483 review): open Involve rows that are not exactly `pending` but
+ * that the pull can still settle, so their month stays in the re-read: legacy
+ * `processing`, a blank or missing status, and a hold only the pull or an admin
+ * releases (`predates_mint`, `unconfirmed_first_approval`). Since D36 a postback
+ * approval waits for the pull on such a row. Other holds wait for a person and
+ * are not included. Built fresh on every call.
+ */
+export function openNotPendingConversionMongoMatch(): Record<string, unknown> {
+  return {
+    source: { $in: ['involve', null] },
+    conversion_id: { $gt: 0 },
+    datetime_conversion: { $type: 'date' },
+    $or: [
+      { conversion_status: { $in: ['processing', '', null] } },
+      {
+        conversion_status: QUARANTINE_STATUS,
+        flag_reason: { $in: [...POSTBACK_TRUST_QUARANTINE_REASONS] },
+      },
+    ],
+  };
+}
+
 export type InvolveReReadDecision =
   | 'ingest'
   /** Final row in a cohort older than the lookback: not re-read (agreed rule). */
   | 'skip_final_outside_lookback'
   /** The partner row would move a final row back to an open status. */
-  | 'skip_backwards';
+  | 'skip_backwards'
+  /** #4157: a row we have never stored, in a month before the floor. */
+  | 'skip_never_stored_before_floor';
 
 /**
  * Whether one partner row from the re-read goes to the ingest path.
@@ -286,12 +497,21 @@ export type InvolveReReadDecision =
  *   as the ingest normalizer does)
  * @param cohortInLookback whether a final row may be re-read here: its month
  *   is inside the lookback, or (#3110) its own status window is still open
+ * @param neverStoredCohort the month being re-read, passed only for a row we
+ *   have never stored (#4157)
  */
 export function decideInvolveReRead(
   storedStatus: unknown,
   partnerStatus: unknown,
   cohortInLookback: boolean,
+  neverStoredCohort?: string,
 ): InvolveReReadDecision {
+  if (
+    neverStoredCohort !== undefined &&
+    neverStoredCohort < INVOLVE_NEVER_STORED_FLOOR_COHORT
+  ) {
+    return 'skip_never_stored_before_floor';
+  }
   if (!isFinalConversionStatus(storedStatus)) return 'ingest';
   if (!cohortInLookback) return 'skip_final_outside_lookback';
   return movesFinalConversionStatusBackwards(storedStatus, partnerStatus)

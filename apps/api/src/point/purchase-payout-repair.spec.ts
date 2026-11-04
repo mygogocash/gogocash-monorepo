@@ -1,9 +1,12 @@
 import { legacyPurchasePointKey } from '../tasks/legacy-reward-identity';
 import {
+  memberPurchasePointsOwedFilter,
   planPurchasePayoutStamp,
   purchaseAwardWindow,
   purchasePayoutRepairMode,
+  purchasePointsUnpaidFilter,
 } from './purchase-payout-repair';
+import { ConversionSchema } from '../withdraw/schemas/conversion.schema';
 
 /**
  * The nightly purchase payout — the scan that grants a member's cashback
@@ -115,6 +118,19 @@ describe('planPurchasePayoutStamp', () => {
     });
   });
 
+  it('#3100 slice 3 > given an unstamped purchase > then the stamp marks it balance-only, so the writer credits the balance and no leaderboard month', () => {
+    const planned = planPurchasePayoutStamp(conversion, NOW);
+    expect(planned.ok).toBe(true);
+    if (!planned.ok) return;
+    expect(planned.update.legacy_point_balance_only).toBe(true);
+  });
+
+  it('#3100 slice 3 > the Conversion schema declares the balance-only mark, because the strict schema would drop an undeclared field from the stamp', () => {
+    expect(ConversionSchema.path('legacy_point_balance_only')?.instance).toBe(
+      'Boolean',
+    );
+  });
+
   it('given a purchase already paid > then it is refused, so nothing is paid twice', () => {
     const planned = planPurchasePayoutStamp(
       { ...conversion, add_point: true },
@@ -149,5 +165,80 @@ describe('planPurchasePayoutStamp', () => {
   it('given a purchase with no payout > then it is refused rather than stamped at zero', () => {
     const planned = planPurchasePayoutStamp({ ...conversion, payout: 0 }, NOW);
     expect(planned).toEqual({ ok: false, reason: 'no_payout' });
+  });
+});
+
+/*
+ * #3100: the filters the points-owed audit and the 06:00 report read with. The
+ * money conditions must match the nightly scan's own, so the two cannot count
+ * different rows.
+ */
+describe('#3100 purchasePointsUnpaidFilter', () => {
+  it('given the money conditions the nightly scan shares > then it equals them exactly', () => {
+    expect(purchasePointsUnpaidFilter()).toEqual({
+      conversion_status: { $in: ['approved', 'paid'] },
+      add_point: { $ne: true },
+      payout: { $gt: 0 },
+    });
+  });
+
+  it('given a caller mutated its result > then the next call is pristine, because Mongoose mutates filters in place', () => {
+    const pristine = {
+      conversion_status: { $in: ['approved', 'paid'] },
+      add_point: { $ne: true },
+      payout: { $gt: 0 },
+    };
+    const first = purchasePointsUnpaidFilter() as Record<string, any>;
+    first.conversion_status.$in.push('mutated');
+    first.add_point.$ne = false;
+    first.payout.$gt = 999;
+    expect(purchasePointsUnpaidFilter()).toEqual(pristine);
+  });
+});
+
+describe('#3100 memberPurchasePointsOwedFilter', () => {
+  const clauses = () =>
+    (memberPurchasePointsOwedFilter() as { $and: Record<string, any>[] }).$and;
+
+  it('given a member purchase still owed its points > then it is an $and of the unpaid money conditions and the member rules', () => {
+    expect(Object.keys(memberPurchasePointsOwedFilter())).toEqual(['$and']);
+    expect(clauses()).toContainEqual(purchasePointsUnpaidFilter());
+    expect(clauses()).toContainEqual({ quest_synthetic_reward: { $ne: true } });
+    expect(clauses()).toContainEqual({
+      offer_name: {
+        $nin: ['reward_conversion_quest', 'referral_bonus_conversion'],
+      },
+    });
+    expect(clauses()).toContainEqual({
+      legacy_point_reconciliation_status: { $ne: 'quarantined' },
+    });
+    expect(clauses()).toContainEqual({
+      $or: [
+        { user_id: { $exists: true, $ne: null } },
+        { aff_sub1: { $regex: '^user_id:[0-9a-fA-F]{24}$' } },
+      ],
+    });
+  });
+
+  it('given a guest click with the user_id:guest sentinel > then the member pattern does not match it', () => {
+    const memberOr = clauses().find((clause) => '$or' in clause) as {
+      $or: Record<string, any>[];
+    };
+    const pattern = new RegExp(memberOr.$or[1].aff_sub1.$regex as string);
+    expect(pattern.test('user_id:guest')).toBe(false);
+    expect(pattern.test('user_id:6650a1b2c3d4e5f607182930')).toBe(true);
+  });
+
+  it('given a caller mutated its result > then the next call is pristine', () => {
+    const pristine = JSON.parse(
+      JSON.stringify(memberPurchasePointsOwedFilter()),
+    );
+    const first = memberPurchasePointsOwedFilter() as {
+      $and: Record<string, any>[];
+    };
+    first.$and[0].conversion_status.$in.push('mutated');
+    first.$and[1].quest_synthetic_reward.$ne = false;
+    first.$and.push({ mutated: true });
+    expect(memberPurchasePointsOwedFilter()).toEqual(pristine);
   });
 });

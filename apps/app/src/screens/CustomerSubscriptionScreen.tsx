@@ -24,7 +24,7 @@ import { mapSubscriptionStatus } from "@mobile/api/billingMapper";
 import { isCustomerSubscriptionStatus } from "@mobile/api/billingTypes";
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
 import { Skeleton, SkeletonText } from "@mobile/components/Skeleton";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
@@ -158,7 +158,7 @@ export function LegacyStripeSubscriptionScreen({
               <Link asChild href={model.ctaHref}>
                 <Pressable
                   accessibilityRole="link"
-                  onPress={() => haptics.impact()}
+                  onPress={() => playHaptic("navigate")}
                   style={styles.primaryAction}
                 >
                   <Text style={styles.primaryActionText}>
@@ -338,7 +338,7 @@ function SubscriptionStatusPanel() {
         <Pressable
           accessibilityRole="link"
           hitSlop={{ bottom: 8, left: 8, right: 8, top: 8 }}
-          onPress={() => haptics.impact()}
+          onPress={() => playHaptic("navigate")}
           style={styles.secondaryAction}
         >
           <Text style={styles.secondaryActionText}>{tc("Change Plan")}</Text>
@@ -386,7 +386,7 @@ function BillingPanel() {
         <Pressable
           accessibilityRole="link"
           hitSlop={{ bottom: 8, left: 8, right: 8, top: 8 }}
-          onPress={() => haptics.impact()}
+          onPress={() => playHaptic("navigate")}
           style={styles.secondaryAction}
         >
           <Text style={styles.secondaryActionText}>{tc("View Plans")}</Text>

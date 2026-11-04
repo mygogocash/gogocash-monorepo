@@ -1,6 +1,10 @@
 import { conversionApprovedAt } from 'src/point/referral-bonus-launch';
+import { PURCHASE_BALANCE_ONLY_ACTION } from 'src/point/purchase-balance-only';
 import { legacyPurchasePointKey } from './legacy-reward-identity';
-import { resolveConversionUserId } from 'src/withdraw/conversion-user-id.util';
+import {
+  referralFriendOf,
+  resolveConversionUserId,
+} from 'src/withdraw/conversion-user-id.util';
 import { notASyntheticPayoutFilter } from 'src/withdraw/synthetic-payout-conversion';
 import {
   purchaseTermsFieldsOf,
@@ -39,6 +43,8 @@ interface LegacyPurchaseConversion
   legacy_point_reconciliation_version?: number;
   legacy_point_payout_key?: string;
   legacy_point_amount?: number;
+  /** #3100 slice 3: set by the nightly repair's stamp; credit the balance only. */
+  legacy_point_balance_only?: boolean;
 }
 
 interface ConversionStateModel {
@@ -59,6 +65,12 @@ interface PointWriter {
     action?: string,
     idempotencyKey?: string,
   ): Promise<unknown>;
+  /** #3100: true when the ledger already credits this purchase under another key. */
+  hasOtherPurchaseCredit(
+    userId: string,
+    conversionId: number,
+    payoutKey: string,
+  ): Promise<boolean>;
 }
 
 function assertReadyIdentity(conversion: LegacyPurchaseConversion) {
@@ -84,6 +96,8 @@ function assertReadyIdentity(conversion: LegacyPurchaseConversion) {
  */
 export type ReferralBonusHook = (input: {
   refereeUserId: string;
+  /** #4336: the other ids the friend is the same person as (see the writer). */
+  refereeSameAs?: readonly string[];
   /**
    * The BRAND's raw cashback on this purchase — the conversion's `payout`,
    * before GoGoCash's fee.
@@ -189,6 +203,33 @@ export async function awardReconciledPurchaseConversion(
   if (!['THB', 'USD'].includes(currency)) {
     throw new Error(`Purchase conversion currency ${currency} is unsupported`);
   }
+  // #3100: the retired job paid this purchase with no idempotency key.
+  if (
+    await dependencies.pointService.hasOtherPurchaseCredit(
+      userId,
+      conversion.conversion_id,
+      payoutKey,
+    )
+  ) {
+    return {
+      payout_key: payoutKey,
+      amount: null,
+      skipped: 'legacy_point_exists',
+    } as const;
+  }
+  // #3100: never price a USD purchase without a usable rate. A missing rate
+  // used to throw and stop the night; a rate of 0 completed the row with 0.
+  if (
+    currency === 'USD' &&
+    !Number.isFinite(conversion.legacy_point_amount) &&
+    !(Number.isFinite(dependencies.thbPerUsd) && dependencies.thbPerUsd > 0)
+  ) {
+    return {
+      payout_key: payoutKey,
+      amount: null,
+      skipped: 'no_usd_rate',
+    } as const;
+  }
   let amount = conversion.legacy_point_amount;
   if (!Number.isFinite(amount)) {
     const computed = Math.floor(
@@ -229,7 +270,13 @@ export async function awardReconciledPurchaseConversion(
     userId,
     Number(amount),
     conversion.conversion_id,
-    undefined,
+    // #3100 slice 3: a purchase the nightly repair stamped credits the balance
+    // only, under its own action, so no leaderboard month counts it (founder,
+    // 2 and 30 Oct 2026). Same payout key: a replay is a no-op, and a replay
+    // under the other action is refused by the ledger, never a second credit.
+    conversion.legacy_point_balance_only === true
+      ? PURCHASE_BALANCE_ONLY_ACTION
+      : undefined,
     payoutKey,
   );
   const completedAt = dependencies.now ?? new Date();
@@ -324,7 +371,13 @@ export async function awardReconciledPurchaseConversion(
         ...(pinnedPercent === undefined
           ? {}
           : { percentOverride: pinnedPercent }),
-        refereeUserId: userId,
+        // #4336 review round 1 money M3: the account whose tag or click made
+        // the order, never the account a merge moved it to.
+        refereeUserId: referralFriendOf(
+          conversion as { merged_from_user_id?: unknown },
+          userId,
+        ),
+        refereeSameAs: [userId],
         sourceRawPayout: Number(conversion.payout ?? 0),
         // Lazy: asked for only once payouts are on (see ReferralBonusHook).
         sourceMaxCap: () =>

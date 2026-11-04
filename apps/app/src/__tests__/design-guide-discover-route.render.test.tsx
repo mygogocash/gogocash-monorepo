@@ -80,7 +80,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
 });
 
 describe("Discover · layout 1 on the real page", () => {
@@ -103,7 +103,7 @@ describe("Discover · layout 1 on the real page", () => {
   });
 
   it("mix off > keeps today's page and loads no shop list", () => {
-    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     renderDiscover();
 
     expect(screen.queryByTestId("discover-guide-screen")).toBeNull();

@@ -21,8 +21,23 @@ Issue [#959](https://github.com/mygogocash/gogocash-monorepo/issues/959) chose
   include `id_card`, `passport`, `wallet_frozen`, or withdrawal-failure signals.
 - Persisted on the user as `credit_score` / `credit_tier` (legacy field names;
   display copy says “rating”).
-- Customer read path: authenticated `GET /user/rating` — recomputes and persists
-  on read (no second in-process cron).
+- Customer read path: authenticated `GET /user/rating` recomputes and persists
+  on read (no second in-process cron). While the newest audit row is an admin's
+  `manual_override` of the stored score, the read returns that score and tier
+  and writes nothing; the override stands until an admin changes it (#4070).
+  The read's write is a compare-and-set on the score and tier it loaded: it
+  writes only while both are still stored as loaded, so an override that
+  changes either after the read loads and before it writes is kept (#4070).
+  **OD1 (founder, 31 Oct 2026):** while that override holds and the tier bands
+  change so the stored score would map to a different ladder name, keep the
+  **stored tier name** — do not recompute from the new bands (#4070).
+  **OD2 (founder, 31 Oct 2026):** the remaining narrow race windows are
+  accepted for now (score is display-only). Closing them needs override state
+  on the user record. Known windows: an override that lands between the read's
+  write and the read's audit row; two approvers overriding the same member at
+  once; an override that sets the score and tier the member already holds; an
+  override whose audit row lands after the read has looked for it. In those
+  cases the next read can replace the override.
 
 ## What it is not
 

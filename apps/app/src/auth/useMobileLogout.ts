@@ -12,7 +12,7 @@ import {
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { toastErrorMessages } from "@mobile/i18n/toastMessages";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import {
   captureHandledException,
   resetObservabilityIdentity,
@@ -83,8 +83,8 @@ export function useMobileLogout(): {
         }
 
         // The backend JWT is gone, so complete local privacy cleanup and leave
-        // protected screens. Suppress success telemetry/haptics because a
-        // provider or background credential still needs operator diagnosis.
+        // protected screens. Suppress success telemetry because a provider or
+        // background credential still needs operator diagnosis.
         queryClient.clear();
         // UX-10-AC06 — a pending Shop Now must not survive into the next
         // account's session on a shared handset.
@@ -94,12 +94,13 @@ export function useMobileLogout(): {
         return;
       }
 
-      // A logout event and success haptic must describe a completed session
-      // clear. The observability identity is still available until the reset
-      // below, so the successful event remains attributable without producing
+      // A logout event must describe a completed session clear. The
+      // observability identity is still available until the reset below, so
+      // the successful event remains attributable without producing
       // false-success telemetry when SecureStore refuses deletion.
       trackLogout(null, { trigger: "user" });
-      void haptics.success();
+      // Silent by policy: leaving is not good news to celebrate.
+      playHaptic("signedOut");
       queryClient.clear();
       // UX-10-AC06 — same teardown as the partial-cleanup path above.
       clearPendingShopNowIntent();

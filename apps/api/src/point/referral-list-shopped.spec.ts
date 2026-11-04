@@ -13,6 +13,8 @@ import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-convers
  * is exactly how the "Shopped with Us" tab came to be empty for every member.
  */
 
+/** A legacy payout's mint date, before the partner-paid cut-over (L1). */
+const MINTED_BEFORE_CUTOVER = new Date('2026-09-01T00:00:00.000Z');
 const REFERRER = new Types.ObjectId('507f1f77bcf86cd799439011');
 const SHOPPER = new Types.ObjectId('507f1f77bcf86cd799439012');
 const JOINER = new Types.ObjectId('507f1f77bcf86cd799439013');
@@ -20,7 +22,14 @@ const JOINER = new Types.ObjectId('507f1f77bcf86cd799439013');
 function makeService(opts: {
   invited: { _id: Types.ObjectId; username: string }[];
   approvedPurchaserIds?: Types.ObjectId[];
-  payouts?: { referee_id: Types.ObjectId; bonus_amount: number }[];
+  payouts?: {
+    referee_id: Types.ObjectId;
+    bonus_amount: number;
+    idempotency_key?: string;
+    createdAt?: Date;
+  }[];
+  /** The bonus conversion rows that share a payout's key (#3484 S2b). */
+  bonusRows?: Record<string, unknown>[];
   currency?: string;
   captureDistinctFilter?: (filter: unknown) => void;
 }) {
@@ -54,6 +63,30 @@ function makeService(opts: {
           ),
       }),
     }),
+    // Reads only the projected fields, as MongoDB does, so a dropped projection
+    // shows here (18B slice 3b).
+    find: jest
+      .fn()
+      .mockImplementation((_filter: unknown, projection: unknown) => {
+        const fields = String(projection ?? '')
+          .split(/\s+/)
+          .filter(Boolean);
+        return {
+          lean: jest
+            .fn()
+            .mockResolvedValue(
+              (opts.bonusRows ?? []).map((row) =>
+                fields.length === 0
+                  ? row
+                  : Object.fromEntries(
+                      Object.entries(row).filter(([key]) =>
+                        fields.includes(key),
+                      ),
+                    ),
+              ),
+            ),
+        };
+      }),
   };
   const referralPayoutModel = {
     find: jest.fn().mockReturnValue({
@@ -104,9 +137,21 @@ describe('getListReferral > given a friend who has shopped > then the row says s
       invited: [{ _id: SHOPPER, username: 'ShopBuddy' }],
       approvedPurchaserIds: [SHOPPER],
       payouts: [
-        { referee_id: SHOPPER, bonus_amount: 10 },
-        { referee_id: SHOPPER, bonus_amount: 25.5 },
-        { referee_id: SHOPPER, bonus_amount: 4.5 },
+        {
+          referee_id: SHOPPER,
+          bonus_amount: 10,
+          createdAt: MINTED_BEFORE_CUTOVER,
+        },
+        {
+          referee_id: SHOPPER,
+          bonus_amount: 25.5,
+          createdAt: MINTED_BEFORE_CUTOVER,
+        },
+        {
+          referee_id: SHOPPER,
+          bonus_amount: 4.5,
+          createdAt: MINTED_BEFORE_CUTOVER,
+        },
       ],
       currency: 'THB',
     });
@@ -134,6 +179,58 @@ describe('getListReferral > given a friend who has shopped > then the row says s
     expect(row.has_shopped).toBe(false);
     expect(row.bonus_conversion_count).toBe(0);
     expect(row.bonus_earned).toBe(0);
+  });
+});
+
+/*
+ * #3484 S2b: the list reads the bonus row behind each payout. A paid bonus is the
+ * money the inviter earned; one still waiting for the partner is shown as pending.
+ */
+describe('getListReferral > a bonus still waiting for the partner > then it is pending, not earned', () => {
+  const PAID_KEY = 'referral:bonus:v1:source:legacy:purchase:conversion:paid';
+  const PENDING_KEY =
+    'referral:bonus:v1:source:legacy:purchase:conversion:pending';
+
+  it('reports the waiting bonus as bonus_pending and keeps it out of bonus_earned', async () => {
+    const service = makeService({
+      invited: [{ _id: SHOPPER, username: 'ShopBuddy' }],
+      approvedPurchaserIds: [SHOPPER],
+      payouts: [
+        {
+          referee_id: SHOPPER,
+          bonus_amount: 10,
+          idempotency_key: PAID_KEY,
+        },
+        {
+          referee_id: SHOPPER,
+          bonus_amount: 25.5,
+          idempotency_key: PENDING_KEY,
+        },
+      ],
+      bonusRows: [
+        {
+          referral_bonus_payout_key: PAID_KEY,
+          conversion_status: 'approved',
+          referral_bonus_settled_at: new Date('2026-10-30T02:00:00.000Z'),
+        },
+        {
+          referral_bonus_payout_key: PENDING_KEY,
+          conversion_status: 'pending',
+        },
+      ],
+      currency: 'THB',
+    });
+
+    const row = rowFor(
+      await service.getListReferral(REFERRER.toHexString()),
+      SHOPPER,
+    );
+
+    expect(row.bonus_earned).toBe(10);
+    expect(row.bonus_pending).toBe(25.5);
+    // #3484 S2b: a dot is a slot, so the waiting purchase draws one beside the paid one.
+    expect(row.bonus_conversion_count).toBe(2);
+    expect(row.bonus_pending_count).toBe(1);
   });
 });
 
@@ -180,5 +277,51 @@ describe('getListReferral > the purchase query > then payouts are excluded from 
     const rows = await service.getListReferral(REFERRER.toHexString());
 
     expect(rows).toEqual([]);
+  });
+});
+
+describe('getListReferral > a taken-back bonus (18B slice 3b, #4812) > then it stays earned, and only a final one frees its dot', () => {
+  const key = (n: number) =>
+    `referral:bonus:v1:source:legacy:purchase:conversion:${n}`;
+
+  it('keeps all three in bonus_earned, frees the final dot, and counts both take-backs', async () => {
+    const service = makeService({
+      invited: [{ _id: SHOPPER, username: 'ShopBuddy' }],
+      approvedPurchaserIds: [SHOPPER],
+      payouts: [1, 2, 3].map((n) => ({
+        referee_id: SHOPPER,
+        bonus_amount: n * 10,
+        idempotency_key: key(n),
+      })),
+      bonusRows: [
+        {
+          referral_bonus_payout_key: key(1),
+          conversion_status: 'approved',
+        },
+        {
+          referral_bonus_payout_key: key(2),
+          conversion_status: 'approved',
+          referral_bonus_reversal_open_at: new Date('2026-11-03T17:00:05.000Z'),
+        },
+        {
+          referral_bonus_payout_key: key(3),
+          conversion_status: 'approved',
+          referral_bonus_reversal_open_at: new Date('2026-11-03T17:00:05.000Z'),
+          referral_bonus_reversal_final_at: new Date(
+            '2026-11-03T17:00:05.000Z',
+          ),
+        },
+      ],
+      currency: 'THB',
+    });
+
+    const row = rowFor(
+      await service.getListReferral(REFERRER.toHexString()),
+      SHOPPER,
+    );
+
+    expect(row.bonus_earned).toBe(60);
+    expect(row.bonus_conversion_count).toBe(2);
+    expect(row.bonus_taken_back_count).toBe(2);
   });
 });

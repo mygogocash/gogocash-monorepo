@@ -173,8 +173,8 @@ describe("shared api client build header wiring (#3096)", () => {
     expect((await mintHeaders())["X-GoGoCash-Client"]).toBe("android/1.0.0");
   });
 
-  it("sends no X-GoGoCash-Client from a web build yet (CORS rollout order)", async () => {
+  it("puts X-GoGoCash-Client on a web build's mint request", async () => {
     (Platform as { OS: string }).OS = "web";
-    expect(await mintHeaders()).not.toHaveProperty("X-GoGoCash-Client");
+    expect((await mintHeaders())["X-GoGoCash-Client"]).toBe("web/1.0.0");
   });
 });

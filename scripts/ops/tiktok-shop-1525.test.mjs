@@ -189,39 +189,29 @@ test("admin credentials > given --apply with none > then fail-closed", () => {
   );
 });
 
-test("resolveAdminToken > given failed login > then throws and never echoes the password", async () => {
-  await assert.rejects(
+test("admin credentials > given only ADMIN_EMAIL and ADMIN_PASSWORD > then fail-closed without naming them", () => {
+  assert.throws(
     () =>
-      resolveAdminToken({
-        env: {
-          ADMIN_EMAIL: "ops@example.test",
-          ADMIN_PASSWORD: "super-secret-password",
-        },
-        apiUrl: "https://api.example.test",
-        fetchImpl: async () => ({
-          ok: false,
-          status: 401,
-          json: async () => ({ token: "should-not-be-used" }),
-        }),
+      requireAdminCredentialsForApply({
+        ADMIN_EMAIL: "ops@example.test",
+        ADMIN_PASSWORD: "super-secret-password",
       }),
-    (error) => {
-      assert.equal(error.code, "ADMIN_LOGIN_FAILED");
-      assert.doesNotMatch(error.message, /super-secret-password/);
-      return true;
-    },
+    (error) =>
+      error.code === "ADMIN_CREDENTIALS_REQUIRED" &&
+      !/ADMIN_EMAIL|ADMIN_PASSWORD/.test(error.message),
   );
 });
 
-test("resolveAdminToken > given email and password > then logs in through POST /admin/login", async () => {
-  const calls = [];
+test("resolveAdminToken > given only email and password > then returns missing and never calls fetch", async () => {
+  let called = false;
   const result = await resolveAdminToken({
     env: {
-      ADMIN_EMAIL: "  ops@example.test  ",
+      ADMIN_EMAIL: "ops@example.test",
       ADMIN_PASSWORD: "super-secret-password",
     },
     apiUrl: "https://api.example.test",
-    fetchImpl: async (url, init) => {
-      calls.push({ url, init });
+    fetchImpl: async () => {
+      called = true;
       return {
         ok: true,
         status: 201,
@@ -229,16 +219,8 @@ test("resolveAdminToken > given email and password > then logs in through POST /
       };
     },
   });
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, "https://api.example.test/admin/login");
-  assert.equal(calls[0].init.method, "POST");
-  // A 307/308 would otherwise re-send the password to the redirect target.
-  assert.equal(calls[0].init.redirect, "error");
-  assert.deepEqual(JSON.parse(calls[0].init.body), {
-    email: "ops@example.test",
-    password: "super-secret-password",
-  });
-  assert.deepEqual(result, { token: "web-access-1", source: "login" });
+  assert.equal(called, false);
+  assert.deepEqual(result, { token: null, source: "missing" });
 });
 
 test("resolveAdminToken > given env bearer > then does not call login", async () => {
@@ -307,6 +289,20 @@ test("remediate CLI > given --apply without admin credentials > then exits 1", (
   });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /GOGOCASH_ADMIN_ACCESS_TOKEN|ADMIN_JWT/);
+  assert.doesNotMatch(result.stderr, /ADMIN_EMAIL|ADMIN_PASSWORD/);
+});
+
+test("remediate CLI > given --apply with only ADMIN_EMAIL and ADMIN_PASSWORD > then exits 1 and names only the token variables", () => {
+  const result = runRemediate(["--apply"], {
+    API_URL: "https://api.gogocash.co",
+    CONFIRM_TIKTOK_SHOP_1525_CLEAR: CONFIRM_APPLY_VALUE,
+    ADMIN_EMAIL: "ops@example.test",
+    ADMIN_PASSWORD: "super-secret-password",
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /GOGOCASH_ADMIN_ACCESS_TOKEN or ADMIN_JWT/);
+  assert.doesNotMatch(result.stderr, /ADMIN_EMAIL|ADMIN_PASSWORD/);
+  assert.doesNotMatch(result.stdout, /super-secret-password/);
 });
 
 test("remediate CLI > given --apply to a foreign API origin > then exits 1", () => {
@@ -323,10 +319,18 @@ test("remediate CLI > given --apply to a foreign API origin > then exits 1", () 
 test("delivery suite registers the TikTok Shop #1525 contract", () => {
   const ci = readFileSync(resolve(here, "../../.depot/workflows/ci.yml"), "utf8");
   const prePush = readFileSync(resolve(here, "../../.githooks/pre-push"), "utf8");
+  const areas = JSON.parse(
+    readFileSync(resolve(here, "../ci/areas.json"), "utf8"),
+  );
+  const delivery = areas.areas.find((area) => area.id === "delivery");
   assert.match(
     packageJson.scripts["test:delivery-scripts"],
     /scripts\/ops\/tiktok-shop-1525\.test\.mjs/,
   );
   assert.match(ci, /scripts\/ops\/tiktok-shop-1525\*/);
-  assert.match(prePush, /scripts\/ops\/tiktok-shop-1525/);
+  assert.ok(
+    delivery.paths.includes("scripts/ops/tiktok-shop-1525*"),
+    "shared delivery area must cover the TikTok Shop #1525 scripts",
+  );
+  assert.match(prePush, /node scripts\/ci\/touched-areas\.mjs --shell/);
 });

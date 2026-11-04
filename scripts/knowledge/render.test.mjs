@@ -37,6 +37,12 @@ describe('renderAgentsMd', () => {
     assert.match(out, /knowledge:generate/);
   });
 
+  it('points agents at docs/agents/LESSONS.md before work', () => {
+    const out = renderAgentsMd(concepts);
+    assert.match(out, /docs\/agents\/LESSONS\.md/);
+    assert.match(out, /agent-lessons/);
+  });
+
   it('lists money-path concepts in a hard rules block', () => {
     const out = renderAgentsMd(concepts);
     const rules = out.slice(out.indexOf('## Hard rules'), out.indexOf('## cashback'));

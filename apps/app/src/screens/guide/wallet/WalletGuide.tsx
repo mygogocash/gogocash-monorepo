@@ -1,9 +1,14 @@
+import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { useMemo, useState, type ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useIntl } from "react-intl";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { AmountStillOwedNotice } from "@mobile/components/AmountStillOwedNotice";
+import { PaidOnlyWithdrawNotice } from "@mobile/components/PaidOnlyWithdrawNotice";
+import { motion } from "@mobile/theme/motion";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import {
@@ -16,6 +21,8 @@ import {
 } from "@mobile/api/walletTransactions";
 import { isWalletResourceBlocking } from "@mobile/api/walletTypes";
 import { openExternalUrl } from "@mobile/components/openExternalUrl";
+import { resolveOfferMediaUrl } from "@mobile/api/mediaUrl";
+import { BRAND_LOGO_IMAGE_WIDTH } from "@mobile/api/optimizedImageUrl";
 import { getMobileEnv } from "@mobile/config/env";
 import { filterHiddenProfileMenuItems } from "@mobile/config/featureFlags";
 import {
@@ -34,11 +41,13 @@ import {
   GuideRoundButton,
   GuideSection,
 } from "@mobile/design/guide/GuideControls";
-import { GuideSheet } from "@mobile/design/guide/GuideSheet";
+import { GuideSelectedFill } from "@mobile/design/guide/GuideMotion";
+import { GuideSheet, GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { guideButtonWords, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { webLineOfficialFab } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { useSessionAppChrome } from "@mobile/navigation/appChrome";
 import {
   ArrowRight,
@@ -63,6 +72,7 @@ import {
   filterWalletRows,
   guideWalletSampleRows,
   isFutureMonth,
+  isWalletMonthPicked,
   walletAmountTone,
   walletStatusColor,
   walletLocale,
@@ -75,6 +85,7 @@ import {
   WALLET_GUIDE_PREVIEW_ROWS,
   WALLET_STATUS_WORD,
   type WalletGuideFilter,
+  type WalletGuideLedgerMoney,
   type WalletGuideTab,
   type WalletRowKind,
 } from "./walletGuideModel";
@@ -83,6 +94,7 @@ import {
 export const GUIDE_NAV_CLEARANCE = 112;
 
 const KIND_ICON: Record<WalletRowKind, IconComponent> = {
+  adjustment: FileText,
   quest: Trophy,
   referral: UserPlus,
   shop: ShoppingBagOpen,
@@ -114,15 +126,33 @@ function useWalletLocale() {
   return walletLocale(useIntl().locale);
 }
 
+/** Opens on All time (owner, 2026-10-22) unless a month AND its year are passed in. */
 export function useWalletGuideFilter(initial?: Partial<WalletGuideFilter>) {
-  const now = new Date();
+  const picked = initial?.month != null && initial?.year != null;
   const [filter, setFilter] = useState<WalletGuideFilter>({
-    month: initial?.month ?? now.getMonth(),
+    month: picked ? (initial?.month ?? null) : null,
     query: initial?.query ?? "",
     tab: initial?.tab ?? "all",
-    year: initial?.year ?? now.getFullYear(),
+    year: picked ? (initial?.year ?? null) : null,
   });
   return { filter, setFilter };
+}
+
+/** The pill's words: the picked month, or "All time". */
+function useWalletPeriodLabel(filter: WalletGuideFilter): string {
+  const tc = useCopy();
+  const locale = useWalletLocale();
+  return isWalletMonthPicked(filter) ? walletMonthLabel(filter.year, filter.month, locale) : tc("All time");
+}
+
+/** Nothing to list: per month, "try another month"; over All time, the member has none yet. */
+function WalletGuideEmpty({ filter }: { filter: WalletGuideFilter }) {
+  const tc = useCopy();
+  return isWalletMonthPicked(filter) ? (
+    <GuideEmptyState icon={CalendarDays} line={tc("Try another month")} title={tc("No transactions this month")} />
+  ) : (
+    <GuideEmptyState icon={CalendarDays} line={tc("Your cashback and withdrawals will show here")} title={tc("No transactions yet")} />
+  );
 }
 
 /** Tabs, search and the one month pill (flow 1), with the month sheet behind the pill. */
@@ -134,7 +164,7 @@ export function WalletGuideControls({
   setFilter: (next: WalletGuideFilter) => void;
 }) {
   const tc = useCopy();
-  const locale = useWalletLocale();
+  const periodLabel = useWalletPeriodLabel(filter);
   const [picking, setPicking] = useState(false);
   // Each open starts a fresh sheet from the pill's month, so a cancelled pick never comes back.
   const [opens, setOpens] = useState(0);
@@ -157,7 +187,8 @@ export function WalletGuideControls({
         />
         <GuidePill
           icon={CalendarDays}
-          label={walletMonthLabel(filter.year, filter.month, locale)}
+          label={periodLabel}
+          testID="guide-wallet-month-pill"
           onPress={() => {
             setOpens((count) => count + 1);
             setPicking(true);
@@ -167,8 +198,8 @@ export function WalletGuideControls({
       <WalletMonthSheet
         key={opens}
         onClose={() => setPicking(false)}
-        onPick={(year, month) => {
-          setFilter({ ...filter, month, year });
+        onPick={(picked) => {
+          setFilter({ ...filter, month: picked?.month ?? null, year: picked?.year ?? null });
           setPicking(false);
         }}
         start={{ month: filter.month, year: filter.year }}
@@ -178,7 +209,12 @@ export function WalletGuideControls({
   );
 }
 
-/** The year chips + 4×3 month boxes sheet; future months cannot be picked; OK applies. */
+/**
+ * "All time" + the year chips + 4×3 month boxes; future months cannot be
+ * picked; OK applies. All time (owner, 2026-10-22) clears the month; picking a
+ * year or a month leaves it. A chip that changes the choice ticks (haptic
+ * language, owner 2026-10-22); one already on stays silent.
+ */
 function WalletMonthSheet({
   onClose,
   onPick,
@@ -186,64 +222,93 @@ function WalletMonthSheet({
   visible,
 }: {
   onClose: () => void;
-  onPick: (year: number, month: number) => void;
-  start: { month: number; year: number };
+  onPick: (picked: { month: number; year: number } | null) => void;
+  start: { month: number | null; year: number | null };
   visible: boolean;
 }) {
   const g = useGuide();
   const tc = useCopy();
   const locale = useWalletLocale();
   const now = new Date();
-  const [year, setYear] = useState(start.year);
-  const [month, setMonth] = useState(start.month);
+  const [allTime, setAllTime] = useState(!isWalletMonthPicked(start));
+  const [year, setYear] = useState(start.year ?? now.getFullYear());
+  const [month, setMonth] = useState(start.month ?? now.getMonth());
+  // The chosen chip's solid fill fades in over its edge (founder option B, 2026-10-23).
+  const chipStyle = {
+    alignItems: "center" as const,
+    backgroundColor: "transparent",
+    borderColor: g.line,
+    borderRadius: GUIDE_ROUND,
+    borderWidth: 1,
+    height: 36,
+    justifyContent: "center" as const,
+    paddingHorizontal: 16,
+  };
   return (
     <GuideSheet onClose={onClose} title={tc("Choose month")} visible={visible}>
-      <View style={{ flexDirection: "row", gap: 8 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        <MotionPressable
+          hoverLift={false}
+          accessibilityLabel={tc("All time, every month")}
+          accessibilityRole="button"
+          accessibilityState={{ selected: allTime }}
+          hitSlop={{ bottom: 4, top: 4 }}
+          onPress={() => {
+            if (!allTime) playHaptic("segmentChange");
+            setAllTime(true);
+          }}
+          style={chipStyle}
+        >
+          <GuideSelectedFill borderColor={g.solid} color={g.solid} outset={1} radius={GUIDE_ROUND} selected={allTime} />
+          <GText bold color={allTime ? g.white : g.ink} size={14}>
+            {tc("All time")}
+          </GText>
+        </MotionPressable>
         {walletPickerYears(now).map((y) => {
-          const on = y === year;
+          const on = !allTime && y === year;
           return (
-            <Pressable
+            <MotionPressable
+              hoverLift={false}
               accessibilityRole="button"
               accessibilityState={{ selected: on }}
               hitSlop={{ bottom: 4, top: 4 }}
               key={y}
               onPress={() => {
+                if (!on) playHaptic("segmentChange");
+                setAllTime(false);
                 setYear(y);
                 if (isFutureMonth(y, month, now)) setMonth(now.getMonth());
               }}
-              style={{
-                alignItems: "center",
-                backgroundColor: on ? g.solid : "transparent",
-                borderColor: g.line,
-                borderRadius: GUIDE_ROUND,
-                borderWidth: on ? 0 : 1,
-                height: 36,
-                justifyContent: "center",
-                paddingHorizontal: 16,
-              }}
+              style={chipStyle}
             >
+              <GuideSelectedFill borderColor={g.solid} color={g.solid} outset={1} radius={GUIDE_ROUND} selected={on} />
               <GText bold color={on ? g.white : g.ink} size={14}>
                 {String(y)}
               </GText>
-            </Pressable>
+            </MotionPressable>
           );
         })}
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         {Array.from({ length: 12 }, (_, m) => {
           const future = isFutureMonth(year, m, now);
-          const on = m === month && !future;
+          const on = !allTime && m === month && !future;
           return (
-            <Pressable
+            <MotionPressable
+              hoverLift={false}
               accessibilityLabel={`${walletMonthShort(m, locale)} ${year}`}
               accessibilityRole="button"
               accessibilityState={{ disabled: future, selected: on }}
               disabled={future}
               key={m}
-              onPress={() => setMonth(m)}
+              onPress={() => {
+                if (!on) playHaptic("segmentChange");
+                setAllTime(false);
+                setMonth(m);
+              }}
               style={{
                 alignItems: "center",
-                backgroundColor: on ? g.button : g.surface,
+                backgroundColor: g.surface,
                 borderRadius: 12,
                 height: 44,
                 justifyContent: "center",
@@ -252,6 +317,7 @@ function WalletMonthSheet({
                 flexGrow: 1,
               }}
             >
+              <GuideSelectedFill color={g.button} radius={12} selected={on} />
               <GText
                 bold={on}
                 color={on ? g.white : future ? g.ink3 : g.ink}
@@ -260,16 +326,48 @@ function WalletMonthSheet({
               >
                 {walletMonthShort(m, locale)}
               </GText>
-            </Pressable>
+            </MotionPressable>
           );
         })}
       </View>
-      <GuideButton label={tc("OK")} onPress={() => onPick(year, month)} />
+      <GuideButton label={tc("OK")} onPress={() => onPick(allTime ? null : { month, year })} />
     </GuideSheet>
   );
 }
 
-/** A transaction row: grey icon circle, name / date · item / status word, amount on the right. */
+/**
+ * The row's round mark: the shop's logo when it has one (owner, 2026-10-23),
+ * else the kind icon. A logo that fails to load falls back to the icon rather
+ * than leaving an empty circle.
+ */
+export function WalletRowMark({ row, size }: { row: WalletTxRow; size: 40 | 56 }) {
+  const g = useGuide();
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const uri = row.logoRef
+    ? resolveOfferMediaUrl(row.logoRef, getMobileEnv().apiUrl, { width: BRAND_LOGO_IMAGE_WIDTH })
+    : undefined;
+  if (uri && failedUri !== uri) {
+    return (
+      <Image
+        accessible={false}
+        cachePolicy="memory-disk"
+        contentFit="contain"
+        onError={() => setFailedUri(uri)}
+        recyclingKey={row.id}
+        source={{ uri }}
+        style={{ backgroundColor: g.surface, borderRadius: GUIDE_ROUND, flexShrink: 0, height: size, width: size }}
+        testID="guide-wallet-logo"
+      />
+    );
+  }
+  return (
+    <View testID="guide-wallet-kind-icon">
+      <GuideIconDisc icon={KIND_ICON[walletRowKind(row)]} size={size} />
+    </View>
+  );
+}
+
+/** A transaction row: the round mark (brand logo or kind icon), name / date · item / status word, amount on the right. */
 function WalletGuideRow({
   last,
   onPress,
@@ -284,21 +382,24 @@ function WalletGuideRow({
   const locale = useWalletLocale();
   const tone = walletAmountTone(row, g);
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
+      pressScale={motion.scale.subtlePress}
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => ({
+      pressedTint={g.surface}
+      style={{
         alignItems: "flex-start",
-        backgroundColor: pressed ? g.surface : "transparent",
+        backgroundColor: "transparent",
         borderBottomColor: g.line,
         borderBottomWidth: last ? 0 : 1,
         flexDirection: "row",
         gap: 12,
         paddingVertical: 12,
-      })}
+      }}
       testID="guide-wallet-row"
     >
-      <GuideIconDisc icon={KIND_ICON[walletRowKind(row)]} />
+      <WalletRowMark row={row} size={40} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <GText bold numberOfLines={1} size={14}>
           {formatWalletTxBrand(row, tc)}
@@ -319,11 +420,12 @@ function WalletGuideRow({
       >
         {row.amount}
       </GText>
-    </Pressable>
+    </MotionPressable>
   );
 }
 
 const TYPE_WORD: Record<WalletRowKind, string> = {
+  adjustment: "Balance adjustment",
   quest: "GoGoQuest prize",
   referral: "Referral bonus",
   shop: "Earned",
@@ -348,16 +450,21 @@ function WalletDetailSheet({
     [tc("Type"), tc(TYPE_WORD[kind])],
     [tc("Date"), walletLongDate(row.ts, locale)],
   ];
-  if (kind === "shop") lines.push([tc("Brand"), formatWalletTxBrand(row, tc)]);
+  if (kind === "shop" || kind === "adjustment")
+    lines.push([tc("Brand"), formatWalletTxBrand(row, tc)]);
   if (kind === "withdraw" && row.info) lines.push([tc("Account"), row.info]);
   else if (row.info && !row.infoIsStatusFallback)
     lines.push([tc("Product"), formatWalletTxInfo(row, tc)]);
+  // 18B (#4812): a referral bonus taken back or given back says so in the sheet,
+  // as its list row does; a partner line has its own notice block below.
+  else if (kind === "adjustment" && row.info && !row.partnerNotice)
+    lines.push([tc("Reason"), formatWalletTxInfo(row, tc)]);
   const id = row.identifiers[0]?.value;
   return (
     <GuideSheet onClose={onClose} visible>
       <View style={{ gap: 16 }} testID="guide-wallet-detail">
         <View style={{ alignItems: "center", gap: 8, marginTop: -24 }}>
-          <GuideIconDisc icon={KIND_ICON[kind]} size={56} />
+          <WalletRowMark row={row} size={56} />
           <View
             style={{ alignItems: "baseline", flexDirection: "row", gap: 4 }}
           >
@@ -449,6 +556,18 @@ function WalletDetailSheet({
               <GText size={14}>{formatWalletTxFailureReason(row, tc)}</GText>
             </View>
           ) : null}
+          {/* #3107 D3-B: a partner take-back or restore, "<Brand> notice: <reason>". */}
+          {row.partnerNotice ? (
+            <View
+              style={{ borderBottomColor: g.line, borderBottomWidth: 1, gap: 4, paddingVertical: 12 }}
+              testID="guide-wallet-partner-notice"
+            >
+              <GText color={g.ink2} size={14}>
+                {tc("Reason")}
+              </GText>
+              <GText size={14}>{formatWalletTxInfo(row, tc)}</GText>
+            </View>
+          ) : null}
         </View>
       </View>
     </GuideSheet>
@@ -468,12 +587,12 @@ export function WalletGuideRowList({ rows }: { rows: readonly WalletTxRow[] }) {
           row={row}
         />
       ))}
-      <WalletDetailSheet onClose={() => setOpen(null)} row={open} />
+      <GuideSheetPresence>{open ? <WalletDetailSheet onClose={() => setOpen(null)} row={open} /> : null}</GuideSheetPresence>
     </View>
   );
 }
 
-export type WalletGuideMoney = {
+export type WalletGuideMoney = WalletGuideLedgerMoney & {
   amount: string;
   currency: string;
   myCashback: string | null;
@@ -486,11 +605,13 @@ export type WalletGuideMoney = {
 function StatusTile({
   color,
   label,
+  testID,
   value,
   wide = false,
 }: {
   color: string;
   label: string;
+  testID?: string;
   value: string;
   wide?: boolean;
 }) {
@@ -505,6 +626,7 @@ function StatusTile({
         width: wide ? "100%" : "48.8%",
         flexGrow: 1,
       }}
+      testID={testID}
     >
       <View style={{ alignItems: "center", flexDirection: "row", gap: 8 }}>
         <View
@@ -528,10 +650,30 @@ function StatusTile({
 
 /** The Wallet page body (drawing "Wallet · this month"). */
 export function WalletGuidePage({
+  corrections,
   money,
+  paidOnlyFrom,
+  stillOwedTHB,
   rows,
 }: {
+  /**
+   * #3473: the bank-details correction panel, when a withdrawal waits on the
+   * member. The drawn page has no place for it, and without it a phone member
+   * could not fix their details at all, so it sits above the cashback status.
+   */
+  corrections?: ReactNode;
   money: WalletGuideMoney;
+  /**
+   * #3107: the paid-only cut-over the server announces (ISO instant). The
+   * notice sits under the correction panel; null or absent shows nothing.
+   */
+  paidOnlyFrom?: string | null;
+  /**
+   * #3107 D3-B: how much of a partner take-back the balance could not cover
+   * (THB). The notice sits above the paid-only notice; null or absent shows
+   * nothing.
+   */
+  stillOwedTHB?: number | null;
   rows: readonly WalletTxRow[];
 }) {
   const g = useGuide();
@@ -544,6 +686,25 @@ export function WalletGuidePage({
   const showMissingOrder =
     filterHiddenProfileMenuItems([{ href: "/missing-orders" }], chrome.features)
       .length > 0;
+  // Status grid, two columns. The fee tile always shows, so Total earned −
+  // Total withdrawn − Withdrawal fees − in progress ± adjustments reads as
+  // Withdrawable; in progress and adjustments only when there are any. An odd
+  // count lets the last tile take the full row, so the grid never ends ragged.
+  const tiles: Array<{ color: string; key: string; label: string; value: string }> = [
+    { color: g.gold, key: "pending", label: tc("Pending"), value: money.pending },
+    { color: g.red, key: "rejected", label: tc("Rejected"), value: money.rejected },
+    { color: g.ink3, key: "withdrawn", label: tc("Total withdrawn"), value: money.withdrawn },
+    { color: g.silver, key: "fees", label: tc("Withdrawal fees"), value: money.fees },
+  ];
+  if (money.inProgress != null) {
+    tiles.push({ color: g.amber, key: "in-progress", label: tc("Withdrawals in progress"), value: money.inProgress });
+  }
+  if (money.adjustments != null) {
+    tiles.push({ color: g.ink, key: "adjustments", label: tc("Balance adjustments"), value: money.adjustments });
+  }
+  if (money.myCashback != null) {
+    tiles.push({ color: g.green, key: "mycashback", label: tc("MyCashback total"), value: money.myCashback });
+  }
   return (
     <View
       style={{
@@ -593,38 +754,37 @@ export function WalletGuidePage({
         }
       />
       <View style={{ gap: 32, paddingHorizontal: 16, paddingTop: 32 }}>
+        {corrections}
+        <AmountStillOwedNotice
+          owedTHB={stillOwedTHB}
+          testID="wallet-amount-still-owed"
+        />
+        <PaidOnlyWithdrawNotice
+          from={paidOnlyFrom}
+          testID="wallet-paid-only-notice"
+        />
         <GuideSection title={tc("Cashback status")}>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            <StatusTile
-              color={g.gold}
-              label={tc("Pending")}
-              value={money.pending}
-            />
-            <StatusTile
-              color={g.red}
-              label={tc("Rejected")}
-              value={money.rejected}
-            />
-            <StatusTile
-              color={g.ink3}
-              label={tc("Total withdrawn")}
-              value={money.withdrawn}
-              wide={money.myCashback == null}
-            />
-            {money.myCashback != null ? (
+            {tiles.map((tile, index) => (
               <StatusTile
-                color={g.green}
-                label={tc("MyCashback total")}
-                value={money.myCashback}
+                color={tile.color}
+                key={tile.key}
+                label={tile.label}
+                testID={`guide-wallet-tile-${tile.key}`}
+                value={tile.value}
+                wide={tiles.length % 2 === 1 && index === tiles.length - 1}
               />
-            ) : null}
+            ))}
           </View>
-          <Pressable
+          <MotionPressable
+            hoverLift={false}
+            pressScale={motion.scale.subtlePress}
             accessibilityRole="button"
             onPress={() => router.push("/wallet/coupons")}
-            style={({ pressed }) => ({
+            pressedTint={g.surface}
+            style={{
               alignItems: "center",
-              backgroundColor: pressed ? g.surface : "transparent",
+              backgroundColor: "transparent",
               borderColor: g.line,
               borderRadius: 12,
               borderWidth: 1,
@@ -633,23 +793,19 @@ export function WalletGuidePage({
               height: 52,
               marginTop: 4,
               paddingHorizontal: 12,
-            })}
+            }}
           >
             <Ticket color={g.ink} size={24} />
             <GText size={16} style={{ flex: 1 }}>
               {tc("Use a withdrawal coupon code")}
             </GText>
             <ChevronRight color={g.ink3} size={16} />
-          </Pressable>
+          </MotionPressable>
         </GuideSection>
         <GuideSection title={tc("Transactions")}>
           <WalletGuideControls filter={filter} setFilter={setFilter} />
           {shown.length === 0 ? (
-            <GuideEmptyState
-              icon={CalendarDays}
-              line={tc("Try another month")}
-              title={tc("No transactions this month")}
-            />
+            <WalletGuideEmpty filter={filter} />
           ) : (
             <View>
               <WalletGuideRowList
@@ -662,12 +818,10 @@ export function WalletGuidePage({
                   label={tc("View more")}
                   onPress={() =>
                     router.push({
-                      params: {
-                        month: String(filter.month),
-                        q: filter.query,
-                        tab: filter.tab,
-                        year: String(filter.year),
-                      },
+                      // No month in the link means All time on the full list too.
+                      params: isWalletMonthPicked(filter)
+                        ? { month: String(filter.month), q: filter.query, tab: filter.tab, year: String(filter.year) }
+                        : { q: filter.query, tab: filter.tab },
                       pathname: "/wallet/transactions",
                     })
                   }
@@ -719,9 +873,9 @@ export function WalletGuideAllTransactions({
   const g = useGuide();
   const tc = useCopy();
   const router = useRouter();
-  const locale = useWalletLocale();
   const { resource, rows } = useWalletGuideRows();
   const { filter, setFilter } = useWalletGuideFilter(initial);
+  const periodLabel = useWalletPeriodLabel(filter);
   const shown = filterWalletRows(rows, filter);
   // The page draws edge to edge, so the back row clears the status bar itself.
   const insets = useSafeAreaInsets();
@@ -765,11 +919,7 @@ export function WalletGuideAllTransactions({
             resourceLabel="wallet transactions"
           />
         ) : shown.length === 0 ? (
-          <GuideEmptyState
-            icon={CalendarDays}
-            line={tc("Try another month")}
-            title={tc("No transactions this month")}
-          />
+          <WalletGuideEmpty filter={filter} />
         ) : (
           <View>
             <View
@@ -780,7 +930,7 @@ export function WalletGuideAllTransactions({
               }}
             >
               <GText bold color={g.ink3} size={12}>
-                {walletMonthLabel(filter.year, filter.month, locale)}
+                {periodLabel}
               </GText>
               <GText color={g.ink3} size={12}>
                 {tc("{count} items", { count: shown.length })}
@@ -789,7 +939,7 @@ export function WalletGuideAllTransactions({
             <WalletGuideRowList rows={shown} />
             <View style={{ alignItems: "center", paddingVertical: 16 }}>
               <GText color={g.ink3} size={12}>
-                {tc("That's every transaction this month")}
+                {isWalletMonthPicked(filter) ? tc("That's every transaction this month") : tc("That's every transaction")}
               </GText>
             </View>
           </View>

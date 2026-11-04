@@ -81,7 +81,7 @@ beforeEach(() => {
 
 afterEach(() => {
   gate.release();
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
 });
 
 describe("directory pages · pull to refresh waits for the data", () => {

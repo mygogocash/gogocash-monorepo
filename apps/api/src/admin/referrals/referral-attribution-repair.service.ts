@@ -5,6 +5,13 @@ import { ClientSession, Model, Types } from 'mongoose';
 import { requireObjectId } from 'src/common/mongo-query';
 import { ReferralProgrammeService } from 'src/point/referral-programme.service';
 import { ReferralPayout } from 'src/point/schemas/referral-payout.schema';
+import {
+  everAwardedProgressFilter,
+  referralScopeKey,
+} from 'src/quest-task-engine/quest-task-progress.service';
+import { buildReferralAttributionRepairedOutboxDoc } from 'src/quest-task-engine/referral-phone-verified-recovery';
+import { QuestOutbox } from 'src/quest-task-engine/schemas/quest-outbox.schema';
+import { QuestTaskProgress } from 'src/quest-task-engine/schemas/quest-task-progress.schema';
 import { NO_INVITER_YET } from 'src/user/referral-claim-settle';
 import { resolveReferralCodeToUserId } from 'src/user/referral-code.util';
 import { User } from 'src/user/schemas/user.schema';
@@ -13,12 +20,14 @@ import {
   HQ_ACCESS,
   assertInScope,
   marketCodesOf,
+  mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import {
   applyAttributionRepair,
   hashRepairRecord,
   previewAttributionRepair,
+  repairQueuesJoinPoints,
   undoAttributionRepair,
   type AttributionRepairStore,
   type RepairActor,
@@ -29,6 +38,9 @@ import { ReferralAttributionRepair } from './schemas/referral-attribution-repair
 
 /** A concurrent writer took the same chain `seq`; the retry chains after it. */
 const CHAIN_RETRY_LIMIT = 3;
+
+/** A stored inviter that can be looked up by id; anything else stays unnamed. */
+const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
 function toRecord(row: Record<string, unknown> | null): RepairRecord | null {
   if (!row) return null;
@@ -63,6 +75,16 @@ export class ReferralAttributionRepairService {
     private readonly repairModel: Model<ReferralAttributionRepair>,
     private readonly adminActivity: AdminActivityService,
     private readonly referralProgramme: ReferralProgrammeService,
+    /*
+     * Where a repair queues the inviter's JOIN POINTS (D17), and where its
+     * undo looks for an account event still waiting. Required: a repair that
+     * cannot queue its points must not run (that was the #2777 gap).
+     */
+    @InjectModel(QuestOutbox.name)
+    private readonly questOutboxModel: Model<QuestOutbox>,
+    /* Read only: whether the repaired inviter was ever paid quest points. */
+    @InjectModel(QuestTaskProgress.name)
+    private readonly questProgressModel: Model<QuestTaskProgress>,
   ) {}
 
   private store(): AttributionRepairStore {
@@ -176,6 +198,59 @@ export class ReferralAttributionRepairService {
           input as Parameters<AdminActivityService['appendRequired']>[0],
           s(session) ?? undefined,
         ),
+      queueJoinPoints: async (friendId, inviterId, occurredAt, session) => {
+        const doc = buildReferralAttributionRepairedOutboxDoc({
+          userId: new Types.ObjectId(friendId),
+          referrerId: new Types.ObjectId(inviterId),
+          occurredAt,
+        });
+        const res = await this.questOutboxModel.updateOne(
+          {
+            source_type: doc.source_type,
+            source_event_id: doc.source_event_id,
+          },
+          { $setOnInsert: doc },
+          { upsert: true, session: s(session) },
+        );
+        return Number(res?.upsertedCount ?? 0) === 1
+          ? 'queued'
+          : 'already_queued';
+      },
+      questPointsEarned: async (friendId, inviterId, session) => {
+        if (!OBJECT_ID_HEX.test(friendId) || !OBJECT_ID_HEX.test(inviterId)) {
+          return false;
+        }
+        const friend = new Types.ObjectId(friendId);
+        const inviter = new Types.ObjectId(inviterId);
+        const row = await this.questProgressModel
+          .findOne({
+            progress_scope_key: {
+              $in: [
+                referralScopeKey(inviter, friend, 'joined'),
+                referralScopeKey(inviter, friend, 'purchased'),
+              ],
+            },
+            ...everAwardedProgressFilter(),
+          })
+          .select('_id')
+          .session(s(session))
+          .lean()
+          .exec();
+        return Boolean(row);
+      },
+      joinPointsUnsettled: async (friendId, session) => {
+        const row = await this.questOutboxModel
+          .findOne({
+            source_type: 'account_registration',
+            aggregate_id: friendId.toLowerCase(),
+            status: { $in: ['pending', 'leased', 'retryable'] },
+          })
+          .select('_id')
+          .session(s(session))
+          .lean()
+          .exec();
+        return Boolean(row);
+      },
       transaction: async (fn) => {
         for (let attempt = 1; ; attempt += 1) {
           const session = await this.userModel.db.startSession();
@@ -202,6 +277,8 @@ export class ReferralAttributionRepairService {
       store: this.store(),
       now: () => new Date(),
       maxConversions: reward.inviter_max_conversions,
+      // Read per request (#2608 D17 brake).
+      queueJoinPoints: repairQueuesJoinPoints(),
     };
   }
 
@@ -266,20 +343,70 @@ export class ReferralAttributionRepairService {
     });
   }
 
-  /** Every repair and undo for one friend, each with its own hash checked. */
+  /**
+   * Every repair and undo for one friend, each with its own hash checked, and
+   * since #4067 each inviter's username beside their id, so the page can print
+   * "Nobody → Suda Rattana" as board 8A draws it.
+   *
+   * The names are read here, at request time, and never stored: the hash
+   * covers the stored record only, so naming cannot disturb `hash_ok` or the
+   * chain. They are read with the operator's market clause, the one the
+   * friends list applies to an inviter's name, so an inviter outside their
+   * markets keeps an empty name and the page shows the id it already shows.
+   */
   async history(friendId: string, access: AdminGeoAccess = HQ_ACCESS) {
     const id = await this.assertFriendInScope(friendId, access);
     const records = await this.store().listForFriend(id);
     const undone = new Set(
       records.filter((r) => r.reverts).map((r) => r.reverts as string),
     );
+    const nameOf = await this.inviterNames(records, access);
+    const nameFor = (inviter: string | null) =>
+      inviter ? (nameOf.get(inviter.toLowerCase()) ?? '') : '';
     return {
       items: records.map((record) => ({
         ...record,
         occurred_at: record.occurred_at.toISOString(),
         hash_ok: hashRepairRecord(record) === record.hash,
         undone: undone.has(record.id),
+        from_inviter_name: nameFor(record.from_inviter),
+        to_inviter_name: nameFor(record.to_inviter),
       })),
     };
+  }
+
+  /** One read for every inviter in a history, however many rows name them. */
+  private async inviterNames(
+    records: RepairRecord[],
+    access: AdminGeoAccess,
+  ): Promise<Map<string, string>> {
+    const ids = [
+      ...new Set(
+        records
+          .flatMap((r) => [r.from_inviter, r.to_inviter])
+          .filter(
+            (value): value is string =>
+              typeof value === 'string' && OBJECT_ID_HEX.test(value),
+          )
+          .map((value) => value.toLowerCase()),
+      ),
+    ];
+    if (!ids.length) return new Map();
+    const people = (await this.userModel
+      .find(
+        mergeMarketScope(
+          { _id: { $in: ids.map((value) => new Types.ObjectId(value)) } },
+          access.countrySet,
+        ),
+      )
+      .select('username')
+      .lean()
+      .exec()) as unknown as { _id?: unknown; username?: unknown }[];
+    return new Map(
+      people.map((person) => [
+        String(person._id),
+        typeof person.username === 'string' ? person.username : '',
+      ]),
+    );
   }
 }

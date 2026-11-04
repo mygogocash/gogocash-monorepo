@@ -16,15 +16,21 @@ import axios from 'axios';
 import { UserService } from 'src/user/user.service';
 import {
   LineAuthDto,
+  MiniPayReauthDto,
   MiniPaySiweDto,
   MiniPaySiweLinkDto,
   SignInDto,
   SignInFirebaseDto,
   TelegramAuthDto,
+  TelegramReauthDto,
 } from './dto/auth.dto';
 import { ethers } from 'ethers';
-import { assertMiniPayEnabled } from 'src/common/minipay-gate';
+import {
+  assertMiniPayEnabled,
+  isMiniPayEnabled,
+} from 'src/common/minipay-gate';
 import { isUserIdentitiesReadPrimary } from 'src/common/identity-read-flip';
+import { lineProfileAvatarUrl } from './line-profile-avatar';
 import { validateMiniPaySiweMessage } from './minipay-siwe-message';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -33,8 +39,25 @@ import {
   getAdminAuth,
   getSecondaryAdminAuth,
   verifyFirebaseIdToken,
+  verifyFirebaseIdTokenWithProject,
 } from './firebase-admin.provider';
+import {
+  isLinkableSecondaryLogin,
+  secondaryLoginLogLine,
+  secondaryLoginRefused,
+} from './firebase-secondary-login';
 import { firebaseLoginPredatesRevocation } from './firebase-session-revocation';
+import { currentPhoneOf } from './current-phone';
+import {
+  currentPasswordLoginOf,
+  oldPasswordLoginsOf,
+  passwordSignInRetired,
+} from './retired-password-login';
+import {
+  otherProviderOnPhoneLogin,
+  phoneSignInNumberReplaced,
+  phoneSignUpLoginWithOtherProvider,
+} from './replaced-phone-login';
 import { JwtService } from '@nestjs/jwt';
 import * as crypto from 'crypto';
 import {
@@ -53,11 +76,18 @@ import {
   MobileAuthHandoffDocument,
 } from './schemas/mobile-auth-handoff.schema';
 import { UserDocument } from 'src/user/schemas/user.schema';
+import {
+  MergedAccountUnresolvedError,
+  followMergedAccount,
+  readMergedPointer,
+  type MergeLinkRow,
+} from 'src/user/merged-account';
+import { forwardedLoginRefusal } from './forwarded-login';
 import { UserIdentityService } from 'src/user/user-identity.service';
 import { toIso2Server } from 'src/utils/country';
 import { AccountRegistrationService } from 'src/quest-task-engine/account-registration.service';
 import { assertRegistrationSourceEnabled } from 'src/quest-task-engine/registration-source.manifest';
-import { verifyTelegramInitData } from './telegram-initdata';
+import { isTelegramHash, verifyTelegramInitData } from './telegram-initdata';
 import { LegalDocumentService } from 'src/legal-documents/legal-document.service';
 import {
   evaluateMiniPayUnlink,
@@ -78,6 +108,12 @@ import {
   resolveLineChannelAllowlist,
 } from './line-channel-allowlist';
 import { ReauthProofService } from './reauth-proof.service';
+import { isAddSignInStepUpEnabled } from './add-sign-in-step-up-switch';
+import {
+  ADD_SIGN_IN_PURPOSES,
+  type AddSignInPurpose,
+  type ReauthProofPurpose,
+} from './schemas/reauth-proof.schema';
 
 /**
  * #3665 — how recent the text-message code to the current phone must be before
@@ -104,7 +140,10 @@ function currentPhoneProofRequired(): BadRequestException {
   });
 }
 
-/** The account's verified phone (E.164), or '' when it has none. */
+/**
+ * The account's verified phone (E.164), or '' when it has none.
+ * Sign-in and recycled-phone checks use this only — not legacy `mobile`.
+ */
 function verifiedPhoneOf(user: unknown): string {
   const value = (user as { verified_phone_e164?: unknown } | null)
     ?.verified_phone_e164;
@@ -146,6 +185,16 @@ function verifiedEmailOf(user: unknown): string {
 }
 
 /**
+ * #4417: whether a stored email is the address a code just proved, once both
+ * are trimmed and lowercased. A blank one never matches.
+ */
+function sameEmail(stored: unknown, proven: unknown): boolean {
+  const a = typeof stored === 'string' ? stored.trim().toLowerCase() : '';
+  const b = typeof proven === 'string' ? proven.trim().toLowerCase() : '';
+  return a !== '' && a === b;
+}
+
+/**
  * Whether email-password sign-in reaches this account today: a password login
  * linked from Profile (`id_password`), or an account registered with one
  * (`id_firebase` is then that password login).
@@ -173,8 +222,532 @@ function sessionsRevokedAtOf(user: unknown): Date | undefined {
   return date && Number.isFinite(date.getTime()) ? date : undefined;
 }
 
+/**
+ * #3670 (D19): only the literal `1` turns on the fresh proof before a first
+ * phone is added (same idiom as TRACKING_TAP_ID_SLOT_ENABLED). Off by
+ * default: released app builds do not send the proof yet.
+ */
+export const PHONE_ADD_STEP_UP_ENABLED_ENV = 'PHONE_ADD_STEP_UP_ENABLED';
+
+function isPhoneAddStepUpEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return env[PHONE_ADD_STEP_UP_ENABLED_ENV] === '1';
+}
+
+// #4417: ADD_SIGN_IN_STEP_UP_ENABLED and its reader live in
+// ./add-sign-in-step-up-switch, so the withdraw service reads the same
+// switch (#4661). Re-exported here for the specs that import it from here.
+export { ADD_SIGN_IN_STEP_UP_ENABLED_ENV } from './add-sign-in-step-up-switch';
+
+/**
+ * #3670: how recent a password or Facebook sign-in must be to earn a phone-add
+ * proof. `auth_time` survives ID-token refreshes, so this is the age of the
+ * sign-in itself.
+ */
+export const PHONE_ADD_SIGN_IN_MAX_AGE_MS = 5 * 60_000;
+
+/**
+ * #2816: whether a Firebase sign-in is recent enough to prove the signer holds
+ * the phone number now. `auth_time` is in seconds and survives token refreshes.
+ * A missing or unreadable `auth_time` is never fresh. Both phone sign-in paths
+ * that need proof of the number (the holder of a number and a match by phone
+ * number) use this one test.
+ */
+function freshFirebaseSignIn(authTime: unknown, nowMs: number): boolean {
+  const authTimeMs =
+    typeof authTime === 'number' && Number.isFinite(authTime)
+      ? authTime * 1000
+      : Number.NaN;
+  return (
+    Number.isFinite(authTimeMs) &&
+    nowMs - authTimeMs <= PHONE_ADD_SIGN_IN_MAX_AGE_MS
+  );
+}
+
+/**
+ * #2816: the answer when a phone sign-in reaches an account through its number
+ * but was made more than PHONE_ADD_SIGN_IN_MAX_AGE_MS ago. The device sent an
+ * old Firebase sign-in, so a new code fixes it. 401 like PHONE_LINK_REQUIRED.
+ * The message has no "link" wording, so builds that do not know this code
+ * show their generic "sign in again" copy, not the link-your-phone copy.
+ */
+function phoneSignInStale(): UnauthorizedException {
+  return new UnauthorizedException({
+    code: 'PHONE_SIGN_IN_STALE',
+    message:
+      'Your phone sign-in has expired. Request a new code and try again.',
+  });
+}
+
+/**
+ * #4336 slice C: the answer when a sign-in finds an account merged into
+ * another one, and the merge link cannot be followed (a broken pointer, a
+ * loop, a chain past the cap, or a kept account that is gone). Never a
+ * session for the closed account: its money and sign-ins belong to the kept
+ * one.
+ */
+export const MERGED_ACCOUNT_SIGN_IN_REFUSED_MESSAGE =
+  "This account was merged into another GoGoCash account, and we couldn't open it. Please contact support.";
+
+/** The session-ended answer SEC-7 gives, for the forwarded account. */
+function sessionRevoked(): UnauthorizedException {
+  return new UnauthorizedException({
+    code: 'SESSION_REVOKED',
+    message: 'Your session has ended. Please sign in again.',
+  });
+}
+
+/**
+ * #4336 review round 2 (R2-1): the email code answer for an email held by an
+ * account merged into another one. Never forwarded; the member signs in with
+ * the kept account's own method.
+ */
+function mergedEmailSignInRefused(): UnauthorizedException {
+  return new UnauthorizedException(
+    "This email can't sign you in any more. Sign in with your GoGoCash account's other sign-in method.",
+  );
+}
+
+/**
+ * #4336 F1 and review round 2 R2-4: the answer for a closed (merged)
+ * account's phone or password that does not pass the kept account's own
+ * check. Not PHONE_LINK_REQUIRED or EMAIL_LINK_REQUIRED: those tell the
+ * member to link the number or address from Profile, and that answers 409,
+ * because the closed account still holds it. The member signs in with the
+ * kept account's own method instead.
+ */
+function mergedSignInRefused(
+  what: 'phone_not_linked' | 'email_not_linked',
+): UnauthorizedException {
+  return new UnauthorizedException({
+    code: 'MERGED_SIGN_IN_REFUSED',
+    message:
+      what === 'phone_not_linked'
+        ? "This phone number can't sign you in any more. Sign in with your GoGoCash account's other sign-in method."
+        : "This email and password can't sign you in any more. Sign in with your GoGoCash account's other sign-in method.",
+  });
+}
+
+/**
+ * #3670 (option A): how old an email or password login attached by the
+ * session (`email_linked_at`) must be before it can prove a first phone.
+ */
+export const PHONE_ADD_LINKED_LOGIN_MIN_AGE_MS = 7 * 24 * 60 * 60_000;
+
+/** True while a session-attached email or password login is too new to prove anything. */
+function linkedLoginTooRecent(
+  row: Record<string, unknown>,
+  nowMs: number,
+): boolean {
+  const at = row.email_linked_at;
+  if (!(at instanceof Date) || Number.isNaN(at.getTime())) return false;
+  return nowMs - at.getTime() < PHONE_ADD_LINKED_LOGIN_MIN_AGE_MS;
+}
+
+type StepUpMethod =
+  | 'email_code'
+  | 'password'
+  | 'facebook'
+  | 'phone_code'
+  | 'telegram'
+  | 'line'
+  | 'minipay';
+
+/**
+ * The proof method each fresh Firebase sign-in earns (#3670). A Map, so no
+ * inherited key can match. Google is not here: a Google member proves it with
+ * the code to the verified email, and proveForPhoneAdd refuses a Google sign-in.
+ */
+const PHONE_ADD_SIGN_IN_METHODS = new Map<string, StepUpMethod>([
+  ['password', 'password'],
+  ['facebook.com', 'facebook'],
+]);
+
+/**
+ * #4417: the sign-in methods for the other add purposes: #3670's, plus a
+ * fresh phone sign-in through a phone sign-up's own login (`id_firebase`).
+ * A first phone keeps #3670's list: that member has no phone to sign in with.
+ */
+const ADD_SIGN_IN_SIGN_IN_METHODS = new Map<string, StepUpMethod>([
+  ...PHONE_ADD_SIGN_IN_METHODS,
+  ['phone', 'phone_code'],
+]);
+
+/** #4417: the proof each Profile link spends, one purpose per route. */
+const SOCIAL_LINK_PURPOSES: Readonly<
+  Record<LinkableSocialProvider, AddSignInPurpose>
+> = {
+  google: 'social_link',
+  facebook: 'social_link',
+  line: 'line_link',
+  telegram: 'telegram_link',
+};
+
+function loginText(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/**
+ * #3670 slice 2: a re-sign-in through the account's main LINE or Telegram
+ * login, or (slice 2c) a signature by its main MiniPay wallet, counts only
+ * while PHONE_ADD_STEP_UP_ENABLED=1 or
+ * ADD_SIGN_IN_STEP_UP_ENABLED=1. Those switches are the only reason these
+ * proofs are spent, so with both off nothing changes, including what
+ * GET /auth/social-links lists.
+ */
+function reSignInProofsEnabled(): boolean {
+  return isPhoneAddStepUpEnabled() || isAddSignInStepUpEnabled();
+}
+
+/**
+ * #3670 slice 2a: the account's main Telegram login, or '' when Telegram is
+ * not its main login. A Telegram sign-up stores `id_telegram` and
+ * `id_firebase = telegram_<id_telegram>` (finalizeTelegramLogin); a Telegram
+ * login linked from Profile only sets `id_telegram`, so it never matches.
+ * `provider` is not read: signInFirebase can rewrite it.
+ */
+function mainTelegramId(user: unknown): string {
+  const row = (user ?? {}) as Record<string, unknown>;
+  const telegramId = loginText(row.id_telegram);
+  return telegramId !== '' &&
+    loginText(row.id_firebase) === `telegram_${telegramId}`
+    ? telegramId
+    : '';
+}
+
+/**
+ * #3670 slice 2b: the account's main LINE login, or '' when LINE is not its
+ * main login. A LINE sign-up stores `id_line` and `id_firebase =
+ * line_<id_line>` (signInLine); a LINE login linked from Profile only sets
+ * `id_line`, so it never matches, and neither does a LINE account linked
+ * after the original was unlinked. While ADD_SIGN_IN_STEP_UP_ENABLED=1, LINE
+ * sign-in never attaches LINE to another account by its email (#4417).
+ */
+function mainLineId(user: unknown): string {
+  const row = (user ?? {}) as Record<string, unknown>;
+  const lineId = loginText(row.id_line);
+  return lineId !== '' && loginText(row.id_firebase) === `line_${lineId}`
+    ? lineId
+    : '';
+}
+
+/**
+ * #3670 slice 2c: the account's main MiniPay wallet as `0x` + 40 lower-case
+ * hex, or '' when a MiniPay wallet is not its main login. A MiniPay sign-up
+ * stores `id_firebase = minipay:<lower-case address>` (signInMiniPaySiwe),
+ * and MiniPay sign-in finds the account by exactly that value, so this is
+ * the one wallet that always signs in to it. A wallet linked from Profile
+ * only sets `address` and a `user_identities` row, so it never matches.
+ * Neither `address` (Profile links and sign-ins rewrite it) nor `provider`
+ * (MiniPay sign-in rewrites it) is read. MiniPay sign-in never writes
+ * `minipay:` into an existing account's `id_firebase`, blank or not.
+ */
+function mainMiniPayAddress(user: unknown): string {
+  const row = (user ?? {}) as Record<string, unknown>;
+  const match = /^minipay:(0x[0-9a-f]{40})$/.exec(loginText(row.id_firebase));
+  return match ? match[1] : '';
+}
+
+/**
+ * #3670 (D19) and #4417: the ways this member can prove it is them before a
+ * sign-in method is added: a code to their verified email (a Google member's
+ * Gmail too), their own password, a fresh Facebook sign-in through the
+ * account's main login (`id_firebase`), or (#4417, not for a first phone) a
+ * fresh phone sign-in through a phone sign-up's own login. A login linked
+ * from Profile never counts, and a retired password login never counts
+ * (#4400). #3670 slice 2a: a fresh Telegram confirmation through the
+ * account's main Telegram login ({@link mainTelegramId}) counts too, for
+ * every purpose, while a step-up switch is on; #3670 slice 2b: so does a
+ * fresh LINE sign-in through its main LINE login ({@link mainLineId}), and
+ * (#3670 slice 2c, where MiniPay is on) a fresh signature by its main
+ * MiniPay wallet ({@link mainMiniPayAddress}). A member with
+ * none of these is told to contact support (SUPPORT_REQUIRED, the D19
+ * fallback). An email or password login the session attached
+ * (`email_linked_at`) counts only once it is 7 days old.
+ */
+function stepUpMethods(
+  user: unknown,
+  purpose: ReauthProofPurpose,
+  nowMs: number = Date.now(),
+): StepUpMethod[] {
+  const row = (user ?? {}) as Record<string, unknown>;
+  const provider = loginText(row.provider).toLowerCase();
+  const main = loginText(row.id_firebase);
+  const realMain =
+    main !== '' &&
+    !isSyntheticFirebaseId(main) &&
+    !main.startsWith('email_') &&
+    !main.startsWith('deleted:');
+  const methods: StepUpMethod[] = [];
+  if (verifiedEmailOf(user) && !linkedLoginTooRecent(row, nowMs)) {
+    methods.push('email_code');
+  }
+  const linkedPassword =
+    loginText(row.id_password) !== '' && !linkedLoginTooRecent(row, nowMs);
+  // Once id_password is set, sign-in goes through it (isOwnFirebaseLogin), so only linkedPassword's 7-day rule applies.
+  const registeredPassword =
+    provider === 'password' &&
+    loginText(row.id_password) === '' &&
+    !passwordSignInRetired(row, main, 'password');
+  if (linkedPassword || registeredPassword) methods.push('password');
+  if (realMain && (provider === 'facebook.com' || provider === 'facebook')) {
+    methods.push('facebook');
+  }
+  // #4417: a phone sign-up's own phone login, for the number the account
+  // holds. Never for a first phone: that member has no phone yet.
+  if (
+    purpose !== 'phone_add' &&
+    realMain &&
+    provider === 'phone' &&
+    verifiedPhoneOf(user) !== ''
+  ) {
+    methods.push('phone_code');
+  }
+  // #3670 slice 2a: a fresh Telegram Login Widget confirmation through the
+  // account's main Telegram login, for every purpose including a first
+  // phone, and only while a step-up switch is on (reSignInProofsEnabled).
+  if (reSignInProofsEnabled() && mainTelegramId(user) !== '') {
+    methods.push('telegram');
+  }
+  // #3670 slice 2b: a fresh LINE sign-in (an ID token) through the account's
+  // main LINE login, on the same terms as Telegram above.
+  if (reSignInProofsEnabled() && mainLineId(user) !== '') {
+    methods.push('line');
+  }
+  // #3670 slice 2c: a fresh signature by the account's main MiniPay wallet
+  // over a member- and purpose-bound nonce, on the same terms as Telegram and
+  // LINE, and only where MiniPay is on (isMiniPayEnabled).
+  if (
+    reSignInProofsEnabled() &&
+    isMiniPayEnabled() &&
+    mainMiniPayAddress(user) !== ''
+  ) {
+    methods.push('minipay');
+  }
+  return methods;
+}
+
+/**
+ * #3670: whether a fresh Firebase sign-in is one of THIS account's own logins
+ * for its provider, the way signInFirebase resolves it. A password sign-in
+ * counts only through the account's current password login: `id_password`
+ * when it is set, else the password sign-up's `id_firebase`, and never once
+ * that login is retired (#4400). So the old address of a changed email never
+ * counts. A Facebook sign-in counts only through the main login (`id_firebase`),
+ * never through a login linked from Profile. #4417: a phone sign-in counts
+ * only through a phone sign-up's own login, signed in with the number the
+ * account holds; a phone added from Profile is never `id_firebase`.
+ */
+function isOwnFirebaseLogin(
+  user: unknown,
+  provider: string,
+  uid: string,
+  phoneNumber?: unknown,
+): boolean {
+  if (!uid) return false;
+  const row = (user ?? {}) as Record<string, unknown>;
+  if (passwordSignInRetired(row, uid, provider)) return false;
+  const main = loginText(row.id_firebase);
+  if (provider === 'password') {
+    const linked = loginText(row.id_password);
+    if (linked) return uid === linked;
+    return loginText(row.provider).toLowerCase() === 'password' && uid === main;
+  }
+  if (provider === 'facebook.com') {
+    // Only an account created with Facebook keeps that login as id_firebase.
+    const accountProvider = loginText(row.provider).toLowerCase();
+    return (
+      (accountProvider === 'facebook.com' || accountProvider === 'facebook') &&
+      uid === main
+    );
+  }
+  if (provider === 'phone') {
+    const accountPhone = verifiedPhoneOf(row);
+    return (
+      loginText(row.provider).toLowerCase() === 'phone' &&
+      uid === main &&
+      accountPhone !== '' &&
+      phoneNumber === accountPhone
+    );
+  }
+  return false;
+}
+
+/**
+ * #3670: the one refusal for adding a first phone without a usable proof
+ * while the switch is on: missing, wrong, expired, spent, another member's or
+ * another purpose's all read the same. 400 for the reason
+ * {@link currentPhoneProofRequired} gives.
+ */
+function addPhoneProofRequired(): BadRequestException {
+  return new BadRequestException({
+    code: 'ADD_PHONE_PROOF_REQUIRED',
+    message: 'To add a phone number, first confirm it is you, then try again.',
+  });
+}
+
+/**
+ * #4417: the one refusal for linking a sign-in method without a usable proof
+ * while ADD_SIGN_IN_STEP_UP_ENABLED=1: missing, wrong, expired, spent,
+ * another member's or another route's all read the same. 400 for the reason
+ * {@link currentPhoneProofRequired} gives.
+ */
+function addSignInProofRequired(): BadRequestException {
+  return new BadRequestException({
+    code: 'ADD_SIGN_IN_PROOF_REQUIRED',
+    message:
+      'To add a sign-in method, first confirm it is you, then try again.',
+  });
+}
+
+/** #4417: the refusal for an add route without a usable proof; a first phone keeps #3670's code. */
+function addProofRequiredFor(purpose: AddSignInPurpose): BadRequestException {
+  return purpose === 'phone_add'
+    ? addPhoneProofRequired()
+    : addSignInProofRequired();
+}
+
+/** #3670 (option A): this proof method does not count for this member right now. */
+function proofMethodNotAvailable(): BadRequestException {
+  return new BadRequestException({
+    code: 'PROOF_METHOD_NOT_AVAILABLE',
+    message: 'Confirm it is you with another sign-in method, then try again.',
+  });
+}
+
+/** #4417: the purpose is not one of the add routes (ADD_SIGN_IN_PURPOSES). */
+function proofPurposeInvalid(): BadRequestException {
+  return new BadRequestException({
+    code: 'PROOF_PURPOSE_INVALID',
+    message: 'Choose the sign-in method you are adding, then try again.',
+  });
+}
+
+/** #3670 and #4417: the re-sign-in is stale, already used or not genuine. */
+function freshReSignInRequired(): BadRequestException {
+  return new BadRequestException({
+    code: 'FRESH_SIGN_IN_REQUIRED',
+    message: 'Sign in again with your usual method, then try again.',
+  });
+}
+
+/** #3670 and #4417: the re-sign-in is genuine but not this account's main login. */
+function reSignInMismatch(): BadRequestException {
+  return new BadRequestException({
+    code: 'SIGN_IN_MISMATCH',
+    message: 'Sign in with the account you use for GoGoCash.',
+  });
+}
+
+/**
+ * #3670 (D19 fallback, founder's option A, 28 Oct 2026), and #4417 for every
+ * add route and the email change: this member has no proof that counts yet,
+ * so support confirms it is them.
+ */
+function supportRequired(purpose: ReauthProofPurpose): BadRequestException {
+  const action =
+    purpose === 'phone_add'
+      ? 'add a phone number'
+      : purpose === 'email_change'
+        ? 'change your email'
+        : purpose === 'payout_wallet'
+          ? 'withdraw to a different wallet'
+          : 'add a sign-in method';
+  return new BadRequestException({
+    code: 'SUPPORT_REQUIRED',
+    message: `To ${action}, contact GoGoCash support so we can confirm it is you.`,
+  });
+}
+
+/**
+ * #4417: the email-change step 1 under the one step-up rule, while
+ * ADD_SIGN_IN_STEP_UP_ENABLED=1. Only a code to the verified email or the
+ * account's password issues an email-change proof (#3664), and only when
+ * that method counts for this member now: an email or password login the
+ * session attached in the last 7 days does not (#3670 option A).
+ */
+function assertEmailChangeMethod(
+  user: unknown,
+  method: 'email_code' | 'password',
+  nowMs: number,
+): void {
+  const methods = stepUpMethods(user, 'email_change', nowMs).filter(
+    (candidate) => candidate === 'email_code' || candidate === 'password',
+  );
+  if (methods.length === 0) throw supportRequired('email_change');
+  if (!methods.includes(method)) throw proofMethodNotAvailable();
+}
+
 /** axios has no default timeout; a hung LINE endpoint must fail retryably. */
 const LINE_API_TIMEOUT_MS = 10_000;
+
+/** #3670 slice 2b: LINE Login v2.1's ID token check (signature, issuer, audience, expiry). */
+const LINE_VERIFY_ID_TOKEN_URL = 'https://api.line.me/oauth2/v2.1/verify';
+
+/** #3670 slice 2b: how old a LINE ID token may be by its `iat`, as for a Firebase re-sign-in. */
+const LINE_ID_TOKEN_MAX_AGE_SECONDS = PHONE_ADD_SIGN_IN_MAX_AGE_MS / 1000;
+
+/** #3670 slice 2b: how far ahead a LINE ID token's `iat` may be (clock skew). */
+const LINE_ID_TOKEN_FUTURE_SKEW_SECONDS = 60;
+
+/** #3670 slice 2b: one base64url segment in its canonical form (it re-encodes to itself). */
+function isCanonicalBase64UrlSegment(segment: string): boolean {
+  return (
+    /^[A-Za-z0-9_-]+$/.test(segment) &&
+    Buffer.from(segment, 'base64url').toString('base64url') === segment
+  );
+}
+
+/**
+ * #3670 slice 2b: a JWT in its one canonical form: exactly three base64url
+ * segments, each re-encoding to itself. A lenient decoder accepts other
+ * strings for the same token (padding, non-canonical trailing bits); they are
+ * refused before LINE is asked, on top of the claims-based burn key.
+ */
+function isCanonicalJwt(token: string): boolean {
+  const segments = token.split('.');
+  return segments.length === 3 && segments.every(isCanonicalBase64UrlSegment);
+}
+
+/**
+ * #3670 slice 2b: the `aud` claim of a canonical JWT, read WITHOUT checking
+ * its signature, or '' when it cannot be read. It only picks which
+ * allowlisted LINE channel the LINE verify endpoint checks the token against;
+ * LINE then refuses a token whose real audience differs.
+ */
+function unverifiedJwtAudience(token: string): string {
+  const parts = token.split('.');
+  if (parts.length !== 3) return '';
+  try {
+    const payload = JSON.parse(
+      Buffer.from(parts[1], 'base64url').toString('utf8'),
+    ) as { aud?: unknown } | null;
+    return typeof payload?.aud === 'string' ? payload.aud : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * #3670 slice 2b: the single-use key of a LINE ID token, built from the claims
+ * LINE verified and never from the raw string (#4582), so every accepted
+ * encoding of one token maps to one key. Two logins in the same second with no
+ * nonce share a key; the second is refused as already used, a safe failure.
+ */
+function lineIdTokenBurnKey(claims: {
+  aud: string;
+  sub: string;
+  iat: number;
+  nonce?: string;
+}): string {
+  return JSON.stringify([
+    claims.aud,
+    claims.sub,
+    claims.iat,
+    claims.nonce ?? null,
+  ]);
+}
 
 type FirebaseSignInOptions = {
   allowPhoneRegistration?: boolean;
@@ -383,8 +956,11 @@ export class AuthService {
     let data: Awaited<
       ReturnType<ReturnType<typeof getAdminAuth>['verifyIdToken']>
     >;
+    let viaSecondary: boolean;
     try {
-      data = await verifyFirebaseIdToken(token);
+      const verified = await verifyFirebaseIdTokenWithProject(token);
+      data = verified.decoded;
+      viaSecondary = verified.project === 'secondary';
     } catch (error: any) {
       this.logger.warn(
         `Firebase sign-in verification failed: ${error?.message ?? 'unknown error'}`,
@@ -400,6 +976,28 @@ export class AuthService {
       );
     }
 
+    // The staging project is a secondary login only. Its token must carry a
+    // uid shaped like a real Firebase uid, or it cannot match any account. This
+    // is refused before any lookup.
+    if (viaSecondary && !isLinkableSecondaryLogin(data)) {
+      this.logger.warn(
+        secondaryLoginLogLine({
+          path: 'sign_in',
+          outcome: 'refused',
+          reason: 'unlinkable_uid',
+          provider: data.firebase?.sign_in_provider,
+        }),
+      );
+      throw secondaryLoginRefused();
+    }
+
+    // #4336 F1: the login the kept account's own #2816 and #3664 checks read
+    // when this sign-in is forwarded from a closed (merged) account.
+    const firebaseLogin = {
+      uid: data.uid,
+      provider: data.firebase?.sign_in_provider,
+      phoneNumber: data.phone_number,
+    };
     try {
       const isPhoneSignIn = data.firebase?.sign_in_provider === 'phone';
       // SEC-4: the token's email is ours to store only when Firebase says the
@@ -438,8 +1036,13 @@ export class AuthService {
         });
         resolvedByPasswordLink = Boolean(userExist);
       }
-      if (!userExist && data.phone_number) {
+      let resolvedByPhoneLookup = false;
+      // Only a Firebase phone sign-in finds an account by its number (#2816).
+      // A password, Google or Facebook login can carry a number too when one
+      // was added outside the app. A staging token never matches by phone.
+      if (!viaSecondary && !userExist && isPhoneSignIn && data.phone_number) {
         userExist = await this.findUserByPhone(data.phone_number);
+        resolvedByPhoneLookup = Boolean(userExist);
       }
 
       if (userExist) {
@@ -447,6 +1050,146 @@ export class AuthService {
           throw new ForbiddenException(
             'This account is disabled. Contact support.',
           );
+        }
+        // #2816: a phone sign-in that reaches this account only through a phone
+        // number match is a fresh sign-in too. The phone login it arrives on may
+        // still hold an old number at Google, and a session for that login can
+        // mint tokens for the number without an SMS. Sign-ins that match by uid
+        // are unchanged.
+        if (
+          resolvedByPhoneLookup &&
+          isPhoneSignIn &&
+          !freshFirebaseSignIn(data.auth_time, Date.now())
+        ) {
+          this.logger.warn(
+            `Phone sign-in refused for user=${userExist._id.toString()}: a phone-number match needs a fresh sign-in (#2816)`,
+          );
+          throw phoneSignInStale();
+        }
+        // #3664: an email change retires the old address's password login when
+        // the same uid is still the account's main or a linked social login,
+        // so it could not be queued for removal at Google. Its password
+        // sign-ins no longer reach the account, and get the same answer as any
+        // address that is not on it.
+        if (
+          passwordSignInRetired(
+            userExist,
+            data.uid,
+            data.firebase?.sign_in_provider,
+          )
+        ) {
+          throw new UnauthorizedException({
+            code: 'EMAIL_LINK_REQUIRED',
+            message:
+              'This email is not linked to your GoGoCash account. Sign in with your original method, then link email and password from Profile.',
+          });
+        }
+        // #2816: a phone sign-up's own login (its id_firebase) reaches it only
+        // through a phone sign-in. The app never adds another method to a
+        // phone login, but whoever still holds a session for a recycled
+        // number's old login can add a password or Google to it at Firebase,
+        // with no SMS, and those sign-ins carry a fresh auth_time.
+        if (
+          phoneSignUpLoginWithOtherProvider(
+            userExist,
+            data.uid,
+            data.firebase?.sign_in_provider,
+          )
+        ) {
+          this.logger.warn(
+            `Sign-in refused for user=${userExist._id.toString()}: another method on a phone sign-up's own login (#2816)`,
+          );
+          throw new UnauthorizedException(
+            "Your sign-in couldn't be verified. Please sign in again.",
+          );
+        }
+        // #2816: a phone login the account moved off still holds the old
+        // number at Google, so whoever is given that number next signs in as
+        // it. A phone sign-in whose number is not the verified phone signs in
+        // as the account that holds the number as its verified phone, or gets
+        // the same answer as a number that is on no account, before any write.
+        if (
+          phoneSignInNumberReplaced(
+            userExist,
+            data.firebase?.sign_in_provider,
+            data.phone_number,
+          )
+        ) {
+          // #2816: the number now belongs to whichever account holds it as its
+          // verified phone. That member signs in to their own account, with no
+          // identity, phone or provider write. This holder path needs a fresh
+          // sign-in (see the freshness check below). Staging tokens never match
+          // by phone. No account holds it: the same answer as an unlinked
+          // number.
+          const holder =
+            !viaSecondary && data.phone_number
+              ? await this.userService.findOne({
+                  verified_phone_e164: data.phone_number,
+                })
+              : null;
+          if (holder && String(holder._id) !== String(userExist._id)) {
+            // #2816: the token's number is on login P's record, and the account
+            // that left that number may still hold a Firebase session for P
+            // and mint fresh tokens for it without an SMS. Only a sign-in made
+            // in the last few minutes proves the signer holds the number now.
+            if (!freshFirebaseSignIn(data.auth_time, Date.now())) {
+              this.logger.warn(
+                `Phone sign-in refused for user=${userExist._id.toString()}: the number's holder needs a fresh sign-in (#2816)`,
+              );
+              throw phoneSignInStale();
+            }
+            if (holder.disabled) {
+              throw new ForbiddenException(
+                'This account is disabled. Contact support.',
+              );
+            }
+            if (
+              firebaseLoginPredatesRevocation(
+                data.auth_time,
+                (holder as { sessions_revoked_at?: unknown })
+                  .sessions_revoked_at,
+              )
+            ) {
+              throw new UnauthorizedException({
+                code: 'SESSION_REVOKED',
+                message: 'Your session has ended. Please sign in again.',
+              });
+            }
+            this.logger.warn(
+              `Phone sign-in moved from user=${userExist._id.toString()} to user=${holder._id.toString()}: the number is the second account's verified phone (#2816)`,
+            );
+            // #4336 slice C: the number's holder may be an account merged
+            // into another one; the sign-in then opens the kept account.
+            const forwardedHolder = await this.forwardMergedSignIn(holder, {
+              disabled: () =>
+                new ForbiddenException(
+                  'This account is disabled. Contact support.',
+                ),
+              authTime: data.auth_time,
+              login: firebaseLogin,
+            });
+            if (forwardedHolder) return forwardedHolder;
+            const sessionTokens = await this.issueSessionTokens({
+              userId: holder._id.toString(),
+              session_version: readUserSessionVersion(holder),
+              firebaseId: holder.id_firebase,
+            });
+            return {
+              user: holder,
+              token: sessionTokens.token,
+              refresh_token: sessionTokens.refresh_token,
+              is_new_user: false,
+              auth_flow: 'login' as const,
+            };
+          }
+          this.logger.warn(
+            `Phone sign-in refused for user=${userExist._id.toString()}: the number is not the account's verified phone (#2816)`,
+          );
+          throw new UnauthorizedException({
+            code: 'PHONE_LINK_REQUIRED',
+            message:
+              'This phone number is not linked to your GoGoCash account. Sign in with your original method, then link it from Profile.',
+          });
         }
         // SEC-7: a Firebase login that existed when the account signed out
         // everywhere must not mint a fresh backend session. Checked before any
@@ -462,6 +1205,57 @@ export class AuthService {
             code: 'SESSION_REVOKED',
             message: 'Your session has ended. Please sign in again.',
           });
+        }
+
+        // #4336 slice C: a login that belongs to an account merged into
+        // another one opens the kept account, after every refusal above that
+        // belongs to this login, and before any write to either account.
+        const forwarded = await this.forwardMergedSignIn(userExist, {
+          disabled: () =>
+            new ForbiddenException(
+              'This account is disabled. Contact support.',
+            ),
+          authTime: data.auth_time,
+          login: firebaseLogin,
+        });
+        if (forwarded) {
+          if (viaSecondary) {
+            this.logger.warn(
+              secondaryLoginLogLine({
+                path: 'sign_in',
+                outcome: 'allowed',
+                provider: data.firebase?.sign_in_provider,
+                userId: forwarded.user._id,
+              }),
+            );
+          }
+          return forwarded;
+        }
+
+        // A staging token signs in as the account that already holds its uid.
+        // Nothing is written back to that account: no identity, phone or
+        // provider change, and no claim.
+        if (viaSecondary) {
+          this.logger.warn(
+            secondaryLoginLogLine({
+              path: 'sign_in',
+              outcome: 'allowed',
+              provider: data.firebase?.sign_in_provider,
+              userId: userExist._id,
+            }),
+          );
+          const sessionTokens = await this.issueSessionTokens({
+            userId: userExist._id.toString(),
+            session_version: readUserSessionVersion(userExist),
+            firebaseId: userExist.id_firebase,
+          });
+          return {
+            user: userExist,
+            token: sessionTokens.token,
+            refresh_token: sessionTokens.refresh_token,
+            is_new_user: false,
+            auth_flow: 'login' as const,
+          };
         }
 
         // A verified phone is an additional sign-in method for an existing
@@ -489,9 +1283,9 @@ export class AuthService {
         // #3665 — a phone sign-in proves the number it signed in with, not the
         // one the account already holds. Replacing a different verified number
         // needs a fresh code to that number first (POST /auth/reauth/phone,
-        // then POST /auth/firebase), so a sign-in never swaps it. That covers a
-        // phone login whose number was changed at Firebase, and an old number
-        // still signing in after the member moved to a new one.
+        // then POST /auth/firebase), so a sign-in never swaps it. #2816 now
+        // refuses such a sign-in earlier in this block, so this stays as a
+        // second guard: a sign-in never replaces the verified number.
         const accountPhone = verifiedPhoneOf(userExist);
         const signInWouldReplacePhone =
           isPhoneSignIn &&
@@ -537,10 +1331,15 @@ export class AuthService {
           Boolean(data.email) &&
           persistedEmail === data.email &&
           verifiedPhoneUser?.email_verified !== true;
+        // #3670: a blank email filled from this sign-in was attached by a
+        // login, not at registration, so it waits before it can prove anything.
+        const fillsBlankEmail =
+          !verifiedPhoneUser?.email && Boolean(provenEmail);
 
         const user = await this.userService.update(verifiedPhoneUser._id, {
           ...(shouldMarkEmailVerified ? { email_verified: true } : {}),
           ...(persistedEmail ? { email: persistedEmail } : {}),
+          ...(fillsBlankEmail ? { email_linked_at: new Date() } : {}),
           username: verifiedPhoneUser?.username
             ? verifiedPhoneUser?.username
             : data?.twitter
@@ -549,10 +1348,10 @@ export class AuthService {
           id_twitter:
             verifiedPhoneUser?.id_twitter ||
             (data?.twitter ? data.twitter.id : ''),
-          address:
-            payload?.address && payload?.address !== 'undefined'
-              ? payload?.address
-              : '',
+          // #4655: never the body's `address`. It is the crypto payout wallet,
+          // and only a MiniPay SIWE proof sets it. A Firebase sign-in clears it,
+          // as it always has for every first-party client (none sends one).
+          address: '',
           id_firebase: preserveOriginalIdentity
             ? verifiedPhoneUser.id_firebase
             : data.uid,
@@ -571,6 +1370,7 @@ export class AuthService {
           userId: user._id.toString(),
           session_version: readUserSessionVersion(user),
           firebaseId: user.id_firebase,
+          passwordLoginId: currentPasswordLoginOf(user),
         });
         return {
           user,
@@ -579,6 +1379,20 @@ export class AuthService {
           is_new_user: false,
           auth_flow: 'login' as const,
         };
+      }
+
+      // A staging token never creates an account, so it is refused before any
+      // registration branch runs.
+      if (viaSecondary) {
+        this.logger.warn(
+          secondaryLoginLogLine({
+            path: 'sign_in',
+            outcome: 'refused',
+            reason: 'unlinked',
+            provider: data.firebase?.sign_in_provider,
+          }),
+        );
+        throw secondaryLoginRefused();
       }
 
       if (isPhoneSignIn && options.allowPhoneRegistration !== true) {
@@ -591,6 +1405,44 @@ export class AuthService {
 
       const isPasswordSignIn = data.firebase?.sign_in_provider === 'password';
       if (isPasswordSignIn && options.allowPasswordRegistration !== true) {
+        throw new UnauthorizedException({
+          code: 'EMAIL_LINK_REQUIRED',
+          message:
+            'This email is not linked to your GoGoCash account. Sign in with your original method, then link email and password from Profile.',
+        });
+      }
+
+      // #2816: a login that holds a phone number is a phone login, and the app
+      // never adds another method to one. A new account made from such a
+      // sign-in would bind a recycled number's old login to an account that
+      // the number's next holder then reaches by phone.
+      if (
+        otherProviderOnPhoneLogin(
+          data.firebase?.sign_in_provider,
+          data.phone_number,
+        )
+      ) {
+        throw new UnauthorizedException(
+          "Your sign-in couldn't be verified. Please sign in again.",
+        );
+      }
+
+      // #4430: a Firebase login that an account already holds as its linked
+      // Google, Facebook or password login (the lookups above search only
+      // this token's own field) never becomes a new account. That account
+      // would hold it as `id_firebase`, which every sign-in looks up first, so
+      // it would capture the holder's sign-in. The case found: an email change
+      // retired the old address's password on a uid that is also the member's
+      // Google login, and whoever has that password registers with it. Once
+      // RETIRED_PASSWORD_UIDS_INDEX_READY is on, a uid an account keeps only in
+      // `retired_password_uids` (Google unlinked since) is held too.
+      // Refused, not resolved to the holder: resolving would sign the old
+      // address's password in to the member's account. Same answer as an
+      // address that is on no account.
+      if (await this.userService.firebaseLoginHeldByAnyAccount(data.uid)) {
+        this.logger.warn(
+          'Firebase registration refused: the login is already on an account (#4430)',
+        );
         throw new UnauthorizedException({
           code: 'EMAIL_LINK_REQUIRED',
           message:
@@ -612,10 +1464,9 @@ export class AuthService {
 
       const termsAcceptance = await this.registrationTermsAcceptance(payload);
       const newUser = {
-        address:
-          payload?.address && payload?.address !== 'undefined'
-            ? payload?.address
-            : '',
+        // #4655: a new account starts with no payout wallet. Only a MiniPay
+        // SIWE proof sets one; the body's `address` is ignored.
+        address: '',
         id_crossmint: '',
         // SEC-4: omitted, not blank, when unproven — `email_1` is UNIQUE sparse.
         // A proven address is marked proven now: the guard's email fallback
@@ -639,27 +1490,66 @@ export class AuthService {
         ...(isPhoneSignIn && data.phone_number
           ? { verified_phone_e164: data.phone_number }
           : {}),
+        // #2816: a phone login can be a recycled number's old login, and the
+        // number's previous holder may still hold a Firebase session for it.
+        // SEC-7 (here and in the guard) refuses every session of this account
+        // made before sessions_revoked_at. The comparison is strict and at
+        // whole seconds, so this sign-in and every later one still pass.
+        ...(isPhoneSignIn &&
+        typeof data.auth_time === 'number' &&
+        Number.isFinite(data.auth_time)
+          ? { sessions_revoked_at: new Date(data.auth_time * 1000) }
+          : {}),
         provider: data?.firebase?.sign_in_provider,
         age_attested_at: new Date(),
         ...termsAcceptance,
       };
-      const user = (
-        await this.accountRegistration.registerVerified({
-          source: registrationSource,
-          user: newUser,
-          referral_id: payload?.referral_id,
-        })
-      ).user as UserDocument;
+      const registration = await this.accountRegistration.registerVerified({
+        source: registrationSource,
+        user: newUser,
+        referral_id: payload?.referral_id,
+      });
+      const user = registration.user as UserDocument;
+      // #2816: a registration that raced another one for the same login gets
+      // that account back unchanged (created: false), without the stamp above.
+      // Hold this sign-in to that account's SEC-7 stamp as well.
+      if (
+        registration.created === false &&
+        firebaseLoginPredatesRevocation(
+          data.auth_time,
+          (user as { sessions_revoked_at?: unknown } | undefined)
+            ?.sessions_revoked_at,
+        )
+      ) {
+        throw new UnauthorizedException({
+          code: 'SESSION_REVOKED',
+          message: 'Your session has ended. Please sign in again.',
+        });
+      }
 
       if (user?.disabled) {
         throw new ForbiddenException(
           'This account is disabled. Contact support.',
         );
       }
+      // #4336 slice C: an account that raced this registration (created:
+      // false) can be a merged one; the sign-in then opens the kept account.
+      if (registration.created === false) {
+        const forwarded = await this.forwardMergedSignIn(user, {
+          disabled: () =>
+            new ForbiddenException(
+              'This account is disabled. Contact support.',
+            ),
+          authTime: data.auth_time,
+          login: firebaseLogin,
+        });
+        if (forwarded) return forwarded;
+      }
       const tokens = await this.issueSessionTokens({
         userId: user._id.toString(),
         session_version: readUserSessionVersion(user),
         firebaseId: user.id_firebase,
+        passwordLoginId: currentPasswordLoginOf(user),
       });
       return {
         user,
@@ -733,6 +1623,23 @@ export class AuthService {
         await this.registrationTermsAcceptance(payload);
       }
 
+      // SEC-7, as for the Mini App below: a payload signed before the account
+      // signed out everywhere must not mint a session in its freshness window.
+      // Checked before the burn, so a refusal leaves no trace.
+      if (
+        existingTelegramUser &&
+        firebaseLoginPredatesRevocation(
+          authDate,
+          (existingTelegramUser as { sessions_revoked_at?: unknown })
+            .sessions_revoked_at,
+        )
+      ) {
+        throw new UnauthorizedException({
+          code: 'SESSION_REVOKED',
+          message: 'Your session has ended. Please sign in again.',
+        });
+      }
+
       // Single-use. Freshness only bounds HOW LONG a captured callback stays
       // redeemable; this is what stops it being redeemed TWICE inside that
       // window. Burned after verification (so an unverified payload can never
@@ -752,6 +1659,7 @@ export class AuthService {
         age_attested: payload.age_attested,
         terms_version: payload.terms_version,
         terms_content_sha256: payload.terms_content_sha256,
+        auth_date: authDate,
       });
     } catch (error: any) {
       // Preserve UnauthorizedException / BadRequestException (age gate) so the
@@ -824,6 +1732,26 @@ export class AuthService {
         await this.registrationTermsAcceptance(termsEvidence);
       }
 
+      // SEC-7, as for Firebase logins: initData signed before the account
+      // signed out everywhere must not mint a session. It stays acceptable
+      // for maxAgeSeconds, and the app skips the exchange while a session is
+      // stored, so a launch's initData can outlive the revocation unredeemed.
+      // auth_date is whole epoch seconds, like Firebase's auth_time. Checked
+      // before the burn and every write, so a refusal leaves no trace.
+      if (
+        existingTelegramUser &&
+        firebaseLoginPredatesRevocation(
+          result.authDate,
+          (existingTelegramUser as { sessions_revoked_at?: unknown })
+            .sessions_revoked_at,
+        )
+      ) {
+        throw new UnauthorizedException({
+          code: 'SESSION_REVOKED',
+          message: 'Your session has ended. Please sign in again.',
+        });
+      }
+
       // Same single-use burn as the Widget path, under its own scope so the two
       // HMAC families can never consume each other's slot. The Mini App window
       // is much wider (24h by default), which makes replay protection MORE
@@ -841,6 +1769,7 @@ export class AuthService {
         referral_id,
         age_attested: ageAttested,
         ...termsEvidence,
+        auth_date: result.authDate,
       });
     } catch (error: any) {
       if (
@@ -869,14 +1798,19 @@ export class AuthService {
    * neither's snapshot) by failing the loser with a duplicate key.
    *
    * Fails closed: if the store cannot be reached we cannot prove single use, so
-   * the login is refused rather than allowed unprotected.
+   * the login is refused rather than allowed unprotected. That refusal is a
+   * 503 (retryable), never the 401 of a used payload (#3670, the #4772 review
+   * F2): the step-up proofs and the Telegram link answer it as it is, and the
+   * Telegram sign-in routes still answer it as their own 401.
    *
-   * @param scope        Namespace keeping Widget and Mini App hashes distinct.
-   * @param signature    The verified Telegram `hash` (never stored as-is).
+   * @param scope        Namespace keeping Widget, Mini App and (#3670 slice 2b)
+   *                     LINE ID-token digests distinct.
+   * @param signature    The verified Telegram `hash`, or the verified-claims key
+   *                     of a LINE ID token (never stored as-is).
    * @param expiresAtSec Epoch seconds at which this payload stops being fresh.
    */
   private async consumeTelegramSignature(
-    scope: 'widget' | 'miniapp',
+    scope: 'widget' | 'miniapp' | 'line_id_token',
     signature: string,
     expiresAtSec: number,
   ): Promise<void> {
@@ -908,7 +1842,12 @@ export class AuthService {
       this.logger.error(
         `Telegram replay guard unavailable (${scope}); refusing login`,
       );
-      throw new UnauthorizedException('Telegram login failed');
+      // An outage is not a used payload (#3670, the #4772 review F2): a 503
+      // says try again. The step-up proofs and the Telegram link pass it on;
+      // the Telegram sign-in routes still answer their own 401.
+      throw new ServiceUnavailableException(
+        "We couldn't check this sign-in right now. Please try again.",
+      );
     }
 
     if (priorRedemption) {
@@ -936,6 +1875,11 @@ export class AuthService {
     age_attested?: boolean;
     terms_version?: string;
     terms_content_sha256?: string;
+    /**
+     * #4336 slice C: the verified payload's `auth_date` (epoch seconds), for
+     * SEC-7 against a kept account this sign-in is forwarded to.
+     */
+    auth_date?: number;
   }) {
     const telegramId = data.id.toString();
 
@@ -993,6 +1937,13 @@ export class AuthService {
       if (userExist.disabled) {
         throw new UnauthorizedException('Telegram login failed');
       }
+      // #4336 slice C: a merged account's Telegram opens the kept account,
+      // before any write. Same 401 as a disabled account here (see below).
+      const forwarded = await this.forwardMergedSignIn(userExist, {
+        disabled: () => new UnauthorizedException('Telegram login failed'),
+        authTime: data.auth_date,
+      });
+      if (forwarded) return forwarded;
       const user = await this.userService.update(userExist._id, {
         email: userExist?.email || data.email,
         username: userExist.username || data?.username || '',
@@ -1004,7 +1955,9 @@ export class AuthService {
         provider: userExist?.provider || 'telegram',
       });
       if (user?.disabled) {
-        throw new Error('Your account has been disabled');
+        // Same response as the pre-update disabled check above: the Telegram
+        // entry points only surface 401/400/428, so a 403 would be rewrapped.
+        throw new UnauthorizedException('Telegram login failed');
       }
       const tokens = await this.issueSessionTokens({
         userId: user._id.toString(),
@@ -1022,28 +1975,37 @@ export class AuthService {
     assertRegistrationSourceEnabled('telegram');
     assertAgeAttestedForRegistration(data.age_attested);
     const termsAcceptance = await this.registrationTermsAcceptance(data);
-    const user = (
-      await this.accountRegistration.registerVerified({
-        source: 'telegram',
-        user: {
-          email: data?.email,
-          username: data?.username || '',
-          id_twitter: userExist?.id_twitter || '',
-          id_telegram: telegramId,
-          address: '',
-          id_firebase: userExist?.id_firebase || `telegram_${data.id}`,
-          country: toIso2Server(userExist?.country || data?.country),
-          market: data?.market,
-          provider: userExist?.provider || 'telegram',
-          id_crossmint: userExist?.id_crossmint || '',
-          age_attested_at: new Date(),
-          ...termsAcceptance,
-        },
-        referral_id: data.referral_id,
-      })
-    ).user as UserDocument;
+    const registration = await this.accountRegistration.registerVerified({
+      source: 'telegram',
+      user: {
+        email: data?.email,
+        username: data?.username || '',
+        id_twitter: userExist?.id_twitter || '',
+        id_telegram: telegramId,
+        address: '',
+        id_firebase: userExist?.id_firebase || `telegram_${data.id}`,
+        country: toIso2Server(userExist?.country || data?.country),
+        market: data?.market,
+        provider: userExist?.provider || 'telegram',
+        id_crossmint: userExist?.id_crossmint || '',
+        age_attested_at: new Date(),
+        ...termsAcceptance,
+      },
+      referral_id: data.referral_id,
+    });
+    const user = registration.user as UserDocument;
     if (user?.disabled) {
-      throw new Error('Your account has been disabled');
+      throw new UnauthorizedException('Telegram login failed');
+    }
+    // #4336 review round 1 F3: registration hands back an EXISTING account
+    // found by `telegram_<id>` (created: false). It can be a merged one; the
+    // sign-in then opens the kept account, as on the Firebase path.
+    if (registration.created === false) {
+      const forwarded = await this.forwardMergedSignIn(user, {
+        disabled: () => new UnauthorizedException('Telegram login failed'),
+        authTime: data.auth_date,
+      });
+      if (forwarded) return forwarded;
     }
     const tokens = await this.issueSessionTokens({
       userId: user._id.toString(),
@@ -1070,8 +2032,14 @@ export class AuthService {
       terms_content_sha256: _termsContentSha256,
       market: _market,
       referral_id: _referralId,
+      // #4417: the add-sign-in proof is a GoGoCash sibling field too.
+      reauth_proof: _reauthProof,
       ...payload
     } = data;
+    // Strict form only: a non-canonical hash is refused before it is decoded.
+    if (!isTelegramHash(hash)) {
+      return false;
+    }
     const telegramLoginBotToken = this.getTelegramLoginBotToken();
     if (!telegramLoginBotToken) {
       return false;
@@ -1225,7 +2193,9 @@ export class AuthService {
       });
     }
 
-    const currentPhone = verifiedPhoneOf(user);
+    // #3665: include a normalised legacy `mobile` so pre-verified_phone rows
+    // can prove the number the change-phone sheet already shows.
+    const currentPhone = currentPhoneOf(user);
     if (!currentPhone) {
       throw new BadRequestException({
         code: 'NO_CURRENT_PHONE',
@@ -1311,10 +2281,13 @@ export class AuthService {
   /**
    * Link a Firebase-verified phone to the signed-in member.
    *
-   * #3665 — a member who already has a verified phone must first prove the
+   * #3665: a member who already has a verified phone must first prove the
    * current number ({@link proveCurrentPhone}) and pass that proof here before
-   * a DIFFERENT number replaces it. A member with no verified phone, or one
-   * confirming the number they already have, needs no proof.
+   * a DIFFERENT number replaces it. A member confirming the number they already
+   * have needs no proof. A first phone needs no proof, unless
+   * PHONE_ADD_STEP_UP_ENABLED=1 (#3670) or ADD_SIGN_IN_STEP_UP_ENABLED=1
+   * (#4417): then it needs the single-use `phone_add` proof from
+   * {@link proveForSignInAdd}.
    */
   async verifyPhone(token: string, id: string, reauthProof?: string) {
     const decoded = await this.verifyPhoneCodeToken(token);
@@ -1337,10 +2310,22 @@ export class AuthService {
       }
 
       // #3665 — checked after the conflict above, so a number that cannot be
-      // linked anyway does not burn the member's proof.
-      const currentPhone = verifiedPhoneOf(user);
+      // linked anyway does not burn the member's proof. A normalised legacy
+      // `mobile` counts as the current number too, so replacing it needs the
+      // same proof as a verified_phone_e164 row.
+      const currentPhone = currentPhoneOf(user);
       if (currentPhone && currentPhone !== decoded.phone_number) {
         await this.spendPhoneChangeProof(user, currentPhone, reauthProof);
+      } else if (
+        !currentPhone &&
+        (isPhoneAddStepUpEnabled() || isAddSignInStepUpEnabled())
+      ) {
+        // #3670 (D19): a first phone adds a sign-in and recovery method, so
+        // it needs a fresh proof of the member while either switch is on
+        // (#4417's ADD_SIGN_IN_STEP_UP_ENABLED covers every add route).
+        // Checked after the conflict above, like #3665, so a number that
+        // cannot be linked anyway does not burn the proof.
+        await this.spendAddSignInProof(user, 'phone_add', reauthProof);
       }
 
       // #2803 — the check signed in to Firebase as a login of its own, which
@@ -1366,15 +2351,601 @@ export class AuthService {
   }
 
   /**
+   * #3670 (D19) step 1 of adding a first phone (POST /auth/reauth/add-phone):
+   * {@link proveForSignInAdd} with the `phone_add` purpose.
+   */
+  async proveForPhoneAdd(
+    input: {
+      userId: string;
+      tempToken?: string;
+      firebaseIdToken?: string;
+      telegram?: TelegramReauthDto;
+      lineIdToken?: string;
+      miniPay?: MiniPayReauthDto;
+    },
+    now = new Date(),
+  ) {
+    return this.proveForSignInAdd({ ...input, purpose: 'phone_add' }, now);
+  }
+
+  /**
+   * #4417 step 1 of adding a sign-in method (#3670 for a first phone): prove
+   * it is the member by how they sign in. `firebaseIdToken` is a Firebase
+   * sign-in made in the last five minutes through the account's own password,
+   * its main Facebook login, or (not for a first phone) a phone sign-up's own
+   * phone login with the number the account holds. `tempToken` is POST
+   * /auth/email/verify-otp's token for a code to the account's verified
+   * email, which is how a Google member proves it. `telegram` (#3670 slice
+   * 2a) is a Login Widget result from a fresh confirmation with the account's
+   * main Telegram login ({@link proveWithTelegram}). `lineIdToken` (#3670
+   * slice 2b) is the ID token of a fresh LINE login with the account's main
+   * LINE login ({@link proveWithLine}). `miniPay` (#3670 slice 2c) is a SIWE
+   * message and signature by the account's main MiniPay wallet over a nonce
+   * from POST /auth/reauth/minipay-nonce ({@link proveWithMiniPay}). Exactly
+   * one of them.
+   *
+   * Returns a single-use, 10-minute proof for `purpose` only: only the add
+   * route of that purpose spends it ({@link spendAddSignInProof}). Nothing is
+   * written to the account, no session is minted, and no proof, token or
+   * email is logged.
+   */
+  async proveForSignInAdd(
+    input: {
+      userId: string;
+      purpose: AddSignInPurpose;
+      tempToken?: string;
+      firebaseIdToken?: string;
+      telegram?: TelegramReauthDto;
+      lineIdToken?: string;
+      miniPay?: MiniPayReauthDto;
+    },
+    now = new Date(),
+  ) {
+    const purpose = input.purpose;
+    if (!(ADD_SIGN_IN_PURPOSES as readonly string[]).includes(purpose)) {
+      throw proofPurposeInvalid();
+    }
+    const idToken =
+      typeof input.firebaseIdToken === 'string'
+        ? input.firebaseIdToken.trim()
+        : '';
+    const tempToken =
+      typeof input.tempToken === 'string' ? input.tempToken.trim() : '';
+    const lineIdToken =
+      typeof input.lineIdToken === 'string' ? input.lineIdToken.trim() : '';
+    // #3670 slice 2a: a Telegram Login Widget result is a third way in.
+    const telegram =
+      input.telegram &&
+      typeof input.telegram === 'object' &&
+      !Array.isArray(input.telegram)
+        ? input.telegram
+        : undefined;
+    // #3670 slice 2c: a MiniPay wallet's SIWE message and signature.
+    const miniPay =
+      input.miniPay &&
+      typeof input.miniPay === 'object' &&
+      !Array.isArray(input.miniPay)
+        ? input.miniPay
+        : undefined;
+    let given = 0;
+    if (idToken) given += 1;
+    if (tempToken) given += 1;
+    if (telegram) given += 1;
+    if (lineIdToken) given += 1;
+    if (miniPay) given += 1;
+    if (given !== 1) {
+      throw new BadRequestException({
+        code: 'PROOF_METHOD_REQUIRED',
+        message: 'Confirm it is you with one sign-in method, then try again.',
+      });
+    }
+    // #3670 slice 2: Telegram, LINE and MiniPay proofs count only while a
+    // step-up switch is on. Refused here, before the account is read, before
+    // any call to LINE and before any nonce is spent.
+    if ((telegram || lineIdToken || miniPay) && !reSignInProofsEnabled()) {
+      throw proofMethodNotAvailable();
+    }
+
+    const user = await this.requireLinkableUser(input.userId);
+    const methods = stepUpMethods(user, purpose, now.getTime());
+    if (methods.length === 0) throw supportRequired(purpose);
+    const revokedAt = (user as { sessions_revoked_at?: unknown })
+      .sessions_revoked_at;
+
+    if (telegram) {
+      return this.proveWithTelegram(
+        user,
+        purpose,
+        methods,
+        telegram,
+        revokedAt,
+        now,
+      );
+    }
+
+    if (lineIdToken) {
+      return this.proveWithLine(
+        user,
+        purpose,
+        methods,
+        lineIdToken,
+        revokedAt,
+        now,
+      );
+    }
+
+    if (miniPay) {
+      return this.proveWithMiniPay(user, purpose, methods, miniPay, now);
+    }
+
+    if (idToken) {
+      let decoded: Awaited<
+        ReturnType<ReturnType<typeof getAdminAuth>['verifyIdToken']>
+      >;
+      try {
+        decoded = await verifyFirebaseIdToken(idToken);
+      } catch (error: unknown) {
+        this.logger.warn(
+          `Add sign-in (${purpose}) token failed: ${error instanceof Error ? error.name : 'unknown error'}`,
+        );
+        throw freshReSignInRequired();
+      }
+      const provider =
+        typeof decoded.firebase?.sign_in_provider === 'string'
+          ? decoded.firebase.sign_in_provider
+          : '';
+      // #3670: D19 never approved a Google re-sign-in. A Google member proves
+      // it with the code to the verified email instead.
+      if (provider === 'google.com') {
+        throw new BadRequestException({
+          code: 'USE_EMAIL_CODE',
+          message:
+            purpose === 'phone_add'
+              ? 'Google sign-in cannot confirm a phone number. Use the code sent to your verified email instead.'
+              : 'Google sign-in cannot confirm it is you. Use the code sent to your verified email instead.',
+        });
+      }
+      // A first phone keeps #3670's list; the other purposes also take a
+      // phone sign-up's own phone login (#4417).
+      const method = (
+        purpose === 'phone_add'
+          ? PHONE_ADD_SIGN_IN_METHODS
+          : ADD_SIGN_IN_SIGN_IN_METHODS
+      ).get(provider);
+      const authTimeMs =
+        typeof decoded.auth_time === 'number' &&
+        Number.isFinite(decoded.auth_time)
+          ? decoded.auth_time * 1000
+          : Number.NaN;
+      // `auth_time` survives ID-token refreshes, so this is the age of the
+      // sign-in itself, for a phone login too.
+      if (
+        !method ||
+        typeof decoded.uid !== 'string' ||
+        !decoded.uid ||
+        !Number.isFinite(authTimeMs) ||
+        now.getTime() - authTimeMs > PHONE_ADD_SIGN_IN_MAX_AGE_MS ||
+        firebaseLoginPredatesRevocation(decoded.auth_time, revokedAt)
+      ) {
+        throw freshReSignInRequired();
+      }
+      if (
+        !isOwnFirebaseLogin(user, provider, decoded.uid, decoded.phone_number)
+      ) {
+        throw reSignInMismatch();
+      }
+      if (!methods.includes(method)) throw proofMethodNotAvailable();
+      return this.issueAddSignInProof(user, purpose, method, now);
+    }
+
+    const freshEmailCodeRequired = () =>
+      new BadRequestException({
+        code: 'FRESH_EMAIL_CODE_REQUIRED',
+        message: 'Request a new code to your email and try again.',
+      });
+    let otp: { email: string; issuedAt?: number };
+    try {
+      otp = await this.verifyTempToken(tempToken);
+    } catch {
+      throw freshEmailCodeRequired();
+    }
+    if (firebaseLoginPredatesRevocation(otp.issuedAt, revokedAt)) {
+      throw freshEmailCodeRequired();
+    }
+    const currentEmail = verifiedEmailOf(user);
+    if (!currentEmail) {
+      throw new BadRequestException({
+        code: 'NO_CURRENT_EMAIL',
+        message:
+          'This account has no verified email to send a code to. Use another way to confirm it is you.',
+      });
+    }
+    const provenEmail =
+      typeof otp.email === 'string' ? otp.email.trim().toLowerCase() : '';
+    if (provenEmail !== currentEmail) {
+      throw new BadRequestException({
+        code: 'CURRENT_EMAIL_MISMATCH',
+        message: 'Use the code sent to the email already on this account.',
+      });
+    }
+    if (!methods.includes('email_code')) throw proofMethodNotAvailable();
+    return this.issueAddSignInProof(user, purpose, 'email_code', now);
+  }
+
+  /**
+   * #3670 slice 2a: a Telegram Login Widget result earns the step-1 proof when
+   * it is genuine (the HMAC of {@link verifyTelegramAuth}, keyed by
+   * TELEGRAM_LOGIN_BOT_TOKEN), its signed `auth_date` is at most
+   * TELEGRAM_WIDGET_MAX_AGE_SECONDS (60) old and not in the future, it was
+   * signed after the last sign out everywhere, and its `id` is the account's
+   * main Telegram login ({@link mainTelegramId}). The widget cannot carry a
+   * server nonce, so the signed `auth_date` is the freshness proof. The
+   * payload is then burned in the `widget` scope that Telegram sign-in and
+   * linking use: one confirmation proves once, and a payload that already
+   * signed in or linked proves nothing. Every refusal comes before the burn,
+   * and nothing from the payload is logged.
+   */
+  private async proveWithTelegram(
+    user: { _id: { toString(): string } },
+    purpose: AddSignInPurpose,
+    methods: StepUpMethod[],
+    telegram: TelegramReauthDto,
+    revokedAt: unknown,
+    now: Date,
+  ) {
+    if (!this.getTelegramLoginBotToken()) {
+      this.logger.error(
+        `TELEGRAM_LOGIN_BOT_TOKEN is not set; refusing a ${purpose} Telegram proof`,
+      );
+      throw new ServiceUnavailableException(
+        "We couldn't confirm it's you right now. Please try again.",
+      );
+    }
+    const authDate = Number(telegram.auth_date);
+    const ageSeconds = Math.floor(now.getTime() / 1000) - authDate;
+    if (
+      !(await this.verifyTelegramAuth(telegram)) ||
+      !Number.isSafeInteger(authDate) ||
+      ageSeconds < 0 ||
+      ageSeconds > TELEGRAM_WIDGET_MAX_AGE_SECONDS ||
+      firebaseLoginPredatesRevocation(authDate, revokedAt)
+    ) {
+      this.logger.warn(
+        `Add sign-in (${purpose}) Telegram proof refused: not genuine or not fresh`,
+      );
+      throw freshReSignInRequired();
+    }
+    const telegramId = String(telegram.id ?? '').trim();
+    if (telegramId === '' || telegramId !== mainTelegramId(user)) {
+      throw reSignInMismatch();
+    }
+    if (!methods.includes('telegram')) throw proofMethodNotAvailable();
+    try {
+      await this.consumeTelegramSignature(
+        'widget',
+        telegram.hash,
+        authDate + TELEGRAM_WIDGET_MAX_AGE_SECONDS,
+      );
+    } catch (error: unknown) {
+      if (error instanceof UnauthorizedException) {
+        this.logger.warn(
+          `Add sign-in (${purpose}) Telegram proof refused: payload already used`,
+        );
+        throw freshReSignInRequired();
+      }
+      throw error;
+    }
+    return this.issueAddSignInProof(user, purpose, 'telegram', now);
+  }
+
+  /**
+   * #3670 slice 2b: a LINE ID token earns the step-1 proof when LINE verifies
+   * it for one of GoGoCash's own LINE channels ({@link verifyLineIdToken}),
+   * its `iat` (when LINE minted it; a token refresh never renews it) is at
+   * most LINE_ID_TOKEN_MAX_AGE_SECONDS (five minutes) old and at most a
+   * minute ahead, it was minted after the last sign out everywhere, and its
+   * `sub` is the account's main LINE login ({@link mainLineId}). The installed
+   * LINE SDKs cannot carry a server nonce, so the signed `iat` is the
+   * freshness proof. The token is burned under `line_id_token` with a key
+   * built from the claims LINE verified ({@link lineIdTokenBurnKey}), so every
+   * accepted encoding of one token proves once. A LINE access token is never
+   * accepted. Every refusal comes before the burn; the token is never logged.
+   */
+  private async proveWithLine(
+    user: { _id: { toString(): string } },
+    purpose: AddSignInPurpose,
+    methods: StepUpMethod[],
+    lineIdToken: string,
+    revokedAt: unknown,
+    now: Date,
+  ) {
+    const lineId = mainLineId(user);
+    if (lineId === '') throw reSignInMismatch();
+    if (!methods.includes('line')) throw proofMethodNotAvailable();
+    const claims = await this.verifyLineIdToken(lineIdToken);
+    const ageSeconds = Math.floor(now.getTime() / 1000) - claims.iat;
+    if (
+      ageSeconds > LINE_ID_TOKEN_MAX_AGE_SECONDS ||
+      ageSeconds < -LINE_ID_TOKEN_FUTURE_SKEW_SECONDS ||
+      firebaseLoginPredatesRevocation(claims.iat, revokedAt)
+    ) {
+      this.logger.warn(
+        `Add sign-in (${purpose}) LINE proof refused: not fresh`,
+      );
+      throw freshReSignInRequired();
+    }
+    if (claims.sub !== lineId) throw reSignInMismatch();
+    try {
+      await this.consumeTelegramSignature(
+        'line_id_token',
+        lineIdTokenBurnKey(claims),
+        claims.iat + LINE_ID_TOKEN_MAX_AGE_SECONDS,
+      );
+    } catch (error: unknown) {
+      if (error instanceof UnauthorizedException) {
+        this.logger.warn(
+          `Add sign-in (${purpose}) LINE proof refused: token already used`,
+        );
+        throw freshReSignInRequired();
+      }
+      throw error;
+    }
+    return this.issueAddSignInProof(user, purpose, 'line', now);
+  }
+
+  /**
+   * #3670 slice 2c: step 1a of a MiniPay "prove it's you" (POST
+   * /auth/reauth/minipay-nonce). Stores a single-use SIWE nonce in the
+   * MiniPay sign-in store (`siwenonces`, five-minute TTL) bound to this
+   * member, the account's main MiniPay wallet ({@link mainMiniPayAddress})
+   * and one add purpose. Only {@link proveWithMiniPay} spends it: MiniPay
+   * sign-in and linking skip every nonce that has a purpose. Refused before
+   * the account is read while both step-up switches are off, and refused
+   * with nothing stored unless a MiniPay proof counts for this member now.
+   * The nonce is never logged.
+   */
+  async issueMiniPayReauthNonce(
+    input: { userId: string; purpose: AddSignInPurpose },
+    now = new Date(),
+  ): Promise<{ nonce: string }> {
+    const purpose = input.purpose;
+    if (!(ADD_SIGN_IN_PURPOSES as readonly string[]).includes(purpose)) {
+      throw proofPurposeInvalid();
+    }
+    if (!reSignInProofsEnabled()) throw proofMethodNotAvailable();
+    const user = await this.requireLinkableUser(input.userId);
+    const methods = stepUpMethods(user, purpose, now.getTime());
+    if (methods.length === 0) throw supportRequired(purpose);
+    const address = mainMiniPayAddress(user);
+    if (address === '' || !methods.includes('minipay')) {
+      throw proofMethodNotAvailable();
+    }
+    // 16 random bytes, 32 lower-case hex characters, as issueSiweNonce.
+    const nonce = crypto.randomBytes(16).toString('hex');
+    await this.siweNonceModel.create({
+      nonce,
+      address,
+      user_id: new Types.ObjectId(user._id.toString()),
+      purpose,
+    });
+    return { nonce };
+  }
+
+  /**
+   * #3670 slice 2c: a MiniPay wallet's SIWE (EIP-4361) message and signature
+   * earn the step-1 proof when the signature recovers the account's main
+   * MiniPay wallet ({@link mainMiniPayAddress}), the message passes the
+   * checks MiniPay sign-in makes ({@link validateMiniPaySiweMessage}: this
+   * site's domain and https URI, version 1, CHAIN_ID_WITHDRAW_CELO, the same
+   * wallet, and an `Issued At` at most five minutes old and at most a minute
+   * ahead), and its nonce is one {@link issueMiniPayReauthNonce} stored for
+   * this member, wallet and purpose in the last five minutes and after the
+   * last sign out everywhere. That nonce is deleted atomically as it is
+   * accepted, so one signature proves once: the single-use key is the
+   * server's nonce, never the signature (#4582), which ethers accepts in
+   * several encodings. Every refusal comes before the nonce is spent; the
+   * message, signature, nonce and wallet are never logged.
+   */
+  private async proveWithMiniPay(
+    user: { _id: { toString(): string } },
+    purpose: AddSignInPurpose,
+    methods: StepUpMethod[],
+    miniPay: MiniPayReauthDto,
+    now: Date,
+  ) {
+    const address = mainMiniPayAddress(user);
+    if (address === '') throw reSignInMismatch();
+    if (!methods.includes('minipay')) throw proofMethodNotAvailable();
+    const expectedDomains = (process.env.SIWE_EXPECTED_DOMAIN ?? '')
+      .split(',')
+      .map((entry) => entry.trim().toLowerCase())
+      .filter((entry) => entry.length > 0);
+    const expectedChainId = Number(process.env.CHAIN_ID_WITHDRAW_CELO);
+    if (
+      expectedDomains.length === 0 ||
+      !Number.isSafeInteger(expectedChainId) ||
+      expectedChainId < 1
+    ) {
+      this.logger.error(
+        `SIWE_EXPECTED_DOMAIN or CHAIN_ID_WITHDRAW_CELO is not set; refusing a ${purpose} MiniPay proof`,
+      );
+      throw new ServiceUnavailableException(
+        "We couldn't confirm it's you right now. Please try again.",
+      );
+    }
+    const message = typeof miniPay.message === 'string' ? miniPay.message : '';
+    const signature =
+      typeof miniPay.signature === 'string' ? miniPay.signature : '';
+    let recovered: string;
+    try {
+      recovered = ethers.verifyMessage(message, signature);
+    } catch {
+      this.logger.warn(
+        `Add sign-in (${purpose}) MiniPay proof refused: not genuine`,
+      );
+      throw freshReSignInRequired();
+    }
+    if (recovered.toLowerCase() !== address) throw reSignInMismatch();
+    let nonce: string;
+    try {
+      nonce = validateMiniPaySiweMessage({
+        address,
+        expectedChainId,
+        expectedDomains,
+        message,
+        now: now.getTime(),
+      }).nonce;
+    } catch (error: unknown) {
+      if (error instanceof UnauthorizedException) {
+        this.logger.warn(
+          `Add sign-in (${purpose}) MiniPay proof refused: not fresh or not for this site`,
+        );
+        throw freshReSignInRequired();
+      }
+      throw error;
+    }
+    const revokedAt = sessionsRevokedAtOf(user);
+    const oldestAcceptedNonce = new Date(
+      Math.max(
+        now.getTime() - SIWE_NONCE_TTL_SECONDS * 1000,
+        revokedAt?.getTime() ?? 0,
+      ),
+    );
+    let spent: unknown;
+    try {
+      spent = await this.siweNonceModel.findOneAndDelete({
+        nonce,
+        address,
+        user_id: new Types.ObjectId(user._id.toString()),
+        purpose,
+        createdAt: { $gte: oldestAcceptedNonce },
+      });
+    } catch (error: unknown) {
+      this.logger.error(
+        `MiniPay proof nonce (${purpose}) could not be spent: ${error instanceof Error ? error.name : 'unknown error'}`,
+      );
+      throw new InternalServerErrorException(
+        "We couldn't confirm it's you right now. Please try again.",
+      );
+    }
+    if (!spent) {
+      this.logger.warn(
+        `Add sign-in (${purpose}) MiniPay proof refused: nonce unknown, spent or expired`,
+      );
+      throw freshReSignInRequired();
+    }
+    return this.issueAddSignInProof(user, purpose, 'minipay', now);
+  }
+
+  /** Issue the step-1 proof for adding a sign-in method (#3670, #4417); never logs it. */
+  private async issueAddSignInProof(
+    user: { _id: { toString(): string } },
+    purpose: AddSignInPurpose,
+    method: StepUpMethod,
+    now: Date,
+  ) {
+    if (!this.reauthProofs) {
+      this.logger.error(
+        `ReauthProofService is not wired; refusing to issue a ${purpose} proof`,
+      );
+      throw new ServiceUnavailableException(
+        "We couldn't confirm it's you right now. Please try again.",
+      );
+    }
+    const userId = user._id.toString();
+    try {
+      const { proof, expiresAt } = await this.reauthProofs.issue({
+        userId,
+        purpose,
+        method,
+        subject: userId,
+        now,
+      });
+      return {
+        reauth_proof: proof,
+        purpose,
+        expires_at: expiresAt.toISOString(),
+      };
+    } catch (error: unknown) {
+      this.logger.error(
+        `Add sign-in proof (${purpose}) could not be stored: ${error instanceof Error ? error.name : 'unknown error'}`,
+      );
+      throw new InternalServerErrorException(
+        "We couldn't confirm it's you right now. Please try again.",
+      );
+    }
+  }
+
+  /**
+   * #3670 and #4417: spend the step-1 proof before a sign-in method is added.
+   * Only a proof issued to this member for `purpose` passes: unspent,
+   * unexpired, and issued after the last sign out everywhere. The status flip
+   * in ReauthProofService.consume IS the check, so two requests carrying one
+   * proof cannot both pass, and a proof issued for another route never
+   * matches (and is not burned). Without a proof, a member with no way to
+   * prove it is them is told to contact support (SUPPORT_REQUIRED). One
+   * refusal for every other failure; the proof is never logged. The subject
+   * is the member id: the proof proves the member, not an identifier the
+   * account already holds.
+   */
+  private async spendAddSignInProof(
+    user: { _id: { toString(): string } },
+    purpose: AddSignInPurpose,
+    reauthProof: string | undefined,
+  ): Promise<void> {
+    const proof = typeof reauthProof === 'string' ? reauthProof.trim() : '';
+    if (!proof) {
+      throw stepUpMethods(user, purpose).length === 0
+        ? supportRequired(purpose)
+        : addProofRequiredFor(purpose);
+    }
+    if (!this.reauthProofs) {
+      this.logger.error(`ReauthProofService is not wired; refusing ${purpose}`);
+      throw addProofRequiredFor(purpose);
+    }
+    const userId = user._id.toString();
+    const result = await this.reauthProofs.consume({
+      proof,
+      userId,
+      purpose,
+      subject: userId,
+      issuedAfter: sessionsRevokedAtOf(user),
+    });
+    // `=== false`: see spendPhoneChangeProof.
+    if (result.ok === false) {
+      this.logger.warn(
+        `Add sign-in (${purpose}) refused for user=${userId}: ${result.reason}`,
+      );
+      throw addProofRequiredFor(purpose);
+    }
+  }
+
+  /**
+   * #4417: while ADD_SIGN_IN_STEP_UP_ENABLED=1, spend the `purpose` proof
+   * right before a link writes. Spends nothing while the switch is off.
+   */
+  private async spendAddSignInProofIfRequired(
+    user: { _id: { toString(): string } },
+    purpose: AddSignInPurpose,
+    reauthProof: string | undefined,
+  ): Promise<void> {
+    if (!isAddSignInStepUpEnabled()) return;
+    await this.spendAddSignInProof(user, purpose, reauthProof);
+  }
+
+  /**
    * Attach a verified email + Firebase password credential to the current
    * member. Mirrors {@link verifyPhone}: the backend JWT says who you are;
    * the OTP temp token proves the inbox; the Firebase password token proves
    * the credential. Does not mint a session and does not replace `id_firebase`.
+   * #4417: while ADD_SIGN_IN_STEP_UP_ENABLED=1 it also needs an
+   * `email_password_link` proof from {@link proveForSignInAdd} (`reauthProof`).
    */
   async linkEmailPassword(
     firebaseIdToken: string,
     userId: string,
     tempToken: string,
+    reauthProof?: string,
   ) {
     const otp = await this.verifyTempToken(tempToken);
     const email =
@@ -1442,6 +3013,17 @@ export class AuthService {
       );
     }
 
+    // #4417: an email and password login is a new sign-in method, so while
+    // ADD_SIGN_IN_STEP_UP_ENABLED=1 the link spends an `email_password_link`
+    // proof. Checked after every refusal above, so a link that cannot land
+    // does not burn it. The link is still stamped `email_linked_at` (#3670
+    // option A), so the new email and password prove nothing for 7 days.
+    await this.spendAddSignInProofIfRequired(
+      user,
+      'email_password_link',
+      reauthProof,
+    );
+
     const userUpdate = await this.userService.claimVerifiedEmail(
       user._id,
       email,
@@ -1508,6 +3090,14 @@ export class AuthService {
       });
     }
 
+    // #4417: while ADD_SIGN_IN_STEP_UP_ENABLED=1 the email change follows the
+    // one step-up rule: a code to an email the session attached in the last 7
+    // days proves nothing (#3670 option A), and a member with no proof that
+    // counts is told to contact support.
+    if (isAddSignInStepUpEnabled()) {
+      assertEmailChangeMethod(user, 'email_code', now.getTime());
+    }
+
     return this.issueEmailChangeProof(user, 'email_code', currentEmail, now);
   }
 
@@ -1572,12 +3162,26 @@ export class AuthService {
     const ownLogins = [user.id_password, user.id_firebase]
       .filter((uid): uid is string => typeof uid === 'string')
       .map((uid) => uid.trim())
-      .filter(Boolean);
+      .filter(Boolean)
+      // #3664: a password login retired by an earlier email change proves
+      // nothing about this account any more.
+      .filter((uid) => !passwordSignInRetired(user, uid, 'password'));
     if (!ownLogins.includes(decoded.uid)) {
       throw new BadRequestException({
         code: 'CURRENT_PASSWORD_MISMATCH',
         message: 'Use the password for this account.',
       });
+    }
+
+    // #4417: while ADD_SIGN_IN_STEP_UP_ENABLED=1 the email change follows the
+    // one step-up rule, and the password must be the account's own password
+    // login the way a sign-in resolves it: once `id_password` is set only
+    // that login counts, as for a first phone.
+    if (isAddSignInStepUpEnabled()) {
+      assertEmailChangeMethod(user, 'password', now.getTime());
+      if (!isOwnFirebaseLogin(user, 'password', decoded.uid)) {
+        throw proofMethodNotAvailable();
+      }
     }
 
     return this.issueEmailChangeProof(user, 'password', currentEmail, now);
@@ -1702,6 +3306,11 @@ export class AuthService {
       user.email,
       newEmail,
       passwordUid || undefined,
+      // #3664: the old address's password logins, read before the swap.
+      oldPasswordLoginsOf(user, passwordUid),
+      // #4430 item 2: the same write ends every session of the account; the
+      // route hands the device that made the change a fresh pair.
+      new Date(),
     );
     if (!updated) {
       this.logger.warn(
@@ -1710,6 +3319,30 @@ export class AuthService {
       throw currentEmailProofRequired();
     }
     return { user: updated };
+  }
+
+  /**
+   * #4430 item 2 (founder decision "other devices"): POST /auth/email/change.
+   * `changeEmail` ends every session of the account in the same write as the
+   * change; this then hands the device that made it a fresh access and
+   * refresh token at the new session_version, with the claims a sign-in
+   * gives, so only the OTHER devices sign in again. An app build that ignores
+   * the pair is signed out at its next request, like the other devices.
+   */
+  async changeEmailKeepingThisSession(input: {
+    userId: string;
+    tempToken: string;
+    reauthProof?: string;
+    firebaseIdToken?: string;
+  }) {
+    const { user } = await this.changeEmail(input);
+    const tokens = await this.issueSessionTokens({
+      userId: user._id.toString(),
+      session_version: readUserSessionVersion(user),
+      firebaseId: String(user.id_firebase ?? ''),
+      passwordLoginId: currentPasswordLoginOf(user),
+    });
+    return { user, token: tokens.token, refresh_token: tokens.refresh_token };
   }
 
   /** The account's verified email, or a 400 NO_CURRENT_EMAIL refusal. */
@@ -1870,7 +3503,12 @@ export class AuthService {
   /** GET /auth/social-links — what the Profile section renders from. */
   async getSocialLinks(userId: string) {
     const user = await this.requireLinkableUser(userId);
-    return this.socialLinkSummary(user);
+    return {
+      ...this.socialLinkSummary(user),
+      // #4417: the proofs that count for this member now, so the app offers
+      // only those at step 1, or the support path when there are none.
+      step_up_methods: stepUpMethods(user, 'social_link'),
+    };
   }
 
   /**
@@ -1938,6 +3576,12 @@ export class AuthService {
     userId: string,
     provider: LinkableSocialProvider,
     identity: string,
+    reauthProof?: string,
+    // Awaited after the refusals and the proof spend, and before the write.
+    // Telegram burns its widget payload here, so a link that cannot land or
+    // still needs a proof keeps the payload for the retry, and burning before
+    // the write means one payload writes at most once.
+    beforeClaim?: () => Promise<void>,
   ) {
     const trimmedIdentity = identity?.trim() ?? '';
     if (!trimmedIdentity) {
@@ -1991,6 +3635,18 @@ export class AuthService {
       });
     }
 
+    // #4417: a login linked from Profile is a new sign-in method, so while
+    // ADD_SIGN_IN_STEP_UP_ENABLED=1 it spends the proof of its own route:
+    // `social_link` (Google, Facebook), `line_link` or `telegram_link`.
+    // Checked after every refusal above, so a link that cannot land does not
+    // burn it, and a re-tap of a link that already landed needs none.
+    await this.spendAddSignInProofIfRequired(
+      user,
+      SOCIAL_LINK_PURPOSES[provider],
+      reauthProof,
+    );
+    await beforeClaim?.();
+
     const updated = await this.userService.claimSocialIdentity(
       user._id,
       field,
@@ -2017,8 +3673,15 @@ export class AuthService {
    * is single-valued and unique, and already holds whatever credential the
    * member registered with. `signInFirebase` resolves both fields, so the link
    * becomes a working sign-in method rather than a decoration.
+   *
+   * #4417: while ADD_SIGN_IN_STEP_UP_ENABLED=1 it also needs a `social_link`
+   * proof from {@link proveForSignInAdd} (`reauthProof`).
    */
-  async linkFirebaseSocialIdentity(token: string, userId: string) {
+  async linkFirebaseSocialIdentity(
+    token: string,
+    userId: string,
+    reauthProof?: string,
+  ) {
     let decoded: Awaited<
       ReturnType<ReturnType<typeof getAdminAuth>['verifyIdToken']>
     >;
@@ -2044,7 +3707,12 @@ export class AuthService {
       });
     }
 
-    return this.attachSocialIdentity(userId, provider, decoded.uid);
+    return this.attachSocialIdentity(
+      userId,
+      provider,
+      decoded.uid,
+      reauthProof,
+    );
   }
 
   /**
@@ -2057,6 +3725,7 @@ export class AuthService {
     userId: string;
     accessToken?: string;
     idLine: string;
+    reauthProof?: string;
   }) {
     if (!payload.accessToken) {
       throw new UnauthorizedException(
@@ -2080,19 +3749,27 @@ export class AuthService {
       );
     }
 
-    return this.attachSocialIdentity(payload.userId, 'line', payload.idLine);
+    return this.attachSocialIdentity(
+      payload.userId,
+      'line',
+      payload.idLine,
+      payload.reauthProof,
+    );
   }
 
   /**
    * Link a Telegram identity from a Login Widget callback.
    *
-   * Verifies the HMAC, the freshness window and burns the signature under the
-   * SAME `widget` scope the login path uses, so one captured callback cannot be
-   * redeemed twice — as a login and then again as a link.
+   * Verifies the HMAC and the freshness window, then burns the signature under
+   * the SAME `widget` scope the login path uses, so one captured callback cannot
+   * be redeemed twice, as a login and then again as a link. The burn comes only
+   * after every refusal and the proof spend, and before the write, so a link
+   * that is refused keeps its payload usable for the retry.
    */
   async linkTelegramIdentity(payload: {
     userId: string;
     telegram: TelegramAuthDto;
+    reauthProof?: string;
   }) {
     if (!this.getTelegramLoginBotToken()) {
       throw new ServiceUnavailableException(
@@ -2113,16 +3790,17 @@ export class AuthService {
       throw new UnauthorizedException('Telegram auth payload expired');
     }
 
-    await this.consumeTelegramSignature(
-      'widget',
-      payload.telegram.hash,
-      authDate + TELEGRAM_WIDGET_MAX_AGE_SECONDS,
-    );
-
     return this.attachSocialIdentity(
       payload.userId,
       'telegram',
       payload.telegram.id.toString(),
+      payload.reauthProof,
+      () =>
+        this.consumeTelegramSignature(
+          'widget',
+          payload.telegram.hash,
+          authDate + TELEGRAM_WIDGET_MAX_AGE_SECONDS,
+        ),
     );
   }
 
@@ -2188,6 +3866,33 @@ export class AuthService {
       'minipay',
       address.toLowerCase(),
     );
+  }
+
+  /**
+   * #4617: the wallets of the member's own active MiniPay `user_identities`
+   * rows, found by account. `User.address` cannot say which wallets still
+   * sign in with the read canary on: a Firebase sign-in blanks it, and linking
+   * a second wallet from Profile overwrites it while the first row stays
+   * active. A failed read is a 503, because the unlink could not tell what it
+   * would leave signing in.
+   */
+  private async ownMiniPayWallets(userId: Types.ObjectId): Promise<string[]> {
+    if (!this.userIdentityService) return [];
+    let rows: Array<{ provider?: unknown; external_user_id?: unknown }>;
+    try {
+      rows = await this.userIdentityService.listForUser(userId);
+    } catch (error) {
+      this.logger.warn(
+        `MiniPay unlink identity lookup failed for user=${userId.toString()}: ${error instanceof Error ? error.name : 'unknown error'}`,
+      );
+      throw new ServiceUnavailableException(
+        "We couldn't unlink your MiniPay wallet right now. Please try again.",
+      );
+    }
+    return rows
+      .filter((row) => row.provider === 'minipay')
+      .map((row) => String(row.external_user_id ?? '').trim())
+      .filter((wallet) => wallet.length > 0);
   }
 
   private miniPayLinkSummary(user: UserDocument, hasIdentity: boolean) {
@@ -2290,6 +3995,8 @@ export class AuthService {
       nonce,
       address: address.toLowerCase(),
       createdAt: { $gte: oldestAcceptedNonce },
+      // #3670 slice 2c: never a nonce minted for a "prove it's you" proof.
+      purpose: { $exists: false },
     });
     if (!consumed) {
       throw new UnauthorizedException('Your wallet sign-in request expired.');
@@ -2330,6 +4037,17 @@ export class AuthService {
       });
     }
 
+    // #4417: a MiniPay wallet signs in by itself, so while
+    // ADD_SIGN_IN_STEP_UP_ENABLED=1 linking one spends a `minipay_link`
+    // proof. Checked after the owner checks above, so a wallet the caller
+    // already holds needs none and a wallet another member holds does not
+    // burn it.
+    await this.spendAddSignInProofIfRequired(
+      user,
+      'minipay_link',
+      payload.reauth_proof,
+    );
+
     try {
       await this.userIdentityService.link({
         user_id: user._id,
@@ -2366,18 +4084,22 @@ export class AuthService {
   /**
    * Detach the MiniPay wallet from the authenticated account.
    *
-   * Refuses if MiniPay is the only remaining way in — this is a money
-   * account, so a self-inflicted lockout is not an inconvenience, it is a
-   * support ticket. See {@link evaluateMiniPayUnlink}.
+   * Refuses when the wallet is the account's main login (`id_firebase =
+   * minipay:<address>`, #4617): MiniPay sign-in finds the account by that
+   * value and this method never changes it, so the wallet would keep
+   * signing in after an "unlink". The member asks support instead. See
+   * {@link evaluateMiniPayUnlink}.
    *
-   * On accept, releases the `user_identities` row (partial unique index
-   * frees the pair for future re-grant) and clears the `User.address`
-   * column so column-authoritative readers agree with the registry.
+   * On accept, releases EVERY active MiniPay `user_identities` row of the
+   * member, found by account rather than by `User.address` (#4617; the
+   * partial unique index frees each pair for a future re-grant), then clears
+   * that column so column-authoritative readers agree with the registry. A
+   * failed read or release answers 503 before the column is cleared, so the
+   * member is never told "unlinked" while one of those wallets still signs in.
    */
   async unlinkMiniPayIdentity(userId: string) {
     const user = await this.requireLinkableUser(userId);
-    const identity = await this.findMiniPayIdentityOwner(user.address ?? '');
-    const hasIdentity = Boolean(identity);
+    const wallets = await this.ownMiniPayWallets(user._id);
 
     const decision = evaluateMiniPayUnlink(
       {
@@ -2390,7 +4112,7 @@ export class AuthService {
         id_telegram: user.id_telegram,
         address: user.address,
       },
-      hasIdentity,
+      wallets.length > 0,
     );
     if (!decision.allowed) {
       if (decision.reason === 'not-linked') {
@@ -2400,30 +4122,40 @@ export class AuthService {
         });
       }
       throw new ConflictException({
-        code: 'PARTNER_UNLINK_LAST_METHOD',
+        code: 'PARTNER_UNLINK_PRIMARY_METHOD',
         message:
-          'MiniPay is how this account signs in, so it cannot be unlinked. Add another sign-in method first, or contact support.',
+          'MiniPay is how this account signs in, so this wallet cannot be unlinked. Contact support if you need it removed.',
       });
     }
 
-    if (this.userIdentityService && user.address) {
-      try {
-        await this.userIdentityService.release({
-          user_id: user._id,
-          provider: 'minipay',
-          external_user_id: user.address,
-        });
-      } catch (error) {
-        this.logger.warn(
-          `MiniPay unlink identity release failed for user=${user._id.toString()}: ${(error as Error)?.message ?? 'unknown'}`,
-        );
+    // #4617: release EVERY active MiniPay row of the member, not only the one
+    // `User.address` names. A failed release is a 503, never a logged
+    // success: the column below stays, and a retry releases what is left.
+    if (this.userIdentityService) {
+      for (const wallet of wallets) {
+        try {
+          await this.userIdentityService.release({
+            user_id: user._id,
+            provider: 'minipay',
+            external_user_id: wallet,
+          });
+        } catch (error) {
+          this.logger.warn(
+            `MiniPay unlink identity release failed for user=${user._id.toString()}: ${error instanceof Error ? error.name : 'unknown error'}`,
+          );
+          throw new ServiceUnavailableException(
+            "We couldn't unlink your MiniPay wallet right now. Please try again.",
+          );
+        }
       }
     }
 
     // Clear the column so column-authoritative readers stop resolving this
     // wallet on the released account. This is safe because MiniPay-primary
-    // accounts are refused above by the last-method rule; only accounts
-    // with a real Firebase/social credential reach this line.
+    // accounts are refused above (#4617): only wallets linked from Profile
+    // reach this line, and once every row of theirs is released above,
+    // MiniPay sign-in no longer finds this account by any of them (with the
+    // read canary on it reads those rows first).
     const updated = (await this.userService.update(user._id, {
       address: '',
     })) as UserDocument | null;
@@ -2438,6 +4170,7 @@ export class AuthService {
   async generateToken(payload: {
     userId: string;
     firebaseId: string;
+    passwordLoginId?: string;
     session_version?: number;
   }) {
     const jwtSecret = process.env.JWT_SECRET;
@@ -2457,6 +4190,7 @@ export class AuthService {
   async generateRefreshToken(payload: {
     userId: string;
     firebaseId: string;
+    passwordLoginId?: string;
     session_version?: number;
   }): Promise<string> {
     const jwtSecret = process.env.JWT_SECRET;
@@ -2482,6 +4216,7 @@ export class AuthService {
   async issueSessionTokens(payload: {
     userId: string;
     firebaseId: string;
+    passwordLoginId?: string;
     session_version?: number;
   }): Promise<{ token: string; refresh_token: string }> {
     const session_version =
@@ -2490,6 +4225,12 @@ export class AuthService {
         : readSessionVersionValue(payload.session_version);
     const claims = {
       firebaseId: payload.firebaseId,
+      // #3664: the account's current password login ('' = none), written only by
+      // signInFirebase and refreshSession for the app's change-password row; the
+      // API never reads it back.
+      ...(payload.passwordLoginId === undefined
+        ? {}
+        : { passwordLoginId: payload.passwordLoginId }),
       session_version,
       userId: payload.userId,
     };
@@ -2498,6 +4239,156 @@ export class AuthService {
       this.generateRefreshToken(claims),
     ]);
     return { token, refresh_token };
+  }
+
+  /**
+   * #4336 slice C: a sign-in that found an account merged into another one
+   * opens the KEPT account (AC 12). The spec builds "sign-in methods move" as
+   * forwarding: the closed account keeps its identity fields (each is under a
+   * unique index, so it cannot be copied), and every sign-in path that finds
+   * it lands here before it writes anything.
+   *
+   * Returns null when `found` was never merged, so the caller carries on
+   * unchanged. Otherwise the session is minted for the end of the merge chain
+   * (A into B, then B into C, lands on C) with no write to either account,
+   * like the #2816 holder path. The caller has already applied every refusal
+   * that belongs to the identity it found (#2816, #3664, SEC-7 on that row);
+   * this adds the kept account's own: disabled or erased, its #2816 and #3664
+   * checks for a Firebase phone or password login (review round 1 F1, founder
+   * answer 1 A of 1 Nov 2026, see forwarded-login.ts), and SEC-7 against the
+   * kept account's sign-out-everywhere time when the sign-in carries an auth
+   * time.
+   *
+   * The pointer is read raw (review round 1 F2, #5165 L4): `found` is a full
+   * Mongoose document, which drops a pointer it cannot cast, so the decision
+   * and every chain step read `userService.findMergeLink` instead. That is
+   * one indexed `_id` read per sign-in.
+   *
+   * Fails closed (#5165 L4): a pointer that cannot be followed refuses the
+   * sign-in with a plain message, never a session for the closed account.
+   * Works with MEMBER_MERGE_ENABLED off (AC 16): it reads the pointer, not
+   * the switch.
+   */
+  private async forwardMergedSignIn(
+    found: unknown,
+    refusal: {
+      disabled: () => Error;
+      authTime?: unknown;
+      /** The Firebase login, for the kept account's #2816 and #3664 checks. */
+      login?: { uid?: unknown; provider?: unknown; phoneNumber?: unknown };
+    },
+  ): Promise<{
+    user: UserDocument;
+    token: string;
+    refresh_token: string;
+    is_new_user: false;
+    auth_flow: 'login';
+  } | null> {
+    const start = found as { _id?: unknown } | null;
+    if (!start?._id) return null;
+    const closedId = String(start._id);
+    let keptLink: MergeLinkRow;
+    try {
+      const link = await this.userService.findMergeLink(start._id);
+      if (
+        !link ||
+        readMergedPointer(link.merged_into_user_id).state === 'none'
+      ) {
+        return null;
+      }
+      keptLink = (
+        await followMergedAccount<MergeLinkRow>(link, (id) =>
+          this.userService.findMergeLink(id),
+        )
+      ).account;
+    } catch (error) {
+      if (!(error instanceof MergedAccountUnresolvedError)) throw error;
+      this.logger.error(
+        `Sign-in refused for user=${closedId}: ${error.message} (#4336)`,
+      );
+      throw new UnauthorizedException(MERGED_ACCOUNT_SIGN_IN_REFUSED_MESSAGE);
+    }
+    const kept = (await this.userService.findOne({
+      _id: new Types.ObjectId(String(keptLink._id)),
+    })) as UserDocument | null;
+    if (!kept) {
+      this.logger.error(
+        `Sign-in refused for user=${closedId}: its kept account ${String(keptLink._id)} could not be read (#4336)`,
+      );
+      throw new UnauthorizedException(MERGED_ACCOUNT_SIGN_IN_REFUSED_MESSAGE);
+    }
+    // Review round 3 R3-3: the login check first, so a login that is not
+    // the kept account's learns nothing about it (not even that it is
+    // disabled or erased).
+    const loginRefusal = refusal.login
+      ? forwardedLoginRefusal(kept, refusal.login)
+      : null;
+    if (loginRefusal) {
+      this.logger.warn(
+        `Sign-in refused for merged user=${closedId}: the login is not one of kept user=${kept._id.toString()} (${loginRefusal}, #4336)`,
+      );
+      throw mergedSignInRefused(loginRefusal);
+    }
+    if (kept.disabled || (kept as { anonymized_at?: unknown }).anonymized_at) {
+      throw refusal.disabled();
+    }
+    if (
+      refusal.authTime !== undefined &&
+      firebaseLoginPredatesRevocation(
+        refusal.authTime,
+        (kept as { sessions_revoked_at?: unknown }).sessions_revoked_at,
+      )
+    ) {
+      throw sessionRevoked();
+    }
+    this.logger.log(
+      `Sign-in forwarded from merged user=${closedId} to user=${kept._id.toString()} (#4336)`,
+    );
+    const tokens = await this.issueSessionTokens({
+      userId: kept._id.toString(),
+      session_version: readUserSessionVersion(kept),
+      firebaseId: String(kept.id_firebase ?? ''),
+      passwordLoginId: currentPasswordLoginOf(kept),
+    });
+    return {
+      user: kept,
+      token: tokens.token,
+      refresh_token: tokens.refresh_token,
+      is_new_user: false,
+      auth_flow: 'login',
+    };
+  }
+
+  /**
+   * #4336 review round 2 (R2-1): whether an account was merged into another
+   * one, read raw. A malformed pointer counts as merged (refused, never
+   * read as "not merged"). An account that cannot be read back does not.
+   */
+  private async isMergedAccount(userId: unknown): Promise<boolean> {
+    const link = await this.userService.findMergeLink(userId);
+    return (
+      Boolean(link) &&
+      readMergedPointer(link?.merged_into_user_id).state !== 'none'
+    );
+  }
+
+  /**
+   * #4336 slice C: whether an account holds no session because it was merged
+   * into another one. Reads the pointer raw (review round 1 F2): a merged or
+   * broken pointer, or an account that cannot be read back, is true. Refresh
+   * and hand-off refuse on it.
+   */
+  private async closedByMerge(userId: unknown): Promise<boolean> {
+    const link = await this.userService.findMergeLink(userId);
+    if (!link) {
+      // Review round 2 R2-2: the account was read a moment ago, so a missing
+      // raw read is worth a line, not a silent stream of 401s.
+      this.logger.warn(
+        `Merge link read found no account for user=${String(userId)}; the session is refused (#4336)`,
+      );
+      return true;
+    }
+    return readMergedPointer(link.merged_into_user_id).state !== 'none';
   }
 
   private async resolveSessionVersion(userId: string): Promise<number> {
@@ -2656,6 +4547,14 @@ export class AuthService {
     if (!user || user.disabled) {
       throw new UnauthorizedException('Invalid or expired refresh token');
     }
+    // #4336 slice C: a closed (merged) account holds no session. The merge
+    // ends its sessions; this refuses any refresh token that outlived that,
+    // whatever the pointer holds (a broken one included). The member signs
+    // in again and the sign-in opens the kept account. Read raw: `user` is a
+    // full document, which drops a broken pointer (review round 1 F2).
+    if (await this.closedByMerge(user._id)) {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
 
     // #1880. Until this check existed, any correctly-signed refresh token was
     // good for its full 30 days and nothing could take it back. A stale version
@@ -2673,6 +4572,7 @@ export class AuthService {
       userId: user._id.toString(),
       session_version: readUserSessionVersion(user),
       firebaseId: String(user.id_firebase ?? decoded.firebaseId ?? ''),
+      passwordLoginId: currentPasswordLoginOf(user),
     });
     // #1496 — the controller links X-PDPA-Consent-ID to this owner and then
     // strips userId from the response, so the wire contract is unchanged.
@@ -2848,7 +4748,10 @@ export class AuthService {
     const user = await this.userService.findOne({
       _id: new Types.ObjectId(String(consumed.user_id)),
     });
-    if (!user || user.disabled) {
+    // #4336 slice C: a hand-off for an account merged since it was issued is
+    // refused like an expired one; signing in again opens the kept account.
+    // The pointer is read raw (review round 1 F2).
+    if (!user || user.disabled || (await this.closedByMerge(user._id))) {
       throw new UnauthorizedException(
         'This sign-in link is invalid or has expired. Please try again.',
       );
@@ -2994,6 +4897,8 @@ export class AuthService {
       nonce,
       address: address.toLowerCase(),
       createdAt: { $gte: oldestAcceptedNonce },
+      // #3670 slice 2c: never a nonce minted for a "prove it's you" proof.
+      purpose: { $exists: false },
     });
     if (!consumed) {
       throw new UnauthorizedException('Your wallet sign-in request expired.');
@@ -3002,6 +4907,24 @@ export class AuthService {
     let user: UserDocument;
     let isNewUser: boolean;
     if (existing) {
+      // #4644: refuse a disabled or erased account BEFORE anything is written
+      // to it. With the read canary on, an erased member's wallet found the
+      // anonymized account through a user_identities row erasure left active,
+      // and this update wrote the wallet back into it before the disabled
+      // check below refused the session. Erasure sets both fields in one
+      // write; either one alone refuses.
+      if (existing.disabled || existing.anonymized_at) {
+        throw new UnauthorizedException('Your account has been disabled');
+      }
+      // #4336 slice C: a merged account's wallet opens the kept account,
+      // before any write. The wallet is not written to the kept account and
+      // no identity row is linked: the kept account keeps its own payout
+      // wallet, and the merge moves the identity rows.
+      const forwarded = await this.forwardMergedSignIn(existing, {
+        disabled: () =>
+          new UnauthorizedException('Your account has been disabled'),
+      });
+      if (forwarded) return forwarded;
       const updated = (await this.userService.update(existing._id, {
         address: address.toLowerCase(),
         provider: 'minipay',
@@ -3040,6 +4963,16 @@ export class AuthService {
       }
       if (registered.disabled) {
         throw new UnauthorizedException('Your account has been disabled');
+      }
+      // #4336 review round 1 F3, the same hand-back as Telegram, LINE and
+      // email code: an EXISTING account registration returned (created:
+      // false) can be a merged one, and then opens the kept account.
+      if (registration.created === false) {
+        const forwarded = await this.forwardMergedSignIn(registered, {
+          disabled: () =>
+            new UnauthorizedException('Your account has been disabled'),
+        });
+        if (forwarded) return forwarded;
       }
       user = registered;
       isNewUser = registration.created;
@@ -3117,7 +5050,7 @@ export class AuthService {
       });
 
       if (decoded.type !== 'otp_verified') {
-        throw new Error('Invalid token type');
+        throw new UnauthorizedException('Invalid or expired temporary token');
       }
 
       return typeof decoded.iat === 'number' && Number.isFinite(decoded.iat)
@@ -3168,6 +5101,11 @@ export class AuthService {
           "We couldn't verify this LINE account. Start LINE sign-in again.",
         );
       }
+      // The avatar comes from the verified LINE profile, never from the
+      // request body: a client-supplied picture_url let a member point
+      // avatar_url at any stored object, which the avatar stream would then
+      // serve and the next avatar upload would delete.
+      const lineAvatarUrl = lineProfileAvatarUrl(lineProfile.pictureUrl);
 
       // STEP 1: Verify temporary OTP token if email is provided
       // This ensures the user has completed OTP verification before linking email
@@ -3214,6 +5152,7 @@ export class AuthService {
       // refuse to fall through to registration (prod carries a unique sparse
       // `email_1` index, so a duplicate insert would E11000 anyway). Require
       // the member to sign in through their original provider first.
+      let foundByEmail = false;
       if (!userExist && payload.email) {
         const emailMatch = await this.userService.findOne({
           email: payload.email,
@@ -3224,7 +5163,21 @@ export class AuthService {
               'Please sign in with your original method, then link LINE from your profile.',
           );
         }
+        // #4417: while ADD_SIGN_IN_STEP_UP_ENABLED=1, a LINE sign-in never
+        // attaches a new LINE login to an existing account found by its
+        // email: that adds a sign-in method with no step-up, and this route
+        // has no session that could hold a proof. The member signs in with
+        // their original method and links LINE from Profile
+        // (POST /auth/link/line), which spends a `line_link` proof.
+        if (emailMatch && isAddSignInStepUpEnabled()) {
+          throw new ConflictException({
+            code: 'LINE_ACCOUNT_CONFLICT',
+            message:
+              'An account already exists for this email under a different sign-in method. Please sign in with your original method, then link LINE from your profile.',
+          });
+        }
         userExist = emailMatch;
+        foundByEmail = Boolean(emailMatch);
       }
 
       if (userExist) {
@@ -3233,6 +5186,34 @@ export class AuthService {
             'This account is disabled. Contact support.',
           );
         }
+
+        // #4336 review round 2 (R2-1): an account found by its EMAIL (no row
+        // holds this LINE id) that was merged into another one is never
+        // forwarded. Proving the closed account's inbox is not a way into
+        // the kept account (founder answer 1 A: the closed account's email
+        // opens it only through the kept account's own checks, and LINE has
+        // none). The member gets the same answer as any address under another
+        // method: sign in to the kept account and link LINE from Profile,
+        // which works, since no account holds this LINE id.
+        if (foundByEmail && (await this.isMergedAccount(userExist._id))) {
+          this.logger.warn(
+            `LINE sign-in refused for merged user=${userExist._id.toString()}: found by its email (#4336)`,
+          );
+          throw new UnauthorizedException(
+            'An account already exists for this email under a different sign-in method. ' +
+              'Please sign in with your original method, then link LINE from your profile.',
+          );
+        }
+
+        // #4336 slice C: a merged account's LINE opens the kept account,
+        // before any write (no LINE id, email or avatar lands on either).
+        const forwarded = await this.forwardMergedSignIn(userExist, {
+          disabled: () =>
+            new ForbiddenException(
+              'This account is disabled. Contact support.',
+            ),
+        });
+        if (forwarded) return forwarded;
 
         // Update existing user - link LINE ID to account if not already linked
         const user = await this.userService.update(userExist._id, {
@@ -3243,10 +5224,19 @@ export class AuthService {
           // JWT for legacy LINE rows that predate id_firebase population.
           id_firebase: userExist.id_firebase || `line_${payload.id_line}`,
           provider: userExist.provider || 'line',
-          email_verified: payload.email ? true : userExist.email_verified,
+          // #4417 security fix, with the switch on or off: the code proves
+          // the address in the payload, and this sign-in never stores that
+          // address. Only the same stored address becomes verified; a
+          // different or missing one keeps its value, or FirebaseAuthGuard's
+          // verified-email fallback and the email-code step-up would trust an
+          // address nobody proved.
+          email_verified:
+            payload.email && sameEmail(userExist.email, payload.email)
+              ? true
+              : userExist.email_verified,
           // Keep the LINE profile photo when the account has none yet.
-          ...(payload.picture_url && !userExist.avatar_url
-            ? { avatar_url: payload.picture_url }
+          ...(lineAvatarUrl && !userExist.avatar_url
+            ? { avatar_url: lineAvatarUrl }
             : {}),
         });
 
@@ -3296,20 +5286,31 @@ export class AuthService {
         email_verified: !!payload.email,
         age_attested_at: new Date(),
         ...termsAcceptance,
-        ...(payload.picture_url ? { avatar_url: payload.picture_url } : {}),
+        ...(lineAvatarUrl ? { avatar_url: lineAvatarUrl } : {}),
       };
-      const user = (
-        await this.accountRegistration.registerVerified({
-          source: 'line',
-          user: newUser,
-          referral_id: payload.referral_id,
-        })
-      ).user as UserDocument;
+      const registration = await this.accountRegistration.registerVerified({
+        source: 'line',
+        user: newUser,
+        referral_id: payload.referral_id,
+      });
+      const user = registration.user as UserDocument;
 
       if (user?.disabled) {
         throw new ForbiddenException(
           'This account is disabled. Contact support.',
         );
+      }
+      // #4336 review round 1 F3: an EXISTING account handed back by
+      // registration (created: false, found by `line_<id>`) can be a merged
+      // one; the sign-in then opens the kept account.
+      if (registration.created === false) {
+        const forwarded = await this.forwardMergedSignIn(user, {
+          disabled: () =>
+            new ForbiddenException(
+              'This account is disabled. Contact support.',
+            ),
+        });
+        if (forwarded) return forwarded;
       }
 
       const tokens = await this.issueSessionTokens({
@@ -3414,6 +5415,88 @@ export class AuthService {
   }
 
   /**
+   * #3670 slice 2b: verify a LINE ID token with LINE (POST
+   * https://api.line.me/oauth2/v2.1/verify), which checks its signature,
+   * issuer, audience and expiry, and return the claims LINE verified. Only a
+   * canonical JWT is sent, and only for one of GoGoCash's own LINE channels:
+   * the token's `aud`, read unverified, picks the allowlisted channel LINE
+   * checks it against, and LINE refuses a token whose real audience differs.
+   * Anything else (a LINE access token, a re-encoded token, another channel)
+   * is refused without a call. The token is never logged.
+   */
+  private async verifyLineIdToken(
+    idToken: string,
+  ): Promise<{ aud: string; sub: string; iat: number; nonce?: string }> {
+    const allowed = resolveLineChannelAllowlist({
+      LINE_CHANNEL_ID: this.config.get<string>('env.LINE_CHANNEL_ID'),
+      LINE_NATIVE_CHANNEL_ID: this.config.get<string>(
+        'env.LINE_NATIVE_CHANNEL_ID',
+      ),
+    });
+    if (allowed.length === 0) {
+      this.logger.error('No LINE channel is configured; refusing a LINE proof');
+      throw new ServiceUnavailableException(
+        "We couldn't confirm it's you right now. Please try again.",
+      );
+    }
+    if (!isCanonicalJwt(idToken)) {
+      throw freshReSignInRequired();
+    }
+    const audience = unverifiedJwtAudience(idToken);
+    if (!isAllowedLineChannel(audience, allowed)) {
+      throw freshReSignInRequired();
+    }
+    let data: unknown;
+    try {
+      const response = await axios.post(
+        LINE_VERIFY_ID_TOKEN_URL,
+        new URLSearchParams({
+          id_token: idToken,
+          client_id: audience,
+        }).toString(),
+        {
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          timeout: LINE_API_TIMEOUT_MS,
+        },
+      );
+      data = response.data;
+    } catch (error: unknown) {
+      const status = (error as { response?: { status?: number } })?.response
+        ?.status;
+      if (status === 400 || status === 401) throw freshReSignInRequired();
+      this.logger.warn(
+        `LINE ID token check failed: ${status ?? 'no response'}`,
+      );
+      throw new BadGatewayException(
+        'LINE sign-in is temporarily unavailable. Please try again later.',
+      );
+    }
+    const claims = (data ?? {}) as {
+      aud?: unknown;
+      sub?: unknown;
+      iat?: unknown;
+      nonce?: unknown;
+    };
+    if (
+      claims.aud !== audience ||
+      typeof claims.sub !== 'string' ||
+      claims.sub.trim() === '' ||
+      typeof claims.iat !== 'number' ||
+      !Number.isSafeInteger(claims.iat)
+    ) {
+      throw freshReSignInRequired();
+    }
+    return {
+      aud: audience,
+      sub: claims.sub.trim(),
+      iat: claims.iat,
+      ...(typeof claims.nonce === 'string' && claims.nonce !== ''
+        ? { nonce: claims.nonce }
+        : {}),
+    };
+  }
+
+  /**
    * Sign in with Email OTP verification
    * This method handles email-based authentication after OTP verification
    * @param email - User's verified email address
@@ -3436,6 +5519,19 @@ export class AuthService {
       });
 
       if (userExist) {
+        // #4336 review round 1 F4: the closed account's own refusal runs
+        // first, as on every other path. A disabled or erased account found
+        // by this email is refused before it can be forwarded.
+        if (userExist.disabled || userExist.anonymized_at) {
+          throw new ForbiddenException(
+            'This account is disabled. Contact support.',
+          );
+        }
+        // #4336 review round 2 (R2-1): a merged account's email is never
+        // forwarded to the kept account (founder answer 1 A; see signInLine).
+        if (await this.isMergedAccount(userExist._id)) {
+          throw mergedEmailSignInRefused();
+        }
         // Update existing user - mark email as verified
         const user = await this.userService.update(userExist._id, {
           email_verified: true,
@@ -3443,7 +5539,9 @@ export class AuthService {
         });
 
         if (user?.disabled) {
-          throw new Error('Your account has been disabled');
+          throw new ForbiddenException(
+            'This account is disabled. Contact support.',
+          );
         }
 
         const tokens = await this.issueSessionTokens({
@@ -3466,27 +5564,37 @@ export class AuthService {
         await this.registrationTermsAcceptance(termsEvidence);
 
       // Create new user - email already verified via OTP
-      const user = (
-        await this.accountRegistration.registerVerified({
-          source: 'email_otp',
-          user: {
-            email: email,
-            username: email.split('@')[0], // Use email prefix as username
-            id_firebase: `email_${email}`, // Generate unique firebase ID
-            country: '',
-            market,
-            provider: 'email',
-            address: '',
-            id_crossmint: '',
-            id_twitter: '',
-            age_attested_at: new Date(),
-            ...termsAcceptance,
-          },
-        })
-      ).user as UserDocument;
+      const registration = await this.accountRegistration.registerVerified({
+        source: 'email_otp',
+        user: {
+          email: email,
+          username: email.split('@')[0], // Use email prefix as username
+          id_firebase: `email_${email}`, // Generate unique firebase ID
+          country: '',
+          market,
+          provider: 'email',
+          address: '',
+          id_crossmint: '',
+          id_twitter: '',
+          age_attested_at: new Date(),
+          ...termsAcceptance,
+        },
+      });
+      const user = registration.user as UserDocument;
 
       if (user?.disabled) {
-        throw new Error('Your account has been disabled');
+        throw new ForbiddenException(
+          'This account is disabled. Contact support.',
+        );
+      }
+      // #4336 review rounds 1 (F3) and 2 (R2-1): an EXISTING account handed
+      // back by registration (created: false, found by `email_<address>`)
+      // that was merged is refused, never forwarded: it was found by email.
+      if (
+        registration.created === false &&
+        (await this.isMergedAccount(user._id))
+      ) {
+        throw mergedEmailSignInRefused();
       }
 
       const tokens = await this.issueSessionTokens({
@@ -3501,7 +5609,16 @@ export class AuthService {
         refresh_token: tokens.refresh_token,
       };
     } catch (error) {
-      throw new Error(error?.message || 'Email OTP login failed');
+      // Deliberate HTTP refusals (disabled account, registration source off,
+      // age attestation) keep their status; only unexpected failures become a
+      // 500, with the cause kept in the server log rather than the response.
+      if (error instanceof HttpException) throw error;
+      this.logger.error(
+        `Email OTP login failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      throw new InternalServerErrorException('Email OTP login failed');
     }
   }
 }

@@ -1,6 +1,11 @@
 import { Types } from 'mongoose';
 import { NotFoundException } from '@nestjs/common';
 import { PdpaGatherService } from './pdpa-gather.service';
+import {
+  PDPA_FORBIDDEN_WITHDRAW_FIELDS,
+  pdpaStoredWithdraw,
+  STAFF_ONLY_MARKER,
+} from 'src/test-support/stored-withdraw';
 
 const USER_ID = '507f1f77bcf86cd799439011';
 /** The MyCashback account this user is explicitly linked to (#832). */
@@ -13,24 +18,31 @@ function makeFindLean(result: unknown): {
   find: jest.Mock;
   findOne: jest.Mock;
   lean: LeanFn;
+  select: jest.Mock;
 } {
   const lean = jest.fn().mockResolvedValue(result);
-  const chain = { lean };
+  const select = jest.fn();
+  const chain = { lean, select };
+  select.mockReturnValue(chain);
   return {
     find: jest.fn().mockReturnValue(chain),
     findOne: jest.fn().mockReturnValue(chain),
     lean,
+    select,
   };
 }
 
 function makeService(options?: {
   userOverrides?: Record<string, unknown>;
   myCashbackRows?: Record<string, unknown>[];
+  withdrawRows?: Record<string, unknown>[];
   playIntegrity?: { gatherForUser: jest.Mock };
   savedItems?: { gatherForUser: jest.Mock };
   campaignInbox?: { gatherForUser: jest.Mock };
   dailyCheckin?: { gatherForUser: jest.Mock };
   trackingTaps?: { gatherForUser: jest.Mock };
+  goGoPassBilling?: { gatherForUser: jest.Mock };
+  memberSignIns?: { gatherForUser: jest.Mock };
 }) {
   const user = {
     _id: new Types.ObjectId(USER_ID),
@@ -86,7 +98,9 @@ function makeService(options?: {
   const withdrawMethodModel = makeFindLean([
     { account_no: '001', user_id: USER_ID },
   ]);
-  const withdrawModel = makeFindLean([{ amount: 5, user_id: USER_ID }]);
+  const withdrawModel = makeFindLean(
+    options?.withdrawRows ?? [{ amount: 5, user_id: USER_ID }],
+  );
   const favoriteOfferModel = makeFindLean([
     { offer_id: 'o1', user_id: USER_ID },
   ]);
@@ -302,6 +316,8 @@ function makeService(options?: {
     options?.campaignInbox as never,
     options?.dailyCheckin as never,
     options?.trackingTaps as never,
+    options?.goGoPassBilling as never,
+    options?.memberSignIns as never,
   );
 
   return {
@@ -733,6 +749,111 @@ describe('PdpaGatherService', () => {
 });
 
 /**
+ * The withdrawals in the export go through `toPdpaWithdraw`: the app allowlist
+ * plus the member's own payout facts (the coupon and the former bank details).
+ * Staff ids, staff notes, the operator's rejection and return reasons (founder
+ * decision 2026-10-25, revised the same day), fraud flags, signing and
+ * idempotency internals, the payout slip and the return evidence stay out. The
+ * query selects the default fields only. Staff commentary about a member is
+ * disclosable through a reviewed rights process, like commerce `admin_note`, not
+ * in this bundle.
+ */
+describe('PdpaGatherService > withdrawals', () => {
+  it('gatherForUser > given a withdraw row with staff notes and admin ids > then none of them reach the bundle', async () => {
+    // `return_reason` and `return_evidence_file` are select:false, so Mongo
+    // leaves them out already; the row keeps them so the test does not depend on
+    // that.
+    const { service, withdrawModel } = makeService({
+      withdrawRows: [
+        pdpaStoredWithdraw({ user_id: new Types.ObjectId(USER_ID) }),
+      ],
+    });
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(withdrawModel.find).toHaveBeenCalledWith({
+      user_id: new Types.ObjectId(USER_ID),
+    });
+    expect(bundle.withdrawals).toHaveLength(1);
+    const [row] = bundle.withdrawals;
+    for (const field of [
+      ...PDPA_FORBIDDEN_WITHDRAW_FIELDS,
+      'user_id',
+      'updated_by',
+      '__v',
+      'flagged',
+      'slip_file',
+      'tx_hash_record',
+      'withdraw_mode',
+      'mycashback_id',
+      'coupon_id',
+      'gogopass_benefit_slot',
+      'return_evidence_file',
+    ]) {
+      expect(row).not.toHaveProperty(field);
+    }
+    expect(JSON.stringify(bundle.withdrawals)).not.toContain(STAFF_ONLY_MARKER);
+  });
+
+  it('gatherForUser > given a withdraw row > then the member gets the app fields plus their own payout facts', async () => {
+    const stored = pdpaStoredWithdraw({ user_id: new Types.ObjectId(USER_ID) });
+    const { service } = makeService({ withdrawRows: [stored] });
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(bundle.withdrawals).toEqual([
+      {
+        _id: stored._id,
+        status: 'awaiting_payout_details',
+        method: 'bank_transfer',
+        currency: 'THB',
+        amount_net: 1230.25,
+        amount_total: 1250.5,
+        bank_name: 'SCB',
+        account_number: '1234567890',
+        account_name: 'Chan Thana',
+        payout_correction_fields: ['account_number'],
+        payout_correction_note:
+          'The account number does not match the name on the account.',
+        return_fixed_at: null,
+        payout_correction_expires_at: new Date('2026-10-18T17:00:00.000Z'),
+        createdAt: stored.createdAt,
+        updatedAt: stored.updatedAt,
+        tx_hash: '',
+        chain: 'CELO',
+        address: '',
+        paid_at: new Date('2026-10-05T01:00:00.000Z'),
+        rate: 1,
+        market: 'TH',
+        withdraw_fee_base: 20,
+        withdraw_fee_discount: 20,
+        withdraw_fee_final: 0,
+        coupon_code: 'FREEFEE',
+        percent_fee: 0,
+        approved_at: new Date('2026-10-04T01:00:00.000Z'),
+        conversion_id: [101, 102],
+        payout_correction_requested_at: new Date('2026-10-03T01:00:00.000Z'),
+        payout_correction_previous_account_number: '000-1-11111-1',
+        payout_correction_previous_account_name: 'Old Name',
+        payout_correction_previous_bank_name: 'Old Bank',
+      },
+    ]);
+  });
+
+  it('gatherForUser > given withdrawals > then the query never opts in to a select:false return field', async () => {
+    const { service, withdrawModel } = makeService();
+
+    await service.gatherForUser(USER_ID);
+
+    expect(withdrawModel.select).not.toHaveBeenCalledWith('+return_reason');
+    for (const args of withdrawModel.select.mock.calls) {
+      expect(JSON.stringify(args)).not.toContain('return_reason');
+      expect(JSON.stringify(args)).not.toContain('return_evidence_file');
+    }
+  });
+});
+
+/**
  * Play Integrity v1 — the verdict and challenge rows are keyed to the member,
  * so an access (PDPA s.30) or portability (s.31) request must include them.
  * Nothing sensitive is stored there (no token, nonce, digest or device id), and
@@ -929,5 +1050,74 @@ describe('PdpaGatherService > tracking taps', () => {
     const bundle = await service.gatherForUser(USER_ID);
 
     expect(bundle.trackingTaps).toEqual([]);
+  });
+});
+
+/**
+ * #4069: GoGoPass billing rows are the member's own billing records, so an
+ * access (PDPA s.30) or portability (s.31) request must include them. The
+ * owning module applies the member read rules and allowlists the fields.
+ */
+describe('PdpaGatherService > GoGoPass billing', () => {
+  it('gatherForUser > given billing rows > then the bundle carries them', async () => {
+    const row = {
+      eventType: 'renewal',
+      occurredAt: new Date('2026-10-01T00:00:00Z'),
+      priceMinor: 4900,
+      currency: 'THB',
+    };
+    const goGoPassBilling = {
+      gatherForUser: jest.fn().mockResolvedValue({ goGoPassBilling: [row] }),
+    };
+    const { service } = makeService({ goGoPassBilling });
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(goGoPassBilling.gatherForUser).toHaveBeenCalledWith(USER_ID);
+    expect(bundle.goGoPassBilling).toEqual([row]);
+  });
+
+  it('gatherForUser > given the module is not wired > then an empty section, never a failed export', async () => {
+    const { service } = makeService();
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(bundle.goGoPassBilling).toEqual([]);
+  });
+});
+
+/**
+ * #3478: sign-in log rows (time, IP, User-Agent, any app build) are the
+ * member's own security records, so an access (PDPA s.30) or portability
+ * (s.31) request must include them. The owning module allowlists the fields.
+ */
+describe('PdpaGatherService > sign-ins', () => {
+  it('gatherForUser > given sign-in rows > then the bundle carries them', async () => {
+    const row = {
+      at: '2026-10-28T02:15:00.000Z',
+      action: 'sign_in',
+      authMethod: 'line',
+      ip: '203.0.113.24',
+      ipTrusted: true,
+      platform: 'ios',
+      appVersion: '1.0.12',
+    };
+    const memberSignIns = {
+      gatherForUser: jest.fn().mockResolvedValue({ signIns: [row] }),
+    };
+    const { service } = makeService({ memberSignIns });
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(memberSignIns.gatherForUser).toHaveBeenCalledWith(USER_ID);
+    expect(bundle.signIns).toEqual([row]);
+  });
+
+  it('gatherForUser > given the sign-in log is not wired > then an empty section, never a failed export', async () => {
+    const { service } = makeService();
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(bundle.signIns).toEqual([]);
   });
 });

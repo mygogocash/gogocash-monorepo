@@ -93,6 +93,7 @@ import { webAuthPage } from "@mobile/design/webDesignParity";
 import { ToastContext } from "@mobile/hooks/useToast";
 import { authEmailNoticeMessages } from "@mobile/i18n/toastMessages";
 import { CustomerAuthScreen } from "@mobile/screens/CustomerAuthScreen";
+import { holdAnimationCallbacks } from "@mobile/test-support/reanimatedStub";
 import {
   handOverToSignIn,
   peekSignInHandoff,
@@ -117,7 +118,7 @@ function renderSignIn(mode: "login" | "register" = "login") {
 }
 
 function typeValidPhone() {
-  fireEvent.change(screen.getByRole("textbox", { name: "Phone Number" }), {
+  fireEvent.change(screen.getByRole("textbox", { name: "Phone number" }), {
     target: { value: "0812346789" },
   });
 }
@@ -176,7 +177,7 @@ beforeEach(() => {
 afterEach(() => {
   spendSignInHandoff();
   vi.unstubAllEnvs();
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
   resetPendingAgeAttestationForTests();
   window.localStorage.clear();
   window.sessionStorage.clear();
@@ -201,6 +202,20 @@ describe("Sign in · design B (2 ticks on a sheet)", () => {
     ).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.queryByTestId("mock-bottom-nav")).toBeNull();
+  });
+
+  // B1 (owner, 2026-10-24): the guide's words are sentence case.
+  it("words > given the page and the country sheet > they read in sentence case", () => {
+    renderSignIn();
+
+    const box = screen.getByRole("textbox", { name: "Phone number" });
+    expect(box.getAttribute("placeholder")).toBe("Phone number");
+    expect(screen.queryByText("Phone Number")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Change country/ }));
+    const countrySheet = screen.getByTestId("guide-signin-country-sheet");
+    expect(within(countrySheet).getByText("Select country")).toBeTruthy();
+    expect(within(countrySheet).queryByText("Select Country")).toBeNull();
   });
 
   it("sign in > given a valid number and no ticks > opens the sheet and sends nothing", () => {
@@ -300,6 +315,21 @@ describe("Sign in · design B (2 ticks on a sheet)", () => {
       screen.queryByRole("textbox", { name: "Verification code" }),
     ).toBeNull();
     expect(screen.getByTestId("guide-signin-screen")).toBeTruthy();
+  });
+
+  // Review (2026-10-23): Close used to drop the held sign-in and the sheet in
+  // one update, so the sheet every member sees vanished instead of sliding out.
+  it("sheet > given Close > the sheet slides out before it goes", () => {
+    renderSignIn();
+    typeValidPhone();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    const flush = holdAnimationCallbacks();
+
+    fireEvent.click(within(sheet()).getByRole("button", { name: "Close" }));
+
+    expect(screen.getByTestId("guide-signin-agree-sheet")).toBeTruthy();
+    act(() => flush());
+    expect(screen.queryByTestId("guide-signin-agree-sheet")).toBeNull();
   });
 
   it("other ways > given the providers > each is its own full-width row like the Sign in button, saying Continue with it (owner, 2026-10-18)", () => {
@@ -474,7 +504,7 @@ describe("Sign in · design B (2 ticks on a sheet)", () => {
       screen.getByRole("link", { name: "Use phone number instead" }),
     ).toBeTruthy();
     expect(screen.getByText("Other ways to sign in")).toBeTruthy();
-    expect(screen.queryByRole("textbox", { name: "Phone Number" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Phone number" })).toBeNull();
     expect(screen.queryByText("Sign in with email")).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
@@ -560,7 +590,7 @@ describe("Sign in · design B (2 ticks on a sheet)", () => {
       screen.getByRole("link", { name: "Use phone number instead" }),
     );
 
-    expect(screen.getByRole("textbox", { name: "Phone Number" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Phone number" })).toBeTruthy();
   });
 
   it("reset > given Forgot password > opens the drawn reset step with the typed email and no other sign-in ways", () => {
@@ -604,6 +634,10 @@ describe("Sign in · design B (2 ticks on a sheet)", () => {
       /in (05:00|04:59)$/,
     );
 
+    // Same race as #2219: the sent step's button can still be settling when
+    // the click lands right after an async wait, and CI dropped it. Let React
+    // finish first; the assertion is unchanged.
+    await act(async () => {});
     fireEvent.click(screen.getByRole("button", { name: "Back to sign in" }));
     expect(screen.getByLabelText("Password")).toBeTruthy();
   });
@@ -618,7 +652,7 @@ describe("Sign in · design B (2 ticks on a sheet)", () => {
 
     first.unmount();
     renderSignIn();
-    expect(screen.getByRole("textbox", { name: "Phone Number" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Phone number" })).toBeTruthy();
   });
 
   it("handoff > given Request a new link from an old link > Forgot password opens with the address and the link goes out", async () => {
@@ -635,7 +669,7 @@ describe("Sign in · design B (2 ticks on a sheet)", () => {
   });
 
   it("switch > given the mix is off > keeps today's page with the boxes on it", () => {
-    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     renderSignIn();
 
     expect(screen.queryByTestId("guide-signin-screen")).toBeNull();

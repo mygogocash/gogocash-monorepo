@@ -8,6 +8,7 @@ import {
   questTaskIndexMatches,
   RequiredQuestTaskIndex,
 } from './quest-task-index.contract';
+import { isQuestTaskV2Enabled } from './quest-task-v2-enabled';
 
 export type QuestTaskTransactionCapability = {
   supported: boolean;
@@ -82,7 +83,7 @@ export class QuestTaskTransactionService {
   constructor(@InjectConnection() private readonly connection: Connection) {}
 
   get enabled(): boolean {
-    return process.env.QUEST_TASK_V2_ENABLED?.trim().toLowerCase() === 'true';
+    return isQuestTaskV2Enabled();
   }
 
   /**

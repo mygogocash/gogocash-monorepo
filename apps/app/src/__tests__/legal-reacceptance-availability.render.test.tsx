@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@mobile/api/client";
 import { bundledLegalDocuments } from "@mobile/legal/bundledLegalDocuments";
-import type { RuntimeLegalDocument } from "@mobile/legal/runtimeLegalDocuments";
+import type { LegalDocumentRevision } from "@mobile/legal/runtimeLegalDocuments";
 
 const mocks = vi.hoisted(() => ({
   captureHandledException: vi.fn(),
@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
   pathname: "/",
   post: vi.fn(),
   session: { _id: "u1", access_token: "t1" },
-  termsDocument: null as RuntimeLegalDocument | null,
+  termsDocument: null as LegalDocumentRevision | null,
 }));
 
 vi.mock("@mobile/auth/useAuthGuardSession", () => ({
@@ -46,9 +46,9 @@ vi.mock("@mobile/api/sharedClient", () => ({
 }));
 
 vi.mock("@mobile/legal/useRuntimeLegalDocument", () => ({
-  useRuntimeLegalDocument: () => ({
-    document: mocks.termsDocument,
+  useRuntimeLegalRevision: () => ({
     refresh: vi.fn(),
+    revision: mocks.termsDocument,
     status: mocks.termsDocument ? "ready" : "unavailable",
   }),
 }));
@@ -93,7 +93,7 @@ const acceptedStatus = {
   },
 };
 
-const matchingDocument: RuntimeLegalDocument = current;
+const matchingDocument: LegalDocumentRevision = current;
 
 const renderGate = () =>
   render(

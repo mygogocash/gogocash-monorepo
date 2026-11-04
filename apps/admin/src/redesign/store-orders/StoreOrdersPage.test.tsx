@@ -1,0 +1,299 @@
+// @vitest-environment happy-dom
+/**
+ * Store orders redesign (#4261): one render test per drawn state 1A–1E.
+ */
+import React from "react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const api = vi.hoisted(() => ({
+  getStoreOrders: vi.fn(),
+  setStoreOrderStatus: vi.fn(),
+}));
+
+const perms = vi.hoisted(() => ({
+  role: "admin" as string,
+  denied: new Set<string>(),
+}));
+
+vi.mock("@/lib/api/adminV2SettingsInboxStoreApi", () => ({
+  getStoreOrders: api.getStoreOrders,
+  setStoreOrderStatus: api.setStoreOrderStatus,
+}));
+
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({
+    data: {
+      user: {
+        email: "admin@gogocash.co",
+        role: perms.role,
+        apiRole: perms.role === "viewer" ? "viewer" : "approver",
+      },
+    },
+  }),
+}));
+
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    can: (permission: string) => !perms.denied.has(permission),
+    canMutateGlobal: true,
+    apiRole: perms.role === "viewer" ? "viewer" : "approver",
+    role: perms.role,
+  }),
+}));
+
+vi.mock("next/link", () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<"a">) => (
+    <a href={String(href)} {...props}>
+      {children}
+    </a>
+  ),
+}));
+
+import StoreOrdersPage from "./StoreOrdersPage";
+import {
+  FIXTURE_HISTORY_WAITING,
+  FIXTURE_LIST,
+  FIXTURE_TO_PACK,
+} from "./orderFixtures";
+
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
+function renderPage() {
+  const client = makeTestQueryClient();
+  return render(
+    <QueryClientProvider client={client}>
+      <StoreOrdersPage />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  perms.role = "admin";
+  perms.denied.clear();
+  api.getStoreOrders.mockResolvedValue([...FIXTURE_LIST]);
+  api.setStoreOrderStatus.mockResolvedValue({
+    ...FIXTURE_TO_PACK,
+    status: "processing",
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("StoreOrdersPage: drawn states", () => {
+  it("1A Store orders", async () => {
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("GG-100241")).toBeTruthy();
+    });
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Store orders" }),
+    ).toBeTruthy();
+    expect(screen.getAllByText("To pack").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Waiting for payment").length).toBeGreaterThan(
+      0,
+    );
+    expect(screen.getByText("Packing")).toBeTruthy();
+    expect(screen.getAllByText("Sent").length).toBeGreaterThan(0);
+    expect(screen.getByText("1,490.00 THB")).toBeTruthy();
+    expect(screen.getAllByText("somchai.k").length).toBeGreaterThan(0);
+    expect(screen.getByText("Payment failed")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Start packing GG-100241" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("searchbox", { name: "Search orders" }),
+    ).toBeTruthy();
+  });
+
+  it("1B An order opened", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Open GG-100241" }),
+      ).toBeTruthy();
+    });
+    await user.click(screen.getByRole("button", { name: "Open GG-100241" }));
+    const panel = screen.getByRole("dialog", { name: "GG-100241" });
+    expect(panel.className).toContain("w-[440px]");
+    expect(within(panel).getByText("Wireless earbuds")).toBeTruthy();
+    expect(within(panel).getByText("GH-EAR-001 · Black")).toBeTruthy();
+    expect(within(panel).getByText("Paid by card")).toBeTruthy();
+    expect(within(panel).getByText("Bought")).toBeTruthy();
+    expect(within(panel).getByText("Paid")).toBeTruthy();
+    expect(
+      within(panel).getByRole("button", { name: "Start packing" }),
+    ).toBeTruthy();
+    expect(
+      within(panel).getByRole("button", { name: "Mark as refunded" }),
+    ).toBeTruthy();
+  });
+
+  it("1C Mark as refunded asks first with Stripe tick", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Open GG-100241" }),
+      ).toBeTruthy();
+    });
+    await user.click(screen.getByRole("button", { name: "Open GG-100241" }));
+    const panel = screen.getByRole("dialog", { name: "GG-100241" });
+    await user.click(
+      within(panel).getByRole("button", { name: "Mark as refunded" }),
+    );
+    expect(
+      screen.getByRole("heading", {
+        name: "Mark GG-100241 as refunded?",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/Return the money in Stripe yourself/i),
+    ).toBeTruthy();
+    expect(
+      screen.getByLabelText("I returned the money in Stripe"),
+    ).toBeTruthy();
+    expect(api.setStoreOrderStatus).not.toHaveBeenCalled();
+  });
+
+  it("1D No orders yet", async () => {
+    api.getStoreOrders.mockResolvedValue([]);
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("No orders yet")).toBeTruthy();
+    });
+    expect(
+      screen.getByText(
+        "Orders show here when a member pays in the GoGoCash store.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("1E Could not change status", async () => {
+    const user = userEvent.setup();
+    api.setStoreOrderStatus.mockRejectedValue({
+      response: {
+        data: { message: "Only paid orders can move to processing" },
+      },
+    });
+    renderPage();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Start packing GG-100241" }),
+      ).toBeTruthy();
+    });
+    await user.click(
+      screen.getByRole("button", { name: "Start packing GG-100241" }),
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByText("Only paid orders can move to processing"),
+      ).toBeTruthy();
+    });
+  });
+
+  it("history without server fields shows Waiting on the server", async () => {
+    const user = userEvent.setup();
+    api.getStoreOrders.mockResolvedValue([FIXTURE_HISTORY_WAITING]);
+    renderPage();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Open GG-100299" }),
+      ).toBeTruthy();
+    });
+    await user.click(screen.getByRole("button", { name: "Open GG-100299" }));
+    const panel = screen.getByRole("dialog", { name: "GG-100299" });
+    expect(within(panel).getByText("Waiting on the server")).toBeTruthy();
+  });
+
+  it("a member is the username over the ID, with Copy user ID of the username (D3)", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Store orders" });
+    const row = within(table)
+      .getAllByRole("row")
+      .find((candidate) => within(candidate).queryByText("GG-100241"))!;
+    expect(within(row).getByText("somchai.k")).toBeTruthy();
+    expect(within(row).getAllByText("665f0c0ffee00000000000a1")).toHaveLength(
+      1,
+    );
+    expect(
+      within(row).getByRole("button", { name: "Copy user ID of somchai.k" }),
+    ).toBeTruthy();
+  });
+
+  it("a member with no username: the user ID alone with Copy user ID, never a dash for the name (D3)", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Store orders" });
+    const row = within(table)
+      .getAllByRole("row")
+      .find((candidate) => within(candidate).queryByText("GG-100160"))!;
+    const headers = within(table)
+      .getAllByRole("columnheader")
+      .map((cell) => cell.textContent?.trim());
+    const member = within(row).getAllByRole("cell")[headers.indexOf("Member")]!;
+    expect(member.textContent).toBe("665f0c0ffee00000000000a3");
+    expect(
+      within(member).getByRole("button", { name: "Copy user ID" }),
+    ).toBeTruthy();
+  });
+
+  it("the panel's Member section: the username over the ID, or the ID alone with Copy user ID (D3)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Open GG-100160" }),
+    );
+    const memberSection = (name: string) =>
+      within(screen.getByRole("dialog", { name }))
+        .getByRole("heading", { level: 3, name: "Member" })
+        .closest("section") as HTMLElement;
+    let section = memberSection("GG-100160");
+    expect(section.textContent).toBe("Member665f0c0ffee00000000000a3");
+    expect(
+      within(section).getByRole("button", { name: "Copy user ID" }),
+    ).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Open GG-100241" }));
+    section = memberSection("GG-100241");
+    expect(within(section).getByText("somchai.k")).toBeTruthy();
+    expect(
+      within(section).getAllByText("665f0c0ffee00000000000a1"),
+    ).toHaveLength(1);
+    expect(
+      within(section).getByRole("button", {
+        name: "Copy user ID of somchai.k",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("hides Mark as refunded without payments:refund", async () => {
+    const user = userEvent.setup();
+    perms.denied.add("payments:refund");
+    renderPage();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Open GG-100241" }),
+      ).toBeTruthy();
+    });
+    await user.click(screen.getByRole("button", { name: "Open GG-100241" }));
+    const panel = screen.getByRole("dialog", { name: "GG-100241" });
+    expect(
+      within(panel).queryByRole("button", { name: "Mark as refunded" }),
+    ).toBeNull();
+    expect(
+      within(panel).getByRole("button", { name: "Start packing" }),
+    ).toBeTruthy();
+  });
+});

@@ -128,9 +128,6 @@ function adminCredentialState(env) {
   if (env.GOGOCASH_ADMIN_ACCESS_TOKEN?.trim() || env.ADMIN_JWT?.trim()) {
     return "token";
   }
-  if (env.ADMIN_EMAIL?.trim() && env.ADMIN_PASSWORD?.trim()) {
-    return "password";
-  }
   return "none";
 }
 
@@ -138,7 +135,7 @@ export function requireAdminCredentialsForApply(env) {
   if (adminCredentialState(env) === "none") {
     throw new TiktokShop1525Error(
       "ADMIN_CREDENTIALS_REQUIRED",
-      "--apply requires GOGOCASH_ADMIN_ACCESS_TOKEN or ADMIN_JWT, or ADMIN_EMAIL + ADMIN_PASSWORD.",
+      "--apply requires GOGOCASH_ADMIN_ACCESS_TOKEN or ADMIN_JWT.",
     );
   }
 }
@@ -228,36 +225,11 @@ export function redactSecrets(text, env) {
   return out;
 }
 
-export async function resolveAdminToken({ env, apiUrl, fetchImpl }) {
+export async function resolveAdminToken({ env }) {
   const direct =
     env.GOGOCASH_ADMIN_ACCESS_TOKEN?.trim() || env.ADMIN_JWT?.trim();
   if (direct) return { token: direct, source: "env" };
-
-  const email = env.ADMIN_EMAIL?.trim();
-  const password = env.ADMIN_PASSWORD?.trim();
-  if (!email || !password) return { token: null, source: "missing" };
-
-  // The web admin login returns a typed web access token in the body. Its
-  // refresh cookie is ignored here; the token lives only in this process.
-  // redirect: "error" so a 307/308 cannot re-send the password elsewhere.
-  const res = await fetchImpl(`${apiUrl}/admin/login`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email, password }),
-    redirect: "error",
-  });
-  if (!res.ok) {
-    throw new TiktokShop1525Error(
-      "ADMIN_LOGIN_FAILED",
-      `admin login failed (${res.status}).`,
-    );
-  }
-  const body = await res.json();
-  if (typeof body?.token !== "string" || !body.token.trim()) {
-    throw new TiktokShop1525Error(
-      "ADMIN_LOGIN_NO_TOKEN",
-      "admin login returned no token.",
-    );
-  }
-  return { token: body.token, source: "login" };
+  // The API refuses direct password sign-in since #4065 (AdminForwarderGuard),
+  // so an email and password cannot produce a token here. Never call the API.
+  return { token: null, source: "missing" };
 }

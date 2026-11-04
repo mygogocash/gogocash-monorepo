@@ -82,6 +82,10 @@ ARG NEXT_PUBLIC_QUEST_STEPPER_ENABLED
 # not. Declared for the same reason as the switches above: Next inlines
 # NEXT_PUBLIC_* at build time, so without the ARG the Railway value is dropped.
 ARG NEXT_PUBLIC_ENABLE_WEBMCP
+# Admin redesign design mix (src/config/adminDesignMix.ts, epic #3506): "all" or
+# a comma list of pieces ("frame"). Fail-closed: unset keeps the old design on
+# every lane until the owner turns a piece on. Declared so Next inlines it.
+ARG NEXT_PUBLIC_ADMIN_DESIGN_MIX
 # Not a NEXT_PUBLIC_* value and never inlined into the bundle: it is recorded in
 # the build's env manifest (#646, scripts/envManifest.mjs) so an operator can
 # confirm two environments really did build the same source SHA. Railway supplies
@@ -96,6 +100,7 @@ ENV NEXT_PUBLIC_ENABLE_CREDIT_SCORE=$NEXT_PUBLIC_ENABLE_CREDIT_SCORE
 ENV NEXT_PUBLIC_ENABLE_GOGOPASS=$NEXT_PUBLIC_ENABLE_GOGOPASS
 ENV NEXT_PUBLIC_QUEST_STEPPER_ENABLED=$NEXT_PUBLIC_QUEST_STEPPER_ENABLED
 ENV NEXT_PUBLIC_ENABLE_WEBMCP=$NEXT_PUBLIC_ENABLE_WEBMCP
+ENV NEXT_PUBLIC_ADMIN_DESIGN_MIX=$NEXT_PUBLIC_ADMIN_DESIGN_MIX
 ENV STANDALONE=1
 ENV NEXT_TELEMETRY_DISABLED=1
 # Production mode for the Next compile only — after deps are fully installed.

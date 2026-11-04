@@ -10,12 +10,14 @@ import {
   mockWithdraws,
   mockConversions,
   mockFee,
+  mockFeeHistory,
   mockBanner,
   mockBannerHomeSmall,
   mockBannerAllBrandPage,
   mockBannerAllShopsPage,
   mockBannerProductDiscoveryPage,
   mockCategories,
+  mockCreatedCategories,
   mockCoupons,
   mockMyCashback,
   mockWithdrawDetail,
@@ -63,6 +65,8 @@ import {
   mockCustomerInboxThread,
   mockCustomerInboxWrite,
 } from "@/lib/mockCustomerInbox";
+// #3132 — linked search mock (compensations + order-number keys).
+import { mockUniversalSearch } from "@/lib/mockUniversalSearch";
 import { filterUsers } from "@/lib/userFilter";
 import {
   filterMyCashbackByBanned,
@@ -84,7 +88,35 @@ import {
   buildDashboardSummaryExtended,
 } from "@/lib/dashboardInsightsBuilder";
 import { tryMockAdminFeaturesRequest } from "@/lib/mockAdminFeatures";
+import { tryMockAdminV2SharedRequest } from "@/lib/mockAdminV2Shared";
+import {
+  mockAdminV2MemberDeletion,
+  tryMockAdminV2MembersQuestRequest,
+} from "@/lib/mockAdminV2MembersQuest";
+import { tryMockAdminV2MemberMergeRequest } from "@/lib/mockAdminV2MemberMerge";
 import { tryMockLegalDocumentsRequest } from "@/lib/mockLegalDocuments";
+import { tryMockShopOrdersWatchRequest } from "@/lib/mockShopOrdersWatch";
+import {
+  listMockCouponRedemptions,
+  tryMockCouponRedemptionsRequest,
+} from "@/lib/mockCouponRedemptions";
+import { tryMockTrackingTestOrdersRequest } from "@/lib/mockTrackingTestOrders";
+import { tryMockAdminV2ConversionsPartnersRequest } from "@/lib/mockAdminV2ConversionsPartners";
+import { tryMockAdminV2MoneyHomeRequest } from "@/lib/mockAdminV2MoneyHome";
+import { tryMockAdminV2RewardsRequest } from "@/lib/mockAdminV2Rewards";
+import { tryMockAdminV2SettingsInboxStoreRequest } from "@/lib/mockAdminV2SettingsInboxStore";
+import { tryMockAdminV2BrandsMarketingRequest } from "@/lib/mockAdminV2BrandsMarketing";
+import { tryMockProgrammeRulesRequest } from "@/lib/mockProgrammeRules";
+import { tryMockShopLinksRequest } from "@/lib/mockShopLinks";
+import { tryMockBulkAttachTrackingRequest } from "@/lib/mockBulkAttachTracking";
+import { tryMockHeldConversionsRequest } from "@/lib/mockHeldConversions";
+import { tryMockBrandProgramOrderRequest } from "@/lib/mockBrandProgramOrder";
+import { tryMockLinkedRecordsRequest } from "@/lib/mockLinkedRecords";
+import { tryMockInviteClaimsRequest } from "@/lib/mockInviteClaims";
+import { tryMockReferralProgramRequest } from "@/lib/mockReferralProgram";
+import { tryMockInviteFunnelRequest } from "@/lib/mockInviteFunnel";
+import { tryMockCampaignsRequest } from "@/lib/mockCampaigns";
+import { tryMockContestedRequest } from "@/lib/mockContested";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
@@ -109,7 +141,13 @@ import {
   type AuthProviderId,
   type CountryRecord,
   type HomeLayoutModule,
+  BANGKOK_UTC_OFFSET_MS,
+  isSettledWithdrawStatus,
+  checkAdminV2UpsizeMaxCapCurrency,
+  sumMoneyLines,
 } from "@gogocash/contracts";
+import { resolveWithdrawAmountBreakdown } from "@/components/withdraw/withdrawAmountBreakdown";
+import type { OfferTermsHistoryResponse, WithdrawSummary } from "@/types/api";
 
 export type MockApiInput = {
   method: string;
@@ -864,6 +902,11 @@ function rewardDistributionScheduledAt(
 const nowIso = new Date().toISOString();
 const mockQuestRankPayouts = new Set<string>();
 
+/** Test only: forget every credited quest rank, so tests do not share paid ranks. */
+export function __resetQuestRankPayoutsForTest(): void {
+  mockQuestRankPayouts.clear();
+}
+
 const mockQuestStore: MockQuest[] = [
   {
     _id: "q_open_2026_06",
@@ -952,7 +995,8 @@ type MockPolicyCategory = (typeof mockCategories)[number] & {
   lifecycle_status?: "active" | "retired" | "purging";
   revision?: number;
 };
-const createdCategories: MockPolicyCategory[] = [];
+// Kept in data.ts so the v2 Phase 3 category list (#4377) reads it too.
+const createdCategories: MockPolicyCategory[] = mockCreatedCategories;
 
 /**
  * Read state for the mock notification inbox. Module-level (not per-session) on
@@ -1088,7 +1132,7 @@ type WithdrawDetailUserPatch = Partial<{
   mobile: string;
   emails: string[];
   mobiles: string[];
-  fullName: string;
+  username: string;
   gender: string;
   birthdate: string;
   wallet: string;
@@ -1144,9 +1188,6 @@ function findMockMyCashback(
     (row) => mockPhoneMatchKey(String(row.phoneNumber ?? "")) === want,
   );
 }
-/** Mock-only: user ids for which admin requested data deletion (list/detail return empty + anonymized user). */
-const withdrawUserDataDeleted = new Set<string>();
-
 function fullNameFromUsername(username: string): string {
   const parts = username.split("_");
   const last = parts[parts.length - 1];
@@ -1190,14 +1231,18 @@ function namesFromUsername(username: string): {
 function buildWithdrawDetailUser(userId: string) {
   const edits = withdrawDetailUserEdits[userId];
   const linked = { hasLinkedMyCashback: mockUserHasLinkedMyCashback(userId) };
+  // #4379: the deletion fields come from the Phase 5 module, which owns
+  // POST /withdraw/delete-user-data. The API always sends all three.
+  const deletion = mockAdminV2MemberDeletion(userId);
+  if (deletion.anonymizedAt) return anonymizedWithdrawDetailUser(userId);
   // u1 keeps the canonical Alice fixture. Spreading it onto other users leaked
   // her name and legacy MyCashback email onto unlinked members (Bob as Alice).
   if (userId === "u1") {
-    return { ...mockWithdrawDetail.user, ...linked, ...edits };
+    return { ...mockWithdrawDetail.user, ...linked, ...deletion, ...edits };
   }
   const u = mockUsers.find((x) => x._id === userId);
   if (!u) {
-    return { _id: userId, ...linked, ...edits };
+    return { _id: userId, ...linked, ...deletion, ...edits };
   }
   const genderLabel =
     u.gender === "female" ? "Female" : u.gender === "male" ? "Male" : "";
@@ -1218,71 +1263,91 @@ function buildWithdrawDetailUser(userId: string) {
     createdAt: u.createdAt,
     updatedAt: u.updatedAt,
     ...linked,
+    ...deletion,
     ...edits,
   };
 }
 
-function emptyWithdrawDetailForDeletedUser(userId: string) {
+/**
+ * #4066, #4379: the member summary once the nightly purge has anonymized the
+ * member, as `buildWithdrawUserSummary` (apps/api) sends it. The purge
+ * (`UserService.purgeDueAccountDeletions`) removes the email and mobile and
+ * blanks the username, wallet, postal address, city, zip code, birth date,
+ * gender and legacy MyCashback email, so the summary leaves them out; it sets
+ * the credit score to 0, drops the verified phone and releases the MyCashback
+ * link. `country`, `createdAt`, `email_verified` and both deletion dates stay;
+ * `updatedAt` moves to the purge. The mock-only extras (names, contact lists,
+ * plan, sign-in log) are personal data and go too, and stored edits are not
+ * shown: the API refuses edits to an erased member (#4422).
+ */
+function anonymizedWithdrawDetailUser(userId: string) {
+  const u = mockUsers.find((x) => x._id === userId);
+  const deletion = mockAdminV2MemberDeletion(userId);
   return {
-    totalsByStatusAndCurrency:
-      [] as typeof mockWithdrawDetail.totalsByStatusAndCurrency,
-    data: {
-      approved: { count: 0, totalPayout: 0, items: [] as unknown[] },
-      pending: { count: 0, totalPayout: 0, items: [] as unknown[] },
-      rejected: { count: 0, totalPayout: 0, items: [] as unknown[] },
-    },
-    fee: mockWithdrawDetail.fee,
-    withdrawList: [] as (typeof mockWithdrawDetail.withdrawList)[number][],
-    allConversions: [] as (typeof mockWithdrawDetail.allConversions)[number][],
-    user: {
-      _id: userId,
-      email: "",
-      mobile: "",
-      emails: [] as string[],
-      mobiles: [] as string[],
-      fullName: "User data deleted",
-      gender: "",
-      birthdate: "",
-      wallet: "",
-      gogopassActive: false,
-      totalCashback: 0,
-      totalCashbackCurrency: "THB",
-      userLog: [] as { action?: string; at?: string; ip?: string }[],
-    },
-    withdrawSumByCurrency:
-      {} as typeof mockWithdrawDetail.withdrawSumByCurrency,
+    _id: userId,
+    country: u?.country,
+    creditScore: 0,
+    // The purge keeps `email_verified`; the fixture member never verified one.
+    emailVerified: false,
+    phoneVerified: false,
+    createdAt: u?.createdAt,
+    updatedAt: deletion.anonymizedAt,
+    hasLinkedMyCashback: false,
+    ...deletion,
   };
 }
 
 function mockWithdrawDetailForUser(userId: string) {
-  if (withdrawUserDataDeleted.has(userId)) {
-    return emptyWithdrawDetailForDeletedUser(userId);
-  }
   const withdrawList = mockWithdraws
     .filter((w) => w.user_id._id === userId)
     .slice(0, 40)
-    .map((w) => ({
-      _id: w._id,
-      address: w.address,
-      account_number: w.account_number,
-      account_name: w.account_name,
-      bank_name: w.bank_name,
-      amount_total: w.amount_total,
-      amount_net: w.amount_net,
-      percent_fee: w.percent_fee,
-      status: w.status,
-      method: w.method,
-      tx_hash: w.tx_hash,
-      tx_hash_record: "",
-      user_id: w.user_id._id,
-      conversion_id: w.conversion_id,
-      currency: w.currency,
-      mycashback_id: [] as string[],
-      createdAt: w.createdAt,
-      updatedAt: w.updatedAt,
-      __v: w.__v,
-      slip_file: w.slip_file,
-    }));
+    .flatMap((w) => {
+      const row = {
+        _id: w._id,
+        address: w.address,
+        account_number: w.account_number,
+        account_name: w.account_name,
+        bank_name: w.bank_name,
+        amount_total: w.amount_total,
+        amount_net: w.amount_net,
+        percent_fee: w.percent_fee,
+        ...("withdraw_fee_final" in w
+          ? { withdraw_fee_final: w.withdraw_fee_final }
+          : {}),
+        status: w.status,
+        method: w.method,
+        tx_hash: w.tx_hash,
+        tx_hash_record: "",
+        user_id: w.user_id._id,
+        conversion_id: w.conversion_id,
+        currency: w.currency,
+        mycashback_id: [] as string[],
+        createdAt: w.createdAt,
+        updatedAt: w.updatedAt,
+        __v: w.__v,
+        slip_file: w.slip_file,
+      };
+      // The API returns the MyCashback leg of a GGC + MCB request as its own
+      // row pointing at its GoGoCash parent; only the Withdraw queue folds it.
+      const { mycashback_companion: companion } = w as {
+        mycashback_companion?: { amount_total?: number };
+      };
+      const mcb = companion?.amount_total ?? 0;
+      return mcb > 0
+        ? [
+            row,
+            {
+              ...row,
+              _id: `${w._id}-mcb`,
+              amount_total: mcb,
+              amount_net: mcb,
+              withdraw_fee_final: 0,
+              mycashback_id: [`mcb-${w._id}`],
+              parent_withdraw_id: w._id,
+            },
+          ]
+        : [row];
+    });
 
   const allConversions = mockConversions
     .filter((c) => c.aff_sub1 === userId)
@@ -1318,6 +1383,11 @@ function mockWithdrawDetailForUser(userId: string) {
 
   return {
     ...mockWithdrawDetail,
+    // #4379: the purge deletes an anonymized member's saved payout accounts
+    // and keeps the money records (the withdrawals and conversions above).
+    ...(mockAdminV2MemberDeletion(userId).anonymizedAt
+      ? { withdrawMethods: [] }
+      : {}),
     withdrawList,
     allConversions,
     user: buildWithdrawDetailUser(userId),
@@ -1446,6 +1516,123 @@ function paginate<T>(items: T[], page = 1, limit = 10) {
   };
 }
 
+/**
+ * `GET /admin/withdraw-summary` (#3523) over the mock rows, with the API's
+ * rules: pending and settled only, the per-row transfer amount, non-THB at
+ * the API's 34 THB per USD fallback with `approx`, and the method split over
+ * settled rows (PromptPay is a bank transfer whose bank name starts with
+ * "PromptPay").
+ */
+function buildMockWithdrawSummary(
+  rows: readonly {
+    status?: string;
+    method?: string;
+    bank_name?: string;
+    currency?: string;
+    createdAt?: unknown;
+    amount_total?: number;
+    percent_fee?: number;
+    withdraw_fee_final?: number;
+  }[],
+): WithdrawSummary {
+  const summary: WithdrawSummary = {
+    pending: { count: 0, totalThb: 0, approx: false, oldestAt: null },
+    transferred: { count: 0, totalThb: 0, approx: false },
+    byMethod: [
+      { key: "bank", count: 0, totalThb: 0, approx: false },
+      { key: "promptpay", count: 0, totalThb: 0, approx: false },
+      { key: "crypto", count: 0, totalThb: 0, approx: false },
+    ],
+  };
+  for (const row of rows) {
+    const status = String(row.status ?? "")
+      .trim()
+      .toLowerCase();
+    const { total } = resolveWithdrawAmountBreakdown(row);
+    const currency = String(row.currency || "THB").toUpperCase();
+    const isThb = currency === "THB";
+    const thb = isThb ? total : Math.trunc(total * 34 * 100) / 100;
+    if (status === "pending") {
+      summary.pending.count += 1;
+      summary.pending.totalThb = sumMoneyLines([summary.pending.totalThb, thb]);
+      if (!isThb) summary.pending.approx = true;
+      const created = new Date(String(row.createdAt));
+      if (!Number.isNaN(created.getTime())) {
+        const iso = created.toISOString();
+        if (!summary.pending.oldestAt || iso < summary.pending.oldestAt) {
+          summary.pending.oldestAt = iso;
+        }
+      }
+      continue;
+    }
+    if (!isSettledWithdrawStatus(status)) continue;
+    summary.transferred.count += 1;
+    summary.transferred.totalThb = sumMoneyLines([
+      summary.transferred.totalThb,
+      thb,
+    ]);
+    if (!isThb) summary.transferred.approx = true;
+    const bucket =
+      row.method === "bank_transfer"
+        ? /^PromptPay/i.test(String(row.bank_name ?? ""))
+          ? summary.byMethod[1]
+          : summary.byMethod[0]
+        : summary.byMethod[2];
+    bucket.count += 1;
+    bucket.totalThb = sumMoneyLines([bucket.totalThb, thb]);
+    if (!isThb) bucket.approx = true;
+  }
+  return summary;
+}
+
+/**
+ * Four held conversions, the dashboard board's "4 conversions · held since …"
+ * row (Dashboard.dc.html), in the shape of GET
+ * /admin/money-operations/held-conversions. Dates count back from today.
+ */
+function buildMockHeldConversions() {
+  const day = 24 * 60 * 60 * 1000;
+  const held = [
+    { id: 90411, offer: "Shopee TH", payout: "128.40", daysAgo: 12 },
+    { id: 90418, offer: "Lazada TH", payout: "96.20", daysAgo: 10 },
+    { id: 90452, offer: "Agoda", payout: "141.00", daysAgo: 6 },
+    { id: 90467, offer: "Klook", payout: "47.00", daysAgo: 3 },
+  ];
+  const rows = held.map((row) => ({
+    conversion_id: row.id,
+    offer_id: null,
+    offer_name: row.offer,
+    member_ref: `member-${row.id}`,
+    market: "TH",
+    payout: row.payout,
+    currency: "THB",
+    flag_reason: "unmatched_attribution",
+    awaiting_fx: false,
+    held_since: new Date(Date.now() - row.daysAgo * day).toISOString(),
+    evidence: "same_offer",
+    open_hold: true,
+    original_conversion_status: "approved",
+    release: { possible: true, restores_to: "approved", refusal: null },
+    release_refused_reason: null,
+    kept: null,
+  }));
+  const total = held.reduce((sum, row) => sum + Number(row.payout), 0);
+  return {
+    rows,
+    total: rows.length,
+    truncated: false,
+    evidence: {
+      same_offer: rows.length,
+      same_brand_other_offer: 0,
+      other_brand_only: 0,
+      no_deeplink: 0,
+      no_user: 0,
+    },
+    by_reason: { unmatched_attribution: rows.length },
+    payout_by_currency: { THB: total.toFixed(2) },
+  };
+}
+
 function paginateFlat<T>(items: T[], page = 1, limit = 10) {
   const start = (page - 1) * limit;
   return {
@@ -1480,6 +1667,27 @@ function mockBodyHasField(body: unknown, key: string): boolean {
     return Boolean((body as { has: (name: string) => unknown }).has(key));
   }
   return Object.prototype.hasOwnProperty.call(body, key);
+}
+
+/** #3106: sample terms versions for one brand page, newest first. */
+function mockOfferTermsHistory(offerId: string): OfferTermsHistoryResponse {
+  const data = [
+    {
+      id: `${offerId}-terms-2`,
+      effective_from: "2026-10-28T03:15:00.000Z",
+      actor: { id: "a1", label: "admin@gogocash.co", role: "superadmin" },
+      before: { max_cap: null, member_rate: 7 },
+      after: { max_cap: 10, member_rate: 7 },
+    },
+    {
+      id: `${offerId}-terms-1`,
+      effective_from: "2026-10-21T08:00:00.000Z",
+      actor: { id: "a1", label: "admin@gogocash.co", role: "superadmin" },
+      before: { max_cap: null, member_rate: 5 },
+      after: { max_cap: null, member_rate: 7 },
+    },
+  ];
+  return { data, total: data.length };
 }
 
 function handleMockGET(
@@ -1562,6 +1770,10 @@ function handleMockGET(
     });
   }
 
+  if (joined === "admin/money-operations/held-conversions") {
+    return ok(buildMockHeldConversions());
+  }
+
   if (joined === "admin/regions") {
     return ok([
       {
@@ -1582,7 +1794,10 @@ function handleMockGET(
           u.email.toLowerCase().includes(s),
       );
     }
-    return ok(paginate(filtered, page, limit));
+    // GET /admin reads with .select('-password'): no hash leaves the API, not
+    // even a mock one.
+    const rows = filtered.map(({ password: _password, ...row }) => row);
+    return ok(paginate(rows, page, limit));
   }
 
   if (joined === "admin/profile") {
@@ -1596,6 +1811,7 @@ function handleMockGET(
       updatedAt: user.updatedAt,
       scope: user.scope,
       countrySet: user.countrySet,
+      permissions: getRoleDef(user.role)?.permissions ?? [],
     });
   }
 
@@ -2090,6 +2306,13 @@ function handleMockGET(
   if (path[0] === "offer" && path[1] === "coupons" && path[3] === "insights") {
     const coupon = mockCoupons.find((item) => item._id === path[2]);
     if (!coupon) return jsonErr(404, { message: "Coupon not found." });
+    // #4237: uses recorded through the Record-a-use mock module.
+    const recorded = listMockCouponRedemptions(path[2] ?? "");
+    const usageAmount = Math.max(coupon.quantity_used ?? 0, recorded.length);
+    const totalPages =
+      recorded.length === 0
+        ? 0
+        : Math.max(1, Math.ceil(recorded.length / limit));
     return ok({
       coupon: {
         code: coupon.code,
@@ -2103,15 +2326,15 @@ function handleMockGET(
         codeCopies: 0,
         copyRate: 0,
         detailViews: 0,
-        usageAmount: coupon.quantity_used ?? 0,
+        usageAmount,
         usageUnit: "redemptions",
       },
       redemptions: {
-        data: [],
+        data: recorded.slice((page - 1) * limit, page * limit),
         limit,
         page,
-        total: 0,
-        totalPages: 0,
+        total: recorded.length,
+        totalPages,
       },
     });
   }
@@ -2210,11 +2433,29 @@ function handleMockGET(
     if (methodFilter) {
       filtered = filtered.filter((w) => {
         const m = w.method || "";
+        // #3524 method groups, as the API: PromptPay is a bank transfer whose
+        // bank name starts with "PromptPay"; crypto is every non-bank method.
+        const promptPay = /^PromptPay/i.test(String(w.bank_name ?? ""));
+        if (methodFilter === "promptpay")
+          return m === "bank_transfer" && promptPay;
+        if (methodFilter === "bank") return m === "bank_transfer" && !promptPay;
+        if (methodFilter === "crypto") return m !== "bank_transfer";
         if (methodFilter === "web3") return m === "web3" || m === "crypto";
         return m === methodFilter;
       });
     }
+    if (searchParams.get("sort") === "oldest") {
+      filtered = [...filtered].sort(
+        (a, b) =>
+          new Date(String(a.createdAt)).getTime() -
+          new Date(String(b.createdAt)).getTime(),
+      );
+    }
     return ok(paginate(filtered, page, limit));
+  }
+
+  if (joined === "admin/withdraw-summary") {
+    return ok(buildMockWithdrawSummary(mockWithdraws));
   }
 
   if (joined === "admin/created-conversions") {
@@ -2248,50 +2489,46 @@ function handleMockGET(
     });
   }
 
-  // #3132 — linked search (mock preview). Exact conversion id only, like the
-  // API's partner record lookup; the member is a masked placeholder.
+  // #3132 — linked search (mock preview). Exact conversion id and order-number
+  // key matches; every chain carries compensations (see mockUniversalSearch).
   if (joined === "admin/universal-search") {
-    const query = (searchParams.get("q") || search || "").trim();
-    if (!query || query.length > 120) {
-      return jsonErr(400, { message: "The search you provided is not valid." });
-    }
-    const isId = /^\d{1,15}$/.test(query);
-    const chains = (isId ? mockConversions : [])
-      .filter((c) => String(c.conversion_id) === query)
-      .slice(0, 5)
-      .map((c) => ({
-        member:
-          typeof c.aff_sub1 === "string"
-            ? {
-                _id: c.aff_sub1,
-                username: c.aff_sub1,
-                email: "m***@example.com",
-                mobile: "***0000",
-              }
-            : null,
-        member_missing: false,
-        matched_by: ["partner_record"],
-        conversions: [
-          {
-            conversion_id: String(c.conversion_id),
-            offer_name: c.offer_name,
-            status: c.conversion_status,
-          },
-        ],
-        claims: [],
-        taps: [],
-        payouts: [],
-      }));
-    return ok({
-      query,
-      searched_as: isId ? ["partner_record"] : [],
-      chains,
-      truncated: false,
-    });
+    return mockUniversalSearch(
+      searchParams.get("q") || search || "",
+      mockConversions,
+    );
   }
 
   if (joined === "admin/get-fee-rate") {
     return ok(mockFee);
+  }
+
+  // #3962: the fee change history, newest first. Sample rows only; the mock
+  // does not re-derive changes from its own saves (the server owns that).
+  if (joined === "admin/fee-rate-history") {
+    const page = Math.max(1, Number(searchParams.get("page")) || 1);
+    const limit = Math.min(
+      50,
+      Math.max(1, Number(searchParams.get("limit")) || 10),
+    );
+    const start = (page - 1) * limit;
+    return ok({
+      data: mockFeeHistory.slice(start, start + limit),
+      total: mockFeeHistory.length,
+      page,
+      limit,
+    });
+  }
+
+  // #3106: one brand's terms history, newest first. Sample rows only; the
+  // mock does not record versions from its own saves (the server owns that).
+  if (
+    path.length === 4 &&
+    path[0] === "admin" &&
+    path[1] === "offer" &&
+    path[2] &&
+    path[3] === "terms-history"
+  ) {
+    return ok(mockOfferTermsHistory(path[2]));
   }
 
   /*
@@ -2308,7 +2545,12 @@ function handleMockGET(
       referral_bonus_percent:
         mockReferralReward.inviter_reward_percent ?? mockReferralBonusPercent(),
       copy: { ...mockReferralProgrammeCopy },
-      reward: { ...mockReferralReward, ...mockReferralCampaign },
+      reward: {
+        ...mockReferralReward,
+        ...mockReferralSwitches,
+        ...MOCK_NO_BONUS_PERIOD,
+        ...mockReferralCampaign,
+      },
       errors: [],
     });
   }
@@ -2611,6 +2853,43 @@ function handleMockGET(
   }
 
   return jsonErr(404, { message: `Mock endpoint not found: GET /${joined}` });
+}
+
+/**
+ * The API's `requireInviteAdminGeoScope`
+ * (apps/api/src/admin/scope/admin-geo-scope.ts), with its words, for the
+ * invite and PATCH /admin/:id bodies: an unknown kind, a region scope with no
+ * region and a country scope with no country are refused, never widened.
+ */
+function mockAdminGeoScopeFromBody(
+  value: unknown,
+): { scope: AdminGeoScope } | { error: string } {
+  const raw = (value !== null && typeof value === "object" ? value : {}) as {
+    kind?: unknown;
+    regionIds?: unknown;
+    countryCodes?: unknown;
+  };
+  const listOf = (items: unknown): string[] =>
+    Array.isArray(items)
+      ? items
+          .filter((item): item is string => typeof item === "string")
+          .map((item) => item.trim())
+          .filter(Boolean)
+      : [];
+  if (raw.kind === "hq") return { scope: { kind: "hq" } };
+  if (raw.kind === "region") {
+    const regionIds = listOf(raw.regionIds);
+    return regionIds.length > 0
+      ? { scope: { kind: "region", regionIds } }
+      : { error: "A region scope requires at least one region" };
+  }
+  if (raw.kind === "country") {
+    const countryCodes = listOf(raw.countryCodes);
+    return countryCodes.length > 0
+      ? { scope: { kind: "country", countryCodes } }
+      : { error: "A country scope requires at least one ISO-2 country" };
+  }
+  return { error: "Invite scope must be hq, region, or country" };
 }
 
 async function handleMockPOST(
@@ -3251,7 +3530,10 @@ async function handleMockPOST(
       patch.mobile = t;
       patch.mobiles = t ? [t] : [];
     }
-    if (typeof b.fullName === "string") patch.fullName = b.fullName.trim();
+    // As the API does (#5314): `fullName` is stored as the username, and a
+    // blank one leaves the username as it is.
+    const username = typeof b.fullName === "string" ? b.fullName.trim() : "";
+    if (username) patch.username = username;
     if (typeof b.gender === "string") patch.gender = b.gender.trim();
     if (typeof b.birthdate === "string") patch.birthdate = b.birthdate.trim();
     if (typeof b.wallet === "string") patch.wallet = b.wallet.trim();
@@ -3262,20 +3544,6 @@ async function handleMockPOST(
       success: true,
       message: "User profile updated",
       user: buildWithdrawDetailUser(userId),
-    });
-  }
-
-  if (path[0] === "withdraw" && path[1] === "delete-user-data") {
-    const b = body as Record<string, unknown>;
-    const userId = String(b.userId ?? "").trim();
-    if (!userId) {
-      return jsonErr(400, { message: "userId is required" });
-    }
-    withdrawUserDataDeleted.add(userId);
-    delete withdrawDetailUserEdits[userId];
-    return ok({
-      success: true,
-      message: "User data deleted",
     });
   }
 
@@ -3713,11 +3981,6 @@ async function handleMockPOST(
           commissionStore = Number.isNaN(n) ? null : n;
         }
       }
-      const rateLine =
-        commissionStore != null && !Number.isNaN(commissionStore)
-          ? [`${commissionStore}%`]
-          : ["0%"];
-
       const parseBool = (v: unknown, fallback: boolean): boolean => {
         if (typeof v === "boolean") return v;
         if (typeof v === "string") {
@@ -3728,8 +3991,8 @@ async function handleMockPOST(
         return fallback;
       };
 
-      const disabledOffer = parseBool(b.disabled, false);
-      const extraStore = parseBool(b.extra_store, false);
+      // The API creates every programme switched off, without extra store
+      // (#3825), whatever the request asks for.
       const allProductTypes = parseBool(b.all_product_types, true);
 
       let productTypesParsed: ReturnType<typeof normalizeOfferProductTypes> =
@@ -3789,7 +4052,9 @@ async function handleMockPOST(
         __v: 0,
         categories: "Shopping",
         commission_tracking: "CPS",
-        commissions: rateLine,
+        // #5125: as the API, Create Brand stores no partner rate; the typed
+        // member rate goes only to `commission_store`.
+        commissions: [],
         countries,
         currency,
         datetime_created: ts,
@@ -3812,12 +4077,12 @@ async function handleMockPOST(
         tracking_link: trackingLink,
         tracking_type: "link",
         validation_terms: 30,
-        disabled: disabledOffer,
+        disabled: true,
         commission_store: commissionStore,
         max_cap: maxCap,
         partner_max_cap: null,
         banner_mobile: "",
-        extra_store: extraStore,
+        extra_store: false,
         lookup_value: lookup,
         affiliate_partner: affiliateNetworkName(networkId),
         deeplink_store_id: storeId,
@@ -3934,40 +4199,26 @@ async function handleMockPOST(
     if (existing) {
       return jsonErr(400, { message: "User with this email already exists" });
     }
-    const inviteId = `inv_${Date.now()}`;
-    const username = email.split("@")[0] || "Pending";
-    const scopeKind = b.scope?.kind;
-    const scope: AdminGeoScope =
-      scopeKind === "region" || scopeKind === "country" || scopeKind === "hq"
-        ? {
-            kind: scopeKind,
-            ...(Array.isArray(b.scope?.regionIds)
-              ? { regionIds: b.scope.regionIds }
-              : {}),
-            ...(Array.isArray(b.scope?.countryCodes)
-              ? { countryCodes: b.scope.countryCodes }
-              : {}),
-          }
-        : { kind: "hq" };
-    mockAdminUsers.push({
-      _id: inviteId,
-      username,
-      password: "",
-      email,
-      role: typeof b.role === "string" && b.role.trim() ? b.role : "editor",
-      status: "pending",
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      __v: 0,
-      scope,
-      countrySet:
-        scope.kind === "hq"
-          ? "all"
-          : scope.kind === "country"
-            ? (scope.countryCodes ?? [])
-            : "all",
-    });
+    // AdminInviteService.invite: an omitted scope is head office and a sent
+    // one must be complete. It stores an invite token, not an admin: the
+    // account is created when the invite is accepted, so no row is added.
+    const invitedScope =
+      b.scope === undefined ? null : mockAdminGeoScopeFromBody(b.scope);
+    if (invitedScope && "error" in invitedScope) {
+      return jsonErr(400, { message: invitedScope.error });
+    }
     return ok({ message: `Invitation sent to ${email}` });
+  }
+
+  // POST /admin/forgot-password is public on the API and answers the same
+  // words whether or not the email holds an admin account.
+  if (joined === "admin/forgot-password") {
+    if (!mockBodyField(body, "email").trim()) {
+      return jsonErr(400, { message: "email must be an email" });
+    }
+    return ok({
+      message: "If that email is registered, a reset link has been sent.",
+    });
   }
 
   if (joined === "user") {
@@ -4042,20 +4293,19 @@ async function handleMockPOST(
       });
     }
     const affiliateNetworkId = requestedNw || expectedNw;
+    // #5125: as the API, the partner rate only, 0 when none is on file. Never
+    // `commission_store` (the member rate): Auto takes the fee off this number.
     const fromPartner = bestPercentFromPartnerRates(offer.commissions ?? []);
-    let base =
-      fromPartner > 0
-        ? fromPartner
-        : offer.commission_store != null
-          ? offer.commission_store
-          : 0;
     /** Mock: slight variance by network feed (replace with real API merge). */
     const networkBonus: Record<string, number> = {
       involve_asia: 0.05,
       optimise: 0.02,
       accesstrade: 0.03,
     };
-    base += networkBonus[affiliateNetworkId] ?? 0;
+    const base =
+      fromPartner > 0
+        ? fromPartner + (networkBonus[affiliateNetworkId] ?? 0)
+        : 0;
     const bestRatePercent = Math.round(base * 100) / 100;
     const suggestedDeeplink = buildSuggestedAppDeeplink(
       offer,
@@ -4542,6 +4792,7 @@ const mockMarketAvailabilityRows: {
   market: string;
   launched?: boolean;
   withdrawals_enabled?: boolean;
+  hold_reason?: string;
   updated_at?: string;
   updated_by?: string;
 }[] = [
@@ -5085,9 +5336,16 @@ async function handleMockPATCH(
       typeof b.withdrawalsEnabled === "boolean"
         ? b.withdrawalsEnabled
         : undefined;
-    if (launched === undefined && withdrawalsEnabled === undefined) {
+    const holdReason =
+      typeof b.holdReason === "string" ? b.holdReason : undefined;
+    if (
+      launched === undefined &&
+      withdrawalsEnabled === undefined &&
+      holdReason === undefined
+    ) {
       return jsonErr(400, {
-        message: "Name at least one of launched or withdrawalsEnabled.",
+        message:
+          "Name at least one of launched, withdrawalsEnabled, or holdReason. An empty edit would record an audit row for a change that did not happen.",
       });
     }
     // The API's 409, using the contract's own message rather than a paraphrase —
@@ -5118,6 +5376,8 @@ async function handleMockPATCH(
       market,
       launched: launched ?? existing?.launched,
       withdrawals_enabled: withdrawalsEnabled ?? existing?.withdrawals_enabled,
+      hold_reason:
+        holdReason !== undefined ? holdReason.trim() : existing?.hold_reason,
       updated_at: new Date().toISOString(),
       updated_by: "mock-operator",
     };
@@ -5673,6 +5933,29 @@ async function handleMockPATCH(
       return jsonErr(404, { message: "Offer not found" });
     }
     const b = body as Record<string, string | undefined>;
+    // #4365: the upsize Max cap's currency, checked by the API's rule before
+    // anything changes and never stored (read it from the program currency).
+    // A positive cap sent with none is refused with the API's code too.
+    const upsizeCurrency = checkAdminV2UpsizeMaxCapCurrency({
+      sentCap:
+        b.upsize_max_cap === undefined
+          ? undefined
+          : b.upsize_max_cap === "" || b.upsize_max_cap == null
+            ? null
+            : Number(b.upsize_max_cap),
+      sentCurrency:
+        b.upsize_max_cap_currency === undefined
+          ? undefined
+          : (b.upsize_max_cap_currency ?? null),
+      storedCap: offer.upsize_max_cap,
+      programCurrency: offer.currency,
+    });
+    if (!upsizeCurrency.ok) {
+      return jsonErr(400, {
+        ...(upsizeCurrency.code ? { code: upsizeCurrency.code } : {}),
+        message: upsizeCurrency.message,
+      });
+    }
     if (b.offer_name_display != null) {
       offer.offer_name_display = b.offer_name_display;
     }
@@ -5817,6 +6100,12 @@ async function handleMockPATCH(
         offer.tracking_link = link;
       }
     }
+    // #3054: the mock stores the page and does not check it (the API does).
+    // An empty value clears it, as the API does.
+    if (b.shop_now_url !== undefined) {
+      const page = (b.shop_now_url ?? "").trim();
+      offer.shop_now_url = page.length > 0 ? page : null;
+    }
     if (b.offer_display_tags != null) {
       try {
         const parsed: unknown = JSON.parse(b.offer_display_tags);
@@ -5873,24 +6162,35 @@ async function handleMockPATCH(
       updatedAt: user.updatedAt,
       scope: user.scope,
       countrySet: user.countrySet,
+      permissions: getRoleDef(user.role)?.permissions ?? [],
     });
   }
 
   if (path[0] === "admin" && path.length === 2) {
+    // AdminService.update reads the role before anything else and refuses a
+    // body without one, so a scope-only PATCH is a 400 here too.
+    const role = typeof b.role === "string" ? b.role.trim() : "";
+    if (!role || role.length > 64) {
+      return jsonErr(400, {
+        message: "The admin role you provided is not valid.",
+      });
+    }
     const idx = mockAdminUsers.findIndex((u) => u._id === path[1]);
     if (idx === -1) return jsonErr(404, { message: "Admin user not found" });
-    const patch: Partial<(typeof mockAdminUsers)[number]> = {};
-    if (typeof b.role === "string") patch.role = b.role;
+    const patch: Partial<(typeof mockAdminUsers)[number]> = { role };
     if (typeof b.username === "string") patch.username = b.username;
     if (typeof b.email === "string") patch.email = b.email;
     if (typeof b.status === "string")
       patch.status = b.status as "active" | "pending";
-    if (b.scope && typeof b.scope === "object") {
-      const nextScope = b.scope as (typeof mockAdminUsers)[number]["scope"];
-      patch.scope = nextScope;
-      if (nextScope?.kind === "hq") patch.countrySet = "all";
-      if (nextScope?.kind === "country") {
-        patch.countrySet = nextScope.countryCodes ?? [];
+    if (b.scope !== undefined) {
+      const parsedScope = mockAdminGeoScopeFromBody(b.scope);
+      if ("error" in parsedScope) {
+        return jsonErr(400, { message: parsedScope.error });
+      }
+      patch.scope = parsedScope.scope;
+      if (parsedScope.scope.kind === "hq") patch.countrySet = "all";
+      if (parsedScope.scope.kind === "country") {
+        patch.countrySet = parsedScope.scope.countryCodes ?? [];
       }
     }
     mockAdminUsers[idx] = {
@@ -5960,10 +6260,9 @@ async function handleMockPATCH(
         typeof b.unlimited_quantity === "boolean"
           ? b.unlimited_quantity
           : current.unlimited_quantity,
-      quantity:
-        b.unlimited_quantity === false && typeof b.quantity === "number"
-          ? b.quantity
-          : current.quantity,
+      // As the API (#5157): an edit that changes only Total uses sends
+      // `quantity` alone.
+      quantity: typeof b.quantity === "number" ? b.quantity : current.quantity,
       usage_per_user:
         typeof b.usage_per_user === "number"
           ? b.usage_per_user
@@ -5974,16 +6273,50 @@ async function handleMockPATCH(
   }
 
   if (joined === "point/admin-referral-programme") {
+    /*
+     * #5239: the API's refusals in its own words and order: the DTO's field
+     * rules (the global pipe runs first), then the payouts hold saved on its
+     * own, then the service's period rules on the record the save would leave
+     * behind.
+     */
+    const fieldRefusal = mockBonusPeriodFieldRefusal(b);
+    if (fieldRefusal) return jsonErr(400, { message: fieldRefusal });
+    if (
+      typeof b.referral_bonus_paused === "boolean" &&
+      Object.keys(b).some(
+        (field) => field !== "referral_bonus_paused" && b[field] !== undefined,
+      )
+    ) {
+      return jsonErr(400, { message: MOCK_REFERRAL_HOLD_ALONE_MESSAGE });
+    }
+    const ruleRefusal = mockBonusPeriodRuleRefusal(b);
+    if (ruleRefusal) return jsonErr(400, { message: ruleRefusal });
+
     for (const [field, value] of Object.entries(b)) {
       /*
        * The campaign fields are the only ones here that can be CLEARED, so
        * they cannot ride the copy/number loop below: that loop reads an empty
        * value as "no change", which would leave yesterday's campaign quietly
-       * running after an operator emptied the boxes to switch it off.
+       * running after an operator emptied the boxes to switch it off. Dates
+       * are kept as the API answers them, ISO instants.
        */
       if (field.startsWith("bonus_period_")) {
-        if (value === null || value === "") delete mockReferralCampaign[field];
-        else mockReferralCampaign[field] = value as string | number;
+        if (value === null) delete mockReferralCampaign[field];
+        else if (typeof value === "string") {
+          // #5239: a day is the whole Bangkok day, answered in Bangkok time.
+          mockReferralCampaign[field] = mockBonusPeriodInstant(
+            field === "bonus_period_starts_at" ? "start" : "end",
+            value,
+          );
+        } else mockReferralCampaign[field] = value as number;
+        continue;
+      }
+      // #5239: the two switches, kept as booleans the way the API keeps them.
+      if (
+        field === "referral_bonus_enabled" ||
+        field === "referral_bonus_paused"
+      ) {
+        if (typeof value === "boolean") mockReferralSwitches[field] = value;
         continue;
       }
       if (typeof value === "number" && field.startsWith("inviter_")) {
@@ -5999,7 +6332,12 @@ async function handleMockPATCH(
       referral_bonus_percent:
         mockReferralReward.inviter_reward_percent ?? mockReferralBonusPercent(),
       copy: { ...mockReferralProgrammeCopy },
-      reward: { ...mockReferralReward, ...mockReferralCampaign },
+      reward: {
+        ...mockReferralReward,
+        ...mockReferralSwitches,
+        ...MOCK_NO_BONUS_PERIOD,
+        ...mockReferralCampaign,
+      },
       errors: [],
     });
   }
@@ -6035,6 +6373,165 @@ const mockReferralReward: Record<string, number> = {
  * everyday number applies inside the window too".
  */
 const mockReferralCampaign: Record<string, string | number> = {};
+
+/**
+ * #5239: the two switches, in this process, as booleans the way the API keeps
+ * them. Seeded with the API's defaults: the bonus off and payouts running.
+ */
+const mockReferralSwitches: Record<string, boolean> = {
+  referral_bonus_enabled: false,
+  referral_bonus_paused: false,
+};
+
+/** The period as the API answers it when none is set: four nulls (#5239). */
+const MOCK_NO_BONUS_PERIOD = {
+  bonus_period_starts_at: null,
+  bonus_period_ends_at: null,
+  bonus_period_max_conversions: null,
+  bonus_period_max_cap: null,
+};
+
+/** SaveReferralProgrammeDto's words (apps/api/src/point/dto/save-referral-programme.dto.ts). */
+const MOCK_BONUS_PERIOD_WORDS = {
+  starts:
+    "bonus_period_starts_at must be a date like 2026-11-01, or null to clear it",
+  ends: "bonus_period_ends_at must be a date like 2026-11-30, or null to clear it",
+  conversions:
+    "bonus_period_max_conversions must be a whole number of 0 or more (0 means no limit), or null",
+  conversionsCeiling: "bonus_period_max_conversions cannot be more than 1000",
+  cap: "bonus_period_max_cap must be an amount of 0 or more (0 means no ceiling), or null",
+  capDecimals: "bonus_period_max_cap can have at most 2 decimal places",
+  capNegative: "bonus_period_max_cap cannot be negative. Use 0 for no ceiling.",
+  capCeiling: "bonus_period_max_cap cannot be more than 100000000",
+};
+
+/** ReferralProgrammeService's words (apps/api/src/point/referral-programme.service.ts). */
+const MOCK_REFERRAL_HOLD_ALONE_MESSAGE =
+  "Nothing was saved. Pausing or resuming payouts must be saved on its own, without other changes. Reload the page and try again.";
+const MOCK_BONUS_PERIOD_NOT_SAVED = "The special bonus period was not saved.";
+
+const MOCK_BONUS_PERIOD_DATE =
+  /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
+
+/** A real calendar day, in one of the two shapes the API takes. */
+function mockIsBonusPeriodDate(value: unknown): boolean {
+  if (typeof value !== "string" || !MOCK_BONUS_PERIOD_DATE.test(value)) {
+    return false;
+  }
+  const [year, month, day] = value.slice(0, 10).split("-").map(Number);
+  const calendar = new Date(Date.UTC(year, month - 1, day));
+  return (
+    calendar.getUTCFullYear() === year &&
+    calendar.getUTCMonth() === month - 1 &&
+    calendar.getUTCDate() === day &&
+    !Number.isNaN(new Date(value).getTime())
+  );
+}
+
+/** hasAtMostDecimalPlaces from apps/api/src/common/admin-money-amount.ts. */
+function mockHasAtMostDecimalPlaces(value: number, maximum: number): boolean {
+  const [coefficient, exponentRaw] = value.toString().toLowerCase().split("e");
+  const fractionLength = coefficient.split(".")[1]?.length ?? 0;
+  const exponent = exponentRaw === undefined ? 0 : Number(exponentRaw);
+  return (
+    Number.isSafeInteger(exponent) &&
+    Math.max(0, fractionLength - exponent) <= maximum
+  );
+}
+
+/**
+ * The DTO's refusal of a period field, in its words, or null. A value of the
+ * wrong type gets the type rule only; the API also lists its other rules.
+ */
+function mockBonusPeriodFieldRefusal(
+  body: Record<string, unknown>,
+): string | null {
+  const words: string[] = [];
+  const sent = (field: string) =>
+    body[field] !== undefined && body[field] !== null;
+  if (
+    sent("bonus_period_starts_at") &&
+    !mockIsBonusPeriodDate(body.bonus_period_starts_at)
+  ) {
+    words.push(MOCK_BONUS_PERIOD_WORDS.starts);
+  }
+  if (
+    sent("bonus_period_ends_at") &&
+    !mockIsBonusPeriodDate(body.bonus_period_ends_at)
+  ) {
+    words.push(MOCK_BONUS_PERIOD_WORDS.ends);
+  }
+  const conversions = body.bonus_period_max_conversions;
+  if (sent("bonus_period_max_conversions")) {
+    if (
+      typeof conversions !== "number" ||
+      !Number.isInteger(conversions) ||
+      conversions < 0
+    ) {
+      words.push(MOCK_BONUS_PERIOD_WORDS.conversions);
+    } else if (conversions > 1000) {
+      words.push(MOCK_BONUS_PERIOD_WORDS.conversionsCeiling);
+    }
+  }
+  const cap = body.bonus_period_max_cap;
+  if (sent("bonus_period_max_cap")) {
+    if (typeof cap !== "number" || !Number.isFinite(cap)) {
+      words.push(MOCK_BONUS_PERIOD_WORDS.cap);
+    } else {
+      if (!mockHasAtMostDecimalPlaces(cap, 2)) {
+        words.push(MOCK_BONUS_PERIOD_WORDS.capDecimals);
+      }
+      if (cap < 0) words.push(MOCK_BONUS_PERIOD_WORDS.capNegative);
+      if (cap > 100000000) words.push(MOCK_BONUS_PERIOD_WORDS.capCeiling);
+    }
+  }
+  return words.length > 0 ? words.join(", ") : null;
+}
+
+/** The service's period rules on the record the save would leave, or null. */
+function mockBonusPeriodRuleRefusal(
+  body: Record<string, unknown>,
+): string | null {
+  const dateAfter = (
+    field: "bonus_period_starts_at" | "bonus_period_ends_at",
+  ) => {
+    const value =
+      body[field] !== undefined ? body[field] : mockReferralCampaign[field];
+    return typeof value === "string"
+      ? Date.parse(
+          mockBonusPeriodInstant(
+            field === "bonus_period_starts_at" ? "start" : "end",
+            value,
+          ),
+        )
+      : null;
+  };
+  const from = dateAfter("bonus_period_starts_at");
+  const to = dateAfter("bonus_period_ends_at");
+  if ((from === null) !== (to === null)) {
+    return `${MOCK_BONUS_PERIOD_NOT_SAVED} A special bonus period needs both dates. One on its own does nothing at all.`;
+  }
+  if (from !== null && to !== null && to < from) {
+    return `${MOCK_BONUS_PERIOD_NOT_SAVED} The period cannot end before it starts.`;
+  }
+  return null;
+}
+
+/**
+ * #5239: a period date as the API stores and answers it. A day alone is the
+ * whole Bangkok day: 00:00 Bangkok time for a start, 23:59:59.999 for an end.
+ * A date-time with its zone is that instant. Written in Bangkok time, as the
+ * API's GET writes it (2026-11-01T00:00:00.000+07:00).
+ */
+function mockBonusPeriodInstant(edge: "start" | "end", value: string): string {
+  const ms = /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? Date.parse(
+        `${value}T${edge === "start" ? "00:00:00.000" : "23:59:59.999"}+07:00`,
+      )
+    : Date.parse(value);
+  if (Number.isNaN(ms)) return value;
+  return `${new Date(ms + BANGKOK_UTC_OFFSET_MS).toISOString().slice(0, -1)}+07:00`;
+}
 
 /**
  * The rate the preview quotes. Read off the mock fee singleton when it carries
@@ -6189,6 +6686,8 @@ function tryRolesRequest(input: MockApiInput): MockApiResult | null {
  */
 const WRITE_READ_ALLOWLIST = new Set<string>([
   "admin/login",
+  // @Public() on the API: a signed-out admin asks for a reset link.
+  "admin/forgot-password",
   "admin/list-mycashback-users",
   "admin/getConversionInWithdraw",
   "admin/commission-management/fetch-best",
@@ -6266,6 +6765,14 @@ function requiredWritePermission(
     return "withdraw:manage";
   if (p0 === "admin" && p1 === "mycashback-claim") return "withdraw:manage";
 
+  // #4379: the deletion's roles are checked by mockAdminV2MembersQuest with the
+  // API's words (Super Admin only), as for the quest prize credit below.
+  if (m === "POST" && joined === "withdraw/delete-user-data") return null;
+  // #4379: mockAdminV2MembersQuest checks the quest prize credit's roles with
+  // the API's words (a Super Admin, and the Accountant through
+  // `@MoneyApproval()`). Skipping the classic withdraw:manage check here keeps
+  // an editor or a viewer from getting the classic refusal body instead.
+  if (m === "POST" && joined === "withdraw/distribute-quest-rank") return null;
   if (p0 === "withdraw") return "withdraw:manage";
 
   // End-user data & lifecycle (incl. credit score, membership, subscription,
@@ -6308,6 +6815,15 @@ function requiredWritePermission(
     return "quest:manage";
   }
 
+  // #4377 BE-18: Send back uses the same bar as Approve (before the compose
+  // gate below, which would otherwise demand notification:manage).
+  if (
+    p0 === "admin" &&
+    p1 === "notification-campaigns" &&
+    path[3] === "send-back"
+  ) {
+    return "notification:approve";
+  }
   // Push notification campaigns: compose, send, cancel.
   if (p0 === "admin" && p1 === "notification-campaigns") {
     return "notification:manage";
@@ -6371,6 +6887,71 @@ function requiredWritePermission(
     }
     return "legal:manage";
   }
+
+  // #4376: rejection note types. The API is approver + conversion:manage; the
+  // v2 mock module also refuses an editor, whom the API refuses on rank.
+  if (p0 === "admin" && p1 === "rejection-reasons") return "conversion:manage";
+
+  // #3133 B4: the test-order log. The API floor is support (Editor), which
+  // holds conversion:manage here; without this the fail-closed rule below
+  // would demand adminUsers:manage and refuse an Editor.
+  if (p0 === "admin" && p1 === "tracking-test-orders") {
+    return "conversion:manage";
+  }
+
+  // #4380: store writes. The API is approver + catalog:manage for products
+  // and shops, and approver + orders:manage for an order's status; the v2
+  // mock module also checks the rank.
+  if (p0 === "admin" && p1 === "catalog") return "catalog:manage";
+  if (p0 === "admin" && p1 === "commerce") return "orders:manage";
+  // #4380: customer inbox writes are support + inbox:manage on the API; the
+  // v2 mock module also checks the rank.
+  if (p0 === "admin" && p1 === "customer-inbox") return "inbox:manage";
+
+  // #4377: the category order members see. The API is support +
+  // brands:manage, head office only, as update-category.
+  if (p0 === "admin" && p1 === "category-order") return "brands:manage";
+  // #3890: Find campaign from a pasted tracking link — support + brands:manage
+  // like Create brand. Without this the fail-closed admin rule would demand
+  // adminUsers:manage.
+  if (p0 === "admin" && p1 === "find-campaign") return "brands:manage";
+  // #4377: search clash dry-run and brand country list write.
+  if (
+    p0 === "admin" &&
+    p1 === "search" &&
+    path[2] === "rules" &&
+    path[3] === "clash-check"
+  ) {
+    return "brands:manage";
+  }
+  if (p0 === "brand" && path[2] === "countries") return "brands:manage";
+
+  // #4379 slice 4: mockAdminV2MemberMerge checks the merge (Super Admin only).
+  // Skipping the fail-closed adminUsers:manage check keeps every other role
+  // on that module's envelope.
+  if (m === "POST" && joined === "admin/member-merges") return null;
+
+  // #4378 BE-12: mockAdminV2Rewards checks the list give and the cancel of a
+  // later payout with the API's guard (a Super Admin, or the Accountant
+  // through `@MoneyApproval()`). Skipping the fail-closed adminUsers:manage
+  // check keeps the Accountant allowed and every other role on that module's
+  // envelope.
+  if (m === "POST" && joined === "admin/rewards/give") return null;
+  if (
+    m === "POST" &&
+    p0 === "admin" &&
+    p1 === "rewards" &&
+    path[2] === "scheduled" &&
+    path[4] === "cancel" &&
+    path.length === 5
+  ) {
+    return null;
+  }
+
+  // #4227: mockShopLinks checks Super Admin with the API's words. Skipping the
+  // fail-closed adminUsers:manage check keeps a viewer/editor on that
+  // module's refusal body instead of the wrong permission message.
+  if (p0 === "admin" && p1 === "shop-links") return null;
 
   // Fail closed for any other admin mutation; let unknown non-admin writes 404.
   if (p0 === "admin") return "adminUsers:manage";
@@ -6794,6 +7375,123 @@ export async function handleMockApiRequest(
     });
   }
 
+  // Admin redesign v2 Phase 4 BE-12 (#4378): the list give, the cancel of a
+  // later payout, and the Given rewards list `GET admin/rewards` (with or
+  // without the NEW `status`; without it, `given`, as the API). Before Phase
+  // 1 and mockAdminFeatures, which used to answer that list; it returns null
+  // for everything else, the givers and the summary included.
+  const adminV2RewardsHit = tryMockAdminV2RewardsRequest(input);
+  if (adminV2RewardsHit) return adminV2RewardsHit;
+
+  // Admin redesign v2 Phase 1 contracts (#4375). Before the older modules,
+  // because it owns routes they also answer; it returns null for everything
+  // else.
+  const adminV2SharedHit = tryMockAdminV2SharedRequest(input);
+  if (adminV2SharedHit) return adminV2SharedHit;
+
+  // Admin redesign v2 Phase 5 contracts (#4379). Before the older modules,
+  // because it owns routes they also answer (the classic credit-score detail
+  // matches the history path; the classic tier delete, points grant and quest
+  // prize credit); it returns null for everything else and shares no routes
+  // with Phases 1, 2 and 6, so their order does not matter. The quest prize
+  // credit reads the quest fixture and marks the leaderboard's paid ranks
+  // through the source passed here, since the module cannot import this file.
+  const adminV2MembersQuestHit = tryMockAdminV2MembersQuestRequest(input, {
+    quest: (id) => mockQuestStore.find((quest) => quest._id === id) ?? null,
+    paid: mockQuestRankPayouts,
+  });
+  if (adminV2MembersQuestHit) return adminV2MembersQuestHit;
+
+  // #4379 slice 4. Its own module so the GoGoPass reads can keep editing the
+  // members-quest mock. No shared routes, so this order does not matter.
+  const adminV2MemberMergeHit = tryMockAdminV2MemberMergeRequest(input);
+  if (adminV2MemberMergeHit) return adminV2MemberMergeHit;
+
+  // Admin redesign v2 Phase 2 contracts (#4376). Before the older modules,
+  // because it owns routes they also answer; it returns null for everything
+  // else. It shares no routes with Phase 1, so their order does not matter.
+  const adminV2ConversionsPartnersHit =
+    tryMockAdminV2ConversionsPartnersRequest(input);
+  if (adminV2ConversionsPartnersHit) return adminV2ConversionsPartnersHit;
+
+  // Admin redesign v2 Phase 4 contracts (#4378). Before the older modules,
+  // because it owns `GET admin/transactions`, which mockAdminFeatures also
+  // answers; it returns null for everything else and shares no routes with
+  // Phases 1 and 2.
+  const adminV2MoneyHomeHit = tryMockAdminV2MoneyHomeRequest(input);
+  if (adminV2MoneyHomeHit) return adminV2MoneyHomeHit;
+
+  // Admin redesign v2 Phase 6 contracts (#4380). Before the older modules,
+  // because it owns routes they also answer (roles, the legal list, the
+  // message catalog, store lists); it shares no routes with Phases 1 and 2.
+  const adminV2SettingsInboxStoreHit =
+    tryMockAdminV2SettingsInboxStoreRequest(input);
+  if (adminV2SettingsInboxStoreHit) return adminV2SettingsInboxStoreHit;
+
+  // Admin redesign v2 Phase 3 contracts (#4377). Before the older modules,
+  // because it owns a route they also answer (the admin category list); it
+  // returns null for everything else and shares no route with Phases 1 and 2.
+  const adminV2BrandsMarketingHit = tryMockAdminV2BrandsMarketingRequest(input);
+  if (adminV2BrandsMarketingHit) return adminV2BrandsMarketingHit;
+
+  // #4537: the brand page and its program order (Primary, 2nd, 3rd), for the
+  // fixture brands only; null for everything else.
+  const brandProgramOrderHit = tryMockBrandProgramOrderRequest(input);
+  if (brandProgramOrderHit) return brandProgramOrderHit;
+
+  // #4225: Program rules report for the redesign page (empty / error / refused
+  // via NEXT_PUBLIC_ADMIN_V2_MOCK=program-rules:<state>).
+  const programmeRulesHit = tryMockProgrammeRulesRequest(input);
+  if (programmeRulesHit) return programmeRulesHit;
+
+  // #4227: Marketplace shops (`/admin/shop-links*`) — empty / error / refused
+  // via NEXT_PUBLIC_ADMIN_V2_MOCK=marketplace-shops:<state>.
+  const shopLinksHit = tryMockShopLinksRequest(input);
+  if (shopLinksHit) return shopLinksHit;
+
+  // #4231: Bulk attach Impact links dry run and apply (Super Admin), with
+  // empty / error / refused via NEXT_PUBLIC_ADMIN_V2_MOCK=bulk-attach:<state>.
+  const bulkAttachHit = tryMockBulkAttachTrackingRequest(input);
+  if (bulkAttachHit) return bulkAttachHit;
+
+  // #4202: Held conversions board, empty, error and refused states for the
+  // redesign page (NEXT_PUBLIC_ADMIN_V2_MOCK=held-conversions:<state>).
+  const heldConversionsHit = tryMockHeldConversionsRequest(input);
+  if (heldConversionsHit) return heldConversionsHit;
+
+  // #4236: Invite claims board, empty, error and refused states for the
+  // redesign page (NEXT_PUBLIC_ADMIN_V2_MOCK=invite-claims:<state>). Before
+  // mockAdminFeatures, which answers the same two routes for the classic page.
+  const inviteClaimsHit = tryMockInviteClaimsRequest(input);
+  if (inviteClaimsHit) return inviteClaimsHit;
+
+  // #4235: Invite funnel empty, error and refused states for the redesign
+  // page (NEXT_PUBLIC_ADMIN_V2_MOCK=invite-funnel:<state>). Before
+  // mockAdminFeatures, which answers the same route for the classic page.
+  const inviteFunnelHit = tryMockInviteFunnelRequest(input);
+  if (inviteFunnelHit) return inviteFunnelHit;
+
+  // #4233: Referral program, the Super Admin only rules, the pause and the
+  // drawn states for the redesign page
+  // (NEXT_PUBLIC_ADMIN_V2_MOCK=referral-program:<state>). Before
+  // mockAdminFeatures, which answers the frames, the table and one referral
+  // for the classic page, and before the core's own programme handlers.
+  const referralProgramHit = tryMockReferralProgramRequest(input);
+  if (referralProgramHit) return referralProgramHit;
+
+  // #4239: Campaigns and email, the drawn states for the redesign page
+  // (NEXT_PUBLIC_ADMIN_V2_MOCK=campaigns:<state>): the campaign list with its
+  // switches, Approve, and the boards' writes. Before the core's own campaign
+  // handler, which answers the classic page.
+  const campaignsPageHit = tryMockCampaignsRequest(input);
+  if (campaignsPageHit) return campaignsPageHit;
+
+  // #4197: MyCashback contested, the preview and Link (adjudicate) for the
+  // redesign page (NEXT_PUBLIC_ADMIN_V2_MOCK=contested-link:<state>). Nothing
+  // else answers these two writes; the list stays with mockAdminV2MoneyHome.
+  const contestedHit = tryMockContestedRequest(input);
+  if (contestedHit) return contestedHit;
+
   const adminFeatureHit = tryMockAdminFeaturesRequest(input);
   if (adminFeatureHit) return adminFeatureHit;
 
@@ -6814,6 +7512,23 @@ export async function handleMockApiRequest(
 
   const campaignsHit = tryMockNotificationCampaignsRequest(input);
   if (campaignsHit) return campaignsHit;
+
+  // #3133 B4: the test-order log (Conversion Management, Test orders tab).
+  const testOrdersHit = tryMockTrackingTestOrdersRequest(input);
+  if (testOrdersHit) return testOrdersHit;
+
+  // #3133 F2: the saved shop orders watch runs (Conversion Management, Shop orders watch tab).
+  const shopOrdersWatchHit = tryMockShopOrdersWatchRequest(input);
+  if (shopOrdersWatchHit) return shopOrdersWatchHit;
+
+  // #4237: brand-coupon Record a use (POST /offer/coupons/:id/redemptions).
+  const couponRedemptionsHit = tryMockCouponRedemptionsRequest(input);
+  if (couponRedemptionsHit) return couponRedemptionsHit;
+
+  // #4208: Find linked records sample searches (1A whole chain, 1E part not
+  // read). Before the GET switch, which answers every other linked search.
+  const linkedRecordsHit = tryMockLinkedRecordsRequest(input);
+  if (linkedRecordsHit) return linkedRecordsHit;
 
   switch (m) {
     case "GET":

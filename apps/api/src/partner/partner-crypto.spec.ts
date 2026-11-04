@@ -1,3 +1,5 @@
+import { scryptSync } from 'node:crypto';
+
 import {
   decryptHmacSecret,
   encryptHmacSecret,
@@ -11,46 +13,29 @@ describe('partner-crypto', () => {
   describe('scrypt hash + verify', () => {
     it('accepts the correct plaintext and rejects the wrong one', async () => {
       const plaintext = 'sk_correct-horse-battery-staple';
-      const { secretHash, secretSalt } = hashSecret(plaintext);
+      const { secretHash, secretSalt } = await hashSecret(plaintext);
       // Locking in "same secret verifies" plus a spread of wrongs — empty
       // string, a differently-shaped secret, and the plaintext with a
       // single character flipped — because a naive `hash1 === hash2`
       // comparison would happily pass the first two but fail the third
       // silently at high load. `verifySecret` runs constant-time; this test
       // stops a future refactor from re-introducing `===`.
-      await expect(
-        verifySecret(plaintext, secretHash, secretSalt),
-      ).resolves.toBe(true);
-      await expect(verifySecret('', secretHash, secretSalt)).resolves.toBe(
+      expect(await verifySecret(plaintext, secretHash, secretSalt)).toBe(true);
+      expect(await verifySecret('', secretHash, secretSalt)).toBe(false);
+      expect(await verifySecret('sk_other', secretHash, secretSalt)).toBe(
         false,
       );
-      await expect(
-        verifySecret('sk_other', secretHash, secretSalt),
-      ).resolves.toBe(false);
-      await expect(
-        verifySecret(plaintext + 'x', secretHash, secretSalt),
-      ).resolves.toBe(false);
+      expect(await verifySecret(plaintext + 'x', secretHash, secretSalt)).toBe(
+        false,
+      );
     });
 
-    it('hashes off the event loop, so one partner request cannot stall the API', async () => {
-      // scryptSync (N=2^14, r=8) holds the main thread for tens of ms per
-      // call, before the rate limiter runs; anyone knowing a public pk_ id
-      // could stall every request on the instance.
-      const { secretHash, secretSalt } = hashSecret('sk_loop');
-      let ticked = false;
-      setImmediate(() => {
-        ticked = true;
-      });
-      await verifySecret('sk_loop', secretHash, secretSalt);
-      expect(ticked).toBe(true);
-    });
-
-    it('produces different (hash, salt) pairs for the same plaintext', () => {
+    it('produces different (hash, salt) pairs for the same plaintext', async () => {
       // Random per-secret salt is what prevents a rainbow-table attack from
       // recovering plaintext once the DB leaks. If someone accidentally
       // pins the salt to a constant, this fails immediately.
-      const { secretHash: h1, secretSalt: s1 } = hashSecret('sk_same');
-      const { secretHash: h2, secretSalt: s2 } = hashSecret('sk_same');
+      const { secretHash: h1, secretSalt: s1 } = await hashSecret('sk_same');
+      const { secretHash: h2, secretSalt: s2 } = await hashSecret('sk_same');
       expect(s1).not.toEqual(s2);
       expect(h1).not.toEqual(h2);
     });
@@ -62,6 +47,63 @@ describe('partner-crypto', () => {
       await expect(
         verifySecret('sk_whatever', 'not-a-hash', 'not-a-salt'),
       ).resolves.toBe(false);
+    });
+
+    // Fixed inputs derived with the pre-async `scryptSync` call and its exact
+    // parameters (N=16384, r=8, p=1, keylen=64). Every credential already
+    // stored in Mongo was hashed this way, so the async path must produce
+    // byte-identical output or every live partner key would stop verifying.
+    const FIXED_PLAINTEXT = 'sk_fixed-plaintext-for-parity';
+    const FIXED_SALT = Buffer.from('000102030405060708090a0b0c0d0e0f', 'hex');
+    const legacySyncHash = (plaintext: string, salt: Buffer): Buffer =>
+      scryptSync(plaintext, salt, 64, { N: 16_384, r: 8, p: 1 });
+
+    it('verifies a hash derived by the legacy scryptSync call for fixed inputs', async () => {
+      const legacy = legacySyncHash(FIXED_PLAINTEXT, FIXED_SALT);
+      await expect(
+        verifySecret(
+          FIXED_PLAINTEXT,
+          legacy.toString('base64url'),
+          FIXED_SALT.toString('base64url'),
+        ),
+      ).resolves.toBe(true);
+      await expect(
+        verifySecret(
+          FIXED_PLAINTEXT + 'x',
+          legacy.toString('base64url'),
+          FIXED_SALT.toString('base64url'),
+        ),
+      ).resolves.toBe(false);
+    });
+
+    it('hashSecret output is byte-identical to the legacy scryptSync result for its salt', async () => {
+      const { secretHash, secretSalt } = await hashSecret(FIXED_PLAINTEXT);
+      const salt = Buffer.from(secretSalt, 'base64url');
+      expect(salt.length).toBe(16);
+      expect(
+        Buffer.from(secretHash, 'base64url').equals(
+          legacySyncHash(FIXED_PLAINTEXT, salt),
+        ),
+      ).toBe(true);
+    });
+
+    it('derives off the event loop so a partner request does not block others', async () => {
+      // scryptSync with N=16384 held the event loop for every partner
+      // request. With async scrypt the derivation runs on the libuv
+      // threadpool, so a macrotask queued right after the call runs before
+      // the verification settles.
+      const legacy = legacySyncHash(FIXED_PLAINTEXT, FIXED_SALT);
+      let loopTurned = false;
+      const pending = verifySecret(
+        FIXED_PLAINTEXT,
+        legacy.toString('base64url'),
+        FIXED_SALT.toString('base64url'),
+      );
+      setImmediate(() => {
+        loopTurned = true;
+      });
+      await pending;
+      expect(loopTurned).toBe(true);
     });
   });
 

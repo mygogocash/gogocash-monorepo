@@ -1,10 +1,14 @@
 "use client";
-import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import Link from "next/link";
 import { fetcher, fetcherPost } from "@/lib/axios/client";
 import { formatDate, formatDateTime } from "@/lib/dateFormat";
 import StackedDateTime from "@/components/common/StackedDateTime";
 import UserReferralsTab from "@/components/referral/UserReferralsTab";
+import MemberSignInsTab from "@/components/user/MemberSignInsTab";
+import {
+  MemberOpenClaims,
+  MemberResolvedClaims,
+} from "@/components/missing-orders/MemberMissingClaims";
 import { planCycle, CYCLE_LABEL, CYCLE_BADGE } from "@/lib/subscriptionCycle";
 import { tierFromScore, CREDIT_TIER_BADGE } from "@/lib/creditTier";
 import { isCreditScoreEnabled, isGoGoPassEnabled } from "@/config/featureFlags";
@@ -44,8 +48,10 @@ import {
 import { pendingExtraCashbackRequests } from "@/lib/cashbackRequests";
 import { isSettledWithdrawStatus } from "@/lib/withdrawStatusFilter";
 import { formatCutAmount } from "@/lib/currencyFormat";
+import { formatWithdrawTransferCopyAmount } from "./withdrawAmountBreakdown";
 import { sumMoneyLines } from "@gogocash/contracts";
 import {
+  withdrawStatusLabel,
   withdrawStatusTextClass,
   withdrawWalletLabel,
 } from "@/lib/withdrawRowDisplay";
@@ -57,11 +63,15 @@ import {
 import NoData from "@/components/common/NoData";
 import CashbackApprovalNotice from "@/components/wallet/CashbackApprovalNotice";
 import UserWalletPanel from "@/components/wallet/UserWalletPanel";
+import { usePermissions } from "@/hooks/usePermissions";
+import type { Permission } from "@/lib/rbac";
+import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isDirty } from "@/lib/isDirty";
 import { shouldShowMockOtpHint } from "@/lib/mockOtpHint";
 import {
   deleteWithdrawUserData,
+  type DeleteWithdrawUserDataResult,
   updateWithdrawUserProfile,
 } from "@/lib/api/withdrawUserContactApi";
 import WithdrawUserContactEditor from "@/components/withdraw/WithdrawUserContactEditor";
@@ -71,6 +81,7 @@ import {
   createContactRow,
   ensureUserContactRows,
   emptyWithdrawUserEditDraft,
+  usernameForSave,
   type WithdrawUserEditDraft,
 } from "@/lib/withdrawUserContactState";
 import type { WithdrawRequestForm } from "./types";
@@ -86,6 +97,7 @@ import type { MyCashbackResponse } from "@/types/user";
 import toast from "react-hot-toast";
 import {
   canonicalConversionStatus,
+  conversionStatusOverride,
   isApprovedConversionStatus,
 } from "@/lib/conversionStatus";
 import {
@@ -120,6 +132,61 @@ type DetailTab =
   | "deleteData";
 
 const DELETE_USER_DATA_CONFIRM_PHRASE = "DELETE";
+
+/**
+ * #4422: what the Delete user data tab says once a deletion has started, read
+ * from the member summary's own fields (#4066). The API never sends
+ * `fullName`, so the old "User data deleted" check never matched and the form
+ * stayed active. Null while no deletion has started.
+ */
+function userDataDeletionNotice(
+  user: ResDataWithdrawsListByUser["user"] | undefined,
+): string | null {
+  if (user?.anonymizedAt) {
+    return `This member's personal data was removed on ${formatDate(user.anonymizedAt)}. Money records are kept.`;
+  }
+  if (user?.deletionScheduledFor) {
+    return `Deletion scheduled: this member's personal data is removed after ${formatDate(user.deletionScheduledFor)}. Money records are kept.`;
+  }
+  return null;
+}
+
+/**
+ * #4422: the toast after Delete user data, from the answer's `status`
+ * (AdminMemberErasureService). Only `scheduled` started a deletion here. The
+ * other answers wrote nothing, so they give the real date instead of
+ * promising 30 days.
+ */
+function userDataDeletionToast(
+  result: DeleteWithdrawUserDataResult | undefined,
+): { started: boolean; message: string } {
+  const scheduledFor = result?.deletionScheduledFor;
+  const anonymizedAt = result?.anonymizedAt;
+  switch (result?.status) {
+    case "scheduled":
+      return {
+        started: true,
+        message:
+          "Deletion scheduled: this member's personal data is removed in 30 days. Money records are kept.",
+      };
+    case "already_scheduled":
+      return {
+        started: false,
+        message: scheduledFor
+          ? `Deletion already scheduled: this member's personal data is removed after ${formatDate(scheduledFor)}. Money records are kept.`
+          : "Deletion already scheduled for this member. Money records are kept.",
+      };
+    case "already_deleted":
+      return {
+        started: false,
+        message: anonymizedAt
+          ? `Already deleted: this member's personal data was removed on ${formatDate(anonymizedAt)}. Money records are kept.`
+          : "Already deleted: this member's personal data was removed. Money records are kept.",
+      };
+    default:
+      return { started: false, message: "Deletion requested." };
+  }
+}
 
 const TABS: { id: DetailTab; label: string }[] = [
   { id: "user", label: "User Info" },
@@ -224,8 +291,25 @@ const ensureLegacyContactRowShape = (
   };
 };
 
+/**
+ * #4359: who may answer an "Extra cashback" request. Mirrors the API route
+ * (POST /admin/wallets/cashback-request/:id): `@Roles('superadmin')`, with the
+ * Accountant admitted by `@MoneyApproval('handler')` (#3113). Everyone else is
+ * refused there, so the panel is not offered. A custom role holding
+ * `withdraw:approve` is offered it too, as `canDecideWithdrawals` in
+ * redesign/withdraw/withdrawActions.ts does: the API admits that role only
+ * while WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1, and the browser cannot see it.
+ */
+function canResolveCashbackRequests(
+  apiRole: unknown,
+  can: (p: Permission) => boolean,
+): boolean {
+  return meetsApiRoleFloor(apiRole, "superadmin") || can("withdraw:approve");
+}
+
 const WithdrawDetail = () => {
   const queryClient = useQueryClient();
+  const { apiRole, can } = usePermissions();
   const { id } = useParams();
   const searchParams = useSearchParams();
   const editUserFromQuery = searchParams.get("editUser") === "1";
@@ -375,6 +459,7 @@ const WithdrawDetail = () => {
   const cashbackRequests = pendingExtraCashbackRequests(
     withdrawDetail?.allConversions ?? [],
   );
+  const canResolveCashback = canResolveCashbackRequests(apiRole, can);
 
   const resolveRequest = async (
     conversionId: number,
@@ -533,12 +618,33 @@ const WithdrawDetail = () => {
         headerName: "Status",
         width: 100,
         renderCell: (params) => {
+          // #3107 follow-up 6: the API marks an approved order that still
+          // waits for the partner's payment. It is not withdrawable yet, so
+          // it reads in the pending colour with its label. The label is one
+          // truncating line with its line height reset, as the Offer name cell
+          // does: the column is 100px wide and this grid lets text wrap, so a
+          // wrapped label would draw over the rows below. The full text stays
+          // in the tooltip and the accessible name.
+          // #3107 D3-B: "Taken back" (red) for an order with an open take-back
+          // and for a take-back line, "Restored" (green) for a restore line.
+          const override = conversionStatusOverride(params.row);
+          const tone =
+            override?.tone ??
+            (isApprovedConversionStatus(params.value)
+              ? "positive"
+              : canonicalConversionStatus(params.value) === "pending"
+                ? "pending"
+                : "negative");
           return (
-            <span
-              className={`${isApprovedConversionStatus(params.value) ? "text-green-600" : canonicalConversionStatus(params.value) === "pending" ? "text-yellow-600" : "text-red-600"} `}
+            <div
+              className={`flex h-full w-full min-w-0 flex-col justify-center leading-tight ${tone === "positive" ? "text-green-600" : tone === "pending" ? "text-yellow-600" : "text-red-600"} `}
+              title={override?.label}
+              aria-label={override?.label}
             >
-              {params.value}
-            </span>
+              <span className="block truncate">
+                {override?.label ?? params.value}
+              </span>
+            </div>
           );
         },
       },
@@ -633,9 +739,18 @@ const WithdrawDetail = () => {
         headerName: "Requested Amount",
         width: 130,
         renderCell: (params) => {
+          // #3106 owner call 3: a bare amount, cut, never grouped. THB stays at
+          // satang; a token row keeps six decimals. A non-number keeps the
+          // formatCutAmount fallback it had before.
           return (
             <span>
-              {formatCutAmount(params.value)} {params?.row?.currency}
+              {typeof params.value === "number"
+                ? formatWithdrawTransferCopyAmount(
+                    params.value,
+                    params?.row?.currency,
+                  )
+                : formatCutAmount(params.value)}{" "}
+              {params?.row?.currency}
             </span>
           );
         },
@@ -647,7 +762,13 @@ const WithdrawDetail = () => {
         renderCell: (params) => {
           return (
             <span>
-              {formatCutAmount(params.value)} {params?.row?.currency}
+              {typeof params.value === "number"
+                ? formatWithdrawTransferCopyAmount(
+                    params.value,
+                    params?.row?.currency,
+                  )
+                : formatCutAmount(params.value)}{" "}
+              {params?.row?.currency}
             </span>
           );
         },
@@ -659,7 +780,7 @@ const WithdrawDetail = () => {
         renderCell: (params) => {
           return (
             <span className={withdrawStatusTextClass(params.value)}>
-              {params.value}
+              {withdrawStatusLabel(params.value, params.row?.rejection_code)}
             </span>
           );
         },
@@ -1044,6 +1165,10 @@ const WithdrawDetail = () => {
 
   const withdrawUserId =
     withdrawDetail?.user?._id ?? (typeof id === "string" ? id : "") ?? "";
+  // #3478: the sign-in log reads the member's own id only, once the detail
+  // has answered. The route may hold a MyCashback id, and reading with it
+  // first would read (and log a read) twice.
+  const signInsUserId = withdrawDetail?.user?._id ?? "";
 
   // Per-user membership for the User Info tab (looked up by username, matched
   // back to this user id). Mirrors how Subscription data is fetched per-user.
@@ -1099,7 +1224,8 @@ const WithdrawDetail = () => {
     const loadedDraft: WithdrawUserEditDraft = {
       emailRows,
       mobileRows,
-      fullName: u.fullName ?? "",
+      // The Username box (#5314): the API sends no full name.
+      fullName: u.username ?? "",
       gender: u.gender ?? "",
       birthdate: birthIso,
     };
@@ -1114,12 +1240,29 @@ const WithdrawDetail = () => {
   }, [id]);
 
   useEffect(() => {
-    if (!editUserFromQuery || !withdrawDetail?.user) return;
+    // #4422: no editor for an erased member, as the Edit user button is off;
+    // the API refuses the save as well.
+    if (
+      !editUserFromQuery ||
+      !withdrawDetail?.user ||
+      withdrawDetail.user.anonymizedAt
+    ) {
+      return;
+    }
     if (openedEditFromQueryRef.current) return;
     openedEditFromQueryRef.current = true;
     setActiveTab("user");
     beginEditUser();
   }, [editUserFromQuery, withdrawDetail?.user, beginEditUser]);
+
+  useEffect(() => {
+    // #4422: a summary cached before the purge (the cache lives 30 minutes)
+    // can open the editor; close it once the refetch reports the erasure.
+    if (withdrawDetail?.user?.anonymizedAt) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- close the editor once a refetch reports the erasure
+      setEditingUser(false);
+    }
+  }, [withdrawDetail?.user?.anonymizedAt]);
 
   const cancelEditUser = () => {
     setEditingUser(false);
@@ -1132,11 +1275,15 @@ const WithdrawDetail = () => {
     editInitialMobiles,
   );
   const currentUserEditSnapshot = buildUserEditSnapshot(userDraft);
+  const usernameToSave = userEditSnapshot
+    ? usernameForSave(userEditSnapshot.fullName, userDraft.fullName)
+    : undefined;
   const saveableUserEditSnapshot = userEditSnapshot
     ? {
         ...currentUserEditSnapshot,
         emails: userContactSavePlan.emails ?? userEditSnapshot.emails,
         mobiles: userContactSavePlan.mobiles ?? userEditSnapshot.mobiles,
+        fullName: usernameToSave ?? userEditSnapshot.fullName,
       }
     : currentUserEditSnapshot;
   const userEditDirty = userEditSnapshot
@@ -1159,7 +1306,7 @@ const WithdrawDetail = () => {
         ...(userContactSavePlan.mobiles !== undefined
           ? { mobiles: userContactSavePlan.mobiles }
           : {}),
-        fullName: userDraft.fullName,
+        ...(usernameToSave !== undefined ? { fullName: usernameToSave } : {}),
         gender: userDraft.gender,
         birthdate: userDraft.birthdate,
       });
@@ -1177,8 +1324,9 @@ const WithdrawDetail = () => {
     }
   };
 
-  const isUserDataDeleted =
-    withdrawDetail?.user?.fullName === "User data deleted";
+  // #4422: the deletion state comes from the member summary (#4066).
+  const isUserDataDeleted = Boolean(withdrawDetail?.user?.anonymizedAt);
+  const deletionNotice = userDataDeletionNotice(withdrawDetail?.user);
 
   const handleDeleteUserData = async () => {
     if (!withdrawUserId) return;
@@ -1186,8 +1334,13 @@ const WithdrawDetail = () => {
     setDeleteUserDataError(null);
     setDeleteUserDataLoading(true);
     try {
-      await deleteWithdrawUserData({ userId: withdrawUserId });
-      toast.success("User data removed for this profile.");
+      const result = await deleteWithdrawUserData({ userId: withdrawUserId });
+      const notice = userDataDeletionToast(result);
+      if (notice.started) {
+        toast.success(notice.message);
+      } else {
+        toast(notice.message);
+      }
       setDeleteConfirmText("");
       await fetchWithdrawDetail();
       await fetchMCBDetail();
@@ -1473,9 +1626,11 @@ const WithdrawDetail = () => {
                     />
 
                     <div>
-                      <Label htmlFor="wd-user-fullname">Full name</Label>
+                      <Label htmlFor="wd-user-username">Username</Label>
                       <Input
-                        id="wd-user-fullname"
+                        id="wd-user-username"
+                        autoComplete="off"
+                        maxLength={200}
                         value={userDraft.fullName}
                         onChange={(e) =>
                           setUserDraft((d) => ({
@@ -1864,11 +2019,13 @@ const WithdrawDetail = () => {
                   )}
                 </button>
               </div>
-              <CashbackApprovalNotice
-                requests={cashbackRequests}
-                resolvingId={resolvingId}
-                onResolve={resolveRequest}
-              />
+              {canResolveCashback && (
+                <CashbackApprovalNotice
+                  requests={cashbackRequests}
+                  resolvingId={resolvingId}
+                  onResolve={resolveRequest}
+                />
+              )}
               {showWalletEdit && (
                 <UserWalletPanel
                   userId={routeUserId}
@@ -1876,6 +2033,9 @@ const WithdrawDetail = () => {
                   onClose={() => setShowWalletEdit(false)}
                 />
               )}
+              {/* #3481: the member's open claims (New and Submitted). */}
+              <Divider className="!my-8 !border-gray-200 dark:!border-gray-700" />
+              <MemberOpenClaims userId={routeUserId} />
               <Divider className="!my-8 !border-gray-200 dark:!border-gray-700" />
               <h2 className="mb-3 text-lg font-semibold text-gray-900 dark:text-white">
                 All Conversions
@@ -1968,6 +2128,8 @@ const WithdrawDetail = () => {
                 columns={column}
                 pageSizeOptions={[5, 10, 15, 20]}
               />
+              {/* #3481: approved and rejected claims, tagged Claim. */}
+              <MemberResolvedClaims userId={routeUserId} />
               <Divider className="!my-8 !border-gray-200 dark:!border-gray-700" />
               <div className="space-y-3">
                 <div>
@@ -2128,52 +2290,14 @@ const WithdrawDetail = () => {
               <h3 className="mb-3 text-sm font-semibold tracking-wider text-gray-500 uppercase dark:text-gray-400">
                 User log
               </h3>
-              {withdrawDetail?.user?.userLog &&
-              withdrawDetail.user.userLog.length > 0 ? (
-                <div
-                  className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-lg border border-gray-200 dark:border-gray-800`}
-                >
-                  <table className="min-w-full text-sm">
-                    <thead className="bg-gray-100 dark:bg-white/[0.02]">
-                      <tr>
-                        <th className="px-3 py-2 text-left font-medium text-gray-600 dark:text-gray-300">
-                          Action
-                        </th>
-                        <th className="px-3 py-2 text-left font-medium text-gray-600 dark:text-gray-300">
-                          Date and time
-                        </th>
-                        <th className="px-3 py-2 text-left font-medium text-gray-600 dark:text-gray-300">
-                          IP
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-                      {withdrawDetail.user.userLog.map((entry, i) => (
-                        <tr key={i} className="bg-white dark:bg-white/[0.03]">
-                          <td className="px-3 py-2 text-gray-800 dark:text-gray-200">
-                            {entry.action ?? "—"}
-                          </td>
-                          <td className="px-3 py-2 text-gray-600 dark:text-gray-400">
-                            {formatDateTime(entry.at)}
-                          </td>
-                          <td className="px-3 py-2 text-gray-600 dark:text-gray-400">
-                            {entry.ip ?? "—"}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 py-12 text-center dark:border-gray-600 dark:bg-white/[0.02]">
-                  <p className="text-sm text-gray-500 dark:text-gray-400">
-                    Login tracking data will appear here.
-                  </p>
-                  <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">
-                    Connect a login/session data source to show history.
-                  </p>
-                </div>
-              )}
+              {/*
+               * #3478: the member's sign-ins from the sign-in log, with dates,
+               * an IP search and pages. It owns its read, made when the tab
+               * opens, and nothing else on this page waits on it.
+               */}
+              {signInsUserId ? (
+                <MemberSignInsTab userId={signInsUserId} />
+              ) : null}
             </div>
           )}
 
@@ -2199,10 +2323,9 @@ const WithdrawDetail = () => {
                 </p>
               </div>
 
-              {isUserDataDeleted ? (
+              {deletionNotice ? (
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
-                  User data for this profile has already been removed. Lists and
-                  profile fields below are cleared in the mock environment.
+                  {deletionNotice}
                 </div>
               ) : (
                 <>

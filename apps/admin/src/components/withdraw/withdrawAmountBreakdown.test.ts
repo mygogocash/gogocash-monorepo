@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  addWithdrawAmounts,
+  formatWithdrawAmount,
   formatWithdrawTransferCopyAmount,
   resolveWithdrawAmountBreakdown,
   sumPendingTransfersByCurrency,
@@ -159,13 +161,77 @@ describe("resolveWithdrawAmountBreakdown", () => {
         currency: "THB",
       }),
     ).toMatchObject({ fee: 20.01, total: 79.99 });
+  });
+
+  it("given a USD row past 2 decimals with only a percentage > then six decimals, cut (#3106 owner call 3)", () => {
     expect(
       resolveWithdrawAmountBreakdown({
         amount_total: 500.009,
         percent_fee: 5,
         currency: "USD",
       }),
-    ).toMatchObject({ ggc: 500, fee: 25, total: 475 });
+    ).toMatchObject({ ggc: 500.009, fee: 25.00045, total: 475.00855 });
+  });
+
+  it("given a USDC row past 2 decimals > then each leg, the fee and the transfer keep six decimals, cut (#3106 owner call 3)", () => {
+    expect(
+      resolveWithdrawAmountBreakdown({
+        amount_total: 10.555,
+        withdraw_fee_final: 0.335,
+        currency: "USDC",
+        mycashback_companion: { amount_total: 0.1234567 },
+      }),
+    ).toEqual({
+      ggc: 10.555,
+      mcb: 0.123456,
+      fee: 0.335,
+      total: 10.343456,
+      currency: "USDC",
+    });
+  });
+
+  it("given a cUSD or USD code in lower case > then it is a six-decimal row too (#3106 owner call 3)", () => {
+    expect(
+      resolveWithdrawAmountBreakdown({
+        amount_total: 1.0000019,
+        currency: "cusd",
+      }),
+    ).toMatchObject({ ggc: 1.000001, total: 1.000001 });
+    expect(
+      resolveWithdrawAmountBreakdown({
+        amount_total: 1.0000019,
+        currency: "usd",
+      }),
+    ).toMatchObject({ ggc: 1.000001, total: 1.000001 });
+  });
+
+  it("given a token fee above the amount > then the six-decimal transfer floors at 0, never negative (#3106 owner call 3)", () => {
+    expect(
+      resolveWithdrawAmountBreakdown({
+        amount_total: 0.1,
+        withdraw_fee_final: 0.335,
+        currency: "USDC",
+      }),
+    ).toMatchObject({ total: 0 });
+  });
+
+  it("given a negative MyCashback companion on a token row > then it adds nothing and renders no MCB line (#3106 owner call 3)", () => {
+    expect(
+      resolveWithdrawAmountBreakdown({
+        amount_total: 1,
+        currency: "USDC",
+        mycashback_companion: { amount_total: -0.5 },
+      }),
+    ).toMatchObject({ mcb: null, total: 1 });
+  });
+
+  it("given a padded token code like ' USD ' > then it is a six-decimal row too (#3106 owner call 3)", () => {
+    expect(
+      resolveWithdrawAmountBreakdown({
+        amount_total: 1.0000019,
+        currency: " USD ",
+      }),
+    ).toMatchObject({ ggc: 1.000001 });
   });
 });
 
@@ -224,6 +290,15 @@ describe("sumPendingTransfersByCurrency", () => {
       ]),
     ).toEqual([{ currency: "THB", amount: 324.85 }]);
   });
+
+  it("given token rows past 2 decimals > then sums at six decimals (#3106 owner call 3)", () => {
+    expect(
+      sumPendingTransfersByCurrency([
+        { amount_total: 10.555, withdraw_fee_final: 0.335, currency: "USDC" },
+        { amount_total: 0.0000019, currency: "usdc" },
+      ]),
+    ).toEqual([{ currency: "USDC", amount: 10.220001 }]);
+  });
 });
 
 describe("formatWithdrawTransferCopyAmount", () => {
@@ -234,5 +309,48 @@ describe("formatWithdrawTransferCopyAmount", () => {
   it("given an amount past 2 decimals > then copies it cut, never rounded (#3106)", () => {
     expect(formatWithdrawTransferCopyAmount(2272.239)).toBe("2272.23");
     expect(formatWithdrawTransferCopyAmount(0.1 + 0.2)).toBe("0.30");
+  });
+
+  it("given a six-decimal row > then copies up to six decimals, cut, no grouping (#3106 owner call 3)", () => {
+    expect(formatWithdrawTransferCopyAmount(10.343456, "USDC")).toBe(
+      "10.343456",
+    );
+    expect(formatWithdrawTransferCopyAmount(1234.5, "USDT")).toBe("1234.50");
+    expect(formatWithdrawTransferCopyAmount(0.1 + 0.2, "cUSD")).toBe("0.30");
+    expect(formatWithdrawTransferCopyAmount(10.5555559, "USDC")).toBe(
+      "10.555555",
+    );
+  });
+
+  it("given a THB row > then copies 2 decimals exactly as before (#3106 owner call 3)", () => {
+    expect(formatWithdrawTransferCopyAmount(2272.239, "THB")).toBe("2272.23");
+    expect(formatWithdrawTransferCopyAmount(2272.239)).toBe("2272.23");
+  });
+});
+
+describe("formatWithdrawAmount", () => {
+  it("given a THB amount > then 2 decimals with grouping, as before", () => {
+    expect(formatWithdrawAmount(1500, "THB")).toBe("1,500.00");
+  });
+
+  it("given no currency > then 2 decimals cut", () => {
+    expect(formatWithdrawAmount(24.958, "")).toBe("24.95");
+  });
+
+  it("given a six-decimal row > then up to 6 decimals, cut, with grouping (#3106 owner call 3)", () => {
+    expect(formatWithdrawAmount(10.555, "USDC")).toBe("10.555");
+    expect(formatWithdrawAmount(12345.678901, "USD")).toBe("12,345.678901");
+    expect(formatWithdrawAmount(45, "USDC")).toBe("45.00");
+  });
+});
+
+describe("addWithdrawAmounts", () => {
+  it("given THB amounts > then adds them in whole satang", () => {
+    expect(addWithdrawAmounts([0.1, 0.2], "THB")).toBe(0.3);
+    expect(addWithdrawAmounts([10.555, 0.000001], "THB")).toBe(10.55);
+  });
+
+  it("given six-decimal amounts > then adds them in whole micro-units (#3106 owner call 3)", () => {
+    expect(addWithdrawAmounts([10.555, 0.000001], "USDC")).toBe(10.555001);
   });
 });

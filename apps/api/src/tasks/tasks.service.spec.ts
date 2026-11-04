@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
@@ -70,6 +71,7 @@ interface Mocks {
   pointService: {
     getSpacialPointNextRound: jest.Mock;
     addPointsToUser: jest.Mock;
+    hasOtherPurchaseCredit: jest.Mock;
   };
   notifications: { dispatch: jest.Mock };
   questConversionTransitionModel: { find: jest.Mock };
@@ -167,6 +169,8 @@ async function buildService(): Promise<{
   const pointService = {
     getSpacialPointNextRound: jest.fn(),
     addPointsToUser: jest.fn().mockResolvedValue({}),
+    // #3100: the writer asks the ledger before it pays; nothing here is already credited.
+    hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
   };
   const notifications = {
     dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
@@ -406,6 +410,77 @@ describe('TasksService', () => {
       ).not.toHaveBeenCalled();
     });
 
+    /*
+     * #3484 S1 review L7. The fold to `approved` erases the only record that the
+     * partner said paid, so an Involve or no-source row keeps the word `paid`.
+     * The word is written before the fold, while the row still reads `paid`.
+     * AccessTrade never counts as paid, so its row gets no word.
+     */
+    it('given a legacy paid Involve or no-source row > then it keeps the paid word, written before the fold', async () => {
+      const { service, mocks } = await buildService();
+      const conversions = [
+        {
+          _id: 'involve-paid',
+          conversion_id: 51,
+          source: 'involve',
+          conversion_status: 'paid',
+        },
+        { _id: 'no-source-paid', conversion_id: 52, conversion_status: 'paid' },
+      ];
+      mocks.conversionModel.find.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue(conversions),
+      });
+      mocks.conversionModel.findOne
+        .mockReturnValueOnce({
+          lean: jest.fn().mockResolvedValue(conversions[0]),
+        })
+        .mockReturnValueOnce({
+          lean: jest.fn().mockResolvedValue(conversions[1]),
+        });
+
+      await service.changeConversionPaid();
+
+      expect(mocks.conversionModel.updateOne).toHaveBeenCalledWith(
+        { _id: 'involve-paid', conversion_status: 'paid' },
+        { $set: { partner_status: 'paid' } },
+      );
+      expect(mocks.conversionModel.updateOne).toHaveBeenCalledWith(
+        { _id: 'no-source-paid', conversion_status: 'paid' },
+        { $set: { partner_status: 'paid' } },
+      );
+      expect(
+        mocks.conversionModel.updateOne.mock.invocationCallOrder[0],
+      ).toBeLessThan(
+        mocks.conversionIngestService.upsertConversion.mock
+          .invocationCallOrder[0],
+      );
+    });
+
+    it('given a legacy paid AccessTrade row > then no paid word is written, because AccessTrade never counts as paid', async () => {
+      const { service, mocks } = await buildService();
+      const conversions = [
+        {
+          _id: 'accesstrade-paid',
+          conversion_id: 53,
+          source: 'accesstrade',
+          conversion_status: 'paid',
+        },
+      ];
+      mocks.conversionModel.find.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue(conversions),
+      });
+      mocks.conversionModel.findOne.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue(conversions[0]),
+      });
+
+      await service.changeConversionPaid();
+
+      expect(mocks.conversionModel.updateOne).not.toHaveBeenCalledWith(
+        expect.anything(),
+        { $set: { partner_status: 'paid' } },
+      );
+    });
+
     /**
      * A postback can reverse a row to `rejected` mid-sweep. Replaying the
      * snapshot payload with `authoritative: true` would force it back to
@@ -568,6 +643,48 @@ describe('TasksService', () => {
       );
     });
 
+    // The #4731 review F3: GET /tasks/update-points/:id runs this pass. A
+    // purchase stamped `ready` with the balance-only mark is read whole and
+    // credited to the balance only, never as `purchase`.
+    it('given a ready purchase with the balance-only mark > then the scan reads the whole row and credits purchase_balance_only', async () => {
+      const { service, mocks } = await buildService();
+      const userId = new Types.ObjectId();
+      mocks.conversionModel.find.mockReturnValue({
+        lean: jest.fn().mockResolvedValue([
+          {
+            _id: 'conversion-row',
+            conversion_id: 701,
+            provider_conversion_id: 'provider/701',
+            source: 'involve',
+            network_account: 'publisher-th',
+            user_id: userId,
+            currency: 'THB',
+            sale_amount: 250.9,
+            payout: 20,
+            legacy_point_reconciliation_status: 'ready',
+            legacy_point_reconciliation_version: 1,
+            legacy_point_payout_key:
+              'legacy:purchase:conversion:involve:publisher-th:provider%2F701',
+            legacy_point_amount: 250,
+            legacy_point_balance_only: true,
+          },
+        ]),
+      });
+
+      await service.awardApprovedConversionPoints(
+        new Date('2026-07-17T00:00:00.000Z'),
+      );
+
+      expect(mocks.conversionModel.find.mock.calls[0]).toHaveLength(1);
+      expect(mocks.pointService.addPointsToUser).toHaveBeenCalledWith(
+        userId.toString(),
+        250,
+        701,
+        'purchase_balance_only',
+        'legacy:purchase:conversion:involve:publisher-th:provider%2F701',
+      );
+    });
+
     // #2847: the inviter's share is taken from the friend's capped cashback,
     // so the pass reads the partner shops' live Max cap — once per batch.
     it('reads the partner shops in one offers query for the whole batch', async () => {
@@ -637,6 +754,18 @@ describe('TasksService', () => {
   });
 
   describe('updateStatusConversionIsPending', () => {
+    // #5211: the partner re-read switch is read on every call, so each test
+    // starts with it unset and puts back what it found.
+    const SWITCH_BEFORE = process.env.INVOLVE_RECONCILIATION_ENABLED;
+    beforeEach(() => {
+      delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+    });
+    afterEach(() => {
+      if (SWITCH_BEFORE === undefined)
+        delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+      else process.env.INVOLVE_RECONCILIATION_ENABLED = SWITCH_BEFORE;
+    });
+
     // The job filters upstream by approved status and the customer ledger is
     // financial data — it must request the 'approved' filter, not anything else.
     it('updateStatusConversionIsPending > given approved conversions upstream > then it requests them with the approved filter', async () => {
@@ -787,6 +916,83 @@ describe('TasksService', () => {
         'involve',
       );
     });
+
+    // #5211 (founder, 4 Nov 2026: "Yes, gate it"): one switch stops every
+    // partner re-read, this break-glass too. Its guards (admin sign-in, Super
+    // Admin, rate limit) and its key run first, in the controller; then this
+    // refuses before anything is read or written.
+    it('updateStatusConversionIsPending > given INVOLVE_RECONCILIATION_ENABLED=false > then it answers 403 in the month Apply words and reads, asks and writes nothing (#5211)', async () => {
+      const { service, mocks } = await buildService();
+      process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+      // With the switch on and no Pending row stored, this would send every
+      // approved conversion Involve holds through the ingest.
+      mocks.involveService.getConversionAll.mockResolvedValue({
+        data: {
+          data: [{ conversion_id: 101 }, { conversion_id: 102 }],
+          nextPage: false,
+        },
+      });
+
+      let refusal: unknown = 'not refused';
+      try {
+        await service.updateStatusConversionIsPending();
+      } catch (error) {
+        refusal = error;
+      }
+
+      expect(refusal).toBeInstanceOf(ForbiddenException);
+      expect((refusal as ForbiddenException).getResponse()).toEqual({
+        statusCode: 403,
+        message:
+          'Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).',
+        error: 'Forbidden',
+      });
+      expect(mocks.conversionModel.find).not.toHaveBeenCalled();
+      expect(mocks.involveService.getConversionAll).not.toHaveBeenCalled();
+      expect(
+        mocks.conversionIngestService.upsertFromAuthoritativePull,
+      ).not.toHaveBeenCalled();
+      // Refused outside the catch, so it is not logged as a failed update.
+      expect(errorSpy).not.toHaveBeenCalled();
+    });
+
+    it('updateStatusConversionIsPending > given the switch flips between calls > then each call reads it afresh (#5211)', async () => {
+      const { service, mocks } = await buildService();
+      mocks.involveService.getConversionAll.mockResolvedValue({
+        data: { data: [], nextPage: false },
+      });
+
+      process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+      await expect(service.updateStatusConversionIsPending()).rejects.toThrow(
+        new ForbiddenException(
+          'Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).',
+        ),
+      );
+      expect(mocks.involveService.getConversionAll).not.toHaveBeenCalled();
+
+      delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+      await service.updateStatusConversionIsPending();
+      expect(mocks.conversionModel.find).toHaveBeenCalledTimes(1);
+      expect(mocks.involveService.getConversionAll).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['true', '1', '0', '', 'False', 'FALSE', ' false'])(
+      'updateStatusConversionIsPending > given INVOLVE_RECONCILIATION_ENABLED=%p > then it still re-reads, since only the exact word false stops it (#5211)',
+      async (value) => {
+        const { service, mocks } = await buildService();
+        process.env.INVOLVE_RECONCILIATION_ENABLED = value;
+        mocks.involveService.getConversionAll.mockResolvedValueOnce({
+          data: { data: [{ conversion_id: 1 }], nextPage: false },
+        });
+
+        await service.updateStatusConversionIsPending();
+
+        expect(mocks.involveService.getConversionAll).toHaveBeenCalledTimes(1);
+        expect(
+          mocks.conversionIngestService.upsertFromAuthoritativePull,
+        ).toHaveBeenCalledTimes(1);
+      },
+    );
   });
 
   describe('getSpacialPointNextRound', () => {

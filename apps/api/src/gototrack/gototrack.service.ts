@@ -29,6 +29,7 @@ import { GototrackSettingsDto } from './dto/gototrack-settings.dto';
 import { assertGototrackEnabled, isGototrackEnabled } from './gototrack-gate';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { customerLiveOfferFilter } from 'src/offer/customer-live-offer-filter';
+import { assertInvolveCardAllowsCashback } from 'src/offer/cashback-allowed';
 import {
   LiveCatalogOffer,
   PublicMerchant,
@@ -675,6 +676,14 @@ export class GototrackService {
       request,
       mintIdentity.network_merchant_id,
     );
+    // #3118: no link for a programme the partner forbids cashback on, new or
+    // stored, including the programme a relinked card wraps. Checked before the
+    // stored-activation lookup, which would otherwise hand back a link made
+    // before the flag.
+    await assertInvolveCardAllowsCashback(
+      this.offerModel,
+      mintIdentity.offer_id,
+    );
 
     if (request.detectionEventId) {
       const existingActivation = await this.activationEventModel
@@ -700,6 +709,21 @@ export class GototrackService {
         const existingActivationId = getDocumentId(existingActivation) || '';
 
         if (existingDeeplink && existingActivationId) {
+          // #3118: the stored link tracks the programme on its own row, which
+          // can differ from the merchant's mapping once a merchant is remapped.
+          const storedOfferId = (existingActivation as { offer_id?: unknown })
+            .offer_id;
+          if (
+            typeof storedOfferId === 'number' &&
+            Number.isSafeInteger(storedOfferId) &&
+            storedOfferId > 0 &&
+            storedOfferId !== mintIdentity.offer_id
+          ) {
+            await assertInvolveCardAllowsCashback(
+              this.offerModel,
+              storedOfferId,
+            );
+          }
           if (!isTrustedInvolveTrackingLink(existingDeeplink)) {
             throw new BadGatewayException({
               message:

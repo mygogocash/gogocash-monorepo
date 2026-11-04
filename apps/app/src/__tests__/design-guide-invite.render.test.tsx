@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 /*
@@ -34,6 +34,7 @@ vi.mock("react-native-safe-area-context", async (importOriginal) => {
 import type { ReferralInviteRow } from "@mobile/api/referralMapper";
 import { GUIDE } from "@mobile/design/guide/guideTokens";
 import { InviteGuide, type InviteCodeEntry, type InviteGuideProps } from "@mobile/screens/guide/invite/InviteGuide";
+import { holdAnimationCallbacks } from "@mobile/test-support/reanimatedStub";
 
 /** Icons on a mint disc take the Home menu icons' green (owner, 2026-10-15). */
 const HOME_ICON_GREEN = "#00AA80";
@@ -263,6 +264,22 @@ describe("Invite friends · your draft · how-to and FAQ pop-ups", () => {
     expect(sheet.getByText(FAQS[1].answer)).toBeTruthy();
   });
 
+  it("faq > given another question is tapped > the open answer folds away while the new one opens (founder option B, 2026-10-23)", () => {
+    renderInvite();
+    fireEvent.click(screen.getByRole("button", { name: /FAQs/ }));
+    const sheet = within(screen.getByTestId("invite-guide-faq"));
+    expect(sheet.getByText(FAQS[0].answer)).toBeTruthy();
+    const flush = holdAnimationCallbacks();
+    fireEvent.click(sheet.getByRole("button", { name: FAQS[1].question }));
+    expect(sheet.getByText(FAQS[1].answer)).toBeTruthy();
+    expect(sheet.getByRole("button", { name: FAQS[0].question }).getAttribute("aria-expanded")).toBe("false");
+    // Still folding: the old answer stays until its fold ends.
+    expect(sheet.getByText(FAQS[0].answer)).toBeTruthy();
+    act(() => flush());
+    expect(sheet.queryByText(FAQS[0].answer)).toBeNull();
+    expect(sheet.getByText(FAQS[1].answer)).toBeTruthy();
+  });
+
   it("faq > given a question row's help marker > then the icon is ink like its words (owner: icon and label one colour, 2026-10-15)", () => {
     renderInvite();
     fireEvent.click(screen.getByRole("button", { name: /FAQs/ }));
@@ -342,6 +359,22 @@ describe("Invite friends · your draft · friends tab", () => {
     renderInvite({ friends: [] });
     fireEvent.click(screen.getByRole("tab", { name: "My friends" }));
     expect(screen.getByText("It's been a while since your last invite.")).toBeTruthy();
+  });
+
+  it("friends > given a friend whose paid bonus was taken back > only that row says Taken back, under its earned amount (18B, #4812)", () => {
+    renderInvite({ friends: [...friends, { ...friend("Dee", "shop", 1, 50), bonusTakenBackCount: 1 }] });
+    fireEvent.click(screen.getByRole("tab", { name: "My friends" }));
+    expect(screen.getAllByTestId("invite-friend-taken-back")).toHaveLength(1);
+    expect(screen.getAllByText("Taken back")).toHaveLength(1);
+    // Earned stays gross (R119): the amount still shows.
+    expect(screen.getByText("50.00")).toBeTruthy();
+  });
+
+  it("friends > given no bonus taken back > no row says Taken back (18B, #4812)", () => {
+    renderInvite({ friends });
+    fireEvent.click(screen.getByRole("tab", { name: "My friends" }));
+    expect(screen.queryByTestId("invite-friend-taken-back")).toBeNull();
+    expect(screen.queryByText("Taken back")).toBeNull();
   });
 });
 

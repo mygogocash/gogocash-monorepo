@@ -1,7 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useSession } from "next-auth/react";
+import { ADMIN_V2_QUEST_PRIZE_REASON_MAX_LENGTH } from "@gogocash/contracts";
+import Label from "@/components/form/Label";
+import TextArea from "@/components/form/input/TextArea";
 import { ControlButton, ControlLink } from "@/components/ui/control/Control";
 import { Modal } from "@/components/ui/modal";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -49,6 +52,11 @@ export default function QuestWinnerPayoutCell({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // #4368: the API refuses a prize credit without a reason and keeps it on
+  // the Platform activity event.
+  const reasonId = useId();
+  const [reason, setReason] = useState("");
+  const trimmedReason = reason.trim();
 
   const unpaid =
     row.payout_status !== "paid" && row.payout_status !== "not_funded";
@@ -68,7 +76,7 @@ export default function QuestWinnerPayoutCell({
   const transactionHref = conversionTransactionHref(row);
 
   const pay = async () => {
-    if (busy) return;
+    if (busy || !trimmedReason) return;
     setBusy(true);
     setError(null);
     try {
@@ -79,6 +87,7 @@ export default function QuestWinnerPayoutCell({
           user: row.user_id,
           expected_amount: row.reward,
           expected_currency: row.currency,
+          reason: trimmedReason,
         },
         questRankPayoutKey(questId, row.user_id, row.rank),
         ownerId,
@@ -138,6 +147,21 @@ export default function QuestWinnerPayoutCell({
             approved quest conversion into their wallet. It cannot be undone
             from this screen.
           </p>
+          <div className="mt-4">
+            <Label htmlFor={reasonId} required>
+              Reason
+            </Label>
+            <TextArea
+              id={reasonId}
+              rows={3}
+              value={reason}
+              onChange={setReason}
+              disabled={busy}
+              placeholder="Why this prize is paid by hand"
+              hint="Saved to Platform activity."
+              maxLength={ADMIN_V2_QUEST_PRIZE_REASON_MAX_LENGTH}
+            />
+          </div>
           {error ? (
             <p
               role="alert"
@@ -157,7 +181,7 @@ export default function QuestWinnerPayoutCell({
             </ControlButton>
             <ControlButton
               type="button"
-              disabled={busy}
+              disabled={busy || !trimmedReason}
               onClick={() => void pay()}
             >
               {busy ? "Paying…" : "Credit wallet"}

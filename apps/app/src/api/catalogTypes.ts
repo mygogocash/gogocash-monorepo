@@ -27,8 +27,16 @@ export type OfferRecord = {
   logo_desktop?: string;
   logo_mobile?: string;
   logo_circle?: string;
-  /** Extra-points / coupon flag — drives the "Grab Coupon" chip. */
+  /**
+   * Top brand flag from Brand info (`extra_store`). Drives the "Top brand" tag
+   * (#3885). Not the Grab Coupon chip — that uses `grab_coupon_tag`.
+   */
   extra_store?: boolean;
+  /**
+   * Platform brand flag from Brand info (`is_platform`). Drives the
+   * "Platform brand" tag (#3885). Sent on public list and detail rows.
+   */
+  is_platform?: boolean;
   /** Admin hide flag. Public API already filters this, mapper defends in case stale data leaks. */
   disabled?: boolean;
   /** Admin curation state. Public API already filters pending/rejected rows. */

@@ -64,7 +64,7 @@ export function HomeBankHeaderTop({ greetingName }: { readonly greetingName?: st
             {greetingName ? tc("Hi {name}!").replaceAll("{name}", greetingName) : tc("Hi!")}
           </Text>
           <Text numberOfLines={1} style={[styles.subcopy, { fontFamily: typography.family }, iosTextWeight("body")]}>
-            {tc("Earn cashback with GoGoLink")}
+            {tc("Earn cashback with GoGoCash")}
           </Text>
         </View>
       </View>

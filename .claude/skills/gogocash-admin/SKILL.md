@@ -24,7 +24,7 @@ Rule: verify admin ↔ customer changes on the **real API**, with a matching URL
 on both apps. Point `NEXT_PUBLIC_API_URL` at preview/production or local API.
 
 Tests: `npm test -w gogocash-admin` (Vitest). CI:
-`CI / admin · typecheck + lint:ci + tests`.
+`CI / admin · typecheck`, `CI / admin · lint:ci` and `CI / admin · tests`.
 
 ## Forms
 

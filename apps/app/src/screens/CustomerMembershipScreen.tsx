@@ -25,7 +25,7 @@ import { isGoGoPassEnabled } from "@mobile/config/featureFlags";
 import { MEMBERSHIP_FAQ_ITEMS } from "@mobile/design/faqCatalog";
 import { isDesignMixOn } from "@mobile/design/designMix";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import {
   mobileShellLayout,
   webMembershipLanding,
@@ -183,22 +183,26 @@ export function CustomerMembershipScreen() {
     annualSelected: billingAnnual,
     onDismiss: dismissPaywall,
     onPurchase: async () => {
+      // The tap that spends real money gets the harder knock; GoGoPass landing
+      // is the reward (haptic language, 2026-10-24).
+      playHaptic("commit");
       const activated = await billing.purchase(billingAnnual ? "annual" : "monthly");
-      if (activated) await haptics.success();
+      if (activated) playHaptic("rewardLanded");
     },
     onRestore:
       billing.supportsRestore && !membershipActive
         ? async () => {
             const restored = await billing.restore();
-            if (restored) await haptics.success();
+            if (restored) playHaptic("rewardLanded");
           }
         : undefined,
+    // Picking the other plan is a selection change, not a press; the picked one is silent.
     onSelectAnnual: () => {
-      void haptics.impact();
+      if (!billingAnnual) playHaptic("segmentChange");
       setBillingAnnual(true);
     },
     onSelectMonthly: () => {
-      void haptics.impact();
+      if (billingAnnual) playHaptic("segmentChange");
       setBillingAnnual(false);
     },
     purchaseBusy,

@@ -4105,7 +4105,7 @@ export const webMissingOrdersPage = {
     rules: [
       "Submit within 85 days of purchase.",
       "Wait 3 days after purchase before you report.",
-      "Not available for CPC, CPO, CPI, CPUC and CPIO commissions.",
+      "Only completed purchases earn cashback. Clicks, app downloads and installs don't, so they can't be reported.",
     ],
   },
   sections: [

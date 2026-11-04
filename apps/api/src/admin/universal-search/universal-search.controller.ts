@@ -11,6 +11,7 @@ import { RequirePermission } from '../permissions.decorator';
 import { Roles } from '../roles.decorator';
 import { RolesGuard } from '../roles.guard';
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { roleHasAccess } from '../user-admin/schemas/user-admin.schema';
 import { UniversalSearchQueryDto } from './dto/universal-search-query.dto';
 import { UniversalSearchService } from './universal-search.service';
 
@@ -20,6 +21,11 @@ import { UniversalSearchService } from './universal-search.service';
  * (Missing Conversions, under Brands). Built-in ranks hold all four; a custom
  * role needs every one, so the search never shows a custom role a record it
  * could not open on its own screen.
+ *
+ * Compensations are not in this list: they come back only to a built-in rank
+ * (see `search`), because their own screens (`GET /admin/rewards` and
+ * `GET /admin/wallets/:userId/adjustments`) are viewer-rank routes with no
+ * permission list, which every custom role fails.
  */
 const UNIVERSAL_SEARCH_PERMISSIONS = [
   'conversion:view',
@@ -53,7 +59,8 @@ export class UniversalSearchController {
   @Get()
   @Roles('viewer')
   @RequirePermission(...UNIVERSAL_SEARCH_PERMISSIONS)
-  // Handler-level: RateLimitGuard reads the handler's metadata only. The
+  // Handler-level: this budget overrides any class-level @RateLimit, because
+  // RateLimitGuard reads the handler's metadata before the class's. The
   // header box searches as the admin types (debounced), so the budget is per
   // signed-in admin, with a wider ceiling per client so admins behind one
   // office address do not share it.
@@ -64,15 +71,21 @@ export class UniversalSearchController {
   })
   async search(@Query() query: UniversalSearchQueryDto, @Req() req: Request) {
     const access = await this.adminScope.resolveFromRequest(req);
+    // The role as RolesGuard reads it, passed through unmodified.
+    const role = (req['user'] as { role?: string } | undefined)?.role;
     const result = await this.universalSearch.search(
       query.q,
-      { limit: query.limit },
+      {
+        limit: query.limit,
+        includeCompensations: roleHasAccess(role, 'viewer'),
+      },
       access,
     );
     await recordAdminRead(this.adminActivity, req, {
       action: 'universal_search.viewed',
       entity_type: 'universal_search',
-      summary: 'Searched members, partner records, claims and payouts',
+      summary:
+        'Searched members, partner records, claims, payouts and compensations',
       search: query.q,
       result: {
         data: result.chains.flatMap((chain) =>

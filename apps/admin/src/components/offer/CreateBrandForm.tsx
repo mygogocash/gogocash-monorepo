@@ -15,6 +15,15 @@ import { useObjectUrl } from "@/hooks/useObjectUrl";
 import { useSystemFeePercent } from "@/hooks/useSystemFeePercent";
 import { applyPlatformFee } from "@/lib/commissionFee";
 import {
+  MAX_CAP_OFF_COPY,
+  MAX_CAP_REQUIRED_MESSAGE,
+  MAX_CAP_USE_DOT_MESSAGE,
+  maxCapCurrency,
+  maxCapHasComma,
+  parseMaxCapAmount,
+  takeMaxCapTyped,
+} from "@/lib/offerMaxCap";
+import {
   finalizeProductTypeRows,
   netCommissionFromRaw,
 } from "@/lib/productTypeCommission";
@@ -40,8 +49,11 @@ import {
   type OfferPolicyMode,
 } from "@/lib/offerPolicyMode";
 import {
+  memberShownTermsMapFromCategoryList,
   policyTermsMapFromCategoryList,
   resolveConfiguredOfferPolicyTerms,
+  resolveOfferGoGoCashCategoryName,
+  templateTermsToStore,
 } from "@/lib/offerPolicyTerms";
 import {
   DEFAULT_OFFER_DISPLAY_TAGS,
@@ -150,8 +162,6 @@ const CREATE_BRAND_INITIAL_SNAPSHOT = {
   lookupValue: "",
   syncLookupFromBrandCountry: true,
   description: "",
-  disabledOffer: false,
-  topBrands: false,
   isGlobal: false,
   isPlatform: false,
   commissionEntryMode: "manual" as "manual" | "auto",
@@ -159,6 +169,7 @@ const CREATE_BRAND_INITIAL_SNAPSHOT = {
   commissionRawInput: "",
   allProductTypes: true,
   productTypes: [] as CreateBrandProductTypeRow[],
+  maxCapOn: false,
   maxCapInput: "",
   noteToUser: "",
   offerDisplayTags: { ...DEFAULT_OFFER_DISPLAY_TAGS } as OfferDisplayTags,
@@ -213,8 +224,6 @@ export default function CreateBrandForm() {
   const [syncLookupFromBrandCountry, setSyncLookupFromBrandCountry] =
     useState(true);
   const [description, setDescription] = useState("");
-  const [disabledOffer, setDisabledOffer] = useState(false);
-  const [topBrands, setTopBrands] = useState(false);
   // Brand visibility: when isGlobal=true the brand is shown to customers in every country;
   // otherwise only customers whose country matches `countries` see it. Global brands fall
   // back to the fixed Thailand variant for users whose country has no dedicated line.
@@ -238,7 +247,11 @@ export default function CreateBrandForm() {
   const [editingProductIndex, setEditingProductIndex] = useState<number | null>(
     null,
   );
+  // #2849: Max cap is a switch. Off (the default) sends no cap, so the
+  // platform-wide safety cap applies; On needs an amount above 0.
+  const [maxCapOn, setMaxCapOn] = useState(false);
   const [maxCapInput, setMaxCapInput] = useState("");
+  const capCurrency = maxCapCurrency(currency);
   const [noteToUser, setNoteToUser] = useState("");
   const [offerDisplayTags, setOfferDisplayTags] = useState<OfferDisplayTags>({
     ...DEFAULT_OFFER_DISPLAY_TAGS,
@@ -275,6 +288,7 @@ export default function CreateBrandForm() {
     setCommissionEntryMode("manual");
     setCommissionPercentInput("");
     setCommissionRawInput("");
+    setMaxCapOn(false);
     setMaxCapInput("");
     setNoteToUser("");
     setProductTypes([]);
@@ -288,8 +302,6 @@ export default function CreateBrandForm() {
     setTemplateTermsTouched(false);
     setCustomTerms("");
     setOfferDisplayTags({ ...DEFAULT_OFFER_DISPLAY_TAGS });
-    setDisabledOffer(false);
-    setTopBrands(false);
     // Cashback tracking period is per-country too (a partner's windows differ by
     // market), so it resets with the rest — otherwise the next variant silently
     // inherits the previous country's manual day counts.
@@ -319,8 +331,6 @@ export default function CreateBrandForm() {
           lookupValue,
           syncLookupFromBrandCountry,
           description,
-          disabledOffer,
-          topBrands,
           isGlobal,
           isPlatform,
           commissionEntryMode,
@@ -328,6 +338,7 @@ export default function CreateBrandForm() {
           commissionRawInput,
           allProductTypes,
           productTypes,
+          maxCapOn,
           maxCapInput,
           noteToUser,
           offerDisplayTags,
@@ -356,8 +367,6 @@ export default function CreateBrandForm() {
       lookupValue,
       syncLookupFromBrandCountry,
       description,
-      disabledOffer,
-      topBrands,
       isGlobal,
       isPlatform,
       commissionEntryMode,
@@ -365,6 +374,7 @@ export default function CreateBrandForm() {
       commissionRawInput,
       allProductTypes,
       productTypes,
+      maxCapOn,
       maxCapInput,
       noteToUser,
       offerDisplayTags,
@@ -485,6 +495,18 @@ export default function CreateBrandForm() {
     select: policyTermsMapFromCategoryList,
     staleTime: 30_000,
   });
+  // #4968 H1: the same cached list, read as what the member app shows for
+  // each category (English first, never the extra terms).
+  const { data: memberShownPoliciesList = {} } = useQuery<
+    unknown,
+    Error,
+    Record<string, string>
+  >({
+    queryKey: ["policyList", "create-brand"],
+    queryFn: () => fetcher("/policy/category-list"),
+    select: memberShownTermsMapFromCategoryList,
+    staleTime: 30_000,
+  });
 
   const categoriesSortedForTags = useMemo(
     () => [...policyCategories].sort((a, b) => a.name.localeCompare(b.name)),
@@ -508,15 +530,32 @@ export default function CreateBrandForm() {
     [policyCategories],
   );
 
+  // #4968 F5: with no pick, a new brand follows the category the API reads
+  // for it: the brand-category label when the tag is on (the create sends no
+  // label otherwise), else the partner feed category the create stores.
+  const createOwnCategoryName = resolveOfferGoGoCashCategoryName(
+    offerDisplayTags.brand_category_enabled
+      ? offerDisplayTags.brand_category_label
+      : "",
+    CREATE_BRAND_INITIAL_CATEGORY,
+  );
   const configuredTemplateTerms = useMemo(
     () =>
       resolveConfiguredOfferPolicyTerms(
         policyCategoryId,
-        CREATE_BRAND_INITIAL_CATEGORY,
+        createOwnCategoryName,
         policyCategories,
         policiesList,
       ),
-    [policyCategoryId, policyCategories, policiesList],
+    [policyCategoryId, createOwnCategoryName, policyCategories, policiesList],
+  );
+  // #4968 H1: what the member app shows for that category once the brand
+  // stores no text (English first, never the extra terms).
+  const memberShownTemplateTerms = resolveConfiguredOfferPolicyTerms(
+    policyCategoryId,
+    createOwnCategoryName,
+    policyCategories,
+    memberShownPoliciesList,
   );
   const effectiveTemplateTerms = templateTermsTouched
     ? templateTerms
@@ -625,15 +664,21 @@ export default function CreateBrandForm() {
       }
     }
 
+    // Off sends no cap (the server stores none, so the platform-wide safety
+    // cap applies). On must be a real amount above 0: never parseFloat, which
+    // read "5abc" as 5.
     let max_cap: number | null = null;
-    const mc = maxCapInput.trim();
-    if (mc) {
-      const n = parseFloat(mc);
-      if (Number.isNaN(n)) {
-        toast.error("Max cap must be a number.");
+    if (maxCapOn) {
+      max_cap = parseMaxCapAmount(maxCapInput);
+      if (max_cap == null) {
+        // A comma is never a digit or a dot: it gets its own message.
+        toast.error(
+          maxCapHasComma(maxCapInput)
+            ? MAX_CAP_USE_DOT_MESSAGE
+            : MAX_CAP_REQUIRED_MESSAGE,
+        );
         return;
       }
-      max_cap = n;
     }
 
     // Auto rows recompute their net from the raw % with the fee that is
@@ -651,8 +696,6 @@ export default function CreateBrandForm() {
     formData.append("countries", countries.join(", ") || "Thailand");
     formData.append("currency", currency);
     formData.append("deeplink_store_id", deeplinkStoreId);
-    formData.append("disabled", String(disabledOffer));
-    formData.append("extra_store", String(topBrands));
     formData.append("commission_entry_mode", commissionEntryMode);
     if (commission_store != null) {
       formData.append("commission_store", String(commission_store));
@@ -677,9 +720,18 @@ export default function CreateBrandForm() {
       "policy_category_id",
       policyMode === "custom" ? CUSTOM_POLICY_CATEGORY_ID : policyCategoryId,
     );
+    // #4968: a new brand on a category's terms stores nothing when the text is
+    // exactly what the member app shows for the category, so it follows the
+    // category. Any other text (an edit, or a preview the app would show in
+    // another language or without its extra terms) is the brand's own (H1).
     formData.append(
       "custom_terms",
-      policyMode === "custom" ? customTerms : effectiveTemplateTerms,
+      policyMode === "custom"
+        ? customTerms
+        : templateTermsToStore(
+            effectiveTemplateTerms,
+            memberShownTemplateTerms,
+          ),
     );
     const persistGlobal = mayMutateGlobal && isGlobal;
     formData.append("is_global", String(persistGlobal));
@@ -741,7 +793,7 @@ export default function CreateBrandForm() {
             ?.scrollIntoView({ behavior: "smooth", block: "center" });
         }
       } else {
-        toast.success(`Brand "${name}" created and linked.`);
+        toast.success(`Brand "${name}" created, switched off.`);
         router.push("/brands");
       }
     } catch (err: unknown) {
@@ -1129,30 +1181,10 @@ export default function CreateBrandForm() {
             <h2 className="text-sm font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
               Brand &amp; offer
             </h2>
-            <div className="flex flex-col gap-5 sm:flex-row sm:flex-wrap sm:items-start sm:gap-6">
-              <div className="min-w-0 sm:max-w-md">
-                <Switch
-                  key="create-brand-active"
-                  label="Active offer"
-                  defaultChecked={!disabledOffer}
-                  onChange={(checked) => setDisabledOffer(!checked)}
-                />
-                <p className="mt-0.5 ml-6 text-xs text-gray-500 dark:text-gray-400">
-                  Show this offer to users. Turn off to hide it.
-                </p>
-              </div>
-              <div className="min-w-0 sm:max-w-md">
-                <Switch
-                  key="create-brand-top-brands"
-                  label="Top Brands"
-                  defaultChecked={topBrands}
-                  onChange={setTopBrands}
-                />
-                <p className="mt-0.5 ml-6 text-xs text-gray-500 dark:text-gray-400">
-                  Highlight this offer in top-brand placements in the app.
-                </p>
-              </div>
-            </div>
+            <p className="text-head-sm-desc">
+              New programmes start switched off. Turn one on from the brand page
+              once its member rate and programme rules are set.
+            </p>
 
             <div className="min-w-0">
               <FieldLabel
@@ -1500,17 +1532,66 @@ export default function CreateBrandForm() {
             id="create-brand-section-offer-copy"
             className={`space-y-4 ${SCROLL_CLASS}`}
           >
-            <div>
-              <FieldLabel
-                label="Max cap"
-                description={`Maximum cap offered to users. Enter the value already reduced by ${feePercent}% from the affiliate partner cap.`}
+            <div className="flex items-start gap-3">
+              <Switch
+                label=""
+                ariaLabel="Max cap"
+                checked={maxCapOn}
+                onChange={(on) => {
+                  setMaxCapOn(on);
+                  if (!on) setMaxCapInput("");
+                }}
               />
-              <Input
-                type="text"
-                value={maxCapInput}
-                onChange={(e) => setMaxCapInput(e.target.value)}
-                placeholder=""
-              />
+              <div className="min-w-0 flex-1">
+                <FieldLabel
+                  label="Max cap"
+                  description={`The most a customer can earn from one purchase, after the ${feePercent}% fee.`}
+                />
+                {maxCapOn ? (
+                  <>
+                    <div className="flex flex-wrap gap-2">
+                      <div className="w-[220px] max-w-full">
+                        <Input
+                          id="create-brand-max-cap"
+                          type="text"
+                          inputMode="decimal"
+                          name="max_cap"
+                          ariaLabel="Max cap amount"
+                          value={maxCapInput}
+                          onChange={(e) => {
+                            // Digits and one dot, up to 2 decimals. A comma is
+                            // shown as typed and refused on Create.
+                            const next = takeMaxCapTyped(
+                              maxCapInput,
+                              e.target.value.trim(),
+                            );
+                            setMaxCapInput(next);
+                          }}
+                        />
+                      </div>
+                      <span
+                        data-testid="create-brand-max-cap-currency"
+                        className="text-head-sm inline-flex h-11 w-24 items-center rounded-lg border border-gray-300 bg-gray-50 px-3.5 text-gray-600 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-400"
+                      >
+                        {capCurrency}
+                      </span>
+                    </div>
+                    {maxCapHasComma(maxCapInput) ? (
+                      <p className="text-head-sm mt-1.5 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
+                        {MAX_CAP_USE_DOT_MESSAGE}
+                      </p>
+                    ) : null}
+                    <p className="text-head-sm-desc mt-1.5 text-gray-600 dark:text-gray-400">
+                      Follows the Currency above: THB when the shop pays in THB,
+                      USD for any other currency.
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-head-sm mt-2 text-gray-600 dark:text-gray-400">
+                    {MAX_CAP_OFF_COPY}
+                  </p>
+                )}
+              </div>
             </div>
 
             <div>
@@ -1808,7 +1889,7 @@ export default function CreateBrandForm() {
                     setTemplateTerms(
                       resolveConfiguredOfferPolicyTerms(
                         nextCategoryId,
-                        CREATE_BRAND_INITIAL_CATEGORY,
+                        createOwnCategoryName,
                         policyCategories,
                         policiesList,
                       ),
@@ -1816,8 +1897,7 @@ export default function CreateBrandForm() {
                   }}
                 >
                   <option value="">
-                    Automatic — use offer category (
-                    {CREATE_BRAND_INITIAL_CATEGORY})
+                    Automatic — use offer category ({createOwnCategoryName})
                   </option>
                   {policyCategoriesSorted.map((cat) => {
                     const hasPolicy = Boolean(policiesList[cat._id]?.trim());
@@ -1839,7 +1919,7 @@ export default function CreateBrandForm() {
                   <div>
                     <FieldLabel
                       label="Template preview (editable)"
-                      description="Review the provided policy and adjust it for this brand before saving."
+                      description="If this is exactly the text the app shows for the category, nothing is saved and the brand follows the category, later edits included. Otherwise this text is saved as the brand's own terms."
                     />
                     <TextArea
                       rows={8}

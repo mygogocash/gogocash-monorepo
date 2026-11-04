@@ -56,6 +56,10 @@ import {
   MembershipSchema,
 } from 'src/admin/membership/schemas/membership.schema';
 import {
+  GoGoPassBillingEvent,
+  GoGoPassBillingEventSchema,
+} from 'src/customer-billing/schemas/gogopass-billing-ledger.schema';
+import {
   GoGoPassEnrollmentPermit,
   GoGoPassEnrollmentPermitSchema,
 } from 'src/customer-billing/schemas/gogopass-enrollment-permit.schema';
@@ -72,6 +76,7 @@ import { SavedItemsDataModule } from 'src/saved/saved-items-data.module';
 import { CampaignInboxDataModule } from 'src/notification-campaign/campaign-inbox-data.module';
 import { DailyCheckinDataModule } from 'src/daily-checkin/daily-checkin-data.module';
 import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
+import { MemberSignInModule } from 'src/member-sign-in/member-sign-in.module';
 import {
   WithdrawMethod,
   WithdrawMethodSchema,
@@ -98,6 +103,10 @@ import {
       {
         name: GoGoPassEnrollmentPermit.name,
         schema: GoGoPassEnrollmentPermitSchema,
+      },
+      {
+        name: GoGoPassBillingEvent.name,
+        schema: GoGoPassBillingEventSchema,
       },
       { name: WithdrawMethod.name, schema: WithdrawMethodSchema },
       // #2345 — claimVerifiedPhone enqueues a recovery QuestOutbox without
@@ -154,6 +163,9 @@ import {
     // ...and the member's tracking-tap rows (#2873). TrackingTapModule is a
     // Mongoose-only leaf, so this adds no cycle either.
     TrackingTapModule,
+    // ...and the member's sign-in log (#3478). MemberSignInModule is a
+    // Mongoose-only leaf, so this adds no cycle either.
+    MemberSignInModule,
   ],
   controllers: [UserController],
   providers: [

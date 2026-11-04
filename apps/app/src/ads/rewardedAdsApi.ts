@@ -4,9 +4,27 @@ import type { MobileSessionIdentity } from "@mobile/auth/session";
 export const REWARDED_ADS_PERMIT_PATH = "/ads/rewarded/permit";
 export const REWARDED_ADS_STATUS_PATH = "/ads/rewarded/status";
 export const REWARDED_ADS_DAILY_BONUS_PLACEMENT = "daily_bonus";
+/** "Watch an ad to double it": the permit names the member's own grant. */
+export const REWARDED_ADS_DOUBLE_REWARD_PLACEMENT = "double_reward";
+
+/** Which of the member's own grants to double. Never whose, never an amount. */
+export type RewardedAdsGrantRef =
+  | { source: "daily_checkin" }
+  | { source: "quest_task"; questId: string; taskKey: string };
 
 export type RewardedAdsPermitRequest = {
   placementId: string;
+  grant?: RewardedAdsGrantRef;
+};
+
+/** A grant the server says the member can double today, and what it pays. */
+export type RewardedAdsDoubleOffer =
+  | { source: "daily_checkin"; points: number }
+  | { source: "quest_task"; questId: string; taskKey: string; points: number };
+
+export type RewardedAdsDoubleStatus = {
+  maxPoints: number;
+  offers: RewardedAdsDoubleOffer[];
 };
 
 export type RewardedAdsPermitResponse = {
@@ -19,6 +37,8 @@ export type RewardedAdsStatusResponse = {
   remainingToday: number;
   lastGrantAt: string | null;
   dailyCap: number;
+  /** Absent while the server's double is off (or its block is malformed). */
+  double?: RewardedAdsDoubleStatus;
 };
 
 export type RewardedAdsBaseClient = {
@@ -58,6 +78,52 @@ function parsePermit(payload: unknown): RewardedAdsPermitResponse {
   };
 }
 
+function isPositiveInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+function parseDoubleOffer(
+  value: unknown,
+  maxPoints: number,
+): RewardedAdsDoubleOffer | null {
+  if (!value || typeof value !== "object") return null;
+  const offer = value as Record<string, unknown>;
+  if (!isPositiveInteger(offer.points) || offer.points > maxPoints) return null;
+  if (offer.source === "daily_checkin") {
+    return { source: "daily_checkin", points: offer.points };
+  }
+  if (
+    offer.source === "quest_task" &&
+    isNonEmptyString(offer.questId) &&
+    isNonEmptyString(offer.taskKey)
+  ) {
+    return {
+      source: "quest_task",
+      questId: offer.questId,
+      taskKey: offer.taskKey,
+      points: offer.points,
+    };
+  }
+  return null;
+}
+
+/**
+ * The optional `double` block. A malformed block reads as "no offers", never
+ * as an error: the daily bonus must keep working whatever this says.
+ */
+function parseDouble(value: unknown): RewardedAdsDoubleStatus | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const block = value as Record<string, unknown>;
+  if (!isPositiveInteger(block.maxPoints) || !Array.isArray(block.offers)) {
+    return undefined;
+  }
+  const maxPoints = block.maxPoints;
+  const offers = block.offers
+    .map((offer) => parseDoubleOffer(offer, maxPoints))
+    .filter((offer): offer is RewardedAdsDoubleOffer => offer !== null);
+  return { maxPoints, offers };
+}
+
 function parseStatus(payload: unknown): RewardedAdsStatusResponse {
   if (!payload || typeof payload !== "object") {
     throw new Error("Rewarded-ads API returned an invalid status.");
@@ -80,10 +146,12 @@ function parseStatus(payload: unknown): RewardedAdsStatusResponse {
   if (value.lastGrantAt != null && lastGrantAt === null) {
     throw new Error("Rewarded-ads API returned an invalid status.");
   }
+  const double = parseDouble((payload as { double?: unknown }).double);
   return {
     remainingToday: value.remainingToday,
     lastGrantAt,
     dailyCap: value.dailyCap,
+    ...(double ? { double } : {}),
   };
 }
 

@@ -26,14 +26,17 @@ import { useProfileAvatarUpload } from "@mobile/hooks/useProfileAvatarUpload";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { readMembershipTier } from "@mobile/lib/membershipTier";
 import { useGuideStyles } from "@mobile/design/guide/useGuide";
 import { goBackOr } from "@mobile/navigation/goBackOr";
 
 import { ProfileInfoGuide, type ProfileInfoSignInRow } from "./ProfileInfoGuide";
+import { useProfileInfoEmailChange } from "./useProfileInfoEmailChange";
 import { useProfileInfoPassword } from "./useProfileInfoPassword";
+import { useProfileInfoPhoneChange } from "./useProfileInfoPhoneChange";
 import { useProfileInfoSave } from "./useProfileInfoSave";
+import { useAddSignInStepUp } from "./useAddSignInStepUp";
 
 /** Today's four ways in, by their own brand names (Apple and X stay dormant, as today). */
 const SIGN_IN: ReadonlyArray<{ brand: ProfileSocialBrand; name: string; provider: SocialLinkProvider }> = [
@@ -46,7 +49,8 @@ const SIGN_IN: ReadonlyArray<{ brand: ProfileSocialBrand; name: string; provider
 function useSignInRows() {
   const tc = useCopy();
   const toast = useToast();
-  const { busyProvider, isProviderSupported, link, state, unlink } = useSocialLinks();
+  const stepUp = useAddSignInStepUp();
+  const { busyProvider, isProviderSupported, link, state, unlink } = useSocialLinks({ requestProof: stepUp.requestProof, requestTelegramAgain: stepUp.requestTelegramAgain });
   const rows: ProfileInfoSignInRow[] = SIGN_IN.map((entry) => ({
     ...entry,
     busy: busyProvider === entry.provider,
@@ -57,22 +61,24 @@ function useSignInRows() {
   const toggle = async (provider: SocialLinkProvider) => {
     if (!state.links[provider] && !isProviderSupported(provider)) {
       toast.show(`${tc("This sign-in method is not available yet.")} ${tc("Try another option or check back later.")}`);
+      // Refused short of failure: nothing was tried, and the toast says why.
+      playHaptic("refused");
       return;
     }
     if (busyProvider) return;
     const outcome = state.links[provider] ? await unlink(provider) : await link(provider);
     if (outcome.status === "linked" || outcome.status === "unlinked") {
       toast.show(tc(outcome.status === "linked" ? "Account linked." : "Account unlinked."));
-      void haptics.success();
+      playHaptic("saveLanded");
       return;
     }
     // "cancelled" and "redirecting" (the LINE hand-off) are not failures, so they say nothing.
     if (outcome.status === "failed") {
       toast.show(tc(socialLinkFailureCopy[outcome.code]));
-      void haptics.error();
+      playHaptic("saveFailed");
     }
   };
-  return { rows, toggle: (provider: SocialLinkProvider) => void toggle(provider) };
+  return { rows, sheet: stepUp.sheet, toggle: (provider: SocialLinkProvider) => void toggle(provider) };
 }
 
 /** Today's postcode list loads on first use; the page asks for it and gets it once. */
@@ -111,6 +117,8 @@ export function ProfileInfoGuideRoute({ profileResource, session }: { profileRes
   const toast = useToast();
   const { save, saving, values } = useProfileInfoSave(session, profileResource);
   const password = useProfileInfoPassword(session);
+  const emailChange = useProfileInfoEmailChange(session);
+  const phoneChange = useProfileInfoPhoneChange(session);
   const signIn = useSignInRows();
   const postcode = usePostcodeLookup();
   const storedPhoto = typeof session.avatar_url === "string" && session.avatar_url.trim() ? session.avatar_url.trim() : null;
@@ -125,6 +133,7 @@ export function ProfileInfoGuideRoute({ profileResource, session }: { profileRes
         <ProfileInfoGuide
           address={{ address: values.address, city: values.city, country: values.country, state: values.state, zip: values.zip }}
           email={resolveProfileEmail(session)}
+          emailChange={emailChange}
           initial={(resolveProfileInitials(session) ?? "").charAt(0)}
           myInfo={{ birthdate: values.birthdate, gender: values.gender, username: values.username }}
           name={name}
@@ -133,7 +142,10 @@ export function ProfileInfoGuideRoute({ profileResource, session }: { profileRes
           onAddPhone={() => router.push("/profile/verify-phone" as never)}
           onBack={() => goBackOr(router, "/profile")}
           onCopyUserId={() => {
-            void copyToClipboard(userId).then((copied) => toast.show(tc(copied ? webProfileHeroCard.userIdCopiedToast : webProfileHeroCard.copyFailedToast)));
+            void copyToClipboard(userId).then((copied) => {
+              toast.show(tc(copied ? webProfileHeroCard.userIdCopiedToast : webProfileHeroCard.copyFailedToast));
+              if (copied) playHaptic("valueCopied");
+            });
           }}
           onInvite={() => router.push("/referral" as never)}
           onNeedPostcodeLookup={postcode.request}
@@ -144,6 +156,7 @@ export function ProfileInfoGuideRoute({ profileResource, session }: { profileRes
           onToggleSignIn={signIn.toggle}
           password={password}
           phone={phone}
+          phoneChange={phoneChange}
           photo={{
             busy: photo.uploading,
             // After a Terms refusal the same tap opens the Terms prompt, as today's photo does.
@@ -157,6 +170,7 @@ export function ProfileInfoGuideRoute({ profileResource, session }: { profileRes
           userId={userId}
         />
       </KeyboardAwareScreen>
+      {signIn.sheet}
     </View>
   );
 }

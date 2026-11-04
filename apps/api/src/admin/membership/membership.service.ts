@@ -1,16 +1,26 @@
 import {
   ConflictException,
+  Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import {
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
+  adminV2MembershipTierInUseMessage,
+  type AdminV2MembershipTierDeleteResponse,
+} from '@gogocash/contracts';
+import {
   mongoCaseInsensitiveRegex,
   mongoFilter,
   requireObjectId,
   requireOneOf,
 } from 'src/common/mongo-query';
+import {
+  REVENUECAT_OPTIONS,
+  type RevenueCatOptions,
+} from 'src/customer-billing/revenuecat.types';
 import { User } from 'src/user/schemas/user.schema';
 import {
   HQ_ACCESS,
@@ -19,12 +29,35 @@ import {
   mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
+import { AdminActivityService } from '../activity/admin-activity.service';
+import type { AdminActor } from '../activity/admin-activity.actor';
 import { MembershipTier } from './schemas/membership-tier.schema';
 import { Membership } from './schemas/membership.schema';
 import {
   CreateMembershipTierDto,
   UpdateMembershipTierDto,
 } from './dto/membership.dto';
+import {
+  diffActivityFields,
+  summarizeActivityChanges,
+} from '../activity/admin-activity-changes';
+
+const MEMBERSHIP_TIER_AUDIT_FIELDS = [
+  'name',
+  'price',
+  'currency',
+  'benefits',
+  'cashback_bonus_percent',
+  'is_active',
+  'sort_order',
+] as const;
+
+/**
+ * #4367 OD1: the tier delete's refusal code for the tier RevenueCat maps
+ * (`ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE` in the contract). On the client
+ * allowlist (`feature-error-codes.ts`).
+ */
+const MEMBERSHIP_TIER_REVENUECAT_MAPPED = 'MEMBERSHIP_TIER_REVENUECAT_MAPPED';
 
 @Injectable()
 export class MembershipService {
@@ -35,6 +68,10 @@ export class MembershipService {
     private readonly membershipTierModel: Model<MembershipTier>,
     @InjectModel(Membership.name)
     private readonly membershipModel: Model<Membership>,
+    private readonly adminActivity: AdminActivityService,
+    // Required, not @Optional(): a build without it must fail, not drop OD1.
+    @Inject(REVENUECAT_OPTIONS)
+    private readonly revenueCatOptions: RevenueCatOptions,
   ) {}
 
   async getStats() {
@@ -65,13 +102,43 @@ export class MembershipService {
       .exec();
   }
 
-  async createTier(data: CreateMembershipTierDto) {
+  async createTier(data: CreateMembershipTierDto, actor?: AdminActor) {
     const tier = await this.membershipTierModel.create(data);
-    return tier.toObject();
+    const row = tier.toObject() as unknown as Record<string, unknown>;
+    if (actor?.id) {
+      const changes = diffActivityFields(
+        Object.fromEntries(
+          MEMBERSHIP_TIER_AUDIT_FIELDS.map((field) => [field, null]),
+        ),
+        Object.fromEntries(
+          MEMBERSHIP_TIER_AUDIT_FIELDS.map((field) => [field, row[field]]),
+        ),
+        MEMBERSHIP_TIER_AUDIT_FIELDS,
+      );
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'membership_tier.created',
+        entity_type: 'membership_tier',
+        entity_id: String(tier._id),
+        summary: summarizeActivityChanges(changes),
+        metadata: { changes },
+      });
+    }
+    return row;
   }
 
-  async updateTier(id: string, data: UpdateMembershipTierDto) {
+  async updateTier(
+    id: string,
+    data: UpdateMembershipTierDto,
+    actor?: AdminActor,
+  ) {
     const tierId = requireObjectId(id, 'tier id');
+    const before = await this.membershipTierModel
+      .findById(tierId)
+      .lean()
+      .exec();
     const patch: Partial<UpdateMembershipTierDto> = {};
     if (data.name !== undefined) patch.name = data.name;
     if (data.price !== undefined) patch.price = data.price;
@@ -92,17 +159,116 @@ export class MembershipService {
       throw new NotFoundException(`Tier ${id} not found`);
     }
 
+    if (actor?.id && before) {
+      const changes = diffActivityFields(
+        before as unknown as Record<string, unknown>,
+        tier as unknown as Record<string, unknown>,
+        Object.keys(patch),
+      );
+      if (changes.length > 0) {
+        await this.adminActivity.append({
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'membership_tier.updated',
+          entity_type: 'membership_tier',
+          entity_id: id,
+          summary: summarizeActivityChanges(changes),
+          metadata: { changes },
+        });
+      }
+    }
+
     return tier;
   }
 
-  async deleteTier(id: string) {
+  /**
+   * #4367: refused with 409 while memberships on the tier are active
+   * (GoGoPass rows count), checked after the 404. The read, the count, the
+   * delete and its Platform activity event share one transaction, and an
+   * admin tier assignment writes this tier's row in its own transaction
+   * (`changeTier`), so the two cannot both commit: the driver reruns the
+   * one that loses, and the delete then counts the new member, or the
+   * assignment finds no tier. Legacy rows that stored tier_id as a hex string
+   * count too (Membership.tier_id is a Mixed path).
+   *
+   * OD1 (founder, 3 Nov 2026, answer A): the tier RevenueCat maps is refused
+   * too, even with no member on it, after the 404 and before the count. Every
+   * GoGoPass purchase and renewal sync puts the member on that tier and
+   * answers 503 without it (`CustomerEntitlementService`). RevenueCat maps one
+   * tier, `REVENUECAT_GOGOPASS_TIER_ID` (lower-cased when it is read): every
+   * GoGoPass product and the entitlement land on it, and no offering map is
+   * kept. It counts whether or not `REVENUECAT_ENTITLEMENTS_ENABLED` is on,
+   * because benefits read it while the switch is off too. It comes before the
+   * count because an admin cannot move a GoGoPass member, so the members
+   * refusal's "move them" would not open the delete. A refusal writes
+   * nothing, so it records no Platform activity event.
+   */
+  async deleteTier(
+    id: string,
+    actor: AdminActor,
+  ): Promise<AdminV2MembershipTierDeleteResponse> {
     const tierId = requireObjectId(id, 'tier id');
 
-    const tier = await this.membershipTierModel
-      .findByIdAndDelete(tierId)
-      .exec();
-    if (!tier) {
-      throw new NotFoundException(`Tier ${id} not found`);
+    const session = await this.membershipTierModel.db.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const tier = await this.membershipTierModel
+          .findById(tierId)
+          .session(session)
+          .lean()
+          .exec();
+        if (!tier) {
+          throw new NotFoundException(`Tier ${id} not found`);
+        }
+
+        if (tierId.toHexString() === this.revenueCatOptions.tierId) {
+          throw new ConflictException({
+            code: MEMBERSHIP_TIER_REVENUECAT_MAPPED,
+            message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
+          });
+        }
+
+        const members = await this.membershipModel
+          .countDocuments({
+            tier_id: { $in: [tierId, tierId.toHexString()] },
+            status: 'active',
+          })
+          .session(session)
+          .exec();
+        if (members > 0) {
+          throw new ConflictException(
+            adminV2MembershipTierInUseMessage(members),
+          );
+        }
+
+        const { deletedCount } = await this.membershipTierModel
+          .deleteOne({ _id: tierId }, { session })
+          .exec();
+        if (deletedCount !== 1) {
+          throw new NotFoundException(`Tier ${id} not found`);
+        }
+
+        await this.adminActivity.appendRequired(
+          {
+            actor_type: 'admin',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: 'membership_tier.deleted',
+            entity_type: 'membership_tier',
+            entity_id: tierId.toHexString(),
+            summary: `Deleted membership tier "${tier.name}"`,
+            metadata: {
+              name: tier.name,
+              price: tier.price,
+              currency: tier.currency,
+            },
+          },
+          session,
+        );
+      });
+    } finally {
+      await session.endSession();
     }
 
     return { deleted: true };
@@ -197,42 +363,55 @@ export class MembershipService {
     const userObjectId = requireObjectId(userId, 'user id');
     const tierObjectId = requireObjectId(tierId, 'tier id');
 
-    const tier = await this.membershipTierModel
-      .findById(tierObjectId)
-      .lean()
-      .exec();
-    if (!tier) {
-      throw new NotFoundException(`Tier ${tierId} not found`);
-    }
+    const session = await this.membershipTierModel.db.startSession();
+    try {
+      return await session.withTransaction(async () => {
+        // #4367: the fence against a tier delete (see
+        // `MembershipTier.assignment_fence`); its match is the 404 check.
+        // Fails closed: no matchedCount 1 (e.g. { acknowledged: false }) is not found.
+        const fence = await this.membershipTierModel
+          .updateOne(
+            { _id: tierObjectId },
+            { $inc: { assignment_fence: 1 } },
+            { session, timestamps: false },
+          )
+          .exec();
+        if (fence.matchedCount !== 1) {
+          throw new NotFoundException(`Tier ${tierId} not found`);
+        }
 
-    const membership = await this.membershipModel
-      .findOneAndUpdate(
-        { user_id: userObjectId, source: { $in: ['admin', null] } },
-        [
-          {
-            $set: {
-              tier_id: tierObjectId,
-              tier_assignment_started_at: {
-                $cond: [
-                  { $eq: ['$tier_id', tierObjectId] },
-                  '$tier_assignment_started_at',
-                  '$$NOW',
-                ],
+        const membership = await this.membershipModel
+          .findOneAndUpdate(
+            { user_id: userObjectId, source: { $in: ['admin', null] } },
+            [
+              {
+                $set: {
+                  tier_id: tierObjectId,
+                  tier_assignment_started_at: {
+                    $cond: [
+                      { $eq: ['$tier_id', tierObjectId] },
+                      '$tier_assignment_started_at',
+                      '$$NOW',
+                    ],
+                  },
+                },
               },
-            },
-          },
-        ],
-        { returnDocument: 'after', updatePipeline: true },
-      )
-      .populate('tier_id', 'name price currency')
-      .lean()
-      .exec();
+            ],
+            { returnDocument: 'after', updatePipeline: true, session },
+          )
+          .populate('tier_id', 'name price currency')
+          .lean()
+          .exec();
 
-    if (!membership) {
-      await this.throwMembershipWriteFailure(userObjectId, userId);
+        if (!membership) {
+          await this.throwMembershipWriteFailure(userObjectId, userId);
+        }
+
+        return membership;
+      });
+    } finally {
+      await session.endSession();
     }
-
-    return membership;
   }
 
   async cancelMembership(userId: string, reason: string) {

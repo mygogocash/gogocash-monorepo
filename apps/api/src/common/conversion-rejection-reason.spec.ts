@@ -137,6 +137,191 @@ describe('conversion rejection reason types (#3131)', () => {
         }).type,
       ).toBe('shop_cant_find');
     });
+
+    it('never takes a type from an inherited property name such as constructor', () => {
+      expect(
+        classifyRejectionReason({ note: 'constructor', status: 'rejected' }),
+      ).toEqual({ type: 'other', unmapped: true, noteKey: 'constructor' });
+      expect(
+        classifyRejectionReason({ note: '__proto__', status: 'rejected' }),
+      ).toEqual({ type: 'other', unmapped: true, noteKey: '__proto__' });
+      expect(classifyRejectionReason({ status: 'constructor' })).toEqual({
+        type: 'other',
+        unmapped: false,
+        noteKey: '',
+      });
+      expect(
+        classifyRejectionReason({
+          status: 'rejected',
+          source: 'optimise',
+          raw: { status: 'constructor', rejectionCode: 'constructor' },
+        }).type,
+      ).toBe('other');
+    });
+
+    describe('Optimise and AccessTrade (#3131 S1)', () => {
+      const optimise = (raw: Record<string, unknown>, note = '') =>
+        classifyRejectionReason({
+          note,
+          status: 'rejected',
+          source: 'optimise',
+          raw,
+        });
+
+      it.each([
+        [202, 'cancelled_or_returned'],
+        [205, 'cancelled_or_returned'],
+        [320, 'cancelled_or_returned'],
+        [321, 'cancelled_or_returned'],
+        [204, 'another_link'],
+        [208, 'another_link'],
+        [310, 'another_link'],
+        [216, 'shop_cant_find'],
+        [313, 'shop_cant_find'],
+        [234, 'item_no_earn'],
+        [331, 'item_no_earn'],
+        [226, 'repeat'],
+        [350, 'repeat'],
+      ] as const)(
+        'types Optimise rejection code %s as %s and queues nothing',
+        (code, type) => {
+          expect(optimise({ status: 'rejected', rejectionCode: code })).toEqual(
+            { type, unmapped: false, noteKey: '' },
+          );
+        },
+      );
+
+      it('reads the code as a number or a three-digit string, and nothing else', () => {
+        expect(optimise({ rejectionCode: '320' }).type).toBe(
+          'cancelled_or_returned',
+        );
+        expect(optimise({ rejectionCode: ' 321 ' }).type).toBe(
+          'cancelled_or_returned',
+        );
+        for (const rejectionCode of [
+          '32O',
+          320.5,
+          '3200',
+          '',
+          null,
+          { code: 320 },
+        ]) {
+          expect(optimise({ rejectionCode })).toEqual({
+            type: 'other',
+            unmapped: false,
+            noteKey: '',
+          });
+        }
+      });
+
+      it('lets the code beat the wording rules, and a team mapping beat the code', () => {
+        expect(
+          optimise({ rejectionCode: 320 }, 'Duplicate conversion'),
+        ).toEqual({
+          type: 'cancelled_or_returned',
+          unmapped: false,
+          noteKey: 'duplicate conversion',
+        });
+        expect(
+          classifyRejectionReason({
+            note: 'Duplicate conversion',
+            status: 'rejected',
+            source: 'optimise',
+            raw: { rejectionCode: 320 },
+            overrides: { 'duplicate conversion': 'item_no_earn' },
+          }).type,
+        ).toBe('item_no_earn');
+      });
+
+      it('PIN: sorts a code that names no type (fraud, test order) by its note, then its status', () => {
+        expect(
+          optimise({ rejectionCode: 340 }, 'Brand-new partner wording'),
+        ).toEqual({
+          type: 'other',
+          unmapped: true,
+          noteKey: 'brand-new partner wording',
+        });
+        expect(
+          optimise({ rejectionCode: 323 }, 'Order returned by buyer').type,
+        ).toBe('cancelled_or_returned');
+        expect(optimise({ status: 'rejected', rejectionCode: 340 })).toEqual({
+          type: 'other',
+          unmapped: false,
+          noteKey: '',
+        });
+      });
+
+      it('PIN: reads a rejection code from Optimise only', () => {
+        for (const source of ['accesstrade', 'involve', undefined]) {
+          expect(
+            classifyRejectionReason({
+              status: 'rejected',
+              source,
+              raw: { rejectionCode: 320 },
+            }).type,
+          ).toBe('other');
+        }
+      });
+
+      it("falls back on the partner's own cancel word when there is no note or code", () => {
+        expect(optimise({ status: ' Cancelled ' }).type).toBe(
+          'cancelled_or_returned',
+        );
+        expect(optimise({ conversion_status: 'cancelled' }).type).toBe(
+          'cancelled_or_returned',
+        );
+        expect(
+          classifyRejectionReason({
+            status: 'rejected',
+            source: 'accesstrade',
+            raw: { status: 'cancel' },
+          }),
+        ).toEqual({
+          type: 'cancelled_or_returned',
+          unmapped: false,
+          noteKey: '',
+        });
+        for (const word of ['rejected', 'declined']) {
+          expect(optimise({ status: word }).type).toBe('other');
+        }
+        for (const word of ['rejected', 'REJECTED', 'failed', '2']) {
+          expect(
+            classifyRejectionReason({
+              status: 'rejected',
+              source: 'accesstrade',
+              raw: { status: word },
+            }).type,
+          ).toBe('other');
+        }
+        // A note still sorts first, as for every partner.
+        expect(
+          optimise({ status: 'cancelled' }, 'SKU not eligible for commission')
+            .type,
+        ).toBe('item_no_earn');
+      });
+
+      it('reads a status word only for Optimise and AccessTrade, so an Involve or Impact order with a cancel word gets the generic type', () => {
+        // The stored status is rejected, which STATUS_FALLBACK_TYPES does not
+        // name, so the generic fallback gives other for each source here.
+        for (const source of ['involve', 'impact', undefined]) {
+          expect(
+            classifyRejectionReason({
+              status: 'rejected',
+              source,
+              raw: { status: 'cancel', conversion_status: 'cancelled' },
+            }),
+          ).toEqual({ type: 'other', unmapped: false, noteKey: '' });
+        }
+      });
+
+      it('reads raw.status before raw.conversion_status when the two disagree, so the word it names decides the type', () => {
+        // raw.status is set, so its word 'rejected' is read and names no type.
+        // Reading conversion_status first would give cancelled_or_returned.
+        expect(
+          optimise({ status: 'rejected', conversion_status: 'cancelled' }),
+        ).toEqual({ type: 'other', unmapped: false, noteKey: '' });
+      });
+    });
   });
 
   describe('shouldStampRejectionReasonType', () => {

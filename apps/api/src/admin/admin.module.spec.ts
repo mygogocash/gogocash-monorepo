@@ -10,9 +10,27 @@ import { GototrackActivationEvent } from 'src/gototrack/schemas/gototrack-activa
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { QuestOutbox } from 'src/quest-task-engine/schemas/quest-outbox.schema';
+import { QuestTaskProgress } from 'src/quest-task-engine/schemas/quest-task-progress.schema';
+import { ReferralAttributionRepairService } from 'src/admin/referrals/referral-attribution-repair.service';
 import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { UserModule } from 'src/user/user.module';
 import { UserService } from 'src/user/user.service';
+import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
+import { WalletAdjustment } from './wallets/schemas/wallet-adjustment.schema';
+import { WalletsService } from './wallets/wallets.service';
+import { User } from 'src/user/schemas/user.schema';
+import { MemberLookupController } from './member-lookup/member-lookup.controller';
+import { MemberLookupService } from './member-lookup/member-lookup.service';
+import { MembershipSummaryService } from './membership/membership-summary.service';
+import { Membership } from './membership/schemas/membership.schema';
+import { GoGoPassBillingEvent } from 'src/customer-billing/schemas/gogopass-billing-ledger.schema';
+import { AdminActivityModule } from './activity/admin-activity.module';
+import { ProgramTakeoverService } from './brand-pages/program-takeover';
+import { Brand } from 'src/brand/schemas/brand.schema';
+import { TransactionsService } from './transactions/transactions.service';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 
 const importsOf = (mod: unknown): unknown[] =>
   (Reflect.getMetadata(MODULE_METADATA.IMPORTS, mod) as unknown[]) ?? [];
@@ -58,6 +76,20 @@ describe('AdminModule missing-order tracer wiring', () => {
   });
 });
 
+/**
+ * #3114: WalletsService takes Offer and MissionOrder @Optional(), so a missing
+ * registration would not stop the boot. A compensation then fails closed with
+ * 503 instead of naming its order. WalletAdjustment is the ledger it writes.
+ */
+describe('AdminModule compensation wiring', () => {
+  it('provides WalletsService with the Offer, MissionOrder and WalletAdjustment models', () => {
+    expect(providersOf(AdminModule)).toContain(WalletsService);
+    for (const name of [Offer.name, MissionOrder.name, WalletAdjustment.name]) {
+      expect(featureModelTokens()).toContain(getModelToken(name));
+    }
+  });
+});
+
 /*
  * #2819 — ReferralsService takes the quest outbox as @Optional, so a missing
  * registration would not stop the boot. It would silently approve claims that
@@ -67,6 +99,22 @@ describe('AdminModule missing-order tracer wiring', () => {
 describe('AdminModule referral claim approval wiring', () => {
   it('registers the quest outbox the claim approval queues join points on', () => {
     expect(featureModelTokens()).toContain(getModelToken(QuestOutbox.name));
+  });
+});
+
+/*
+ * #2608 D17 — the inviter repair queues join points on the quest outbox, and
+ * its undo reads quest progress. Both are plain constructor dependencies, so a
+ * missing registration stops the boot; this test names the cause.
+ */
+describe('AdminModule inviter repair wiring', () => {
+  it('registers the quest outbox and the quest progress models the repair uses', () => {
+    expect(providersOf(AdminModule)).toContain(
+      ReferralAttributionRepairService,
+    );
+    for (const name of [QuestOutbox.name, QuestTaskProgress.name]) {
+      expect(featureModelTokens()).toContain(getModelToken(name));
+    }
   });
 });
 
@@ -92,5 +140,78 @@ describe('AdminModule admin login backoff wiring', () => {
       AdminInviteService,
     ) as unknown[];
     expect(injected).toContain(AdminLoginLockout);
+  });
+});
+
+/*
+ * #4363 (BE-05): the member lookup. Its service injects the User model, which
+ * AdminModule registers itself, so a missing provider stops the boot; this
+ * names the cause. (The route inventory boots in preview mode, which does not
+ * build providers.)
+ */
+describe('AdminModule member lookup wiring', () => {
+  it('lists the lookup controller, provides its service and registers the User model', () => {
+    expect(
+      (Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, AdminModule) as
+        unknown[] | undefined) ?? [],
+    ).toContain(MemberLookupController);
+    expect(providersOf(AdminModule)).toContain(MemberLookupService);
+    expect(featureModelTokens()).toContain(getModelToken(User.name));
+  });
+});
+
+/*
+ * #4361 (BE-02, page 26): the membership summary. Its service injects the
+ * Membership, User and GoGoPass billing ledger models. AdminModule must
+ * register the ledger model itself: GoGoPassBillingLedgerDataModule keeps its
+ * own registration to itself. A missing one stops the boot; this names it.
+ */
+describe('AdminModule membership summary wiring', () => {
+  it('provides the summary service and registers every model it reads', () => {
+    expect(providersOf(AdminModule)).toContain(MembershipSummaryService);
+    for (const name of [
+      Membership.name,
+      User.name,
+      GoGoPassBillingEvent.name,
+    ]) {
+      expect(featureModelTokens()).toContain(getModelToken(name));
+    }
+  });
+});
+
+/*
+ * #4537: the takeover line. The API and the worker both boot AdminModule, so
+ * providing the service here is what makes it hear a partner pause in the
+ * worker and an admin switch-off in the API. It injects the Offer and Brand
+ * models and the activity log.
+ */
+describe('AdminModule program takeover wiring', () => {
+  it('provides ProgramTakeoverService with the Offer and Brand models and the activity log', () => {
+    expect(providersOf(AdminModule)).toContain(ProgramTakeoverService);
+    expect(importsOf(AdminModule)).toContain(AdminActivityModule);
+    for (const name of [Offer.name, Brand.name]) {
+      expect(featureModelTokens()).toContain(getModelToken(name));
+    }
+  });
+});
+
+/*
+ * #5341 review round 1: the Transactions personal-data check names a
+ * MyCashback buyer by their account and the member who linked it, so
+ * TransactionsService injects the MyCashback account and User models beside
+ * the two lists. Each is a plain constructor dependency: a missing
+ * registration stops the boot, and this names the cause.
+ */
+describe('AdminModule transactions wiring', () => {
+  it('provides TransactionsService and registers every model it reads', () => {
+    expect(providersOf(AdminModule)).toContain(TransactionsService);
+    for (const name of [
+      Conversion.name,
+      Withdraw.name,
+      UserMyCashback.name,
+      User.name,
+    ]) {
+      expect(featureModelTokens()).toContain(getModelToken(name));
+    }
   });
 });

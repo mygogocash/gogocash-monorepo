@@ -8,14 +8,21 @@ import {
   buildManagedAffiliateSyncUpdate,
   keepStoredPayoutCap,
   resolveConfiguredSyncMarket,
+  unavailableAffiliateSyncPatch,
 } from 'src/affiliate/affiliate-commercial-sync';
+import {
+  accesstradeProgrammeIntake,
+  isProgrammeIntakeRulesEnabled,
+} from 'src/affiliate/programme-intake-rules';
 import {
   isUpstreamNotFound,
   type CatalogueSyncOptions,
   type OfferLookupOptions,
 } from 'src/affiliate/affiliate-provider.interface';
+import { hideProgrammesMissingFromFeed } from 'src/affiliate/catalogue-visibility';
 import { memberTagUnavailable } from 'src/affiliate/member-tag';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 import {
   buildAccesstradeProvisioningAuth,
@@ -32,6 +39,27 @@ const ACCESSTRADE_PAGE_LIMIT = 20;
 const ACCESSTRADE_MAX_PAGES = 25;
 /** The member tag is the user's ObjectId hex, as the conversion mapper reads it back. */
 const MEMBER_ID = /^[a-f0-9]{24}$/i;
+/**
+ * #3111 — fail-closed opt-in for the per-programme ended check. Only the
+ * literal `1` runs it; unset, `0`, `true` and `' 1 '` leave the sync add-and-
+ * refresh only (no hide from list absence).
+ */
+const ACCESSTRADE_ENDED_PROGRAMME_HIDE_ENV =
+  'ACCESSTRADE_ENDED_PROGRAMME_HIDE_ENABLED';
+/** Cap single-programme lookups per sync so a large stale set cannot hang the run. */
+const ACCESSTRADE_ENDED_CHECK_MAX = 200;
+
+function isAccesstradeEndedProgrammeHideEnabled(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return env[ACCESSTRADE_ENDED_PROGRAMME_HIDE_ENV] === '1';
+}
+
+const ACCESSTRADE_ENDED_ACTOR = {
+  type: 'system' as const,
+  id: 'catalogue-sync:accesstrade',
+  label: 'AccessTrade catalogue sync',
+};
 
 type AccesstradeItem = Record<string, unknown>;
 type Provisioned = { userUid: string; secretKey: string };
@@ -172,19 +200,33 @@ export class AccesstradeService {
   /**
    * Affiliated first (mintable), then unaffiliated (discovery). Same id keeps
    * the affiliated row because that is the one that carries a tracking URL.
+   * #3884: each row says which list it came from.
    */
-  async fetchAllCampaigns(): Promise<AccesstradeItem[]> {
+  async fetchCampaignsWithAffiliation(): Promise<
+    Array<{ item: AccesstradeItem; affiliated: boolean }>
+  > {
     const affiliated = await this.fetchCampaignList('affiliated');
     const unaffiliated = await this.fetchCampaignList('unaffiliated');
     const seen = new Set<number>();
-    const out: AccesstradeItem[] = [];
-    for (const item of [...affiliated, ...unaffiliated]) {
-      const id = Number(item?.id);
-      if (!Number.isFinite(id) || id <= 0 || seen.has(id)) continue;
-      seen.add(id);
-      out.push(item);
+    const out: Array<{ item: AccesstradeItem; affiliated: boolean }> = [];
+    const lists: ReadonlyArray<[AccesstradeItem[], boolean]> = [
+      [affiliated, true],
+      [unaffiliated, false],
+    ];
+    for (const [rows, isAffiliated] of lists) {
+      for (const item of rows) {
+        const id = Number(item?.id);
+        if (!Number.isFinite(id) || id <= 0 || seen.has(id)) continue;
+        seen.add(id);
+        out.push({ item, affiliated: isAffiliated });
+      }
     }
     return out;
+  }
+
+  /** The merged campaign list, in the same order, without the list marker. */
+  async fetchAllCampaigns(): Promise<AccesstradeItem[]> {
+    return (await this.fetchCampaignsWithAffiliation()).map(({ item }) => item);
   }
 
   /**
@@ -200,18 +242,33 @@ export class AccesstradeService {
    * newly-seen campaigns seed to pending_review and a re-sync never reverts an
    * approve/reject. `type`/`disabled` still track upstream state each pass.
    *
-   * DELIBERATELY NO STALE-SWEEP. Affiliated + unaffiliated is still a partial
+   * NO LIST-ABSENCE SWEEP. Affiliated + unaffiliated is still a partial
    * catalogue: applied/rejected live on other lists. Sweeping "everything
    * absent from this union" would disable a campaign the moment it left
-   * affiliated for a reason we do not model. A correct sweep needs a full
-   * enumeration; until then this sync only ever adds and refreshes.
+   * affiliated for a reason we do not model.
+   *
+   * #3111: with `ACCESSTRADE_ENDED_PROGRAMME_HIDE_ENABLED=1`, live programmes
+   * missing from this run's list are checked one by one (`GET /v1/campaigns/{id}`);
+   * only an answered "not found" hides. An outage never hides.
+   *
+   * #3884: with PROGRAMME_INTAKE_RULES_ENABLED=1 a campaign only on the
+   * unaffiliated list is not inserted (see programme-intake-rules.ts); it still
+   * never hides from list absence alone.
    */
   async syncOffers(
     options: CatalogueSyncOptions = {},
   ): Promise<{ upserted: number }> {
-    const campaigns = await this.fetchAllCampaigns();
+    // #3884: with the intake rules on, a campaign only on the unaffiliated
+    // list (not approved) is never brought in; a stored one is still
+    // refreshed. Off: every campaign is upserted exactly as before.
+    const campaigns = isProgrammeIntakeRulesEnabled()
+      ? await this.fetchCampaignsWithAffiliation()
+      : (await this.fetchAllCampaigns()).map((item) => ({
+          item,
+          affiliated: true,
+        }));
     const ids: number[] = [];
-    for (const campaign of campaigns) {
+    for (const { item: campaign, affiliated } of campaigns) {
       const mapped = mapAccesstradeCampaignToOffer(campaign);
       const offerId = mapped.offer_id as number;
       if (!Number.isFinite(offerId) || offerId === 0) continue;
@@ -228,10 +285,85 @@ export class AccesstradeService {
       await this.offerModel.updateOne(
         { source: 'accesstrade', offer_id: offerId },
         update,
-        { upsert: true },
+        { upsert: accesstradeProgrammeIntake(affiliated).insert },
       );
     }
+    await this.hideEndedProgrammes(ids);
     return { upserted: ids.length };
+  }
+
+  /**
+   * #3111 — hide only programmes AccessTrade itself answers as gone.
+   *
+   * Candidates are customer-live AccessTrade rows missing from this run's
+   * affiliated+unaffiliated union. Each one is looked up with
+   * `GET /v1/campaigns/{id}` (`throwOnRequestError`): null (404) means ended
+   * and may be hidden; any other failure is an outage and never hides; a
+   * found campaign stays (it lives on a list we do not model). Off unless
+   * `ACCESSTRADE_ENDED_PROGRAMME_HIDE_ENABLED=1`. An empty feed never checks
+   * or hides (same safety as Optimise's empty `$nin`).
+   */
+  private async hideEndedProgrammes(feedIds: readonly number[]): Promise<void> {
+    if (!isAccesstradeEndedProgrammeHideEnabled()) return;
+    if (feedIds.length === 0) {
+      this.logger.warn(
+        'accesstrade_ended_check skipped=empty_feed (hid nothing)',
+      );
+      return;
+    }
+    const candidates = (await this.offerModel
+      .find(
+        {
+          source: 'accesstrade',
+          ...ACTIVE_OFFER_FILTER,
+          tracking_liveness_skip_auto_hide: { $ne: true },
+          offer_id: { $nin: [...feedIds] },
+        },
+        'offer_id',
+      )
+      .limit(ACCESSTRADE_ENDED_CHECK_MAX)
+      .lean()) as Array<{ offer_id?: number }> | undefined;
+    const rows = Array.isArray(candidates) ? candidates : [];
+    const endedIds: number[] = [];
+    let stillListed = 0;
+    let lookupFailed = 0;
+    for (const row of rows) {
+      const offerId = Number(row.offer_id);
+      if (!Number.isFinite(offerId) || offerId <= 0) continue;
+      try {
+        const found = await this.findOfferByOfferId(offerId, {
+          throwOnRequestError: true,
+        });
+        if (found === null) {
+          endedIds.push(offerId);
+        } else {
+          stillListed += 1;
+        }
+      } catch {
+        lookupFailed += 1;
+      }
+    }
+    if (endedIds.length === 0) {
+      this.logger.log(
+        `accesstrade_ended_check checked=${rows.length} ended=0 still_listed=${stillListed} lookup_failed=${lookupFailed}`,
+      );
+      return;
+    }
+    const now = new Date();
+    const hidden = await hideProgrammesMissingFromFeed({
+      offerModel: this.offerModel,
+      filter: {
+        source: 'accesstrade',
+        offer_id: { $in: endedIds },
+        tracking_liveness_skip_auto_hide: { $ne: true },
+      },
+      patch: unavailableAffiliateSyncPatch(now),
+      actor: ACCESSTRADE_ENDED_ACTOR,
+      now,
+    });
+    this.logger.log(
+      `accesstrade_ended_check checked=${rows.length} ended=${endedIds.length} hidden=${hidden.length} still_listed=${stillListed} lookup_failed=${lookupFailed}`,
+    );
   }
 
   async findOfferByOfferId(
@@ -350,6 +482,39 @@ export class AccesstradeService {
         }`,
       );
     }
+  }
+
+  /**
+   * #3054: the member's existing creative for this landing page, read only.
+   * Nothing is created and no tap time is written. The Shop now page fallback
+   * reads this before it asks for a full mint.
+   */
+  async readCachedDestinationLink(req: {
+    userId: string;
+    offerId: number;
+    merchantId: number;
+    targetUrl?: string;
+  }): Promise<{ deeplink: string; recordTap?: () => void } | null> {
+    const landingUrl = safeTrackingUrlOrNull(req.targetUrl ?? '');
+    if (!landingUrl || !MEMBER_ID.test(String(req.userId ?? ''))) return null;
+    const existing = await this.deeplinkModel
+      .findOne({
+        source: 'accesstrade',
+        user_id: new Types.ObjectId(req.userId),
+        offer_id: req.offerId,
+        merchant_id: req.merchantId,
+        destination_hash: this.destinationHash(landingUrl),
+      })
+      .lean()
+      .exec();
+    if (!existing?.deeplink || existing.destination_url !== landingUrl) {
+      return null;
+    }
+    return {
+      deeplink: existing.deeplink,
+      // #3054 (R2-L3): best effort, and only a mint-path fallback calls it.
+      recordTap: () => this.appendTapTime(existing._id),
+    };
   }
 
   /** POST a custom creative carrying the userId in subIds; returns affiliateLink. */

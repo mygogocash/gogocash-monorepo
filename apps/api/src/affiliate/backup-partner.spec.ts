@@ -6,6 +6,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { Types } from 'mongoose';
+import { programmeRows } from 'src/test-support/offer-programme-rows';
 
 import {
   BACKUP_PARTNER_ENABLED_ENV,
@@ -13,6 +14,7 @@ import {
   isBackupPartnerEnabled,
   qualifiesForBackup,
 } from './backup-partner';
+import { memberTagUnavailable } from './member-tag';
 
 /**
  * #2880 — the same-tap backup partner: which failures qualify, the flag, and
@@ -69,6 +71,10 @@ describe('qualifiesForBackup (#2880)', () => {
       new ServiceUnavailableException({ code: 'PROVIDER_INVALID_LINK' }),
     ],
     [
+      'partner cannot tag the link with the member (#3111, #3719)',
+      memberTagUnavailable(),
+    ],
+    [
       'raw transport timeout',
       Object.assign(new Error('timeout of 20000ms exceeded'), {
         code: 'ECONNABORTED',
@@ -120,6 +126,11 @@ describe('qualifiesForBackup (#2880)', () => {
       'ledger reservation conflict',
       new ServiceUnavailableException('Affiliate mint reservation conflict'),
     ],
+    [
+      // #3118: a flagged programme is not re-routed until #2880 decides it.
+      'programme the partner forbids cashback on',
+      new UnprocessableEntityException({ code: 'CASHBACK_NOT_ALLOWED' }),
+    ],
     ['a bug in our own code', new TypeError('x is undefined')],
     ['nothing', undefined],
   ])('does not qualify: %s', (_label, error) => {
@@ -157,6 +168,8 @@ describe('BackupPartnerResolver (#2880)', () => {
     candidates?: Row[];
     brand?: Row | null;
     enabled?: Record<string, boolean>;
+    /** #2880: the offer rows the "Partner allows cashback" check reads. */
+    programme?: Row[];
   }) {
     const primary = opts.primary === undefined ? lazadaInvolve : opts.primary;
     const candidates = opts.candidates ?? [lazadaAccesstrade];
@@ -180,6 +193,10 @@ describe('BackupPartnerResolver (#2880)', () => {
         }),
       }),
     }));
+    const flagRead = programmeRows(opts.programme ?? []);
+    const offerExists = jest.fn((filter: Row) => ({
+      maxTimeMS: jest.fn(() => flagRead(filter)),
+    }));
     const enabled = opts.enabled ?? {};
     const providers = {
       providerFor: (source: string) =>
@@ -188,11 +205,11 @@ describe('BackupPartnerResolver (#2880)', () => {
           : { source, isEnabled: () => true },
     };
     const resolver = new BackupPartnerResolver(
-      { findOne: offerFindOne, find: offerFind } as never,
+      { findOne: offerFindOne, find: offerFind, exists: offerExists } as never,
       { findById: brandFindById } as never,
       providers as never,
     );
-    return { resolver, offerFind, offerFindOne };
+    return { resolver, offerFind, offerFindOne, offerExists };
   }
 
   const primaryRequest = {
@@ -357,5 +374,213 @@ describe('BackupPartnerResolver (#2880)', () => {
       throw new Error('mongo down');
     });
     await expect(resolver.findBackup(primaryRequest, 500)).resolves.toBeNull();
+  });
+
+  describe('a programme the partner forbids cashback on (#2880, decided 27 Oct)', () => {
+    it('refuses a backup when the primary programme records "Partner allows cashback: No"', async () => {
+      const { resolver, offerFind, offerExists } = build({
+        programme: [
+          { source: 'involve', offer_id: 4648, cashback_allowed: false },
+        ],
+      });
+      await expect(
+        resolver.findBackup(primaryRequest, 500),
+      ).resolves.toBeNull();
+      expect(offerExists).toHaveBeenCalledWith({
+        source: { $in: ['involve', null] },
+        cashback_allowed: false,
+        $or: [{ offer_id: 4648 }, { provider_offer_id: 4648 }],
+      });
+      expect(offerExists.mock.results[0].value.maxTimeMS).toHaveBeenCalledWith(
+        500,
+      );
+      expect(offerFind).not.toHaveBeenCalled();
+    });
+
+    it('one "No" is enough: a flagged legacy row beside the unflagged primary refuses it', async () => {
+      const { resolver } = build({
+        programme: [
+          { source: 'involve', offer_id: 4648, cashback_allowed: true },
+          { offer_id: 4648, cashback_allowed: false },
+        ],
+      });
+      await expect(
+        resolver.findBackup(primaryRequest, 500),
+      ).resolves.toBeNull();
+    });
+
+    it('a relinked row that wraps the programme and records "No" refuses it', async () => {
+      const { resolver } = build({
+        programme: [
+          {
+            source: 'involve',
+            offer_id: 9001,
+            provider_offer_id: 4648,
+            cashback_allowed: false,
+          },
+        ],
+      });
+      await expect(
+        resolver.findBackup(primaryRequest, 500),
+      ).resolves.toBeNull();
+    });
+
+    it("a No on another network's row with the same offer id does not count", async () => {
+      const { resolver } = build({
+        programme: [
+          { source: 'accesstrade', offer_id: 4648, cashback_allowed: false },
+        ],
+      });
+      await expect(
+        resolver.findBackup(primaryRequest, 500),
+      ).resolves.toMatchObject({ source: 'accesstrade', offer_id: 520 });
+    });
+
+    it('an unanswered or Yes answer keeps the backup (only No refuses)', async () => {
+      for (const answer of [null, true, undefined]) {
+        const { resolver } = build({
+          programme: [
+            { source: 'involve', offer_id: 4648, cashback_allowed: answer },
+          ],
+        });
+        await expect(
+          resolver.findBackup(primaryRequest, 500),
+        ).resolves.toMatchObject({ offer_id: 520 });
+      }
+    });
+
+    it('applies to every network: a flagged AccessTrade primary gets no Involve backup', async () => {
+      const accesstradeRequest = {
+        source: 'accesstrade' as const,
+        offer_id: 520,
+        merchant_id: 22,
+        deeplink: '',
+      };
+      const primary = { ...lazadaAccesstrade, _id: primaryId };
+      const involveCandidate = { ...lazadaInvolve, _id: new Types.ObjectId() };
+
+      const control = build({ primary, candidates: [involveCandidate] });
+      await expect(
+        control.resolver.findBackup(accesstradeRequest, 500),
+      ).resolves.toMatchObject({ source: 'involve', offer_id: 4648 });
+
+      const flagged = build({
+        primary,
+        candidates: [involveCandidate],
+        programme: [
+          { source: 'accesstrade', offer_id: 520, cashback_allowed: false },
+        ],
+      });
+      await expect(
+        flagged.resolver.findBackup(accesstradeRequest, 500),
+      ).resolves.toBeNull();
+      expect(flagged.offerExists).toHaveBeenCalledWith({
+        source: { $in: ['accesstrade'] },
+        cashback_allowed: false,
+        $or: [{ offer_id: 520 }, { provider_offer_id: 520 }],
+      });
+    });
+
+    it('a relinked primary whose own row is unflagged but whose wrapped programme records "No" gets no backup (#3118)', async () => {
+      const { resolver, offerFind, offerExists } = build({
+        primary: {
+          ...lazadaInvolve,
+          offer_id: 9001,
+          provider_offer_id: 4648,
+          provider_merchant_id: 11,
+        },
+        programme: [
+          { source: 'involve', offer_id: 4648, cashback_allowed: false },
+        ],
+      });
+      await expect(
+        resolver.findBackup({ ...primaryRequest, offer_id: 9001 }, 500),
+      ).resolves.toBeNull();
+      expect(offerExists).toHaveBeenCalledWith({
+        source: { $in: ['involve', null] },
+        cashback_allowed: false,
+        $or: [
+          { offer_id: 9001 },
+          { provider_offer_id: 9001 },
+          { offer_id: 4648 },
+          { provider_offer_id: 4648 },
+        ],
+      });
+      expect(offerFind).not.toHaveBeenCalled();
+    });
+
+    it('a relinked primary whose wrapped programme says Yes, null or nothing keeps its backup (#3118)', async () => {
+      for (const answer of [true, null, undefined]) {
+        const { resolver } = build({
+          primary: {
+            ...lazadaInvolve,
+            offer_id: 9001,
+            provider_offer_id: 4648,
+            provider_merchant_id: 11,
+          },
+          programme: [
+            { source: 'involve', offer_id: 4648, cashback_allowed: answer },
+          ],
+        });
+        await expect(
+          resolver.findBackup({ ...primaryRequest, offer_id: 9001 }, 500),
+        ).resolves.toMatchObject({ source: 'accesstrade', offer_id: 520 });
+      }
+    });
+
+    it('a primary that wraps its own programme reads the one-id flag filter (#3118)', async () => {
+      const { resolver, offerExists } = build({
+        primary: { ...lazadaInvolve, provider_offer_id: 4648 },
+      });
+      await expect(
+        resolver.findBackup(primaryRequest, 500),
+      ).resolves.toMatchObject({ offer_id: 520 });
+      expect(offerExists).toHaveBeenCalledWith({
+        source: { $in: ['involve', null] },
+        cashback_allowed: false,
+        $or: [{ offer_id: 4648 }, { provider_offer_id: 4648 }],
+      });
+    });
+
+    it('a relinked primary that stores its wrapped programme id as text gets no backup when that programme records "No" (#4414)', async () => {
+      // A row written outside Mongoose can hold provider_offer_id as text, and
+      // .lean() returns it as stored.
+      const { resolver, offerFind, offerExists } = build({
+        primary: {
+          ...lazadaInvolve,
+          offer_id: 9001,
+          provider_offer_id: '4648',
+          provider_merchant_id: 11,
+        },
+        programme: [
+          { source: 'involve', offer_id: 4648, cashback_allowed: false },
+        ],
+      });
+      await expect(
+        resolver.findBackup({ ...primaryRequest, offer_id: 9001 }, 500),
+      ).resolves.toBeNull();
+      expect(offerExists).toHaveBeenCalledWith({
+        source: { $in: ['involve', null] },
+        cashback_allowed: false,
+        $or: [
+          { offer_id: 9001 },
+          { provider_offer_id: 9001 },
+          { offer_id: 4648 },
+          { provider_offer_id: 4648 },
+        ],
+      });
+      expect(offerFind).not.toHaveBeenCalled();
+    });
+
+    it('answers "no backup" when the cashback-flag read fails (fail closed)', async () => {
+      const { resolver, offerExists, offerFind } = build({});
+      offerExists.mockImplementationOnce(() => {
+        throw new Error('mongo down');
+      });
+      await expect(
+        resolver.findBackup(primaryRequest, 500),
+      ).resolves.toBeNull();
+      expect(offerFind).not.toHaveBeenCalled();
+    });
   });
 });

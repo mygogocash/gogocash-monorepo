@@ -40,12 +40,29 @@ function getUiFlag<T extends string | boolean>(key: string, safeDefault: T): T
 | `home-search-popular-order-v1` | `HomeSearchPopularPopover` + `/search` | Reorder popular-search suggestions (`test` = reverse) | `"control"` |
 | `quest-history-empty-state-v1` | Quest history empty state | Alternate empty-state copy/CTA to nudge quest starts | `false` |
 | `discover-brand-rail-density-v1` | Discover / Brand rail | Number of brand tiles shown above the fold | `"control"` |
+| `signin-b1-v1` | Design-mix sign-in (`SignInGuide`) | Sign-in B1 (owner, 2026-10-24): LINE first when the shopping region is TH, and Welcome back for a member remembered on this phone. Read once per screen mount (`getUiFlag`). Turned on by a multivariate PostHog flag with the string variants `off`/`on` (a boolean flag is ignored) | `"off"` |
 
 All four are UI-only: they never touch fee calculation, withdrawal limits,
 reward amounts, or conversion status. All four exist in PostHog 214303 and are
 wired in the app. Activate `quest-history-empty-state-v1` (boolean 50/50) and
 `discover-brand-rail-density-v1` (control/test 50/50) in PostHog when ready to
 measure exposures.
+
+### Rollout switches (UI-only, non-money)
+
+| Flag key | Surface | Purpose | Safe default |
+| --- | --- | --- | --- |
+| `signin-shopping-country-chip-v1` | Sign-in page design B (`SignInGuide`) and first-launch onboarding | Shows the "Shopping in <country>" chip and its "Where do you shop?" sheet (`useUiFlag`, boolean) | `false` |
+| `rewarded-ad-double-v1` | Quest tab task rows (`QuestGuideTasks`) and the Daily Rewards card boost (`HomeV2DailyRewardsCard`) | Shows "Watch an ad to double it (+N)" on a reward that landed today (`useUiFlag`, boolean). What a double pays, and whether one may be paid at all, is the server's (`REWARDED_ADS_DOUBLE_ENABLED`, `REWARDED_ADS_DOUBLE_MAX_POINTS`) | `false` |
+
+`signin-shopping-country-chip-v1` is not yet created in PostHog: create it as a
+boolean flag and roll it out to turn the chip on. It only changes what the
+sign-in and onboarding pages show; the region it sets is the one the app
+already uses for the catalogue and for the market a new account registers with.
+
+`rewarded-ad-double-v1` is not yet created in PostHog either: create it as a
+boolean flag to show the offer. It only shows or hides the offer; the server's
+`REWARDED_ADS_DOUBLE_ENABLED` must also be `1` before anything is paid.
 
 ## Experiment design record: `gototrack-education-v1`
 

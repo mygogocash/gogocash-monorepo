@@ -115,3 +115,53 @@ export function GuideSpinIn({ children, spin, testID }: { children: ReactNode; s
     </Animated.View>
   );
 }
+
+/**
+ * A selected option's fill (founder option B, 2026-10-23): a chip, tab or row
+ * that becomes the chosen one fades its fill (and edge) in over the base
+ * duration instead of snapping. Put it first inside the option so the words
+ * sit above it. Reduce Motion swaps it at once. The words' own colour still
+ * switches instantly.
+ */
+export function GuideSelectedFill({
+  borderColor,
+  color,
+  edgeWidth = 1,
+  outset = 0,
+  radius,
+  selected,
+  style,
+  testID,
+}: {
+  borderColor?: string;
+  color: string;
+  /** The chosen edge's width (a radio tile draws 2). */
+  edgeWidth?: number;
+  /** Reach this far past the option's own edge (its border width), so a chosen option shows one edge. */
+  outset?: number;
+  radius: number;
+  selected: boolean;
+  /** Extra look that belongs to the chosen state (a raised pill's shadow); it fades with the fill. */
+  style?: StyleProp<ViewStyle>;
+  testID?: string;
+}) {
+  const reducedMotion = useReducedMotion();
+  const shown = useSharedValue(selected ? 1 : 0);
+  useEffect(() => {
+    const target = selected ? 1 : 0;
+    shown.value = reducedMotion ? target : withTiming(target, timingConfig(motion.duration.base, "out"));
+  }, [reducedMotion, selected, shown]);
+  const animated = useAnimatedStyle(() => ({ opacity: shown.value }));
+  return (
+    <Animated.View
+      style={[
+        { bottom: -outset, left: -outset, position: "absolute", right: -outset, top: -outset },
+        { backgroundColor: color, borderRadius: radius, pointerEvents: "none" },
+        borderColor ? { borderColor, borderWidth: edgeWidth } : null,
+        style,
+        animated,
+      ]}
+      testID={testID}
+    />
+  );
+}

@@ -115,6 +115,7 @@ describe('member withdraw > customer app contract', () => {
       expect.arrayContaining([
         'payout_correction_fields',
         'payout_correction_note',
+        'payout_correction_expires_at',
       ]),
     );
     for (const field of fields) expect(allowed).toContain(field);
@@ -198,6 +199,12 @@ describe('member withdraw > the app shows identical numbers after projection', (
     });
   });
 
+  it('bank-details correction panel: the deadline survives the projection (#3473)', () => {
+    const [correction] = selectAwaitingPayoutCorrections(after);
+
+    expect(correction.expiresAt).toBe('2026-10-18T17:00:00.000Z');
+  });
+
   it('wallet summary totals: identical figures', () => {
     const summaryKeys = [
       'totalsByStatusAndCurrency',
@@ -206,6 +213,10 @@ describe('member withdraw > the app shows identical numbers after projection', (
       'withdrawSumUsdApproved',
       'withdrawSumUsdPending',
       'withdrawSumByCurrency',
+      // The figures that make the wallet add up reach the member unchanged.
+      'withdrawFeeSumThbApproved',
+      'withdrawSumThbInProgress',
+      'walletAdjustmentSumThb',
     ];
     const beforeRecord = before as Record<string, unknown>;
     const afterRecord = after as Record<string, unknown>;

@@ -54,9 +54,13 @@ import {
   QUEST_BANNER_UPLOAD_FIELDS,
   QuestBannerFiles,
 } from './quest-media.validation';
-import { requireAdminActor } from '../admin/activity/admin-activity.actor';
+import {
+  optionalAdminActor,
+  requireAdminActor,
+} from '../admin/activity/admin-activity.actor';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { requireGlobalSettingWrite } from 'src/admin/scope/global-setting-write';
 
 interface AuthenticatedCustomerRequest extends Request {
   user: { sub: string };
@@ -327,8 +331,13 @@ export class PointController {
     @Body() createQuestDto: CreateQuestDto,
     @UploadedFiles()
     files: QuestBannerFiles,
+    @Req() req: Request,
   ) {
-    return this.pointService.createQuest(createQuestDto, files);
+    return this.pointService.createQuest(
+      createQuestDto,
+      files,
+      optionalAdminActor(req),
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -365,8 +374,8 @@ export class PointController {
   @Patch('close-quest')
   @Roles('superadmin')
   @ApiBody({ type: CloseQuestDto })
-  closeQuest(@Body() closeQuestDto: CloseQuestDto) {
-    return this.pointService.closeQuest(closeQuestDto);
+  closeQuest(@Body() closeQuestDto: CloseQuestDto, @Req() req: Request) {
+    return this.pointService.closeQuest(closeQuestDto, optionalAdminActor(req));
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -410,11 +419,13 @@ export class PointController {
     @Param('id') id: string,
     @Body() updateQuestCampaignDto: UpdateQuestCampaignDto,
     @UploadedFiles() files: QuestBannerFiles,
+    @Req() req: Request,
   ) {
     return this.pointService.updateQuestCampaign(
       id,
       updateQuestCampaignDto,
       files,
+      optionalAdminActor(req),
     );
   }
 
@@ -448,8 +459,13 @@ export class PointController {
   updateQuestRewards(
     @Param('id') id: string,
     @Body() updateQuestRewardsDto: UpdateQuestRewardsDto,
+    @Req() req: Request,
   ) {
-    return this.pointService.updateQuestRewards(id, updateQuestRewardsDto);
+    return this.pointService.updateQuestRewards(
+      id,
+      updateQuestRewardsDto,
+      optionalAdminActor(req),
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -479,6 +495,19 @@ export class PointController {
   @Get('admin-quest/:id/score-status')
   getQuestProvisionalScoreStatus(@Param('id') id: string) {
     return this.pointService.getQuestProvisionalScoreStatus(id);
+  }
+
+  /**
+   * Viewer-safe live-scoring flag for Quest home (#4246 BE-14). Same 400/404/503
+   * words as `score-status`; that Super Admin route keeps job counts and leases.
+   */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('viewer')
+  @Get('admin-quest/:id/live-scoring')
+  getQuestLiveScoring(@Param('id') id: string) {
+    return this.pointService.getQuestLiveScoring(id);
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -702,6 +731,10 @@ export class PointController {
    * resolved from the session rather than taken from the body: this text is
    * quoted to members as the terms of a payout, so the one thing that must not
    * be forgeable is who changed it.
+   *
+   * #5301 and #5326: the card and its rules are one offer for every country,
+   * so they are head office's: a region lead or a country-scoped Super Admin
+   * is refused (403, nothing stored). Both reads are unchanged.
    */
   @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiBearerAuth()
@@ -713,6 +746,7 @@ export class PointController {
     @Req() req?: Request,
   ) {
     const actor = requireAdminActor(req ?? {});
+    await requireGlobalSettingWrite(this.adminScope, req ?? {});
     return this.referralProgramme.save(dto, actor);
   }
 }

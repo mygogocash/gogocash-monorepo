@@ -1,6 +1,8 @@
-import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { useIntl } from "react-intl";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { BrandDetailLink } from "@mobile/components/BrandDetailLink";
 import { GuideSavedHeart } from "@mobile/design/guide/GuideShops";
 import { GText } from "@mobile/design/guide/GuideText";
@@ -111,7 +113,7 @@ export function DiscoverGuideCard({ product, side }: { product: DiscoverProduct;
   return (
     <View style={{ width: side }} testID={`discover-card-${product.id}`}>
       <BrandDetailLink href={product.href} sourceSection="explore">
-        <Pressable accessibilityLabel={`${name}, ${product.shop}, ${rate}`} accessibilityRole="link" testID={`discover-card-link-${product.id}`}>
+        <MotionPressable hoverLift={false} pressScale={motion.scale.tilePress} accessibilityLabel={`${name}, ${product.shop}, ${rate}`} accessibilityRole="link" testID={`discover-card-link-${product.id}`}>
           <View style={[styles.picture, { backgroundColor: product.tint, height: side, width: side }]}>
             <Picture color={g.ink2} duotoneColor={g.greenText} duotoneOpacity={0.18} size={Math.floor(side / 2)} weight="duotone" />
             {off !== null ? (
@@ -145,7 +147,7 @@ export function DiscoverGuideCard({ product, side }: { product: DiscoverProduct;
               ) : null}
             </View>
           </View>
-        </Pressable>
+        </MotionPressable>
       </BrandDetailLink>
       {/* A sibling of the link, never inside it (no button in a button), over the picture's corner.
           รายการโปรด (owner picked 1, 2026-10-11): the heart saves the product itself. */}

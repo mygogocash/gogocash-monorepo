@@ -1,7 +1,9 @@
 import { useRef, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { ProfileAvatarImage } from "@mobile/components/ProfileAvatarImage";
 import { GuideButton } from "@mobile/design/guide/GuideControls";
@@ -108,7 +110,8 @@ export function NewMemberGuide({
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.topBar}>
-          <Pressable
+          <MotionPressable
+            hoverLift={false}
             accessibilityRole="link"
             disabled={leaving}
             onPress={() => void leaveTo(onStart)}
@@ -122,7 +125,7 @@ export function NewMemberGuide({
             >
               {tc("Skip")}
             </GText>
-          </Pressable>
+          </MotionPressable>
         </View>
         <GText accessibilityRole="header" bold size={22} style={styles.centre}>
           {tc("Set up your profile")}
@@ -134,7 +137,8 @@ export function NewMemberGuide({
         >
           {tc("Takes under a minute. You can skip for now.")}
         </GText>
-        <Pressable
+        <MotionPressable
+          hoverLift={false}
           accessibilityLabel={tc(
             avatarUrl ? "Change photo" : "Add profile photo",
           )}
@@ -172,7 +176,7 @@ export function NewMemberGuide({
               <Plus color={g.white} size={16} weight="bold" />
             )}
           </View>
-        </Pressable>
+        </MotionPressable>
         <View style={styles.field}>
           <GText bold size={14}>
             {tc("Username")}
@@ -223,14 +227,16 @@ export function NewMemberGuide({
             {tc("Optional")}
           </GText>
         </View>
-        <Pressable
+        <MotionPressable
+          hoverLift={false}
+          pressScale={motion.scale.subtlePress}
           accessibilityLabel={`${tc("Add a payout method")}, ${tc("PromptPay or bank account")}`}
           accessibilityRole="button"
           disabled={leaving}
           onPress={() => void leaveTo(onAddPayout)}
-          style={({ pressed }) => [
+          pressedTint={g.surface}
+          style={[
             styles.payout,
-            pressed ? styles.pressed : null,
           ]}
           testID="new-member-payout"
         >
@@ -246,7 +252,7 @@ export function NewMemberGuide({
             </GText>
           </View>
           <ChevronRight color={g.ink3} size={20} />
-        </Pressable>
+        </MotionPressable>
         <GText color={g.ink3} size={12} style={styles.later}>
           {tc("You can add a payout method now or when you first withdraw.")}
         </GText>
@@ -339,7 +345,6 @@ const createStyles = (g: GuidePalette) =>
       justifyContent: "center",
       width: PHOTO,
     },
-    pressed: { backgroundColor: g.surface },
     root: { backgroundColor: g.page, flex: 1 },
     sectionHead: {
       alignItems: "baseline",

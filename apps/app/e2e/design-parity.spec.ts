@@ -277,41 +277,39 @@ const p0Routes = [
       "No deals available right now",
     ],
   },
+  // The single GoGoTrack page (design approved 2026-10-23). The web has no
+  // native detector, so it shows the shop list and GoGoLink; the old setup,
+  // permissions and settings links redirect to the same page.
   {
     path: "/gototrack",
     requiredText: [
       "GoGoTrack",
-      "Cashback tracking assistant",
-      "Permission checklist",
-      "Settings",
-      "Start setup",
+      "Automatic reminders are coming soon",
+      "Start cashback with GoGoLink",
     ],
   },
   {
     path: "/gototrack/onboarding",
     requiredText: [
-      "Set up GoGoTrack",
-      "Install native detector",
-      "Connect browser and app signals",
-      "Continue to permissions",
+      "GoGoTrack",
+      "Automatic reminders are coming soon",
+      "Start cashback with GoGoLink",
     ],
   },
   {
     path: "/gototrack/permissions",
     requiredText: [
-      "Permission checklist",
-      "Usage access",
-      "Cashback notifications",
-      "Open settings",
+      "GoGoTrack",
+      "Automatic reminders are coming soon",
+      "Start cashback with GoGoLink",
     ],
   },
   {
     path: "/gototrack/settings",
     requiredText: [
-      "Tracking controls",
-      "PII minimization",
-      "Usage access detection",
-      "Permission checklist",
+      "GoGoTrack",
+      "Automatic reminders are coming soon",
+      "Start cashback with GoGoLink",
     ],
   },
   {
@@ -319,7 +317,7 @@ const p0Routes = [
     requiredText: [
       "Merchant tracking detail",
       "grocery-galaxy",
-      "Android package detection",
+      "Automatic reminders",
       "GoGoTrack overview",
     ],
   },

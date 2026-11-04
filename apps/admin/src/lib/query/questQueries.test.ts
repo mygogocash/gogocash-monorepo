@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockClient = vi.hoisted(() => ({
+  get: vi.fn(),
   patch: vi.fn(),
   post: vi.fn(),
 }));
@@ -10,7 +11,7 @@ vi.mock("@/lib/axios/client", () => ({
 }));
 
 import { MULTIPART_UPLOAD_TIMEOUT_MS } from "@/lib/multipartFormHeaders";
-import { saveQuestCampaign } from "./questQueries";
+import { fetchQuestMemberLeaderboard, saveQuestCampaign } from "./questQueries";
 
 describe("saveQuestCampaign", () => {
   beforeEach(() => {
@@ -75,5 +76,25 @@ describe("saveQuestCampaign", () => {
       },
     );
     expect(mockClient.post).not.toHaveBeenCalled();
+  });
+});
+
+describe("fetchQuestMemberLeaderboard (#4068)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("reads one member's row from the quest board and resolves to the response's data", async () => {
+    const board = { data: [{ user_id: "user-1", point: 1240 }] };
+    mockClient.get.mockResolvedValueOnce({ data: board });
+
+    await expect(
+      fetchQuestMemberLeaderboard("quest/1", "user-1"),
+    ).resolves.toBe(board);
+
+    expect(mockClient.get).toHaveBeenCalledWith(
+      "/point/admin-quest/quest%2F1/leaderboard",
+      { params: { userId: "user-1" } },
+    );
   });
 });

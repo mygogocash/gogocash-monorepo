@@ -34,11 +34,19 @@ import {
   postAffiliateSyncOffers,
   postStuckReservationsClear,
   postWalletAdjust,
-  putMissingOrderAssign,
   putMissingOrderSubmit,
   getReferralClaims,
+  getReferralInsights,
+  getReferralPayouts,
+  getReferralReceipt,
+  getReferrals,
+  getUserReferralSummary,
   decideReferralClaim,
+  getTransactionDetail,
+  getTransactionExport,
+  putTransactionFlag,
 } from "./adminModulesApi";
+import { readFlagState } from "@/redesign/transactions/transactionsModel";
 
 describe("adminModulesApi", () => {
   beforeEach(() => {
@@ -186,6 +194,30 @@ describe("adminModulesApi", () => {
     ]);
   });
 
+  it("getMembershipUsers__given_a_source__then_keeps_who_manages_the_row", async () => {
+    // The API changes or cancels only an admin row (#4212 review): the
+    // redesign panel reads `source` to offer a RevenueCat row no change.
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        data: [
+          { _id: "m1", user_id: "u1", status: "active", source: "revenuecat" },
+          { _id: "m2", user_id: "u2", status: "active", source: "admin" },
+          { _id: "m3", user_id: "u3", status: "active", source: null },
+        ],
+        meta: { total: 3, page: 1, limit: 10, totalPages: 1 },
+      },
+    });
+
+    const page = await getMembershipUsers({ page: 1, limit: 10 });
+
+    expect(page.data.map((row) => row.source)).toEqual([
+      "revenuecat",
+      "admin",
+      undefined,
+    ]);
+    expect("source" in page.data[2]).toBe(false);
+  });
+
   it("getTrackingLinks__given_the_real_list_contract__then_maps_rows_and_forwards_filters", async () => {
     mockClient.get.mockResolvedValueOnce({
       data: {
@@ -261,10 +293,93 @@ describe("adminModulesApi", () => {
     await expect(getCreditScoreDetail("missing-user")).resolves.toBeNull();
   });
 
+  it("getCreditScoreDetail__given_an_answer_without_a_user__then_returns_null (#4070)", async () => {
+    mockClient.get.mockResolvedValueOnce({ data: { currentScore: 700 } });
+
+    await expect(getCreditScoreDetail("u1")).resolves.toBeNull();
+  });
+
   it("getCreditScoreAudit__given_missing_response_data__then_returns_empty_array", async () => {
     mockClient.get.mockResolvedValueOnce({ data: {} });
 
     await expect(getCreditScoreAudit("missing-user")).resolves.toEqual([]);
+  });
+
+  it("getCreditScoreAudit__given_the_api's_stored_rows__then_reads_their_own_field_names (#4070)", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: [
+        {
+          _id: "a1",
+          user_id: "u1",
+          previous_score: 690,
+          new_score: 700,
+          previous_tier: "silver",
+          new_tier: "silver",
+          change_type: "manual_override",
+          reason: "Goodwill",
+          admin_id: "admin-7",
+          createdAt: "2026-08-02T07:10:00.000Z",
+        },
+      ],
+    });
+
+    await expect(getCreditScoreAudit("u1")).resolves.toEqual([
+      {
+        adminId: "admin-7",
+        adminLabel: "",
+        adminRole: "",
+        fromScore: 690,
+        toScore: 700,
+        reason: "Goodwill",
+        timestamp: "2026-08-02T07:10:00.000Z",
+      },
+    ]);
+  });
+
+  it("getCreditScoreAudit__given_the_sample_data's_rows__then_keeps_them", async () => {
+    const row = {
+      adminId: "admin",
+      fromScore: 668,
+      toScore: 665,
+      reason: "Fraud review",
+      timestamp: "2026-06-11T02:32:00.000Z",
+    };
+    mockClient.get.mockResolvedValueOnce({ data: { data: [row] } });
+
+    await expect(getCreditScoreAudit("u1")).resolves.toEqual([
+      { ...row, adminLabel: "", adminRole: "" },
+    ]);
+  });
+
+  it("getCreditScoreAudit__given_a_row_with_the_admin's_name_and_role__then_reads_them (#4070)", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: [
+        {
+          _id: "a2",
+          user_id: "u1",
+          previous_score: 700,
+          new_score: 720,
+          change_type: "manual_override",
+          reason: "goodwill",
+          admin_id: "admin-7",
+          admin_label: "nok.s",
+          admin_role: "approver",
+          createdAt: "2026-10-27T03:00:00.000Z",
+        },
+      ],
+    });
+
+    await expect(getCreditScoreAudit("u1")).resolves.toEqual([
+      {
+        adminId: "admin-7",
+        adminLabel: "nok.s",
+        adminRole: "approver",
+        fromScore: 700,
+        toScore: 720,
+        reason: "goodwill",
+        timestamp: "2026-10-27T03:00:00.000Z",
+      },
+    ]);
   });
 
   it("getMissingOrders__given_canonical_meta_page__then_returns_the_flat Admin page contract", async () => {
@@ -311,6 +426,52 @@ describe("adminModulesApi", () => {
     });
   });
 
+  it("getMissingOrders__given_a_member_and_a_status_list__then_forwards_both (#3481)", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        data: [],
+        meta: { total: 0, page: 1, limit: 50, totalPages: 0 },
+      },
+    });
+
+    await getMissingOrders({
+      page: 1,
+      limit: 50,
+      userId: "507f1f77bcf86cd799439011",
+      status: "pending,under_review",
+    });
+
+    const [, options] = mockClient.get.mock.calls[0] as [
+      string,
+      { params: URLSearchParams },
+    ];
+    expect(options.params.get("userId")).toBe("507f1f77bcf86cd799439011");
+    expect(options.params.get("status")).toBe("pending,under_review");
+  });
+
+  it("getMissingOrders__given_a_partner_and_a_stage__then_forwards_both (#3502)", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        data: [],
+        meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+      },
+    });
+
+    await getMissingOrders({
+      page: 1,
+      limit: 20,
+      partner: "involve",
+      stage: "paid",
+    });
+
+    const [, options] = mockClient.get.mock.calls[0] as [
+      string,
+      { params: URLSearchParams },
+    ];
+    expect(options.params.get("partner")).toBe("involve");
+    expect(options.params.get("stage")).toBe("paid");
+  });
+
   it("getMissingOrders__given_offerId__then_forwards_it_as_a_query_param", async () => {
     mockClient.get.mockResolvedValueOnce({
       data: {
@@ -333,30 +494,32 @@ describe("adminModulesApi", () => {
   });
 
   it("missing-order mutations send the exact DTO fields accepted by Nest", async () => {
-    mockClient.put.mockResolvedValueOnce({ data: { status: "pending" } });
     mockClient.put.mockResolvedValueOnce({ data: { status: "under_review" } });
     mockClient.post.mockResolvedValueOnce({ data: { notes: [] } });
 
-    await putMissingOrderAssign("claim-1");
     await putMissingOrderSubmit("claim-1");
     await postMissingOrderNote("claim-1", "Requested provider confirmation");
 
-    expect(mockClient.put).toHaveBeenCalledWith(
-      "/admin/missing-orders/claim-1/assign",
-      {},
-    );
     expect(mockClient.put).toHaveBeenCalledWith(
       "/admin/missing-orders/claim-1/submit",
       {},
     );
     // #3115: admin never approves or rejects a claim; the partner record does.
+    // #3503: a submit is one-way and nobody is assigned a claim.
     expect(JSON.stringify(mockClient.put.mock.calls)).not.toMatch(
-      /\/(approve|reject)\b/,
+      /\/(approve|reject|unsubmit|assign)\b/,
     );
     expect(mockClient.post).toHaveBeenCalledWith(
       "/admin/missing-orders/claim-1/notes",
       { text: "Requested provider confirmation" },
     );
+  });
+
+  it("#3503 > has no call to undo a submit or assign a claim", async () => {
+    const api = await import("./adminModulesApi");
+
+    expect(api).not.toHaveProperty("putMissingOrderUnsubmit");
+    expect(api).not.toHaveProperty("putMissingOrderAssign");
   });
 
   it("uses the real wallet detail and adjustment response contracts", async () => {
@@ -600,6 +763,300 @@ describe("adminModulesApi", () => {
     });
   });
 
+  /* #3484 S2b — the money still waiting for the partner reaches the list beside earned. */
+  it("getReferrals__given_a_bonus_waiting_for_the_partner__then_maps_pending_beside_earned", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        data: [{ _id: "u-2", username: "Nok", earned: 96, pending: 25.5 }],
+        meta: { total: 1 },
+      },
+    });
+
+    const result = await getReferrals({});
+
+    expect(result.data[0]).toMatchObject({ earned: 96, pending: 25.5 });
+  });
+
+  it("getUserReferralSummary__given_a_bonus_waiting_for_the_partner__then_maps_pending_in_the_totals", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        totals: { friends: 2, conversions: 2, earned: 32, pending: 64 },
+        data: [],
+        meta: {},
+      },
+    });
+
+    const result = await getUserReferralSummary("u-1");
+
+    expect(result.totals).toMatchObject({ earned: 32, pending: 64 });
+  });
+
+  /* A payout's state is read as sent, and a state the screen does not know is never paid. */
+  it("getReferralPayouts__given_a_bonus_still_waiting__then_maps_its_state_and_never_reads_it_as_paid", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        data: [
+          { _id: "p1", state: "pending", bonus: 25.5 },
+          { _id: "p2", state: "mystery", bonus: 1 },
+        ],
+        meta: { total: 2 },
+      },
+    });
+
+    const result = await getReferralPayouts({});
+
+    expect(result.data.map((row) => row.state)).toEqual(["pending", "pending"]);
+  });
+
+  /* #4195 BE-30b: the frame's state filter goes to the API as `state`, beside the other keys. */
+  it("getReferralPayouts__given_a_state__then_sends_it_with_the_other_keys", async () => {
+    mockClient.get.mockResolvedValueOnce({ data: { data: [], meta: {} } });
+
+    await getReferralPayouts({ state: "not_paid", page: 2, search: "4419023" });
+
+    const [path, config] = mockClient.get.mock.calls[0] as [
+      string,
+      { params: URLSearchParams },
+    ];
+    expect(path).toBe("/admin/referral-payouts");
+    expect(config.params.toString()).toBe(
+      "state=not_paid&page=2&search=4419023",
+    );
+  });
+
+  /* #4361: each row keeps the currency the API read; an unknown one stays unknown, never THB. */
+  it("getReferralPayouts__given_bonus_currencies__then_keeps_each_and_never_reads_an_unknown_one_as_THB", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        data: [
+          { _id: "p1", state: "paid", bonus: 1.5, bonus_currency: "USD" },
+          { _id: "p2", state: "paid", bonus: 30.5, bonus_currency: null },
+          { _id: "p3", state: "paid", bonus: 32, bonus_currency: "THB" },
+          { _id: "p4", state: "paid", bonus: 4 },
+        ],
+        meta: { total: 4 },
+      },
+    });
+
+    const result = await getReferralPayouts({});
+
+    expect(result.data.map((row) => row.bonusCurrency)).toEqual([
+      "USD",
+      null,
+      "THB",
+      null,
+    ]);
+  });
+
+  /* #4361: Bonus paid stays THB; other currencies and the unknown count are kept apart, never added. */
+  it("getReferralInsights__given_bonuses_in_other_currencies__then_keeps_them_apart_from_bonusPaid", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        range: "all",
+        currency: "THB",
+        bonus_paid: 36.05,
+        bonus_paid_other_currencies: [
+          { currency: "EUR", count: 1, amount: 1.5 },
+          { currency: "USD", count: 2, amount: 19.34 },
+          // A line with no code keeps a blank code, never THB.
+          { count: 1, amount: 2 },
+        ],
+        bonus_paid_currency_unknown: 1,
+      },
+    });
+
+    const result = await getReferralInsights({ range: "all" });
+
+    expect(result).toMatchObject({
+      bonusPaid: 36.05,
+      bonusPaidOtherCurrencies: [
+        { currency: "EUR", count: 1, amount: 1.5 },
+        { currency: "USD", count: 2, amount: 19.34 },
+        { currency: "", count: 1, amount: 2 },
+      ],
+      bonusPaidCurrencyUnknown: 1,
+    });
+  });
+
+  it("getReferralInsights__given_an_all_THB_answer__then_lists_nothing_apart", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: { range: "30d", currency: "THB", bonus_paid: 56.89 },
+    });
+
+    const result = await getReferralInsights({ range: "30d" });
+
+    expect(result.bonusPaid).toBe(56.89);
+    expect(result.bonusPaidOtherCurrencies).toEqual([]);
+    expect(result.bonusPaidCurrencyUnknown).toBe(0);
+  });
+
+  /*
+   * 18B (#4812, R119): a paid bonus the clawback took back stays paid; the API
+   * says so in `taken_back`. Only "open" and "final" are read, and anything
+   * else leaves the field absent, so a word the screen does not know never says
+   * taken back.
+   */
+  const TAKEN_BACK_SENT: unknown[] = [
+    "open",
+    "final",
+    "OPEN",
+    " final",
+    "closed",
+    "",
+    null,
+    1,
+    true,
+    undefined,
+  ];
+  const TAKEN_BACK_READ = [
+    "open",
+    "final",
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+  ];
+
+  it("getReferralPayouts__given_taken_back__then_reads_only_open_or_final_and_leaves_anything_else_absent__R119", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        data: TAKEN_BACK_SENT.map((takenBack, index) => ({
+          _id: `p${index}`,
+          state: "paid",
+          bonus: 32,
+          bonus_currency: "THB",
+          ...(takenBack === undefined ? {} : { taken_back: takenBack }),
+        })),
+        meta: { total: TAKEN_BACK_SENT.length },
+      },
+    });
+
+    const result = await getReferralPayouts({});
+
+    expect(result.data.map((row) => row.takenBack)).toEqual(TAKEN_BACK_READ);
+    expect(result.data.map((row) => "takenBack" in row)).toEqual(
+      TAKEN_BACK_READ.map((read) => read !== undefined),
+    );
+    // R119, display only: the row stays paid and its bonus stays whole.
+    expect(result.data.map((row) => [row.state, row.bonus])).toEqual(
+      TAKEN_BACK_SENT.map(() => ["paid", 32]),
+    );
+  });
+
+  it("getReferralReceipt__given_taken_back_on_a_line__then_reads_only_open_or_final_and_keeps_the_totals_as_sent__R119", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        lines: TAKEN_BACK_SENT.map((takenBack, index) => ({
+          conversion_id: String(4419000 + index),
+          state: "paid",
+          paid_at: "2026-10-30T02:00:00.000Z",
+          friend_received: 214,
+          percent: 15,
+          bonus: 32,
+          ...(takenBack === undefined ? {} : { taken_back: takenBack }),
+        })),
+        totals: {
+          slots: 9,
+          conversions: 10,
+          friend_received: 2140,
+          earned: 320,
+        },
+      },
+    });
+
+    const result = await getReferralReceipt("u-2");
+
+    expect(mockClient.get).toHaveBeenCalledWith("/admin/referrals/u-2/receipt");
+    expect(result.lines.map((line) => line.takenBack)).toEqual(TAKEN_BACK_READ);
+    expect(result.lines.map((line) => "takenBack" in line)).toEqual(
+      TAKEN_BACK_READ.map((read) => read !== undefined),
+    );
+    expect(result.lines.every((line) => line.state === "paid")).toBe(true);
+    expect(result.totals).toEqual({
+      slots: 9,
+      conversions: 10,
+      friendReceived: 2140,
+      earned: 320,
+    });
+  });
+
+  it("getReferralInsights__given_THB_bonuses_taken_back__then_reads_the_THB_count_and_keeps_bonusPaid_gross__R119", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        range: "30d",
+        currency: "THB",
+        bonus_paid: 340.5,
+        bonus_paid_taken_back: 2,
+      },
+    });
+
+    const result = await getReferralInsights({ range: "30d" });
+
+    expect(result.bonusPaidTakenBack).toBe(2);
+    expect(result.bonusPaid).toBe(340.5);
+  });
+
+  it("getReferralInsights__given_no_whole_THB_count_above_zero__then_leaves_bonusPaidTakenBack_absent__R119", async () => {
+    for (const sent of [undefined, 0, -1, 1.5, "2", null, Number.NaN]) {
+      mockClient.get.mockResolvedValueOnce({
+        data: {
+          range: "30d",
+          currency: "THB",
+          bonus_paid: 56.89,
+          ...(sent === undefined ? {} : { bonus_paid_taken_back: sent }),
+        },
+      });
+
+      const result = await getReferralInsights({ range: "30d" });
+
+      expect("bonusPaidTakenBack" in result, String(sent)).toBe(false);
+      expect(result.bonusPaid).toBe(56.89);
+    }
+  });
+
+  /*
+   * 18B (#4812, R119): each other currency's line says how many of its bonuses
+   * were taken back in `taken_back_count`. Only a whole number, never below 0,
+   * is read; anything else leaves it absent. The line's count and money stay
+   * gross, and the THB count is its own.
+   */
+  it("getReferralInsights__given_taken_back_count_on_other_currencies__then_reads_only_whole_counts_and_keeps_each_line_gross__R119", async () => {
+    const sent: unknown[] = [1, 0, 3, -1, 1.5, "2", null, undefined];
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        range: "30d",
+        currency: "THB",
+        bonus_paid: 340.5,
+        bonus_paid_other_currencies: sent.map((count, index) => ({
+          currency: `C${index}`,
+          count: 2,
+          amount: 3.5,
+          ...(count === undefined ? {} : { taken_back_count: count }),
+        })),
+      },
+    });
+
+    const result = await getReferralInsights({ range: "30d" });
+
+    expect(
+      result.bonusPaidOtherCurrencies.map((line) => line.takenBackCount),
+    ).toEqual([1, 0, 3, undefined, undefined, undefined, undefined, undefined]);
+    expect(
+      result.bonusPaidOtherCurrencies.map((line) => "takenBackCount" in line),
+    ).toEqual([true, true, true, false, false, false, false, false]);
+    expect(
+      result.bonusPaidOtherCurrencies.every(
+        (line) => line.count === 2 && line.amount === 3.5,
+      ),
+    ).toBe(true);
+    expect(result.bonusPaid).toBe(340.5);
+    expect("bonusPaidTakenBack" in result).toBe(false);
+  });
+
   it("decideReferralClaim__given_a_friend_found_by_hand__then_posts_friend_id", async () => {
     mockClient.post.mockResolvedValueOnce({
       data: { settled: true, status: "approved" },
@@ -614,6 +1071,182 @@ describe("adminModulesApi", () => {
     expect(mockClient.post).toHaveBeenCalledWith(
       "/admin/referral-claims/c1/decide",
       { approve: true, friend_id: "507f1f77bcf86cd799439022" },
+    );
+  });
+});
+
+/**
+ * #5304: the classic Transactions page's two calls, sent and read as the API
+ * does (the redesign's `transactionsApi.ts` already does both).
+ */
+describe("classic Transactions calls (#5304)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("putTransactionFlag__sends_the_type_the_flag_and_the_note_as_the_API_DTO_reads_them", async () => {
+    mockClient.put.mockResolvedValueOnce({ data: { _id: "x" } });
+
+    await expect(
+      putTransactionFlag({
+        id: "665f0c0ffee0000000000c01",
+        type: "conversion",
+        flagged: true,
+        reason: "Member says it was cancelled",
+      }),
+    ).resolves.toEqual({ _id: "x" });
+    expect(mockClient.put).toHaveBeenCalledWith(
+      "/admin/transactions/665f0c0ffee0000000000c01/flag",
+      {
+        type: "conversion",
+        flagged: true,
+        reason: "Member says it was cancelled",
+      },
+    );
+  });
+
+  it("putTransactionFlag__given_a_withdrawal_and_an_id_that_is_not_plain__then_sends_its_type_with_the_id_encoded", async () => {
+    mockClient.put.mockResolvedValueOnce({ data: {} });
+
+    await putTransactionFlag({
+      id: "a/b",
+      type: "withdrawal",
+      flagged: false,
+      reason: "Checked with the bank",
+    });
+    expect(mockClient.put).toHaveBeenCalledWith(
+      "/admin/transactions/a%2Fb/flag",
+      { type: "withdrawal", flagged: false, reason: "Checked with the bank" },
+    );
+  });
+
+  it("getTransactionExport__given_the_API_text_csv__then_that_text_without_a_byte_order_mark", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: "\uFEFF_id,type\n1,conversion",
+    });
+
+    await expect(getTransactionExport()).resolves.toBe(
+      "_id,type\n1,conversion",
+    );
+    expect(mockClient.get).toHaveBeenCalledWith("/admin/transactions/export");
+  });
+
+  it("getTransactionExport__given_the_admin_mock_csv_object__then_its_text", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: { csv: "id,userId\ntx_1,u1" },
+    });
+
+    await expect(getTransactionExport()).resolves.toBe("id,userId\ntx_1,u1");
+  });
+
+  it("getTransactionExport__given_a_csv_object_that_starts_with_a_byte_order_mark__then_its_text_without_it_so_the_page_adds_only_one", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: { csv: "\uFEFFid,userId\ntx_1,u1" },
+    });
+
+    await expect(getTransactionExport()).resolves.toBe("id,userId\ntx_1,u1");
+  });
+
+  /**
+   * `GET /admin/transactions/:id` as the API's `findOne` answers it: the
+   * mapped row (`mapConversion` / `mapWithdrawal`) with the stored record as
+   * `raw`. The window draws the flag from this answer through
+   * `readFlagState`, so the adapter must keep every field it reads.
+   */
+  const CONVERSION_ID = "665f0c0ffee0000000000c01";
+  const WITHDRAWAL_ID = "665f0c0ffee0000000000d01";
+
+  it("getTransactionDetail__given_the_API_findOne_answer_for_a_held_conversion__then_keeps_what_the_flag_is_read_from", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        _id: CONVERSION_ID,
+        type: "conversion",
+        user_id: "665f0c0ffee0000000000001",
+        amount: 120.5,
+        currency: "THB",
+        status: "quarantined",
+        date: "2026-10-14T13:41:00.000Z",
+        offer_name: "Shopee TH",
+        flagged: true,
+        admin_flag_reason: "Partner says this order was cancelled",
+        raw: {
+          _id: CONVERSION_ID,
+          flagged: true,
+          flag_reason: "amount_out_of_range",
+          conversion_status: "quarantined",
+        },
+      },
+    });
+
+    const answer = await getTransactionDetail(CONVERSION_ID);
+
+    expect(mockClient.get).toHaveBeenCalledWith(
+      `/admin/transactions/${CONVERSION_ID}`,
+    );
+    expect(answer).toMatchObject({
+      _id: CONVERSION_ID,
+      id: CONVERSION_ID,
+      type: "conversion",
+      currency: "THB",
+      amount: 120.5,
+      flagged: true,
+      isFlagged: true,
+      merchantName: "Shopee TH",
+      raw: { flag_reason: "amount_out_of_range" },
+    });
+    expect(readFlagState(answer, CONVERSION_ID)).toEqual({
+      flagged: true,
+      note: "Partner says this order was cancelled",
+      systemHold: "quarantined",
+      systemReason: "amount_out_of_range",
+    });
+  });
+
+  it("getTransactionDetail__given_the_API_findOne_answer_for_a_token_withdrawal_an_admin_flagged__then_reads_its_flag_and_money", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        _id: WITHDRAWAL_ID,
+        type: "withdrawal",
+        user_id: "665f0c0ffee0000000000001",
+        amount: 10.555555,
+        currency: "USDT",
+        status: "pending",
+        date: "2026-10-14T13:41:00.000Z",
+        flagged: true,
+        admin_flag_reason: "Member says the bank never paid it",
+        rejection_code: null,
+        raw: { _id: WITHDRAWAL_ID, flagged: true, amount_total: 10.555555 },
+      },
+    });
+
+    const answer = await getTransactionDetail(WITHDRAWAL_ID);
+
+    expect(answer).toMatchObject({
+      type: "withdrawal",
+      currency: "USDT",
+      amount: 10.555555,
+    });
+    expect(readFlagState(answer, WITHDRAWAL_ID)).toEqual({
+      flagged: true,
+      note: "Member says the bank never paid it",
+      systemHold: "none",
+      systemReason: null,
+    });
+  });
+
+  it("getTransactionDetail__given_an_id_that_is_not_plain__then_asks_for_it_encoded", async () => {
+    mockClient.get.mockResolvedValueOnce({ data: {} });
+
+    await getTransactionDetail("a/b");
+
+    expect(mockClient.get).toHaveBeenCalledWith("/admin/transactions/a%2Fb");
+  });
+
+  it("getTransactionExport__given_no_file_in_the_answer__then_fails_never_an_empty_file", async () => {
+    mockClient.get.mockResolvedValueOnce({ data: { ok: true } });
+
+    await expect(getTransactionExport()).rejects.toThrow(
+      "The server sent no file.",
     );
   });
 });

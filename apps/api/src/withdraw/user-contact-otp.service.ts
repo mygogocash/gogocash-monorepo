@@ -5,6 +5,7 @@ import {
   HttpStatus,
   Injectable,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { randomInt } from 'crypto';
@@ -12,10 +13,22 @@ import { Model, Types } from 'mongoose';
 import { EmailService } from 'src/email/email.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { User } from 'src/user/schemas/user.schema';
+import { UserIdentity } from 'src/user/schemas/user-identity.schema';
+import { UserService } from 'src/user/user.service';
+import {
+  hasAnySignInMethod,
+  isCountedMobile,
+  type SignInFields,
+} from 'src/user/sign-in-methods';
+import { isDuplicateKeyError } from 'src/user/unique-contact-fields';
 import { requireObjectId } from 'src/common/mongo-query';
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 import { assertNotOwnMemberContact } from 'src/admin/two-person-approval';
 import { hashOtp, verifyOtpHash } from 'src/common/otp-hash';
+import {
+  oldPasswordLoginsOf,
+  type OldPasswordLogins,
+} from 'src/auth/retired-password-login';
 import {
   UserContactOtp,
   UserContactOtpDocument,
@@ -43,6 +56,25 @@ export const EMAIL_RE = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 /** Cleared after verify so the OTP code cannot be replayed; proof is `verified`. */
 const CONSUMED_OTP_HASH = 'verified';
 
+/**
+ * #4422: the refusal once the nightly purge has erased the member
+ * (`anonymized_at` is set). No code is sent or checked and no save runs, so
+ * no name, gender, birth date, email or phone is written back onto the erased
+ * row. A deletion still in its 30-day grace window is not refused: the member
+ * can still cancel it, and the purge blanks every personal-data field these
+ * routes write (name, gender, birth date, email, phone).
+ * Each route calls this after its market scope check, so an admin outside the
+ * member's markets gets the scope refusal and learns nothing of the deletion.
+ */
+const ERASED_MEMBER_MESSAGE =
+  "This member's personal data was removed, so their profile and contacts can't be changed.";
+
+function assertMemberNotErased(user: { anonymized_at?: Date | null }): void {
+  if (user.anonymized_at) {
+    throw new ConflictException(ERASED_MEMBER_MESSAGE);
+  }
+}
+
 function normalizeTarget(channel: 'email' | 'mobile', raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) {
@@ -63,6 +95,96 @@ function normalizeTarget(channel: 'email' | 'mobile', raw: string): string {
   return trimmed;
 }
 
+/**
+ * The member as this save leaves it: the stored sign-in fields, the save's
+ * `$set` applied, and the cleared fields removed. Each field is read by name
+ * because spreading a Mongoose document copies none of its schema paths.
+ */
+function signInFieldsAfterSave(
+  user: SignInFields,
+  patch: Record<string, unknown>,
+  unset: Partial<Record<'email' | 'mobile' | 'id_password', ''>>,
+): SignInFields {
+  const after: Record<string, unknown> = {
+    id_firebase: user.id_firebase,
+    id_google: user.id_google,
+    id_facebook: user.id_facebook,
+    id_password: user.id_password,
+    verified_phone_e164: user.verified_phone_e164,
+    id_line: user.id_line,
+    id_telegram: user.id_telegram,
+    mobile: user.mobile,
+    ...patch,
+  };
+  for (const field of Object.keys(unset)) {
+    delete after[field];
+  }
+  return after;
+}
+
+/**
+ * #4406: the sign-in fields once an email change or clear has taken the old
+ * address's password logins away. `id_password` is already gone (the save
+ * unsets it). A retired login that is also the main login of a password
+ * sign-up signs in only with that password, which is now refused, so it no
+ * longer counts either. A retired login that is also a linked Google or
+ * Facebook login still counts through that field.
+ */
+function withoutRetiredPasswordSignUp(
+  after: SignInFields,
+  user: { id_firebase?: unknown; provider?: unknown },
+  retire: readonly string[],
+): SignInFields {
+  const signUp =
+    typeof user.id_firebase === 'string' ? user.id_firebase.trim() : '';
+  // provider is rewritten by every sign-in (auth.service.ts signInFirebase), so a Google sign-up whose last sign-in used a password can get a false 422. That fails closed; #4417 replaces this with a creation-time provider.
+  const byPassword =
+    typeof user.provider === 'string' &&
+    user.provider.trim().toLowerCase() === 'password';
+  if (!signUp || !byPassword || !retire.includes(signUp)) return after;
+  return { ...after, id_firebase: undefined };
+}
+
+/**
+ * #4430 slice 2: every field this save reads to decide what it writes. The
+ * email decides a change or a clear, `oldPasswordLoginsOf` reads the login
+ * fields and `provider`, and the last sign-in guard reads the rest. The write
+ * is filtered on the value each had when the save read the member, so a change
+ * in between (a Profile link, the member's own email change, a sign-in that
+ * rewrites `provider`) makes the write match nothing instead of landing on a
+ * member this save never checked.
+ */
+export const CONTACT_SAVE_READ_FIELDS = [
+  'email',
+  'mobile',
+  'provider',
+  'id_firebase',
+  'id_google',
+  'id_facebook',
+  'id_password',
+  'verified_phone_e164',
+  'id_line',
+  'id_telegram',
+] as const;
+
+/**
+ * The compare-and-set filter: `_id` plus each read field as it was read. A
+ * field the member did not have must still be missing; a stored null matches
+ * null. Each field is read by name, as `signInFieldsAfterSave` does, because
+ * spreading a Mongoose document copies none of its schema paths.
+ */
+function contactSaveFilter(
+  userId: Types.ObjectId,
+  user: Partial<Record<(typeof CONTACT_SAVE_READ_FIELDS)[number], unknown>>,
+): Record<string, unknown> {
+  const filter: Record<string, unknown> = { _id: userId };
+  for (const field of CONTACT_SAVE_READ_FIELDS) {
+    const value = user[field];
+    filter[field] = value === undefined ? { $exists: false } : value;
+  }
+  return filter;
+}
+
 @Injectable()
 export class UserContactOtpService {
   constructor(
@@ -71,6 +193,10 @@ export class UserContactOtpService {
     @InjectModel(User.name) private readonly userModel: Model<User>,
     private readonly emailService: EmailService,
     private readonly notifications: NotificationService,
+    @InjectModel(UserIdentity.name)
+    private readonly identityModel: Model<UserIdentity>,
+    // #4430 item 2: the sign-out-everywhere primitive for an email change.
+    private readonly userService: UserService,
   ) {}
 
   async sendOtp(
@@ -86,6 +212,7 @@ export class UserContactOtpService {
       throw new NotFoundException('User not found');
     }
     assertInScope(marketCodesOf(user), access.countrySet);
+    assertMemberNotErased(user);
 
     if (channel === 'mobile') {
       throw new BadRequestException(
@@ -137,6 +264,7 @@ export class UserContactOtpService {
       throw new NotFoundException('User not found');
     }
     assertInScope(marketCodesOf(user), access.countrySet);
+    assertMemberNotErased(user);
 
     const doc = await this.otpModel.findOne({ userId, channel, target }).exec();
     if (
@@ -181,6 +309,7 @@ export class UserContactOtpService {
       throw new NotFoundException('User not found');
     }
     assertInScope(marketCodesOf(user), access.countrySet);
+    assertMemberNotErased(user);
     // #3113 two-person rule: an admin may not rewrite the contacts of the
     // member account that has their own sign-in email, or they could clear
     // the email and then approve their own withdrawal.
@@ -190,11 +319,33 @@ export class UserContactOtpService {
     });
 
     const patch: Record<string, unknown> = {};
+    const unset: Partial<Record<'email' | 'mobile' | 'id_password', ''>> = {};
     const proofsToConsume: Array<{
       userId: Types.ObjectId;
       channel: 'email' | 'mobile';
       target: string;
     }> = [];
+
+    // #4406: an email this save replaces or clears takes its password logins
+    // with it, by the same rule as a member's own change (#3664). The admin
+    // sets no password for a new address, so the old id_password goes too:
+    // while it names the account, the old address and password still sign in,
+    // and the nightly removal treats it as the account's own login.
+    let oldPasswordLogins: OldPasswordLogins = { remove: [], retire: [] };
+    // #4430 item 2 (founder decision): a save that replaces or clears the
+    // member's email signs the member out on every device. Same condition as
+    // taking the old address's password logins away.
+    let endsSessions = false;
+    const releaseOldPasswordLogins = () => {
+      oldPasswordLogins = oldPasswordLoginsOf(user, undefined);
+      endsSessions = true;
+      if (
+        typeof user.id_password === 'string' &&
+        user.id_password.trim() !== ''
+      ) {
+        unset.id_password = '';
+      }
+    };
 
     if (Array.isArray(dto.emails)) {
       const list = dto.emails
@@ -214,9 +365,17 @@ export class UserContactOtpService {
         });
         patch.email = nextEmail;
         patch.email_verified = true;
-      } else if (!nextEmail && currentEmail) {
-        patch.email = '';
+        if (String(user.email ?? '').trim() !== '') releaseOldPasswordLogins();
+      } else if (!nextEmail && user.email !== undefined) {
+        // #2812 — remove, never blank. Production's UNIQUE sparse `email_1`
+        // skips only a MISSING field; '' and null are real keys that the first
+        // clear claims and every later clear collides on. The same clear also
+        // heals an account already holding a legacy '', whitespace or null.
+        unset.email = '';
         patch.email_verified = false;
+        // A blank or junk stored value names no address, so it has no
+        // password login to take with it.
+        if (String(user.email ?? '').trim() !== '') releaseOldPasswordLogins();
       }
     }
 
@@ -229,13 +388,18 @@ export class UserContactOtpService {
           'Phone OTP delivery is not available yet. Keep the existing mobile, or contact an engineer to enable SMS before changing it.',
         );
       }
-      if (!nextMobile && currentMobile) {
-        patch.mobile = '';
+      if (!nextMobile && user.mobile !== undefined) {
+        // #2812 — same trap on the UNIQUE sparse `mobile_1`.
+        unset.mobile = '';
       }
     }
 
-    if (typeof dto.fullName === 'string') {
-      patch.username = dto.fullName.trim();
+    // #5314: the admin forms send the username as `fullName`. A blank one
+    // means the box was left empty, never "erase the username": ignore it.
+    const username =
+      typeof dto.fullName === 'string' ? dto.fullName.trim() : '';
+    if (username) {
+      patch.username = username;
     }
     if (typeof dto.gender === 'string') {
       patch.gender = dto.gender.trim();
@@ -244,10 +408,85 @@ export class UserContactOtpService {
       patch.birthdate = dto.birthdate.trim();
     }
 
-    if (Object.keys(patch).length > 0) {
-      await this.userModel
-        .findByIdAndUpdate(userId, { $set: patch }, { returnDocument: 'after' })
-        .exec();
+    const hasSet = Object.keys(patch).length > 0;
+    const hasUnset = Object.keys(unset).length > 0;
+    // The guard runs only when the save removes a value that signs someone in.
+    // A blank or junk stored value (healed above) signs nobody in, so clearing
+    // it cannot lock a member out and must not block staff. An email change or
+    // clear that takes a password login away is such a save too (#4406).
+    if (
+      (unset.mobile !== undefined && isCountedMobile(user.mobile)) ||
+      (unset.email !== undefined && String(user.email ?? '').trim() !== '') ||
+      unset.id_password !== undefined ||
+      oldPasswordLogins.retire.length > 0
+    ) {
+      await this.assertSignInMethodRemains(
+        userId,
+        withoutRetiredPasswordSignUp(
+          signInFieldsAfterSave(user, patch, unset),
+          user,
+          oldPasswordLogins.retire,
+        ),
+      );
+    }
+    const addToSet: Record<string, { $each: string[] }> = {};
+    if (oldPasswordLogins.remove.length > 0) {
+      addToSet.firebase_uids_pending_delete = {
+        $each: oldPasswordLogins.remove,
+      };
+    }
+    if (oldPasswordLogins.retire.length > 0) {
+      addToSet.retired_password_uids = { $each: oldPasswordLogins.retire };
+    }
+    const hasAddToSet = Object.keys(addToSet).length > 0;
+    // #4430 item 2: end every session BEFORE the write, once every check above
+    // has passed, so there is no moment where the email has changed and an old
+    // session still works. A failure here writes, spends and sends nothing; a
+    // save refused after this (409) has only signed the member out.
+    if (endsSessions) {
+      const nextVersion = await this.userService.incrementSessionVersion(
+        userId,
+        new Date(),
+      );
+      if (nextVersion === null) {
+        throw new NotFoundException('User not found');
+      }
+    }
+    if (hasSet || hasUnset) {
+      let saved: unknown = null;
+      try {
+        saved = await this.userModel
+          .findOneAndUpdate(
+            contactSaveFilter(userId, user),
+            {
+              ...(hasSet ? { $set: patch } : {}),
+              ...(hasUnset ? { $unset: unset } : {}),
+              ...(hasAddToSet ? { $addToSet: addToSet } : {}),
+            },
+            { returnDocument: 'after' },
+          )
+          .exec();
+      } catch (error) {
+        // A race past assertEmailAvailable, or a unique index this endpoint
+        // does not pre-check, is a conflict the admin can act on, not a 500.
+        if (isDuplicateKeyError(error)) {
+          throw new ConflictException(
+            'That email or mobile is already used by another account.',
+          );
+        }
+        throw error;
+      }
+      // #4430 slice 2: the member changed between the read and this write, so
+      // what this save decided (the retire, the queue, the guard) no longer
+      // holds. Nothing was written, no proof is spent and no email is sent;
+      // the admin reloads the member and saves again.
+      if (!saved) {
+        throw new ConflictException({
+          code: 'MEMBER_CHANGED_DURING_SAVE',
+          message:
+            "This member's sign-in details changed while you were saving. Reload the member and try again.",
+        });
+      }
     }
 
     for (const proof of proofsToConsume) {
@@ -275,6 +514,33 @@ export class UserContactOtpService {
       message: 'User profile updated',
       userId: userId.toHexString(),
     };
+  }
+
+  /**
+   * Refuses a save that would leave the member with no way to sign in. The
+   * identity rows are read only while the read-primary canary is on, the one
+   * setting under which a MiniPay row is a sign-in.
+   */
+  private async assertSignInMethodRemains(
+    userId: Types.ObjectId,
+    after: SignInFields,
+  ): Promise<void> {
+    const identities =
+      process.env.USER_IDENTITIES_READ_PRIMARY === 'true'
+        ? await this.identityModel
+            .find({ user_id: userId, released: false })
+            .select('provider')
+            .lean()
+            .exec()
+        : [];
+    if (hasAnySignInMethod(after, identities)) {
+      return;
+    }
+    throw new UnprocessableEntityException({
+      code: 'LAST_SIGN_IN_METHOD',
+      message:
+        'This member would have no way to sign in. Keep this email or phone, or ask the member to link another sign-in method first.',
+    });
   }
 
   private async notifySecurityEmailChange(

@@ -115,17 +115,17 @@ describe('brandMintCircuitState (#2162)', () => {
     ).toBe(true);
   });
 
-  it('mint lookup filter still matches circuit-hidden rows for half-open recovery', () => {
-    const filter = mintOfferLookupAvailabilityFilter();
-    expect(filter.$or).toEqual(
-      expect.arrayContaining([
+  it('mint lookup filter loads live rows and mint_failures hides at the threshold, and no other hide', () => {
+    expect(mintOfferLookupAvailabilityFilter()).toEqual({
+      $or: [
         { partner_availability: { $ne: 'unavailable' } },
         {
+          partner_hidden_reason: 'mint_failures',
           consecutive_mint_failures: {
             $gte: BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
           },
         },
-      ]),
-    );
+      ],
+    });
   });
 });

@@ -111,7 +111,7 @@ describe("WebMcpSession match and stage", () => {
     expect(session.openTrackedCheckout().ok).toBe(false);
 
     let opened = 0;
-    session.setCheckoutOpener(() => {
+    session.setCheckoutOpener("konvy", () => {
       opened += 1;
     });
     session.markMinted("konvy");
@@ -120,5 +120,138 @@ describe("WebMcpSession match and stage", () => {
       shopId: "konvy",
     });
     expect(opened).toBe(1);
+  });
+});
+
+// One shopper confirmation authorises at most one tracked-checkout open, and
+// only for the shop the shopper confirmed. The opener belongs to whichever shop
+// screen installed it, so the session must compare the two and consume the
+// authorisation on use.
+describe("WebMcpSession checkout is bound to the confirmed shop", () => {
+  function confirmAndMint(session: WebMcpSession, shopId: string) {
+    expect(session.matchShop({ shopId }).ok).toBe(true);
+    expect(session.stageActivate({ shopId }).ok).toBe(true);
+    expect(session.confirmActivate(shopId).ok).toBe(true);
+    session.markMinted(shopId);
+    expect(session.getSnapshot().mintedShopId).toBe(shopId);
+  }
+
+  it("given Konvy confirmed and minted while Shopee's screen owns the opener > then checkout refuses and Shopee is never opened", () => {
+    const session = new WebMcpSession(SHOPS);
+    const opened: string[] = [];
+    session.setCheckoutOpener("shopee", () => opened.push("shopee"));
+    confirmAndMint(session, "konvy");
+
+    expect(session.openTrackedCheckout().ok).toBe(false);
+    expect(opened).toEqual([]);
+  });
+
+  it("given Konvy confirmed and minted > then a Shopee screen mounting drops the authorisation", () => {
+    const session = new WebMcpSession(SHOPS);
+    const opened: string[] = [];
+    session.setCheckoutOpener("konvy", () => opened.push("konvy"));
+    confirmAndMint(session, "konvy");
+
+    session.setCheckoutOpener("shopee", () => opened.push("shopee"));
+
+    expect(session.getSnapshot().confirmedShopId).toBeNull();
+    expect(session.getSnapshot().mintedShopId).toBeNull();
+    expect(session.registeredToolNames()).not.toContain(
+      "open_tracked_checkout",
+    );
+    expect(session.openTrackedCheckout().ok).toBe(false);
+    expect(opened).toEqual([]);
+  });
+
+  it("given Konvy confirmed and minted on its own screen > then checkout opens once and a second call needs a new confirmation", () => {
+    const session = new WebMcpSession(SHOPS);
+    const opened: string[] = [];
+    session.setCheckoutOpener("konvy", () => opened.push("konvy"));
+    confirmAndMint(session, "konvy");
+
+    expect(session.openTrackedCheckout()).toEqual({
+      ok: true,
+      shopId: "konvy",
+    });
+    expect(opened).toEqual(["konvy"]);
+    expect(session.getSnapshot().mintedShopId).toBeNull();
+    expect(session.getSnapshot().confirmedShopId).toBeNull();
+
+    expect(session.openTrackedCheckout().ok).toBe(false);
+    // The opener's own re-mint resolving must not re-arm the tool.
+    session.markMinted("konvy");
+    expect(session.openTrackedCheckout().ok).toBe(false);
+    expect(opened).toEqual(["konvy"]);
+  });
+
+  it("given Konvy confirmed with its mint in flight > then show_offer(Shopee) drops the confirmation and the late mint cannot arm checkout", () => {
+    const session = new WebMcpSession(SHOPS);
+    const opened: string[] = [];
+    session.setCheckoutOpener("konvy", () => opened.push("konvy"));
+    session.matchShop({ shopId: "konvy" });
+    session.stageActivate({ shopId: "konvy" });
+    session.confirmActivate("konvy");
+
+    expect(session.showOffer({ shopId: "shopee" }).ok).toBe(true);
+    expect(session.isConfirmed("konvy")).toBe(false);
+    expect(session.getSnapshot().confirmedShopId).toBeNull();
+
+    session.markMinted("konvy");
+    expect(session.getSnapshot().mintedShopId).toBeNull();
+    expect(session.openTrackedCheckout().ok).toBe(false);
+    expect(opened).toEqual([]);
+  });
+
+  it("given Konvy confirmed and minted > then show_offer(Shopee) drops the minted checkout", () => {
+    const session = new WebMcpSession(SHOPS);
+    const opened: string[] = [];
+    session.setCheckoutOpener("konvy", () => opened.push("konvy"));
+    confirmAndMint(session, "konvy");
+
+    expect(session.showOffer({ shopId: "shopee" }).ok).toBe(true);
+
+    expect(session.getSnapshot().mintedShopId).toBeNull();
+    expect(session.openTrackedCheckout().ok).toBe(false);
+    expect(opened).toEqual([]);
+  });
+
+  it("given show_offer on the confirmed shop itself > then the authorisation survives and checkout opens", () => {
+    const session = new WebMcpSession(SHOPS);
+    const opened: string[] = [];
+    session.setCheckoutOpener("konvy", () => opened.push("konvy"));
+    confirmAndMint(session, "konvy");
+
+    expect(session.showOffer({ shopId: "konvy" }).ok).toBe(true);
+    session.setCheckoutOpener("konvy", () => opened.push("konvy"));
+
+    expect(session.openTrackedCheckout()).toEqual({
+      ok: true,
+      shopId: "konvy",
+    });
+    expect(opened).toEqual(["konvy"]);
+  });
+
+  it("given an older screen unmounts after a newer one mounted > then only its own opener is removed", () => {
+    const session = new WebMcpSession(SHOPS);
+    const opened: string[] = [];
+    const releaseKonvy = session.setCheckoutOpener("konvy", () =>
+      opened.push("konvy"),
+    );
+    const releaseShopee = session.setCheckoutOpener("shopee", () =>
+      opened.push("shopee"),
+    );
+    releaseKonvy();
+
+    confirmAndMint(session, "shopee");
+    expect(session.openTrackedCheckout()).toEqual({
+      ok: true,
+      shopId: "shopee",
+    });
+    expect(opened).toEqual(["shopee"]);
+
+    releaseShopee();
+    confirmAndMint(session, "shopee");
+    expect(session.openTrackedCheckout().ok).toBe(false);
+    expect(opened).toEqual(["shopee"]);
   });
 });

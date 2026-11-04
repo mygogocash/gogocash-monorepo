@@ -1,14 +1,15 @@
 import { useRouter } from "expo-router";
 import { useContext, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { Image, Pressable, ScrollView, View, useWindowDimensions, type ImageSourcePropType, type RefreshControlProps } from "react-native";
+import { Image, ScrollView, View, useWindowDimensions, type ImageSourcePropType, type RefreshControlProps } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { resolveCategoryIconKeys } from "@mobile/account/directoryCatalogResource";
 import { useFavoriteBrands } from "@mobile/account/FavoriteBrandsProvider";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
 import { CategoryGlyph } from "@mobile/components/CategoryGlyph";
 import { resolveListRate } from "@mobile/components/v2/shops/shopListV2Model";
-import { GuideRoundButton, GuideSection } from "@mobile/design/guide/GuideControls";
+import { GuideRoundButton, GuideSection, GuideTextLink } from "@mobile/design/guide/GuideControls";
 import { GuideCouponCard } from "@mobile/design/guide/GuideCouponCard";
 import { GuideGradientFill } from "@mobile/design/guide/GuideGradient";
 import { GuideLogoRow, useGuideTopBrands } from "@mobile/design/guide/GuideShops";
@@ -28,6 +29,8 @@ import { resolveShopV2CouponAction } from "@mobile/screens/v2/shop/shopV2CouponM
 import { ChevronLeft, Clock3, Export, Heart, Percent, SealCheck, ShoppingBag, ShoppingCartSimple, Ticket, type IconComponent } from "@mobile/theme/icons";
 import { useGuide } from "@mobile/design/guide/useGuide";
 import { goBackOr } from "@mobile/navigation/goBackOr";
+import { HOW_IT_WORKS_COPY } from "@mobile/howItWorks/howItWorksModel";
+import { useHowItWorksEntry } from "@mobile/howItWorks/useHowItWorksEntry";
 
 import { BrandCashbackSheet } from "./BrandCashbackSheet";
 import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
@@ -48,17 +51,19 @@ function TopBar({ onShare, shop, showFavorite, topInset }: { onShare: () => void
       <View style={{ flexDirection: "row", gap: 8 }}>
         <GuideRoundButton accessibilityLabel={tc("Share")} icon={Export} onPress={onShare} />
         {showFavorite ? (
-          <Pressable
+          <MotionPressable
+            hoverLift={false}
             accessibilityLabel={saved ? tc("Remove from favorites") : tc("Add to favorites")}
             accessibilityRole="button"
             accessibilityState={{ selected: saved }}
             onPress={() => toggleFavorite(shop.id, "shop_detail")}
-            style={({ pressed }) => ({ alignItems: "center", backgroundColor: pressed ? g.line : g.surface, borderRadius: GUIDE_ROUND, height: 44, justifyContent: "center", width: 44 })}
+            pressedTint={g.line}
+            style={{ alignItems: "center", backgroundColor: g.surface, borderRadius: GUIDE_ROUND, height: 44, justifyContent: "center", width: 44 }}
             testID="guide-brand-favorite"
           >
             {/* Saved = bright red, as on every brand card (owner, 2026-10-10). */}
             <Heart color={saved ? g.heart : g.green} size={20} weight={saved ? "fill" : "regular"} />
-          </Pressable>
+          </MotionPressable>
         ) : null}
       </View>
     </View>
@@ -83,13 +88,15 @@ function Chip({ children, tone }: { children: ReactNode; tone: "rate" | "plain" 
 function ActionButton({ icon: Icon, label, onPress, testID }: { icon: IconComponent; label: string; onPress: () => void; testID: string }) {
   const g = useGuide();
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
       accessibilityLabel={label}
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => ({
+      pressedTint={g.surface}
+      style={{
         alignItems: "center",
-        backgroundColor: pressed ? g.surface : g.card,
+        backgroundColor: g.card,
         borderColor: g.line,
         borderRadius: 14,
         borderWidth: 1,
@@ -99,14 +106,14 @@ function ActionButton({ icon: Icon, label, onPress, testID }: { icon: IconCompon
         minHeight: 48,
         paddingHorizontal: 12,
         paddingVertical: 6,
-      })}
+      }}
       testID={testID}
     >
       <Icon color={g.green} size={20} />
       <GText numberOfLines={2} size={14} style={{ flex: 1 }}>
         {label}
       </GText>
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -152,14 +159,15 @@ function ShopNowBar({ bottom, onShopNow, rate }: { bottom: number; onShopNow: ()
           {tc("Starts when you shop from here")}
         </GText>
       </View>
-      <Pressable
+      <MotionPressable
+        hoverLift={false}
         accessibilityLabel={tc("Shop now")}
         accessibilityRole="button"
         onPress={() => {
           playHaptic("primaryPress");
           onShopNow();
         }}
-        style={({ pressed }) => ({ alignItems: "center", borderRadius: GUIDE_ROUND, flexDirection: "row", gap: 8, height: 48, opacity: pressed ? 0.9 : 1, overflow: "hidden", paddingHorizontal: 20 })}
+        style={{ alignItems: "center", borderRadius: GUIDE_ROUND, flexDirection: "row", gap: 8, height: 48, overflow: "hidden", paddingHorizontal: 20 }}
         testID="guide-brand-shop-now"
       >
         <GuideGradientFill stops={GUIDE_SHOP_BUTTON_STOPS} />
@@ -170,7 +178,7 @@ function ShopNowBar({ bottom, onShopNow, rate }: { bottom: number; onShopNow: ()
             {tc("Shop now")}
           </GText>
         </View>
-      </Pressable>
+      </MotionPressable>
     </View>
   );
 }
@@ -246,11 +254,13 @@ export type BrandGuideBodyProps = {
   readonly onUseCoupon: (coupon: ShopCoupon) => void;
   readonly refreshControl: ReactElement<RefreshControlProps>;
   readonly shop: ShopDetail;
+  /** #2835: the programme's shops inside Shopee or Lazada; draws nothing without shops. */
+  readonly shopLinksSlot?: ReactNode;
   readonly topInset: number;
 };
 
 /** The brand page from the design guide (drawing "Brand"). The screen keeps the data, Shop Now, coupons and the redirect wall. */
-export function BrandGuideBody({ bottomInset, cover, coupons, dock, isAuthed, onShare, onShopNow, onUseCoupon, refreshControl, shop, topInset }: BrandGuideBodyProps) {
+export function BrandGuideBody({ bottomInset, cover, coupons, dock, isAuthed, onShare, onShopNow, onUseCoupon, refreshControl, shop, shopLinksSlot, topInset }: BrandGuideBodyProps) {
   const g = useGuide();
   const tc = useCopy();
   const router = useRouter();
@@ -265,6 +275,8 @@ export function BrandGuideBody({ bottomInset, cover, coupons, dock, isAuthed, on
   const categoryIcons = useCustomerAccountResource({ fixtureData: undefined, resourceId: "categoryList" });
   const iconKeys = resolveCategoryIconKeys(categoryIcons.source, categoryIcons.data);
   const topRate = resolveListRate(shop.cashback);
+  // "How cashback works" under this shop's own tracking steps (design C1), while `how-it-works-v1` is on.
+  const openHowItWorks = useHowItWorksEntry();
   const more = useGuideTopBrands(11).filter((brand) => brand.id !== shop.id && brand.brand !== shop.brand).slice(0, 10);
   const logo = shop.logoUri ? { uri: shop.logoUri } : null;
   const side = width - 32;
@@ -293,14 +305,14 @@ export function BrandGuideBody({ bottomInset, cover, coupons, dock, isAuthed, on
                 </GText>
               </Chip>
             ) : null}
-            <Pressable accessibilityRole="link" hitSlop={{ bottom: 8, top: 8 }} onPress={() => router.push(`/category/${encodeURIComponent(shop.category)}` as never)}>
+            <MotionPressable hoverLift={false} accessibilityRole="link" hitSlop={{ bottom: 8, top: 8 }} onPress={() => router.push(`/category/${encodeURIComponent(shop.category)}` as never)}>
               <Chip tone="plain">
                 <CategoryGlyph category={shop.category} color={g.ink2} iconKey={iconKeys[shop.category]} size={16} />
                 <GText color={g.ink2} numberOfLines={1} size={14}>
                   {shop.category}
                 </GText>
               </Chip>
-            </Pressable>
+            </MotionPressable>
           </View>
         </View>
         <View style={{ flexDirection: "row", gap: 8, paddingHorizontal: 16, paddingTop: 16 }}>
@@ -313,9 +325,15 @@ export function BrandGuideBody({ bottomInset, cover, coupons, dock, isAuthed, on
           />
         </View>
         <View onLayout={(event) => (sectionsY.current = event.nativeEvent.layout.y)} style={{ gap: 32, paddingHorizontal: 16, paddingTop: 32 }}>
+          {shopLinksSlot}
           {shop.trackingPeriod.length > 0 ? (
             <GuideSection title={tc("Cashback Tracking Period")}>
               <TrackingSteps steps={shop.trackingPeriod} />
+              {openHowItWorks ? (
+                <View style={{ alignItems: "flex-start" }}>
+                  <GuideTextLink label={tc(HOW_IT_WORKS_COPY.shopLink)} onPress={openHowItWorks} />
+                </View>
+              ) : null}
             </GuideSection>
           ) : null}
           {coupons.length > 0 ? (

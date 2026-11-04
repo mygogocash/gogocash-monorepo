@@ -20,6 +20,8 @@ import { NotificationService } from 'src/notification/notification.service';
 import { WITHDRAW_FAILURE_REASON } from 'src/withdraw/withdraw-analytics';
 import { withdrawalNotificationInput } from 'src/withdraw/withdraw-notification';
 import { assertWithdrawalSettlementsEnabled } from 'src/withdraw/withdraw-gate';
+import { ADMIN_STORED_MEDIA_READ_SCOPE } from './admin-stored-media-read-scope';
+import { assertInvolveReconciliationEnabled } from './involve-reconciliation-gate';
 import { CreateAdminDto } from './dto/create-admin.dto';
 import {
   ProductTypeDto,
@@ -40,7 +42,13 @@ import {
 } from './dto/update-admin.dto';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { UserAdmin } from './user-admin/schemas/user-admin.schema';
-import { ClientSession, Connection, Model, Types } from 'mongoose';
+import {
+  ClientSession,
+  Connection,
+  Model,
+  Types,
+  type PipelineStage,
+} from 'mongoose';
 import {
   Withdraw,
   type WithdrawDocument,
@@ -50,9 +58,13 @@ import { WithdrawFeeCouponRedemption } from 'src/withdraw/schemas/withdraw-fee-c
 import { GoGoPassBenefitRedemption } from 'src/withdraw/schemas/gogopass-benefit-redemption.schema';
 import {
   isAllowedWithdrawStatusTransition,
-  shouldRestoreWithdrawFeeCoupon,
   WITHDRAW_ADMIN_STATUSES,
 } from './restore-withdraw-fee-coupon';
+import { releaseWithdrawReservation } from './withdraw-reservation-release';
+import {
+  payoutCorrectionClockUnset,
+  withPayoutCorrectionClockReset,
+} from './payout-details-expiry/payout-details-expiry';
 import { normalizePayoutCorrectionFields } from 'src/withdraw/payout-detail-correction';
 import {
   AWAITING_PAYOUT_DETAILS,
@@ -62,6 +74,7 @@ import {
   isReleasedWithdrawStatus,
   isSettledWithdrawStatus,
 } from 'src/withdraw/withdraw-status';
+import { withdrawSlaPauseFields } from 'src/withdraw/withdraw-sla-clock';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import {
   payoutAccountKey,
@@ -78,14 +91,37 @@ import {
   bankTransferPayoutAmount,
   dualPayoutIncompleteConflict,
   evaluateDualPayoutSettlement,
+  isSelfVoidedWithdraw,
   liveCompanionMongoFilter,
+  selfVoidedWithdrawConflict,
   type DualPayoutCompanionRow,
 } from 'src/withdraw/withdraw-dual-payout';
 import { AdminActivityService } from './activity/admin-activity.service';
 import type { AdminActor } from './activity/admin-activity.actor';
+import {
+  diffActivityFields,
+  diffActivityRecord,
+  summarizeActivityChanges,
+} from './activity/admin-activity-changes';
+import {
+  brandIdOf,
+  diffOfferProgrammeFields,
+  offerProgrammeActivityMetadata,
+  OFFER_PROGRAMME_AUDIT_FIELDS,
+  programmeDisplayName,
+  summarizeOfferProgrammeChanges,
+} from './activity/offer-programme-activity';
 import { InvolveService } from 'src/involve/involve.service';
-import { assertCanGrantAdminRole } from './admin-role-grant';
-import { assertTwoPersonApproval } from './two-person-approval';
+import {
+  ROLE_GRANT_FORBIDDEN_MESSAGE,
+  assertCanGrantAdminRole,
+} from './admin-role-grant';
+import {
+  assertNotOwnMemberContact,
+  assertTwoPersonApproval,
+} from './two-person-approval';
+import { AdminRoleService } from './roles/admin-role.service';
+import { roleHasAccess } from './user-admin/schemas/user-admin.schema';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { affSub1ForUserId } from 'src/withdraw/conversion-user-id.util';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
@@ -93,6 +129,12 @@ import { isConversionMerchantOrderClaimsReady } from 'src/quest-task-engine/merc
 
 import { User } from 'src/user/schemas/user.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
+import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
+import {
+  brandTermsVersionRecord,
+  feeStructureTermsChange,
+  offerTermsVersionRecord,
+} from 'src/withdraw/brand-terms-versions';
 import { REFERRAL_BONUS_DEFAULT_PERCENT } from 'src/point/referral-bonus';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
@@ -100,6 +142,7 @@ import { Offer } from 'src/offer/schemas/offer.schema';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
 import { OfferDisplayTags } from 'src/offer/offer-display-tags.util';
+import { assertMaxCapNotNegative } from 'src/offer/negative-max-cap';
 import { Category } from 'src/offer/schemas/category.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
@@ -143,8 +186,30 @@ import { UserService } from 'src/user/user.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { anomalousApprovedConversionStatusMongoMatch } from 'src/common/conversion-status';
+import { resolvePaidOnlyWithdrawFrom } from 'src/common/confirmed-conversion';
+import {
+  adminPaidOnlyFactsProjection,
+  labelAwaitingPartnerPayment,
+} from 'src/common/awaiting-partner-payment';
+import {
+  adminPartnerReversalProjection,
+  labelOpenPartnerReversal,
+} from 'src/common/partner-reversal';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
-import { parseIso2 } from '@gogocash/contracts';
+import { adminListPaging } from 'src/common/admin-list-paging';
+import {
+  ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS,
+  ADMIN_V2_CONVERSION_EXPORT_TOO_LARGE_MESSAGE,
+  type ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE,
+  parseIso2,
+  checkAdminV2UpsizeMaxCapCurrency,
+} from '@gogocash/contracts';
+import {
+  CONVERSION_EXPORT_MARKET_MESSAGE,
+  CONVERSION_EXPORT_PROJECTION,
+  renderConversionCsv,
+  type ConversionExportRow,
+} from './conversion-export';
 import { CountriesService } from 'src/countries/countries.service';
 import { marketListFilterMatch, parseMarketListFilter } from 'src/utils/market';
 import {
@@ -152,6 +217,7 @@ import {
   HQ_ACCESS,
   activityGeoMetadata,
   adminRosterScopeFilter,
+  assertActorCanManageAdmin,
   assertCanMutateGlobal,
   assertInScope,
   assertMintingIsHq,
@@ -161,6 +227,7 @@ import {
   isEmptyCountryAssignment,
   isHqCountrySet,
   marketCodesOf,
+  marketScopeFilter,
   mergeMarketScope,
   tokensFromOffer,
   type AdminGeoAccess,
@@ -186,7 +253,21 @@ import {
   SEA_ADMIN_REGION,
   type AdminGeoScope,
 } from './scope/admin-geo-scope';
-import { buildFeeRateUpdate } from './fee-rate-update';
+import {
+  assertFeeRateUpdate,
+  assertReferralBonusWrite,
+  buildFeeRateUpdate,
+} from './fee-rate-update';
+import {
+  FEE_RATE_ENTITY_TYPE,
+  FEE_RATE_HISTORY_DEFAULT_LIMIT,
+  FEE_RATE_UPDATED_ACTION,
+  diffFeeRate,
+  summarizeFeeRateChanges,
+  toFeeRateHistoryEntry,
+} from './fee-rate-history';
+import { listOfferTermsHistory } from './offer-terms-history';
+import type { FeeRateHistoryQueryDto } from './dto/fee-rate-history-query.dto';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import { PolicyMediaCleanupService } from 'src/policy/policy-media-cleanup.service';
 import {
@@ -200,23 +281,56 @@ import {
   assertSafeTrackingLink,
   safeTrackingUrlOrNull,
 } from 'src/offer/safe-tracking-link';
+import { PARTNER_HIDDEN_CLEARED } from 'src/affiliate/catalogue-visibility';
+import {
+  accesstradeLinkRefused,
+  assertGoLiveLinkCarriesMemberTag,
+} from 'src/affiliate/member-tag';
+import { isAccesstradeTrackingLink } from 'src/affiliate/tracking-link-authority';
+import {
+  checkShopNowUrl,
+  SHOP_NOW_PAGE_REFUSED_CODE,
+} from 'src/affiliate/shop-now-url';
 import { isOfferCoverMediaRef } from 'src/offer/offer-logo.util';
 import {
   assertCashbackAllowedAnswered,
   cashbackAllowedAlreadyAnsweredConflict,
   cashbackAllowedAnswerToSave,
 } from 'src/offer/cashback-allowed';
+import { isActiveOffer } from 'src/offer/active-offer-filter';
 import {
   assertMemberRateForGoLive,
   memberRateCheck,
   resolveMemberRateFeePercent,
   type MemberRateCheck,
 } from 'src/offer/member-rate-rule';
+import {
+  enforceMemberRateCeiling,
+  memberRateRefuseMode,
+  type MemberRateRefuseMode,
+  refusesAboveLimit,
+} from 'src/offer/member-rate-refusal';
+import {
+  INVOLVE_SHOP_SOURCE,
+  InvolveShop,
+} from 'src/involve-xtra/schemas/involve-shop.schema';
 import type { CompetitorRate } from 'src/offer/competitor-rates';
 import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
 import { buildSuggestedAppDeeplink } from './commission-management/commission-partner.util';
 import { toPublicMyCashbackRow } from 'src/user/mycashback-public-row';
 import { buildMyCashbackLinkOwnerFilter } from 'src/user/mycashback-link';
+import type {
+  AdminV2ConversionListCounts,
+  AdminV2ConversionListSummary,
+  AdminV2MyCashbackUsersCounts,
+  AdminV2MyCashbackUsersSummary,
+  AdminV2SummaryResponse,
+} from '@gogocash/contracts';
+import {
+  ADMIN_V2_SUMMARY_MAX_TIME_MS,
+  adminV2SummaryBlock,
+  noSummaryPart,
+} from './summary/admin-v2-summary';
 
 type AdminOfferUpdateData = {
   logo_desktop?: Express.Multer.File;
@@ -241,6 +355,8 @@ type AdminOfferUpdateData = {
   tracking_link?: string;
   /** Reviewed advertiser hosts allowed for product-targeted redirects. */
   merchant_domains?: string[];
+  /** #3054: absent = leave unchanged; null or "" = clear the Shop now page. */
+  shop_now_url?: string | null;
   /** Affiliate network for this brand line; absent key leaves it unchanged. */
   affiliate_network_id?: string;
   /** Advertiser line emitted as `store=` on the generated app deeplink. */
@@ -254,6 +370,12 @@ type AdminOfferUpdateData = {
   upsize_end_time?: string | null;
   upsize_special_commission?: number | null;
   upsize_max_cap?: number | null;
+  /**
+   * #4365: ISO-4217 currency of `upsize_max_cap`, checked by
+   * `checkAdminV2UpsizeMaxCapCurrency` before any write and never stored
+   * (it is derived from the program currency on read).
+   */
+  upsize_max_cap_currency?: string | null;
   upsize_all_product_types?: boolean;
   /** Present only when the admin PATCH included upsize_product_types. */
   upsize_product_types?:
@@ -383,12 +505,27 @@ function upsizePersistPatch(
 }
 
 /**
+ * #4365, review round 5: a positive upsize Max cap saved with no currency
+ * (`withCheckedUpsizeMaxCapCurrency`). On the error filter's allowlist
+ * (FEATURE_ERROR_CODES); the admin shows the message, which says to reload.
+ */
+const UPSIZE_MAX_CAP_CURRENCY_REQUIRED =
+  'UPSIZE_MAX_CAP_CURRENCY_REQUIRED' satisfies typeof ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE;
+
+/**
  * When an operator edits a partner offer in the Brands edit modal (`updateOffer`)
  * and keeps it active (`disabled: false`) or marks it as a Top Brand
- * (`extra_store: true`), promote `status` from `'pending_review'` to `'approved'`,
- * restore `partner_availability` from `'unavailable'` to `'available'`, and
- * backfill `offer_name` / `description` from partner fields so `ACTIVE_OFFER_FILTER`
- * and customer surfaces (`/offer`, `/offer/top-brands`) include the brand.
+ * (`extra_store: true`), promote `status` from `'pending_review'` to `'approved'`
+ * and backfill `offer_name` / `description` from partner fields so
+ * `ACTIVE_OFFER_FILTER` and customer surfaces (`/offer`, `/offer/top-brands`)
+ * include the brand.
+ *
+ * #3825 (26 Oct 2026): a save un-hides a row, restoring `partner_availability`
+ * from `'unavailable'` to `'available'`, only when it switches the row on (it
+ * was switched off and this save leaves it on) or approves it. Any other edit
+ * leaves a hidden row hidden, so keeping an approved row on or putting it in
+ * Top Brands does not un-hide it. Unhide (with its probe and checks) is the
+ * way back.
  */
 function resolveAdminOfferLifecyclePatch(
   offer: {
@@ -409,20 +546,22 @@ function resolveAdminOfferLifecyclePatch(
   const nextExtraStore = Boolean(updateData.extra_store ?? offer.extra_store);
   const currentStatus =
     typeof offer.status === 'string' ? offer.status.trim().toLowerCase() : '';
-  if (currentStatus === 'pending_review' && (!nextDisabled || nextExtraStore)) {
+  const approves =
+    currentStatus === 'pending_review' && (!nextDisabled || nextExtraStore);
+  if (approves) {
     patch.status = 'approved';
     patch.reviewed_at = new Date();
     patch.rejection_reason = undefined;
   }
+  const switchesOn = offer.disabled === true && !nextDisabled;
   const currentAvailability =
     typeof offer.partner_availability === 'string'
       ? offer.partner_availability.trim().toLowerCase()
       : '';
-  if (
-    currentAvailability === 'unavailable' &&
-    (!nextDisabled || nextExtraStore)
-  ) {
+  if (currentAvailability === 'unavailable' && (switchesOn || approves)) {
     patch.partner_availability = 'available';
+    // #4108: the saved hide reason goes with the un-hide, as the auto-return clears it.
+    Object.assign(patch, PARTNER_HIDDEN_CLEARED);
   }
   const existingOfferName =
     typeof offer.offer_name === 'string' ? offer.offer_name.trim() : '';
@@ -488,7 +627,8 @@ function assertAdminSaveGoLiveAnswered(
 /**
  * #3112 S4: refuses an editor save that puts a programme live without a
  * member rate (`assertMemberRateForGoLive`), using the row the write path just
- * read merged with the rates sent in the same save.
+ * read merged with the rates sent in the same save. It also refuses, first, an
+ * AccessTrade link on a row that is not an AccessTrade programme (#3808).
  *
  * Going live here means the row is on after the save and was not live before:
  * it was switched off, or it was waiting for review and this save approves it
@@ -498,15 +638,15 @@ function assertAdminSaveGoLiveAnswered(
  * rate can still be edited or switched off.
  */
 function assertAdminSaveGoLiveMemberRate(
-  offer: {
-    status?: unknown;
-    disabled?: unknown;
-    commission_store?: unknown;
-    product_type?: unknown;
-  },
+  offer: AdminSaveGoLiveRow,
   updateData: AdminOfferUpdateData,
 ): void {
   if (!adminSaveGoesLive(offer, updateData)) return;
+  // The link the write stores: a blank or null send keeps the stored link.
+  assertGoLiveLinkCarriesMemberTag({
+    source: offer.source,
+    tracking_link: resolveAdminOfferLinkFields(offer, updateData).tracking_link,
+  });
   assertMemberRateForGoLive({
     commission_store: updateData.commission_store ?? offer.commission_store,
     product_type:
@@ -516,22 +656,39 @@ function assertAdminSaveGoLiveMemberRate(
   });
 }
 
+type LifecycleOfferRow = Parameters<typeof resolveAdminOfferLifecyclePatch>[0];
+
+/** The stored row, or the projection a go-live check reads. */
+type AdminSaveGoLiveRow = LifecycleOfferRow & {
+  cashback_allowed?: unknown;
+  commission_store?: unknown;
+  product_type?: unknown;
+  source?: unknown;
+  tracking_link?: unknown;
+};
+
 /**
- * #3112 S4 / #3130 slice D: an editor save puts the row live when it is on
- * after the save and was not live before (switched off, or waiting for review
- * and approved by this save while kept on). The member-rate rule and the
- * programme-rules gate both go by it.
+ * #3112 S4 / #3130 slice D / #3825: an editor save puts the row live when the
+ * row is live after the save and was not live before. "Live" is the catalogue
+ * rule (`isActiveOffer`, the in-memory twin of `ACTIVE_OFFER_FILTER`) read on
+ * the four fields this save can move: the admin switch, the review status, the
+ * partner's availability (which `resolveAdminOfferLifecyclePatch` restores) and
+ * the cashback answer. The member-rate rule and the programme-rules gate both
+ * go by it, so no save puts a row live without them.
  */
 function adminSaveGoesLive(
-  offer: { status?: unknown; disabled?: unknown },
+  offer: AdminSaveGoLiveRow,
   updateData: AdminOfferUpdateData,
 ): boolean {
-  const nextDisabled = Boolean(updateData.disabled ?? offer.disabled);
-  if (nextDisabled) return false;
-  const waitingForReview =
-    typeof offer.status === 'string' &&
-    offer.status.trim().toLowerCase() === 'pending_review';
-  return offer.disabled === true || waitingForReview;
+  const lifecycle = resolveAdminOfferLifecyclePatch(offer, updateData);
+  const after = {
+    disabled: updateData.disabled ?? offer.disabled,
+    status: lifecycle.status ?? offer.status,
+    partner_availability:
+      lifecycle.partner_availability ?? offer.partner_availability,
+    cashback_allowed: updateData.cashback_allowed ?? offer.cashback_allowed,
+  };
+  return isActiveOffer(after) && !isActiveOffer(offer);
 }
 
 /** #3112 S4: the saved row the member-rate flag reads. */
@@ -544,7 +701,9 @@ type MemberRateFlagRow = Parameters<typeof memberRateCheck>[0] & {
 function adminSaveSendsMemberRates(updateData: AdminOfferUpdateData): boolean {
   return (
     updateData.commission_store !== undefined ||
-    updateData.product_type !== undefined
+    updateData.product_type !== undefined ||
+    updateData.upsize_special_commission !== undefined ||
+    updateData.upsize_product_types !== undefined
   );
 }
 
@@ -665,6 +824,20 @@ export class AdminService {
     @Optional()
     @InjectModel(WithdrawMethod.name)
     private readonly withdrawMethodModel?: Model<WithdrawMethod>,
+    // #3106: the brand-terms history. Optional so specs that build the
+    // service without it keep working; production registers it in AdminModule.
+    @Optional()
+    @InjectModel(BrandTermsVersion.name)
+    private readonly brandTermsVersionModel?: Model<BrandTermsVersion>,
+    // #3129 item 4: the save warning reads linked Xtra shops. Optional so a
+    // spec that does not register the model still flags catalogue rates.
+    // Registered in AdminModule. Read only: a flag never writes a shop.
+    @Optional()
+    @InjectModel(InvolveShop.name)
+    private readonly involveShopModel?: Model<InvolveShop>,
+    // #4262: resolve custom role ids on PATCH /admin/:id. Optional so specs
+    // that construct AdminService without AdminRoleModule still compile.
+    @Optional() private readonly adminRoles?: AdminRoleService,
   ) {}
 
   private async registeredCmsCodes(): Promise<readonly string[]> {
@@ -780,16 +953,17 @@ export class AdminService {
       .exec();
   }
 
-  async update(id: string, updateAdminDto: UpdateAdminDto, actor: AdminActor) {
+  async update(
+    id: string,
+    updateAdminDto: UpdateAdminDto,
+    actor: AdminActor,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const adminId = requireObjectId(id, 'admin id');
-    const role = requireOneOf(
-      requireTrimmedString(updateAdminDto.role, 32, 'admin role'),
-      ADMIN_ASSIGNABLE_ROLES,
-      'admin role',
+    const role = await this.requireAssignableAdminRole(
+      updateAdminDto.role,
+      actor.role,
     );
-    // #3113: the route is superadmin-only; the same ceiling here means a
-    // dropped decorator cannot let a lower tier grant Super Admin or Accountant.
-    assertCanGrantAdminRole(actor.role, role);
     const actorId = requireTrimmedString(actor.id, 128, 'admin actor id');
     const actorLabel = requireTrimmedString(
       actor.label || actor.id,
@@ -811,11 +985,20 @@ export class AdminService {
           updateAdminDto.scope !== undefined
             ? requireInviteAdminGeoScope(updateAdminDto.scope)
             : undefined;
-        const previousRole = storedAdminRole(previous.role);
-        const roleUnchanged = previousRole === role;
         const scopeUnchanged =
           nextScope === undefined ||
           adminGeoScopesEqual(previous.scope, nextScope);
+        // The admin UI resends the target's current scope on every role
+        // change, so only a scope that differs from the stored one is a scope
+        // change and gets the invite cap.
+        assertActorCanManageAdmin(
+          access,
+          actorId,
+          { id: String(previous._id), scope: previous.scope },
+          scopeUnchanged ? undefined : nextScope,
+        );
+        const previousRole = storedAdminRole(previous.role);
+        const roleUnchanged = previousRole === role;
         if (roleUnchanged && scopeUnchanged) {
           return { previous, updated: previous, changed: false };
         }
@@ -1003,7 +1186,6 @@ export class AdminService {
     // A returned -> returned replay commits nothing, so its upload is unused.
     let returnEvidenceUnused = false;
     let payoutMethodsFlagged = 0;
-    let restoredCoupon: { couponId: string; code?: string | null } | undefined;
     try {
       session = await this.connection.startSession();
       await session.withTransaction(async () => {
@@ -1018,7 +1200,6 @@ export class AdminService {
         liveCompanionAmountTotal = 0;
         returnEvidenceUnused = false;
         payoutMethodsFlagged = 0;
-        restoredCoupon = undefined;
 
         const existing = await this.withdrawModel
           .findById(withdrawId)
@@ -1085,6 +1266,22 @@ export class AdminService {
           );
         }
         statusChanged = previousStatus !== nextStatus;
+        // #4809: a row whose own MyCashback void stamp is set (#810) no longer
+        // settles against a MyCashback balance, so its amount can be withdrawn
+        // again. It is never asked for payout details (an ask or a re-ask), never
+        // moved back to pending (the admin undo of an ask) and never moved to a
+        // settled status. Rejecting it and returning an approved one stay
+        // allowed. Refused before any write; the catch below deletes an uploaded
+        // slip.
+        if (
+          isSelfVoidedWithdraw(existing) &&
+          (nextStatus === AWAITING_PAYOUT_DETAILS ||
+            (statusChanged &&
+              (isSettledWithdrawStatus(nextStatus) ||
+                nextStatus === 'pending')))
+        ) {
+          throw selfVoidedWithdrawConflict('admin');
+        }
 
         if (
           statusChanged &&
@@ -1207,62 +1404,19 @@ export class AdminService {
         const nextWithdraw = await this.withdrawModel
           .findOneAndUpdate(
             withdrawCas,
-            mongoSetUpdate({
-              status: nextStatus,
-              ...(slipFile ? { slip_file: slipFile } : {}),
-              ...(statusChanged && nextStatus === 'approved'
-                ? { approved_by: actorId, approved_at: new Date() }
-                : {}),
-              // Written on the rejection itself so the reason and the status it
-              // explains land in the same atomic update — a separate write could
-              // leave a rejected request with no reason on it.
-              ...(rejectionReason ? { rejection_reason: rejectionReason } : {}),
-              ...(payoutCorrectionFields
-                ? {
-                    payout_correction_fields: payoutCorrectionFields,
-                    payout_correction_requested_at: new Date(),
-                    payout_correction_requested_by: actorId,
-                    ...(payoutCorrectionNote
-                      ? { payout_correction_note: payoutCorrectionNote }
-                      : {}),
-                  }
-                : {}),
-              // #3113: written in the same atomic update as the status, so a
-              // return never exists without its reason, evidence and ask.
-              ...(statusChanged && nextStatus === WITHDRAW_RETURNED
-                ? {
-                    returned_at: new Date(),
-                    returned_by: actorId,
-                    return_reason: returnReason,
-                    return_evidence_file: returnEvidenceFile,
-                    payout_correction_fields: returnCorrectionFields,
-                    payout_correction_requested_at: new Date(),
-                    payout_correction_requested_by: actorId,
-                    ...(returnCorrectionNote
-                      ? { payout_correction_note: returnCorrectionNote }
-                      : {}),
-                  }
-                : {}),
-            }),
-            { returnDocument: 'after', session },
-          )
-          .exec();
-        if (!nextWithdraw) {
-          throw new ConflictException(
-            'The withdrawal changed while you were editing. Refresh and try again.',
-          );
-        }
-        updated = nextWithdraw;
-
-        if (statusChanged) {
-          const companions = await this.withdrawModel
-            .updateMany(
-              {
-                ...liveCompanionMongoFilter(withdrawId),
-                status: existing.status,
-              },
+            withPayoutCorrectionClockReset(
               mongoSetUpdate({
                 status: nextStatus,
+                ...(slipFile ? { slip_file: slipFile } : {}),
+                ...(statusChanged && nextStatus === 'approved'
+                  ? { approved_by: actorId, approved_at: new Date() }
+                  : {}),
+                // Written on the rejection itself so the reason and the status it
+                // explains land in the same atomic update — a separate write could
+                // leave a rejected request with no reason on it.
+                ...(rejectionReason
+                  ? { rejection_reason: rejectionReason }
+                  : {}),
                 ...(payoutCorrectionFields
                   ? {
                       payout_correction_fields: payoutCorrectionFields,
@@ -1273,7 +1427,94 @@ export class AdminService {
                         : {}),
                     }
                   : {}),
+                // #3113: written in the same atomic update as the status, so a
+                // return never exists without its reason, evidence and ask.
+                ...(statusChanged && nextStatus === WITHDRAW_RETURNED
+                  ? {
+                      returned_at: new Date(),
+                      returned_by: actorId,
+                      return_reason: returnReason,
+                      return_evidence_file: returnEvidenceFile,
+                      payout_correction_fields: returnCorrectionFields,
+                      payout_correction_requested_at: new Date(),
+                      payout_correction_requested_by: actorId,
+                      ...(returnCorrectionNote
+                        ? { payout_correction_note: returnCorrectionNote }
+                        : {}),
+                    }
+                  : {}),
+                // #3113: the 3-day payout clock pauses while the member owes us
+                // bank details. The pause starts and ends with the status.
+                ...withdrawSlaPauseFields({
+                  previousStatus,
+                  nextStatus,
+                  row: existing,
+                  now: new Date(),
+                }),
               }),
+              // #3473: an ask starts a new payout-details clock (see the
+              // expiry job). A return is not an ask of this clock.
+              payoutCorrectionFields !== undefined,
+            ),
+            { returnDocument: 'after', session },
+          )
+          .exec();
+        if (!nextWithdraw) {
+          throw new ConflictException(
+            'The withdrawal changed while you were editing. Refresh and try again.',
+          );
+        }
+        updated = nextWithdraw;
+
+        // A re-ask keeps the status, so the block below does not run for it.
+        // Its MyCashback halves still take the new ask time, so the admin view
+        // and the audit read the same clock for the whole request (#3473).
+        if (!statusChanged && payoutCorrectionFields !== undefined) {
+          await this.withdrawModel
+            .updateMany(
+              {
+                ...liveCompanionMongoFilter(withdrawId),
+                status: existing.status,
+              },
+              {
+                $set: {
+                  payout_correction_fields: payoutCorrectionFields,
+                  payout_correction_requested_at: new Date(),
+                  payout_correction_requested_by: actorId,
+                  ...(payoutCorrectionNote
+                    ? { payout_correction_note: payoutCorrectionNote }
+                    : {}),
+                },
+                $unset: payoutCorrectionClockUnset(),
+              },
+              { session },
+            )
+            .exec();
+        }
+
+        if (statusChanged) {
+          const companions = await this.withdrawModel
+            .updateMany(
+              {
+                ...liveCompanionMongoFilter(withdrawId),
+                status: existing.status,
+              },
+              withPayoutCorrectionClockReset(
+                mongoSetUpdate({
+                  status: nextStatus,
+                  ...(payoutCorrectionFields
+                    ? {
+                        payout_correction_fields: payoutCorrectionFields,
+                        payout_correction_requested_at: new Date(),
+                        payout_correction_requested_by: actorId,
+                        ...(payoutCorrectionNote
+                          ? { payout_correction_note: payoutCorrectionNote }
+                          : {}),
+                      }
+                    : {}),
+                }),
+                payoutCorrectionFields !== undefined,
+              ),
               { session },
             )
             .exec();
@@ -1311,90 +1552,33 @@ export class AdminService {
           nextStatus === WITHDRAW_RETURNED
             ? 'a returned transfer'
             : 'withdraw reject';
-        if (statusChanged && isReleasedWithdrawStatus(nextStatus)) {
-          const redemption = await this.goGoPassBenefitRedemptionModel
-            .findOneAndDelete({ withdraw_id: withdrawId }, { session })
-            .exec();
-          if (redemption) {
-            await this.adminActivity.appendRequired(
-              {
+        // The release itself is shared with the payout-details expiry job
+        // (#3473), so both paths give the slot and the coupon back the same way.
+        // A status change is needed: a replay of an already-released row never
+        // reaches this block.
+        if (statusChanged) {
+          await releaseWithdrawReservation(
+            {
+              goGoPassBenefitRedemptionModel:
+                this.goGoPassBenefitRedemptionModel,
+              withdrawFeeCouponRedemptionModel:
+                this.withdrawFeeCouponRedemptionModel,
+              withdrawFeeCouponModel: this.withdrawFeeCouponModel,
+              adminActivity: this.adminActivity,
+            },
+            {
+              withdrawId,
+              couponId: existing.coupon_id,
+              previousStatus,
+              nextStatus,
+              releaseLabel,
+              actor: {
                 actor_type: 'admin',
                 actor_id: actorId,
                 actor_label: actorLabel,
-                action: 'withdraw.gogopass_benefit.released',
-                entity_type: 'withdraw',
-                entity_id: String(withdrawId),
-                summary: `Released GoGoPass benefit slot ${redemption.slot} after ${releaseLabel}`,
-                metadata: {
-                  redemption_id: String(redemption._id),
-                  membership_id: String(redemption.membership_id),
-                  benefit_key: redemption.benefit_key,
-                  period_start: redemption.period_start,
-                  period_end: redemption.period_end,
-                  slot: redemption.slot,
-                  discount_amount: redemption.discount_amount,
-                  previous_status: previousStatus,
-                  next_status: nextStatus,
-                },
               },
-              session!,
-            );
-          }
-        }
-
-        if (
-          shouldRestoreWithdrawFeeCoupon({
-            previousStatus,
-            nextStatus,
-            couponId: existing.coupon_id,
-          })
-        ) {
-          // findOneAndDelete is the idempotency claim: only the transaction that
-          // actually consumes the redemption may restore one inventory unit.
-          const redemption = await this.withdrawFeeCouponRedemptionModel
-            .findOneAndDelete({ withdraw_id: withdrawId }, { session })
-            .exec();
-          if (redemption) {
-            const inventory = await this.withdrawFeeCouponModel
-              .updateOne(
-                {
-                  _id: redemption.coupon_id,
-                  quantity_used: { $gt: 0 },
-                },
-                { $inc: { quantity_used: -1 } },
-                { session },
-              )
-              .exec();
-            if (inventory.modifiedCount !== 1) {
-              throw new ConflictException(
-                'Coupon inventory could not be restored safely.',
-              );
-            }
-            restoredCoupon = {
-              couponId: String(redemption.coupon_id),
-              code: redemption.code_snapshot,
-            };
-          }
-        }
-
-        if (restoredCoupon) {
-          await this.adminActivity.appendRequired(
-            {
-              actor_type: 'admin',
-              actor_id: actorId,
-              actor_label: actorLabel,
-              action: 'withdraw.fee_coupon.restored',
-              entity_type: 'withdraw',
-              entity_id: String(withdrawId),
-              summary: `Restored fee coupon ${restoredCoupon.code ?? ''} after ${releaseLabel}`,
-              metadata: {
-                coupon_id: restoredCoupon.couponId,
-                code: restoredCoupon.code,
-                previous_status: previousStatus,
-                next_status: nextStatus,
-              },
+              session,
             },
-            session!,
           );
         }
 
@@ -1742,7 +1926,11 @@ export class AdminService {
       );
   }
 
-  async remove(id: string, actor: AdminActor) {
+  async remove(
+    id: string,
+    actor: AdminActor,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const adminId = requireObjectId(id, 'admin id');
     const actorId = requireTrimmedString(actor.id, 128, 'admin actor id');
     const actorLabel = requireTrimmedString(
@@ -1760,6 +1948,10 @@ export class AdminService {
       if (!existing) {
         throw new NotFoundException('Admin user not found.');
       }
+      assertActorCanManageAdmin(access, actorId, {
+        id: String(existing._id),
+        scope: existing.scope,
+      });
       const existingRole = storedAdminRole(existing.role);
       if (isSuperadminRole(existingRole)) {
         await this.assertAnotherSuperadminExists(session);
@@ -1844,6 +2036,31 @@ export class AdminService {
   }
 
   /**
+   * Built-in roles use the #3113 grant ceiling; custom role ids (#4262) are
+   * Super Admin only and must already exist in `admin_roles` (system: false).
+   */
+  private async requireAssignableAdminRole(
+    rawRole: unknown,
+    actorRole: string | undefined | null,
+  ): Promise<string> {
+    const role = requireTrimmedString(rawRole, 64, 'admin role');
+    if ((ADMIN_ASSIGNABLE_ROLES as readonly string[]).includes(role)) {
+      assertCanGrantAdminRole(actorRole, role);
+      return role;
+    }
+    if (!roleHasAccess(actorRole, 'superadmin')) {
+      throw new ForbiddenException(ROLE_GRANT_FORBIDDEN_MESSAGE);
+    }
+    const exists = this.adminRoles
+      ? await this.adminRoles.existsCustomRole(role)
+      : false;
+    if (!exists) {
+      throw new BadRequestException('Unknown admin role.');
+    }
+    return role;
+  }
+
+  /**
    * Free-text clauses for the admin withdraw list.
    *
    * Six clauses are plain regexes on the withdrawal row itself — the payout
@@ -1913,8 +2130,8 @@ export class AdminService {
   }
 
   async getWithdrawAll(
-    page: number = 1,
-    limit: number = 10,
+    requestedPage?: number,
+    requestedLimit?: number,
     search?: string,
     status?: string,
     method?: string,
@@ -1937,6 +2154,8 @@ export class AdminService {
     access: AdminGeoAccess = HQ_ACCESS,
     sort?: string,
   ) {
+    // #5041: every caller gets at most 100 rows from a real page.
+    const { page, limit } = adminListPaging(requestedPage, requestedLimit);
     const clamped = clampRequestedMarket(market, access.countrySet);
     if (clamped.kind === 'empty') {
       return {
@@ -1975,15 +2194,18 @@ export class AdminService {
     }
     if (method) {
       const normalizedMethod = String(method).trim().toLowerCase();
+      // PromptPay is a bank transfer whose stored `bank_name` starts with
+      // "PromptPay (Phone)" or "PromptPay (Citizen ID)". The field is top
+      // level on the withdraw row; there is no `bank_info` sub-document.
       if (normalizedMethod === 'promptpay') {
         query.method = 'bank_transfer';
-        query['bank_info.bank_name'] = /^PromptPay/i;
+        query.bank_name = /^PromptPay/i;
       } else if (
         normalizedMethod === 'bank' ||
         normalizedMethod === 'bank_only'
       ) {
         query.method = 'bank_transfer';
-        query['bank_info.bank_name'] = { $not: /^PromptPay/i };
+        query.bank_name = { $not: /^PromptPay/i };
       } else if (normalizedMethod === 'crypto' || normalizedMethod === 'web3') {
         query.method = {
           $in: [
@@ -2047,9 +2269,11 @@ export class AdminService {
     ]);
 
     const parentIds = (data ?? []).map((row) => row?._id).filter(Boolean);
+    // #4809: only a half that still settles is folded in. A voided MyCashback
+    // half no longer settles (#810), so the amount cell must not count it.
     const companions = parentIds.length
       ? await this.withdrawModel
-          .find({ parent_withdraw_id: { $in: parentIds } })
+          .find(liveCompanionMongoFilter({ $in: parentIds }))
           .lean()
           .exec()
       : [];
@@ -2113,15 +2337,16 @@ export class AdminService {
     const parents = await this.withdrawModel
       .find(scopedQuery)
       .select(
-        '_id status method amount_total percent_fee withdraw_fee_final currency bank_info createdAt',
+        '_id status method amount_total percent_fee withdraw_fee_final currency bank_name createdAt',
       )
       .lean()
       .exec();
 
     const parentIds = (parents ?? []).map((row) => row?._id).filter(Boolean);
+    // #4809: the totals add only halves that still settle, as the list does.
     const companions = parentIds.length
       ? await this.withdrawModel
-          .find({ parent_withdraw_id: { $in: parentIds } })
+          .find(liveCompanionMongoFilter({ $in: parentIds }))
           .select('parent_withdraw_id amount_total')
           .lean()
           .exec()
@@ -2203,18 +2428,21 @@ export class AdminService {
         ) {
           pending.oldestAt = createdIso;
         }
-      } else if (isSettledWithdrawStatus(status)) {
-        transferred.count += 1;
-        transferred.totalThb = sumMoneyLines([transferred.totalThb, thbAmount]);
-        if (!isThb) transferred.approx = true;
+        continue;
       }
+      if (!isSettledWithdrawStatus(status)) continue;
+      transferred.count += 1;
+      transferred.totalThb = sumMoneyLines([transferred.totalThb, thbAmount]);
+      if (!isThb) transferred.approx = true;
 
+      // The method frames split what was TRANSFERRED (#3523: "each with its
+      // count, total and share of transferred"), so they add up to the
+      // Transferred frame and match the Transferred sub-page tabs.
       const methodStr = String(row.method || '')
         .trim()
         .toLowerCase();
       const bankName = String(
-        (row as { bank_info?: { bank_name?: unknown } }).bank_info?.bank_name ??
-          '',
+        (row as { bank_name?: unknown }).bank_name ?? '',
       ).trim();
       const bucketKey: 'bank' | 'promptpay' | 'crypto' =
         methodStr === 'bank_transfer'
@@ -2282,8 +2510,8 @@ export class AdminService {
   }
 
   async getConversionAll(
-    page: number = 1,
-    limit: number = 10,
+    requestedPage?: number,
+    requestedLimit?: number,
     search?: string,
     key?: string,
     status?: string,
@@ -2291,6 +2519,8 @@ export class AdminService {
     market?: string,
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
+    // #5041: every caller gets at most 100 rows from a real page.
+    const { page, limit } = adminListPaging(requestedPage, requestedLimit);
     const clamped = clampRequestedMarket(market, access.countrySet);
     if (clamped.kind === 'empty') {
       return {
@@ -2314,6 +2544,9 @@ export class AdminService {
     );
 
     const skip = (page - 1) * limit;
+    // #3107 follow-up 6: paid-only withdrawals. Unset is today's list
+    // exactly: no facts are projected and no row is marked.
+    const paidOnlyFrom = resolvePaidOnlyWithdrawFrom();
 
     const allConversions = await this.conversionModel
       .aggregate([
@@ -2330,42 +2563,7 @@ export class AdminService {
         },
         { $skip: skip },
         { $limit: limit },
-        {
-          // offer_id is unique only WITHIN a source (Involve vs Optimise/
-          // Accesstrade can share a numeric offer_id). Match the offer on BOTH
-          // source and offer_id so $unwind can't duplicate the conversion by
-          // joining a same-id offer from another network. For Involve-only data
-          // $$src === 'involve', i.e. byte-identical to the previous behaviour.
-          $lookup: {
-            from: 'offers',
-            let: buildConversionOfferLookupVariables(),
-            pipeline: [
-              {
-                $match: {
-                  $expr: {
-                    $and: [
-                      { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
-                      { $eq: ['$offer_id', '$$oid'] },
-                    ],
-                  },
-                },
-              },
-              { $limit: 1 },
-            ],
-            as: 'offer',
-          },
-        },
-        { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
-        // #2848: the wallet's own payoutNew rule (fee and Max cap exemptions,
-        // Max cap only from the enforcement cutoff), so support reads the
-        // amount the wallet actually pays.
-        ...buildConversionPayoutStages({
-          feeSystemPercent: fee.system,
-          feeMaxCap: fee.max_cap,
-          maxCapEnforceFrom: resolveMaxCapEnforceFrom(
-            process.env.MAX_CAP_ENFORCE_FROM,
-          ),
-        }),
+        ...this.conversionListOfferPayoutStages(fee),
         {
           $project: {
             conversion_id: 1,
@@ -2418,14 +2616,32 @@ export class AdminService {
             original_bonus_payout: 1,
             ingest_fx_rate: 1,
             ingest_fx_at: 1,
+            // #3097 — which rate priced the row: the provider, the Bank of
+            // Thailand day and whether a stored last-good rate answered.
+            ingest_fx_source: 1,
+            ingest_fx_bot_day: 1,
+            ingest_fx_last_good: 1,
             add_point: 1,
             payoutNew: 1,
             catalog_policy_resolved: 1,
             _id: 1,
+            // #3107 follow-up 6: the facts the admin label reads, only while
+            // the cut-over is set. Deleted from every row below.
+            ...(paidOnlyFrom ? adminPaidOnlyFactsProjection() : {}),
+            // #3107 D3-B follow-up 2: the take-back marker, for the "Taken
+            // back" label, whatever the cut-over says. Deleted below.
+            ...adminPartnerReversalProjection(),
           },
         },
       ])
       .exec();
+    // #3107 follow-up 6: an approved order that waits for the partner's
+    // payment is marked `awaiting_partner_payment: true`; its stored status
+    // stays as it is. The facts never leave this call.
+    if (paidOnlyFrom) labelAwaitingPartnerPayment(allConversions, paidOnlyFrom);
+    // #3107 D3-B follow-up 2: an order whose take-back line is open is marked
+    // `partner_reversal_open: true`; its stored status stays approved.
+    labelOpenPartnerReversal(allConversions);
     const [data, counted] = await Promise.all([
       // this.conversionModel
       //   .find(filter)
@@ -2454,6 +2670,188 @@ export class AdminService {
         totalPages,
       },
     };
+  }
+
+  /**
+   * #4361 (BE-02, page 20): `GET /admin/conversion-all/summary`, the Pending,
+   * Approved and Rejected frames above the conversion list. Each count is the
+   * list's own total for that `status` (`getConversionAll`): the list's
+   * search, search field, market and country scope through the list's own
+   * filter, so Approved also counts legacy `paid` rows and orders with an
+   * open take-back, as the list's Approved view lists them, and a status no
+   * frame names (held, yet to consume, invalid, reversed, none) counts in no
+   * frame. An admin the list shows nothing reads nothing and counts zero.
+   * The fee rate is not read: it prices the rows' cashback, and a count
+   * needs none. `access` has no head-office default. Each read is bounded;
+   * a timeout fails the call, never a zero.
+   */
+  async conversionListSummary(
+    query: { search?: string; key?: string; market?: string },
+    access: AdminGeoAccess,
+    now: Date = new Date(),
+  ): Promise<AdminV2SummaryResponse<AdminV2ConversionListSummary>> {
+    const counts: AdminV2ConversionListCounts = {
+      pending: 0,
+      approved: 0,
+      rejected: 0,
+    };
+    const clamped = clampRequestedMarket(query.market, access.countrySet);
+    if (clamped.kind !== 'empty') {
+      // The market exactly as the list passes it on.
+      const market = clamped.kind === 'value' ? clamped.value : query.market;
+      const frameMatch = (status: keyof AdminV2ConversionListCounts) =>
+        mergeMarketScope(
+          this.buildConversionListFilter(
+            query.search,
+            query.key,
+            status,
+            market,
+          ),
+          access.countrySet,
+        );
+      // Built before any read, so a search the list refuses reads nothing.
+      const matches = [
+        frameMatch('pending'),
+        frameMatch('approved'),
+        frameMatch('rejected'),
+      ];
+      const [pending, approved, rejected] = await Promise.all(
+        matches.map(async (filter) => {
+          // #3053: the list's own uncast `$match` and `$count`. A
+          // `countDocuments` casts the filter and miscounts a Conversion ID
+          // search.
+          const [counted] = await this.conversionModel
+            .aggregate<{ total: number }>(
+              [{ $match: filter }, { $count: 'total' }],
+              { maxTimeMS: ADMIN_V2_SUMMARY_MAX_TIME_MS },
+            )
+            .exec();
+          return counted?.total ?? 0;
+        }),
+      );
+      Object.assign(counts, { pending, approved, rejected });
+    }
+    return adminV2SummaryBlock(
+      { counts, totals: noSummaryPart(), items: noSummaryPart() },
+      now,
+    );
+  }
+
+  /**
+   * #4364 (BE-23): the conversion list as a CSV file, page 20's "Export
+   * (CSV)". Every matching row, newest first, with the list's own filter and
+   * country scope (`buildConversionListFilter` + `mergeMarketScope`) and the
+   * list's member cashback (`conversionListOfferPayoutStages`), so the file
+   * and the list cannot disagree. `access` has no head-office default: the
+   * controller refuses when it cannot resolve the admin's countries.
+   *
+   * Two refusals the list does not make, so the file is always the whole
+   * answer to what was asked:
+   * - a `market` that is not one ISO-2 code is a 400 (the list drops it,
+   *   which would widen the file to every market);
+   * - more than ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS matches is a 400 with the
+   *   agreed message, never a cut file. The count runs first, so a refusal
+   *   joins no offers; the read takes one row past the cap, so rows that
+   *   arrive after the count are refused too.
+   */
+  async exportConversionList(
+    query: { search?: string; key?: string; status?: string; market?: string },
+    access: AdminGeoAccess,
+  ): Promise<{ csv: string; rowCount: number }> {
+    const market = query.market?.trim() ?? '';
+    if (market !== '' && parseIso2(market) === undefined) {
+      throw new BadRequestException(CONVERSION_EXPORT_MARKET_MESSAGE);
+    }
+    const clamped = clampRequestedMarket(market, access.countrySet);
+    if (clamped.kind === 'empty') {
+      return { csv: renderConversionCsv([]), rowCount: 0 };
+    }
+    const filter = mergeMarketScope(
+      this.buildConversionListFilter(
+        query.search,
+        query.key,
+        query.status,
+        clamped.kind === 'value' ? clamped.value : undefined,
+      ),
+      access.countrySet,
+    );
+    const counted = await this.conversionModel
+      .aggregate<{ total: number }>([{ $match: filter }, { $count: 'total' }])
+      .exec();
+    if ((counted[0]?.total ?? 0) > ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS) {
+      throw new BadRequestException(
+        ADMIN_V2_CONVERSION_EXPORT_TOO_LARGE_MESSAGE,
+      );
+    }
+    const fee = await this.feeRateModel.findOne().exec();
+    if (!fee) {
+      throw new HttpException({ message: 'Fee rate not found' }, 400);
+    }
+    const rows = await this.conversionModel
+      .aggregate<ConversionExportRow>([
+        { $match: filter },
+        { $sort: { datetime_conversion: -1 } },
+        { $limit: ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS + 1 },
+        ...this.conversionListOfferPayoutStages(fee),
+        { $project: CONVERSION_EXPORT_PROJECTION },
+      ])
+      .exec();
+    if (rows.length > ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS) {
+      throw new BadRequestException(
+        ADMIN_V2_CONVERSION_EXPORT_TOO_LARGE_MESSAGE,
+      );
+    }
+    return { csv: renderConversionCsv(rows), rowCount: rows.length };
+  }
+
+  /**
+   * The conversion list's offer join and member cashback (`payoutNew`), shared
+   * by the list and its CSV export (#4364) so both read the same amount. Run
+   * after the rows are cut to a page (or the export cap): every stage is 1:1
+   * per conversion.
+   */
+  private conversionListOfferPayoutStages(fee: {
+    system: number;
+    max_cap: number;
+  }): PipelineStage[] {
+    return [
+      {
+        // offer_id is unique only WITHIN a source (Involve vs Optimise/
+        // Accesstrade can share a numeric offer_id). Match the offer on BOTH
+        // source and offer_id so $unwind can't duplicate the conversion by
+        // joining a same-id offer from another network. For Involve-only data
+        // $$src === 'involve', i.e. byte-identical to the previous behaviour.
+        $lookup: {
+          from: 'offers',
+          let: buildConversionOfferLookupVariables(),
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $and: [
+                    { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
+                    { $eq: ['$offer_id', '$$oid'] },
+                  ],
+                },
+              },
+            },
+            { $limit: 1 },
+          ],
+          as: 'offer',
+        },
+      },
+      { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
+      // #2848: the wallet's own payoutNew rule (fee and Max cap exemptions,
+      // Max cap only from the enforcement cutoff), so support reads the
+      // amount the wallet actually pays.
+      ...buildConversionPayoutStages({
+        feeSystemPercent: fee.system,
+        feeMaxCap: fee.max_cap,
+        maxCapEnforceFrom: resolveMaxCapEnforceFrom(
+          process.env.MAX_CAP_ENFORCE_FROM,
+        ),
+      }),
+    ];
   }
 
   async getConversionInWithdraw(
@@ -2505,25 +2903,132 @@ export class AdminService {
     };
   }
 
+  /**
+   * Saves the fee singleton and its change history together (#3962).
+   *
+   * The stored values are read, the fee is written and the activity entry is
+   * appended in ONE Mongo transaction. `appendRequired` throws on failure, the
+   * throw escapes `withTransaction`, and Mongo aborts the fee write with it:
+   * an admin is never told a fee saved when its record was lost, and a record
+   * never names a change that did not commit. A save that moves nothing
+   * records nothing, so re-sending the same form cannot flood the history.
+   * #3106: a change to the fee % or global Max cap also appends a
+   * brand_terms_versions record in the same transaction.
+   */
   async updateFeeRate(
     updateFeeRateDto: UpdateFeeRateDto,
     id: string,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
     const objectId = requireObjectId(id);
     const update = buildFeeRateUpdate(updateFeeRateDto);
-    const feeRate = await this.feeRateModel.findOne({ _id: objectId }).exec();
-    if (feeRate) {
-      return this.feeRateModel
-        .findOneAndUpdate({ _id: objectId }, mongoSetUpdate(update), {
-          upsert: true,
-          returnDocument: 'after',
-        })
-        .exec();
+    if (!actor) {
+      throw new UnauthorizedException(
+        'Your admin session is missing an identity. Please sign in again.',
+      );
     }
-    const newFeeRate = new this.feeRateModel(update);
-    return newFeeRate.save();
+    const session = await this.connection.startSession();
+    let saved: unknown;
+    try {
+      await session.withTransaction(async () => {
+        // Mongo may retry this callback; an aborted attempt leaks nothing.
+        saved = undefined;
+        const before = (await this.feeRateModel
+          .findOne({ _id: objectId })
+          .session(session)
+          .lean()
+          .exec()) as unknown as Record<string, unknown> | null;
+        // #5366: only head office changes the referral bonus, or creates
+        // the fee record (a new record carries one). Checked here, against
+        // the record this transaction read, so a save that sends the
+        // stored number back is not a change and a newer head-office
+        // number is never missed.
+        assertReferralBonusWrite(update, before, access);
+        // Refuse inside the transaction, before the write, so a rejected
+        // change is never recorded and an untouched legacy field can be
+        // compared with this request.
+        assertFeeRateUpdate(update, before);
+        let feeRateId: string;
+        if (before) {
+          saved = await this.feeRateModel
+            .findOneAndUpdate({ _id: objectId }, mongoSetUpdate(update), {
+              upsert: true,
+              returnDocument: 'after',
+              session,
+            })
+            .exec();
+          feeRateId = objectId.toHexString();
+        } else {
+          const created = new this.feeRateModel(update);
+          feeRateId = String(created._id);
+          saved = await created.save({ session });
+        }
+        const changes = diffFeeRate(before, update);
+        if (!changes.length) return;
+        await this.adminActivity.appendRequired(
+          {
+            actor_type: 'admin',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: FEE_RATE_UPDATED_ACTION,
+            entity_type: FEE_RATE_ENTITY_TYPE,
+            entity_id: feeRateId,
+            summary: summarizeFeeRateChanges(changes),
+            metadata: {
+              ...(actor.role ? { actor_role: actor.role } : {}),
+              changes,
+            },
+          },
+          session,
+        );
+        // #3106: a change to the fee % or the global Max cap is a new terms
+        // version, committed with the fee. A failed write aborts the save.
+        const termsChange = feeStructureTermsChange(before, update);
+        if (termsChange && this.brandTermsVersionModel) {
+          await this.brandTermsVersionModel.create(
+            [
+              brandTermsVersionRecord({
+                scope: 'fee_structure',
+                change: termsChange,
+                effectiveFrom: new Date(),
+                actor,
+                feeRateId,
+              }),
+            ],
+            { session },
+          );
+        }
+      });
+    } finally {
+      await session.endSession();
+    }
+    return saved;
+  }
+
+  /**
+   * The fee change history, newest first (#3962). Read from the admin activity
+   * log the fee save writes to. Not market-scoped: the fee singleton is
+   * worldwide and anyone who can read it (`get-fee-rate`) can read its trail.
+   */
+  async getFeeRateHistory(query: FeeRateHistoryQueryDto) {
+    const result = await this.adminActivity.list(
+      {
+        action: FEE_RATE_UPDATED_ACTION,
+        page: query.page ?? 1,
+        limit: query.limit ?? FEE_RATE_HISTORY_DEFAULT_LIMIT,
+      },
+      HQ_ACCESS,
+    );
+    return {
+      data: result.data.map((row) =>
+        toFeeRateHistoryEntry(row as unknown as Record<string, unknown>),
+      ),
+      total: result.total,
+      page: result.page,
+      limit: result.limit,
+    };
   }
 
   async updateOffer(
@@ -2543,12 +3048,35 @@ export class AdminService {
     ) {
       assertSafeTrackingLink(updateData.tracking_link);
     }
+    // #2837: a negative Max cap is refused before any read or write.
+    assertMaxCapNotNegative(updateData.max_cap, 'Max cap');
+    assertMaxCapNotNegative(updateData.upsize_max_cap, 'Upsize Max cap');
     if (!isHqCountrySet(access.countrySet)) {
       const existingOffer = await this.offerModel.findById(id).lean().exec();
       if (!existingOffer) {
         throw new HttpException('Offer not found', 404);
       }
       assertOfferWritable(tokensFromOffer(existingOffer), access);
+    }
+    // #4365: a sent upsize Max cap currency is checked (a wrong one refused)
+    // before any upload, sync or write, and never stored.
+    updateData = await this.withCheckedUpsizeMaxCapCurrency(id, updateData);
+    // #3808: only an AccessTrade row can take an AccessTrade link. Refused here,
+    // before checkCashbackAnswerForSave and the Top Brands sync in
+    // writeOfferUpdate (extra_store), so a refused save leaves the curated list
+    // as it was. A missing row is left to the not-found answer.
+    if (
+      typeof updateData.tracking_link === 'string' &&
+      isAccesstradeTrackingLink(updateData.tracking_link.trim())
+    ) {
+      const row = await this.offerModel
+        .findById(requireObjectId(id))
+        .select('source')
+        .lean()
+        .exec();
+      if (row && row.source !== 'accesstrade') {
+        throw accesstradeLinkRefused();
+      }
     }
     // #3112: switch-on needs "Partner allows cashback" answered, and a
     // changed answer is audited, so a save that changes it needs an actor.
@@ -2570,10 +3098,25 @@ export class AdminService {
     // activity log with who saved it. The admin editor's save always passes
     // its admin when it sends rates (AdminController.updateOffer); the fee is
     // read before anything is written.
+    // #4939: behind MEMBER_RATE_CEILING_REFUSE_ENABLED, a save that raises one
+    // is refused here, before any upload, Top Brands sync or write, whether or
+    // not the session names an admin (an upsize-only save may not). Off, the
+    // fee is read only with an admin, as before.
+    const memberRateRefuse = memberRateRefuseMode();
     const memberRateFee =
-      actor && adminSaveSendsMemberRates(updateData)
+      (actor || memberRateRefuse !== 'off') &&
+      adminSaveSendsMemberRates(updateData)
         ? await this.memberRateFeePercent()
         : undefined;
+    const memberRateWouldRefuse =
+      memberRateFee !== undefined && memberRateRefuse !== 'off'
+        ? await this.checkMemberRateCeilingForSave(
+            id,
+            updateData,
+            memberRateFee,
+            memberRateRefuse,
+          )
+        : false;
     if (updateData.merchant_domains !== undefined) {
       updateData = {
         ...updateData,
@@ -2582,7 +3125,30 @@ export class AdminService {
         ),
       };
     }
-    const updated = await this.writeOfferUpdate(id, updateData);
+    if (updateData.shop_now_url !== undefined) {
+      updateData = await this.withCheckedShopNowUrl(id, updateData);
+    }
+    // #3982: before snapshot for programme field history (rates, caps, …).
+    const programmeBefore =
+      actor != null
+        ? await this.offerModel
+            .findById(requireObjectId(id))
+            .select(
+              [
+                '_id',
+                'brand_id',
+                'offer_name',
+                'offer_name_display',
+                'currency',
+                'countries',
+                'countries_iso',
+                ...OFFER_PROGRAMME_AUDIT_FIELDS,
+              ].join(' '),
+            )
+            .lean()
+            .exec()
+        : null;
+    const updated = await this.writeOfferUpdate(id, updateData, actor);
     if (memberRateFee !== undefined && actor && updated) {
       await this.flagMemberRateAbovePartner(
         id,
@@ -2590,6 +3156,7 @@ export class AdminService {
         memberRateFee,
         actor,
         access,
+        memberRateWouldRefuse,
       );
     }
     if (cashbackChange && actor) {
@@ -2597,6 +3164,7 @@ export class AdminService {
       // #2874 guard, so every change is in the activity log. Appended after
       // the write, as offer.approved is; a failed append is not swallowed.
       const next = updateData.cashback_allowed === true;
+      const brandId = brandIdOf(programmeBefore ?? {});
       await this.adminActivity.append({
         actor_type: 'admin',
         actor_id: actor.id,
@@ -2609,14 +3177,165 @@ export class AdminService {
           ...activityGeoMetadata(cashbackChange.markets, access),
           cashback_allowed_before: cashbackChange.stored,
           cashback_allowed: next,
+          ...(brandId ? { brand_id: brandId, subject_ids: [brandId] } : {}),
         },
+      });
+    }
+    if (actor && programmeBefore && updated) {
+      await this.recordOfferProgrammeActivity({
+        offerId: id,
+        before: programmeBefore as unknown as Record<string, unknown>,
+        after: updated as unknown as Record<string, unknown>,
+        patch: updateData as unknown as Record<string, unknown>,
+        actor,
+        access,
       });
     }
     return updated;
   }
 
+  /**
+   * #4365 (BE-26): the upsize Max cap's currency is checked by the contract
+   * rule the admin mock applies too, then dropped from the write. The payout
+   * counts a THB purchase in THB and converts any other to USD at ingest, so
+   * the cap is in THB on a THB program and in USD on any other; another
+   * currency is refused. A positive cap sent with no currency is refused too
+   * (400 UPSIZE_MAX_CAP_CURRENCY_REQUIRED, review round 5): both admin upsize
+   * saves send one, so only a page from before they did sends a cap without
+   * it, and its number may be in the program's own currency. Nothing is
+   * stored: the currency is derived from the program currency on read
+   * (`adminV2UpsizeMaxCapCurrencyOf`), so a partner resync cannot leave a
+   * stale one. Reads the program only when the save sends a currency (the
+   * check needs only the sent cap without one); a missing row is left to the
+   * not-found answer.
+   */
+  private async withCheckedUpsizeMaxCapCurrency(
+    id: string,
+    updateData: AdminOfferUpdateData,
+  ): Promise<AdminOfferUpdateData> {
+    const { upsize_max_cap_currency: sentCurrency, ...rest } = updateData;
+    let stored: { upsize_max_cap?: unknown; currency?: unknown } | null = null;
+    if (sentCurrency !== undefined) {
+      stored = (await this.offerModel
+        .findById(requireObjectId(id))
+        .select('upsize_max_cap currency')
+        .lean()
+        .exec()) as typeof stored;
+      if (!stored) return rest;
+    }
+    const check = checkAdminV2UpsizeMaxCapCurrency({
+      sentCap: updateData.upsize_max_cap,
+      sentCurrency,
+      storedCap: stored?.upsize_max_cap,
+      programCurrency: stored?.currency,
+    });
+    if (check.ok === false) {
+      throw new BadRequestException(
+        check.code === UPSIZE_MAX_CAP_CURRENCY_REQUIRED
+          ? { code: UPSIZE_MAX_CAP_CURRENCY_REQUIRED, message: check.message }
+          : check.message,
+      );
+    }
+    return rest;
+  }
+
+  /**
+   * #3982 — one activity row for programme field changes on an admin save.
+   * Only fields present on the PATCH are compared, so media-only saves and
+   * incomplete after-snapshots cannot invent false before→null diffs.
+   */
+  private async recordOfferProgrammeActivity(input: {
+    offerId: string;
+    before: Record<string, unknown>;
+    after: Record<string, unknown>;
+    patch: Record<string, unknown>;
+    actor: AdminActor;
+    access: AdminGeoAccess;
+  }): Promise<void> {
+    const fields = OFFER_PROGRAMME_AUDIT_FIELDS.filter((field) =>
+      Object.prototype.hasOwnProperty.call(input.patch, field),
+    );
+    if (fields.length === 0) return;
+    // Diff the intended patch values against the before snapshot — not the
+    // lean after document, which may omit unchanged keys in tests and in
+    // projected returns.
+    const afterForDiff: Record<string, unknown> = { ...input.before };
+    for (const field of fields) {
+      afterForDiff[field] = input.patch[field];
+    }
+    const changes = diffOfferProgrammeFields(
+      input.before,
+      afterForDiff,
+      fields,
+    );
+    if (changes.length === 0) return;
+    const brandId = brandIdOf(input.before) ?? brandIdOf(input.after);
+    const program = programmeDisplayName(input.after);
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: input.actor.id,
+      actor_label: input.actor.label,
+      action: 'offer.updated',
+      entity_type: 'offer',
+      entity_id: input.offerId,
+      summary: summarizeOfferProgrammeChanges({
+        program,
+        changes,
+        currency: input.after.currency ?? input.before.currency,
+      }),
+      metadata: {
+        ...activityGeoMetadata(
+          tokensFromOffer(input.after) ?? tokensFromOffer(input.before),
+          input.access,
+        ),
+        ...offerProgrammeActivityMetadata({ brandId, changes }),
+      },
+    });
+  }
+
+  /**
+   * #3054: checks a Shop now page sent in this save against the offer as the
+   * save leaves it (the domains it sends, else the stored ones), so a page that
+   * saves is one the mint can use. A save that does not send the field never
+   * reaches here, so it neither checks nor changes the saved page. The saved
+   * page is checked again when a link is minted from it (a later slice).
+   */
+  private async withCheckedShopNowUrl(
+    id: string,
+    updateData: AdminOfferUpdateData,
+  ): Promise<AdminOfferUpdateData> {
+    const offer = await this.offerModel
+      .findById(requireObjectId(id))
+      .select('source offer_id merchant_id tracking_link merchant_domains')
+      .lean()
+      .exec();
+    if (!offer) throw new NotFoundException('Offer not found');
+    const page = updateData.shop_now_url;
+    if (typeof page !== 'string' || !page.trim()) {
+      return { ...updateData, shop_now_url: null };
+    }
+    const checked = checkShopNowUrl(page, {
+      source: offer.source,
+      offer_id: offer.offer_id,
+      merchant_id: offer.merchant_id,
+      tracking_link: updateData.tracking_link?.trim() || offer.tracking_link,
+      merchant_domains: updateData.merchant_domains ?? offer.merchant_domains,
+    });
+    if (!checked.ok) {
+      throw new BadRequestException({
+        code: SHOP_NOW_PAGE_REFUSED_CODE,
+        message: checked.reason,
+      });
+    }
+    return { ...updateData, shop_now_url: checked.url };
+  }
+
   /** The write half of `updateOffer`, after its checks. */
-  private async writeOfferUpdate(id: string, updateData: AdminOfferUpdateData) {
+  private async writeOfferUpdate(
+    id: string,
+    updateData: AdminOfferUpdateData,
+    actor?: AdminActor,
+  ) {
     try {
       // #475 — enable Top Brand only after curated list accepts the offer
       // (throws at max capacity before we persist a divergent extra_store flag).
@@ -2624,8 +3343,8 @@ export class AdminService {
         await syncOfferTopBrandMembership(this.topBrandConfigModel, id, true);
       }
       const updated = await this.categoryIntegrity.withNormalWrite({
-        legacy: () => this.updateOfferLegacy(id, updateData),
-        enforced: () => this.updateOfferWithIntegrity(id, updateData),
+        legacy: () => this.updateOfferLegacy(id, updateData, actor),
+        enforced: () => this.updateOfferWithIntegrity(id, updateData, actor),
       });
       if (updateData.extra_store === false) {
         await syncOfferTopBrandMembership(this.topBrandConfigModel, id, false);
@@ -2666,6 +3385,52 @@ export class AdminService {
   }
 
   /**
+   * #3106: a save that moves a brand's Max cap or member rate appends a terms
+   * version, effective now. Inside the integrity transaction it is written in
+   * the same session, so it commits or aborts with the save. Without a session
+   * a failed write is logged and the save stands: purchases bought before this
+   * edit and first stored after it are then stamped with the terms in force at
+   * ingest, as before the history existed.
+   */
+  private async recordOfferTermsVersion(
+    before:
+      | {
+          _id?: unknown;
+          source?: unknown;
+          offer_id?: unknown;
+          max_cap?: unknown;
+          commission_store?: unknown;
+        }
+      | null
+      | undefined,
+    after: unknown,
+    actor?: AdminActor,
+    session?: import('mongoose').ClientSession,
+  ): Promise<void> {
+    if (!this.brandTermsVersionModel) return;
+    const record = offerTermsVersionRecord({
+      before,
+      after: after as { max_cap?: unknown; commission_store?: unknown } | null,
+      effectiveFrom: new Date(),
+      actor,
+    });
+    if (!record) return;
+    if (session) {
+      await this.brandTermsVersionModel.create([record], { session });
+      return;
+    }
+    try {
+      await this.brandTermsVersionModel.create([record]);
+    } catch (error) {
+      new Logger('AdminService').error(
+        `brand_terms_version_not_recorded offer=${String(before._id)} reason=${
+          error instanceof Error ? error.name : 'UnknownError'
+        }`,
+      );
+    }
+  }
+
+  /**
    * #3130 slice D: an editor save that puts the programme live needs a rules
    * record an operator entered, and one that does not prohibit cashback
    * (`ProgrammeRulesService.assertGoLiveAllowed`, 409). Same go-live rule as
@@ -2673,7 +3438,7 @@ export class AdminService {
    */
   private async assertSaveGoLiveProgrammeRules(
     id: string,
-    offer: { status?: unknown; disabled?: unknown },
+    offer: AdminSaveGoLiveRow,
     updateData: AdminOfferUpdateData,
   ): Promise<void> {
     if (!adminSaveGoesLive(offer, updateData)) return;
@@ -2702,7 +3467,7 @@ export class AdminService {
     const offer = await this.offerModel
       .findById(requireObjectId(id))
       .select(
-        'status disabled extra_store cashback_allowed countries countries_iso commission_store product_type',
+        'status disabled extra_store partner_availability cashback_allowed countries countries_iso commission_store product_type source tracking_link',
       )
       .lean()
       .exec();
@@ -2830,6 +3595,94 @@ export class AdminService {
   }
 
   /**
+   * The Top brands record for the Platform activity panel (#3960): the desktop
+   * and mobile lists a save stores, and the lists it replaces, each entry with
+   * its offer id, canonical brand id and a display name.
+   *
+   * Saved-list names are looked up before the config write so a failed lookup
+   * refuses the save. The previous lists come from the document
+   * `findOneAndUpdate` returns (`returnDocument: 'before'`), so two concurrent
+   * saves cannot both claim the same previous lists (#4176 LOW).
+   */
+  private async topBrandActivityLists(
+    previous: unknown,
+    savedDesktop: readonly { offerId: string }[],
+    savedMobile: readonly { offerId: string }[],
+  ) {
+    const previousDesktop = resolveDeviceBrandEntries(previous, 'desktop');
+    const previousMobile = resolveDeviceBrandEntries(previous, 'mobile');
+    const offerIds = [
+      ...new Set(
+        [...savedDesktop, ...savedMobile, ...previousDesktop, ...previousMobile]
+          .map((entry) => entry.offerId)
+          .filter((offerId) => /^[0-9a-f]{24}$/i.test(offerId)),
+      ),
+    ];
+    const offers = offerIds.length
+      ? await this.offerModel
+          .find({ _id: { $in: offerIds } })
+          .select('_id offer_name brand_id')
+          .lean()
+          .exec()
+      : [];
+    const brandIds = [
+      ...new Set(
+        offers
+          .map((offer) => offer.brand_id)
+          .filter((brandId): brandId is NonNullable<typeof brandId> =>
+            Boolean(brandId),
+          )
+          .map(String),
+      ),
+    ];
+    const brands = brandIds.length
+      ? await this.brandModel
+          .find({ _id: { $in: brandIds } })
+          .select('_id brand_name')
+          .lean()
+          .exec()
+      : [];
+    const brandNameById = new Map(
+      brands.map((brand) => [String(brand._id), brand.brand_name]),
+    );
+    const offerById = new Map(
+      offers.map((offer) => [String(offer._id), offer]),
+    );
+    const describeList = (entries: readonly { offerId: string }[]) =>
+      entries.map(({ offerId }) => {
+        const offer = offerById.get(offerId);
+        const brandId = offer?.brand_id ? String(offer.brand_id) : undefined;
+        const name =
+          (brandId ? brandNameById.get(brandId) : undefined) ||
+          offer?.offer_name ||
+          '';
+        return {
+          offer_id: offerId,
+          ...(brandId ? { brand_id: brandId } : {}),
+          name,
+        };
+      });
+    return {
+      brands_desktop: describeList(savedDesktop),
+      brands_mobile: describeList(savedMobile),
+      previous_brands_desktop: describeList(previousDesktop),
+      previous_brands_mobile: describeList(previousMobile),
+    };
+  }
+
+  /**
+   * Look up display names for the lists this save will store (#3960). Runs
+   * before the write so a failed lookup refuses the save. Previous-list names
+   * are resolved after the atomic write with {@link topBrandActivityLists}.
+   */
+  private async assertTopBrandActivityNames(
+    savedDesktop: readonly { offerId: string }[],
+    savedMobile: readonly { offerId: string }[],
+  ): Promise<void> {
+    await this.topBrandActivityLists(null, savedDesktop, savedMobile);
+  }
+
+  /**
    * #1203 — when Info from partner touches tracking_link / network / store,
    * rewrite `app_deeplink` with the shared generator so the read-only GoGoCash
    * app link cannot stay stuck on a stale saved URL. Cashback-only saves do
@@ -2887,6 +3740,7 @@ export class AdminService {
   private async updateOfferLegacy(
     id: string,
     updateData: AdminOfferUpdateData,
+    actor?: AdminActor,
   ) {
     const offer = await this.offerModel.findById(requireObjectId(id)).exec();
     if (!offer) throw new NotFoundException('Offer not found');
@@ -2927,7 +3781,7 @@ export class AdminService {
       (isOfferCoverMediaRef(String(offer.logo_circle ?? ''), offer)
         ? null
         : offer.logo_circle);
-    return this.offerModel
+    const saved = await this.offerModel
       .findByIdAndUpdate(
         requireObjectId(id),
         mongoSetUpdate({
@@ -2962,6 +3816,9 @@ export class AdminService {
           ...linkFields,
           ...(updateData.merchant_domains !== undefined
             ? { merchant_domains: updateData.merchant_domains }
+            : {}),
+          ...(updateData.shop_now_url !== undefined
+            ? { shop_now_url: updateData.shop_now_url }
             : {}),
           // Absent key = leave unchanged, so a partial save (T&C, media, …) can
           // never blank the network or advertiser line (#516/#518).
@@ -3025,11 +3882,14 @@ export class AdminService {
         { returnDocument: 'after' },
       )
       .exec();
+    await this.recordOfferTermsVersion(offer, saved, actor);
+    return saved;
   }
 
   private async updateOfferWithIntegrity(
     id: string,
     updateData: AdminOfferUpdateData,
+    actor?: AdminActor,
   ) {
     const offer = await this.offerModel.findById(requireObjectId(id)).exec();
     if (!offer) {
@@ -3114,6 +3974,9 @@ export class AdminService {
         ...linkFields,
         ...(updateData.merchant_domains !== undefined
           ? { merchant_domains: updateData.merchant_domains }
+          : {}),
+        ...(updateData.shop_now_url !== undefined
+          ? { shop_now_url: updateData.shop_now_url }
           : {}),
         // Mirrors updateOfferLegacy — this file keeps two patch builders and a
         // field added to only one silently works on the legacy path and not the
@@ -3271,6 +4134,7 @@ export class AdminService {
           session,
         );
       }
+      await this.recordOfferTermsVersion(offer, saved, actor, session);
       return saved;
     };
     let saved: unknown;
@@ -3401,12 +4265,54 @@ export class AdminService {
     id: string,
     updateData: AdminCategoryUpdateData,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
-    return this.categoryIntegrity.withNormalWrite({
+    // Only read the before snapshot when an actor will write an activity row,
+    // so media-integrity recovery paths keep their existing findById order.
+    const before = actor?.id
+      ? await this.categoryModel.findById(id).lean()
+      : null;
+    const result = await this.categoryIntegrity.withNormalWrite({
       legacy: () => this.updateCategoryLegacy(id, updateData),
       enforced: () => this.updateCategoryWithIntegrity(id, updateData),
     });
+    if (actor?.id && before && result) {
+      const after = result as {
+        name?: unknown;
+        image?: unknown;
+        banner?: unknown;
+      };
+      const changes = diffActivityFields(
+        {
+          name: before.name,
+          image: before.image,
+          banner: before.banner,
+        },
+        {
+          name: after.name,
+          image: after.image,
+          banner: after.banner,
+        },
+        ['name', 'image', 'banner'],
+      );
+      if (changes.length > 0) {
+        await this.adminActivity.append({
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'category.updated',
+          entity_type: 'category',
+          entity_id: id,
+          summary: summarizeActivityChanges(changes),
+          metadata: {
+            ...activityGeoMetadata([], access),
+            changes,
+          },
+        });
+      }
+    }
+    return result;
   }
 
   private async updateCategoryLegacy(
@@ -3414,7 +4320,7 @@ export class AdminService {
     updateData: AdminCategoryUpdateData,
   ) {
     const data = await this.categoryModel.findById(id).exec();
-    if (!data) throw new Error('data not found');
+    if (!data) throw new NotFoundException('Category not found');
     const image = updateData.image
       ? await this.storedMediaService.replace(
           updateData.image,
@@ -3463,7 +4369,7 @@ export class AdminService {
   ) {
     const data = await this.categoryModel.findById(id).exec();
     if (!data) {
-      throw new Error('data not found');
+      throw new NotFoundException('Category not found');
     }
     if (!updateData.image && !updateData.banner) {
       return this.categoryIntegrity.updateLegacyCategoryMetadata(
@@ -3511,7 +4417,9 @@ export class AdminService {
           .findOne({ _id: ownerId, lifecycle_status: 'active' })
           .session(session)
           .lean();
-        if (!current) throw new Error('Category not found or inactive');
+        if (!current) {
+          throw new NotFoundException('Category not found or inactive');
+        }
         const set: Record<string, unknown> = {};
         const replaced: unknown[] = [];
         if (updateData.name !== undefined) {
@@ -3545,7 +4453,11 @@ export class AdminService {
             { returnDocument: 'after', session },
           )
           .lean();
-        if (!updated) throw new Error('Category changed; refresh and retry');
+        if (!updated) {
+          throw new ConflictException(
+            'Category changed; refresh and try again.',
+          );
+        }
         await this.policyMediaCleanup.journalLegacyReplacements(
           {
             owner_type: 'category',
@@ -3569,22 +4481,31 @@ export class AdminService {
     );
   }
 
-  async updateUser(id: string, mobile: string) {
+  async updateUser(
+    id: string,
+    mobile: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
+  ) {
     const userId = requireObjectId(id);
-    const normalizedMobile = mobile.trim();
-    const userMobile = await this.userModel
-      .findOne({ mobile: normalizedMobile })
-      .lean();
-    if (userMobile?._id && String(userMobile._id) !== String(userId)) {
-      throw new HttpException({ message: 'Mobile number already in use' }, 400);
+    const user = await this.userModel.findById(userId).lean();
+    if (!user) {
+      throw new NotFoundException('User not found');
     }
-    return this.userModel
-      .findByIdAndUpdate(
-        userId,
-        { mobile: normalizedMobile },
-        { returnDocument: 'after' },
-      )
-      .exec();
+    assertInScope(marketCodesOf(user), access.countrySet);
+    assertNotOwnMemberContact({
+      adminEmail: actor?.email,
+      memberEmail: user.email,
+    });
+    // users.mobile is a phone sign-in identifier (findUserByPhone falls back to
+    // it), so rewriting it lets an admin sign in as the member. Same rule as
+    // update-withdraw-user: no mobile change until SMS proof exists.
+    if (mobile.trim() !== String(user.mobile ?? '').trim()) {
+      throw new BadRequestException(
+        'Phone OTP delivery is not available yet. Keep the existing mobile, or contact an engineer to enable SMS before changing it.',
+      );
+    }
+    return user;
   }
 
   /**
@@ -3681,11 +4602,8 @@ export class AdminService {
       };
     }
     const skip = (page - 1) * limit;
-    const search = String(params.search ?? '')
-      .trim()
-      .slice(0, MYCASHBACK_USERS_MAX_SEARCH_LENGTH);
-    const status = String(params.status ?? '').trim();
-    const bannedFilter = String(params.banned ?? '').trim();
+    const { search, status, bannedFilter } =
+      this.myCashbackUsersFilterInput(params);
     const rawSort = String(params.sort ?? 'newest').trim() || 'newest';
     const sortKey = (MYCASHBACK_USER_SORTS as readonly string[]).includes(
       rawSort,
@@ -3800,10 +4718,15 @@ export class AdminService {
    * `distinct` flattens the `mycashback_linked_ids` arrays, so this is exactly
    * the set the money path settles against — the same authority as
    * `resolveLinkedMyCashbackIds`, read from the other side. Used only to satisfy
-   * the linked/unlinked list filter.
+   * the linked/unlinked list filter and its frame counts (#4361), which bound
+   * the read with `maxTimeMS`; the list reads it unbounded, as before.
    */
-  private async allLinkedMyCashbackIds(): Promise<Types.ObjectId[]> {
-    const raw = await this.userModel.distinct('mycashback_linked_ids').exec();
+  private async allLinkedMyCashbackIds(
+    maxTimeMS?: number,
+  ): Promise<Types.ObjectId[]> {
+    const read = this.userModel.distinct('mycashback_linked_ids');
+    if (maxTimeMS !== undefined) read.maxTimeMS(maxTimeMS);
+    const raw = await read.exec();
     const seen = new Set<string>();
     const ids: Types.ObjectId[] = [];
     for (const value of raw as unknown[]) {
@@ -3859,6 +4782,101 @@ export class AdminService {
       ...row,
       hasLinkedGoGoCashUser: linked.has(String(row?._id ?? '')),
     }));
+  }
+
+  /**
+   * #4361 (BE-02, page 24): `GET /admin/list-mycashback-users/summary`, the
+   * Linked, Not linked and Banned frames above the list. Each count is the
+   * list's own total for that `status`: the list's search and ban filter
+   * through the list's filter builder, so `banned` wins over the Banned frame
+   * as it does on the list. Head office only, like the list: any other scope
+   * counts nothing and reads nothing. Every read is bounded.
+   */
+  async myCashbackUsersSummary(
+    query: { search?: string; status?: string; banned?: string } = {},
+    access: AdminGeoAccess = HQ_ACCESS,
+    now: Date = new Date(),
+  ): Promise<AdminV2SummaryResponse<AdminV2MyCashbackUsersSummary>> {
+    const counts: AdminV2MyCashbackUsersCounts = {
+      linked: 0,
+      unlinked: 0,
+      banned: 0,
+    };
+    if (isHqCountrySet(access.countrySet)) {
+      const { search, bannedFilter } = this.myCashbackUsersFilterInput(query);
+      const linkedIds = await this.allLinkedMyCashbackIds(
+        ADMIN_V2_SUMMARY_MAX_TIME_MS,
+      );
+      const count = (status: keyof AdminV2MyCashbackUsersCounts) =>
+        this.userMyCashbackModel
+          .countDocuments(
+            this.buildMyCashbackUsersQuery(
+              search,
+              status,
+              linkedIds,
+              bannedFilter,
+            ),
+          )
+          .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
+          .exec();
+      const [linked, unlinked, banned] = await Promise.all([
+        count('linked'),
+        count('unlinked'),
+        count('banned'),
+      ]);
+      Object.assign(counts, { linked, unlinked, banned });
+    }
+    return adminV2SummaryBlock(
+      { counts, totals: noSummaryPart(), items: noSummaryPart() },
+      now,
+    );
+  }
+
+  /**
+   * #4361: the accounts a searched view of the counts matched, for its read
+   * row, as the list's row names the accounts it showed. Every frame's
+   * accounts are the list's rows for the same search and ban filter (its
+   * `status` dropped), read in the list's newest-first order with the id
+   * breaking ties, and capped at the list's largest page, which is also the
+   * most ids a read row keeps. No search after the trim, or any scope but
+   * head office, reads nothing; the scope has no head-office default. A
+   * read that times out fails the view.
+   */
+  async myCashbackUsersMatchedIds(
+    query: { search?: string; status?: string; banned?: string },
+    access: AdminGeoAccess,
+  ): Promise<string[]> {
+    const { search, bannedFilter } = this.myCashbackUsersFilterInput(query);
+    if (!search || !isHqCountrySet(access.countrySet)) return [];
+    const rows = await this.userMyCashbackModel
+      .find(this.buildMyCashbackUsersQuery(search, '', undefined, bannedFilter))
+      .select('_id')
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(MYCASHBACK_USERS_MAX_LIMIT)
+      .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
+      .lean()
+      .exec();
+    return rows.map((row) => String(row._id));
+  }
+
+  /**
+   * #4361: the list's query as its filter reads it, shared by the rows
+   * (`listMyCashbackUsers`) and the frame counts (`myCashbackUsersSummary`)
+   * so the two cannot drift. The search is trimmed and cut to 100
+   * characters; `status` and `banned` are trimmed.
+   */
+  private myCashbackUsersFilterInput(params: {
+    search?: string;
+    status?: string;
+    banned?: string;
+  }): { search: string; status: string; bannedFilter: string } {
+    return {
+      search: String(params.search ?? '')
+        .trim()
+        .slice(0, MYCASHBACK_USERS_MAX_SEARCH_LENGTH),
+      status: String(params.status ?? '').trim(),
+      bannedFilter: String(params.banned ?? '').trim(),
+    };
   }
 
   private buildMyCashbackUsersQuery(
@@ -3921,6 +4939,13 @@ export class AdminService {
       filter?: Record<string, unknown>;
       identity?: Record<string, unknown>;
       slotCount?: 3 | 5;
+      activity?: {
+        actor?: AdminActor;
+        action: string;
+        entity_type: string;
+        entity_id: string;
+        market?: string;
+      };
     } = {},
   ) {
     const filter = options.filter ?? {};
@@ -4139,6 +5164,15 @@ export class AdminService {
       delete payload[`end_date_${slot}`];
     }
 
+    const bannerChanges =
+      options.activity?.actor?.id &&
+      diffActivityRecord(
+        Object.fromEntries(
+          Object.keys(payload).map((key) => [key, current[key]]),
+        ),
+        payload,
+      );
+
     try {
       await model
         .findOneAndUpdate(
@@ -4155,6 +5189,27 @@ export class AdminService {
     }
     if (options.deferMediaCleanup) {
       await cleanupMedia(replacedMedia);
+    }
+    if (
+      options.activity?.actor?.id &&
+      bannerChanges &&
+      bannerChanges.length > 0
+    ) {
+      const { actor, action, entity_type, entity_id, market } =
+        options.activity;
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action,
+        entity_type,
+        entity_id,
+        summary: summarizeActivityChanges(bannerChanges),
+        metadata: {
+          ...(market ? { market } : {}),
+          changes: bannerChanges,
+        },
+      });
     }
     return { message: successMessage };
   }
@@ -4190,26 +5245,49 @@ export class AdminService {
     updateData: UpdateBannerHomeDto,
     access: AdminGeoAccess = HQ_ACCESS,
     market?: string,
+    actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
     requireAdminCmsMarket(market, await this.registeredCmsCodes());
     return this.resolveHomeBannerWriteOptions(market).then(
-      ({ filter, identity }) =>
-        this.updateBanner(
+      ({ filter, identity }) => {
+        const marketCode =
+          typeof identity.market === 'string' ? identity.market : undefined;
+        return this.updateBanner(
           updateData,
           this.bannerModel,
           MEDIA_FOLDER.BANNER_HOME,
           'Update banner home success',
-          { filter, identity },
-        ),
+          {
+            filter,
+            identity,
+            activity: actor?.id
+              ? {
+                  actor,
+                  action: 'banner.home.updated',
+                  entity_type: 'banner',
+                  entity_id: marketCode ?? 'home',
+                  market: marketCode,
+                }
+              : undefined,
+          },
+        );
+      },
     );
   }
 
   updateAllBrandBanner(
     updateData: UpdateBannerHomeDto,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
   ) {
-    return this.updateSpecificPageBanner('all-brands', updateData, access);
+    return this.updateSpecificPageBanner(
+      'all-brands',
+      updateData,
+      access,
+      undefined,
+      actor,
+    );
   }
 
   async updateSpecificPageBanner(
@@ -4217,11 +5295,14 @@ export class AdminService {
     updateData: UpdateSpecificPageBannerDto | UpdateBannerHomeDto,
     access: AdminGeoAccess = HQ_ACCESS,
     market?: string,
+    actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
     const target = requireSpecificPageBannerTarget(targetValue);
     const { filter, identity } =
       await this.resolveSpecificPageBannerWriteOptions(target, market);
+    const marketCode =
+      typeof identity.market === 'string' ? identity.market : 'TH';
     return this.updateBanner(
       updateData,
       this.specificPageBannerModel,
@@ -4234,6 +5315,15 @@ export class AdminService {
         filter,
         identity,
         slotCount: 3,
+        activity: actor?.id
+          ? {
+              actor,
+              action: 'banner.page.updated',
+              entity_type: 'specific_page_banner',
+              entity_id: `${target}:${marketCode}`,
+              market: marketCode,
+            }
+          : undefined,
       },
     );
   }
@@ -4329,14 +5419,72 @@ export class AdminService {
   }
 
   async streamStoredMedia(stored: string) {
-    return this.storedMediaService.getReadableStream(stored);
+    return this.storedMediaService.getReadableStream(
+      stored,
+      ADMIN_STORED_MEDIA_READ_SCOPE,
+    );
   }
 
-  async updateConversionDataByConversionId(id: string) {
+  /**
+   * The single-ID re-read: the classic Conversions page's "Sync now" and
+   * "Re-sync", and page 20's "Read again from the partner".
+   *
+   * #5211 (founder, 4 Nov 2026): it is limited to the admin's own markets.
+   * Head office may ask for any ID, as before, and reads nothing first. A
+   * country team or a region lead may ask only for a stored Involve
+   * conversion in one of its markets, by the rule the other single-conversion
+   * routes use (`assertInScope` on `marketCodesOf`, where a missing market is
+   * head office's). An ID not stored yet has no market, so it is head office
+   * only. Both refusals are the usual 403 "This record is outside your
+   * assigned markets.", so the answer does not say whether another market
+   * holds the ID.
+   *
+   * Then the switch. Both checks come before Involve is called, and a refused
+   * request writes nothing.
+   */
+  async updateConversionDataByConversionId(id: string, access: AdminGeoAccess) {
+    if (!isHqCountrySet(access.countrySet)) {
+      const stored = await this.storedInvolveMarket(id);
+      assertInScope(stored ? marketCodesOf(stored) : [], access.countrySet);
+    }
+    // #5211 (founder, 2 Nov 2026): one switch stops every partner re-read,
+    // this one too, so it is refused before Involve is called.
+    assertInvolveReconciliationEnabled();
     return this.jobService.syncConversionByConversionId(id);
   }
 
-  async getDeepLinkList() {
+  /**
+   * The market of the stored Involve conversion an ID names, and nothing
+   * else: no member, amount or status. Null when we hold no such row. The ID
+   * is trimmed, as the re-read trims it. `conversion_id` is a Number, so only
+   * an ID of digits that is a safe integer can name a stored row (the rule of
+   * the IDs box's status read); any other ID is null without a read.
+   */
+  private async storedInvolveMarket(
+    id: string,
+  ): Promise<{ market?: unknown } | null> {
+    const target = String(id ?? '').trim();
+    const numericId = Number(target);
+    if (!/^\d+$/.test(target) || !Number.isSafeInteger(numericId)) {
+      return null;
+    }
+    return (await this.conversionModel
+      .findOne(
+        {
+          conversion_id: numericId,
+          // Involve rows only, as the re-read stores them; legacy Involve
+          // rows have no `source`.
+          source: { $in: ['involve', null] },
+        } as never,
+        { market: 1, _id: 0 },
+      )
+      .lean()
+      .exec()) as { market?: unknown } | null;
+  }
+
+  async getDeepLinkList(access: AdminGeoAccess = HQ_ACCESS) {
+    if (isEmptyCountryAssignment(access.countrySet)) return [];
+    const memberScope = marketScopeFilter(access.countrySet);
     return this.deeplinkModel.aggregate([
       {
         // offer_id is unique only WITHIN a source; key the join off the
@@ -4367,10 +5515,17 @@ export class AdminService {
       },
       { $unwind: '$offer' },
       {
+        // Same shape as the tracking-links list: in-scope members only, and
+        // only their email. The bare join returned the raw users document.
+        // The $unwind below drops deeplinks whose member is out of scope.
         $lookup: {
           from: 'users',
           localField: 'user_id',
           foreignField: '_id',
+          pipeline: [
+            ...(memberScope ? [{ $match: memberScope }] : []),
+            { $project: { email: 1 } },
+          ],
           as: 'user',
         },
       },
@@ -4549,6 +5704,8 @@ export class AdminService {
    * Legacy `{ brands }` writes the same list to all three fields.
    * Phase 2 `{ brandsDesktop, brandsMobile }` persists independent orders
    * and mirrors desktop into legacy `brands` for older readers.
+   * With an actor, the save also records the lists it stores and replaces, for
+   * the Platform activity panel (#3960).
    */
   async saveTopBrands(
     input:
@@ -4591,23 +5748,44 @@ export class AdminService {
       if (resolved.kind === 'empty') {
         throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
       }
-      await this.topBrandConfigModel.updateOne(
-        resolved.kind === 'legacy' ? {} : { market: resolved.market },
-        {
-          $set: {
-            brands: persistedDesktop,
-            brandsDesktop: persistedDesktop,
-            brandsMobile: persistedMobile,
-            ...(resolved.kind === 'market' ? { market: resolved.market } : {}),
+      const configFilter =
+        resolved.kind === 'legacy' ? {} : { market: resolved.market };
+      // #3960: saved-list names are checked before the write so a failed
+      // lookup refuses the save. The previous lists come from the atomic
+      // write's before-document (#4176 LOW).
+      if (actor?.id) {
+        await this.assertTopBrandActivityNames(
+          persistedDesktop,
+          persistedMobile,
+        );
+      }
+      const previousConfig = await this.topBrandConfigModel
+        .findOneAndUpdate(
+          configFilter,
+          {
+            $set: {
+              brands: persistedDesktop,
+              brandsDesktop: persistedDesktop,
+              brandsMobile: persistedMobile,
+              ...(resolved.kind === 'market'
+                ? { market: resolved.market }
+                : {}),
+            },
           },
-        },
-        { upsert: true },
-      );
+          { upsert: true, returnDocument: 'before' },
+        )
+        .lean()
+        .exec();
       await mirrorTopBrandExtraStoreFlags(
         this.offerModel,
         topBrandMemberIds(brandsDesktop, brandsMobile),
       );
       if (actor?.id) {
+        const activityLists = await this.topBrandActivityLists(
+          previousConfig,
+          persistedDesktop,
+          persistedMobile,
+        );
         await this.adminActivity.append({
           actor_type: 'admin',
           actor_id: actor.id,
@@ -4615,10 +5793,13 @@ export class AdminService {
           action: 'top_brands.saved',
           entity_type: 'top_brands',
           summary: 'Saved top brands',
-          metadata: activityGeoMetadata(
-            resolved.kind === 'market' ? [resolved.market] : [],
-            access,
-          ),
+          metadata: {
+            ...activityGeoMetadata(
+              resolved.kind === 'market' ? [resolved.market] : [],
+              access,
+            ),
+            ...activityLists,
+          },
         });
       }
       return {
@@ -4646,23 +5827,36 @@ export class AdminService {
       throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
     }
 
-    await this.topBrandConfigModel.updateOne(
-      resolved.kind === 'legacy' ? {} : { market: resolved.market },
-      {
-        $set: {
-          brands: persistedBrands,
-          brandsDesktop: persistedBrands,
-          brandsMobile: persistedBrands,
-          ...(resolved.kind === 'market' ? { market: resolved.market } : {}),
+    const configFilter =
+      resolved.kind === 'legacy' ? {} : { market: resolved.market };
+    if (actor?.id) {
+      await this.assertTopBrandActivityNames(persistedBrands, persistedBrands);
+    }
+    const previousConfig = await this.topBrandConfigModel
+      .findOneAndUpdate(
+        configFilter,
+        {
+          $set: {
+            brands: persistedBrands,
+            brandsDesktop: persistedBrands,
+            brandsMobile: persistedBrands,
+            ...(resolved.kind === 'market' ? { market: resolved.market } : {}),
+          },
         },
-      },
-      { upsert: true },
-    );
+        { upsert: true, returnDocument: 'before' },
+      )
+      .lean()
+      .exec();
     await mirrorTopBrandExtraStoreFlags(
       this.offerModel,
       topBrandMemberIds(normalizedBrands, normalizedBrands),
     );
     if (actor?.id) {
+      const activityLists = await this.topBrandActivityLists(
+        previousConfig,
+        persistedBrands,
+        persistedBrands,
+      );
       await this.adminActivity.append({
         actor_type: 'admin',
         actor_id: actor.id,
@@ -4670,10 +5864,13 @@ export class AdminService {
         action: 'top_brands.saved',
         entity_type: 'top_brands',
         summary: 'Saved top brands',
-        metadata: activityGeoMetadata(
-          resolved.kind === 'market' ? [resolved.market] : [],
-          access,
-        ),
+        metadata: {
+          ...activityGeoMetadata(
+            resolved.kind === 'market' ? [resolved.market] : [],
+            access,
+          ),
+          ...activityLists,
+        },
       });
     }
     return {
@@ -4957,6 +6154,8 @@ export class AdminService {
     const waitingForReview =
       existing.status === 'pending_review' || existing.status === 'rejected';
     if (waitingForReview && existing.disabled !== true) {
+      // #3808: an AccessTrade link cannot go live on a non-AccessTrade row.
+      assertGoLiveLinkCarriesMemberTag(existing);
       assertMemberRateForGoLive(existing);
       // #3130 slice D: and a rules record that allows cashback.
       await this.programmeRules.assertGoLiveAllowed(offerId);
@@ -5024,11 +6223,12 @@ export class AdminService {
   }
 
   /**
-   * #3112 S4: flags (never blocks) a saved member rate above partner x
-   * (1 - fee), cut to 2 decimals, in the admin activity log with who saved it,
-   * the fee, the ceiling and each value above it. It reads the row as saved,
-   * and is appended after the write, as offer.approved is; a failed append is
-   * not swallowed.
+   * #3112 S4: flags a saved member rate above partner x (1 - fee), cut to 2
+   * decimals, in the admin activity log with who saved it, the fee, the
+   * ceiling and each value above it. It reads the row as saved, and is
+   * appended after the write, as offer.approved is; a failed append is not
+   * swallowed. It never blocks: a raise is refused earlier, and only while
+   * the #4939 switch is `1` (`checkMemberRateCeilingForSave`).
    */
   private async flagMemberRateAbovePartner(
     id: string,
@@ -5036,13 +6236,23 @@ export class AdminService {
     feePercent: number,
     actor: AdminActor,
     access: AdminGeoAccess,
+    /** #4939: the save went through only because the refusal is at `dry-run`. */
+    wouldRefuse = false,
   ): Promise<void> {
     const row = (
       saved && typeof (saved as { toObject?: unknown }).toObject === 'function'
         ? (saved as { toObject: () => unknown }).toObject()
         : saved
-    ) as MemberRateFlagRow;
-    const check = memberRateCheck(row, feePercent);
+    ) as MemberRateFlagRow & { _id?: unknown };
+    // Copy: the saved document is what updateOffer returns. Attaching shops
+    // must not add them to that response or rewrite a stored rate.
+    const check = memberRateCheck(
+      {
+        ...row,
+        xtra_shops: await this.xtraShopsForOffer(row._id),
+      },
+      feePercent,
+    );
     if (!check.above_partner) return;
     await this.adminActivity.append({
       actor_type: 'admin',
@@ -5061,7 +6271,61 @@ export class AdminService {
         findings: check.findings
           .filter((finding) => finding.ceiling !== null)
           .map(({ field, member, ceiling }) => ({ field, member, ceiling })),
+        ...(wouldRefuse ? { would_refuse: true } : {}),
       },
+    });
+  }
+
+  /**
+   * #4939: compares the stored rates with the rates this save leaves, by the
+   * shared rule (`enforceMemberRateCeiling`), before anything is written.
+   * Throws 409 `MEMBER_RATE_ABOVE_PARTNER` at `1`; returns true at `dry-run`
+   * when the save would be refused. The after-row is built as the write
+   * builds it (updateOfferLegacy / updateOfferWithIntegrity). A missing row
+   * is left to the write's not-found answer.
+   */
+  private async checkMemberRateCeilingForSave(
+    id: string,
+    updateData: AdminOfferUpdateData,
+    feePercent: number,
+    mode: MemberRateRefuseMode,
+  ): Promise<boolean> {
+    const stored = await this.offerModel
+      .findById(requireObjectId(id))
+      .select(
+        'source offer_id commission_store commissions product_type upsize_special_commission upsize_product_types',
+      )
+      .lean()
+      .exec();
+    if (!stored) return false;
+    return enforceMemberRateCeiling({
+      mode,
+      before: stored,
+      after: {
+        ...stored,
+        commission_store:
+          updateData.commission_store ?? stored.commission_store,
+        ...(updateData.product_type !== undefined
+          ? {
+              product_type: coerceProductTypeForPersist(
+                updateData.product_type,
+              ),
+            }
+          : {}),
+        ...(updateData.upsize_special_commission !== undefined
+          ? { upsize_special_commission: updateData.upsize_special_commission }
+          : {}),
+        ...(updateData.upsize_product_types !== undefined
+          ? {
+              upsize_product_types: coerceProductTypeForPersist(
+                updateData.upsize_product_types,
+              ),
+            }
+          : {}),
+      },
+      feePercent,
+      offerId: id,
+      path: 'update-offer',
     });
   }
 
@@ -5073,17 +6337,74 @@ export class AdminService {
   async getOfferMemberRateCheck(
     offerId: string,
     access: AdminGeoAccess = HQ_ACCESS,
-  ): Promise<MemberRateCheck> {
+  ): Promise<MemberRateCheck & { refuses_above: boolean }> {
     const offer = await this.offerModel
       .findById(requireObjectId(offerId))
       .select(
-        'source offer_id offer_name offer_name_display commission_store commissions product_type countries countries_iso',
+        'source offer_id offer_name offer_name_display commission_store commissions product_type upsize_special_commission upsize_product_types countries countries_iso',
       )
       .lean()
       .exec();
     if (!offer) throw new NotFoundException('Offer not found');
     assertOfferReadable(tokensFromOffer(offer), access.countrySet);
-    return memberRateCheck(offer, await this.memberRateFeePercent());
+    const check = memberRateCheck(
+      {
+        ...offer,
+        xtra_shops: await this.xtraShopsForOffer(offer._id),
+      },
+      await this.memberRateFeePercent(),
+    );
+    return {
+      ...check,
+      // #4939, #5176: the brand page says new saves above the limit are
+      // refused only on a row whose saves the switch refuses.
+      refuses_above: refusesAboveLimit(
+        memberRateRefuseMode(),
+        offer,
+        check.findings,
+      ),
+    };
+  }
+
+  /**
+   * #3129 item 4. Active Xtra shops linked to this offer. Read only. No model
+   * (a spec, or a module that did not register it) means no shops to flag.
+   */
+  private async xtraShopsForOffer(offerId: unknown): Promise<unknown[]> {
+    if (!this.involveShopModel || offerId == null || offerId === '') return [];
+    return this.involveShopModel
+      .find({
+        offerId,
+        active: true,
+        source: INVOLVE_SHOP_SOURCE,
+      })
+      .select('shopId shopName cashbackRate commissionRateRaw')
+      .lean()
+      .exec();
+  }
+
+  /**
+   * #3106: one brand's terms history for the brand page, newest first: each
+   * save that moved its Max cap or member rate, when it took effect, the
+   * values before and after, and who saved it. Country scoped like the
+   * member-rate check above; reads only the offer fields the scope check,
+   * the join key and the offer's `_id` (the versions' `offer_ref`) need.
+   * Read only.
+   */
+  async getOfferTermsHistory(id: string, access: AdminGeoAccess = HQ_ACCESS) {
+    const offer = await this.offerModel
+      .findById(requireObjectId(id))
+      .select('source offer_id countries countries_iso')
+      .lean()
+      .exec();
+    if (!offer) throw new NotFoundException('Offer not found');
+    assertOfferReadable(tokensFromOffer(offer), access.countrySet);
+    if (!this.brandTermsVersionModel) {
+      throw new ServiceUnavailableException(
+        'The brand terms history is not available.',
+      );
+    }
+    return listOfferTermsHistory(this.brandTermsVersionModel, offer);
   }
 
   /** Reject an offer. Reason is required for audit and is surfaced on the detail view. */

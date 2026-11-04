@@ -35,7 +35,7 @@ import {
 import { usePullToRefresh } from "@mobile/hooks/usePullToRefresh";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { motion } from "@mobile/theme/motion";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -143,7 +143,7 @@ export function CustomerProductDiscoveryScreen() {
     setCurrentPage(1);
   };
   const updateCategory = (value: string) => {
-    haptics.impact();
+    if (value !== selectedCategory) playHaptic("segmentChange");
     setSelectedCategory(value);
     setCurrentPage(1);
   };

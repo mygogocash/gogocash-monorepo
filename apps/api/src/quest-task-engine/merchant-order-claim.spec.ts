@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import {
   looksLikeMerchantOrderId,
+  merchantOrderAdvSubFields,
   merchantOrderClaim,
   merchantOrderExistingOwnerFilter,
   resolveMerchantOrderIdentity,
@@ -228,6 +229,169 @@ describe('merchant-order claim (#3093)', () => {
           { adv_sub5: '1128471234567' },
         ],
       });
+    });
+  });
+
+  describe('line-item programmes (#3093)', () => {
+    // Synthetic values only: no real order number, product or member.
+    const lotusLine = {
+      offer_name: "Lotus's TH - CPS",
+      merchant_id: 103606,
+      source: 'involve',
+      provider_account: 'publisher-th',
+      provider_conversion_id: '880000001',
+      conversion_id: 880000001,
+      adv_sub1: 'LTTH0000000001',
+      adv_sub2: '123a45b67c890d123456ef7g8901h2',
+      adv_sub3: '12345678',
+      conversion_status: 'approved',
+    };
+    const siblingLine = {
+      ...lotusLine,
+      provider_conversion_id: '880000002',
+      conversion_id: 880000002,
+      adv_sub3: '23456789',
+    };
+
+    it("given two lines of one Lotus's order with different products > then each line gets its own v2 claim, keyed on its product", () => {
+      const first = merchantOrderClaim(lotusLine);
+      const second = merchantOrderClaim(siblingLine);
+
+      expect(first?.claimId).toMatch(/^merchant-order:v2:/);
+      expect(second?.claimId).toMatch(/^merchant-order:v2:/);
+      expect(first?.claimId).not.toBe(second?.claimId);
+      expect(first).toMatchObject({
+        strategy: 'adv_sub2_line',
+        normalizedOrderId: '123a45b67c890d123456ef7g8901h2',
+        lineItemKey: 'product:12345678',
+      });
+      expect(second).toMatchObject({
+        strategy: 'adv_sub2_line',
+        normalizedOrderId: '123a45b67c890d123456ef7g8901h2',
+        lineItemKey: 'product:23456789',
+      });
+    });
+
+    it("given a re-issue of one Lotus's line under a new conversion id with the same product > then it gets the same claim", () => {
+      const original = merchantOrderClaim(lotusLine);
+      const reissue = merchantOrderClaim({
+        ...lotusLine,
+        provider_conversion_id: '880000003',
+        conversion_id: 880000003,
+      });
+
+      expect(reissue?.claimId).toBe(original?.claimId);
+    });
+
+    it("given a Lotus's line with no product > then its line key is its own conversion id", () => {
+      expect(
+        merchantOrderClaim({ ...lotusLine, adv_sub3: undefined }),
+      ).toMatchObject({
+        strategy: 'adv_sub2_line',
+        lineItemKey: 'conversion:880000001',
+      });
+    });
+
+    it('given a numeric adv_sub3 > then it keys the same line as the string of that number', () => {
+      const numeric = merchantOrderClaim({ ...lotusLine, adv_sub3: 12345678 });
+      const text = merchantOrderClaim({ ...lotusLine, adv_sub3: '12345678' });
+
+      expect(numeric?.lineItemKey).toBe('product:12345678');
+      expect(numeric?.claimId).toBe(text?.claimId);
+      // The durable (task-v2) path rebuilds the fence subject from these
+      // fields; a number must survive as the same product text (#4952).
+      expect(merchantOrderAdvSubFields({ adv_sub3: 12345678 })).toEqual({
+        adv_sub3: '12345678',
+      });
+      expect(merchantOrderAdvSubFields({ adv_sub3: '12345678' })).toEqual({
+        adv_sub3: '12345678',
+      });
+    });
+
+    it("given the same Lotus's line under a second provider identity > then it resolves to the same claim, so the second cannot pay", () => {
+      const original = merchantOrderClaim(lotusLine);
+      const repeat = merchantOrderClaim({
+        ...lotusLine,
+        provider_account: 'default',
+      });
+
+      expect(repeat?.claimId).toBe(original?.claimId);
+      expect(repeat?.canonicalIdentity).not.toBe(original?.canonicalIdentity);
+    });
+
+    it.each([
+      [103606, "Lotus's TH - CPS"],
+      [103889, 'Shein SEA - CPS'],
+      [103962, 'Big C (TH) - CPS'],
+      [103606, 'Thai Grocer - CPS'],
+    ])(
+      'given merchant %s named %s with an order-shaped adv_sub2 > then the claim is keyed on the line',
+      (merchantId, offerName) => {
+        expect(
+          resolveMerchantOrderIdentity({
+            ...lotusLine,
+            merchant_id: merchantId,
+            offer_name: offerName,
+          }),
+        ).toEqual({
+          merchantId,
+          normalizedOrderId: '123a45b67c890d123456ef7g8901h2',
+          lineItemKey: 'product:12345678',
+          strategy: 'adv_sub2_line',
+        });
+      },
+    );
+
+    it.each([
+      [103664, 'HomePro TH - CPS'],
+      [103941, 'Supersports TH - CPS'],
+      [999001, 'Lotus Cars - CPS'],
+      [999002, "Lotus's MY - CPS"],
+    ])(
+      'given merchant %s named %s with an order-shaped adv_sub2 > then the claim stays on the whole order',
+      (merchantId, offerName) => {
+        expect(
+          resolveMerchantOrderIdentity({
+            ...lotusLine,
+            merchant_id: merchantId,
+            offer_name: offerName,
+          }),
+        ).toEqual({
+          merchantId,
+          normalizedOrderId: '123a45b67c890d123456ef7g8901h2',
+          lineItemKey: null,
+          strategy: 'adv_sub2',
+        });
+      },
+    );
+
+    it("given a Lotus's row whose adv_sub2 is a product name > then the fence is skipped", () => {
+      expect(
+        merchantOrderClaim({ ...lotusLine, adv_sub2: 'Fresh milk 2L' }),
+      ).toBeNull();
+    });
+
+    it("given a Lotus's line > then the existing-owner filter looks for a manual admin row of the same order", () => {
+      const identity = resolveMerchantOrderIdentity(lotusLine);
+
+      expect(identity).not.toBeNull();
+      expect(merchantOrderExistingOwnerFilter(identity!)).toEqual({
+        merchant_id: 103606,
+        adv_sub2: '123a45b67c890d123456ef7g8901h2',
+        provider_conversion_id: { $regex: '^admin-order:' },
+      });
+    });
+
+    it('given a Shopee line > then the existing-owner filter stays null, so siblings never block each other', () => {
+      const identity = resolveMerchantOrderIdentity({
+        ...shopee,
+        provider_conversion_id: '648991058',
+        adv_sub1: '11100001 | 260224GR68U4U3',
+        adv_sub2: 'Wireless earbuds case',
+      });
+
+      expect(identity?.lineItemKey).not.toBeNull();
+      expect(merchantOrderExistingOwnerFilter(identity!)).toBeNull();
     });
   });
 

@@ -24,12 +24,25 @@ const EXPECTED_VALUES = Object.freeze({
   // but OTA publishes read this environment instead, so an omission here
   // silently un-ships the feature on every update. Pinned so it cannot.
   EXPO_PUBLIC_GOLINK_COMING_SOON: "0",
+  // The GoGoLink server resolver is launched (founder decision D32, #2587) and
+  // fails CLOSED: only the literal "1" turns it on. eas.json and the web
+  // Dockerfiles pin "1", but OTA publishes read this environment, so an
+  // omission or a stale "0" would switch the server resolver off for installed
+  // apps. Pinned so it cannot. A rollback changes this pin and the EAS
+  // production value to "0" together, and the change must be promoted before
+  // the OTA runs.
+  EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER: "1",
   EXPO_PUBLIC_LINE_CHANNEL_ID: "2009098578",
-  EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "line",
+  EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "line,facebook",
   EXPO_PUBLIC_POSTHOG_HOST: "https://us.i.posthog.com",
 });
 
 const REQUIRED_PUBLIC_VALUES = Object.freeze([
+  // Native Facebook Login is on for production builds from 1.0.12 (owner,
+  // 2026-10-24). An update without the Meta values would hide the button on a
+  // binary built with them, so both are required and both are pinned below.
+  "EXPO_PUBLIC_FACEBOOK_APP_ID",
+  "EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN",
   "EXPO_PUBLIC_FIREBASE_API_KEY",
   "EXPO_PUBLIC_FIREBASE_APP_ID",
   "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID",
@@ -37,22 +50,16 @@ const REQUIRED_PUBLIC_VALUES = Object.freeze([
 ]);
 
 /**
- * Native Facebook sign-in was withdrawn in #1777: the button is gone from
- * native and `nativeFacebookEnabled` is deliberately no longer consulted, so
- * the Meta SDK values are not part of the shipped experience. They were never
- * provisioned in the EAS production environment and no approved fingerprint was
- * ever pinned for them, so requiring them blocked every production OTA on
- * credentials for a feature that no longer exists.
+ * Optional public values: shape-checked and pinned only once set.
  *
- * Optional, NOT unchecked: a value that IS present is still shape-checked and
- * still has to match a pinned identity. Setting one without pinning it fails
- * closed, because that is exactly the case where an unreviewed Meta identity
- * would otherwise ride into an update bundle unnoticed.
+ * History: native Facebook sign-in was withdrawn in #1777, and its Meta values
+ * sat here as optional because requiring them blocked every production OTA on
+ * credentials for a feature that no longer existed. iOS Limited Login came back
+ * on 2026-10-19 and production builds turn Facebook on from 1.0.12, so both
+ * values are now REQUIRED above. Nothing is optional today; an entry added here
+ * is still checked and pinned once it is present.
  */
-const OPTIONAL_PUBLIC_VALUES = Object.freeze([
-  "EXPO_PUBLIC_FACEBOOK_APP_ID",
-  "EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN",
-]);
+const OPTIONAL_PUBLIC_VALUES = Object.freeze([]);
 
 const FINGERPRINTED_PUBLIC_VALUES = Object.freeze([
   "EXPO_PUBLIC_FIREBASE_API_KEY",
@@ -126,6 +133,21 @@ export function validateProductionMobileOtaEnv({
     errors.push(
       `GOGOCASH_OTA_PLATFORM must equal ${expectedPlatform} for the selected lane`,
     );
+  }
+
+  // The update bundles every EXPO_PUBLIC_ value exactly as the EAS environment
+  // holds it, and the app compares flags such as
+  // EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER to the literal "1" (#2587). The
+  // checks below compare trimmed values, so a padded value would pass them and
+  // still ship padded. Refuse it by name; the value is never printed.
+  for (const [name, value] of Object.entries(env)) {
+    if (
+      name.startsWith("EXPO_PUBLIC_") &&
+      typeof value === "string" &&
+      value !== value.trim()
+    ) {
+      errors.push(`${name} must not start or end with whitespace`);
+    }
   }
 
   for (const [name, expected] of Object.entries(EXPECTED_VALUES)) {

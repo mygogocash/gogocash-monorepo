@@ -76,6 +76,10 @@ AdminActivityEventSchema.index({
   'metadata.subject_ids': 1,
   occurred_at: -1,
 });
+AdminActivityEventSchema.index({
+  'metadata.brand_id': 1,
+  occurred_at: -1,
+});
 AdminActivityEventSchema.index(
   { expire_at: 1 },
   {

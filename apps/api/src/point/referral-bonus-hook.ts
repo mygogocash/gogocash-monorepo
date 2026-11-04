@@ -1,8 +1,15 @@
 import { Model, Types } from 'mongoose';
 import type { User } from 'src/user/schemas/user.schema';
+import {
+  readMergedPointer,
+  resolveMergedUserId,
+  storedObjectId,
+  type MergeLinkRow,
+} from 'src/user/merged-account';
 import type { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import type { ReferralPayout } from './schemas/referral-payout.schema';
 import { REFERRAL_BONUS_DEFAULT_PERCENT } from './referral-bonus';
+import { REFERRAL_BONUS_PARTNER_PAID_FROM } from './referral-bonus-state';
 import { legacySyntheticConversionId } from 'src/tasks/legacy-reward-identity';
 import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
 import type { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -13,8 +20,10 @@ import {
   purchaseTermsNet,
   resolveMaxCapEnforceFrom,
   storedPurchaseTerms,
+  storedTermsCapIsOff,
   type PurchaseTermsFields,
 } from 'src/withdraw/withdraw-conversion-cap';
+import { lockedCashbackOf } from 'src/withdraw/cashback-lock';
 import {
   awardReferralBonusForConversion,
   type ReferralBonusInput,
@@ -22,6 +31,10 @@ import {
   type ReferrerCashCredit,
 } from './referral-bonus-writer';
 import { readStoredDate } from './referral-bonus-launch';
+import {
+  payoutRecordsDbOfModel,
+  recordPayoutAfterWrite,
+} from 'src/withdraw/payout-record-dual-write';
 
 /**
  * Look up the referrer for a given referred friend.
@@ -39,6 +52,21 @@ import { readStoredDate } from './referral-bonus-launch';
  * Referral bonus switch as it stood the day they created their account. Only
  * the two booleans are answers; anything else, most of all a missing stamp on
  * an account created before stamps existed, is `null`: unknown, not "off".
+ *
+ * #4336 slice C: the referrer follows the merge pointer (AC 10). An inviter
+ * merged into another account is paid as that account, never as the closed
+ * one, and a kept account invited by its own closed account names ITSELF as
+ * its referrer, so the writer's `self_referral` refusal stops a bonus on the
+ * member's own purchases. A link that cannot be followed throws: the purchase
+ * stays "inviter bonus owed" and the nightly sweep retries it.
+ *
+ * Review round 1 money M3: the friend is the account whose tag or click made
+ * the order (the caller passes `referralFriendOf(row, owner)`), so a purchase
+ * made on a closed account pays that account's inviter as with no merge. The
+ * same read carries the friend's own merge pointer: `refereeKeptId` is the
+ * kept account the friend was merged into (the friend's id when never
+ * merged), so an inviter that is the friend's own kept account is a
+ * self-referral too.
  */
 export async function resolveReferee(
   userModel: Pick<Model<User>, 'findById'>,
@@ -47,25 +75,55 @@ export async function resolveReferee(
   referrerId: string | null;
   joinedAt: Date | null;
   bonusStamp: boolean | null;
+  refereeKeptId: string;
 }> {
   const row = (await userModel
     .findById(
       new Types.ObjectId(refereeUserId),
-      'referred_by createdAt referral_bonus_eligible',
+      'referred_by createdAt referral_bonus_eligible merged_into_user_id',
     )
     .lean()) as {
     referred_by?: unknown;
     createdAt?: unknown;
     referral_bonus_eligible?: unknown;
+    merged_into_user_id?: unknown;
   } | null;
   const referrer = row?.referred_by;
   const trimmed = typeof referrer === 'string' ? referrer.trim() : '';
   const stamp = row?.referral_bonus_eligible;
   return {
-    referrerId: trimmed ? trimmed : null,
+    referrerId: trimmed
+      ? await forwardMergedReferrer(userModel, trimmed)
+      : null,
     joinedAt: readStoredDate(row?.createdAt),
     bonusStamp: typeof stamp === 'boolean' ? stamp : null,
+    refereeKeptId:
+      readMergedPointer(row?.merged_into_user_id).state === 'none'
+        ? refereeUserId
+        : await forwardMergedReferrer(userModel, refereeUserId),
   };
+}
+
+/**
+ * #4336 slice C: the account a stored referrer id ends on after merges. A
+ * value that is not an id is returned as it is (there is no pointer to
+ * follow, and the writer's own checks apply); so is an id with no account.
+ */
+async function forwardMergedReferrer(
+  userModel: Pick<Model<User>, 'findById'>,
+  referrerId: string,
+): Promise<string> {
+  if (!storedObjectId(referrerId)) return referrerId;
+  const kept = await resolveMergedUserId(
+    referrerId,
+    async (id) =>
+      (await userModel
+        .findById(id, '_id merged_into_user_id')
+        .lean()) as MergeLinkRow | null,
+  );
+  return kept.toHexString() === referrerId.toLowerCase()
+    ? referrerId
+    : kept.toHexString();
 }
 
 /**
@@ -85,6 +143,21 @@ export async function resolveReferralBonusPercent(
 }
 
 /**
+ * #3484 S2a: the partner-paid cut-over, a fixed instant: 28 Oct 2026 00:00 in
+ * Asia/Bangkok. A bonus minted at or after it is written `pending` and waits
+ * until the friend's order is partner-paid (`referral-bonus-settle.ts`). A bonus
+ * minted earlier keeps the approved status it was minted with. The instant itself
+ * lives in `referral-bonus-state.ts`, beside the state rule that reads it (L1).
+ */
+
+/** The status a bonus is minted with, decided by its mint time alone. */
+function referralBonusMintStatus(mintedAt: Date): 'pending' | 'approved' {
+  return mintedAt.getTime() >= REFERRAL_BONUS_PARTNER_PAID_FROM.getTime()
+    ? 'pending'
+    : 'approved';
+}
+
+/**
  * Mints the inviter's bonus as real cashback in their wallet.
  *
  * A conversion, not a Point row: cash and points are different systems here —
@@ -99,6 +172,7 @@ export async function resolveReferralBonusPercent(
 async function creditReferrerCash(
   conversionModel: Pick<Model<Conversion>, 'updateOne'>,
   credit: ReferrerCashCredit,
+  mintedAt: Date,
 ): Promise<void> {
   const referrerId = new Types.ObjectId(credit.referrerUserId);
   await conversionModel.updateOne(
@@ -113,8 +187,8 @@ async function creditReferrerCash(
         merchant_id: 0,
         user_id: referrerId,
         aff_sub1: `user_id:${credit.referrerUserId}`,
-        conversion_status: 'approved',
-        datetime_conversion: new Date(),
+        conversion_status: referralBonusMintStatus(mintedAt),
+        datetime_conversion: mintedAt,
         currency: credit.currency,
         payout: credit.amount,
         sale_amount: 0,
@@ -132,6 +206,11 @@ async function creditReferrerCash(
     },
     { upsert: true },
   );
+  // #3114 S2b: the bonus's payout record, found by its payout key; never throws.
+  await recordPayoutAfterWrite(payoutRecordsDbOfModel(conversionModel), {
+    origin: 'conversions',
+    match: { referral_bonus_payout_key: credit.idempotencyKey },
+  });
 }
 
 /**
@@ -259,14 +338,18 @@ export function friendNetCashbackFrom(
   fee: FeeSingleton,
   input: FriendCashbackSource,
 ): number {
-  const terms = storedPurchaseTerms(input.sourcePurchaseTerms);
+  // #3106: a purchase locked at Confirmed pays the locked cashback, so the
+  // inviter's share is a share of that same figure.
+  const locked = lockedCashbackOf(input.sourcePurchaseTerms);
+  if (locked !== null) return locked;
+  const feeMaxCap = Number.isFinite(Number(fee?.max_cap))
+    ? Number(fee?.max_cap)
+    : Number.POSITIVE_INFINITY;
+  const terms = storedPurchaseTerms(input.sourcePurchaseTerms, feeMaxCap);
   if (terms) return purchaseTermsNet(input.sourceRawPayout, terms);
   const systemPercent = Number.isFinite(Number(fee?.system))
     ? Number(fee?.system)
     : 0;
-  const feeMaxCap = Number.isFinite(Number(fee?.max_cap))
-    ? Number(fee?.max_cap)
-    : Number.POSITIVE_INFINITY;
   const configuredCap =
     typeof input.sourceMaxCap === 'number' ? input.sourceMaxCap : feeMaxCap;
   const maxCap = effectiveMaxCap({
@@ -284,11 +367,16 @@ async function resolveFriendNetCashback(
   input: ReferralBonusHookInput,
 ): Promise<number> {
   // #3106: a purchase paid on its saved terms needs neither the live cap nor
-  // the live fee — and must not read them.
-  if (storedPurchaseTerms(input.sourcePurchaseTerms)) {
-    return friendNetCashbackFrom(null, {
+  // the live fee, and must not read them. The one exception is a saved cap that
+  // is Off (#2837 / D1): it pays the live global limit, so the fee is read.
+  const terms = input.sourcePurchaseTerms;
+  if (storedPurchaseTerms(terms, Number.POSITIVE_INFINITY)) {
+    const fee = storedTermsCapIsOff(terms)
+      ? ((await feeRateModel.findOne().lean()) as FeeSingleton)
+      : null;
+    return friendNetCashbackFrom(fee, {
       sourceRawPayout: input.sourceRawPayout,
-      sourcePurchaseTerms: input.sourcePurchaseTerms,
+      sourcePurchaseTerms: terms,
     });
   }
   // First, so a cap that fails closed costs no fee read.
@@ -342,6 +430,12 @@ export function buildReferralBonusHook(deps: {
   onAttributed?: ReferralBonusAnalyticsHook;
 }): (input: ReferralBonusHookInput) => Promise<ReferralBonusResult> {
   return async (input: ReferralBonusHookInput) => {
+    /*
+     * The mint time of this attempt. One clock read decides both the status the
+     * row is written with and whether the inviter is told at mint (#3484 S2a).
+     */
+    const mintedAt = new Date();
+
     /*
      * The emergency hold, the "pay later" button (#2598, kept by #3101). The
      * only stored setting that stops a payout for a friend who qualified at
@@ -400,6 +494,9 @@ export function buildReferralBonusHook(deps: {
     const result = await awardReferralBonusForConversion(
       {
         ...input,
+        // #4336 review round 1 money M3: the friend's kept account and the
+        // order's current owner are the friend too.
+        refereeSameAs: [...(input.refereeSameAs ?? []), referee.refereeKeptId],
         sourceNetCashback,
         friendJoinedAt: input.friendJoinedAt ?? referee.joinedAt ?? null,
       },
@@ -446,16 +543,23 @@ export function buildReferralBonusHook(deps: {
           deps.referralPayoutModel.countDocuments({
             referee_id: new Types.ObjectId(refereeId),
             source_conversion_id: { $ne: excludeConversionId },
+            // A voided payout frees its slot in the friend's ten (#3484 S2a).
+            voided_at: null,
           }),
         creditReferrerCash: (credit) =>
-          creditReferrerCash(deps.conversionModel, credit),
+          creditReferrerCash(deps.conversionModel, credit, mintedAt),
         referralPayoutModel: deps.referralPayoutModel,
       },
     );
 
     // Swallowed on failure: the bonus is already credited and audited, so mail
     // must not turn a successful payout into a retried one.
-    if (deps.notify && result.status === 'paid') {
+    // A bonus minted pending is announced when it is promoted, not here (#3484 S2a).
+    if (
+      deps.notify &&
+      result.status === 'paid' &&
+      referralBonusMintStatus(mintedAt) === 'approved'
+    ) {
       try {
         await deps.notify({
           userId: result.referrerId,
@@ -472,7 +576,14 @@ export function buildReferralBonusHook(deps: {
 
     // Analytics only on a fresh audit insert — idempotent replay must not
     // double-fire PostHog (unlike notify, which has its own occurrence fence).
-    if (deps.onAttributed && result.status === 'paid' && result.fresh) {
+    // A bonus minted pending is attributed at promotion instead, so the event
+    // never counts a bonus that is not yet withdrawable (#3484 S2a).
+    if (
+      deps.onAttributed &&
+      result.status === 'paid' &&
+      result.fresh &&
+      referralBonusMintStatus(mintedAt) === 'approved'
+    ) {
       try {
         await deps.onAttributed({
           referrerId: result.referrerId,

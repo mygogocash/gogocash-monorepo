@@ -21,6 +21,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import {
+  areaMatches,
+  loadAreasManifest,
+  resolveTouchedAreas,
+  toShellFlags,
+} from './ci/touched-areas.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => readFileSync(resolve(repoRoot, rel), 'utf8');
@@ -155,6 +161,7 @@ const PROMOTE = '.depot/workflows/promote.yml';
 const PRODUCTION_SMOKE = '.depot/workflows/production-smoke.yml';
 const STAGING_SMOKE = '.depot/workflows/staging-smoke.yml';
 const BRANCH_SCAN = '.depot/workflows/branch-hidden-code-scan.yml';
+const E2E_PREVIEW = '.depot/workflows/e2e-preview.yml';
 const DEPOT_JSON = 'depot.json';
 const DOCKER_BAKE = 'docker-bake.hcl';
 const GH_WORKFLOWS_DIR = '.github/workflows';
@@ -181,6 +188,7 @@ const ACTIVE_DEPOT = [
   PRODUCTION_SMOKE,
   STAGING_SMOKE,
   BRANCH_SCAN,
+  E2E_PREVIEW,
 ];
 
 test('all native Depot workflow files exist', () => {
@@ -286,6 +294,72 @@ test('api runtime image ships no TypeScript compiler (its Go binary carries stdl
     runtime,
     /rm -rf[^\n]*@swc/,
     'must not remove @swc: register-swc-runtime.cjs depends on it',
+  );
+});
+
+test('api runtime image ships no happy-dom (a test-only DOM with a HIGH)', () => {
+  /*
+   * 2026-10-25: the gogocash-api candidate scan failed on HIGH CVE-2026-115895
+   * in app/node_modules/happy-dom (20.14.6), which blocked every preview app
+   * repin. happy-dom is the vitest DOM for render tests: a devDependency of the
+   * root, apps/admin and apps/app that the wholesale node_modules copy carries
+   * in. Nothing under apps/api imports it and no runtime package depends on it,
+   * so the runtime deletes it, the same surgical way it deletes TypeScript.
+   */
+  const source = read('apps/api/Dockerfile');
+  const runtime = source.slice(source.lastIndexOf('\nFROM node:26.5.1-alpine'));
+  assert.match(
+    runtime,
+    /rm -rf[^\n]*\.\/node_modules\/happy-dom/,
+    'apps/api runtime must delete node_modules/happy-dom (test-only DOM, HIGH CVE-2026-115895)',
+  );
+  assert.match(
+    runtime,
+    /rm -rf[^\n]*\.\/apps\/api\/node_modules\/happy-dom/,
+    'the nested apps/api copy must go too, not just the hoisted one',
+  );
+});
+
+test('api image is built without braces (#3872)', () => {
+  /*
+   * braces 3.0.3 carries CVE-2026-93687 and has no fixed release. It reaches
+   * node_modules only through the app workspace's bundler (metro-file-map ->
+   * micromatch) and dev tooling (chokidar); nothing under apps/api imports
+   * braces, micromatch, metro or chokidar. The delete must happen in the BUILD
+   * stage, after the build: Railway loses a runtime-stage delete's whiteouts,
+   * so the files come back in the deployed container (see the note above
+   * `COPY --from=build /app/apps/api/src`). The runtime copies node_modules
+   * from the build stage, which is purely additive.
+   */
+  // Comments do not run, and a RUN can continue over `\` lines.
+  const instructions = (text) =>
+    text
+      .split('\n')
+      .filter((line) => !/^\s*#/.test(line))
+      .join('\n')
+      .replace(/\\\n/g, ' ');
+  const source = read('apps/api/Dockerfile');
+  // The last FROM opens the runtime stage, whatever the Node tag.
+  const runtimeStart = source.lastIndexOf('\nFROM ');
+  assert.ok(runtimeStart > 0, 'the Dockerfile must have a runtime stage');
+  const build = instructions(source.slice(0, runtimeStart));
+  const runtime = instructions(source.slice(runtimeStart));
+  const buildAt = build.indexOf('npm run build -w gogocash-api');
+  const deleteAt = build.search(/RUN rm -rf[^\n]*\/app\/node_modules\/braces/);
+  assert.ok(buildAt >= 0, 'the build stage must run the api build');
+  assert.ok(
+    deleteAt > buildAt,
+    'the build stage must delete /app/node_modules/braces, after the build',
+  );
+  assert.match(
+    build,
+    /RUN rm -rf[^\n]*\/app\/apps\/api\/node_modules\/braces/,
+    'the nested apps/api copy must go too, not just the hoisted one',
+  );
+  assert.doesNotMatch(
+    runtime,
+    /rm -rf[^\n]*node_modules\/braces/,
+    'a runtime-stage delete is lost on Railway; delete in the build stage only',
   );
 });
 
@@ -461,6 +535,72 @@ test('app-web nginx runtime pins a libx11 floor past CVE-2026-88806', () => {
   }
 });
 
+test('app-web nginx runtime pins a brotli-libs floor past CVE-2026-111497', () => {
+  // The app-web candidate scan on a6c69c5c (2026-10-25) failed closed on HIGH
+  // CVE-2026-111497 in brotli-libs 1.2.0-r1, a package nginx:alpine ships
+  // itself, so the preview app had not moved since 8001945e6. Alpine v3.24 main
+  // carries the fix (1.2.1-r0) on x86_64 and aarch64. Same quoted floor as
+  // libexpat and libx11, for the same cache and redirect reasons.
+  for (const file of [
+    'apps/app/Dockerfile.web',
+    'apps/app/Dockerfile.web.depot',
+    'apps/app/Dockerfile.web.railway',
+  ]) {
+    const source = read(file);
+    const runtime = source.slice(source.lastIndexOf('\nFROM nginx:alpine\n'));
+    assert.match(
+      runtime,
+      /apk add --no-cache --upgrade [^\n]*"brotli-libs>=1\.2\.1-r0"/,
+      `${file} runtime must upgrade brotli-libs to >=1.2.1-r0, quoted (CVE-2026-111497)`,
+    );
+    assert.doesNotMatch(
+      runtime,
+      /apk add[^\n]*[^"]brotli-libs>=/,
+      `${file} must quote the brotli-libs floor so the shell does not redirect`,
+    );
+  }
+});
+
+test('app-web nginx runtime pins curl and libcurl floors past CVE-2026-92392', () => {
+  // The app-web candidate scan on f676d4eca (2026-10-26) failed closed on HIGH
+  // CVE-2026-92392 (curl HTTP/2 upload use-after-free) in curl and libcurl
+  // 8.22.0-r0, packages nginx:alpine ships itself, so the preview app was not
+  // repinned. Alpine v3.24 carries the fix (8.23.0-r0). Same quoted floor as
+  // libexpat, libx11 and brotli-libs, for the same cache and redirect reasons.
+  //
+  // The unquoted check is a lookbehind, not `[^"]curl>=`: that form also matches
+  // inside the correctly quoted "libcurl>=..." (the `b` before `curl` is not a
+  // quote), so it would reject the right file.
+  for (const file of [
+    'apps/app/Dockerfile.web',
+    'apps/app/Dockerfile.web.depot',
+    'apps/app/Dockerfile.web.railway',
+  ]) {
+    const source = read(file);
+    const runtime = source.slice(source.lastIndexOf('\nFROM nginx:alpine\n'));
+    assert.match(
+      runtime,
+      /apk add --no-cache --upgrade [^\n]*"curl>=8\.23\.0-r0"/,
+      `${file} runtime must upgrade curl to >=8.23.0-r0, quoted (CVE-2026-92392)`,
+    );
+    assert.match(
+      runtime,
+      /apk add --no-cache --upgrade [^\n]*"libcurl>=8\.23\.0-r0"/,
+      `${file} runtime must upgrade libcurl to >=8.23.0-r0, quoted (CVE-2026-92392)`,
+    );
+    assert.doesNotMatch(
+      runtime,
+      /apk add[^\n]*(?<![\w"])curl>=/,
+      `${file} must quote the curl floor so the shell does not redirect`,
+    );
+    assert.doesNotMatch(
+      runtime,
+      /apk add[^\n]*(?<![\w"])libcurl>=/,
+      `${file} must quote the libcurl floor so the shell does not redirect`,
+    );
+  }
+});
+
 test('app-web nginx runtime upgrades Alpine libuuid past util-linux CVEs', () => {
   // Images retry on 1fc90210 (2026-09-05) cleared the Trivy DB CDN blip, then
   // failed closed on seven HIGH findings in libuuid 2.42.1-r0. Alpine then
@@ -505,48 +645,54 @@ test('every delivery-suite script triggers the delivery job in CI and pre-push',
   // signing fingerprint check, the Play production gate, or the OTA audience
   // guard skipped its own tests while the gate still reported green. Assert the
   // invariant instead of re-listing paths that will drift again.
-  const manifest = JSON.parse(read('package.json'));
-  const targets = manifest.scripts['test:delivery-scripts']
+  // Path areas now live in scripts/ci/areas.json (shared with pre-push).
+  const packageManifest = JSON.parse(read('package.json'));
+  const targets = packageManifest.scripts['test:delivery-scripts']
     .split(/\s+/)
     .filter((token) => token.startsWith('scripts/') && token.endsWith('.test.mjs'));
   assert.ok(targets.length >= 20, 'expected the delivery suite to cover many scripts');
+
+  const areas = loadAreasManifest();
+  const delivery = areas.areas.find((area) => area.id === 'delivery');
+  assert.ok(delivery, 'areas.json must declare delivery');
+  assert.ok(
+    delivery.paths.includes('scripts/**'),
+    'the shared delivery filter must cover every script the suite runs',
+  );
 
   const ci = stripComments(read(CI));
   const deliveryFilterStart = ci.indexOf('\n            delivery:');
   const deliveryFilterEnd = ci.indexOf('\n            workflows:', deliveryFilterStart);
   const deliveryFilter = ci.slice(deliveryFilterStart, deliveryFilterEnd);
-  const prePush = stripComments(read(PRE_PUSH));
-  const prePushDeliveryStart = prePush.indexOf('\nDELIVERY_SCRIPTS=0');
-  const prePushDeliveryEnd = prePush.indexOf('\n\nKNOWLEDGE=0', prePushDeliveryStart);
-  const prePushDelivery = prePush.slice(prePushDeliveryStart, prePushDeliveryEnd);
-
-  // A prefix rule is what makes this hold for every current and future target.
   assert.match(
     deliveryFilter,
     /^\s+- 'scripts\/\*\*'\s*$/m,
     'the Depot delivery filter must cover every script the suite runs',
   );
-  assert.match(
-    prePushDelivery,
-    /^touched '\^scripts\/' && DELIVERY_SCRIPTS=1\s*$/m,
-    'the pre-push delivery filter must cover every script the suite runs',
-  );
 
-  // And prove it actually covers each named target, not just that the rule exists.
-  const ciPatterns = [...deliveryFilter.matchAll(/- '([^']+)'/g)].map((m) => m[1]);
-  const prePushPatterns = [...prePushDelivery.matchAll(/touched '([^']+)'/g)].map((m) => m[1]);
+  const prePush = stripComments(read(PRE_PUSH));
+  assert.match(
+    prePush,
+    /node scripts\/ci\/touched-areas\.mjs --shell/,
+    'pre-push must resolve delivery via the shared area detector',
+  );
+  assert.match(prePush, /\$DELIVERY_SCRIPTS" = 1/, 'pre-push must still gate on DELIVERY_SCRIPTS');
+
   for (const target of targets) {
-    const ciHit = ciPatterns.some(
-      (pattern) => pattern === target || (pattern.endsWith('**') && target.startsWith(pattern.slice(0, -2))),
+    assert.ok(areaMatches(target, delivery), `${target} must trigger the shared delivery area`);
+    assert.match(
+      toShellFlags(resolveTouchedAreas([target], areas).resolved, areas),
+      /^DELIVERY_SCRIPTS=1$/m,
+      `${target} must trigger the pre-push delivery gate`,
     );
-    assert.ok(ciHit, `${target} must trigger the Depot delivery job`);
-    const prePushHit = prePushPatterns.some((pattern) => new RegExp(pattern).test(target));
-    assert.ok(prePushHit, `${target} must trigger the pre-push delivery gate`);
   }
 });
 
 test('delivery source-map contract stays registered in the delivery suite', () => {
-  const manifest = JSON.parse(read('package.json'));
+  const packageManifest = JSON.parse(read('package.json'));
+  const areas = loadAreasManifest();
+  const delivery = areas.areas.find((area) => area.id === 'delivery');
+  const workflows = areas.areas.find((area) => area.id === 'workflows');
   const ci = stripComments(read(CI));
   const deliveryFilterStart = ci.indexOf('\n            delivery:');
   const deliveryFilterEnd = ci.indexOf('\n            workflows:', deliveryFilterStart);
@@ -555,11 +701,8 @@ test('delivery source-map contract stays registered in the delivery suite', () =
   const workflowFilterEnd = ci.indexOf('\n\n  api:', workflowFilterStart);
   const workflowFilter = ci.slice(workflowFilterStart, workflowFilterEnd);
   const prePush = stripComments(read(PRE_PUSH));
-  const prePushDeliveryStart = prePush.indexOf('\nDELIVERY_SCRIPTS=0');
-  const prePushDeliveryEnd = prePush.indexOf('\n\nKNOWLEDGE=0', prePushDeliveryStart);
-  const prePushDelivery = prePush.slice(prePushDeliveryStart, prePushDeliveryEnd);
 
-  assert.match(manifest.scripts['test:delivery-scripts'], /scripts\/posthog-web-sourcemaps\.test\.mjs/);
+  assert.match(packageManifest.scripts['test:delivery-scripts'], /scripts\/posthog-web-sourcemaps\.test\.mjs/);
   for (const path of [
     'package.json',
     '.githooks/pre-push',
@@ -576,22 +719,11 @@ test('delivery source-map contract stays registered in the delivery suite', () =
       new RegExp(`^\\s+- '${path.replaceAll('.', '\\.')}'\\s*$`, 'm'),
       `${path} must trigger the Depot delivery contract`,
     );
-  }
-  for (const pattern of [
-    String.raw`\^package\\\.json\$`,
-    String.raw`\^\\\.githooks/pre-push\$`,
-    String.raw`\^\\\.depot/workflows/ci\\\.yml\$`,
-    String.raw`\^scripts/posthog-web-sourcemaps\\\.test\\\.mjs\$`,
-    String.raw`\^apps/app/Dockerfile\\\.web\\\.railway\$`,
-    String.raw`\^apps/app/Dockerfile\\\.web\\\.depot\$`,
-    String.raw`\^docker-bake\\\.hcl\$`,
-    String.raw`\^\\\.depot/workflows/images\\\.yml\$`,
-    String.raw`\^docs/posthog-web-sourcemaps\\\.md\$`,
-  ]) {
+    assert.ok(areaMatches(path, delivery), `${path} must match the shared delivery area`);
     assert.match(
-      prePushDelivery,
-      new RegExp(`^touched '${pattern}' && DELIVERY_SCRIPTS=1\\s*$`, 'm'),
-      `${pattern} must trigger the local delivery contract`,
+      toShellFlags(resolveTouchedAreas([path], areas).resolved, areas),
+      /^DELIVERY_SCRIPTS=1$/m,
+      `${path} must trigger the local delivery contract`,
     );
   }
   for (const path of ['package.json', '.githooks/pre-push']) {
@@ -600,12 +732,14 @@ test('delivery source-map contract stays registered in the delivery suite', () =
       new RegExp(`^\\s+- '${path.replaceAll('.', '\\.')}'\\s*$`, 'm'),
       `${path} must trigger the independent workflow contract`,
     );
+    assert.ok(areaMatches(path, workflows), `${path} must match the shared workflows area`);
   }
   assert.match(
-    prePush,
-    /^touched '\^package\\\.json\$' && CI_WORKFLOWS=1\s*$/m,
+    toShellFlags(resolveTouchedAreas(['package.json'], areas).resolved, areas),
+    /^CI_WORKFLOWS=1$/m,
     'package.json must trigger the independent local workflow contract',
   );
+  assert.match(prePush, /node scripts\/ci\/touched-areas\.mjs --shell/);
 });
 
 test('the security rotation contract runs in a gate, not only by hand', () => {
@@ -628,20 +762,29 @@ test('the security rotation contract runs in a gate, not only by hand', () => {
 
   const prePush = stripComments(read(PRE_PUSH));
   assert.match(prePush, /npm run test:security/, 'pre-push must run the security contract locally');
-  assert.match(prePush, /^SECURITY=0$/m, 'pre-push must scope the security contract to touched paths');
-  for (const pattern of [
-    String.raw`\^\\\.gitleaks`,
-    String.raw`\^scripts/security-issue-1058`,
-    String.raw`\^scripts/gitleaks-baseline`,
-    String.raw`\^scripts/image-size-reachability`,
-    String.raw`\^scripts/dependabot-dos-sep2026`,
-    String.raw`\^scripts/railway-apply-secrets\\\.sh\$`,
-    String.raw`\^docs/secret-rotation-539\\\.md\$`,
+  assert.match(
+    prePush,
+    /node scripts\/ci\/touched-areas\.mjs --shell/,
+    'pre-push must resolve SECURITY via the shared area detector',
+  );
+  assert.match(prePush, /\$SECURITY" = 1/, 'pre-push must scope the security contract to touched paths');
+  const areas = loadAreasManifest();
+  const security = areas.areas.find((area) => area.id === 'security');
+  assert.ok(security && security.ci === false, 'security stays local-only in the shared manifest');
+  for (const file of [
+    '.gitleaks.toml',
+    'scripts/security-issue-1058.test.mjs',
+    'scripts/gitleaks-baseline.test.mjs',
+    'scripts/image-size-reachability.test.mjs',
+    'scripts/dependabot-dos-sep2026.test.mjs',
+    'scripts/railway-apply-secrets.sh',
+    'docs/secret-rotation-539.md',
   ]) {
+    assert.ok(areaMatches(file, security), `${file} must trigger the local security contract`);
     assert.match(
-      prePush,
-      new RegExp(`^touched '${pattern}[^']*' && SECURITY=1\\s*$`, 'm'),
-      `${pattern} must trigger the local security contract`,
+      toShellFlags(resolveTouchedAreas([file], areas).resolved, areas),
+      /^SECURITY=1$/m,
+      `${file} must set SECURITY=1`,
     );
   }
 
@@ -743,6 +886,29 @@ test('ci.yml gates pull requests into main', () => {
   assert.match(ci, /branches:\s*\[\s*main\s*\]|branches:[\s\S]*?-\s*main/, 'ci.yml must target the main branch');
 });
 
+test('ci.yml and devsecops.yml keep pull_request bases on main only (stacked CI is founder Depot-cost)', () => {
+  // Founder override on throughput plan §6: document stacked CI; do not widen
+  // pull_request branch filters. Agents must not enable CI on every base.
+  for (const [label, body] of [
+    ['ci.yml', read(CI)],
+    ['devsecops.yml', read(DEVSECOPS)],
+  ]) {
+    const onBlock = body.match(/^on:\s*\n([\s\S]*?)(?=\n(?:concurrency|permissions|env|jobs):)/m)?.[1] ?? '';
+    const pullRequest = onBlock.match(/pull_request:\s*\n([\s\S]*?)(?=\n\s*(?:push|schedule|workflow_dispatch|workflow_call|release):|\n\S|$)/);
+    assert.ok(pullRequest, `${label} must declare pull_request`);
+    assert.match(
+      pullRequest[1],
+      /branches:\s*\[\s*main\s*\]/,
+      `${label} pull_request must stay main-only until the founder accepts Depot cost for stacked bases`,
+    );
+    assert.doesNotMatch(
+      pullRequest[1],
+      /branches:\s*\[\s*['"]?\*['"]?\s*\]|branches:\s*\*\s*$/m,
+      `${label} must not open pull_request to all bases without an explicit founder decision`,
+    );
+  }
+});
+
 test('ci.yml change-detection uses git, not GET /pulls/:id/files', () => {
   const changes = jobBlock(read(CI), 'changes');
   assert.match(
@@ -771,6 +937,211 @@ test('exact-SHA promotion checks are produced on main after merge', () => {
 
 test('ci.yml exposes a single ci-gate aggregation job', () => {
   assert.match(read(CI), /^\s{2}ci-gate:/m, 'ci.yml must define a ci-gate job (the one status check to require)');
+});
+
+test('ci.yml risk-tier job is advisory: warns, suggests labels, never feeds ci-gate', () => {
+  const ci = read(CI);
+  assert.match(ci, /^\s{2}risk-tier:/m, 'ci.yml must define the advisory risk-tier job');
+  const risk = jobBlock(ci, 'risk-tier');
+  assert.match(risk, /node scripts\/risk-tier\.mjs/, 'risk-tier job must run the classifier');
+  assert.match(risk, /--warn/, 'risk-tier job must pass --warn so protected hits emit ::warning::');
+  assert.match(risk, /do not apply|never apply|suggestions only/i, 'risk-tier job must state labels are not applied');
+  assert.doesNotMatch(risk, /gh label|issues\/\d+\/labels|auto-apply/, 'risk-tier must not apply labels');
+
+  const gate = jobBlock(ci, 'ci-gate');
+  assert.ok(!gateDependencies(gate).includes('risk-tier'), 'ci-gate must not need risk-tier');
+  assert.ok(!gateResultReferences(gate).includes('risk-tier'), 'ci-gate must not inspect risk-tier');
+});
+
+test('ci-gate waits on both app jobs and all three admin jobs, with no serial admin job', () => {
+  const gate = jobBlock(read(CI), 'ci-gate');
+  const needs = gateDependencies(gate);
+  const results = gateResultReferences(gate);
+  for (const job of ['app', 'admin-typecheck', 'admin-lint', 'admin-test']) {
+    assert.ok(needs.includes(job), `ci-gate must need ${job}`);
+    assert.ok(results.includes(job), `ci-gate must inspect the ${job} result`);
+  }
+  assert.ok(!needs.includes('admin'), 'the serial admin job is gone, so ci-gate must not need it');
+  assert.ok(!needs.includes('app-typecheck'), 'the app type check is folded back into the app job');
+});
+
+test('main pushes are never cancelled: concurrency keys on head_ref, falling back to the SHA', () => {
+  // head_ref is empty on push, so a push run's group is its own commit SHA and no
+  // main commit cancels another. PR runs still key on the branch, so a newer push
+  // to a PR cancels its older run. Depot cancels PR runs only through a concurrency
+  // group with cancel-in-progress (Depot changelog, 2026-08-19).
+  for (const [workflow, prefix] of [
+    [CI, 'ci'],
+  ]) {
+    assert.match(
+      stripComments(read(workflow)),
+      new RegExp(
+        `^concurrency:\\n  group: ${prefix}-\\$\\{\\{ github\\.head_ref \\|\\| github\\.sha \\}\\}\\n  cancel-in-progress: true$`,
+        'm',
+      ),
+      `${workflow} must key concurrency on head_ref || sha and keep cancel-in-progress: true`,
+    );
+  }
+});
+
+test('devsecops runs one run per lane and commit, and PR runs still cancel their older runs', () => {
+  // github.ref separates main, preview, production and the weekly schedule, so a
+  // preview or production push can never cancel the main provenance check.
+  const devsecops = stripComments(read(DEVSECOPS));
+  assert.match(
+    devsecops,
+    /^concurrency:\n  group: devsecops-\$\{\{ github\.ref \}\}-\$\{\{ github\.head_ref \|\| github\.sha \}\}\n  cancel-in-progress: true$/m,
+    'devsecops must key on github.ref and head_ref || sha, with cancel-in-progress: true',
+  );
+  const group = /^concurrency:\n  group: (.+)\n/m.exec(devsecops)?.[1] ?? '';
+  assert.match(group, /github\.ref/, 'the devsecops group must contain github.ref');
+});
+
+test('promote re-checks main before every readiness attempt and stops when main moved on', () => {
+  // The stall waited about 18 minutes on a superseded commit whose CI had been
+  // cancelled. The loop must notice the newer main before it polls again.
+  const promote = read(PROMOTE);
+  const loop = promote.indexOf('for attempt in $(seq 1 40); do');
+  assert.ok(loop > 0, 'promote must keep its 40-attempt readiness loop');
+  const attempt = promote.indexOf('if node scripts/release-readiness.mjs --strict --commit "$COMMIT_SHA"; then', loop);
+  assert.ok(attempt > loop, 'the readiness call must stay inside that loop');
+  const check = promote.slice(loop, attempt);
+  assert.match(check, /git fetch --quiet origin main/, 'the loop must re-fetch main before each attempt');
+  assert.match(
+    check,
+    /if ! git fetch --quiet origin main; then[\s\S]*?continue/,
+    'a failed fetch must retry instead of failing the promote',
+  );
+  assert.match(
+    check,
+    /git rev-parse origin\/main\)" != "\$COMMIT_SHA"/,
+    'the loop must compare origin/main with the commit under promotion',
+  );
+  assert.match(check, /exit 0/, 'the loop must stop cleanly once main has moved on');
+});
+
+test('app tests are three shards plus a merge that enforces coverage without the shard env', () => {
+  const app = jobBlock(read(CI), 'app');
+  const typecheck = app.indexOf('npm run typecheck -w @gogocash/mobile');
+  assert.ok(
+    typecheck > 0 && typecheck < app.indexOf('Run app test shards'),
+    'the app job must run tsc before the shards, so a failing tsc fails the gate',
+  );
+  const steps = app.split(/\n(?=      - )/);
+  const shard = steps.find((step) => step.includes('--shard='));
+  const merge = steps.find((step) => step.includes('--merge-reports='));
+  assert.ok(shard, 'app must run the shard processes');
+  assert.ok(merge, 'app must merge the shard reports');
+  assert.match(shard, /VITEST_COVERAGE_SHARD: "1"/, 'the shard step must set VITEST_COVERAGE_SHARD=1');
+  assert.doesNotMatch(merge, /VITEST_COVERAGE_SHARD/, 'the merge step must not carry the shard env');
+  assert.match(
+    merge,
+    /npm run test:coverage -w @gogocash\/mobile/,
+    'the merge must run the coverage script, which loads the thresholds config',
+  );
+  assert.match(
+    JSON.parse(read('apps/app/package.json')).scripts['test:coverage'],
+    /--coverage\b/,
+    'test:coverage must carry --coverage, so the merge step runs with coverage',
+  );
+});
+
+test('the app merge fails closed: exactly three reports, no continue-on-error, no threshold override', () => {
+  const app = jobBlock(read(CI), 'app');
+  assert.doesNotMatch(app, /continue-on-error/, 'no app step may continue on error');
+  const merge = app.split(/\n(?=      - )/).find((step) => step.includes('--merge-reports='));
+  assert.ok(merge, 'app must merge the shard reports');
+  assert.doesNotMatch(merge, /--coverage\.thresholds/, 'the merge command must not override the thresholds');
+  assert.doesNotMatch(merge, /--coverage\.enabled=false/, 'the merge command must not disable coverage');
+  assert.match(merge, /-eq 3 \]/, 'the merge must refuse unless exactly three reports exist');
+  assert.match(merge, /expected 3 shard reports, found/, 'the refusal must report the count it found');
+  assert.ok(merge.indexOf('-eq 3') < merge.indexOf('--merge-reports='), 'the count check must run before the merge');
+});
+
+test('the shard step clears old reports, waits on every shard, and fails if any shard fails', () => {
+  const app = jobBlock(read(CI), 'app');
+  const shard = app.split(/\n(?=      - )/).find((step) => step.includes('--shard='));
+  assert.ok(shard, 'app must run the shard processes');
+  const clear = shard.indexOf('rm -rf apps/app/.vitest-reports');
+  assert.ok(
+    clear > 0 && clear < shard.indexOf('npm run test:coverage'),
+    'old reports must be removed before any shard starts',
+  );
+  assert.match(shard, /for pid in "\$\{pids\[@\]\}"; do\s+wait "\$pid" \|\| failed=1/, 'every shard pid must be waited on');
+  assert.match(shard, /if \[ "\$failed" -ne 0 \]; then[\s\S]*?exit 1/, 'any failed shard must exit 1');
+});
+
+test('VITEST_COVERAGE_SHARD appears once, in the shard step env only', () => {
+  const body = stripComments(read(CI));
+  assert.equal((body.match(/VITEST_COVERAGE_SHARD/g) ?? []).length, 1, 'the env flag must appear exactly once in ci.yml');
+  const shard = jobBlock(read(CI), 'app').split(/\n(?=      - )/).find((step) => step.includes('--shard='));
+  assert.match(shard, /^        env:\n          VITEST_COVERAGE_SHARD: "1"$/m, 'the flag must be set in the shard step env');
+});
+
+test('the coverage config skips thresholds only when both the env flag and --shard are present', () => {
+  assert.match(
+    read('apps/app/vitest.coverage.config.ts'),
+    /process\.env\.VITEST_COVERAGE_SHARD === "1" &&\s*process\.argv\.some\(\(a\) => a === "--shard" \|\| a\.startsWith\("--shard="\)\)/,
+    'the skip must need the env flag and a --shard argument',
+  );
+});
+
+test('shard reports stay out of git', () => {
+  assert.match(read('.gitignore'), /^apps\/app\/\.vitest-reports\/$/m, 'the shard report folder must be gitignored');
+});
+
+test('coverage thresholds keep their floors and apply unless a shard runs', () => {
+  const config = read('apps/app/vitest.coverage.config.ts');
+  assert.match(config, /process\.env\.VITEST_COVERAGE_SHARD === "1"/, 'only the shard env may skip thresholds');
+  for (const [metric, floor] of [
+    ['statements', 70],
+    ['branches', 62],
+    ['functions', 66],
+    ['lines', 71],
+  ]) {
+    assert.match(config, new RegExp(`${metric}: ${floor},`), `the ${metric} floor must stay at ${floor}`);
+  }
+});
+
+test('api-test runs test:ci with 4 workers, and the local test script keeps 2', () => {
+  const api = jobBlock(read(CI), 'api-test');
+  assert.match(api, /npm run test:ci -w gogocash-api/, 'api-test must run the CI script');
+  const scripts = JSON.parse(read('apps/api/package.json')).scripts;
+  assert.match(scripts['test:ci'], /--maxWorkers=4\b/, 'test:ci must use 4 workers');
+  assert.match(scripts['test:ci'], /--coverage\b/, 'test:ci must keep the coverage flag');
+  assert.match(scripts['test:ci'], /--workerIdleMemoryLimit=1GB/, 'test:ci must keep the memory guard');
+  assert.match(scripts.test, /--maxWorkers=2\b/, 'the local test script must keep 2 workers');
+});
+
+test('the knowledge suite runs with plain node and no install, importing only built-ins and repo files', () => {
+  const knowledge = jobBlock(read(CI), 'knowledge');
+  assert.doesNotMatch(knowledge, /setup-node-monorepo/, 'knowledge must not install node_modules');
+  assert.doesNotMatch(knowledge, /npm (ci|run|install)\b/, 'knowledge must not run npm');
+  assert.match(knowledge, /node --test scripts\/knowledge\/\*\.test\.mjs/, 'knowledge must run its suite with node --test');
+  for (const file of readdirSync(resolve(repoRoot, 'scripts/knowledge')).filter((name) => name.endsWith('.mjs'))) {
+    for (const [, specifier] of read(`scripts/knowledge/${file}`).matchAll(/^import[^'"]*['"]([^'"]+)['"]/gm)) {
+      assert.ok(
+        specifier.startsWith('node:') || specifier.startsWith('./'),
+        `scripts/knowledge/${file} imports ${specifier}, which needs node_modules`,
+      );
+    }
+  }
+});
+
+test('the setup-node composite restores the npm store only on a node_modules miss', () => {
+  const s = read(SETUP);
+  assert.doesNotMatch(s, /^\s+cache:\s*npm\s*$/m, 'setup-node must not restore the npm cache on every job');
+  assert.match(s, /package-manager-cache:\s*false/, 'setup-node auto-caching must stay off (package.json pins npm)');
+  const store = s.indexOf('name: Restore npm download store');
+  const install = s.indexOf('name: Install (root, workspace-aware)');
+  assert.ok(store > 0 && store < install, 'the npm store must be restored before npm ci');
+  const storeStep = s.slice(store, install);
+  assert.match(
+    storeStep,
+    /if: steps\.nm-cache\.outputs\.cache-hit != 'true'/,
+    'the store restore must run only on a node_modules miss',
+  );
+  assert.match(storeStep, /path: ~\/\.npm/, 'the store restore must target the npm download cache');
 });
 
 test('ci.yml and pre-push only target workspaces that exist', () => {
@@ -832,9 +1203,16 @@ test('ci.yml runs the standalone packages suites', () => {
 test('ci.yml and pre-push gate admin-mcp with gototrack-mcp', () => {
   const ci = read(CI);
   const hook = read(PRE_PUSH);
+  const areas = loadAreasManifest();
+  const mcp = areas.areas.find((area) => area.id === 'mcp');
   assert.match(ci, /packages\/admin-mcp\/\*\*/);
   assert.match(ci, /npm run test -w @gogocash\/admin-mcp/);
-  assert.match(hook, /touched '\^packages\/admin-mcp\/' && MCP=1/);
+  assert.ok(mcp.paths.includes('packages/admin-mcp/**'));
+  assert.match(
+    toShellFlags(resolveTouchedAreas(['packages/admin-mcp/src/index.ts'], areas).resolved, areas),
+    /^MCP=1$/m,
+  );
+  assert.match(hook, /node scripts\/ci\/touched-areas\.mjs --shell/);
   assert.match(hook, /npm run test -w @gogocash\/admin-mcp/);
 });
 
@@ -923,11 +1301,60 @@ test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
     PROMOTE,
     PRODUCTION_SMOKE,
     STAGING_SMOKE,
+    E2E_PREVIEW,
   ]) {
     const body = stripComments(read(file));
     assert.match(body, depotRunner, `${file} must use a depot-ubuntu-24.04* runner`);
     assert.doesNotMatch(body, /runs-on:\s*ubuntu-24\.04\b/, `${file} must not use GitHub-hosted ubuntu-24.04`);
   }
+});
+
+test('native-android.yml installs the Android SDK packages the app compiles against (#2993)', () => {
+  // The lane died in "Setup Android SDK" before any build: setup-android v4
+  // ships cmdline-tools 20.0, whose sdkmanager has no `tools` package, so
+  // asking for it exits 1. The same line installed only platform 36 while
+  // RN 0.88 compiles against 37. Derived from app.config.js, not node_modules,
+  // because this suite also runs on runners with no npm install.
+  const body = stripComments(read(NATIVE_ANDROID));
+  const line = body.match(/^\s*packages:\s*"([^"]*)"/m);
+  assert.ok(line, 'native-android.yml must list setup-android packages');
+  const packages = line[1].split(/\s+/).filter(Boolean);
+  assert.ok(!packages.includes('tools'), 'the obsolete `tools` package no longer exists in sdkmanager');
+  const compileSdk = read('apps/app/app.config.js').match(/compileSdkVersion:\s*(\d+)/);
+  assert.ok(compileSdk, 'app.config.js must pin compileSdkVersion');
+  const api = compileSdk[1];
+  assert.ok(
+    packages.some((p) => p === `platforms;android-${api}` || p === `platforms;android-${api}.0`),
+    `setup-android must install the compileSdk ${api} platform; got ${packages.join(' ')}`,
+  );
+  assert.ok(
+    packages.some((p) => p.startsWith(`build-tools;${api}.`)),
+    `setup-android must install build-tools ${api}.x; got ${packages.join(' ')}`,
+  );
+  assert.ok(packages.some((p) => p.startsWith('ndk;')), 'setup-android must install the NDK');
+});
+
+test('native-android.yml gives the Gradle daemon enough heap for R8 (#2993)', () => {
+  // Run 5gn3wqtjml died in :app:minifyReleaseWithR8 with "the JVM garbage
+  // collector is thrashing" at the project template's 2 GiB. The
+  // ORG_GRADLE_PROJECT_org.gradle.jvmargs env only sets a project property;
+  // the daemon reads its JVM args from gradle.properties, and the one in
+  // GRADLE_USER_HOME outranks the project's file.
+  const body = stripComments(read(NATIVE_ANDROID));
+  const write = body.match(
+    /org\.gradle\.jvmargs=-Xmx(\d+)g[^\n]*>>\s*"\$\{HOME\}\/\.gradle\/gradle\.properties"/,
+  );
+  assert.ok(write, 'native-android.yml must write org.gradle.jvmargs into ${HOME}/.gradle/gradle.properties');
+  assert.ok(Number(write[1]) >= 6, `the daemon needs at least 6 GiB for R8; got ${write[1]} GiB`);
+  assert.ok(
+    body.indexOf(write[0]) < body.indexOf('eas build --local'),
+    'the heap must be raised before eas build --local runs',
+  );
+  assert.doesNotMatch(
+    body,
+    /ORG_GRADLE_PROJECT_org\.gradle\.jvmargs/,
+    'that env only sets a project property and must not stand in for the daemon heap (#3126)',
+  );
 });
 
 test('native-android.yml runs eas build --local on 8-CPU Depot without leaking tokens', () => {
@@ -967,7 +1394,7 @@ test('native-android.yml runs eas build --local on 8-CPU Depot without leaking t
 test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () => {
   const ci = stripComments(read(CI));
   // api-test is the split-out heavy leg; api-typecheck/api-lint ride -4.
-  for (const job of ['api-test', 'app', 'admin', 'repo-wide']) {
+  for (const job of ['api-test', 'app', 'admin-test', 'repo-wide']) {
     assert.match(
       ci,
       new RegExp(`^\\s{2}${job}:[\\s\\S]*?runs-on:\\s*depot-ubuntu-24\\.04-8`, 'm'),
@@ -1056,6 +1483,24 @@ test('pre-deploy-verify runs on preview + production and reuses the acceptance s
   assert.match(v, /-\s*preview/, 'must trigger on the preview branch');
   assert.match(v, /-\s*production/, 'must trigger on the production branch');
   assert.match(v, /railway-acceptance\.sh/, 'must reuse scripts/railway-acceptance.sh');
+});
+
+test('pre-deploy-verify enables the A2a forwarder probe on its acceptance step, and the twice-daily smokes stay GET-only', () => {
+  const v = read(VERIFY);
+  const start = v.indexOf('id: acceptance');
+  const end = v.indexOf('run: bash scripts/railway-acceptance.sh', start);
+  assert.ok(start > 0 && end > start, 'the acceptance step must be locatable');
+  assert.match(
+    v.slice(start, end),
+    /ADMIN_FORWARDER_PROBE: "1"/,
+    'the acceptance step must set ADMIN_FORWARDER_PROBE to "1" so A2a runs on every lane',
+  );
+  for (const rel of [
+    '.depot/workflows/production-smoke.yml',
+    '.depot/workflows/staging-smoke.yml',
+  ]) {
+    assert.doesNotMatch(read(rel), /ADMIN_FORWARDER_PROBE/, `${rel} must stay GET-only`);
+  }
 });
 
 test('pre-deploy-verify passes the CF Access service token to the acceptance smoke', () => {
@@ -1319,6 +1764,178 @@ test('staging smoke is scheduled twice daily and guards against production API h
   assert.doesNotMatch(w, /ubuntu-latest/, 'staging smoke must not use GitHub-hosted runners');
 });
 
+// Owner-approved 2026-10-22: the customer-app Playwright suite runs against the
+// SHARED preview deployment as an advisory lane. It can do harm three ways —
+// run PR/fork code next to its optional test-account secret, point a browser
+// at production, or run a spec that writes (withdraw, checkout, outbound
+// affiliate links) against shared data — and it must never become a gate.
+const PREVIEW_SAFE_SPECS = [
+  'e2e/public-routes.spec.ts',
+  'e2e/auth-routes.spec.ts',
+  'e2e/nonfunctional.spec.ts',
+];
+
+test('E2E preview targets only the preview app and never runs PR code or production', () => {
+  const raw = read(E2E_PREVIEW);
+  const w = stripComments(raw);
+
+  const on = w.slice(w.indexOf('\non:'), w.indexOf('\npermissions:'));
+  assert.match(on, /push:\s*\n\s*branches:\s*\[preview\]/, 'must run after a push to the preview lane');
+  assert.match(on, /schedule:\s*\n\s*-\s*cron:/, 'must keep a daily schedule');
+  assert.match(on, /workflow_dispatch:/, 'must allow a manual run');
+  assert.doesNotMatch(on, /pull_request/, 'must never run PR or fork code');
+  assert.doesNotMatch(on, /production|\bmain\b/, 'the push trigger is the preview lane only');
+  assert.match(w, /^permissions:\s*\n\s+contents:\s*read\s*$/m, 'read-only token');
+
+  assert.match(w, /^\s+APP_WEB_URL:\s*https:\/\/preview\.gogocash\.co\s*$/m, 'target is the preview app');
+  assert.match(w, /^\s+EXPECTED_API_URL:\s*https:\/\/api-preview\.gogocash\.co\s*$/m);
+  assert.match(w, /^\s+EXPECTED_APP_ENV:\s*staging\s*$/m);
+  for (const host of ['api.gogocash.co', 'app.gogocash.co', 'admin.gogocash.co', 'www.gogocash.co']) {
+    assert.doesNotMatch(
+      raw,
+      new RegExp(`(?<![\\w-])${escapeRegExp(host)}`),
+      `must never name the production host ${host}`,
+    );
+  }
+  assert.doesNotMatch(raw, /\/\/gogocash\.co\b/, 'must never name the production apex');
+
+  // Trusted lane code only: a dispatch from a feature branch must not reach the
+  // job that loads the test-account secret.
+  for (const job of ['wait', 'e2e']) {
+    assert.match(
+      jobBlock(w, job),
+      /^\s{4}if:.*github\.ref == 'refs\/heads\/preview' \|\| github\.ref == 'refs\/heads\/main'/m,
+      `${job} must run only from the preview or main ref`,
+    );
+  }
+
+  // Refuse to start unless the SERVED build says it is the preview build.
+  const wait = jobBlock(w, 'wait');
+  assert.match(wait, /env-manifest\.json/, 'identity comes from the deployed env manifest (#646)');
+  assert.match(wait, /gogocash\.env-manifest\/1/, 'the manifest schema must be checked');
+  for (const field of ['apiUrl', 'frontendUrl', 'appEnv']) {
+    assert.match(wait, new RegExp(`\\.${field}\\b`), `the manifest ${field} must be compared exactly`);
+  }
+
+  const e2e = jobBlock(w, 'e2e');
+  assert.match(e2e, /MOBILE_PLAYWRIGHT_NO_SERVER:\s*"1"/, 'must not start a local Expo server');
+  assert.match(
+    e2e,
+    /MOBILE_PLAYWRIGHT_BASE_URL:\s*\$\{\{\s*env\.APP_WEB_URL\s*\}\}/,
+    'the browser must target the pinned preview URL',
+  );
+
+  const secrets = [...new Set([...w.matchAll(/secrets\.([A-Za-z0-9_]+)/g)].map((m) => m[1]))].sort();
+  assert.deepEqual(
+    secrets,
+    ['E2E_PREVIEW_CUSTOMER_TOKEN', 'E2E_PREVIEW_CUSTOMER_USER_ID'],
+    'the only secrets are the optional preview test-account pair',
+  );
+  // Traces record request headers. A real preview session token must never
+  // reach an uploaded artifact.
+  assert.match(e2e, /if \[ "\$AUTHENTICATED" = "true" \]; then trace=off; fi/, 'tracing must be off when the test account is used');
+  assert.match(e2e, /umask 077/, 'the staged session file must be private');
+});
+
+test('E2E preview runs only the reviewed preview-safe specs', () => {
+  const w = stripComments(read(E2E_PREVIEW));
+  const listed = /^\s+PREVIEW_SAFE_SPECS:\s*(.+)$/m.exec(w)?.[1].trim().split(/\s+/);
+  // Deny by default: a new spec reaches the shared preview only by being added
+  // here, in review. The hermetic specs (wallet layout/pagination, shortcut
+  // rail, WebKit checkout) mock the API with fake sessions and refuse
+  // non-loopback origins; design-parity is quarantined.
+  assert.deepEqual(listed, PREVIEW_SAFE_SPECS, 'the preview spec allowlist changed — review it for writes first');
+  const e2e = jobBlock(w, 'e2e');
+  assert.match(e2e, /\$PREVIEW_SAFE_SPECS/, 'the run must be scoped to the allowlist');
+  assert.match(
+    e2e,
+    /--project=backend-desktop --project=backend-mobile/,
+    'only the backend projects run; design-parity and WebKit checkout stay local',
+  );
+
+  // Tripwire, not proof: an allowlisted spec that starts writing must fail here.
+  for (const spec of PREVIEW_SAFE_SPECS) {
+    const rel = `apps/app/${spec}`;
+    assert.ok(exists(rel), `${rel} must exist`);
+    const body = read(rel);
+    for (const [pattern, why] of [
+      [/Shop Now|Paste and Go|Activate cashback/i, 'opens a tracked affiliate link'],
+      [/name:\s*["'](Withdraw|Confirm|Submit)["']/, 'clicks a money or submit action'],
+      [/method:\s*["'](POST|PUT|PATCH|DELETE)["']|request\.(post|put|patch|delete)\(/, 'sends a write request'],
+      [/signIn\.click\(\)/, 'submits the sign-in form (sends an OTP)'],
+    ]) {
+      assert.doesNotMatch(body, pattern, `${rel} ${why} — it cannot run against shared preview`);
+    }
+  }
+});
+
+test('E2E preview is advisory and can never gate a release', () => {
+  const w = stripComments(read(E2E_PREVIEW));
+  assert.match(
+    w,
+    /- name: Playwright against preview \(advisory\)\n\s+id: playwright\n\s+continue-on-error: true\n/,
+    'the Playwright step must be continue-on-error',
+  );
+  assert.equal([...w.matchAll(/continue-on-error:\s*true/g)].length, 1, 'only the Playwright step is advisory');
+  assert.match(w, /GITHUB_STEP_SUMMARY/, 'must report a summary');
+  assert.match(w, /::warning::/, 'a failure must surface as a warning');
+  assert.match(
+    w,
+    /if: \$\{\{ always\(\) && steps\.playwright\.outcome == 'failure' \}\}\n\s+uses: actions\/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a/,
+    'the report and traces must upload on failure',
+  );
+  assert.match(w, /apps\/app\/playwright-report\//);
+  assert.match(w, /apps\/app\/test-results\//);
+
+  // Release gates select checks by name. Keep this lane's names clear of them,
+  // and keep the gates from ever naming this lane.
+  const checkNames = [
+    /^name:\s*(.+)$/m.exec(w)[1],
+    ...[...w.matchAll(/^ {4}name:\s*(.+)$/gm)].map((m) => m[1]),
+  ];
+  for (const name of checkNames) {
+    for (const gate of ['CI gate', 'Release readiness', 'Pre-deploy verify', 'Images']) {
+      assert.ok(!name.includes(gate), `check name "${name}" collides with release gate "${gate}"`);
+    }
+  }
+  for (const consumer of ['scripts/release-readiness.mjs', 'scripts/promote-status.mjs', PROMOTE, AUTOMERGE]) {
+    assert.doesNotMatch(read(consumer), /E2E preview|e2e-preview/, `${consumer} must not gate on the advisory E2E lane`);
+  }
+});
+
+test('E2E preview waits on the release marker exactly when Images rebuilds the preview app', () => {
+  // The preview app is image-pinned: a push reaches it only after Images
+  // publishes and repin-preview redeploys. Any path that triggers Images moves
+  // the marker; any other push redeploys nothing, so waiting would only time out.
+  const images = stripComments(read(IMAGES));
+  const pathsBlock = images.slice(images.indexOf('\n    paths:'), images.indexOf('\n  workflow_dispatch:'));
+  const imagePaths = [...pathsBlock.matchAll(/^\s+-\s+"([^"]+)"\s*$/gm)].map((m) => m[1]).sort();
+  assert.ok(imagePaths.length > 0, 'images.yml push paths must be readable');
+
+  const w = stripComments(read(E2E_PREVIEW));
+  const wait = jobBlock(w, 'wait');
+  const filterLines = wait.slice(wait.indexOf('app_image:')).split('\n').slice(1);
+  const filterPaths = [];
+  for (const line of filterLines) {
+    const match = /^\s+-\s+'([^']+)'\s*$/.exec(line);
+    if (!match) break;
+    filterPaths.push(match[1]);
+  }
+  assert.deepEqual(filterPaths.sort(), imagePaths, 'the app_image filter must mirror images.yml on.push.paths');
+  assert.match(wait, /fetch-depth:\s*0/, 'Depot has no origin remote; the pre-push commit must be in the clone');
+  assert.match(wait, /token:\s*""/, 'paths-filter must diff git, not the REST files route');
+  assert.match(wait, /base:\s*\$\{\{\s*github\.ref\s*\}\}/, 'compare the lane to its own pre-push commit');
+
+  // Same release-marker contract as pre-deploy-verify, not a new one.
+  assert.match(wait, /\$\{EXPECTED_SHA:0:12\}/, 'the marker is the 12-hex SHA prefix');
+  assert.match(wait, /\.commit\b/, 'the marker is env-manifest.json .commit');
+
+  // Hidden code (#2785) before anything executes repository code.
+  assert.match(wait, /node scripts\/check-hidden-code\.mjs/, 'the wait job must scan for hidden code');
+  assert.doesNotMatch(wait, /npm (ci|run|exec)|setup-node-monorepo/, 'the scan job must stay install-free');
+  assert.match(jobBlock(w, 'e2e'), /^\s{4}needs:\s*wait\s*$/m, 'nothing installs before the scan passes');
+});
+
 test('restore drill is scheduled and accepts an exact manual archive key', () => {
   const w = read(DRILL);
   assert.match(w, /schedule:/, 'restore drill must stay scheduled');
@@ -1421,10 +2038,41 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * whose advisories are server-side behaviours no workspace exercises (the
  * 1.14 line is pinned to 1.14.5 in the root overrides block). Each statement
  * in .trivyignore.yaml carries its own remove-or-re-review instruction.
+ *
+ * 2026-10-25: CVE-2026-115895 (happy-dom 20.14.6) was added by #4051 and
+ * retired the same day: the api runtime now deletes node_modules/happy-dom, so
+ * no scanned image carries the version the waiver covered.
+ *
+ * 2026-10-25: CVE-2026-111181 (body-parser 2.3.0) and CVE-2026-113872 (multer
+ * 2.4.0) were retired by a one-time min-release-age exception for body-parser
+ * 2.4.0 and multer 2.5.0, both published 2026-10-22 and approved by the founder
+ * for these two packages only.
+ *
+ * 2026-10-31: Images Candidate · scan · promote digest went red on nearly every
+ * preview push while DevSecOps trivy-fs stayed green — Images always downloads
+ * a fresh Trivy DB; DevSecOps can hit a same-day Depot Cache. CVE-2026-116689
+ * (follow-redirects 1.16.1, fixed 1.16.2) is the api-image finding; five new
+ * node-forge 1.4.0 HIGHs (fixed 1.4.2) were waived the same day so a fresh
+ * DevSecOps cache cannot flip the release gate before the override pins land.
+ *
+ * 2026-11-01: the six node-forge 1.4.0 waivers and CVE-2026-116689
+ * (follow-redirects 1.16.1) were retired. #4924 moved the lockfile to
+ * node-forge 1.4.1 and follow-redirects 1.16.2, so neither purl is in the
+ * tree, and the follow-redirects entry would have expired on 2026-11-02.
+ *
+ * 2026-11-01: CVE-2023-54404 (zod 3.25.76, Dependabot #180) was retired. #5161
+ * moved the app to Expo SDK 58.0.22, whose @expo/cli no longer depends on zod,
+ * and the root overrides pin zod 4.6.7, so no 3.x package is left in the tree.
+ * The legacy zod/v3 implementation inside 4.6.7 is still reachable through
+ * admin-mcp's advertised schemas from a local stdio caller (see the note in
+ * .trivyignore.yaml). The upgrade went in under a one-time min-release-age
+ * exception the founder approved for exactly 50 versions published 2026-10-26
+ * to 2026-10-31: Expo's packages, including noxcturnal (a single-maintainer
+ * package published from GitHub Actions without a provenance attestation), and
+ * Meta's React Native and Hermes compiler.
  */
 const ACCEPTED_TRIVY_EXCEPTIONS = [
   { id: 'CVE-2026-101916', purls: ['pkg:npm/@grpc/grpc-js@1.9.16'] },
-  { id: 'CVE-2026-85393', purls: ['pkg:npm/node-forge@1.4.0'] },
   { id: 'CVE-2026-93687', purls: ['pkg:npm/braces@3.0.3'] },
 ];
 
@@ -1614,10 +2262,21 @@ test('waiver and asset-guard changes always trigger their local and CI contracts
   const ci = read(CI);
   const prePush = read(resolve(repoRoot, '.githooks/pre-push'));
   const dockerCache = read(DOCKER_CACHE);
+  const areas = loadAreasManifest();
   assert.match(ci, /workflows:[\s\S]*?\.trivyignore\.yaml/, 'waiver-only PRs must run the workflow contract job');
-  assert.match(prePush, /touched '\^\\\.trivyignore\\\.yaml\$' && CI_WORKFLOWS=1/);
-  assert.match(prePush, /touched '\^scripts\/image-asset-magic-bytes\\\.test\\\.mjs\$' && SECURITY=1/);
-  assert.match(prePush, /touched '\^scripts\/image-size-reachability\\\.test\\\.mjs\$' && SECURITY=1/);
+  assert.match(prePush, /node scripts\/ci\/touched-areas\.mjs --shell/);
+  assert.match(
+    toShellFlags(resolveTouchedAreas(['.trivyignore.yaml'], areas).resolved, areas),
+    /^CI_WORKFLOWS=1$/m,
+  );
+  assert.match(
+    toShellFlags(resolveTouchedAreas(['scripts/image-asset-magic-bytes.test.mjs'], areas).resolved, areas),
+    /^SECURITY=1$/m,
+  );
+  assert.match(
+    toShellFlags(resolveTouchedAreas(['scripts/image-size-reachability.test.mjs'], areas).resolved, areas),
+    /^SECURITY=1$/m,
+  );
   assert.match(
     dockerCache,
     /paths:[\s\S]*?scripts\/image-asset-magic-bytes\.test\.mjs/,
@@ -1714,6 +2373,9 @@ test('hidden-code scan runs before anything executes repository code', () => {
   const firstGate = hook.search(/^\s*run '/m);
   const hookScan = hook.indexOf('node scripts/check-hidden-code.mjs');
   assert.ok(hookScan > 0 && hookScan < firstGate, 'pre-push must scan before its first gate loads any config');
+  const doctor = hook.indexOf('node scripts/agent-doctor.mjs');
+  assert.ok(doctor > hookScan, 'pre-push must run agent-doctor after the hidden-code scan');
+  assert.ok(doctor < firstGate, 'pre-push must run agent-doctor before workspace gates load tooling');
   assert.match(read('.githooks/pre-commit'), /check-hidden-code\.mjs" --staged/, 'pre-commit must scan the index');
 
   for (const [dockerfile, build] of [
@@ -1727,6 +2389,19 @@ test('hidden-code scan runs before anything executes repository code', () => {
     assert.ok(guard > 0, `${dockerfile} must scan its build context`);
     assert.ok(guard < body.indexOf(build), `${dockerfile} must scan before \`${build}\``);
   }
+
+  // The API image (gogocash-api, gogocash-worker and the preview API) is also
+  // built by Railway straight from the pushed branch (#3663). Its scan must cover
+  // the API source, so it has to come after `COPY apps/api` and before the build.
+  const api = stripComments(read('apps/api/Dockerfile'));
+  const apiCopy = api.indexOf('COPY scripts/check-hidden-code.mjs ./scripts/check-hidden-code.mjs');
+  const apiSource = api.indexOf('COPY apps/api ./apps/api');
+  const apiScan = api.search(/RUN node scripts\/check-hidden-code\.mjs --dir apps\/api --dir packages\b/);
+  const apiBuild = api.indexOf('npm run build -w gogocash-api');
+  assert.ok(apiCopy > 0, 'apps/api/Dockerfile must copy the hidden-code scanner into the build stage');
+  assert.ok(apiSource > 0 && apiScan > apiSource, 'apps/api/Dockerfile must scan apps/api after copying it');
+  assert.ok(apiCopy < apiScan, 'apps/api/Dockerfile must copy the scanner before running it');
+  assert.ok(apiBuild > 0 && apiScan < apiBuild, 'apps/api/Dockerfile must scan before `npm run build`');
 });
 
 test('DevSecOps fails a lane push that no merge or promotion could produce', () => {
@@ -1751,6 +2426,29 @@ test('DevSecOps fails a lane push that no merge or promotion could produce', () 
     assert.doesNotMatch(block, /npm |setup-node-monorepo/, 'lane checks must not install or run repository tooling');
   }
   assert.match(w, /push:\s*\n\s*branches:\s*\[main, preview, production\]/, 'every lane push must be checked');
+});
+
+// #4079: both jobs install nothing, yet setup-node's npm cache lookup stalled
+// past the 5-minute timeout and cancelled the lane. Pin the cache off and keep
+// the install-free shape, so a later edit cannot quietly bring either back.
+test('the two 5-minute DevSecOps lane jobs skip the npm cache and install nothing', () => {
+  const w = stripComments(read(DEVSECOPS));
+  const setupNodeStep = (block) => {
+    const lines = block.split('\n');
+    const start = lines.findIndex((line) => line.startsWith('      - uses: actions/setup-node@'));
+    assert.notEqual(start, -1, 'lane job must run setup-node');
+    const next = lines.findIndex((line, index) => index > start && line.startsWith('      - '));
+    return lines.slice(start, next === -1 ? undefined : next).join('\n');
+  };
+  for (const job of ['hidden-code', 'provenance']) {
+    const block = jobBlock(w, job);
+    assert.match(
+      setupNodeStep(block),
+      /^\s+package-manager-cache:\s*false\s*$/m,
+      `${job} must set package-manager-cache: false on its setup-node step (#4079)`,
+    );
+    assert.doesNotMatch(block, /\bnpm\s+(?:ci|install|i)\b/, `${job} must not run npm ci or npm install (#4079)`);
+  }
 });
 
 test('images.yml publishes env-tagged images to GHCR after bake', () => {
@@ -1815,6 +2513,36 @@ test('images scan immutable candidates before exact-digest lane promotion', () =
   assert.doesNotMatch(w, /--ignore-unfixed/, 'unfixed HIGH/CRITICAL base-image findings must still block promotion');
 });
 
+test('images.yml keeps Candidate · scan · promote digest fail-closed (not advisory)', () => {
+  // 2026-10-31: Images went red on nearly every preview push while DevSecOps
+  // stayed green. Root cause was a fresh Trivy DB on Images vs a day-keyed
+  // Depot Cache on DevSecOps — not a reason to downgrade this gate. Throughput
+  // plan item 8(a) allows advisory only with an explicit owner; the chosen
+  // fix is exact .trivyignore.yaml purls + later override pins.
+  const raw = read(IMAGES);
+  const publish = jobBlock(stripComments(raw), 'publish');
+  assert.match(
+    raw,
+    /do not mark this job advisory/,
+    'images.yml must document that Candidate · scan · promote digest stays fail-closed',
+  );
+  assert.match(
+    raw,
+    /fresh Trivy DB/,
+    'images.yml must document the fresh-DB vs DevSecOps day-cache asymmetry',
+  );
+  assert.doesNotMatch(
+    publish,
+    /continue-on-error:\s*true/,
+    'publish must not become advisory via continue-on-error',
+  );
+  assert.match(
+    read('knowledge/practice/security-baseline.md'),
+    /Images can go red while DevSecOps stays green/,
+    'security-baseline must carry the Images/DevSecOps Trivy DB asymmetry',
+  );
+});
+
 test('image publication cannot bypass the fast-forward promotion chain', () => {
   const w = stripComments(read(IMAGES));
   assert.match(w, /fetch-depth:\s*0/, 'image provenance must fetch the upstream promotion branch');
@@ -1874,6 +2602,22 @@ test('release automation never forces, never skips evidence, and keeps productio
     automerge,
     /was not merged/,
     'a refusal must fail the job visibly — run #1 refused and reported green',
+  );
+  const lockAt = automerge.indexOf('node scripts/risk-tier.mjs --founder-locked');
+  const mergeAt = automerge.indexOf('gh pr merge');
+  assert.ok(
+    lockAt !== -1 && mergeAt !== -1 && lockAt < mergeAt,
+    'automerge must run the founder-lock check before gh pr merge',
+  );
+  assert.match(
+    automerge,
+    /founder-locked path; founder merges/,
+    'a founder-locked refusal must be visible in the log and the PR comment',
+  );
+  assert.match(
+    automerge,
+    /ref: main/,
+    'automerge must run the policy script from main, not the PR head',
   );
   assert.doesNotMatch(automerge, /--admin/, 'automerge must never bypass requirements with --admin');
   assert.doesNotMatch(automerge, /--rebase|--merge\b/, 'automerge must never use non-squash strategies');
@@ -2294,5 +3038,152 @@ test('no env template declares the retired ADMIN_NATIVE_* flags', () => {
       [],
       `${rel} still declares retired native admin keys`,
     );
+  }
+});
+
+// Clean git environment for temp repositories: no GIT_DIR or GIT_WORK_TREE
+// inherited from an outer hook, and a fixed identity for commits.
+const gitTestEnv = (extra = {}) => {
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (key.startsWith('GIT_')) delete env[key];
+  }
+  return {
+    ...env,
+    GIT_AUTHOR_NAME: 'pre-push test',
+    GIT_AUTHOR_EMAIL: 'pre-push-test@example.invalid',
+    GIT_COMMITTER_NAME: 'pre-push test',
+    GIT_COMMITTER_EMAIL: 'pre-push-test@example.invalid',
+    ...extra,
+  };
+};
+
+test('pre-push diffs against the main of the remote it pushes to', () => {
+  // Git passes the destination remote as $1. The hook used to ignore it and
+  // always diffed against origin/main, so a push to a fork was gated against the
+  // wrong base. PRE_PUSH_PRINT_BASE makes the hook print the base it chose and
+  // exit before any gate runs, so the choice is asserted without pushing.
+  const root = mkdtempSync(join(tmpdir(), 'pre-push-base-'));
+  const git = (...args) => {
+    const result = spawnSync('git', args, { cwd: root, encoding: 'utf8', env: gitTestEnv() });
+    assert.equal(result.status, 0, `git ${args.join(' ')} failed: ${result.stderr}`);
+    return result.stdout.trim();
+  };
+  const printBase = (remote) => {
+    const result = spawnSync('sh', [resolve(repoRoot, PRE_PUSH), remote, 'https://example.invalid'], {
+      cwd: root,
+      encoding: 'utf8',
+      env: gitTestEnv({ PRE_PUSH_PRINT_BASE: '1' }),
+      timeout: 30000,
+    });
+    assert.ifError(result.error);
+    assert.equal(
+      result.status,
+      0,
+      `hook exited ${result.status} when pushing to ${remote}:\n${result.stdout}${result.stderr}`,
+    );
+    return result.stdout.trim();
+  };
+
+  try {
+    git('init', '-q');
+    git('-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'A');
+    const a = git('rev-parse', 'HEAD');
+    writeFileSync(join(root, 'change.txt'), 'B\n');
+    git('add', 'change.txt');
+    git('-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'B');
+    const b = git('rev-parse', 'HEAD');
+    git('update-ref', 'refs/remotes/origin/main', a);
+    git('update-ref', 'refs/remotes/fork/main', b);
+
+    assert.equal(
+      printBase('fork'),
+      git('merge-base', 'HEAD', 'refs/remotes/fork/main'),
+      'a push to fork must diff against fork/main',
+    );
+    assert.equal(
+      printBase('origin'),
+      git('merge-base', 'HEAD', 'refs/remotes/origin/main'),
+      'a push to origin must diff against origin/main',
+    );
+    assert.equal(
+      printBase('other'),
+      git('merge-base', 'HEAD', 'refs/remotes/origin/main'),
+      'a remote with no main of its own must fall back to origin/main',
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test('shared Claude settings enable only the official plugin marketplace', () => {
+  // .claude/settings.json is checked in and applies to every contributor. A
+  // third-party marketplace once slipped in inside an unrelated PR (#1859), so the
+  // shared file may enable only plugins from the official marketplace and must not
+  // register a marketplace of its own.
+  const settings = JSON.parse(read('.claude/settings.json'));
+  assert.equal(
+    'extraKnownMarketplaces' in settings,
+    false,
+    'shared Claude settings must not register extraKnownMarketplaces (see #1859)',
+  );
+  for (const plugin of Object.keys(settings.enabledPlugins ?? {})) {
+    assert.match(
+      plugin,
+      /@claude-plugins-official$/,
+      `${plugin} must come from the official plugin marketplace`,
+    );
+  }
+});
+
+// G10 / D9: hook headers and ship-pr notes predate Depot CI. Agents that read
+// "ONLY secret scan / ONLY automated check" skip mental models of gitleaks and
+// DevSecOps on Depot. Wording-only guard — hooks' commands stay unchanged.
+test('hook docs and ship-pr notes admit Depot CI (not the only check)', () => {
+  const preCommit = read('.githooks/pre-commit');
+  assert.doesNotMatch(
+    preCommit,
+    /ONLY secret scan left|there is no CI behind it/i,
+    'pre-commit must not claim gitleaks is the only secret scan (Depot CI runs it too)',
+  );
+  assert.match(
+    preCommit,
+    /Depot CI|devsecops|gitleaks/i,
+    'pre-commit wording should point agents at Depot secret scanning',
+  );
+
+  const prePush = read(PRE_PUSH);
+  assert.doesNotMatch(
+    prePush,
+    /ONLY automated check/i,
+    'pre-push must not claim to be the only automated check (Depot ci.yml exists)',
+  );
+  assert.match(
+    prePush,
+    /Depot CI|\.depot\/workflows\/ci\.yml|ci-gate/i,
+    'pre-push wording should name Depot CI as the server-side gate',
+  );
+
+  const shipPr = read('.claude/skills/gogocash-ship-pr/SKILL.md');
+  assert.match(
+    shipPr,
+    /ci-\$\{\{\s*github\.head_ref\s*\|\|\s*github\.sha\s*\}\}/,
+    'ship-pr merge-on-green notes must quote ci.yml concurrency ci-${{ github.head_ref || github.sha }}',
+  );
+  assert.match(
+    shipPr,
+    /head_ref.*sha|main pushes key on|does not cancel.*main/i,
+    'ship-pr must explain that main pushes key on SHA and do not cancel each other',
+  );
+
+  const bugbot = read('.cursor/BUGBOT.md');
+  for (const needle of [
+    /satang|minor.?units/i,
+    /mixed.?currency|currency.*sum/i,
+    /founder.?locked|no-touch|withdraw/i,
+    /test-first|RED.?GREEN|RED → GREEN/i,
+    /--no-verify/,
+  ]) {
+    assert.match(bugbot, needle, `.cursor/BUGBOT.md must cover ${needle}`);
   }
 });

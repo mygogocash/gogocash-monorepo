@@ -57,7 +57,7 @@ import {
 } from "@mobile/design/webDesignParity";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import {
   QUEST_HISTORY_ROUND_PERIOD_ID,
   formatQuestDaysLeft,
@@ -419,7 +419,7 @@ function CustomerQuestMainScreen({
                 }
                 onFocus={() => setFocusedTab(tab.id)}
                 onPress={() => {
-                  haptics.impact();
+                  if (tab.id !== activeTab) playHaptic("segmentChange");
                   setActiveTab(tab.id);
                 }}
                 pressScale={0.98}

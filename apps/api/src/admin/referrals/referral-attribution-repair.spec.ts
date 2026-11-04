@@ -8,6 +8,7 @@ import {
   applyAttributionRepair,
   hashRepairRecord,
   previewAttributionRepair,
+  repairQueuesJoinPoints,
   undoAttributionRepair,
   verifyRepairChain,
   type AttributionRepairStore,
@@ -32,6 +33,18 @@ const INVITER = '507f1f77bcf86cd799439011';
 const OTHER = '507f1f77bcf86cd799439033';
 const ACTOR = { id: 'admin-1', label: 'ops@gogocash.co' };
 const NOW = new Date('2026-09-28T03:00:00.000Z');
+/** The same operator with the role claim a Super Admin session carries (D17). */
+const SUPERADMIN = { ...ACTOR, role: 'superadmin' };
+/** The session the in-memory transaction hands its callback. */
+const TXN = { txn: 'memory' };
+
+/** One queued join-points row: the shared rescue row is keyed by friend. */
+type QueuedJoinPoints = {
+  friendId: string;
+  inviterId: string;
+  occurredAt: Date;
+  session: unknown;
+};
 
 type UserRow = { _id: string; referred_by?: string | null; username?: string };
 type Payout = { referee: string; referrer: string; bonus: number };
@@ -41,11 +54,16 @@ function memoryStore(init: {
   users: UserRow[];
   payouts?: Payout[];
   failActivity?: boolean;
+  failQueue?: boolean;
 }) {
   const users = new Map(init.users.map((u) => [u._id, { ...u }]));
   const payouts = [...(init.payouts ?? [])];
   const repairs: RepairRecord[] = [];
   const activity: Record<string, unknown>[] = [];
+  const outbox: QueuedJoinPoints[] = [];
+  const earned: { friend: string; inviter: string }[] = [];
+  const unsettled = new Set<string>();
+  const sessions: unknown[] = [];
   let lock: Promise<void> = Promise.resolve();
 
   const store: AttributionRepairStore = {
@@ -96,6 +114,25 @@ function memoryStore(init: {
       if (init.failActivity) throw new Error('activity log down');
       activity.push(input);
     },
+    queueJoinPoints: async (friendId, inviterId, occurredAt, session) => {
+      if (init.failQueue) throw new Error('outbox down');
+      // Insert-only on one event id per friend, like the Mongo upsert.
+      if (outbox.some((row) => row.friendId === friendId)) {
+        return 'already_queued';
+      }
+      outbox.push({ friendId, inviterId, occurredAt, session });
+      return 'queued';
+    },
+    questPointsEarned: async (friendId, inviterId, session) => {
+      sessions.push(session);
+      return earned.some(
+        (row) => row.friend === friendId && row.inviter === inviterId,
+      );
+    },
+    joinPointsUnsettled: async (friendId, session) => {
+      sessions.push(session);
+      return unsettled.has(friendId);
+    },
     // A snapshot/restore transaction: any throw rolls every write back.
     // Serialised, as Mongo's write-conflict retry effectively makes two
     // transactions on the same member document.
@@ -108,21 +145,33 @@ function memoryStore(init: {
         users: new Map([...users].map(([k, v]) => [k, { ...v }])),
         repairs: [...repairs],
         activity: [...activity],
+        outbox: [...outbox],
       };
       try {
-        return await fn(undefined);
+        return await fn(TXN);
       } catch (error) {
         users.clear();
         snapshot.users.forEach((v, k) => users.set(k, v));
         repairs.splice(0, repairs.length, ...snapshot.repairs);
         activity.splice(0, activity.length, ...snapshot.activity);
+        outbox.splice(0, outbox.length, ...snapshot.outbox);
         throw error;
       } finally {
         release();
       }
     },
   };
-  return { store, users, payouts, repairs, activity };
+  return {
+    store,
+    users,
+    payouts,
+    repairs,
+    activity,
+    outbox,
+    earned,
+    unsettled,
+    sessions,
+  };
 }
 
 const people = (friend: Partial<UserRow> = {}): UserRow[] => [
@@ -131,10 +180,11 @@ const people = (friend: Partial<UserRow> = {}): UserRow[] => [
   { _id: OTHER, username: 'other' },
 ];
 
-const ctx = (store: AttributionRepairStore) => ({
+const ctx = (store: AttributionRepairStore, queueJoinPoints = true) => ({
   store,
   now: () => NOW,
   maxConversions: 10,
+  queueJoinPoints,
 });
 
 describe('previewAttributionRepair (#2608)', () => {
@@ -425,7 +475,7 @@ describe('applyAttributionRepair (#2608)', () => {
   });
 
   it('given the activity log fails > rolls the inviter write back', async () => {
-    const { store, users, repairs } = memoryStore({
+    const { store, users, repairs, outbox } = memoryStore({
       users: people(),
       failActivity: true,
     });
@@ -440,6 +490,140 @@ describe('applyAttributionRepair (#2608)', () => {
     ).rejects.toThrow('activity log down');
     expect(users.get(FRIEND)!.referred_by).toBeUndefined();
     expect(repairs).toHaveLength(0);
+    expect(outbox).toHaveLength(0);
+  });
+});
+
+describe('previewAttributionRepair join points (#2608 D17)', () => {
+  // 1 RED: main says 'Nothing is paid now...' and 'Quest join points are not queued by this repair.'
+  it('given an allowed repair > says the join points are queued and when undo stops', async () => {
+    const { store } = memoryStore({ users: people() });
+    const preview = await previewAttributionRepair(ctx(store), {
+      friendId: FRIEND,
+      inviterId: INVITER,
+    });
+    expect(preview.effects.summary).toEqual(
+      expect.arrayContaining([
+        'No cash is paid now. Purchases already settled are not reopened.',
+        'Quest join points are queued for the inviter; the quest rules decide whether they score.',
+        'Undo stays possible only until the inviter has a referral bonus or quest points recorded for this friend.',
+      ]),
+    );
+    expect(
+      preview.effects.summary.filter((line) => /not queued/.test(line)),
+    ).toEqual([]);
+  });
+
+  // 2 RED: main's line is 'Quest join points are not queued by this repair.'
+  it('given the join-points switch off > the preview says none are queued', async () => {
+    const { store } = memoryStore({ users: people() });
+    const preview = await previewAttributionRepair(ctx(store, false), {
+      friendId: FRIEND,
+      inviterId: INVITER,
+    });
+    expect(preview.effects.summary).toContain(
+      'Quest join points are not queued: the repair join-points switch is off.',
+    );
+    expect(
+      preview.effects.summary.filter((line) => /are queued for/.test(line)),
+    ).toEqual([]);
+  });
+});
+
+describe('applyAttributionRepair join points and role (#2608 D17)', () => {
+  const input = {
+    friendId: FRIEND,
+    inviterId: INVITER,
+    reason: 'Support ticket 4411',
+    actor: ACTOR,
+  };
+
+  // 3 RED: main never queues (outbox [], join_points undefined)
+  it('queues the inviter join points inside the repair transaction and logs the outcome', async () => {
+    const { store, outbox, activity } = memoryStore({ users: people() });
+    const out = await applyAttributionRepair(ctx(store), input);
+    expect(out.join_points).toBe('queued');
+    expect(outbox).toEqual([
+      { friendId: FRIEND, inviterId: INVITER, occurredAt: NOW, session: TXN },
+    ]);
+    expect(activity[0].metadata).toMatchObject({ join_points: 'queued' });
+  });
+
+  // 4 RED: join_points undefined on main
+  it('given the join-points switch off > records the inviter and queues nothing', async () => {
+    const { store, users, outbox, activity } = memoryStore({ users: people() });
+    const out = await applyAttributionRepair(ctx(store, false), input);
+    expect(out.status).toBe('applied');
+    expect(out.join_points).toBe('off');
+    expect(users.get(FRIEND)!.referred_by).toBe(INVITER);
+    expect(outbox).toEqual([]);
+    expect(activity[0].metadata).toMatchObject({ join_points: 'off' });
+  });
+
+  // 5 RED: outbox length 0 on main
+  it('given the same repair twice > queues the join points once', async () => {
+    const { store, outbox } = memoryStore({ users: people() });
+    await applyAttributionRepair(ctx(store), input);
+    const second = await applyAttributionRepair(ctx(store), input);
+    expect(second.status).toBe('already_applied');
+    expect(second.join_points).toBeUndefined();
+    expect(outbox).toHaveLength(1);
+  });
+
+  // 6 RED: join_points undefined on main
+  it('given an earlier repair of this friend already queued the shared row > answers already_queued and adds none', async () => {
+    const { store, outbox, activity } = memoryStore({ users: people() });
+    const first = await applyAttributionRepair(ctx(store), {
+      ...input,
+      reason: 'Ticket A',
+    });
+    await undoAttributionRepair(ctx(store), {
+      repairId: first.repair.id,
+      reason: 'Wrong member',
+      actor: ACTOR,
+    });
+    const second = await applyAttributionRepair(ctx(store), {
+      ...input,
+      inviterId: OTHER,
+      reason: 'Ticket B',
+    });
+    expect(second.status).toBe('applied');
+    expect(second.join_points).toBe('already_queued');
+    expect(outbox).toEqual([
+      { friendId: FRIEND, inviterId: INVITER, occurredAt: NOW, session: TXN },
+    ]);
+    expect(activity[2].metadata).toMatchObject({
+      join_points: 'already_queued',
+    });
+  });
+
+  // 7 RED: main resolves (never calls the queue)
+  it('given the quest outbox refuses the row > rolls the whole repair back', async () => {
+    const { store, users, repairs, activity, outbox } = memoryStore({
+      users: people(),
+      failQueue: true,
+    });
+    await expect(applyAttributionRepair(ctx(store), input)).rejects.toThrow(
+      'outbox down',
+    );
+    expect(users.get(FRIEND)!.referred_by).toBeUndefined();
+    expect(repairs).toHaveLength(0);
+    expect(activity).toHaveLength(0);
+    expect(outbox).toHaveLength(0);
+  });
+
+  // 8 RED: key missing on main
+  it('logs the operator role with the repair', async () => {
+    const { store, activity } = memoryStore({ users: people() });
+    await applyAttributionRepair(ctx(store), { ...input, actor: SUPERADMIN });
+    expect(activity[0].metadata).toMatchObject({ actor_role: 'superadmin' });
+  });
+
+  // 9 RED: key missing on main (undefined is not null)
+  it('logs no role when the session carried none', async () => {
+    const { store, activity } = memoryStore({ users: people() });
+    await applyAttributionRepair(ctx(store), input);
+    expect(activity[0].metadata).toMatchObject({ actor_role: null });
   });
 });
 
@@ -504,6 +688,25 @@ describe('undoAttributionRepair (#2608)', () => {
     expect(repairs).toHaveLength(1);
   });
 
+  /*
+   * #3484 S2b (L4): the refusal counts every referral bonus on the friend, paid,
+   * waiting or voided. It must not call them money credited as points.
+   */
+  it('names the bonuses as recorded, not as points credited, when it blocks the undo', async () => {
+    const { store, payouts, repairId } = await repaired();
+    payouts.push({ referee: FRIEND, referrer: INVITER, bonus: 9 });
+
+    const refusal = (await undoAttributionRepair(ctx(store), {
+      repairId,
+      reason: 'Wrong member',
+      actor: ACTOR,
+    }).catch((error: unknown) => error)) as ConflictException;
+
+    const message = JSON.stringify(refusal.getResponse());
+    expect(message).toContain('bonus(es) recorded');
+    expect(message).not.toContain('points');
+  });
+
   it('given the inviter changed since the repair > refuses rather than clobber it', async () => {
     const { store, users, repairId } = await repaired();
     users.get(FRIEND)!.referred_by = OTHER;
@@ -541,6 +744,83 @@ describe('undoAttributionRepair (#2608)', () => {
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
+
+  // 10 RED: main undoes
+  it('given the repaired inviter has quest points recorded for this friend > blocks the undo (#2608 D17)', async () => {
+    const { store, users, repairs, earned, repairId } = await repaired();
+    earned.push({ friend: FRIEND, inviter: INVITER });
+    const refusal = await undoAttributionRepair(ctx(store), {
+      repairId,
+      reason: 'Wrong member',
+      actor: ACTOR,
+    }).catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(ConflictException);
+    expect((refusal as ConflictException).getResponse()).toMatchObject({
+      code: 'quest_points_earned',
+    });
+    expect(users.get(FRIEND)!.referred_by).toBe(INVITER);
+    expect(repairs).toHaveLength(1);
+  });
+
+  // 11 GREEN on main (boundary: the check is scoped to the repaired inviter)
+  it('given quest points recorded for a different inviter > still undoes (#2608 D17)', async () => {
+    const { store, users, earned, repairId } = await repaired();
+    earned.push({ friend: FRIEND, inviter: OTHER });
+    const out = await undoAttributionRepair(ctx(store), {
+      repairId,
+      reason: 'Wrong member',
+      actor: ACTOR,
+    });
+    expect(out.status).toBe('undone');
+    expect(users.get(FRIEND)!.referred_by).toBeUndefined();
+  });
+
+  // 12 RED: main's first undo succeeds
+  it('given an account event for the friend still waiting in the quest outbox > blocks the undo until it settles (#2608 D17)', async () => {
+    const { store, users, repairs, unsettled, repairId } = await repaired();
+    unsettled.add(FRIEND);
+    const refusal = await undoAttributionRepair(ctx(store), {
+      repairId,
+      reason: 'Wrong member',
+      actor: ACTOR,
+    }).catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(ConflictException);
+    expect((refusal as ConflictException).getResponse()).toMatchObject({
+      code: 'join_points_unsettled',
+    });
+    expect(users.get(FRIEND)!.referred_by).toBe(INVITER);
+    expect(repairs).toHaveLength(1);
+
+    unsettled.delete(FRIEND);
+    const out = await undoAttributionRepair(ctx(store), {
+      repairId,
+      reason: 'Wrong member',
+      actor: ACTOR,
+    });
+    expect(out.status).toBe('undone');
+  });
+
+  // 13 RED: main asks nothing ([])
+  it('asks both quest checks inside the undo transaction (#2608 D17)', async () => {
+    const { store, sessions, repairId } = await repaired();
+    await undoAttributionRepair(ctx(store), {
+      repairId,
+      reason: 'Wrong member',
+      actor: ACTOR,
+    });
+    expect(sessions).toEqual([TXN, TXN]);
+  });
+
+  // 14 RED: key missing on main
+  it('logs the operator role with the undo (#2608 D17)', async () => {
+    const { store, activity, repairId } = await repaired();
+    await undoAttributionRepair(ctx(store), {
+      repairId,
+      reason: 'Wrong member',
+      actor: SUPERADMIN,
+    });
+    expect(activity[1].metadata).toMatchObject({ actor_role: 'superadmin' });
+  });
 });
 
 describe('verifyRepairChain (#2608)', () => {
@@ -567,5 +847,23 @@ describe('verifyRepairChain (#2608)', () => {
     relinked[1].prev_hash = 'f'.repeat(64);
     relinked[1].hash = hashRepairRecord(relinked[1]);
     expect(verifyRepairChain(relinked)).toEqual({ valid: false, brokenAt: 2 });
+  });
+});
+
+describe('repairQueuesJoinPoints (#2608 D17 brake)', () => {
+  // 15 RED: TypeError, the function does not exist on main
+  it('is on unless the variable is the literal string false', () => {
+    expect(repairQueuesJoinPoints({})).toBe(true);
+    for (const value of ['true', '1', '', 'FALSE', ' false', 'off']) {
+      expect({
+        value,
+        on: repairQueuesJoinPoints({
+          REFERRAL_REPAIR_JOIN_POINTS_ENABLED: value,
+        }),
+      }).toEqual({ value, on: true });
+    }
+    expect(
+      repairQueuesJoinPoints({ REFERRAL_REPAIR_JOIN_POINTS_ENABLED: 'false' }),
+    ).toBe(false);
   });
 });

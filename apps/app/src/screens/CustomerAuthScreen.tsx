@@ -88,7 +88,7 @@ import {
   toastErrorMessages,
 } from "@mobile/i18n/toastMessages";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { toValidPhoneE164 } from "@mobile/auth/phoneE164";
 import { maskEmailForDisplay } from "@mobile/auth/maskEmail";
 import {
@@ -150,6 +150,18 @@ import {
 import { useNativeAppleSignInAvailable } from "@mobile/auth/useNativeAppleSignInAvailable";
 import { useNativeFirebaseAuthAvailable } from "@mobile/auth/useNativeFirebaseAuthAvailable";
 import { resolveAuthSocialProviders } from "@mobile/api/backendIntegrationScope";
+import { getUiFlag } from "@mobile/analytics/uiFlags";
+import {
+  forgetRememberedSignIn,
+  rememberSignIn,
+  useRememberedSignIn,
+} from "@mobile/auth/rememberedSignIn";
+import {
+  SIGNIN_B1_FLAG_DEFAULT,
+  SIGNIN_B1_FLAG_KEY,
+  SIGNIN_B1_FLAG_VARIANTS,
+  orderSignInProviders,
+} from "@mobile/screens/guide/signin/signInB1";
 import {
   isMiniPayRuntime,
   signInWithMiniPaySiwe,
@@ -192,7 +204,7 @@ import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, typography } from "@mobile/theme/tokens";
-import { useRuntimeLegalDocument } from "@mobile/legal/useRuntimeLegalDocument";
+import { useRuntimeLegalRevision } from "@mobile/legal/useRuntimeLegalDocument";
 import { getRegistrationTermsEvidence } from "@mobile/legal/registrationTermsEvidence";
 import { useSecureWindow } from "../../modules/secure-window/useSecureWindow";
 
@@ -247,6 +259,7 @@ type OtpFailureKind =
   | "code"
   | "code-expired"
   | "link-required"
+  | "sign-in-stale"
   | "system"
   | FirebaseExchangeFailureKind;
 type SocialProvider = (typeof webAuthPage.socialProviders)[number];
@@ -281,6 +294,24 @@ function socialProviderLabel(providerId: string): string {
   }
 }
 
+/**
+ * #4430: the API refuses a social sign-in whose Firebase login another
+ * GoGoCash account already holds with EMAIL_LINK_REQUIRED, which the exchange
+ * maps to "phone-link-required". That kind's own copy is about a phone
+ * number, so a social sign-in says what happened and what to do instead.
+ * Google and Facebook can be linked from Profile; other providers cannot.
+ */
+function socialLoginHeldCopy(providerId: string): string {
+  switch (providerId) {
+    case "google":
+      return "This Google account is already used by a GoGoCash account. Sign in with your original method, then link Google from Profile.";
+    case "facebook":
+      return "This Facebook account is already used by a GoGoCash account. Sign in with your original method, then link Facebook from Profile.";
+    default:
+      return "This sign-in is already used by a GoGoCash account. Sign in with your original method.";
+  }
+}
+
 function formatOtpCountdown(totalSeconds: number) {
   const clampedSeconds = Math.max(0, totalSeconds);
   const minutes = Math.floor(clampedSeconds / 60);
@@ -297,6 +328,9 @@ function getOtpFailureCopy(failure: OtpFailureKind): string {
       return webAuthPage.otp.expiredAria;
     case "link-required":
       return authSendErrorMessages.unlinkedPhone;
+    case "sign-in-stale":
+      // #2816: the API's PHONE_SIGN_IN_STALE. Resend is unlocked with it.
+      return "Your phone sign-in has expired. Request a new code and try again.";
     case "account-disabled":
       return "This account is disabled. Contact support.";
     case "identity-verification":
@@ -349,11 +383,23 @@ export function CustomerAuthScreen({
   // Launch market for NEW accounts: the region the user sees (picked or
   // geo-detected), not the phone dial-code dropdown below.
   const { region: marketRegion } = useRegion();
+  // Sign-in B1 (LINE first in Thailand, Welcome back): one PostHog UI flag,
+  // off by default, read once per mount so nothing moves under the member
+  // (see signInB1.ts).
+  const [signInB1On] = useState(
+    () =>
+      getUiFlag(
+        SIGNIN_B1_FLAG_KEY,
+        SIGNIN_B1_FLAG_DEFAULT,
+        SIGNIN_B1_FLAG_VARIANTS,
+      ) === "on",
+  );
+  const rememberedSignIn = useRememberedSignIn(signInB1On);
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const termsDocument = useRuntimeLegalDocument("terms-of-service").document;
-  const registrationTermsEvidence = getRegistrationTermsEvidence(termsDocument);
+  const termsRevision = useRuntimeLegalRevision("terms-of-service").revision;
+  const registrationTermsEvidence = getRegistrationTermsEvidence(termsRevision);
   const signupStartedAtRef = useRef<number | null>(null);
   const signupStartedKeyRef = useRef<string | null>(null);
   const loginAttemptRef = useRef(0);
@@ -742,6 +788,14 @@ export function CustomerAuthScreen({
   // above it. Derived from the RESOLVED list, not a hardcoded platform check, so
   // re-enabling a provider in the registry restores the grid with no edit here.
   const usesSoloSocialRow = authSocialProviders.length === 1;
+  // B1: LINE first when the member shops in Thailand (the guide only).
+  const guideSocialProviders = useMemo(
+    () =>
+      signInB1On
+        ? orderSignInProviders(authSocialProviders, marketRegion)
+        : authSocialProviders,
+    [authSocialProviders, marketRegion, signInB1On],
+  );
   const title = tc(webAuthPage.titleByMode[mode]);
   const phoneDigits = phoneLocal.replace(/\D/g, "");
   const phoneE164 = toValidPhoneE164(selectedCountry.code, phoneDigits);
@@ -773,7 +827,7 @@ export function CustomerAuthScreen({
       variant: "error",
     });
     AccessibilityInfo.announceForAccessibility(spoken);
-    haptics.error();
+    playHaptic("saveFailed");
     if (presentation.playStoreUrl) {
       await Linking.openURL(presentation.playStoreUrl).catch(() => undefined);
     }
@@ -1093,7 +1147,7 @@ export function CustomerAuthScreen({
               ...nativeFirebaseAuthUnavailableContext(error),
             });
           }
-          haptics.error();
+          playHaptic("saveFailed");
         } finally {
           authOperationInFlightRef.current = false;
           otpSendInFlightRef.current = false;
@@ -1138,12 +1192,12 @@ export function CustomerAuthScreen({
     // demo-stub instant check applies to fixtures mode alone.
     const isInvalidFullCode = !liveAuth && nextDigits.length === 6 && nextDigits !== "123456";
 
-    // Light tap as each digit lands; an error buzz the moment a full code is wrong.
-    if (nextDigits.length > otpInput.length) {
-      haptics.impact();
-    }
+    // Typing a digit is silent, as the system one-time-code field is: a tap per
+    // digit is the phone that buzzes on every touch (haptic language,
+    // 2026-10-24). Only the answer to the full code is felt: an error buzz the
+    // moment it is wrong, success when it signs the member in.
     if (isInvalidFullCode) {
-      haptics.error();
+      playHaptic("saveFailed");
     }
 
     setOtpInput(nextDigits);
@@ -1159,14 +1213,14 @@ export function CustomerAuthScreen({
     const hasVerifiedProgress =
       verifiedIdTokenRef.current !== null || pendingSessionRef.current !== null;
     if (!hasVerifiedProgress && code.length !== 6) {
+      // Refused on the device before Firebase is asked: the inline error, no haptic.
       setOtpFailure("code");
-      haptics.error();
       return;
     }
     const attempt = activePhoneOtpAttemptRef.current;
     if (!attempt) {
       setOtpFailure("system");
-      haptics.error();
+      playHaptic("saveFailed");
       return;
     }
     // Issue #250: track which step fails so a backend/exchange failure is
@@ -1232,9 +1286,10 @@ export function CustomerAuthScreen({
 
         step = "persist";
         await persistSessionForIntent(session, intentGeneration);
+        rememberSignInOnPhone(session, "phone");
         trackRegistrationIfNewUser(session);
         clearVerifiedPhoneAttempt();
-        haptics.success();
+        playHaptic("saveLanded");
         router.replace(postLoginPathForSession(session) as never);
       } catch (error) {
         // No session is written, no navigation happens. Record the failing
@@ -1268,7 +1323,9 @@ export function CustomerAuthScreen({
           failure = "code";
         } else if (step === "exchange") {
           const exchangeFailure = getFirebaseLoginExchangeErrorKind(error);
-          if (exchangeFailure === "phone-link-required") {
+          if (exchangeFailure === "phone-sign-in-stale") {
+            failure = "sign-in-stale";
+          } else if (exchangeFailure === "phone-link-required") {
             failure = "link-required";
           } else if (
             exchangeFailure === "account-disabled" ||
@@ -1282,12 +1339,26 @@ export function CustomerAuthScreen({
             failure = "system";
           }
         }
-        if (failure === "code-expired") {
+        // #2816: the API refused this Firebase sign-in itself, so sending it
+        // again can never work. Forget it and sign Firebase out: the next
+        // attempt confirms a new code. A failure the API did not decide
+        // (network, 5xx, 429, unknown) keeps the token for a retry (#250).
+        if (
+          failure === "sign-in-stale" ||
+          failure === "link-required" ||
+          failure === "identity-verification"
+        ) {
+          clearVerifiedPhoneAttempt();
+          const { signOutRefusedFirebaseSignIn } =
+            await import("@mobile/auth/firebaseLogin");
+          await signOutRefusedFirebaseSignIn();
+        }
+        if (failure === "code-expired" || failure === "sign-in-stale") {
           unlockResendNow();
         }
         setOtpFailure(failure);
         emitLoginFailed("phone", failure);
-        haptics.error();
+        playHaptic("saveFailed");
       } finally {
         authOperationInFlightRef.current = false;
         otpSubmitInFlightRef.current = false;
@@ -1308,23 +1379,24 @@ export function CustomerAuthScreen({
       // Success haptic on a verified sign-in, then persist the session so the
       // auth guard flips to signed-in. Demo sessions are returning users
       // (is_new_user: false) so they land on home, not the link/payment funnel.
-      haptics.success();
+      playHaptic("saveLanded");
       void runMobileAuthTransition(async (transitionLease) => {
         try {
           const session = buildDemoMobileSession({
             mobile: `${selectedCountry.dialCode}${phoneDigits}`,
           });
           await persistMobileSession(session, transitionLease);
+          rememberSignInOnPhone(session, "phone");
           router.replace(postLoginPathForSession(session) as never);
         } catch {
           // A failed session write must not silently land the user on a "signed-in"
           // destination — surface the error and keep them on the OTP step.
           setOtpFailure("system");
-          haptics.error();
+          playHaptic("saveFailed");
         }
       });
     } else {
-      haptics.error();
+      playHaptic("saveFailed");
     }
   };
 
@@ -1337,7 +1409,7 @@ export function CustomerAuthScreen({
       const currentAttempt = activePhoneOtpAttemptRef.current;
       if (!currentAttempt) {
         setOtpFailure("system");
-        haptics.error();
+        playHaptic("saveFailed");
         return;
       }
       authOperationInFlightRef.current = true;
@@ -1374,7 +1446,7 @@ export function CustomerAuthScreen({
               ...nativeFirebaseAuthUnavailableContext(error),
             });
           }
-          haptics.error();
+          playHaptic("saveFailed");
         } finally {
           authOperationInFlightRef.current = false;
           otpSendInFlightRef.current = false;
@@ -1411,6 +1483,17 @@ export function CustomerAuthScreen({
     });
   };
 
+  /**
+   * B1 Welcome back: after a sign-in has been persisted, keep the member's
+   * first name and the method on this phone (only with the flag on).
+   */
+  const rememberSignInOnPhone = (session: MobileSession, method: string) => {
+    if (!signInB1On) {
+      return;
+    }
+    void rememberSignIn({ method, username: session.username });
+  };
+
   const persistSessionForIntent = async (
     session: MobileSession,
     intentGeneration: number,
@@ -1444,9 +1527,12 @@ export function CustomerAuthScreen({
   const completeSocialSession = async (
     session: MobileSession,
     intentGeneration: number,
+    /** The provider id, or "email": what Welcome back offers next time. */
+    method: string,
   ) => {
     await persistSessionForIntent(session, intentGeneration);
-    haptics.success();
+    rememberSignInOnPhone(session, method);
+    playHaptic("saveLanded");
     consumePendingPrivacyAcceptance();
     trackRegistrationIfNewUser(session);
     router.replace(postLoginPathForSession(session) as never);
@@ -1525,14 +1611,14 @@ export function CustomerAuthScreen({
         if (emailReferralId && session.is_new_user === true) {
           await consumePendingReferralId();
         }
-        await completeSocialSession(session, intentGeneration);
+        await completeSocialSession(session, intentGeneration, "email");
       } catch (error) {
         // Never include the email or provider internals in the notice.
         const { toEmailAuthErrorKind } = await import("@mobile/auth/emailAuthErrorKind");
         const kind = toEmailAuthErrorKind(error);
         setEmailError(kind);
         emitLoginFailed("email", kind);
-        haptics.error();
+        playHaptic("saveFailed");
       } finally {
         authOperationInFlightRef.current = false;
         setEmailBusy(false);
@@ -1574,7 +1660,7 @@ export function CustomerAuthScreen({
         );
         await sendEmailPasswordReset(email);
         setResetSentMask(maskedDestination);
-        haptics.success();
+        playHaptic("saveLanded");
       } catch (error) {
         const { toEmailAuthErrorKind } = await import(
           "@mobile/auth/emailAuthErrorKind"
@@ -1592,10 +1678,10 @@ export function CustomerAuthScreen({
             // `rate-limit` KEEPS the gate — that is the case it exists for.
             setResetCooldownUntil(null);
           }
-          haptics.error();
+          playHaptic("saveFailed");
         } else {
           setResetSentMask(maskedDestination);
-          haptics.success();
+          playHaptic("saveLanded");
         }
       } finally {
         authOperationInFlightRef.current = false;
@@ -1750,7 +1836,7 @@ export function CustomerAuthScreen({
           if (lineReferralId && session.is_new_user === true) {
             await consumePendingReferralId();
           }
-          await completeSocialSession(session, intentGeneration);
+          await completeSocialSession(session, intentGeneration, "line");
         } catch (error) {
           if (
             error instanceof Error &&
@@ -1791,7 +1877,7 @@ export function CustomerAuthScreen({
             durationMs: AUTH_SOCIAL_TOAST_DURATION_MS,
           });
           emitLoginFailed("line", toSendErrorKind(error));
-          haptics.error();
+          playHaptic("saveFailed");
         } finally {
           authOperationInFlightRef.current = false;
           setSocialBusyProviderId(null);
@@ -1842,7 +1928,7 @@ export function CustomerAuthScreen({
           if (telegramReferralId && session.is_new_user === true) {
             await consumePendingReferralId();
           }
-          await completeSocialSession(session, intentGeneration);
+          await completeSocialSession(session, intentGeneration, "telegram");
         } catch (error) {
           const code = (error as { code?: string })?.code;
           if (
@@ -1855,7 +1941,7 @@ export function CustomerAuthScreen({
           const kind = toSendErrorKind(error);
           toastCtx?.show(tc(sendErrorCopy[kind]));
           emitLoginFailed("telegram", kind);
-          haptics.error();
+          playHaptic("saveFailed");
         } finally {
           authOperationInFlightRef.current = false;
           setSocialBusyProviderId(null);
@@ -1889,7 +1975,7 @@ export function CustomerAuthScreen({
           if (walletReferralId && session.is_new_user === true) {
             await consumePendingReferralId();
           }
-          await completeSocialSession(session, intentGeneration);
+          await completeSocialSession(session, intentGeneration, "wallet");
         } catch (error) {
           const kind = toSendErrorKind(error);
           toastCtx?.show(
@@ -1900,7 +1986,7 @@ export function CustomerAuthScreen({
             ),
           );
           emitLoginFailed("wallet", kind);
-          haptics.error();
+          playHaptic("saveFailed");
         } finally {
           authOperationInFlightRef.current = false;
           setSocialBusyProviderId(null);
@@ -2090,7 +2176,7 @@ export function CustomerAuthScreen({
         if (socialReferralId && session.is_new_user === true) {
           await consumePendingReferralId();
         }
-        await completeSocialSession(session, intentGeneration);
+        await completeSocialSession(session, intentGeneration, provider.id);
       } catch (error) {
         const code = (error as { code?: string })?.code;
         // Web popup and native SDK cancellation are user intent, not errors.
@@ -2113,18 +2199,20 @@ export function CustomerAuthScreen({
         // internals (including HostFunction messages) never reach the member.
         // Exchange errors keep their typed backend message.
         const body =
-          exchangeKind !== null
-            ? error instanceof Error && error.message.trim()
-              ? error.message
-              : sendErrorCopy[kind]
-            : sendErrorCopy[kind];
+          exchangeKind === "phone-link-required"
+            ? socialLoginHeldCopy(provider.id)
+            : exchangeKind !== null
+              ? error instanceof Error && error.message.trim()
+                ? error.message
+                : sendErrorCopy[kind]
+              : sendErrorCopy[kind];
         setProviderError({
           body,
           kind: exchangeKind ?? kind,
           title: `Could not sign in with ${socialProviderLabel(provider.id)}`,
         });
         emitLoginFailed(provider.id, kind);
-        haptics.error();
+        playHaptic("saveFailed");
       } finally {
         authOperationInFlightRef.current = false;
         setSocialBusyProviderId(null);
@@ -2203,16 +2291,18 @@ export function CustomerAuthScreen({
             if (resumeReferralId && session.is_new_user === true) {
               await consumePendingReferralId();
             }
-            await completeSocialSession(session, intentGeneration);
+            await completeSocialSession(session, intentGeneration, busyProviderId);
           } catch (error) {
             const { getFirebaseLoginExchangeErrorKind } = await import(
               "@mobile/auth/firebaseLogin"
             );
             const exchangeKind = getFirebaseLoginExchangeErrorKind(error);
             const body =
-              error instanceof Error && error.message.trim()
-                ? error.message
-                : sendErrorCopy[toSendErrorKind(error)];
+              exchangeKind === "phone-link-required"
+                ? socialLoginHeldCopy(busyProviderId)
+                : error instanceof Error && error.message.trim()
+                  ? error.message
+                  : sendErrorCopy[toSendErrorKind(error)];
             setProviderError({
               body,
               kind: exchangeKind ?? toSendErrorKind(error),
@@ -2222,7 +2312,7 @@ export function CustomerAuthScreen({
               durationMs: AUTH_SOCIAL_TOAST_DURATION_MS,
             });
             emitLoginFailed(busyProviderId, toSendErrorKind(error));
-            haptics.error();
+            playHaptic("saveFailed");
           } finally {
             authOperationInFlightRef.current = false;
             setSocialBusyProviderId(null);
@@ -2248,7 +2338,7 @@ export function CustomerAuthScreen({
             title: `Could not sign in with ${providerLabel}`,
           });
           emitLoginFailed(busyProviderId, "generic");
-          haptics.error();
+          playHaptic("saveFailed");
           return;
         }
 
@@ -2297,7 +2387,7 @@ export function CustomerAuthScreen({
           durationMs: AUTH_SOCIAL_TOAST_DURATION_MS,
         });
         emitLoginFailed(busyProviderId, kind);
-        haptics.error();
+        playHaptic("saveFailed");
         authOperationInFlightRef.current = false;
         setSocialBusyProviderId(null);
       }
@@ -2622,9 +2712,9 @@ if (
           },
         }}
         providers={
-          authSocialProviders.length > 0
+          guideSocialProviders.length > 0
             ? {
-                list: authSocialProviders,
+                list: guideSocialProviders,
                 onPress: handleSocialSignIn,
                 disabled: socialSignInDisabled,
                 busyProviderId: socialBusyProviderId,
@@ -2635,6 +2725,14 @@ if (
             : null
         }
         recaptchaModal={liveAuth ? recaptchaModal : null}
+        returning={
+          signInB1On && rememberedSignIn
+            ? {
+                ...rememberedSignIn,
+                onForget: () => void forgetRememberedSignIn(),
+              }
+            : null
+        }
         startTab={
           (authPhase === "email" ? emailMode === "signup" : mode === "register")
             ? "new"

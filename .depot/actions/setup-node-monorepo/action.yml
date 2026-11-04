@@ -15,12 +15,13 @@ runs:
     - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
       with:
         node-version: "26.5.1"
-        # Restores the npm download store (~/.npm) — only used on the
-        # node_modules cache MISS path below to speed the fresh `npm ci`.
-        cache: npm
+        # No setup-node npm cache: package.json pins npm, so auto-caching would restore
+        # the download store on every job. The store is restored below, on a
+        # node_modules cache miss only.
+        package-manager-cache: false
 
     # Cache the fully-installed + postinstall-patched workspace node_modules.
-    # `cache: npm` above only restores the tarball store; the extract + symlink +
+    # The npm download store only restores tarballs; the extract + symlink +
     # native rebuild (bcrypt/sharp) AND the admin postinstall patches
     # (patch-apexcharts / patch-firebase-tools — both write INTO node_modules)
     # still cost ~1-2 min in every job. Caching node_modules itself skips all of
@@ -57,6 +58,18 @@ runs:
           echo "::error::Expected npm $expected after bootstrap, got $actual"
           exit 1
         fi
+
+    # The npm download store, restored only on a node_modules miss: the hit path never
+    # runs npm ci. Keyed on the lockfile; the prefix fallback keeps a warm store when
+    # the lockfile moves.
+    - name: Restore npm download store
+      if: steps.nm-cache.outputs.cache-hit != 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.npm
+        key: npm-store-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+        restore-keys: |
+          npm-store-${{ runner.os }}-
 
     - name: Install (root, workspace-aware)
       if: steps.nm-cache.outputs.cache-hit != 'true'

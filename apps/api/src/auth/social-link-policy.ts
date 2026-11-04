@@ -223,22 +223,24 @@ export function evaluateSocialUnlink(
 //
 // MiniPay is not a `LinkableSocialProvider` because it has its own SIWE
 // verification path and lives in {@link ./auth.service.ts | linkMiniPayIdentity}.
-// The unlink decision still shares the same lockout rule as the social
-// providers: if this is the only way the account can be signed into, refuse.
+// The unlink decision follows {@link evaluateSocialUnlink}: a wallet that is
+// the account's primary credential is refused first, and otherwise there must
+// be a wallet to unlink.
 //
-// The wallet counts as a sign-in method when it is the account's primary
-// credential — i.e. `id_firebase` is the synthetic `minipay:<addr>` filler
-// that {@link ./auth.service.ts | signInMiniPaySiwe} mints. Every other
-// registered method (real firebase uid, verified phone, linked social)
-// already flows through {@link listUsableSignInMethods}; those keep working
-// when the wallet is dropped.
+// The wallet is the primary credential when `id_firebase` is the synthetic
+// `minipay:<addr>` filler that {@link ./auth.service.ts | signInMiniPaySiwe}
+// mints. MiniPay sign-in finds the account by that value and unlinking never
+// changes it, so that wallet would keep signing in after an "unlink" (#4617).
+// A wallet linked from Profile (`User.address` plus a `user_identities` row)
+// is never primary: unlinking it releases both, and the account's own login
+// keeps working.
 
 export type MiniPaySignInSnapshot = SignInMethodSnapshot & {
   /** Present when the account has a MiniPay wallet linked via `User.address`. */
   address?: string | null;
 };
 
-export type MiniPayUnlinkRefusalReason = 'not-linked' | 'last-method';
+export type MiniPayUnlinkRefusalReason = 'not-linked' | 'primary-method';
 
 export type MiniPayUnlinkDecision =
   | { allowed: true; reason: null }
@@ -247,9 +249,8 @@ export type MiniPayUnlinkDecision =
 /**
  * True when MiniPay is the account's primary sign-in credential — i.e. its
  * `id_firebase` is the synthetic `minipay:<addr>` filler minted by
- * `signInMiniPaySiwe`. Such an account can only sign back in via SIWE with
- * the linked wallet, so the wallet counts as a usable sign-in method for the
- * lockout guard.
+ * `signInMiniPaySiwe`. MiniPay sign-in finds such an account by that value,
+ * so {@link evaluateMiniPayUnlink} never lets its wallet be unlinked (#4617).
  */
 export function isMiniPayPrimaryAccount(
   user: Pick<SignInMethodSnapshot, 'id_firebase'>,
@@ -261,32 +262,33 @@ export function isMiniPayPrimaryAccount(
 /**
  * Decide whether the caller may unlink MiniPay from `user`.
  *
- * `hasLinkedIdentity` reflects the presence of an active row in
- * `user_identities` for `(provider='minipay', external_user_id=address)`.
+ * `hasLinkedIdentity` is true when the member holds at least one active
+ * `provider='minipay'` row in `user_identities`, found by account (#4617),
+ * not by `User.address`.
  * The column and the identity row are the two writes {@link ./auth.service.ts | linkMiniPayIdentity}
  * emits, and either one existing is enough to say "there is something to
  * unlink" — this keeps the guard honest even mid-migration, when a legacy
  * account may have `User.address` set but no identity row yet.
  *
- * The last-method rule is deliberately the same shape as {@link evaluateSocialUnlink}:
- * MiniPay-primary + no other methods = refuse, because clearing the wallet
- * would leave the account with no way back in and this is a money account.
+ * #4617: a MiniPay-primary account ({@link isMiniPayPrimaryAccount}) is
+ * refused as `primary-method`, checked first as {@link evaluateSocialUnlink}
+ * checks a primary provider: sign-in finds it by `id_firebase`, which unlink
+ * never changes. That includes a MiniPay-only account (formerly
+ * `last-method`, so the lockout guard still holds) and one whose `address`
+ * column is blank or names another wallet: neither column decides how it
+ * signs in. A wallet linked from Profile was never counted as a sign-in
+ * method here, so no `last-method` case is left.
  */
 export function evaluateMiniPayUnlink(
   user: MiniPaySignInSnapshot,
   hasLinkedIdentity: boolean,
 ): MiniPayUnlinkDecision {
+  if (isMiniPayPrimaryAccount(user)) {
+    return { allowed: false, reason: 'primary-method' };
+  }
   const walletPresent = hasLinkedIdentity || hasValue(user.address);
   if (!walletPresent) {
     return { allowed: false, reason: 'not-linked' };
-  }
-  const primary = isMiniPayPrimaryAccount(user);
-  // Other sign-in methods that would survive the unlink. `listUsableSignInMethods`
-  // already excludes the synthetic `minipay:` `id_firebase`, so counting its
-  // return value directly is the right thing.
-  const otherMethods = listUsableSignInMethods(user);
-  if (primary && otherMethods.length === 0) {
-    return { allowed: false, reason: 'last-method' };
   }
   return { allowed: true, reason: null };
 }

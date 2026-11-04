@@ -11,6 +11,7 @@ vi.mock("@mobile/config/featureFlags", () => ({
 }));
 
 import { isGoGoPassEnabled } from "@mobile/config/featureFlags";
+import { haptics } from "@mobile/lib/haptics";
 import {
   GoGoPassPaywall,
   isGoGoPassPaywallSupported,
@@ -110,5 +111,26 @@ describe("GoGoPassPaywall (native)", () => {
       expect(performRestore).toHaveBeenCalledOnce();
     });
     expect(performPurchase).not.toHaveBeenCalled();
+  });
+
+  it("haptics > the other plan ticks a selection, the picked one is silent, and the purchase tap knocks commit first", async () => {
+    const moment = vi.spyOn(haptics, "moment").mockResolvedValue();
+    try {
+      const { performPurchase } = renderPaywall();
+
+      fireEvent.click(screen.getByText("Annual")); // already picked
+      expect(moment).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText("Monthly"));
+      expect(moment.mock.calls).toEqual([["valueChanged"]]);
+
+      fireEvent.click(screen.getByText("Start free for 3 months — then ฿49/month"));
+      await vi.waitFor(() => {
+        expect(performPurchase).toHaveBeenCalledWith("monthly");
+      });
+      expect(moment.mock.calls).toEqual([["valueChanged"], ["commit"]]);
+      expect(moment.mock.invocationCallOrder[1]).toBeLessThan(performPurchase.mock.invocationCallOrder[0]);
+    } finally {
+      moment.mockRestore();
+    }
   });
 });

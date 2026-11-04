@@ -11,6 +11,12 @@
  * has mapped notes on the admin list (a mapping only types orders ingested
  * after it is saved).
  *
+ * It reads the partner's own code and status word from `raw`, as ingest does
+ * (#3131 S1). It does not read the reason text (`raw.rejectionReason`):
+ * orders stored before #3131 S1 never saved it as a note, so they are typed
+ * by their code and status word only. `--include-other` also re-types stored
+ * Optimise and AccessTrade orders that were typed `other`.
+ *
  * Writes nothing unless `apply` is set. Each write is a single
  * `$set: { rejection_reason_type }`, guarded on the status and the type the
  * row was read with, so a row whose status moved since the read is skipped
@@ -70,6 +76,7 @@ export type RejectionReasonBackfillRow = {
   affiliate_remarks?: unknown;
   rejection_reason_type?: unknown;
   source?: unknown;
+  raw?: unknown;
 };
 
 export type RejectionReasonBackfillConversionModel = {
@@ -129,6 +136,9 @@ export async function runRejectionReasonBackfill(
       affiliate_remarks: 1,
       rejection_reason_type: 1,
       source: 1,
+      'raw.status': 1,
+      'raw.conversion_status': 1,
+      'raw.rejectionCode': 1,
     })
     .lean()
     .cursor();
@@ -139,6 +149,8 @@ export async function runRejectionReasonBackfill(
       note: row.affiliate_remarks,
       status: row.conversion_status,
       overrides,
+      source: row.source,
+      raw: row.raw,
     });
     if (classified.unmapped && classified.noteKey) {
       unmappedKeys.add(classified.noteKey);

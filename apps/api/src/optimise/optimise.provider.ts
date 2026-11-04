@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import {
   seedOnlyPartnerPreviewUrl,
   seedOnlyPartnerTrackingLink,
@@ -10,10 +10,8 @@ import {
   type CatalogueSyncOptions,
   type RefreshOfferOptions,
 } from 'src/affiliate/affiliate-provider.interface';
-import {
-  belongsToTrustedTrackingAuthority,
-  configuredTrackingAuthorities,
-} from 'src/affiliate/tracking-link-authority';
+import { CatalogueAutoReturnService } from 'src/affiliate/catalogue-auto-return.service';
+import { isTrustedOptimiseTrackingLink } from 'src/affiliate/tracking-link-authority';
 import { OptimiseService } from './optimise.service';
 
 /**
@@ -38,7 +36,12 @@ export function isOptimiseEnabled(
 export class OptimiseAffiliateProvider implements AffiliateNetworkProvider {
   readonly source: NetworkSource = 'optimise';
 
-  constructor(private readonly optimiseService: OptimiseService) {}
+  constructor(
+    private readonly optimiseService: OptimiseService,
+    // #3112: Optimise link probe + auto-return after sync. Optional for
+    // hand-built specs; affiliate.module.spec asserts the service is registered.
+    @Optional() private readonly autoReturn?: CatalogueAutoReturnService,
+  ) {}
 
   isEnabled(): boolean {
     return isOptimiseEnabled();
@@ -47,7 +50,14 @@ export class OptimiseAffiliateProvider implements AffiliateNetworkProvider {
   async syncOffers(
     options?: CatalogueSyncOptions,
   ): Promise<{ upserted: number }> {
-    return this.optimiseService.syncOffers(options);
+    const result = await this.optimiseService.syncOffers(options);
+    // #3112: bring back hidden Optimise programmes this list has again whose
+    // link opens the shop (report-only until CATALOGUE_AUTO_RETURN_ENABLED=1).
+    // Never throws.
+    if (this.autoReturn) {
+      await this.autoReturn.returnRelistedOptimise(result.feedRows);
+    }
+    return { upserted: result.upserted };
   }
 
   async mintTrackingLink(req: {
@@ -65,16 +75,26 @@ export class OptimiseAffiliateProvider implements AffiliateNetworkProvider {
     return { deeplink: (doc as { deeplink?: string } | null)?.deeplink ?? '' };
   }
 
+  /**
+   * #3054: the observe-only read the Shop now page fallback uses. It is not the
+   * poll contract, so Optimise's mint keeps its blocking contract.
+   */
+  async readCachedDestinationLink(req: {
+    userId: string;
+    offerId: number;
+    merchantId: number;
+    targetUrl?: string;
+  }): Promise<{ deeplink: string; recordTap?: () => void } | null> {
+    return this.optimiseService.readCachedDestinationLink({
+      userId: req.userId,
+      offerId: req.offerId,
+      merchantId: req.merchantId,
+      targetUrl: req.targetUrl ?? '',
+    });
+  }
+
   isTrustedTrackingLink(deeplink: string, offerTrackingLink: unknown): boolean {
-    return belongsToTrustedTrackingAuthority(deeplink, [
-      offerTrackingLink,
-      // Optimise documents network tracking and shortened-link domains that
-      // can differ from the campaign URL stored in our catalog.
-      'omgt1.com',
-      'omguk.com',
-      'omgrefer.com',
-      ...configuredTrackingAuthorities(process.env.OPTIMISE_TRACKING_HOSTS),
-    ]);
+    return isTrustedOptimiseTrackingLink(deeplink, offerTrackingLink);
   }
 
   async refreshOffer(

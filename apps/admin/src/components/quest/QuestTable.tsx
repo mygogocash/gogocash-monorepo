@@ -573,6 +573,28 @@ export function validateTaskConfig(
   return null;
 }
 
+/**
+ * The shared axios client rejects with the AxiosResponse itself, so a refusal
+ * body sits at `data`; an AxiosError keeps it at `response.data`. Read in the
+ * same order as PolicyTable's lifecycleErrorBody (#4558).
+ */
+function questTaskErrorBody(error: unknown): { code?: unknown } | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  if ("response" in error) {
+    const response = (error as { response?: { data?: unknown } }).response;
+    if (response?.data && typeof response.data === "object") {
+      return response.data as { code?: unknown };
+    }
+  }
+  if ("data" in error) {
+    const data = (error as { data?: unknown }).data;
+    if (data && typeof data === "object") {
+      return data as { code?: unknown };
+    }
+  }
+  return error as { code?: unknown };
+}
+
 /** Exported for QuestTable.referralCap.test.ts. */
 /**
  * `revisionsEnabled` is the server's revision workflow switch. While it is off
@@ -583,10 +605,7 @@ export function questTaskSaveErrorMessage(
   error: unknown,
   revisionsEnabled = false,
 ): string {
-  const responseData =
-    error && typeof error === "object" && "response" in error
-      ? (error as { response?: { data?: { code?: unknown } } }).response?.data
-      : undefined;
+  const responseData = questTaskErrorBody(error);
   if (responseData?.code === "QUEST_TASK_CONFIG_FROZEN") {
     return revisionsEnabled
       ? "Quest economics are frozen because the campaign started or progress exists. Only customer wording and notes can be edited; create a future quest revision for economic changes."

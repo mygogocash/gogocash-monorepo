@@ -9,8 +9,10 @@ export type ReferralPayoutDocument = HydratedDocument<ReferralPayout>;
  * One row per qualifying (referred friend's approved conversion). The unique
  * `idempotency_key` (derived off the referee's purchase payout key) makes the
  * audit write itself idempotent: a retried payout upserts the same row instead
- * of duplicating history. Rows are append-only — nothing in the app updates
- * them after insert.
+ * of duplicating history. Rows are append-only, with one exception: `voided_at`
+ * is set once, by the settle step when the bonus it paid is voided (#3484 S2a),
+ * or by the clawback step when the friend's order of a paid bonus ends rejected
+ * (18B, #4812).
  */
 @Schema({ timestamps: true, collection: 'referralpayouts' })
 export class ReferralPayout {
@@ -55,6 +57,24 @@ export class ReferralPayout {
   /** Deterministic key shared with the referrer's Point ledger row. */
   @Prop({ type: String, required: true })
   idempotency_key: string;
+
+  /**
+   * #3484 S2a: when the bonus this row paid was voided, because the friend's
+   * purchase was rejected before the bonus was promoted. A voided row no longer
+   * counts toward the friend's ten. Set once, by the settle step or by the
+   * clawback step when the friend's order of a paid bonus ends rejected (18B,
+   * #4812), and never cleared. Declared because the schema is strict.
+   */
+  @Prop({ type: Date, required: false })
+  voided_at?: Date;
+
+  /**
+   * #3484 S2b (M1): the day the bonus was paid, stamped when its promotion wins. The
+   * ledger and the insights window a paid bonus by it; an unstamped row is dated by
+   * its mint. Declared because the schema is strict.
+   */
+  @Prop({ type: Date, required: false })
+  paid_at?: Date;
 }
 
 export const ReferralPayoutSchema =

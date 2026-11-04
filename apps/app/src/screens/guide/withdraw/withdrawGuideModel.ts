@@ -4,6 +4,9 @@ import type { PayoutMethod } from "@mobile/withdraw/payoutMethodModel";
 /** The quick amounts under the box (owner approved, canvas "ถอนเงิน" B1). */
 export const WITHDRAW_QUICK_AMOUNTS = [100, 500, 1000] as const;
 
+/** A quick amount's figure counts up this long (founder option B, 2026-10-23): the menu bar's quick feel. */
+export const WITHDRAW_CHIP_COUNT_MS = 320;
+
 /** "3,180.24": money as the page shows it, cut to 2 decimals (owner rule, 2026-10-02). */
 export function cutThb(value: number): string {
   return cutMoney2(value).toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: 2 });
@@ -40,4 +43,6 @@ export type WithdrawGuideReceipt = {
   receive: number | null;
   method: PayoutMethod;
   at: number;
+  /** The business-day range the member was promised, as the check sheet quoted it when they confirmed. */
+  processingDays: string;
 };

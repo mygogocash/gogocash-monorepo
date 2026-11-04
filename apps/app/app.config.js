@@ -164,6 +164,11 @@ const facebookClientToken =
 const facebookNativeConfigured = Boolean(
   nativeOAuthProviders.has("facebook") && facebookAppId && facebookClientToken,
 );
+// Home-screen widgets (GoGoCash Wallet). Fail-closed and read when the config
+// is evaluated: only the literal "1" puts the widget kinds into the native
+// build. The same variable gates the JS writer (src/config/featureFlags.ts).
+const isHomeWidgetsBuildEnabled = () =>
+  process.env.EXPO_PUBLIC_ENABLE_HOME_WIDGETS === "1";
 const lineChannelId = process.env.EXPO_PUBLIC_LINE_CHANNEL_ID?.trim() ?? "";
 const lineNativeConfigured = Boolean(
   nativeOAuthProviders.has("line") && lineChannelId,
@@ -291,6 +296,27 @@ const mobileExpoConfig = ({ config }) => ({
   // receive this JS — they have no Apple module to call, so the button would
   // render and then fault. runtimeVersion follows appVersion, which is what
   // keeps that from happening.
+  // 1.0.13: Expo SDK 58.0.22 and React Native 0.88.1 (#5161), so @expo/cli no
+  // longer pulls zod 3 (CVE-2023-54404). expo 58.0.7->58.0.22, expo-modules-core
+  // 58.0.15->58.0.29, expo-modules-jsi 58.0.10->58.0.21, expo-asset, expo-constants,
+  // expo-file-system and expo-font moved, react-native 0.88.0-rc.4->0.88.1 and
+  // hermes-compiler 260318099.0.4->.0.5, and eight Expo modules moved onto the
+  // SDK matrix. expo-status-bar 58.0.4 adds an iOS native module
+  // (ExpoStatusBar); the rest is changed native code: the 0.9.0 hazard above.
+  // runtimeVersion follows appVersion, so this bump keeps the new JS off 1.0.12
+  // binaries. No 1.0.13 release binary may be built before the packages pending
+  // in expo-sdk-alignment.json are aligned: a later alignment would change
+  // native code inside 1.0.13. The eas-build-pre-install and
+  // eas-build-post-install scripts in package.json run
+  // scripts/check-expo-sdk-alignment.mjs, which refuses those builds.
+  // 1.0.12: production builds turn native Facebook Login on (owner, 2026-10-24):
+  // EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS gains `facebook`, and with the Meta App
+  // ID and client token set, withFacebookIosLogin / withFacebookAndroidLogin
+  // write their Info.plist and manifest keys. A 1.0.11 binary links the Meta
+  // SDK (so the JS probe passes) but was built WITHOUT those keys, so JS that
+  // shows the Facebook button must never OTA onto it: it would render and then
+  // fault inside Meta's login. runtimeVersion follows appVersion, which keeps
+  // the two lineages apart. Ship today's work to 1.0.11 by OTA before this lands.
   // 1.0.11: Expo SDK 58 stable (58.0.0-preview.3 -> ~58.0.7), React Native
   // 0.88.0-rc.0 -> rc.4 and Sentry 7.11 -> 8.28, with the matching expo-*
   // native module bumps. iOS gains the native LINE Login and Facebook Limited
@@ -352,7 +378,7 @@ const mobileExpoConfig = ({ config }) => ({
   // ASC already has 1.0.2 Prepare for Submission; 0.9.0 (26) was rejected
   // (Apple 90062 / 90186). runtimeVersion follows appVersion, so this also
   // isolates OTA from 0.9.0 binaries.
-  version: "1.0.11",
+  version: "1.0.13",
   // OTA: native builds with the same app version receive eas update bundles.
   // `production-gogopass` is the exact exception: native release only until
   // its dedicated channel has guarded branch + RevenueCat environment tooling.
@@ -560,15 +586,36 @@ const mobileExpoConfig = ({ config }) => ({
     // into the IPA. Background silent pushes stay off (default).
     "expo-notifications",
     "expo-router",
-    // iOS Live Activity (click-out session card). Generates the
-    // ExpoWidgetsTarget app-extension at prebuild; a Live Activity's UI cannot
-    // live in an Expo local module, which autolinks as a pod inside the APP
-    // target.
+    // iOS Live Activity (click-out session card) and the GoGoCash Wallet
+    // home-screen widget. Generates the ExpoWidgetsTarget app-extension at
+    // prebuild; a Live Activity's UI cannot live in an Expo local module, which
+    // autolinks as a pod inside the APP target.
     //
-    // `widgets: []` is deliberate, not an oversight: the generated WidgetBundle
-    // always terminates with `WidgetLiveActivity()`, so a Live-Activity-only
-    // target needs no home-screen widget entry. Adding one without
-    // `supportedFamilies` generates an invalid target that fails to build.
+    // The Live Activity needs no `widgets` entry: the generated WidgetBundle
+    // always terminates with `WidgetLiveActivity()`, after any home-screen
+    // widgets, so adding GoGoCashWallet below keeps the click-out card as it
+    // was. Every `widgets` entry needs `ios.supportedFamilies`; one without it
+    // generates an invalid target that fails to build. The extension keeps its
+    // `co.gogocash.app.LiveActivity` identifier even though it now hosts a
+    // home-screen widget too: renaming it would need a new App ID and profile.
+    //
+    // GoGoCashWallet (designs A1/A2 on iOS, N1 on Android; owner approval
+    // 2026-10-22). Layouts: src/widgets/walletWidget.{ios,android}.tsx; the app
+    // writes its props through src/widgets/widgetWriter.ts. `name` must match
+    // the `createWidget` call. `initialLayout` lets the widget render the
+    // signed-out card before the app has been opened; expo-widgets builds that
+    // registry at native build time with a Metro config that resolves relative
+    // imports only, which is why walletWidgetInitialProps.ts imports nothing.
+    // `enableAndroid` is what adds the Android widget at all (expo-widgets
+    // 58.0.15 defaults it to false); Android widgets are pushed by the app
+    // (updatePeriodMillis 0) and, in 58.0.15, cannot open the app on tap.
+    //
+    // This is native configuration: it needs a native rebuild (prebuild plus a
+    // new binary) on both platforms and cannot reach devices over the air.
+    // runtimeVersion follows appVersion. The JavaScript side is safe to run on
+    // a binary without the widget (the writer's pushes are then no-ops), so the
+    // widget alone does not force a new runtime, but `version` must still move
+    // with the release that ships it, as for every native change above.
     //
     // `enablePushNotifications` stays OFF. Updates are local-only (the app
     // process starts/updates/ends the activity); turning it on would add an
@@ -583,7 +630,37 @@ const mobileExpoConfig = ({ config }) => ({
       {
         bundleIdentifier: "co.gogocash.app.LiveActivity",
         groupIdentifier: "group.co.gogocash.app",
-        widgets: [],
+        // Native widget kinds only on lanes that turn the flag on (eas.json
+        // pins "1" for the development client only), so release binaries
+        // build exactly as before: no GoGoCash widget in the gallery and no
+        // Android widget receiver, until a lane is switched on.
+        ...(isHomeWidgetsBuildEnabled() ? { enableAndroid: true } : {}),
+        widgets: isHomeWidgetsBuildEnabled()
+          ? [
+              {
+                name: "GoGoCashWallet",
+                displayName: "GoGoCash Wallet",
+                description:
+                  "Your cashback ready to withdraw and what is still pending, at a glance.",
+                ios: {
+                  supportedFamilies: ["systemSmall", "systemMedium"],
+                  initialLayout: "src/widgets/walletWidget.ios.tsx",
+                },
+                android: {
+                  // 2×2 cells on Android 12+. The dp floor is for Android 11 and
+                  // lower, kept under Android's 2-cell estimate (130dp wide in
+                  // portrait, 117dp tall in landscape) so it still fits two cells.
+                  minWidth: 110,
+                  minHeight: 110,
+                  targetCellWidth: 2,
+                  targetCellHeight: 2,
+                  // N1 is drawn for 2×2 only; a resized card would stretch it.
+                  resizeMode: "none",
+                  initialLayout: "src/widgets/walletWidget.android.tsx",
+                },
+              },
+            ]
+          : [],
       },
     ],
     "@sentry/react-native",

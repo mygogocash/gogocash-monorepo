@@ -18,6 +18,102 @@ type AuthGuardSession = {
   ready: boolean;
 };
 
+type GuardStateListener = (state: AuthGuardSession) => void;
+
+// One reader serves every mounted instance. Each instance used to open the
+// store and read it on mount and on every session change; with dozens of
+// guards mounted, a sign-in queued dozens of SecureStore (Android Keystore)
+// round trips and re-rendered every guard once per read, which held the JS
+// thread for seconds.
+const guardStateListeners = new Set<GuardStateListener>();
+let readGeneration = 0;
+let pendingRead: Promise<void> | null = null;
+let mountedReaders = 0;
+let unsubscribeSessionChange: (() => void) | null = null;
+
+async function readGuardState(generation: number): Promise<void> {
+  let session: MobileSession | null | undefined = null;
+
+  // Opening the store sits inside the try too: every mounted guard waits on
+  // this one read, and a guard that never settles leaves the app on Loading.
+  try {
+    const sessionStore = await createAvailableSessionStore();
+    session = await sessionStore?.getSession();
+  } catch {
+    session = null;
+  }
+
+  if (generation !== readGeneration) {
+    return;
+  }
+
+  const env = getMobileEnv();
+  const usable = hasUsableMobileSessionToken(
+    session ?? null,
+    env.accountDataSource,
+  );
+
+  if (
+    !usable &&
+    env.accountDataSource === "backend" &&
+    typeof session?.access_token === "string" &&
+    session.access_token.length > 0
+  ) {
+    try {
+      await clearMobileAppSession({
+        expectedAccessToken: session.access_token,
+      });
+    } catch (error) {
+      const causes = summarizeTeardownCauses(error);
+      captureHandledException(error, {
+        feature: "auth-session",
+        step: "stale-session-teardown",
+        ...(causes ? { causes } : {}),
+      });
+    }
+  }
+
+  // Session mutations notify this hook and start a newer read. Never let
+  // an older async read overwrite that newer account's auth state.
+  if (generation === readGeneration) {
+    const next = { isAuthed: usable, ready: true };
+    for (const listener of [...guardStateListeners]) {
+      listener(next);
+    }
+  }
+}
+
+function startGuardRead(): void {
+  const read = readGuardState(++readGeneration);
+  pendingRead = read;
+  const settle = () => {
+    if (pendingRead === read) {
+      pendingRead = null;
+    }
+  };
+  void read.then(settle, settle);
+}
+
+function retainGuardReader(): () => void {
+  mountedReaders += 1;
+  if (!unsubscribeSessionChange) {
+    // Nobody was listening, so a write may have been missed: read fresh.
+    unsubscribeSessionChange = subscribeMobileSessionChange(startGuardRead);
+    startGuardRead();
+  } else if (!pendingRead) {
+    // Guards that mount together share the read already under way.
+    startGuardRead();
+  }
+
+  return () => {
+    mountedReaders -= 1;
+    if (mountedReaders === 0 && unsubscribeSessionChange) {
+      unsubscribeSessionChange();
+      unsubscribeSessionChange = null;
+    }
+  };
+}
+
 /**
  * Synchronous-on-first-render auth signal for expo-router `Stack.Protected`.
  *
@@ -27,7 +123,8 @@ type AuthGuardSession = {
  * is correct on first paint and `ready` is immediately true. On native there is
  * no sync source, so the initial read is async and `ready` flips true once it
  * resolves. After mount we stay reactive to login/logout via
- * `subscribeMobileSessionChange` so the guard updates without a remount.
+ * `subscribeMobileSessionChange` so the guard updates without a remount. The
+ * read is shared by every mounted instance.
  */
 export function useAuthGuardSession(): AuthGuardSession {
   const [state, setState] = useState<AuthGuardSession>(() => {
@@ -51,64 +148,19 @@ export function useAuthGuardSession(): AuthGuardSession {
   });
 
   useEffect(() => {
-    let cancelled = false;
-    let readGeneration = 0;
-
-    async function readSession() {
-      const generation = ++readGeneration;
-      const sessionStore = await createAvailableSessionStore();
-      let session: MobileSession | null | undefined = null;
-
-      try {
-        session = await sessionStore?.getSession();
-      } catch {
-        session = null;
-      }
-
-      if (!cancelled && generation === readGeneration) {
-        const env = getMobileEnv();
-        const usable = hasUsableMobileSessionToken(
-          session ?? null,
-          env.accountDataSource,
-        );
-
-        if (
-          !usable &&
-          env.accountDataSource === "backend" &&
-          typeof session?.access_token === "string" &&
-          session.access_token.length > 0
-        ) {
-          try {
-            await clearMobileAppSession({
-              expectedAccessToken: session.access_token,
-            });
-          } catch (error) {
-            const causes = summarizeTeardownCauses(error);
-            captureHandledException(error, {
-              feature: "auth-session",
-              step: "stale-session-teardown",
-              ...(causes ? { causes } : {}),
-            });
-          }
-        }
-
-        // Session mutations notify this hook and start a newer read. Never let
-        // an older async read overwrite that newer account's auth state.
-        if (!cancelled && generation === readGeneration) {
-          setState({ isAuthed: usable, ready: true });
-        }
-      }
-    }
-
-    void readSession();
-    const unsubscribe = subscribeMobileSessionChange(() => {
-      void readSession();
-    });
+    const listener: GuardStateListener = (next) => {
+      setState((previous) =>
+        previous.isAuthed === next.isAuthed && previous.ready === next.ready
+          ? previous
+          : next,
+      );
+    };
+    guardStateListeners.add(listener);
+    const releaseReader = retainGuardReader();
 
     return () => {
-      cancelled = true;
-      readGeneration += 1;
-      unsubscribe();
+      guardStateListeners.delete(listener);
+      releaseReader();
     };
   }, []);
 

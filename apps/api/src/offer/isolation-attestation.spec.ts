@@ -138,8 +138,19 @@ describe('resolveIsolationAttestation — happy path (isolated)', () => {
   it('reports all opt-in feature flags as disabled when not set', () => {
     expect(result.feature_flags.minipay_enabled).toBe(false);
     expect(result.feature_flags.gogotrack_enabled).toBe(true); // default-on like WITHDRAWALS_ENABLED
-    expect(result.feature_flags.referral_bonus_enabled).toBe(false);
     expect(result.feature_flags.person_profile_sync_enabled).toBe(false);
+  });
+
+  it('no longer reports the retired REFERRAL_BONUS_ENABLED, whatever it is set to (#3101)', () => {
+    const attested = resolveIsolationAttestation({
+      ...PREVIEW_ISOLATED_ENV,
+      REFERRAL_BONUS_ENABLED: 'true',
+    });
+    expect(Object.keys(attested.feature_flags).sort()).toEqual([
+      'gogotrack_enabled',
+      'minipay_enabled',
+      'person_profile_sync_enabled',
+    ]);
   });
 
   it('reports isolation_gate.status = isolated', () => {

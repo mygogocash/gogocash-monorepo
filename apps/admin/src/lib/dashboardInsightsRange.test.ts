@@ -146,3 +146,43 @@ describe("mock dashboard commercial-count and financial-currency contract", () =
     expect(insights.dataQuality?.level).toBe("high");
   });
 });
+
+describe("mock dashboard > the period before", () => {
+  // The mock's rows are all recent, so there is nothing before the window.
+  // The period before is then modelled on the dashboard board's own changes
+  // (Up 16.5%, Up 8.2%, Up 11.0%, Down 8.5%), so every frame shows its line,
+  // as the real API's does.
+  const change = (now: number, before: number | null | undefined) =>
+    before ? Math.round(((now - before) / before) * 1000) / 10 : null;
+
+  it("given 30D and no history > then each number has a period before, with the board's changes", () => {
+    const insights = buildDashboardInsights(new URLSearchParams("range=30d"));
+    const { current, prior } = insights.kpis;
+
+    expect(prior?.conversionCount).toBeGreaterThan(0);
+    expect(change(current.conversionCount, prior?.conversionCount)).toBeCloseTo(
+      16.5,
+      0,
+    );
+    expect(
+      change(
+        current.conversionTotalSaleAmount,
+        prior?.conversionTotalSaleAmount,
+      ),
+    ).toBeCloseTo(8.2, 0);
+    expect(
+      change(current.conversionTotalPayout, prior?.conversionTotalPayout),
+    ).toBeCloseTo(11.0, 0);
+    expect(
+      change(
+        insights.kpis.newUsersInPeriod ?? 0,
+        insights.kpis.priorNewUsersInPeriod,
+      ),
+    ).toBeCloseTo(-8.5, 0);
+  });
+
+  it("given All > then there is no period before, as on the real API", () => {
+    const insights = buildDashboardInsights(new URLSearchParams("range=all"));
+    expect(insights.kpis.prior).toBeNull();
+  });
+});

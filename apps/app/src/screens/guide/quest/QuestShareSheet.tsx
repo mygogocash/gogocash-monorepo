@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Platform, Pressable, View } from "react-native";
+import { Platform, View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { trackReferralLinkShared } from "@mobile/analytics/events";
 import { isReferralPointList, type ReferralPointRecord } from "@mobile/api/referralTypes";
@@ -8,7 +9,7 @@ import { reportReferralShare } from "@mobile/auth/referralShare";
 import { getMobileEnv } from "@mobile/config/env";
 import { GuideSegmented, useGuideCopiedFlag } from "@mobile/design/guide/GuideBlocks";
 import { GuideGradientFill } from "@mobile/design/guide/GuideGradient";
-import { GuideFadeIn } from "@mobile/design/guide/GuideMotion";
+import { GuideFadeIn, GuideSelectedFill } from "@mobile/design/guide/GuideMotion";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GUIDE_SHARE_COPY } from "@mobile/design/guide/guideShareCopy";
 import { guideShareChannels, type GuideShareChannel } from "@mobile/design/guide/guideShareModel";
@@ -70,7 +71,8 @@ function RankChip({ on, onPress }: { on: boolean; onPress(): void }) {
   const tc = useCopy();
   const Icon = on ? Check : Plus;
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
       accessibilityLabel={tc(COPY.addRank)}
       accessibilityRole="checkbox"
       accessibilityState={{ checked: on }}
@@ -81,8 +83,8 @@ function RankChip({ on, onPress }: { on: boolean; onPress(): void }) {
       style={{
         alignItems: "center",
         alignSelf: "flex-start",
-        backgroundColor: on ? g.tint : g.card,
-        borderColor: on ? g.green : g.line,
+        backgroundColor: g.card,
+        borderColor: g.line,
         borderRadius: GUIDE_ROUND,
         borderWidth: 1,
         flexDirection: "row",
@@ -91,11 +93,12 @@ function RankChip({ on, onPress }: { on: boolean; onPress(): void }) {
         paddingHorizontal: 14,
       }}
     >
+      <GuideSelectedFill borderColor={g.green} color={g.tint} outset={1} radius={GUIDE_ROUND} selected={on} />
       <Icon color={g.greenText} size={16} weight="bold" />
       <GText bold color={g.greenText} size={14}>
         {tc(COPY.addRank)}
       </GText>
-    </Pressable>
+    </MotionPressable>
   );
 }
 

@@ -56,7 +56,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
 });
 
 describe("Explore Brands · the All shops design on the real page", () => {
@@ -71,7 +71,7 @@ describe("Explore Brands · the All shops design on the real page", () => {
   });
 
   it("mix off > given a phone > keeps today's page", () => {
-    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     render(createElement(CustomerBrandDirectoryScreen));
 
     expect(screen.queryByTestId("shops-guide-screen")).toBeNull();

@@ -3,7 +3,7 @@ import {
   type BrandLinkageAudit,
   type CanonicalBrandLinkageBrand,
   type LegacyBrandLinkageOffer,
-} from './brand-linkage-audit';
+} from './brand-linkage-audit.ts';
 
 /**
  * An operator-reviewed mapping for an ambiguous legacy Offer. It deliberately

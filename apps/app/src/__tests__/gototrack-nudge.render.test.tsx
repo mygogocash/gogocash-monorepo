@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 
 vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
@@ -44,6 +44,7 @@ import { ApiError } from "@mobile/api/client";
 import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 import type { GoGoTrackDetector } from "@mobile/gototrack/detector";
 import { GoGoTrackDetectionBanner } from "@mobile/gototrack/GoGoTrackDetectionBanner";
+import { haptics } from "@mobile/lib/haptics";
 import {
   configureGoGoTrackPromptCoordinator,
   resetGoGoTrackPromptCoordinatorForTests,
@@ -455,5 +456,84 @@ describe("GoGoTrackDetectionBanner merchant allowlist (#973)", () => {
     expect(screen.queryByText("Activate cashback")).toBeNull();
 
     merchantPackagesMock.mockReturnValue(["com.shopee.th"]);
+  });
+
+  it("given the catalogue arrives after the page's first check > then the shop just opened is checked once it loads", async () => {
+    // Page-open race: the first check ran while the catalogue was loading, so
+    // the allowlist was empty and the shop the member just left was dropped;
+    // nothing checked again until the app next came to the foreground.
+    merchantPackagesMock.mockReturnValue([]);
+    const detect = vi.fn(async () => ({
+      matched: true,
+      merchantId: "shopee",
+      merchantName: "Shopee",
+      offerId: 101,
+      networkMerchantId: 201,
+      recommendedAction: "activate" as const,
+    }));
+    useGoGoTrackApiMock.mockReturnValue({ detect, activate: vi.fn() });
+    const phone = detector("com.shopee.th");
+
+    const { rerender } = render(createElement(GoGoTrackDetectionBanner, { detector: phone, openUrl: vi.fn() }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(detect).not.toHaveBeenCalled();
+
+    merchantPackagesMock.mockReturnValue(["com.shopee.th"]);
+    rerender(createElement(GoGoTrackDetectionBanner, { detector: phone, openUrl: vi.fn() }));
+
+    expect(await screen.findByText("Activate cashback")).toBeTruthy();
+    expect(detect).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("GoGoTrackDetectionBanner haptics (haptic language, 2026-10-24)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function shopeeApi(activate: GoGoTrackHookApi["activate"]): GoGoTrackHookApi {
+    return {
+      detect: vi.fn(async () => ({
+        matched: true,
+        merchantId: "shopee",
+        merchantName: "Shopee",
+        offerId: 101,
+        networkMerchantId: 201,
+        recommendedAction: "activate" as const,
+      })),
+      activate,
+    };
+  }
+
+  async function tapActivate(api: GoGoTrackHookApi, openUrl = vi.fn()) {
+    render(createElement(GoGoTrackDetectionBanner, { api, detector: detector("com.shopee.th"), openUrl }));
+    await act(async () => {});
+    const button = await screen.findByText("Activate cashback");
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    return openUrl;
+  }
+
+  it("activation fails > the tap is a press, and the failure answers back (it used to appear silently)", async () => {
+    const moment = vi.spyOn(haptics, "moment").mockResolvedValue();
+
+    await tapActivate(shopeeApi(vi.fn().mockRejectedValueOnce(new Error("Unauthorized"))));
+
+    expect(await screen.findByText(toastErrorMessages.cashbackActivationFailed)).toBeTruthy();
+    expect(moment.mock.calls).toEqual([["press"], ["failure"]]);
+  });
+
+  it("activation succeeds > only the press: the app leaves for the shop, so nothing lands after it", async () => {
+    const moment = vi.spyOn(haptics, "moment").mockResolvedValue();
+
+    const openUrl = await tapActivate(
+      shopeeApi(vi.fn(async () => ({ activationEventId: "e1", deeplink: "https://track.gogocash.co/shopee" }))),
+    );
+
+    await waitFor(() => expect(openUrl).toHaveBeenCalledWith("https://track.gogocash.co/shopee"));
+    expect(moment.mock.calls).toEqual([["press"]]);
   });
 });

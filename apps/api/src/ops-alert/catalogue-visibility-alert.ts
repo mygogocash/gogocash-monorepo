@@ -57,7 +57,9 @@ function namedItems(names: readonly string[]): string {
  * back (`returned`). At most once per occurrence: the id is the run's day, the
  * partner and the exact set of programmes, so a retried run that changes the
  * same programmes the same day is a `skipped_duplicate`, and a brand that
- * hides again on a later day is a new email. Never throws.
+ * hides again on a later day is a new email. A circuit hide passes `occurredAt`
+ * (its hide time) instead of the day, so each hide is one email even on the same
+ * day (#4108 N3). Never throws.
  */
 export async function dispatchCatalogueVisibilityAlert(
   opsAlerts: OpsAlertService | undefined,
@@ -68,14 +70,17 @@ export async function dispatchCatalogueVisibilityAlert(
     names: readonly string[];
     reason?: string;
     now: Date;
+    occurredAt?: Date;
   },
 ): Promise<void> {
   if (!opsAlerts || input.programmeIds.length === 0) return;
   if (!isCatalogueVisibilityEmailEnabled()) return;
   try {
-    const day = input.now.toISOString().slice(0, 10);
+    const stamp = input.occurredAt
+      ? input.occurredAt.toISOString()
+      : input.now.toISOString().slice(0, 10);
     const reference = digestOf([
-      `${input.kind}:${input.source}:${day}`,
+      `${input.kind}:${input.source}:${stamp}`,
       ...input.programmeIds,
     ]);
     await opsAlerts.dispatch({

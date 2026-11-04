@@ -17,7 +17,7 @@ import { loadOfferMaxCapIndex } from 'src/withdraw/conversion-offer-identity.uti
  * #2847: the read-only count the owner asked for before the fix ships. The
  * money logic is here, so it is what gets tested: which paid bonuses count as
  * overpaid, by how much, and in which currency, under main's Max cap rule
- * (a cap of 0 caps the friend at 0).
+ * (#2837 / D1: a cap of 0 or below is Off, so the global limit applies).
  */
 
 const CUTOFF = new Date('2026-07-26T16:02:40.000Z');
@@ -142,21 +142,16 @@ describe('accumulateReferralCapOverpayment', () => {
   });
 
   /*
-   * Main's rule: a shop Max cap of 0 caps the friend at 0, so the inviter was
-   * owed nothing. Kept on its own line because #2844 may change that rule.
+   * #2837 / D1: a shop Max cap of 0 is Off. The friend's net carries the global
+   * safety limit (already inside source_net_cashback), so the audit has no shop
+   * cap for it: it is not overpaid and is counted under no_shop_cap.
    */
-  it('sums a shop with a Max cap of 0 apart: the whole bonus is over under main, owed 0', async () => {
+  it('a shop with a Max cap of 0 is Off: not overpaid, and counted as having no shop cap', async () => {
     const summary = await summarise([paid({ source: { offer_id: 102 } })]);
 
     expect(summary.overpaid).toEqual({});
-    expect(summary.overpaid_zero_cap).toEqual({
-      THB: {
-        count: 1,
-        paid_minor: 21000,
-        owed_minor: 0,
-        overpaid_minor: 21000,
-      },
-    });
+    expect(summary.overpaid_zero_cap).toEqual({});
+    expect(summary.no_shop_cap).toBe(1);
   });
 
   it('measures the cap defect only, on the net the payout recorded', async () => {
@@ -286,7 +281,7 @@ describe('runReferralCapOverpaymentAudit', () => {
 });
 
 describe('formatReferralCapReport', () => {
-  it('prints exact 2 dp totals, keeps the 0-cap line apart, and no ids', async () => {
+  it('prints exact 2 dp totals, reports no 0-cap overpayment now that 0 is Off, and no ids', async () => {
     const summary = await summarise([
       paid(),
       paid({ source: { offer_id: 102 } }),
@@ -296,8 +291,8 @@ describe('formatReferralCapReport', () => {
     expect(text).toContain(
       'OVERPAID (shop cap above 0) THB: 1 bonus(es), paid 210.00, owed 7.50, overpaid 202.50',
     );
-    expect(text).toContain('OVERPAID (shop cap 0) THB: 1 bonus(es)');
-    expect(text).toContain('#2844');
+    expect(text).toContain('OVERPAID (shop cap 0): none');
+    expect(text).not.toContain('OVERPAID (shop cap 0) THB');
     expect(text).not.toMatch(/legacy:purchase/);
   });
 });

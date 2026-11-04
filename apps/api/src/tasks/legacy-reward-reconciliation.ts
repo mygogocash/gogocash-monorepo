@@ -17,6 +17,7 @@ import {
 } from './legacy-reward-manifest';
 import { legacyManifestResolutionCommandKey } from './legacy-reward-manifest-resolution';
 import { isSyntheticPayoutConversion } from 'src/withdraw/synthetic-payout-conversion';
+import { PURCHASE_CREDIT_ACTIONS } from 'src/point/purchase-balance-only';
 
 type RewardModel = 'legacy_v1' | 'task_v2' | string | null | undefined;
 
@@ -88,6 +89,8 @@ export interface LegacyConversionEvidence {
   legacy_point_amount?: number;
   legacy_point_reconciled_at?: Date;
   legacy_point_completed_at?: Date;
+  /** #3100 slice 3: credit this purchase to the balance only (`purchase_balance_only`). */
+  legacy_point_balance_only?: boolean;
   [key: string]: unknown;
 }
 
@@ -607,8 +610,11 @@ export function buildLegacyRewardReconciliationPlan(
     }
   }
 
+  // #3100 slice 3: a balance-only credit is the purchase's points too.
   const purchasePoints = snapshot.points.filter(
-    (candidate) => candidate.type === 'add' && candidate.action === 'purchase',
+    (candidate) =>
+      candidate.type === 'add' &&
+      PURCHASE_CREDIT_ACTIONS.includes(candidate.action),
   );
   // A MyCashback purchase leaves quest scope ONLY when its buyer has no
   // GoGoCash account. A buyer who LINKED their MyCashback account keeps
@@ -923,6 +929,14 @@ export function buildLegacyRewardReconciliationPlan(
                 legacy_point_amount: Math.floor(Number(conversion.sale_amount)),
               }
             : {}),
+        /*
+         * #3100 slice 3b: a purchase this reconciliation makes payable is
+         * credited to the balance only, like one the nightly repair stamps
+         * (founder, 2 and 30 Oct 2026: closed leaderboard months stay frozen;
+         * points credit to balances only). Only the `ready` arm: a purchase
+         * completed from an existing credit is already paid.
+         */
+        ...(point ? {} : { legacy_point_balance_only: true }),
         ...(conversion.legacy_point_reconciled_at
           ? {}
           : { legacy_point_reconciled_at: now }),

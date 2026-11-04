@@ -1,4 +1,4 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import type { AdminRole } from '../user-admin/schemas/user-admin.schema';
 
 export type AdminActor = Readonly<{
@@ -51,6 +51,19 @@ export function requireAdminActor(request: unknown): AdminActor {
 }
 
 /**
+ * #3106: the acting admin when the token names one, else undefined. For
+ * saves that record who saved without refusing a session that has no
+ * stable subject.
+ */
+export function optionalAdminActor(request: unknown): AdminActor | undefined {
+  try {
+    return requireAdminActor(request);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * `requireAdminActor` plus the database-authoritative admin email, for the
  * withdrawal money decisions (approve, mark paid, record returned) that must
  * be taken by someone other than the requesting member (#3113).
@@ -63,4 +76,31 @@ export function requireMoneyApprovalActor(request: unknown): AdminActor {
       : undefined;
   const email = nonEmptyClaim(claims?.email);
   return email ? { ...actor, email } : actor;
+}
+
+const ADMIN_ACTOR_PRECONDITION_FAILED = 'ADMIN_ACTOR_PRECONDITION_FAILED';
+
+/**
+ * The money grants' reviewed-actor check, moved unchanged from
+ * withdraw.controller.ts (#3504 S1): the `X-Expected-Admin-Id` header must be
+ * the signed-in admin's id, else 409 `ADMIN_ACTOR_PRECONDITION_FAILED` and the
+ * service is never called. Create Reward, the quest rank prize and the reward
+ * list call it.
+ */
+export function assertExpectedAdminActor(
+  expectedActorIdRaw: string | undefined,
+  authenticatedActorId: string,
+): void {
+  const expectedActorId = String(expectedActorIdRaw ?? '').trim();
+  if (
+    !expectedActorId ||
+    expectedActorId.length > 128 ||
+    expectedActorId !== authenticatedActorId
+  ) {
+    throw new ConflictException({
+      code: ADMIN_ACTOR_PRECONDITION_FAILED,
+      message:
+        'The signed-in admin changed after this reward was reviewed. Review it again before submitting.',
+    });
+  }
 }

@@ -27,10 +27,10 @@ const COUNTRY_ACCESS = {
   ...HQ_ACCESS,
   countrySet: ['TH'],
 } as unknown as AdminGeoAccess;
-const USER_ID = '69633368bff67c7fc8e5c7c2';
+const USER_ID = 'aaaaaaaaaaaaaaaaaaaa3516';
 const OTHER_USER_ID = 'aaaaaaaaaaaaaaaaaaaaaaaa';
 const REASON =
-  'Owner decision 2 Oct 2026 (#3103): the member claim for order 1118418530280252';
+  'Owner decision 2 Oct 2026 (#3103): the member claim for order 9000000000003516';
 const STATE_HASH = 'a'.repeat(64);
 const CHANGE = {
   before: {
@@ -51,10 +51,54 @@ const CHANGE = {
   },
 };
 
+const ORDER = '9000000000003516';
+const CLAIM_1 = '65a000000000000000000001';
+const CLAIM_2 = '65a000000000000000000002';
+/** The held Involve row the claim fence reads: its order number is in adv_sub2. */
+const HELD_ROW = {
+  conversion_id: 900003516,
+  source: 'involve',
+  merchant_id: 1,
+  adv_sub2: ORDER,
+};
+
+/** The same digits as full-width characters, as a phone keyboard types them. */
+function fullWidth(digits: string): string {
+  return [...digits]
+    .map((ch) => String.fromCharCode(ch.charCodeAt(0) + 0xfee0))
+    .join('');
+}
+
+/** A `missionorders` claim as the fence's claim read returns it. */
+function claimDoc(
+  id: string,
+  userId: string,
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    _id: id,
+    user_id: userId,
+    order_id: ORDER,
+    status: 'pending',
+    offer_snapshot: {
+      source: 'involve',
+      provider_offer_id: 4648,
+      name: 'Lazada Talent',
+    },
+    createdAt: new Date('2026-10-01T00:00:00.000Z'),
+    ...overrides,
+  };
+}
+
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 function query<T>(resolve: () => T) {
   const q = {
+    select: () => q,
+    sort: () => q,
+    skip: () => q,
+    limit: () => q,
+    maxTimeMS: () => q,
     lean: () => q,
     exec: async () => resolve(),
     then: (
@@ -134,8 +178,31 @@ function build(
     /** The state hash the attach sees now. */
     currentHash?: string;
     attachResult?: Record<string, unknown>;
+    /** The conversion row the claim fence reads (HELD_ROW by default). */
+    row?: Record<string, unknown> | null;
+    /** The missing-order claims the fence reads on each call. */
+    claims?: Record<string, unknown>[];
+    /** Makes the claim read fail. */
+    claimsError?: Error;
   } = {},
 ) {
+  let claims = options.claims ?? [];
+  const conversionModel = {
+    findOne: jest.fn((_filter: Record<string, unknown>) =>
+      query(() => (options.row === undefined ? HELD_ROW : options.row)),
+    ),
+  };
+  const claimModel = {
+    find: jest.fn((_filter: Record<string, unknown>) =>
+      query(() => {
+        if (options.claimsError) throw options.claimsError;
+        return claims;
+      }),
+    ),
+    setClaims: (next: Record<string, unknown>[]) => {
+      claims = next;
+    },
+  };
   const operations = new FakeStore(
     (existing, incoming) =>
       existing.idempotency_key === incoming.idempotency_key ||
@@ -151,7 +218,7 @@ function build(
       async () =>
         options.preview ?? {
           attachable: true,
-          conversion_id: '787184292',
+          conversion_id: '900003516',
           user_id: USER_ID,
           restored_status: 'approved',
           evidence: { offer_id: 4648, currency: 'THB', payout: 30.5 },
@@ -169,7 +236,7 @@ function build(
         const result = options.attachResult ?? {
           attached: true,
           replayed: false,
-          conversion_id: '787184292',
+          conversion_id: '900003516',
           user_id: USER_ID,
           restored_status: 'approved',
         };
@@ -186,7 +253,7 @@ function build(
   const service = new AdminMoneyOperationsService(
     operations as never,
     previews as never,
-    unused,
+    conversionModel as never,
     unused,
     unused,
     unused,
@@ -197,14 +264,23 @@ function build(
     conversionIngest as never,
     unused,
     adminActivity as never,
+    claimModel as never,
   );
-  return { service, operations, previews, conversionIngest, adminActivity };
+  return {
+    service,
+    operations,
+    previews,
+    conversionIngest,
+    adminActivity,
+    conversionModel,
+    claimModel,
+  };
 }
 
 const PARAMS = {
-  conversion_id: '787184292',
+  conversion_id: '900003516',
   user_id: USER_ID,
-  order_id: '1118418530280252',
+  order_id: '9000000000003516',
 };
 
 let keySeq = 0;
@@ -242,6 +318,8 @@ describe('claim-attach money operation (#3103)', () => {
     expect(
       ctx.conversionIngest.attachClaimMemberToUnattributedConversion,
     ).not.toHaveBeenCalled();
+    expect(ctx.conversionModel.findOne).not.toHaveBeenCalled();
+    expect(ctx.claimModel.find).not.toHaveBeenCalled();
   });
 
   it('previews what changes and stores the state the admin saw', async () => {
@@ -254,16 +332,19 @@ describe('claim-attach money operation (#3103)', () => {
     )) as Record<string, unknown>;
 
     expect(ctx.conversionIngest.previewClaimAttach).toHaveBeenCalledWith(
-      '787184292',
+      '900003516',
       USER_ID,
     );
     expect(preview.preview_token).toEqual(expect.any(String));
     expect(preview.summary).toMatchObject({
       attachable: true,
-      order_id: '1118418530280252',
+      order_id: '9000000000003516',
       payout: '30.5',
       before: { conversion_status: 'quarantined', user_id: null },
       after: { conversion_status: 'approved', user_id: USER_ID },
+      evidence_kind: 'no_claim',
+      order_numbers: [ORDER],
+      claims: [],
     });
     expect(preview.summary).not.toHaveProperty('state_hash');
     expect(ctx.previews.docs).toHaveLength(1);
@@ -271,7 +352,13 @@ describe('claim-attach money operation (#3103)', () => {
       kind: 'conversion.claim_attach',
       actor_id: ADMIN.id,
       state_hash: createHash('sha256')
-        .update(JSON.stringify(STATE_HASH))
+        .update(
+          JSON.stringify({
+            claims: [],
+            order_numbers: [ORDER],
+            row: STATE_HASH,
+          }),
+        )
         .digest('hex'),
     });
   });
@@ -280,7 +367,7 @@ describe('claim-attach money operation (#3103)', () => {
     const ctx = build({
       preview: {
         attachable: false,
-        conversion_id: '787184292',
+        conversion_id: '900003516',
         reason: 'already_attached_other_user',
         user_id: OTHER_USER_ID,
       },
@@ -303,7 +390,7 @@ describe('claim-attach money operation (#3103)', () => {
     'answers 404 for %s',
     async (reason) => {
       const ctx = build({
-        preview: { attachable: false, conversion_id: '787184292', reason },
+        preview: { attachable: false, conversion_id: '900003516', reason },
       });
       await expect(
         ctx.service.previewClaimAttach(PARAMS, ADMIN, HQ_ACCESS),
@@ -314,7 +401,7 @@ describe('claim-attach money operation (#3103)', () => {
   it('rejects a malformed request before reading anything', async () => {
     const ctx = build();
     for (const bad of [
-      { ...PARAMS, conversion_id: '787184292; drop' },
+      { ...PARAMS, conversion_id: '900003516; drop' },
       { ...PARAMS, user_id: 'user_id:guest' },
       { ...PARAMS, order_id: ' ' },
     ]) {
@@ -338,7 +425,7 @@ describe('claim-attach money operation (#3103)', () => {
 
     expect(result).toEqual({
       attached: true,
-      conversion_id: '787184292',
+      conversion_id: '900003516',
       user_id: USER_ID,
       restored_status: 'approved',
       operation_status: 'completed',
@@ -347,12 +434,12 @@ describe('claim-attach money operation (#3103)', () => {
     });
     const call = ctx.conversionIngest.attachClaimMemberToUnattributedConversion
       .mock.calls[0] as unknown as [string, AttachInput];
-    expect(call[0]).toBe('787184292');
+    expect(call[0]).toBe('900003516');
     expect(call[1]).toMatchObject({
       userId: USER_ID,
       reviewedBy: ADMIN.label,
       reason: REASON,
-      orderId: '1118418530280252',
+      orderId: '9000000000003516',
       idempotencyKey,
     });
     // The attach checks the state against exactly the previewed one.
@@ -367,22 +454,24 @@ describe('claim-attach money operation (#3103)', () => {
         actor_label: ADMIN.label,
         action: 'conversion.claim_attach',
         entity_type: 'conversion',
-        entity_id: '787184292',
+        entity_id: '900003516',
         summary: expect.stringContaining(USER_ID),
         metadata: {
           idempotency_key: idempotencyKey,
           reason: REASON,
-          order_id: '1118418530280252',
+          order_id: '9000000000003516',
           subject_ids: [USER_ID],
           before: CHANGE.before,
           after: CHANGE.after,
+          evidence_kind: 'no_claim',
+          claim_ids: [],
         },
       },
       undefined,
     );
     expect(ctx.operations.docs[0]).toMatchObject({
       operation: 'conversion.claim_attach',
-      lock_key: 'claim_attach:787184292',
+      lock_key: 'claim_attach:900003516',
       status: 'completed',
       actor_id: ADMIN.id,
       reason: REASON,
@@ -506,12 +595,316 @@ describe('claim-attach money operation (#3103)', () => {
     expect(ctx.adminActivity.append).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'conversion.claim_attach_refused',
-        entity_id: '787184292',
+        entity_id: '900003516',
         metadata: expect.objectContaining({
           refusal: 'already_has_member',
           reason: REASON,
         }),
       }),
     );
+  });
+});
+
+describe('claim-attach claim fence (#3108 slice 3)', () => {
+  it('previews an own claim and names it as the evidence', async () => {
+    const ctx = build({ claims: [claimDoc(CLAIM_1, USER_ID)] });
+
+    const preview = (await ctx.service.previewClaimAttach(
+      PARAMS,
+      ADMIN,
+      HQ_ACCESS,
+    )) as { preview_token: string; summary: Record<string, unknown> };
+
+    expect(preview.preview_token).toEqual(expect.any(String));
+    expect(preview.summary).toMatchObject({
+      evidence_kind: 'member_claim',
+      order_numbers: [ORDER],
+      claims: [
+        expect.objectContaining({ claim_id: CLAIM_1, user_id: USER_ID }),
+      ],
+    });
+    expect(ctx.claimModel.find).toHaveBeenCalledWith({
+      status: { $ne: 'rejected' },
+    });
+    expect(ctx.conversionModel.findOne).toHaveBeenCalledWith({
+      conversion_id: '900003516',
+      source: { $in: ['involve', null] },
+    });
+    expect(ctx.previews.docs).toHaveLength(1);
+  });
+
+  it('matches a slash order number on the row to the member claim, folded to upper case', async () => {
+    const ctx = build({
+      row: { ...HELD_ROW, adv_sub2: 'TH-2208/77889' },
+      claims: [claimDoc(CLAIM_1, USER_ID, { order_id: 'th-2208/77889' })],
+    });
+
+    const preview = (await ctx.service.previewClaimAttach(
+      { ...PARAMS, order_id: 'TH-2208/77889' },
+      ADMIN,
+      HQ_ACCESS,
+    )) as { preview_token: string; summary: Record<string, unknown> };
+
+    expect(preview.preview_token).toEqual(expect.any(String));
+    expect(preview.summary).toMatchObject({
+      attachable: true,
+      evidence_kind: 'member_claim',
+      order_numbers: ['TH-2208/77889'],
+      claims: [
+        expect.objectContaining({
+          claim_id: CLAIM_1,
+          user_id: USER_ID,
+          order_number: 'TH-2208/77889',
+        }),
+      ],
+    });
+    expect(ctx.previews.docs).toHaveLength(1);
+  });
+
+  it('refuses when two members claimed the order, with no preview to confirm', async () => {
+    const ctx = build({
+      claims: [claimDoc(CLAIM_1, USER_ID), claimDoc(CLAIM_2, OTHER_USER_ID)],
+    });
+
+    await expect(
+      ctx.service.previewClaimAttach(PARAMS, ADMIN, HQ_ACCESS),
+    ).resolves.toEqual({
+      summary: expect.objectContaining({
+        attachable: false,
+        refusal: 'claims_conflict',
+      }),
+    });
+    expect(ctx.previews.docs).toHaveLength(0);
+  });
+
+  it('refuses an order another member claimed, also when that claim types the number full-width', async () => {
+    const plain = build({ claims: [claimDoc(CLAIM_2, OTHER_USER_ID)] });
+    const typed = build({
+      claims: [
+        claimDoc(CLAIM_2, OTHER_USER_ID, { order_id: `${fullWidth(ORDER)} ` }),
+      ],
+    });
+
+    for (const ctx of [plain, typed]) {
+      await expect(
+        ctx.service.previewClaimAttach(PARAMS, ADMIN, HQ_ACCESS),
+      ).resolves.toEqual({
+        summary: expect.objectContaining({
+          attachable: false,
+          refusal: 'claimed_by_other_member',
+        }),
+      });
+      expect(ctx.previews.docs).toHaveLength(0);
+    }
+  });
+
+  it('counts a claim whose member id is stored upper case and padded', async () => {
+    const paddedOther = ` ${OTHER_USER_ID.toUpperCase()} `;
+    const otherOnly = build({ claims: [claimDoc(CLAIM_2, paddedOther)] });
+
+    await expect(
+      otherOnly.service.previewClaimAttach(PARAMS, ADMIN, HQ_ACCESS),
+    ).resolves.toEqual({
+      summary: expect.objectContaining({
+        attachable: false,
+        refusal: 'claimed_by_other_member',
+      }),
+    });
+
+    const twoMembers = build({
+      claims: [claimDoc(CLAIM_1, USER_ID), claimDoc(CLAIM_2, paddedOther)],
+    });
+
+    await expect(
+      twoMembers.service.previewClaimAttach(PARAMS, ADMIN, HQ_ACCESS),
+    ).resolves.toEqual({
+      summary: expect.objectContaining({
+        attachable: false,
+        refusal: 'claims_conflict',
+      }),
+    });
+  });
+
+  it('lets the attach through when the other member claim was rejected', async () => {
+    const ctx = build({
+      claims: [claimDoc(CLAIM_2, OTHER_USER_ID, { status: 'rejected' })],
+    });
+
+    const preview = (await ctx.service.previewClaimAttach(
+      PARAMS,
+      ADMIN,
+      HQ_ACCESS,
+    )) as { summary: Record<string, unknown> };
+
+    expect(preview.summary).toMatchObject({
+      attachable: true,
+      evidence_kind: 'no_claim',
+      claims: [],
+    });
+    expect(ctx.previews.docs).toHaveLength(1);
+  });
+
+  it('refuses an order number that is not on the order, and a row that names no order number', async () => {
+    const wrongNumber = build();
+    const noNumber = build({
+      row: { conversion_id: 900003516, source: 'involve', merchant_id: 1 },
+    });
+
+    await expect(
+      wrongNumber.service.previewClaimAttach(
+        { ...PARAMS, order_id: '1234567890' },
+        ADMIN,
+        HQ_ACCESS,
+      ),
+    ).resolves.toEqual({
+      summary: expect.objectContaining({
+        attachable: false,
+        refusal: 'order_number_not_on_order',
+      }),
+    });
+    await expect(
+      noNumber.service.previewClaimAttach(PARAMS, ADMIN, HQ_ACCESS),
+    ).resolves.toEqual({
+      summary: expect.objectContaining({
+        attachable: false,
+        refusal: 'no_order_number',
+      }),
+    });
+  });
+
+  it('refuses when the claims cannot be read, or when there are more than 5,000', async () => {
+    const failed = build({ claimsError: new Error('read timeout') });
+    const capped = build({
+      claims: Array.from({ length: 5001 }, (_, i) =>
+        claimDoc(`65b${String(i).padStart(21, '0')}`, OTHER_USER_ID),
+      ),
+    });
+
+    for (const ctx of [failed, capped]) {
+      await expect(
+        ctx.service.previewClaimAttach(PARAMS, ADMIN, HQ_ACCESS),
+      ).resolves.toEqual({
+        summary: expect.objectContaining({
+          attachable: false,
+          refusal: 'claims_unreadable',
+        }),
+      });
+    }
+  });
+
+  it('refuses at apply when another member claimed the order after the preview', async () => {
+    const ctx = build();
+    const token = await previewToken(ctx);
+    ctx.claimModel.setClaims([claimDoc(CLAIM_2, OTHER_USER_ID)]);
+    const idempotencyKey = key();
+
+    await expect(
+      ctx.service.claimAttach(confirm(token, idempotencyKey), ADMIN, HQ_ACCESS),
+    ).resolves.toMatchObject({
+      attached: false,
+      reason: 'claimed_by_other_member',
+      operation_status: 'refused',
+    });
+    expect(
+      ctx.conversionIngest.attachClaimMemberToUnattributedConversion,
+    ).not.toHaveBeenCalled();
+    expect(ctx.adminActivity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'conversion.claim_attach_refused',
+        entity_id: '900003516',
+        metadata: expect.objectContaining({
+          refusal: 'claimed_by_other_member',
+          claim_ids: [CLAIM_2],
+        }),
+      }),
+    );
+  });
+
+  it('refuses with 409 when a claim appeared after the preview, even one for the attaching member', async () => {
+    const ctx = build();
+    const token = await previewToken(ctx);
+    ctx.claimModel.setClaims([claimDoc(CLAIM_1, USER_ID)]);
+
+    await expect(
+      ctx.service.claimAttach(confirm(token), ADMIN, HQ_ACCESS),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'PREVIEW_STALE' }),
+    });
+    expect(ctx.adminActivity.appendRequired).not.toHaveBeenCalled();
+  });
+
+  it('attaches on the own claim and audits the claim ids and the evidence kind', async () => {
+    const ctx = build({ claims: [claimDoc(CLAIM_1, USER_ID)] });
+    const token = await previewToken(ctx);
+
+    await expect(
+      ctx.service.claimAttach(confirm(token), ADMIN, HQ_ACCESS),
+    ).resolves.toMatchObject({ attached: true, operation_status: 'completed' });
+    expect(ctx.adminActivity.appendRequired).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          evidence_kind: 'member_claim',
+          claim_ids: [CLAIM_1],
+        }),
+      }),
+      undefined,
+    );
+  });
+
+  it('lets the one member who filed two claims attach, as member_claim with both claim ids', async () => {
+    const ctx = build({
+      claims: [
+        claimDoc(CLAIM_1, USER_ID),
+        claimDoc(CLAIM_2, USER_ID, {
+          createdAt: new Date('2026-10-02T00:00:00.000Z'),
+        }),
+      ],
+    });
+
+    const preview = (await ctx.service.previewClaimAttach(
+      PARAMS,
+      ADMIN,
+      HQ_ACCESS,
+    )) as { preview_token: string; summary: Record<string, unknown> };
+
+    expect(preview.summary).toMatchObject({
+      attachable: true,
+      evidence_kind: 'member_claim',
+      claims: [
+        expect.objectContaining({ claim_id: CLAIM_1 }),
+        expect.objectContaining({ claim_id: CLAIM_2 }),
+      ],
+    });
+    expect(ctx.previews.docs).toHaveLength(1);
+
+    await expect(
+      ctx.service.claimAttach(confirm(preview.preview_token), ADMIN, HQ_ACCESS),
+    ).resolves.toMatchObject({ attached: true, operation_status: 'completed' });
+    expect(ctx.adminActivity.appendRequired).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          evidence_kind: 'member_claim',
+          claim_ids: [CLAIM_1, CLAIM_2],
+        }),
+      }),
+      undefined,
+    );
+  });
+
+  it('answers the ingest refusal order_compensated before any claim is read', async () => {
+    const ctx = build({
+      preview: {
+        attachable: false,
+        conversion_id: '900003516',
+        reason: 'order_compensated',
+      },
+    });
+
+    await expect(
+      ctx.service.previewClaimAttach(PARAMS, ADMIN, HQ_ACCESS),
+    ).resolves.toEqual({
+      summary: { ...PARAMS, attachable: false, refusal: 'order_compensated' },
+    });
+    expect(ctx.claimModel.find).not.toHaveBeenCalled();
   });
 });

@@ -24,8 +24,9 @@
 #   - An EXIT trap runs the same cleanup on abort (Ctrl-C, dropped SSH).
 #
 # Usage:
-#   ADMIN_EMAIL=... ADMIN_PASSWORD=... ./scripts/staging-policy-qa.sh
 #   ADMIN_JWT=<admin bearer token>     ./scripts/staging-policy-qa.sh
+#   The API refuses direct password sign-in since #4065, so there is no
+#   ADMIN_EMAIL/ADMIN_PASSWORD path: sign in through the admin site first.
 #
 # Options (env):
 #   API_URL       target API (default https://api-preview.gogocash.co; api-staging
@@ -237,34 +238,14 @@ case "$API_URL" in
 esac
 
 # ---------------------------------------------------------------- 1. login
+# The API refuses direct password sign-in since #4065 (AdminForwarderGuard), so
+# the only credential accepted here is an admin token already issued by the admin
+# site and exported as ADMIN_JWT. Nothing is sent to /admin/login from this script.
 if [ -z "$ADMIN_JWT" ]; then
-  if [ -z "${ADMIN_EMAIL:-}" ] || [ -z "${ADMIN_PASSWORD:-}" ]; then
-    fail "No credentials: set ADMIN_EMAIL + ADMIN_PASSWORD, or ADMIN_JWT"
-    exit 2
-  fi
-  # Body built by node from env (correct JSON escaping) and piped to curl
-  # (never in argv, so the password does not appear in `ps`).
-  login_body="$(ADMIN_EMAIL="$ADMIN_EMAIL" ADMIN_PASSWORD="$ADMIN_PASSWORD" node -e '
-    process.stdout.write(JSON.stringify({
-      email: process.env.ADMIN_EMAIL,
-      password: process.env.ADMIN_PASSWORD,
-    }));
-  ')"
-  curl_api POST "/admin/login" "$login_body"
-  if [ "$RESP_STATUS" = "429" ]; then
-    fail "POST /admin/login rate-limited (5/min per IP) — wait a minute and retry"
-    exit 2
-  fi
-  ADMIN_JWT="$(printf '%s' "$RESP_BODY" | json_get token)"
-  if [ -z "$ADMIN_JWT" ]; then
-    fail "POST /admin/login did not return a token" \
-         "status=$RESP_STATUS body[0:120]=$(printf '%s' "$RESP_BODY" | head -c 120)"
-    exit 2
-  fi
-  pass "POST /admin/login returned a token (redacted)"
-else
-  pass "Using ADMIN_JWT from environment (redacted)"
+  fail "No ADMIN_JWT: the API refuses direct password sign-in since #4065. Sign in through the admin site and export an admin token as ADMIN_JWT."
+  exit 2
 fi
+pass "Using ADMIN_JWT from environment (redacted)"
 
 # Bearer token goes into a curl config file so it never appears in argv.
 AUTH_CFG="$(mktemp)"

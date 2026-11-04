@@ -42,6 +42,14 @@ export type PhoneOtpConfirmation = {
    * leftover Google/other-phone session from being treated as this OTP.
    */
   phoneE164?: string | null;
+  /**
+   * #3665: the Firebase sign-in this device already held for this number when
+   * the code was requested. `authTime` is its `auth_time` claim, or null when
+   * there was none. Under freshSignIn a session-expired recovery accepts only a
+   * sign-in newer than this. Missing means it could not be read, and then no
+   * recovery is accepted.
+   */
+  priorPhoneSignIn?: { authTime: number | null };
 };
 
 // Phone OTP via Firebase. Web uses the SDK's invisible verifier so normal,
@@ -275,10 +283,26 @@ function hasNativeVerificationId(
   );
 }
 
+/** #3665: how confirmPhoneOtp signs in. */
+export type ConfirmPhoneOtpOptions = {
+  /**
+   * On the phone apps, always sign in with the typed code: never hand back a
+   * phone sign-in the device already holds for this number, even one made in
+   * the last two minutes. A screen that treats the code as proof that the
+   * member holds the number now sets this (#3665). After auth/session-expired
+   * only a matching sign-in whose auth_time is newer than the one the device
+   * held for this number when this code was requested is accepted, which is how
+   * Android auto-verify completes (#2083, #2816); an equal or older one never
+   * stands in. Web always signs in with the code.
+   */
+  freshSignIn?: boolean;
+};
+
 /** Confirms the user's code and returns the auto-refreshing Firebase ID token. */
 export async function confirmPhoneOtp(
   confirmation: PhoneOtpConfirmation,
   code: string,
+  options: ConfirmPhoneOtpOptions = {},
 ): Promise<{ idToken: string }> {
   // Native RNFB: prefer the explicit verificationId credential path so iOS
   // never hits confirmationResultConfirm's NSUserDefaults lookup (crash risk).
@@ -289,7 +313,7 @@ export async function confirmPhoneOtp(
   if (Platform.OS !== "web" && hasNativeVerificationId(confirmation)) {
     const { confirmNativePhoneOtp } =
       await import("@mobile/auth/nativePhoneAuth");
-    return confirmNativePhoneOtp(confirmation, code);
+    return confirmNativePhoneOtp(confirmation, code, options);
   }
 
   return runAuthProviderLifecycle(async () => {

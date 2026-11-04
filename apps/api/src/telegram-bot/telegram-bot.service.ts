@@ -77,15 +77,17 @@ export class TelegramBotService {
   /**
    * Update login session
    */
-  updateLoginSession(
+  async updateLoginSession(
     telegramUserId: number,
     updates: Partial<LoginSession>,
-  ): void {
-    const session = this.cacheManager.get(
+  ): Promise<void> {
+    // `get` is async: without the await the guard below saw a Promise, which
+    // is always truthy, and recreated an expired session from `updates` alone.
+    const session = await this.cacheManager.get<LoginSession>(
       `telegram_login_session_${telegramUserId}`,
     );
     if (session) {
-      this.cacheManager.set(`telegram_login_session_${telegramUserId}`, {
+      await this.cacheManager.set(`telegram_login_session_${telegramUserId}`, {
         ...session,
         ...updates,
       });

@@ -2,14 +2,18 @@
 
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import FormOffer from "@/components/offer/FormOffer";
+import OfferTermsHistoryCard from "@/components/offer/OfferTermsHistoryCard";
 import OffersManagementTabs from "@/components/offer/OffersManagementTabs";
 import ProgrammeBrandHeader from "@/components/brand/ProgrammeBrandHeader";
 import SingleLinkHeader from "@/components/brand/SingleLinkHeader";
 import { apiClient } from "@/lib/api";
+import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import { countryNameToLaunchCode } from "@/lib/rbac/geoScope";
 import { fetcher } from "@/lib/axios/client";
 import { emptyOfferRequestForm, offerToEditForm } from "@/lib/offerEditForm";
 import { getOfferDisplayName } from "@/lib/offerDisplay";
+import { maxCapCurrency } from "@/lib/offerMaxCap";
+import { offerTermsHistoryKey } from "@/lib/offerTermsHistory";
 import type { Offer } from "@/types/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -25,7 +29,7 @@ export default function BrandDetailRouteClient({
 }: BrandDetailRouteClientProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { countrySet, isHq, can } = usePermissions();
+  const { countrySet, isHq, can, apiRole } = usePermissions();
   const queryClient = useQueryClient();
   const [form, setForm] = useState(emptyOfferRequestForm);
   const [isLoading, setIsLoading] = useState(false);
@@ -73,6 +77,11 @@ export default function BrandDetailRouteClient({
     });
     void queryClient.invalidateQueries({ queryKey: ["offers", "list"] });
     void queryClient.invalidateQueries({ queryKey: ["brand-pages"] });
+    // A save may have recorded a Max cap or member rate version: read the
+    // history again, whatever Max cap and member rate the offer now shows.
+    void queryClient.invalidateQueries({
+      queryKey: offerTermsHistoryKey(offer?._id ?? offerId),
+    });
   };
 
   if (isPending || brandLoading) {
@@ -148,11 +157,15 @@ export default function BrandDetailRouteClient({
         <SingleLinkHeader
           offer={offer}
           brand={brandPage}
-          // The brand page says which brand-wide media this admin may change
-          // (#2876: a country admin gets a worldwide brand's logo only).
+          // With a brand, the save is `POST /brand/:id/media` (support or
+          // brands:manage), and the brand page says which images this admin
+          // may change (#2876: a country admin gets a worldwide brand's logo
+          // only). Without one, it is `PATCH /admin/update-offer/:id`, which
+          // is superadmin only (#2890 role check).
           canEdit={
-            can("brands:manage") &&
-            (!brandPage || brandPage.media_edit?.logo !== false)
+            brandPage
+              ? can("brands:manage") && brandPage.media_edit?.logo !== false
+              : isSuperadminApiRole(apiRole)
           }
           canEditCover={!brandPage || brandPage.media_edit?.cover !== false}
           onSaveMedia={async (files) => {
@@ -178,6 +191,9 @@ export default function BrandDetailRouteClient({
         isLoading={isLoading}
         setIsLoading={setIsLoading}
         pageLayout
+        // Every section saves through `PATCH /admin/update-offer/:id`, which
+        // the API allows for superadmin only (#2890 role check).
+        canEdit={isSuperadminApiRole(apiRole)}
         brandContext={
           inBrand && brandPage
             ? {
@@ -187,6 +203,12 @@ export default function BrandDetailRouteClient({
               }
             : undefined
         }
+      />
+      <OfferTermsHistoryCard
+        offerId={offer._id}
+        currency={maxCapCurrency(offer.currency)}
+        maxCap={offer.max_cap}
+        memberRate={offer.commission_store}
       />
     </div>
   );

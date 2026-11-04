@@ -1,7 +1,12 @@
 import { Types } from 'mongoose';
 
+import { matchesMongoFilter } from '../test-support/matches-mongo-filter';
 import { stableLegacyTaskKey } from './quest-task.contract';
-import { planQuestTaskSeed } from './quest-task-seed-from-offers';
+import {
+  SEED_OFFER_FIELDS,
+  SEED_OFFER_FILTER,
+  planQuestTaskSeed,
+} from './quest-task-seed-from-offers';
 
 /**
  * Seeding writes the offer-derived tasks a legacy quest already behaves as if
@@ -227,5 +232,81 @@ describe('planQuestTaskSeed', () => {
         wording_en: 'Make an order on Fallback Brand',
       }),
     );
+  });
+
+  // #3118: the partner forbids cashback on this programme, so the catalogue does
+  // not read the row. Seeding it would store a price nobody sees.
+  it('given an offer the partner forbids cashback on > then it is rejected with a reason, never seeded', () => {
+    const plan = planQuestTaskSeed(
+      [legacyQuest()],
+      [offer(offerA, { cashback_allowed: false })],
+    );
+
+    expect(plan.seeds).toEqual([]);
+    expect(plan.skipped).toEqual([
+      { quest_id: questId.toHexString(), reason: 'no_qualifying_offers' },
+    ]);
+    expect(plan.rejected_offers).toEqual([
+      { offer: offerA.toHexString(), reason: 'cashback_not_allowed' },
+    ]);
+  });
+
+  it('given a flagged offer and an unflagged offer for one merchant > then it seeds the unflagged price, as the catalogue does', () => {
+    const plan = planQuestTaskSeed(
+      [legacyQuest()],
+      [
+        offer(offerA, { extra_point: 80, cashback_allowed: false }),
+        offer(offerB, { offer_id: 102, extra_point: 50 }),
+      ],
+    );
+
+    expect(plan.seeds[0].tasks).toHaveLength(1);
+    expect(plan.seeds[0].tasks[0]).toEqual(
+      expect.objectContaining({ merchant_id: 10, offer_id: 102, points: 50 }),
+    );
+    expect(plan.rejected_offers).toEqual([
+      { offer: offerA.toHexString(), reason: 'cashback_not_allowed' },
+    ]);
+  });
+
+  it.each([
+    ['absent', {}],
+    ['null', { cashback_allowed: null }],
+    ['true', { cashback_allowed: true }],
+  ])(
+    'given an offer whose cashback flag is %s > then it is still seeded',
+    (_label, flag) => {
+      const plan = planQuestTaskSeed([legacyQuest()], [offer(offerA, flag)]);
+
+      expect(plan.rejected_offers).toEqual([]);
+      expect(plan.seeds[0].tasks).toHaveLength(1);
+    },
+  );
+
+  // The script queries with SEED_OFFER_FILTER, so this is the set the seed reads.
+  it('given a programme the partner forbids cashback on > then the seed filter leaves it out', () => {
+    expect(
+      matchesMongoFilter(SEED_OFFER_FILTER, {
+        status: 'active',
+        cashback_allowed: false,
+      }),
+    ).toBe(false);
+  });
+
+  it.each([
+    ['absent', {}],
+    ['null', { cashback_allowed: null }],
+    ['true', { cashback_allowed: true }],
+  ])(
+    'given a cashback flag that is %s > then the seed filter keeps the programme',
+    (_label, flag) => {
+      expect(
+        matchesMongoFilter(SEED_OFFER_FILTER, { status: 'active', ...flag }),
+      ).toBe(true);
+    },
+  );
+
+  it('given the fields the seed reads > then they include cashback_allowed, so the planner can see the flag', () => {
+    expect(SEED_OFFER_FIELDS.split(' ')).toContain('cashback_allowed');
   });
 });

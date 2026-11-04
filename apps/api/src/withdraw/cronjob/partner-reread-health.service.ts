@@ -22,6 +22,7 @@ const PARTNER_NAMES: Record<PartnerRereadPartner, string> = {
   involve: 'Involve Asia',
   optimise: 'Optimise',
   accesstrade: 'AccessTrade',
+  impact: 'Impact',
 };
 
 /** Failed months named in the email before the rest are only counted. */
@@ -98,11 +99,14 @@ export class PartnerRereadHealthService {
     if (!row) return emptyPartnerRereadHealthState();
     const failures = Number(row.consecutive_failures ?? 0);
     const zeroRuns = Number(row.consecutive_zero_row_runs ?? 0);
+    const dropped = Number(row.dropped_no_currency ?? 0);
     return {
       consecutiveFailures: Number.isFinite(failures) ? failures : 0,
       consecutiveZeroRowRuns: Number.isFinite(zeroRuns) ? zeroRuns : 0,
       firstZeroRowAt: asDate(row.first_zero_row_at),
       lastOutcome: row.last_outcome ?? null,
+      lastReason: typeof row.last_reason === 'string' ? row.last_reason : null,
+      droppedNoCurrency: Number.isFinite(dropped) ? dropped : 0,
     };
   }
 
@@ -119,6 +123,8 @@ export class PartnerRereadHealthService {
           consecutive_zero_row_runs: state.consecutiveZeroRowRuns,
           first_zero_row_at: state.firstZeroRowAt,
           last_outcome: state.lastOutcome,
+          last_reason: state.lastReason,
+          dropped_no_currency: state.droppedNoCurrency,
         },
       },
       { upsert: true },
@@ -143,6 +149,7 @@ export class PartnerRereadHealthService {
           ...(alert.failedMonths.length > 0
             ? { failedMonths: namedMonths(alert.failedMonths) }
             : {}),
+          ...(alert.reason ? { reason: alert.reason } : {}),
           occurredAt: now.toISOString(),
         },
       });

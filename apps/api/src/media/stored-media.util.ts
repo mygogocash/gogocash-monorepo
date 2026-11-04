@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 
+import { BadRequestException } from '@nestjs/common';
+
 import { normalizeSlugSegment } from 'src/common/mongo-query';
 
 const GCS_PUBLIC_HOST = 'storage.googleapis.com';
@@ -82,19 +84,25 @@ export function buildCommandOwnedMediaObjectKey(
   return `${safeFolder}/${safeOwner}-${ownerDigest}/${safeAttempt}-${attemptDigest}/${digest}${extension ? `.${extension}` : ''}`;
 }
 
+/**
+ * Readable-path failures are 400s: on the upload path the original file name
+ * is client-controlled, so a malformed readable prefix is a bad request, not a
+ * server fault. Strict delete/verify catch and rethrow as a plain Error, so
+ * cleanup still fails closed.
+ */
 function normalizeReadableMediaKeyPath(value: string): string {
   const rawSegments = value
     .normalize('NFKC')
     .split('/')
     .map((segment) => segment.trim());
   if (rawSegments.length < 1 || rawSegments.length > 6) {
-    throw new Error('Invalid readable media path');
+    throw new BadRequestException('Invalid readable media path');
   }
   const segments = rawSegments.map((segment) =>
     normalizeSlugSegment(segment, 80),
   );
   if (segments.some((segment) => !segment)) {
-    throw new Error('Invalid readable media path');
+    throw new BadRequestException('Invalid readable media path');
   }
   return segments.join('/');
 }
@@ -110,7 +118,7 @@ function parseReadableMediaOriginalName(originalName: string): string | null {
   const encodedSegments = encodedPath.split('--');
   const readablePath = normalizeReadableMediaKeyPath(encodedSegments.join('/'));
   if (readablePath.split('/').join('--') !== encodedPath) {
-    throw new Error('Invalid readable media path');
+    throw new BadRequestException('Invalid readable media path');
   }
   return readablePath;
 }
@@ -185,6 +193,40 @@ export function parseR2PublicUrl(
   }
   const objectKey = trimmed.slice(base.length + 1).replace(/^\/+/, '');
   return objectKey ? { objectKey } : null;
+}
+
+/**
+ * True when an object key sits inside `folderPrefix` as the uploader writes it
+ * (the same slug rule as buildMediaObjectKey), or inside the one
+ * `gcs/<bucket>-<hash>/` segment the GCS→R2 migration nests copies under.
+ * Dot segments and backslashes never match, so a key cannot name one folder
+ * while pointing at another.
+ */
+export function isObjectKeyInMediaFolder(
+  objectKey: string,
+  folderPrefix: string,
+): boolean {
+  const key = objectKey.trim();
+  if (!isCanonicalObjectKey(key)) {
+    return false;
+  }
+  const prefix = `${normalizeSlugSegment(folderPrefix, 80) || 'uploads'}/`;
+  const unnested = unnestGcsObjectKey(key);
+  return unnested.startsWith(prefix) && unnested.length > prefix.length;
+}
+
+/** A key with no dot segments or backslashes, so it names exactly one object. */
+export function isCanonicalObjectKey(objectKey: string): boolean {
+  return (
+    objectKey.length > 0 &&
+    !objectKey.includes('\\') &&
+    !objectKey.split('/').some((segment) => segment === '.' || segment === '..')
+  );
+}
+
+/** The original key of a GCS→R2 migrated copy (`gcs/<bucket>-<hash>/<key>`). */
+export function unnestGcsObjectKey(objectKey: string): string {
+  return /^gcs\/[^/]+\/(.+)$/.exec(objectKey)?.[1] ?? objectKey;
 }
 
 export function rewriteGcsPublicUrlToR2(

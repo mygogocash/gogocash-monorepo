@@ -27,9 +27,16 @@ import { ConversionIngestService } from './conversion-ingest.service';
 import {
   PREDATES_MINT_REASON,
   UNCONFIRMED_FIRST_APPROVAL_REASON,
+  UNMATCHED_ATTRIBUTION_REASON,
 } from './postback-attribution';
 import { selectedPlanUsesNamedIxscan } from './mongo-explain-index-proof';
 import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
+
+// #3107 D36: a test that pins the earlier postback rule sets the brake off
+// itself; every other test runs with the guard on, as production does.
+afterEach(() => {
+  delete process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED;
+});
 
 /*
  * SEC-9 end to end, on the writer production runs today: the lifecycle's
@@ -167,6 +174,10 @@ describeLocalMongo('postback trust quarantine (local Mongo)', () => {
     expect(await stored(7001)).toMatchObject({
       flagged: false,
       flag_reason: UNCONFIRMED_FIRST_APPROVAL_REASON,
+      hold_release: expect.objectContaining({
+        by: 'authoritative_pull',
+        reason: UNCONFIRMED_FIRST_APPROVAL_REASON,
+      }),
       raw: expect.objectContaining({ released_by: 'authoritative_pull' }),
     });
   });
@@ -205,12 +216,18 @@ describeLocalMongo('postback trust quarantine (local Mongo)', () => {
       });
       expect(await stored(7002)).toMatchObject({
         conversion_status: 'approved',
+        hold_release: expect.objectContaining({
+          by: 'ops@gogocash.co',
+          reason: PREDATES_MINT_REASON,
+        }),
         raw: expect.objectContaining({ released_by: 'ops@gogocash.co' }),
       });
     }
   });
 
   it('given a pending postback and then its approval > then it is credited normally', async () => {
+    // #3107 D36: pins the earlier postback rule, which the brake restores.
+    process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
     const before = await withdrawable();
     await postback(7003, { status: 'pending' });
     expect((await stored(7003))?.conversion_status).toBe('pending');
@@ -218,6 +235,50 @@ describeLocalMongo('postback trust quarantine (local Mongo)', () => {
     await postback(7003, { status: 'approved' });
     expect((await stored(7003))?.conversion_status).toBe('approved');
     expect(await withdrawable()).toBe(before + 1);
+  });
+
+  it('given an operator releases a held pending order > then a pull keeps it pending, and a postback does not approve it', async () => {
+    // A member with no mint: the postback is held as unmatched_attribution.
+    const member = new Types.ObjectId().toHexString();
+    await postback(7005, { status: 'pending', aff_sub: `user_id:${member}` });
+    expect(await stored(7005)).toMatchObject({
+      conversion_status: 'quarantined',
+      flag_reason: UNMATCHED_ATTRIBUTION_REASON,
+      raw: expect.objectContaining({ original_conversion_status: 'pending' }),
+    });
+
+    await expect(
+      ingest.releaseQuarantinedAttribution('7005', {
+        reviewedBy: 'ops@gogocash.co',
+      }),
+    ).resolves.toMatchObject({ released: true, restored_status: 'pending' });
+
+    // A postback names the member but cannot approve a released pending order.
+    await postback(7005, { status: 'approved', aff_sub: `user_id:${member}` });
+    expect((await stored(7005))?.conversion_status).not.toBe('approved');
+
+    // The pull's re-read finds the receipt through the real projection: without
+    // hold_release in the select, this pull holds the row again.
+    await ingest.upsertFromAuthoritativePull(
+      {
+        conversion_id: 7005,
+        conversion_status: 'pending',
+        offer_id: 10,
+        merchant_id: 77,
+        offer_name: 'Shop',
+        datetime_conversion: (await stored(7005))?.datetime_conversion,
+        currency: 'THB',
+        sale_amount: 1000,
+        payout: 50,
+        aff_sub1: `user_id:${member}`,
+      },
+      'involve',
+    );
+    expect(await stored(7005)).toMatchObject({
+      conversion_status: 'pending',
+      flagged: false,
+      hold_release: expect.objectContaining({ by: 'ops@gogocash.co' }),
+    });
   });
 
   it('looks up the stored row on the conversion_id index, never a collection scan', async () => {
@@ -230,7 +291,13 @@ describeLocalMongo('postback trust quarantine (local Mongo)', () => {
         projection: {
           conversion_status: 1,
           flag_reason: 1,
+          user_id: 1,
+          aff_sub1: 1,
+          hold_release: 1,
           'raw.released_at': 1,
+          'raw.released_by': 1,
+          'raw.released_from_status': 1,
+          'raw.release_note': 1,
         },
         limit: 1,
       },

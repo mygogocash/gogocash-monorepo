@@ -1,0 +1,246 @@
+// @vitest-environment happy-dom
+/**
+ * Stuck tracking links redesign (#4229): one render test per drawn state 1A–1F,
+ * plus viewer permission and server refusal words.
+ */
+import React from "react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  FIXTURE_CLEAR_PARTIAL,
+  FIXTURE_STUCK_ROWS,
+} from "./stuckLinksFixtures";
+
+const api = vi.hoisted(() => ({
+  getStuckReservationRows: vi.fn(),
+  clearStuckReservationRows: vi.fn(),
+}));
+
+const perms = vi.hoisted(() => ({
+  role: "super_admin" as string,
+  canMutateGlobal: true,
+  denied: new Set<string>(),
+}));
+
+vi.mock("@/lib/api/adminV2ConversionsPartnersApi", () => ({
+  getStuckReservationRows: api.getStuckReservationRows,
+  clearStuckReservationRows: api.clearStuckReservationRows,
+}));
+
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    can: (permission: string) => !perms.denied.has(permission),
+    canMutateGlobal: perms.canMutateGlobal,
+    apiRole: perms.role === "viewer" ? "viewer" : "superadmin",
+    role: perms.role,
+  }),
+}));
+
+vi.mock("next/link", () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<"a">) => (
+    <a href={String(href)} {...props}>
+      {children}
+    </a>
+  ),
+}));
+
+import StuckLinksPage from "./StuckLinksPage";
+
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
+function renderPage() {
+  const client = makeTestQueryClient();
+  return render(
+    <QueryClientProvider client={client}>
+      <StuckLinksPage />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  perms.role = "super_admin";
+  perms.canMutateGlobal = true;
+  perms.denied.clear();
+  api.getStuckReservationRows.mockResolvedValue({ rows: FIXTURE_STUCK_ROWS });
+  api.clearStuckReservationRows.mockResolvedValue(FIXTURE_CLEAR_PARTIAL);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("StuckLinksPage: drawn states (#4229)", () => {
+  it("1A Stuck tracking links", async () => {
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("Offer 5005 · merchant 103851")).toBeTruthy();
+    });
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Stuck tracking links" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Stuck now")).toBeTruthy();
+    expect(screen.getByText("Can be cleared")).toBeTruthy();
+    expect(screen.getByText("Need a closer look")).toBeTruthy();
+    // Stuck-now total frame shows the count.
+    expect(
+      screen.getByRole("button", {
+        name: "Clear the 2 that can be cleared",
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText("Stuck for 152 hours")).toBeTruthy();
+    // D3 (#3667): the row sends no username, so the kit cell's user ID
+    // alone, once, with Copy user ID.
+    expect(screen.getAllByText("68f0aa111111111111111111")).toHaveLength(1);
+    const memberCell = screen
+      .getByText("68f0aa111111111111111111")
+      .closest("[role='cell']") as HTMLElement;
+    expect(
+      within(memberCell).getByRole("button", { name: "Copy user ID" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /^Copy user ID ./ }),
+    ).toBeNull();
+    // Longest stuck first.
+    const shops = screen
+      .getAllByText(/Offer \d+/)
+      .map((node) => node.textContent);
+    expect(shops[0]).toContain("5005");
+  });
+
+  it("1B Confirm", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", {
+          name: "Clear the 2 that can be cleared",
+        }),
+      ).toBeTruthy();
+    });
+    await user.click(
+      screen.getByRole("button", {
+        name: "Clear the 2 that can be cleared",
+      }),
+    );
+    expect(
+      await screen.findByRole("heading", {
+        name: "Clear the 2 that can be cleared?",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/The 2 members can try opening the shop again/),
+    ).toBeTruthy();
+  });
+
+  it("1C Result lists cleared and refused", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", {
+          name: "Clear the 2 that can be cleared",
+        }),
+      ).toBeTruthy();
+    });
+    await user.click(
+      screen.getByRole("button", {
+        name: "Clear the 2 that can be cleared",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: "Clear the 2 that can be cleared",
+      }),
+    );
+    await waitFor(() => {
+      expect(screen.getByText("Clear finished")).toBeTruthy();
+    });
+    expect(screen.getByText(/Cleared 1 link; 1 refused/)).toBeTruthy();
+    expect(screen.getByText(/rsv_clearable_short/)).toBeTruthy();
+    expect(screen.getByText(/second one/)).toBeTruthy();
+  });
+
+  it("1D Nothing stuck", async () => {
+    api.getStuckReservationRows.mockResolvedValue({ rows: [] });
+    renderPage();
+    expect(await screen.findByText("Nothing stuck")).toBeTruthy();
+    expect(
+      screen.getByText("Members are getting links normally."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Clear the/ })).toBeNull();
+  });
+
+  it("1E Loading", () => {
+    api.getStuckReservationRows.mockReturnValue(new Promise(() => undefined));
+    renderPage();
+    expect(screen.getByText("Loading stuck tracking links")).toBeTruthy();
+  });
+
+  it("1F Could not load", async () => {
+    api.getStuckReservationRows.mockRejectedValue(
+      Object.assign(new Error("mongo down"), { response: { status: 500 } }),
+    );
+    renderPage();
+    expect(
+      await screen.findByText(/Could not load stuck tracking links/),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Try again/i })).toBeTruthy();
+  });
+});
+
+describe("StuckLinksPage: permissions", () => {
+  it("viewer analyst@gogocash.co sees no Clear controls", async () => {
+    perms.role = "viewer";
+    perms.denied.add("adminUsers:manage");
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("Offer 5005 · merchant 103851")).toBeTruthy();
+    });
+    expect(screen.queryByRole("button", { name: /^Clear$/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Clear the/ })).toBeNull();
+  });
+
+  it("shows the server refusal words when clear is refused", async () => {
+    const user = userEvent.setup();
+    api.clearStuckReservationRows.mockRejectedValue(
+      Object.assign(new Error("You don't have permission to do that."), {
+        response: {
+          status: 403,
+          data: { message: "You don't have permission to do that." },
+        },
+      }),
+    );
+    renderPage();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", {
+          name: "Clear the 2 that can be cleared",
+        }),
+      ).toBeTruthy();
+    });
+    await user.click(
+      screen.getByRole("button", {
+        name: "Clear the 2 that can be cleared",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const confirms = within(dialog).getAllByRole("button", {
+      name: "Clear the 2 that can be cleared",
+    });
+    await user.click(confirms[confirms.length - 1]!);
+    expect(
+      await within(dialog).findByText(/permission to do that/i),
+    ).toBeTruthy();
+  });
+});

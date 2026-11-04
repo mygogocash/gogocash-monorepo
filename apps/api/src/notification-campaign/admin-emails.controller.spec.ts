@@ -47,7 +47,19 @@ describe('AdminEmailsController wiring', () => {
     ).toEqual(expect.arrayContaining([AuthAdminGuard, RolesGuard]));
   });
 
-  it.each(['members', 'catalog', 'opsRouting'])(
+  // #4232 (page 50, decision 2): member emails are Super Admin only. The
+  // route checks no permission: D6 (#4380) keeps every permission a Super
+  // Admin route checks out of the custom-role catalog, and notification:view
+  // is in it.
+  it('keeps members to Super Admin, as a GET, with no custom-role permission', () => {
+    expect(rolesOf('members')).toEqual(['superadmin']);
+    expect(permissionsOf('members')).toEqual([]);
+    expect(Reflect.getMetadata(METHOD_METADATA, proto.members as object)).toBe(
+      0,
+    );
+  });
+
+  it.each(['catalog', 'opsRouting'])(
     'leaves %s open to viewer with notification:view',
     (method) => {
       expect(rolesOf(method)).toEqual(['viewer']);
@@ -57,6 +69,33 @@ describe('AdminEmailsController wiring', () => {
       ).toBe(0);
     },
   );
+});
+
+const HQ = { scope: { kind: 'hq' }, countrySet: 'all' };
+
+describe('AdminEmailsController members geo scope', () => {
+  it('passes the requesting admin geo scope to the member list', async () => {
+    const access = {
+      scope: { kind: 'country', countryCodes: ['VN'] },
+      countrySet: ['VN'],
+    };
+    const listMembers = jest.fn().mockResolvedValue({
+      members: [],
+      pagination: { page: 1, limit: 50, total: 0 },
+    });
+    const resolveFromRequest = jest.fn().mockResolvedValue(access);
+    const req = { user: { sub: 'admin-1', email: 'vn@gogocash.com' } };
+    const controller = new AdminEmailsController(
+      { listMembers, catalog: jest.fn(), opsRouting: jest.fn() } as never,
+      { appendRead: jest.fn().mockResolvedValue(undefined) } as never,
+      { resolveFromRequest } as never,
+    );
+
+    await controller.members(undefined, 1, 50, req as never);
+
+    expect(resolveFromRequest).toHaveBeenCalledWith(req);
+    expect(listMembers).toHaveBeenCalledWith(undefined, 1, 50, access);
+  });
 });
 
 describe('AdminEmailsController members audit', () => {
@@ -71,6 +110,7 @@ describe('AdminEmailsController members audit', () => {
     const controller = new AdminEmailsController(
       { listMembers, catalog: jest.fn(), opsRouting: jest.fn() } as never,
       { appendRead } as never,
+      { resolveFromRequest: jest.fn().mockResolvedValue(HQ) } as never,
     );
     const req = {
       user: { sub: 'admin-1', email: 'ops@gogocash.com' },
@@ -103,6 +143,7 @@ describe('AdminEmailsController members audit', () => {
         opsRouting: jest.fn(),
       } as never,
       { appendRead } as never,
+      { resolveFromRequest: jest.fn().mockResolvedValue(HQ) } as never,
     );
 
     await expect(

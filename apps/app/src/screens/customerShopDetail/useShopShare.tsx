@@ -11,7 +11,7 @@ import { useGuideShareSheet } from "@mobile/design/guide/GuideShareSheet";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 
 import type { ShopDetail } from "./shopDetailModel";
 
@@ -48,7 +48,7 @@ export function useShopShare(shop: ShopDetail): { onShare(): void; sheet: ReactN
     void copyToClipboard(link).then((copied) => {
       if (!copied) return;
       toast.show(tc("Copied to clipboard"));
-      void haptics.success();
+      playHaptic("valueCopied");
     });
   };
 

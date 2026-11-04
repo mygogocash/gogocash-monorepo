@@ -94,6 +94,16 @@ describe('mapOptimiseCampaignToOffer', () => {
     });
   });
 
+  it('#3890 > passes through the Get Campaign cashback flag for Find', () => {
+    expect(
+      mapOptimiseCampaignToOffer({ ...campaign, cashback: true }),
+    ).toMatchObject({ cashback: true });
+    expect(
+      mapOptimiseCampaignToOffer({ ...campaign, cashback: false }),
+    ).toMatchObject({ cashback: false });
+    expect(mapOptimiseCampaignToOffer(campaign)).not.toHaveProperty('cashback');
+  });
+
   it('never maps provider media or structured media assets into GoGoCash-owned fields', () => {
     const result = mapOptimiseCampaignToOffer({
       ...campaign,
@@ -197,7 +207,79 @@ describe('mapOptimiseConversionToConversionPayload', () => {
     expect(raw.conversionId).toBe('OPT-SECRET');
   });
 
+  it('given an order > then conversion_id is its #3110 52-bit id, not the old 31-bit hash', () => {
+    const payload = mapOptimiseConversionToConversionPayload({
+      conversionId: 'OPT12345',
+      productId: 1001,
+    });
+    expect(payload?.conversion_id).toBe(8987341635016171);
+  });
+
+  it('given two orders the old hash could not tell apart > then their conversion_ids differ', () => {
+    const first = mapOptimiseConversionToConversionPayload({
+      conversionId: 'Aa',
+      productId: 1,
+    });
+    const second = mapOptimiseConversionToConversionPayload({
+      conversionId: 'BB',
+      productId: 1,
+    });
+    expect(first?.conversion_id).not.toBe(second?.conversion_id);
+  });
+
   it('returns null if conversionId is missing', () => {
     expect(mapOptimiseConversionToConversionPayload({})).toBeNull();
+  });
+
+  it("keeps Optimise's reason for a rejected order as its note, and the code on raw (#3131 S1)", () => {
+    const payload = mapOptimiseConversionToConversionPayload({
+      conversionId: 'OPT-R1',
+      productId: 1001,
+      status: 'rejected',
+      rejectionCode: 320,
+      rejectionReason: '  Order cancelled  ',
+    });
+    expect(payload?.conversion_status).toBe('rejected');
+    expect(payload?.affiliate_remarks).toBe('Order cancelled');
+    expect((payload?.raw as Record<string, unknown>)?.rejectionCode).toBe(320);
+  });
+
+  it('PIN: sends an empty note for an open or approved order, and for a rejected order with a blank reason', () => {
+    for (const status of ['pending', 'approved', 'validated']) {
+      expect(
+        mapOptimiseConversionToConversionPayload({
+          conversionId: 'OPT-R2',
+          productId: 1,
+          status,
+          rejectionReason: 'Order cancelled',
+        })?.affiliate_remarks,
+      ).toBe('');
+    }
+    expect(
+      mapOptimiseConversionToConversionPayload({
+        conversionId: 'OPT-R3',
+        productId: 1,
+        status: 'rejected',
+        rejectionReason: '   ',
+      })?.affiliate_remarks,
+    ).toBe('');
+  });
+
+  it('clears the rejection note when the same order is later validated (#3131 S1)', () => {
+    const rejected = mapOptimiseConversionToConversionPayload({
+      conversionId: 'OPT-R4',
+      productId: 1001,
+      status: 'rejected',
+      rejectionReason: 'Bot traffic detected',
+    });
+    expect(rejected?.affiliate_remarks).toBe('Bot traffic detected');
+
+    const validated = mapOptimiseConversionToConversionPayload({
+      conversionId: 'OPT-R4',
+      productId: 1001,
+      status: 'validated',
+    });
+    expect(validated?.conversion_status).toBe('approved');
+    expect(validated?.affiliate_remarks).toBe('');
   });
 });

@@ -15,10 +15,21 @@ import { InjectModel } from '@nestjs/mongoose';
 import { User } from 'src/user/schemas/user.schema';
 import { ClientSession, Model, Types } from 'mongoose';
 import { Point } from './schemas/point.schema';
+import { conversionIdForms } from './conversion-id-forms';
+import {
+  PURCHASE_BALANCE_ONLY_ACTION,
+  PURCHASE_CREDIT_ACTIONS,
+} from './purchase-balance-only';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { convertToTHB } from 'src/utils/helper';
 import { GroupedConversion } from './interface/point.interface';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
+import {
+  loadLinkedBrandNames,
+  withCustomerOfferName,
+} from 'src/offer/customer-offer-names';
+import { CASHBACK_ALLOWED_CLAUSE } from 'src/offer/cashback-allowed';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { buildApprovedUserConversionsFilter } from 'src/withdraw/conversion-user-id.util';
 import {
@@ -47,6 +58,10 @@ import {
   summariseReferralFriends,
   type ReferralFriendSummary,
 } from './referral-invite-summary';
+import {
+  referralBonusStateOf,
+  referralBonusTakenBackOf,
+} from './referral-bonus-state';
 import { requireObjectId } from 'src/common/mongo-query';
 import { deriveQuestStatus, withDerivedQuestStatus } from './quest-status';
 import { formatBangkokQuestDate } from './quest-range-containment';
@@ -107,6 +122,16 @@ import {
   legacySocialPayoutKey,
 } from 'src/tasks/legacy-reward-identity';
 import { MembershipTier } from 'src/admin/membership/schemas/membership-tier.schema';
+import {
+  MEMBER_CREDIT_STATE_PROJECTION,
+  closedAccountPointsRefusal,
+  disabledAccountPointsRefusal,
+  frozenWalletPointsRefusal,
+  isAccountClosed,
+  isAccountDisabled,
+  isWalletFrozen,
+} from 'src/admin/wallets/frozen-wallet-refusal';
+import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { activeQuestFilter } from './quest-active-filter';
 import { questConfigWarnings } from './quest-config-warnings';
@@ -138,6 +163,7 @@ import {
 } from './quest-window-overlap';
 import { normalizeQuestType, questWindowOverlapScope } from './quest-type';
 import { questCoveringRangeFilter } from './quest-range-containment';
+import { assertQuestRangeWindow } from './quest-range-window';
 import {
   QUEST_DIRECT_CREATE_DISABLED,
   enabledReferralTaskCount,
@@ -149,7 +175,13 @@ import { QuestProvisionalScoreReadService } from 'src/quest-provisional-score/qu
 import { QuestProvisionalScoreService } from 'src/quest-provisional-score/quest-provisional-score.service';
 import { PUBLIC_QUEST_FIELDS } from './quest-public-fields';
 import { orderLiveQuests } from './quest-live-list';
+import { maskPublicDisplayName } from './public-display-name';
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
+import {
+  auditActivityValue,
+  diffActivityFields,
+  summarizeActivityChanges,
+} from '../admin/activity/admin-activity-changes';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import { assertGoGoPassQuestCompatible } from 'src/customer-billing/gogopass-quest-compatibility';
 import {
@@ -165,9 +197,16 @@ import {
   questVisibleToCountrySet,
 } from './quest-geo-scope';
 
+// #3118: a brand the partner forbids cashback on is neither priced for quest
+// points nor added to a quest, the same as a brand switched off. Keep in step
+// with quest-task-catalog.service.ts and SEED_OFFER_FILTER in
+// quest-task-seed-from-offers.ts, which show the same set. This stays a local
+// filter: the shared ACTIVE_OFFER_FILTER also adds partner_availability, which
+// the mint circuit flips, so pricing would follow circuit state.
 const ACTIVE_OFFER_FILTER = {
   disabled: { $ne: true },
   status: { $nin: ['pending_review', 'rejected'] },
+  ...CASHBACK_ALLOWED_CLAUSE,
 };
 
 /**
@@ -182,8 +221,8 @@ const ACTIVE_OFFER_FILTER = {
 const QUEST_RANGE_BOARD_TTL_MS = 30_000;
 
 /**
- * Most ranges held at once. The public `check-points` route accepts arbitrary
- * path params, so the cache must not grow with whatever a client sends.
+ * Most ranges held at once. The public `check-points` route takes the range
+ * from its path, so the cache must not grow with whatever a client sends.
  */
 const QUEST_RANGE_BOARD_MAX_ENTRIES = 16;
 
@@ -222,6 +261,8 @@ const PUBLIC_QUEST_TASK_OFFER_FIELDS = [
 
 const QUEST_TASK_OFFER_SELECT =
   'offer_id merchant_id offer_name offer_name_display logo logo_circle logo_mobile logo_desktop tracking_link preview_url disabled status extra_point countries_iso countries';
+/** The customer quest read also needs the link to the Brand that names it. */
+const PUBLIC_QUEST_TASK_OFFER_SELECT = `${QUEST_TASK_OFFER_SELECT} brand_id`;
 
 type NormalizedQuestTask = CanonicalQuestTask;
 
@@ -357,6 +398,12 @@ export class PointService {
     private readonly questProvisionalScore?: QuestProvisionalScoreReadService,
     @Optional()
     private readonly questProvisionalScoreEngine?: QuestProvisionalScoreService,
+    // #2839 (#2872): names quest shops after their linked Brand. Optional, so a
+    // wiring without it still boots and only strips programme text;
+    // point.module.spec pins the registration.
+    @Optional()
+    @InjectModel(Brand.name)
+    private readonly brandModel?: Model<Brand>,
   ) {}
 
   private assertLegacyPayoutConfigEditable(
@@ -450,6 +497,36 @@ export class PointService {
       );
     }
     return expected;
+  }
+
+  /**
+   * #3100: true when this member's ledger already holds a purchase credit for
+   * this conversion that this payout did not write. The retired nightly job
+   * credited purchases with no idempotency key, so the writer's own fence cannot
+   * see those rows, and paying again would credit the purchase twice. A credit
+   * that carries this payout's key is the writer's own earlier attempt and does
+   * not count. A balance-only purchase credit (#3100 slice 3) counts like a
+   * purchase credit: it pays the same purchase.
+   */
+  async hasOtherPurchaseCredit(
+    userId: string,
+    conversionId: unknown,
+    payoutKey: string,
+  ): Promise<boolean> {
+    // Native collection on purpose: Mongoose casts $in to the schema's Number
+    // type and would drop the text form, which the audit also matches.
+    const found = await this.pointModel.collection.findOne(
+      {
+        user_id: new Types.ObjectId(userId),
+        type: 'add',
+        action: { $in: [...PURCHASE_CREDIT_ACTIONS] },
+        conversion_id: { $in: conversionIdForms(conversionId) },
+        // `$ne` also matches a row with no idempotency_key: the retired job's row.
+        idempotency_key: { $ne: payoutKey },
+      },
+      { projection: { _id: 1 } },
+    );
+    return found !== null;
   }
 
   async addPointsToUser(
@@ -647,6 +724,15 @@ export class PointService {
             return;
           }
 
+          // #5124: no points to a frozen wallet (decision A on #3504) or to a
+          // closed account (anonymized, or deletion scheduled); #5325: nor to
+          // a disabled account, which cannot sign in. The member row is
+          // locked in this transaction, the per-member serialization point
+          // withdrawals and wallet adjustments use, so a freeze, closure or
+          // disabling that lands after the recipient lookup is still refused.
+          // A replay of a grant committed before it returned above.
+          await this.assertAdminPointRecipientOpen(recipientId, session);
+
           const [created] = await this.pointModel.create([ledgerEffect], {
             session,
           });
@@ -821,6 +907,44 @@ export class PointService {
       });
     }
     return String(exact[0]._id);
+  }
+
+  /**
+   * #5124: lock the grant recipient's member row inside the grant transaction
+   * and refuse a closed account or a frozen wallet. Throws to write nothing.
+   * #4336 (#5199 review M2): a merged account is not locked: refused too.
+   * #5325: a disabled account is refused too, after closed and before frozen.
+   */
+  private async assertAdminPointRecipientOpen(
+    recipientId: string,
+    session: ClientSession,
+  ): Promise<void> {
+    const memberId = new Types.ObjectId(recipientId);
+    const member = await this.userModel
+      .findOneAndUpdate(
+        { _id: memberId, ...NOT_MERGED },
+        { $inc: { withdraw_lock_seq: 1 } },
+        {
+          returnDocument: 'after',
+          session,
+          projection: MEMBER_CREDIT_STATE_PROJECTION,
+        },
+      )
+      .lean()
+      .exec();
+    if (!member) {
+      await refuseIfMerged(this.userModel, memberId, session);
+      throw new BadRequestException('That member does not exist.');
+    }
+    if (isAccountClosed(member)) {
+      throw closedAccountPointsRefusal();
+    }
+    if (isAccountDisabled(member)) {
+      throw disabledAccountPointsRefusal();
+    }
+    if (isWalletFrozen(member)) {
+      throw frozenWalletPointsRefusal();
+    }
   }
 
   private async refreshQuestProjectionForPoint(point: Point): Promise<void> {
@@ -1081,7 +1205,12 @@ export class PointService {
     ): T &
       Partial<
         Record<
-          'has_shopped' | 'bonus_conversion_count' | 'bonus_earned',
+          | 'has_shopped'
+          | 'bonus_conversion_count'
+          | 'bonus_earned'
+          | 'bonus_taken_back_count'
+          | 'bonus_pending'
+          | 'bonus_pending_count',
           unknown
         >
       > => {
@@ -1091,6 +1220,13 @@ export class PointService {
         has_shopped: summary?.hasShopped ?? false,
         bonus_conversion_count: summary?.bonusConversionCount ?? 0,
         bonus_earned: summary?.bonusEarned ?? 0,
+        // 18B (#4812): of the paid bonuses, how many were taken back. Earned
+        // stays gross; the app says "Taken back" beside it.
+        bonus_taken_back_count: summary?.bonusTakenBackCount ?? 0,
+        // #3484 S2b: the bonus still waiting for the partner, beside what is earned.
+        bonus_pending: summary?.bonusPending ?? 0,
+        // The waiting purchases, counted beside the dots. The app does not read it yet.
+        bonus_pending_count: summary?.bonusPendingCount ?? 0,
         bonus_currency: summaries.currency,
       };
     };
@@ -1143,7 +1279,7 @@ export class PointService {
       this.referralPayoutModel
         .find(
           { referrer_id: referrerId, referee_id: { $in: friendIds } },
-          'referee_id bonus_amount',
+          'referee_id bonus_amount idempotency_key voided_at createdAt',
         )
         .lean(),
       /*
@@ -1161,20 +1297,63 @@ export class PointService {
         .lean(),
     ]);
 
+    /*
+     * #3484 S2b: each payout reads as the state of its bonus row. The bonus
+     * rows are read by key in one query; a payout with no key has no bonus row,
+     * so its state comes from the payout alone.
+     */
+    const payouts = payoutRows as unknown as {
+      referee_id?: unknown;
+      bonus_amount?: unknown;
+      idempotency_key?: unknown;
+      voided_at?: unknown;
+      createdAt?: unknown;
+    }[];
+    const payoutKeys = [
+      ...new Set(
+        payouts
+          .map((row) => String(row.idempotency_key ?? ''))
+          .filter((key) => key !== ''),
+      ),
+    ];
+    const bonusRows =
+      payoutKeys.length === 0
+        ? []
+        : ((await this.conversionModel
+            .find(
+              {
+                referral_bonus_payout_key: { $in: payoutKeys, $type: 'string' },
+              },
+              'referral_bonus_payout_key conversion_status referral_bonus_settled_at referral_bonus_reversal_open_at referral_bonus_reversal_final_at',
+            )
+            .lean()) as unknown as {
+            referral_bonus_payout_key?: unknown;
+            conversion_status?: unknown;
+            referral_bonus_settled_at?: unknown;
+            referral_bonus_reversal_open_at?: unknown;
+            referral_bonus_reversal_final_at?: unknown;
+          }[]);
+    const bonusByKey = new Map(
+      bonusRows.map((row) => [String(row.referral_bonus_payout_key), row]),
+    );
+
     return {
       byFriend: summariseReferralFriends({
         approvedPurchaserIds: (purchaserIds as unknown[]).map((id) =>
           String(id),
         ),
-        payouts: (
-          payoutRows as unknown as {
-            referee_id?: unknown;
-            bonus_amount?: unknown;
-          }[]
-        ).map((row) => ({
-          refereeId: String(row.referee_id ?? ''),
-          bonusAmount: Number(row.bonus_amount ?? 0),
-        })),
+        payouts: payouts.map((row) => {
+          const input = {
+            bonus: bonusByKey.get(String(row.idempotency_key ?? '')) ?? null,
+            payout: row,
+          };
+          return {
+            refereeId: String(row.referee_id ?? ''),
+            bonusAmount: Number(row.bonus_amount ?? 0),
+            state: referralBonusStateOf(input),
+            takenBack: referralBonusTakenBackOf(input),
+          };
+        }),
       }),
       currency: String(
         (latestBonus as { currency?: unknown } | null)?.currency ?? '',
@@ -1386,17 +1565,27 @@ export class PointService {
       );
     }
 
+    /*
+     * #3100 slice 3: a balance-only purchase credit raises the balance and no
+     * leaderboard month (founder: closed months stay frozen). It keeps the
+     * purchase's conversion_id, so this exclusion is what keeps it off the month
+     * the purchase was made. Load-bearing: do not drop it. No row carried this
+     * action before slice 3, so every existing board and frozen manifest reads
+     * exactly as before.
+     */
     let filter = {};
     if (userId) {
       filter = {
         user_id: new Types.ObjectId(userId),
         type: 'add',
         conversion_id: { $ne: null },
+        action: { $ne: PURCHASE_BALANCE_ONLY_ACTION },
       };
     } else {
       filter = {
         type: 'add',
         conversion_id: { $ne: null },
+        action: { $ne: PURCHASE_BALANCE_ONLY_ACTION },
       };
     }
     const extraOffer = await this.getQuestExtraPointTasksForRange(
@@ -1601,13 +1790,12 @@ export class PointService {
           conversion: [], // ไม่มีประวัติการซื้อ
           extra_point_received: 0,
           bonus_over_300_received: 0,
-          point_social_reward:
-            addPointSocial.find(
-              (item) => item._id.toString() === ref._id.toString(),
-            )?.totalAddPointSocial || 0, // เพิ่มแต้มจาก Social Reward ถ้ามี
+          // The social loop below adds the social points to this row.
+          point_social_reward: 0,
         };
 
         pointsList.push(newUserObj); // ดันใส่ Array หลัก
+        pointsMap.set(userIdStr, newUserObj);
       }
     });
 
@@ -1663,6 +1851,10 @@ export class PointService {
     startDate: string,
     endDate: string,
   ): Promise<QuestRangeBoard> {
+    // Every caller here is a customer read, the public check-points route
+    // among them: only whole-day windows within the bound reach the
+    // aggregation (or the cache).
+    assertQuestRangeWindow(startDate, endDate);
     const key = JSON.stringify([startDate, endDate]);
     const now = Date.now();
     const cached = this.questRangeBoards.get(key);
@@ -1713,7 +1905,9 @@ export class PointService {
   // Reward-model awareness is inherited from getQuestRankListOfPoint (L1).
   async getPublicQuestLeaderboard(startDate: string, endDate: string) {
     const rows = await this.questRangeBoard(startDate, endDate);
-    return rows.map((row) => this.toPublicQuestLeaderboardRow(row));
+    return rows.map((row, index) =>
+      this.toPublicQuestLeaderboardRow(row, index),
+    );
   }
 
   /**
@@ -1779,8 +1973,8 @@ export class PointService {
   async getQuestLeaderboardForQuest(questId: string) {
     const quest = await this.findLiveQuestById(questId);
     const rows = await this.questRankRowsForQuest(quest);
-    return rows.map((row: Record<string, any>) =>
-      this.toPublicQuestLeaderboardRow(row),
+    return rows.map((row: Record<string, any>, index: number) =>
+      this.toPublicQuestLeaderboardRow(row, index),
     );
   }
 
@@ -1800,11 +1994,12 @@ export class PointService {
     }
     const quest = await this.findLiveQuestById(questId);
     const rows = await this.questRankRowsForQuest(quest);
-    const leaderboard = rows.map((row: Record<string, any>) =>
-      this.toPublicQuestLeaderboardRow(row),
+    const leaderboard = rows.map((row: Record<string, any>, index: number) =>
+      this.toPublicQuestLeaderboardRow(row, index),
     );
-    const rankIndex = leaderboard.findIndex(
-      (row) => row.user_id?.toString() === userId,
+    // Found on the source rows: the public projection carries no member id.
+    const rankIndex = rows.findIndex(
+      (row: Record<string, any>) => row.user_id?.toString() === userId,
     );
     return {
       leaderboard,
@@ -1837,10 +2032,11 @@ export class PointService {
     }
 
     const rows = await this.questRangeBoard(startDate, endDate);
-    const leaderboard = rows.map((row) =>
-      this.toPublicQuestLeaderboardRow(row),
+    const leaderboard = rows.map((row, index) =>
+      this.toPublicQuestLeaderboardRow(row, index),
     );
-    const rankIndex = leaderboard.findIndex(
+    // Found on the source rows: the public projection carries no member id.
+    const rankIndex = rows.findIndex(
       (row) => row.user_id?.toString() === userId,
     );
     return {
@@ -1876,11 +2072,17 @@ export class PointService {
     };
   }
 
-  private toPublicQuestLeaderboardRow(row: Record<string, any>) {
+  /**
+   * No member ObjectId leaves in this row. GET /user/referrer/:code still
+   * resolves a raw ObjectId to that member's unmasked username and avatar, so
+   * an id here would undo the name masking for anyone who can read the board.
+   * `_id` stays only as a list key: the 1-based rank, unique within one
+   * response and meaningless outside it.
+   */
+  private toPublicQuestLeaderboardRow(row: Record<string, any>, index: number) {
     return {
-      _id: row._id,
-      user_id: row.user_id,
-      username: row.username ?? '',
+      _id: `rank-${index + 1}`,
+      username: maskPublicDisplayName(row.username),
       point: row.point ?? 0,
       extra_point_received: row.extra_point_received ?? 0,
       extra_point_referral: row.extra_point_referral ?? 0,
@@ -2227,7 +2429,7 @@ export class PointService {
     );
     if (offersById.size !== brandOfferIds.length) {
       throw new HttpException(
-        "This brand isn't live. Remove it, or ask for it to be switched on.",
+        "This brand can't be used in a quest right now. Remove it.",
         400,
       );
     }
@@ -3099,7 +3301,11 @@ export class PointService {
     return this.questTaskStateInspector.withTaskConfigEditFence(id, persist);
   }
 
-  async updateQuestRewards(id: string, payload: UpdateQuestRewardsDto) {
+  async updateQuestRewards(
+    id: string,
+    payload: UpdateQuestRewardsDto,
+    actor?: AdminActor,
+  ) {
     if (!Types.ObjectId.isValid(id)) {
       throw new HttpException('Invalid quest id', 400);
     }
@@ -3254,6 +3460,26 @@ export class PointService {
           message: economicChange
             ? 'Quest economics became frozen while saving. Reload and create a new revision.'
             : 'Quest reward configuration changed. Reload and try again.',
+        });
+      }
+      if (actor?.id && economicChange) {
+        await this.adminActivity.append({
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'quest.rewards.updated',
+          entity_type: 'quest',
+          entity_id: String(questId),
+          summary: 'Updated quest rewards',
+          metadata: {
+            changes: [
+              {
+                field: 'rewards',
+                from: auditActivityValue(currentRewards),
+                to: auditActivityValue(normalizedRewards),
+              },
+            ],
+          },
         });
       }
       return this.adminQuestRecord(updated as any, { canonicalize: true });
@@ -3567,9 +3793,52 @@ export class PointService {
     };
   }
 
+  private readonly questCampaignAuditFields = [
+    'name',
+    'start_date',
+    'end_date',
+    'description_en',
+    'description_th',
+    'facebook_post',
+    'facebook_page',
+    'line',
+    'quest_type',
+    'status',
+  ] as const;
+
+  private async appendQuestCampaignActivity(input: {
+    actor?: AdminActor;
+    questId: string;
+    isCreate: boolean;
+    before?: Record<string, unknown> | null;
+    after: Record<string, unknown>;
+  }): Promise<void> {
+    if (!input.actor?.id) return;
+    const fields = [...this.questCampaignAuditFields];
+    const beforeRow = Object.fromEntries(
+      fields.map((field) => [field, input.before?.[field] ?? null]),
+    );
+    const afterRow = Object.fromEntries(
+      fields.map((field) => [field, input.after[field]]),
+    );
+    const changes = diffActivityFields(beforeRow, afterRow, fields);
+    if (changes.length === 0) return;
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: input.actor.id,
+      actor_label: input.actor.label,
+      action: input.isCreate ? 'quest.created' : 'quest.updated',
+      entity_type: 'quest',
+      entity_id: input.questId,
+      summary: summarizeActivityChanges(changes),
+      metadata: { changes },
+    });
+  }
+
   async createQuest(
     createQuestDto: CreateQuestDto,
     files: QuestBannerFiles = {},
+    actor?: AdminActor,
   ) {
     const requestKey = createQuestDto.request_key?.trim();
     if (!requestKey) {
@@ -3949,6 +4218,13 @@ export class PointService {
               : 'This quest changed while you were editing. Reload and try again.',
           });
         }
+        await this.appendQuestCampaignActivity({
+          actor,
+          questId: String(questId),
+          isCreate: isCreateRequest,
+          before: existingQuestRecord as unknown as Record<string, unknown>,
+          after: saved as unknown as Record<string, unknown>,
+        });
         return this.adminQuestRecord(saved as any, { canonicalize: true });
       };
       return economicCommitFence ? economicCommitFence(persist) : persist();
@@ -3989,6 +4265,13 @@ export class PointService {
       ...(qaMarker ? { qaMarker } : {}),
       ...(qaCleanupNonceHash ? { qaCleanupNonceHash } : {}),
     });
+    await this.appendQuestCampaignActivity({
+      actor,
+      questId: String(questId),
+      isCreate: isCreateRequest,
+      before: existingQuestRecord as unknown as Record<string, unknown>,
+      after: saved as unknown as Record<string, unknown>,
+    });
     return this.adminQuestRecord(saved as any, { canonicalize: true });
   }
 
@@ -3996,12 +4279,18 @@ export class PointService {
     questId: string,
     updateQuestCampaignDto: UpdateQuestCampaignDto,
     files: QuestBannerFiles = {},
+    actor?: AdminActor,
   ) {
-    return this.createQuest({ ...updateQuestCampaignDto, _id: questId }, files);
+    return this.createQuest(
+      { ...updateQuestCampaignDto, _id: questId },
+      files,
+      actor,
+    );
   }
 
-  async closeQuest(closeQuestDto: CloseQuestDto) {
+  async closeQuest(closeQuestDto: CloseQuestDto, actor?: AdminActor) {
     const questId = requireObjectId(closeQuestDto.quest_id, 'quest id');
+    const before = await this.questModel.findById(questId).lean();
     const expectedCampaignRevision = closeQuestDto.expected_campaign_revision;
     const updated = await this.questModel
       .findOneAndUpdate(
@@ -4026,6 +4315,26 @@ export class PointService {
         code: QUEST_CONFIG_REVISION_CONFLICT,
         message:
           'Quest status changed or this revision is still a draft. Reload and try again.',
+      });
+    }
+    if (actor?.id && before) {
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'quest.closed',
+        entity_type: 'quest',
+        entity_id: String(questId),
+        summary: 'status open → close',
+        metadata: {
+          changes: [
+            {
+              field: 'status',
+              from: auditActivityValue((before as { status?: unknown }).status),
+              to: 'close',
+            },
+          ],
+        },
       });
     }
     return this.adminQuestRecord(
@@ -4064,9 +4373,46 @@ export class PointService {
     const quest = await this.questModel
       .findOne(activeQuestFilter(new Date(), { questType: 'ggq' }))
       .sort({ start_date: -1, _id: -1 })
-      .populate({ path: 'tasks.offer', select: QUEST_TASK_OFFER_SELECT })
+      .populate({ path: 'tasks.offer', select: PUBLIC_QUEST_TASK_OFFER_SELECT })
       .lean();
-    return quest ? this.publicQuestRecord(quest as any) : quest;
+    return quest
+      ? this.publicQuestRecord(
+          await this.withCustomerTaskOfferNames(quest as any),
+        )
+      : quest;
+  }
+
+  /**
+   * #2839 (#2872): a customer quest names each task's shop like the shop page:
+   * the linked Brand's name, else the display or partner name without programme
+   * text. Only `offer_name_display` changes. `brand_id` is dropped by the public
+   * field allowlist. Admin quest reads never come through here.
+   */
+  private async withCustomerTaskOfferNames(
+    quest: Record<string, any>,
+  ): Promise<Record<string, any>> {
+    const tasks: unknown[] = Array.isArray(quest.tasks) ? quest.tasks : [];
+    const populated = (offer: unknown): offer is Record<string, unknown> =>
+      Boolean(offer) &&
+      typeof offer === 'object' &&
+      !(offer instanceof Types.ObjectId);
+    const offers = tasks
+      .map((task) => (task as { offer?: unknown } | null)?.offer)
+      .filter(populated);
+    if (offers.length === 0) return quest;
+    const brandNames = await loadLinkedBrandNames(this.brandModel, offers);
+    return {
+      ...quest,
+      tasks: tasks.map((task) => {
+        const offer = (task as { offer?: unknown } | null)?.offer;
+        return populated(offer)
+          ? {
+              ...(task as Record<string, unknown>),
+              offer: withCustomerOfferName(offer, brandNames),
+            }
+          : task;
+      }),
+    };
   }
 
   async getQuestProvisionalScoreStatus(id: string) {
@@ -4076,6 +4422,16 @@ export class PointService {
       );
     }
     return this.questProvisionalScore.adminStatus(id);
+  }
+
+  /** Viewer-safe live-scoring flag for Quest home (#4246 BE-14). */
+  async getQuestLiveScoring(id: string) {
+    if (!this.questProvisionalScore) {
+      throw new ServiceUnavailableException(
+        'Quest provisional score status is unavailable',
+      );
+    }
+    return this.questProvisionalScore.liveScoring(id);
   }
 
   async getQuestAdmin(access: AdminGeoAccess = HQ_ACCESS) {

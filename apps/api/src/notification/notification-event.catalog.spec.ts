@@ -20,17 +20,41 @@ describe('notification event catalog', () => {
         'cashback.confirmed',
         'cashback.tracked',
         'referral.bonus_credited',
+        'referral.bonus_restored',
+        'referral.bonus_taken_back',
         'referral.friend_joined',
         'security.email_changed',
         'security.new_sign_in',
         'quest.points_earned',
         'withdrawal.approved',
         'withdrawal.paid',
+        'withdrawal.payout_details_expired',
+        'withdrawal.payout_details_reminder',
+        'withdrawal.payout_details_requested',
         'withdrawal.rejected',
         'withdrawal.requested',
         'withdrawal.returned',
       ].sort(),
     );
+  });
+
+  // #3473: the member has to act on the deadline notice, and needs the expiry
+  // notice to know their money is back. Both go out whatever the marketing
+  // preference says, on the same channels as a rejection.
+  it('catalog > given the payout-details requests > then all three are money events sent regardless of the opt-out, on every transactional channel', () => {
+    for (const key of [
+      'withdrawal.payout_details_requested',
+      'withdrawal.payout_details_reminder',
+      'withdrawal.payout_details_expired',
+    ] as const) {
+      expect(NOTIFICATION_EVENT_CATALOG[key]).toEqual({
+        key,
+        category: 'money',
+        channels: ['email', 'push', 'line'],
+        alwaysSend: true,
+        label: expect.any(String),
+      });
+    }
   });
 
   it('catalog > given a security event > then it is always sent (opt-out cannot silence it)', () => {
@@ -61,9 +85,14 @@ describe('notification event catalog', () => {
         'cashback.confirmed',
         'quest.points_earned',
         'referral.bonus_credited',
+        'referral.bonus_restored',
+        'referral.bonus_taken_back',
         'referral.friend_joined',
         'withdrawal.approved',
         'withdrawal.paid',
+        'withdrawal.payout_details_expired',
+        'withdrawal.payout_details_reminder',
+        'withdrawal.payout_details_requested',
         'withdrawal.rejected',
         'withdrawal.returned',
       ].sort(),
@@ -81,6 +110,24 @@ describe('notification event catalog', () => {
       alwaysSend: false,
       label: 'Withdrawal returned by the bank',
     });
+  });
+
+  // 18B (#4812): the inviter's own balance moved, so a Referral bonus taken back
+  // or given back goes out like a returned transfer: a money event on every
+  // transactional channel that respects the opt-out.
+  it('catalog > given a Referral bonus taken back or given back > then each is a money event sent like a returned transfer', () => {
+    for (const [key, label] of [
+      ['referral.bonus_taken_back', 'Referral bonus taken back'],
+      ['referral.bonus_restored', 'Referral bonus given back'],
+    ] as const) {
+      expect(NOTIFICATION_EVENT_CATALOG[key]).toEqual({
+        key,
+        category: 'money',
+        channels: NOTIFICATION_EVENT_CATALOG['withdrawal.returned'].channels,
+        alwaysSend: false,
+        label,
+      });
+    }
   });
 
   it('catalog > keeps unwired and always-send security events off push', () => {

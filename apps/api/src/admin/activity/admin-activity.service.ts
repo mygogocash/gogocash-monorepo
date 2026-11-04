@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import {
   HQ_ACCESS,
   isHqCountrySet,
@@ -23,6 +23,12 @@ import {
   sanitizeReadMetadata,
   type AppendReadInput,
 } from './admin-activity-read';
+import {
+  ADMIN_ACTIVITY_EXPORT_MAX_ROWS,
+  parseActivityChanges,
+  renderActivityCsv,
+  type ActivityExportRow,
+} from './admin-activity-export';
 
 type ActivityDetails = {
   action: string;
@@ -56,9 +62,17 @@ export type ListActivityQuery = {
   action?: string;
   entity_type?: string;
   entity_id?: string;
+  /** #3982: brand + its programmes. */
+  brand_id?: string;
   search?: string;
   include_reads?: boolean | string;
 };
+
+/**
+ * #4537: hears a saved change (never a read) once it is written; with a
+ * transaction session, once the session ends, so it reads what committed.
+ */
+export type ActivityAppendedListener = (input: AppendActivityInput) => unknown;
 
 /** Payout evidence / media refs must not ship to the activity list UI. */
 const REDACTED_METADATA_KEYS = new Set([
@@ -70,10 +84,53 @@ const REDACTED_METADATA_KEYS = new Set([
 
 @Injectable()
 export class AdminActivityService {
+  private readonly logger = new Logger(AdminActivityService.name);
+  private readonly listeners = new Set<ActivityAppendedListener>();
+
   constructor(
     @InjectModel(AdminActivityEvent.name)
     private readonly activityModel: Model<AdminActivityEvent>,
   ) {}
+
+  /**
+   * #4537: `listener` hears every change saved from now on (`append` and
+   * `appendRequired`, not reads). It runs after the write and never holds up
+   * or fails the caller: a listener that throws is logged. Returns a stop
+   * function. The brand program order uses it to notice a takeover from the
+   * pause or switch-off that caused it (`ProgramTakeoverService`).
+   */
+  onAppended(listener: ActivityAppendedListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private notify(input: AppendActivityInput, session?: ClientSession): void {
+    if (this.listeners.size === 0) return;
+    const run = () => {
+      for (const listener of this.listeners) {
+        void Promise.resolve()
+          .then(() => listener(input))
+          .catch((error: unknown) => {
+            this.logger.warn(
+              `Activity listener failed on ${input.action}: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            );
+          });
+      }
+    };
+    // Inside a transaction the row is not committed yet: wait for the session
+    // to end, so a listener reads the committed state (or, after an abort,
+    // the unchanged one).
+    const once = (session as { once?: unknown } | undefined)?.once;
+    if (session && typeof once === 'function') {
+      session.once('ended', run);
+      return;
+    }
+    run();
+  }
 
   /**
    * Durable standalone append. Failures propagate so a privileged caller can
@@ -82,6 +139,7 @@ export class AdminActivityService {
    */
   async append(input: AppendActivityInput): Promise<void> {
     await this.activityModel.create(this.toDocument(input));
+    this.notify(input);
   }
 
   /**
@@ -122,6 +180,7 @@ export class AdminActivityService {
     // transaction to enlist in. Failures still propagate, so a caller cannot
     // report a clean privileged action with no forensic record.
     await this.activityModel.create([this.toDocument(input)], { session });
+    this.notify(input, session);
   }
 
   async list(query: ListActivityQuery, access: AdminGeoAccess = HQ_ACCESS) {
@@ -139,6 +198,74 @@ export class AdminActivityService {
     );
     const skip = (page - 1) * limit;
 
+    const filter = this.buildFilter(query, access);
+
+    const [rows, total] = await Promise.all([
+      this.activityModel
+        .find(filter)
+        .sort({ occurred_at: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean()
+        .exec(),
+      this.activityModel.countDocuments(filter).exec(),
+    ]);
+
+    const data = rows.map((row) => {
+      const metadata = this.redactMetadata(row.metadata);
+      return {
+        ...row,
+        metadata,
+        // #3960: same parser as the CSV export's changes column.
+        changes: parseActivityChanges(metadata),
+      };
+    });
+
+    return { data, total, page, limit };
+  }
+
+  /**
+   * Platform activity as one CSV file (#3960): the same filters, country scope
+   * and redaction as `list`, over every matching row up to the cap. More rows
+   * than the cap are refused with a 400, never cut, so the file is the whole
+   * answer to the filters. The count and the read share one filter.
+   */
+  async exportCsv(
+    query: Omit<ListActivityQuery, 'page' | 'limit'>,
+    access: AdminGeoAccess,
+  ): Promise<{ csv: string; rowCount: number }> {
+    const filter = this.buildFilter(query, access);
+    const total = await this.activityModel.countDocuments(filter).exec();
+    if (total > ADMIN_ACTIVITY_EXPORT_MAX_ROWS) {
+      throw this.exportTooLargeError();
+    }
+    const rows = await this.activityModel
+      .find(filter)
+      .select(
+        'occurred_at actor_type actor_id actor_label action entity_type entity_id summary metadata access_kind',
+      )
+      .sort({ occurred_at: -1 })
+      .limit(ADMIN_ACTIVITY_EXPORT_MAX_ROWS + 1)
+      .lean()
+      .exec();
+    if (rows.length > ADMIN_ACTIVITY_EXPORT_MAX_ROWS) {
+      throw this.exportTooLargeError();
+    }
+    const exportRows: ActivityExportRow[] = rows.map((row) => ({
+      ...row,
+      metadata: this.redactMetadata(row.metadata),
+    }));
+    return { csv: renderActivityCsv(exportRows), rowCount: rows.length };
+  }
+
+  /**
+   * The Mongo filter that `list` and `exportCsv` share (#3960). It validates
+   * the filters, so a bad input throws before any read.
+   */
+  private buildFilter(
+    query: Omit<ListActivityQuery, 'page' | 'limit'>,
+    access: AdminGeoAccess,
+  ): Record<string, unknown> {
     const filter: Record<string, unknown> = {};
     const actorId = this.boundedText(
       query.actor_id,
@@ -169,11 +296,17 @@ export class AdminActivityService {
       ADMIN_ACTIVITY_MAX_FILTER_LENGTH,
       'entity_id',
     );
+    const brandId = this.boundedText(
+      query.brand_id,
+      ADMIN_ACTIVITY_MAX_FILTER_LENGTH,
+      'brand_id',
+    );
 
     const includeReads =
       query.include_reads === true ||
       query.include_reads === 'true' ||
       Boolean(entityId) ||
+      Boolean(brandId) ||
       (typeof action === 'string' && isAdminReadAction(action));
     if (!includeReads) {
       filter.access_kind = { $ne: 'read' };
@@ -198,7 +331,18 @@ export class AdminActivityService {
     }
 
     const extra: Record<string, unknown>[] = [];
-    if (entityId) {
+    if (brandId) {
+      // #3982: brand info rows + every programme event stamped with this brand.
+      // Drop a conflicting entity_type so the brand page can ask by brand alone.
+      delete filter.entity_type;
+      extra.push({
+        $or: [
+          { entity_type: 'brand', entity_id: brandId },
+          { 'metadata.brand_id': brandId },
+          { 'metadata.subject_ids': brandId },
+        ],
+      });
+    } else if (entityId) {
       extra.push({
         $or: [{ entity_id: entityId }, { 'metadata.subject_ids': entityId }],
       });
@@ -226,24 +370,99 @@ export class AdminActivityService {
     if (!isHqCountrySet(access.countrySet)) {
       filter['metadata.market'] = { $in: [...access.countrySet] };
     }
+    return filter;
+  }
 
+  /**
+   * Newest-first mutation rows of a fixed set of actions on one entity, for a
+   * per-record history (for example a member's freeze log, #3479). Served by
+   * the `entity_type, entity_id, occurred_at` index. Read rows are excluded.
+   *
+   * The caller has already authorised the entity itself (geo scope included),
+   * so no `metadata.market` filter applies: rows written before the market was
+   * recorded must still appear in that record's own history.
+   */
+  async listEntityHistory(input: {
+    entity_type: string;
+    entity_id: string;
+    actions: readonly string[];
+    page?: number | string;
+    limit?: number | string;
+  }) {
+    const page = this.boundedInteger(
+      input.page,
+      1,
+      ADMIN_ACTIVITY_MAX_PAGE,
+      'page',
+    );
+    const limit = this.boundedInteger(
+      input.limit,
+      20,
+      ADMIN_ACTIVITY_MAX_LIMIT,
+      'limit',
+    );
+    const filter: Record<string, unknown> = {
+      entity_type: input.entity_type,
+      entity_id: input.entity_id,
+      action: { $in: [...input.actions] },
+      access_kind: { $ne: 'read' },
+    };
     const [rows, total] = await Promise.all([
       this.activityModel
         .find(filter)
         .sort({ occurred_at: -1 })
-        .skip(skip)
+        .skip((page - 1) * limit)
         .limit(limit)
         .lean()
         .exec(),
       this.activityModel.countDocuments(filter).exec(),
     ]);
+    return {
+      rows: rows.map((row) => ({
+        ...row,
+        metadata: this.redactMetadata(row.metadata),
+      })),
+      total,
+      page,
+      limit,
+    };
+  }
 
-    const data = rows.map((row) => ({
-      ...row,
-      metadata: this.redactMetadata(row.metadata),
-    }));
+  /**
+   * Who performed `action` on each of these entities, from the audit log:
+   * entity id -> actor label (#3483: the admin name of an old reward
+   * conversion, which kept only the admin id). Served by the
+   * `entity_type, entity_id, occurred_at` index. Missing ids are absent.
+   */
+  async actorLabelsFor(input: {
+    entity_type: string;
+    entity_ids: readonly string[];
+    action: string;
+  }): Promise<Map<string, string>> {
+    const ids = [...new Set(input.entity_ids.filter(Boolean))];
+    const labels = new Map<string, string>();
+    if (ids.length === 0) return labels;
+    const rows = (await this.activityModel
+      .find({
+        entity_type: input.entity_type,
+        entity_id: { $in: ids },
+        action: input.action,
+      })
+      .select('entity_id actor_label')
+      .lean()
+      .exec()) as Array<{ entity_id?: string; actor_label?: string }>;
+    for (const row of rows) {
+      if (row.entity_id && row.actor_label && !labels.has(row.entity_id)) {
+        labels.set(row.entity_id, row.actor_label);
+      }
+    }
+    return labels;
+  }
 
-    return { data, total, page, limit };
+  private exportTooLargeError(): BadRequestException {
+    return new BadRequestException(
+      `More than ${ADMIN_ACTIVITY_EXPORT_MAX_ROWS} events match this export. Narrow the dates or filters, then export again.`,
+    );
   }
 
   private redactMetadata(

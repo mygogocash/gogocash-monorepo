@@ -16,6 +16,8 @@ import {
 } from "@mobile/spend/spendCategoryLine";
 import { spendCategoryPaint } from "@mobile/spend/spendCategoryPaint";
 
+import { stripJsComments, styleProps } from "../test-support/jsxSource";
+
 /*
  * Two rules about a category tint, both of them measured rather than felt.
  *
@@ -121,37 +123,54 @@ describe("a tint never goes behind the line", () => {
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const screensDir = path.resolve(testDir, "..", "screens");
-const SPEND_SCREENS = [
-  "CustomerSpendScreen.tsx",
-  "CustomerSpendAllScreen.tsx",
-] as const;
-
-/**
- * Every `style={[ ... ]}` array in a file.
- *
- * Non-greedy to the first `]}`, which is correct here because these arrays hold
- * object literals (`{ borderColor: ... }`) and never a nested array — so `]}`
- * occurs exactly once per array, at its end.
+/*
+ * Per screen: a pressed-form control that has to be among the scanned style
+ * props, and how many tints the scan must at least reach, so a scan that stops
+ * reaching them is a red test. Both screens draw the line once, on a category
+ * chip; only the records page draws a tint, on the row tile.
  */
-function styleArrays(source: string): string[] {
-  return [...source.matchAll(/style=\{\[([\s\S]*?)\]\}/g)].map((m) => m[1]);
-}
+const SPEND_SCREENS = {
+  "CustomerSpendScreen.tsx": {
+    subject: /\bstyles\.summaryBody\b/,
+    minTints: 0,
+  },
+  "CustomerSpendAllScreen.tsx": { subject: /\bstyles\.row\b/, minTints: 1 },
+} as const;
 
 describe("no element takes both a line and a tint", () => {
-  it.each(SPEND_SCREENS)("%s never pairs them in one style array", (file) => {
-    const source = fs.readFileSync(path.join(screensDir, file), "utf8");
-    const arrays = styleArrays(source);
+  it.each(Object.entries(SPEND_SCREENS))(
+    "%s never pairs them in one style prop",
+    (file, { subject, minTints }) => {
+      const source = fs.readFileSync(path.join(screensDir, file), "utf8");
+      /*
+       * Every `style={...}` in any form (#2666). This was a regex for the
+       * array form alone, `style={[...]}`, and it silently lost seven Records
+       * subjects — `styles.row` among them, the one element someone would
+       * plausibly tint — the day they took the pressed form,
+       * `style={({ pressed }) => [...]}`.
+       */
+      const props = styleProps(source);
 
-    // The guard would pass vacuously if the regex stopped matching, so prove it
-    // still finds the element this rule is about.
-    expect(
-      arrays.filter((a) => a.includes("spendCategoryLine(")),
-    ).toHaveLength(1);
+      // The scan reached every style prop on the screen, whatever its form:
+      // a brace miscount would swallow the ones after it and drop this count.
+      expect(props.length).toBeGreaterThan(0);
+      expect(props).toHaveLength(
+        stripJsComments(source).match(/(?<![\w$])style=\{/g)?.length ?? 0,
+      );
+      expect(props.some((prop) => subject.test(prop))).toBe(true);
+      // And it still finds the elements this rule is about.
+      expect(
+        props.filter((prop) => prop.includes("spendCategoryLine(")),
+      ).toHaveLength(1);
+      expect(
+        props.filter((prop) => prop.includes("spendCategoryPaint(")).length,
+      ).toBeGreaterThanOrEqual(minTints);
 
-    for (const array of arrays) {
-      const bordered = array.includes("spendCategoryLine(");
-      const tinted = array.includes("spendCategoryPaint(");
-      expect(bordered && tinted).toBe(false);
-    }
-  });
+      for (const prop of props) {
+        const bordered = prop.includes("spendCategoryLine(");
+        const tinted = prop.includes("spendCategoryPaint(");
+        expect(bordered && tinted, prop).toBe(false);
+      }
+    },
+  );
 });

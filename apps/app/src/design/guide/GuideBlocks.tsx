@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import { SpringPressable } from "@mobile/components/SpringPressable";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { playHaptic } from "@mobile/lib/hapticMoment";
@@ -225,26 +226,29 @@ export function GuideSearch({ onChange, placeholder, value }: { onChange: (value
         value={value}
       />
       {value ? (
-        <Pressable accessibilityLabel={tc("Clear search")} accessibilityRole="button" hitSlop={12} onPress={() => onChange("")}>
+        <MotionPressable accessibilityLabel={tc("Clear search")} accessibilityRole="button" hitSlop={12} hoverLift={false} onPress={() => onChange("")}>
           <XCircle color={g.ink3} size={20} />
-        </Pressable>
+        </MotionPressable>
       ) : null}
     </View>
   );
 }
 
 /** Month pill (guide 4): 36, Line edge, 16 icon + 14 Bold words + 16 arrow. */
-export function GuidePill({ icon: Icon, label, onPress }: { icon: IconComponent; label: string; onPress: () => void }) {
+export function GuidePill({ icon: Icon, label, onPress, testID }: { icon: IconComponent; label: string; onPress: () => void; testID?: string }) {
   const g = useGuide();
   return (
     <View style={{ flexDirection: "row" }}>
-      <Pressable
+      <MotionPressable
         accessibilityRole="button"
         hitSlop={{ bottom: 4, top: 4 }}
+        hoverLift={false}
         onPress={onPress}
-        style={({ pressed }) => ({
+        pressedTint={g.surface}
+        testID={testID}
+        style={{
           alignItems: "center",
-          backgroundColor: pressed ? g.surface : "transparent",
+          backgroundColor: "transparent",
           borderColor: g.line,
           borderRadius: GUIDE_ROUND,
           borderWidth: 1,
@@ -252,14 +256,14 @@ export function GuidePill({ icon: Icon, label, onPress }: { icon: IconComponent;
           gap: 8,
           height: 36,
           paddingHorizontal: 12,
-        })}
+        }}
       >
         <Icon color={g.ink} size={16} />
         <GText bold size={14}>
           {label}
         </GText>
         <ChevronDown color={g.ink2} size={16} />
-      </Pressable>
+      </MotionPressable>
     </View>
   );
 }
@@ -292,10 +296,11 @@ export function GuideCopyPill({ value }: { value: string }) {
   const [copied, flagCopied] = useGuideCopiedFlag();
   const Icon = copied ? Check : Copy;
   return (
-    <Pressable
+    <MotionPressable
       accessibilityLabel={`${tc("Copy")} ${value}`}
       accessibilityRole="button"
       hitSlop={{ bottom: 8, top: 8 }}
+      hoverLift={false}
       onPress={() => {
         void copyToClipboard(value).then((ok) => {
           if (!ok) return;
@@ -312,6 +317,6 @@ export function GuideCopyPill({ value }: { value: string }) {
       <GText bold color={g.green} size={12}>
         {copied ? tc("Copied") : tc("Copy")}
       </GText>
-    </Pressable>
+    </MotionPressable>
   );
 }

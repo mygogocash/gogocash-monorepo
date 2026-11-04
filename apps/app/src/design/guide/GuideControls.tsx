@@ -1,9 +1,15 @@
-import type { ReactNode } from "react";
-import { ActivityIndicator, Pressable, View, type StyleProp, type ViewStyle } from "react-native";
+import { type ReactNode, useEffect } from "react";
+import { ActivityIndicator, View, type StyleProp, type ViewStyle } from "react-native";
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
+import { motion } from "@mobile/theme/motion";
+import { timingConfig } from "@mobile/theme/reanimatedMotion";
 import { ChevronRight, ShoppingCartSimple, type IconComponent } from "@mobile/theme/icons";
 
 import { GuideGradientFill } from "./GuideGradient";
+import { GuideSelectedFill } from "./GuideMotion";
 import { GText } from "./GuideText";
 import { guideButtonIcon, guideButtonWords, GUIDE_ON_BAND, GUIDE_ROUND, GUIDE_SHADOW, GUIDE_SHOP_BUTTON_STOPS } from "./guideTokens";
 import { useGuide } from "./useGuide";
@@ -52,14 +58,17 @@ export function GuideButton({
   // the link green, readable on white (the Withdraw coupon Apply sits on a white card).
   const bandWords = Icon ? GUIDE_ON_BAND.green : GUIDE_ON_BAND.greenText;
   return (
-    <Pressable
+    <MotionPressable
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityRole="button"
       accessibilityState={{ busy: loading, disabled: blocked }}
       disabled={blocked}
       hitSlop={touchSlop(height)}
+      hoverLift={false}
       onPress={onPress}
-      style={({ pressed }) => [
+      // The pressed colour fades in under the words (founder option B, 2026-10-23).
+      pressedTint={kind === "main" ? (disabled ? undefined : g.greenPressed) : kind === "outline" ? g.surface : GUIDE_ON_BAND.surface}
+      style={[
         {
           alignItems: "center",
           borderRadius: GUIDE_ROUND,
@@ -68,14 +77,14 @@ export function GuideButton({
           height,
           justifyContent: "center",
         },
-        kind === "main" && { backgroundColor: disabled ? g.surface : pressed ? g.greenPressed : g.button },
+        kind === "main" && { backgroundColor: disabled ? g.surface : g.button },
         kind === "outline" && {
-          backgroundColor: pressed ? g.surface : g.card,
+          backgroundColor: g.card,
           borderColor: g.line,
           borderWidth: 1,
         },
         // Band buttons are white pills by day and night (the band does not change).
-        (kind === "bandBig" || kind === "bandSmall") && { backgroundColor: pressed ? GUIDE_ON_BAND.surface : GUIDE_ON_BAND.white },
+        (kind === "bandBig" || kind === "bandSmall") && { backgroundColor: GUIDE_ON_BAND.white },
         kind === "bandBig" && GUIDE_SHADOW.button,
         kind === "bandSmall" && { flexShrink: 0, paddingHorizontal: 16 },
         style,
@@ -110,7 +119,7 @@ export function GuideButton({
           {kind === "outline" ? <ChevronRight color={g.ink2} size={16} /> : null}
         </>
       )}
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -132,24 +141,25 @@ export function GuideRoundButton({
 }) {
   const g = useGuide();
   return (
-    <Pressable
+    <MotionPressable
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
+      hoverLift={false}
       onPress={onPress}
-      style={({ pressed }) => ({
+      pressedTint={tone === "onBand" ? undefined : tone === "white" ? g.surface : g.line}
+      style={{
         alignItems: "center",
-        backgroundColor:
-          tone === "onBand" ? g.onBandButton : pressed ? (tone === "white" ? g.surface : g.line) : tone === "white" ? g.card : g.surface,
+        backgroundColor: tone === "onBand" ? g.onBandButton : tone === "white" ? g.card : g.surface,
         borderRadius: GUIDE_ROUND,
         flexShrink: 0,
         height: 44,
         justifyContent: "center",
         width: 44,
-      })}
+      }}
       testID={testID}
     >
       <Icon color={tone === "onBand" ? g.white : g.ink} size={iconSize} />
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -182,9 +192,10 @@ export function GuideSection({
 export function GuideTextLink({ label, onPress }: { label: string; onPress: () => void }) {
   const g = useGuide();
   return (
-    <Pressable
+    <MotionPressable
       accessibilityRole="link"
       hitSlop={touchSlop(20)}
+      hoverLift={false}
       onPress={onPress}
       style={{ alignItems: "center", flexDirection: "row", gap: 2 }}
     >
@@ -192,7 +203,7 @@ export function GuideTextLink({ label, onPress }: { label: string; onPress: () =
         {label}
       </GText>
       <ChevronRight color={g.greenText} size={16} />
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -250,20 +261,23 @@ export function GuideMenuRow({
   // Icon and words always share one colour (owner, 2026-10-15).
   const ink = danger ? g.red : g.ink;
   return (
-    <Pressable
+    <MotionPressable
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityRole="button"
+      hoverLift={false}
       onPress={onPress}
-      style={({ pressed }) => ({
+      pressScale={motion.scale.subtlePress}
+      pressedTint={g.surface}
+      style={{
         alignItems: "center",
-        backgroundColor: pressed ? g.surface : "transparent",
+        backgroundColor: "transparent",
         borderBottomColor: g.line,
         borderBottomWidth: last ? 0 : 1,
         flexDirection: "row",
         gap: 12,
         minHeight: 52,
         paddingHorizontal: 4,
-      })}
+      }}
     >
       <Icon color={ink} size={24} />
       <GText color={ink} size={16} style={{ flex: 1, minWidth: 0 }} testID={labelTestID}>
@@ -281,7 +295,7 @@ export function GuideMenuRow({
           {End && !danger ? <End color={g.ink3} size={endSize} /> : null}
         </View>
       ) : null}
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -309,12 +323,13 @@ export function GuideEmptyState({ icon: Icon, line, title }: { icon: IconCompone
 export function GuideShopNowButton({ label, onPress, testID }: { label: string; onPress: () => void; testID?: string }) {
   const g = useGuide();
   return (
-    <Pressable
+    <MotionPressable
       accessibilityLabel={label}
       accessibilityRole="link"
+      hoverLift={false}
       onPress={onPress}
-      style={({ pressed }) => [
-        { alignItems: "center", borderRadius: GUIDE_ROUND, flexDirection: "row", gap: 4, height: 52, justifyContent: "center", opacity: pressed ? 0.9 : 1, overflow: "hidden" },
+      style={[
+        { alignItems: "center", borderRadius: GUIDE_ROUND, flexDirection: "row", gap: 4, height: 52, justifyContent: "center", overflow: "hidden" },
         GUIDE_SHADOW.button,
       ]}
       testID={testID}
@@ -327,6 +342,38 @@ export function GuideShopNowButton({ label, onPress, testID }: { label: string; 
       <GText bold color={g.white} size={14}>
         {label}
       </GText>
-    </Pressable>
+    </MotionPressable>
+  );
+}
+
+/** How far the knob travels: 51 track − 27 knob − 2 on each side. */
+const SWITCH_TRAVEL = 20;
+
+/**
+ * A 51×31 switch: on Green with the knob right, off Line strong; the knob 27
+ * white. Drawing only: the row around it is the control (role "switch"). The
+ * knob slides and the green fades in over the base duration (founder option B,
+ * 2026-10-23); Reduce Motion moves it at once.
+ */
+export function GuideSwitch({ on, testID }: { on: boolean; testID?: string }) {
+  const g = useGuide();
+  const reducedMotion = useReducedMotion();
+  const knob = useSharedValue(on ? SWITCH_TRAVEL : 0);
+  useEffect(() => {
+    const target = on ? SWITCH_TRAVEL : 0;
+    knob.value = reducedMotion ? target : withTiming(target, timingConfig(motion.duration.base, "out"));
+  }, [knob, on, reducedMotion]);
+  const knobStyle = useAnimatedStyle(() => ({ transform: [{ translateX: knob.value }] }));
+  return (
+    <View style={{ backgroundColor: g.lineStrong, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 31, width: 51 }}>
+      <GuideSelectedFill color={g.green} radius={GUIDE_ROUND} selected={on} testID={testID ? `${testID}-on` : undefined} />
+      <Animated.View
+        style={[
+          { backgroundColor: g.white, borderRadius: GUIDE_ROUND, boxShadow: "0px 1px 3px rgba(16, 24, 20, 0.2)", height: 27, left: 2, position: "absolute", top: 2, width: 27 },
+          knobStyle,
+        ]}
+        testID={testID ? `${testID}-knob` : undefined}
+      />
+    </View>
   );
 }

@@ -47,7 +47,7 @@ Cursor (after Access secrets are set):
 }
 ```
 
-The client runs OAuth against this Worker (`/authorize`, `/token`, `/register`). Registration (`/register`) only accepts redirect URIs on loopback HTTP (Claude Code, MCP inspectors), a native app scheme (`cursor://`, `vscode://`), or an approved hosted client (`https://claude.ai/api/mcp/auth_callback`, `https://claude.com/api/mcp/auth_callback`): there is no consent screen in front of Access, so any other web redirect could receive an operator's code (`src/client-registration.ts`). The Worker redirects to Cloudflare Access, stores the Access JWT in OAuth props, **re-verifies it on every tool call**, then exchanges it on Railway (cached 60s only after that verify).
+The client runs OAuth against this Worker (`/authorize`, `/token`, `/register`). Registration (`/register`) only accepts redirect URIs on loopback HTTP (Claude Code, MCP inspectors), a known native app scheme (`cursor://`, `vscode://`, `vscode-insiders://`) or an RFC 8252 reverse-DNS scheme (`com.example.app:`), or an approved hosted client (`https://claude.ai/api/mcp/auth_callback`, `https://claude.com/api/mcp/auth_callback`): there is no consent screen in front of Access, so any other web redirect could receive an operator's code (`src/client-registration.ts`). The Worker redirects to Cloudflare Access, stores the Access JWT in OAuth props, **re-verifies it on every tool call**, then exchanges it on Railway (cached 60s only after that verify).
 
 Until Access secrets exist, `wrangler dev` still accepts `Authorization: Bearer <Access JWT>` on `POST /mcp` and Railway JWKS is the live gate.
 

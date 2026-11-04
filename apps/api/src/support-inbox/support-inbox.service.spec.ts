@@ -232,6 +232,9 @@ function makeService(seed?: {
     },
     findOne: async (filter: Record<string, unknown>) =>
       applyFind(threads, filter)[0] ?? null,
+    // #4273: the list's newest-message join; these specs read no message
+    // previews, so every chat answers with none.
+    aggregate: async () => [],
     findOneAndUpdate: async (
       filter: Record<string, unknown>,
       update: {
@@ -332,6 +335,14 @@ function makeService(seed?: {
       select: () => ({
         lean: async () =>
           users.find((row) => String(row._id) === String(id)) ?? null,
+      }),
+    }),
+    find: (filter: { _id?: { $in?: unknown[] } }) => ({
+      select: () => ({
+        lean: async () => {
+          const ids = new Set((filter._id?.$in ?? []).map((id) => String(id)));
+          return users.filter((row) => ids.has(String(row._id)));
+        },
       }),
     }),
     findOne: (filter: { id_line?: string }) => ({

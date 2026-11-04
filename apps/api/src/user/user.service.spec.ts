@@ -8,6 +8,7 @@ import { Types } from 'mongoose';
 import {
   BadRequestException,
   ConflictException,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { USER_LIST_PROJECTION, UserService } from './user.service';
@@ -39,6 +40,7 @@ describe('UserService', () => {
   let storedMediaService: {
     replace: jest.Mock;
     getReadableStream: jest.Mock;
+    isStoredInFolder: jest.Mock;
   };
 
   beforeEach(async () => {
@@ -87,6 +89,7 @@ describe('UserService', () => {
         contentType: 'image/jpeg',
         stream: {},
       }),
+      isStoredInFolder: jest.fn().mockReturnValue(true),
     };
     const userModel = {
       findById,
@@ -152,6 +155,24 @@ describe('UserService', () => {
     });
   });
 
+  it.each([undefined, '', 'false', '1'])(
+    'with task-v2 off (QUEST_TASK_V2_ENABLED=%p), direct account creation is not refused and saves the account',
+    async (value) => {
+      if (value === undefined) delete process.env.QUEST_TASK_V2_ENABLED;
+      else process.env.QUEST_TASK_V2_ENABLED = value;
+      const saved = { id_firebase: 'direct' };
+      findOneAndUpdate.mockResolvedValue(saved);
+      await expect(
+        service.createFromFirebase({ id_firebase: 'direct' } as never),
+      ).resolves.toBe(saved);
+      expect(findOneAndUpdate).toHaveBeenCalledWith(
+        { id_firebase: 'direct' },
+        expect.anything(),
+        { upsert: true, returnDocument: 'after' },
+      );
+    },
+  );
+
   describe('incrementSessionVersion', () => {
     it('given sign out everywhere > then the version bump and the revocation time land in one atomic write (SEC-7)', async () => {
       // Firebase ID tokens carry no session_version, so the revocation TIME is
@@ -199,6 +220,31 @@ describe('UserService', () => {
           $set: {
             email,
             email_verified: true,
+            email_linked_at: expect.any(Date),
+          },
+        },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    it('claimVerifiedEmail > given a session-attached email > then stamps email_linked_at with the time passed in (#3670)', async () => {
+      const at = new Date('2026-10-28T03:00:00.000Z');
+      findByIdAndUpdate.mockResolvedValue({
+        _id: id,
+        email,
+        email_verified: true,
+      });
+
+      await service.claimVerifiedEmail(id, email, 'password-uid', at);
+
+      expect(findByIdAndUpdate).toHaveBeenCalledWith(
+        id,
+        {
+          $set: {
+            email,
+            email_verified: true,
+            email_linked_at: at,
+            id_password: 'password-uid',
           },
         },
         { returnDocument: 'after', runValidators: true },
@@ -224,6 +270,7 @@ describe('UserService', () => {
             email,
             email_verified: true,
             id_password: 'password-uid',
+            email_linked_at: expect.any(Date),
           },
         },
         { returnDocument: 'after', runValidators: true },
@@ -291,6 +338,61 @@ describe('UserService', () => {
 
     it('replaceVerifiedEmail > given no password login > then leaves id_password alone', async () => {
       await service.replaceVerifiedEmail(id, current, next);
+
+      expect(findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: id, email: current, email_verified: true },
+        { $set: { email: next, email_verified: true } },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    it('replaceVerifiedEmail > given an email change > then its update never sets email_linked_at, so the stamp carries over (#3670)', async () => {
+      await service.replaceVerifiedEmail(id, current, next, 'pw-new');
+
+      const [, update] = findOneAndUpdate.mock.calls[0];
+      expect(update.$set).not.toHaveProperty('email_linked_at');
+    });
+
+    it('replaceVerifiedEmail > given old password logins > then queues and retires them in the same compare-and-set', async () => {
+      await service.replaceVerifiedEmail(id, current, next, 'pw-new', {
+        remove: [' pw-old ', 'pw-old', ''],
+        retire: ['pw-main'],
+      });
+
+      expect(findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: id, email: current, email_verified: true },
+        {
+          $set: { email: next, email_verified: true, id_password: 'pw-new' },
+          $addToSet: {
+            firebase_uids_pending_delete: { $each: ['pw-old'] },
+            retired_password_uids: { $each: ['pw-main'] },
+          },
+        },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    it('replaceVerifiedEmail > given only a login to queue > then adds only the queue', async () => {
+      await service.replaceVerifiedEmail(id, current, next, 'pw-new', {
+        remove: ['pw-old'],
+        retire: [],
+      });
+
+      expect(findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: id, email: current, email_verified: true },
+        {
+          $set: { email: next, email_verified: true, id_password: 'pw-new' },
+          $addToSet: { firebase_uids_pending_delete: { $each: ['pw-old'] } },
+        },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    it('PIN: replaceVerifiedEmail > given nothing to retire > then writes no $addToSet', async () => {
+      await service.replaceVerifiedEmail(id, current, next, undefined, {
+        remove: [],
+        retire: [],
+      });
 
       expect(findOneAndUpdate).toHaveBeenCalledWith(
         { _id: id, email: current, email_verified: true },
@@ -531,6 +633,17 @@ describe('UserService', () => {
    */
   describe('firebaseLoginHeldByAnotherAccount', () => {
     const id = new Types.ObjectId();
+    const READY = 'RETIRED_PASSWORD_UIDS_INDEX_READY';
+    const priorReady = process.env[READY];
+
+    beforeEach(() => {
+      delete process.env[READY];
+    });
+
+    afterEach(() => {
+      if (priorReady === undefined) delete process.env[READY];
+      else process.env[READY] = priorReady;
+    });
 
     /**
      * Stands in for the users collection, so these tests judge the rows the
@@ -613,6 +726,39 @@ describe('UserService', () => {
       ).resolves.toBe(true);
     });
 
+    // A bare equality cannot use the partial unique indexes on id_google,
+    // id_facebook and id_password. Each clause is `$eq` plus `$type`, as in
+    // `firebaseLoginClauses`, so the `$or` can use them. The linking account
+    // is excluded by `_id`.
+    it('firebaseLoginHeldByAnotherAccount > searches the four login fields with $eq and $type, and leaves only the linking account out', async () => {
+      await service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared');
+
+      expect(exists).toHaveBeenCalledWith({
+        _id: { $ne: id },
+        $or: [
+          { id_firebase: { $eq: 'uid-shared', $type: 'string' } },
+          { id_google: { $eq: 'uid-shared', $type: 'string' } },
+          { id_facebook: { $eq: 'uid-shared', $type: 'string' } },
+          { id_password: { $eq: 'uid-shared', $type: 'string' } },
+        ],
+      });
+    });
+
+    it('firebaseLoginHeldByAnotherAccount > given the subset the link paths pass > then each clause keeps the $eq and $type shape', async () => {
+      await service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared', [
+        'id_firebase',
+        'id_google',
+      ]);
+
+      expect(exists).toHaveBeenCalledWith({
+        _id: { $ne: id },
+        $or: [
+          { id_firebase: { $eq: 'uid-shared', $type: 'string' } },
+          { id_google: { $eq: 'uid-shared', $type: 'string' } },
+        ],
+      });
+    });
+
     it('firebaseLoginHeldByAnotherAccount > given the lookup fails > then it rejects instead of answering "free"', async () => {
       const failure = new Error('mongo timeout');
       exists.mockRejectedValue(failure);
@@ -620,6 +766,487 @@ describe('UserService', () => {
       await expect(
         service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared'),
       ).rejects.toBe(failure);
+    });
+
+    // #4430 (#4489 review NIT): a uid that is not a non-empty string matches
+    // no row and would read as "free", so the shared clause builder refuses it.
+    it('firebaseLoginHeldByAnotherAccount > given a null uid > then it rejects before reading users', async () => {
+      await expect(
+        service.firebaseLoginHeldByAnotherAccount(id, null as never),
+      ).rejects.toThrow('A Firebase login lookup needs a non-empty uid.');
+      expect(exists).not.toHaveBeenCalled();
+    });
+
+    /**
+     * #4430: linking Google, Facebook or a password can capture a login that
+     * an email change retired and a later unlink left only in
+     * `retired_password_uids`. The list is its own hinted query, and only
+     * after the live fields miss, so a hint never pins the four-field `$or`.
+     * The linking account is left out, so a member can re-link their own
+     * retired uid. Until the flag is exactly `true` the list is not asked.
+     */
+    describe('retired password logins (#4430)', () => {
+      let hints: string[] = [];
+
+      beforeEach(() => {
+        hints = [];
+      });
+
+      const usersCollection = (rows: Array<Record<string, unknown>>) =>
+        exists.mockImplementation((filter: Record<string, unknown>) => {
+          const row = rows.find((candidate) => rowMatches(candidate, filter));
+          const result = Promise.resolve(row ? { _id: row._id } : null);
+          return Object.assign(result, {
+            hint: (name: string) => {
+              hints.push(name);
+              return result;
+            },
+          });
+        });
+
+      const retiredOnly = (owner: Types.ObjectId) =>
+        usersCollection([
+          {
+            _id: owner,
+            id_firebase: 'line_U3',
+            retired_password_uids: ['uid-shared'],
+          },
+        ]);
+
+      it.each([undefined, 'false', 'TRUE', '1', ' true', 'true '])(
+        'firebaseLoginHeldByAnotherAccount > given RETIRED_PASSWORD_UIDS_INDEX_READY is %p and another account keeps the uid only in retired password logins > then false, and the list is not asked',
+        async (value) => {
+          if (value !== undefined) process.env[READY] = value;
+          retiredOnly(new Types.ObjectId());
+
+          await expect(
+            service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared'),
+          ).resolves.toBe(false);
+          expect(exists).toHaveBeenCalledTimes(1);
+          expect(hints).toEqual([]);
+        },
+      );
+
+      it('firebaseLoginHeldByAnotherAccount > given the index is ready and another account keeps the uid only in retired password logins > then true, from its own hinted query that leaves the linking account out', async () => {
+        process.env[READY] = 'true';
+        retiredOnly(new Types.ObjectId());
+
+        await expect(
+          service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared'),
+        ).resolves.toBe(true);
+        expect(exists).toHaveBeenCalledTimes(2);
+        expect(exists).toHaveBeenNthCalledWith(2, {
+          _id: { $ne: id },
+          retired_password_uids: { $eq: 'uid-shared', $type: 'string' },
+        });
+        expect(hints).toEqual(['user_retired_password_uids_v1']);
+      });
+
+      it('firebaseLoginHeldByAnotherAccount > given the index is ready and only the linking account keeps the uid in retired password logins > then false', async () => {
+        process.env[READY] = 'true';
+        retiredOnly(id);
+
+        await expect(
+          service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared'),
+        ).resolves.toBe(false);
+        expect(exists).toHaveBeenNthCalledWith(2, {
+          _id: { $ne: id },
+          retired_password_uids: { $eq: 'uid-shared', $type: 'string' },
+        });
+      });
+
+      it('firebaseLoginHeldByAnotherAccount > given the index is ready and another account already holds the uid in a sign-in field > then true, and the retired list is not asked', async () => {
+        process.env[READY] = 'true';
+        usersCollection([
+          {
+            _id: new Types.ObjectId(),
+            id_google: 'uid-shared',
+            retired_password_uids: ['uid-shared'],
+          },
+        ]);
+
+        await expect(
+          service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared'),
+        ).resolves.toBe(true);
+        expect(exists).toHaveBeenCalledTimes(1);
+        expect(hints).toEqual([]);
+      });
+
+      it('firebaseLoginHeldByAnotherAccount > given the index is ready and the link path searches a field subset that misses > then the retired list is still asked', async () => {
+        process.env[READY] = 'true';
+        usersCollection([
+          { _id: new Types.ObjectId(), id_google: 'uid-shared' },
+          {
+            _id: new Types.ObjectId(),
+            id_firebase: 'line_U4',
+            retired_password_uids: ['uid-shared'],
+          },
+        ]);
+
+        await expect(
+          service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared', [
+            'id_password',
+          ]),
+        ).resolves.toBe(true);
+        expect(exists).toHaveBeenCalledTimes(2);
+        expect(hints).toEqual(['user_retired_password_uids_v1']);
+      });
+
+      it('firebaseLoginHeldByAnotherAccount > given the index is ready and the uid sits only in phone-login history or a LINE id > then false', async () => {
+        process.env[READY] = 'true';
+        usersCollection([
+          {
+            _id: new Types.ObjectId(),
+            id_firebase: 'line_U2',
+            firebase_phone_uids: ['uid-shared'],
+          },
+          { _id: new Types.ObjectId(), id_line: 'uid-shared' },
+        ]);
+
+        await expect(
+          service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared'),
+        ).resolves.toBe(false);
+        expect(hints).toEqual(['user_retired_password_uids_v1']);
+      });
+
+      it('firebaseLoginHeldByAnotherAccount > given the index is ready and only an erased account keeps the uid in retired password logins > then true', async () => {
+        process.env[READY] = 'true';
+        usersCollection([
+          {
+            _id: new Types.ObjectId(),
+            id_firebase: 'deleted:x',
+            retired_password_uids: ['uid-shared'],
+            anonymized_at: new Date(),
+          },
+        ]);
+
+        await expect(
+          service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared'),
+        ).resolves.toBe(true);
+      });
+
+      it('firebaseLoginHeldByAnotherAccount > given the index is ready but the hinted lookup fails > then it rejects with a fixed message and logs no uid, never answering "free"', async () => {
+        process.env[READY] = 'true';
+        const logged = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const refused = Object.assign(
+          new Error(
+            'error processing query: ns=gogocash.users Tree: retired_password_uids $eq "uid-shared" planner returned error :: caused by :: hint provided does not correspond to an existing index',
+          ),
+          { name: 'MongoServerError', code: 2 },
+        );
+        exists.mockImplementation(() =>
+          Object.assign(Promise.resolve(null), {
+            hint: () => Promise.reject(refused),
+          }),
+        );
+
+        try {
+          await expect(
+            service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared'),
+          ).rejects.toThrow(
+            'The retired password login lookup failed (#4430).',
+          );
+          expect(logged).toHaveBeenCalledWith(
+            'Retired password login lookup failed (MongoServerError) (#4430)',
+          );
+          expect(JSON.stringify(logged.mock.calls)).not.toContain('uid-shared');
+        } finally {
+          logged.mockRestore();
+        }
+      });
+    });
+  });
+
+  /**
+   * #4430: registration must not make a new account on a Firebase login an
+   * account already signs in with. Unlike the link-time check above, there is
+   * no linking account to leave out.
+   */
+  describe('firebaseLoginHeldByAnyAccount', () => {
+    const READY = 'RETIRED_PASSWORD_UIDS_INDEX_READY';
+    const priorReady = process.env[READY];
+    /** Every index name the lookups hinted, in order. */
+    let hints: string[] = [];
+
+    beforeEach(() => {
+      hints = [];
+      delete process.env[READY];
+    });
+
+    afterEach(() => {
+      if (priorReady === undefined) delete process.env[READY];
+      else process.env[READY] = priorReady;
+    });
+
+    /**
+     * `exists` answers from these rows. Like a Mongoose query, what it
+     * returns can be awaited as it is or after `.hint(name)`; each hint is
+     * recorded in `hints`.
+     */
+    const usersCollection = (rows: Array<Record<string, unknown>>) =>
+      exists.mockImplementation((filter: Record<string, unknown>) => {
+        const row = rows.find((candidate) => rowMatches(candidate, filter));
+        const result = Promise.resolve(row ? { _id: row._id } : null);
+        return Object.assign(result, {
+          hint: (name: string) => {
+            hints.push(name);
+            return result;
+          },
+        });
+      });
+
+    it.each(['id_firebase', 'id_google', 'id_facebook', 'id_password'])(
+      'firebaseLoginHeldByAnyAccount > given an account holds the uid in %s > then true',
+      async (field) => {
+        usersCollection([
+          {
+            _id: new Types.ObjectId(),
+            id_firebase: 'line_U1',
+            [field]: 'uid-shared',
+          },
+        ]);
+
+        await expect(
+          service.firebaseLoginHeldByAnyAccount('uid-shared'),
+        ).resolves.toBe(true);
+      },
+    );
+
+    it.each(['id_firebase', 'id_google', 'id_facebook', 'id_password'])(
+      'firebaseLoginHeldByAnyAccount > given the index is ready and an account holds the uid in %s > then true from that field, without asking the retired list',
+      async (field) => {
+        process.env[READY] = 'true';
+        usersCollection([
+          {
+            _id: new Types.ObjectId(),
+            id_firebase: 'line_U1',
+            [field]: 'uid-shared',
+          },
+        ]);
+
+        await expect(
+          service.firebaseLoginHeldByAnyAccount('uid-shared'),
+        ).resolves.toBe(true);
+        expect(exists).toHaveBeenCalledTimes(1);
+        expect(hints).toEqual([]);
+      },
+    );
+
+    it('firebaseLoginHeldByAnyAccount > given only an erased account still holds it > then true', async () => {
+      usersCollection([
+        {
+          _id: new Types.ObjectId(),
+          id_firebase: 'deleted:x',
+          id_google: 'uid-shared',
+          anonymized_at: new Date(),
+        },
+      ]);
+
+      await expect(
+        service.firebaseLoginHeldByAnyAccount('uid-shared'),
+      ).resolves.toBe(true);
+    });
+
+    // A phone login moves with its number to whoever holds it now (#2803),
+    // and a LINE id is not a Firebase login.
+    it('PIN: firebaseLoginHeldByAnyAccount > given the uid sits only in phone-login history or a LINE id > then false, with the retired-uid index ready too', async () => {
+      process.env[READY] = 'true';
+      usersCollection([
+        {
+          _id: new Types.ObjectId(),
+          id_firebase: 'line_U2',
+          firebase_phone_uids: ['uid-shared'],
+        },
+        { _id: new Types.ObjectId(), id_line: 'uid-shared' },
+      ]);
+
+      await expect(
+        service.firebaseLoginHeldByAnyAccount('uid-shared'),
+      ).resolves.toBe(false);
+    });
+
+    // #4430: unlinking Google removes only `id_google`, so a password login an
+    // email change retired can be left only in this list.
+    it("firebaseLoginHeldByAnyAccount > given the retired-uid index is attested ready and the uid sits only in an account's retired password logins > then true", async () => {
+      process.env[READY] = 'true';
+      usersCollection([
+        {
+          _id: new Types.ObjectId(),
+          id_firebase: 'line_U3',
+          retired_password_uids: ['uid-shared'],
+        },
+      ]);
+
+      await expect(
+        service.firebaseLoginHeldByAnyAccount('uid-shared'),
+      ).resolves.toBe(true);
+      expect(hints).toEqual(['user_retired_password_uids_v1']);
+    });
+
+    it('firebaseLoginHeldByAnyAccount > given the index is ready and no sign-in field holds the uid > then the retired list is its own query, $eq with $type, hinted to its index', async () => {
+      process.env[READY] = 'true';
+      usersCollection([]);
+
+      await service.firebaseLoginHeldByAnyAccount('uid-shared');
+
+      // Its own query: a hint pins one index for the whole query, and one
+      // `$or` branch with no index makes the whole `$or` scan users.
+      expect(exists).toHaveBeenCalledTimes(2);
+      expect(exists).toHaveBeenNthCalledWith(2, {
+        retired_password_uids: { $eq: 'uid-shared', $type: 'string' },
+      });
+      expect(hints).toEqual(['user_retired_password_uids_v1']);
+    });
+
+    it('firebaseLoginHeldByAnyAccount > given the index is ready and a sign-in field already holds the uid > then the retired list is not asked', async () => {
+      process.env[READY] = 'true';
+      usersCollection([
+        {
+          _id: new Types.ObjectId(),
+          id_google: 'uid-shared',
+          retired_password_uids: ['uid-shared'],
+        },
+      ]);
+
+      await expect(
+        service.firebaseLoginHeldByAnyAccount('uid-shared'),
+      ).resolves.toBe(true);
+      expect(exists).toHaveBeenCalledTimes(1);
+      expect(hints).toEqual([]);
+    });
+
+    it.each([undefined, 'false', 'TRUE', '1', ' true', 'true '])(
+      'firebaseLoginHeldByAnyAccount > given RETIRED_PASSWORD_UIDS_INDEX_READY is %p > then the retired list is not asked, so no registration reads an unindexed field',
+      async (value) => {
+        if (value !== undefined) process.env[READY] = value;
+        usersCollection([
+          {
+            _id: new Types.ObjectId(),
+            id_firebase: 'line_U3',
+            retired_password_uids: ['uid-shared'],
+          },
+        ]);
+
+        await expect(
+          service.firebaseLoginHeldByAnyAccount('uid-shared'),
+        ).resolves.toBe(false);
+        expect(exists).toHaveBeenCalledTimes(1);
+        expect(hints).toEqual([]);
+      },
+    );
+
+    // The hint turns a missing index into an error instead of a scan. That
+    // error must refuse the registration, and the driver's message, which can
+    // quote the query and so the uid, must not reach the log.
+    it('firebaseLoginHeldByAnyAccount > given the index is ready but the hinted lookup fails > then it rejects with a fixed message and logs no uid, never answering "free"', async () => {
+      process.env[READY] = 'true';
+      const logged = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      const refused = Object.assign(
+        new Error(
+          'error processing query: ns=gogocash.users Tree: retired_password_uids $eq "uid-shared" planner returned error :: caused by :: hint provided does not correspond to an existing index',
+        ),
+        { name: 'MongoServerError', code: 2 },
+      );
+      exists.mockImplementation(() =>
+        Object.assign(Promise.resolve(null), {
+          hint: () => Promise.reject(refused),
+        }),
+      );
+
+      try {
+        await expect(
+          service.firebaseLoginHeldByAnyAccount('uid-shared'),
+        ).rejects.toThrow('The retired password login lookup failed (#4430).');
+        expect(logged).toHaveBeenCalledWith(
+          'Retired password login lookup failed (MongoServerError) (#4430)',
+        );
+        expect(JSON.stringify(logged.mock.calls)).not.toContain('uid-shared');
+      } finally {
+        logged.mockRestore();
+      }
+    });
+
+    it.each([null, undefined, '', '   ', 42])(
+      'firebaseLoginHeldByAnyAccount > given the uid %p > then it rejects before reading users, so a missing uid never reads as "free"',
+      async (uid) => {
+        process.env[READY] = 'true';
+        usersCollection([]);
+
+        await expect(
+          service.firebaseLoginHeldByAnyAccount(uid as never),
+        ).rejects.toThrow('A Firebase login lookup needs a non-empty uid.');
+        expect(exists).not.toHaveBeenCalled();
+      },
+    );
+
+    it('firebaseLoginHeldByAnyAccount > searches the four login fields in one query, with no account left out', async () => {
+      usersCollection([]);
+
+      await service.firebaseLoginHeldByAnyAccount('uid-shared');
+
+      // Each clause carries `$type: 'string'`, so it implies its field's partial
+      // unique index filter. A bare equality cannot use that index, and one
+      // clause that cannot use an index makes the whole `$or` a collection scan.
+      expect(exists).toHaveBeenCalledWith({
+        $or: [
+          { id_firebase: { $eq: 'uid-shared', $type: 'string' } },
+          { id_google: { $eq: 'uid-shared', $type: 'string' } },
+          { id_facebook: { $eq: 'uid-shared', $type: 'string' } },
+          { id_password: { $eq: 'uid-shared', $type: 'string' } },
+        ],
+      });
+    });
+
+    it('firebaseLoginHeldByAnyAccount > given the lookup fails > then it rejects instead of answering "free"', async () => {
+      const failure = new Error('mongo timeout');
+      exists.mockRejectedValue(failure);
+
+      await expect(
+        service.firebaseLoginHeldByAnyAccount('uid-shared'),
+      ).rejects.toBe(failure);
+    });
+  });
+
+  // #2812 — `update()` is the account-linking write auth uses
+  // (`email: doc.email || data.email`). If both sides are blank that expression
+  // is '', and '' is a real key in production's UNIQUE sparse email_1 /
+  // mobile_1 / uniq_user_verified_phone_e164. A blank contact must be removed.
+  describe('update (#2812 blank contacts)', () => {
+    const id = new Types.ObjectId();
+
+    it("update > given blank email / mobile / verified_phone_e164 > then they are $unset, never written as ''", async () => {
+      await service.update(id, {
+        email: '',
+        mobile: '   ',
+        verified_phone_e164: null,
+        username: 'alice',
+      } as never);
+
+      expect(findByIdAndUpdate).toHaveBeenCalledWith(
+        id,
+        {
+          username: 'alice',
+          $unset: { email: '', mobile: '', verified_phone_e164: '' },
+        },
+        { returnDocument: 'after' },
+      );
+    });
+
+    it('update > given real contact values > then the update is passed through unchanged', async () => {
+      await service.update(id, {
+        email: 'a@b.co',
+        username: 'alice',
+      } as never);
+
+      expect(findByIdAndUpdate).toHaveBeenCalledWith(
+        id,
+        { email: 'a@b.co', username: 'alice' },
+        { returnDocument: 'after' },
+      );
     });
   });
 
@@ -677,6 +1304,36 @@ describe('UserService', () => {
       >;
       expect(persisted).toMatchObject({ username: 'alice' });
       expect(persisted).not.toHaveProperty('email_mcb');
+    });
+
+    // #4655: `address` is the crypto payout wallet. While it was self-editable
+    // a session alone could point it at any wallet; only a MiniPay SIWE proof
+    // writes it now.
+    it('updateProfile > given address in the body > then it never reaches the document (#4655)', async () => {
+      await service.updateProfile(id, {
+        username: 'alice',
+        address: `0x${'b'.repeat(40)}`,
+      } as never);
+
+      const persisted = findByIdAndUpdate.mock.calls[0][1] as Record<
+        string,
+        unknown
+      >;
+      expect(persisted).toMatchObject({ username: 'alice' });
+      expect(persisted).not.toHaveProperty('address');
+    });
+
+    it('updateProfile > given address in the legacy { data } envelope > then it never reaches the document (#4655)', async () => {
+      await service.updateProfile(id, {
+        data: { city: 'Bangkok', address: `0x${'b'.repeat(40)}` },
+      } as never);
+
+      const persisted = findByIdAndUpdate.mock.calls[0][1] as Record<
+        string,
+        unknown
+      >;
+      expect(persisted).toMatchObject({ city: 'Bangkok' });
+      expect(persisted).not.toHaveProperty('address');
     });
 
     it('updateProfile > given legitimate profile fields > then they are persisted', async () => {
@@ -874,6 +1531,10 @@ describe('UserService', () => {
 
       await service.uploadProfileAvatar(id, file);
 
+      expect(storedMediaService.isStoredInFolder).toHaveBeenCalledWith(
+        'local-media:old.jpg',
+        MEDIA_FOLDER.PROFILE_AVATARS,
+      );
       expect(storedMediaService.replace).toHaveBeenCalledWith(
         file,
         MEDIA_FOLDER.PROFILE_AVATARS,
@@ -883,6 +1544,26 @@ describe('UserService', () => {
         id,
         { avatar_url: 'local-media:avatar.jpg' },
         { returnDocument: 'after' },
+      );
+    });
+
+    it('uploadProfileAvatar > given a stored avatar_url outside the avatar folder > then uploads without deleting that object', async () => {
+      const id = new Types.ObjectId();
+      const file = { mimetype: 'image/jpeg' } as Express.Multer.File;
+      const foreign =
+        'https://media.gogocash.co/withdraw-slips/1700000000000-slip.png';
+      findById.mockResolvedValue({ avatar_url: foreign });
+      storedMediaService.isStoredInFolder.mockReturnValue(false);
+      findByIdAndUpdate.mockResolvedValue({
+        avatar_url: 'local-media:avatar.jpg',
+      });
+
+      await service.uploadProfileAvatar(id, file);
+
+      expect(storedMediaService.replace).toHaveBeenCalledWith(
+        file,
+        MEDIA_FOLDER.PROFILE_AVATARS,
+        undefined,
       );
     });
 
@@ -901,16 +1582,15 @@ describe('UserService', () => {
   describe('streamProfileAvatar', () => {
     it('streamProfileAvatar > given matching ref > then returns the readable stream', async () => {
       const id = new Types.ObjectId();
-      findById.mockResolvedValue({ avatar_url: 'local-media:avatar.jpg' });
+      const ref = 'local-media:profile-avatars/1700000000000-me.jpg';
+      findById.mockResolvedValue({ avatar_url: ref });
 
-      const result = await service.streamProfileAvatar(
-        id,
-        'local-media:avatar.jpg',
-      );
+      const result = await service.streamProfileAvatar(id, ref);
 
-      expect(storedMediaService.getReadableStream).toHaveBeenCalledWith(
-        'local-media:avatar.jpg',
-      );
+      expect(storedMediaService.getReadableStream).toHaveBeenCalledWith(ref, {
+        folders: [MEDIA_FOLDER.PROFILE_AVATARS],
+        legacyDriveIds: false,
+      });
       expect(result.contentType).toBe('image/jpeg');
     });
 
@@ -1113,6 +1793,148 @@ describe('UserService', () => {
       );
     });
 
+    // #4703: GET /user sends each member's email to the viewer tier. The
+    // global ValidationPipe hands the service `+value` (`limit=abc` is NaN,
+    // `limit=` is 0) and MongoDB reads a limit of 0 as no limit, so the page
+    // is held to 1-100 rows inside the service, where every caller passes.
+    describe('row cap (#4703)', () => {
+      const chainOf = () =>
+        find.mock.results[0].value as { skip: jest.Mock; limit: jest.Mock };
+
+      beforeEach(() => {
+        countDocuments.mockReturnValue({
+          exec: jest.fn().mockResolvedValue(250),
+        });
+      });
+
+      it.each([
+        ['limit=0', 1, 0, { page: 1, limit: 10, skip: 0, totalPages: 25 }],
+        [
+          'limit=1000000',
+          1,
+          1_000_000,
+          { page: 1, limit: 100, skip: 0, totalPages: 3 },
+        ],
+        [
+          'limit=abc (NaN after the pipe)',
+          1,
+          Number.NaN,
+          { page: 1, limit: 10, skip: 0, totalPages: 25 },
+        ],
+        ['limit=-5', 1, -5, { page: 1, limit: 1, skip: 0, totalPages: 250 }],
+        [
+          'limit=Infinity',
+          1,
+          Number.POSITIVE_INFINITY,
+          { page: 1, limit: 100, skip: 0, totalPages: 3 },
+        ],
+        [
+          'limit=12.9',
+          1,
+          12.9,
+          { page: 1, limit: 12, skip: 0, totalPages: 21 },
+        ],
+        [
+          'limit="12" (a string, if the pipe ever stops converting)',
+          1,
+          '12' as unknown as number,
+          { page: 1, limit: 12, skip: 0, totalPages: 21 },
+        ],
+        ['page=0', 0, 10, { page: 1, limit: 10, skip: 0, totalPages: 25 }],
+        ['page=-1', -1, 10, { page: 1, limit: 10, skip: 0, totalPages: 25 }],
+        [
+          'page=abc (NaN after the pipe)',
+          Number.NaN,
+          10,
+          { page: 1, limit: 10, skip: 0, totalPages: 25 },
+        ],
+        [
+          'page=Infinity',
+          Number.POSITIVE_INFINITY,
+          10,
+          { page: 1, limit: 10, skip: 0, totalPages: 25 },
+        ],
+        ['page=2.5', 2.5, 10, { page: 2, limit: 10, skip: 10, totalPages: 25 }],
+      ])(
+        'findAll > given %s > then it reads at most 100 rows from a real page',
+        async (_label, page, limit, expected) => {
+          const result = await service.findAll(page, limit);
+
+          expect(chainOf().limit).toHaveBeenCalledWith(expected.limit);
+          expect(chainOf().skip).toHaveBeenCalledWith(expected.skip);
+          expect(result.pagination).toEqual({
+            page: expected.page,
+            limit: expected.limit,
+            total: 250,
+            totalPages: expected.totalPages,
+          });
+          expect(Number.isFinite(result.pagination.totalPages)).toBe(true);
+        },
+      );
+
+      // PIN: today's screens ask for 12, 10 or 5 rows; the admin MCP sends a
+      // page only. Each must still read exactly its rows.
+      it.each([
+        ['the members table (page 2 of 12 rows)', 2, 12, 12, 12],
+        ['the product-access picker (10 rows)', 1, 10, 0, 10],
+        ['the dashboard search (5 rows)', 1, 5, 0, 5],
+        ['the largest page (100 rows)', 1, 100, 0, 100],
+        ['the admin MCP search_users (page only)', 3, undefined, 20, 10],
+      ])(
+        'findAll > %s > then it reads exactly the rows asked for',
+        async (_label, page, limit, skip, rows) => {
+          const docs = Array.from({ length: rows }, (_, i) => ({
+            _id: `row-${i}`,
+          }));
+          find.mockReturnValue({
+            select: jest.fn().mockReturnThis(),
+            skip: jest.fn().mockReturnThis(),
+            limit: jest.fn().mockReturnThis(),
+            exec: jest.fn().mockResolvedValue(docs),
+          });
+
+          const result = await service.findAll(page, limit, 'ann');
+
+          expect(chainOf().limit).toHaveBeenCalledWith(rows);
+          expect(chainOf().skip).toHaveBeenCalledWith(skip);
+          expect(result.data).toHaveLength(rows);
+          expect(result.pagination).toEqual({
+            page,
+            limit: rows,
+            total: 250,
+            totalPages: Math.ceil(250 / rows),
+          });
+        },
+      );
+
+      it('findAll > given an empty country assignment and bad paging > then the empty page echoes the paging it would have served', async () => {
+        const result = await service.findAll(0, 0, undefined, undefined, {
+          scope: { kind: 'region' as const, regionIds: ['missing-region'] },
+          countrySet: [] as const,
+        });
+
+        expect(result).toEqual({
+          data: [],
+          pagination: { page: 1, limit: 10, total: 0, totalPages: 0 },
+        });
+        expect(find).not.toHaveBeenCalled();
+      });
+
+      // #4703 review 3: an absurd page must not turn into an absurd skip.
+      it('findAll > given page=1e300 > then it serves page 1,000,000 and never skips more than 99,999,900 rows', async () => {
+        const result = await service.findAll(1e300, 100);
+
+        expect(chainOf().skip).toHaveBeenCalledWith(99_999_900);
+        expect(chainOf().limit).toHaveBeenCalledWith(100);
+        expect(result.pagination).toEqual({
+          page: 1_000_000,
+          limit: 100,
+          total: 250,
+          totalPages: 3,
+        });
+      });
+    });
+
     describe('geo scope', () => {
       const TH_ACCESS = {
         scope: { kind: 'country' as const, countryCodes: ['TH'] },
@@ -1149,6 +1971,29 @@ describe('UserService', () => {
         const calls = find.mock.calls;
         const [filter] = calls[calls.length - 1] as [Record<string, unknown>];
         expect((filter.market as { $in: unknown[] }).$in).toContain(null);
+      });
+
+      // An assignment that resolved to no countries (for example a region
+      // scope whose region record is missing) used to read every market here.
+      it('findAll > given an empty country assignment > then it returns an empty page', async () => {
+        const EMPTY_ACCESS = {
+          scope: { kind: 'region' as const, regionIds: ['missing-region'] },
+          countrySet: [] as const,
+        };
+
+        const result = await service.findAll(
+          1,
+          10,
+          undefined,
+          undefined,
+          EMPTY_ACCESS,
+        );
+
+        expect(result).toEqual({
+          data: [],
+          pagination: { page: 1, limit: 10, total: 0, totalPages: 0 },
+        });
+        expect(find).not.toHaveBeenCalled();
       });
 
       it('findAll > given HQ and market=VN > then the HQ filter is unchanged', async () => {

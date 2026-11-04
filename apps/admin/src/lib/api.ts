@@ -34,7 +34,9 @@ import type {
   MobileNavDensity,
   QuestFeatureState,
   WithdrawMarket,
+  AdminV2BrandProgramOrderRequest,
 } from "@gogocash/contracts";
+import { adminV2BrandProgramOrderPath } from "@gogocash/contracts";
 import type { AdminGeoScope, AdminRegionRecord } from "@/lib/rbac/geoScope";
 import {
   LoginRequest,
@@ -68,11 +70,15 @@ import {
   SaveLandingRailsPayload,
   SaveLandingRailsResponse,
   WithdrawQuery,
+  WithdrawSummary,
   ResponseWithdraws,
   ConversionQuery,
   ResponseConversion,
   ResponseFee,
   FeeSettingsForm,
+  FeeRatePatch,
+  FeeRateHistoryResponse,
+  OfferTermsHistoryResponse,
 } from "@/types/api";
 import type { Permission } from "@/lib/rbac";
 import { friendlyStatusMessage } from "@/lib/getApiErrorMessage";
@@ -376,7 +382,8 @@ export type AffiliateIntegrationCandidate = {
  * #3112 S4: the member-rate rule for one programme, read only
  * (`GET /admin/offer/:id/member-rate-check`). The ceiling is partner x
  * (1 - Fee Structure fee), cut to 2 decimals (70% of the partner rate by
- * default). A rate above it is saved as typed and flagged, never blocked.
+ * default). A rate above it is flagged, and refused on save while
+ * `refuses_above` is true (#4939).
  */
 export type MemberRateCheck = {
   fee_percent: number;
@@ -393,6 +400,14 @@ export type MemberRateCheck = {
     ceiling: string | null;
     fix: string;
   }>;
+  /**
+   * #4939, #5176: true when the API refuses a save on this programme that
+   * raises a member rate above the ceiling (409 MEMBER_RATE_ABOVE_PARTNER):
+   * the refusal is on, the programme is not a Create Brand one, and a rate an
+   * admin saves is above the ceiling (Xtra shops are never refused). Absent on
+   * an older API.
+   */
+  refuses_above?: boolean;
 };
 
 export type AffiliateIntegrationSyncResult = {
@@ -1624,6 +1639,8 @@ class ApiClient {
       market: string;
       launched?: boolean;
       withdrawalsEnabled?: boolean;
+      /** Close / pause reason — stored and shown on the Platform activity row (#3960). */
+      holdReason?: string;
     },
     token?: string,
   ): Promise<MarketAvailabilityView> {
@@ -2041,7 +2058,14 @@ class ApiClient {
   }
 
   async getDashboardInsights(
-    params: { range?: DashboardInsightRange | string } = {},
+    params: {
+      range?: DashboardInsightRange | string;
+      /**
+       * #3678: one ISO 3166-1 alpha-2 market. The API narrows only within the
+       * admin's own countries and refuses one outside them. Omit for all.
+       */
+      market?: string;
+    } = {},
     token?: string,
   ): Promise<DashboardInsightsResponse> {
     const headers: Record<string, string> = {};
@@ -2050,6 +2074,7 @@ class ApiClient {
     }
     const q = new URLSearchParams();
     if (params.range) q.set("range", params.range);
+    if (params.market) q.set("market", params.market);
     const qs = q.toString();
     const endpoint = this.isRealApi
       ? "/admin/dashboard/insights"
@@ -2177,6 +2202,10 @@ class ApiClient {
     if (query.search) params.append("search", query.search);
     if (query.multi) params.append("multi", query.multi);
     if (query.status) params.append("status", query.status);
+    // #3971: programme-state frame, partner source key, live-then-rate sort.
+    if (query.state) params.append("state", query.state);
+    if (query.partner) params.append("partner", query.partner);
+    if (query.sort) params.append("sort", query.sort);
     if (query.page) params.append("page", String(query.page));
     if (query.limit) params.append("limit", String(query.limit));
     return this.request<BrandPagesResponse>(
@@ -2218,6 +2247,27 @@ class ApiClient {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ offer_id: offerId }),
+      },
+    );
+  }
+
+  /**
+   * #4537: move one program to a place in a country's order (0 = Primary).
+   * Superadmin, like the main-link save. Answers the brand page.
+   */
+  async setBrandProgramOrder(
+    brandId: string,
+    country: string,
+    offerId: string,
+    place: number,
+  ): Promise<BrandPageView> {
+    const body: AdminV2BrandProgramOrderRequest = { offer_id: offerId, place };
+    return this.request<BrandPageView>(
+      adminV2BrandProgramOrderPath(brandId, country),
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
       },
     );
   }
@@ -2438,6 +2488,7 @@ class ApiClient {
     // rather than this method second-guessing it.
     if (query.excludeStatus)
       params.append("excludeStatus", query.excludeStatus);
+    if (query.sort) params.append("sort", query.sort);
 
     const queryString = params.toString();
     const endpoint = queryString
@@ -2447,6 +2498,18 @@ class ApiClient {
     return this.request<ResponseWithdraws>(endpoint, {
       method: "GET",
       headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+  }
+
+  /**
+   * `GET /admin/withdraw-summary` (#3523): the Withdraw overview frames,
+   * counted across every request in scope, not the loaded page. `market`
+   * narrows it the same way it narrows `getWithdraws`.
+   */
+  async getWithdrawSummary(market?: string): Promise<WithdrawSummary> {
+    const query = market ? `?market=${encodeURIComponent(market)}` : "";
+    return this.request<WithdrawSummary>(`/admin/withdraw-summary${query}`, {
+      method: "GET",
     });
   }
 
@@ -2561,6 +2624,10 @@ class ApiClient {
       reward_amount: number;
       reward_currency: string;
       user: string;
+      // #3483: the one reward record (read by the API while its switch is on).
+      reward_kind?: "prize" | "giveaway" | "compensation";
+      reason?: string;
+      reference?: string;
     },
     idempotencyKey: string,
     expectedAdminId: string,
@@ -2596,6 +2663,7 @@ class ApiClient {
       user: string;
       expected_amount: number;
       expected_currency: string;
+      reason: string;
     },
     idempotencyKey: string,
     expectedAdminId: string,
@@ -2707,6 +2775,46 @@ class ApiClient {
       headers,
       body: JSON.stringify(dt),
     });
+  }
+
+  /**
+   * One section of the Fee structure, saved on its own: only the fields in
+   * `patch` are sent, through the same validated endpoint as `updateFee`.
+   */
+  async patchFee(id: string, patch: FeeRatePatch): Promise<ResponseFee> {
+    return this.request<ResponseFee>(
+      `/admin/update-fee-rate/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      },
+    );
+  }
+
+  /** #3962: saved fee changes, newest first (`viewer` and up, like `getFee`). */
+  async getFeeRateHistory(
+    query: { page?: number; limit?: number } = {},
+  ): Promise<FeeRateHistoryResponse> {
+    const params = new URLSearchParams();
+    if (query.page) params.set("page", String(query.page));
+    if (query.limit) params.set("limit", String(query.limit));
+    const queryString = params.toString();
+    return this.request<FeeRateHistoryResponse>(
+      queryString
+        ? `/admin/fee-rate-history?${queryString}`
+        : "/admin/fee-rate-history",
+      { method: "GET" },
+    );
+  }
+
+  /** #3106: a brand's Max cap and member rate changes, newest first (`viewer` + `brands:view`). */
+  async getOfferTermsHistory(
+    offerId: string,
+  ): Promise<OfferTermsHistoryResponse> {
+    return this.request<OfferTermsHistoryResponse>(
+      `/admin/offer/${encodeURIComponent(offerId)}/terms-history`,
+      { method: "GET" },
+    );
   }
 
   async getOffer(offerId: string): Promise<Offer> {

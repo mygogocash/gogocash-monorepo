@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { Types } from 'mongoose';
@@ -633,7 +634,12 @@ describe('BrandService', () => {
       );
       const brandId = new Types.ObjectId();
       const save = jest.fn().mockResolvedValue(undefined);
-      brandModel.findById.mockResolvedValue({ _id: brandId, save });
+      const brand: Record<string, unknown> = {
+        _id: brandId,
+        save,
+        switched_off: { reason: 'Contract paused', offer_ids: [] },
+      };
+      brandModel.findById.mockResolvedValue(brand);
       offerModel.updateMany.mockResolvedValue({ modifiedCount: 2 });
 
       await expect(service.softDelete(String(brandId))).resolves.toEqual({
@@ -642,6 +648,9 @@ describe('BrandService', () => {
       });
 
       expect(save).toHaveBeenCalledWith();
+      expect(brand.disabled).toBe(true);
+      // #3981 follow-up to #4910: a deleted brand keeps no switch-off record.
+      expect(brand.switched_off).toBeUndefined();
       expect(offerModel.updateMany).toHaveBeenCalledWith(
         { brand_id: brandId },
         { $set: { disabled: true } },
@@ -665,7 +674,7 @@ describe('BrandService', () => {
 
       expect(brandModel.findByIdAndUpdate).toHaveBeenCalledWith(
         brandId,
-        { $set: { disabled: true } },
+        { $set: { disabled: true }, $unset: { switched_off: 1 } },
         { returnDocument: 'after', session },
       );
       expect(offerModel.updateMany).toHaveBeenCalledWith(
@@ -1557,6 +1566,438 @@ describe('BrandService', () => {
     });
   });
 
+  // #2837 slice 1: a negative Max cap is refused before any read or write.
+  describe('negative Max cap refusal (#2837)', () => {
+    const adminActor = { id: 'admin-1', label: 'Admin' };
+
+    function mockManualAttach(
+      brandId: Types.ObjectId,
+      integrationId: Types.ObjectId,
+    ) {
+      categoryIntegrity.withNormalWrite.mockImplementation(({ enforced }) =>
+        enforced(),
+      );
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'Klook',
+          brand_slug: 'klook',
+          is_global: false,
+        }),
+      );
+      offerModel.create.mockResolvedValue([
+        { _id: integrationId, source: 'manual' },
+      ]);
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: integrationId,
+            countries: 'Thailand',
+            disabled: false,
+            status: 'approved',
+          },
+        ]),
+      );
+      brandRouteModel.findOneAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+      brandRouteModel.find.mockReturnValue(
+        makeLeanQuery([{ country: 'Thailand' }]),
+      );
+      brandModel.findByIdAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+    }
+
+    it('attachIntegration > manual URL with max_cap -5 > rejects before any read or write', async () => {
+      const brandId = new Types.ObjectId();
+      mockManualAttach(brandId, new Types.ObjectId());
+
+      const failure = await service
+        .attachIntegration(
+          String(brandId),
+          {
+            source: 'manual',
+            sync_mode: 'manual',
+            tracking_link: 'https://affiliate.example/track',
+            countries: ['Thailand'],
+            max_cap: -5,
+          } as never,
+          adminActor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(BadRequestException);
+      expect(failure).toMatchObject({ message: 'Max cap cannot be negative' });
+      expect(brandModel.findOne).not.toHaveBeenCalled();
+      expect(offerModel.create).not.toHaveBeenCalled();
+    });
+
+    it('attachIntegration > manual URL without max_cap > saves max_cap 0', async () => {
+      const brandId = new Types.ObjectId();
+      mockManualAttach(brandId, new Types.ObjectId());
+
+      await service.attachIntegration(
+        String(brandId),
+        {
+          source: 'manual',
+          sync_mode: 'manual',
+          tracking_link: 'https://affiliate.example/track',
+          countries: ['Thailand'],
+        } as never,
+        adminActor,
+      );
+
+      expect(offerModel.create.mock.calls[0][0][0]).toEqual(
+        expect.objectContaining({ max_cap: 0 }),
+      );
+    });
+
+    it('attachIntegration > Impact paste URL with max_cap -5 > rejects before any read or write', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      categoryIntegrity.withNormalWrite.mockImplementation(({ enforced }) =>
+        enforced(),
+      );
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'Envato',
+          brand_slug: 'envato',
+          is_global: false,
+          default_country: 'Thailand',
+        }),
+      );
+      offerModel.findOne.mockReturnValue(makeAwaitableQuery(null));
+      offerModel.create.mockResolvedValue([
+        { _id: integrationId, source: 'impact' },
+      ]);
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: integrationId,
+            countries: 'Thailand',
+            disabled: true,
+            status: 'pending_review',
+          },
+        ]),
+      );
+      brandRouteModel.findOneAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+      brandRouteModel.find.mockReturnValue(
+        makeLeanQuery([{ country: 'Thailand' }]),
+      );
+      brandModel.findByIdAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+
+      const failure = await service
+        .attachIntegration(
+          String(brandId),
+          {
+            source: 'impact',
+            sync_mode: 'manual',
+            tracking_link: 'https://1.envato.market/c/6999675/298927/4662',
+            countries: ['Thailand'],
+            max_cap: -5,
+          } as never,
+          adminActor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(BadRequestException);
+      expect(failure).toMatchObject({ message: 'Max cap cannot be negative' });
+      expect(brandModel.findOne).not.toHaveBeenCalled();
+      expect(offerModel.create).not.toHaveBeenCalled();
+    });
+
+    it('updateIntegration > given max_cap -5 > rejects before any read or write', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          logo: 'https://media.gogocash.co/brands/acme.png',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'manual',
+      });
+
+      const failure = await service
+        .updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { max_cap: -5 } as never,
+          adminActor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(BadRequestException);
+      expect(failure).toMatchObject({ message: 'Max cap cannot be negative' });
+      expect(brandModel.findById).not.toHaveBeenCalled();
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateIntegration > given max_cap 0 > then sets max_cap to 0', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          logo: 'https://media.gogocash.co/brands/acme.png',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'manual',
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { max_cap: 0 } as never,
+        adminActor,
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        { $set: { max_cap: 0 } },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+  });
+
+  describe('updateIntegration > brand-terms history (#3106)', () => {
+    const brandId = new Types.ObjectId();
+    const integrationId = new Types.ObjectId();
+    const admin = { id: 'admin-7', label: 'ploy.k' };
+
+    /**
+     * The service with the full constructor argument list. The brand-terms
+     * model is the last argument and is @Optional(): a positional build that
+     * stops short of it would silently skip the history under test.
+     */
+    function serviceWithHistory(termsVersion: { create: jest.Mock }) {
+      return new BrandService(
+        brandModel as never,
+        offerModel as never,
+        brandRouteModel as never,
+        productImportModel as never,
+        catalogProductModel as never,
+        feeRateModel as never,
+        catalogService as never,
+        categoryIntegrity as never,
+        mediaRegistry as never,
+        policyMediaWrite as never,
+        adminActivity as never,
+        affiliateProviders as never,
+        brandGroupingModel as never,
+        programmeRules as never,
+        termsVersion as never,
+      );
+    }
+
+    /**
+     * A stored offer read that honours `.select()` as Mongoose does: `_id` plus
+     * the projected keys. `makeLeanQuery` ignores the projection, so a key the
+     * service stops selecting would otherwise go unseen by these tests.
+     */
+    function projectedOfferRead(stored: Record<string, unknown>) {
+      let projected: string[] | null = null;
+      const query = {
+        select: jest.fn(),
+        session: jest.fn().mockReturnThis(),
+        lean: jest.fn(async () =>
+          Object.fromEntries(
+            Object.entries(stored).filter(
+              ([key]) =>
+                key === '_id' || projected === null || projected.includes(key),
+            ),
+          ),
+        ),
+      };
+      query.select.mockImplementation((fields: string) => {
+        projected = fields.split(/\s+/).filter(Boolean);
+        return query;
+      });
+      return query;
+    }
+
+    /** One brand save: the offer as stored before the write, and as the write returns it. */
+    function arrangeSave(
+      before: Record<string, unknown>,
+      after: Record<string, unknown>,
+    ) {
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          logo: 'https://media.gogocash.co/brands/acme.png',
+        }),
+      );
+      offerModel.findOne.mockImplementation(() =>
+        projectedOfferRead({ _id: integrationId, ...before }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        ...after,
+      });
+    }
+
+    it('given the Max cap switched on > then one brand-terms version records the change and who saved it', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      arrangeSave(
+        { source: 'involve', offer_id: 42, max_cap: 0, commission_store: 2.94 },
+        {
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 10,
+          commission_store: 2.94,
+        },
+      );
+
+      const t0 = Date.now();
+      await serviceWithHistory(termsVersion).updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { max_cap: 10 } as never,
+        admin,
+      );
+      const t1 = Date.now();
+
+      expect(offerModel.findOne).toHaveBeenCalledWith({
+        _id: integrationId,
+        brand_id: brandId,
+      });
+      expect(termsVersion.create).toHaveBeenCalledTimes(1);
+      // #3106: the version takes effect at the save, not a later instant.
+      const at = (
+        termsVersion.create.mock.calls[0][0][0].effective_from as Date
+      ).getTime();
+      expect(at).toBeGreaterThanOrEqual(t0);
+      expect(at).toBeLessThanOrEqual(t1);
+      expect(termsVersion.create.mock.calls[0]).toEqual([
+        [
+          expect.objectContaining({
+            scope: 'offer',
+            offer_ref: integrationId,
+            offer_source: 'involve',
+            offer_id: 42,
+            before: { max_cap: 0, member_rate: 2.94 },
+            after: { max_cap: 10, member_rate: 2.94 },
+            actor_id: 'admin-7',
+            actor_label: 'ploy.k',
+            effective_from: expect.any(Date),
+          }),
+        ],
+      ]);
+    });
+
+    it('given an AccessTrade integration whose Max cap is switched on > then the version is keyed to AccessTrade, not Involve', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      arrangeSave(
+        {
+          source: 'accesstrade',
+          offer_id: 42,
+          max_cap: 0,
+          commission_store: 2.94,
+        },
+        {
+          source: 'accesstrade',
+          offer_id: 42,
+          max_cap: 10,
+          commission_store: 2.94,
+        },
+      );
+
+      await serviceWithHistory(termsVersion).updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { max_cap: 10 } as never,
+        admin,
+      );
+
+      expect(termsVersion.create).toHaveBeenCalledTimes(1);
+      expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
+        offer_source: 'accesstrade',
+        offer_id: 42,
+      });
+    });
+
+    it('given a save that moves neither the Max cap nor the member rate > then no version is recorded', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      arrangeSave(
+        {
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 10,
+          commission_store: 2.94,
+        },
+        {
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 10,
+          commission_store: 2.94,
+        },
+      );
+
+      await serviceWithHistory(termsVersion).updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { max_cap: 10 } as never,
+        admin,
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(termsVersion.create).not.toHaveBeenCalled();
+    });
+
+    it('given the version cannot be written > then the save stands and the failure is logged', async () => {
+      const termsVersion = {
+        create: jest.fn().mockRejectedValue(new Error('version write failed')),
+      };
+      const errorLog = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      try {
+        arrangeSave(
+          {
+            source: 'involve',
+            offer_id: 42,
+            max_cap: 0,
+            commission_store: 2.94,
+          },
+          {
+            source: 'involve',
+            offer_id: 42,
+            max_cap: 10,
+            commission_store: 2.94,
+          },
+        );
+
+        await expect(
+          serviceWithHistory(termsVersion).updateIntegration(
+            String(brandId),
+            String(integrationId),
+            { max_cap: 10 } as never,
+            admin,
+          ),
+        ).resolves.toBeDefined();
+        expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+        expect(errorLog).toHaveBeenCalledWith(
+          expect.stringContaining('brand_terms_version_not_recorded'),
+        );
+      } finally {
+        errorLog.mockRestore();
+      }
+    });
+  });
+
   describe('attachIntegration', () => {
     it('attachIntegration > manual URL > creates a manual Offer and route without inventing provider ids', async () => {
       const brandId = new Types.ObjectId();
@@ -1650,6 +2091,137 @@ describe('BrandService', () => {
         { $set: { countries: 'Thailand', countries_iso: ['TH'] } },
         { returnDocument: 'after', session: { id: 'session' } },
       );
+    });
+
+    // Stubs the manual attach's writes so an allowed link resolves, so a
+    // refusal is the only thing that can change the outcome.
+    function stubManualAttachWrites(brandId: Types.ObjectId) {
+      const integration = { _id: new Types.ObjectId(), source: 'manual' };
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'Klook',
+          brand_slug: 'klook',
+          is_global: false,
+        }),
+      );
+      categoryIntegrity.withNormalWrite.mockImplementation(({ enforced }) =>
+        enforced(),
+      );
+      offerModel.create.mockResolvedValue([integration]);
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: integration._id,
+            countries: 'Thailand',
+            disabled: false,
+            status: 'approved',
+          },
+          {
+            _id: new Types.ObjectId(),
+            countries: 'Singapore',
+            disabled: false,
+            status: 'approved',
+          },
+        ]),
+      );
+      brandRouteModel.findOneAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+      brandRouteModel.find.mockReturnValue(
+        makeLeanQuery([{ country: 'Thailand' }]),
+      );
+      brandModel.findByIdAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+      return integration;
+    }
+
+    it.each([
+      ['an AccessTrade redirect host', 'https://atth.me/abc123'],
+      ['an AccessTrade regional host', 'https://click.accesstrade.in.th/x'],
+    ])(
+      'attachIntegration > manual link on %s (#3808) > refuses it as untaggable before any write',
+      async (_label, trackingLink) => {
+        const brandId = new Types.ObjectId();
+        stubManualAttachWrites(brandId);
+
+        await expect(
+          service.attachIntegration(
+            String(brandId),
+            {
+              source: 'manual',
+              sync_mode: 'manual',
+              tracking_link: trackingLink,
+              countries: ['Thailand'],
+            } as never,
+            { id: 'admin-1', label: 'Admin' },
+          ),
+        ).rejects.toMatchObject({
+          status: 422,
+          response: expect.objectContaining({
+            code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+          }),
+        });
+        expect(offerModel.create).not.toHaveBeenCalled();
+        expect(brandRouteModel.findOneAndUpdate).not.toHaveBeenCalled();
+      },
+    );
+
+    it('attachIntegration > manual Involve link (#3808) > still attaches', async () => {
+      const brandId = new Types.ObjectId();
+      const integration = stubManualAttachWrites(brandId);
+
+      await expect(
+        service.attachIntegration(
+          String(brandId),
+          {
+            source: 'manual',
+            sync_mode: 'manual',
+            tracking_link: 'https://invl.me/xyz',
+            countries: ['Thailand'],
+          } as never,
+          { id: 'admin-1', label: 'Admin' },
+        ),
+      ).resolves.toEqual(expect.objectContaining(integration));
+      expect(offerModel.create.mock.calls[0][0][0]).toEqual(
+        expect.objectContaining({
+          source: 'manual',
+          tracking_link: 'https://invl.me/xyz',
+        }),
+      );
+    });
+
+    // #4939 AC 7: a paste attach stores no partner rate (`commissions: []`),
+    // so its member rate has nothing to be held to and is never refused.
+    it('attachIntegration > manual paste with Cashback 4.9 while the ceiling refusal is on > still attaches with the rate (#4939)', async () => {
+      const previous = process.env.MEMBER_RATE_CEILING_REFUSE_ENABLED;
+      process.env.MEMBER_RATE_CEILING_REFUSE_ENABLED = '1';
+      try {
+        const brandId = new Types.ObjectId();
+        const integration = stubManualAttachWrites(brandId);
+
+        await expect(
+          service.attachIntegration(
+            String(brandId),
+            {
+              source: 'manual',
+              sync_mode: 'manual',
+              tracking_link: 'https://invl.me/xyz',
+              countries: ['Thailand'],
+              commission_store: 4.9,
+            } as never,
+            { id: 'admin-1', label: 'Admin' },
+          ),
+        ).resolves.toEqual(expect.objectContaining(integration));
+        expect(offerModel.create.mock.calls[0][0][0]).toEqual(
+          expect.objectContaining({ commission_store: 4.9, commissions: [] }),
+        );
+      } finally {
+        if (previous === undefined)
+          delete process.env.MEMBER_RATE_CEILING_REFUSE_ENABLED;
+        else process.env.MEMBER_RATE_CEILING_REFUSE_ENABLED = previous;
+      }
     });
 
     it('attachIntegration > managed candidate > claims ownership and writes Brand-authored catalog identity', async () => {
@@ -1771,6 +2343,134 @@ describe('BrandService', () => {
       );
     });
 
+    // #3808: attaching puts a managed programme live with the candidate's own
+    // tracking link. A candidate that is not an AccessTrade programme but stores an
+    // AccessTrade link cannot go live, so the attach is refused before the claim.
+    describe('attachIntegration > AccessTrade link on a non-AccessTrade candidate (#3808)', () => {
+      const candidateRow = (integrationId: Types.ObjectId, source: string) => ({
+        _id: integrationId,
+        source,
+        offer_id: 42,
+        provider_external_id: 'campaign-42',
+        sync_mode: 'managed',
+        partner_availability: 'available',
+        tracking_link: 'https://atth.me/x',
+        preview_url: 'https://partner.example/store',
+        cashback_allowed: true,
+        commission_store: 2.8,
+      });
+
+      /** The mocks the managed attach test sets up, so the attach runs to its claim write. */
+      function arrangeAttach(
+        brandId: Types.ObjectId,
+        candidate: ReturnType<typeof candidateRow> & Record<string, unknown>,
+      ) {
+        brandModel.findOne.mockReturnValue(
+          makeLeanQuery({
+            _id: brandId,
+            brand_name: 'Acme',
+            brand_slug: 'acme',
+            logo: 'https://media.gogocash.co/brands/acme.png',
+            logo_asset: {
+              url: 'https://media.gogocash.co/brands/acme.png',
+            },
+            description: 'GoGo-authored description',
+            categories: ['Travel'],
+            route_mode: 'legacy',
+          }),
+        );
+        offerModel.findOne.mockReturnValue(makeLeanQuery(candidate));
+        offerModel.findOneAndUpdate.mockResolvedValue({
+          _id: candidate._id,
+          source: candidate.source,
+          sync_mode: 'managed',
+          logo: 'https://partner.example/logo.png',
+          banner: 'https://partner.example/banner.png',
+          partner_display_name: 'Provider Acme',
+        });
+        offerModel.find.mockReturnValue(
+          makeLeanQuery([
+            {
+              _id: candidate._id,
+              countries: 'Thailand',
+              disabled: false,
+              status: 'approved',
+            },
+          ]),
+        );
+        brandRouteModel.findOneAndUpdate.mockReturnValue({
+          exec: jest.fn().mockResolvedValue({}),
+        });
+        brandRouteModel.find.mockReturnValue(
+          makeLeanQuery([{ country: 'Thailand' }]),
+        );
+        brandModel.findByIdAndUpdate.mockReturnValue({
+          exec: jest.fn().mockResolvedValue({}),
+        });
+      }
+
+      const attachDto = (integrationId: Types.ObjectId, source: string) =>
+        ({
+          source,
+          sync_mode: 'managed',
+          integration_id: String(integrationId),
+          countries: ['Thailand'],
+        }) as never;
+
+      it.each([
+        ['pending review', { status: 'pending_review' }],
+        ['switched off', { status: 'approved', disabled: true }],
+      ])(
+        'attachIntegration > non-AccessTrade candidate that stores an AccessTrade link, %s (#3808) > refuses it with 422 before the claim write',
+        async (_label, state) => {
+          const brandId = new Types.ObjectId();
+          const integrationId = new Types.ObjectId();
+          arrangeAttach(brandId, {
+            ...candidateRow(integrationId, 'involve'),
+            ...state,
+            brand_id: brandId,
+          });
+
+          await expect(
+            service.attachIntegration(
+              String(brandId),
+              attachDto(integrationId, 'involve'),
+              { id: 'admin-1', label: 'Admin' },
+            ),
+          ).rejects.toMatchObject({
+            status: 422,
+            response: expect.objectContaining({
+              code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+            }),
+          });
+          expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+        },
+      );
+
+      it('attachIntegration > AccessTrade candidate that stores an AccessTrade link (#3808) > is not refused by this check', async () => {
+        const brandId = new Types.ObjectId();
+        const integrationId = new Types.ObjectId();
+        arrangeAttach(brandId, {
+          ...candidateRow(integrationId, 'accesstrade'),
+          status: 'pending_review',
+        });
+
+        await service.attachIntegration(
+          String(brandId),
+          attachDto(integrationId, 'accesstrade'),
+          { id: 'admin-1', label: 'Admin' },
+        );
+
+        // The first write is the claim; a later one syncs the route countries.
+        expect(offerModel.findOneAndUpdate.mock.calls[0][0]).toEqual(
+          expect.objectContaining({
+            _id: integrationId,
+            source: 'accesstrade',
+          }),
+        );
+      });
+    });
+
     it('updateIntegration > returns canonical Brand media instead of a provider logo', async () => {
       const brandId = new Types.ObjectId();
       const integrationId = new Types.ObjectId();
@@ -1840,6 +2540,425 @@ describe('BrandService', () => {
       });
       expect(update.$set).not.toHaveProperty('preview_url');
       expect(update.$set).not.toHaveProperty('directory_page');
+    });
+
+    // #3808: a manual integration cannot take an AccessTrade link (it cannot
+    // carry the member tag), so the edit is refused before any write. The row's
+    // source decides it: an AccessTrade row keeps its link, and a manual row
+    // keeps an Involve link.
+    it('updateIntegration > manual integration given an AccessTrade link (#3808) > refuses it with 422 and writes nothing', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'manual',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'manual',
+        tracking_link: 'https://atth.me/x',
+      });
+
+      await expect(
+        service.updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { tracking_link: 'https://atth.me/x' } as never,
+          { id: 'admin-1', label: 'Admin' },
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({
+          code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+        }),
+      });
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(adminActivity.append).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['impact', 'https://atth.me/x'],
+      ['involve', 'https://click.accesstrade.in.th/x'],
+    ])(
+      'updateIntegration > %s integration given an AccessTrade link (#3808) > refuses it with 422 and writes nothing',
+      async (source, trackingLink) => {
+        const brandId = new Types.ObjectId();
+        const integrationId = new Types.ObjectId();
+        brandModel.findById.mockReturnValue(
+          makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+        );
+        offerModel.findOne.mockReturnValue(
+          makeLeanQuery({ _id: integrationId, brand_id: brandId, source }),
+        );
+        offerModel.findOneAndUpdate.mockResolvedValue({
+          _id: integrationId,
+          brand_id: brandId,
+          source,
+          tracking_link: trackingLink,
+        });
+
+        await expect(
+          service.updateIntegration(
+            String(brandId),
+            String(integrationId),
+            { tracking_link: trackingLink } as never,
+            { id: 'admin-1', label: 'Admin' },
+          ),
+        ).rejects.toMatchObject({
+          status: 422,
+          response: expect.objectContaining({
+            code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+          }),
+        });
+        expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(adminActivity.append).not.toHaveBeenCalled();
+      },
+    );
+
+    it('updateIntegration > no integration row > keeps the not-found answer, not the member-tag refusal', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(makeLeanQuery(null));
+      offerModel.findOneAndUpdate.mockResolvedValue(null);
+
+      await expect(
+        service.updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { tracking_link: 'https://atth.me/x' } as never,
+          { id: 'admin-1', label: 'Admin' },
+        ),
+      ).rejects.toMatchObject({ status: 404 });
+    });
+
+    it('updateIntegration > AccessTrade integration given an AccessTrade link (#3808) > still saves it', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'accesstrade',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'accesstrade',
+        tracking_link: 'https://atth.me/x',
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { tracking_link: 'https://atth.me/x' } as never,
+        { id: 'admin-1', label: 'Admin' },
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        { $set: { tracking_link: 'https://atth.me/x' } },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    it('updateIntegration > manual integration given an Involve link (#3808) > still saves it without reading the row for the AccessTrade check', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'manual',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'manual',
+        tracking_link: 'https://invl.me/x',
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { tracking_link: 'https://invl.me/x' } as never,
+        { id: 'admin-1', label: 'Admin' },
+      );
+
+      expect(offerModel.findOne).not.toHaveBeenCalled();
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        { $set: { tracking_link: 'https://invl.me/x' } },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    // #3808: a programme that goes live must carry the member tag. A row that is
+    // not an AccessTrade programme but already stores an AccessTrade link cannot,
+    // so switching it on or showing it is refused before any write. The read keeps
+    // only the fields its `.select()` names, as Mongoose does, so a `source` or
+    // `tracking_link` missing from that projection fails these tests.
+    const projectedLeanRead = (row: Record<string, unknown>) => ({
+      select: jest.fn((fields: string) =>
+        makeLeanQuery(
+          Object.fromEntries(
+            Object.entries(row).filter(([key]) =>
+              ['_id', ...fields.split(' ')].includes(key),
+            ),
+          ),
+        ),
+      ),
+    });
+
+    it.each([
+      ['switched on', { enabled: true }, { disabled: true }],
+      [
+        'shown',
+        { partner_availability: 'available' },
+        { partner_availability: 'unavailable' },
+      ],
+    ])(
+      'updateIntegration > manual integration that stores an AccessTrade link, %s (#3808) > refuses it with 422 and writes nothing',
+      async (_label, dto, hidden) => {
+        const brandId = new Types.ObjectId();
+        const integrationId = new Types.ObjectId();
+        brandModel.findById.mockReturnValue(
+          makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+        );
+        offerModel.findOne.mockReturnValue(
+          projectedLeanRead({
+            _id: integrationId,
+            brand_id: brandId,
+            source: 'manual',
+            status: 'approved',
+            disabled: false,
+            partner_availability: 'available',
+            cashback_allowed: true,
+            commission_store: 2.8,
+            tracking_link: 'https://atth.me/x',
+            ...hidden,
+          }),
+        );
+        offerModel.findOneAndUpdate.mockResolvedValue({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'manual',
+        });
+
+        await expect(
+          service.updateIntegration(
+            String(brandId),
+            String(integrationId),
+            dto as never,
+            { id: 'admin-1', label: 'Admin' },
+          ),
+        ).rejects.toMatchObject({
+          status: 422,
+          response: expect.objectContaining({
+            code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+          }),
+        });
+        expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(adminActivity.append).not.toHaveBeenCalled();
+      },
+    );
+
+    // #4108: showing a link clears its saved hide reason, and hiding one never
+    // keeps an automatic reason, so the auto-return cannot revive an admin hide.
+    it('updateIntegration > given partner_availability available on a link with a saved hide reason > then clears that reason with the other hide fields (#4108)', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        projectedLeanRead({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'manual',
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'unavailable',
+          cashback_allowed: true,
+          commission_store: 2.8,
+          tracking_link: 'https://invl.me/x',
+          partner_hidden_reason: 'partner_dropped',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'manual',
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { partner_availability: 'available' } as never,
+        { id: 'admin-1', label: 'Admin' },
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        {
+          $set: expect.objectContaining({
+            partner_availability: 'available',
+            partner_hidden_reason: null,
+            partner_hidden_at: null,
+            partner_hidden_by_type: null,
+            partner_hidden_by_id: null,
+            partner_hidden_by_label: null,
+          }),
+        },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    it('updateIntegration > given partner_availability unavailable on a link a stale partner_dropped reason still marks > then clears all five saved-reason fields, so the admin hide is not auto-returned (#4108)', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        projectedLeanRead({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'manual',
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'available',
+          cashback_allowed: true,
+          commission_store: 2.8,
+          tracking_link: 'https://invl.me/x',
+          partner_hidden_reason: 'partner_dropped',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'manual',
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { partner_availability: 'unavailable' } as never,
+        { id: 'admin-1', label: 'Admin' },
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        {
+          $set: expect.objectContaining({
+            partner_availability: 'unavailable',
+            partner_hidden_reason: null,
+            partner_hidden_at: null,
+            partner_hidden_by_type: null,
+            partner_hidden_by_id: null,
+            partner_hidden_by_label: null,
+          }),
+        },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    it('updateIntegration > AccessTrade integration that stores an AccessTrade link, switched on (#3808) > still saves it', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        projectedLeanRead({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'accesstrade',
+          status: 'approved',
+          disabled: true,
+          partner_availability: 'available',
+          cashback_allowed: true,
+          commission_store: 2.8,
+          tracking_link: 'https://atth.me/x',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        disabled: false,
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { enabled: true } as never,
+        { id: 'admin-1', label: 'Admin' },
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        { $set: { disabled: false } },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    // #3808: the link the PATCH sends is the link the write stores, so switching on
+    // with a non-AccessTrade link is not refused, even on a row that stores one.
+    it('updateIntegration > switching on a manual integration that stores an AccessTrade link and sends an Involve link (#3808) > saves it', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        projectedLeanRead({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'manual',
+          status: 'approved',
+          disabled: true,
+          partner_availability: 'available',
+          cashback_allowed: true,
+          commission_store: 2.8,
+          tracking_link: 'https://atth.me/x',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        disabled: false,
+        tracking_link: 'https://invl.me/new',
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { enabled: true, tracking_link: 'https://invl.me/new' } as never,
+        { id: 'admin-1', label: 'Admin' },
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        { $set: { tracking_link: 'https://invl.me/new', disabled: false } },
+        { returnDocument: 'after', runValidators: true },
+      );
     });
 
     // #3112: attaching a managed candidate approves it and switches it on, so
@@ -2706,7 +3825,8 @@ describe('BrandService', () => {
         expect.objectContaining({
           commission_type: 'flat',
           commission_note: 'flat – manual',
-          proposed_commissions: [{ Commission: '12 USD' }],
+          // #5176: the amount form the member-rate rule reads.
+          proposed_commissions: [{ Commission: 'USD 12.00' }],
         }),
       );
       expect(
@@ -2748,6 +3868,40 @@ describe('BrandService', () => {
         }),
       );
       expect(preview.summary.matched).toBe(1);
+    });
+
+    // #5176: a flat amount with no currency used to be stored as a bare "5",
+    // which the member-rate rule reads as a 5% partner rate.
+    it('previewBulkImpactAttach > given a flat 5 with no currency > then the row is invalid and nothing is proposed for it', async () => {
+      const brandId = new Types.ObjectId();
+      brandModel.find.mockReturnValue(
+        makeLeanQuery([
+          { _id: brandId, brand_name: 'OPPO', default_country: 'Thailand' },
+        ]),
+      );
+      offerModel.find.mockReturnValue(makeLeanQuery([]));
+
+      const preview = await service.previewBulkImpactAttach({
+        rows: [
+          {
+            brand_name: 'OPPO',
+            campaign_id: 99999,
+            tracking_link: 'https://oppoth.pxf.io/c/6999675/111/99999',
+            commission_type: 'flat',
+            default_rate: 5,
+          },
+        ],
+      });
+
+      expect(preview.summary.invalid).toBe(1);
+      expect(preview.invalid[0]).toEqual(
+        expect.objectContaining({
+          status: 'invalid_commission',
+          reason: 'flat_currency_must_be_3_letter_code',
+        }),
+      );
+      expect(preview.invalid[0]?.proposed_commissions).toBeUndefined();
+      expect(preview.summary.matched).toBe(0);
     });
 
     it('commitBulkImpactAttach > re-run updates commission without creating a second Impact offer', async () => {
@@ -2874,11 +4028,406 @@ describe('BrandService', () => {
         expect.objectContaining({ source: 'impact' }),
         {
           $set: {
-            commissions: [{ Commission: '5 THB' }],
+            commissions: [{ Commission: 'THB 5.00' }],
           },
         },
         expect.any(Object),
       );
+    });
+  });
+
+  describe('commitBulkImpactAttach > brand-terms history (#4554)', () => {
+    const brandId = new Types.ObjectId();
+    const offerId = new Types.ObjectId();
+    const importer = { id: 'admin-9', label: 'bulk.ops@gogocash.co' };
+    const oppoLink = 'https://oppoth.pxf.io/c/6999675/3845909/50849';
+    /** A 10% partner rate: member rate 7 at the 30% Fee Structure fee. */
+    const percentRow = {
+      brand_name: 'OPPO',
+      campaign_id: 50849,
+      tracking_link: oppoLink,
+      commission_type: 'percent' as const,
+      default_rate: 10,
+    };
+
+    /**
+     * The service with the full constructor argument list. The brand-terms
+     * model is the last argument and is @Optional(): a positional build that
+     * stops short of it would silently skip the history under test.
+     */
+    function serviceWithHistory(termsVersion: { create: jest.Mock }) {
+      return new BrandService(
+        brandModel as never,
+        offerModel as never,
+        brandRouteModel as never,
+        productImportModel as never,
+        catalogProductModel as never,
+        feeRateModel as never,
+        catalogService as never,
+        categoryIntegrity as never,
+        mediaRegistry as never,
+        policyMediaWrite as never,
+        adminActivity as never,
+        affiliateProviders as never,
+        brandGroupingModel as never,
+        programmeRules as never,
+        termsVersion as never,
+      );
+    }
+
+    /**
+     * What an await without `.lean()` gets: Mongoose hydrates the document
+     * and casts each Number path the version reads, as its castNumber does:
+     * '12' -> 12, true -> 1, '' -> null. `.lean()` skips this.
+     */
+    function hydrated(stored: Record<string, unknown>) {
+      const out = { ...stored };
+      for (const key of ['offer_id', 'max_cap', 'commission_store']) {
+        const value = out[key];
+        if (typeof value === 'string' || typeof value === 'boolean') {
+          out[key] = value === '' ? null : Number(value);
+        }
+      }
+      return out;
+    }
+
+    /**
+     * One stored offer behind a findOneAndUpdate that answers as Mongoose
+     * does: every filter key must match, `$set` is applied, and the answer is
+     * the document as it was before the write unless `returnDocument: 'after'`
+     * (or `new: true`) asks for the one after. Awaited as it is, the query
+     * answers the hydrated document; through `.lean()`, the stored one.
+     */
+    function storeOffer(initial: Record<string, unknown>) {
+      let doc: Record<string, unknown> = { ...initial };
+      offerModel.findOneAndUpdate.mockImplementation(
+        (
+          filter: Record<string, unknown>,
+          update: { $set?: Record<string, unknown> },
+          options: { returnDocument?: string; new?: boolean } = {},
+        ) => {
+          const matches = Object.entries(filter).every(
+            ([key, value]) => String(doc[key]) === String(value),
+          );
+          if (!matches) return makeAwaitableQuery(null);
+          const found = { ...doc };
+          doc = { ...doc, ...(update.$set ?? {}) };
+          const wantsAfter =
+            options.returnDocument === 'after' || options.new === true;
+          const answer = wantsAfter ? { ...doc } : found;
+          const query = makeAwaitableQuery(hydrated(answer));
+          query.lean.mockResolvedValue(answer);
+          return query;
+        },
+      );
+      return { stored: () => doc };
+    }
+
+    /** The OPPO Impact link as stored: Max cap 12, member rate 5. */
+    function storedOppo(overrides: Record<string, unknown> = {}) {
+      return {
+        _id: offerId,
+        brand_id: brandId,
+        source: 'impact',
+        offer_id: 50849,
+        max_cap: 12,
+        commission_store: 5,
+        ...overrides,
+      };
+    }
+
+    /** The preview reads: one OPPO brand whose Impact link is attached. */
+    function arrangeAttachedOppo() {
+      brandModel.find.mockReturnValue(
+        makeLeanQuery([
+          { _id: brandId, brand_name: 'OPPO', default_country: 'Thailand' },
+        ]),
+      );
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: offerId,
+            brand_id: brandId,
+            source: 'impact',
+            tracking_link: oppoLink,
+            provider_external_id: '50849',
+            offer_id: 50849,
+          },
+        ]),
+      );
+    }
+
+    it('given a CSV row that moves the member rate > then one version records the rate before and after, who ran the import and when', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      arrangeAttachedOppo();
+      storeOffer(storedOppo());
+
+      const t0 = Date.now();
+      const result = await serviceWithHistory(
+        termsVersion,
+      ).commitBulkImpactAttach({ rows: [percentRow] }, importer);
+      const t1 = Date.now();
+
+      expect(result.errors).toEqual([]);
+      expect(termsVersion.create).toHaveBeenCalledTimes(1);
+      const record = termsVersion.create.mock.calls[0][0][0];
+      expect(record).toEqual({
+        scope: 'offer',
+        effective_from: expect.any(Date),
+        before: { max_cap: 12, member_rate: 5 },
+        after: { max_cap: 12, member_rate: 7 },
+        actor_id: 'admin-9',
+        actor_label: 'bulk.ops@gogocash.co',
+        actor_role: null,
+        offer_ref: offerId,
+        offer_source: 'impact',
+        offer_id: 50849,
+      });
+      // The version takes effect at the import, not a later instant.
+      const at = (record.effective_from as Date).getTime();
+      expect(at).toBeGreaterThanOrEqual(t0);
+      expect(at).toBeLessThanOrEqual(t1);
+    });
+
+    it('given the same CSV committed twice > then only the first commit records a version, and the second still writes the row', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      arrangeAttachedOppo();
+      const offer = storeOffer(storedOppo());
+      const service = serviceWithHistory(termsVersion);
+
+      await service.commitBulkImpactAttach({ rows: [percentRow] }, importer);
+      const rerun = await service.commitBulkImpactAttach(
+        { rows: [percentRow] },
+        importer,
+      );
+
+      expect(offer.stored().commission_store).toBe(7);
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(2);
+      expect(rerun.errors).toEqual([]);
+      expect(rerun.commission_updated).toEqual([
+        expect.objectContaining({
+          integration_id: String(offerId),
+          commission_store: 7,
+        }),
+      ]);
+      expect(termsVersion.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('given the version cannot be written > then the row stands and the failure is logged without who ran it', async () => {
+      const termsVersion = {
+        create: jest.fn().mockRejectedValue(new Error('version write failed')),
+      };
+      const errorLog = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      try {
+        arrangeAttachedOppo();
+        const offer = storeOffer(storedOppo());
+
+        const result = await serviceWithHistory(
+          termsVersion,
+        ).commitBulkImpactAttach({ rows: [percentRow] }, importer);
+
+        expect(result.errors).toEqual([]);
+        expect(result.commission_updated).toEqual([
+          expect.objectContaining({
+            integration_id: String(offerId),
+            commission_store: 7,
+          }),
+        ]);
+        expect(offer.stored().commission_store).toBe(7);
+        expect(adminActivity.append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            entity_id: String(offerId),
+            metadata: expect.objectContaining({ source: 'impact_bulk_csv' }),
+          }),
+        );
+        expect(errorLog).toHaveBeenCalledWith(
+          `brand_terms_version_not_recorded offer=${String(offerId)} reason=Error`,
+        );
+      } finally {
+        errorLog.mockRestore();
+      }
+    });
+
+    it('given another save moved the Max cap after an earlier read of the link > then the version names the document this write replaced', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      arrangeAttachedOppo();
+      // A read made before the write still sees Max cap 12, but a brand-page
+      // save set it to 20 before this write landed.
+      offerModel.findOne.mockReturnValue(makeLeanQuery(storedOppo()));
+      storeOffer(storedOppo({ max_cap: 20 }));
+
+      await serviceWithHistory(termsVersion).commitBulkImpactAttach(
+        { rows: [percentRow] },
+        importer,
+      );
+
+      expect(termsVersion.create).toHaveBeenCalledTimes(1);
+      expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
+        before: { max_cap: 20, member_rate: 5 },
+        after: { max_cap: 20, member_rate: 7 },
+      });
+    });
+
+    it('given a row that attaches a new Impact link and sets its rate > then the version records the rate set on the new link', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      const newOfferId = new Types.ObjectId();
+      brandModel.find.mockReturnValue(
+        makeLeanQuery([
+          { _id: brandId, brand_name: 'InVideo', default_country: 'Thailand' },
+        ]),
+      );
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, default_country: 'Thailand' }),
+      );
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'InVideo',
+          brand_slug: 'invideo',
+          default_country: 'Thailand',
+        }),
+      );
+      offerModel.findOne.mockReturnValue(makeAwaitableQuery(null));
+      offerModel.create.mockResolvedValue([
+        { _id: newOfferId, source: 'impact' },
+      ]);
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: newOfferId,
+            countries: 'Thailand',
+            disabled: true,
+            status: 'pending_review',
+          },
+        ]),
+      );
+      brandRouteModel.findOneAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+      brandRouteModel.find.mockReturnValue(
+        makeLeanQuery([{ country: 'Thailand' }]),
+      );
+      brandModel.findByIdAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+      // The new link as the attach stores it: member rate 0, Max cap 0.
+      storeOffer({
+        _id: newOfferId,
+        brand_id: brandId,
+        source: 'impact',
+        offer_id: 12258,
+        max_cap: 0,
+        commission_store: 0,
+      });
+
+      const result = await serviceWithHistory(
+        termsVersion,
+      ).commitBulkImpactAttach(
+        {
+          rows: [
+            {
+              brand_name: 'InVideo',
+              campaign_id: 12258,
+              tracking_link: 'https://invideo.sjv.io/c/6999675/883681/12258',
+              commission_type: 'percent',
+              default_rate: 10,
+            },
+          ],
+          countries: ['Thailand'],
+        },
+        importer,
+      );
+
+      expect(result.attached).toEqual([
+        expect.objectContaining({ integration_id: String(newOfferId) }),
+      ]);
+      expect(termsVersion.create).toHaveBeenCalledTimes(1);
+      expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
+        offer_ref: newOfferId,
+        offer_source: 'impact',
+        offer_id: 12258,
+        before: { max_cap: 0, member_rate: 0 },
+        after: { max_cap: 0, member_rate: 7 },
+        actor_id: 'admin-9',
+      });
+    });
+
+    it('given a flat-rate CSV row > then no version is recorded, as the member rate is left as stored', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      arrangeAttachedOppo();
+      const offer = storeOffer(storedOppo());
+
+      const result = await serviceWithHistory(
+        termsVersion,
+      ).commitBulkImpactAttach(
+        {
+          rows: [
+            {
+              brand_name: 'OPPO',
+              campaign_id: 50849,
+              tracking_link: oppoLink,
+              commission_type: 'flat',
+              default_rate: 5,
+              currency: 'THB',
+            },
+          ],
+        },
+        importer,
+      );
+
+      expect(result.commission_updated).toHaveLength(1);
+      expect(offer.stored().commission_store).toBe(5);
+      expect(termsVersion.create).not.toHaveBeenCalled();
+    });
+
+    it('given a link whose stored Max cap is a string > then the write reads it raw, and the version records no Max cap on either side, as the live cap reader does', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      arrangeAttachedOppo();
+      storeOffer(storedOppo({ max_cap: '12' }));
+
+      const result = await serviceWithHistory(
+        termsVersion,
+      ).commitBulkImpactAttach({ rows: [percentRow] }, importer);
+
+      expect(result.errors).toEqual([]);
+      expect(termsVersion.create).toHaveBeenCalledTimes(1);
+      // Hydration would cast '12' to 12. The live cap reader reads the link
+      // raw and keeps only a number, so it sees no Max cap here either.
+      expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
+        before: { max_cap: null, member_rate: 5 },
+        after: { max_cap: null, member_rate: 7 },
+      });
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      const write = offerModel.findOneAndUpdate.mock.results[0].value;
+      expect(write.lean).toHaveBeenCalledTimes(1);
+    });
+
+    it('given the activity entry cannot be written > then the version is still recorded, as the rate write stands', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      adminActivity.append.mockRejectedValueOnce(new Error('activity down'));
+      arrangeAttachedOppo();
+      const offer = storeOffer(storedOppo());
+
+      const result = await serviceWithHistory(
+        termsVersion,
+      ).commitBulkImpactAttach({ rows: [percentRow] }, importer);
+
+      // The row is reported, but its rate write stands. A re-run finds rate 7
+      // and records nothing, so the version must exist already.
+      expect(result.errors).toEqual([
+        expect.objectContaining({
+          brand_name: 'OPPO',
+          reason: 'activity down',
+        }),
+      ]);
+      expect(offer.stored().commission_store).toBe(7);
+      expect(termsVersion.create).toHaveBeenCalledTimes(1);
+      expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
+        before: { max_cap: 12, member_rate: 5 },
+        after: { max_cap: 12, member_rate: 7 },
+      });
     });
   });
 
@@ -2907,9 +4456,10 @@ describe('BrandService', () => {
           partner_availability: 'unknown',
         }),
       );
+      // The success write sets no availability, so the stored value is unchanged.
       offerModel.findOneAndUpdate.mockResolvedValue({
         _id: integrationId,
-        partner_availability: 'available',
+        partner_availability: 'unknown',
         partner_last_synced_at: syncedAt,
         partner_last_sync_state: 'succeeded',
         partner_last_sync_error: null,
@@ -2924,6 +4474,7 @@ describe('BrandService', () => {
         expect.objectContaining({
           integration_id: String(integrationId),
           source: 'optimise',
+          partner_availability: 'unknown',
           partner_last_sync_state: 'succeeded',
           partner_last_sync_error: null,
           // #1331 — a managed refresh reports commissions/rates only; the
@@ -2941,10 +4492,10 @@ describe('BrandService', () => {
       expect(update.$set).toEqual(
         expect.objectContaining({
           commissions: [{ commission: '7%' }],
-          partner_availability: 'available',
           partner_last_sync_state: 'succeeded',
         }),
       );
+      expect(update.$set).not.toHaveProperty('partner_availability');
       // #1331 — the partner's canonical link is fenced out of a refresh $set.
       expect(update.$set).not.toHaveProperty('tracking_link');
       for (const field of AFFILIATE_SYNC_FORBIDDEN_FIELDS) {
@@ -3003,6 +4554,94 @@ describe('BrandService', () => {
           partner_last_sync_error: 'provider_not_configured',
         }),
       );
+    });
+
+    it('syncIntegration > given the integration row is hidden > then the success write does not revive it', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      const provider = {
+        isEnabled: jest.fn(() => true),
+        refreshOffer: jest.fn().mockResolvedValue({
+          commissions: [{ commission: '7%' }],
+        }),
+      };
+      affiliateProviders.providerFor.mockReturnValue(provider);
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'optimise',
+          sync_mode: 'managed',
+          partner_availability: 'unavailable',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        partner_availability: 'unavailable',
+        partner_last_sync_state: 'succeeded',
+        partner_last_sync_error: null,
+      });
+
+      await expect(
+        service.syncIntegration(String(brandId), String(integrationId), {
+          id: 'admin-1',
+          label: 'Admin',
+        }),
+      ).resolves.toEqual(
+        expect.objectContaining({
+          partner_availability: 'unavailable',
+          partner_last_sync_state: 'succeeded',
+        }),
+      );
+
+      const [, update] = offerModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set).toEqual(
+        expect.objectContaining({
+          commissions: [{ commission: '7%' }],
+          partner_last_sync_state: 'succeeded',
+        }),
+      );
+      expect(update.$set).not.toHaveProperty('partner_availability');
+    });
+
+    it('syncIntegration > given the saved row carries no availability > then reports unknown rather than available', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      const provider = {
+        isEnabled: jest.fn(() => true),
+        refreshOffer: jest.fn().mockResolvedValue({
+          commissions: [{ commission: '7%' }],
+        }),
+      };
+      affiliateProviders.providerFor.mockReturnValue(provider);
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'optimise',
+          sync_mode: 'managed',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        partner_last_sync_state: 'succeeded',
+        partner_last_sync_error: null,
+      });
+
+      await expect(
+        service.syncIntegration(String(brandId), String(integrationId), {
+          id: 'admin-1',
+          label: 'Admin',
+        }),
+      ).resolves.toEqual(
+        expect.objectContaining({
+          partner_availability: 'unknown',
+          partner_last_sync_state: 'succeeded',
+        }),
+      );
+
+      const [, update] = offerModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set).not.toHaveProperty('partner_availability');
     });
   });
 
@@ -3397,6 +5036,578 @@ describe('BrandService', () => {
       expect(result.map((row) => row.has_member_rate)).toEqual([true, false]);
       // Only the answer leaves the API, not the rows it was read from.
       expect(result[0]).not.toHaveProperty('product_type');
+    });
+
+    // #3825: a PATCH that shows a hidden link puts it live when the row is on
+    // and approved. That is a go-live, so it needs the same member rate and
+    // rules as a switch-on. A PATCH that leaves the row off is never blocked.
+    it('updateIntegration > showing a hidden, enabled, approved link with no member rate > refuses with 409 MEMBER_RATE_MISSING and saves nothing', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      const current = makeLeanQuery({
+        _id: integrationId,
+        brand_id: brandId,
+        status: 'approved',
+        disabled: false,
+        partner_availability: 'unavailable',
+        cashback_allowed: true,
+      });
+      offerModel.findOne.mockReturnValue(current);
+      offerModel.findOneAndUpdate.mockResolvedValue({ _id: integrationId });
+
+      const failure = await service
+        .updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { partner_availability: 'available' } as never,
+          actor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(ConflictException);
+      expect((failure as ConflictException).getResponse()).toMatchObject({
+        code: 'MEMBER_RATE_MISSING',
+      });
+      // The gate can only see a hidden row if the read asks for its availability.
+      const fields = String(current.select.mock.calls[0]?.[0] ?? '').split(' ');
+      expect(fields).toContain('partner_availability');
+      expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    // #3825: "unknown" is not "unavailable", so showing a hidden link as unknown
+    // makes it live too. The gate must see it, not only "available".
+    it('updateIntegration > showing a hidden, enabled, approved link as unknown with no member rate > refuses with 409 MEMBER_RATE_MISSING and saves nothing', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'unavailable',
+          cashback_allowed: true,
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({ _id: integrationId });
+
+      const failure = await service
+        .updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { partner_availability: 'unknown' } as never,
+          actor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(ConflictException);
+      expect((failure as ConflictException).getResponse()).toMatchObject({
+        code: 'MEMBER_RATE_MISSING',
+      });
+      expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    // #3825: null is a value, not "left out". A null availability is not
+    // "unavailable", so it shows the link; the gate must refuse it.
+    it('updateIntegration > showing a hidden, enabled, approved link as null with no member rate > refuses with 409 MEMBER_RATE_MISSING and saves nothing', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'unavailable',
+          cashback_allowed: true,
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({ _id: integrationId });
+
+      const failure = await service
+        .updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { partner_availability: null } as never,
+          actor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(ConflictException);
+      expect((failure as ConflictException).getResponse()).toMatchObject({
+        code: 'MEMBER_RATE_MISSING',
+      });
+      expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    // #3825: a null member rate sent with the show is no member rate, even when
+    // the stored rate is set. The check must read the sent null, not the stored rate.
+    it('updateIntegration > showing a hidden, enabled, approved link while clearing its member rate (null) > refuses with 409 MEMBER_RATE_MISSING and saves nothing', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'unavailable',
+          cashback_allowed: true,
+          commission_store: 2.8,
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({ _id: integrationId });
+
+      const failure = await service
+        .updateIntegration(
+          String(brandId),
+          String(integrationId),
+          {
+            partner_availability: 'available',
+            commission_store: null,
+          } as never,
+          actor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(ConflictException);
+      expect((failure as ConflictException).getResponse()).toMatchObject({
+        code: 'MEMBER_RATE_MISSING',
+      });
+      expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateIntegration > showing a hidden, enabled, approved link with a member rate and rules that allow cashback > saves', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'unavailable',
+          cashback_allowed: true,
+          commission_store: 2.8,
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        partner_availability: 'available',
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { partner_availability: 'available' } as never,
+        actor,
+      );
+
+      expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(
+        integrationId,
+      );
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        {
+          $set: {
+            partner_availability: 'available',
+            partner_hidden_reason: null,
+            partner_hidden_at: null,
+            partner_hidden_by_type: null,
+            partner_hidden_by_id: null,
+            partner_hidden_by_label: null,
+            // #4108 N1: every availability write clears the was-live marker too.
+            partner_hidden_was_live: null,
+          },
+        },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    // Guard: a link that stays off (disabled) is not a go-live, so showing it
+    // saves with no member rate and no rules check.
+    it('updateIntegration > showing a link that stays off with no member rate > saves with no check', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          status: 'approved',
+          disabled: true,
+          partner_availability: 'unavailable',
+          cashback_allowed: true,
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        partner_availability: 'available',
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { partner_availability: 'available' } as never,
+        actor,
+      );
+
+      expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        {
+          $set: {
+            partner_availability: 'available',
+            partner_hidden_reason: null,
+            partner_hidden_at: null,
+            partner_hidden_by_type: null,
+            partner_hidden_by_id: null,
+            partner_hidden_by_label: null,
+            // #4108 N1: every availability write clears the was-live marker too.
+            partner_hidden_was_live: null,
+          },
+        },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+  });
+
+  // #4939 (D10): behind MEMBER_RATE_CEILING_REFUSE_ENABLED, an integration
+  // PATCH or a bulk Impact commit that raises a member rate above partner x
+  // (1 - fee), cut, is refused before it is written.
+  describe('member rate ceiling refusal (#4939)', () => {
+    const ENV = 'MEMBER_RATE_CEILING_REFUSE_ENABLED';
+    const previous = process.env[ENV];
+    const actor = { id: 'admin-1', label: 'Admin' };
+    let logSpy: jest.SpyInstance;
+
+    beforeEach(() => {
+      logSpy = jest
+        .spyOn(Logger.prototype, 'log')
+        .mockImplementation(() => undefined);
+    });
+    afterEach(() => {
+      logSpy.mockRestore();
+      if (previous === undefined) delete process.env[ENV];
+      else process.env[ENV] = previous;
+    });
+
+    function arrangeIntegration(stored: Record<string, unknown> = {}) {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      const row = {
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'optimise',
+        offer_id: 42,
+        commissions: [{ Commission: '4.2%' }],
+        commission_store: 2.94,
+        ...stored,
+      };
+      offerModel.findOne.mockReturnValue(makeLeanQuery(row));
+      return { brandId, integrationId, row };
+    }
+
+    it('updateIntegration > given 1 and 4.9 on a 4.2% partner rate > then 409 MEMBER_RATE_ABOVE_PARTNER and nothing is written (AC 8)', async () => {
+      process.env[ENV] = '1';
+      const { brandId, integrationId, row } = arrangeIntegration();
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        ...row,
+        commission_store: 4.9,
+      });
+
+      const failure = await service
+        .updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { commission_store: 4.9 } as never,
+          actor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(ConflictException);
+      expect((failure as ConflictException).getResponse()).toEqual({
+        statusCode: 409,
+        code: 'MEMBER_RATE_ABOVE_PARTNER',
+        message:
+          'Cashback 4.9% is above what the partner pays after our 30% fee. Set it to at most 2.94%.',
+      });
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(adminActivity.append).not.toHaveBeenCalled();
+    });
+
+    it('updateIntegration > given 1 and the limit 2.94 > then it saves (AC 8)', async () => {
+      process.env[ENV] = '1';
+      const { brandId, integrationId, row } = arrangeIntegration({
+        commission_store: 2.5,
+      });
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        ...row,
+        commission_store: 2.94,
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { commission_store: 2.94 } as never,
+        actor,
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        { $set: { commission_store: 2.94 } },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    it('updateIntegration > given 1 and 4.9 lowered to 3.5 > then it saves and is still flagged (AC 6)', async () => {
+      process.env[ENV] = '1';
+      const { brandId, integrationId, row } = arrangeIntegration({
+        commission_store: 4.9,
+      });
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        ...row,
+        commission_store: 3.5,
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { commission_store: 3.5 } as never,
+        actor,
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalled();
+      expect(adminActivity.append).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'offer.member_rate.above_partner' }),
+      );
+    });
+
+    it('updateIntegration > given dry-run > then 4.9 saves, the would-be refusal is logged and the flag says would_refuse (AC 11)', async () => {
+      process.env[ENV] = 'dry-run';
+      const { brandId, integrationId, row } = arrangeIntegration();
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        ...row,
+        commission_store: 4.9,
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { commission_store: 4.9 } as never,
+        actor,
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalled();
+      expect(logSpy).toHaveBeenCalledWith(
+        `member_rate_refuse_dry_run offer=${String(integrationId)} path=integration-patch fields=commission_store`,
+      );
+      expect(adminActivity.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'offer.member_rate.above_partner',
+          metadata: expect.objectContaining({ would_refuse: true }),
+        }),
+      );
+    });
+
+    // #5176 (review L4 of #5142): off is today's save, pinned on purpose
+    // rather than by a bare mock that would throw if the check ran.
+    it.each([[undefined], ['0'], ['true'], ['']])(
+      'updateIntegration > given the switch %j (off) and 4.9 on a 4.2% partner rate > then it saves, reads no stored row, logs nothing and flags without would_refuse',
+      async (value) => {
+        if (value === undefined) delete process.env[ENV];
+        else process.env[ENV] = value;
+        const { brandId, integrationId, row } = arrangeIntegration();
+        offerModel.findOneAndUpdate.mockResolvedValue({
+          ...row,
+          commission_store: 4.9,
+        });
+
+        await service.updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { commission_store: 4.9 } as never,
+          actor,
+        );
+
+        expect(offerModel.findOne).not.toHaveBeenCalled();
+        expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+          { _id: integrationId, brand_id: brandId },
+          { $set: { commission_store: 4.9 } },
+          { returnDocument: 'after', runValidators: true },
+        );
+        expect(logSpy).not.toHaveBeenCalled();
+        const flag = adminActivity.append.mock.calls
+          .map(([entry]) => entry as { action: string; metadata: object })
+          .find((entry) => entry.action === 'offer.member_rate.above_partner');
+        expect(flag?.metadata).toEqual(
+          expect.objectContaining({
+            status: 'over_ceiling',
+            findings: [
+              { field: 'commission_store', member: '4.9%', ceiling: '2.94%' },
+            ],
+          }),
+        );
+        expect(flag?.metadata).not.toHaveProperty('would_refuse');
+      },
+    );
+
+    function arrangeBulk(
+      brands: Array<{ name: string; campaignId: number }>,
+    ): Array<{ brandId: Types.ObjectId; integrationId: Types.ObjectId }> {
+      const ids = brands.map(() => ({
+        brandId: new Types.ObjectId(),
+        integrationId: new Types.ObjectId(),
+      }));
+      brandModel.find.mockReturnValue(
+        makeLeanQuery(
+          brands.map((brand, index) => ({
+            _id: ids[index]!.brandId,
+            brand_name: brand.name,
+            default_country: 'Thailand',
+          })),
+        ),
+      );
+      offerModel.find.mockReturnValue(
+        makeLeanQuery(
+          brands.map((brand, index) => ({
+            _id: ids[index]!.integrationId,
+            brand_id: ids[index]!.brandId,
+            source: 'impact',
+            tracking_link: `https://oppoth.pxf.io/c/6999675/3845909/${brand.campaignId}`,
+            provider_external_id: String(brand.campaignId),
+            offer_id: brand.campaignId,
+          })),
+        ),
+      );
+      return ids;
+    }
+
+    it('commitBulkImpactAttach > given a 4.259% row and the switch unset > then it stores 4.25% and the member rate 2.97 (AC 9, #5126)', async () => {
+      const [ids] = arrangeBulk([{ name: 'OPPO', campaignId: 50849 }]);
+      offerModel.findOneAndUpdate.mockReturnValue(
+        makeAwaitableQuery({ _id: ids!.integrationId, commission_store: 2 }),
+      );
+
+      const result = await service.commitBulkImpactAttach(
+        {
+          rows: [
+            {
+              brand_name: 'OPPO',
+              campaign_id: 50849,
+              tracking_link: 'https://oppoth.pxf.io/c/6999675/3845909/50849',
+              commission_type: 'percent',
+              default_rate: 4.259,
+            },
+          ],
+        },
+        actor,
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ source: 'impact' }),
+        {
+          $set: {
+            commissions: [{ Commission: '4.25%' }],
+            commission_store: 2.97,
+          },
+        },
+        expect.any(Object),
+      );
+      expect(result.commission_updated).toEqual([
+        expect.objectContaining({ commission_store: 2.97 }),
+      ]);
+    });
+
+    it('commitBulkImpactAttach > given 1 and a row above the limit (Fee Structure raised mid-commit) > then that row goes to errors unwritten and the next row goes on (AC 9)', async () => {
+      process.env[ENV] = '1';
+      const [oppo, vivo] = arrangeBulk([
+        { name: 'OPPO', campaignId: 50849 },
+        { name: 'VIVO', campaignId: 60001 },
+      ]);
+      // The import's own fee read (preview) sees 0%; the rule's read, a moment
+      // later, sees 30%. The 4% row then stores 4, above the 2.8 limit.
+      feeRateModel.findOne.mockReturnValueOnce({
+        select: jest.fn().mockReturnValue(makeLeanQuery({ system: 0 })),
+      });
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          source: 'impact',
+          commissions: [{ Commission: '10%' }],
+          commission_store: 2,
+        }),
+      );
+      offerModel.findOneAndUpdate.mockReturnValue(
+        makeAwaitableQuery({ _id: vivo!.integrationId }),
+      );
+
+      const result = await service.commitBulkImpactAttach(
+        {
+          rows: [
+            {
+              brand_name: 'OPPO',
+              campaign_id: 50849,
+              tracking_link: 'https://oppoth.pxf.io/c/6999675/3845909/50849',
+              commission_type: 'percent',
+              default_rate: 4,
+            },
+            {
+              brand_name: 'VIVO',
+              campaign_id: 60001,
+              tracking_link: 'https://oppoth.pxf.io/c/6999675/3845909/60001',
+              commission_type: 'flat',
+              default_rate: 5,
+              currency: 'THB',
+            },
+          ],
+        },
+        actor,
+      );
+
+      expect(result.errors).toEqual([
+        {
+          row_index: 0,
+          brand_id: String(oppo!.brandId),
+          brand_name: 'OPPO',
+          reason:
+            'Cashback 4% is above what the partner pays after our 30% fee. Set it to at most 2.8%.',
+        },
+      ]);
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ _id: vivo!.integrationId }),
+        { $set: { commissions: [{ Commission: 'THB 5.00' }] } },
+        expect.any(Object),
+      );
+      expect(result.commission_updated).toEqual([
+        expect.objectContaining({ brand_name: 'VIVO' }),
+      ]);
     });
   });
 

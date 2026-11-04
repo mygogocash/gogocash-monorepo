@@ -59,7 +59,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
 });
 
 describe("Payout methods · design C on the real page", () => {
@@ -70,7 +70,7 @@ describe("Payout methods · design C on the real page", () => {
   });
 
   it("page > given the mix off > keeps today's page", () => {
-    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     render(createElement(CustomerWithdrawMethodScreen));
     expect(screen.queryByTestId("method-list-guide-screen")).toBeNull();
   });

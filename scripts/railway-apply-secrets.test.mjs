@@ -298,7 +298,8 @@ test("app contract > manages every EXPO_PUBLIC build arg from both Dockerfiles",
   // + the four design-mix Home engagement flags, pinned "0" on every lane.
   // + the two design-mix chat flags (support chat, updates hub), pinned "0".
   // + the GoGoLink server resolver (#2587 slice 1), pinned "0".
-  assert.equal(managed.length, 40);
+  // + home-screen widgets (native-only, fail-closed), pinned "0".
+  assert.equal(managed.length, 41);
 
   for (const dockerfile of appDockerfiles) {
     assert.deepEqual([...appBuildArgKeys(dockerfile)].sort(), managed);

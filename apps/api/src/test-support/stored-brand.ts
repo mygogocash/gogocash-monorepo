@@ -61,6 +61,23 @@ export function storedBrand(overrides: Record<string, unknown> = {}) {
         set_at: new Date('2026-10-02T00:00:00.000Z'),
       },
     ],
+    // #4537: the program order per country is admin-only, like main_links.
+    program_orders: [
+      {
+        country: 'TH',
+        offer_ids: [new Types.ObjectId(), new Types.ObjectId()],
+        set_by: STORED_MAIN_LINK_SETTER,
+        set_at: new Date('2026-10-02T00:00:00.000Z'),
+      },
+    ],
+    // #3981: the switch-off record is admin-only (who, why, which programs).
+    switched_off: {
+      reason: 'Internal switch-off reason',
+      by_id: '65f0c0ffee1234567890abcd',
+      by: 'switch.admin@gogocash.co',
+      at: new Date('2026-10-30T00:00:00.000Z'),
+      offer_ids: [new Types.ObjectId()],
+    },
     updated_by: 'catalog.admin@gogocash.co',
     createdBy: 'creator@gogocash.co',
     updatedBy: 'editor@gogocash.co',
@@ -78,6 +95,7 @@ export function storedBrand(overrides: Record<string, unknown> = {}) {
  */
 const ADMIN_ONLY_BRAND_FIELDS = [
   'main_links',
+  'program_orders',
   'set_by',
   'set_at',
   'updated_by',
@@ -88,6 +106,9 @@ const ADMIN_ONLY_BRAND_FIELDS = [
   'updatedAt',
   '__v',
   'disabled',
+  'switched_off',
+  'by_id',
+  'offer_ids',
   'route_mode',
   'shop_status',
   'shop_visible',

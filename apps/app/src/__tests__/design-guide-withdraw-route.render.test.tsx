@@ -13,7 +13,7 @@ const backend = vi.hoisted(() => ({ post: vi.fn() }));
 const nav = vi.hoisted(() => ({ back: vi.fn(), push: vi.fn(), replace: vi.fn() }));
 const screenSize = vi.hoisted(() => ({ width: 390 }));
 const linked = vi.hoisted(() => ({ mcb: null as number | null }));
-const wallet = vi.hoisted(() => ({ status: "ready" }));
+const wallet = vi.hoisted(() => ({ fee: { fee_withdraw_thb: 20, minimum_withdraw_thb: 50 } as Record<string, unknown>, paidOnlyWithdrawFrom: undefined as string | undefined, status: "ready" }));
 const route = vi.hoisted(() => ({ params: {} as Record<string, string> }));
 const BANK = { accountName: "Ada Lovelace", accountNo: "1234567890", bankName: "Bangkok Bank", id: "bank-1", isDefault: true, type: "bank" };
 const PROMPTPAY = { accountName: "Ada Lovelace", accountNo: "0812344321", bankName: "PromptPay (Phone)", id: "pp-1", isDefault: false, type: "promptpay" };
@@ -73,11 +73,12 @@ vi.mock("@mobile/analytics/events", () => ({
 vi.mock("@mobile/account/customerAccountResource", () => ({
   useCustomerAccountResource: () => ({
     data: {
-      fee: { fee_withdraw_thb: 20, minimum_withdraw_thb: 50 },
+      fee: wallet.fee,
       netAmount: 3_000,
       netAmountTHB: 3_000,
       totalPayoutTHB: 0,
       totalPayoutUSD: 0,
+      ...(wallet.paidOnlyWithdrawFrom === undefined ? {} : { paidOnlyWithdrawFrom: wallet.paidOnlyWithdrawFrom }),
     },
     status: wallet.status,
   }),
@@ -134,11 +135,24 @@ function bankTransferBody(): Record<string, unknown> {
   return (call?.[1] ?? {}) as Record<string, unknown>;
 }
 
+/** Fills 500, takes Next and confirms; the request-sent frame is then showing. */
+async function sendFiveHundred() {
+  renderWithdraw();
+  fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "500" } });
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  await act(async () => {
+    fireEvent.click(within(screen.getByTestId("withdraw-guide-check")).getByRole("button", { name: "Confirm and withdraw" }));
+  });
+  await waitFor(() => expect(screen.getByTestId("withdraw-guide-sent")).toBeTruthy());
+}
+
 beforeEach(() => {
   process.env.EXPO_PUBLIC_DESIGN_MIX = "guideWithdraw";
   screenSize.width = 390;
   linked.mcb = null;
   wallet.status = "ready";
+  wallet.fee = { fee_withdraw_thb: 20, minimum_withdraw_thb: 50 };
+  wallet.paidOnlyWithdrawFrom = undefined;
   route.params = {};
   payout.methods = [BANK, PROMPTPAY];
   auth.getSession.mockResolvedValue(auth.session);
@@ -156,8 +170,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
 });
+
+/** #3107: the paid-only notice for a cut-over of 13 Nov 2026 00:00 in Bangkok. */
+const PAID_ONLY_LINE =
+  "From 13 November 2026, cashback becomes withdrawable once the shop has paid GoGoCash. Until then it shows as Pending. Cashback approved before 13 November 2026 is not affected.";
 
 describe("Withdraw · design B on the real page", () => {
   it("page > given the mix on a phone > shows the new page instead of today's", () => {
@@ -167,7 +185,7 @@ describe("Withdraw · design B on the real page", () => {
   });
 
   it("page > given the mix off > keeps today's page", () => {
-    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     renderWithdraw();
     expect(screen.queryByTestId("withdraw-guide-screen")).toBeNull();
   });
@@ -182,6 +200,27 @@ describe("Withdraw · design B on the real page", () => {
     wallet.status = "loading";
     renderWithdraw();
     expect(screen.queryByTestId("withdraw-guide-screen")).toBeNull();
+  });
+
+  it("notice > given the server announces the paid-only cut-over > the drawn page says from which Bangkok day cashback waits for the shop's payment", () => {
+    wallet.paidOnlyWithdrawFrom = "2026-11-12T17:00:00.000Z";
+    renderWithdraw();
+    expect(screen.getByTestId("withdraw-guide-screen")).toBeTruthy();
+    expect(screen.getByTestId("withdraw-paid-only-notice").textContent).toBe(PAID_ONLY_LINE);
+  });
+
+  it("notice > given the mix off > today's page says it too", () => {
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
+    wallet.paidOnlyWithdrawFrom = "2026-11-12T17:00:00.000Z";
+    renderWithdraw();
+    expect(screen.queryByTestId("withdraw-guide-screen")).toBeNull();
+    expect(screen.getByTestId("withdraw-paid-only-notice").textContent).toBe(PAID_ONLY_LINE);
+  });
+
+  it("notice > given no cut-over from the server > no notice on the page", () => {
+    renderWithdraw();
+    expect(screen.getByTestId("withdraw-guide-screen")).toBeTruthy();
+    expect(screen.queryByTestId("withdraw-paid-only-notice")).toBeNull();
   });
 
   it("page > given a crypto wallet saved as the default > the page it does not list cannot pay it", () => {
@@ -220,6 +259,44 @@ describe("Withdraw · design B on the real page", () => {
     expect(screen.getByRole("alert").textContent).toContain("Insufficient available balance.");
   });
 
+  // Founder option B (2026-10-23): a quick amount counts up. Device review
+  // (Android, 2026-10-23): a second figure laid over the box drew its digits
+  // apart from the box's own, a typing caret stayed in the counting figure, and
+  // the box and "THB" jumped to the final width first. The box now counts in
+  // place and lets go of the keyboard.
+  it("amount > given a quick amount chip > the box counts up to it in place, with no second figure over it", async () => {
+    renderWithdraw();
+    fireEvent.click(screen.getByRole("button", { name: "฿500" }));
+    expect(screen.queryByTestId("withdraw-guide-amount-count")).toBeNull();
+    expect((screen.getByLabelText("Amount") as HTMLInputElement).value).not.toBe("500.00");
+    await waitFor(() => expect((screen.getByLabelText("Amount") as HTMLInputElement).value).toBe("500.00"), { timeout: 2000 });
+  });
+
+  it("amount > given Next straight after a chip > the check uses the final amount, not the counting figure", () => {
+    renderWithdraw();
+    fireEvent.click(screen.getByRole("button", { name: "฿500" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(within(screen.getByTestId("withdraw-guide-check")).getByText("480.00")).toBeTruthy();
+  });
+
+  it("amount > given a chip while typing > the box lets go of the keyboard, so no caret sits in the counting figure", () => {
+    renderWithdraw();
+    const input = screen.getByLabelText("Amount") as HTMLInputElement;
+    input.focus();
+    fireEvent.change(input, { target: { value: "5000" } });
+    expect(document.activeElement).toBe(input);
+    fireEvent.click(screen.getByRole("button", { name: "฿500" }));
+    expect(document.activeElement).not.toBe(input);
+  });
+
+  it("amount > given typing > nothing counts: the box shows each keystroke as typed", () => {
+    renderWithdraw();
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "250" } });
+    expect((screen.getByLabelText("Amount") as HTMLInputElement).value).toBe("250");
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "2500" } });
+    expect((screen.getByLabelText("Amount") as HTMLInputElement).value).toBe("2500");
+  });
+
   it("confirm > given a good amount > sends today's bank transfer and shows the request with its reference", async () => {
     renderWithdraw();
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "500" } });
@@ -248,6 +325,32 @@ describe("Withdraw · design B on the real page", () => {
     await waitFor(() => expect(screen.getByTestId("withdraw-guide-sent")).toBeTruthy());
     expect(bankTransferBody()).toMatchObject({ amount_net: 500, include_mycashback: true });
     expect(screen.getByText("600.50")).toBeTruthy();
+  });
+
+  it("sent > given the fee carries the processing days > the request says that business-day range", async () => {
+    wallet.fee = { fee_withdraw_thb: 20, minimum_withdraw_thb: 50, withdraw_processing_days_max: 6, withdraw_processing_days_min: 4 };
+    await sendFiveHundred();
+    expect(screen.getByText("Within 4-6 business days")).toBeTruthy();
+  });
+
+  it("sent > given the fee has no processing days > the request says 3-5 business days", async () => {
+    await sendFiveHundred();
+    expect(screen.getByText("Within 3-5 business days")).toBeTruthy();
+  });
+
+  it("sent > given the wallet changes after the withdrawal > the request keeps the range the member was promised", async () => {
+    wallet.fee = { fee_withdraw_thb: 20, minimum_withdraw_thb: 50, withdraw_processing_days_max: 6, withdraw_processing_days_min: 4 };
+    const answer = backend.post.getMockImplementation();
+    backend.post.mockImplementation(async (path: string, body?: { amount?: number }) => {
+      // The wallet refetch that follows the withdrawal now reports a different range.
+      if (path === "/withdraw/bank-transfer") {
+        wallet.fee = { fee_withdraw_thb: 20, minimum_withdraw_thb: 50, withdraw_processing_days_max: 4, withdraw_processing_days_min: 2 };
+      }
+      return answer?.(path, body);
+    });
+    await sendFiveHundred();
+    expect(screen.getByText("Within 4-6 business days")).toBeTruthy();
+    expect(screen.queryByText("Within 2-4 business days")).toBeNull();
   });
 
   it("sent > given the history button > opens the withdrawals list", async () => {

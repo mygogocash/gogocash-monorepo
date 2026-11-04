@@ -28,6 +28,7 @@ const RECEIPT: ReferralReceipt = {
   lines: [
     {
       conversion_id: "4419023",
+      state: "paid",
       paid_at: "2026-09-08T02:00:00.000Z",
       friend_received: 280,
       percent: 15,
@@ -35,13 +36,14 @@ const RECEIPT: ReferralReceipt = {
     },
     {
       conversion_id: "4371640",
+      state: "paid",
       paid_at: "2026-08-27T02:00:00.000Z",
       friend_received: 76,
       percent: 15,
       bonus: 11,
     },
   ],
-  totals: { conversions: 2, friendReceived: 356, earned: 53 },
+  totals: { slots: 2, conversions: 2, friendReceived: 356, earned: 53 },
 };
 
 function renderPanel(over: Partial<ReferralReceipt> = {}) {
@@ -51,11 +53,84 @@ function renderPanel(over: Partial<ReferralReceipt> = {}) {
 afterEach(cleanup);
 
 describe("ReferralReceiptPanel", () => {
-  it("given a receipt > then the five columns are shown in order", () => {
+  it("given a receipt > then the six columns are shown in order", () => {
     renderPanel();
     expect(
       screen.getAllByRole("columnheader").map((th) => th.textContent),
-    ).toEqual(["Conversion ID", "Friend received", "Bonus %", "Bonus", "Paid"]);
+    ).toEqual([
+      "Conversion ID",
+      "Friend received",
+      "Bonus %",
+      "Bonus",
+      "Status",
+      "Paid",
+    ]);
+  });
+
+  /*
+   * #3484 S2b: a line whose bonus is still waiting for the partner has no paid
+   * date, and it says it is waiting. Its money is not in the totals either.
+   */
+  /*
+   * #3484 S2b (M2): the tile counts the friend's slots, as the row above it does. The
+   * paid count stays in the footer, beside the paid money.
+   */
+  it("given waiting and voided lines > then the Conversions tile counts the slots, not the paid bonuses", () => {
+    renderPanel({
+      totals: { conversions: 1, slots: 3, friendReceived: 280, earned: 42 },
+    });
+    const tile = screen.getByText("Conversions").closest("div") as HTMLElement;
+    expect(within(tile).getByText("3")).toBeInTheDocument();
+    expect(within(tile).getByText("of 10")).toBeInTheDocument();
+  });
+
+  it("given a line waiting for the partner > then it says so and has no paid date", () => {
+    renderPanel({
+      lines: [
+        {
+          conversion_id: "4500001",
+          state: "pending",
+          paid_at: null,
+          friend_received: 120,
+          percent: 15,
+          bonus: 18,
+        },
+      ],
+      totals: { slots: 1, conversions: 0, friendReceived: 0, earned: 0 },
+    });
+    const row = screen.getByText("4500001").closest("tr") as HTMLElement;
+    expect(within(row).getByText("Waiting for partner")).toBeInTheDocument();
+    expect(within(row).getByText("—")).toBeInTheDocument();
+  });
+
+  /*
+   * 18B (#4812, R119): a paid line the clawback took back stays paid and in the
+   * totals (founder, R119). Its Status says so; the money and the footer stay
+   * as the API sent them.
+   */
+  it("given paid lines taken back > then each Status says so and the money stays whole (R119)", () => {
+    renderPanel({
+      lines: [
+        { ...RECEIPT.lines[0], takenBack: "open" },
+        { ...RECEIPT.lines[1], takenBack: "final" },
+      ],
+    });
+    const open = within(
+      screen.getByRole("row", { name: /4419023/ }),
+    ).getAllByRole("cell");
+    const final = within(
+      screen.getByRole("row", { name: /4371640/ }),
+    ).getAllByRole("cell");
+
+    expect([open[4].textContent, final[4].textContent]).toEqual([
+      "Paid, taken back",
+      "Paid, taken back (final)",
+    ]);
+    expect(open[3].textContent).toContain("42");
+    expect(final[3].textContent).toContain("11");
+    const foot = screen.getByText("2 conversions").closest("tr");
+    expect(within(foot!).getByText("356")).toBeInTheDocument();
+    expect(within(foot!).getByText("53")).toBeInTheDocument();
   });
 
   it("given a line > then the conversion ID can be copied", () => {
@@ -69,12 +144,13 @@ describe("ReferralReceiptPanel", () => {
   it("given a line > then the rate sits in its own column, apart from the money", () => {
     renderPanel();
     const row = screen.getByRole("row", { name: /4419023/ });
-    // Conversion ID · Friend received · Bonus % · Bonus · Paid — the order the
-    // owner set on 2026-09-13, with the date as the stamp on the end.
+    // Conversion ID · Friend received · Bonus % · Bonus · Status · Paid — the
+    // order the owner set on 2026-09-13, with the date as the stamp on the end.
     const cells = within(row).getAllByRole("cell");
     expect(cells[2].textContent).toBe("15%");
     expect(cells[3].textContent).toContain("42");
-    expect(cells[4].textContent).toBe("8 Sept 2026");
+    expect(cells[4].textContent).toBe("Paid");
+    expect(cells[5].textContent).toBe("8 Sept 2026");
   });
 
   it("given money > then every amount carries its currency", () => {
@@ -104,7 +180,7 @@ describe("ReferralReceiptPanel", () => {
   it("given nothing was rounded > then the note is not shown", () => {
     renderPanel({
       lines: [RECEIPT.lines[0]],
-      totals: { conversions: 1, friendReceived: 280, earned: 42 },
+      totals: { slots: 1, conversions: 1, friendReceived: 280, earned: 42 },
     });
     expect(screen.queryByText(/rounded down, never up/i)).toBeNull();
   });
@@ -116,7 +192,7 @@ describe("ReferralReceiptPanel", () => {
   it("given a payout with no cashback recorded > then it shows a dash, not a zero", () => {
     renderPanel({
       lines: [{ ...RECEIPT.lines[0], friend_received: null }],
-      totals: { conversions: 1, friendReceived: 0, earned: 42 },
+      totals: { slots: 1, conversions: 1, friendReceived: 0, earned: 42 },
     });
     const row = screen.getByRole("row", { name: /4419023/ });
     expect(within(row).getByText("—")).toBeInTheDocument();
@@ -125,7 +201,7 @@ describe("ReferralReceiptPanel", () => {
   it("given no conversions have paid > then it says so instead of showing an empty table", () => {
     renderPanel({
       lines: [],
-      totals: { conversions: 0, friendReceived: 0, earned: 0 },
+      totals: { slots: 0, conversions: 0, friendReceived: 0, earned: 0 },
     });
     expect(screen.queryByRole("table")).toBeNull();
     expect(

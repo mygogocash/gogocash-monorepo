@@ -37,6 +37,7 @@ vi.mock("@mobile/theme/icons", async (importOriginal) => {
 import { ToastProvider } from "@mobile/components/Toast";
 import type { CustomerMissingOrderClaim } from "@mobile/account/missingOrderResource";
 import { copyToClipboard } from "@mobile/lib/clipboard";
+import { haptics } from "@mobile/lib/haptics";
 import { MissingClaimsGuide, type MissingClaimsGuideProps } from "@mobile/screens/guide/missing/MissingClaimsGuide";
 import { MissingFillGuide, type MissingFillGuideProps } from "@mobile/screens/guide/missing/MissingFillGuide";
 import { MissingSentGuide, type MissingSentGuideProps } from "@mobile/screens/guide/missing/MissingSentGuide";
@@ -160,7 +161,7 @@ describe("Missing orders guide · fill", () => {
     for (const rule of [
       "Send within 85 days of purchase",
       "Wait 3 days after purchase to report",
-      "Some commission types aren't covered",
+      "Only completed purchases count",
       "Start shopping from GoGoCash",
     ]) {
       expect(within(sheet).getByText(rule)).toBeTruthy();
@@ -287,6 +288,18 @@ describe("Missing orders guide · claim sent", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copy MO-1042" }));
     expect(copyToClipboard).toHaveBeenCalledWith("MO-1042");
     expect(await screen.findByText("Copied to clipboard")).toBeTruthy();
+  });
+
+  it("sent > given the reference copied > the valueCopied tick plays with the toast (it was silent; haptic language, 2026-10-24)", async () => {
+    const moment = vi.spyOn(haptics, "moment").mockResolvedValue();
+    try {
+      withToast(createElement(MissingSentGuide, sentProps()));
+      fireEvent.click(screen.getByRole("button", { name: "Copy MO-1042" }));
+      expect(await screen.findByText("Copied to clipboard")).toBeTruthy();
+      expect(moment.mock.calls).toEqual([["valueChanged"]]);
+    } finally {
+      moment.mockRestore();
+    }
   });
 
   it("sent > given the reference's copy icon > then the icon is ink like the value (owner: icon and label one colour, 2026-10-15)", () => {

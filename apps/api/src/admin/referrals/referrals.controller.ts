@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Post,
   Optional,
@@ -16,11 +17,21 @@ import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
+import { requireAdminActor } from '../activity/admin-activity.actor';
+import { AdminActivityService } from '../activity/admin-activity.service';
+import { recordAdminRead } from '../activity/admin-activity-read';
+import { requireObjectIdHex } from 'src/common/mongo-query';
+import { RateLimit } from 'src/auth/rate-limit.decorator';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { ADMIN_V2_INVITE_CODE_JOURNEYS_READ_ACTION } from '@gogocash/contracts';
 import { ReferralsService } from './referrals.service';
 import {
+  InviteCodeJourneysQueryDto,
   ReferralInsightsQueryDto,
-  ReferralPayoutQueryDto,
+  ReferralPayoutListQueryDto,
   ReferralQueryDto,
+  ReferralUnpaidQueryDto,
+  ReferralUserQueryDto,
 } from './dto/referral.dto';
 import {
   DecideReferralClaimDto,
@@ -35,6 +46,7 @@ import {
 export class ReferralsController {
   constructor(
     private readonly referralsService: ReferralsService,
+    private readonly adminActivity: AdminActivityService,
     @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
@@ -44,26 +56,80 @@ export class ReferralsController {
       : Promise.resolve(HQ_ACCESS);
   }
 
+  /**
+   * #4703: referred members' and their inviters' emails, up to 100 a page, to
+   * the viewer tier. GET /user's rate limit, and each read writes one admin
+   * access-log entry (the count, page and member ids; never the search). The
+   * ids name the members on the page, then their inviters (`referred_by`).
+   * If that write fails, the read fails.
+   */
   @Roles('viewer')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
   @Get('referrals')
   async findAll(@Query() query: ReferralQueryDto, @Req() req?: Request) {
-    return this.referralsService.findAll(query, await this.resolveAccess(req));
+    const result = await this.referralsService.findAll(
+      query,
+      await this.resolveAccess(req),
+    );
+    const members = result.data.map((row) => ({ _id: row._id }));
+    const inviters = result.data.map((row) => ({ _id: row.referred_by }));
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'referral.list_viewed',
+      entity_type: 'referral',
+      summary: 'Viewed referral list',
+      search: query.search,
+      result: { data: [...members, ...inviters], pagination: result.meta },
+    });
+    return result;
   }
 
   /*
    * The payout ledger: every referral bonus actually paid. Read-only, so
    * `viewer` — the same bar as the receipt it opens from, and the same money it
    * describes. Thailand-only, enforced in the service.
+   *
+   * #4195 BE-30b: `state` keeps one frame's rows, paid or waiting-or-voided
+   * (`ReferralPayoutListQueryDto`).
    */
   @Roles('viewer')
   @Get('referral-payouts')
   async listPayouts(
-    @Query() query: ReferralPayoutQueryDto,
+    @Query() query: ReferralPayoutListQueryDto,
     @Req() req?: Request,
   ) {
     return this.referralsService.listPayouts(
       query,
       await this.resolveAccess(req),
+    );
+  }
+
+  /*
+   * #4361 (BE-02, page 13): the Paid and Not paid frames above that ledger,
+   * for its own query (paging ignored): how many of its rows read paid, how
+   * many do not, and the paid total in THB. The ledger's bar, `viewer`, and
+   * Thailand-only in the service like the ledger. Stricter than the ledger in
+   * two ways: a session with no admin identity is refused first, and without
+   * the scope service nothing is counted as head office.
+   *
+   * #4195 BE-30b: it takes the ledger's own query, `state` included, and the
+   * service ignores `state`, so picking a frame never zeroes the other.
+   */
+  @Roles('viewer')
+  @Get('referral-payouts/summary')
+  async listPayoutsSummary(
+    @Query() query: ReferralPayoutListQueryDto,
+    @Req() req: Request,
+  ) {
+    requireAdminActor(req);
+    if (!this.adminScope) {
+      throw new ForbiddenException(
+        'The referral payout summary is unavailable right now.',
+      );
+    }
+    return this.referralsService.referralPayoutsSummary(
+      query,
+      await this.adminScope.resolveFromRequest(req),
     );
   }
 
@@ -76,11 +142,15 @@ export class ReferralsController {
    *
    * Read-only, so `viewer` — the same bar as the paid side, and the same money.
    * Thailand-only, enforced in the service.
+   *
+   * #4195 BE-30: `reason` keeps one "why not paid" reason in the list and its
+   * totals (`ReferralUnpaidQueryDto`). `referral-payouts` above keeps its own
+   * DTO, so it still refuses `reason`.
    */
   @Roles('viewer')
   @Get('referral-unpaid')
   async listUnpaid(
-    @Query() query: ReferralPayoutQueryDto,
+    @Query() query: ReferralUnpaidQueryDto,
     @Req() req?: Request,
   ) {
     return this.referralsService.listUnpaid(
@@ -136,18 +206,72 @@ export class ReferralsController {
   }
 
   /*
+   * #4971 (BE-19, page 46 board 1B): search one invite code and read the
+   * journeys of the friends who opened it before joining (founder decision,
+   * 1 Nov 2026: joined friends only). Opened is not credited: the friend's
+   * inviter may be someone else. Thailand only, enforced in the service, like
+   * the funnel above.
+   *
+   * It names members, so it takes GET /admin/referrals' protections: its rate
+   * limit, and one admin access-log entry per search holding the count, the
+   * friends shown and the inviter searched, never the code typed. If that
+   * write fails, the search fails. Stricter than the funnel in two ways: a
+   * session with no admin identity is refused first, and without the scope
+   * service nothing is read as head office.
+   */
+  @Roles('viewer')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
+  @Get('referral-funnel/journeys')
+  async getInviteCodeJourneys(
+    @Query() query: InviteCodeJourneysQueryDto,
+    @Req() req: Request,
+  ) {
+    requireAdminActor(req);
+    if (!this.adminScope) {
+      throw new ForbiddenException(
+        'The invite code search is unavailable right now.',
+      );
+    }
+    const { answer, inviterId } =
+      await this.referralsService.getInviteCodeJourneys(
+        query,
+        await this.adminScope.resolveFromRequest(req),
+      );
+    // The friends shown, then the inviter whose invite was searched (as GET
+    // /admin/referrals names its inviters), so a request from either can be
+    // answered from this log. The inviter is named even when nobody is listed.
+    const friends = answer.journeys.map((journey) => ({
+      _id: journey.friend_id,
+    }));
+    await recordAdminRead(this.adminActivity, req, {
+      action: ADMIN_V2_INVITE_CODE_JOURNEYS_READ_ACTION,
+      entity_type: 'referral',
+      summary: 'Searched an invite code',
+      search: query.code,
+      result: {
+        data: inviterId ? [...friends, { _id: inviterId }] : friends,
+        pagination: { total: answer.total },
+      },
+    });
+    return answer;
+  }
+
+  /*
    * The Referrals tab on one member's own profile: who invited them, their own
    * invite code, and every friend they invited.
    *
    * Read-only, so `viewer` — the same bar as the list it mirrors. Declared
    * ahead of the `:id` routes below and with a literal second segment, so a
-   * member id can never be read as the word "user".
+   * member id can never be read as the word "user". It also takes the friends
+   * filters board 8A draws (#4067), the Conversions band and the join days,
+   * which the main list above does not.
    */
   @Roles('viewer')
   @Get('referrals/user/:userId')
   async getUserSummary(
     @Param('userId') userId: string,
-    @Query() query: ReferralQueryDto,
+    @Query() query: ReferralUserQueryDto,
     @Req() req?: Request,
   ) {
     return this.referralsService.getUserSummary(
@@ -219,6 +343,13 @@ export class ReferralsController {
    *
    * Read-only, so `viewer` — the same bar as the receipt it opens beside, and
    * it names no one the receipt does not already name.
+   *
+   * #5392: it reads one member, so each read writes one admin access-log
+   * entry, the way GET /admin/referrals logs its page. The entry names the
+   * friend by the id as stored, and nothing read about them: not the invite
+   * code, the device or a time. A session with no admin identity is refused
+   * before anything is read, and if the entry cannot be written, the read
+   * fails. A refused read writes nothing.
    */
   @Roles('viewer')
   @Get('referrals/:friendId/journey')
@@ -226,10 +357,21 @@ export class ReferralsController {
     @Param('friendId') friendId: string,
     @Req() req?: Request,
   ) {
-    return this.referralsService.getFriendJourney(
+    requireAdminActor(req);
+    const answer = await this.referralsService.getFriendJourney(
       friendId,
       await this.resolveAccess(req),
     );
+    // The id the service read, so a capitalised link logs the stored id.
+    const friend = requireObjectIdHex(friendId, 'friend id');
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'referral.friend_journey_viewed',
+      entity_type: 'referral',
+      entity_id: friend,
+      summary: "Viewed an invited friend's journey",
+      result: { data: [{ _id: friend }] },
+    });
+    return answer;
   }
 
   /*

@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // designMix.ts reads EXPO_PUBLIC_DESIGN_MIX on use, and only in a dev build.
@@ -112,13 +112,22 @@ describe("Home from the design guide (owner approved, 2026-10-08)", () => {
     expect(screen.getAllByText("Invite friends").length).toBeGreaterThan(0);
   });
 
-  it("sections > given the sheet > then favourites, deals and popular shops follow, and the old Promos block is gone", () => {
+  it("sections > given the sheet > then favourites, deals and popular brands follow, and the old Promos block is gone", () => {
     setViewportWidth(390);
     renderLegacyHome();
     expect(screen.getByText("My favorite shops")).toBeTruthy();
     expect(screen.getByText("Deals and coupons")).toBeTruthy();
-    expect(screen.getByText("Popular shops")).toBeTruthy();
+    // Owner, 2026-10-22: the section lists brands, so it is named for them.
+    expect(screen.getByText("Popular brands")).toBeTruthy();
+    expect(screen.queryByText("Popular shops")).toBeNull();
     expect(screen.queryByTestId("home-favorite-shops")).toBeNull();
+  });
+
+  it("popular brands > given the curated Top Brands list > then every top brand shows, not only the first four (owner, 2026-10-22)", () => {
+    setViewportWidth(390);
+    renderLegacyHome();
+    const grid = screen.getByTestId("guide-home-popular-brands");
+    expect(within(grid).getAllByRole("link").length).toBeGreaterThan(4);
   });
 
   it("popular shops > given the owner's card picks (2026-10-10) > then 'Cashback up to' is Ink 3", () => {

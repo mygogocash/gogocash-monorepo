@@ -64,6 +64,8 @@ export function storedWithdraw(overrides: Record<string, unknown> = {}) {
     payout_correction_note:
       'The account number does not match the name on the account.',
     payout_correction_requested_at: new Date('2026-10-03T01:00:00.000Z'),
+    // #3473: due 19 Oct 00:00 Bangkok, so the last day is 18 Oct.
+    payout_correction_expires_at: new Date('2026-10-18T17:00:00.000Z'),
     payout_correction_requested_by: `admin-${STAFF_ONLY_MARKER}-corrector`,
     payout_correction_previous_account_number: `${STAFF_ONLY_MARKER}-0000`,
     payout_correction_previous_account_name: `${STAFF_ONLY_MARKER} old name`,
@@ -105,6 +107,54 @@ export function storedWithdraw(overrides: Record<string, unknown> = {}) {
     __v: 0,
     ...overrides,
   };
+}
+
+/**
+ * The staff-only fields the PDPA export discloses to their owner: the coupon on
+ * the payout and the account details the member had before a correction. The
+ * rejection and return reasons are operator notes written in the admin, so they
+ * are not disclosed (founder decision 2026-10-25, revised the same day).
+ */
+const PDPA_DISCLOSED_WITHDRAW_FIELDS = [
+  'coupon_code',
+  'payout_correction_previous_account_number',
+  'payout_correction_previous_account_name',
+  'payout_correction_previous_bank_name',
+] as const;
+
+const disclosed: readonly string[] = PDPA_DISCLOSED_WITHDRAW_FIELDS;
+
+/** Staff-only fields the PDPA export must never disclose. */
+export const PDPA_FORBIDDEN_WITHDRAW_FIELDS: readonly string[] =
+  STAFF_ONLY_WITHDRAW_FIELDS.filter((field) => !disclosed.includes(field));
+
+/**
+ * A withdraw row for the PDPA export tests. The four disclosed fields carry
+ * plain values, so a test can assert that they reach the owner. The two
+ * operator notes carry plain values too, so a test can assert that they do not,
+ * while every other staff marker stays set and must not.
+ *
+ * The four never-exported fields (`slip_file`, `tx_hash_record`, `coupon_id`
+ * and `gogopass_benefit_slot`) are set too, with the staff marker in the two
+ * string values. Without them the never-exported checks pass for any
+ * projection, so they must be present for those checks to be able to fail.
+ * They stay out of `storedWithdraw()`, which other suites use.
+ */
+export function pdpaStoredWithdraw(o: Record<string, unknown> = {}) {
+  return storedWithdraw({
+    chain: 'CELO',
+    rejection_reason: 'Name did not match',
+    return_reason: 'Account closed',
+    coupon_code: 'FREEFEE',
+    payout_correction_previous_account_number: '000-1-11111-1',
+    payout_correction_previous_account_name: 'Old Name',
+    payout_correction_previous_bank_name: 'Old Bank',
+    slip_file: `${STAFF_ONLY_MARKER}-slip.png`,
+    tx_hash_record: `0x${STAFF_ONLY_MARKER}-record`,
+    coupon_id: new Types.ObjectId('6a10000000000000000000c1'),
+    gogopass_benefit_slot: 1,
+    ...o,
+  });
 }
 
 /**
@@ -195,5 +245,8 @@ export function storedListCheck() {
     withdrawSumUsdApproved: { netAmount: 12.25, count: 1 },
     withdrawSumThbPending: { netAmount: 499.99, count: 1 },
     withdrawSumUsdPending: { netAmount: 14.12, count: 1 },
+    withdrawFeeSumThbApproved: { feeAmount: 8.96, count: 1 },
+    withdrawSumThbInProgress: { grossAmount: 1729.99, count: 2 },
+    walletAdjustmentSumThb: { netAmount: -6.36, count: 1 },
   };
 }

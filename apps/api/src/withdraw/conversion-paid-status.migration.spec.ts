@@ -10,6 +10,7 @@ type Row = {
   conversion_status?: string;
   conversion_id?: string;
   source?: string;
+  partner_status?: string;
 };
 
 /**
@@ -103,9 +104,8 @@ function fakeCollection(rows: Row[]): PaidStatusMigrationCollection {
       if (!row || (row.conversion_status ?? '') !== expected) {
         return Promise.resolve({ modifiedCount: 0 });
       }
-      row.conversion_status = (
-        update as { $set: { conversion_status: string } }
-      ).$set.conversion_status;
+      // Applies the whole `$set`, so a stamp written in the same write lands.
+      Object.assign(row, (update as { $set: Partial<Row> }).$set);
       return Promise.resolve({ modifiedCount: 1 });
     },
   };
@@ -154,6 +154,60 @@ describe('migrateConversionPaidStatus', () => {
     expect(rows.find((r) => r._id === 'a')?.conversion_status).toBe('approved');
     expect(rows.find((r) => r._id === 'c')?.conversion_status).toBe('approved');
     expect(rows.find((r) => r._id === 'g')?.conversion_status).toBe('approved');
+  });
+
+  /*
+   * #3484 S1 review L7. The fold erases the only record that the partner said
+   * paid, so an Involve or no-source row keeps the word `paid` in the same
+   * compare-and-swap. An AccessTrade row never counts as paid, and an `Approved`
+   * spelling never said paid, so neither is stamped.
+   */
+  it('given apply > then an Involve or no-source paid row keeps the paid word in the same write', async () => {
+    const rows: Row[] = [
+      {
+        _id: 'inv',
+        conversion_id: 'inv',
+        source: 'involve',
+        conversion_status: 'paid',
+      },
+      { _id: 'nosrc', conversion_id: 'nosrc', conversion_status: 'paid' },
+      {
+        _id: 'at',
+        conversion_id: 'at',
+        source: 'accesstrade',
+        conversion_status: 'paid',
+      },
+      {
+        _id: 'ap',
+        conversion_id: 'ap',
+        source: 'involve',
+        conversion_status: 'Approved',
+      },
+    ];
+
+    await migrateConversionPaidStatus(
+      fakeCollection(rows),
+      fakeLifecycle(journaledFor(rows)),
+      { apply: true },
+    );
+
+    expect(rows.find((r) => r._id === 'inv')).toEqual(
+      expect.objectContaining({
+        conversion_status: 'approved',
+        partner_status: 'paid',
+      }),
+    );
+    expect(rows.find((r) => r._id === 'nosrc')).toEqual(
+      expect.objectContaining({
+        conversion_status: 'approved',
+        partner_status: 'paid',
+      }),
+    );
+    expect(rows.find((r) => r._id === 'at')).toEqual(
+      expect.objectContaining({ conversion_status: 'approved' }),
+    );
+    expect(rows.find((r) => r._id === 'at')?.partner_status).toBeUndefined();
+    expect(rows.find((r) => r._id === 'ap')?.partner_status).toBeUndefined();
   });
 
   it('given apply > then never touches a non-paid row', async () => {

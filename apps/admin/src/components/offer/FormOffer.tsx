@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FetchBestResponse } from "@/components/commission/CommissionManagementClient";
 import { RemoteOrBlobImage } from "@/components/common/RemoteOrBlobImage";
 import NoData from "@/components/common/NoData";
@@ -21,10 +21,12 @@ import { SUPPORT_BUTTON_CLASS } from "../ui/button/SupportButton";
 import ProductTypeTable from "./ProductTypeTable";
 import {
   OFFER_MOCK_TERMS,
+  memberShownTermsMapFromCategoryList,
   policyTermsMapFromCategoryList,
   resolveConfiguredOfferPolicyTerms,
   resolveOfferGoGoCashCategoryName,
   resolveOfferPolicyBaseTerms,
+  templateTermsToStore,
 } from "@/lib/offerPolicyTerms";
 import {
   CUSTOM_POLICY_CATEGORY_ID,
@@ -80,15 +82,30 @@ import {
   reconcileCommissionOnFeeChange,
   reversePlatformFee,
 } from "@/lib/commissionFee";
-import { netCommissionFromRaw } from "@/lib/productTypeCommission";
+import {
+  cashMemberAmountHint,
+  cashMemberAmountLabel,
+  netCommissionFromRaw,
+} from "@/lib/productTypeCommission";
 import { useSystemFeePercent } from "@/hooks/useSystemFeePercent";
 import {
+  cashAmountFromText,
   EMPTY_PRODUCT_TYPE_DRAFT,
   highestCashbackPercent,
   productTypeDraftToEntry,
   productTypeEntryToDraft,
 } from "@/lib/productTypeDraft";
 import { appendCashbackPatchFields } from "@/lib/offerCashbackSave";
+import {
+  MAX_CAP_OFF_COPY,
+  MAX_CAP_REQUIRED_MESSAGE,
+  MAX_CAP_USE_DOT_MESSAGE,
+  formatUpsizeMaxCap,
+  maxCapCurrency,
+  maxCapHasComma,
+  parseMaxCapAmount,
+  takeMaxCapTyped,
+} from "@/lib/offerMaxCap";
 import {
   SHOPBACK_CAVEAT_LABELS,
   shopbackRateFromList,
@@ -191,6 +208,57 @@ function FieldLabel({
   );
 }
 
+/**
+ * #2849, #4365: the currency a Max cap is counted in, beside its amount box.
+ * The payout counts a THB purchase in THB and converts any other to USD when
+ * it comes in, so the base and the upsize Max cap share it (`maxCapCurrency`).
+ */
+function CapCurrencyBox({
+  currency,
+  testId,
+}: {
+  currency: string;
+  testId: string;
+}) {
+  return (
+    <span
+      data-testid={testId}
+      className="text-head-sm inline-flex h-11 w-24 items-center rounded-lg border border-gray-300 bg-gray-50 px-3.5 text-gray-600 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-400"
+    >
+      {currency}
+    </span>
+  );
+}
+
+/** The rule under a Max cap's currency box. */
+function CapCurrencyRule() {
+  return (
+    <p className="text-head-sm-desc mt-1.5 text-gray-600 dark:text-gray-400">
+      THB when the shop pays in THB, USD for any other currency.
+    </p>
+  );
+}
+
+/**
+ * #3054: the save's refusal of the Shop now page, or null for any other failure.
+ * The API client rejects with the response, so the body sits on `data`. The
+ * service refuses a page with SHOP_NOW_PAGE_REFUSED. The DTO's own checks, such
+ * as the 2048-character cap, answer 400 with no code, and their message names
+ * the field, so that message is matched by its field name.
+ */
+function shopNowUrlFieldError(err: unknown): string | null {
+  const response = err as {
+    status?: unknown;
+    data?: { code?: unknown };
+  } | null;
+  if (response?.data?.code === "SHOP_NOW_PAGE_REFUSED") {
+    return getApiErrorMessage(err);
+  }
+  if (response?.status !== 400) return null;
+  const message = getApiErrorMessage(err, "");
+  return /\bshop_now_url\b/.test(message) ? message : null;
+}
+
 const OFFER_FORM_SECTION_SCROLL_CLASS = "scroll-mt-24";
 
 /**
@@ -248,6 +316,14 @@ const EMPTY_UPSIZE_DRAFT: OfferProductTypeEntry = {
   description_rewrite: false,
   description: "",
 };
+
+/**
+ * The upsize line editor's draft: the saved row plus the cash amount as typed
+ * (#3129). `amount` is a number, so a box fed from it loses the "." of "6." on
+ * the next keystroke and 6.37 becomes 637. `amount_text` is editing-only:
+ * addUpsizeDraft drops it, and serializeOfferProductTypes never sends it.
+ */
+type UpsizeLineDraft = OfferProductTypeEntry & { amount_text?: string };
 
 /** Blue (brand-filled) Support button — for the product-type "Add" action. */
 const SUPPORT_BUTTON_BLUE_CLASS = COMMISSION_MODE_TOGGLE_ACTIVE;
@@ -439,6 +515,14 @@ interface FormOfferProps {
    * and each section is a card on the page.
    */
   pageLayout?: boolean;
+  /**
+   * Whether this admin may change the offer. Every section saves through
+   * `PATCH /admin/update-offer/:id`, which the API allows for superadmin only
+   * (#2890 role check), so callers pass `isSuperadminApiRole(apiRole)`. When
+   * false no section offers Edit, and one line says who can. Defaults to true;
+   * the API refuses the save either way.
+   */
+  canEdit?: boolean;
 }
 const FormOffer = ({
   fetchOffers,
@@ -449,6 +533,7 @@ const FormOffer = ({
   isLoading,
   brandContext,
   pageLayout = false,
+  canEdit = true,
 }: FormOfferProps) => {
   const inBrand = Boolean(brandContext);
   // Platform fee % from Fee Structure (falls back to 30 while loading / on error).
@@ -635,6 +720,39 @@ const FormOffer = ({
     merchantDomainsOverride.offerId === offer._id
       ? merchantDomainsOverride.value
       : (offer?.merchant_domains ?? []).join(", ");
+
+  // #3054: the same offerId-scoped shape as the merchant domains above. The
+  // override is set only by an unsaved edit, so it doubles as the "edited since
+  // the last save" flag: a successful save clears it. `shopNowUrlSaved` keeps the
+  // page a save returned on show until the parent refetches.
+  const [shopNowUrlOverride, setShopNowUrlOverride] = useState<{
+    offerId: string;
+    value: string;
+  } | null>(null);
+  const [shopNowUrlSaved, setShopNowUrlSaved] = useState<{
+    offerId: string;
+    value: string;
+  } | null>(null);
+  const savedShopNowUrl =
+    shopNowUrlSaved && offer && shopNowUrlSaved.offerId === offer._id
+      ? shopNowUrlSaved.value
+      : (offer?.shop_now_url ?? "");
+  const shopNowUrlDraft =
+    shopNowUrlOverride && offer && shopNowUrlOverride.offerId === offer._id
+      ? shopNowUrlOverride.value
+      : savedShopNowUrl;
+  // The edited-since-the-last-save flag for this offer: the only state a save
+  // sends the page from.
+  const shopNowUrlEdited = Boolean(
+    shopNowUrlOverride && offer && shopNowUrlOverride.offerId === offer._id,
+  );
+  // #3054: checkShopNowUrl refuses every page on a manual programme.
+  // A row with no `source` is Involve, so only "manual" is left out. A page that
+  // is already saved stays on show, so it can still be cleared.
+  const shopNowApplies =
+    offer?.source !== "manual" || savedShopNowUrl.trim() !== "";
+  // Where the Shop now field sits, so a refused save can move focus to it.
+  const shopNowFieldRef = useRef<HTMLDivElement | null>(null);
 
   /**
    * Baseline snapshot of the loaded `form`, captured once per offer id (the
@@ -1008,9 +1126,22 @@ const FormOffer = ({
 
   const savePolicyEdit = async () => {
     if (!form.id) return;
+    // #4968 (founder decision, 1 Nov 2026): a template brand follows its
+    // category instead of storing a copy, and no save may change the terms
+    // members read (H1). A brand with no text of its own, saved untouched on
+    // the same category, keeps following it. Any other text is stored unless
+    // it is exactly what the member app shows for the category.
+    const untouchedFollowing =
+      policySnapshot !== null &&
+      !templateTermsTouched &&
+      !policySnapshot.custom_terms.trim() &&
+      (form.policy_category_id ?? "") === policySnapshot.policy_category_id;
+    const templateTermsToSave = untouchedFollowing
+      ? ""
+      : templateTermsToStore(effectiveTemplateTerms, memberShownTemplateTerms);
     const policyTermsToSave =
       inferOfferPolicyMode(form.policy_category_id) === "template"
-        ? effectiveTemplateTerms
+        ? templateTermsToSave
         : (form.custom_terms ?? "");
     setSavingPolicy(true);
     setPolicySaveError(null);
@@ -1288,10 +1419,13 @@ const FormOffer = ({
     deeplink: string | null;
     affiliateUrl: string | null;
     merchantDomains: string | null;
+    shopNowUrl: string | null;
   } | null>(null);
   const [trackingSaveError, setTrackingSaveError] = useState<string | null>(
     null,
   );
+  // #3054: the API's refusal of the Shop now page, shown beside that field.
+  const [shopNowUrlError, setShopNowUrlError] = useState<string | null>(null);
 
   const beginEditTracking = () => {
     setTrackingSnapshot({
@@ -1313,8 +1447,13 @@ const FormOffer = ({
         merchantDomainsOverride.offerId === offer._id
           ? merchantDomainsOverride.value
           : null,
+      shopNowUrl:
+        shopNowUrlOverride && offer && shopNowUrlOverride.offerId === offer._id
+          ? shopNowUrlOverride.value
+          : null,
     });
     setTrackingSaveError(null);
+    setShopNowUrlError(null);
     setEditingTracking(true);
   };
 
@@ -1340,8 +1479,14 @@ const FormOffer = ({
           ? { offerId: offer._id, value: trackingSnapshot.merchantDomains }
           : null,
       );
+      setShopNowUrlOverride(
+        trackingSnapshot.shopNowUrl !== null && offer
+          ? { offerId: offer._id, value: trackingSnapshot.shopNowUrl }
+          : null,
+      );
     }
     setTrackingSaveError(null);
+    setShopNowUrlError(null);
     setEditingTracking(false);
   };
 
@@ -1349,6 +1494,7 @@ const FormOffer = ({
     if (!form.id) return;
     setSavingTracking(true);
     setTrackingSaveError(null);
+    setShopNowUrlError(null);
     try {
       const fd = new FormData();
       fd.append(
@@ -1365,6 +1511,13 @@ const FormOffer = ({
       if (raw) fd.append("tracking_link", raw);
       if (merchantDomainsOverride !== null) {
         fd.append("merchant_domains", merchantDomainsDraft);
+      }
+      // #3054: sent only when edited since the last save, so this save never
+      // wipes a page it did not touch. An empty value clears it (the API stores
+      // null).
+      const shopNowUrl = shopNowUrlDraft.trim();
+      if (shopNowUrlEdited) {
+        fd.append("shop_now_url", shopNowUrl);
       }
       await client.patch(`/admin/update-offer/${form.id}`, fd, {
         headers: {
@@ -1391,17 +1544,34 @@ const FormOffer = ({
       setAffiliateUrlOverride(
         raw && offer ? { offerId: offer._id, value: raw } : null,
       );
+      // Same pattern shop_now_url had before its edited flag was split out
+      // (#3054): this override stays set after a save, so a later save in this
+      // mount sends merchant_domains again. Left as it is.
       setMerchantDomainsOverride(
         merchantDomainsOverride !== null && offer
           ? { offerId: offer._id, value: merchantDomainsDraft }
           : null,
       );
+      // #3054: a save that sent the page clears the edited flag and keeps the
+      // page on show, so a later untouched save does not send it again.
+      if (shopNowUrlEdited && offer) {
+        setShopNowUrlSaved({ offerId: offer._id, value: shopNowUrl });
+      }
+      setShopNowUrlOverride(null);
       setDeeplinkOverride(null);
       setEditingTracking(false);
       fetchOffers();
       toast.success("Partner info updated successfully");
     } catch (err) {
       devError("Failed to update partner info:", err);
+      // #3054: a refused Shop now page shows beside its field, and focus moves to
+      // that field, including for a 400 that names the field.
+      const shopNowError = shopNowUrlFieldError(err);
+      if (shopNowError !== null) {
+        setShopNowUrlError(shopNowError);
+        shopNowFieldRef.current?.querySelector("input")?.focus();
+        return;
+      }
       // Surface the API's actual message. The hardcoded string here is exactly
       // why #516 went undiagnosed — a 400 naming the rejected fields
       // (affiliate_network_id / deeplink_store_id) was hidden behind "Please try
@@ -1588,6 +1758,22 @@ const FormOffer = ({
   const [shopbackAsOfDraft, setShopbackAsOfDraft] = useState("");
   const [shopbackCaveatDraft, setShopbackCaveatDraft] =
     useState<OfferCompetitorCaveat>("in_app_only");
+  // #2849: Max cap is a switch here too, as on Create brand. The amount is
+  // kept as the typed text, so a "." survives typing ("7.5" saves 7.5, never
+  // 75). Off saves 0, which the API reads as Off; an absent max_cap keeps the
+  // old cap on the server.
+  const [maxCapOn, setMaxCapOn] = useState(false);
+  const [maxCapText, setMaxCapText] = useState("");
+  const capCurrency = maxCapCurrency(offer?.currency);
+  // #4365: the upsize Max cap is counted in `capCurrency` too. The partner
+  // cap on this page is in the partner's currency, so when that differs (a
+  // VND shop's caps are in USD) the help says to convert it first.
+  const partnerCurrency = offer?.currency?.trim().toUpperCase() ?? "";
+  const upsizeCapHelp = `Maximum cap offered to users during the promo, in ${capCurrency}. Enter the value already reduced by ${feePercent}% from the affiliate partner cap${
+    partnerCurrency && partnerCurrency !== capCurrency
+      ? `, converted from ${partnerCurrency} to ${capCurrency}`
+      : ""
+  }.`;
   const [cashbackSnapshot, setCashbackSnapshot] = useState<
     | (Pick<
         OfferRequestForm,
@@ -1597,7 +1783,7 @@ const FormOffer = ({
         | "product_types"
         | "commission_entry_mode"
         | "competitor_rates"
-      > & { commissionRaw: string })
+      > & { commissionRaw: string; maxCapOn: boolean; maxCapText: string })
     | null
   >(null);
 
@@ -1608,6 +1794,10 @@ const FormOffer = ({
     );
     setShopbackAsOfDraft(existingShopback?.as_of ?? "");
     setShopbackCaveatDraft(existingShopback?.caveat ?? "in_app_only");
+    const savedCapOn = form.max_cap != null && form.max_cap > 0;
+    const savedCapText = savedCapOn ? String(form.max_cap) : "";
+    setMaxCapOn(savedCapOn);
+    setMaxCapText(savedCapText);
     setCashbackSnapshot({
       commission_store: form.commission_store,
       all_product_types: form.all_product_types,
@@ -1616,6 +1806,8 @@ const FormOffer = ({
       commission_entry_mode: form.commission_entry_mode,
       competitor_rates: form.competitor_rates,
       commissionRaw,
+      maxCapOn: savedCapOn,
+      maxCapText: savedCapText,
     });
     setCashbackSaveError(null);
     setEditingCashback(true);
@@ -1645,6 +1837,8 @@ const FormOffer = ({
           ? formatPercentAmount(cashbackSnapshot.commission_store)
           : "",
       );
+      setMaxCapOn(cashbackSnapshot.maxCapOn);
+      setMaxCapText(cashbackSnapshot.maxCapText);
     }
     setCashbackSaveError(null);
     setCashbackEditKey((k) => k + 1);
@@ -1666,6 +1860,33 @@ const FormOffer = ({
         return;
       }
     }
+    // #2849: an untouched Max cap is saved as it was loaded, so a legacy cap
+    // outside the 7-digit, 2-decimal rule never blocks a commission save. A
+    // touched one: Off saves 0, which the API stores and reads as Off (no
+    // shop cap; the platform-wide safety cap applies), and On saves exactly
+    // the typed amount, or nothing is saved.
+    const maxCapTouched =
+      cashbackSnapshot != null &&
+      (maxCapOn !== cashbackSnapshot.maxCapOn ||
+        maxCapText !== cashbackSnapshot.maxCapText);
+    let maxCapToSave = form.max_cap;
+    if (maxCapTouched) {
+      if (maxCapOn) {
+        const typed = parseMaxCapAmount(maxCapText);
+        if (typed == null) {
+          // A comma is never a digit or a dot: it gets its own message.
+          setCashbackSaveError(
+            maxCapHasComma(maxCapText)
+              ? MAX_CAP_USE_DOT_MESSAGE
+              : MAX_CAP_REQUIRED_MESSAGE,
+          );
+          return;
+        }
+        maxCapToSave = typed;
+      } else {
+        maxCapToSave = 0;
+      }
+    }
     const competitorRates = upsertShopbackRate(
       form.competitor_rates,
       hasShopbackRate
@@ -1683,7 +1904,7 @@ const FormOffer = ({
       const fd = new FormData();
       appendCashbackPatchFields(fd, {
         commission_store: commissionStore,
-        max_cap: form.max_cap,
+        max_cap: maxCapToSave,
         all_product_types: form.all_product_types,
         product_types: form.product_types,
         competitor_rates: competitorRates,
@@ -1696,6 +1917,7 @@ const FormOffer = ({
       setForm((prev) => ({
         ...prev,
         commission_store: commissionStore,
+        max_cap: maxCapToSave,
         competitor_rates: competitorRates,
       }));
       setFormBaseline((prev) => ({
@@ -1704,7 +1926,7 @@ const FormOffer = ({
           ...prev.snapshot,
           commission_store: commissionStore,
           all_product_types: form.all_product_types,
-          max_cap: form.max_cap,
+          max_cap: maxCapToSave,
           product_types: form.product_types,
           commission_entry_mode: form.commission_entry_mode,
           competitor_rates: competitorRates,
@@ -1715,7 +1937,7 @@ const FormOffer = ({
           ? {
               ...prev,
               commission_store: commissionStore,
-              max_cap: form.max_cap,
+              max_cap: maxCapToSave,
               all_product_types: form.all_product_types,
               product_types: form.product_types,
               competitor_rates: competitorRates,
@@ -1751,6 +1973,8 @@ const FormOffer = ({
         commission_entry_mode: form.commission_entry_mode,
         competitor_rates: form.competitor_rates,
         commissionRaw,
+        maxCapOn,
+        maxCapText,
       },
       cashbackSnapshot,
     ) ||
@@ -1830,16 +2054,22 @@ const FormOffer = ({
     setUpsizeSaveError(null);
     try {
       const fd = new FormData();
-      appendUpsizePatchFields(fd, {
-        upsize_start_date: form.upsize_start_date,
-        upsize_end_date: form.upsize_end_date,
-        upsize_start_time: form.upsize_start_time,
-        upsize_end_time: form.upsize_end_time,
-        upsize_all_product_types: form.upsize_all_product_types,
-        upsize_special_commission: form.upsize_special_commission,
-        upsize_max_cap: form.upsize_max_cap,
-        upsize_product_types: form.upsize_product_types,
-      });
+      // #4365: a positive upsize Max cap goes with the currency this form
+      // shows, so the API refuses it if the program's currency has changed.
+      appendUpsizePatchFields(
+        fd,
+        {
+          upsize_start_date: form.upsize_start_date,
+          upsize_end_date: form.upsize_end_date,
+          upsize_start_time: form.upsize_start_time,
+          upsize_end_time: form.upsize_end_time,
+          upsize_all_product_types: form.upsize_all_product_types,
+          upsize_special_commission: form.upsize_special_commission,
+          upsize_max_cap: form.upsize_max_cap,
+          upsize_product_types: form.upsize_product_types,
+        },
+        capCurrency,
+      );
       await client.patch(`/admin/update-offer/${form.id}`, fd, {
         headers: {
           "Content-Type": "multipart/form-data",
@@ -1961,12 +2191,12 @@ const FormOffer = ({
   // commits it into upsize_product_types (the table) and clears it; "Cancel"
   // discards. "Edit" on a table row re-loads it here (editingUpsizeIndex).
   const [upsizeDraft, setUpsizeDraft] =
-    useState<OfferProductTypeEntry>(EMPTY_UPSIZE_DRAFT);
+    useState<UpsizeLineDraft>(EMPTY_UPSIZE_DRAFT);
   const [editingUpsizeIndex, setEditingUpsizeIndex] = useState<number | null>(
     null,
   );
 
-  const updateUpsizeDraft = (patch: Partial<OfferProductTypeEntry>) =>
+  const updateUpsizeDraft = (patch: Partial<UpsizeLineDraft>) =>
     setUpsizeDraft((d) => ({ ...d, ...patch }));
 
   const cancelUpsizeDraft = () => {
@@ -1979,17 +2209,28 @@ const FormOffer = ({
     // Commit-time recompute: the draft's commission_info was written at typing
     // time with whatever fee was current then (possibly the 30% fallback) —
     // rebuild it from the raw with the fee that is current NOW.
-    const committedDraft =
-      (upsizeDraft.pay_in ?? "cashback") === "cashback" &&
-      (upsizeDraft.commission_raw ?? "").trim()
+    const { amount_text: amountText, ...draftRow } = upsizeDraft;
+    // A cash line (#3129) saves the amount as typed, by the product-type row's
+    // rule, and the currency its select showed (THB until another is picked).
+    const committedDraft: OfferProductTypeEntry =
+      draftRow.pay_in === "cash"
         ? {
-            ...upsizeDraft,
-            commission_info: netCommissionFromRaw(
-              upsizeDraft.commission_raw ?? "",
-              feePercent,
-            ),
+            ...draftRow,
+            amount:
+              amountText === undefined
+                ? (draftRow.amount ?? null)
+                : cashAmountFromText(amountText),
+            currency: draftRow.currency || "THB",
           }
-        : upsizeDraft;
+        : (draftRow.commission_raw ?? "").trim()
+          ? {
+              ...draftRow,
+              commission_info: netCommissionFromRaw(
+                draftRow.commission_raw ?? "",
+                feePercent,
+              ),
+            }
+          : draftRow;
     const editing = editingUpsizeIndex;
     setForm((prev) => {
       const list = prev.upsize_product_types ?? [];
@@ -2044,6 +2285,18 @@ const FormOffer = ({
     select: policyTermsMapFromCategoryList,
     staleTime: 30_000,
   });
+  // #4968 H1: the same cached list, read as what the member app shows for
+  // each category (English first, never the extra terms).
+  const { data: memberShownPoliciesList = {} } = useQuery<
+    unknown,
+    Error,
+    Record<string, string>
+  >({
+    queryKey: ["policyList"],
+    queryFn: () => fetcher("/policy/category-list"),
+    select: memberShownTermsMapFromCategoryList,
+    staleTime: 30_000,
+  });
 
   const policyMode = inferOfferPolicyMode(form.policy_category_id);
   const configuredTemplateTerms = resolveConfiguredOfferPolicyTerms(
@@ -2053,6 +2306,23 @@ const FormOffer = ({
     gogocashPolicyCategoryName,
     policyCategories,
     policiesList,
+  );
+  // #4968: with no pick the API follows the category of the SAVED
+  // brand-category label, so the Terms save compares against that one, never
+  // a label still being edited in Brand info.
+  const savedPolicyCategoryName = resolveOfferGoGoCashCategoryName(
+    formBaseline.snapshot.offer_display_tags.brand_category_label,
+    offer?.categories,
+  );
+  // #4968 H1: what the member app shows for the brand's terms category once
+  // the brand stores no text (English first, never the extra terms).
+  const memberShownTemplateTerms = resolveConfiguredOfferPolicyTerms(
+    policyMode === "template"
+      ? (form.policy_category_id ?? "")
+      : templatePolicyCategoryId,
+    savedPolicyCategoryName,
+    policyCategories,
+    memberShownPoliciesList,
   );
   const effectiveTemplateTerms =
     policyMode === "template" &&
@@ -2201,18 +2471,18 @@ const FormOffer = ({
                       offer._id}
                   </h3>
                   <span className="rounded-full border border-gray-200 bg-gray-50 px-3 py-0.5 text-base font-medium text-gray-800 dark:border-gray-600 dark:bg-white/[0.02] dark:text-gray-200">
-                    Edit offer
+                    {canEdit ? "Edit offer" : "View offer"}
                   </span>
                 </>
               ) : (
                 <h3 className="text-lg font-semibold tracking-tight text-gray-900 dark:text-white">
-                  Edit offer
+                  {canEdit ? "Edit offer" : "View offer"}
                 </h3>
               )}
             </div>
             <p className="max-w-2xl text-sm leading-snug text-pretty text-gray-500 dark:text-gray-400">
               <span className="font-semibold text-gray-900 dark:text-white">
-                You edit
+                {canEdit ? "You edit" : "A Super Admin edits"}
               </span>{" "}
               names, caps, tracking links, images, and display tags.{" "}
               <span className="font-semibold text-gray-900 dark:text-white">
@@ -2221,9 +2491,11 @@ const FormOffer = ({
               show partner feed data (not saved from this screen).
             </p>
             <div className="flex flex-wrap gap-2">
-              <span className="inline-flex items-center rounded-md bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold tracking-wide text-emerald-800 uppercase dark:bg-emerald-500/20 dark:text-emerald-200">
-                Editable fields below
-              </span>
+              {canEdit ? (
+                <span className="inline-flex items-center rounded-md bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold tracking-wide text-emerald-800 uppercase dark:bg-emerald-500/20 dark:text-emerald-200">
+                  Editable fields below
+                </span>
+              ) : null}
               <span className="inline-flex items-center rounded-md bg-gray-500/10 px-2 py-1 text-[11px] font-semibold tracking-wide text-gray-600 uppercase dark:text-gray-400">
                 Partner feed = read-only
               </span>
@@ -2253,6 +2525,12 @@ const FormOffer = ({
           />
         ) : null}
 
+        {canEdit ? null : (
+          <p className="text-head-sm text-gray-600 dark:text-gray-400">
+            Only a Super Admin can change this brand&apos;s details.
+          </p>
+        )}
+
         <section
           id="offer-section-brand"
           className={sectionSurface(
@@ -2273,9 +2551,11 @@ const FormOffer = ({
               </h4>
               <div className="relative z-20 flex shrink-0 flex-wrap items-center gap-2">
                 {!editingBrand ? (
-                  <SecondaryButton onClick={beginEditBrand} disabled={!offer}>
-                    Edit
-                  </SecondaryButton>
+                  canEdit ? (
+                    <SecondaryButton onClick={beginEditBrand} disabled={!offer}>
+                      Edit
+                    </SecondaryButton>
+                  ) : null
                 ) : (
                   <>
                     <button
@@ -2900,9 +3180,14 @@ const FormOffer = ({
             Save PATCHes cashback to the API, Cancel reverts. */}
             <div className="absolute top-0 right-0 z-10">
               {!editingCashback ? (
-                <SecondaryButton onClick={beginEditCashback} disabled={!offer}>
-                  Edit
-                </SecondaryButton>
+                canEdit ? (
+                  <SecondaryButton
+                    onClick={beginEditCashback}
+                    disabled={!offer}
+                  >
+                    Edit
+                  </SecondaryButton>
+                ) : null
               ) : (
                 <div className="flex flex-wrap items-center gap-2">
                   <button
@@ -3179,27 +3464,68 @@ const FormOffer = ({
                   <div>
                     <FieldLabel
                       label="Max cap"
-                      description={`Maximum cap offered to users. Enter the value already reduced by ${feePercent}% from the affiliate partner cap.`}
+                      description={`The most a customer can earn from one purchase, after the ${feePercent}% fee.`}
                     />
                     {editingCashback ? (
-                      <Input
-                        type="text"
-                        name="max_cap"
-                        value={form.max_cap ?? ""}
-                        onChange={(e) => {
-                          const v = e.target.value;
-                          const n = Number(v);
-                          setForm((prev) => ({
-                            ...prev,
-                            max_cap:
-                              v.trim() === "" || !Number.isFinite(n) ? null : n,
-                          }));
-                        }}
-                        disabled={isLoading}
-                      />
+                      <div className="flex items-start gap-3">
+                        <Switch
+                          label=""
+                          ariaLabel="Max cap"
+                          checked={maxCapOn}
+                          onChange={(on) => {
+                            setMaxCapOn(on);
+                            if (!on) setMaxCapText("");
+                          }}
+                          disabled={isLoading}
+                        />
+                        <div className="min-w-0 flex-1">
+                          {maxCapOn ? (
+                            <>
+                              <div className="flex flex-wrap gap-2">
+                                <div className="w-[220px] max-w-full">
+                                  <Input
+                                    type="text"
+                                    inputMode="decimal"
+                                    name="max_cap"
+                                    ariaLabel="Max cap amount"
+                                    value={maxCapText}
+                                    onChange={(e) => {
+                                      // Digits and one dot: up to 7 digits and 2
+                                      // decimals. A comma is shown as typed and
+                                      // refused on Save.
+                                      const next = takeMaxCapTyped(
+                                        maxCapText,
+                                        e.target.value.trim(),
+                                      );
+                                      setMaxCapText(next);
+                                    }}
+                                    disabled={isLoading}
+                                  />
+                                </div>
+                                <CapCurrencyBox
+                                  currency={capCurrency}
+                                  testId="offer-max-cap-currency"
+                                />
+                              </div>
+                              {maxCapHasComma(maxCapText) ? (
+                                <p className="text-head-sm mt-1.5 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
+                                  {MAX_CAP_USE_DOT_MESSAGE}
+                                </p>
+                              ) : null}
+                              <CapCurrencyRule />
+                            </>
+                          ) : (
+                            <p className="text-head-sm mt-2 text-gray-600 dark:text-gray-400">
+                              {MAX_CAP_OFF_COPY}
+                            </p>
+                          )}
+                        </div>
+                      </div>
                     ) : (
                       <p className={CASHBACK_READONLY_VALUE}>
-                        {form.max_cap != null ? form.max_cap : "—"}
+                        {form.max_cap != null && form.max_cap > 0
+                          ? `${form.max_cap} ${capCurrency}`
+                          : MAX_CAP_OFF_COPY}
                       </p>
                     )}
                   </div>
@@ -3505,9 +3831,13 @@ const FormOffer = ({
                                     <Input
                                       id="offer-pt-draft-amount"
                                       type="text"
-                                      placeholder="Amount"
-                                      ariaLabel="Amount"
-                                      title="Amount"
+                                      placeholder={cashMemberAmountLabel(
+                                        feePercent,
+                                      )}
+                                      ariaLabel={cashMemberAmountLabel(
+                                        feePercent,
+                                      )}
+                                      title={cashMemberAmountLabel(feePercent)}
                                       value={productTypeDraft.amount}
                                       onChange={(e) =>
                                         setProductTypeDraft((d) => ({
@@ -3543,6 +3873,11 @@ const FormOffer = ({
                               )}
                             </div>
                           </div>
+                          {productTypeDraft.pay_in === "cash" ? (
+                            <p className="text-head-sm-desc text-gray-600 dark:text-gray-400">
+                              {cashMemberAmountHint(feePercent)}
+                            </p>
+                          ) : null}
                         </>
                       ) : (
                         <div>
@@ -3625,9 +3960,11 @@ const FormOffer = ({
           {/* Section actions — Edit unlocks; Save persists via PATCH (#471). */}
           <div className="absolute top-4 right-4 z-10">
             {!editingUpsize ? (
-              <SecondaryButton onClick={beginEditUpsize} disabled={!offer}>
-                Edit
-              </SecondaryButton>
+              canEdit ? (
+                <SecondaryButton onClick={beginEditUpsize} disabled={!offer}>
+                  Edit
+                </SecondaryButton>
+              ) : null
             ) : (
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -3698,9 +4035,7 @@ const FormOffer = ({
                         </p>
                         <p className={CASHBACK_READONLY_VALUE}>
                           Max cap:{" "}
-                          {form.upsize_max_cap != null
-                            ? form.upsize_max_cap
-                            : "—"}
+                          {formatUpsizeMaxCap(form.upsize_max_cap, capCurrency)}
                         </p>
                         <p className={CASHBACK_READONLY_VALUE}>
                           Period:{" "}
@@ -4165,19 +4500,27 @@ const FormOffer = ({
                                                     <div className="min-w-0 flex-1">
                                                       <Input
                                                         type="text"
-                                                        placeholder="Amount"
-                                                        ariaLabel={`Amount for ${row.name.trim()}`}
-                                                        value={row.amount ?? ""}
+                                                        placeholder={cashMemberAmountLabel(
+                                                          feePercent,
+                                                        )}
+                                                        ariaLabel={`${cashMemberAmountLabel(feePercent)} for ${row.name.trim()}`}
+                                                        title={cashMemberAmountHint(
+                                                          feePercent,
+                                                        )}
+                                                        value={
+                                                          row.amount_text ??
+                                                          (row.amount != null
+                                                            ? String(row.amount)
+                                                            : "")
+                                                        }
                                                         onChange={(e) =>
                                                           updateUpsizeDraft({
+                                                            amount_text:
+                                                              e.target.value,
                                                             amount:
-                                                              e.target.value ===
-                                                              ""
-                                                                ? null
-                                                                : Number(
-                                                                    e.target
-                                                                      .value,
-                                                                  ),
+                                                              cashAmountFromText(
+                                                                e.target.value,
+                                                              ),
                                                           })
                                                         }
                                                         disabled={isLoading}
@@ -4212,6 +4555,13 @@ const FormOffer = ({
                                                 )}
                                               </div>
                                             </div>
+                                            {row.pay_in === "cash" ? (
+                                              <p className="text-head-sm-desc text-gray-600 dark:text-gray-400">
+                                                {cashMemberAmountHint(
+                                                  feePercent,
+                                                )}
+                                              </p>
+                                            ) : null}
                                           </>
                                         )}
                                       </li>
@@ -4381,30 +4731,47 @@ const FormOffer = ({
                                     <div className="sm:col-span-2">
                                       <FieldLabel
                                         label="Max cap for upsize"
-                                        description={`Maximum cap offered to users during the promo. Enter the value already reduced by ${feePercent}% from the affiliate partner cap.`}
+                                        description={upsizeCapHelp}
                                       />
                                       {editingUpsize ? (
-                                        <Input
-                                          type="number"
-                                          name="upsize_max_cap"
-                                          onChange={(e) =>
-                                            setForm({
-                                              ...form,
-                                              upsize_max_cap:
-                                                e.target.value === ""
-                                                  ? null
-                                                  : Number(e.target.value),
-                                            })
-                                          }
-                                          defaultValue={
-                                            form.upsize_max_cap ?? ""
-                                          }
-                                          disabled={isLoading}
-                                        />
+                                        <>
+                                          <div className="flex flex-wrap gap-2">
+                                            <div className="w-[220px] max-w-full">
+                                              <Input
+                                                type="number"
+                                                name="upsize_max_cap"
+                                                ariaLabel={`Max cap for upsize amount, in ${capCurrency}`}
+                                                onChange={(e) =>
+                                                  setForm({
+                                                    ...form,
+                                                    upsize_max_cap:
+                                                      e.target.value === ""
+                                                        ? null
+                                                        : Number(
+                                                            e.target.value,
+                                                          ),
+                                                  })
+                                                }
+                                                defaultValue={
+                                                  form.upsize_max_cap ?? ""
+                                                }
+                                                disabled={isLoading}
+                                              />
+                                            </div>
+                                            <CapCurrencyBox
+                                              currency={capCurrency}
+                                              testId="offer-upsize-max-cap-currency"
+                                            />
+                                          </div>
+                                          <CapCurrencyRule />
+                                        </>
                                       ) : (
                                         <p className={CASHBACK_READONLY_VALUE}>
                                           {form.upsize_max_cap != null
-                                            ? form.upsize_max_cap
+                                            ? formatUpsizeMaxCap(
+                                                form.upsize_max_cap,
+                                                capCurrency,
+                                              )
                                             : "—"}
                                         </p>
                                       )}
@@ -4473,9 +4840,11 @@ const FormOffer = ({
                 Logos & media
               </h4>
               {!editingMedia ? (
-                <SecondaryButton onClick={beginEditMedia} disabled={!offer}>
-                  Edit
-                </SecondaryButton>
+                canEdit ? (
+                  <SecondaryButton onClick={beginEditMedia} disabled={!offer}>
+                    Edit
+                  </SecondaryButton>
+                ) : null
               ) : (
                 <div className="flex flex-wrap items-center gap-2">
                   <SecondaryButton
@@ -4601,9 +4970,11 @@ const FormOffer = ({
           {/* Section actions — pinned top-right, out of normal flow (ignores auto layout) */}
           <div className="absolute top-4 right-4 z-10 sm:top-5 sm:right-5">
             {!editingTracking ? (
-              <SecondaryButton onClick={beginEditTracking} disabled={!offer}>
-                Edit
-              </SecondaryButton>
+              canEdit ? (
+                <SecondaryButton onClick={beginEditTracking} disabled={!offer}>
+                  Edit
+                </SecondaryButton>
+              ) : null
             ) : (
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -4909,6 +5280,34 @@ const FormOffer = ({
                     )}
                   </div>
                 </div>
+                {shopNowApplies && (
+                  <div ref={shopNowFieldRef}>
+                    <FieldLabel
+                      label="Shop Now page (optional)"
+                      description="Must be a page on the merchant's own website. Partner, share and short links are refused."
+                    />
+                    <Input
+                      type="url"
+                      id="offer-shop-now-url"
+                      name="offer_shop_now_url"
+                      ariaLabel="Shop Now page"
+                      placeholder="https://…"
+                      value={shopNowUrlDraft}
+                      onChange={(e) => {
+                        setShopNowUrlError(null);
+                        setShopNowUrlOverride(
+                          offer
+                            ? { offerId: offer._id, value: e.target.value }
+                            : null,
+                        );
+                      }}
+                      error={Boolean(shopNowUrlError)}
+                      hint={shopNowUrlError ?? undefined}
+                      disabled={isLoading}
+                      autoComplete="off"
+                    />
+                  </div>
+                )}
                 <div>
                   <FieldLabel
                     label="GoGoCash app tracking link"
@@ -4979,6 +5378,16 @@ const FormOffer = ({
                     {merchantDomainsDraft.trim() ? merchantDomainsDraft : "—"}
                   </p>
                 </div>
+                {shopNowApplies && (
+                  <div>
+                    <p className="text-head-sm-desc font-medium tracking-wide text-gray-600 uppercase dark:text-gray-400">
+                      Shop Now page
+                    </p>
+                    <p className="text-head-sm mt-0.5 break-all text-gray-900 dark:text-white">
+                      {shopNowUrlDraft.trim() ? shopNowUrlDraft : "—"}
+                    </p>
+                  </div>
+                )}
                 <div>
                   <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
                     GoGoCash app tracking link
@@ -5008,12 +5417,14 @@ const FormOffer = ({
         >
           <div className="absolute top-4 right-4 z-10 sm:top-5 sm:right-5">
             {!editingTrackingPeriod ? (
-              <SecondaryButton
-                onClick={beginEditTrackingPeriod}
-                disabled={!offer}
-              >
-                Edit
-              </SecondaryButton>
+              canEdit ? (
+                <SecondaryButton
+                  onClick={beginEditTrackingPeriod}
+                  disabled={!offer}
+                >
+                  Edit
+                </SecondaryButton>
+              ) : null
             ) : (
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -5279,9 +5690,11 @@ const FormOffer = ({
               Terms &amp; conditions (policy)
             </h4>
             {!editingPolicy ? (
-              <SecondaryButton onClick={beginEditPolicy} disabled={!offer}>
-                Edit
-              </SecondaryButton>
+              canEdit ? (
+                <SecondaryButton onClick={beginEditPolicy} disabled={!offer}>
+                  Edit
+                </SecondaryButton>
+              ) : null
             ) : (
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -5379,7 +5792,7 @@ const FormOffer = ({
                     <div>
                       <FieldLabel
                         label="Template preview (editable)"
-                        description="This exact text is shown to users after you save."
+                        description="Left untouched on a brand with no text of its own, or saved as exactly the text the app shows for the category, the brand follows the category, later edits included. Otherwise this text is saved as the brand's own terms."
                       />
                       <TextArea
                         rows={12}

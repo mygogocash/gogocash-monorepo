@@ -105,6 +105,9 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   "cashback_activation_abandoned",
   "affiliate_link_opened",
   "affiliate_link_failed",
+  "mint_retry_attempted",
+  "mint_retry_succeeded",
+  "mint_retry_failed",
   "live_activity_started",
   "live_activity_ended",
   "live_activity_blocked",
@@ -162,6 +165,13 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   "floating_widget_viewed",
   "floating_widget_clicked",
   "floating_widget_dismissed",
+  // apps/app/src/ads/rewardedAdTelemetry.ts via ads/useRewardedAdPlay.ts
+  // (Home Daily Bonus + Quest Watch ads card, #4005)
+  "rewarded_ad_card_shown",
+  "rewarded_ad_tapped",
+  "rewarded_ad_loaded",
+  "rewarded_ad_finished",
+  "rewarded_ad_outcome",
   // apps/app/src/chat/chatTelemetry.ts (in-app support chat plan §15, slice S8:
   // Activity tab Messages segment + "GoGoCash updates" feed)
   "chat_hub_opened",
@@ -600,6 +610,27 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     pii: "none",
     owner: "growth",
     description: "GoGoLink paste settled on a resolution status (funnel measure)",
+  },
+  mint_retry_attempted: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "Automatic mint retry started after a link failure or redirect stall",
+  },
+  mint_retry_succeeded: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "Automatic mint retry opened the tracked shop link",
+  },
+  mint_retry_failed: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "Automatic mint retry failed or the redirect was still stalled",
   },
 
   conversion_recorded: {
@@ -1352,6 +1383,43 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     pii: "none",
     owner: "marketing",
     description: "Floating Home widget dismissed until the next Bangkok day",
+  },
+  rewarded_ad_card_shown: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "gamification",
+    description:
+      "Rewarded-ad card first shown with today's allowance (once per mount; Home Daily Bonus or Quest Watch ads)",
+  },
+  rewarded_ad_tapped: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "gamification",
+    description: "Rewarded-ad card tapped and a play started",
+  },
+  rewarded_ad_loaded: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "gamification",
+    description: "Rewarded ad loaded by the ad SDK",
+  },
+  rewarded_ad_finished: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "gamification",
+    description: "Rewarded ad closed, with the SDK's outcome (not proof of payment)",
+  },
+  rewarded_ad_outcome: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "gamification",
+    description:
+      "How a rewarded-ad play ended: points paid (server-confirmed), pending, no fill, dismissed early, daily cap, ads off or error",
   },
 };
 

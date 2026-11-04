@@ -53,10 +53,12 @@ vi.mock("firebase/app", () => ({
 }));
 
 const rnfbSignOut = vi.fn(async (_auth?: unknown) => {});
-const rnfbGetAuth = vi.fn(() => ({
-  kind: "rnfb-auth",
-  currentUser: { uid: "u1" },
-}));
+const rnfbGetAuth = vi.fn(
+  (): { kind: string; currentUser: { uid: string } | null } => ({
+    kind: "rnfb-auth",
+    currentUser: { uid: "u1" },
+  }),
+);
 
 vi.mock("@react-native-firebase/auth", () => ({
   getAuth: () => rnfbGetAuth(),
@@ -98,8 +100,10 @@ describe("signOutFirebaseClient — dual SDK teardown", () => {
     jsGetAuth.mockClear();
     initializeApp.mockClear();
     getApps.mockClear();
-    rnfbSignOut.mockClear();
-    rnfbGetAuth.mockClear();
+    rnfbSignOut.mockReset();
+    rnfbSignOut.mockResolvedValue(undefined);
+    rnfbGetAuth.mockReset();
+    rnfbGetAuth.mockReturnValue({ kind: "rnfb-auth", currentUser: { uid: "u1" } });
     googleSignOut.mockClear();
     googleConfigure.mockClear();
     googleHasPreviousSignIn.mockReset();
@@ -205,6 +209,43 @@ describe("signOutFirebaseClient — dual SDK teardown", () => {
     );
     expect(logoutNativeFacebookSdk).not.toHaveBeenCalled();
     expect(rnfbSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  /** What RNFB 26's native signOut rejects with when no Firebase user is signed in (iOS and Android). */
+  function rnfbNoCurrentUserError(): Error {
+    return Object.assign(
+      new Error("[auth/no-current-user] No user currently signed in."),
+      { code: "auth/no-current-user", namespace: "auth" },
+    );
+  }
+
+  it.each(["ios", "android"] as const)(
+    "signOutFirebaseClient > given %s and no Firebase user signed in (a LINE member, or a Firebase session that already ended) > then logout completes",
+    async (os) => {
+      platformState.OS = os;
+      rnfbGetAuth.mockReturnValue({ kind: "rnfb-auth", currentUser: null });
+      rnfbSignOut.mockRejectedValue(rnfbNoCurrentUserError());
+      const { signOutFirebaseClient } =
+        await import("@mobile/auth/firebaseClient");
+
+      await expect(signOutFirebaseClient()).resolves.toBeUndefined();
+      expect(rnfbSignOut).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("signOutFirebaseClient > given native RNFB signOut fails for another reason > then teardown still reports it", async () => {
+    platformState.OS = "ios";
+    rnfbSignOut.mockRejectedValueOnce(
+      Object.assign(new Error("[auth/internal-error] keychain write failed"), {
+        code: "auth/internal-error",
+      }),
+    );
+    const { signOutFirebaseClient } =
+      await import("@mobile/auth/firebaseClient");
+
+    await expect(signOutFirebaseClient()).rejects.toThrow(
+      "Firebase provider sign-out failed",
+    );
   });
 
   it("signOutFirebaseClient > given native after OTA reload > then configures Google before signOut", async () => {

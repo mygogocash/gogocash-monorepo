@@ -1,5 +1,7 @@
-import { Image, Pressable, View, type ImageSourcePropType } from "react-native";
+import { Image, View, type ImageSourcePropType } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -38,9 +40,11 @@ export function GuideCouponCard({
         ? tc("{amount} off", { amount: headline.value })
         : headline.value;
   return (
-    <Pressable
+    <MotionPressable
       accessibilityRole="button"
       disabled={!onPress}
+      hoverLift={false}
+      pressScale={motion.scale.tilePress}
       onPress={onPress}
       style={{ backgroundColor: tint ?? g.amberBg, borderRadius: 16, flexShrink: 0, height: 168, justifyContent: "space-between", padding: 12, width: 148 }}
     >
@@ -62,6 +66,6 @@ export function GuideCouponCard({
           </GText>
         ) : null}
       </View>
-    </Pressable>
+    </MotionPressable>
   );
 }

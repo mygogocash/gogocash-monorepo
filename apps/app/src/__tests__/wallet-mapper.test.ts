@@ -175,6 +175,11 @@ describe("resolveWalletListCheckMetricExtras", () => {
       // #1347 — rejected is published on the same terms as approved/pending:
       // always present once list-check resolves, including 0.
       rejectedAmountTHB: 0,
+      // So are the figures that make the wallet add up: an API that does not
+      // send them yet reads 0.
+      walletAdjustmentAmountTHB: 0,
+      withdrawalFeesAmountTHB: 0,
+      withdrawalsInProgressAmountTHB: 0,
       withdrawnAmountTHB: 0,
     });
   });

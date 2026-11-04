@@ -1,9 +1,12 @@
 import {
   RewardedAdError,
+  type RewardedAdOutcome,
   type RewardedAdPlatformClient,
 } from "./rewardedAdClient.types";
 import {
   REWARDED_ADS_DAILY_BONUS_PLACEMENT,
+  type RewardedAdsGrantRef,
+  type RewardedAdsPermitRequest,
   type RewardedAdsPermitResponse,
   type RewardedAdsStatusResponse,
 } from "./rewardedAdsApi";
@@ -17,9 +20,9 @@ export type RewardedAdPlayResult =
     };
 
 type RewardedAdsSessionApi = {
-  requestPermit(request: {
-    placementId: string;
-  }): Promise<RewardedAdsPermitResponse>;
+  requestPermit(
+    request: RewardedAdsPermitRequest,
+  ): Promise<RewardedAdsPermitResponse>;
   getStatus(): Promise<RewardedAdsStatusResponse>;
 };
 
@@ -39,7 +42,12 @@ export async function playRewardedAd(input: {
   userId: string;
   adUnitId: string;
   placementId?: string;
+  /** Double reward only: the member's own grant this ad doubles. */
+  grant?: RewardedAdsGrantRef;
   nonPersonalised?: boolean;
+  /** Funnel hooks (#4005): the SDK loaded the ad, and the ad closed. */
+  onAdLoaded?: () => void;
+  onAdFinished?: (outcome: RewardedAdOutcome["outcome"]) => void;
 }): Promise<RewardedAdPlayResult> {
   if (!input.client.supportsRewardedAd) {
     throw new RewardedAdError(
@@ -57,18 +65,22 @@ export async function playRewardedAd(input: {
   }
   const placementId = input.placementId ?? REWARDED_ADS_DAILY_BONUS_PLACEMENT;
   const startedAtMs = Date.now();
-  const permit = await input.api.requestPermit({ placementId });
+  const permit = await input.api.requestPermit(
+    input.grant ? { placementId, grant: input.grant } : { placementId },
+  );
   await input.client.configure({
     adUnitId,
     nonPersonalised: true,
     userId,
   });
   await input.client.load({ permitId: permit.permitId });
+  input.onAdLoaded?.();
   const outcome = await input.client.show({
     expectedUserId: userId,
     placementId,
     permitId: permit.permitId,
   });
+  input.onAdFinished?.(outcome.outcome);
   const status = await input.api.getStatus();
   if (grantLooksNew(status, startedAtMs)) {
     return {

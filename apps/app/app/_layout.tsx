@@ -23,6 +23,7 @@ import {
 } from "@mobile/auth/pendingReferral";
 import { reportReferralLinkOpen } from "@mobile/auth/referralLinkOpen";
 import { getMobileEnv } from "@mobile/config/env";
+import { hydrateHapticsPreference } from "@mobile/lib/hapticsPreference";
 import { startTelegramMiniAppAutoLogin } from "@mobile/auth/telegramMiniApp";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { CustomerDesktopRouteChrome } from "@mobile/components/CustomerDesktopRouteChrome";
@@ -30,6 +31,7 @@ import { AppProviders } from "@mobile/providers/AppProviders";
 import { startImageDownloadDeterrent } from "@mobile/security/imageDownloadDeterrent";
 import { ThemedStatusBar, useThemeColors } from "@mobile/theme/ThemeProvider";
 import { WebMcpRoot } from "@mobile/webmcp/WebMcpRoot";
+import { HomeWidgetBridge } from "@mobile/widgets/HomeWidgetBridge";
 
 // Alias hosts share this service but not provider registration/localStorage
 // with the app host. Canonicalize before auth UI or SDK initialization.
@@ -39,6 +41,11 @@ redirectWebAliasToCanonicalHost();
 // of our `/auth/line-callback` handoff — capture + re-route before the shell
 // treats it as a normal home visit.
 redirectLineAuthReturnToCallbackRoute();
+
+// The member's Haptics switch (Account Settings › General) is read once, here,
+// so every haptic can check it synchronously. Never throws; until the read
+// lands, the default (on) holds.
+void hydrateHapticsPreference();
 
 // Telegram Mini App launches carry signed initData in the URL fragment. Trade it
 // for a GoGoCash session so opening the app from the bot lands signed in instead
@@ -133,6 +140,7 @@ Observe.configure({
         "email",
         "id_token",
         "liff.state",
+        "oobCode",
         "phone",
         "referral_id",
         "refresh_token",
@@ -195,6 +203,7 @@ function RootLayout() {
       <CanonicalWebHostRedirect />
       <ThemedStatusBar />
       <WebMcpRoot />
+      <HomeWidgetBridge />
       <CustomerDesktopRouteChrome>
         <RootStack />
       </CustomerDesktopRouteChrome>

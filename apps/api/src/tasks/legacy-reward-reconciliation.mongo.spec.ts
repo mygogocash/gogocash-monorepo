@@ -60,4 +60,29 @@ describe('MongoLegacyRewardReconciliationStore', () => {
       userId.toHexString(),
     );
   });
+
+  it('#3100 slice 3 > reads balance-only purchase credits into the snapshot together with purchase credits', async () => {
+    const filters: Record<string, Record<string, unknown>> = {};
+    const db = {
+      collection: jest.fn((name: string) => ({
+        find: jest.fn((filter: Record<string, unknown>) => {
+          filters[name] = filter;
+          return { toArray: jest.fn().mockResolvedValue([]) };
+        }),
+      })),
+    };
+    const store = new MongoLegacyRewardReconciliationStore(db as never);
+
+    await store.readSnapshot();
+
+    expect(filters.points).toEqual({
+      type: 'add',
+      $or: [
+        { action: { $in: ['purchase', 'purchase_balance_only'] } },
+        { action: 'referral' },
+        { action: 'special_point_quest' },
+        { action: { $regex: '^reward_quest_social:' } },
+      ],
+    });
+  });
 });

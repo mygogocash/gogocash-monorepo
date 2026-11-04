@@ -20,6 +20,8 @@ import { WithdrawSlaReminderService } from './withdraw-sla-reminder.service';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 import { OnHoldConversionDigestCron } from './on-hold-conversion-digest.cron';
 import { OnHoldConversionDigestService } from './on-hold-conversion-digest.service';
+import { ReferralBonusPendingDigestCron } from './referral-bonus-pending-digest.cron';
+import { ReferralBonusPendingDigestService } from './referral-bonus-pending-digest.service';
 import {
   FAILED_TAPS_READER,
   TrackingTapsFailedTapsReader,
@@ -57,10 +59,24 @@ import { OverdueConfirmationService } from './overdue-confirmation.service';
 import { PartnerOrderNoticeService } from './partner-order-notice.service';
 import { UntaggedOrdersWeeklyCron } from './untagged-orders-weekly.cron';
 import { UntaggedOrdersWeeklyService } from './untagged-orders-weekly.service';
+import { UntaggedOrderAlertSettingsService } from './untagged-order-alert-settings.service';
+import {
+  UntaggedOrderAlertSettings,
+  UntaggedOrderAlertSettingsSchema,
+} from './schemas/untagged-order-alert-settings.schema';
+import { TapsVsConversionsWeeklyCron } from './taps-vs-conversions-weekly.cron';
+import { TapsVsConversionsWeeklyService } from './taps-vs-conversions-weekly.service';
+import { ShopOrdersWatchCron } from './shop-orders-watch.cron';
+import { ShopOrdersWatchService } from './shop-orders-watch.service';
+import { ShopOrdersWatchRunsService } from './shop-orders-watch-runs.service';
 import {
   PartnerOrderNotice,
   PartnerOrderNoticeSchema,
 } from './schemas/partner-order-notice.schema';
+import {
+  ShopOrdersWatchRun,
+  ShopOrdersWatchRunSchema,
+} from './schemas/shop-orders-watch-run.schema';
 
 /**
  * Internal operations alerts (email to the ops mailbox).
@@ -118,6 +134,14 @@ import {
       // #3133 C1 — the append-only partner order-notice log. Its indexes are
       // migration-owned (`migrate:partner-order-notice-indexes`).
       { name: PartnerOrderNotice.name, schema: PartnerOrderNoticeSchema },
+      // #3133 F2: one saved record per shop orders watch day. Its only index
+      // is `_id` (`autoIndex` is off), so there is no migration.
+      { name: ShopOrdersWatchRun.name, schema: ShopOrdersWatchRunSchema },
+      // #4955 — admin-editable untagged alert level / on-off (env fallback).
+      {
+        name: UntaggedOrderAlertSettings.name,
+        schema: UntaggedOrderAlertSettingsSchema,
+      },
     ]),
   ],
   providers: [
@@ -129,6 +153,9 @@ import {
     OnHoldConversionDigestService,
     ReferralDebtReportService,
     OnHoldConversionDigestCron,
+    // #3484 S2b: the daily digest of referral bonuses waiting more than 45 days.
+    ReferralBonusPendingDigestService,
+    ReferralBonusPendingDigestCron,
     // #2878 daily 06:00 report. Read-only: claims and tap records are reached
     // through the Offer model's connection by collection name, so no new
     // model is registered here and TrackingTapModule is not imported.
@@ -153,8 +180,20 @@ import {
     OverdueConfirmationCron,
     // #3130 slice C: untagged orders per shop per Bangkok ISO week. The
     // service also backs the admin page, so it is exported below.
+    UntaggedOrderAlertSettingsService,
     UntaggedOrdersWeeklyService,
     UntaggedOrdersWeeklyCron,
+    // #3096: last week's recorded taps vs tracked conversions. Taps are read
+    // by collection name through the Offer model's connection, like the
+    // daily report, so TrackingTapModule is not imported.
+    TapsVsConversionsWeeklyService,
+    TapsVsConversionsWeeklyCron,
+    // #3133 F2: the daily shop orders watch. Read-only; taps are read by
+    // collection name like the reports above.
+    ShopOrdersWatchService,
+    ShopOrdersWatchCron,
+    // #3133 F2: saves each run and reads the saved runs for the admin page.
+    ShopOrdersWatchRunsService,
   ],
   exports: [
     OpsAlertService,
@@ -165,8 +204,11 @@ import {
     ScheduledFlowHealthService,
     // #3133 — the Involve postback (InvolveModule) records every notice.
     PartnerOrderNoticeService,
-    // #3130: Conversion management → Untagged orders reads the same counts.
+    // #3130 / #4955: Untagged orders weekly + alert settings for admin.
     UntaggedOrdersWeeklyService,
+    UntaggedOrderAlertSettingsService,
+    // #3133 F2: Conversion management → Shop orders watch reads the saved runs.
+    ShopOrdersWatchRunsService,
   ],
 })
 export class OpsAlertModule {}

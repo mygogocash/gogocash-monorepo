@@ -35,7 +35,10 @@ import { CategoryIntegrityService } from 'src/policy/category-integrity.service'
 import { PolicyMediaWriteService } from 'src/policy/policy-media-write.service';
 import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-registry.service';
 import { PolicyMediaCleanupService } from 'src/policy/policy-media-cleanup.service';
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { buildMissionOrderDedupeKey } from './mission-order.contract';
+import { memberCashbackRate } from './member-cashback-rate';
+import { memberRateCheck } from './member-rate-rule';
 import { PUBLIC_OFFER_LIST_SELECT } from './public-offer-fields';
 import {
   internalMediaFieldsIn,
@@ -58,6 +61,7 @@ function makeQuery(result: unknown) {
     'select',
     'session',
     'read',
+    'maxTimeMS',
   ]) {
     q[m] = jest.fn().mockReturnValue(q);
   }
@@ -125,9 +129,11 @@ describe('OfferService', () => {
     policyCategoryAssignmentInSession: jest.Mock;
   };
   let analytics: { capture: jest.Mock };
+  let adminActivity: { append: jest.Mock };
 
   beforeEach(async () => {
     analytics = { capture: jest.fn().mockResolvedValue(undefined) };
+    adminActivity = { append: jest.fn().mockResolvedValue(undefined) };
     offerModel = {
       find: jest.fn().mockReturnValue(makeQuery([])),
       findById: jest.fn(),
@@ -158,6 +164,12 @@ describe('OfferService', () => {
     couponModel = {
       find: jest.fn().mockReturnValue(makeQuery([])),
       countDocuments: jest.fn().mockResolvedValue(0),
+      // updateCoupon reads before via .findById().lean().exec() for activity.
+      findById: jest.fn().mockReturnValue({
+        lean: jest.fn().mockReturnValue({
+          exec: jest.fn().mockResolvedValue({}),
+        }),
+      }),
       findByIdAndUpdate: jest.fn().mockResolvedValue({}),
       findOneAndUpdate: jest.fn().mockResolvedValue({}),
       exists: jest.fn().mockResolvedValue(null),
@@ -367,6 +379,7 @@ describe('OfferService', () => {
         },
         { provide: CACHE_MANAGER, useValue: cacheManager },
         { provide: AnalyticsService, useValue: analytics },
+        { provide: AdminActivityService, useValue: adminActivity },
       ],
     }).compile();
 
@@ -727,7 +740,7 @@ describe('OfferService', () => {
       await service.listClaimBrandOptions();
 
       expect(query.select).toHaveBeenCalledWith(
-        'offer_name_display offer_name disabled status',
+        'offer_name_display offer_name disabled status brand_id',
       );
       // Browse's arbitrary page-1 slice is what hid Shopee/Lazada — the claim
       // list is ordered and unpaginated instead.
@@ -751,6 +764,64 @@ describe('OfferService', () => {
 
       expect(result.data).toEqual([
         { id: 'live', brand: 'shopee', live: true },
+      ]);
+    });
+
+    it('listClaimBrandOptions > given partner programme names > then options use the shop name customers see (#2839)', async () => {
+      const brandId = new Types.ObjectId();
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          { _id: 'adidas-my', offer_name: 'Adidas MY - CPS', disabled: false },
+          { _id: 'adidas', offer_name_display: 'Adidas', disabled: true },
+          {
+            _id: 'shopee-kol',
+            offer_name_display: 'Shopee TH (KOL) - CPS',
+            brand_id: brandId,
+            disabled: false,
+          },
+          { _id: 'blibli', offer_name: 'Blibli (ID) - CPS', disabled: false },
+        ]),
+      );
+      brandModel.find.mockReturnValue(
+        makeQuery([{ _id: brandId, brand_name: 'Shopee Official' }]),
+      );
+
+      const result = await service.listClaimBrandOptions();
+
+      // One row per shop, the live link wins, sorted by the shown name.
+      expect(result.data).toEqual([
+        { id: 'adidas-my', brand: 'Adidas', live: true },
+        { id: 'blibli', brand: 'Blibli', live: true },
+        { id: 'shopee-kol', brand: 'Shopee Official', live: true },
+      ]);
+    });
+
+    it('listClaimBrandOptions > given a main and a KOL programme of one shop > then the claim row is the main programme while both are live', async () => {
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          { _id: 'kol', offer_name: 'Shopee TH (KOL) - CPS', disabled: false },
+          { _id: 'main', offer_name: 'Shopee TH - CPS', disabled: false },
+        ]),
+      );
+
+      const result = await service.listClaimBrandOptions();
+
+      expect(result.data).toEqual([
+        { id: 'main', brand: 'Shopee', live: true },
+      ]);
+
+      // Liveness still decides first: a live KOL beats a retired main programme.
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          { _id: 'kol', offer_name: 'Shopee TH (KOL) - CPS', disabled: false },
+          { _id: 'main', offer_name: 'Shopee TH - CPS', disabled: true },
+        ]),
+      );
+
+      const retired = await service.listClaimBrandOptions();
+
+      expect(retired.data).toEqual([
+        { id: 'kol', brand: 'Shopee', live: true },
       ]);
     });
 
@@ -1070,6 +1141,54 @@ describe('OfferService', () => {
       expect(query.limit).toHaveBeenCalledWith(100);
       expect(query.skip).toHaveBeenCalledWith(100);
     });
+
+    // #3130: favorites are member-visible, so a stored partner link must not reach the list.
+    it('#3130 > given a favorited offer with raw partner links on its product types > then the list returns only the public product-type fields', async () => {
+      const offerId = new Types.ObjectId();
+      const LOGO = 'https://media.gogocash.co/offers/oppo.webp';
+      favoriteOfferModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: new Types.ObjectId(),
+            user_id: new Types.ObjectId(userId),
+            offer_id: {
+              _id: offerId,
+              offer_name: 'Oppo',
+              logo: LOGO,
+              product_type: [
+                {
+                  name: 'Oppo phones',
+                  commission_info: '14.7',
+                  deeplink: 'https://invl.us/raw-1',
+                  tracking_link: 'https://invl.us/raw-1',
+                  url: 'https://invl.us/raw-1',
+                  future_internal: 'x',
+                },
+              ],
+            },
+          },
+        ]),
+      );
+      favoriteOfferModel.countDocuments.mockResolvedValue(1);
+
+      const result = await service.getFavoriteOfferByUser(userId, 1, 10);
+
+      const json = JSON.stringify(result);
+      expect(json).not.toContain('invl.us');
+      expect(json).not.toContain('future_internal');
+      const [favorite] = result.data;
+      const offer = favorite.offer_id as unknown as Record<string, unknown>;
+      expect(offer).toEqual(
+        expect.objectContaining({
+          _id: offerId,
+          offer_name: 'Oppo',
+          logo: LOGO,
+        }),
+      );
+      expect(offer.product_type).toEqual([
+        { name: 'Oppo phones', commission_info: '14.7' },
+      ]);
+    });
   });
 
   // Follow-up to #2842: the linked Brand's stored media assets carried their
@@ -1189,6 +1308,7 @@ describe('OfferService', () => {
       'categories',
       'countries',
       'is_global',
+      'is_platform',
       'offer_display_tags',
       'commission_store',
       'product_type',
@@ -1236,7 +1356,6 @@ describe('OfferService', () => {
       cashback_allowed: true,
       affiliate_network_id: 'network-1',
       deeplink_store_id: 'store-1',
-      is_platform: false,
       default_country: 'TH',
       policy_category_id: 'policy-1',
       custom_terms: 'Terms',
@@ -1264,6 +1383,7 @@ describe('OfferService', () => {
         categories: 'Fashion',
         countries: 'Thailand',
         is_global: false,
+        is_platform: true,
         offer_display_tags: { grab_coupon_tag: true },
         commission_store: 4,
         product_type: [{ name: 'All', commission_info: '4%' }],
@@ -1520,6 +1640,43 @@ describe('OfferService', () => {
         ],
         name: { $regex: 'food\\+', $options: 'i' },
       });
+    });
+
+    it('getCategoryList > given sort_order > then placed first, unplaced oldest first (#4216)', async () => {
+      categoryModel.find.mockReturnValueOnce(
+        makeQuery([
+          {
+            _id: new Types.ObjectId('6946b2abe1e210338c1d2b35'),
+            name: 'Unplaced New',
+            createdAt: new Date('2026-03-01T00:00:00.000Z'),
+          },
+          {
+            _id: new Types.ObjectId('6946b2abe1e210338c1d2b36'),
+            name: 'Placed Second',
+            sort_order: 1,
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+          },
+          {
+            _id: new Types.ObjectId('6946b2abe1e210338c1d2b37'),
+            name: 'Unplaced Old',
+            createdAt: new Date('2026-02-01T00:00:00.000Z'),
+          },
+          {
+            _id: new Types.ObjectId('6946b2abe1e210338c1d2b38'),
+            name: 'Placed First',
+            sort_order: 0,
+            createdAt: new Date('2026-04-01T00:00:00.000Z'),
+          },
+        ]),
+      );
+
+      const result = await service.getCategoryList('');
+      expect(result.map((row) => row.name)).toEqual([
+        'Placed First',
+        'Placed Second',
+        'Unplaced Old',
+        'Unplaced New',
+      ]);
     });
 
     describe('stored category records', () => {
@@ -1795,6 +1952,59 @@ describe('OfferService', () => {
   });
 
   describe('getCouponId (public merchant coupons)', () => {
+    it('given partner programme names > then each coupon names its shop like the shop page (#2839)', async () => {
+      const offerId = new Types.ObjectId();
+      const brandId = new Types.ObjectId();
+      const query = makeQuery([
+        {
+          _id: 'cleaned',
+          name: 'Cleaned',
+          offer_id: {
+            _id: offerId,
+            offer_name: 'Adidas MY - CPS',
+            offer_name_display: 'Adidas MY - CPS',
+          },
+          start_date: '2026-07-01',
+          end_date: '2026-07-31',
+          quantity: 0,
+          disabled: false,
+        },
+        {
+          _id: 'branded',
+          name: 'Branded',
+          offer_id: {
+            _id: offerId,
+            offer_name: 'Shopee TH (KOL) - CPS',
+            brand_id: brandId,
+          },
+          start_date: '2026-07-01',
+          end_date: '2026-07-31',
+          quantity: 0,
+          disabled: false,
+        },
+      ]);
+      couponModel.find.mockReturnValue(query);
+      brandModel.find.mockReturnValue(
+        makeQuery([{ _id: brandId, brand_name: 'Shopee Official' }]),
+      );
+
+      const [cleaned, branded] = await service.getCouponId(
+        offerId.toHexString(),
+        new Date('2026-07-15T12:00:00.000Z'),
+      );
+
+      expect(cleaned.offer_id.offer_name_display).toBe('Adidas');
+      expect(branded.offer_id.offer_name_display).toBe('Shopee Official');
+      // The stored partner name is still what `offer_name` carries.
+      expect(branded.offer_id.offer_name).toBe('Shopee TH (KOL) - CPS');
+      // Only enabled Brands can name a shop, and the link never leaks.
+      expect(brandModel.find).toHaveBeenCalledWith({
+        _id: { $in: [brandId.toHexString()] },
+        disabled: { $ne: true },
+      });
+      expect(branded.offer_id).not.toHaveProperty('brand_id');
+    });
+
     it('getCouponId > given an invalid offer id > then rejects before querying Mongo', async () => {
       await expect(
         service.getCouponId('not-an-object-id'),
@@ -1900,6 +2110,7 @@ describe('OfferService', () => {
         'offer_name',
         'offer_name_display',
         'tracking_link',
+        'brand_id',
       ]);
       expect(result.map((coupon) => coupon._id)).toEqual([
         'love-u',
@@ -2361,6 +2572,172 @@ describe('OfferService', () => {
           },
         }),
       );
+    });
+
+    // #4968 (founder decision, 1 Nov 2026): a brand with no terms pick follows
+    // its own category. The app reads category terms only when
+    // `policy_category_id` is set, so the detail names that category.
+    describe('terms category (#4968)', () => {
+      const TRAVEL_ID = '6946b2abe1e210338c1d2b36';
+      const PICKED_ID = '6946b2abe1e210338c1d2b99';
+
+      function liveOffer(overrides: Record<string, unknown>) {
+        return {
+          _id: new Types.ObjectId().toHexString(),
+          offer_id: 77,
+          merchant_id: 88,
+          offer_name: 'Agoda',
+          categories: 'Marketplace',
+          ...overrides,
+        };
+      }
+
+      it('findOne > given no pick and a brand-category label > then policy_category_id names the active category of that label', async () => {
+        offerModel.findOne.mockReturnValue(
+          makeQuery(
+            liveOffer({
+              policy_category_id: '',
+              custom_terms: '',
+              offer_display_tags: {
+                brand_category_enabled: false,
+                brand_category_label: ' travel ',
+              },
+            }),
+          ),
+        );
+        const categoryQuery = makeQuery([
+          { _id: TRAVEL_ID, name: 'Travel', sort_order: 1 },
+        ]);
+        categoryModel.find.mockReturnValueOnce(categoryQuery);
+
+        const result = await service.findOne(String(new Types.ObjectId()));
+
+        expect(result).toEqual(
+          expect.objectContaining({ policy_category_id: TRAVEL_ID }),
+        );
+        expect(categoryModel.find).toHaveBeenCalledTimes(1);
+        expect(categoryModel.find.mock.calls[0][0]).toEqual({
+          $or: [
+            { lifecycle_status: 'active' },
+            { lifecycle_status: { $exists: false } },
+          ],
+          name: { $regex: '^\\s*travel\\s*$', $options: 'i' },
+        });
+        // #4968 F8: a slow read names no category instead of slowing the page.
+        expect(categoryQuery.maxTimeMS).toHaveBeenCalledWith(2_000);
+      });
+
+      it('findOne > given no pick and a blank label > then the partner feed category decides, first in display order', async () => {
+        offerModel.findOne.mockReturnValue(
+          makeQuery(
+            liveOffer({
+              categories: 'Travel',
+              offer_display_tags: { brand_category_label: '  ' },
+            }),
+          ),
+        );
+        categoryModel.find.mockReturnValueOnce(
+          makeQuery([
+            { _id: 'later', name: 'travel', sort_order: 9 },
+            { _id: TRAVEL_ID, name: 'Travel', sort_order: 2 },
+          ]),
+        );
+
+        const result = await service.findOne(String(new Types.ObjectId()));
+
+        expect(result).toEqual(
+          expect.objectContaining({ policy_category_id: TRAVEL_ID }),
+        );
+        expect(categoryModel.find.mock.calls[0][0]).toEqual(
+          expect.objectContaining({
+            name: { $regex: '^\\s*Travel\\s*$', $options: 'i' },
+          }),
+        );
+      });
+
+      it.each([
+        ['a picked category', PICKED_ID],
+        // #4968 F7: older rows store the pick as an ObjectId.
+        [
+          'a picked category stored as an ObjectId',
+          new Types.ObjectId(PICKED_ID),
+        ],
+        ['custom terms', 'custom'],
+      ])(
+        'findOne > given %s > then the stored pick is returned and no category is looked up',
+        async (_label, stored) => {
+          offerModel.findOne.mockReturnValue(
+            makeQuery(
+              liveOffer({
+                policy_category_id: stored,
+                offer_display_tags: { brand_category_label: 'Travel' },
+              }),
+            ),
+          );
+
+          const result = await service.findOne(String(new Types.ObjectId()));
+
+          expect(result).toEqual(
+            expect.objectContaining({ policy_category_id: stored }),
+          );
+          expect(categoryModel.find).not.toHaveBeenCalled();
+        },
+      );
+
+      it('findOne > given no pick and no active category of that name > then policy_category_id stays unset', async () => {
+        offerModel.findOne.mockReturnValue(
+          makeQuery(liveOffer({ categories: 'Unknown' })),
+        );
+        categoryModel.find.mockReturnValueOnce(makeQuery([]));
+
+        const result = await service.findOne(String(new Types.ObjectId()));
+
+        expect(result).not.toBeNull();
+        expect(result?.policy_category_id).toBeUndefined();
+      });
+
+      it('findOne > given no pick and stored text of its own > then no category is named or looked up (F8)', async () => {
+        offerModel.findOne.mockReturnValue(
+          makeQuery(
+            liveOffer({ categories: 'Travel', custom_terms: 'Own terms' }),
+          ),
+        );
+
+        const result = await service.findOne(String(new Types.ObjectId()));
+
+        expect(result).toEqual(
+          expect.objectContaining({ custom_terms: 'Own terms' }),
+        );
+        expect(result?.policy_category_id).toBeUndefined();
+        expect(categoryModel.find).not.toHaveBeenCalled();
+      });
+
+      it('findOne > given no pick and no category at all > then no category is looked up', async () => {
+        offerModel.findOne.mockReturnValue(
+          makeQuery(liveOffer({ categories: '' })),
+        );
+
+        const result = await service.findOne(String(new Types.ObjectId()));
+
+        expect(result?.policy_category_id).toBeUndefined();
+        expect(categoryModel.find).not.toHaveBeenCalled();
+      });
+
+      it('findOne > given the category read fails > then the shop detail still loads, with no terms category', async () => {
+        offerModel.findOne.mockReturnValue(
+          makeQuery(liveOffer({ categories: 'Travel' })),
+        );
+        const failing = makeQuery([]);
+        failing.lean = jest.fn().mockRejectedValue(new Error('timeout'));
+        categoryModel.find.mockReturnValueOnce(failing);
+
+        const result = await service.findOne(String(new Types.ObjectId()));
+
+        expect(result).toEqual(
+          expect.objectContaining({ offer_name: 'Agoda' }),
+        );
+        expect(result?.policy_category_id).toBeUndefined();
+      });
     });
   });
 
@@ -2910,8 +3287,10 @@ describe('OfferService', () => {
           tracking_link: 'https://track.example/orbit',
           preview_url: 'https://track.example/orbit',
           directory_page: 'https://track.example/orbit',
-          disabled: false,
-          extra_store: true,
+          // #3830: created off even though the form said `disabled: false`.
+          disabled: true,
+          // #3830: a new programme is not on Top Brands until it is switched on.
+          extra_store: false,
           commission_store: 7.5,
           max_cap: 500,
           status: 'approved',
@@ -2934,6 +3313,198 @@ describe('OfferService', () => {
       expect(result).toEqual({ _id: 'created-offer' });
     });
 
+    // #3830: a new manual programme has no programme-rules record and no member
+    // rate yet, so it is created off on both create paths, whatever the form
+    // says. Switching it on goes through the gated editor.
+    it('createAdminOffer > given body.disabled false on the legacy path > then creates the programme off (#3830)', async () => {
+      categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+        legacy(),
+      );
+      offerModel.create.mockResolvedValue({ _id: 'legacy-offer' });
+
+      await service.createAdminOffer({
+        brand_name: 'Off By Default Brand',
+        affiliate_tracking_link: 'https://track.example/off-by-default',
+        disabled: false,
+      });
+
+      expect(offerModel.create.mock.calls[0][0]).toEqual(
+        expect.objectContaining({ disabled: true, status: 'approved' }),
+      );
+    });
+
+    it('createAdminOffer > given body.disabled false on the category-integrity path > then creates the programme off (#3830)', async () => {
+      await service.createAdminOffer({
+        brand_name: 'Off By Default Brand',
+        affiliate_tracking_link: 'https://track.example/off-by-default',
+        disabled: false,
+      });
+
+      expect(offerModel.create.mock.calls[0][0][0]).toEqual(
+        expect.objectContaining({ disabled: true, status: 'approved' }),
+      );
+    });
+
+    // #3830: a new programme is created off, and Top Brands lists only live
+    // programmes. So the create never stores `extra_store` from the body and
+    // never adds the programme to the curated list, on either create path.
+    it.each([
+      ['legacy', 'legacy'],
+      ['category-integrity', 'enforced'],
+    ])(
+      'createAdminOffer > given extra_store true on the %s path > then stores extra_store false and never touches the Top Brands config (#3830)',
+      async (_label, path) => {
+        categoryIntegrity.withNormalWrite.mockImplementation(
+          ({ legacy, enforced }) => (path === 'legacy' ? legacy() : enforced()),
+        );
+
+        await service.createAdminOffer({
+          brand_name: 'Top Brand Request',
+          affiliate_tracking_link: 'https://track.example/top-brand-request',
+          extra_store: true,
+        });
+
+        const written = offerModel.create.mock.calls[0][0];
+        const doc = path === 'legacy' ? written : written[0];
+        expect(doc).toEqual(
+          expect.objectContaining({ disabled: true, extra_store: false }),
+        );
+        expect(topBrandConfigModel.findOne).not.toHaveBeenCalled();
+        expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
+      },
+    );
+
+    // #5125: Create Brand used to copy the typed member rate into `commissions`,
+    // the partner rate the member-rate rule reads. A 5% member rate then read
+    // as a 5% partner rate, a limit of 3.5% after the 30% fee, and every new
+    // brand was flagged above it. Create Brand knows no partner rate, so it
+    // stores none, as the paste attaches already do. Members still see 5%.
+    it.each([
+      ['legacy', 'legacy'],
+      ['category-integrity', 'enforced'],
+    ])(
+      'createAdminOffer > given a 5 percent member rate on the %s path > then stores no partner rate and is not flagged above the limit (#5125)',
+      async (_label, path) => {
+        categoryIntegrity.withNormalWrite.mockImplementation(
+          ({ legacy, enforced }) => (path === 'legacy' ? legacy() : enforced()),
+        );
+
+        await service.createAdminOffer({
+          brand_name: 'Manual Five',
+          affiliate_tracking_link: 'https://track.example/manual-five',
+          commission_store: '5',
+        });
+
+        const written = offerModel.create.mock.calls[0][0];
+        const doc = path === 'legacy' ? written : written[0];
+
+        const check = memberRateCheck(doc, 30);
+        expect(check.above_partner).toBe(false);
+        // No partner rate to compare with: unchecked, not "ok" and not above.
+        expect(check.status).toBe('not_checkable');
+        expect(check.has_member_rate).toBe(true);
+        expect(check.percent_ceiling).toBeNull();
+        expect(check.findings).toEqual([
+          expect.objectContaining({
+            field: 'commission_store',
+            member: '5%',
+            ceiling: null,
+          }),
+        ]);
+        // What members see is unchanged: the member rate, never a partner rate.
+        expect(memberCashbackRate(doc)).toBe('5%');
+        expect(doc).toEqual(
+          expect.objectContaining({
+            source: 'manual',
+            commission_store: 5,
+            commissions: [],
+          }),
+        );
+      },
+    );
+
+    it.each([
+      ['legacy', 'legacy'],
+      ['category-integrity', 'enforced'],
+    ])(
+      'createAdminOffer > given no member rate on the %s path > then stores no partner rate either (#5125)',
+      async (_label, path) => {
+        categoryIntegrity.withNormalWrite.mockImplementation(
+          ({ legacy, enforced }) => (path === 'legacy' ? legacy() : enforced()),
+        );
+
+        await service.createAdminOffer({
+          brand_name: 'Manual Unset',
+          affiliate_tracking_link: 'https://track.example/manual-unset',
+        });
+
+        const written = offerModel.create.mock.calls[0][0];
+        const doc = path === 'legacy' ? written : written[0];
+        expect(doc).toEqual(expect.objectContaining({ commissions: [] }));
+      },
+    );
+
+    // #2837 slice 1: a negative Max cap is refused before anything is written.
+    it.each([['-5'], [' -0.5 '], [-5]])(
+      'createAdminOffer > given a negative max_cap %j > then rejects before persistence',
+      async (maxCap) => {
+        const failure = await service
+          .createAdminOffer({
+            brand_name: 'Orbit Airways',
+            affiliate_tracking_link: 'https://track.example/orbit',
+            policy_category_id: '507f1f77bcf86cd799439011',
+            max_cap: maxCap,
+          } as never)
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(BadRequestException);
+        expect(failure).toMatchObject({
+          message: 'Max cap cannot be negative',
+        });
+        expect(offerModel.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it('createAdminOffer > given a negative max_cap with a logo > then rejects before upload or persistence', async () => {
+      const failure = await service
+        .createAdminOffer(
+          {
+            brand_name: 'Orbit Airways',
+            affiliate_tracking_link: 'https://track.example/orbit',
+            policy_category_id: '507f1f77bcf86cd799439011',
+            max_cap: '-5',
+          },
+          {
+            logo_desktop: [{ originalname: 'logo.png' } as Express.Multer.File],
+          },
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(BadRequestException);
+      expect(storedMediaService.upload).not.toHaveBeenCalled();
+      expect(policyMediaWrite.execute).not.toHaveBeenCalled();
+      expect(offerModel.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['', null],
+      ['0', 0],
+    ])(
+      'createAdminOffer > given max_cap %j > then creates with max_cap %j',
+      async (maxCap, stored) => {
+        await service.createAdminOffer({
+          brand_name: 'Orbit Airways',
+          affiliate_tracking_link: 'https://track.example/orbit',
+          policy_category_id: '507f1f77bcf86cd799439011',
+          max_cap: maxCap,
+        });
+
+        expect(offerModel.create.mock.calls[0][0][0]).toEqual(
+          expect.objectContaining({ max_cap: stored }),
+        );
+      },
+    );
+
     it('createAdminOffer > rejects provider identity outside the guarded binding command', async () => {
       await expect(
         service.createAdminOffer({
@@ -2945,6 +3516,29 @@ describe('OfferService', () => {
       ).rejects.toMatchObject({ status: 400 });
       expect(offerModel.create).not.toHaveBeenCalled();
     });
+
+    it.each([
+      ['an AccessTrade redirect host', 'https://atth.me/abc123'],
+      ['an AccessTrade regional host', 'https://click.accesstrade.in.th/x'],
+    ])(
+      'createAdminOffer > given %s (#3808) > then refuses it as untaggable before any write',
+      async (_label, trackingLink) => {
+        await expect(
+          service.createAdminOffer({
+            brand_name: 'Untaggable Brand',
+            affiliate_tracking_link: trackingLink,
+            policy_category_id: '507f1f77bcf86cd799439011',
+          }),
+        ).rejects.toMatchObject({
+          status: 422,
+          response: expect.objectContaining({
+            code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+          }),
+        });
+        expect(categoryIntegrity.withNormalWrite).not.toHaveBeenCalled();
+        expect(offerModel.create).not.toHaveBeenCalled();
+      },
+    );
 
     it('createAdminOffer > given custom-writing mode > then persists the sentinel for mode inference', async () => {
       await service.createAdminOffer({
@@ -3607,7 +4201,12 @@ describe('OfferService', () => {
       });
 
       expect(result).toEqual([
-        { offer_id: 7, user_id: userId, offer_name: 'Shopee' },
+        {
+          offer_id: 7,
+          user_id: userId,
+          offer_name: 'Shopee',
+          share_restricted: false,
+        },
       ]);
     });
 
@@ -3723,6 +4322,199 @@ describe('OfferService', () => {
       expect(creative.deeplink).toBe('https://atth.me/tagged-creative');
     });
 
+    /*
+     * #4938 (founder decision D12): Shopee TH's terms forbid sharing its links
+     * in chat apps. A Shopee TH row is marked so the app hides Copy, and its
+     * link is left out so no app version can copy it.
+     */
+    it('findMyOffer > given an Involve Shopee TH row (offer 5031) > then it is marked share_restricted and its link is left out', async () => {
+      const userId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userId });
+      deeplinkModel.find.mockReturnValue(
+        makeQuery([
+          {
+            offer_id: 5031,
+            merchant_id: 103877,
+            user_id: userId,
+            source: 'involve',
+            deeplink: 'https://invl.me/shopee-th-member',
+          },
+        ]),
+      );
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          { offer_id: 5031, offer_name: 'Shopee TH', source: 'involve' },
+        ]),
+      );
+
+      const [row] = await service.findMyOffer(userId.toHexString(), {
+        page: 1,
+        limit: 10,
+      });
+
+      expect(row).toMatchObject({
+        offer_id: 5031,
+        offer_name: 'Shopee TH',
+        share_restricted: true,
+      });
+      expect(row).not.toHaveProperty('deeplink');
+    });
+
+    it.each([
+      [
+        'a row with no source on merchant 103877',
+        { offer_id: 6000, merchant_id: 103877 },
+      ],
+      [
+        'an Xtra click row on the Shopee TH programme',
+        {
+          offer_id: 5031,
+          merchant_id: 103877,
+          source: 'involve_xtra_click',
+          deeplink: 'https://invl.me/xtra-shop?shop=1',
+        },
+      ],
+      [
+        'an AccessTrade row whose page is on shopee.co.th',
+        {
+          offer_id: 520,
+          merchant_id: 520,
+          source: 'accesstrade',
+          destination_url: 'https://shopee.co.th/flash_sale',
+          deeplink: 'https://atth.me/tagged-creative',
+        },
+      ],
+      [
+        'a row whose page is a Shopee TH share link',
+        {
+          offer_id: 7,
+          merchant_id: 70,
+          source: 'involve',
+          destination_url: 'https://s.shopee.co.th/abc',
+        },
+      ],
+      [
+        'a GoGoTrack row on the Shopee TH KOL programme (offer 5030)',
+        { offer_id: 5030, merchant_id: 103876, source: 'involve' },
+      ],
+      [
+        'a row with no source on merchant 103876 alone',
+        { offer_id: 6001, merchant_id: 103876 },
+      ],
+      [
+        'offer 5030 alone on Involve',
+        { offer_id: 5030, merchant_id: 1, source: 'involve' },
+      ],
+      [
+        'offer 5031 alone, with a null source',
+        { offer_id: 5031, merchant_id: 1, source: null },
+      ],
+      [
+        'a page on shopee.co.th written with a trailing dot',
+        {
+          offer_id: 11,
+          merchant_id: 110,
+          source: 'accesstrade',
+          destination_url: 'https://shopee.co.th./flash_sale',
+        },
+      ],
+    ])(
+      'findMyOffer > given %s > then it is marked and carries no link',
+      async (_label, stored) => {
+        const userId = new Types.ObjectId();
+        userModel.findOne.mockResolvedValue({ _id: userId });
+        deeplinkModel.find.mockReturnValue(
+          makeQuery([
+            {
+              user_id: userId,
+              deeplink: 'https://invl.me/member-link',
+              ...stored,
+            },
+          ]),
+        );
+        offerModel.find.mockReturnValue(makeQuery([]));
+
+        const [row] = await service.findMyOffer(userId.toHexString(), {
+          page: 1,
+          limit: 10,
+        });
+
+        expect(row.share_restricted).toBe(true);
+        expect(row).not.toHaveProperty('deeplink');
+      },
+    );
+
+    it.each([
+      [
+        'a Lazada row',
+        {
+          offer_id: 9,
+          merchant_id: 90,
+          source: 'involve',
+          destination_url: 'https://www.lazada.co.th/products/x.html',
+        },
+      ],
+      [
+        'offer id 5031 on another network',
+        { offer_id: 5031, merchant_id: 103877, source: 'optimise' },
+      ],
+      [
+        'a Shopee row in another market',
+        {
+          offer_id: 8,
+          merchant_id: 80,
+          source: 'involve',
+          destination_url: 'https://shopee.sg/flash_sale',
+        },
+      ],
+      [
+        'a look-alike host ending in shopee.co.th',
+        {
+          offer_id: 12,
+          merchant_id: 120,
+          source: 'involve',
+          destination_url: 'https://notshopee.co.th/x',
+        },
+      ],
+      [
+        'a host that only starts with shopee.co.th',
+        {
+          offer_id: 13,
+          merchant_id: 130,
+          source: 'involve',
+          destination_url: 'https://shopee.co.th.example.com/x',
+        },
+      ],
+      [
+        'offer id 5030 on another network',
+        { offer_id: 5030, merchant_id: 103876, source: 'optimise' },
+      ],
+    ])(
+      'findMyOffer > given %s > then share_restricted is false and the link is served',
+      async (_label, stored) => {
+        const userId = new Types.ObjectId();
+        userModel.findOne.mockResolvedValue({ _id: userId });
+        deeplinkModel.find.mockReturnValue(
+          makeQuery([
+            {
+              user_id: userId,
+              deeplink: 'https://invl.me/member-link',
+              ...stored,
+            },
+          ]),
+        );
+        offerModel.find.mockReturnValue(makeQuery([]));
+
+        const [row] = await service.findMyOffer(userId.toHexString(), {
+          page: 1,
+          limit: 10,
+        });
+
+        expect(row.share_restricted).toBe(false);
+        expect(row.deeplink).toBe('https://invl.me/member-link');
+      },
+    );
+
     it('findMyOffer > given many links > then one offer query serves the page, not one per link', async () => {
       const userId = new Types.ObjectId();
       userModel.findOne.mockResolvedValue({ _id: userId });
@@ -3751,6 +4543,7 @@ describe('OfferService', () => {
       expect(offerQuery.select).toHaveBeenCalledWith(
         'offer_id offer_name source',
       );
+      expect(offerQuery.lean).toHaveBeenCalledTimes(1);
       expect(offerModel.findOne).not.toHaveBeenCalled();
       expect(result.map((row: any) => row.offer_name)).toEqual([
         'Shopee',
@@ -3786,6 +4579,44 @@ describe('OfferService', () => {
       ]);
     });
 
+    it('findMyOffer > given offers returned in a different order > then rows keep deeplink order and shape, and an unknown offer keeps an undefined offer_name', async () => {
+      const userId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userId });
+      const rows = [
+        { _id: 'd3', offer_id: 3, user_id: userId, deeplink: 'https://a' },
+        { _id: 'd2', offer_id: 2, user_id: userId, deeplink: 'https://b' },
+        { _id: 'd1', offer_id: 1, user_id: userId, deeplink: 'https://c' },
+      ];
+      deeplinkModel.find.mockReturnValue(makeQuery(rows));
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          { offer_id: 1, offer_name: 'Lazada' },
+          { offer_id: 3, offer_name: 'Shopee' },
+        ]),
+      );
+
+      const result = await service.findMyOffer(userId.toHexString(), {
+        page: 1,
+        limit: 10,
+      });
+
+      expect(result).toEqual([
+        { ...rows[0], offer_name: 'Shopee', share_restricted: false },
+        { ...rows[1], offer_name: undefined, share_restricted: false },
+        { ...rows[2], offer_name: 'Lazada', share_restricted: false },
+      ]);
+      // Same keys as the per-row version: offer_name is present even when no
+      // offer matched, so the serialized JSON is unchanged.
+      expect(Object.keys(result[1])).toEqual([
+        '_id',
+        'offer_id',
+        'user_id',
+        'deeplink',
+        'offer_name',
+        'share_restricted',
+      ]);
+    });
+
     it.each([
       [{ page: 1, limit: 0 }, 0, 10],
       [{ page: 1, limit: 5000 }, 0, 50],
@@ -3806,6 +4637,32 @@ describe('OfferService', () => {
         expect(offerModel.find).not.toHaveBeenCalled();
       },
     );
+
+    it('findMyOffer > given paging > then deeplinks are sorted newest first by _id before skip/limit', async () => {
+      const userId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userId });
+      const deeplinkQuery = makeQuery([]);
+      deeplinkModel.find.mockReturnValue(deeplinkQuery);
+
+      await service.findMyOffer(userId.toHexString(), { page: 3, limit: 20 });
+
+      expect(deeplinkModel.find).toHaveBeenCalledWith({ user_id: userId });
+      expect(deeplinkQuery.sort).toHaveBeenCalledWith({ _id: -1 });
+      expect(deeplinkQuery.skip).toHaveBeenCalledWith(40);
+      expect(deeplinkQuery.limit).toHaveBeenCalledWith(20);
+    });
+
+    it('findMyOffer > given no deeplinks > then it returns [] without querying offers', async () => {
+      const userId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userId });
+      deeplinkModel.find.mockReturnValue(makeQuery([]));
+
+      await expect(
+        service.findMyOffer(userId.toHexString(), { page: 1, limit: 10 }),
+      ).resolves.toEqual([]);
+      expect(offerModel.find).not.toHaveBeenCalled();
+      expect(offerModel.findOne).not.toHaveBeenCalled();
+    });
   });
 
   describe('favoriteOfferByUser (heart toggle)', () => {
@@ -3935,6 +4792,30 @@ describe('OfferService', () => {
 
       expect(couponModel.create).toHaveBeenCalledTimes(1);
       expect(couponModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateCoupon > given actor on create > appends brand_coupon.created', async () => {
+      couponModel.create.mockResolvedValue({
+        _id: new Types.ObjectId(),
+        toObject: () => ({
+          offer_id: new Types.ObjectId(baseBody().offer_id),
+          name: 'TENOFF',
+          code: 'TEN',
+          discount: 0,
+          quantity: 0,
+          disabled: false,
+        }),
+      });
+      await service.updateCoupon(baseBody(), undefined, {
+        id: 'admin-1',
+        label: 'Ops',
+      });
+      expect(adminActivity.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'brand_coupon.created',
+          entity_type: 'brand_coupon',
+        }),
+      );
     });
 
     it('updateCoupon > given an id > then the existing coupon is updated with returnDocument after', async () => {
@@ -6392,7 +7273,58 @@ describe('OfferService', () => {
         'offer_name_display',
         'tracking_link',
         'logo_circle',
+        'brand_id',
       ]);
+    });
+
+    it('given partner programme names > then each coupon names its shop like the shop page (#2839)', async () => {
+      const brandId = new Types.ObjectId();
+      couponModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: 'cleaned',
+            name: 'Cleaned',
+            offer_id: {
+              _id: 'offer-1',
+              offer_name: 'Adidas MY - CPS',
+              offer_name_display: 'Adidas MY - CPS',
+            },
+            start_date: '2026-07-01',
+            end_date: '2026-07-31',
+            quantity: 0,
+            disabled: false,
+          },
+          {
+            _id: 'branded',
+            name: 'Branded',
+            offer_id: {
+              _id: 'offer-2',
+              offer_name: 'Shopee TH (KOL) - CPS',
+              brand_id: brandId,
+            },
+            start_date: '2026-07-01',
+            end_date: '2026-07-31',
+            quantity: 0,
+            disabled: false,
+          },
+        ]),
+      );
+      brandModel.find.mockReturnValue(
+        makeQuery([{ _id: brandId, brand_name: 'Shopee Official' }]),
+      );
+
+      const [cleaned, branded] = await service.getPublicCoupons(NOW);
+
+      expect(cleaned.offer_id.offer_name_display).toBe('Adidas');
+      expect(branded.offer_id.offer_name_display).toBe('Shopee Official');
+      // The stored partner name is still what `offer_name` carries.
+      expect(branded.offer_id.offer_name).toBe('Shopee TH (KOL) - CPS');
+      // Only enabled Brands can name a shop, and the link never leaks.
+      expect(brandModel.find).toHaveBeenCalledWith({
+        _id: { $in: [brandId.toHexString()] },
+        disabled: { $ne: true },
+      });
+      expect(branded.offer_id).not.toHaveProperty('brand_id');
     });
 
     /**

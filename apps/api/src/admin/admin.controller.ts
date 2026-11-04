@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Controller,
+  ForbiddenException,
   Get,
   Post,
   Put,
@@ -46,7 +47,9 @@ import {
   UpdateUserDto,
   ListMyCashbackUsersDto,
 } from './dto/update-admin.dto';
+import { CreateAdminRoleDto, UpdateAdminRoleDto } from './dto/admin-role.dto';
 import { PatchOfferCountryMembershipDto } from './dto/patch-offer-country-membership.dto';
+import { FeeRateHistoryQueryDto } from './dto/fee-rate-history-query.dto';
 import { PatchOfferTrackingDto } from './dto/patch-offer-tracking.dto';
 import { AdminMcpRead, AdminMcpWrite } from './admin-mcp-write';
 import { UserAdminService } from './user-admin/user-admin-service';
@@ -74,7 +77,12 @@ import {
   AdminMyCashbackClaimVerifyDto,
 } from './dto/admin-mycashback-claim.dto';
 import { AdminMyCashbackClaimService } from './mycashback-claim/admin-mycashback-claim.service';
-import { ApiBearerAuth, ApiBody, ApiSecurity } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiProduces,
+  ApiSecurity,
+} from '@nestjs/swagger';
 import { parseOfferDisplayTagsField } from 'src/offer/offer-display-tags.util';
 import { parseCompetitorRatesField } from 'src/offer/competitor-rates';
 import {
@@ -97,17 +105,23 @@ import {
   isSettledWithdrawStatus,
 } from 'src/withdraw/withdraw-status';
 import {
+  optionalAdminActor,
   requireAdminActor,
   requireMoneyApprovalActor,
 } from './activity/admin-activity.actor';
 import { AdminActivityService } from './activity/admin-activity.service';
-import { recordAdminRead } from './activity/admin-activity-read';
+import {
+  classifyAdminSearch,
+  recordAdminRead,
+} from './activity/admin-activity-read';
+import { ConversionExportQueryDto } from './dto/conversion-export-query.dto';
 import { ReleaseQuarantinedConversionDto } from './dto/release-quarantined-conversion.dto';
 import {
   addConversionFrozen,
   addConversionRefusedActivity,
 } from './add-conversion-frozen';
 import { Public } from './public.decorator';
+import { AdminForwarderGuard } from 'src/auth/admin-forwarder.guard';
 import { RateLimitGuard, rateLimitClientKey } from 'src/auth/rate-limit.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import {
@@ -324,8 +338,10 @@ export class AdminController {
    * the existing client and consumed by the static SPA that replaces it. The
    * body token gets shortened in Phase 1, once the SPA is the only caller.
    */
+  // Decision 05: AdminForwarderGuard runs first on the four pre-auth routes, so
+  // a refused call never reaches the Mongo-backed RateLimitGuard budget.
   @Public()
-  @UseGuards(RateLimitGuard)
+  @UseGuards(AdminForwarderGuard, RateLimitGuard)
   // FE-1: budget each (client, normalized email) pair so one client's flood
   // cannot spend another client's attempts; 20/min caps spraying from one
   // client. The backoff lives in UserAdminService.login (AdminLoginLockout).
@@ -423,7 +439,7 @@ export class AdminController {
   }
 
   @Public()
-  @UseGuards(RateLimitGuard)
+  @UseGuards(AdminForwarderGuard, RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 5 })
   @ApiBody({ type: AcceptInviteDto })
   @Post('accept-invite')
@@ -432,7 +448,7 @@ export class AdminController {
   }
 
   @Public()
-  @UseGuards(RateLimitGuard)
+  @UseGuards(AdminForwarderGuard, RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 5 })
   @ApiBody({ type: AdminForgotPasswordDto })
   @Post('forgot-password')
@@ -441,7 +457,7 @@ export class AdminController {
   }
 
   @Public()
-  @UseGuards(RateLimitGuard)
+  @UseGuards(AdminForwarderGuard, RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 5 })
   @ApiBody({ type: AdminResetPasswordDto })
   @Post('reset-password')
@@ -574,10 +590,109 @@ export class AdminController {
   @Roles('viewer')
   @Get('roles')
   async getRoles() {
-    const data = this.adminRoles
-      ? await this.adminRoles.list()
-      : presentBuiltInAdminRoles();
-    return { data };
+    if (this.adminRoles) {
+      return { data: await this.adminRoles.list() };
+    }
+    // Specs that omit AdminRoleService still get built-ins with adminCount 0.
+    return {
+      data: presentBuiltInAdminRoles().map((role) => ({
+        ...role,
+        adminCount: 0,
+      })),
+    };
+  }
+
+  /** #4262 / BE-11: create a custom role. */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('superadmin')
+  @RequirePermission('adminUsers:manage')
+  @Post('roles')
+  async createRole(
+    @Body(adminAuthValidation) body: CreateAdminRoleDto,
+    @Req() req: Request,
+  ) {
+    if (!this.adminRoles) {
+      throw new BadRequestException('Role catalog is not available.');
+    }
+    const role = await this.adminRoles.create(body);
+    const actor = requireAdminActor(req);
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label || actor.id,
+      action: 'admin_role.created',
+      entity_type: 'admin_role',
+      entity_id: role.id,
+      summary: `Created admin role ${role.label}`,
+      metadata: {
+        role_id: role.id,
+        label: role.label,
+        permission_count: role.permissions.length,
+      },
+    });
+    return role;
+  }
+
+  /** #4262 / BE-11: update a custom role. */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('superadmin')
+  @RequirePermission('adminUsers:manage')
+  @Put('roles/:id')
+  async updateRole(
+    @Param('id') id: string,
+    @Body(adminAuthValidation) body: UpdateAdminRoleDto,
+    @Req() req: Request,
+  ) {
+    if (!this.adminRoles) {
+      throw new BadRequestException('Role catalog is not available.');
+    }
+    const role = await this.adminRoles.update(id, body);
+    const actor = requireAdminActor(req);
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label || actor.id,
+      action: 'admin_role.updated',
+      entity_type: 'admin_role',
+      entity_id: role.id,
+      summary: `Updated admin role ${role.label}`,
+      metadata: {
+        role_id: role.id,
+        label: role.label,
+        permission_count: role.permissions.length,
+      },
+    });
+    return role;
+  }
+
+  /** #4262 / BE-11: delete a custom role (refused while held). */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('superadmin')
+  @RequirePermission('adminUsers:manage')
+  @Delete('roles/:id')
+  async deleteRole(@Param('id') id: string, @Req() req: Request) {
+    if (!this.adminRoles) {
+      throw new BadRequestException('Role catalog is not available.');
+    }
+    const deleted = await this.adminRoles.remove(id);
+    const actor = requireAdminActor(req);
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label || actor.id,
+      action: 'admin_role.deleted',
+      entity_type: 'admin_role',
+      entity_id: deleted.id,
+      summary: `Deleted admin role ${deleted.id}`,
+      metadata: { role_id: deleted.id },
+    });
+    return deleted;
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -685,10 +800,17 @@ export class AdminController {
   @ApiBearerAuth()
   @ApiBody({ type: RegisterAdminDto })
   @Post('register')
-  register(@Body() createAdminDto: RegisterAdminDto, @Req() req: Request) {
+  async register(
+    @Body() createAdminDto: RegisterAdminDto,
+    @Req() req: Request,
+  ) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req)
+      : HQ_ACCESS;
     return this.userAdminService.register(
       createAdminDto,
       requireAdminActor(req),
+      access,
     );
   }
 
@@ -816,9 +938,10 @@ export class AdminController {
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
     return this.adminService.getConversionAll(
-      // NaN-guard: Number(undefined) is NaN, which defeats the service's
-      // default params and reaches the aggregation as { $skip: NaN } (Mongo
-      // 500). Same fallback pattern as findAll above.
+      // Number(undefined) is NaN, so these fallbacks pick the defaults when a
+      // request names no page or size. AdminService.getConversionAll clamps
+      // both as well (adminListPaging, #5041): a NaN, a fraction, a negative
+      // or a huge value is held to a real page before the aggregation.
       Number(page) || 1,
       Number(limit) || 10,
       search,
@@ -827,6 +950,104 @@ export class AdminController {
       market,
       access,
     );
+  }
+
+  /**
+   * #4361 (BE-02, page 20): the Pending, Approved and Rejected counts above
+   * the conversion list, for the list's search, search field and market. Its
+   * `status`, page and size are not read: each frame sets its own status, so
+   * picking one never zeroes the others. The list's guards exactly: `viewer`
+   * and readable through the admin MCP, with no permission, no rate limit
+   * and no read row, as the list has none. Counts only. Stricter than the
+   * list in two ways: a session with no admin identity is refused first, and
+   * without the scope service nothing is counted as head office.
+   */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('viewer')
+  @AdminMcpRead()
+  @Get('conversion-all/summary')
+  async getConversionAllSummary(
+    @Query('search') search?: string,
+    @Query('key') key?: string,
+    @Query('market') market?: string,
+    @Req() req?: Request,
+  ) {
+    requireAdminActor(req);
+    if (!this.adminScope) {
+      throw new ForbiddenException(
+        'The conversion counts are unavailable right now.',
+      );
+    }
+    const access = await this.adminScope.resolveFromRequest(req ?? {});
+    return this.adminService.conversionListSummary(
+      { search, key, market },
+      access,
+    );
+  }
+
+  /**
+   * The conversion list as a CSV file (#4364, BE-23), page 20's "Export
+   * (CSV)". `support` and up, like the transactions and Platform activity
+   * exports: a bulk file of member-linked rows is not a read-only viewer's
+   * list. MCP is not allowlisted. Rate limited to 10 a minute. The list's
+   * filters and country scope, with no head-office fallback: without the
+   * scope service the export is refused. The read is access-logged as
+   * `conversion.list_exported` (the row count and the kind of search, never
+   * the search) before the file is sent, so a failed log sends nothing.
+   */
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('support')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 10 })
+  @ApiProduces('text/csv')
+  @Get('conversion-all/export')
+  async exportConversionList(
+    @Query(
+      new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      }),
+    )
+    query: ConversionExportQueryDto,
+    @Req() req: Request,
+    @Res() res: Response,
+  ): Promise<void> {
+    const actor = requireAdminActor(req);
+    if (!this.adminScope) {
+      throw new ForbiddenException(
+        'The conversion export is unavailable right now.',
+      );
+    }
+    const access = await this.adminScope.resolveFromRequest(req);
+    const { csv, rowCount } = await this.adminService.exportConversionList(
+      query,
+      access,
+    );
+    await this.adminActivity.appendRead({
+      actor_id: actor.id,
+      actor_label: actor.label,
+      action: 'conversion.list_exported',
+      entity_type: 'conversion',
+      summary: 'Exported the conversion list',
+      metadata: {
+        result_count: rowCount,
+        // The list searches only in a picked field, so a term sent without
+        // one filtered nothing and is not logged as a search.
+        ...classifyAdminSearch(query.key ? query.search : undefined),
+      },
+    });
+    const exportDay = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="conversions-${exportDay}.csv"`,
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(csv);
   }
 
   // POST that only reads. The class carries RolesGuard but no class-level
@@ -876,10 +1097,33 @@ export class AdminController {
     @Body() updateAdminDto: UpdateFeeRateDto,
     @Req() req?: Request,
   ) {
+    // #3962: every fee change is recorded with who made it, so a save with
+    // no identity is refused before anything is read or written.
+    const actor = requireAdminActor(req);
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
-    return this.adminService.updateFeeRate(updateAdminDto, id, access);
+    return this.adminService.updateFeeRate(updateAdminDto, id, access, actor);
+  }
+
+  // #3962: the fee change history, newest first. Same gate as get-fee-rate:
+  // whoever can read the fees can read who changed them.
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('viewer')
+  @Get('fee-rate-history')
+  getFeeRateHistory(
+    @Query(
+      new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      }),
+    )
+    query: FeeRateHistoryQueryDto,
+  ) {
+    return this.adminService.getFeeRateHistory(query);
   }
   // @Get(':id')
   // findOne(@Param('id') id: string) {
@@ -930,12 +1174,20 @@ export class AdminController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Patch(':id')
-  update(
+  async update(
     @Param('id') id: string,
     @Body() updateAdminDto: UpdateAdminDto,
     @Req() req: Request,
   ) {
-    return this.adminService.update(id, updateAdminDto, requireAdminActor(req));
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req)
+      : HQ_ACCESS;
+    return this.adminService.update(
+      id,
+      updateAdminDto,
+      requireAdminActor(req),
+      access,
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -943,8 +1195,11 @@ export class AdminController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Delete(':id')
-  remove(@Param('id') id: string, @Req() req: Request) {
-    return this.adminService.remove(id, requireAdminActor(req));
+  async remove(@Param('id') id: string, @Req() req: Request) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req)
+      : HQ_ACCESS;
+    return this.adminService.remove(id, requireAdminActor(req), access);
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -1033,6 +1288,8 @@ export class AdminController {
               .map((value) => value.trim())
               .filter(Boolean)
           : undefined,
+      // #3054: absent leaves the Shop now page alone; "" clears it.
+      shop_now_url: coerceOptionalNullableString(updateAdminDto.shop_now_url),
       // #1203 — Info from partner always posts these; dropping them here made
       // Affiliate brand name / network saves look green while Mongo stayed stale.
       affiliate_network_id:
@@ -1069,6 +1326,10 @@ export class AdminController {
       ),
       upsize_max_cap: coerceOptionalNullableNumber(
         updateAdminDto.upsize_max_cap,
+      ),
+      // #4365: checked by the service against the cap, never stored.
+      upsize_max_cap_currency: coerceOptionalNullableString(
+        updateAdminDto.upsize_max_cap_currency,
       ),
       upsize_all_product_types: coerceOptionalBoolean(
         updateAdminDto.upsize_all_product_types,
@@ -1108,13 +1369,15 @@ export class AdminController {
       : HQ_ACCESS;
     // #3112: a "Partner allows cashback" answer is audited with who saved it,
     // and so is a member rate above partner x 70% (S4), so a save that sends
-    // either needs the admin's identity.
+    // either needs the admin's identity. Any other save passes the admin when
+    // the session names one, so a brand-terms version (#3106) and programme
+    // field history (#3982) still record who saved when the session names one.
     const actor =
       updateData.cashback_allowed !== undefined ||
       updateData.commission_store !== undefined ||
       updateData.product_type !== undefined
         ? requireAdminActor(req ?? {})
-        : undefined;
+        : optionalAdminActor(req ?? {});
     return this.adminService.updateOffer(id, updateData, access, actor);
   }
 
@@ -1226,6 +1489,24 @@ export class AdminController {
     return this.adminService.getOfferMemberRateCheck(id, access);
   }
 
+  /**
+   * #3106: one brand's terms history for the brand page, read only: every
+   * save that moved its Max cap or member rate, newest first, with when it
+   * took effect and who saved it. Same gate as the member-rate check above.
+   */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('viewer')
+  @RequirePermission('brands:view')
+  @Get('offer/:id/terms-history')
+  async getOfferTermsHistory(@Param('id') id: string, @Req() req: Request) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req)
+      : HQ_ACCESS;
+    return this.adminService.getOfferTermsHistory(id, access);
+  }
+
   @UseGuards(AuthAdminGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
@@ -1311,6 +1592,7 @@ export class AdminController {
         banner: files?.banner ? files?.banner?.[0] : null,
       },
       access,
+      optionalAdminActor(req ?? {}),
     );
   }
 
@@ -1320,8 +1602,21 @@ export class AdminController {
   @ApiBody({ type: UpdateUserDto })
   @Roles('superadmin')
   @Post('update-user/:id')
-  updateUser(@Param('id') id: string, @Body() updateUserDto: UpdateUserDto) {
-    return this.adminService.updateUser(id, updateUserDto?.mobile);
+  async updateUser(
+    @Param('id') id: string,
+    @Body() updateUserDto: UpdateUserDto,
+    @Req() req: Request,
+  ) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req)
+      : HQ_ACCESS;
+    return this.adminService.updateUser(
+      id,
+      updateUserDto?.mobile,
+      access,
+      // The admin's email, so nobody edits their own member account (#3113).
+      requireMoneyApprovalActor(req),
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -1405,6 +1700,52 @@ export class AdminController {
     return result;
   }
 
+  /**
+   * #4361 (BE-02, page 24): the Linked, Not linked and Banned counts above
+   * the list, for the list's own query (paging and sort ignored, `status` set
+   * by each frame). The list's guards and rate limit; head office only, like
+   * the list. A search makes a count an existence check over email, phone,
+   * buyer ID and name, so every view writes a read row like the list's: the
+   * kind and length of the search, the accounts counted and, for a search,
+   * the accounts it matched (owner call, 31 Oct 2026), never the search text
+   * (an account id that matched is named, as on the list).
+   * The scope service is required here, so a wiring mistake fails closed.
+   */
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('viewer')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
+  @Get('list-mycashback-users/summary')
+  async listMyCashbackUsersSummary(
+    @Query(adminAuthValidation) query: ListMyCashbackUsersDto,
+    @Req() req: Request,
+  ) {
+    requireAdminActor(req);
+    const access = await this.adminScope.resolveFromRequest(req);
+    // Either read failing fails the view, so no row is written short.
+    const [result, matchedIds] = await Promise.all([
+      this.adminService.myCashbackUsersSummary(query ?? {}, access),
+      this.adminService.myCashbackUsersMatchedIds(query ?? {}, access),
+    ]);
+    const { linked, unlinked } = result.summary.counts;
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'usermycashback.summary_viewed',
+      entity_type: 'usermycashback',
+      summary: 'Viewed MyCashback user counts',
+      search: query?.search,
+      // As the list's row: the accounts the search matched (at most the
+      // list's largest page) and every account counted (Linked and Not
+      // linked split them), so a searched row naming fewer than it counted
+      // is capped.
+      result: {
+        data: matchedIds.map((_id) => ({ _id })),
+        pagination: { total: linked + unlinked },
+      },
+    });
+    return result;
+  }
+
   @UseInterceptors(
     FileFieldsInterceptor(
       [
@@ -1438,6 +1779,7 @@ export class AdminController {
           buildBannerUpdateDto(files, body),
           access,
           market,
+          optionalAdminActor(req ?? {}),
         ),
       );
   }
@@ -1484,6 +1826,7 @@ export class AdminController {
           buildSpecificPageBannerUpdateDto(files, body),
           access,
           market,
+          optionalAdminActor(req ?? {}),
         ),
       );
   }
@@ -1530,6 +1873,7 @@ export class AdminController {
         this.adminService.updateAllBrandBanner(
           buildBannerUpdateDto(files, body),
           access,
+          optionalAdminActor(req ?? {}),
         ),
       );
   }
@@ -1555,15 +1899,25 @@ export class AdminController {
     stream.pipe(res);
   }
 
+  /**
+   * The single-ID re-read (#5211, founder 4 Nov 2026): limited to the admin's
+   * own markets, so the service gets the caller's scope. There is no
+   * head-office fallback: without the scope service nothing is read again.
+   */
   @UseGuards(AuthAdminGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
   @Roles('approver')
   @RequirePermission('conversion:manage')
   @Patch('update-conversion/:id')
-  updateConversionDataByConversionId(@Param('id') id: string) {
-    // console.log('Updating conversion data for ID:', id);
-    return this.adminService.updateConversionDataByConversionId(id);
+  async updateConversionDataByConversionId(
+    @Param('id') id: string,
+    @Req() req: Request,
+  ) {
+    return this.adminService.updateConversionDataByConversionId(
+      id,
+      await this.adminScope.resolveFromRequest(req),
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -1571,9 +1925,19 @@ export class AdminController {
   @ApiBearerAuth()
   @Roles('viewer')
   @Get('get-deep-link-list')
-  getDeepLinkList() {
-    // console.log('Updating conversion data for ID:', id);
-    return this.adminService.getDeepLinkList();
+  async getDeepLinkList(@Req() req: Request) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req)
+      : HQ_ACCESS;
+    const result = await this.adminService.getDeepLinkList(access);
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'tracking_link.list_viewed',
+      entity_type: 'tracking_link',
+      summary: 'Viewed member deep links',
+      result,
+      subjectField: 'user_id',
+    });
+    return result;
   }
 
   /**

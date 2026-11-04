@@ -12,6 +12,12 @@
  * carries a `conversion_status` that no balance query matches, so it can never
  * reach a withdrawable balance on its own.
  */
+import {
+  isRejectedConversionStatus,
+  isReleasableQuarantineReason,
+} from 'src/common/conversion-status';
+import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
+
 export const QUARANTINE_STATUS = 'quarantined';
 /** aff_sub parsed to a user, but we never minted a link for that user+offer. */
 export const UNMATCHED_ATTRIBUTION_REASON = 'unmatched_attribution';
@@ -31,7 +37,9 @@ export const UNATTRIBUTED_GUEST_REASON = 'unattributed_guest_click';
 /**
  * Mapper soft-flag for absurd payout/sale magnitudes. Attribution leaves a
  * matched mint through with only `flagged: true`; integrity must still
- * quarantine or the row stays withdrawable.
+ * quarantine it. The flag alone keeps the row out of the withdrawable balance
+ * only while the #3108 item 4 switch is on (off by default), and other readers,
+ * such as purchase points, read `conversion_status` alone.
  */
 export const OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON = 'amount_out_of_range';
 export const MAX_CONVERSION_AMOUNT = 10_000_000;
@@ -44,6 +52,12 @@ export const MAX_CONVERSION_AMOUNT = 10_000_000;
  */
 export const FORGED_QUEST_REWARD_NAME_REASON = 'forged_quest_reward_name';
 const QUEST_REWARD_OFFER_NAME = 'reward_conversion_quest';
+/**
+ * #3484: the referral bonus row is minted by GoGoCash alone (fee-exempt and
+ * uncapped on withdrawal), so a feed row that names it is held like a quest
+ * name is.
+ */
+const FORGED_REFERRAL_BONUS_NAME_REASON = 'forged_referral_bonus_name';
 /**
  * SEC-9 — the postback is dated more than a day before the member's first
  * tracking link for that offer. A purchase cannot precede its click, and a
@@ -145,6 +159,132 @@ export function applyPostbackTrustQuarantine(
   };
 }
 
+/**
+ * #3114: the member was compensated for this order, so the partner's money for
+ * it is already paid. Held here, never releasable: `order_compensated` must
+ * never be added to RELEASABLE_QUARANTINE_REASONS, and Release refuses it.
+ */
+export const ORDER_COMPENSATED_REASON = 'order_compensated';
+
+/**
+ * #3114: hold a partner row for an order the member was compensated for.
+ *
+ * Returns the payload unchanged when a rejection (it pays nobody). Otherwise the
+ * row is held as `order_compensated`, except a row already held for a reason that
+ * is neither ours nor releasable (an out-of-range amount, a forged reward name):
+ * that row keeps its reason. Either way the compensation is recorded on `raw`, so
+ * a later write that does not name the order still finds the hold
+ * (heldCompensationOf). The writer replaces `raw` wholesale, so every write has
+ * to record it again.
+ */
+export function applyCompensatedOrderHold(
+  payload: Record<string, unknown>,
+  compensation: { adjustmentId: string | null; compensatedAt: string | null },
+): Record<string, unknown> {
+  if (isRejectedConversionStatus(payload.conversion_status)) return payload;
+  const keepsOwnReason =
+    payload.conversion_status === QUARANTINE_STATUS &&
+    payload.flag_reason !== ORDER_COMPENSATED_REASON &&
+    !isReleasableQuarantineReason(payload.flag_reason);
+  const held = keepsOwnReason
+    ? payload
+    : applyPostbackTrustQuarantine(payload, ORDER_COMPENSATED_REASON);
+  const rawBase =
+    held.raw && typeof held.raw === 'object' && !Array.isArray(held.raw)
+      ? (held.raw as Record<string, unknown>)
+      : {};
+  return {
+    ...held,
+    raw: {
+      ...rawBase,
+      compensation_adjustment_id: compensation.adjustmentId,
+      compensated_at: compensation.compensatedAt,
+    },
+  };
+}
+
+/**
+ * #3118 item 5 (founder decision, 30 Oct 2026): a purchase through a link a
+ * member already holds, to a programme later marked "Partner allows cashback:
+ * No", is held for review. It is neither credited nor rejected. Only an order
+ * first stored while the programme is marked No is held, so an order stored
+ * before the flag keeps paying (`holdFlaggedProgrammeOrder`,
+ * conversion-ingest.service.ts). The hold runs only while the opt-in switch is
+ * on (`programmeNoCashbackHoldEnabled`); off, every write is today's.
+ *
+ * Not in RELEASABLE_QUARANTINE_REASONS yet: the admin keeps its own copy of that
+ * list, and an admin test pins the two lists together, so Release and Keep for
+ * this hold come with the admin change. Until then a held order stays held while
+ * the switch is on, and its member sees it as On hold.
+ */
+export const PROGRAMME_CASHBACK_NOT_ALLOWED_REASON =
+  'programme_cashback_not_allowed';
+
+/**
+ * #3118 item 5: when the flagged-programme hold was first applied. A top-level
+ * field written once, by the ingest only (INTERNAL_ATTRIBUTION_FIELDS strips it
+ * from every partner payload), so the hold survives a later write that changes
+ * the status or the reason: a partner rejection, another guard's hold, or the
+ * flag being removed.
+ */
+export const PROGRAMME_HOLD_FIELD = 'programme_cashback_held_at';
+
+/**
+ * #3118 item 5: the opt-in switch for the flagged-programme hold
+ * (knowledge/delivery/kill-switches.md). Only the literal `1` or `true` turns
+ * it on; unset, or any other value, keeps today's crediting. Read on every
+ * ingest write, so set the same value on gogocash-api and gogocash-worker.
+ */
+export function programmeNoCashbackHoldEnabled(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const raw = env.PROGRAMME_NO_CASHBACK_HOLD_ENABLED;
+  return raw === '1' || raw === 'true';
+}
+
+/** #3118 item 5: when the hold was first applied, or null when it never was. */
+export function programmeHoldOf(row: unknown): Date | null {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
+  const value = (row as Record<string, unknown>)[PROGRAMME_HOLD_FIELD];
+  const at =
+    value instanceof Date
+      ? value
+      : typeof value === 'string'
+        ? new Date(value)
+        : null;
+  return at && Number.isFinite(at.getTime()) ? at : null;
+}
+
+/**
+ * #3118 item 5: hold a partner row for a programme marked "Partner allows
+ * cashback: No".
+ *
+ * A rejection is returned unchanged: it pays nobody. A row held for a reason
+ * another review could lift (a releasable reason, or an untagged order a
+ * claim-attach could hand to a member) is held as
+ * `programme_cashback_not_allowed` instead, and the other reason is kept at
+ * `raw.original_flag_reason`, so neither path can pay it before this review. A
+ * row held for any other reason (an out-of-range amount, a forged reward name,
+ * an activation mismatch, an order already compensated) keeps that reason.
+ */
+export function applyFlaggedProgrammeHold(
+  payload: Record<string, unknown>,
+): Record<string, unknown> {
+  if (isRejectedConversionStatus(payload.conversion_status)) return payload;
+  if (
+    payload.conversion_status === QUARANTINE_STATUS &&
+    payload.flag_reason !== PROGRAMME_CASHBACK_NOT_ALLOWED_REASON &&
+    !isReleasableQuarantineReason(payload.flag_reason) &&
+    payload.flag_reason !== UNATTRIBUTED_LINK_REASON
+  ) {
+    return payload;
+  }
+  return applyPostbackTrustQuarantine(
+    payload,
+    PROGRAMME_CASHBACK_NOT_ALLOWED_REASON,
+  );
+}
+
 export function applyAttributionQuarantine(
   payload: Record<string, unknown>,
   matched: boolean,
@@ -158,8 +298,9 @@ export function applyAttributionQuarantine(
 
 /**
  * Second gate after attribution. Soft mapper flags and forgeable offer_name
- * values must not remain `approved` when a mint matched — balance filters only
- * key on `conversion_status`.
+ * values must not remain `approved` when a mint matched: the withdraw gate reads
+ * the flag only while the #3108 item 4 switch is on (off by default), and other
+ * readers, such as purchase points, key on `conversion_status` alone.
  */
 export function applyPostbackIntegrityQuarantine(
   payload: Record<string, unknown>,
@@ -181,6 +322,9 @@ export function applyPostbackIntegrityQuarantine(
   }
   if (payload.offer_name === QUEST_REWARD_OFFER_NAME) {
     return quarantineConversion(payload, FORGED_QUEST_REWARD_NAME_REASON);
+  }
+  if (payload.offer_name === REFERRAL_BONUS_OFFER_NAME) {
+    return quarantineConversion(payload, FORGED_REFERRAL_BONUS_NAME_REASON);
   }
   return payload;
 }

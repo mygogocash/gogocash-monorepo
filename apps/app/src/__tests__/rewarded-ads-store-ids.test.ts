@@ -137,13 +137,22 @@ describe("store AdMob identifiers (#2319)", () => {
     },
   );
 
-  it("keeps the JS ads flag off on every profile that requires an App ID", () => {
+  /**
+   * Rewarded ads went live on 24 Oct 2026 (founder call): every profile that
+   * carries the real App ID ships with the JS flag on, so closed test and beta
+   * rehearse the release. Closed test still plays Google's sample units (its
+   * app env is not production), so testers never see paid ads.
+   */
+  it("turns the JS ads flag on for every profile that requires an App ID", () => {
     for (const profile of requireAppIdProfiles) {
       expect(
         resolveBuildEnv(eas, profile).EXPO_PUBLIC_ENABLE_REWARDED_ADS,
         profile,
-      ).toBe("0");
+      ).toBe("1");
     }
+    expect(requireAppIdProfiles).toEqual(
+      expect.arrayContaining(["production", "closedtest", "beta"]),
+    );
   });
 
   it("does not pin the production App ID on internal non-store profiles", () => {

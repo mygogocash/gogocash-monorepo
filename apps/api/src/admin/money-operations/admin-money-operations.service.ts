@@ -10,32 +10,54 @@ import {
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { createHash, randomBytes } from 'node:crypto';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
+import {
+  adminV2MemberName,
+  type AdminV2MemberName,
+  type AdminV2StrandedAccountsResponse,
+} from '@gogocash/contracts';
 
+import {
+  ORDER_NUMBER_KEY_FIELDS,
+  orderNumberKeysOf,
+} from 'src/admin/rewards/compensation-order';
 import {
   canonicalConversionStatus,
   isReleasableOriginalConversionStatus,
   isReleasableQuarantineReason,
+  movesFinalConversionStatusBackwards,
   RELEASABLE_QUARANTINE_REASONS,
 } from 'src/common/conversion-status';
 import {
   ConversionIngestService,
   type ClaimAttachChange,
 } from 'src/involve/conversion-ingest.service';
+import { holdReleaseOf } from 'src/involve/hold-release-receipt';
 import { normalizeConversionStatus } from 'src/involve/involve-postback.mapper';
+import {
+  applyPostbackIntegrityQuarantine,
+  OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON,
+  UNATTRIBUTED_LINK_REASON,
+} from 'src/involve/postback-attribution';
 import {
   buildCohortAggregationPipeline,
   compileAuditSummary,
   type CohortAuditStats,
 } from 'src/involve/involve-pending-audit.util';
 import {
-  classifyQuarantineEvidence,
   collectionQuarantineEvidenceLookups,
+  countQuarantineClicks,
   maskQuarantineRef,
   QUARANTINE_EVIDENCE_BUCKETS,
+  readQuarantineEvidence,
+  resolveQuarantineUserId,
+  type QuarantineEvidence,
   type QuarantineEvidenceBucket,
   type QuarantineEvidenceCollection,
+  type QuarantineEvidenceLookups,
+  type QuarantineLink,
 } from 'src/involve/quarantine-evidence';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { adjudicateMyCashbackLink } from 'src/user/mycashback-adjudication';
 import {
@@ -45,18 +67,23 @@ import {
 import { maskTail } from 'src/user/mycashback-backfill-claims';
 import { User } from 'src/user/schemas/user.schema';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
-import { INVOLVE_RECONCILIATION_BOUNDS } from 'src/withdraw/cronjob/involve-reconciliation-cohorts';
+import {
+  INVOLVE_NEVER_STORED_FLOOR_COHORT,
+  INVOLVE_RECONCILIATION_BOUNDS,
+} from 'src/withdraw/cronjob/involve-reconciliation-cohorts';
 import {
   involveCohortRange,
   JobService,
   type InvolveCohortPreviewRow,
 } from 'src/withdraw/cronjob/job.service';
+import { isInvolveReconciliationEnabled } from 'src/withdraw/involve-reconciliation-enabled';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 
 import { AdminActivityService } from '../activity/admin-activity.service';
 import type { AdminActor } from '../activity/admin-activity.actor';
 import { AdminService } from '../admin.service';
+import { assertInvolveReconciliationEnabled } from '../involve-reconciliation-gate';
 import { isHqCountrySet, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import {
   decimalText,
@@ -70,6 +97,27 @@ import {
   type AdminMoneyOperationStatus,
   type AdminMoneyPreviewKind,
 } from './schemas/admin-money-operation.schema';
+import { isMyCashbackAdjudicationEnabled } from './mycashback-adjudication-enabled';
+import {
+  HELD_CONVERSION_RULES,
+  heldConversionRuleFor,
+} from './held-conversion-rules';
+import { isAdminPartnerRefreshApplyEnabled } from './partner-refresh-enabled';
+import {
+  claimFenceRefusal,
+  claimMatchState,
+  claimRefsByOrderNumber,
+  matchClaims,
+  unclaimedAttachBlock,
+  type ClaimFenceRefusal,
+  type ClaimMatch,
+  type ClaimRef,
+} from './unclaimed-claims';
+import {
+  INVOLVE_CONVERSION_ID,
+  INVOLVE_REREAD_MAX_IDS,
+  type PartnerRefreshPartner,
+} from './dto/money-operation.dto';
 
 export const MONEY_OPERATIONS_HQ_ONLY =
   'Money and attribution decisions are HQ-only.';
@@ -90,6 +138,33 @@ const REFRESH_PREVIEW_MAX_PAGES = 50;
 const HELD_LIST_LIMIT = 500;
 const STRANDED_LIST_LIMIT = 200;
 const QUARANTINED = 'quarantined';
+/** The Unclaimed list: one page, 50 rows unless the caller asks for fewer. */
+const UNCLAIMED_DEFAULT_LIMIT = 50;
+/**
+ * Most open missing-order claims the fence reads. More than this is not read
+ * at all: the claims are unreadable, and the attach fails closed (#3108).
+ */
+const CLAIM_SCAN_LIMIT = 5_000;
+const CLAIM_READ_MAX_TIME_MS = 5_000;
+const CLAIM_FIELDS =
+  '_id user_id order_id orderId status offer_snapshot createdAt';
+const UNCLAIMED_FIELDS = [
+  ...new Set([
+    'conversion_id',
+    'source',
+    'offer_id',
+    'offer_name',
+    'market',
+    'payout',
+    'sale_amount',
+    'currency',
+    'datetime_conversion',
+    'ingest_fx_pending',
+    'createdAt',
+    'raw.original_conversion_status',
+    ...ORDER_NUMBER_KEY_FIELDS,
+  ]),
+].join(' ');
 
 /**
  * Why a held row cannot be released, in the order the reviewed-release path
@@ -104,7 +179,36 @@ type HeldReleaseRefusal =
   | 'wrong_flag_reason'
   | 'original_status_missing'
   | 'original_status_not_releasable'
+  | 'integrity_hold'
   | 'refused_earlier';
+
+/** #5185: board 1B counts the clicks "in the 30 days before the order". */
+const CLICK_PROOF_WINDOW_DAYS = 30;
+const CLICK_PROOF_WINDOW_MS = CLICK_PROOF_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+
+/** #5185: the hold's links for one member and shop, and its first link. */
+type HeldShop = { linkIds: Set<string>; firstLinkAt: Date | null };
+
+/** #5185: no shop to judge (the row names no member id, or no offer). */
+const NO_SHOP: HeldShop = { linkIds: new Set(), firstLinkAt: null };
+
+/**
+ * #5185: the Review panel's facts for one held row, sent only when the caller
+ * asks for them (`include_review`).
+ */
+type HeldReview = {
+  /** The member the row names, 24 hex in lower case; null when none. */
+  memberId: string | null;
+  memberName: AdminV2MemberName;
+  /** Null when the row names no member. */
+  clickProof: {
+    window_days: number;
+    /** Null when the order date cannot be read, so no window can be placed. */
+    this_shop_clicks: number | null;
+    other_clicks: number | null;
+    first_link_at: Date | null;
+  } | null;
+};
 
 type ConfirmFields = {
   reason: string;
@@ -119,6 +223,155 @@ type ApplyOutcome = {
   before?: Record<string, unknown>;
   after?: Record<string, unknown>;
 };
+
+/**
+ * #5211: how one ID of an Involve re-read batch ended (review L3).
+ * `changed` and `unchanged` compare our stored status before and after the
+ * read. `not_stored`: Involve sent the row, but our checks stored none (no
+ * row before or after). `not_found`: Involve did not send exactly one row for
+ * the ID (the per-ID re-read's `INVOLVE_CONVERSION_SYNC_CARDINALITY_MISMATCH`,
+ * which an unknown ID gets). `read_failed`: any other failure, reading Involve
+ * or storing its row. `before` and `after` are our stored status, or null when
+ * we hold no row: nothing else about the conversion or its member is kept.
+ */
+type InvolveIdReread = {
+  conversion_id: string;
+  ok: boolean;
+  outcome: 'changed' | 'unchanged' | 'not_stored' | 'not_found' | 'read_failed';
+  before: string | null;
+  after: string | null;
+};
+
+/**
+ * The claims the fence read for one order, and the refusal it gave, if any. A
+ * refusal may carry no claims (the read failed, or the order names no number).
+ */
+type ClaimFence =
+  | { refusal: null; orderNumbers: string[]; match: ClaimMatch }
+  | {
+      refusal: ClaimFenceRefusal;
+      orderNumbers: string[];
+      match: ClaimMatch | null;
+    };
+
+/**
+ * One partner row's commission before it is summed. #5211 round 2 (review
+ * M1): `unreadable` marks a never-stored row whose payout the ingest would
+ * hold as out of range, so its amount is not known and is never added.
+ */
+type PreviewMoney = { amount: unknown; currency: unknown; unreadable?: true };
+
+/**
+ * A count and its exact commission per currency. `payout_unknown`, sent only
+ * when above 0, counts the rows whose commission is not known (round 2).
+ */
+type PreviewTotal = {
+  count: number;
+  payout_by_currency: Record<string, string>;
+  payout_unknown?: number;
+};
+
+/** A never-stored row of the month preview: its status and its commission. */
+type NewPreviewRow = { next: string; money: PreviewMoney };
+
+/**
+ * #5211: adds one row's commission to its group in the month preview. The
+ * keys are status words, Involve's among them, so the groups live in a Map:
+ * a word such as `constructor` or `__proto__` is a group of its own, never a
+ * property every object already has.
+ */
+function groupMoney(
+  groups: Map<string, PreviewMoney[]>,
+  key: string,
+  money: PreviewMoney,
+): void {
+  const list = groups.get(key) ?? [];
+  list.push(money);
+  groups.set(key, list);
+}
+
+/**
+ * #5211: one list's count and its exact commission per currency
+ * (`sumDecimalsByCurrency`, never binary floats). A row with no amount is
+ * counted and adds no money. Round 2 (review M1): neither does a row whose
+ * amount is not known, and `payout_unknown` says how many there are.
+ */
+function countAndPayout(money: readonly PreviewMoney[]): PreviewTotal {
+  const unknown = money.filter((row) => row.unreadable).length;
+  return {
+    count: money.length,
+    payout_by_currency: sumDecimalsByCurrency(money),
+    ...(unknown > 0 ? { payout_unknown: unknown } : {}),
+  };
+}
+
+/**
+ * #5211: the month preview's shape per key, shared by `transitions` and
+ * `new_rows_by_status`: each key in order, with its `countAndPayout`.
+ */
+function countsWithPayout(
+  groups: ReadonlyMap<string, readonly PreviewMoney[]>,
+): Record<string, PreviewTotal> {
+  return Object.fromEntries(
+    [...groups]
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([key, money]) => [key, countAndPayout(money)]),
+  );
+}
+
+/**
+ * #5211 round 2 (review M1): a never-stored row's commission, its payout read
+ * as the ingest reads it, so no payout can fail the preview. No payout, null
+ * or blank text is no amount. A payout the ingest's own amount guard holds as
+ * `amount_out_of_range` (text that is not a number, a number that is not
+ * finite, or more than MAX_CONVERSION_AMOUNT), or one that is neither a
+ * number nor text, is not known: it adds no money. Any other payout adds the
+ * number the ingest stores, written out exactly.
+ */
+function newRowMoney(row: Record<string, unknown>): PreviewMoney {
+  const { payout, currency } = row;
+  if (
+    payout === undefined ||
+    payout === null ||
+    (typeof payout === 'string' && payout.trim() === '')
+  ) {
+    return { amount: undefined, currency };
+  }
+  if (
+    (typeof payout !== 'number' && typeof payout !== 'string') ||
+    applyPostbackIntegrityQuarantine({ payout }).flag_reason ===
+      OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON
+  ) {
+    return { amount: undefined, currency, unreadable: true };
+  }
+  return { amount: plainDecimalText(Number(payout)), currency };
+}
+
+/**
+ * A finite number as plain decimal text: the shortest digits that read back
+ * as the same number, as `String` gives them, with an exponent written out.
+ * An amount the guard lets through is at most MAX_CONVERSION_AMOUNT, so only
+ * one under 1e-6 prints with an exponent: 1e-7 is "0.0000001".
+ */
+function plainDecimalText(value: number): string {
+  const text = String(value);
+  const tiny = /^(-?)(\d)(?:\.(\d+))?e-(\d+)$/.exec(text);
+  if (!tiny) return text;
+  const [, sign, lead, rest = '', exponent] = tiny;
+  return `${sign}0.${'0'.repeat(Number(exponent) - 1)}${lead}${rest}`;
+}
+
+/**
+ * #5211 round 2 (review L1): what makes two reads of one Involve conversion
+ * one row: its ID as a whole number, so '77' and 77 are one ID, as the
+ * stored-row read matches them. Any other ID has no key.
+ */
+function conversionIdKey(id: unknown): string | null {
+  const text =
+    typeof id === 'number' || typeof id === 'string' ? String(id).trim() : '';
+  const value = text === '' ? Number.NaN : Number(text);
+  return Number.isSafeInteger(value) ? String(value) : null;
+}
 
 /** Stable JSON: object keys sorted, so equal inputs hash equally. */
 function canonical(value: unknown): string {
@@ -163,6 +416,86 @@ function claimAttachParams(input: {
   return params;
 }
 
+/**
+ * What a claim-attach preview and its apply are bound to (#3108 slice 3): the
+ * claims, the order numbers, and the row fingerprint the ingest checked. The
+ * keys are in canonical order, so the hash is stable.
+ */
+function claimAttachState(
+  rowHash: string,
+  fence: { orderNumbers: readonly string[]; match: ClaimMatch },
+) {
+  return {
+    claims: claimMatchState(fence.match),
+    order_numbers: [...fence.orderNumbers],
+    row: rowHash,
+  };
+}
+
+/** `member_claim` when a member claimed the order, otherwise `no_claim`. */
+function evidenceKindOf(match: ClaimMatch): 'member_claim' | 'no_claim' {
+  return match.claimant_ids.length === 0 ? 'no_claim' : 'member_claim';
+}
+
+/** #5211: which per-row reason an Involve re-read failure gets. */
+function involveRereadFailure(error: unknown): 'not_found' | 'read_failed' {
+  return error instanceof Error &&
+    error.message === 'INVOLVE_CONVERSION_SYNC_CARDINALITY_MISMATCH'
+    ? 'not_found'
+    : 'read_failed';
+}
+
+/** #5211 review L3: one ID's row, from our stored status around its read. */
+function involveRereadRow(
+  conversionId: string,
+  before: string | null,
+  after: string | null,
+  failure: 'not_found' | 'read_failed' | null,
+): InvolveIdReread {
+  if (failure !== null) {
+    return {
+      conversion_id: conversionId,
+      ok: false,
+      outcome: failure,
+      before,
+      after,
+    };
+  }
+  return {
+    conversion_id: conversionId,
+    ok: true,
+    outcome:
+      after === null
+        ? 'not_stored'
+        : after === before
+          ? 'unchanged'
+          : 'changed',
+    before,
+    after,
+  };
+}
+
+/**
+ * #5211: the IDs of one re-read batch, each once, in the order typed: 1 to 20
+ * Involve conversion IDs, digits only. The DTO refuses the same; this is the
+ * service's own fence for any other caller.
+ */
+function involveRereadIds(raw: readonly string[] | undefined): string[] {
+  const ids = [...new Set(raw ?? [])];
+  if (ids.length === 0) {
+    throw new BadRequestException('Send at least one Involve conversion ID.');
+  }
+  if (ids.length > INVOLVE_REREAD_MAX_IDS) {
+    throw new BadRequestException(
+      `Send at most ${INVOLVE_REREAD_MAX_IDS} Involve conversion IDs at a time.`,
+    );
+  }
+  if (!ids.every((id) => INVOLVE_CONVERSION_ID.test(id))) {
+    throw new BadRequestException('Involve conversion IDs are digits only.');
+  }
+  return ids;
+}
+
 function isDuplicateKeyError(error: unknown): boolean {
   return (
     typeof error === 'object' &&
@@ -184,6 +517,55 @@ function rawOf(row: Record<string, unknown>): Record<string, unknown> {
     : {};
 }
 
+/** A member id as the users collection stores it: 24 hex, lower case. */
+const MEMBER_ID = /^[0-9a-f]{24}$/;
+
+/**
+ * #5185: the member a held row names, read as its click proof reads it
+ * (`user_id`, else the `aff_sub1` tag), in lower case. Null when the row
+ * names none, or names something that is not a member id.
+ */
+function heldMemberId(row: Record<string, unknown>): string | null {
+  const id = (resolveQuarantineUserId(row) ?? '').trim().toLowerCase();
+  return MEMBER_ID.test(id) ? id : null;
+}
+
+/**
+ * #5185: the evidence lookups for ONE list or preview call: each member's
+ * links are read once and shared by every row that names the member.
+ */
+function memoizedLookups(
+  lookups: QuarantineEvidenceLookups,
+): QuarantineEvidenceLookups {
+  const links = new Map<string, Promise<QuarantineLink[]>>();
+  return {
+    linkedOffers(candidateUserIds) {
+      const key = candidateUserIds.map((id) => String(id)).join(',');
+      const known = links.get(key);
+      if (known) return known;
+      const read = lookups.linkedOffers(candidateUserIds);
+      links.set(key, read);
+      return read;
+    },
+    offerBrands: (offerIds) => lookups.offerBrands(offerIds),
+  };
+}
+
+/** #5185: the order's date, or null when the stored value is not a date. */
+function orderDateOf(row: Record<string, unknown>): Date | null {
+  const at = row.datetime_conversion;
+  return at instanceof Date && Number.isFinite(at.getTime()) ? at : null;
+}
+
+/** A stored amount as exact decimal text, or null when it is not a plain decimal. */
+function safeDecimalText(value: unknown): string | null {
+  try {
+    return decimalText(value);
+  } catch {
+    return null;
+  }
+}
+
 /** THB entries of a MyCashback balance, summed exactly (mirrors sumMyCashbackThb). */
 function myCashbackThb(balance: unknown): string {
   if (!Array.isArray(balance)) return '0';
@@ -201,6 +583,47 @@ function myCashbackThb(balance: unknown): string {
       amounts.push(amount);
   }
   return sumDecimals(amounts);
+}
+
+/** 24 hex characters: the stranded search reads them as an account id. */
+const STRANDED_ACCOUNT_ID = /^[0-9a-f]{24}$/i;
+
+/** The stranded search's phone: digits only, a leading "+66" read as "0". */
+function strandedPhoneDigits(value: string): string {
+  const text = value.trim();
+  const digits = text.replace(/\D/g, '');
+  return text.startsWith('+66') ? `0${digits.slice(2)}` : digits;
+}
+
+/**
+ * #4195 BE-29: whether `search` (trimmed, not blank) names this stranded
+ * account, as agreed in `packages/contracts/src/admin-v2-money-home.ts`.
+ * Exact matches only, never part of a value:
+ * - 24 hex characters: the account id, case ignored;
+ * - text with "@": the email, case ignored;
+ * - anything else: the buyer id exactly as stored, or the phone, both sides
+ *   read by `strandedPhoneDigits`.
+ */
+function strandedAccountMatches(
+  row: Record<string, unknown>,
+  search: string,
+): boolean {
+  if (STRANDED_ACCOUNT_ID.test(search)) {
+    return String(row._id).toLowerCase() === search.toLowerCase();
+  }
+  if (search.includes('@')) {
+    return (
+      typeof row.email === 'string' &&
+      row.email.toLowerCase() === search.toLowerCase()
+    );
+  }
+  if (typeof row.buyerId === 'string' && row.buyerId === search) return true;
+  const digits = strandedPhoneDigits(search);
+  return (
+    digits !== '' &&
+    typeof row.phoneNumber === 'string' &&
+    strandedPhoneDigits(row.phoneNumber) === digits
+  );
 }
 
 /**
@@ -250,6 +673,8 @@ export class AdminMoneyOperationsService {
     private readonly conversionIngest: ConversionIngestService,
     private readonly jobService: JobService,
     private readonly adminActivity: AdminActivityService,
+    @InjectModel(MissionOrder.name)
+    private readonly claimModel: Model<MissionOrder>,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -262,7 +687,25 @@ export class AdminMoneyOperationsService {
    * (`predates_mint`, `unconfirmed_first_approval`). Other holds guard other
    * threats and have no Release here, as in the conversion table.
    */
-  async listHeldConversions(access: AdminGeoAccess) {
+  /**
+   * #4955 — static SEC-9 hold rules the redesign Held page can show. Auto
+   * decide stays off until the founder rule + security review land.
+   */
+  listHeldConversionRules(access: AdminGeoAccess) {
+    this.assertHq(access);
+    return { rules: [...HELD_CONVERSION_RULES] };
+  }
+
+  /**
+   * #5185: `includeReview` adds each row's member, D3 name and click proof
+   * (page 17's Review panel asks for them). Without it nothing more is read
+   * and the rows carry no username, as the classic panel and the dashboard
+   * read them.
+   */
+  async listHeldConversions(
+    access: AdminGeoAccess,
+    options: { includeReview?: boolean } = {},
+  ) {
     this.assertHq(access);
     const rows = (await this.conversionModel
       .find({
@@ -276,13 +719,21 @@ export class AdminMoneyOperationsService {
         user_id: 1,
         aff_sub1: 1,
         payout: 1,
+        // #3484 S2b (S2a r2 L12): the status word and the sale amount were missing,
+        // so every row read `not_quarantined` and "No longer held".
+        conversion_status: 1,
+        sale_amount: 1,
         currency: 1,
         market: 1,
         flag_reason: 1,
         ingest_fx_pending: 1,
         createdAt: 1,
         datetime_conversion: 1,
+        hold_release: 1,
         raw: 1,
+        // #5185: the first link is judged by the order's network and merchant.
+        merchant_id: 1,
+        source: 1,
       })
       .sort({ createdAt: 1 })
       .limit(HELD_LIST_LIMIT + 1)
@@ -291,7 +742,10 @@ export class AdminMoneyOperationsService {
 
     const truncated = rows.length > HELD_LIST_LIMIT;
     const page = rows.slice(0, HELD_LIST_LIMIT);
-    const lookups = this.evidenceLookups();
+    const review = options.includeReview === true;
+    const lookups = memoizedLookups(this.evidenceLookups(review));
+    const usernames = review ? await this.heldUsernames(page) : null;
+    const shops = new Map<string, Promise<HeldShop>>();
     const evidence = Object.fromEntries(
       QUARANTINE_EVIDENCE_BUCKETS.map((bucket) => [bucket, 0]),
     ) as Record<QuarantineEvidenceBucket, number>;
@@ -301,11 +755,17 @@ export class AdminMoneyOperationsService {
 
     const out: Record<string, unknown>[] = [];
     for (const row of page) {
-      const bucket = await classifyQuarantineEvidence(row, lookups);
-      evidence[bucket] += 1;
+      const read = await readQuarantineEvidence(row, lookups);
+      evidence[read.bucket] += 1;
       const reason = String(row.flag_reason ?? '');
       byReason[reason] = (byReason[reason] ?? 0) + 1;
-      out.push(this.heldRowView(row, bucket));
+      out.push(
+        this.heldRowView(
+          row,
+          read.bucket,
+          usernames ? await this.heldReview(row, read, usernames, shops) : null,
+        ),
+      );
     }
 
     return {
@@ -324,15 +784,28 @@ export class AdminMoneyOperationsService {
     conversionIdInput: string,
     actor: AdminActor,
     access: AdminGeoAccess,
+    options: { includeReview?: boolean } = {},
   ) {
     this.assertHq(access);
     const conversionId = conversionIdInput.trim();
     const row = await this.loadConversion(conversionId);
-    const bucket = await classifyQuarantineEvidence(
+    const review = options.includeReview === true;
+    const read = await readQuarantineEvidence(
       row,
-      this.evidenceLookups(),
+      this.evidenceLookups(review),
     );
-    const view = this.heldRowView(row, bucket);
+    const view = this.heldRowView(
+      row,
+      read.bucket,
+      review
+        ? await this.heldReview(
+            row,
+            read,
+            await this.heldUsernames([row]),
+            new Map(),
+          )
+        : null,
+    );
     const summary = {
       ...view,
       release: view.release,
@@ -518,9 +991,20 @@ export class AdminMoneyOperationsService {
   /**
    * Funded MyCashback accounts nobody holds a link to — where the stranded
    * money sits. Discovery only; ownership is decided per account in preview.
+   *
+   * #4195 BE-29: `q`, trimmed, keeps only the accounts it names exactly
+   * (`strandedAccountMatches`), before the 200-row cut, so `total`,
+   * `truncated` and `total_thb` count the matches; a blank `q` is no search.
+   * The answer echoes the search it applied as `q`, or null. The search stays
+   * in this process: Mongo never receives it. The controller logs a search as
+   * a personal-data read.
    */
-  async listStrandedMyCashbackAccounts(access: AdminGeoAccess) {
+  async listStrandedMyCashbackAccounts(
+    access: AdminGeoAccess,
+    q?: string,
+  ): Promise<AdminV2StrandedAccountsResponse> {
     this.assertHq(access);
+    const search = typeof q === 'string' ? q.trim() : '';
     const rows = (await this.myCashbackModel
       .aggregate([
         {
@@ -549,19 +1033,23 @@ export class AdminMoneyOperationsService {
     const funded = rows
       .map((row) => ({ row, thb: myCashbackThb(row.balance) }))
       .filter(({ thb }) => !thb.startsWith('-') && thb !== '0');
-    const page = funded.slice(0, STRANDED_LIST_LIMIT);
+    const matches = search
+      ? funded.filter(({ row }) => strandedAccountMatches(row, search))
+      : funded;
+    const page = matches.slice(0, STRANDED_LIST_LIMIT);
 
     return {
       rows: page.map(({ row, thb }) => ({
         account_id: String(row._id),
-        buyer_id: row.buyerId ?? null,
+        buyer_id: (row.buyerId as string | undefined) ?? null,
         phone: maskTail(row.phoneNumber as string | undefined),
         email: maskEmail(row.email),
         balance_thb: thb,
       })),
-      total: funded.length,
-      truncated: funded.length > STRANDED_LIST_LIMIT,
-      total_thb: sumDecimals(funded.map(({ thb }) => thb)),
+      total: matches.length,
+      truncated: matches.length > STRANDED_LIST_LIMIT,
+      total_thb: sumDecimals(matches.map(({ thb }) => thb)),
+      q: search || null,
     };
   }
 
@@ -798,15 +1286,33 @@ export class AdminMoneyOperationsService {
       };
     }
     const { state_hash: stateHash, ...change } = preview;
+    // The claim fence (#3108 slice 3), after every ingest fence above. A
+    // refusal is an answer, not a preview to confirm.
+    const fence = await this.claimFence(params);
+    if (fence.refusal !== null) {
+      return {
+        summary: {
+          ...params,
+          attachable: false,
+          refusal: fence.refusal,
+          order_numbers: fence.orderNumbers,
+          claims: fence.match?.claims ?? [],
+        },
+      };
+    }
     return this.savePreview(
       'conversion.claim_attach',
       actor,
       params,
-      stateHash,
+      claimAttachState(stateHash, fence),
       {
         ...change,
         order_id: params.order_id,
         payout: decimalText(change.evidence.payout),
+        sale_amount: safeDecimalText(change.evidence.sale_amount),
+        order_numbers: fence.orderNumbers,
+        claims: fence.match.claims,
+        evidence_kind: evidenceKindOf(fence.match),
       },
     );
   }
@@ -855,6 +1361,32 @@ export class AdminMoneyOperationsService {
       },
       async (preview) => {
         const reason = String(input.reason).trim();
+        // The claim fence, read again here (#3108 slice 3): a claim filed,
+        // withdrawn or moved since the preview is refused before any write.
+        const fence = await this.claimFence(params);
+        if (fence.refusal !== null) {
+          await this.adminActivity.append({
+            actor_type: 'admin',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: 'conversion.claim_attach_refused',
+            entity_type: 'conversion',
+            entity_id: params.conversion_id,
+            summary: `Claim-attach refused for conversion ${params.conversion_id}: ${fence.refusal}`,
+            metadata: {
+              idempotency_key: input.idempotency_key,
+              reason,
+              order_id: params.order_id,
+              refusal: fence.refusal,
+              subject_ids: [params.user_id],
+              claim_ids: (fence.match?.claims ?? []).map((ref) => ref.claim_id),
+            },
+          });
+          return {
+            status: 'refused',
+            result: { attached: false, reason: fence.refusal },
+          };
+        }
         let applied: ClaimAttachChange | undefined;
         const result =
           await this.conversionIngest.attachClaimMemberToUnattributedConversion(
@@ -866,7 +1398,8 @@ export class AdminMoneyOperationsService {
               orderId: params.order_id,
               idempotencyKey: input.idempotency_key,
               verifyStateHash: (stateHash) =>
-                hashState(stateHash) === preview.state_hash,
+                hashState(claimAttachState(stateHash, fence)) ===
+                preview.state_hash,
               audit: async (change, session) => {
                 applied = change;
                 await this.adminActivity.appendRequired(
@@ -885,6 +1418,10 @@ export class AdminMoneyOperationsService {
                       subject_ids: [params.user_id],
                       before: change.before,
                       after: change.after,
+                      evidence_kind: evidenceKindOf(fence.match),
+                      claim_ids: fence.match.claims
+                        .filter((ref) => ref.user_id === params.user_id)
+                        .map((ref) => ref.claim_id),
                     },
                   },
                   session,
@@ -949,6 +1486,154 @@ export class AdminMoneyOperationsService {
   }
 
   // ---------------------------------------------------------------------------
+  // Unclaimed: held untagged Involve orders no member can see (#3108 slice 3)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * One page of the held `unattributed_manual_link` Involve orders, each with
+   * the missing-order claims that name one of its order numbers. Read only,
+   * HQ only. No name, email or phone. The claimant member ids are returned,
+   * because Attach member needs them, and viewers already see them on Missing
+   * Conversions.
+   */
+  async listUnclaimedConversions(
+    query: { page?: number; limit?: number },
+    access: AdminGeoAccess,
+  ) {
+    this.assertHq(access);
+    const page = query.page ?? 1;
+    const limit = query.limit ?? UNCLAIMED_DEFAULT_LIMIT;
+    const filter = {
+      conversion_status: QUARANTINED,
+      flag_reason: UNATTRIBUTED_LINK_REASON,
+    };
+    const [found, total] = await Promise.all([
+      this.conversionModel
+        .find(filter as never)
+        .select(UNCLAIMED_FIELDS)
+        .sort({ createdAt: 1, _id: 1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean()
+        .exec(),
+      this.conversionModel.countDocuments(filter as never).exec(),
+    ]);
+    const rows = found as unknown as Record<string, unknown>[];
+    const entries = rows.map((row) => ({
+      row,
+      numbers: orderNumberKeysOf(row),
+    }));
+    // One claim read per page, and only when some row names an order number.
+    const index = entries.some((entry) => entry.numbers.length > 0)
+      ? await this.readClaimIndex()
+      : new Map<string, ClaimRef[]>();
+
+    return {
+      rows: entries.map(({ row, numbers }) => {
+        const match = index ? matchClaims(numbers, index) : null;
+        const partnerStatus = rawOf(row).original_conversion_status;
+        const awaitingFx = row.ingest_fx_pending === true;
+        return {
+          conversion_id: String(row.conversion_id ?? ''),
+          source: row.source ?? null,
+          offer_id: row.offer_id ?? null,
+          offer_name: row.offer_name ?? null,
+          market: row.market ?? null,
+          payout: safeDecimalText(row.payout),
+          sale_amount: safeDecimalText(row.sale_amount),
+          currency: row.currency ?? null,
+          partner_status: partnerStatus ?? null,
+          ordered_at: row.datetime_conversion ?? null,
+          held_since: row.createdAt ?? null,
+          awaiting_fx: awaitingFx,
+          order_numbers: numbers,
+          claims: match?.claims ?? [],
+          claimant_ids: match?.claimant_ids ?? [],
+          attach_block: unclaimedAttachBlock({
+            source: row.source,
+            partnerStatus,
+            awaitingFx,
+            orderNumbers: numbers,
+            match,
+          }),
+        };
+      }),
+      page,
+      limit,
+      total,
+      claims_complete: index !== null,
+      payout_by_currency: sumDecimalsByCurrency(
+        rows
+          .filter((row) => safeDecimalText(row.payout) !== null)
+          .map((row) => ({ amount: row.payout, currency: row.currency })),
+      ),
+    };
+  }
+
+  /**
+   * Every open missing-order claim, indexed by order number, from one bounded
+   * read. Null when the read fails or finds more than CLAIM_SCAN_LIMIT claims:
+   * the caller then treats the claims as unreadable, never as absent. The logs
+   * carry the reason only, never an id.
+   */
+  private async readClaimIndex(): Promise<Map<string, ClaimRef[]> | null> {
+    try {
+      const rows = (await this.claimModel
+        .find({ status: { $ne: 'rejected' } } as never)
+        .select(CLAIM_FIELDS)
+        .limit(CLAIM_SCAN_LIMIT + 1)
+        .maxTimeMS(CLAIM_READ_MAX_TIME_MS)
+        .lean()
+        .exec()) as unknown as Record<string, unknown>[];
+      if (rows.length > CLAIM_SCAN_LIMIT) {
+        this.logger.warn('unclaimed_claims_scan_capped');
+        return null;
+      }
+      return claimRefsByOrderNumber(rows);
+    } catch (error) {
+      this.logger.warn(
+        `unclaimed_claims_read_failed reason=${error instanceof Error ? error.name : 'unknown'}`,
+      );
+      return null;
+    }
+  }
+
+  /**
+   * The claim fence for one Involve row and one member (#3108 slice 3). It
+   * reads the row's order numbers and the open claims that name them, then
+   * names the first fence that holds. An unreadable claim list refuses; it
+   * never reads as "no claim".
+   */
+  private async claimFence(params: {
+    conversion_id: string;
+    user_id: string;
+    order_id: string;
+  }): Promise<ClaimFence> {
+    const row = (await this.conversionModel
+      .findOne({
+        conversion_id: params.conversion_id,
+        source: { $in: ['involve', null] },
+      } as never)
+      .select(ORDER_NUMBER_KEY_FIELDS.join(' '))
+      .lean()
+      .exec()) as unknown as Record<string, unknown> | null;
+    if (!row) throw new NotFoundException('That conversion does not exist.');
+    const orderNumbers = orderNumberKeysOf(row);
+    const index = orderNumbers.length > 0 ? await this.readClaimIndex() : null;
+    const match = index ? matchClaims(orderNumbers, index) : null;
+    const refusal = claimFenceRefusal({
+      orderNumbers,
+      orderId: params.order_id,
+      userId: params.user_id,
+      match,
+    });
+    if (refusal !== null || match === null) {
+      return { refusal: refusal ?? 'claims_unreadable', orderNumbers, match };
+    }
+    return { refusal: null, orderNumbers, match };
+  }
+
+  // ---------------------------------------------------------------------------
   // Involve "Refresh from partner" for one month
   // ---------------------------------------------------------------------------
 
@@ -978,16 +1663,18 @@ export class AdminMoneyOperationsService {
       cohort_before: cohortBefore,
       ...diff,
       in_lookback: read.cohortInLookback,
+      never_stored_floor_cohort: INVOLVE_NEVER_STORED_FLOOR_COHORT,
       pages_read: read.pagesRead,
       truncated: read.truncated === 'page_cap',
       bounds: {
         preview_max_pages: REFRESH_PREVIEW_MAX_PAGES,
         apply_max_pages: INVOLVE_RECONCILIATION_BOUNDS.maxPagesPerCohort,
       },
-      enabled: process.env.INVOLVE_RECONCILIATION_ENABLED !== 'false',
+      enabled: isInvolveReconciliationEnabled(),
       note: [
         'Statuses are what Involve reports now.',
         'Statuses only move forward: a partner row that would move a final row back to open is skipped.',
+        `A partner row GoGoCash has never stored is imported only from ${INVOLVE_NEVER_STORED_FLOOR_COHORT} on (#4157).`,
         'Ingest still applies every guard, so a row can stay held, and a row may change again before you apply.',
       ].join(' '),
     };
@@ -1006,11 +1693,7 @@ export class AdminMoneyOperationsService {
     access: AdminGeoAccess,
   ) {
     this.assertHq(access);
-    if (process.env.INVOLVE_RECONCILIATION_ENABLED === 'false') {
-      throw new ForbiddenException(
-        'Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).',
-      );
-    }
+    assertInvolveReconciliationEnabled();
     this.cohortRange(input.cohort);
     const params = { cohort: input.cohort };
     // Partner data moves on its own, so the preview is not re-diffed here: it
@@ -1039,6 +1722,10 @@ export class AdminMoneyOperationsService {
         // forward, every row through upsertFromAuthoritativePull.
         const run = await this.jobService.reconcileInvolveHistoricalCohorts({
           cohorts: [input.cohort],
+          // #3107: an open take-back in a month outside the lookback is still
+          // re-read here. The nightly until-paid pass stops at 90 days, and a
+          // plain final row in the same month stays outside the lookback.
+          reReadOpenTakeBack: true,
         });
         if (run.skipped) {
           return {
@@ -1060,6 +1747,9 @@ export class AdminMoneyOperationsService {
           ingested: month?.ingested ?? 0,
           skipped_final: month?.skippedFinal ?? 0,
           skipped_backwards: month?.skippedBackwards ?? 0,
+          skipped_never_stored_before_floor:
+            month?.skippedNeverStoredBeforeFloor ?? 0,
+          never_stored_floor_cohort: INVOLVE_NEVER_STORED_FLOOR_COHORT,
           failed_rows: month?.failedRows ?? 0,
           truncated: month?.truncated ?? null,
           partner_read_failed: (run.failedCohorts ?? []).includes(input.cohort),
@@ -1084,6 +1774,582 @@ export class AdminMoneyOperationsService {
         return { status: 'completed', result, before, after };
       },
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Refresh these conversion IDs: an audited Involve re-read by ID (#5211)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * #5211: page 22's "Refresh these conversion IDs". Head office only, then
+   * the reconciliation switch, then the IDs, in the month Apply's order. It
+   * reads nothing from Involve: it saves the preview the apply must name.
+   */
+  async previewInvolveRereadIds(
+    input: { conversion_ids: string[] },
+    actor: AdminActor,
+    access: AdminGeoAccess,
+  ) {
+    this.assertHq(access);
+    assertInvolveReconciliationEnabled();
+    const ids = involveRereadIds(input.conversion_ids);
+    const params = { conversion_ids: ids };
+    return this.savePreview('involve.reread_ids', actor, params, params, {
+      partner: 'involve' as const,
+      conversion_ids: ids,
+      count: ids.length,
+      note: [
+        'Apply asks Involve for each ID again, one at a time, and stores what it reports through the ingest, as the single-ID re-read does: statuses only move forward.',
+        'An ID Involve does not hold is reported on its own row.',
+      ].join(' '),
+    });
+  }
+
+  /**
+   * #5211: reads each ID again from Involve with the admin's reason and
+   * request id, through runApply: the same request id replays the first
+   * answer and never reads twice, and the same id for other IDs is refused.
+   * Head office, the switch and the IDs are checked before anything is
+   * written. Each ID's result is its own row. Two Platform activity entries
+   * (founder, 4 Nov 2026): one before the first Involve call names the
+   * actor, the reason and every ID; one when the batch finishes records each
+   * ID's outcome, our status before and after, like the month Apply's entry.
+   * A batch that stops or fails before its finish entry keeps only its start
+   * entry, and a replay writes neither.
+   */
+  async applyInvolveRereadIds(
+    input: ConfirmFields & { conversion_ids: string[] },
+    actor: AdminActor,
+    access: AdminGeoAccess,
+  ) {
+    this.assertHq(access);
+    assertInvolveReconciliationEnabled();
+    const ids = involveRereadIds(input.conversion_ids);
+    const params = { conversion_ids: ids };
+    // The same IDs in any order are the same target.
+    const lockKey = `involve-ids:${[...ids].sort().join(',')}`;
+    // #5211 review M1: a batch whose server stopped part-way (a deploy or
+    // restart past the drain) keeps its run `running`. Once it is older than
+    // the lock's stale time, the same request id ends it here, as runApply
+    // ends it for a new request id, so the id answers "failed earlier"
+    // instead of "still running" for ever.
+    await this.abandonStaleRuns(lockKey, OPERATION_LOCK_STALE_MS);
+    return this.runApply(
+      {
+        operation: 'involve.reread_ids',
+        lockKey,
+        params,
+        actor,
+        input,
+        requirePreview: () =>
+          this.requirePreview(
+            'involve.reread_ids',
+            actor,
+            params,
+            input.preview_token,
+          ),
+      },
+      async () => {
+        // Both of this batch's Platform activity entries name the actor, the
+        // request id, the reason and every ID. Every ID is in subject_ids,
+        // so a search by any one of them finds both entries.
+        const entry = {
+          actor_type: 'admin' as const,
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'conversion.partner_refresh',
+          entity_type: 'conversion_ids',
+          entity_id: ids[0],
+        };
+        const trail = {
+          idempotency_key: input.idempotency_key,
+          reason: String(input.reason).trim(),
+          conversion_ids: ids,
+          subject_ids: ids,
+        };
+        const noun = ids.length === 1 ? 'ID' : 'IDs';
+        // #5211 review M1: the start entry is written before the first
+        // Involve call, so no ID is read without one, and each ID's outcome
+        // is recorded on this run as it lands (rereadInvolveIds).
+        await this.adminActivity.append({
+          ...entry,
+          summary: `Reading ${ids.length} Involve conversion ${noun} again`,
+          metadata: trail,
+        });
+        const results = await this.rereadInvolveIds(ids, input.idempotency_key);
+        const result = {
+          results,
+          read: results.filter((row) => row.ok).length,
+        };
+        const before = Object.fromEntries(
+          results.map((row) => [row.conversion_id, row.before]),
+        );
+        const after = Object.fromEntries(
+          results.map((row) => [row.conversion_id, row.after]),
+        );
+        // #5211 (founder, 4 Nov 2026): the finish entry records each ID's
+        // outcome as the month Apply's entry does, with what the run keeps:
+        // our status before and after per ID, and the rows and `read`. It is
+        // written before the run is completed, so a completed run has both
+        // entries. If it cannot be written, the run is failed and the answer
+        // is that error, as for the month Apply's entry: every ID was read,
+        // its row is on the run, and the page says some may have been read.
+        await this.adminActivity.append({
+          ...entry,
+          summary: `Read ${result.read} of ${ids.length} Involve conversion ${noun} again`,
+          metadata: { ...trail, before, after, result },
+        });
+        return { status: 'completed', result, before, after };
+      },
+    );
+  }
+
+  /**
+   * #5211: the one Involve re-read by ID, shared by the IDs box's apply and
+   * partner refresh's ID batch. One ID at a time, in order, through the
+   * per-ID re-read (`JobService.syncConversionByConversionId`, which stores
+   * what Involve reports through the ingest). Each caller checks head office
+   * and the reconciliation switch before anything is written. An ID Involve
+   * does not hold, an ID no stored row can match (partner refresh takes any
+   * text up to 120 characters), or a failure reading Involve or storing its
+   * row, is that ID's own row: the other IDs still run, and the batch never
+   * answers 500 for one ID.
+   *
+   * Review L3: each row says what happened, from our stored status read just
+   * before and just after the ID. Review M1: each row is pushed onto the run
+   * (`progress`) as it lands, so a batch that stops part-way still says how
+   * far it got. If our database cannot read a stored status, or cannot record
+   * a row on the run, the batch stops there and its run is failed (round 2
+   * review Low 1).
+   */
+  private async rereadInvolveIds(
+    ids: readonly string[],
+    idempotencyKey: string,
+  ): Promise<InvolveIdReread[]> {
+    const results: InvolveIdReread[] = [];
+    for (const conversionId of ids) {
+      const before = await this.involveStatusOf(conversionId);
+      let failure: 'not_found' | 'read_failed' | null = null;
+      try {
+        await this.jobService.syncConversionByConversionId(conversionId);
+      } catch (error) {
+        failure = involveRereadFailure(error);
+        this.logger.warn(
+          `involve_id_reread_failed conversion_id=${conversionId} reason=${failure} error=${(error instanceof Error ? error.message : String(error)).slice(0, 200)}`,
+        );
+      }
+      const after = await this.involveStatusOf(conversionId);
+      const row = involveRereadRow(conversionId, before, after, failure);
+      await this.operationModel
+        .updateOne({ idempotency_key: idempotencyKey } as never, {
+          $push: { progress: row },
+        })
+        .exec();
+      results.push(row);
+    }
+    return results;
+  }
+
+  /**
+   * #5211 review L3: our stored status for one Involve ID, or null when we
+   * hold no row. Reads the status only: no member, amount or link data.
+   *
+   * Round 2 review Low 1: `conversion_id` is a Number, so only an ID of digits
+   * that is a safe integer can name a stored row of its own. Any other ID is
+   * null without a read: Number() makes text NaN, which Mongoose refuses with
+   * a CastError that would stop the batch, or another ID ('1e3' is 1000, and
+   * digits past the safe range round). A read that fails still throws.
+   */
+  private async involveStatusOf(conversionId: string): Promise<string | null> {
+    const numericId = Number(conversionId);
+    if (!/^\d+$/.test(conversionId) || !Number.isSafeInteger(numericId)) {
+      return null;
+    }
+    const row = (await this.conversionModel
+      .findOne(
+        {
+          conversion_id: numericId,
+          // Involve rows only; legacy Involve rows have no `source`.
+          source: { $in: ['involve', null] },
+        } as never,
+        { conversion_status: 1, _id: 0 },
+      )
+      .lean()
+      .exec()) as { conversion_status?: unknown } | null;
+    return row ? String(row.conversion_status ?? '') : null;
+  }
+
+  /**
+   * #4955 — generalised partner refresh preview. Involve reuses the Involve
+   * cohort re-read; other networks get a local cohort plan (apply pulls the
+   * month via existing JobService sync helpers). ID-batch is Involve-only
+   * until JobService exposes per-id sync for the others (no withdraw edits).
+   */
+  async previewPartnerRefresh(
+    input: {
+      partner: PartnerRefreshPartner;
+      cohort?: string;
+      offer_id?: number;
+      conversion_ids?: string[];
+    },
+    actor: AdminActor,
+    access: AdminGeoAccess,
+  ) {
+    this.assertHq(access);
+    const mode = this.partnerRefreshMode(input);
+    if (mode.kind === 'ids') {
+      if (input.partner !== 'involve') {
+        throw new BadRequestException(
+          'Per-conversion-id refresh is Involve-only until other partners gain a single-record sync.',
+        );
+      }
+      const ids = mode.conversion_ids;
+      const summary = {
+        partner: input.partner,
+        mode: 'conversion_ids' as const,
+        conversion_ids: ids,
+        count: ids.length,
+        apply_enabled: isAdminPartnerRefreshApplyEnabled(),
+        note: 'Apply will call Involve sync for each id when ADMIN_PARTNER_REFRESH_APPLY_ENABLED=1.',
+      };
+      return this.savePreview(
+        'partner.refresh',
+        actor,
+        {
+          partner: input.partner,
+          conversion_ids: ids,
+        },
+        { partner: input.partner, conversion_ids: ids },
+        summary,
+      );
+    }
+
+    const range = this.cohortRange(mode.cohort);
+    if (input.partner === 'involve') {
+      const [read, cohortBefore] = await Promise.all([
+        this.jobService.previewInvolveCohortReRead(mode.cohort, {
+          maxPages: REFRESH_PREVIEW_MAX_PAGES,
+        }),
+        this.cohortStats(mode.cohort),
+      ]);
+      const rows =
+        mode.offer_id === undefined
+          ? read.rows
+          : read.rows.filter(
+              (entry) => Number(entry.row.offer_id) === mode.offer_id,
+            );
+      const diff = this.summarizeCohortPreview(rows);
+      const summary = {
+        partner: 'involve' as const,
+        mode: 'cohort' as const,
+        cohort: mode.cohort,
+        offer_id: mode.offer_id ?? null,
+        range,
+        cohort_before: cohortBefore,
+        ...diff,
+        in_lookback: read.cohortInLookback,
+        pages_read: read.pagesRead,
+        truncated: read.truncated === 'page_cap',
+        apply_enabled: isAdminPartnerRefreshApplyEnabled(),
+        note: [
+          'Statuses only move forward.',
+          mode.offer_id !== undefined
+            ? `Preview filtered to offer_id=${mode.offer_id}; apply still re-reads the whole Involve month.`
+            : 'Apply re-reads the whole Involve month.',
+          'Apply requires ADMIN_PARTNER_REFRESH_APPLY_ENABLED=1.',
+        ].join(' '),
+      };
+      return this.savePreview(
+        'partner.refresh',
+        actor,
+        {
+          partner: 'involve',
+          cohort: mode.cohort,
+          offer_id: mode.offer_id ?? null,
+        },
+        {
+          partner: 'involve',
+          cohort: mode.cohort,
+          offer_id: mode.offer_id ?? null,
+          transitions: diff.transitions,
+        },
+        summary,
+      );
+    }
+
+    if (input.partner === 'impact') {
+      throw new BadRequestException(
+        'Impact admin refresh needs a public single-month JobService entry; use the nightly re-read for now.',
+      );
+    }
+
+    const cohortBefore = await this.cohortStatsForSource(
+      mode.cohort,
+      input.partner,
+      mode.offer_id,
+    );
+    const summary = {
+      partner: input.partner,
+      mode: 'cohort' as const,
+      cohort: mode.cohort,
+      offer_id: mode.offer_id ?? null,
+      range,
+      cohort_before: cohortBefore,
+      apply_enabled: isAdminPartnerRefreshApplyEnabled(),
+      note: [
+        `Apply will pull ${input.partner} rows for ${mode.cohort} via JobService when ADMIN_PARTNER_REFRESH_APPLY_ENABLED=1.`,
+        mode.offer_id !== undefined
+          ? `offer_id=${mode.offer_id} is recorded for the operator; the partner pull is still the whole month.`
+          : 'Whole-month partner pull.',
+      ].join(' '),
+    };
+    return this.savePreview(
+      'partner.refresh',
+      actor,
+      {
+        partner: input.partner,
+        cohort: mode.cohort,
+        offer_id: mode.offer_id ?? null,
+      },
+      {
+        partner: input.partner,
+        cohort: mode.cohort,
+        offer_id: mode.offer_id ?? null,
+      },
+      summary,
+    );
+  }
+
+  async applyPartnerRefresh(
+    input: {
+      partner: PartnerRefreshPartner;
+      cohort?: string;
+      offer_id?: number;
+      conversion_ids?: string[];
+    } & {
+      reason: string;
+      confirm: true;
+      preview_token: string;
+      idempotency_key: string;
+    },
+    actor: AdminActor,
+    access: AdminGeoAccess,
+  ) {
+    this.assertHq(access);
+    if (!isAdminPartnerRefreshApplyEnabled()) {
+      throw new ForbiddenException(
+        'Partner refresh apply is switched off (ADMIN_PARTNER_REFRESH_APPLY_ENABLED is not 1).',
+      );
+    }
+    // #5211 (founder, 2 Nov 2026): one switch stops every partner re-read,
+    // every mode of this one too, before anything is written.
+    assertInvolveReconciliationEnabled();
+    const mode = this.partnerRefreshMode(input);
+    const params =
+      mode.kind === 'ids'
+        ? { partner: input.partner, conversion_ids: mode.conversion_ids }
+        : {
+            partner: input.partner,
+            cohort: mode.cohort,
+            offer_id: mode.offer_id ?? null,
+          };
+
+    return this.runApply(
+      {
+        operation: 'partner.refresh',
+        lockKey: `partner-refresh:${input.partner}:${mode.kind === 'ids' ? mode.conversion_ids.join(',') : mode.cohort}`,
+        lockStaleMs: REFRESH_LOCK_STALE_MS,
+        params,
+        actor,
+        input,
+        requirePreview: () =>
+          this.requirePreview(
+            'partner.refresh',
+            actor,
+            params,
+            input.preview_token,
+          ),
+      },
+      async () => {
+        if (mode.kind === 'ids') {
+          if (input.partner !== 'involve') {
+            throw new BadRequestException(
+              'Per-conversion-id refresh is Involve-only.',
+            );
+          }
+          // #5211: the IDs box's loop, so each ID's result is its own row.
+          const results = await this.rereadInvolveIds(
+            mode.conversion_ids,
+            input.idempotency_key,
+          );
+          const result = {
+            partner: 'involve' as const,
+            mode: 'conversion_ids' as const,
+            results,
+            synced: results.filter((r) => r.ok).length,
+          };
+          await this.adminActivity.append({
+            actor_type: 'admin',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: 'conversion.partner_refresh',
+            entity_type: 'conversion_ids',
+            entity_id: mode.conversion_ids[0] ?? 'batch',
+            summary: `Partner refresh (Involve ids): ${result.synced}/${results.length} synced`,
+            metadata: {
+              idempotency_key: input.idempotency_key,
+              reason: input.reason,
+              result,
+            },
+          });
+          return { status: 'completed', result, before: {}, after: {} };
+        }
+
+        if (input.partner === 'involve') {
+          const before = { cohort: await this.cohortStats(mode.cohort) };
+          const run = await this.jobService.reconcileInvolveHistoricalCohorts({
+            cohorts: [mode.cohort],
+            reReadOpenTakeBack: true,
+          });
+          const month = run.cohorts.find(
+            (entry) => entry.cohort === mode.cohort,
+          );
+          const after = { cohort: await this.cohortStats(mode.cohort) };
+          const result = {
+            partner: 'involve' as const,
+            mode: 'cohort' as const,
+            cohort: mode.cohort,
+            offer_id: mode.offer_id ?? null,
+            ingested: month?.ingested ?? 0,
+            skipped_final: month?.skippedFinal ?? 0,
+            skipped_backwards: month?.skippedBackwards ?? 0,
+          };
+          await this.adminActivity.append({
+            actor_type: 'admin',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: 'conversion.partner_refresh',
+            entity_type: 'conversion_cohort',
+            entity_id: `${input.partner}:${mode.cohort}`,
+            summary: `Partner refresh (Involve ${mode.cohort}): ${result.ingested} rows pulled`,
+            metadata: {
+              idempotency_key: input.idempotency_key,
+              reason: input.reason,
+              before,
+              after,
+              result,
+            },
+          });
+          return { status: 'completed', result, before, after };
+        }
+
+        if (input.partner === 'impact') {
+          throw new BadRequestException(
+            'Impact admin refresh apply is not available yet.',
+          );
+        }
+
+        const range = this.cohortRange(mode.cohort);
+        const before = {
+          cohort: await this.cohortStatsForSource(
+            mode.cohort,
+            input.partner,
+            mode.offer_id,
+          ),
+        };
+        if (input.partner === 'optimise') {
+          await this.jobService.syncOptimiseConversions(
+            range.start_date,
+            range.end_date,
+          );
+        } else {
+          await this.jobService.syncAccesstradeConversions(
+            range.start_date,
+            range.end_date,
+          );
+        }
+        const after = {
+          cohort: await this.cohortStatsForSource(
+            mode.cohort,
+            input.partner,
+            mode.offer_id,
+          ),
+        };
+        const result = {
+          partner: input.partner,
+          mode: 'cohort' as const,
+          cohort: mode.cohort,
+          offer_id: mode.offer_id ?? null,
+          range,
+        };
+        await this.adminActivity.append({
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'conversion.partner_refresh',
+          entity_type: 'conversion_cohort',
+          entity_id: `${input.partner}:${mode.cohort}`,
+          summary: `Partner refresh (${input.partner} ${mode.cohort})`,
+          metadata: {
+            idempotency_key: input.idempotency_key,
+            reason: input.reason,
+            before,
+            after,
+            result,
+          },
+        });
+        return { status: 'completed', result, before, after };
+      },
+    );
+  }
+
+  private partnerRefreshMode(input: {
+    cohort?: string;
+    offer_id?: number;
+    conversion_ids?: string[];
+  }):
+    | { kind: 'cohort'; cohort: string; offer_id?: number }
+    | { kind: 'ids'; conversion_ids: string[] } {
+    const ids = (input.conversion_ids ?? [])
+      .map((id) => id.trim())
+      .filter(Boolean);
+    const hasIds = ids.length > 0;
+    const hasCohort =
+      typeof input.cohort === 'string' && input.cohort.length > 0;
+    if (hasIds === hasCohort) {
+      throw new BadRequestException(
+        'Send either cohort (month mode) or conversion_ids (ID batch), not both or neither.',
+      );
+    }
+    if (hasIds) {
+      if (ids.length > 50) {
+        throw new BadRequestException('conversion_ids is capped at 50.');
+      }
+      return { kind: 'ids', conversion_ids: [...new Set(ids)] };
+    }
+    return {
+      kind: 'cohort',
+      cohort: input.cohort as string,
+      offer_id: input.offer_id,
+    };
+  }
+
+  private async cohortStatsForSource(
+    cohort: string,
+    source: string,
+    offerId?: number,
+  ): Promise<{ count: number }> {
+    const range = this.cohortRange(cohort);
+    const match: Record<string, unknown> = {
+      source,
+      datetime_conversion: {
+        $gte: new Date(`${range.start_date}T00:00:00.000Z`),
+        $lte: new Date(`${range.end_date}T23:59:59.999Z`),
+      },
+    };
+    if (offerId !== undefined) match.offer_id = offerId;
+    const count = await this.conversionModel.countDocuments(match).exec();
+    return { count };
   }
 
   // ---------------------------------------------------------------------------
@@ -1130,7 +2396,7 @@ export class AdminMoneyOperationsService {
   }
 
   private adjudicationEnabled(): boolean {
-    return process.env.MYCASHBACK_ADJUDICATION_ENABLED === 'true';
+    return isMyCashbackAdjudicationEnabled();
   }
 
   private cohortRange(cohort: string) {
@@ -1148,13 +2414,17 @@ export class AdminMoneyOperationsService {
     return range;
   }
 
-  private evidenceLookups() {
-    return collectionQuarantineEvidenceLookups({
-      deeplinks: this.deeplinkModel
-        .collection as unknown as QuarantineEvidenceCollection,
-      offers: this.offerModel
-        .collection as unknown as QuarantineEvidenceCollection,
-    });
+  /** #5185: `clicks` also reads when each link was clicked (include_review). */
+  private evidenceLookups(clicks: boolean) {
+    return collectionQuarantineEvidenceLookups(
+      {
+        deeplinks: this.deeplinkModel
+          .collection as unknown as QuarantineEvidenceCollection,
+        offers: this.offerModel
+          .collection as unknown as QuarantineEvidenceCollection,
+      },
+      { clicks },
+    );
   }
 
   private async loadConversion(conversionId: string) {
@@ -1176,7 +2446,7 @@ export class AdminMoneyOperationsService {
       conversion_status: row.conversion_status ?? null,
       flag_reason: row.flag_reason ?? null,
       ingest_fx_pending: row.ingest_fx_pending === true,
-      released_at: raw.released_at ?? null,
+      hold_released_at: holdReleaseOf(row)?.at.toISOString() ?? null,
       release_refused_reason: raw.release_refused_reason ?? null,
       original_conversion_status: raw.original_conversion_status ?? null,
       payout: decimalText(row.payout),
@@ -1194,7 +2464,8 @@ export class AdminMoneyOperationsService {
   ): HeldReleaseRefusal | null {
     const raw = rawOf(row);
     const original = raw.original_conversion_status;
-    if (raw.released_at !== undefined) return 'already_released';
+    // The release receipt, not `raw.released_at`: a postback can write `raw`.
+    if (holdReleaseOf(row) !== null) return 'already_released';
     if (row.conversion_status !== QUARANTINED) return 'not_quarantined';
     if (row.ingest_fx_pending === true) return 'fx_pending';
     if (!isReleasableQuarantineReason(row.flag_reason)) {
@@ -1206,22 +2477,145 @@ export class AdminMoneyOperationsService {
     if (!isReleasableOriginalConversionStatus(original)) {
       return 'original_status_not_releasable';
     }
+    // The release's own integrity guard, in its order (#3484 S1 review L6). A
+    // forged referral-bonus or quest name is refused whatever the reason.
+    const restored = applyPostbackIntegrityQuarantine({
+      ...row,
+      conversion_status: original,
+      flag_reason: undefined,
+    });
+    if (restored.conversion_status === QUARANTINED) return 'integrity_hold';
     // A reviewed release was refused before (#1874 leftover 10). The
     // conversion table offers no second try; neither does this screen.
     if (raw.release_refused_reason !== undefined) return 'refused_earlier';
     return null;
   }
 
+  /**
+   * #5185: the usernames of the members `rows` name, keyed by member id, from
+   * ONE read that asks for the username only (D3, #4348): never an email or
+   * a phone.
+   */
+  private async heldUsernames(
+    rows: Record<string, unknown>[],
+  ): Promise<Map<string, unknown>> {
+    const ids = [
+      ...new Set(
+        rows
+          .map((row) => heldMemberId(row))
+          .filter((id): id is string => id !== null),
+      ),
+    ];
+    const usernames = new Map<string, unknown>();
+    if (ids.length === 0) return usernames;
+    const users = (await this.userModel
+      .find({ _id: { $in: ids } } as never)
+      .select('username')
+      .lean()
+      .exec()) as unknown as Array<{ _id: unknown; username?: unknown }>;
+    for (const user of users) {
+      usernames.set(String(user._id).toLowerCase(), user.username);
+    }
+    return usernames;
+  }
+
+  /**
+   * #5185: the Review panel's facts for a held row (include_review). The
+   * member is the one the click proof reads; the name is D3's. The click
+   * proof counts the clicks in the 30 days up to the order (board 1B) on the
+   * member's links, split by the hold's own shop rule (heldShop), never by
+   * the bucket's offer-id test. None of it is in `heldState`, so Release and
+   * Keep act on the same state as before.
+   */
+  private async heldReview(
+    row: Record<string, unknown>,
+    read: QuarantineEvidence,
+    usernames: Map<string, unknown>,
+    shops: Map<string, Promise<HeldShop>>,
+  ): Promise<HeldReview> {
+    const memberId = heldMemberId(row);
+    const memberName = adminV2MemberName(
+      memberId === null ? undefined : usernames.get(memberId),
+    );
+    if (read.links === null) return { memberId, memberName, clickProof: null };
+    const shop =
+      memberId === null ? NO_SHOP : await this.heldShop(row, memberId, shops);
+    const orderedAt = orderDateOf(row);
+    const counts =
+      orderedAt === null
+        ? null
+        : countQuarantineClicks(
+            read.links,
+            (link) => shop.linkIds.has(link.id),
+            new Date(orderedAt.getTime() - CLICK_PROOF_WINDOW_MS),
+            orderedAt,
+          );
+    return {
+      memberId,
+      memberName,
+      clickProof: {
+        window_days: CLICK_PROOF_WINDOW_DAYS,
+        this_shop_clicks: counts === null ? null : counts.this_shop_clicks,
+        other_clicks: counts === null ? null : counts.other_clicks,
+        first_link_at: shop.firstLinkAt,
+      },
+    };
+  }
+
+  /**
+   * #5185: the member's links the hold accepts for this order's shop, and the
+   * hold's first link, from the ingest's own rule (`issuedMintIds`,
+   * `earliestIssuedMintAt`: the network's link sources, the order's offer and
+   * merchant, and an Involve card's relinked identity) for the order's
+   * network (none reads as Involve, the schema's default). Read once per
+   * member and shop within one call.
+   */
+  private heldShop(
+    row: Record<string, unknown>,
+    memberId: string,
+    shops: Map<string, Promise<HeldShop>>,
+  ): Promise<HeldShop> {
+    const offerId = Number(row.offer_id);
+    if (!Number.isSafeInteger(offerId) || offerId <= 0) {
+      return Promise.resolve(NO_SHOP);
+    }
+    const source =
+      typeof row.source === 'string' && row.source !== ''
+        ? row.source
+        : 'involve';
+    const merchantId = Number(row.merchant_id);
+    const key = `${memberId}|${offerId}|${source}|${merchantId}`;
+    const known = shops.get(key);
+    if (known) return known;
+    const read = Promise.all([
+      this.conversionIngest.issuedMintIds(
+        memberId,
+        offerId,
+        source,
+        merchantId,
+      ),
+      this.conversionIngest.earliestIssuedMintAt(
+        memberId,
+        offerId,
+        source,
+        merchantId,
+      ),
+    ]).then(([ids, firstLinkAt]) => ({ linkIds: new Set(ids), firstLinkAt }));
+    shops.set(key, read);
+    return read;
+  }
+
   private heldRowView(
     row: Record<string, unknown>,
     evidence: QuarantineEvidenceBucket,
+    review: HeldReview | null,
   ) {
     const raw = rawOf(row);
     const original = raw.original_conversion_status;
     const openHold =
       row.conversion_status === QUARANTINED &&
       isReleasableQuarantineReason(row.flag_reason) &&
-      raw.released_at === undefined;
+      holdReleaseOf(row) === null;
     const refusal = this.heldReleaseRefusal(row);
     const releasable = refusal === null;
     return {
@@ -1229,6 +2623,13 @@ export class AdminMoneyOperationsService {
       offer_id: row.offer_id ?? null,
       offer_name: row.offer_name ?? null,
       member_ref: maskQuarantineRef(row.user_id ?? row._id),
+      // #5185, D3 (#4348), only on request (include_review): the member in
+      // full for the redesign's member cell (the conversion lists show the
+      // same ID to the same admins), and their username, trimmed, or null.
+      // `member_ref` stays masked for the classic panel.
+      ...(review
+        ? { user_id: review.memberId, memberName: review.memberName }
+        : {}),
       market: row.market ?? null,
       payout: decimalText(row.payout),
       currency: row.currency ?? null,
@@ -1236,7 +2637,15 @@ export class AdminMoneyOperationsService {
       flag_reason: row.flag_reason ?? null,
       awaiting_fx: row.ingest_fx_pending === true,
       held_since: row.createdAt ?? null,
+      // #5185: the order date the partner sent. An Involve postback's time has
+      // no zone; ingest read it in the API server's zone.
+      ordered_at: row.datetime_conversion ?? null,
+      // #5185: the order's network (null means Involve, the schema's default).
+      source: row.source ?? null,
       evidence,
+      // #5185: board 1B's click proof (include_review); null when the row
+      // names no member.
+      ...(review ? { click_proof: review.clickProof } : {}),
       open_hold: openHold,
       original_conversion_status: original ?? null,
       release: {
@@ -1253,6 +2662,8 @@ export class AdminMoneyOperationsService {
             note: raw.hold_kept_note ?? null,
           }
         : null,
+      // #4955 — rule metadata for SEC-9 reasons; null for other holds.
+      rule: heldConversionRuleFor(row.flag_reason),
     };
   }
 
@@ -1415,21 +2826,39 @@ export class AdminMoneyOperationsService {
    * the re-read would pass on. Read-only. Partner spelling goes through the
    * postback normalizer and stored spelling through the read canonicaliser
    * (both fold paid to approved).
+   *
+   * #5211: a row we have never stored is counted in `new_rows`, and in
+   * `new_rows_by_status` under the status Involve gives it, before our checks
+   * (the ingest may still hold it), with its commission: the shape of
+   * `transitions`, built by the same `countsWithPayout`. A row before the
+   * floor month is skipped, never new.
+   *
+   * Round 2: its payout is read as the ingest reads it (`newRowMoney`, review
+   * M1), and a never-stored ID read more than once is one row (review L1).
+   * Stored rows keep their raw payouts, as before.
    */
   private summarizeCohortPreview(rows: readonly InvolveCohortPreviewRow[]) {
-    const transitions: Record<
-      string,
-      { count: number; rows: Array<{ amount: unknown; currency: unknown }> }
-    > = {};
+    const transitions = new Map<string, PreviewMoney[]>();
+    const newByStatus = new Map<string, PreviewMoney[]>();
+    // Review L1: one entry per never-stored ID. The later read replaces the
+    // earlier one, unless it would move a final status back to an open one,
+    // which the ingest refuses: then the earlier read stays. A row with no
+    // usable ID is counted on its own.
+    const newById = new Map<string, NewPreviewRow>();
+    const newWithoutId: NewPreviewRow[] = [];
     let unchanged = 0;
-    let newRows = 0;
     let heldRows = 0;
     let skippedBackwards = 0;
     let skippedFinal = 0;
-    const newlyApproved: Array<{ amount: unknown; currency: unknown }> = [];
+    let skippedNeverStoredBeforeFloor = 0;
+    const newlyApproved: PreviewMoney[] = [];
     const samples: Array<Record<string, unknown>> = [];
 
     for (const { row, storedStatus, decision } of rows) {
+      if (decision === 'skip_never_stored_before_floor') {
+        skippedNeverStoredBeforeFloor += 1;
+        continue;
+      }
       if (decision === 'skip_backwards') {
         skippedBackwards += 1;
         continue;
@@ -1444,12 +2873,21 @@ export class AdminMoneyOperationsService {
           ? row.conversion_status
           : undefined,
       );
-      const money = { amount: row.payout, currency: row.currency };
       if (storedStatus === undefined) {
-        newRows += 1;
-        if (next === 'approved') newlyApproved.push(money);
+        const read = { next, money: newRowMoney(row) };
+        const key = conversionIdKey(row.conversion_id);
+        const earlier = key === null ? undefined : newById.get(key);
+        if (key === null) {
+          newWithoutId.push(read);
+        } else if (
+          !earlier ||
+          !movesFinalConversionStatusBackwards(earlier.next, next)
+        ) {
+          newById.set(key, read);
+        }
         continue;
       }
+      const money = { amount: row.payout, currency: row.currency };
       const current = canonicalConversionStatus(storedStatus);
       if (current === QUARANTINED) {
         heldRows += 1;
@@ -1460,9 +2898,7 @@ export class AdminMoneyOperationsService {
         continue;
       }
       const key = `${current}→${next}`;
-      transitions[key] ??= { count: 0, rows: [] };
-      transitions[key].count += 1;
-      transitions[key].rows.push(money);
+      groupMoney(transitions, key, money);
       if (next === 'approved') newlyApproved.push(money);
       if (samples.length < 50) {
         samples.push({
@@ -1474,29 +2910,23 @@ export class AdminMoneyOperationsService {
         });
       }
     }
+    const newRows = [...newById.values(), ...newWithoutId];
+    for (const { next, money } of newRows) {
+      groupMoney(newByStatus, next, money);
+      if (next === 'approved') newlyApproved.push(money);
+    }
 
     return {
       partner_rows: rows.length,
       unchanged,
-      new_rows: newRows,
+      new_rows: newRows.length,
+      new_rows_by_status: countsWithPayout(newByStatus),
       held_rows: heldRows,
       skipped_backwards: skippedBackwards,
       skipped_final: skippedFinal,
-      transitions: Object.fromEntries(
-        Object.entries(transitions)
-          .sort(([a], [b]) => (a < b ? -1 : 1))
-          .map(([key, value]) => [
-            key,
-            {
-              count: value.count,
-              payout_by_currency: sumDecimalsByCurrency(value.rows),
-            },
-          ]),
-      ),
-      newly_approved: {
-        count: newlyApproved.length,
-        payout_by_currency: sumDecimalsByCurrency(newlyApproved),
-      },
+      skipped_never_stored_before_floor: skippedNeverStoredBeforeFloor,
+      transitions: countsWithPayout(transitions),
+      newly_approved: countAndPayout(newlyApproved),
       samples,
     };
   }
@@ -1632,26 +3062,11 @@ export class AdminMoneyOperationsService {
     const preview = await spec.requirePreview();
 
     const now = new Date();
-    await this.operationModel
-      .updateMany(
-        {
-          lock_key: spec.lockKey,
-          status: 'running',
-          started_at: {
-            $lt: new Date(
-              now.getTime() - (spec.lockStaleMs ?? OPERATION_LOCK_STALE_MS),
-            ),
-          },
-        } as never,
-        {
-          $set: {
-            status: 'abandoned',
-            finished_at: now,
-            error: 'lock expired',
-          },
-        },
-      )
-      .exec();
+    await this.abandonStaleRuns(
+      spec.lockKey,
+      spec.lockStaleMs ?? OPERATION_LOCK_STALE_MS,
+      now,
+    );
 
     try {
       await this.operationModel.create({
@@ -1720,6 +3135,34 @@ export class AdminMoneyOperationsService {
         .exec();
       throw error;
     }
+  }
+
+  /**
+   * A `running` run on this target older than `staleMs` is a crashed run: it
+   * becomes `abandoned`, which frees its lock, and a retry of its request id
+   * then answers "failed earlier".
+   */
+  private async abandonStaleRuns(
+    lockKey: string,
+    staleMs: number,
+    now: Date = new Date(),
+  ) {
+    await this.operationModel
+      .updateMany(
+        {
+          lock_key: lockKey,
+          status: 'running',
+          started_at: { $lt: new Date(now.getTime() - staleMs) },
+        } as never,
+        {
+          $set: {
+            status: 'abandoned',
+            finished_at: now,
+            error: 'lock expired',
+          },
+        },
+      )
+      .exec();
   }
 
   private replay(

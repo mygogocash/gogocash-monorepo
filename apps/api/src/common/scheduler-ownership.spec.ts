@@ -14,7 +14,7 @@ function field(env: NodeJS.ProcessEnv, key: string): string | undefined {
 describe('describeSchedulerOwnership', () => {
   it('given an empty env > then reports the fail-open defaults (legacy crons + withdrawals on, quest-v2 + telegram + person_profile_sync off)', () => {
     expect(describeSchedulerOwnership({})).toBe(
-      'scheduler-ownership legacy_crons=on quest_v2=off quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=admin referral_view_tracking=on referral_reconcile=dry purchase_payout_repair=off',
+      'scheduler-ownership legacy_crons=on quest_v2=off quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=admin referral_view_tracking=on referral_reconcile=dry purchase_payout_repair=off paid_only_withdraw_from=off bot_fx=off bot_fx_key=missing reward_list=off reward_schedule=off',
     );
   });
 
@@ -26,9 +26,10 @@ describe('describeSchedulerOwnership', () => {
         REFERRAL_VIEW_TRACKING_ENABLED: 'true',
         REFERRAL_RECONCILE_APPLY: 'true',
         PURCHASE_PAYOUT_REPAIR: 'apply',
+        PAID_ONLY_WITHDRAW_FROM: '2026-11-10T00:00:00+07:00',
       }),
     ).toBe(
-      'scheduler-ownership legacy_crons=on quest_v2=on quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=admin referral_view_tracking=on referral_reconcile=apply purchase_payout_repair=apply',
+      'scheduler-ownership legacy_crons=on quest_v2=on quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=admin referral_view_tracking=on referral_reconcile=apply purchase_payout_repair=apply paid_only_withdraw_from=2026-11-09T17:00:00.000Z bot_fx=off bot_fx_key=missing reward_list=off reward_schedule=off',
     );
   });
 
@@ -181,6 +182,128 @@ describe('describeSchedulerOwnership', () => {
     });
   });
 
+  describe('PAID_ONLY_WITHDRAW_FROM (#3107)', () => {
+    // An unreadable value also logs the gate's own warning, which is not the
+    // line under test.
+    beforeEach(() => {
+      jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it.each([undefined, '', '   '])(
+      'given PAID_ONLY_WITHDRAW_FROM=%p > then off',
+      (raw) => {
+        expect(
+          field(
+            raw === undefined ? {} : { PAID_ONLY_WITHDRAW_FROM: raw },
+            'paid_only_withdraw_from',
+          ),
+        ).toBe('off');
+      },
+    );
+
+    it.each([
+      ['2026-11-10T00:00:00+07:00', '2026-11-09T17:00:00.000Z'],
+      [' 2026-11-10T00:00:00Z ', '2026-11-10T00:00:00.000Z'],
+    ])(
+      'given PAID_ONLY_WITHDRAW_FROM=%p > then the instant the gate reads, in UTC (%s)',
+      (raw, expected) => {
+        expect(
+          field({ PAID_ONLY_WITHDRAW_FROM: raw }, 'paid_only_withdraw_from'),
+        ).toBe(expected);
+      },
+    );
+
+    it.each([
+      '2026-11-10',
+      '2026-11-10T00:00:00',
+      'tomorrow',
+      '2026-13-40T00:00:00Z',
+    ])(
+      'given PAID_ONLY_WITHDRAW_FROM=%p > then off(invalid), because the gate leaves paid-only off',
+      (raw) => {
+        expect(
+          field({ PAID_ONLY_WITHDRAW_FROM: raw }, 'paid_only_withdraw_from'),
+        ).toBe('off(invalid)');
+      },
+    );
+  });
+
+  describe('REWARD_BATCH_ENABLED (#3504 S1)', () => {
+    it.each<[NodeJS.ProcessEnv, string]>([
+      [
+        {
+          REWARD_BATCH_ENABLED: '1',
+          REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED: '1',
+        },
+        'on',
+      ],
+      [{ REWARD_BATCH_ENABLED: '1' }, 'off'],
+      [
+        {
+          REWARD_BATCH_ENABLED: '0',
+          REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED: '1',
+        },
+        'off',
+      ],
+      [
+        {
+          REWARD_BATCH_ENABLED: 'true',
+          REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED: '1',
+        },
+        'off(invalid)',
+      ],
+      [
+        {
+          REWARD_BATCH_ENABLED: ' 1',
+          REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED: '1',
+        },
+        'off(invalid)',
+      ],
+    ])('given %j > then reward_list=%s', (env, expected) => {
+      expect(field(env, 'reward_list')).toBe(expected);
+    });
+  });
+
+  describe('REWARD_SCHEDULE_ENABLED (#3504 S2)', () => {
+    it.each<[NodeJS.ProcessEnv, string]>([
+      [
+        {
+          REWARD_SCHEDULE_ENABLED: '1',
+          REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED: '1',
+        },
+        'on',
+      ],
+      [{ REWARD_SCHEDULE_ENABLED: '1' }, 'off'],
+      [
+        {
+          REWARD_SCHEDULE_ENABLED: '0',
+          REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED: '1',
+        },
+        'off',
+      ],
+      [
+        {
+          REWARD_SCHEDULE_ENABLED: 'true',
+          REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED: '1',
+        },
+        'off(invalid)',
+      ],
+      [
+        {
+          REWARD_SCHEDULE_ENABLED: ' 1',
+          REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED: '1',
+        },
+        'off(invalid)',
+      ],
+    ])('given %j > then reward_schedule=%s', (env, expected) => {
+      expect(field(env, 'reward_schedule')).toBe(expected);
+    });
+  });
+
   describe('given the ambient process env disagrees with the injected env', () => {
     const names = [
       'CRON_ENABLED',
@@ -188,6 +311,12 @@ describe('describeSchedulerOwnership', () => {
       'REFERRAL_VIEW_TRACKING_ENABLED',
       'REFERRAL_RECONCILE_APPLY',
       'PURCHASE_PAYOUT_REPAIR',
+      'BOT_FX_ENABLED',
+      'BOT_FX_API_KEY',
+      'PAID_ONLY_WITHDRAW_FROM',
+      'REWARD_BATCH_ENABLED',
+      'REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED',
+      'REWARD_SCHEDULE_ENABLED',
     ] as const;
     const saved: Partial<Record<(typeof names)[number], string>> = {};
 
@@ -198,6 +327,12 @@ describe('describeSchedulerOwnership', () => {
       process.env.REFERRAL_VIEW_TRACKING_ENABLED = 'true';
       process.env.REFERRAL_RECONCILE_APPLY = 'true';
       process.env.PURCHASE_PAYOUT_REPAIR = 'apply';
+      process.env.BOT_FX_ENABLED = '1';
+      process.env.BOT_FX_API_KEY = 'ambient-bot-key-not-a-secret';
+      process.env.PAID_ONLY_WITHDRAW_FROM = '2026-11-10T00:00:00+07:00';
+      process.env.REWARD_BATCH_ENABLED = '1';
+      process.env.REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED = '1';
+      process.env.REWARD_SCHEDULE_ENABLED = '1';
     });
 
     afterEach(() => {
@@ -217,6 +352,23 @@ describe('describeSchedulerOwnership', () => {
 
     it('then the matcher is read against the injected cron owner, not the ambient one', () => {
       expect(field({}, 'referral_reconcile')).toBe('dry');
+    });
+
+    it('then the Bank of Thailand switch and key are read from the injected env (#3097)', () => {
+      expect(field({}, 'bot_fx')).toBe('off');
+      expect(field({}, 'bot_fx_key')).toBe('missing');
+    });
+
+    it('then the paid-only cut-over is read from the injected env (#3107)', () => {
+      expect(field({}, 'paid_only_withdraw_from')).toBe('off');
+    });
+
+    it('then the reward list switch is read from the injected env (#3504)', () => {
+      expect(field({}, 'reward_list')).toBe('off');
+    });
+
+    it('then the later payout switch is read from the injected env (#3504 S2)', () => {
+      expect(field({}, 'reward_schedule')).toBe('off');
     });
   });
 
@@ -346,5 +498,32 @@ describe('describeSchedulerOwnership', () => {
       PURCHASE_PAYOUT_REPAIR: 'raw-repair-value',
     });
     expect(line).not.toMatch(/raw-/);
+  });
+
+  describe('BOT_FX_ENABLED and BOT_FX_API_KEY (#3097)', () => {
+    it.each([
+      [undefined, 'off'],
+      ['', 'off'],
+      ['0', 'off'],
+      ['1', 'on'],
+      ['true', 'off(invalid)'],
+      [' 1 ', 'off(invalid)'],
+      ['yes', 'off(invalid)'],
+    ])('given BOT_FX_ENABLED=%p > then bot_fx=%s', (value, expected) => {
+      expect(field({ BOT_FX_ENABLED: value }, 'bot_fx')).toBe(expected);
+    });
+
+    it('reports whether the key is set by a trimmed test, never its value', () => {
+      const key = 'bot-key-value-not-a-secret';
+      const line = describeSchedulerOwnership({
+        BOT_FX_ENABLED: '1',
+        BOT_FX_API_KEY: key,
+      });
+
+      expect(field({ BOT_FX_API_KEY: key }, 'bot_fx_key')).toBe('set');
+      expect(field({ BOT_FX_API_KEY: '   ' }, 'bot_fx_key')).toBe('missing');
+      expect(field({}, 'bot_fx_key')).toBe('missing');
+      expect(line).not.toContain(key);
+    });
   });
 });

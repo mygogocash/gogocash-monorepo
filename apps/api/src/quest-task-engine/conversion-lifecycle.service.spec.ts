@@ -1,5 +1,6 @@
 import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { Types } from 'mongoose';
+import { hashAnalyticsId } from 'src/analytics/actor-key';
 
 import { QuestConversionLifecycleService } from './conversion-lifecycle.service';
 import { merchantOrderClaim } from './merchant-order-claim';
@@ -580,6 +581,169 @@ describe('QuestConversionLifecycleService', () => {
     ).resolves.toEqual({ outcome: 'legacy_applied' });
   });
 
+  it('emits exactly one conversion_recorded for a first legacy write (#3923)', async () => {
+    const mocks = makeService();
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+    await expect(mocks.service.ingest(conversion())).resolves.toEqual({
+      outcome: 'legacy_applied',
+    });
+
+    expect(mocks.analytics.capture).toHaveBeenCalledTimes(1);
+    expect(mocks.analytics.capture).toHaveBeenCalledWith(
+      'conversion_recorded',
+      expect.objectContaining({ userId: '68bf99fed9667685c1637607' }),
+      expect.objectContaining({
+        status: 'pending',
+        ingest_mode: 'live',
+        occurred_at: '2026-07-17T01:00:00.000Z',
+        conversion_id_hash: expect.any(String),
+        insertId: expect.any(String),
+      }),
+    );
+  });
+
+  it('keeps occurred_at on a legacy pull row whose datetime_conversion is a string (#3923)', async () => {
+    const mocks = makeService();
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+    await expect(
+      mocks.service.ingest(
+        conversion({ datetime_conversion: '2026-07-31 12:00:00' }),
+      ),
+    ).resolves.toEqual({ outcome: 'legacy_applied' });
+
+    // The helper parses this space-separated string as local time, so the
+    // expectation uses the same local-time constructor. A pinned ISO literal
+    // would pass in one time zone only (05:00Z in Bangkok, 12:00Z in UTC).
+    expect(mocks.analytics.capture).toHaveBeenCalledWith(
+      'conversion_recorded',
+      expect.objectContaining({ userId: '68bf99fed9667685c1637607' }),
+      expect.objectContaining({
+        occurred_at: new Date(2026, 6, 31, 12, 0, 0).toISOString(),
+      }),
+    );
+  });
+
+  it('emits no conversion analytics for an identical legacy retry (#3923)', async () => {
+    const mocks = makeService(
+      current({
+        conversion_status: 'approved',
+        lifecycle_transition_version: undefined,
+      }),
+    );
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+    await expect(
+      mocks.service.ingest(conversion({ conversion_status: 'approved' })),
+    ).resolves.toEqual({ outcome: 'duplicate' });
+
+    expect(mocks.analytics.capture).not.toHaveBeenCalled();
+  });
+
+  it('emits exactly one conversion_status_changed and no conversion_recorded for a legacy status change (#3923)', async () => {
+    const mocks = makeService(
+      current({
+        conversion_status: 'pending',
+        lifecycle_transition_version: undefined,
+      }),
+    );
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+    await expect(
+      mocks.service.ingest(conversion({ conversion_status: 'approved' })),
+    ).resolves.toEqual({ outcome: 'legacy_applied' });
+
+    expect(mocks.analytics.capture).toHaveBeenCalledTimes(1);
+    expect(mocks.analytics.capture).toHaveBeenCalledWith(
+      'conversion_status_changed',
+      expect.objectContaining({ userId: '68bf99fed9667685c1637607' }),
+      expect.objectContaining({
+        from_status: 'pending',
+        to_status: 'approved',
+        ingest_mode: 'live',
+        occurred_at: '2026-07-17T01:00:00.000Z',
+        conversion_id_hash: expect.any(String),
+        insertId: expect.any(String),
+      }),
+    );
+    expect(mocks.analytics.capture).not.toHaveBeenCalledWith(
+      'conversion_recorded',
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it('keys the legacy insertId on the provider identity and status so a replayed transition dedupes (#3923)', async () => {
+    const mocks = makeService(
+      current({
+        conversion_status: 'pending',
+        lifecycle_transition_version: undefined,
+      }),
+    );
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+    await mocks.service.ingest(conversion({ conversion_status: 'approved' }));
+
+    expect(mocks.analytics.capture).toHaveBeenCalledWith(
+      'conversion_status_changed',
+      expect.anything(),
+      expect.objectContaining({
+        insertId: hashAnalyticsId(
+          'conversion',
+          'legacy:involve:publisher-th:9001:approved',
+        ),
+      }),
+    );
+  });
+
+  it('gives id-less legacy conversions distinct insertIds so PostHog does not dedupe them', async () => {
+    const first = makeService();
+    first.transactions.durableJournalRequired.mockResolvedValue(false);
+    const second = makeService();
+    second.transactions.durableJournalRequired.mockResolvedValue(false);
+
+    // A row without a conversion_id, and rows from different networks that
+    // share a numeric id, must not share one key. The key comes from the
+    // provider identity, not from String(undefined).
+    await first.service.ingest(
+      conversion({
+        conversion_id: undefined,
+        source: 'optimise',
+        provider_account: 'default',
+        provider_conversion_id: 'OPT-1',
+      }),
+    );
+    await second.service.ingest(
+      conversion({
+        conversion_id: undefined,
+        source: 'optimise',
+        provider_account: 'default',
+        provider_conversion_id: 'OPT-2',
+      }),
+    );
+
+    const recorded = (calls: unknown[][]) =>
+      calls.filter(([event]) => event === 'conversion_recorded');
+    const firstRecorded = recorded(first.analytics.capture.mock.calls);
+    const secondRecorded = recorded(second.analytics.capture.mock.calls);
+    expect(firstRecorded).toHaveLength(1);
+    expect(secondRecorded).toHaveLength(1);
+
+    const insertIdOf = (call: unknown[]) =>
+      (call[2] as { insertId?: string }).insertId;
+    const firstInsertId = insertIdOf(firstRecorded[0]);
+    const secondInsertId = insertIdOf(secondRecorded[0]);
+    const undefinedKeyInsertId = hashAnalyticsId(
+      'conversion',
+      'legacy:undefined:pending',
+    );
+
+    expect(firstInsertId).not.toBe(undefinedKeyInsertId);
+    expect(secondInsertId).not.toBe(undefinedKeyInsertId);
+    expect(secondInsertId).not.toBe(firstInsertId);
+  });
+
   it('atomically backfills first manual attribution on a legacy conversion', async () => {
     const mocks = makeService(current());
     mocks.transactions.durableJournalRequired.mockResolvedValue(false);
@@ -673,6 +837,38 @@ describe('QuestConversionLifecycleService', () => {
     expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalled();
   });
 
+  it('keeps the legacy write and its audit when the analytics emit throws (#3923)', async () => {
+    const mocks = makeService();
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+    mocks.analytics.capture.mockImplementation(() => {
+      throw new Error('boom');
+    });
+    const logError = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    const audit = jest.fn().mockResolvedValue(undefined);
+
+    try {
+      await expect(
+        mocks.service.ingest(conversion(), {
+          afterApplyInTransaction: audit,
+          allowNonTransactionalAudit: true,
+        }),
+      ).resolves.toEqual({ outcome: 'legacy_applied' });
+
+      // Logged by error name only, never by its message.
+      expect(logError).toHaveBeenCalledWith(
+        'Analytics emit failed on the legacy lifecycle path: Error',
+      );
+    } finally {
+      logError.mockRestore();
+    }
+    expect(audit).toHaveBeenCalledTimes(1);
+    expect(audit).toHaveBeenCalledWith(undefined, {
+      outcome: 'legacy_applied',
+    });
+  });
+
   it('propagates a failed non-transactional audit instead of reporting a clean release', async () => {
     // Without a transaction the status change cannot be rolled back, so the
     // operator MUST hear that the audit row is missing. The conversion itself
@@ -687,6 +883,15 @@ describe('QuestConversionLifecycleService', () => {
         allowNonTransactionalAudit: true,
       }),
     ).rejects.toThrow('audit insert failed');
+    // The emit ran before the failing callback, so the event is not lost.
+    expect(mocks.analytics.capture).toHaveBeenCalledWith(
+      'conversion_recorded',
+      expect.objectContaining({ userId: '68bf99fed9667685c1637607' }),
+      expect.anything(),
+    );
+    expect(mocks.analytics.capture.mock.invocationCallOrder[0]).toBeLessThan(
+      audit.mock.invocationCallOrder[0],
+    );
   });
 
   it('does not reach the legacy audit fallback once the durable journal is ready', async () => {
@@ -709,6 +914,48 @@ describe('QuestConversionLifecycleService', () => {
       mocks.service.payloadHash(
         conversion({ ...manualAttribution, catalog_max_cap: 251 }),
       ),
+    );
+  });
+
+  // #4336 review round 2 (MR2-2): the quest referral half reads the friend
+  // from the journalled snapshot, so the merge pin travels with it. It is
+  // not part of the payload hash.
+  it('carries the merge pin of a moved or forwarded order in the journalled snapshot, and only there', async () => {
+    const pin = '68bf99fed9667685c1637aaa';
+    const journal = async (row: Record<string, unknown>) => {
+      const mocks = makeService(
+        current({
+          conversion_status: 'pending',
+          lifecycle_transition_version: 2,
+        }),
+      );
+      mocks.transactions.enabled = false;
+      mocks.transactions.durableJournalRequired.mockResolvedValue(true);
+      await mocks.service.ingest(row, {
+        provider_transition_version: 3,
+        occurred_at: new Date('2026-07-17T03:00:00.000Z'),
+      });
+      const [[outbox]] = mocks.outboxModel.create.mock.calls[0] as [
+        [{ payload: { current: Record<string, unknown> } }],
+      ];
+      return outbox.payload.current;
+    };
+
+    const pinned = await journal(
+      conversion({ conversion_status: 'approved', merged_from_user_id: pin }),
+    );
+    expect(pinned.merged_from_user_id).toBe(pin);
+
+    const plain = await journal(conversion({ conversion_status: 'approved' }));
+    expect(plain).not.toHaveProperty('merged_from_user_id');
+
+    const mocks = makeService();
+    expect(
+      mocks.service.payloadHash(
+        conversion({ conversion_status: 'approved', merged_from_user_id: pin }),
+      ),
+    ).toBe(
+      mocks.service.payloadHash(conversion({ conversion_status: 'approved' })),
     );
   });
 
@@ -1461,6 +1708,127 @@ describe('QuestConversionLifecycleService', () => {
       expect(ignoredNoticeRecord(mocks)).toBeUndefined();
     });
 
+    /**
+     * A partner notice carries no provider update time, so on the legacy path
+     * a stale "approved" redelivered after a newer "rejected" looked exactly
+     * like a re-approval and won by arriving last, putting the order back into
+     * the withdrawable balance. Only an authoritative source may re-approve.
+     */
+    describe('a rejected row is re-approved only by an authoritative source', () => {
+      function writtenStatus(mocks: ReturnType<typeof makeService>) {
+        const [, update] = mocks.conversionModel.findOneAndUpdate.mock
+          .calls[0] as [unknown, { $set: { conversion_status?: string } }];
+        return update.$set.conversion_status;
+      }
+
+      it.each([
+        ['rejected', 'approved'],
+        ['reversed', 'approved'],
+        ['cancelled', 'approved'],
+        ['declined', 'approved'],
+        ['rejected', 'paid'],
+      ])(
+        'ignores a postback moving a %s row to %s on the legacy path and records it',
+        async (storedStatus, incomingStatus) => {
+          const mocks = legacyService(storedStatus);
+
+          await expect(
+            mocks.service.ingest(
+              conversion({ conversion_status: incomingStatus, payout: 9 }),
+              { adapter: 'postback', authoritative: false },
+            ),
+          ).resolves.toMatchObject({
+            outcome: 'ignored_regression',
+            from_status: storedStatus,
+            to_status: 'approved',
+            ignore_reason: 'status_regression_ignored',
+          });
+          expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+          expect(mocks.orderClaims.updateOne).not.toHaveBeenCalled();
+          const record = ignoredNoticeRecord(mocks);
+          expect(record).toBeDefined();
+          expect(record![1].$setOnInsert).toMatchObject({
+            source: 'involve',
+            provider_conversion_id: '9001',
+            reason: 'status_regression_ignored',
+            status: 'dismissed',
+            payload: {
+              from_status: storedStatus,
+              to_status: 'approved',
+              adapter: 'postback',
+              conversion_id: 9001,
+            },
+          });
+        },
+      );
+
+      it('treats a notice not marked authoritative as a postback', async () => {
+        const mocks = legacyService('rejected');
+
+        await expect(
+          mocks.service.ingest(conversion({ conversion_status: 'approved' })),
+        ).resolves.toMatchObject({ outcome: 'ignored_regression' });
+        expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['authoritative_pull' as const],
+        ['reconciliation' as const],
+        ['admin' as const],
+      ])(
+        'lets an authoritative %s write re-approve a rejected row',
+        async (adapter) => {
+          const mocks = legacyService('rejected');
+
+          await expect(
+            mocks.service.ingest(
+              conversion({ conversion_status: 'approved' }),
+              { adapter, authoritative: true },
+            ),
+          ).resolves.toEqual({ outcome: 'legacy_applied' });
+          expect(writtenStatus(mocks)).toBe('approved');
+          expect(ignoredNoticeRecord(mocks)).toBeUndefined();
+        },
+      );
+
+      it.each([['approved'], ['paid']])(
+        'still lets a postback move a %s row to rejected',
+        async (storedStatus) => {
+          const mocks = legacyService(storedStatus);
+
+          await expect(
+            mocks.service.ingest(
+              conversion({ conversion_status: 'rejected' }),
+              { adapter: 'postback', authoritative: false },
+            ),
+          ).resolves.toEqual({ outcome: 'legacy_applied' });
+          expect(writtenStatus(mocks)).toBe('rejected');
+          expect(ignoredNoticeRecord(mocks)).toBeUndefined();
+        },
+      );
+
+      it('still lets a postback approve a pending row and repeat a rejection', async () => {
+        const pending = legacyService('pending');
+        await expect(
+          pending.service.ingest(
+            conversion({ conversion_status: 'approved' }),
+            { adapter: 'postback', authoritative: false },
+          ),
+        ).resolves.toEqual({ outcome: 'legacy_applied' });
+        expect(writtenStatus(pending)).toBe('approved');
+
+        const repeated = legacyService('rejected');
+        await expect(
+          repeated.service.ingest(
+            conversion({ conversion_status: 'rejected' }),
+            { adapter: 'postback', authoritative: false },
+          ),
+        ).resolves.toEqual({ outcome: 'duplicate' });
+        expect(ignoredNoticeRecord(pending)).toBeUndefined();
+        expect(ignoredNoticeRecord(repeated)).toBeUndefined();
+      });
+    });
+
     it('ignores a newer pending notice after approved on the durable path', async () => {
       const mocks = makeService(
         current({
@@ -1548,6 +1916,21 @@ describe('QuestConversionLifecycleService', () => {
         provider_conversion_id: '742855124',
         adv_sub1: '11100001 | 260224GR68U4U3',
         adv_sub2: 'Popular phone case',
+        conversion_status: 'approved',
+        ...overrides,
+      });
+    }
+
+    function lotusApproval(overrides: Record<string, unknown> = {}) {
+      return conversion({
+        offer_name: "Lotus's TH - CPS",
+        merchant_id: 103606,
+        provider_account: 'publisher-th',
+        provider_conversion_id: '880000001',
+        conversion_id: 880000001,
+        adv_sub1: 'LTTH0000000001',
+        adv_sub2: '123a45b67c890d123456ef7g8901h2',
+        adv_sub3: '12345678',
         conversion_status: 'approved',
         ...overrides,
       });
@@ -1647,6 +2030,187 @@ describe('QuestConversionLifecycleService', () => {
       expect(alert).not.toContain('260224GR68U4U3');
       expect(alert).not.toContain('Popular phone case');
       expect(alert).not.toContain('68bf99fed9667685c1637607');
+    });
+
+    it("pays two Lotus's TH lines of one order", async () => {
+      const mocks = makeService();
+      useClaimStore(mocks);
+
+      await expect(
+        mocks.service.ingest(lotusApproval()),
+      ).resolves.toMatchObject({ outcome: 'applied' });
+      await expect(
+        mocks.service.ingest(
+          lotusApproval({
+            conversion_id: 880000002,
+            provider_conversion_id: '880000002',
+            adv_sub3: '23456789',
+          }),
+        ),
+      ).resolves.toMatchObject({ outcome: 'applied' });
+
+      expect(mocks.quarantineModel.updateOne).not.toHaveBeenCalled();
+      expect(mocks.opsAlerts.dispatch).not.toHaveBeenCalled();
+      expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(2);
+    });
+
+    /**
+     * #4952 — nothing sends a numeric product id today, but the task-v2
+     * durable path must key it the same way as the string form so a future
+     * partner payload cannot open a second claim for the same line.
+     */
+    it("on the task-v2 path, a numeric Lotus's product id keys the same line as its string form", async () => {
+      const mocks = makeService();
+      useClaimStore(mocks);
+      // Default makeService keeps the durable journal required (task-v2 path).
+      mocks.transactions.durableJournalRequired.mockResolvedValue(true);
+
+      await expect(
+        mocks.service.ingest(lotusApproval({ adv_sub3: 12345678 })),
+      ).resolves.toMatchObject({ outcome: 'applied' });
+      await expect(
+        mocks.service.ingest(
+          lotusApproval({
+            conversion_id: 880000003,
+            provider_conversion_id: '880000003',
+            adv_sub3: '12345678',
+          }),
+        ),
+      ).resolves.toMatchObject({ outcome: 'quarantined' });
+
+      expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(mocks.quarantineModel.updateOne).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          $setOnInsert: expect.objectContaining({
+            reason: 'merchant_order_identity_conflict',
+          }),
+        }),
+        expect.anything(),
+      );
+      expect(mocks.transactions.durableJournalRequired).toHaveBeenCalled();
+    });
+
+    it("refuses the same Lotus's TH order line arriving under a second provider identity", async () => {
+      const mocks = makeService();
+      useClaimStore(mocks);
+
+      await expect(
+        mocks.service.ingest(lotusApproval()),
+      ).resolves.toMatchObject({ outcome: 'applied' });
+      await expect(
+        mocks.service.ingest(lotusApproval({ provider_account: 'default' })),
+      ).resolves.toMatchObject({ outcome: 'quarantined' });
+
+      expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(mocks.quarantineModel.updateOne).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          $setOnInsert: expect.objectContaining({
+            reason: 'merchant_order_identity_conflict',
+            provider_account: 'default',
+          }),
+        }),
+        expect.objectContaining({ session: mocks.session, upsert: true }),
+      );
+      expect(mocks.opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+      expect(mocks.opsAlerts.dispatch).toHaveBeenCalledWith({
+        event: 'ops.conversion.merchant_order_identity_conflict',
+        occurrenceId: expect.stringMatching(
+          /^merchant-order-conflict:\d{4}-\d{2}-\d{2}:103606$/,
+        ),
+        vars: expect.objectContaining({
+          shop: "Lotus's TH - CPS",
+          reference: '880000001',
+          occurredAt: expect.any(String),
+        }),
+      });
+      // PDPA: no order number, product code or member in the alert.
+      const alert = JSON.stringify(mocks.opsAlerts.dispatch.mock.calls[0][0]);
+      expect(alert).not.toContain('123a45b67c890d123456ef7g8901h2');
+      expect(alert).not.toContain('12345678');
+      expect(alert).not.toContain('68bf99fed9667685c1637607');
+    });
+
+    it("pays two Lotus's TH lines of one order with different products on the legacy path", async () => {
+      const mocks = makeService();
+      useClaimStore(mocks);
+      mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+      await expect(
+        mocks.service.ingest(lotusApproval()),
+      ).resolves.toMatchObject({ outcome: 'legacy_applied' });
+      await expect(
+        mocks.service.ingest(
+          lotusApproval({
+            conversion_id: 880000002,
+            provider_conversion_id: '880000002',
+            adv_sub3: '23456789',
+          }),
+        ),
+      ).resolves.toMatchObject({ outcome: 'legacy_applied' });
+
+      expect(mocks.quarantineModel.updateOne).not.toHaveBeenCalled();
+      expect(mocks.opsAlerts.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("refuses a re-issue of a Lotus's TH line under a new conversion id on the legacy path", async () => {
+      const mocks = makeService();
+      useClaimStore(mocks);
+      mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+      await expect(
+        mocks.service.ingest(lotusApproval()),
+      ).resolves.toMatchObject({ outcome: 'legacy_applied' });
+      await expect(
+        mocks.service.ingest(
+          lotusApproval({
+            conversion_id: 880000003,
+            provider_conversion_id: '880000003',
+          }),
+        ),
+      ).resolves.toMatchObject({ outcome: 'quarantined' });
+
+      expect(mocks.quarantineModel.updateOne).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          $setOnInsert: expect.objectContaining({
+            reason: 'merchant_order_identity_conflict',
+          }),
+        }),
+        expect.anything(),
+      );
+    });
+
+    it("refuses a Lotus's TH line when an admin entered the same order by hand", async () => {
+      const mocks = makeService();
+      useClaimStore(mocks);
+      // Answers only the manual-row lookup of the line-item programmes. The
+      // legacy `$exists` lookup must get null, or it fails for another reason.
+      mocks.conversionModel.findOne.mockImplementation(
+        (filter: Record<string, unknown>) =>
+          Promise.resolve(
+            (filter.provider_conversion_id as { $regex?: string } | undefined)
+              ?.$regex === '^admin-order:'
+              ? {
+                  provider_conversion_id: 'admin-order:abc',
+                  provider_account: 'default',
+                  source: 'involve',
+                  conversion_id: -1,
+                  merchant_id: 103606,
+                  adv_sub2: '123a45b67c890d123456ef7g8901h2',
+                }
+              : null,
+          ),
+      );
+
+      await expect(
+        mocks.service.ingest(lotusApproval()),
+      ).resolves.toMatchObject({ outcome: 'quarantined' });
+
+      expect(mocks.orderClaims.updateOne).not.toHaveBeenCalled();
+      expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(mocks.opsAlerts.dispatch).toHaveBeenCalledTimes(1);
     });
 
     it('pays two Trip.com bookings of the same type', async () => {

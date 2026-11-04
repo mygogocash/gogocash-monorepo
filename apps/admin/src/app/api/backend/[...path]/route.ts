@@ -72,6 +72,7 @@ async function handle(
     accessToken,
     upstreamBase,
     allowUnauthenticated: isPublic,
+    signal: request.signal,
   });
 }
 

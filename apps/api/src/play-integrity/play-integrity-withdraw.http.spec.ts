@@ -15,6 +15,7 @@ import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
+import { AdminMemberErasureService } from 'src/withdraw/admin-member-erasure.service';
 import { UserContactOtpService } from 'src/withdraw/user-contact-otp.service';
 import { WithdrawController } from 'src/withdraw/withdraw.controller';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
@@ -73,6 +74,7 @@ describe('Play Integrity on POST /withdraw/bank-transfer (real routing)', () => 
       providers: [
         { provide: WithdrawService, useValue: { createBankTransfer } },
         { provide: UserContactOtpService, useValue: {} },
+        { provide: AdminMemberErasureService, useValue: {} },
         { provide: AdminActivityService, useValue: {} },
         { provide: PlayIntegrityChallengeService, useValue: { consume } },
         { provide: PlayIntegrityDecoder, useValue: { decode } },

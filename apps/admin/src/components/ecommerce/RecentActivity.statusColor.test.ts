@@ -13,7 +13,24 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { conversionStatusColor, withdrawalStatusColor } from "./RecentActivity";
+import {
+  conversionStatusColor,
+  withdrawalStatusColor,
+  withdrawalStatusText,
+} from "./RecentActivity";
+
+describe("withdrawalStatusText (#3473)", () => {
+  it("reads a request the expiry job ended as Expired, and every other status as stored", () => {
+    expect(
+      withdrawalStatusText({
+        status: "rejected",
+        rejection_code: "payout_details_expired",
+      }),
+    ).toBe("Expired");
+    expect(withdrawalStatusText({ status: "rejected" })).toBe("rejected");
+    expect(withdrawalStatusText({ status: "" })).toBe("—");
+  });
+});
 
 describe("withdrawalStatusColor", () => {
   it("shows every settled spelling as success, including legacy completed", () => {

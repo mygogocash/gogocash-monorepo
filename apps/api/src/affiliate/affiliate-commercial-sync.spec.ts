@@ -1,7 +1,6 @@
 import { Logger } from '@nestjs/common';
 import {
   AFFILIATE_SYNC_FORBIDDEN_FIELDS,
-  availableAffiliateSyncPatch,
   buildManagedAffiliateRefreshPatch,
   buildManagedAffiliateSyncUpdate,
   fenceAffiliateSyncPatch,
@@ -10,6 +9,53 @@ import {
   unavailableAffiliateSyncPatch,
   missingFromFeedUnavailableFilter,
 } from './affiliate-commercial-sync';
+
+describe('Shop now page is never a partner sync write (#3054)', () => {
+  const syncedAt = new Date('2026-10-27T00:00:00.000Z');
+  const partnerPayload = {
+    commissions: [{ commission: '5%' }],
+    offer_id: 5005,
+    merchant_id: 103851,
+    offer_name: 'TikTok Shop TH',
+    shop_now_url: 'https://partner.example/product/1',
+  };
+
+  it('lists the Shop now page as a fenced field', () => {
+    expect(AFFILIATE_SYNC_FORBIDDEN_FIELDS).toContain('shop_now_url');
+  });
+
+  // The Shop now page is admin-reviewed routing, like merchant_domains. A
+  // provider refresh must never set or clear it.
+  it('drops the Shop now page from a provider refresh patch', () => {
+    expect(
+      fenceAffiliateSyncPatch({
+        commissions: [{ commission: '5%' }],
+        shop_now_url: 'https://partner.example/product/1',
+      }),
+    ).toEqual({ commissions: [{ commission: '5%' }] });
+  });
+
+  it.each(['involve', 'accesstrade', 'optimise', 'impact'] as const)(
+    'keeps the Shop now page out of a managed %s sync update',
+    (source) => {
+      const update = buildManagedAffiliateSyncUpdate(
+        source,
+        partnerPayload,
+        syncedAt,
+      );
+
+      expect(update).not.toBeNull();
+      expect(update?.$set).not.toHaveProperty('shop_now_url');
+      expect(update?.$setOnInsert).not.toHaveProperty('shop_now_url');
+    },
+  );
+
+  it('keeps the Shop now page out of a commercial refresh patch', () => {
+    expect(
+      buildManagedAffiliateRefreshPatch(partnerPayload, syncedAt),
+    ).not.toHaveProperty('shop_now_url');
+  });
+});
 
 describe('buildManagedAffiliateSyncUpdate', () => {
   const syncedAt = new Date('2026-08-02T00:00:00.000Z');
@@ -42,10 +88,13 @@ describe('buildManagedAffiliateSyncUpdate', () => {
         sync_mode: 'managed',
         currency: 'THB',
         commissions: [{ commission: '5%' }],
-        partner_availability: 'available',
         partner_last_synced_at: syncedAt,
       }),
     );
+    // Availability is seeded on insert only: a resync never revives a hidden
+    // programme. A new row is still born available, and is not customer-live
+    // because it is also pending_review + disabled.
+    expect(update?.$set).not.toHaveProperty('partner_availability');
     // #1331 — tracking_link is admin-owned: the feed seeds it on first
     // discovery ($setOnInsert) and never $set-s it over an existing offer.
     expect(update?.$set).not.toHaveProperty('tracking_link');
@@ -59,6 +108,7 @@ describe('buildManagedAffiliateSyncUpdate', () => {
         partner_description: 'Partner campaign copy',
         status: 'pending_review',
         disabled: true,
+        partner_availability: 'available',
       }),
     );
     // Insert-only country seed from the row's own feed value (M2: one shared
@@ -342,11 +392,12 @@ describe('buildManagedAffiliateSyncUpdate', () => {
     expect(patch).toEqual(
       expect.objectContaining({
         commissions: [{ commission: '7%' }],
-        partner_availability: 'available',
         partner_last_synced_at: syncedAt,
         partner_last_sync_state: 'succeeded',
       }),
     );
+    // A refresh of an attached integration can never revive a hidden programme.
+    expect(patch).not.toHaveProperty('partner_availability');
     // #1331 — refreshing an ATTACHED integration pulls fresh commercial terms
     // (commissions, rates) but never rewrites the admin-owned tracking URL;
     // only insert-time discovery seeds it.
@@ -359,15 +410,6 @@ describe('buildManagedAffiliateSyncUpdate', () => {
   it('marks a missing campaign unavailable without changing curation state', () => {
     expect(unavailableAffiliateSyncPatch(syncedAt)).toEqual({
       partner_availability: 'unavailable',
-      partner_last_synced_at: syncedAt,
-      partner_last_sync_state: 'succeeded',
-      partner_last_sync_error: null,
-    });
-  });
-
-  it('availableAffiliateSyncPatch > restores catalog visibility after mint recovery', () => {
-    expect(availableAffiliateSyncPatch(syncedAt)).toEqual({
-      partner_availability: 'available',
       partner_last_synced_at: syncedAt,
       partner_last_sync_state: 'succeeded',
       partner_last_sync_error: null,

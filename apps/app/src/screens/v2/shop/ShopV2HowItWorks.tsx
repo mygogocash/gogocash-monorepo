@@ -5,6 +5,8 @@ import type { TrackingPeriodStep } from "@mobile/api/merchantMapper";
 import { SectionHeaderV2 } from "@mobile/components/v2/SectionHeaderV2";
 import { SurfaceCard } from "@mobile/components/v2/SurfaceCard";
 import { useSessionEntrance } from "@mobile/components/v2/useSessionEntrance";
+import { HOW_IT_WORKS_COPY } from "@mobile/howItWorks/howItWorksModel";
+import { useHowItWorksEntry } from "@mobile/howItWorks/useHowItWorksEntry";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { Text } from "@mobile/theme/AppText";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -40,9 +42,15 @@ const STEP_ICONS: Record<TrackingPeriodStep["icon"], IconComponent> = {
 export function ShopV2HowItWorks({ steps }: { readonly steps: readonly TrackingPeriodStep[] }) {
   const tc = useCopy();
   const showDetails = !isShopV2DefaultTrackingPeriod(steps);
+  // The general "How cashback works" page (design C1), while `how-it-works-v1` is on.
+  const openHowItWorks = useHowItWorksEntry();
   return (
     <View style={styles.section} testID="shop-detail-v2-how-it-works">
-      <SectionHeaderV2 title={tc("Cashback Tracking Period")} />
+      <SectionHeaderV2
+        actionLabel={openHowItWorks ? tc(HOW_IT_WORKS_COPY.shopLink) : undefined}
+        onAction={openHowItWorks ?? undefined}
+        title={tc("Cashback Tracking Period")}
+      />
       <SurfaceCard style={styles.card}>
         <View style={styles.row}>
           {steps.map((step, index) => (

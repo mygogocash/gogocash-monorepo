@@ -6,16 +6,42 @@ describe('WithdrawSlaReminderService', () => {
     companions: Record<string, unknown>[] = [],
     dispatchImpl?: (input: { occurrenceId: string }) => { status: string },
   ) {
-    const lean = jest.fn().mockResolvedValue(rows);
-    const limit = jest.fn().mockReturnValue({ lean });
-    const sort = jest.fn().mockReturnValue({ limit });
+    // #4809: the parent read as Mongo answers it. `mycashback_voided_at: null`
+    // matches null and a missing field, so a row whose own void stamp is set
+    // is left out; a read without the clause gets every row. Any other void
+    // value throws, so a changed filter cannot pass unnoticed.
+    const parentsFor = (filter: Record<string, unknown>) => {
+      if (!('mycashback_voided_at' in filter)) return rows;
+      if (filter.mycashback_voided_at !== null) {
+        throw new Error('unrouted parent void clause');
+      }
+      return rows.filter((parent) => parent.mycashback_voided_at == null);
+    };
+    // #4809: the companion read as Mongo answers it. `mycashback_voided_at:
+    // null` matches null and a missing field, so a voided half is left out; a
+    // read without the clause gets every half. Any other key or void value
+    // throws, so a changed filter cannot pass unnoticed.
+    const routed = new Set(['parent_withdraw_id', 'mycashback_voided_at']);
+    const halvesFor = (filter: Record<string, unknown>) => {
+      const extra = Object.keys(filter).filter((key) => !routed.has(key));
+      if (extra.length > 0) {
+        throw new Error(`unrouted companion filter: ${extra.join(',')}`);
+      }
+      if (!('mycashback_voided_at' in filter)) return companions;
+      if (filter.mycashback_voided_at !== null) {
+        throw new Error('unrouted void clause');
+      }
+      return companions.filter((half) => half.mycashback_voided_at == null);
+    };
     const find = jest
       .fn()
       .mockImplementation((filter: Record<string, unknown>) => {
         if (filter.parent_withdraw_id) {
-          return { lean: jest.fn().mockResolvedValue(companions) };
+          return { lean: jest.fn().mockResolvedValue(halvesFor(filter)) };
         }
-        return { sort };
+        const lean = jest.fn().mockResolvedValue(parentsFor(filter));
+        const limit = jest.fn().mockReturnValue({ lean });
+        return { sort: jest.fn().mockReturnValue({ limit }) };
       });
     const dispatch = jest.fn().mockImplementation((input) => {
       if (dispatchImpl) return Promise.resolve(dispatchImpl(input));
@@ -47,12 +73,15 @@ describe('WithdrawSlaReminderService', () => {
     await service.sweepAndAlert(new Date('2026-09-07T23:00:00.000Z'));
 
     expect(find.mock.calls[0][0]).toEqual({
-      status: { $in: ['pending', 'awaiting_payout_details'] },
+      // #3113: a row waiting for the member's bank details is paused.
+      status: 'pending',
       method: 'bank_transfer',
       $or: [
         { parent_withdraw_id: { $exists: false } },
         { parent_withdraw_id: null },
       ],
+      // #4809: a row whose own void stamp is set is never paged.
+      mycashback_voided_at: null,
     });
   });
 
@@ -163,5 +192,278 @@ describe('WithdrawSlaReminderService', () => {
     await service.sweepAndAlert(new Date('2026-09-07T23:00:00.000Z'));
 
     expect(dispatch.mock.calls[0][0].vars.amount).toBe('80.00');
+  });
+
+  // #3113: the clock pauses while the member owes us bank details.
+  it("given a row waiting for the member's bank details > then sends no email, however old", async () => {
+    const { service, dispatch } = build([
+      row({ status: 'awaiting_payout_details' }),
+    ]);
+
+    await expect(
+      service.sweepAndAlert(new Date('2026-09-14T23:00:00.000Z')),
+    ).resolves.toEqual({ alerted: 0, status: 'noop' });
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('given a row whose clock moved > then does not email inside its moved window', async () => {
+    const { service, dispatch } = build([row({ sla_paused_bank_days: 3 })]);
+
+    await expect(
+      service.sweepAndAlert(new Date('2026-09-09T23:00:00.000Z')),
+    ).resolves.toEqual({ alerted: 0, status: 'noop' });
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('given a row whose clock moved > then emails the day-2 reminder with the moved due date', async () => {
+    const { service, dispatch } = build([row({ sla_paused_bank_days: 3 })]);
+
+    await expect(
+      service.sweepAndAlert(new Date('2026-09-10T23:00:00.000Z')),
+    ).resolves.toEqual({ alerted: 1, status: 'sent' });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch.mock.calls[0][0]).toMatchObject({
+      event: 'ops.withdrawal.sla_due',
+      occurrenceId: '6a9cf37806b605463f5437b1',
+    });
+    expect(dispatch.mock.calls[0][0].vars).toEqual({
+      amount: '244.00',
+      currency: 'THB',
+      method: 'bank_transfer',
+      reference: '6a9cf37806b605463f5437b1',
+      userRef: '1d2c38',
+      occurredAt: '2026-09-06T05:00:40.000Z',
+      dueAt: '14-09-2026',
+      count: '2 of 3',
+      pausedDays: '3 working days',
+    });
+  });
+
+  it('given a row whose clock moved past its due date > then emails the overdue alert, not the day-2 one', async () => {
+    const { service, dispatch } = build([row({ sla_paused_bank_days: 3 })]);
+
+    await expect(
+      service.sweepAndAlert(new Date('2026-09-14T23:00:00.000Z')),
+    ).resolves.toEqual({ alerted: 1, status: 'sent' });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch.mock.calls[0][0].event).toBe('ops.withdrawal.sla_overdue');
+    expect(dispatch.mock.calls[0][0].vars).toEqual({
+      amount: '244.00',
+      currency: 'THB',
+      method: 'bank_transfer',
+      reference: '6a9cf37806b605463f5437b1',
+      userRef: '1d2c38',
+      occurredAt: '2026-09-06T05:00:40.000Z',
+      dueAt: '14-09-2026',
+      count: '4 of 3',
+      pausedDays: '3 working days',
+    });
+  });
+
+  it('given an unpaused row past its due date > then emails the overdue alert once, not the day-2 one', async () => {
+    const { service, dispatch } = build([row()]);
+
+    await expect(
+      service.sweepAndAlert(new Date('2026-09-09T23:00:00.000Z')),
+    ).resolves.toEqual({ alerted: 1, status: 'sent' });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch.mock.calls[0][0]).toMatchObject({
+      event: 'ops.withdrawal.sla_overdue',
+      occurrenceId: '6a9cf37806b605463f5437b1',
+    });
+    expect(dispatch.mock.calls[0][0].vars).toEqual({
+      amount: '244.00',
+      currency: 'THB',
+      method: 'bank_transfer',
+      reference: '6a9cf37806b605463f5437b1',
+      userRef: '1d2c38',
+      occurredAt: '2026-09-06T05:00:40.000Z',
+      dueAt: '09-09-2026',
+      count: '4 of 3',
+    });
+    expect(dispatch.mock.calls[0][0].vars).not.toHaveProperty('pausedDays');
+  });
+
+  it('given a row on its due date > then still emails the day-2 reminder', async () => {
+    const { service, dispatch } = build([row()]);
+
+    await expect(
+      service.sweepAndAlert(new Date('2026-09-08T23:00:00.000Z')),
+    ).resolves.toEqual({ alerted: 1, status: 'sent' });
+    expect(dispatch.mock.calls[0][0].event).toBe('ops.withdrawal.sla_due');
+    expect(dispatch.mock.calls[0][0].vars).toEqual({
+      amount: '244.00',
+      currency: 'THB',
+      method: 'bank_transfer',
+      reference: '6a9cf37806b605463f5437b1',
+      userRef: '1d2c38',
+      occurredAt: '2026-09-06T05:00:40.000Z',
+      dueAt: '09-09-2026',
+      count: '3 of 3',
+    });
+  });
+
+  it('given a row fixed before #3113 > then reads its last wait from its timestamps', async () => {
+    const { service, dispatch } = build([
+      row({
+        payout_correction_requested_at: new Date('2026-09-07T03:00:00.000Z'),
+        payout_correction_corrected_at: new Date('2026-09-10T03:00:00.000Z'),
+      }),
+    ]);
+
+    await expect(
+      service.sweepAndAlert(new Date('2026-09-10T23:00:00.000Z')),
+    ).resolves.toEqual({ alerted: 1, status: 'sent' });
+    expect(dispatch.mock.calls[0][0].event).toBe('ops.withdrawal.sla_due');
+    expect(dispatch.mock.calls[0][0].vars).toEqual({
+      amount: '244.00',
+      currency: 'THB',
+      method: 'bank_transfer',
+      reference: '6a9cf37806b605463f5437b1',
+      userRef: '1d2c38',
+      occurredAt: '2026-09-06T05:00:40.000Z',
+      dueAt: '14-09-2026',
+      count: '2 of 3',
+      pausedDays: '3 working days',
+    });
+  });
+
+  it('given two rows in one sweep > then each gets its own email', async () => {
+    const { service, dispatch, find } = build([
+      row(),
+      row({
+        _id: 'bbbbbbbbbbbbbbbbbbbbbbbb',
+        createdAt: new Date('2026-09-08T03:00:00.000Z'),
+      }),
+    ]);
+
+    await expect(
+      service.sweepAndAlert(new Date('2026-09-09T23:00:00.000Z')),
+    ).resolves.toEqual({ alerted: 2, status: 'sent' });
+    expect(find.mock.calls[1][0]).toEqual({
+      parent_withdraw_id: {
+        $in: ['6a9cf37806b605463f5437b1', 'bbbbbbbbbbbbbbbbbbbbbbbb'],
+      },
+      mycashback_voided_at: null,
+    });
+    expect(dispatch.mock.calls[0][0]).toMatchObject({
+      event: 'ops.withdrawal.sla_overdue',
+      occurrenceId: '6a9cf37806b605463f5437b1',
+      vars: { dueAt: '09-09-2026', count: '4 of 3' },
+    });
+    expect(dispatch.mock.calls[1][0]).toMatchObject({
+      event: 'ops.withdrawal.sla_due',
+      occurrenceId: 'bbbbbbbbbbbbbbbbbbbbbbbb',
+      vars: {
+        reference: 'bbbbbbbbbbbbbbbbbbbbbbbb',
+        occurredAt: '2026-09-08T03:00:00.000Z',
+        dueAt: '11-09-2026',
+        count: '2 of 3',
+      },
+    });
+  });
+
+  it('given one paused bank day > then the row says "1 working day"', async () => {
+    const { service, dispatch } = build([row({ sla_paused_bank_days: 1 })]);
+
+    await service.sweepAndAlert(new Date('2026-09-08T23:00:00.000Z'));
+
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch.mock.calls[0][0].event).toBe('ops.withdrawal.sla_due');
+    expect(dispatch.mock.calls[0][0].vars).toEqual({
+      amount: '244.00',
+      currency: 'THB',
+      method: 'bank_transfer',
+      reference: '6a9cf37806b605463f5437b1',
+      userRef: '1d2c38',
+      occurredAt: '2026-09-06T05:00:40.000Z',
+      dueAt: '10-09-2026',
+      count: '2 of 3',
+      pausedDays: '1 working day',
+    });
+  });
+
+  // #4809: a voided MyCashback half no longer settles (#810), so the amount
+  // ops wire leaves it out, as the member's payout-details notices do
+  // (`liveCompanionTotals`, pinned by #4807).
+  describe('a voided MyCashback half (#4809)', () => {
+    const voidedAt = new Date('2026-09-06T06:00:00.000Z');
+
+    it('given a live half and a voided half > then the amount leaves the voided half out', async () => {
+      const { service, dispatch, find } = build(
+        [row({ amount_total: 500, withdraw_fee_final: 10 })],
+        [
+          {
+            parent_withdraw_id: '6a9cf37806b605463f5437b1',
+            amount_total: 40,
+            mycashback_voided_at: null,
+          },
+          {
+            parent_withdraw_id: '6a9cf37806b605463f5437b1',
+            amount_total: 25,
+            mycashback_voided_at: voidedAt,
+          },
+        ],
+      );
+
+      await service.sweepAndAlert(new Date('2026-09-07T23:00:00.000Z'));
+
+      expect(dispatch).toHaveBeenCalledTimes(1);
+      expect(dispatch.mock.calls[0][0].vars.amount).toBe('530.00');
+      expect(find.mock.calls[1][0]).toEqual({
+        parent_withdraw_id: { $in: ['6a9cf37806b605463f5437b1'] },
+        mycashback_voided_at: null,
+      });
+    });
+
+    it('given only a voided half > then the amount is the GoGoCash half less the fee', async () => {
+      const { service, dispatch } = build(
+        [row({ amount_total: 500, withdraw_fee_final: 10 })],
+        [
+          {
+            parent_withdraw_id: '6a9cf37806b605463f5437b1',
+            amount_total: 25,
+            mycashback_voided_at: voidedAt,
+          },
+        ],
+      );
+
+      await service.sweepAndAlert(new Date('2026-09-07T23:00:00.000Z'));
+
+      expect(dispatch.mock.calls[0][0].vars.amount).toBe('490.00');
+    });
+  });
+
+  describe('a row whose own MyCashback void stamp is set (#4809)', () => {
+    const nearlyDue = new Date('2026-09-07T23:00:00.000Z');
+    const unvoided: Array<[string, Record<string, unknown>]> = [
+      ['null', { mycashback_voided_at: null }],
+      ['missing', {}],
+    ];
+
+    it('given a pending row whose own void stamp is set > then it is never paged', async () => {
+      const { service, dispatch } = build([
+        row({ mycashback_voided_at: new Date('2026-08-01T00:00:00.000Z') }),
+      ]);
+
+      await expect(service.sweepAndAlert(nearlyDue)).resolves.toEqual({
+        alerted: 0,
+        status: 'noop',
+      });
+      expect(dispatch).not.toHaveBeenCalled();
+    });
+
+    it.each(unvoided)(
+      'given the same row with the stamp %s > then it is paged as before',
+      async (_label, stamp) => {
+        const { service, dispatch } = build([row({ ...stamp })]);
+
+        await expect(service.sweepAndAlert(nearlyDue)).resolves.toEqual({
+          alerted: 1,
+          status: 'sent',
+        });
+        expect(dispatch).toHaveBeenCalledTimes(1);
+      },
+    );
   });
 });

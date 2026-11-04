@@ -98,7 +98,10 @@ function build(
   });
   const service = new GolinkResolveService(
     offerModel as never,
-    { findShopCoverage } as never,
+    {
+      findShopCoverage,
+      memberRateFeePercent: async () => 30,
+    } as never,
   );
   return { service, filters, projections, findShopCoverage };
 }
@@ -300,7 +303,7 @@ describe('GolinkResolveService.resolve', () => {
           merchant_id: 103877,
           offer_name: 'Shopee',
           offer_name_display: 'OPA Official',
-          commission_store: 71.47,
+          commission_store: 50.02,
           isXtra: true,
           xtraShopId: 12700335,
         },
@@ -328,7 +331,8 @@ describe('GolinkResolveService.resolve', () => {
         country: 'TH',
         preview: preview(PRODUCT),
       });
-      expect(decision?.offer).toMatchObject({ commission_store: 1.24 });
+      // 0.012489 is 1.2489%. Times 0.7 is 0.87423, cut to 0.87.
+      expect(decision?.offer).toMatchObject({ commission_store: 0.87 });
     });
 
     it('does not call a shop row without a tracking link coverage', async () => {
@@ -484,6 +488,68 @@ describe('GolinkResolveService.resolve — what it returns and logs', () => {
     expect(JSON.stringify(decision)).not.toContain('25.2');
   });
 
+  // #3130 slice A: a row's own partner link never reaches the decision, even
+  // beside the rate fields the app reads.
+  it("never carries a product-type row's own partner link", async () => {
+    const { service } = build({
+      tokenRows: [
+        {
+          ...SHOPEE,
+          product_type: [
+            {
+              name: 'Team plans',
+              commission_info: '14.7',
+              deeplink: 'https://invl.us/raw-1',
+              tracking_link: 'https://invl.us/raw-1',
+              url: 'https://invl.us/raw-1',
+              future_internal: 'admin-only',
+            },
+          ],
+        },
+      ],
+    });
+    const decision = await service.resolve('https://shopee.co.th/', {
+      country: 'TH',
+      preview: preview(null),
+    });
+
+    expect(decision?.status).toBe('matched');
+    expect(decision?.offer?.product_type).toEqual([
+      { name: 'Team plans', commission_info: '14.7' },
+    ]);
+    const json = JSON.stringify(decision);
+    expect(json).not.toContain('invl.us');
+    expect(json).not.toContain('future_internal');
+  });
+
+  // The decision has always dropped a null rate field, where the public rows
+  // keep a cash row's blank amount. The shared reducer keeps that split.
+  it('drops a null rate field from the decision row', async () => {
+    const { service } = build({
+      tokenRows: [
+        {
+          ...SHOPEE,
+          product_type: [
+            {
+              name: 'Cash plan',
+              pay_in: 'cash',
+              amount: null,
+              currency: 'THB',
+            },
+          ],
+        },
+      ],
+    });
+    const decision = await service.resolve('https://shopee.co.th/', {
+      country: 'TH',
+      preview: preview(null),
+    });
+
+    expect(decision?.offer?.product_type).toEqual([
+      { name: 'Cash plan', pay_in: 'cash', currency: 'THB' },
+    ]);
+  });
+
   it('leaves product_type out when the offer has no usable rows', async () => {
     for (const product_type of [undefined, [], [{ tracking_link: RAW_LINK }]]) {
       const { service } = build({ tokenRows: [{ ...SHOPEE, product_type }] });
@@ -520,7 +586,7 @@ describe('GolinkResolveService.resolve — what it returns and logs', () => {
 
     expect(decision?.offer).toMatchObject({
       isXtra: true,
-      commission_store: 71.47,
+      commission_store: 50.02,
     });
     expect(decision?.offer).not.toHaveProperty('product_type');
   });

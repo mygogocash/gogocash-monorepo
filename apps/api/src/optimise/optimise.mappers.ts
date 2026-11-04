@@ -1,3 +1,4 @@
+import { networkConversionId } from 'src/affiliate/network-conversion-id';
 import { stripCredentialFields } from 'src/common/strip-credential-fields';
 import type { OfferStatus } from 'src/offer/schemas/offer.schema';
 
@@ -126,6 +127,14 @@ export function mapOptimiseCampaignToOffer(
   const validationTerms = asFiniteNumber(campaign.validationWindow);
   if (validationTerms !== undefined) offer.validation_terms = validationTerms;
 
+  // #3890: Get Campaign exposes `cashback` (boolean). Pass it through for the
+  // Find live lookup (`findOfferByOfferId`). Sync never writes it —
+  // `cashback` is not in AFFILIATE_COMMERCIAL_SYNC_FIELDS or $setOnInsert, and
+  // `cashback_allowed` stays admin-owned / insert-null.
+  if (typeof campaign.cashback === 'boolean') {
+    offer.cashback = campaign.cashback;
+  }
+
   return offer;
 }
 
@@ -170,16 +179,19 @@ export function mapOptimiseConversionToConversionPayload(
     asString(raw.date);
   const conversionDate = rawDate ? new Date(rawDate) : new Date();
 
-  const stringId = `opt:${providerConversionId}`;
-  let hash = 0;
-  for (let i = 0; i < stringId.length; i++) {
-    hash = (hash << 5) - hash + stringId.charCodeAt(i);
-    hash |= 0;
-  }
-  const numericHash = Math.abs(hash);
+  const conversionStatus = normalizeOptimiseStatus(
+    raw.status ?? raw.conversion_status,
+  );
+  // #3131 S1: Optimise's own reason for a rejected order is its note. It is
+  // admin-only while the order is a typed refusal, and the rejection reason
+  // rules read it. Any other status sends an empty note, so a later validation
+  // clears the note an earlier rejection left on the row.
+  const rejectionNote =
+    conversionStatus === 'rejected' ? asString(raw.rejectionReason) : undefined;
 
   return {
-    conversion_id: numericHash,
+    // #3110: a 52-bit id that cannot collide with an Involve id.
+    conversion_id: networkConversionId('optimise', providerConversionId),
     provider_conversion_id: providerConversionId,
     source: 'optimise',
     offer_id: productId,
@@ -189,9 +201,8 @@ export function mapOptimiseConversionToConversionPayload(
       `Optimise Offer ${productId}`,
     merchant_id: asFiniteNumber(raw.advertiserId) ?? productId,
     aff_sub1: affSub1,
-    conversion_status: normalizeOptimiseStatus(
-      raw.status ?? raw.conversion_status,
-    ),
+    conversion_status: conversionStatus,
+    affiliate_remarks: rejectionNote ?? '',
     datetime_conversion: Number.isNaN(conversionDate.getTime())
       ? new Date()
       : conversionDate,

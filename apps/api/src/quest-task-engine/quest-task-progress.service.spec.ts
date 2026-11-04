@@ -1,5 +1,8 @@
+import { ConflictException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { pointLedgerKeyFilter } from 'src/point/point-ledger-idempotency';
+import { MERGED_ACCOUNT_REFUSED_MESSAGE } from 'src/user/merged-account-lock';
 import {
   contributionFromConversion,
   contributionSnapshotForNonConversionEvent,
@@ -317,6 +320,57 @@ describe('QuestTaskProgressService pure contracts', () => {
     expect(quoteToThb).toHaveBeenCalledWith('USD', occurredAt);
   });
 
+  it('goal progress counts an order to the nearest satang, the written exception to cut-never-round (#3106 owner call 2)', async () => {
+    const quoteToThb = jest.fn().mockResolvedValue({
+      rate: 33.35,
+      as_of: new Date('2026-07-17T00:00:00.000Z'),
+      source: 'test-fx',
+    });
+    await expect(
+      contributionFromConversion(
+        {
+          event_type: 'approved',
+          occurred_at: new Date('2026-07-16T23:59:00.000Z'),
+          current: {
+            conversion_status: 'approved',
+            sale_amount: 29.99,
+            payout: 1,
+            currency: 'USD',
+          },
+        },
+        { quoteToThb },
+        0,
+      ),
+    ).resolves.toMatchObject({
+      delta_thb_minor: 100_017,
+      active_thb_minor: 100_017,
+    });
+  });
+
+  it('a 30 USD order at 33.3333 counts 1,000.00 THB toward the goal (#3106 owner call 2)', async () => {
+    const quoteToThb = jest.fn().mockResolvedValue({
+      rate: 33.3333,
+      as_of: new Date('2026-07-17T00:00:00.000Z'),
+      source: 'test-fx',
+    });
+    await expect(
+      contributionFromConversion(
+        {
+          event_type: 'approved',
+          occurred_at: new Date('2026-07-16T23:59:00.000Z'),
+          current: {
+            conversion_status: 'approved',
+            sale_amount: 30,
+            payout: 1,
+            currency: 'USD',
+          },
+        },
+        { quoteToThb },
+        0,
+      ),
+    ).resolves.toMatchObject({ active_thb_minor: 100_000 });
+  });
+
   it('memoizes one immutable FX snapshot per currency and reference date', async () => {
     const quote = {
       rate: 35,
@@ -467,6 +521,109 @@ describe('QuestTaskProgressService pure contracts', () => {
     expect(offer).not.toHaveProperty('raw');
   });
 
+  it('names the task shop like the shop page: linked Brand, else no programme text (#2839)', () => {
+    const task = (offer: Record<string, unknown>) =>
+      ({ task_type: 'brand_purchase', offer }) as never;
+    expect(
+      customerOffer(
+        task({ _id: 'offer-1', offer_name_display: 'Adidas MY - CPS' }),
+      )?.name,
+    ).toBe('Adidas');
+    const brandId = new Types.ObjectId();
+    const shopee = task({
+      _id: 'offer-2',
+      offer_name: 'Shopee TH (KOL) - CPS',
+      brand_id: brandId,
+    });
+    expect(
+      customerOffer(
+        shopee,
+        new Map([[brandId.toHexString(), 'Shopee Official']]),
+      )?.name,
+    ).toBe('Shopee Official');
+    expect(customerOffer(shopee)?.name).toBe('Shopee');
+  });
+
+  it('getCustomerProgress > reads each task shop Brand once and names the shop after it (#2839)', async () => {
+    const brandId = new Types.ObjectId();
+    const offerId = new Types.ObjectId();
+    const quest = {
+      _id: new Types.ObjectId(),
+      reward_model: 'task_v2',
+      config_revision: 1,
+      start_date: new Date('2026-07-01T00:00:00.000Z'),
+      end_date: new Date('2026-07-31T16:59:59.999Z'),
+      reward_caps: { max_awards_per_user: null, max_referrals_per_user: null },
+      audience: { kind: 'all', tier_ids: [] },
+      tasks: [
+        {
+          task_key: 'task_brand_purchase_001',
+          task_type: 'brand_purchase',
+          offer: {
+            _id: offerId,
+            offer_id: 10,
+            merchant_id: 20,
+            offer_name: 'Shopee TH (KOL) - CPS',
+            brand_id: brandId,
+          },
+          offer_id: 10,
+          merchant_id: 20,
+          points: 10,
+          sort_order: 0,
+          enabled: true,
+          wording_en: 'Shop',
+          wording_th: 'ช้อป',
+          notes: '',
+        },
+      ],
+    };
+    const populate = jest.fn().mockResolvedValue([quest]);
+    const chain = { sort: () => chain, populate };
+    const brandLean = jest
+      .fn()
+      .mockResolvedValue([{ _id: brandId, brand_name: 'Shopee Official' }]);
+    const brandModel = {
+      find: jest.fn(() => ({ select: () => ({ lean: brandLean }) })),
+    };
+    const service = new QuestTaskProgressService(
+      { find: jest.fn().mockReturnValue(chain) } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { find: jest.fn().mockResolvedValue([]) } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {
+        acceptedEnvironment: 'production',
+        enabled: false,
+        entitlementId: 'gogopass',
+        productIds: [],
+        tierId: '',
+      } as never,
+      undefined,
+      undefined,
+      brandModel as never,
+    );
+
+    const [progress] = await service.getCustomerProgress(
+      new Types.ObjectId().toHexString(),
+      new Date('2026-07-17T00:00:00.000Z'),
+    );
+
+    expect(populate).toHaveBeenCalledWith({
+      path: 'tasks.offer',
+      select: expect.stringMatching(/\bbrand_id$/),
+    });
+    expect(brandModel.find).toHaveBeenCalledTimes(1);
+    expect(progress.tasks[0].offer).toMatchObject({
+      id: offerId.toHexString(),
+      name: 'Shopee Official',
+    });
+  });
+
   it('selects conversion quests by immutable purchase time, not approval time', () => {
     const approvedAt = new Date('2026-08-01T00:00:00.000Z');
     const purchasedAt = new Date('2026-07-17T02:00:00.000Z');
@@ -589,6 +746,22 @@ describe('QuestTaskProgressService pure contracts', () => {
       shouldEvaluateContribution: true,
       audienceQualificationDenied: false,
     });
+  });
+
+  it('#3118 item 6: an order held for review is not earning, so it moves no quest task until it is released', () => {
+    const questEnd = new Date('2026-07-31T16:59:59.999Z');
+    const held = {
+      event_type: 'pending',
+      occurred_at: new Date('2026-07-18T00:00:00.000Z'),
+      current: {
+        conversion_status: 'quarantined',
+        sale_amount: 150,
+        payout: 5,
+      },
+    };
+    expect(
+      conversionTransitionPolicy(held, questEnd, true, 0, true),
+    ).toMatchObject({ currentlyEarning: false });
   });
 
   it('returns all-audience and matching-tier quests but hides ineligible tiers', async () => {
@@ -752,6 +925,8 @@ describe('friend_referral pays in two halves (#2352)', () => {
     const userModel = {
       findById: jest.fn().mockResolvedValue(referee),
       updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+      // The read after a lock that matched nothing (`refuseIfMerged`).
+      findOne: jest.fn().mockResolvedValue(null),
     };
     const membershipModel = { findOne: jest.fn().mockResolvedValue(null) };
     const pointRows = new Map<string, Record<string, unknown>>();
@@ -894,6 +1069,48 @@ describe('friend_referral pays in two halves (#2352)', () => {
 
     expect(awardedPoints(pointModel)).toEqual([100]);
   });
+
+  // #4336 (#5199 review M2): the award lock matches only a beneficiary with
+  // no merge pointer, so an award for a merged (closed) inviter is refused
+  // and nothing is written to it. A malformed pointer is refused too.
+  it.each([
+    ['an id', () => new Types.ObjectId()],
+    ['a malformed value', () => 'not-an-id'],
+  ])(
+    'given an inviter merged into another account (pointer: %s) > the award is refused, no points written',
+    async (_label, pointer) => {
+      const referrerId = new Types.ObjectId();
+      const refereeId = new Types.ObjectId();
+      const { service, pointModel, userModel } = harness('account_created', {
+        _id: refereeId,
+        verified_phone_e164: '+66812345678',
+        createdAt: occurredAt,
+      });
+      userModel.updateOne.mockImplementation(
+        async (filter: Record<string, unknown>) => ({
+          matchedCount: filter.merged_into_user_id === null ? 0 : 1,
+        }),
+      );
+      userModel.findOne.mockResolvedValue({
+        _id: referrerId,
+        merged_into_user_id: pointer(),
+      });
+
+      await expect(
+        service.applyOutboxInSession(
+          outboxFor(referrerId, refereeId),
+          undefined as never,
+        ),
+      ).rejects.toEqual(new ConflictException(MERGED_ACCOUNT_REFUSED_MESSAGE));
+
+      expect(userModel.updateOne).toHaveBeenCalledWith(
+        { _id: referrerId, merged_into_user_id: null },
+        { $inc: { quest_task_award_lock_seq: 1 } },
+        { session: undefined },
+      );
+      expect(awardedPoints(pointModel)).toEqual([]);
+    },
+  );
 
   it('given a friend with no verified phone > still awards the referrer', async () => {
     const referrerId = new Types.ObjectId();
@@ -1082,6 +1299,17 @@ function memoryMatches(row: MemoryRow, filter: MemoryRow): boolean {
   });
 }
 
+/**
+ * A pointLedgerKeyFilter key (`{ $eq, $type: 'string' }`) matches by its `$eq`,
+ * the value the index it names holds. A plain key and every other filter pass
+ * through unchanged.
+ */
+function plainFilter(filter: MemoryRow): MemoryRow {
+  const key = filter.idempotency_key;
+  if (key === null || typeof key !== 'object' || !('$eq' in key)) return filter;
+  return { ...filter, idempotency_key: (key as { $eq: unknown }).$eq };
+}
+
 function memoryCollection() {
   const rows: MemoryRow[] = [];
   const equalityFields = (filter: MemoryRow) =>
@@ -1102,7 +1330,7 @@ function memoryCollection() {
     })),
     findOne: jest.fn(
       async (filter: MemoryRow) =>
-        rows.find((row) => memoryMatches(row, filter)) ?? null,
+        rows.find((row) => memoryMatches(row, plainFilter(filter))) ?? null,
     ),
     countDocuments: jest.fn(
       async (filter: MemoryRow) =>
@@ -1125,7 +1353,8 @@ function memoryCollection() {
         update: { $set?: MemoryRow; $setOnInsert?: MemoryRow },
         options: { upsert?: boolean } = {},
       ) => {
-        const found = rows.find((row) => memoryMatches(row, filter));
+        const plain = plainFilter(filter);
+        const found = rows.find((row) => memoryMatches(row, plain));
         if (found) {
           Object.assign(found, update.$set ?? {});
           return { matchedCount: 1, modifiedCount: 1, upsertedCount: 0 };
@@ -1135,7 +1364,7 @@ function memoryCollection() {
         }
         rows.push({
           _id: new Types.ObjectId(),
-          ...equalityFields(filter),
+          ...equalityFields(plain),
           ...(update.$setOnInsert ?? {}),
           ...(update.$set ?? {}),
         });
@@ -1424,6 +1653,155 @@ describe('referral points are capped per inviter per quest (#2819)', () => {
     await engine.apply(purchaseOutbox(counted._id, 'C-counted'));
 
     expect(engine.ledger().map((row) => row.point)).toEqual([50, 50]);
+  });
+
+  // #4336 review round 1 money L3: the purchased half follows the inviter's
+  // merge pointer before the self check.
+  it('given account+purchase > control: a friend whose inviter was never merged > the purchased half pays the inviter', async () => {
+    const inviter = new Types.ObjectId();
+    const buyer = friend(inviter);
+    const engine = memoryEngine(
+      referralQuest2819({ completionRule: 'first_earning_conversion' }),
+      [buyer, { _id: inviter }],
+    );
+
+    await engine.apply(purchaseOutbox(buyer._id, 'C-control-4336'));
+
+    expect(engine.ledger().map((row) => String(row.user_id))).toEqual([
+      inviter.toHexString(),
+    ]);
+  });
+
+  it('given account+purchase > a kept account invited by its own closed account > its own purchase pays no half (self-referral across the merge)', async () => {
+    const closedId = new Types.ObjectId();
+    const kept = friend(closedId);
+    const closed = { _id: closedId, merged_into_user_id: kept._id };
+    const engine = memoryEngine(
+      referralQuest2819({ completionRule: 'first_earning_conversion' }),
+      [kept, closed],
+    );
+
+    await engine.apply(purchaseOutbox(kept._id, 'C-self-4336'));
+
+    expect(engine.ledger()).toEqual([]);
+  });
+
+  it('given account+purchase > a friend whose inviter was merged into another account > the purchased half pays the kept account, never the closed one', async () => {
+    const keptInviter = new Types.ObjectId();
+    const closedInviter = {
+      _id: new Types.ObjectId(),
+      merged_into_user_id: keptInviter.toHexString(),
+    };
+    const buyer = friend(closedInviter._id);
+    const engine = memoryEngine(
+      referralQuest2819({ completionRule: 'first_earning_conversion' }),
+      [buyer, closedInviter, { _id: keptInviter }],
+    );
+
+    await engine.apply(purchaseOutbox(buyer._id, 'C-forward-4336'));
+
+    expect(engine.ledger().map((row) => String(row.user_id))).toEqual([
+      keptInviter.toHexString(),
+    ]);
+  });
+
+  /**
+   * #4336 review round 2 (MR2-2), probe Q1: C was invited by X, K by Y, and
+   * C was merged into K. A purchase made on C (its click) is stored on K,
+   * pinned to C (`merged_from_user_id`). The purchased half must pay X, as
+   * with no merge, and never Y.
+   */
+  describe('a purchase a merge moved to the kept account (review round 2 MR2-2)', () => {
+    /** The purchase as the lifecycle snapshots it: owner K, pinned to C. */
+    function movedPurchase(
+      owner: Types.ObjectId,
+      pinned: Types.ObjectId,
+      conversionId: string,
+    ) {
+      const outbox = purchaseOutbox(owner, conversionId);
+      (outbox.payload.current as Record<string, unknown>).merged_from_user_id =
+        pinned.toHexString();
+      return outbox;
+    }
+
+    it('control, no merge: the purchase on C pays X', async () => {
+      const x = new Types.ObjectId();
+      const c = friend(x);
+      const engine = memoryEngine(
+        referralQuest2819({ completionRule: 'first_earning_conversion' }),
+        [c, { _id: x }],
+      );
+
+      await engine.apply(purchaseOutbox(c._id, 'C-q1-control'));
+
+      expect(engine.ledger().map((row) => String(row.user_id))).toEqual([
+        x.toHexString(),
+      ]);
+    });
+
+    it('merged: the moved purchase pays X, the closed account inviter, and Y gets nothing', async () => {
+      const x = new Types.ObjectId();
+      const y = new Types.ObjectId();
+      const k = friend(y);
+      const c = { ...friend(x), merged_into_user_id: k._id };
+      const engine = memoryEngine(
+        referralQuest2819({ completionRule: 'first_earning_conversion' }),
+        [c, k, { _id: x }, { _id: y }],
+      );
+
+      await engine.apply(movedPurchase(k._id, c._id, 'C-q1-merged'));
+
+      expect(engine.ledger().map((row) => String(row.user_id))).toEqual([
+        x.toHexString(),
+      ]);
+      expect(String(engine.ledger()[0].referral_id)).toBe(c._id.toHexString());
+    });
+
+    it('merged: C was invited by K (the member own account) > no half (self-referral across the merge)', async () => {
+      const y = new Types.ObjectId();
+      const k = friend(y);
+      const c = { ...friend(k._id), merged_into_user_id: k._id };
+      const engine = memoryEngine(
+        referralQuest2819({ completionRule: 'first_earning_conversion' }),
+        [c, k, { _id: y }],
+      );
+
+      await engine.apply(movedPurchase(k._id, c._id, 'C-q1-self'));
+
+      expect(engine.ledger()).toEqual([]);
+    });
+
+    it('merged: a pin that is not an account id > no half (fail closed)', async () => {
+      const y = new Types.ObjectId();
+      const k = friend(y);
+      const engine = memoryEngine(
+        referralQuest2819({ completionRule: 'first_earning_conversion' }),
+        [k, { _id: y }],
+      );
+      const outbox = purchaseOutbox(k._id, 'C-q1-bad-pin');
+      (outbox.payload.current as Record<string, unknown>).merged_from_user_id =
+        'Somchai';
+
+      await engine.apply(outbox);
+
+      expect(engine.ledger()).toEqual([]);
+    });
+  });
+
+  it('given account+purchase > the inviter merge link is broken > no half is paid (fail closed)', async () => {
+    const closedInviter = {
+      _id: new Types.ObjectId(),
+      merged_into_user_id: 'Somchai',
+    };
+    const buyer = friend(closedInviter._id);
+    const engine = memoryEngine(
+      referralQuest2819({ completionRule: 'first_earning_conversion' }),
+      [buyer, closedInviter],
+    );
+
+    await engine.apply(purchaseOutbox(buyer._id, 'C-broken-4336'));
+
+    expect(engine.ledger()).toEqual([]);
   });
 
   it('given account+purchase > a friend skipped at sign-up earns no purchased half either', async () => {
@@ -1844,6 +2222,64 @@ describe("an inviter's word alone earns no quest points (#2819 C2, D1)", () => {
 
     expect(engine.ledger().map((row) => row.point)).toEqual([50]);
   });
+
+  /**
+   * #4336 review round 3 (MR3-4): on a purchase a merge moved to the kept
+   * account K, pinned to the closed account C, the inviter's word is read
+   * from C's claims (the friend), never from K's (the order's owner).
+   */
+  describe('a purchase a merge moved to the kept account (review round 3 MR3-4)', () => {
+    const movedPurchase = (
+      owner: Types.ObjectId,
+      pinned: Types.ObjectId,
+      conversionId: string,
+    ) => {
+      const outbox = purchaseOutbox(owner, conversionId);
+      (outbox.payload.current as Record<string, unknown>).merged_from_user_id =
+        pinned.toHexString();
+      return outbox;
+    };
+    const keptAndClosed = () => {
+      const kept = { _id: new Types.ObjectId(), createdAt: IN_WINDOW_2819 };
+      const closed = { ...friendOf(), merged_into_user_id: kept._id };
+      return { kept, closed };
+    };
+
+    it('given C was credited on the inviter word > the moved purchase pays no half', async () => {
+      const { kept, closed } = keptAndClosed();
+      const engine = memoryEngine(purchaseQuest(), [closed, kept], {
+        claims: [claim(closed, inviterReported)],
+      });
+
+      await engine.apply(movedPurchase(kept._id, closed._id, 'C-moved-word'));
+
+      expect(engine.ledger()).toEqual([]);
+    });
+
+    it('given only K holds an inviter-word claim and C joined by link > the moved purchase pays the half', async () => {
+      const { kept, closed } = keptAndClosed();
+      const engine = memoryEngine(purchaseQuest(), [closed, kept], {
+        claims: [claim(kept, inviterReported)],
+      });
+
+      await engine.apply(movedPurchase(kept._id, closed._id, 'C-moved-link'));
+
+      expect(
+        engine.ledger().map((row) => [String(row.referral_id), row.point]),
+      ).toEqual([[closed._id.toHexString(), 50]]);
+    });
+
+    it('control: C credited by an operator > the moved purchase pays the half', async () => {
+      const { kept, closed } = keptAndClosed();
+      const engine = memoryEngine(purchaseQuest(), [closed, kept], {
+        claims: [claim(closed, { decided_by: 'admin-1' })],
+      });
+
+      await engine.apply(movedPurchase(kept._id, closed._id, 'C-moved-op'));
+
+      expect(engine.ledger().map((row) => row.point)).toEqual([50]);
+    });
+  });
 });
 
 describe('one referral task per quest produces referral effects (#2819 C3)', () => {
@@ -2133,6 +2569,214 @@ describe('reversing a purchased half paid under the pre-#2819 key (C8)', () => {
     await reverse();
 
     expect(removals(bonusAction)).toEqual([]);
+  });
+});
+
+describe('reversing a plain task award pays back its ad double (#4012)', () => {
+  /*
+   * A spend_target award is the plain task a purchase reversal removes. Its
+   * identity is quest:{id}:task:{key}:user:{member} with no referee, so its
+   * double is looked up. A referral award never carries a double.
+   */
+  const TASK_KEY = 'task_spend_4012';
+  const TARGET_MINOR = 40000; // 400 THB; the default purchase is 500 THB.
+  const DOUBLE_POINTS = 30;
+  const SESSION = { id: 'session-4012' } as never;
+  const spendQuest = () => ({
+    ...referralQuest2819(),
+    tasks: [
+      {
+        task_key: TASK_KEY,
+        task_type: 'spend_target',
+        target_thb_minor: TARGET_MINOR,
+        points: 50,
+        sort_order: 0,
+        enabled: true,
+        notes: '',
+      },
+    ],
+  });
+
+  const setup = () => {
+    const quest = spendQuest();
+    const engine = memoryEngine(quest as never, []);
+    const buyer = new Types.ObjectId();
+    const identity = questAwardIdentity(
+      String(quest._id),
+      TASK_KEY,
+      buyer.toHexString(),
+    );
+    return {
+      engine,
+      identity,
+      approve: () =>
+        engine.service.applyOutboxInSession(
+          purchaseOutbox(buyer, 'C-4012-spend', {
+            eventType: 'approved',
+            version: 1,
+          }),
+          SESSION,
+        ),
+      reverse: () =>
+        engine.service.applyOutboxInSession(
+          purchaseOutbox(buyer, 'C-4012-spend', {
+            eventType: 'reversed',
+            version: 2,
+          }),
+          SESSION,
+        ),
+      // The double the rewarded-ad callback mints after the approval.
+      seedDouble: () =>
+        engine.points.rows.push({
+          _id: new Types.ObjectId(),
+          user_id: buyer,
+          conversion_id: 0,
+          point: DOUBLE_POINTS,
+          type: 'add',
+          action: 'quest_task_ad_double',
+          idempotency_key: `ad_double:v1:${identity}`,
+        }),
+    };
+  };
+
+  it('given a doubled spend task > when its purchase is reversed > the double is reversed in the same session and the net is 0', async () => {
+    const { engine, identity, approve, reverse, seedDouble } = setup();
+    await approve();
+    seedDouble();
+
+    await reverse();
+
+    const rowsFor = (key: string) =>
+      engine.points.rows.filter((row) => row.idempotency_key === key);
+    expect(rowsFor(`${identity}:epoch:0:compensation`)).toEqual([
+      expect.objectContaining({ type: 'remove', point: 50 }),
+    ]);
+    expect(rowsFor(`ad_double:v1:${identity}:compensation`)).toEqual([
+      expect.objectContaining({
+        conversion_id: 0,
+        point: DOUBLE_POINTS,
+        type: 'remove',
+        action: 'quest_task_ad_double',
+      }),
+    ]);
+    expect(engine.points.findOne).toHaveBeenCalledWith(
+      pointLedgerKeyFilter(`ad_double:v1:${identity}`),
+      null,
+      { session: SESSION },
+    );
+    // The award's compensation keeps the service's existing bare filter; the
+    // double's reversal is written through the indexed key filter.
+    expect(engine.points.updateOne).toHaveBeenCalledWith(
+      { idempotency_key: `${identity}:epoch:0:compensation` },
+      expect.anything(),
+      expect.objectContaining({ session: SESSION }),
+    );
+    expect(engine.points.updateOne).toHaveBeenCalledWith(
+      pointLedgerKeyFilter(`ad_double:v1:${identity}:compensation`),
+      expect.anything(),
+      expect.objectContaining({ session: SESSION }),
+    );
+    const net = engine.points.rows
+      .filter((row) => String(row.idempotency_key).includes(identity))
+      .reduce(
+        (sum, row) => sum + (row.type === 'add' ? 1 : -1) * Number(row.point),
+        0,
+      );
+    expect(net).toBe(0);
+  });
+
+  it('given an undoubled spend task > when its purchase is reversed > no double row or double write is made', async () => {
+    const { engine, identity, approve, reverse } = setup();
+    await approve();
+
+    await reverse();
+
+    expect(
+      engine.points.rows.filter((row) =>
+        String(row.idempotency_key).startsWith('ad_double:'),
+      ),
+    ).toEqual([]);
+    expect(
+      engine.points.updateOne.mock.calls.filter(([filter]) =>
+        String(plainFilter(filter).idempotency_key).startsWith('ad_double:'),
+      ),
+    ).toEqual([]);
+    expect(
+      engine.points.rows.filter(
+        (row) => row.idempotency_key === `${identity}:epoch:0:compensation`,
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('given a referral award > when its purchase is reversed > the double is never looked up', async () => {
+    const inviter = new Types.ObjectId();
+    const friend = {
+      _id: new Types.ObjectId(),
+      referred_by: inviter.toHexString(),
+      createdAt: IN_WINDOW_2819,
+    };
+    const quest = referralQuest2819({
+      completionRule: 'first_earning_conversion',
+    });
+    const engine = memoryEngine(quest, [friend]);
+    const taskKey = quest.tasks[0].task_key;
+    const pair = questAwardIdentity(
+      String(quest._id),
+      taskKey,
+      inviter.toHexString(),
+      friend._id.toHexString(),
+    );
+    engine.points.rows.push({
+      _id: new Types.ObjectId(),
+      user_id: inviter,
+      referral_id: friend._id,
+      conversion_id: 0,
+      point: 50,
+      type: 'add',
+      action: 'quest_task_v2',
+      idempotency_key: `${pair}:epoch:0`,
+    });
+    engine.progress.rows.push({
+      _id: new Types.ObjectId(),
+      quest_id: quest._id,
+      task_key: taskKey,
+      progress_scope_key: referralScopeKey(inviter, friend._id, 'purchased'),
+      beneficiary_user_id: inviter,
+      referee_user_id: friend._id,
+      task_type: 'friend_referral',
+      current_value: 1,
+      target_value: 1,
+      completed: true,
+      active_award: true,
+      award_epoch: 0,
+      active_awarded_points: 50,
+      active_gogopass_bonus_points: 0,
+      cap_reached: false,
+      cap_reason: null,
+      config_revision: 1,
+    });
+
+    await engine.apply(
+      purchaseOutbox(friend._id, 'C-4012-referral', {
+        eventType: 'reversed',
+        version: 2,
+      }),
+    );
+
+    expect(
+      engine.points.rows
+        .filter(
+          (row) => row.action === 'quest_task_v2' && row.type === 'remove',
+        )
+        .map((row) => row.point),
+    ).toEqual([50]);
+    expect(
+      engine.points.findOne.mock.calls.filter(([filter]) =>
+        String(plainFilter(filter).idempotency_key ?? '').startsWith(
+          'ad_double:',
+        ),
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -3048,7 +3692,7 @@ describe('the approved referral rules behind REFERRAL_V2_ENABLED (#2586)', () =>
       await engine.apply(signUpOutbox(friend._id, inviter));
 
       expect(engine.userModel.updateOne).toHaveBeenCalledWith(
-        { _id: inviter },
+        { _id: inviter, merged_into_user_id: null },
         { $inc: { quest_task_award_lock_seq: 1 } },
         { session: undefined },
       );

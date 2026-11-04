@@ -38,7 +38,7 @@ import {
 } from "@mobile/design/webDesignParity";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { trackGoLinkPasteResolved } from "@mobile/analytics/events";
 import { readClipboardResult } from "@mobile/lib/clipboard";
 import {
@@ -53,6 +53,7 @@ import {
   useGoLinkResolution,
   type GoLinkResolutionState,
 } from "@mobile/features/useGoLinkResolution";
+import { useGoLinkResultHaptic } from "@mobile/features/useGoLinkResultHaptic";
 import {
   goLinkConsentWallBrand,
   goLinkFailureRemedy,
@@ -244,6 +245,13 @@ export function CustomerGoLinkScreen({
     match: goLinkMatch,
     productPreview: goLinkProductPreview,
   } = useGoLinkResolution(goLinkResultOpen, goLinkResultHref);
+  // Success when the paste matched a shop, failure when it did not, once the
+  // resolution settles. The paste check above the result stays silent.
+  useGoLinkResultHaptic(
+    goLinkResultOpen && Boolean(goLinkResultHref),
+    liveGoLink,
+    goLinkMatch.status,
+  );
 
   const openGoLinkTrackedUrl = async (
     offer: GoLinkOfferLike,
@@ -409,7 +417,7 @@ export function CustomerGoLinkScreen({
    * path, the guide and the consent wall exist exactly once in this screen.
    */
   const openGoLinkGuide = () => {
-    haptics.impact();
+    playHaptic("sheetOpen");
     setGuidelineOpen(true);
   };
   const closeGoLinkResult = () => {
@@ -993,7 +1001,7 @@ export function GoLinkResultDialog({
               <MotionPressable
                 accessibilityRole="button"
                 onPress={() => {
-                  haptics.impact();
+                  playHaptic("sheetOpen");
                   setTermsPanelOpen(true);
                 }}
                 pressScale={motion.scale.subtlePress}

@@ -2,7 +2,17 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
+import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import {
+  CANONICAL_APPROVED_CONVERSION_STATUS,
+  canonicalConversionStatus,
+} from 'src/common/conversion-status';
+import { isPartnerPaidConversion } from 'src/common/partner-paid';
 import { partnerLabel } from 'src/admin/brand-pages/brand-page.util';
+import {
+  partnerRecordSyncMode,
+  type PartnerRecordSyncMode,
+} from 'src/admin/missing-orders/missing-order-partner-record.sync';
 import {
   MULTI_LINK_PARTNER_SOURCES,
   multiLinkBrands,
@@ -11,10 +21,18 @@ import {
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import {
   missingOrderDeadlineAlertPurchaseRange,
+  missingOrderNoAnswerFilter,
   missingOrderPartnerDeadline,
 } from 'src/offer/missing-order-claim-window';
 import { MISSION_ORDER_COLLECTION } from 'src/offer/schemas/missing-order.schema';
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
+import {
+  PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS,
+  memberPurchasePointsOwedFilter,
+  purchaseAwardWindow,
+  purchasePayoutRepairMode,
+  type PurchasePayoutRepairMode,
+} from 'src/point/purchase-payout-repair';
 import {
   FAILED_TAPS_READER,
   type FailedTapsReader,
@@ -23,12 +41,15 @@ import {
 import {
   DAILY_REPORT_COULD_NOT_READ as COULD_NOT_READ,
   DAILY_REPORT_NOT_AVAILABLE as NOT_AVAILABLE_YET,
+  DAILY_REPORT_PARTNER_RECORD_SYNC,
+  DAILY_REPORT_POINTS_JOB,
   type OpsAlertVars,
 } from './ops-alert-event.catalog';
 import { OpsAlertService } from './ops-alert.service';
 import { INVOLVE_NOTICE_PARTNER } from './partner-order-notice';
 import {
   PartnerOrderNoticeService,
+  type AwaitingPullNotices,
   type PartnerNoticeTotals,
 } from './partner-order-notice.service';
 
@@ -41,6 +62,31 @@ const MAX_TABLE_ROWS = 60;
 /** Bangkok is UTC+7 all year (no daylight saving). */
 const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * #3100: how long a purchase must have been approved before it counts as overdue
+ * for its points. The nightly points job runs at midnight and this report at
+ * 06:00 Bangkok, so two days gives every counted purchase at least one full
+ * nightly pass, with room for the 12-hourly conversion pull.
+ */
+const POINTS_OWED_GRACE_DAYS = 2;
+/** #3100: a slow owed-points count degrades to "Could not be read" instead of stalling the report. */
+const POINTS_OWED_MAX_TIME_MS = 20_000;
+/** #3107 D36: a slow order read degrades to "Could not be read" instead of stalling the report. */
+const AWAITING_PULL_MAX_TIME_MS = 20_000;
+/**
+ * #3107 D36: what the confirmed check reads on each order a waiting postback
+ * names. The status and the partner stamps only, never a member field.
+ */
+const AWAITING_PULL_FIELDS = {
+  _id: 0,
+  conversion_id: 1,
+  source: 1,
+  conversion_status: 1,
+  partner_status: 1,
+  partner_paid_at: 1,
+  partner_approved_at: 1,
+};
 
 /**
  * What the brand page's country and liveness rules read (`multiLinkBrands`),
@@ -107,6 +153,24 @@ export interface ClaimsDueSection {
   readonly shops: readonly ClaimDueShop[];
 }
 
+/**
+ * #3115 (D27): claims sent to the partner 30 or more days ago that still have
+ * no partner record, per shop.
+ */
+export interface ClaimNoAnswerShop {
+  readonly shop: string;
+  readonly source: string;
+  readonly count: number;
+  /** When the oldest of this shop's claims was sent to the partner. */
+  readonly oldestSent?: Date;
+}
+
+export interface ClaimsNoAnswerSection {
+  readonly total: number;
+  readonly oldestSent?: Date;
+  readonly shops: readonly ClaimNoAnswerShop[];
+}
+
 export type RefreshResult = 'refreshed' | 'failed' | 'not_run';
 
 export interface RefreshRow {
@@ -129,6 +193,10 @@ export interface OpsDailyReportInput {
   readonly claims: ClaimsSection | null;
   /** #3115. Optional so a caller that predates it reads as "not handed". */
   readonly claimsDue?: ClaimsDueSection | null;
+  /** #3115 (D27). Optional so a caller that predates it reads as "not handed". */
+  readonly claimsNoAnswer?: ClaimsNoAnswerSection | null;
+  /** #3115: how the partner-record sync runs; absent when not handed. */
+  readonly partnerRecordSync?: PartnerRecordSyncMode;
   readonly refresh: RefreshSection | null;
   readonly failedTaps: FailedTapsReport | null;
   /**
@@ -141,6 +209,37 @@ export interface OpsDailyReportInput {
    * caller that predates it reads as "not handed".
    */
   readonly involveNotices?: PartnerNoticeTotals | null;
+  /**
+   * #3107 D36 — yesterday's Involve postbacks that waited for the daily pull.
+   * Optional so a caller that predates it reads as "not handed"; `null` when
+   * the notice log could not be read.
+   */
+  readonly awaitingPull?: AwaitingPullSection | null;
+  /**
+   * #3100: approved member purchases still without their GGQ points. Optional
+   * so a caller that predates it reads as "not handed"; `null` when unreadable.
+   */
+  readonly pointsOwed?: PointsOwedSection | null;
+}
+
+/** #3100: the owed-points counts and the mode the nightly points job runs in. */
+export interface PointsOwedSection {
+  /** Approved more than `POINTS_OWED_GRACE_DAYS` ago, still without points. */
+  readonly overdue: number;
+  /** Of those, the ones outside the nightly job's 90-day reach. */
+  readonly tooOld: number;
+  readonly job: PurchasePayoutRepairMode;
+}
+
+/**
+ * #3107 D36: yesterday's Involve postbacks that waited for the daily pull, the
+ * distinct orders they name, and how many of those orders the re-read has
+ * confirmed since (`null` when that read failed).
+ */
+export interface AwaitingPullSection {
+  readonly postbacks: number;
+  readonly orders: number;
+  readonly confirmed: number | null;
 }
 
 interface ClaimGroupRow {
@@ -157,6 +256,16 @@ interface ClaimDueGroupRow {
   _id: unknown;
   count: number;
   firstPurchase?: Date | null;
+  snapshotName?: string | null;
+  snapshotSource?: string | null;
+  offerName?: string | null;
+  offerSource?: string | null;
+}
+
+interface ClaimNoAnswerGroupRow {
+  _id: unknown;
+  count: number;
+  oldestSent?: Date | null;
   snapshotName?: string | null;
   snapshotSource?: string | null;
   offerName?: string | null;
@@ -198,6 +307,34 @@ function refreshResultOf(
     return 'failed';
   }
   return 'not_run';
+}
+
+/**
+ * #3107 D36: true when the re-read has confirmed what a waiting postback said.
+ * The order must read approved now, and either carry Involve's paid signal or
+ * have been moved into approved at or after the order's latest waiting
+ * postback. Only an ingest stamps `partner_approved_at`, and while D36 is on a
+ * postback cannot approve an order we store, so a stamp that late is the
+ * pull's. A `paid` word for an order approved earlier therefore counts only
+ * once the paid signal is recorded. Known limits, both read as not confirmed:
+ * an order re-approved after a rejection keeps its first approval time, and a
+ * pre-v2 row approved by its first v2 write has none (see `recordApprovedTime`).
+ */
+function confirmedSincePostback(
+  row: Record<string, unknown>,
+  latestAt: Date,
+): boolean {
+  if (
+    canonicalConversionStatus(row.conversion_status) !==
+    CANONICAL_APPROVED_CONVERSION_STATUS
+  ) {
+    return false;
+  }
+  if (isPartnerPaidConversion(row)) return true;
+  const approvedAt = row.partner_approved_at;
+  return (
+    approvedAt instanceof Date && approvedAt.getTime() >= latestAt.getTime()
+  );
 }
 
 /** dd-MM-yyyy (HH:mm) on the Bangkok clock, the shape every ops alert uses. */
@@ -303,6 +440,30 @@ export function buildOpsDailyReport(input: OpsDailyReportInput): {
     vars.claimsDueSoon = COULD_NOT_READ;
   }
 
+  // 1c. #3115 (D27): claims sent to the partner 30 or more days ago that
+  // still have no partner record.
+  if (input.claimsNoAnswer) {
+    vars.claimsNoAnswer = String(input.claimsNoAnswer.total);
+    vars.claimsNoAnswerOldest = bangkokDay(input.claimsNoAnswer.oldestSent);
+    for (const shop of input.claimsNoAnswer.shops) {
+      const oldest = bangkokDay(shop.oldestSent);
+      table.push([
+        'No partner answer',
+        shop.shop,
+        partnerName(shop.source),
+        '—',
+        `${shop.count} claim${shop.count === 1 ? '' : 's'}` +
+          (oldest ? `, oldest sent ${oldest}` : ''),
+      ]);
+    }
+  } else if (input.claimsNoAnswer === null) {
+    vars.claimsNoAnswer = COULD_NOT_READ;
+  }
+  if (input.partnerRecordSync) {
+    vars.partnerRecordSync =
+      DAILY_REPORT_PARTNER_RECORD_SYNC[input.partnerRecordSync];
+  }
+
   // 2. The 05:00 multi-partner rate refresh.
   if (input.refresh) {
     const byLink = new Map<string, RefreshResult>();
@@ -370,6 +531,30 @@ export function buildOpsDailyReport(input: OpsDailyReportInput): {
     vars.involveNotices = COULD_NOT_READ;
   }
 
+  // 5b. #3107 D36: yesterday's Involve postbacks that waited for the daily
+  // pull, the orders they name, and how many of those the re-read has
+  // confirmed since. Counts only; never a row in the table.
+  if (input.awaitingPull) {
+    vars.postbacksAwaitingPull = String(input.awaitingPull.postbacks);
+    vars.postbacksAwaitingPullOrders = String(input.awaitingPull.orders);
+    vars.postbacksAwaitingPullConfirmed =
+      input.awaitingPull.confirmed === null
+        ? COULD_NOT_READ
+        : String(input.awaitingPull.confirmed);
+  } else if (input.awaitingPull === null) {
+    vars.postbacksAwaitingPull = COULD_NOT_READ;
+  }
+
+  // 6. #3100: approved member purchases still without their GGQ points.
+  // Counts and the job's mode only; never a row in the table.
+  if (input.pointsOwed) {
+    vars.pointsOwed = String(input.pointsOwed.overdue);
+    vars.pointsOwedTooOld = String(input.pointsOwed.tooOld);
+    vars.pointsJob = DAILY_REPORT_POINTS_JOB[input.pointsOwed.job];
+  } else if (input.pointsOwed === null) {
+    vars.pointsOwed = COULD_NOT_READ;
+  }
+
   if (table.length > MAX_TABLE_ROWS) {
     vars.overflowCount = String(table.length - MAX_TABLE_ROWS);
   }
@@ -378,8 +563,11 @@ export function buildOpsDailyReport(input: OpsDailyReportInput): {
 
 /**
  * The 06:00 daily ops report (#2878). REPORT ONLY: it reads missing-order
- * claims, offers, tap records and (#3133) the order-notice log, and writes
- * nothing but the delivery ledger row `OpsAlertService` keeps for every alert.
+ * claims, offers, tap records, (#3133) the order-notice log, (#3107 D36) the
+ * status of each order a waiting postback names, and (#3100)
+ * approved purchases still without their GGQ points, counted, never listed. It
+ * writes nothing but the delivery ledger row `OpsAlertService` keeps for every
+ * alert.
  *
  * PDPA: counts and shop names only. No member id, name, email or phone is read
  * into the email, the same rule as the stuck-mint alert.
@@ -406,14 +594,20 @@ export class OpsDailyReportService {
     const [
       claims,
       claimsDue,
+      claimsNoAnswer,
       refresh,
       failedTaps,
       droppedTaps,
       involveNotices,
+      awaitingPull,
+      pointsOwed,
     ] = await Promise.all([
       this.section('unsent claims', () => this.readUnsentClaims()),
       this.section('claims near the partner deadline', () =>
         this.readClaimsDue(now),
+      ),
+      this.section('claims with no partner answer', () =>
+        this.readClaimsNoAnswer(now),
       ),
       this.section('multi-partner refresh', () =>
         this.readRefresh(window.todayStart),
@@ -434,15 +628,23 @@ export class OpsDailyReportService {
           window.todayStart,
         ),
       ),
+      this.section('postbacks awaiting the pull', () =>
+        this.readAwaitingPull(window.yesterdayStart, window.todayStart),
+      ),
+      this.section('purchases owed points', () => this.readPointsOwed(now)),
     ]);
 
     const { vars, table } = buildOpsDailyReport({
       claims,
       claimsDue,
+      claimsNoAnswer,
       refresh,
       failedTaps,
       droppedTaps,
       involveNotices,
+      awaitingPull,
+      pointsOwed,
+      partnerRecordSync: partnerRecordSyncMode(),
     });
     // Sent every day, including a quiet one: the report arriving is how the
     // team knows the worker and the 05:00 refresh are alive.
@@ -610,6 +812,71 @@ export class OpsDailyReportService {
   }
 
   /**
+   * #3115 (D27): claims sent to the partner at least
+   * MISSING_ORDER_PARTNER_ANSWER_DAYS ago that still have no partner record
+   * (missingOrderNoAnswerFilter, the admin list's filter), grouped per shop
+   * with the oldest send. Never a member field.
+   */
+  private async readClaimsNoAnswer(now: Date): Promise<ClaimsNoAnswerSection> {
+    const rows = (await this.offerModel.db
+      .collection(MISSION_ORDER_COLLECTION)
+      .aggregate([
+        { $match: missingOrderNoAnswerFilter(now) },
+        {
+          $group: {
+            _id: '$offer_id',
+            count: { $sum: 1 },
+            oldestSent: { $min: '$partner_submitted_at' },
+            snapshotName: { $first: '$offer_snapshot.name' },
+            snapshotSource: { $first: '$offer_snapshot.source' },
+          },
+        },
+        {
+          $lookup: {
+            from: this.offerModel.collection.name,
+            localField: '_id',
+            foreignField: '_id',
+            as: 'offer',
+          },
+        },
+        {
+          $project: {
+            count: 1,
+            oldestSent: 1,
+            snapshotName: 1,
+            snapshotSource: 1,
+            offerName: {
+              $ifNull: [
+                { $arrayElemAt: ['$offer.offer_name_display', 0] },
+                { $arrayElemAt: ['$offer.offer_name', 0] },
+              ],
+            },
+            offerSource: { $arrayElemAt: ['$offer.source', 0] },
+          },
+        },
+        { $sort: { oldestSent: 1, count: -1 } },
+      ])
+      .toArray()) as unknown as ClaimNoAnswerGroupRow[];
+
+    const shops: ClaimNoAnswerShop[] = rows.map((r) => ({
+      shop:
+        String(r.snapshotName || r.offerName || '').trim() || 'Unknown shop',
+      source: String(r.snapshotSource || r.offerSource || ''),
+      count: r.count,
+      oldestSent: r.oldestSent ?? undefined,
+    }));
+    const oldestSent = shops
+      .map((s) => s.oldestSent)
+      .filter((d): d is Date => d instanceof Date)
+      .sort((a, b) => a.getTime() - b.getTime())[0];
+    return {
+      total: shops.reduce((sum, s) => sum + s.count, 0),
+      oldestSent,
+      shops,
+    };
+  }
+
+  /**
    * Reads what the 05:00 refresh (#2834) saved on each link it owns. The links
    * are found with the refresh's own query and grouping (`multiLinkBrands`
    * over live, grouped partner links), so the report covers exactly the links
@@ -643,5 +910,117 @@ export class OpsDailyReportService {
       }),
     );
     return { pairs: brands.length, rows };
+  }
+
+  /**
+   * #3100: approved member purchases still without their GGQ points, counted
+   * twice. `overdue` is approved more than `POINTS_OWED_GRACE_DAYS` ago; `tooOld`
+   * is outside the nightly job's 90-day reach. Both are an upper bound: this read
+   * does not check the retired job's points ledger, so they may include purchases
+   * already paid. Counts only, never a member. The
+   * conversions collection is reached through the Offer model's connection, as
+   * the claims read does, so no constructor change is needed.
+   */
+  private async readPointsOwed(now: Date): Promise<PointsOwedSection> {
+    const conversions = this.offerModel.db.collection('conversions');
+    const countOutside = (windowDays: number) =>
+      conversions.countDocuments(
+        {
+          $and: [
+            memberPurchasePointsOwedFilter(),
+            { $nor: [purchaseAwardWindow({ now, windowDays })] },
+          ],
+        },
+        { maxTimeMS: POINTS_OWED_MAX_TIME_MS },
+      );
+    const [overdue, tooOld] = await Promise.all([
+      countOutside(POINTS_OWED_GRACE_DAYS),
+      countOutside(PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS),
+    ]);
+    return {
+      overdue,
+      tooOld,
+      job: purchasePayoutRepairMode({
+        cronEnabled: isLegacyCronEnabled(),
+        repair: process.env.PURCHASE_PAYOUT_REPAIR,
+      }),
+    };
+  }
+
+  /**
+   * #3107 D36: yesterday's Involve postbacks that waited for the daily pull
+   * (the order-notice log's `dropped` / `postback_awaits_pull` rows), the
+   * orders they name, and how many of those orders the re-read has confirmed
+   * since. Counts only: no order id or member reaches the email.
+   */
+  private async readAwaitingPull(
+    from: Date,
+    to: Date,
+  ): Promise<AwaitingPullSection> {
+    const notices = await this.partnerNotices.awaitingPullBetween(
+      INVOLVE_NOTICE_PARTNER,
+      from,
+      to,
+    );
+    return {
+      postbacks: notices.postbacks,
+      orders: notices.orders.length,
+      confirmed: await this.countConfirmedSincePostback(notices.orders),
+    };
+  }
+
+  /**
+   * #3107 D36: of the orders the waiting postbacks name, how many the re-read
+   * has confirmed since (`confirmedSincePostback`). One read, with a time
+   * limit, of the Involve and no-source rows under those conversion ids: the
+   * identity the postback path itself uses. An id that is not a positive whole
+   * number is never queried and counts as not confirmed; an order stored under
+   * one id more than once counts only when every row is confirmed. `null` when
+   * the read fails, so the other counts still go out.
+   */
+  private async countConfirmedSincePostback(
+    orders: AwaitingPullNotices['orders'],
+  ): Promise<number | null> {
+    const latestById = new Map<number, Date>();
+    for (const order of orders) {
+      const id = Number(order.conversion_id);
+      if (Number.isSafeInteger(id) && id > 0) {
+        latestById.set(id, order.latest_at);
+      }
+    }
+    if (latestById.size === 0) return 0;
+    try {
+      const rows = (await this.offerModel.db
+        .collection('conversions')
+        .find(
+          {
+            conversion_id: { $in: [...latestById.keys()] },
+            source: { $in: ['involve', null] },
+          },
+          {
+            projection: AWAITING_PULL_FIELDS,
+            maxTimeMS: AWAITING_PULL_MAX_TIME_MS,
+          },
+        )
+        .toArray()) as unknown as Record<string, unknown>[];
+      const confirmedById = new Map<number, boolean>();
+      for (const row of rows) {
+        const id = Number(row.conversion_id);
+        const latestAt = latestById.get(id);
+        if (!latestAt) continue;
+        confirmedById.set(
+          id,
+          (confirmedById.get(id) ?? true) &&
+            confirmedSincePostback(row, latestAt),
+        );
+      }
+      return [...confirmedById.values()].filter(Boolean).length;
+    } catch (error) {
+      this.logger.error(
+        'Daily ops report: the orders named by waiting postbacks could not be read.',
+        error instanceof Error ? error.stack : String(error),
+      );
+      return null;
+    }
   }
 }

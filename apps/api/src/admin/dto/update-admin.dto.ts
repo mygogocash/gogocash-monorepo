@@ -35,6 +35,12 @@ import {
 } from 'src/offer/banner-destination.contract';
 import { MAX_TOP_BRANDS } from 'src/offer/top-brand.contract';
 import { MAX_LANDING_RAILS } from 'src/offer/landing-rail.contract';
+import { IsNotPartnerTrackingUrl } from 'src/affiliate/partner-tracking-url';
+import { NotNegativeMaxCap } from 'src/offer/negative-max-cap';
+import {
+  ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MAX_LENGTH,
+  ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
+} from '@gogocash/contracts';
 import {
   MAX_CUSTOM_TERMS_LENGTH,
   MAX_NOTE_TO_USER_LENGTH,
@@ -52,19 +58,28 @@ export const ADMIN_ASSIGNABLE_ROLES = [
   'super_admin',
   'admin',
   'editor',
-  // #3113: assignable only here (PATCH /admin/:id, superadmin-only, audited as
-  // admin_role.changed) and deliberately NOT in INVITABLE_ROLES, whose route
-  // admits the Admin tier — an Admin must not be able to mint an approver.
+  // #3113 / #4262: Accountant is inviteable and PATCH-assignable; both paths
+  // call assertCanGrantAdminRole so only a Super Admin can grant it.
   'accountant',
 ] as const;
 
 export type AdminAssignableRole = (typeof ADMIN_ASSIGNABLE_ROLES)[number];
 
 export class UpdateAdminDto extends PartialType(CreateAdminDto) {
-  @ApiPropertyOptional({ enum: ADMIN_ASSIGNABLE_ROLES })
+  /**
+   * Built-in assignable roles, or a custom role id from `admin_roles` (#4262).
+   * The service refuses unknown ids and still runs `assertCanGrantAdminRole`
+   * (Super Admin only for Accountant / Super Admin / custom).
+   */
+  @ApiPropertyOptional({
+    description:
+      'Built-in role or custom role id. Custom ids are Super Admin only.',
+  })
   @IsOptional()
-  @IsIn(ADMIN_ASSIGNABLE_ROLES)
-  role?: AdminAssignableRole;
+  @IsString()
+  @MaxLength(64)
+  @Matches(/^[a-z][a-z0-9_]{0,63}$/)
+  role?: string;
 
   @ApiPropertyOptional({ type: AdminGeoScopeDto })
   @IsOptional()
@@ -250,6 +265,24 @@ export class UpdateFeeRateDto {
   @Min(0)
   @Max(100)
   referral_bonus_percent?: number;
+
+  /** Member withdrawal processing time, business days: lower bound (1-30). */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(30)
+  withdraw_processing_days_min?: number;
+
+  /** Member withdrawal processing time, business days: upper bound (2-30). */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(2)
+  @Max(30)
+  withdraw_processing_days_max?: number;
 }
 
 export class UpdateRequestWithdrawDto {
@@ -381,6 +414,7 @@ export class UpdateOfferAdminDto {
 
   @ApiProperty()
   @IsOptional()
+  @NotNegativeMaxCap()
   max_cap: number;
 
   @ApiProperty()
@@ -417,6 +451,18 @@ export class UpdateOfferAdminDto {
   @IsOptional()
   @MaxLength(4096)
   merchant_domains?: string;
+
+  /**
+   * #3054: the Shop now page. An empty value clears it. The service checks the
+   * link (https, reviewed merchant domain, not a partner link), so there is no
+   * @IsUrl here: it would refuse the empty value that clears the page. The cap
+   * matches the mint's deeplink.
+   */
+  @ApiProperty({ required: false })
+  @IsString()
+  @IsOptional()
+  @MaxLength(2048)
+  shop_now_url?: string | null;
 
   /**
    * Affiliate network for this brand line (`involve_asia`, `optimise`,
@@ -491,7 +537,26 @@ export class UpdateOfferAdminDto {
 
   @ApiProperty({ required: false })
   @IsOptional()
+  @NotNegativeMaxCap()
   upsize_max_cap?: number | string;
+
+  /**
+   * #4365: ISO-4217 currency of `upsize_max_cap`, e.g. THB. Trimmed, then
+   * checked by the service and never stored: required with a positive cap
+   * (absent is 400 UPSIZE_MAX_CAP_CURRENCY_REQUIRED, empty is refused), and
+   * it must be the currency the payout counts the cap in (THB on a THB
+   * program, USD on any other).
+   */
+  @ApiProperty({ required: false, example: 'THB', nullable: true })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  @MaxLength(ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MAX_LENGTH, {
+    message: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
+  })
+  upsize_max_cap_currency?: string | null;
 
   @ApiProperty({ required: false })
   @IsOptional()
@@ -751,26 +816,36 @@ export class UpdateBannerHomeBodyDto {
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @MaxLength(2048)
+  @IsNotPartnerTrackingUrl()
   link_1?: string;
 
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @MaxLength(2048)
+  @IsNotPartnerTrackingUrl()
   link_2?: string;
 
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @MaxLength(2048)
+  @IsNotPartnerTrackingUrl()
   link_3?: string;
 
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @MaxLength(2048)
+  @IsNotPartnerTrackingUrl()
   link_4?: string;
 
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @MaxLength(2048)
+  @IsNotPartnerTrackingUrl()
   link_5?: string;
 
   @ApiProperty({ required: false })
@@ -1014,6 +1089,8 @@ export class LandingRailDto {
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @MaxLength(2048)
+  @IsNotPartnerTrackingUrl()
   link?: string;
 
   @ApiProperty({ required: false })

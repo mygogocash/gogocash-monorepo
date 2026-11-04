@@ -126,9 +126,10 @@ describe("the card is still the control it replaced", () => {
     expect(screenSource).toContain("/method/create?id=");
   });
 
-  it("still acknowledges the tap with a haptic", () => {
-    // Wave B (B3): picking a saved payout method is a meaningful choice.
-    expect(screenSource).toContain("haptics.impact()");
+  it("opening a saved method is silent: it only navigates (haptic language, 2026-10-24)", () => {
+    // It used to buzz; the policy table says navigation is silent.
+    expect(screenSource).toContain('playHaptic("navigate")');
+    expect(screenSource).not.toContain("haptics.impact()");
   });
 
   it("still lays out two-up on desktop", () => {

@@ -36,16 +36,16 @@ import {
   DivergenceQuestInput,
   planQuestOverlayDivergence,
 } from '../src/quest-provisional-score/quest-overlay-divergence';
+import { SEED_OFFER_FILTER } from '../src/point/quest-task-seed-from-offers';
 
 /**
- * Mirrors ACTIVE_OFFER_FILTER at point.service.ts:91 (itself a duplicate of
- * offer.service.ts:95 — neither is exported). The audit must query the offer
- * set the scorer prices from; a drifted copy here would report a false
- * all-clear.
+ * The offers the overlay prices from: the set the seed and the quest board
+ * read, cashback clause included (#3118). The audit must query that set; a
+ * drifted copy here would report a false all-clear.
  */
-const ACTIVE_OFFER_FILTER = {
-  disabled: { $ne: true },
-  status: { $nin: ['pending_review', 'rejected'] },
+export const AUDIT_OFFER_FILTER = {
+  extra_point: { $gt: 1 },
+  ...SEED_OFFER_FILTER,
 };
 
 async function main() {
@@ -64,10 +64,7 @@ async function main() {
       { _id: 1, title: 1, reward_model: 1, tasks: 1 },
     ).lean()) as unknown as DivergenceQuestInput[];
 
-    const offers = (await OfferModel.find({
-      extra_point: { $gt: 1 },
-      ...ACTIVE_OFFER_FILTER,
-    } as any)
+    const offers = (await OfferModel.find(AUDIT_OFFER_FILTER as any)
       .select('merchant_id extra_point')
       .lean()) as unknown as { merchant_id: number; extra_point: number }[];
 
@@ -92,7 +89,9 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}

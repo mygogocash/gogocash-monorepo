@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  cashAmountFromText,
   EMPTY_PRODUCT_TYPE_DRAFT,
   highestCashbackPercent,
   productTypeDraftToEntry,
@@ -422,5 +423,33 @@ describe("product-type feed round trip (#516)", () => {
     ]);
 
     expect(row.minimum).toBe("");
+  });
+});
+
+describe("cashAmountFromText (#3129)", () => {
+  it("keeps a typed amount as typed, trimming spaces", () => {
+    expect(cashAmountFromText("6.37")).toBe(6.37);
+    expect(cashAmountFromText(" 6.37 ")).toBe(6.37);
+  });
+
+  it("reads an amount still being typed by its whole part, so 6. saves 6", () => {
+    expect(cashAmountFromText("6.")).toBe(6);
+  });
+
+  it("saves zero as zero", () => {
+    expect(cashAmountFromText("0")).toBe(0);
+  });
+
+  it("saves no amount for a blank box", () => {
+    expect(cashAmountFromText("")).toBeNull();
+    expect(cashAmountFromText("  ")).toBeNull();
+  });
+
+  it("saves no amount for text, a negative, Infinity or a comma amount", () => {
+    expect(cashAmountFromText("abc")).toBeNull();
+    expect(cashAmountFromText("-5")).toBeNull();
+    expect(cashAmountFromText("Infinity")).toBeNull();
+    // Pins today's behaviour: Number("1,000") is NaN, so a comma amount saves nothing.
+    expect(cashAmountFromText("1,000")).toBeNull();
   });
 });

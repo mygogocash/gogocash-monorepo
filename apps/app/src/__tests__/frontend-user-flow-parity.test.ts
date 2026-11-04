@@ -167,18 +167,24 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     landmarks: [
       "setPendingSponsorGoIntent",
       "resolveSponsorGoRedirect",
-      "Opening sponsored shop",
+      // Drawing A (#3671): shared GoGoTrack opening frame (was "Opening sponsored shop").
+      "GoGoTrackOpeningGuide",
+      "Opening the shop",
     ],
     routeId: "sponsorGo",
     routeMarkers: ["CustomerSponsorGoScreen"],
-    screenFiles: ["src/screens/CustomerSponsorGoScreen.tsx"],
+    screenFiles: [
+      "src/screens/CustomerSponsorGoScreen.tsx",
+      "src/screens/guide/gototrack/GoGoTrackOpeningGuide.tsx",
+      "src/screens/guide/gototrack/gototrackOpeningCopy.ts",
+    ],
     userFlow:
       "Customer opens a sponsored short link, signs in if needed, then resumes the tracked merchant hop.",
   },
   {
     appFile: "app/privacy-notice.tsx",
     landmarks: [
-      "currentPrivacyNoticeMarkdown",
+      'useRuntimeLegalDocument("privacy-notice")',
       "parseLegalMarkdown",
       "privacy-notice-article",
     ],
@@ -208,7 +214,7 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   {
     appFile: "app/terms-of-service.tsx",
     landmarks: [
-      "currentTermsOfServiceMarkdown",
+      'useRuntimeLegalDocument("terms-of-service")',
       "parseLegalMarkdown",
       "terms-of-service-article",
     ],
@@ -421,7 +427,14 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     landmarks: ["offer_id", "deeplink", "Copy Link"],
     routeId: "profileOffers",
     routeMarkers: ["CustomerProfileOffersScreen"],
-    screenFiles: ["src/screens/CustomerProfileOffersScreen.tsx"],
+    // #3673 — guide kit + fixture model hold offer_id / deeplink / Copy Link;
+    // the screen wires clipboard + resolveMyOfferRows.
+    screenFiles: [
+      "src/screens/CustomerProfileOffersScreen.tsx",
+      "src/screens/guide/offer/OfferGuide.tsx",
+      "src/screens/guide/offer/offerGuideModel.ts",
+      "src/screens/guide/offer/offerGuideCopy.ts",
+    ],
     userFlow: "Customer views activated offers and copies each offer deeplink.",
   },
   {
@@ -852,25 +865,27 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "Customer opens quest history directly into leaderboard/history state.",
   },
   {
+    // One page with one call to action (design approved 2026-10-23): Off turns
+    // it on (with the Usage Access sheet), On turns it off, a store build lists
+    // the shops and goes to GoGoLink.
     appFile: "app/gototrack/index.tsx",
-    expectedLinks: [
-      "GoGoTrackSectionNav",
-      "profileHubGoGoTrackSubNavItems",
-      "isGoGoTrackSubNavItemActive",
-    ],
+    expectedLinks: ["/golink", "/gototrack/merchant/", "/profile"],
     landmarks: [
-      "gogoSenseFlowCopy",
-      "GoGoTrackPermissionGrantSection",
-      "webGoGoTrackPermissionsPage",
+      "Turn on GoGoTrack",
+      "Open Android settings",
+      "Remind me with a notification",
+      "Turn off GoGoTrack",
+      "Start cashback with GoGoLink",
     ],
     routeId: "gototrack",
-    routeMarkers: ["CustomerGoGoTrackScreen", 'mode="hub"'],
+    routeMarkers: ["GoGoTrackGuideScreen", "detector={gototrackDetector}"],
     screenFiles: [
-      "src/screens/CustomerGoGoTrackScreen.tsx",
-      "src/gototrack/GoGoTrackPermissionGrantSection.tsx",
+      "src/screens/guide/gototrack/GoGoTrackGuideScreen.tsx",
+      "src/screens/guide/gototrack/GoGoTrackGuide.tsx",
+      "src/screens/guide/gototrack/gototrackGuideCopy.ts",
     ],
     userFlow:
-      "Customer opens the GoGoTrack protected hub and chooses setup, permissions, or settings.",
+      "Customer opens GoGoTrack, turns it on (allowing Usage Access in Android settings), and later can turn reminders or GoGoTrack off.",
   },
   {
     /*
@@ -902,63 +917,54 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "Customer finishes signing up, adds a photo and a username, optionally adds a payout method, and starts shopping.",
   },
   {
-    appFile: "app/gototrack/onboarding.tsx",
-    expectedLinks: ["/gototrack/permissions"],
-    landmarks: [
-      "Set up GoGoTrack",
-      "Install native detector",
-      "Continue to permissions",
-    ],
-    routeId: "gototrackOnboarding",
-    routeMarkers: ["CustomerGoGoTrackScreen", 'mode="onboarding"'],
-    screenFiles: ["src/screens/CustomerGoGoTrackScreen.tsx"],
+    // Design C1 (owner, 2026-10-24): the three steps, any time, not only on first launch.
+    // Its entry points (FAQs, store page, last onboarding card) sit behind `how-it-works-v1`.
+    appFile: "app/how-it-works.tsx",
+    expectedLinks: ["HOW_IT_WORKS_STORE_LIST_HREF"],
+    landmarks: ["HOW_IT_WORKS_COPY.heading", "useGuideTopBrandsResource", "resolveHowItWorksPayoutLine"],
+    routeId: "howItWorks",
+    routeMarkers: ["HowItWorksRoute", "HowItWorksScreen"],
+    screenFiles: ["src/howItWorks/HowItWorksScreen.tsx"],
     userFlow:
-      "Customer enters GoGoTrack onboarding, reviews setup steps, and continues to permission setup.",
+      "Customer reads how cashback works in three steps, sees popular stores for their country, and goes to the store list.",
+  },
+  // The old setup, permissions and settings sub-pages were replaced by the one
+  // GoGoTrack page (design approved 2026-10-23); their links land on it.
+  {
+    appFile: "app/gototrack/onboarding.tsx",
+    landmarks: ["Never miss cashback", "Turn on GoGoTrack"],
+    routeId: "gototrackOnboarding",
+    routeMarkers: ['Redirect href="/gototrack"'],
+    screenFiles: ["src/screens/guide/gototrack/gototrackGuideCopy.ts"],
+    userFlow:
+      "Customer opens an old GoGoTrack setup link and lands on the GoGoTrack page, where one button turns it on.",
   },
   {
     appFile: "app/gototrack/permissions.tsx",
-    expectedLinks: ["/gototrack/settings"],
-    landmarks: [
-      "GoGoTrackPermissionDisclosure",
-      "GoGoTrackPermissionGrantSection",
-      "grantUsageAccessLabel",
-    ],
+    landmarks: ["One last step", "Open Android settings"],
     routeId: "gototrackPermissions",
-    routeMarkers: ["CustomerGoGoTrackScreen", 'mode="permissions"'],
-    screenFiles: [
-      "src/screens/CustomerGoGoTrackScreen.tsx",
-      "src/gototrack/GoGoTrackPermissionGrantSection.tsx",
-    ],
+    routeMarkers: ['Redirect href="/gototrack"'],
+    screenFiles: ["src/screens/guide/gototrack/gototrackGuideCopy.ts"],
     userFlow:
-      "Customer opens GoGoTrack permissions, reviews OS permission rationale, and moves to settings.",
+      "Customer opens an old GoGoTrack permissions link and lands on the GoGoTrack page, which asks for Usage Access when they turn it on.",
   },
   {
     appFile: "app/gototrack/settings.tsx",
-    expectedLinks: ["/gototrack/permissions"],
-    landmarks: [
-      "Tracking controls",
-      "PII minimization",
-      "Permission checklist",
-    ],
+    landmarks: ["Remind me with a notification", "Turn off GoGoTrack"],
     routeId: "gototrackSettings",
-    routeMarkers: ["CustomerGoGoTrackScreen", 'mode="settings"'],
-    screenFiles: [
-      "src/screens/CustomerGoGoTrackScreen.tsx",
-      // The row titles/bodies are platform-resolved (iOS drops Usage Access and
-      // gets different background-prompt copy), so the wording lives here while
-      // the screen keeps the layout — same split as the permissions flow above.
-      "src/gototrack/settingRows.ts",
-    ],
+    routeMarkers: ['Redirect href="/gototrack"'],
+    screenFiles: ["src/screens/guide/gototrack/gototrackGuideCopy.ts"],
     userFlow:
-      "Customer opens GoGoTrack settings, reviews privacy toggles, and can return to permissions.",
+      "Customer opens an old GoGoTrack settings link and lands on the GoGoTrack page, where the reminder switch and Turn off live.",
   },
   {
     appFile: "app/gototrack/merchant/[id].tsx",
-    expectedLinks: ["/gototrack", "/gototrack/settings"],
+    // The settings sub-page is gone (2026-10-23); the page itself holds them.
+    expectedLinks: ["/gototrack", "/golink"],
     landmarks: [
       "Merchant tracking detail",
       "Catalog status",
-      "Android package detection",
+      "Automatic reminders",
     ],
     routeId: "gototrackMerchant",
     routeMarkers: [
@@ -967,9 +973,12 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       'mode="merchant"',
       "merchantId",
     ],
-    screenFiles: ["src/screens/CustomerGoGoTrackScreen.tsx"],
+    screenFiles: [
+      "src/screens/CustomerGoGoTrackScreen.tsx",
+      "src/gototrack/merchantPageCopy.ts",
+    ],
     userFlow:
-      "Customer opens a GoGoTrack merchant detail screen, reviews detection methods, and returns to overview or settings.",
+      "Customer opens a GoGoTrack merchant detail screen, reads whether GoGoTrack reminds them for it, and returns to the GoGoTrack page or starts in GoGoLink.",
   },
 ];
 
@@ -1129,13 +1138,11 @@ describe("Expo frontend user-flow parity", () => {
     expect(rootPackage.scripts.test).toBe("turbo run test");
   });
 
-  it("GoGoTrack frontend parity > given native detector scope > then dedicated onboarding permissions settings and merchant flows replace placeholders", () => {
-    const gototrackContracts = frontendFlowContracts.filter(
-      (contract) =>
-        contract.routeId.startsWith("gototrack") &&
-        contract.routeMarkers.some((marker) =>
-          marker.includes("CustomerGoGoTrackScreen"),
-        ),
+  it("GoGoTrack frontend parity > given the single GoGoTrack page > then the page and the shop page are real screens and the old sub-pages redirect to the page", () => {
+    // Design approved 2026-10-23: one page replaced the hub, setup,
+    // permissions and settings sub-pages; the shop page stays its own screen.
+    const gototrackContracts = frontendFlowContracts.filter((contract) =>
+      contract.routeId.startsWith("gototrack"),
     );
 
     expect(gototrackContracts).toHaveLength(5);
@@ -1143,18 +1150,22 @@ describe("Expo frontend user-flow parity", () => {
       const routeFile = readMobileFile(contract.appFile);
       const screenText = readScreenContractSources(contract.screenFiles);
 
-      expect(routeFile, `${contract.routeId} route`).toContain(
-        "CustomerGoGoTrackScreen",
-      );
       expect(routeFile, `${contract.routeId} route`).not.toContain(
         "NativeParityScreen",
-      );
-      expect(screenText, `${contract.routeId} screen`).toContain(
-        "gogoSenseFlowCopy",
       );
       expect(screenText, `${contract.routeId} screen`).not.toContain(
         "Related web screens",
       );
+      if (contract.routeId === "gototrack") {
+        expect(routeFile).toContain("GoGoTrackGuideScreen");
+      } else if (contract.routeId === "gototrackMerchant") {
+        expect(routeFile).toContain("CustomerGoGoTrackScreen");
+        expect(screenText).toContain("merchantFlowCopy");
+      } else {
+        expect(routeFile, `${contract.routeId} route`).toContain(
+          'Redirect href="/gototrack"',
+        );
+      }
     }
   });
 

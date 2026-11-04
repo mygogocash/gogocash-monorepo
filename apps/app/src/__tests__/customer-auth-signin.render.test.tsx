@@ -27,13 +27,14 @@ vi.mock("expo-router", () => ({
 
 import { CustomerAuthScreen } from "@mobile/screens/CustomerAuthScreen";
 import { mobileSessionStorageKey } from "@mobile/auth/session";
+import { haptics } from "@mobile/lib/haptics";
 
 function readStoredSession(): Record<string, unknown> | null {
   const raw = window.localStorage.getItem(mobileSessionStorageKey);
   return raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
 }
 
-function signInWithDemoOtp() {
+function requestDemoOtp() {
   // Phase 1: phone → OTP. Mirrors the existing render harness.
   // /login phone is the create-account path — age attestation is required.
   fireEvent.change(screen.getByPlaceholderText("Phone Number"), {
@@ -50,6 +51,10 @@ function signInWithDemoOtp() {
     }),
   );
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+}
+
+function signInWithDemoOtp() {
+  requestDemoOtp();
 
   // Phase 2: enter the demo OTP (123456) and submit.
   fireEvent.change(screen.getByLabelText("Verification code"), {
@@ -91,5 +96,51 @@ describe("CustomerAuthScreen — phone-OTP sign-in persists a session", () => {
     });
     // Navigation is the last step of a verified sign-in.
     expect(routerReplace).toHaveBeenCalledWith("/");
+  });
+});
+
+describe("CustomerAuthScreen — OTP haptics (haptic language, 2026-10-24)", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    window.localStorage.clear();
+  });
+
+  it("typing the code > each digit is silent > and a wrong full code plays one failure", () => {
+    const moment = vi.spyOn(haptics, "moment").mockResolvedValue();
+    render(createElement(CustomerAuthScreen, { mode: "login" }));
+    requestDemoOtp();
+    moment.mockClear();
+
+    const field = screen.getByLabelText("Verification code");
+    for (const typed of ["1", "11", "111", "1111", "11111"]) {
+      fireEvent.change(field, { target: { value: typed } });
+    }
+    // The system one-time-code field is silent while typing; so is this one.
+    expect(moment).not.toHaveBeenCalled();
+
+    fireEvent.change(field, { target: { value: "111111" } });
+    expect(moment.mock.calls).toEqual([["failure"]]);
+  });
+
+  it("the right code > signs in with one success, and the digits typed on the way add nothing", async () => {
+    const moment = vi.spyOn(haptics, "moment").mockResolvedValue();
+    render(createElement(CustomerAuthScreen, { mode: "login" }));
+    requestDemoOtp();
+    moment.mockClear();
+
+    const field = screen.getByLabelText("Verification code");
+    for (const typed of ["1", "12", "123", "1234", "12345", "123456"]) {
+      fireEvent.change(field, { target: { value: typed } });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+
+    await waitFor(() => {
+      expect(readStoredSession()?.access_token).toBeTruthy();
+    });
+    expect(moment.mock.calls).toEqual([["success"]]);
   });
 });

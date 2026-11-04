@@ -38,6 +38,7 @@ export type FirebaseLoginExchangeErrorKind =
   | "age-attestation"
   | "identity-verification"
   | "phone-link-required"
+  | "phone-sign-in-stale"
   | "service-unavailable"
   | "unknown";
 
@@ -52,6 +53,9 @@ const firebaseLoginExchangeMessages: Record<
     "We couldn't verify this sign-in. Please sign in again.",
   "phone-link-required":
     "This verified phone number must be linked to an existing account.",
+  // #2816: the API's PHONE_SIGN_IN_STALE. Same wording as the OTP screen copy.
+  "phone-sign-in-stale":
+    "Your phone sign-in has expired. Request a new code and try again.",
   // Same wording as the screen copy for this kind and as the
   // `mobileAuthSignInUnavailable` catalog value — a near-miss would translate on
   // one surface and fall back to English on the other.
@@ -81,11 +85,32 @@ export function isPhoneLinkRequiredError(error: unknown): boolean {
   return getFirebaseLoginExchangeErrorKind(error) === "phone-link-required";
 }
 
+/**
+ * #2816: after the API refuses a phone sign-in's Firebase token, sign the
+ * Firebase client out so the next attempt confirms a new code instead of
+ * sending that sign-in again. Best effort: a failed sign-out leaves today's
+ * state, and the native confirm never reuses an old sign-in anyway.
+ */
+export async function signOutRefusedFirebaseSignIn(): Promise<void> {
+  try {
+    const { signOutFirebaseClient } =
+      await import("@mobile/auth/firebaseClient");
+    await signOutFirebaseClient();
+  } catch {
+    // Nothing else to do: the screen still shows the refusal.
+  }
+}
+
 function toFirebaseLoginExchangeError(
   status: number,
   payload: { code?: unknown; message?: unknown } | undefined,
 ): FirebaseLoginExchangeError {
   const code = typeof payload?.code === "string" ? payload.code : "";
+  // #2816: a phone sign-in that reached an account through its number but was
+  // made too long ago. A new code fixes it, so it is not "link required".
+  if (code === "PHONE_SIGN_IN_STALE") {
+    return new FirebaseLoginExchangeError("phone-sign-in-stale", status);
+  }
   const message =
     typeof payload?.message === "string" ? payload.message.toLowerCase() : "";
   const phoneLinkRequired =

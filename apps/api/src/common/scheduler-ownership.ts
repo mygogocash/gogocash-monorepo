@@ -20,10 +20,33 @@
  * (stored in the database, so a boot line cannot know its value), and
  * `referral_view_tracking=on` says invitation tracking is always on. Both keep
  * their place so existing greps still find them.
+ *
+ * `paid_only_withdraw_from` (#3107) is the paid-only cut-over
+ * as the withdraw gate reads it: the instant in UTC when on, `off` when unset
+ * or blank, and `off(invalid)` for a value the gate cannot read (it stays off).
+ * `bot_fx` and `bot_fx_key` (#3097, founder decision D7) are the Bank of
+ * Thailand rate switch, as its literal-`1`-only gate reads it, and whether
+ * `BOT_FX_API_KEY` is set (`set` or `missing`, never the value).
+ * `reward_list` (#3504 S1) is the reward list switch together with the reward
+ * record switch it needs, as its literal-`1`-only gate reads them; any other
+ * set value shows `(invalid)`.
+ * `reward_schedule` (#3504 S2) is the later-payout switch together with the
+ * reward record switch, read the same way; to pay, the worker also needs
+ * `legacy_crons=on` and the idempotency index.
  */
+import { isBotFxEnabled } from '../fx/bot-fx-rates';
 import { isTrackingLivenessProbesEnabled } from '../involve/involve-tracking-liveness-gate';
 import { purchasePayoutRepairMode } from '../point/purchase-payout-repair';
 import { referralReconcileMode } from '../user/referral-reconcile-gate';
+import {
+  REWARD_BATCH_ENABLED_ENV,
+  isRewardListEnabled,
+} from '../admin/rewards/reward-list-switch';
+import {
+  REWARD_SCHEDULE_ENABLED_ENV,
+  isRewardScheduleEnabled,
+} from '../admin/rewards/reward-schedule-switch';
+import { resolvePaidOnlyWithdrawFrom } from './confirmed-conversion';
 import { isLegacyCronEnabled } from './legacy-cron-gate';
 import { isTelegramPollerEnabled } from './telegram-poller-gate';
 import {
@@ -36,6 +59,16 @@ import {
 const BOOLEAN_SPELLINGS = ['true', 'false'];
 /** `apply` writes; the other two are the names the code and docs give report mode. */
 const PURCHASE_PAYOUT_REPAIR_SPELLINGS = ['apply', 'dry', 'report'];
+/**
+ * `BOT_FX_ENABLED` spellings the gate and its docs name. Compared exactly, not
+ * trimmed or lowercased, because the gate is exact: only the literal `1` is
+ * on, so `true` or ` 1 ` must show as `off(invalid)`.
+ */
+const BOT_FX_SPELLINGS = ['1', '0'];
+/** `REWARD_BATCH_ENABLED` spellings the gate names, compared exactly like `BOT_FX_SPELLINGS`. */
+const REWARD_LIST_SPELLINGS = ['1', '0'];
+/** `REWARD_SCHEDULE_ENABLED` spellings the gate names, compared exactly like `BOT_FX_SPELLINGS`. */
+const REWARD_SCHEDULE_SPELLINGS = ['1', '0'];
 
 /**
  * A resolved state, suffixed `(invalid)` when the raw value was set to
@@ -116,6 +149,42 @@ export function describeSchedulerOwnership(
     env.PURCHASE_PAYOUT_REPAIR,
     PURCHASE_PAYOUT_REPAIR_SPELLINGS,
   );
+  // #3107 D3: the injected env is passed whole, so ambient process.env is
+  // never read for it. An unreadable value also logs the gate's own warning.
+  const paidOnlyFrom = resolvePaidOnlyWithdrawFrom(env);
+  const paidOnlyWithdrawFrom = paidOnlyFrom
+    ? paidOnlyFrom.toISOString()
+    : withValidity('off', env.PAID_ONLY_WITHDRAW_FROM, []);
+  // #3097 (D7): the Bank of Thailand switch as its own gate reads it (the
+  // injected env, never ambient process.env), and whether its key is present
+  // by the same trimmed test fetchBotFxRates uses. Never the key itself.
+  const botFxRaw = env.BOT_FX_ENABLED;
+  const botFxState = onOff(isBotFxEnabled(env));
+  const botFx =
+    botFxRaw === undefined ||
+    botFxRaw === '' ||
+    BOT_FX_SPELLINGS.includes(botFxRaw)
+      ? botFxState
+      : `${botFxState}(invalid)`;
+  const botFxKey = env.BOT_FX_API_KEY?.trim() ? 'set' : 'missing';
+  // #3504 S1: from the injected env, never ambient process.env.
+  const rewardListRaw = env[REWARD_BATCH_ENABLED_ENV];
+  const rewardListState = onOff(isRewardListEnabled(env));
+  const rewardList =
+    rewardListRaw === undefined ||
+    rewardListRaw === '' ||
+    REWARD_LIST_SPELLINGS.includes(rewardListRaw)
+      ? rewardListState
+      : `${rewardListState}(invalid)`;
+  // #3504 S2: from the injected env, never ambient process.env.
+  const rewardScheduleRaw = env[REWARD_SCHEDULE_ENABLED_ENV];
+  const rewardScheduleState = onOff(isRewardScheduleEnabled(env));
+  const rewardSchedule =
+    rewardScheduleRaw === undefined ||
+    rewardScheduleRaw === '' ||
+    REWARD_SCHEDULE_SPELLINGS.includes(rewardScheduleRaw)
+      ? rewardScheduleState
+      : `${rewardScheduleState}(invalid)`;
   return (
     `scheduler-ownership legacy_crons=${onOff(legacyCrons)} ` +
     `quest_v2=${onOff(questV2)} ` +
@@ -131,6 +200,11 @@ export function describeSchedulerOwnership(
     `referral_bonus=${referralBonus} ` +
     `referral_view_tracking=${referralViewTracking} ` +
     `referral_reconcile=${referralReconcile} ` +
-    `purchase_payout_repair=${purchasePayoutRepair}`
+    `purchase_payout_repair=${purchasePayoutRepair} ` +
+    `paid_only_withdraw_from=${paidOnlyWithdrawFrom} ` +
+    `bot_fx=${botFx} ` +
+    `bot_fx_key=${botFxKey} ` +
+    `reward_list=${rewardList} ` +
+    `reward_schedule=${rewardSchedule}`
   );
 }

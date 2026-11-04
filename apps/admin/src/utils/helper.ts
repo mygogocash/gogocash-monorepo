@@ -150,7 +150,7 @@ export const pathImage = (
     trimmed.startsWith("blob:") ||
     trimmed.startsWith("data:")
   ) {
-    if (isPrivateGcsMediaUrl(trimmed)) {
+    if (isPrivateStoredMediaUrl(trimmed)) {
       return storedMediaStreamUrl(trimmed);
     }
     if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
@@ -177,10 +177,34 @@ export const pathImage = (
   return "https://placehold.co/96x96/e2e8f0/64748b.png?text=Image";
 };
 
-function isPrivateGcsMediaUrl(url: string): boolean {
-  return /storage\.googleapis\.com\/[^/]+\/(withdraw-slips|missing-orders)\//.test(
-    url,
-  );
+/**
+ * Withdraw slips and missing-order evidence are never rendered from a public
+ * URL, whatever host the stored ref names (media, media-staging, r2.dev,
+ * legacy GCS, or a gcs/ migrated copy). They load through the authenticated
+ * BFF stream, so the public media hosts can block these folders.
+ */
+function isPrivateStoredMediaUrl(url: string): boolean {
+  let pathname: string;
+  try {
+    pathname = new URL(url).pathname;
+  } catch {
+    return false;
+  }
+  return /(^|\/)(withdraw-slips|missing-orders)\//.test(pathname);
+}
+
+/**
+ * A private upload (missing-order evidence) loads through the authenticated
+ * admin media stream. A bare legacy Drive id, the ref uploads stored before
+ * the move to object storage, maps to its Drive thumbnail instead, as in
+ * `pathImage`, because the admin stream refuses Drive ids.
+ */
+export function privateMediaUrl(ref: string): string {
+  const trimmed = ref.trim();
+  if (looksLikeGoogleDriveFileId(trimmed)) {
+    return googleDriveThumbnailUrl(trimmed, "square");
+  }
+  return storedMediaStreamUrl(ref);
 }
 
 /** #3106: cut to 2 decimals, never rounded (24.958 is "24.95"). */

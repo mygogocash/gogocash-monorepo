@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
 
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { timingConfig } from "@mobile/theme/reanimatedMotion";
 
-import { COUNT_UP_MAX_MS, COUNT_UP_PAINT_MS, countUpDurationMs, countUpGain, countUpValueAt } from "./countUpModel";
+import { COUNT_UP_MAX_MS, COUNT_UP_PAINT_MS, countUpDurationFor, countUpGain, countUpValueAt } from "./countUpModel";
 
 /**
  * The last value each remembered figure showed, for this app session. A figure
@@ -32,10 +33,26 @@ export type CountUp = {
  *
  * Text cannot ride the native driver, so the count runs on frames from JS —
  * bounded (under a second, only when the value changes) and throttled to
- * ~30 paints a second; nothing runs while the number sits still.
+ * ~30 paints a second (`paintMs` for a short count that needs every frame);
+ * nothing runs while the number sits still. `instant` shows each new target at
+ * once, as Reduce Motion does: a figure the member is typing never counts, and
+ * the next count starts from what they typed.
+ *
+ * `reward` marks a figure the server owns and the member earns (Quest points):
+ * when it lands on a rise from a value the member already saw, it plays
+ * `rewardLanded` once, on the frame the count settles, so the haptic sits on
+ * the visual peak. Never on first sight, never for a fall, never under
+ * `instant`, and a target that moves mid-count still plays once, at the final
+ * landing. Haptics are not motion, so Reduce Motion keeps it: the figure
+ * settles at once and the reward plays then. Off by default, because a figure
+ * the member picks (the Withdraw chip counts with `instant` off) is not a
+ * reward.
  */
-export function useCountUp(target: number | null, options: { memoryKey?: string } = {}): CountUp {
-  const { memoryKey } = options;
+export function useCountUp(
+  target: number | null,
+  options: { durationMs?: number; instant?: boolean; memoryKey?: string; paintMs?: number; reward?: boolean } = {},
+): CountUp {
+  const { durationMs: chosenMs, instant = false, memoryKey, paintMs = COUNT_UP_PAINT_MS, reward = false } = options;
   const reducedMotion = useReducedMotion();
   const [initial] = useState(() => (memoryKey === undefined ? undefined : lastShown.get(memoryKey)));
   const [shown, setShown] = useState(initial ?? 0);
@@ -56,12 +73,21 @@ export function useCountUp(target: number | null, options: { memoryKey?: string 
       if (memoryKey !== undefined) lastShown.set(memoryKey, target);
     };
     const from = shownRef.current;
-    const durationMs = countUpDurationMs(from, target);
-    if (reducedMotion || durationMs === 0) {
+    const durationMs = countUpDurationFor(from, target, chosenMs);
+    const rise = countUpGain(seenRef.current, target);
+    /** Settles the count, with the reward haptic when this landing is a reward figure's rise. */
+    const land = () => {
+      settle();
+      if (reward && rise !== null) playHaptic("rewardLanded");
+    };
+    if (instant) {
       settle();
       return;
     }
-    const rise = countUpGain(seenRef.current, target);
+    if (reducedMotion || durationMs === 0) {
+      land();
+      return;
+    }
     if (rise !== null) setGain((last) => ({ amount: rise, id: (last?.id ?? 0) + 1 }));
     const startedAt = now();
     let paintedAt = Number.NEGATIVE_INFINITY;
@@ -69,10 +95,10 @@ export function useCountUp(target: number | null, options: { memoryKey?: string 
       const at = now();
       const value = countUpValueAt(from, target, at - startedAt, durationMs);
       if (value === target) {
-        settle();
+        land();
         return;
       }
-      if (at - paintedAt >= COUNT_UP_PAINT_MS && value !== shownRef.current) {
+      if (at - paintedAt >= paintMs && value !== shownRef.current) {
         paintedAt = at;
         show(value);
       }
@@ -82,9 +108,9 @@ export function useCountUp(target: number | null, options: { memoryKey?: string 
       cancelAnimationFrame(frame);
       if (memoryKey !== undefined) lastShown.set(memoryKey, shownRef.current);
     };
-  }, [memoryKey, reducedMotion, target]);
+  }, [chosenMs, instant, memoryKey, paintMs, reducedMotion, reward, target]);
 
-  return reducedMotion && target !== null ? { gain: null, value: target } : { gain: reducedMotion ? null : gain, value: shown };
+  return (reducedMotion || instant) && target !== null ? { gain: null, value: target } : { gain: reducedMotion ? null : gain, value: shown };
 }
 
 /**

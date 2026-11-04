@@ -12,6 +12,12 @@ import { SUPPORT_BUTTON_CLASS } from "@/components/ui/button/SupportButton";
 import { usePermissions } from "@/hooks/usePermissions";
 import { formatDate } from "@/lib/dateFormat";
 import { STATUS_BADGE_BASE } from "@/lib/statusBadge";
+import {
+  changedFeeCouponFields,
+  feeCouponDayOf,
+  feeCouponEndAt,
+  feeCouponStartAt,
+} from "@/lib/withdrawFeeCouponWire";
 
 type DiscountMode = "fixed" | "percent" | "waive";
 
@@ -83,26 +89,33 @@ type FormState = {
   disabled: boolean;
 };
 
+/** The coupon an Edit was opened on, with its form as loaded (#5157). */
+type EditingCoupon = { id: string; from: FormState };
+
+/** The Bangkok day `days` from now, for a date box (#5157). */
 function isoDatePlusDays(days: number): string {
-  return new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+  return feeCouponDayOf(Date.now() + days * 86400000);
 }
 
-const EMPTY_FORM: FormState = {
-  code: "",
-  name: "",
-  discount_mode: "fixed",
-  discount_value: "10",
-  start_at: new Date().toISOString().slice(0, 10),
-  end_at: isoDatePlusDays(30),
-  unlimited_quantity: true,
-  quantity: "100",
-  usage_per_user: "1",
-  disabled: false,
-};
+/** A new coupon's form, read when Create is pressed so today is today. */
+function emptyForm(): FormState {
+  return {
+    code: "",
+    name: "",
+    discount_mode: "fixed",
+    discount_value: "10",
+    start_at: isoDatePlusDays(0),
+    end_at: isoDatePlusDays(30),
+    unlimited_quantity: true,
+    quantity: "100",
+    usage_per_user: "1",
+    disabled: false,
+  };
+}
 
 function twelveFreeWithdrawalsForm(code: string): FormState {
   return {
-    ...EMPTY_FORM,
+    ...emptyForm(),
     code,
     name: "12 free withdrawals",
     discount_mode: "waive",
@@ -119,12 +132,32 @@ function rowToForm(row: WithdrawFeeCoupon): FormState {
     name: row.name,
     discount_mode: row.discount_mode,
     discount_value: String(row.discount_value),
-    start_at: row.start_at.slice(0, 10),
-    end_at: row.end_at.slice(0, 10),
+    start_at: feeCouponDayOf(row.start_at),
+    end_at: feeCouponDayOf(row.end_at),
     unlimited_quantity: row.unlimited_quantity,
     quantity: String(row.quantity ?? 100),
     usage_per_user: String(row.usage_per_user),
     disabled: row.disabled,
+  };
+}
+
+/**
+ * The fields an Add sends and an Edit compares (#5157). Dates go out as Bangkok
+ * days. Currency, applies_to and code are Add-only: the form has no control
+ * for them, so an Edit never sends them.
+ */
+function formToPayload(form: FormState) {
+  return {
+    name: form.name.trim(),
+    discount_mode: form.discount_mode,
+    discount_value:
+      form.discount_mode === "waive" ? 0 : Number(form.discount_value),
+    start_at: feeCouponStartAt(form.start_at),
+    end_at: feeCouponEndAt(form.end_at),
+    unlimited_quantity: form.unlimited_quantity,
+    quantity: form.unlimited_quantity ? undefined : Number(form.quantity),
+    usage_per_user: Number(form.usage_per_user) || 1,
+    disabled: form.disabled,
   };
 }
 
@@ -148,9 +181,10 @@ export default function WithdrawFeeCouponTable() {
   const canManage = permissions.ready && permissions.can("coupon:manage");
   const queryClient = useQueryClient();
   const [formOpen, setFormOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<EditingCoupon | null>(null);
+  const editingId = editing?.id ?? null;
   const [codeMode, setCodeMode] = useState<"generate" | "custom">("generate");
-  const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  const [form, setForm] = useState<FormState>(emptyForm);
   const [formError, setFormError] = useState<string | null>(null);
   const [toggleError, setToggleError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
@@ -183,36 +217,30 @@ export default function WithdrawFeeCouponTable() {
 
   const saveMutation = useMutation({
     mutationFn: async () => {
-      const payload = {
-        name: form.name.trim(),
-        discount_mode: form.discount_mode,
-        discount_value:
-          form.discount_mode === "waive" ? 0 : Number(form.discount_value),
-        currency: "THB",
-        start_at: new Date(`${form.start_at}T00:00:00.000Z`).toISOString(),
-        end_at: new Date(`${form.end_at}T23:59:59.000Z`).toISOString(),
-        unlimited_quantity: form.unlimited_quantity,
-        quantity: form.unlimited_quantity ? undefined : Number(form.quantity),
-        usage_per_user: Number(form.usage_per_user) || 1,
-        disabled: form.disabled,
-        applies_to: ["bank_transfer"],
-      };
-      if (editingId) {
+      const payload = formToPayload(form);
+      if (editing) {
+        // Only what the admin changed (#5157): a stale form cannot switch a
+        // coupon back on, and an untouched date box keeps the stored window.
         return client
-          .patch(`/admin/withdraw-fee-coupons/${editingId}`, payload)
+          .patch(
+            `/admin/withdraw-fee-coupons/${editing.id}`,
+            changedFeeCouponFields(payload, formToPayload(editing.from)),
+          )
           .then((r) => r.data);
       }
       return client
         .post("/admin/withdraw-fee-coupons", {
           ...payload,
+          currency: "THB",
+          applies_to: ["bank_transfer"],
           code: form.code.trim(),
         })
         .then((r) => r.data);
     },
     onSuccess: async () => {
       setFormOpen(false);
-      setEditingId(null);
-      setForm(EMPTY_FORM);
+      setEditing(null);
+      setForm(emptyForm());
       setFormError(null);
       await queryClient.invalidateQueries({
         queryKey: ["withdraw-fee-coupons"],
@@ -276,9 +304,9 @@ export default function WithdrawFeeCouponTable() {
               type="button"
               className={SUPPORT_BUTTON_CLASS}
               onClick={() => {
-                setEditingId(null);
+                setEditing(null);
                 setCodeMode("generate");
-                setForm({ ...EMPTY_FORM, code: randomCode() });
+                setForm({ ...emptyForm(), code: randomCode() });
                 setFormOpen(true);
                 setFormError(null);
               }}
@@ -289,7 +317,7 @@ export default function WithdrawFeeCouponTable() {
               type="button"
               className="rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600"
               onClick={() => {
-                setEditingId(null);
+                setEditing(null);
                 setCodeMode("generate");
                 setForm(twelveFreeWithdrawalsForm(randomCode()));
                 setFormOpen(true);
@@ -555,7 +583,7 @@ export default function WithdrawFeeCouponTable() {
               className="rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600"
               onClick={() => {
                 setFormOpen(false);
-                setEditingId(null);
+                setEditing(null);
               }}
             >
               Cancel
@@ -633,9 +661,10 @@ export default function WithdrawFeeCouponTable() {
                           type="button"
                           className="text-brand-500 text-sm underline"
                           onClick={() => {
-                            setEditingId(row._id);
+                            const loaded = rowToForm(row);
+                            setEditing({ id: row._id, from: loaded });
                             setCodeMode("custom");
-                            setForm(rowToForm(row));
+                            setForm(loaded);
                             setFormOpen(true);
                             setFormError(null);
                           }}

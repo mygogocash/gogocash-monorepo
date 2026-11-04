@@ -140,7 +140,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
   vi.restoreAllMocks();
   setViewportWidth(DEFAULT_WIDTH);
 });

@@ -8,6 +8,20 @@ let session: MobileSession | null = readWebSessionSync();
 let hydrated = Platform.OS === "web";
 const listeners = new Set<CacheListener>();
 
+function isSameStoredSession(
+  current: MobileSession | null,
+  next: MobileSession | null,
+): boolean {
+  if (current === next) {
+    return true;
+  }
+  if (!current || !next) {
+    return false;
+  }
+  // Both sides come from JSON in the same store, so key order is stable.
+  return JSON.stringify(current) === JSON.stringify(next);
+}
+
 function notify(): void {
   for (const listener of [...listeners]) {
     listener();
@@ -31,6 +45,12 @@ export function readMobileSessionSnapshotCache(): MobileSession | null {
 }
 
 export function writeMobileSessionSnapshotCache(next: MobileSession | null): void {
+  // Every store read parses a fresh object. Re-reading an unchanged session must
+  // not hand every consumer a new reference (a re-render each, and a re-run of
+  // every effect keyed on the session).
+  if (hydrated && isSameStoredSession(session, next)) {
+    return;
+  }
   session = next;
   hydrated = true;
   notify();

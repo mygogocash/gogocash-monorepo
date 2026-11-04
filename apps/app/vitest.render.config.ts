@@ -27,6 +27,10 @@ export default defineConfig({
     // "backend" (see src/config/mobileAppConfig.ts).
     env: {
       EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "fixtures",
+      // Builds default to the new design when this is unset (owner, 2026-10-23).
+      // The suite pins the old design so each test opts into the pieces it
+      // covers; `none` is the explicit opt-out, and a test resets to it.
+      EXPO_PUBLIC_DESIGN_MIX: "none",
     },
     environment: "happy-dom",
     // Vitest defaults to a 5s test budget. These tests MOUNT whole screens of a
@@ -84,6 +88,10 @@ export default defineConfig({
       // Bottom nav fires a selection haptic on tab press; expo-haptics also
       // rides expo-modules-core, so it gets the same treatment.
       { find: "expo-haptics", replacement: stub("expoHapticsStub.ts") },
+      // ThemeProvider renders expo-status-bar's StatusBar. Since 58.0.4 the real
+      // package loads the "expo" entry, whose Expo.fx reads __DEV__ while the
+      // render setup is still importing ThemeProvider, before it defines __DEV__.
+      { find: "expo-status-bar", replacement: stub("expoStatusBarStub.ts") },
       // EAS Observe wraps the root layout and marks TTI on the cold-start entry
       // routes (/login, /register, /wallet) plus the home screen; the real package
       // is a native module — same ExpoGlobal trap. Metrics only flow from device
@@ -198,6 +206,11 @@ export default defineConfig({
           __dirname,
           "./src/test-support/reanimatedStub.ts",
         ),
+      },
+      // Worklets twin of the reanimated stub: scheduleOnRN just calls the function.
+      {
+        find: "react-native-worklets",
+        replacement: path.resolve(__dirname, "./src/test-support/workletsStub.ts"),
       },
       { find: "react-native", replacement: "react-native-web" },
       { find: "@mobile", replacement: path.resolve(__dirname, "./src") },

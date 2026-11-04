@@ -87,7 +87,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
 });
 
 describe("/welcome · new member page in the design mix", () => {
@@ -150,7 +150,7 @@ describe("/welcome · new member page in the design mix", () => {
   });
 
   it("mix off > keeps today's /welcome (no fresh sign-up, so Home)", () => {
-    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     renderRoute();
 
     expect(screen.queryByText("Set up your profile")).toBeNull();

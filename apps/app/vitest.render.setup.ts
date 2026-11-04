@@ -77,6 +77,26 @@ vi.mock("expo-blur", async () => {
   return { BlurView: View };
 });
 
+// #4562: Profile's social-link section (useSocialLinks) warms the web-only
+// Firebase link chunk on mount with a fire-and-forget import() of
+// @mobile/auth/firebaseSocialLinkAuth, which statically imports firebase/app
+// and firebase/auth. Nothing in a render test awaits that import, so in a
+// backend-mode suite it could still be loading firebase/auth when the file
+// finished and Vitest tore the environment down: an unhandled
+// EnvironmentTeardownError that failed the CI shard although every assertion
+// passed. No render test opens a real Firebase popup, so every render suite
+// gets this import-free stub and the warm-up has nothing left to load. Do not
+// spread importOriginal() into it: that loads firebase/auth again. A suite
+// that needs a token can program it with
+// vi.mocked(requestFirebaseSocialLinkToken).mockResolvedValueOnce(...).
+vi.mock("@mobile/auth/firebaseSocialLinkAuth", () => ({
+  requestFirebaseSocialLinkToken: vi.fn(async () => {
+    throw new Error(
+      "requestFirebaseSocialLinkToken is stubbed in render tests (#4562)",
+    );
+  }),
+}));
+
 const renderFetch = vi.fn(async () => new Response(null, { status: 204 }));
 vi.stubGlobal("fetch", renderFetch);
 
@@ -114,10 +134,13 @@ vi.mock("@testing-library/react", async (importOriginal) => {
 import { cleanup } from "@testing-library/react";
 
 import { resetOfflineGoGoTrackSettingsForTests } from "@mobile/gototrack/useGoGoTrackSettings";
+import { resetAnimationCallbacksForTests } from "@mobile/test-support/reanimatedStub";
 
 // Unmount React trees between render tests so happy-dom state never leaks.
 afterEach(() => {
   renderFetch.mockClear();
   resetOfflineGoGoTrackSettingsForTests();
+  // A test that failed before flushing its held animations must not leave them held.
+  resetAnimationCallbacksForTests();
   cleanup();
 });

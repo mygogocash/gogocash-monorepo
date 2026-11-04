@@ -1,6 +1,10 @@
 import { Link, useRouter } from "expo-router";
 import { isDesignMixOn } from "@mobile/design/designMix";
-import { guideWalletSampleRows } from "@mobile/screens/guide/wallet/walletGuideModel";
+import {
+  guideWalletSampleRows,
+  WALLET_GUIDE_LEDGER_METRICS,
+  walletGuideLedgerMoney,
+} from "@mobile/screens/guide/wallet/walletGuideModel";
 import { WalletGuidePage, type WalletGuideMoney } from "@mobile/screens/guide/wallet/WalletGuide";
 import {
   BadgeCheck as BadgeCheckIcon,
@@ -53,6 +57,8 @@ import {
   walletCurrencyConvertNoticeCopy,
 } from "@mobile/account/walletCurrencyConvertNotice";
 import { shouldShowUnlinkedCashbackNotice } from "@mobile/account/walletUnclaimedCashbackNotice";
+import { paidOnlyNoticeFrom } from "@mobile/account/paidOnlyWithdrawNotice";
+import { amountStillOwedFrom } from "@mobile/account/amountStillOwed";
 import {
   isWithdrawableGoGoCashMetric,
   resolveWalletPhoneSummaryLayout,
@@ -76,12 +82,15 @@ import {
   formatWalletTxInfo,
   mapListCheckToWalletTxRows,
   type WalletTxIdentifier,
+  type WalletTxKind,
   type WalletTxRow,
   type WalletTxStatus,
 } from "@mobile/api/walletTransactions";
 import { isCheckWithdrawResponse, isWalletResourceBlocking } from "@mobile/api/walletTypes";
 import { selectAwaitingPayoutCorrections } from "@mobile/withdraw/payoutDetailCorrection";
 import { PayoutDetailCorrectionPanel } from "@mobile/components/PayoutDetailCorrectionPanel";
+import { AmountStillOwedNotice } from "@mobile/components/AmountStillOwedNotice";
+import { PaidOnlyWithdrawNotice } from "@mobile/components/PaidOnlyWithdrawNotice";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import {
   AccountPageShell,
@@ -103,7 +112,7 @@ import {
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useSyncProfileSessionFields } from "@mobile/hooks/useSyncProfileSessionFields";
 import {
@@ -149,6 +158,10 @@ export function CustomerWalletScreen() {
     fixtureData: webWalletCashbackSummary,
     resourceId: "wallet",
   });
+  // #3107: the paid-only cut-over the server announces on POST /withdraw/check.
+  const paidOnlyFrom = paidOnlyNoticeFrom(walletResource.data);
+  // #3107 D3-B: how much of a partner take-back the balance could not cover.
+  const stillOwedTHB = amountStillOwedFrom(walletResource.data);
   // Transaction feed: real earnings + withdrawals from POST /withdraw/list-check
   // in backend mode; the WALLET_TX_ROWS fixture only in fixtures mode (the
   // resource returns fixtureData verbatim when it doesn't fetch).
@@ -170,16 +183,22 @@ export function CustomerWalletScreen() {
       ? { myCashbackWithdrawableTHB: linkedMyCashbackTHB }
       : {}),
   };
+  // The guide page also maps the rows that make it add up (fees, in progress,
+  // adjustments); the older summary keeps its six rows.
+  const summaryMetricFixtures =
+    !isDesktop && isDesignMixOn("guideWallet")
+      ? [...webWalletCashbackSummary.metrics, ...WALLET_GUIDE_LEDGER_METRICS]
+      : webWalletCashbackSummary.metrics;
   const liveMetrics = isCheckWithdrawResponse(walletResource.data)
     ? mapCheckWithdrawToWalletMetrics(
         walletResource.data,
-        webWalletCashbackSummary.metrics,
+        summaryMetricFixtures,
         metricExtras,
       )
     : walletResource.status === "empty"
       ? mapCheckWithdrawToWalletMetrics(
           { netAmount: 0, netAmountTHB: 0, totalPayoutTHB: 0, totalPayoutUSD: 0 },
-          webWalletCashbackSummary.metrics,
+          summaryMetricFixtures,
           metricExtras,
         )
       : null;
@@ -297,6 +316,7 @@ export function CustomerWalletScreen() {
     const money = (metric: { amount: string; currency: string } | undefined) =>
       metric ? (metric.currency === "THB" ? `\u0E3F${metric.amount}` : `${metric.amount} ${metric.currency}`) : "\u0E3F0.00";
     const guideMoney: WalletGuideMoney = {
+      ...walletGuideLedgerMoney(metricsAll),
       amount: walletHeroMoney.amount,
       currency: walletHeroMoney.currency,
       myCashback: myCashbackLinkedForGuide === true ? money(pick("myCashback")) : null,
@@ -307,7 +327,17 @@ export function CustomerWalletScreen() {
     };
     return (
       <AccountPageShell activeRouteId="wallet" contentEdgeToEdge onRefresh={refreshWallet} scrollRef={pageScrollRef} showTitle={false} title={tc("Wallet")}>
-        <WalletGuidePage money={guideMoney} rows={accountDataSource === "fixtures" ? guideWalletSampleRows(new Date()) : txRows} />
+        <WalletGuidePage
+          corrections={
+            <PayoutDetailCorrectionPanel
+              rows={selectAwaitingPayoutCorrections(txResource.data)}
+            />
+          }
+          money={guideMoney}
+          paidOnlyFrom={paidOnlyFrom}
+          stillOwedTHB={stillOwedTHB}
+          rows={accountDataSource === "fixtures" ? guideWalletSampleRows(new Date()) : txRows}
+        />
       </AccountPageShell>
     );
   }
@@ -346,6 +376,14 @@ export function CustomerWalletScreen() {
       />
       <PayoutDetailCorrectionPanel
         rows={selectAwaitingPayoutCorrections(txResource.data)}
+      />
+      <AmountStillOwedNotice
+        owedTHB={stillOwedTHB}
+        testID="wallet-amount-still-owed"
+      />
+      <PaidOnlyWithdrawNotice
+        from={paidOnlyFrom}
+        testID="wallet-paid-only-notice"
       />
       <WalletTransactions pageScrollRef={pageScrollRef} rows={txRows} />
       {/* Owner placement 2026-08-15. Directly under the transaction list on purpose:
@@ -447,7 +485,7 @@ function WalletTxIdentifierSlots({
               void copyToClipboard(slot.value).then((copied) => {
                 if (!copied) return;
                 toast.show(tc("Copied to clipboard"));
-                void haptics.success();
+                playHaptic("valueCopied");
               });
             }}
             pressScale={0.96}
@@ -702,10 +740,10 @@ export function WalletTransactions({
                     {formatWalletTxBrand(row, tc)}
                   </Text>
                   <Text numberOfLines={1} style={styles.txMeta}>
-                    {`${row.dateLabel} · ${row.kind === "earn" ? tc("Earn") : tc("Withdraw")}`}
+                    {`${row.dateLabel} · ${tc(WALLET_TX_KIND_WORD[row.kind])}`}
                   </Text>
                   {row.info ? (
-                    <Text numberOfLines={1} style={styles.txInfo}>
+                    <Text numberOfLines={row.partnerNotice ? 3 : 1} style={styles.txInfo}>
                       {formatWalletTxInfo(row, tc)}
                     </Text>
                   ) : null}
@@ -730,7 +768,7 @@ export function WalletTransactions({
                   <Text
                     style={[
                       styles.txAmount,
-                      row.kind === "earn" ? styles.txAmountEarn : styles.txAmountWithdraw,
+                      row.kind === "withdraw" || row.amount.trim().startsWith("-") ? styles.txAmountWithdraw : styles.txAmountEarn,
                     ]}
                   >
                     {`${row.amount} ${row.currency}`}
@@ -760,6 +798,16 @@ export function WalletTransactions({
     </View>
   );
 }
+
+/**
+ * The kind word after a row's date. A total Record, so a new kind fails the
+ * typecheck here rather than reading as "Withdraw".
+ */
+const WALLET_TX_KIND_WORD: Record<WalletTxKind, string> = {
+  adjustment: "Balance adjustment",
+  earn: "Earn",
+  withdraw: "Withdraw",
+};
 
 /**
  * The wallet's statuses onto the shared tag's tones. A total Record, so a new transaction

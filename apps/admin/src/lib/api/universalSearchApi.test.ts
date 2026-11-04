@@ -64,6 +64,48 @@ describe("universalSearch (#3132)", () => {
     expect(hasUniversalResults(result)).toBe(true);
   });
 
+  it("keeps the rejection code of an ended payout, and drops a code it does not know (#3473)", async () => {
+    vi.mocked(client.get).mockResolvedValue({
+      data: {
+        query: "LZD-1",
+        searched_as: ["order_number"],
+        chains: [
+          {
+            member: null,
+            member_missing: true,
+            matched_by: ["order_number"],
+            conversions: [],
+            claims: [],
+            taps: [],
+            payouts: [
+              {
+                _id: "w1",
+                status: "rejected",
+                rejection_code: "payout_details_expired",
+                amount_net: 80,
+                currency: "THB",
+              },
+              {
+                _id: "w2",
+                status: "rejected",
+                rejection_code: "not_a_code",
+                amount_net: 3,
+                currency: "THB",
+              },
+            ],
+          },
+        ],
+        truncated: false,
+      },
+    });
+
+    const result = await universalSearch("LZD-1");
+
+    const [ended, unknown] = result.chains[0].payouts;
+    expect(ended?.rejection_code).toBe("payout_details_expired");
+    expect(unknown?.rejection_code).toBeUndefined();
+  });
+
   it("encodes the query instead of building the URL from raw text", async () => {
     vi.mocked(client.get).mockResolvedValue({ data: {} });
 
@@ -91,6 +133,132 @@ describe("universalSearch (#3132)", () => {
     expect(result.claims_unavailable).toBe(true);
     expect(result.taps_unavailable).toBe(false);
   });
+
+  it("maps each compensation to its eight fields and drops the rest (#3132)", async () => {
+    vi.mocked(client.get).mockResolvedValue({
+      data: {
+        chains: [
+          {
+            member: null,
+            member_missing: false,
+            matched_by: [],
+            conversions: [],
+            claims: [],
+            taps: [],
+            payouts: [],
+            compensations: [
+              {
+                _id: "652a3ed1d92d82000b8b5039",
+                amount: 50,
+                currency: "THB",
+                created_at: "2026-10-20T00:00:00.000Z",
+                order_partner: "involve",
+                shop_offer_id: 520,
+                shop_name: "Lazada TH",
+                order_number: "LZD-999",
+                reason: "secret",
+              },
+              { amount: 3, currency: "USD" },
+            ],
+          },
+        ],
+      },
+    });
+
+    const result = await universalSearch("LZD-999");
+
+    const rows = result.chains[0].compensations;
+    expect(rows).toEqual([
+      {
+        _id: "652a3ed1d92d82000b8b5039",
+        amount: 50,
+        currency: "THB",
+        created_at: "2026-10-20T00:00:00.000Z",
+        order_partner: "involve",
+        shop_offer_id: 520,
+        shop_name: "Lazada TH",
+        order_number: "LZD-999",
+      },
+    ]);
+    expect(rows[0]).not.toHaveProperty("reason");
+  });
+
+  it("maps the compensation flags, and reads a body without them as false", async () => {
+    vi.mocked(client.get).mockResolvedValueOnce({
+      data: {
+        chains: [],
+        compensations_unavailable: true,
+        compensations_hidden: true,
+      },
+    });
+    const flagged = await universalSearch("LZD-1");
+    expect(flagged.compensations_unavailable).toBe(true);
+    expect(flagged.compensations_hidden).toBe(true);
+
+    vi.mocked(client.get).mockResolvedValueOnce({ data: { chains: [] } });
+    const plain = await universalSearch("LZD-1");
+    expect(plain.compensations_unavailable).toBe(false);
+    expect(plain.compensations_hidden).toBe(false);
+  });
+
+  it("reads a chain with no compensations key as none, for an API that predates them", async () => {
+    vi.mocked(client.get).mockResolvedValue({
+      data: {
+        chains: [
+          {
+            member: null,
+            member_missing: false,
+            matched_by: [],
+            conversions: [],
+            claims: [],
+            taps: [],
+            payouts: [],
+          },
+        ],
+      },
+    });
+
+    const result = await universalSearch("LZD-1");
+
+    expect(result.chains[0].compensations).toEqual([]);
+  });
+
+  it("maps the order-key flag, and leaves it out when the API does not send it", async () => {
+    vi.mocked(client.get).mockResolvedValueOnce({
+      data: {
+        query: "LZD-1",
+        searched_as: ["order_number"],
+        chains: [],
+        order_key_unavailable: true,
+      },
+    });
+    const flagged = await universalSearch("LZD-1");
+    expect(flagged.order_key_unavailable).toBe(true);
+
+    vi.mocked(client.get).mockResolvedValueOnce({
+      data: { query: "LZD-1", searched_as: ["order_number"], chains: [] },
+    });
+    const plain = await universalSearch("LZD-1");
+    expect(plain).not.toHaveProperty("order_key_unavailable");
+  });
+
+  it("keeps a chain matched by an order key on a partner record", async () => {
+    vi.mocked(client.get).mockResolvedValueOnce({
+      data: {
+        query: "LZD-1",
+        searched_as: ["order_number"],
+        chains: [
+          {
+            member_missing: true,
+            matched_by: ["order_key", "not_a_kind"],
+            conversions: [],
+          },
+        ],
+      },
+    });
+    const result = await universalSearch("LZD-1");
+    expect(result.chains[0].matched_by).toEqual(["order_key"]);
+  });
 });
 
 describe("isLinkedSearchQuery (#3132)", () => {
@@ -100,6 +268,7 @@ describe("isLinkedSearchQuery (#3132)", () => {
     "a@b.co",
     "+66 81 234 5678",
     "763322654",
+    "8987341635016171",
     "LZD-555",
   ])("accepts %s", (q) => {
     expect(isLinkedSearchQuery(q)).toBe(true);

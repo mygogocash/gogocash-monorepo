@@ -464,3 +464,58 @@ describe("questWindowForQuestId", () => {
     }
   });
 });
+
+describe("mapQuestWindow > prizes", () => {
+  const dates = { end_date: "2026-10-31T00:00:00.000Z", start_date: "2026-10-01T00:00:00.000Z" };
+
+  it("given the quest's rewards > then the window carries them as prizes, ordered by rank", () => {
+    const win = mapQuestWindow({
+      ...dates,
+      rewards: [
+        { currency: "THB", rank: 2, reward: 800 },
+        { currency: "THB", rank: 1, reward: 1200 },
+      ],
+    });
+    expect(win?.prizes).toEqual([
+      { rank: 1, reward: 1200 },
+      { rank: 2, reward: 800 },
+    ]);
+  });
+
+  it("given malformed, duplicate or non-baht rewards > then they are dropped rather than shown as a prize", () => {
+    const win = mapQuestWindow({
+      ...dates,
+      rewards: [
+        { currency: "THB", rank: 0, reward: 100 },
+        { currency: "THB", rank: 1.5, reward: 100 },
+        { currency: "THB", rank: 3, reward: -5 },
+        { currency: "THB", rank: 4, reward: "300" },
+        { currency: "VND", rank: 5, reward: 300 },
+        { rank: 6, reward: 200 },
+        { currency: "THB", rank: 6, reward: 999 },
+        "not-a-row",
+      ],
+    });
+    // A row with no currency is the baht default; the first row for a rank wins.
+    expect(win?.prizes).toEqual([{ rank: 6, reward: 200 }]);
+  });
+
+  it("given a baht currency written in another case or with spaces > then it still counts, as it does for the payout", () => {
+    const win = mapQuestWindow({
+      ...dates,
+      rewards: [
+        { currency: "thb", rank: 1, reward: 1200 },
+        { currency: " THB ", rank: 2, reward: 800 },
+      ],
+    });
+    expect(win?.prizes).toEqual([
+      { rank: 1, reward: 1200 },
+      { rank: 2, reward: 800 },
+    ]);
+  });
+
+  it("given no rewards > then the window has no prizes at all", () => {
+    expect(mapQuestWindow(dates)).not.toHaveProperty("prizes");
+    expect(mapQuestWindow({ ...dates, rewards: [] })).not.toHaveProperty("prizes");
+  });
+});

@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 
+import { ADMIN_STORED_MEDIA_READ_SCOPE } from 'src/admin/admin-stored-media-read-scope';
 import { GoogleDriveService } from 'src/google-drive/google-drive.service';
 
 import { R2ObjectStorageService } from './r2-object-storage.service';
@@ -13,6 +14,8 @@ import { buildCommandOwnedMediaObjectKey } from './stored-media.util';
 describe('StoredMediaService', () => {
   let service: StoredMediaService;
   let r2ObjectStorage: {
+    getBucketName: jest.Mock;
+    getPublicBaseUrl: jest.Mock;
     ownsUrl: jest.Mock;
     uploadFile: jest.Mock;
     describeUploadAtKey: jest.Mock;
@@ -33,6 +36,8 @@ describe('StoredMediaService', () => {
 
   beforeEach(async () => {
     r2ObjectStorage = {
+      getBucketName: jest.fn(() => 'gogocash-catalog-staging'),
+      getPublicBaseUrl: jest.fn(() => 'https://media-staging.gogocash.co'),
       ownsUrl: jest.fn((url: string) =>
         url.startsWith('https://media-staging.gogocash.co/'),
       ),
@@ -517,6 +522,87 @@ describe('StoredMediaService', () => {
     );
   });
 
+  // Account erasure deletes the member's avatar and must be able to retry, so
+  // unlike deleteStored a provider failure escapes, and only an object of ours
+  // inside the named folder is ever deleted.
+  describe('deleteStoredInFolderStrict', () => {
+    const BASE = 'https://media-staging.gogocash.co';
+    const folder = MEDIA_FOLDER.PROFILE_AVATARS;
+
+    it('deleteStoredInFolderStrict > given our R2 object in that folder > then deletes that exact key', async () => {
+      await expect(
+        service.deleteStoredInFolderStrict(
+          ` ${BASE}/profile-avatars/1700000000000-me.webp `,
+          folder,
+        ),
+      ).resolves.toBe(true);
+
+      expect(r2ObjectStorage.deleteObjectStrict).toHaveBeenCalledWith(
+        'gogocash-catalog-staging',
+        'profile-avatars/1700000000000-me.webp',
+      );
+      expect(r2ObjectStorage.deletePublicUrl).not.toHaveBeenCalled();
+    });
+
+    it('deleteStoredInFolderStrict > given a ref outside that folder or not ours > then deletes nothing', async () => {
+      for (const value of [
+        `${BASE}/withdraw-slips/1700000000000-slip.png`,
+        `${BASE}/profile-avatars/../withdraw-slips/1-slip.png`,
+        'https://media.gogocash.co/profile-avatars/1-me.webp',
+        'https://profile.line-scdn.net/abc',
+        '1AbCdEfGhIjKlMnOpQrStUvWxYz',
+        'local-media:withdraw-slips/1-slip.png',
+        '',
+        undefined,
+        null,
+      ]) {
+        await expect(
+          service.deleteStoredInFolderStrict(value, folder),
+        ).resolves.toBe(false);
+      }
+
+      expect(r2ObjectStorage.deleteObjectStrict).not.toHaveBeenCalled();
+      expect(r2ObjectStorage.deletePublicUrl).not.toHaveBeenCalled();
+      expect(googleDriveService.deleteFile).not.toHaveBeenCalled();
+    });
+
+    it('deleteStoredInFolderStrict > given R2 fails > then the failure reaches the caller', async () => {
+      r2ObjectStorage.deleteObjectStrict.mockRejectedValueOnce(
+        new Error('r2 unreachable'),
+      );
+
+      await expect(
+        service.deleteStoredInFolderStrict(
+          `${BASE}/profile-avatars/1700000000000-me.webp`,
+          folder,
+        ),
+      ).rejects.toThrow('r2 unreachable');
+      expect(cdnCachePurge.purgeUrls).not.toHaveBeenCalled();
+    });
+
+    it('deleteStoredInFolderStrict > given the R2 delete succeeds > then purges that exact URL from the edge, after the delete', async () => {
+      const url = `${BASE}/profile-avatars/1700000000000-me.webp`;
+
+      await service.deleteStoredInFolderStrict(` ${url} `, folder);
+
+      expect(cdnCachePurge.purgeUrls).toHaveBeenCalledWith([url]);
+      expect(
+        r2ObjectStorage.deleteObjectStrict.mock.invocationCallOrder[0],
+      ).toBeLessThan(cdnCachePurge.purgeUrls.mock.invocationCallOrder[0]);
+    });
+
+    it('deleteStoredInFolderStrict > given the purge fails > then the delete still counts', async () => {
+      cdnCachePurge.purgeUrls.mockRejectedValueOnce(new Error('cf down'));
+
+      await expect(
+        service.deleteStoredInFolderStrict(
+          `${BASE}/profile-avatars/1700000000000-me.webp`,
+          folder,
+        ),
+      ).resolves.toBe(true);
+    });
+  });
+
   it('deleteStored > given legacy drive id > then deletes via Drive API', async () => {
     await service.deleteStored('legacy-drive-file-id-12345');
 
@@ -548,5 +634,145 @@ describe('StoredMediaService', () => {
     expect(r2ObjectStorage.deletePublicUrl).toHaveBeenCalledWith(
       'https://media-staging.gogocash.co/banner-home/old.png',
     );
+  });
+  describe('scoped reads', () => {
+    const BASE = 'https://media-staging.gogocash.co';
+    const avatarScope = {
+      folders: [MEDIA_FOLDER.PROFILE_AVATARS],
+      legacyDriveIds: false,
+    } as const;
+
+    it('getReadableStream > given an avatar-scoped read of an avatar object > then streams it', async () => {
+      const ref = `${BASE}/profile-avatars/1700000000000-me.webp`;
+      r2ObjectStorage.getFileStream.mockResolvedValue({
+        stream: {},
+        contentType: 'image/webp',
+      });
+
+      await expect(
+        service.getReadableStream(ref, avatarScope),
+      ).resolves.toMatchObject({ contentType: 'image/webp' });
+      expect(r2ObjectStorage.getFileStream).toHaveBeenCalledWith(ref);
+    });
+
+    it('getReadableStream > given an avatar-scoped read of a withdraw slip or PDPA export > then refuses without touching storage', async () => {
+      for (const ref of [
+        `${BASE}/withdraw-slips/1700000000000-slip.png`,
+        `${BASE}/pdpa-exports/0123456789abcdef01234567/1700000000000-gogocash-data-export.zip`,
+        `${BASE}/profile-avatars/../withdraw-slips/1700000000000-slip.png`,
+        'local-media:withdraw-slips/1700000000000-slip.png',
+      ]) {
+        await expect(
+          service.getReadableStream(ref, avatarScope),
+        ).rejects.toMatchObject({ status: 400 });
+      }
+      expect(r2ObjectStorage.getFileStream).not.toHaveBeenCalled();
+    });
+
+    it('getReadableStream > given an avatar-scoped read of a legacy Drive id > then refuses without calling Drive', async () => {
+      await expect(
+        service.getReadableStream('1AbCdEfGhIjKlMnOpQrStUvWxYz', avatarScope),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(googleDriveService.getFileStream).not.toHaveBeenCalled();
+    });
+
+    it('getReadableStream > given the admin stream scope and a legacy Drive id > then refuses without calling Drive', async () => {
+      await expect(
+        service.getReadableStream(
+          '1AbCdEfGhIjKlMnOpQrStUvWxYz',
+          ADMIN_STORED_MEDIA_READ_SCOPE,
+        ),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(googleDriveService.getFileStream).not.toHaveBeenCalled();
+    });
+
+    it('getReadableStream > given an avatar-scoped local-media avatar ref > then reads local media (404 when absent)', async () => {
+      await expect(
+        service.getReadableStream(
+          'local-media:profile-avatars/missing-avatar.webp',
+          avatarScope,
+        ),
+      ).rejects.toMatchObject({ status: 404 });
+    });
+
+    it('getReadableStream > given a denied key prefix > then refuses that prefix and still streams other objects', async () => {
+      const scope = { deniedKeyPrefixes: ['pdpa-exports/'] };
+      r2ObjectStorage.getFileStream.mockResolvedValue({
+        stream: {},
+        contentType: 'image/png',
+      });
+
+      await expect(
+        service.getReadableStream(
+          `${BASE}/pdpa-exports/0123456789abcdef01234567/1700000000000-gogocash-data-export.zip`,
+          scope,
+        ),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(r2ObjectStorage.getFileStream).not.toHaveBeenCalled();
+
+      await expect(
+        service.getReadableStream(
+          `${BASE}/withdraw-slips/1700000000000-slip.png`,
+          scope,
+        ),
+      ).resolves.toMatchObject({ contentType: 'image/png' });
+    });
+
+    it('getReadableStream > given a denied prefix hidden behind dot segments, a backslash or a gcs/ copy > then still refuses it', async () => {
+      const scope = { deniedKeyPrefixes: ['pdpa-exports/'] };
+      for (const key of [
+        'withdraw-slips/../pdpa-exports/0123456789abcdef01234567/1-x.zip',
+        './pdpa-exports/0123456789abcdef01234567/1-x.zip',
+        'gcs/gogocash-abc123/pdpa-exports/0123456789abcdef01234567/1-x.zip',
+        'withdraw-slips\\1-slip.png',
+      ]) {
+        await expect(
+          service.getReadableStream(`${BASE}/${key}`, scope),
+        ).rejects.toMatchObject({ status: 400 });
+      }
+      expect(r2ObjectStorage.getFileStream).not.toHaveBeenCalled();
+    });
+
+    it('getReadableStream > given a scoped read of a ref this service does not own > then refuses it', async () => {
+      await expect(
+        service.getReadableStream(
+          'https://media.gogocash.co/profile-avatars/1-me.webp',
+          avatarScope,
+        ),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: 'Unsupported media reference',
+      });
+      expect(r2ObjectStorage.getFileStream).not.toHaveBeenCalled();
+    });
+
+    it('isStoredInFolder > given refs from different folders and sources > then only owned refs in that folder match', () => {
+      const folder = MEDIA_FOLDER.PROFILE_AVATARS;
+      expect(
+        service.isStoredInFolder(
+          `${BASE}/profile-avatars/1700000000000-me.webp`,
+          folder,
+        ),
+      ).toBe(true);
+      expect(
+        service.isStoredInFolder(
+          'local-media:profile-avatars/1-me.webp',
+          folder,
+        ),
+      ).toBe(true);
+      for (const value of [
+        `${BASE}/withdraw-slips/1700000000000-slip.png`,
+        'https://media.gogocash.co/profile-avatars/1-me.webp',
+        'https://profile.line-scdn.net/abc',
+        '1AbCdEfGhIjKlMnOpQrStUvWxYz',
+        'local-media:withdraw-slips/1-slip.png',
+        '',
+        undefined,
+        null,
+        42,
+      ]) {
+        expect(service.isStoredInFolder(value, folder)).toBe(false);
+      }
+    });
   });
 });

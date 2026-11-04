@@ -14,6 +14,7 @@ import { User } from 'src/user/schemas/user.schema';
 import { Point } from './schemas/point.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
 import { Quest } from './schemas/quest.schema';
 import { SocialReward } from './schemas/social-reward.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
@@ -30,6 +31,7 @@ import { MembershipTier } from 'src/admin/membership/schemas/membership-tier.sch
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import { computeLeaderboardSnapshotHash } from '../tasks/legacy-reward-evidence-generator';
+import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 
 // #1300 — mid-campaign task edits write an admin activity record. These specs
 // assert quest behaviour, not the audit sink, so the sink is a no-op double.
@@ -79,11 +81,13 @@ function buildPointService(
   pointModelOverrides: Partial<{
     findOneAndUpdate: (...args: unknown[]) => unknown;
     findOne: (...args: unknown[]) => unknown;
+    collection: { findOne: (...args: unknown[]) => unknown };
   }> = {},
 ): PointService {
   const pointModelStub = {
     findOneAndUpdate: jest.fn(),
     findOne: jest.fn(),
+    collection: { findOne: jest.fn() },
     ...pointModelOverrides,
   } as unknown as Model<Point>;
   const analyticsStub = {
@@ -129,6 +133,7 @@ describe('PointService', () => {
   let pointModel: Record<string, jest.Mock> & jest.Mock;
   let conversionModel: Record<string, jest.Mock>;
   let offerModel: Record<string, jest.Mock>;
+  let brandModel: { find: jest.Mock };
   let questModel: Record<string, jest.Mock>;
   let socialRewardModel: Record<string, jest.Mock>;
   let deeplinkModel: Record<string, jest.Mock>;
@@ -186,6 +191,7 @@ describe('PointService', () => {
       updateMany: jest.fn(),
       bulkWrite: jest.fn(),
     };
+    brandModel = { find: jest.fn().mockReturnValue(makeQuery([])) };
     questModel = {
       // Default: no covering quest → leaderboard stays on the legacy path.
       findOne: jest.fn().mockReturnValue(makeQuery(null)),
@@ -229,6 +235,7 @@ describe('PointService', () => {
         { provide: getModelToken(Point.name), useValue: pointModel },
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
         { provide: getModelToken(Offer.name), useValue: offerModel },
+        { provide: getModelToken(Brand.name), useValue: brandModel },
         { provide: getModelToken(Quest.name), useValue: questModel },
         {
           provide: getModelToken(SocialReward.name),
@@ -794,6 +801,41 @@ describe('PointService', () => {
     });
   });
 
+  describe('hasOtherPurchaseCredit (#3100)', () => {
+    const MEMBER = '507f1f77bcf86cd799439011';
+
+    it('given the ledger holds a purchase credit this payout did not write > then it asks the native collection for both stored forms of the conversion id, skipping this payout key, and resolves true', async () => {
+      const findOne = jest
+        .fn()
+        .mockResolvedValue({ _id: new Types.ObjectId() });
+      const service = buildPointService({ collection: { findOne } });
+
+      await expect(
+        service.hasOtherPurchaseCredit(MEMBER, 123, 'key-1'),
+      ).resolves.toBe(true);
+      expect(findOne).toHaveBeenCalledWith(
+        {
+          user_id: new Types.ObjectId(MEMBER),
+          type: 'add',
+          action: { $in: ['purchase', 'purchase_balance_only'] },
+          conversion_id: { $in: [123, '123', 123] },
+          idempotency_key: { $ne: 'key-1' },
+        },
+        { projection: { _id: 1 } },
+      );
+    });
+
+    it('given no such purchase credit > then it resolves false', async () => {
+      const service = buildPointService({
+        collection: { findOne: jest.fn().mockResolvedValue(null) },
+      });
+
+      await expect(
+        service.hasOtherPurchaseCredit(MEMBER, 123, 'key-1'),
+      ).resolves.toBe(false);
+    });
+  });
+
   describe('getPoint', () => {
     const id = new Types.ObjectId().toHexString();
 
@@ -861,6 +903,9 @@ describe('PointService', () => {
           has_shopped: false,
           bonus_conversion_count: 0,
           bonus_earned: 0,
+          bonus_pending: 0,
+          bonus_pending_count: 0,
+          bonus_taken_back_count: 0,
           bonus_currency: '',
         },
       ]);
@@ -1616,6 +1661,90 @@ describe('PointService', () => {
       expect(write?.[1]?.$set).toEqual(
         expect.objectContaining({ hidden_backup_offer_ids: [hidden] }),
       );
+    });
+
+    /**
+     * #3118: a brand the partner forbids cashback on is not live, so a save
+     * cannot add it, the same as a brand switched off. The offer lookup honours
+     * only the cashback clause it is sent.
+     */
+    const saveNewBrandTask = (cashbackAllowed: unknown) => {
+      questModel.findById.mockReturnValue(
+        makeQuery(
+          futureQuest({
+            reward_model: 'legacy_v1',
+            start_date: new Date('2020-01-01T00:00:00.000Z'),
+            end_date: new Date('2099-12-31T00:00:00.000Z'),
+            reward_caps: {
+              max_awards_per_user: null,
+              max_referrals_per_user: null,
+            },
+            tasks: [],
+          }),
+        ),
+      );
+      const row = {
+        _id: offerObjectId,
+        offer_id: 101,
+        merchant_id: 1001,
+        extra_point: 50,
+        status: 'approved',
+        disabled: false,
+        cashback_allowed: cashbackAllowed,
+      };
+      offerModel.find.mockImplementation((filter: Record<string, any>) =>
+        makeQuery(
+          'cashback_allowed' in filter &&
+            !matchesMongoFilter(
+              { cashback_allowed: filter.cashback_allowed },
+              row,
+            )
+            ? []
+            : [row],
+        ),
+      );
+      questModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({ _id: new Types.ObjectId(questId), tasks: [] }),
+      );
+
+      return service.updateQuestTasks(questId, {
+        ...config([
+          {
+            task_type: 'brand_purchase',
+            offer: offerObjectId.toHexString(),
+            points: 50,
+            enabled: true,
+            sort_order: 0,
+            wording_en: 'Buy from this brand',
+            wording_th: 'ซื้อจากแบรนด์นี้',
+            notes: '',
+          },
+        ]),
+        reward_model: 'legacy_v1',
+        reward_caps: {
+          max_awards_per_user: null,
+          max_referrals_per_user: null,
+        },
+      } as never);
+    };
+
+    it('rejects a new brand task for a programme the partner forbids cashback on (#3118)', async () => {
+      const error = await saveNewBrandTask(false).catch(
+        (caught: unknown) => caught,
+      );
+
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(error).toBeInstanceOf(HttpException);
+      expect((error as HttpException).getStatus()).toBe(400);
+      expect((error as HttpException).message).toBe(
+        "This brand can't be used in a quest right now. Remove it.",
+      );
+    });
+
+    it('saves a new brand task while the partner has not answered cashback (#3118)', async () => {
+      await saveNewBrandTask(null);
+
+      expect(questModel.findOneAndUpdate).toHaveBeenCalled();
     });
 
     it('rejects an enabled positive-point brand task while GoGoPass is enabled', async () => {
@@ -2777,6 +2906,40 @@ describe('PointService', () => {
     const questId = new Types.ObjectId().toHexString();
     const offerObjectId = new Types.ObjectId();
 
+    it('includes a future quest in GET admin-get-quest (no date filter) (#4246)', async () => {
+      const futureStart = new Date('2099-06-01T00:00:00.000Z');
+      questModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: questId,
+            name: 'Future month',
+            start_date: futureStart,
+            end_date: new Date('2099-07-01T00:00:00.000Z'),
+            tasks: [],
+          },
+        ]),
+      );
+
+      const quests = await service.getQuestAdmin();
+      expect(quests).toHaveLength(1);
+      expect(quests[0]).toEqual(
+        expect.objectContaining({
+          _id: expect.anything(),
+          start_date: futureStart,
+        }),
+      );
+      expect(new Date(quests[0].start_date).getTime()).toBeGreaterThan(
+        Date.now(),
+      );
+    });
+
+    it('getQuestLiveScoring > given no provisional score module > then 503 with score-status words (#4246)', async () => {
+      await expect(service.getQuestLiveScoring(questId)).rejects.toMatchObject({
+        status: 503,
+        message: 'Quest provisional score status is unavailable',
+      });
+    });
+
     it('maps a missing-model legacy offer task to canonical brand_purchase on read', async () => {
       questModel.find.mockReturnValue(
         makeQuery([
@@ -2974,6 +3137,41 @@ describe('PointService', () => {
 
       await expect(extraPointTasksForRange()).resolves.toEqual([
         { merchant_id: 2, extra_point: 50 },
+      ]);
+    });
+
+    it('given a brand the partner forbids cashback on > then it is not priced (#3118)', async () => {
+      questModel.findOne.mockReturnValue(
+        makeQuery({ _id: questId, reward_model: 'legacy_v1', tasks: [] }),
+      );
+      const rows = [
+        { merchant_id: 1, extra_point: 50, cashback_allowed: false },
+        { merchant_id: 2, extra_point: 50 },
+        { merchant_id: 3, extra_point: 50, cashback_allowed: null },
+      ];
+      // Honours only the cashback clause the lookup sends, then projects the
+      // two fields the service selects.
+      offerModel.find.mockImplementation((filter: Record<string, any>) =>
+        makeQuery(
+          rows
+            .filter(
+              (row) =>
+                !('cashback_allowed' in filter) ||
+                matchesMongoFilter(
+                  { cashback_allowed: filter.cashback_allowed },
+                  row,
+                ),
+            )
+            .map(({ merchant_id, extra_point }) => ({
+              merchant_id,
+              extra_point,
+            })),
+        ),
+      );
+
+      await expect(extraPointTasksForRange()).resolves.toEqual([
+        { merchant_id: 2, extra_point: 50 },
+        { merchant_id: 3, extra_point: 50 },
       ]);
     });
 
@@ -4135,6 +4333,76 @@ describe('PointService', () => {
       expect(rows[0].point).toBe(200);
     });
 
+    it('#3100 slice 3 > legacy_v1 > then the monthly aggregation leaves out balance-only purchase credits, so they move no month', async () => {
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'legacy_v1',
+          start_date: new Date('2026-07-01T00:00:00.000Z'),
+          end_date: new Date('2026-07-31T00:00:00.000Z'),
+          tasks: [],
+        }),
+      );
+      jest
+        .spyOn(
+          service as unknown as {
+            getQuestExtraPointTasksForRange: () => Promise<unknown[]>;
+          },
+          'getQuestExtraPointTasksForRange',
+        )
+        .mockResolvedValue([]);
+      pointModel.aggregate
+        .mockResolvedValueOnce([]) // referral sidecar
+        .mockResolvedValueOnce([]) // purchase points
+        .mockResolvedValueOnce([]); // social sidecar
+
+      await service.getQuestRankListOfPoint(startDate, endDate);
+
+      expect(pointModel.aggregate.mock.calls[1][0][0]).toEqual({
+        $match: {
+          type: 'add',
+          conversion_id: { $ne: null },
+          action: { $ne: 'purchase_balance_only' },
+        },
+      });
+    });
+
+    it('#3100 slice 3 > legacy_v1 > given one member > then the member aggregation leaves them out too', async () => {
+      const member = new Types.ObjectId().toHexString();
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'legacy_v1',
+          start_date: new Date('2026-07-01T00:00:00.000Z'),
+          end_date: new Date('2026-07-31T00:00:00.000Z'),
+          tasks: [],
+        }),
+      );
+      jest
+        .spyOn(
+          service as unknown as {
+            getQuestExtraPointTasksForRange: () => Promise<unknown[]>;
+          },
+          'getQuestExtraPointTasksForRange',
+        )
+        .mockResolvedValue([]);
+      pointModel.aggregate
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]);
+
+      await service.getQuestRankListOfPoint(startDate, endDate, member);
+
+      expect(pointModel.aggregate.mock.calls[1][0][0]).toEqual({
+        $match: {
+          user_id: new Types.ObjectId(member),
+          type: 'add',
+          conversion_id: { $ne: null },
+          action: { $ne: 'purchase_balance_only' },
+        },
+      });
+    });
+
     it('legacy_v1 > given equal points returned in different Mongo orders > then user-id tie ordering and the frozen snapshot checksum stay identical', async () => {
       const lowerUserId = new Types.ObjectId('000000000000000000000002');
       const higherUserId = new Types.ObjectId('000000000000000000000003');
@@ -4197,6 +4465,57 @@ describe('PointService', () => {
       );
     });
 
+    it('legacy_v1 > given referral and social points but no purchase points > then lists the member once with both totals', async () => {
+      const memberId = new Types.ObjectId();
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'legacy_v1',
+          start_date: new Date('2026-07-01T00:00:00.000Z'),
+          end_date: new Date('2026-07-31T00:00:00.000Z'),
+          tasks: [],
+        }),
+      );
+      jest
+        .spyOn(
+          service as unknown as {
+            getQuestExtraPointTasksForRange: () => Promise<unknown[]>;
+          },
+          'getQuestExtraPointTasksForRange',
+        )
+        .mockResolvedValue([]);
+      pointModel.aggregate
+        .mockResolvedValueOnce([
+          {
+            _id: memberId,
+            totalExtraPoints: 30,
+            user: { username: 'referrer', email: 'referrer@example.com' },
+          },
+        ])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          {
+            _id: memberId,
+            user_id: memberId,
+            username: 'referrer',
+            email: 'referrer@example.com',
+            totalAddPointSocial: 20,
+          },
+        ]);
+
+      const rows = await service.getQuestRankListOfPoint(startDate, endDate);
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toEqual(
+        expect.objectContaining({
+          user_id: memberId,
+          point: 50,
+          extra_point_referral: 30,
+          point_social_reward: 20,
+        }),
+      );
+    });
+
     it('getPublicQuestLeaderboard > given task_v2 covering quest > then strips PII from ledger ranks', async () => {
       const userObjectId = new Types.ObjectId();
       questModel.findOne.mockReturnValue(
@@ -4228,11 +4547,14 @@ describe('PointService', () => {
 
       expect(result).toEqual([
         expect.objectContaining({
-          username: 'v2-leader',
+          username: 'v2-...der',
           point: 90,
         }),
       ]);
       expect(result[0]).not.toHaveProperty('email');
+      // The route is unauthenticated: the full display name never leaves the
+      // server, only the masked form the customer app shows.
+      expect(JSON.stringify(result)).not.toContain('v2-leader');
     });
 
     it('getQuestAdminLeaderboard > given task_v2 quest > then uses quest ledger and skips latest_available fallback', async () => {
@@ -4307,9 +4629,11 @@ describe('PointService', () => {
       )) as Array<Record<string, unknown>>;
 
       expect(rows).toEqual([
-        expect.objectContaining({ username: 'sponsor-leader', point: 42 }),
+        expect.objectContaining({ username: 'sponso...leader', point: 42 }),
       ]);
       expect(rows[0]).not.toHaveProperty('email');
+      expect(JSON.stringify(rows)).not.toContain('sponsor-leader');
+      expect(JSON.stringify(rows)).not.toContain(leaderId.toHexString());
       // The ledger prefix carries the quest id, which is what makes this board
       // that quest's own rather than everyone's points over the same dates.
       const calls = pointModel.aggregate.mock.calls as any[][];
@@ -4365,6 +4689,9 @@ describe('PointService', () => {
 
       expect(bundle.leaderboard).toHaveLength(2);
       expect(bundle.my_rank.rank).toBe(2);
+      // The place is found on the server; the board itself names nobody.
+      expect(JSON.stringify(bundle)).not.toContain(leaderId.toHexString());
+      expect(JSON.stringify(bundle)).not.toContain(meId.toHexString());
     });
 
     it('given a legacy_v1 sponsor quest > then it refuses rather than serving the monthly board under a sponsor name', async () => {
@@ -4442,11 +4769,34 @@ describe('PointService', () => {
       expect(row).not.toHaveProperty('unique_merchants');
       expect(row).not.toHaveProperty('conversion');
       // Leaderboard/rank fields the customer mappers need must survive.
-      expect(row.username).toBe('leader');
+      // Masked as the customer app shows it; the full name stays server-side.
+      expect(row.username).toBe('lea...der');
       expect(row.point).toBe(420);
       expect(row.extra_point_received).toBe(10);
       expect(row.bonus_over_300_received).toBe(50);
-      expect(String(row.user_id)).toBe(userObjectId.toHexString());
+      // No member ObjectId. GET /user/referrer/:code turns one into the
+      // unmasked username and avatar, which would undo the masking above.
+      expect(row).not.toHaveProperty('user_id');
+      expect(row._id).toBe('rank-1');
+      expect(JSON.stringify(result)).not.toContain(userObjectId.toHexString());
+    });
+
+    it('given several ranked rows > then each carries a distinct rank key in board order', async () => {
+      const ids = [new Types.ObjectId(), new Types.ObjectId()];
+      jest.spyOn(service, 'getQuestRankListOfPoint').mockResolvedValue([
+        { _id: ids[0], user_id: ids[0], username: 'first', point: 9 },
+        { _id: ids[1], user_id: ids[1], username: 'second', point: 3 },
+      ] as never);
+
+      const result = (await service.getPublicQuestLeaderboard(
+        '2026-03-01',
+        '2026-03-31',
+      )) as Array<Record<string, unknown>>;
+
+      expect(result.map((row) => row._id)).toEqual(['rank-1', 'rank-2']);
+      for (const id of ids) {
+        expect(JSON.stringify(result)).not.toContain(id.toHexString());
+      }
     });
   });
 
@@ -4548,11 +4898,12 @@ describe('PointService', () => {
 
       expect(rankSpy).toHaveBeenCalledTimes(1);
       expect(result.my_rank).toMatchObject({
-        user_id: rows[1].user_id,
         point: 400,
         rank: 2,
       });
       expect(result.leaderboard).toHaveLength(2);
+      expect(JSON.stringify(result)).not.toContain(otherUserId);
+      expect(JSON.stringify(result)).not.toContain(userId);
       expect(JSON.stringify(result)).not.toContain('private@example.com');
       expect(JSON.stringify(result)).not.toContain('me@example.com');
       expect(JSON.stringify(result)).not.toContain('sale_amount');
@@ -4683,16 +5034,16 @@ describe('PointService', () => {
 
       for (let day = 1; day <= 17; day += 1) {
         await service.getPublicQuestLeaderboard(
-          `2026-01-${String(day).padStart(2, '0')}`,
+          `2026-10-${String(day).padStart(2, '0')}`,
           END,
         );
       }
       expect(rankSpy).toHaveBeenCalledTimes(17);
 
       // The newest range is still cached, the first one was evicted.
-      await service.getPublicQuestLeaderboard('2026-01-17', END);
+      await service.getPublicQuestLeaderboard('2026-10-17', END);
       expect(rankSpy).toHaveBeenCalledTimes(17);
-      await service.getPublicQuestLeaderboard('2026-01-01', END);
+      await service.getPublicQuestLeaderboard('2026-10-01', END);
       expect(rankSpy).toHaveBeenCalledTimes(18);
     });
 
@@ -4702,9 +5053,9 @@ describe('PointService', () => {
         .mockResolvedValue(rows as never);
 
       await service.getPublicQuestLeaderboard(START, END);
-      for (let day = 1; day <= 16; day += 1) {
+      for (let day = 2; day <= 17; day += 1) {
         await service.getPublicQuestLeaderboard(
-          `2026-01-${String(day).padStart(2, '0')}`,
+          `2026-10-${String(day).padStart(2, '0')}`,
           END,
         );
         // The live board keeps being polled while other ranges arrive.
@@ -4753,6 +5104,77 @@ describe('PointService', () => {
 
       // Three aggregates per computation: referral, points, social.
       expect(pointModel.aggregate).toHaveBeenCalledTimes(9);
+    });
+  });
+
+  // The dated customer reads aggregate every member's points over whatever
+  // window the URL names. The public check-points route needs no sign-in, so
+  // the window is held to whole days and a bounded span: the shapes the app
+  // sends (quest rounds and calendar months), not hour-by-hour or
+  // all-of-history sweeps. The authenticated live-rank bundle returns the same
+  // board, so it takes the same bound.
+  describe('customer range windows are whole days within a bounded span', () => {
+    const statusOf = async (read: Promise<unknown>) => {
+      const error = await read.then(
+        () => null,
+        (caught: unknown) => caught,
+      );
+      return error instanceof HttpException ? error.getStatus() : error;
+    };
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('getPublicQuestLeaderboard > given an ISO timestamp > then it is refused with 400 before any aggregation', async () => {
+      const rankSpy = jest
+        .spyOn(service, 'getQuestRankListOfPoint')
+        .mockResolvedValue([] as never);
+
+      await expect(
+        statusOf(
+          service.getPublicQuestLeaderboard(
+            '2026-03-02T10:00:00Z',
+            '2026-03-02T11:00:00Z',
+          ),
+        ),
+      ).resolves.toBe(400);
+      expect(rankSpy).not.toHaveBeenCalled();
+    });
+
+    it('getPublicQuestLeaderboard > given a multi-year window > then it is refused with 400 before any aggregation', async () => {
+      const rankSpy = jest
+        .spyOn(service, 'getQuestRankListOfPoint')
+        .mockResolvedValue([] as never);
+
+      await expect(
+        statusOf(service.getPublicQuestLeaderboard('2020-01-01', '2026-12-31')),
+      ).resolves.toBe(400);
+      expect(rankSpy).not.toHaveBeenCalled();
+    });
+
+    it('getQuestLiveRankBundle > given a multi-year window > then it is refused with 400 too', async () => {
+      const userId = new Types.ObjectId().toHexString();
+      userModel.findOne.mockResolvedValue({ _id: new Types.ObjectId(userId) });
+      const rankSpy = jest
+        .spyOn(service, 'getQuestRankListOfPoint')
+        .mockResolvedValue([] as never);
+
+      await expect(
+        statusOf(
+          service.getQuestLiveRankBundle(userId, '2020-01-01', '2026-12-31'),
+        ),
+      ).resolves.toBe(400);
+      expect(rankSpy).not.toHaveBeenCalled();
+    });
+
+    it('getPublicQuestLeaderboard > given a calendar month > then it is served', async () => {
+      const rankSpy = jest
+        .spyOn(service, 'getQuestRankListOfPoint')
+        .mockResolvedValue([] as never);
+
+      await expect(
+        service.getPublicQuestLeaderboard('2026-05-01', '2026-05-31'),
+      ).resolves.toEqual([]);
+      expect(rankSpy).toHaveBeenCalledWith('2026-05-01', '2026-05-31');
     });
   });
 
@@ -4900,6 +5322,13 @@ describe('PointService', () => {
   describe('closeQuest', () => {
     it('updates exactly one non-draft quest with a campaign revision CAS', async () => {
       const questId = new Types.ObjectId();
+      questModel.findById.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          status: 'open',
+          publication_status: 'published',
+        }),
+      );
       questModel.findOneAndUpdate.mockReturnValue(
         makeQuery({
           _id: questId,
@@ -4939,6 +5368,13 @@ describe('PointService', () => {
 
     it('fails closed when the quest is stale, missing, or still a draft', async () => {
       const questId = new Types.ObjectId();
+      questModel.findById.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          status: 'open',
+          publication_status: 'draft',
+        }),
+      );
       questModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
 
       await expect(
@@ -4999,6 +5435,55 @@ describe('PointService', () => {
       expect(result).not.toHaveProperty('revision_created_by');
       expect(result).not.toHaveProperty('revision_payload_hash');
       expect(result).not.toHaveProperty('banner_assets');
+    });
+
+    it('getQuestOpen > given partner programme names > then task shops use the customer-facing name (#2839)', async () => {
+      const brandId = new Types.ObjectId();
+      const query = makeQuery({
+        _id: 'q1',
+        start_date: new Date('2026-01-01'),
+        end_date: new Date('2099-01-01'),
+        publication_status: 'published',
+        tasks: [
+          {
+            task_key: 'adidas',
+            offer: {
+              _id: 'offer-1',
+              offer_name: 'Adidas MY - CPS',
+              offer_name_display: 'Adidas MY - CPS',
+            },
+          },
+          {
+            task_key: 'shopee',
+            offer: {
+              _id: 'offer-2',
+              offer_name: 'Shopee TH (KOL) - CPS',
+              brand_id: brandId,
+            },
+          },
+        ],
+      });
+      questModel.findOne.mockReturnValue(query);
+      brandModel.find.mockReturnValue(
+        makeQuery([{ _id: brandId, brand_name: 'Shopee Official' }]),
+      );
+
+      const result = (await service.getQuestOpen()) as any;
+
+      expect(query.populate).toHaveBeenCalledWith({
+        path: 'tasks.offer',
+        select: expect.stringMatching(/\bbrand_id$/),
+      });
+      expect(
+        result.tasks.map((task: any) => task.offer.offer_name_display),
+      ).toEqual(['Adidas', 'Shopee Official']);
+      // The stored partner name stays in offer_name; brand_id never ships.
+      expect(result.tasks[1].offer.offer_name).toBe('Shopee TH (KOL) - CPS');
+      expect(result.tasks[1].offer).not.toHaveProperty('brand_id');
+      expect(brandModel.find).toHaveBeenCalledWith({
+        _id: { $in: [brandId.toHexString()] },
+        disabled: { $ne: true },
+      });
     });
   });
 

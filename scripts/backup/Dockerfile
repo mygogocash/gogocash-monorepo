@@ -1,4 +1,5 @@
-# Backup runner: mongodump + aws-cli, nothing else.
+# Backup runner: mongodump, mongoexport (optional oplog sidecar) + aws-cli,
+# nothing else.
 # Deployed as a Railway CRON service (runs, exits, sleeps until next schedule).
 FROM debian:bookworm-slim
 
@@ -18,11 +19,13 @@ RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends ca-certificates curl unzip gnupg; \
     \
-    # mongodb-database-tools (provides mongodump)
+    # mongodb-database-tools: mongodump, plus mongoexport from the same tarball
+    # for the BACKUP_SIDECAR=1 oplog read
     curl -fsSL -o /tmp/mdbtools.tgz \
       "https://fastdl.mongodb.org/tools/db/mongodb-database-tools-debian12-x86_64-${MONGO_TOOLS_VERSION}.tgz"; \
     tar -xzf /tmp/mdbtools.tgz -C /tmp; \
     cp /tmp/mongodb-database-tools-*/bin/mongodump /usr/local/bin/; \
+    cp /tmp/mongodb-database-tools-*/bin/mongoexport /usr/local/bin/; \
     \
     # aws-cli v2 — used only as an S3 client against the R2 endpoint (pinned, see above)
     curl -fsSL -o /tmp/awscli.zip \
@@ -35,6 +38,7 @@ RUN set -eux; \
     apt-get autoremove -y; \
     \
     mongodump --version | head -1; \
+    mongoexport --version | head -1; \
     aws --version
 
 COPY scripts/backup/mongo-r2-backup.sh /usr/local/bin/mongo-r2-backup

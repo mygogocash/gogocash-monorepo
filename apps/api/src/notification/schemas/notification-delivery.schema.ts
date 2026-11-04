@@ -80,6 +80,22 @@ export class NotificationDeliveryVars {
    */
   @Prop({ type: String, required: false })
   inviterReward?: string;
+
+  /**
+   * The payout-details deadline as an ISO instant (#3473). Kept as stored so an
+   * Activity row re-renders the date in the reader's own locale, the same way
+   * the email did. The one value here that is not pre-formatted.
+   */
+  @Prop({ type: String, required: false })
+  dueAt?: string;
+
+  /**
+   * The `cashback.tracked` copy selector (#3107 paid-only). Stored so the
+   * Activity row repeats the sentence the email and LINE message carried;
+   * without it the row would re-render with today's "once the store confirms".
+   */
+  @Prop({ type: String, required: false })
+  withdrawableWhen?: string;
 }
 
 export const NotificationDeliveryVarsSchema = SchemaFactory.createForClass(

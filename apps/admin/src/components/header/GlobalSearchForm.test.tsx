@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { createRef } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { GlobalSearchForm } from "./GlobalSearchForm";
+
+afterEach(cleanup);
 
 describe("GlobalSearchForm", () => {
   it("given a MyCashback wallet hit > then shows that email instead of an empty state", () => {
@@ -77,11 +79,14 @@ describe("GlobalSearchForm", () => {
                 claims: [{ _id: "652a3ed1d92d82000b8b5036" }],
                 taps: [],
                 payouts: [],
+                compensations: [],
               },
             ],
             truncated: false,
             taps_unavailable: false,
             claims_unavailable: false,
+            compensations_unavailable: false,
+            compensations_hidden: false,
           },
         }}
         onSubmit={vi.fn()}
@@ -94,5 +99,101 @@ describe("GlobalSearchForm", () => {
     expect(
       screen.getByRole("link", { name: "Open linked view" }),
     ).toHaveAttribute("href", "/ops-search?q=LZD-555");
+  });
+
+  it("given a compensation on a linked chain (#3132) > then counts it in the chain line", () => {
+    render(
+      <GlobalSearchForm
+        variant="desktop"
+        inputRef={createRef<HTMLInputElement>()}
+        searchQuery="LZD-999"
+        onSearchQueryChange={vi.fn()}
+        previewOpen={true}
+        onPreviewOpenChange={vi.fn()}
+        searchLoading={false}
+        previewResults={{
+          users: [],
+          mycashbackUsers: [],
+          offers: [],
+          withdraws: [],
+          universal: {
+            query: "LZD-999",
+            searched_as: ["order_number"],
+            chains: [
+              {
+                member: {
+                  _id: "652a3ed1d92d82000b8b5035",
+                  email: "s***@example.com",
+                },
+                member_missing: false,
+                matched_by: ["order_number"],
+                conversions: [{ conversion_id: "1001" }],
+                claims: [{ _id: "652a3ed1d92d82000b8b5036" }],
+                taps: [],
+                payouts: [],
+                compensations: [
+                  {
+                    _id: "652a3ed1d92d82000b8b5038",
+                    amount: 50,
+                    currency: "THB",
+                  },
+                ],
+              },
+            ],
+            truncated: false,
+            taps_unavailable: false,
+            claims_unavailable: false,
+            compensations_unavailable: false,
+            compensations_hidden: false,
+          },
+        }}
+        onSubmit={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByText("1 partner record · 1 claim · 1 compensation"),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("GlobalSearchForm > placeholder", () => {
+  const base = {
+    variant: "desktop" as const,
+    searchQuery: "",
+    onSearchQueryChange: vi.fn(),
+    previewOpen: false,
+    onPreviewOpenChange: vi.fn(),
+    searchLoading: false,
+    previewResults: {
+      users: [],
+      mycashbackUsers: [],
+      offers: [],
+      withdraws: [],
+      universal: null,
+    },
+    onSubmit: vi.fn(),
+  };
+
+  it("given no placeholder > then today's wording stays", () => {
+    render(
+      <GlobalSearchForm {...base} inputRef={createRef<HTMLInputElement>()} />,
+    );
+    expect(
+      screen.getByPlaceholderText("Order, partner record, claim, or member…"),
+    ).toBeInTheDocument();
+  });
+
+  it("given the frame's placeholder > then the box shows it", () => {
+    render(
+      <GlobalSearchForm
+        {...base}
+        inputRef={createRef<HTMLInputElement>()}
+        placeholder="Search members, orders"
+      />,
+    );
+    expect(
+      screen.getByPlaceholderText("Search members, orders"),
+    ).toBeInTheDocument();
   });
 });

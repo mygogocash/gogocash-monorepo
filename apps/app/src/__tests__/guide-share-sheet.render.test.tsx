@@ -16,9 +16,10 @@ vi.mock("react-native", async () => {
 });
 const clip = vi.hoisted(() => ({ copy: vi.fn(async () => true) }));
 vi.mock("@mobile/lib/clipboard", () => ({ copyToClipboard: clip.copy }));
-const haptic = vi.hoisted(() => ({ selection: vi.fn(async () => {}) }));
+// playHaptic drives the wrapper's `moment(kind)`; the kind is what the member feels.
+const haptic = vi.hoisted(() => ({ moment: vi.fn(async (_kind: string) => {}) }));
 vi.mock("@mobile/lib/haptics", () => ({
-  haptics: { error: vi.fn(async () => {}), impact: vi.fn(async () => {}), selection: haptic.selection, success: vi.fn(async () => {}) },
+  haptics: { moment: haptic.moment },
 }));
 vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
@@ -49,7 +50,7 @@ beforeEach(() => {
   rn.openURL.mockReset().mockResolvedValue(true);
   rn.share.mockReset().mockResolvedValue({ action: "sharedAction" });
   clip.copy.mockReset().mockResolvedValue(true);
-  haptic.selection.mockClear();
+  haptic.moment.mockClear();
 });
 
 describe("guide share sheet (option A)", () => {
@@ -114,7 +115,7 @@ describe("guide share sheet (option A)", () => {
       fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
     });
     expect(clip.copy).toHaveBeenCalledWith(URL);
-    expect(haptic.selection).toHaveBeenCalledTimes(1);
+    expect(haptic.moment.mock.calls).toEqual([["valueChanged"]]);
     expect(await screen.findByText("Copied")).toBeTruthy();
     expect(onShared).toHaveBeenCalledWith("copy");
   });

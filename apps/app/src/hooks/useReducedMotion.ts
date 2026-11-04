@@ -9,14 +9,21 @@ import { AccessibilityInfo } from "react-native";
 // is itself an adapter over `matchMedia("(prefers-reduced-motion: reduce)")`, so
 // the same surface covers both platforms. The listener is removed on unmount to
 // avoid a leak.
+//
+// A new instance starts from the setting the app last learned, not false: most
+// guide sheets mount fresh when they open, and starting at false let their
+// opening slide play for a Reduce Motion member before the query answered.
+let lastKnownReduced = false;
+
 export function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
+  const [reduced, setReduced] = useState(lastKnownReduced);
 
   useEffect(() => {
     let active = true;
 
     AccessibilityInfo.isReduceMotionEnabled()
       .then((enabled) => {
+        lastKnownReduced = enabled;
         if (active) {
           setReduced(enabled);
         }
@@ -29,6 +36,7 @@ export function useReducedMotion(): boolean {
       });
 
     const subscription = AccessibilityInfo.addEventListener("reduceMotionChanged", (enabled) => {
+      lastKnownReduced = enabled;
       setReduced(enabled);
     });
 

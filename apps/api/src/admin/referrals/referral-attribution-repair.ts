@@ -20,7 +20,7 @@ import {
  * `User.referred_by`, and a friend who already has an inviter is refused with
  * a message that says why.
  *
- * MONEY. Nothing here pays or claws back anything:
+ * MONEY. Nothing here pays or claws back cash:
  *  - A repair writes `referred_by` only. The bonus engine reads that field at
  *    the friend's NEXT approved conversion, so the inviter earns from then on,
  *    within the per-friend ceiling. Settled purchases are not reopened.
@@ -29,13 +29,21 @@ import {
  *    time; re-pointing the attribution beside them would make the ledger and
  *    the member record disagree about who earned, and deciding what should
  *    happen to that money is a separate, explicit decision nobody has made.
- *  - Quest join points are deliberately NOT queued: an undo could not take
- *    them back. See the report on #2608 for the open owner question.
+ *  - Quest JOIN POINTS are queued (founder decision D17), as the shared
+ *    rescue row the nightly matcher and an approved claim write
+ *    (`buildReferralAttributionRepairedOutboxDoc`, insert-only), inside this
+ *    transaction, so the inviter, the row, the record and the activity entry
+ *    commit together or not at all. The quest engine decides whether they
+ *    score, by the rules it applies to every rescue.
+ *    `REFERRAL_REPAIR_JOIN_POINTS_ENABLED=false` stops the queueing only.
  *
  * UNDO exists for an operator's own mistake. It restores exactly the value the
  * repair replaced, only while the member still holds the repaired inviter, and
- * only while that inviter has not been paid anything for this friend. Once
- * money has moved, undo is refused like any other re-pointing.
+ * only while that inviter has nothing recorded for this friend: no referral
+ * bonus (paid, waiting or voided) and no quest points on either half. It also
+ * waits while an account event for the friend is still in the quest outbox,
+ * which the quest engine could be paying at that moment. Once anything is
+ * recorded, undo is refused like any other re-pointing.
  *
  * TAMPER-EVIDENT. Every repair and undo is one record in an append-only hash
  * chain: each record's hash covers its own fields and the previous record's
@@ -49,6 +57,24 @@ import {
 
 export const REPAIR_REASON_MIN = 5;
 export const REPAIR_REASON_MAX = 500;
+
+/**
+ * The brake for the join points a repair queues (#2608, founder decision D17).
+ * On unless the variable is the literal string `false`, the idiom of the
+ * runbook's other emergency brakes. The service reads it on every request.
+ */
+export function repairQueuesJoinPoints(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return env.REFERRAL_REPAIR_JOIN_POINTS_ENABLED !== 'false';
+}
+
+/**
+ * What a repair did with the inviter's join points. `already_queued`: a
+ * join-points row for this friend already exists from an earlier rescue or
+ * repair, so none was added (one row per friend, ever). `off`: the brake.
+ */
+export type JoinPointsOutcome = 'queued' | 'already_queued' | 'off';
 
 export type RepairAction = 'set' | 'undo';
 
@@ -109,6 +135,25 @@ export interface AttributionRepairStore {
     input: Record<string, unknown>,
     session?: unknown,
   ): Promise<void>;
+  /**
+   * Queue the inviter's quest join points for a friend this repair just
+   * credited, as the shared rescue row: insert-only on its event id, inside
+   * the repair's transaction. A failure must throw, so nothing commits.
+   */
+  queueJoinPoints(
+    friendId: string,
+    inviterId: string,
+    occurredAt: Date,
+    session?: unknown,
+  ): Promise<'queued' | 'already_queued'>;
+  /** True once this inviter has quest points recorded for this friend, either half. */
+  questPointsEarned(
+    friendId: string,
+    inviterId: string,
+    session?: unknown,
+  ): Promise<boolean>;
+  /** True while an account event for this friend still waits in the quest outbox. */
+  joinPointsUnsettled(friendId: string, session?: unknown): Promise<boolean>;
   transaction<T>(fn: (session: unknown) => Promise<T>): Promise<T>;
 }
 
@@ -117,11 +162,15 @@ export interface RepairContext {
   now: () => Date;
   /** The per-friend ceiling in force, for the preview's effects line. */
   maxConversions: number;
+  /** Whether a repair queues the inviter's join points (`repairQueuesJoinPoints`). */
+  queueJoinPoints: boolean;
 }
 
 export interface RepairActor {
   id: string;
   label: string;
+  /** The role claim on the operator's session, written to the activity entry. */
+  role?: string;
 }
 
 export type RepairBlockCode =
@@ -283,10 +332,13 @@ export async function previewAttributionRepair(
   const summary = allowed
     ? [
         `${proposed?.username || proposedId} becomes the recorded inviter of ${friend.username || friendId}.`,
-        'Nothing is paid now. Purchases already settled are not reopened.',
+        'No cash is paid now. Purchases already settled are not reopened.',
         `The inviter can earn on up to ${ctx.maxConversions > 0 ? ctx.maxConversions : 'unlimited'} of this friend's future approved purchases.`,
         'The friend appears in the inviter’s friend list, and both members’ credit scores may change.',
-        'Quest join points are not queued by this repair.',
+        ctx.queueJoinPoints
+          ? 'Quest join points are queued for the inviter; the quest rules decide whether they score.'
+          : 'Quest join points are not queued: the repair join-points switch is off.',
+        'Undo stays possible only until the inviter has a referral bonus or quest points recorded for this friend.',
       ]
     : [];
 
@@ -330,7 +382,12 @@ function requireActor(actor: RepairActor): RepairActor {
       'An attribution repair needs an identified operator.',
     );
   }
-  return { id: actor.id.trim(), label: (actor.label || actor.id).trim() };
+  const role = typeof actor.role === 'string' ? actor.role.trim() : '';
+  return {
+    id: actor.id.trim(),
+    label: (actor.label || actor.id).trim(),
+    ...(role ? { role } : {}),
+  };
 }
 
 async function appendRecord(
@@ -358,7 +415,12 @@ export async function applyAttributionRepair(
     reason: string;
     actor: RepairActor;
   },
-): Promise<{ status: 'applied' | 'already_applied'; repair: RepairRecord }> {
+): Promise<{
+  status: 'applied' | 'already_applied';
+  repair: RepairRecord;
+  /** Absent when the same repair was already in place. */
+  join_points?: JoinPointsOutcome;
+}> {
   const reason = requireReason(input.reason);
   const actor = requireActor(input.actor);
 
@@ -403,6 +465,19 @@ export async function applyAttributionRepair(
     }
 
     const occurredAt = ctx.now();
+    /*
+     * D17: the inviter's join points, as the row every other rescue door
+     * writes. After the member write and inside this transaction, so a row
+     * can never name an inviter the repair did not record.
+     */
+    const joinPoints: JoinPointsOutcome = ctx.queueJoinPoints
+      ? await ctx.store.queueJoinPoints(
+          friendId,
+          inviterId,
+          occurredAt,
+          session,
+        )
+      : 'off';
     const repair = await appendRecord(
       ctx,
       {
@@ -435,12 +510,14 @@ export async function applyAttributionRepair(
           to_inviter: inviterId,
           reason,
           subject_ids: [friendId, inviterId],
+          join_points: joinPoints,
+          actor_role: actor.role ?? null,
         },
         occurred_at: occurredAt,
       },
       session,
     );
-    return { status: 'applied' as const, repair };
+    return { status: 'applied' as const, repair, join_points: joinPoints };
   });
 }
 
@@ -471,10 +548,38 @@ export async function undoAttributionRepair(
       throw new ConflictException({
         code: 'rewards_already_credited',
         message:
-          `The repaired inviter has already been credited ${paid.total} ` +
-          `points across ${paid.count} purchase(s) for this friend. Undoing ` +
-          'now would leave that money attributed to a member who is no ' +
-          'longer the inviter, so it is blocked.',
+          // #3484 S2b (L4): every bonus on the friend counts here, paid, waiting or
+          // voided, and the money is cash, not points.
+          `The repaired inviter has ${paid.count} referral bonus(es) recorded ` +
+          'for this friend (paid, waiting or voided). Undoing now would leave ' +
+          'them attributed to a member who is no longer the inviter, so it is blocked.',
+      });
+    }
+
+    if (
+      await ctx.store.questPointsEarned(
+        original.friend_id,
+        original.to_inviter,
+        session,
+      )
+    ) {
+      throw new ConflictException({
+        code: 'quest_points_earned',
+        message:
+          'The repaired inviter has quest points recorded for this friend. ' +
+          'Undoing now would leave them with a member who is no longer the inviter, so it is blocked.',
+      });
+    }
+    /*
+     * An account event for the friend still in the quest outbox could be
+     * paying the inviter at this moment, in a transaction this one cannot
+     * see. Wait for it to settle; the points check above then sees its award.
+     */
+    if (await ctx.store.joinPointsUnsettled(original.friend_id, session)) {
+      throw new ConflictException({
+        code: 'join_points_unsettled',
+        message:
+          'The quest join points for this friend are still being settled. Nothing was changed. Try the undo again in a few minutes.',
       });
     }
 
@@ -526,6 +631,7 @@ export async function undoAttributionRepair(
           to_inviter: original.from_inviter,
           reason,
           subject_ids: [original.friend_id, original.to_inviter],
+          actor_role: actor.role ?? null,
         },
         occurred_at: occurredAt,
       },

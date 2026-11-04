@@ -567,7 +567,7 @@ describe("/flash-sale route", () => {
   });
 
   it("redirects to Promos with the design-mix piece off, even with the flag on", async () => {
-    vi.stubEnv("EXPO_PUBLIC_DESIGN_MIX", "");
+    vi.stubEnv("EXPO_PUBLIC_DESIGN_MIX", "none");
     state.flag = true;
     render(<FlashSaleRoute />);
     await act(async () => {});

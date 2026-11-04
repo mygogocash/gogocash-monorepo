@@ -847,6 +847,34 @@ describe('HomeFeedService composition', () => {
     expect(fields).not.toContain('commissions');
   });
 
+  it('#3130 > a stored product-type row never puts its partner link on the feed', async () => {
+    const { service } = setup({
+      offers: [
+        {
+          ...offerRows()[0],
+          product_type: [
+            {
+              name: 'Plan',
+              commission_info: '5',
+              deeplink: 'https://invl.us/raw-1',
+              tracking_link: 'https://invl.us/raw-1',
+              url: 'https://invl.us/raw-1',
+              future_internal: 'admin-only',
+            },
+          ],
+        },
+      ],
+      coupons: [],
+      deals: [],
+    });
+    const json = JSON.stringify(await page(service, { limit: '30' }));
+
+    expect(json).toContain('Alpha Brand');
+    for (const secret of ['invl.us', 'deeplink', 'future_internal']) {
+      expect(json).not.toContain(secret);
+    }
+  });
+
   it('never serialises a forbidden field or a code, tracking or destination value', async () => {
     const { service } = setup();
     const response = await page(service, { limit: '30' });

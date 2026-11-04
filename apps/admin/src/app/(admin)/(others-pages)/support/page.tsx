@@ -1,9 +1,12 @@
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import { Metadata } from "next";
+
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
 } from "@/lib/nextAppPageProps";
+import AdminGuidePage from "@/redesign/admin-guide/AdminGuidePage";
 
 export const metadata: Metadata = {
   title: "Support | GoGoCash Admin",
@@ -13,6 +16,8 @@ export const metadata: Metadata = {
 
 export default async function SupportPage(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
+  // Redesign tab 80 (#4272), behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=admin-guide.
+  if (isAdminDesignMixOn("admin-guide")) return <AdminGuidePage />;
   return (
     <div className="min-w-0">
       <PageBreadcrumb
@@ -193,7 +198,8 @@ export default async function SupportPage(props: DefaultAppPageProps) {
               <li>
                 Orders come only from partner records, so conversions cannot be
                 added by hand. To pay a member by hand, use{" "}
-                <strong>Create Reward</strong> under Quest Management.
+                <strong>Rewards and compensation</strong> under Quest
+                Management.
               </li>
             </ul>
           </section>
@@ -258,9 +264,9 @@ export default async function SupportPage(props: DefaultAppPageProps) {
                 logo per task, then save.
               </li>
               <li>
-                <strong>Create Reward</strong> — Create rewards that users can
-                claim (e.g. after completing a quest). Set reward name, amount,
-                currency, and target user.
+                <strong>Rewards and compensation</strong> — Create rewards that
+                users can claim (e.g. after completing a quest). Set reward
+                name, amount, currency, and target user.
               </li>
             </ul>
           </section>

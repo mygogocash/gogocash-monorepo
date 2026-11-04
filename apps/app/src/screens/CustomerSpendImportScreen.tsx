@@ -984,13 +984,6 @@ function createStyles(colors: ThemeColors) {
       fontWeight: typography.titleWeight,
       lineHeight: typography.titleLineHeight,
     },
-    step: {
-      color: colors.muted,
-      fontFamily: typography.family,
-      fontSize: typography.caption,
-      fontWeight: typography.captionWeight,
-      lineHeight: typography.captionLineHeight,
-    },
     ...createSpendSharedControlStyles(colors),
     primaryButton: {
       alignItems: "center",
@@ -1000,30 +993,6 @@ function createStyles(colors: ThemeColors) {
       marginTop: spacing.xs,
       minHeight: CONTROL_HEIGHT,
       paddingHorizontal: spacing.md,
-    },
-    primaryLabel: {
-      color: colors.onPrimary,
-      fontFamily: typography.family,
-      fontSize: typography.action,
-      fontWeight: typography.actionWeight,
-      lineHeight: typography.actionLineHeight,
-    },
-    secondaryButton: {
-      alignItems: "center",
-      borderColor: colors.borderStrong,
-      borderRadius: radii.chip,
-      borderWidth: 1,
-      justifyContent: "center",
-      marginTop: spacing.xs,
-      minHeight: CONTROL_HEIGHT,
-      paddingHorizontal: spacing.md,
-    },
-    secondaryLabel: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: typography.action,
-      fontWeight: typography.actionWeight,
-      lineHeight: typography.actionLineHeight,
     },
     // `message` and `messageBad` come from the shared spread above — this
     // page used to carry its own copy of `message` that had quietly drifted

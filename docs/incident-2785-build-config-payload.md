@@ -93,6 +93,7 @@ protection refuses the push itself.
 | CI `changes` job | `check-hidden-code` before `npm ci`. Every CI job needs `changes`, so a hit stops CI before the payload can run. |
 | DevSecOps (PR and every lane push) | `hidden code` and `provenance` jobs, both required by `Release readiness · DevSecOps`, which promotion requires |
 | Admin and app-web Dockerfiles | `check-hidden-code --dir` before `npm ci`, `next build` and `expo export`. Railway builds these from the pushed branch with no CI in between. |
+| API Dockerfile (#3663) | `check-hidden-code --dir apps/api --dir packages` after the API source is copied and before `npm run build`. Railway builds gogocash-api, gogocash-worker and the preview API from it with no CI in between. |
 
 `scripts/check-commit-provenance.mjs` fails a lane push that no merge or
 promotion can produce:

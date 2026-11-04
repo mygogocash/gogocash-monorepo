@@ -1,10 +1,16 @@
 import { randomUUID } from 'node:crypto';
 
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
 import { Connection, Model, Types } from 'mongoose';
 import { Point } from 'src/point/schemas/point.schema';
+import { lockConfirmedCashbackAndLog } from 'src/withdraw/cashback-lock';
+import {
+  Conversion,
+  ConversionDocument,
+} from 'src/withdraw/schemas/conversion.schema';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
 import { QuestConversionLifecycleService } from './conversion-lifecycle.service';
 import { canonicalConversionIdentity } from './conversion-provider-identity';
@@ -71,6 +77,7 @@ type TransitionCandidate = {
 
 @Injectable()
 export class QuestReconciliationService {
+  private readonly logger = new Logger(QuestReconciliationService.name);
   private running = false;
 
   constructor(
@@ -86,6 +93,12 @@ export class QuestReconciliationService {
     @InjectModel(Point.name) private readonly pointModel: Model<Point>,
     private readonly lifecycle: QuestConversionLifecycleService,
     private readonly transactions: QuestTaskTransactionService,
+    // #3106: the cashback lock after a verified resolution reads and writes the
+    // order, and reads the live global Max cap for an order whose cap is Off.
+    @InjectModel(Conversion.name)
+    private readonly conversionModel: Model<ConversionDocument>,
+    @InjectModel(FeeRate.name)
+    private readonly feeRateModel: Model<FeeRate>,
   ) {}
 
   /**
@@ -172,6 +185,19 @@ export class QuestReconciliationService {
       if (outcome.outcome !== 'applied' && outcome.outcome !== 'duplicate') {
         continue;
       }
+      // #3106: the verified state can make the order Confirmed. Lock it now, as
+      // a hold release does, and before the row is marked resolved: a run that
+      // stops in between replays the payload as `duplicate`, which locks it
+      // then. Off while CASHBACK_LOCK_ENABLED is not `1`; never throws.
+      await lockConfirmedCashbackAndLog(
+        {
+          conversionModel: this.conversionModel as never,
+          feeRateModel: this.feeRateModel as never,
+        },
+        row.authoritative_payload!,
+        'after_reconciliation',
+        this.logger,
+      );
       const update = await this.quarantineModel.updateOne(
         { _id: row._id, status: 'pending' },
         {

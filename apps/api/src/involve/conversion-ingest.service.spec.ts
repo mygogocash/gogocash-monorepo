@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
-import { convertToUSD } from 'src/utils/helper';
+import { convertToUSD, convertToUSDWithSource } from 'src/utils/helper';
 import { ConversionIngestService } from './conversion-ingest.service';
 
 // #1912 — the FX quote is the only thing separating a retryable refusal from a
@@ -10,8 +10,12 @@ import { ConversionIngestService } from './conversion-ingest.service';
 jest.mock('src/utils/helper', () => ({
   ...jest.requireActual('src/utils/helper'),
   convertToUSD: jest.fn(),
+  // #3097: ingest asks this one. By default it answers what `convertToUSD`
+  // answers, with no source (see the beforeEach).
+  convertToUSDWithSource: jest.fn(),
 }));
 const mockedConvertToUSD = convertToUSD as jest.Mock;
+const mockedConvertToUSDWithSource = convertToUSDWithSource as jest.Mock;
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
@@ -21,13 +25,24 @@ import { Types } from 'mongoose';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 import { queryReturning } from 'src/test-support/query-returning';
 import { User } from 'src/user/schemas/user.schema';
+import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { DEFAULT_MARKET, marketListFilterMatch } from 'src/utils/market';
+import { mapAccesstradeConversionToConversionPayload } from 'src/accesstrade/accesstrade.mappers';
+import { mapImpactNoticeToConversionPayload } from 'src/impact/impact.mappers';
+import { mapOptimiseConversionToConversionPayload } from 'src/optimise/optimise.mappers';
+
+// #3107 D36: a test that pins the earlier postback rule sets the brake off
+// itself; every other test runs with the guard on, as production does.
+afterEach(() => {
+  delete process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED;
+});
 
 describe('ConversionIngestService', () => {
   let service: ConversionIngestService;
   let conversionModel: {
     findOneAndUpdate: jest.Mock;
     findOne: jest.Mock;
+    updateOne: jest.Mock;
   };
   let offerModel: {
     findOne: jest.Mock;
@@ -59,6 +74,8 @@ describe('ConversionIngestService', () => {
   beforeEach(async () => {
     conversionModel = {
       findOneAndUpdate: jest.fn().mockResolvedValue({}),
+      // #3484: the partner word and paid time are written after an accepted notice.
+      updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
       // Pinned-ingest-FX lookup (non-THB/USD currency) and the SEC-9
       // postback-trust predecessor lookup. Default: no stored row.
       findOne: jest.fn(() => queryReturning(null)),
@@ -74,6 +91,16 @@ describe('ConversionIngestService', () => {
       Promise.resolve({
         usdAmount: amount * STUB_USD_RATE,
         exchangeRate: STUB_USD_RATE,
+      }),
+    );
+    // #3097: ingest now asks `convertToUSDWithSource`. By default it answers
+    // whatever `mockedConvertToUSD` answers, with no source, so every test
+    // that drives the quote through `mockedConvertToUSD` keeps doing so.
+    mockedConvertToUSDWithSource.mockReset();
+    mockedConvertToUSDWithSource.mockImplementation(
+      async (currency: string, amount: number) => ({
+        ...(await mockedConvertToUSD(currency, amount)),
+        fxSource: null,
       }),
     );
     offerModel = {
@@ -230,6 +257,38 @@ describe('ConversionIngestService', () => {
       );
 
       await postbackService.upsertFromPostback(postback());
+
+      expect(lifecycle.ingest).toHaveBeenCalled();
+      expect(analytics.capture).not.toHaveBeenCalledWith(
+        'conversion_recorded',
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+
+    it('keeps the ingest service silent on conversion_recorded when the legacy lifecycle path applies (#3923)', async () => {
+      const lifecycle = {
+        ingest: jest.fn().mockResolvedValue({ outcome: 'legacy_applied' }),
+      };
+      const legacyService = new ConversionIngestService(
+        conversionModel as never,
+        offerModel as never,
+        deeplinkModel as never,
+        userModel as never,
+        lifecycle as never,
+        analytics as never,
+        notifications as never,
+      );
+
+      await legacyService.upsertFromPostback(postback());
+      await legacyService.upsertConversion({
+        conversion_id: 9102,
+        conversion_status: 'pending',
+        offer_id: 100,
+        payout: 42,
+        aff_sub1: `user_id:${HEX24}`,
+        source: 'involve',
+      });
 
       expect(lifecycle.ingest).toHaveBeenCalled();
       expect(analytics.capture).not.toHaveBeenCalledWith(
@@ -420,6 +479,8 @@ describe('ConversionIngestService', () => {
   });
 
   it('upsertFromPostback > given same conversion_id twice > then upserts twice (idempotent key)', async () => {
+    // #3107 D36: pins the earlier postback rule, which the brake restores.
+    process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
     // The second postback must see the row the first one stored, as Mongo
     // would — otherwise its approval reads as first-seen and is held (SEC-9).
     let stored: Record<string, unknown> | null = null;
@@ -487,6 +548,255 @@ describe('ConversionIngestService', () => {
     expect(persisted.catalog_max_cap).toBeUndefined();
   });
 
+  it('upsertConversion > a feed cannot set the release receipt (#3108)', async () => {
+    await service.upsertConversion({
+      conversion_id: 124,
+      offer_id: 1,
+      merchant_id: 77,
+      conversion_status: 'approved',
+      aff_sub1: `user_id:${HEX24}`,
+      hold_release: {
+        at: new Date(),
+        by: 'ops@gogocash.co',
+        reason: 'unmatched_attribution',
+      },
+    });
+
+    expect(conversionModel.findOneAndUpdate).toHaveBeenCalled();
+    for (const [, update] of conversionModel.findOneAndUpdate.mock.calls) {
+      expect(update).not.toHaveProperty('hold_release');
+    }
+  });
+
+  it('upsertFromAuthoritativePull > a feed cannot set the release receipt (#3108)', async () => {
+    await service.upsertFromAuthoritativePull(
+      {
+        conversion_id: 125,
+        offer_id: 1,
+        merchant_id: 77,
+        conversion_status: 'approved',
+        aff_sub1: `user_id:${HEX24}`,
+        currency: 'THB',
+        sale_amount: 100,
+        payout: 5,
+        datetime_conversion: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+        hold_release: {
+          at: new Date(),
+          by: 'ops@gogocash.co',
+          reason: 'unmatched_attribution',
+        },
+      },
+      'involve',
+    );
+
+    expect(conversionModel.findOneAndUpdate).toHaveBeenCalled();
+    for (const [, update] of conversionModel.findOneAndUpdate.mock.calls) {
+      expect(update).not.toHaveProperty('hold_release');
+    }
+  });
+
+  describe('order number keys (#3132)', () => {
+    const base = {
+      offer_id: 1,
+      merchant_id: 77,
+      offer_name: 'Lazada TH',
+      conversion_status: 'pending',
+      aff_sub1: `user_id:${HEX24}`,
+    };
+
+    it('stores the order-number keys the row names', async () => {
+      await service.upsertConversion({
+        ...base,
+        conversion_id: 130,
+        adv_sub2: ' lzd-555 ',
+      });
+
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.order_number_keys).toEqual(['LZD-555']);
+    });
+
+    it('a feed cannot set them: they are computed from the row', async () => {
+      await service.upsertConversion({
+        ...base,
+        conversion_id: 131,
+        order_number_keys: ['FORGED-1'],
+      });
+
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.order_number_keys).toEqual([]);
+    });
+
+    it("the partner pull strips a feed's keys before the stamp, so the stamp is never handed them (#3132)", async () => {
+      // The stamp overwrites the field, so the stored keys alone cannot show
+      // the strip. The row the stamp is handed does: a feed's own keys must be
+      // gone by then, whatever a later stamp does with an incoming value.
+      const keyed = service as unknown as {
+        stampOrderNumberKeys(
+          row: Record<string, unknown>,
+          stored: unknown,
+        ): void;
+      };
+      const stamp = keyed.stampOrderNumberKeys.bind(service);
+      const handedToStamp: unknown[] = [];
+      jest
+        .spyOn(keyed, 'stampOrderNumberKeys')
+        .mockImplementation((row, stored) => {
+          handedToStamp.push(row.order_number_keys);
+          stamp(row, stored);
+        });
+
+      await service.upsertFromAuthoritativePull(
+        {
+          ...base,
+          conversion_id: 137,
+          conversion_status: 'approved',
+          adv_sub2: 'LZD-560',
+          order_number_keys: ['FORGED-1'],
+          currency: 'THB',
+          sale_amount: 100,
+          payout: 5,
+          datetime_conversion: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+        },
+        'involve',
+      );
+
+      expect(handedToStamp).toEqual([undefined]);
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.order_number_keys).toEqual(['LZD-560']);
+    });
+
+    it('keeps the keys of the stored order fields when a write does not carry them', async () => {
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning({
+          conversion_id: 132,
+          offer_name: 'Lazada TH',
+          merchant_id: 77,
+          adv_sub2: 'LZD-777',
+          conversion_status: 'pending',
+        }),
+      );
+
+      await service.upsertConversion({ ...base, conversion_id: 132 });
+
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.order_number_keys).toEqual(['LZD-777']);
+    });
+
+    it('a rejected write keeps the keys of the stored order fields, which the hold never reads (#3132)', async () => {
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning({
+          conversion_id: 135,
+          offer_name: 'Lazada TH',
+          merchant_id: 77,
+          adv_sub2: 'LZD-888',
+          conversion_status: 'pending',
+        }),
+      );
+
+      await service.upsertConversion({
+        ...base,
+        conversion_id: 135,
+        conversion_status: 'rejected',
+      });
+
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.conversion_status).toBe('rejected');
+      expect(persisted.order_number_keys).toEqual(['LZD-888']);
+    });
+
+    it('a held write still carries the keys of its stored and written order fields (#3114, #3132)', async () => {
+      // The compensation lookup, as in conversion-ingest.compensated-order.spec.ts:
+      // the member has a compensation for the order, so the write is held.
+      const compensatedOrder = {
+        _id: new Types.ObjectId(),
+        createdAt: new Date('2026-10-01T00:00:00.000Z'),
+      };
+      const compensationQuery = {
+        sort: () => compensationQuery,
+        select: () => compensationQuery,
+        lean: async () => compensatedOrder,
+      };
+      const moduleRef: TestingModule = await Test.createTestingModule({
+        providers: [
+          ConversionIngestService,
+          {
+            provide: getModelToken(Conversion.name),
+            useValue: conversionModel,
+          },
+          { provide: getModelToken(Offer.name), useValue: offerModel },
+          { provide: getModelToken(Deeplink.name), useValue: deeplinkModel },
+          { provide: getModelToken(User.name), useValue: userModel },
+          {
+            provide: getModelToken(WalletAdjustment.name),
+            useValue: { findOne: jest.fn(() => compensationQuery) },
+          },
+          { provide: AnalyticsService, useValue: analytics },
+          { provide: NotificationService, useValue: notifications },
+        ],
+      }).compile();
+      const holding = moduleRef.get(ConversionIngestService);
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning({
+          conversion_id: 136,
+          offer_name: 'Lazada TH',
+          merchant_id: 77,
+          adv_sub2: 'LZD-901',
+          conversion_status: 'pending',
+        }),
+      );
+
+      await holding.upsertConversion({
+        ...base,
+        conversion_id: 136,
+        adv_sub5: 'LZD-902',
+      });
+
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.flag_reason).toBe('order_compensated');
+      expect([...persisted.order_number_keys].sort()).toEqual([
+        'LZD-901',
+        'LZD-902',
+      ]);
+    });
+
+    it('stores an empty list for a quest reward, which names no order', async () => {
+      await service.upsertConversion({
+        ...base,
+        conversion_id: 133,
+        adv_sub2: 'QUEST-123',
+        quest_synthetic_reward: true,
+      });
+
+      const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(persisted.order_number_keys).toEqual([]);
+    });
+
+    it('hands the keys to the lifecycle write too', async () => {
+      const lifecycle = {
+        ingest: jest.fn().mockResolvedValue({ outcome: 'applied' }),
+      };
+      const withLifecycle = new ConversionIngestService(
+        conversionModel as never,
+        offerModel as never,
+        deeplinkModel as never,
+        userModel as never,
+        lifecycle as never,
+        analytics as never,
+        notifications as never,
+      );
+
+      await withLifecycle.upsertConversion({
+        ...base,
+        conversion_id: 134,
+        adv_sub2: 'LZD-558',
+      });
+
+      expect(lifecycle.ingest.mock.calls[0][0].order_number_keys).toEqual([
+        'LZD-558',
+      ]);
+    });
+  });
+
   describe('upsertFromPostback > attribution', () => {
     const USER_HEX = '68bf99fed9667685c1637607';
 
@@ -518,6 +828,7 @@ describe('ConversionIngestService', () => {
           };
           return query;
         }),
+        updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
         findOneAndUpdate: jest.fn(
           (_f: unknown, doc: Record<string, unknown>) => {
             captured.push(doc);
@@ -600,6 +911,7 @@ describe('ConversionIngestService', () => {
       return {
         service,
         captured,
+        conversionModel,
         deeplinkModel,
         activationEventModel,
       };
@@ -615,6 +927,8 @@ describe('ConversionIngestService', () => {
     };
 
     it('given a postback whose user+offer has an issued mint > stays approved', async () => {
+      // #3107 D36: pins the earlier postback rule, which the brake restores.
+      process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
       // An approval for a conversion already recorded as pending. A
       // first-seen approval is held instead (SEC-9,
       // postback-trust-quarantine.spec.ts).
@@ -624,6 +938,32 @@ describe('ConversionIngestService', () => {
       await service.upsertFromPostback(query);
       expect(captured[0].conversion_status).toBe('approved');
       expect(captured[0].flagged).toBeUndefined();
+    });
+
+    it('given an Involve paid postback > records the partner word from the query, not the folded status (#3484)', async () => {
+      // #3107 D36: pins the earlier postback rule, which the brake restores.
+      process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
+      const { service, captured, conversionModel } = buildService(
+        true,
+        undefined,
+        { conversion_status: 'pending' },
+      );
+      await service.upsertFromPostback(query);
+      expect(captured[0].conversion_status).toBe('approved');
+      expect(conversionModel.updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({
+          conversion_id: 999,
+          partner_status: { $ne: 'paid' },
+        }),
+        { $set: { partner_status: 'paid' } },
+      );
+      expect(conversionModel.updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({
+          conversion_id: 999,
+          partner_paid_at: null,
+        }),
+        { $set: { partner_paid_at: expect.any(Date) } },
+      );
     });
 
     it('given a forged postback with no issued mint > is quarantined', async () => {
@@ -673,6 +1013,8 @@ describe('ConversionIngestService', () => {
       }
 
       it('notes a saved notice with its saved status', async () => {
+        // #3107 D36: pins the earlier postback rule, which the brake restores.
+        process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
         const record = jest.fn().mockResolvedValue(undefined);
         const { service } = buildService(true, undefined, {
           conversion_status: 'pending',
@@ -758,6 +1100,7 @@ describe('ConversionIngestService', () => {
 
         await expect(service.upsertFromPostback(query)).rejects.toBe(boom);
 
+        expect(record).toHaveBeenCalledTimes(1);
         expect(record).toHaveBeenCalledWith(
           expect.objectContaining({
             outcome: 'save_failed',
@@ -767,7 +1110,101 @@ describe('ConversionIngestService', () => {
         );
       });
 
+      it('notes a lookup that throws as save_failed and rethrows the same error, so Involve retries', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service, captured } = buildService(true);
+        withNotices(service, record);
+        const boom = new Error('issued mint lookup failed');
+        jest.spyOn(service, 'hasIssuedMint').mockRejectedValue(boom);
+
+        await expect(service.upsertFromPostback(query)).rejects.toBe(boom);
+
+        expect(captured).toHaveLength(0);
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            outcome: 'save_failed',
+            reason: 'lookup_exception',
+            conversion_id: 999,
+            offer_id: 1,
+          }),
+        );
+      });
+
+      it('notes a merchant lookup that throws before the payload is mapped, with the query ids, and rethrows the same error', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service, captured } = buildService(true);
+        withNotices(service, record);
+        const boom = new Error('offer lookup failed');
+        jest.spyOn(service, 'resolveMerchantId').mockRejectedValue(boom);
+
+        await expect(service.upsertFromPostback(query)).rejects.toBe(boom);
+
+        expect(captured).toHaveLength(0);
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            outcome: 'save_failed',
+            reason: 'lookup_exception',
+            conversion_id: '999',
+            offer_id: 1,
+          }),
+        );
+      });
+
+      it('notes a postback-trust lookup that throws as lookup_exception and rethrows the same error, so Involve retries', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service, captured } = buildService(true);
+        withNotices(service, record);
+        const boom = new Error('postback trust lookup failed');
+        const trust = service as unknown as {
+          applyPostbackTrust: () => Promise<unknown>;
+        };
+        jest.spyOn(trust, 'applyPostbackTrust').mockRejectedValue(boom);
+
+        await expect(service.upsertFromPostback(query)).rejects.toBe(boom);
+
+        expect(captured).toHaveLength(0);
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            outcome: 'save_failed',
+            reason: 'lookup_exception',
+            conversion_id: 999,
+            offer_id: 1,
+          }),
+        );
+      });
+
+      it('notes a manual-offer lookup that throws as lookup_exception and rethrows the same error, so Involve retries', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service, captured } = buildService(true);
+        withNotices(service, record);
+        const boom = new Error('manual offer lookup failed');
+        const lookups = service as unknown as {
+          findOwnedManualOfferActivation: () => Promise<unknown>;
+        };
+        const lookup = jest.spyOn(lookups, 'findOwnedManualOfferActivation');
+        lookup.mockRejectedValue(boom);
+
+        await expect(service.upsertFromPostback(query)).rejects.toBe(boom);
+
+        expect(lookup).toHaveBeenCalledTimes(1);
+        expect(captured).toHaveLength(0);
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            outcome: 'save_failed',
+            reason: 'lookup_exception',
+            conversion_id: '999',
+            offer_id: 1,
+          }),
+        );
+      });
+
       it('saves and answers exactly the same when the notice log fails', async () => {
+        // #3107 D36: pins the earlier postback rule, which the brake restores.
+        process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
         // A postback with no conversion time is stamped with "now", so the two
         // runs below must share one clock or they differ by a millisecond under
         // load. Only Date is faked; setImmediate stays real for the settle wait.
@@ -807,6 +1244,8 @@ describe('ConversionIngestService', () => {
       }
 
       it('answers without waiting for a notice log that never finishes', async () => {
+        // #3107 D36: pins the earlier postback rule, which the brake restores.
+        process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
         const { service } = buildService(true, undefined, {
           conversion_status: 'pending',
         });
@@ -880,7 +1319,379 @@ describe('ConversionIngestService', () => {
       });
     });
 
+    /**
+     * #3133 F3: every Optimise and AccessTrade order notice is noted in the
+     * notice log, as Involve's is. The note is bookkeeping: it is started and
+     * not awaited, and nothing it does can change the save, the answer or the
+     * error. The authoritative pull never notes.
+     */
+    describe('network postback notice log (#3133 F3)', () => {
+      function withNotices(
+        service: ConversionIngestService,
+        record: jest.Mock,
+      ): void {
+        (service as unknown as { partnerNotices?: unknown }).partnerNotices = {
+          record,
+        };
+      }
+
+      /** An Optimise postback as its controller maps it. A fixed date keeps two runs equal. */
+      function optimiseNotice(overrides: Record<string, unknown> = {}) {
+        return mapOptimiseConversionToConversionPayload({
+          conversionId: 'OPT-1',
+          productId: 1,
+          advertiserId: 77,
+          uid: USER_HEX,
+          status: 'pending',
+          orderValue: 100,
+          commission: 5,
+          conversionDate: '2026-10-20T00:00:00.000Z',
+          ...overrides,
+        }) as Record<string, unknown>;
+      }
+
+      /** An AccessTrade postback as its controller maps it. */
+      function accesstradeNotice(overrides: Record<string, unknown> = {}) {
+        return mapAccesstradeConversionToConversionPayload({
+          conversionId: 'ACT-1',
+          campaignId: 2,
+          uid: USER_HEX,
+          status: 'pending',
+          totalAmount: 100,
+          reward: 5,
+          conversionTime: '2026-10-20T00:00:00.000Z',
+          ...overrides,
+        }) as Record<string, unknown>;
+      }
+
+      /** An Impact notice as its controller maps it (#3111 mint-match). */
+      function impactNotice(overrides: Record<string, unknown> = {}) {
+        return mapImpactNoticeToConversionPayload({
+          Id: 'IMP-1',
+          CampaignId: 50251,
+          State: 'APPROVED',
+          Payout: '5',
+          Amount: '100',
+          Currency: 'THB',
+          EventDate: '2026-10-20T00:00:00.000Z',
+          SubId1: USER_HEX,
+          ...overrides,
+        }) as Record<string, unknown>;
+      }
+
+      /** A stored order that a reviewed release left (#3108); a postback must skip it. */
+      const RELEASED_ROW = {
+        conversion_status: 'pending',
+        flagged: false,
+        hold_release: {
+          at: new Date('2026-10-01T00:00:00.000Z'),
+          by: 'admin-test',
+          reason: 'unmatched_attribution',
+        },
+      };
+
+      it('#3133 > given an Optimise postback that is saved > then it notes saved with the partner order id and the offer id', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service } = buildService(true);
+        withNotices(service, record);
+
+        await expect(
+          service.upsertFromNetworkPostback(optimiseNotice(), 'optimise'),
+        ).resolves.not.toBeNull();
+
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith({
+          partner: 'optimise',
+          outcome: 'saved',
+          reason: 'pending',
+          conversion_id: 'OPT-1',
+          offer_id: 1,
+          conversion_status: 'pending',
+        });
+      });
+
+      it('#3133 > given an AccessTrade postback with no issued mint > then it notes held with the hold reason and answers the quarantined row', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service, captured } = buildService(false);
+        withNotices(service, record);
+
+        await service.upsertFromNetworkPostback(
+          accesstradeNotice(),
+          'accesstrade',
+        );
+
+        expect(captured[0].conversion_status).toBe('quarantined');
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith({
+          partner: 'accesstrade',
+          outcome: 'held',
+          reason: 'unmatched_attribution',
+          conversion_id: 'ACT-1',
+          offer_id: 2,
+          conversion_status: 'quarantined',
+        });
+      });
+
+      it('#3111 > given an Impact notice with no issued mint > then it notes dropped impact_notice_without_mint and writes nothing', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service, captured } = buildService(false);
+        withNotices(service, record);
+
+        await expect(
+          service.upsertFromNetworkPostback(impactNotice(), 'impact'),
+        ).resolves.toBeNull();
+
+        expect(captured).toHaveLength(0);
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith({
+          partner: 'impact',
+          outcome: 'dropped',
+          reason: 'impact_notice_without_mint',
+          conversion_id: 'IMP-1',
+          offer_id: 50251,
+        });
+      });
+
+      it('#3111 > given an Impact notice with an issued mint > then it stores pending (D36) and notes saved', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service, captured } = buildService(true);
+        withNotices(service, record);
+
+        await expect(
+          service.upsertFromNetworkPostback(impactNotice(), 'impact'),
+        ).resolves.not.toBeNull();
+
+        expect(captured[0]).toMatchObject({
+          conversion_status: 'pending',
+          source: 'impact',
+        });
+        expect(record).toHaveBeenCalledWith({
+          partner: 'impact',
+          outcome: 'saved',
+          reason: 'pending',
+          conversion_id: 'IMP-1',
+          offer_id: 50251,
+          conversion_status: 'pending',
+        });
+      });
+
+      it('#3133 > given an Optimise save that is refused > then it notes save_failed with reason refused and still answers null', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service } = buildService(true);
+        withNotices(service, record);
+        const store = jest.spyOn(
+          service as unknown as {
+            storeConversion: () => Promise<Record<string, unknown> | null>;
+          },
+          'storeConversion',
+        );
+        store.mockResolvedValue(null);
+
+        await expect(
+          service.upsertFromNetworkPostback(optimiseNotice(), 'optimise'),
+        ).resolves.toBeNull();
+
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            partner: 'optimise',
+            outcome: 'save_failed',
+            reason: 'refused',
+            conversion_id: 'OPT-1',
+            offer_id: 1,
+          }),
+        );
+      });
+
+      it('#3133 > given an AccessTrade save that throws > then it notes save_failed with reason ingest_exception and rethrows the same error', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service } = buildService(true);
+        withNotices(service, record);
+        const boom = new Error('write failed');
+        const store = jest.spyOn(
+          service as unknown as {
+            storeConversion: () => Promise<Record<string, unknown> | null>;
+          },
+          'storeConversion',
+        );
+        store.mockRejectedValue(boom);
+
+        await expect(
+          service.upsertFromNetworkPostback(accesstradeNotice(), 'accesstrade'),
+        ).rejects.toBe(boom);
+
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            partner: 'accesstrade',
+            outcome: 'save_failed',
+            reason: 'ingest_exception',
+            conversion_id: 'ACT-1',
+            offer_id: 2,
+          }),
+        );
+      });
+
+      it('#3133 > given an Optimise lookup that throws before the save > then it notes save_failed with reason lookup_exception and rethrows the same error', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service, captured } = buildService(true);
+        withNotices(service, record);
+        const boom = new Error('issued mint lookup failed');
+        jest.spyOn(service, 'hasIssuedMint').mockRejectedValue(boom);
+
+        await expect(
+          service.upsertFromNetworkPostback(optimiseNotice(), 'optimise'),
+        ).rejects.toBe(boom);
+
+        expect(captured).toHaveLength(0);
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            partner: 'optimise',
+            outcome: 'save_failed',
+            reason: 'lookup_exception',
+            conversion_id: 'OPT-1',
+            offer_id: 1,
+          }),
+        );
+      });
+
+      it('#3133 > given an Optimise postback for a released order > then it notes dropped with reason released_row_postback and never save_failed', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service, captured } = buildService(
+          true,
+          undefined,
+          RELEASED_ROW,
+        );
+        withNotices(service, record);
+
+        await expect(
+          service.upsertFromNetworkPostback(
+            optimiseNotice({ status: 'approved' }),
+            'optimise',
+          ),
+        ).resolves.toBeNull();
+
+        expect(captured).toHaveLength(0);
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith({
+          partner: 'optimise',
+          outcome: 'dropped',
+          reason: 'released_row_postback',
+          conversion_id: 'OPT-1',
+          offer_id: 1,
+        });
+        expect(record).not.toHaveBeenCalledWith(
+          expect.objectContaining({ outcome: 'save_failed' }),
+        );
+      });
+
+      it('#3133 > given the notice log fails > then an Optimise postback saves and answers exactly the same', async () => {
+        // The postback stamps "now" when it has no conversion time, so both runs
+        // share one fake clock. Only Date is faked; setImmediate stays real.
+        jest.useFakeTimers({
+          now: new Date('2026-10-21T00:00:00.000Z'),
+          doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+        });
+        try {
+          const baseline = buildService(true, undefined, {
+            conversion_status: 'pending',
+          });
+          const baselineAnswer =
+            await baseline.service.upsertFromNetworkPostback(
+              optimiseNotice(),
+              'optimise',
+            );
+
+          const failing = buildService(true, undefined, {
+            conversion_status: 'pending',
+          });
+          withNotices(
+            failing.service,
+            jest.fn().mockRejectedValue(new Error('notice log down')),
+          );
+          const failingAnswer = await failing.service.upsertFromNetworkPostback(
+            optimiseNotice(),
+            'optimise',
+          );
+          // Let the rejected note settle: it must not surface anywhere.
+          await new Promise((resolve) => setImmediate(resolve));
+
+          expect(failingAnswer).toEqual(baselineAnswer);
+          expect(failing.captured).toEqual(baseline.captured);
+        } finally {
+          jest.useRealTimers();
+        }
+      });
+
+      it('#3133 > given a notice log that never finishes > then a network postback still answers', async () => {
+        const { service } = buildService(true);
+        withNotices(
+          service,
+          jest.fn(() => new Promise<void>(() => undefined)),
+        );
+
+        await expect(
+          service.upsertFromNetworkPostback(optimiseNotice(), 'optimise'),
+        ).resolves.not.toBeNull();
+      });
+
+      it('#3133 > given a notice log that throws before it starts > then a network postback still answers', async () => {
+        const { service } = buildService(true);
+        withNotices(
+          service,
+          jest.fn(() => {
+            throw new Error('not wired');
+          }),
+        );
+
+        await expect(
+          service.upsertFromNetworkPostback(accesstradeNotice(), 'accesstrade'),
+        ).resolves.not.toBeNull();
+      });
+
+      it('#3133 > given an Optimise postback that carries a token > then the notice holds no token and no member data', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service } = buildService(true);
+        withNotices(service, record);
+
+        await service.upsertFromNetworkPostback(
+          optimiseNotice({ token: 'postback-secret-value' }),
+          'optimise',
+        );
+
+        expect(record).toHaveBeenCalledTimes(1);
+        const noted = JSON.stringify(record.mock.calls);
+        expect(noted).not.toContain('postback-secret-value');
+        expect(noted).not.toContain(USER_HEX);
+        expect(noted).not.toMatch(
+          /aff_sub|token|payout|sale_amount|orderValue|commission|uid/,
+        );
+      });
+
+      it('#3133 > given an authoritative pull of an Optimise order > then it never notes, even when the log would fail', async () => {
+        const record = jest
+          .fn()
+          .mockRejectedValue(new Error('notice log down'));
+        const { service, captured } = buildService(true, undefined, {
+          conversion_status: 'pending',
+        });
+        withNotices(service, record);
+
+        await expect(
+          service.upsertFromAuthoritativePull(optimiseNotice(), 'optimise'),
+        ).resolves.not.toBeNull();
+
+        expect(captured).toHaveLength(1);
+        // A re-read is our own pull, not a partner notice: counting it would
+        // hide a postback stop from the partner's silence check.
+        expect(record).not.toHaveBeenCalled();
+      });
+    });
+
     it('given a valid manual-offer activation receipt > accepts the postback without a matching synthetic offer id', async () => {
+      // #3107 D36: pins the earlier postback rule, which the brake restores.
+      process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
       const activationId = new Types.ObjectId('507f1f77bcf86cd799439014');
       const { service, captured } = buildService(
         false,
@@ -1021,6 +1832,8 @@ describe('ConversionIngestService', () => {
     ])(
       'given an exact stored manual conversion after its receipt is %s > preserves the provider status',
       async (_state, expiresAt) => {
+        // #3107 D36: pins the earlier postback rule, which the brake restores.
+        process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
         const activationId = new Types.ObjectId('507f1f77bcf86cd799439014');
         const persisted = {
           conversion_id: 999,
@@ -1143,6 +1956,8 @@ describe('ConversionIngestService', () => {
     });
 
     it('given a legacy mint row with no `source` field > still counts as an issued mint and stays approved', async () => {
+      // #3107 D36: pins the earlier postback rule, which the brake restores.
+      process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
       // Deeplink rows minted before the `source` field existed (commit
       // c6524b0d, 2026-07-13) have no `source` key at all — not `source: null`,
       // simply absent. `findOne({ source: 'involve' })` never matches a
@@ -1160,6 +1975,7 @@ describe('ConversionIngestService', () => {
         findOne: jest.fn(() =>
           queryReturning({ conversion_status: 'pending' }),
         ),
+        updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
         findOneAndUpdate: jest.fn(
           (_f: unknown, doc: Record<string, unknown>) => {
             captured.push(doc);
@@ -1203,6 +2019,8 @@ describe('ConversionIngestService', () => {
     });
 
     it('given an Xtra click-registration row instead of a mint > counts as attributable and stays approved', async () => {
+      // #3107 D36: pins the earlier postback rule, which the brake restores.
+      process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
       // Involve Xtra "Shop Now" deliberately never mints (#711 REQ-ATTR-1 — the
       // /deeplink/generate cap), so there is no `source: 'involve'` deeplink to
       // find. `POST /involve/xtra-click` records the click under its own source
@@ -1221,6 +2039,7 @@ describe('ConversionIngestService', () => {
         findOne: jest.fn(() =>
           queryReturning({ conversion_status: 'pending' }),
         ),
+        updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
         findOneAndUpdate: jest.fn(
           (_f: unknown, doc: Record<string, unknown>) => {
             captured.push(doc);
@@ -1273,6 +2092,7 @@ describe('ConversionIngestService', () => {
       };
       const conversionModel = {
         findOne: jest.fn(() => queryReturning(null)),
+        updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
         findOneAndUpdate: jest.fn(),
       };
       const offerModel = {
@@ -1318,6 +2138,7 @@ describe('ConversionIngestService', () => {
       const localService = new ConversionIngestService(
         {
           findOne: jest.fn(() => queryReturning(null)),
+          updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
           findOneAndUpdate: jest.fn(),
         } as never,
         {
@@ -1435,6 +2256,7 @@ describe('ConversionIngestService', () => {
           };
           return query;
         }),
+        updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
         findOneAndUpdate: jest.fn(
           (_f: unknown, doc: Record<string, unknown>) => {
             captured.push(doc);
@@ -1498,6 +2320,8 @@ describe('ConversionIngestService', () => {
     });
 
     it('upsertConversion > given aff_sub2 resolving to an activation for the same user > then attribution_source is gototrack', async () => {
+      // #3107 D36: pins the earlier postback rule, which the brake restores.
+      process.env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED = 'false';
       const { service, captured, activationEventModel } =
         buildServiceWithActivations(
           (id) =>
@@ -1888,6 +2712,21 @@ describe('ConversionIngestService', () => {
       ...overrides,
     });
 
+    // #3107: these tests own PAID_ONLY_WITHDRAW_FROM, so a value in the shell
+    // or an .env file cannot change what they see.
+    const savedPaidOnlyFrom = process.env.PAID_ONLY_WITHDRAW_FROM;
+    const CUT_OVER = '2026-11-10T00:00:00+07:00';
+    beforeEach(() => {
+      delete process.env.PAID_ONLY_WITHDRAW_FROM;
+    });
+    afterEach(() => {
+      if (savedPaidOnlyFrom === undefined) {
+        delete process.env.PAID_ONLY_WITHDRAW_FROM;
+      } else {
+        process.env.PAID_ONLY_WITHDRAW_FROM = savedPaidOnlyFrom;
+      }
+    });
+
     it('given a pending postback for a known user > then dispatches cashback.tracked keyed on the conversion id', async () => {
       await service.upsertFromPostback(trackedPostback());
 
@@ -1917,10 +2756,75 @@ describe('ConversionIngestService', () => {
       );
     });
 
+    it("given the paid-only cut-over is set and a pending Involve postback > then the tracked notice says the cashback waits for the store's payment, even for a purchase made before the cut-over (#3107)", async () => {
+      process.env.PAID_ONLY_WITHDRAW_FROM = CUT_OVER;
+
+      await service.upsertFromPostback(
+        trackedPostback({ conversion_id: '9120' }),
+      );
+
+      expect(notifications.dispatch).toHaveBeenCalledWith({
+        userId: HEX24,
+        event: 'cashback.tracked',
+        occurrenceId: 'involve:conversion:9120',
+        vars: {
+          amount: '42.50',
+          currency: 'THB',
+          merchant: 'Shopee',
+          reference: '9120',
+          withdrawableWhen: 'partner_paid',
+        },
+      });
+    });
+
+    it.each([[''], ['   '], ['10 Nov please']])(
+      "given the paid-only cut-over is %p > then the tracked vars are exactly today's",
+      async (value) => {
+        const warn = jest
+          .spyOn(console, 'warn')
+          .mockImplementation(() => undefined);
+        process.env.PAID_ONLY_WITHDRAW_FROM = value;
+
+        await service.upsertFromPostback(
+          trackedPostback({ conversion_id: '9121' }),
+        );
+
+        expect(notifications.dispatch).toHaveBeenCalledWith({
+          userId: HEX24,
+          event: 'cashback.tracked',
+          occurrenceId: 'involve:conversion:9121',
+          vars: {
+            amount: '42.50',
+            currency: 'THB',
+            merchant: 'Shopee',
+            reference: '9121',
+          },
+        });
+        expect(notifications.dispatch.mock.calls[0][0].vars).not.toHaveProperty(
+          'withdrawableWhen',
+        );
+        warn.mockRestore();
+      },
+    );
+
+    it.each([['approved'], ['paid']])(
+      'given the paid-only cut-over is set and a %s postback > then no member notice is sent (#3107)',
+      async (status) => {
+        process.env.PAID_ONLY_WITHDRAW_FROM = CUT_OVER;
+
+        await service.upsertFromPostback(
+          trackedPostback({ status, conversion_id: '9122' }),
+        );
+
+        expect(notifications.dispatch).not.toHaveBeenCalled();
+      },
+    );
+
     it('given an already-approved postback > then no tracked notification is dispatched', async () => {
-      // cashback.confirmed owns the approved transition. Sending "we tracked it,
-      // it becomes withdrawable once the store confirms" for a row that is
-      // ALREADY confirmed would be a lie about the state of the member's money.
+      // The approved transition has no member notice until a correct "confirmed"
+      // notice is built (#3100 follow-up). Sending "we tracked it, it becomes
+      // withdrawable once the store confirms" for a row that is ALREADY confirmed
+      // would be a lie about the state of the member's money.
       await service.upsertFromPostback(
         trackedPostback({ status: 'approved', conversion_id: '9101' }),
       );
@@ -1971,6 +2875,7 @@ describe('ConversionIngestService', () => {
       const persisted: Record<string, unknown>[] = [];
       const localConversionModel = {
         findOne: jest.fn(() => queryReturning(null)),
+        updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
         findOneAndUpdate: jest.fn(
           (_filter: unknown, doc: Record<string, unknown>) => {
             persisted.push(doc);
@@ -2041,6 +2946,99 @@ describe('ConversionIngestService', () => {
         'conversion_recorded',
         expect.objectContaining({ userId: HEX24 }),
         expect.objectContaining({ status: 'quarantined' }),
+      );
+    });
+
+    // #3107 (review L3 of #4479): the notice follows the lifecycle's verdict on
+    // this postback's write, not the status the postback carries. The service
+    // is built positionally with the lifecycle and notifications wired.
+    describe('a notice the stored order did not take (#3107)', () => {
+      const withLifecycle = (verdict: Record<string, unknown>) => {
+        const lifecycle = { ingest: jest.fn().mockResolvedValue(verdict) };
+        const svc = new ConversionIngestService(
+          conversionModel as never,
+          offerModel as never,
+          deeplinkModel as never,
+          userModel as never,
+          lifecycle as never,
+          analytics as never,
+          notifications as never,
+        );
+        return { lifecycle, svc };
+      };
+      // What the forward-only guard returns for a late pending postback over a
+      // stored approved order (conversion-lifecycle.service.ts recordIgnoredRegression).
+      const REFUSED_LATE_PENDING = {
+        outcome: 'ignored_regression',
+        from_status: 'approved',
+        to_status: 'pending',
+        high_water_version: 0,
+        ignore_reason: 'status_regression_ignored',
+      };
+
+      it.each([
+        ['unset', undefined],
+        ['set', CUT_OVER],
+      ])(
+        'given the paid-only cut-over is %s and the forward-only guard refuses a late pending postback for an approved order > then no tracked notice is sent',
+        async (_label, cutOver) => {
+          if (cutOver !== undefined) {
+            process.env.PAID_ONLY_WITHDRAW_FROM = cutOver;
+          }
+          const { lifecycle, svc } = withLifecycle(REFUSED_LATE_PENDING);
+
+          await expect(
+            svc.upsertFromPostback(trackedPostback({ conversion_id: '9130' })),
+          ).resolves.toBe('upserted');
+
+          expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+          expect(lifecycle.ingest).toHaveBeenCalledWith(
+            expect.objectContaining({ conversion_status: 'pending' }),
+            { adapter: 'postback', authoritative: false },
+          );
+          expect(notifications.dispatch).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each([
+        ['stale', 'older than the stored order, so not written'],
+        ['excluded_synthetic', 'a quest prize row, not a member purchase'],
+      ])(
+        'given the lifecycle reports a pending postback %s (%s) > then no tracked notice is sent',
+        async (outcome) => {
+          const { lifecycle, svc } = withLifecycle({ outcome });
+
+          await svc.upsertFromPostback(
+            trackedPostback({ conversion_id: '9131' }),
+          );
+
+          expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+          expect(notifications.dispatch).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each([['applied'], ['legacy_applied'], ['duplicate']])(
+        'given the lifecycle reports a pending postback %s, so the stored order says pending > then the tracked notice is sent once, as today',
+        async (outcome) => {
+          const { svc } = withLifecycle({ outcome });
+
+          await svc.upsertFromPostback(
+            trackedPostback({ conversion_id: '9132' }),
+          );
+
+          expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+          expect(notifications.dispatch).toHaveBeenCalledWith({
+            userId: HEX24,
+            event: 'cashback.tracked',
+            occurrenceId: 'involve:conversion:9132',
+            vars: {
+              amount: '42.50',
+              currency: 'THB',
+              merchant: 'Shopee',
+              reference: '9132',
+            },
+          });
+        },
       );
     });
   });
@@ -2389,6 +3387,7 @@ describe('ConversionIngestService', () => {
           findOne: jest.fn((filter: { conversion_id?: unknown }) =>
             queryReturning(rows.get(String(filter?.conversion_id)) ?? null),
           ),
+          updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
           findOneAndUpdate: jest.fn(),
         } as never,
         offerModel as never,
@@ -2449,6 +3448,207 @@ describe('ConversionIngestService', () => {
     });
   });
 
+  describe('FX at ingest keeps what an earlier ingest stored (#3106)', () => {
+    it('reads the stored USD amounts with the pinned rate, so a re-pull keeps them', async () => {
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning({
+          original_currency: 'VND',
+          ingest_fx_rate: 0.0000393,
+          payout: 4.851821,
+        }),
+      );
+      mockedConvertToUSD.mockResolvedValue({
+        usdAmount: null,
+        exchangeRate: null,
+      });
+
+      const result = await service.upsertConversion(
+        {
+          conversion_id: 9201,
+          offer_id: 100,
+          currency: 'VND',
+          payout: 123_456,
+          aff_sub1: `user_id:${HEX24}`,
+          conversion_status: 'pending',
+        },
+        { adapter: 'authoritative_pull', authoritative: true },
+      );
+
+      expect(conversionModel.findOne).toHaveBeenCalledWith(
+        { conversion_id: 9201 },
+        expect.objectContaining({
+          ingest_fx_rate: 1,
+          original_currency: 1,
+          ingest_fx_pending: 1,
+          payout: 1,
+          sale_amount: 1,
+          base_payout: 1,
+          bonus_payout: 1,
+        }),
+      );
+      expect(result).toEqual(
+        expect.objectContaining({
+          currency: 'USD',
+          payout: 4.851821,
+          original_payout: 123_456,
+          ingest_fx_rate: 0.0000393,
+        }),
+      );
+    });
+  });
+
+  /**
+   * #3097 — which rate priced each non-THB order: written with a fresh rate,
+   * never on a re-pull at the pinned rate, never from the incoming payload.
+   */
+  describe('FX source on each priced order (#3097)', () => {
+    const BOT_SOURCE = 'bot.or.th/Stat-ExchangeRate/v2/DAILY_AVG_EXG_RATE';
+    const SOURCE_FIELDS = [
+      'ingest_fx_source',
+      'ingest_fx_bot_day',
+      'ingest_fx_last_good',
+    ];
+    const FORGED = {
+      ingest_fx_source: 'forged-by-feed',
+      ingest_fx_bot_day: '1999-01-01',
+      ingest_fx_last_good: false,
+    };
+    const PULL = {
+      adapter: 'authoritative_pull',
+      authoritative: true,
+    } as const;
+    const vndRow = (
+      conversionId: number,
+      extra: Record<string, unknown> = {},
+    ) => ({
+      conversion_id: conversionId,
+      offer_id: 100,
+      currency: 'VND',
+      payout: 123_456,
+      aff_sub1: `user_id:${HEX24}`,
+      conversion_status: 'pending',
+      ...extra,
+    });
+    /** The document the no-lifecycle write stored for this conversion. */
+    const writtenFor = (conversionId: number) =>
+      conversionModel.findOneAndUpdate.mock.calls.find(
+        (call: unknown[]) =>
+          (call[0] as { conversion_id?: unknown } | undefined)
+            ?.conversion_id === conversionId,
+      )?.[1] as Record<string, unknown> | undefined;
+    const presentSourceFields = (
+      written: Record<string, unknown> | undefined,
+    ) => (written ? SOURCE_FIELDS.filter((field) => field in written) : null);
+
+    it('given a first ingest priced by the Bank of Thailand > then the write stores the source, the BOT day and lastGood false', async () => {
+      mockedConvertToUSDWithSource.mockResolvedValue({
+        usdAmount: null,
+        exchangeRate: 0.0000393,
+        fxSource: {
+          provider: BOT_SOURCE,
+          botDay: '2026-10-02',
+          lastGood: false,
+        },
+      });
+
+      await service.upsertConversion(vndRow(9301), PULL);
+
+      expect(mockedConvertToUSDWithSource).toHaveBeenCalledWith('VND', 1);
+      expect(writtenFor(9301)).toEqual(
+        expect.objectContaining({
+          currency: 'USD',
+          ingest_fx_rate: 0.0000393,
+          ingest_fx_source: BOT_SOURCE,
+          ingest_fx_bot_day: '2026-10-02',
+          ingest_fx_last_good: false,
+        }),
+      );
+    });
+
+    it('given a re-pull at the pinned rate > then the write leaves the stored source alone and asks for no quote', async () => {
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning({
+          original_currency: 'VND',
+          ingest_fx_rate: 0.0000393,
+          payout: 4.851821,
+          ingest_fx_source: BOT_SOURCE,
+          ingest_fx_bot_day: '2026-10-01',
+          ingest_fx_last_good: false,
+        }),
+      );
+
+      await service.upsertConversion(vndRow(9302), PULL);
+
+      expect({
+        present: presentSourceFields(writtenFor(9302)),
+        asked: mockedConvertToUSDWithSource.mock.calls.length,
+      }).toEqual({ present: [], asked: 0 });
+    });
+
+    it('given a re-pull whose payload carries the source fields > then none of them is stored', async () => {
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning({
+          original_currency: 'VND',
+          ingest_fx_rate: 0.0000393,
+          payout: 4.851821,
+        }),
+      );
+
+      await service.upsertConversion(vndRow(9303, FORGED), PULL);
+
+      expect(presentSourceFields(writtenFor(9303))).toEqual([]);
+    });
+
+    it('given a THB order whose payload carries the source fields > then none of them is stored', async () => {
+      await service.upsertConversion(
+        {
+          conversion_id: 9304,
+          offer_id: 100,
+          currency: 'THB',
+          payout: 30,
+          aff_sub1: `user_id:${HEX24}`,
+          conversion_status: 'pending',
+          ...FORGED,
+        },
+        { adapter: 'postback', authoritative: false },
+      );
+
+      expect(presentSourceFields(writtenFor(9304))).toEqual([]);
+    });
+
+    it('given an order that waited for a rate > then the write that prices it stores the source', async () => {
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning({
+          original_currency: 'VND',
+          ingest_fx_pending: true,
+          flagged: true,
+          flag_reason: 'ingest_fx_pending',
+        }),
+      );
+      mockedConvertToUSDWithSource.mockResolvedValue({
+        usdAmount: null,
+        exchangeRate: 0.0000393,
+        fxSource: {
+          provider: BOT_SOURCE,
+          botDay: '2026-10-02',
+          lastGood: true,
+        },
+      });
+
+      await service.upsertConversion(vndRow(9305), PULL);
+
+      expect(writtenFor(9305)).toEqual(
+        expect.objectContaining({
+          ingest_fx_pending: false,
+          ingest_fx_rate: 0.0000393,
+          ingest_fx_source: BOT_SOURCE,
+          ingest_fx_bot_day: '2026-10-02',
+          ingest_fx_last_good: true,
+        }),
+      );
+    });
+  });
+
   /**
    * #1890 — the denormalised launch market on a conversion row.
    *
@@ -2473,6 +3673,7 @@ describe('ConversionIngestService', () => {
     function build(owner: Record<string, unknown> | null) {
       const persisted: Record<string, unknown>[] = [];
       const conversions = {
+        updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
         findOneAndUpdate: jest.fn(
           (_filter: unknown, doc: Record<string, unknown>) => {
             persisted.push(doc);
@@ -2600,7 +3801,13 @@ describe('ConversionIngestService', () => {
 
       await ingest.upsertConversion(pullRow({ market: 'PH' }));
 
-      expect(users.findById).not.toHaveBeenCalled();
+      // #4336 slice C: the owner's row is still read once for its merge
+      // pointer, never for its market.
+      expect(users.findById).toHaveBeenCalledTimes(1);
+      expect(users.findById).toHaveBeenCalledWith(expect.anything(), {
+        _id: 1,
+        merged_into_user_id: 1,
+      });
       expect(persisted[0].market).toBe('PH');
     });
 
@@ -2626,6 +3833,7 @@ describe('ConversionIngestService', () => {
       const ingest = new ConversionIngestService(
         {
           findOne: jest.fn(() => queryReturning(null)),
+          updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
           findOneAndUpdate: jest.fn(),
         } as never,
         {

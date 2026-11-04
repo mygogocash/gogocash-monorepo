@@ -22,6 +22,14 @@ function makeService(
     find: jest.fn(() => ({
       lean: () => Promise.resolve(options.transitions ?? []),
     })),
+    // #3982: commercial before-read on each campaign upsert.
+    findOne: jest.fn(() => {
+      const query = {
+        select: jest.fn(() => query),
+        lean: jest.fn(() => ({ exec: () => Promise.resolve(null) })),
+      };
+      return query;
+    }),
   };
   const deeplinkModel = {
     findOne: jest.fn().mockReturnValue(leanExec(null)),
@@ -86,7 +94,10 @@ describe('OptimiseService', () => {
         ]),
       );
 
-      await expect(service.syncOffers()).resolves.toEqual({ upserted: 2 });
+      await expect(service.syncOffers()).resolves.toEqual({
+        upserted: 2,
+        feedRows: [{ offer_id: 1001 }, { offer_id: 1002 }],
+      });
 
       expect(offerModel.updateOne).toHaveBeenCalledTimes(2);
       expect(offerModel.updateOne).toHaveBeenNthCalledWith(
@@ -96,7 +107,6 @@ describe('OptimiseService', () => {
           $set: expect.objectContaining({
             source: 'optimise',
             sync_mode: 'managed',
-            partner_availability: 'available',
           }),
           $setOnInsert: expect.objectContaining({
             offer_id: 1001,
@@ -104,9 +114,13 @@ describe('OptimiseService', () => {
             provider_external_id: '1001',
             status: 'pending_review',
             disabled: true,
+            partner_availability: 'available',
           }),
         },
         { upsert: true },
+      );
+      expect(offerModel.updateOne.mock.calls[0][1].$set).not.toHaveProperty(
+        'partner_availability',
       );
       // Stale sweep records provider availability, never overrides admin disable.
       expect(offerModel.updateMany).toHaveBeenCalledWith(
@@ -118,6 +132,57 @@ describe('OptimiseService', () => {
           }),
         },
       );
+    });
+
+    it('syncOffers > given a hidden campaign listed again > then the upsert leaves it hidden', async () => {
+      const { service, offerModel } = makeService();
+      const stored: Record<string, unknown>[] = [
+        {
+          source: 'optimise',
+          offer_id: 1001,
+          status: 'approved',
+          partner_availability: 'unavailable',
+        },
+      ];
+      // Mongo applies $setOnInsert only when an upsert inserts, so a matched
+      // row keeps whatever availability it already has.
+      offerModel.updateOne.mockImplementation(
+        async (
+          filter: Record<string, unknown>,
+          update: {
+            $set?: Record<string, unknown>;
+            $setOnInsert?: Record<string, unknown>;
+          },
+          options?: { upsert?: boolean },
+        ) => {
+          const row = stored.find(
+            (candidate) =>
+              candidate.source === filter.source &&
+              candidate.offer_id === filter.offer_id,
+          );
+          if (row) {
+            Object.assign(row, update.$set);
+          } else if (options?.upsert) {
+            stored.push({ ...filter, ...update.$setOnInsert, ...update.$set });
+          }
+          return {};
+        },
+      );
+      jest
+        .spyOn(service, 'fetchCampaignFeed')
+        .mockResolvedValue(
+          feed([
+            { productId: 1001, name: 'A', status: 'live', advertiserId: '778' },
+          ]),
+        );
+
+      await service.syncOffers();
+
+      expect(stored[0]).toMatchObject({
+        status: 'approved',
+        partner_availability: 'unavailable',
+        partner_last_sync_state: 'succeeded',
+      });
     });
 
     // A source-less legacy doc is canonically an Involve offer (offer.schema.ts
@@ -172,7 +237,10 @@ describe('OptimiseService', () => {
         .spyOn(service, 'fetchCampaignFeed')
         .mockResolvedValue(feed([{ name: 'no-id', status: 'live' }]));
 
-      await expect(service.syncOffers()).resolves.toEqual({ upserted: 0 });
+      await expect(service.syncOffers()).resolves.toEqual({
+        upserted: 0,
+        feedRows: [],
+      });
       expect(offerModel.updateOne).not.toHaveBeenCalled();
     });
 
@@ -180,7 +248,10 @@ describe('OptimiseService', () => {
       const { service, offerModel } = makeService();
       jest.spyOn(service, 'fetchCampaignFeed').mockResolvedValue(feed([]));
 
-      await expect(service.syncOffers()).resolves.toEqual({ upserted: 0 });
+      await expect(service.syncOffers()).resolves.toEqual({
+        upserted: 0,
+        feedRows: [],
+      });
       expect(offerModel.updateMany).not.toHaveBeenCalled();
     });
 
@@ -202,7 +273,10 @@ describe('OptimiseService', () => {
             feed([{ productId: 1001, name: 'A', status: 'live' }]),
           );
 
-        await expect(service.syncOffers()).resolves.toEqual({ upserted: 1 });
+        await expect(service.syncOffers()).resolves.toEqual({
+          upserted: 1,
+          feedRows: [{ offer_id: 1001 }],
+        });
 
         expect(hideWrites(offerModel)).toHaveLength(0);
         expect(offerModel.updateOne).toHaveBeenCalledTimes(1);
@@ -250,15 +324,24 @@ describe('OptimiseService', () => {
 
         await service.syncOffers();
 
+        // The shared hide writes the customer-live rows, then the rest, then the
+        // pre-#3112 sweep (#4108 N1: each hide says whether the row was live).
         const writes = hideWrites(offerModel);
-        expect(writes).toHaveLength(2);
+        expect(writes).toHaveLength(3);
         expect(writes[0][1].$set).toEqual(
           expect.objectContaining({
             partner_hidden_reason: 'partner_dropped',
             partner_hidden_by_id: 'catalogue-sync:optimise',
+            partner_hidden_was_live: true,
           }),
         );
-        expect(writes[1][0]).toEqual({
+        expect(writes[1][1].$set).toEqual(
+          expect.objectContaining({
+            partner_hidden_reason: 'partner_dropped',
+            partner_hidden_was_live: false,
+          }),
+        );
+        expect(writes[2][0]).toEqual({
           source: 'optimise',
           offer_id: { $nin: [1001] },
         });
@@ -593,6 +676,9 @@ describe('OptimiseService', () => {
 
       await expect(settle(service.syncOffers())).resolves.toEqual({
         upserted: 50,
+        feedRows: Array.from({ length: 50 }, (_, i) => ({
+          offer_id: i + 1,
+        })),
       });
 
       expect(offerModel.updateOne).toHaveBeenCalledTimes(50);
@@ -683,6 +769,71 @@ describe('OptimiseService', () => {
       await expect(
         service.findOfferByOfferId(9999, { throwOnRequestError: true }),
       ).rejects.toBeInstanceOf(BadGatewayException);
+    });
+  });
+
+  describe('readCachedDestinationLink (#3054 review)', () => {
+    const req = {
+      userId: '5f9d5510aaaaaaaaaaaaaaaa',
+      offerId: 1001,
+      merchantId: 778,
+      targetUrl: 'https://acme.example/page',
+    };
+
+    it('given the link for this identity already exists, then it is read with no mint and no tap written', async () => {
+      const { service, deeplinkModel } = makeService();
+      deeplinkModel.findOne.mockReturnValue(
+        leanExec({ deeplink: 'https://track/opt/page?uid=x' }),
+      );
+      const gen = jest.spyOn(
+        service as never as { generateDeeplink: jest.Mock },
+        'generateDeeplink' as never,
+      );
+
+      await expect(
+        service.readCachedDestinationLink(req),
+      ).resolves.toMatchObject({ deeplink: 'https://track/opt/page?uid=x' });
+      expect(gen).not.toHaveBeenCalled();
+      expect(deeplinkModel.create).not.toHaveBeenCalled();
+      expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('given no link for this identity, then it resolves null and mints nothing', async () => {
+      const { service, deeplinkModel } = makeService();
+      deeplinkModel.findOne.mockReturnValue(leanExec(null));
+      const gen = jest.spyOn(
+        service as never as { generateDeeplink: jest.Mock },
+        'generateDeeplink' as never,
+      );
+
+      await expect(service.readCachedDestinationLink(req)).resolves.toBeNull();
+      expect(gen).not.toHaveBeenCalled();
+      expect(deeplinkModel.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('readCachedDestinationLink tap recorder (#3054 review round 2)', () => {
+    it('readCachedDestinationLink > given the link exists > then the recorder appends the tap time once, and the read writes nothing', async () => {
+      const { service, deeplinkModel } = makeService();
+      deeplinkModel.findOne.mockReturnValue(
+        leanExec({ _id: 'dl-2', deeplink: 'https://track/opt/page?uid=x' }),
+      );
+
+      const served = await service.readCachedDestinationLink({
+        userId: '5f9d5510aaaaaaaaaaaaaaaa',
+        offerId: 1001,
+        merchantId: 778,
+        targetUrl: 'https://acme.example/page',
+      });
+      expect(served).not.toBeNull();
+      expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
+
+      served?.recordTap?.();
+      expect(deeplinkModel.updateOne).toHaveBeenCalledTimes(1);
+      expect(deeplinkModel.updateOne).toHaveBeenCalledWith(
+        { _id: 'dl-2' },
+        { $push: { click_date: expect.any(Date) } },
+      );
     });
   });
 

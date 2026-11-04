@@ -1,8 +1,10 @@
 import { useRouter } from "expo-router";
 import { useEffect, useMemo, useRef } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, View, type GestureResponderEvent } from "react-native";
+import { Image, ScrollView, StyleSheet, View, type GestureResponderEvent } from "react-native";
 
-import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
+import { useCustomerAccountResource, type CustomerAccountResourceStatus } from "@mobile/account/customerAccountResource";
 import { useFavoriteBrands } from "@mobile/account/FavoriteBrandsProvider";
 import { resolveFavoriteOfferId } from "@mobile/account/resolveFavoriteOfferId";
 import type { SavedKind } from "@mobile/account/savedItemsResource";
@@ -25,12 +27,23 @@ import { GText } from "./GuideText";
 import { useGuideFavoriteToggle } from "./useGuideFavoriteToggle";
 import { useGuide } from "./useGuide";
 
-/** The shops the app recommends (same list as Home's top brands), first `limit`. */
-export function useGuideTopBrands(limit: number): TopBrandCard[] {
+/**
+ * The shops the app recommends (same list as Home's top brands), first `limit`,
+ * with the resource's status: a live catalog maps "still loading" and "nothing
+ * here" to the same empty list, and a page that must not show a stand-in for
+ * either needs to tell them apart.
+ */
+export function useGuideTopBrandsResource(limit: number): { brands: TopBrandCard[]; status: CustomerAccountResourceStatus } {
   const region = useCatalogCountry();
   const resource = useCustomerAccountResource<readonly TopBrandCard[], unknown>({ fixtureData: webTopBrandCards, resourceId: "topBrand" });
   const apiBaseUrl = useMemo(() => getMobileEnv().apiUrl, []);
-  return resolveTopBrands(resource.source, resource.data, webTopBrandCards, null, region, apiBaseUrl, "mobile").slice(0, limit);
+  const brands = resolveTopBrands(resource.source, resource.data, webTopBrandCards, null, region, apiBaseUrl, "mobile").slice(0, limit);
+  return { brands, status: resource.status };
+}
+
+/** The shops the app recommends (same list as Home's top brands), first `limit`. */
+export function useGuideTopBrands(limit: number): TopBrandCard[] {
+  return useGuideTopBrandsResource(limit).brands;
 }
 
 /**
@@ -70,7 +83,8 @@ function GuideHeartButton({ onPress, saved }: { onPress(): void; saved: boolean 
     savedAtTap.current = undefined;
   }, [saved]);
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
       accessibilityLabel={saved ? tc("Remove from favorites") : tc("Add to favorites")}
       accessibilityRole="button"
       accessibilityState={{ selected: saved }}
@@ -93,7 +107,7 @@ function GuideHeartButton({ onPress, saved }: { onPress(): void; saved: boolean 
           <Heart color={g.white} size={20} testID="guide-heart-rim" weight="bold" />
         </View>
       </View>
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -111,7 +125,9 @@ export function GuideLogoTile({ brand }: { brand: TopBrandCard }) {
   const tc = useCopy();
   const router = useRouter();
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
+      pressScale={motion.scale.tilePress}
       accessibilityLabel={brand.brand}
       accessibilityRole="link"
       onPress={() => router.push((brand.href ?? brandHref(brand.brand)) as never)}
@@ -130,7 +146,7 @@ export function GuideLogoTile({ brand }: { brand: TopBrandCard }) {
           ? tc("Earn cashback")
           : tc("Up to {rate}", { rate: brand.cashback })}
       </GText>
-    </Pressable>
+    </MotionPressable>
   );
 }
 

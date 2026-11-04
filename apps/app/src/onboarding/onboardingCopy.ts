@@ -28,7 +28,7 @@ export const ONBOARDING_CARD_COPY: readonly OnboardingCardCopy[] = [
   {
     id: "payouts",
     title: "Get paid your way",
-    body: "Bank transfer, LINE Pay or a crypto wallet. Your cashback, your call.",
+    body: "Bank transfer, PromptPay or a crypto wallet. Your cashback, your call.",
   },
   {
     /*
@@ -47,6 +47,8 @@ export const ONBOARDING_CHROME_COPY = [
   "Skip",
   "Next",
   "Start earning",
+  /** The last card's link to How GoGoCash works (design C1, behind `how-it-works-v1`). */
+  "How it works",
   /** Drawn inside the GoGoLink card's mock result. */
   "Cashback tracked",
 ] as const;

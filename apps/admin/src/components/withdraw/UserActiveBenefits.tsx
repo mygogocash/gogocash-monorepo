@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { planCycle, CYCLE_LABEL, CYCLE_BADGE } from "@/lib/subscriptionCycle";
+import { CYCLE_LABEL } from "@/lib/subscriptionCycle";
 import { formatDate } from "@/lib/dateFormat";
 import {
   getCreditScoreDetail,
@@ -19,10 +19,11 @@ import UserScoringPanel from "@/components/credit-score/UserScoringPanel";
 import ScoringConfigQuickView from "@/components/credit-score/ScoringConfigQuickView";
 
 /**
- * The user's active membership + subscription benefit cards plus their combined
- * billing history (sortable + filterable). Shown on the withdraw-detail
- * "Benefits" tab. Self-contained: fetches its own membership/subscription data
- * (React Query dedupes the shared keys with the parent).
+ * The user's active membership + subscription benefit cards plus their billing
+ * history, which stays empty until the billing ledger (#4069) exists. Shown on
+ * the withdraw-detail "Benefits" tab. Self-contained: fetches its own
+ * membership/subscription data (React Query dedupes the shared keys with the
+ * parent).
  */
 export default function UserActiveBenefits({
   withdrawUserId,
@@ -77,24 +78,6 @@ export default function UserActiveBenefits({
   const membershipTier = (membershipTiers ?? []).find(
     (t) => t.id === userMembership?.tierId,
   );
-  const membershipAmount = membershipTier?.monthlyPrice ?? 0;
-  const membershipBilling = userMembership
-    ? [
-        {
-          date: userMembership.startDate,
-          amount: membershipAmount,
-          status: "paid",
-          method: "Credit card",
-        },
-        {
-          date: userMembership.expiryDate,
-          amount: membershipAmount,
-          status: "scheduled",
-          method: "Cash",
-        },
-      ]
-    : [];
-
   const userSubscription =
     (userSubscriptions?.data ?? []).find(
       (s: Subscription) => s.userId === withdrawUserId,
@@ -102,41 +85,6 @@ export default function UserActiveBenefits({
   const subPlan = (subscriptionPlans ?? []).find(
     (p) => p.id === userSubscription?.planId,
   );
-  const subscriptionBilling = userSubscription
-    ? [
-        {
-          date: userSubscription.startDate,
-          amount: userSubscription.amount,
-          status: "paid",
-          method: userSubscription.paymentMethod,
-        },
-        {
-          date: userSubscription.nextBillingDate,
-          amount: userSubscription.amount,
-          status: "scheduled",
-          method: userSubscription.paymentMethod,
-        },
-      ]
-    : [];
-  const combinedBilling = [
-    ...membershipBilling.map((b) => ({
-      ...b,
-      benefit: userMembership?.tierName ?? "Membership",
-      benefitBadge:
-        userMembership?.tierName === "GoGoPass Plus"
-          ? "bg-pink-100 text-pink-800 dark:bg-pink-900/40 dark:text-pink-200"
-          : "bg-gray-100 text-gray-700 dark:bg-white/[0.02] dark:text-gray-300",
-    })),
-    ...subscriptionBilling.map((b) => ({
-      ...b,
-      benefit: userSubscription
-        ? `${CYCLE_LABEL[planCycle(userSubscription.planName)]} Sub`
-        : "Subscription",
-      benefitBadge: userSubscription
-        ? CYCLE_BADGE[planCycle(userSubscription.planName)]
-        : "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200",
-    })),
-  ];
   // Billing filter catalog (active plans only): active membership tiers + the
   // billing cycles of active subscription plans (deduped) — no fixed cycle enum,
   // so absent plans (e.g. Quarterly) never appear.
@@ -170,10 +118,8 @@ export default function UserActiveBenefits({
           withdrawUserId={withdrawUserId}
         />
       </div>
-      <BenefitsBillingHistory
-        rows={combinedBilling}
-        benefitOptions={benefitOptions}
-      />
+      {/* No billing record is read yet (#4069), so no rows are passed. */}
+      <BenefitsBillingHistory rows={[]} benefitOptions={benefitOptions} />
       <div
         ref={scoringRef}
         id="scoring"

@@ -18,7 +18,12 @@
     "merchant_domains": [
       "popai.pro"
     ],
-    "commission_store": 35
+    "commissions": [
+      {
+        "Commission": "35% - 45%"
+      }
+    ],
+    "commission_store": 24.5
   },
   {
     "offer_id": 48310,
@@ -39,7 +44,12 @@
     "merchant_domains": [
       "metrox.app"
     ],
-    "commission_store": 30
+    "commissions": [
+      {
+        "Commission": "30%"
+      }
+    ],
+    "commission_store": 21
   },
   {
     "offer_id": 49891,
@@ -60,7 +70,12 @@
     "merchant_domains": [
       "adguard.com"
     ],
-    "commission_store": 40
+    "commissions": [
+      {
+        "Commission": "40%"
+      }
+    ],
+    "commission_store": 28
   },
   {
     "offer_id": 47802,
@@ -101,7 +116,12 @@
     "merchant_domains": [
       "mede.cc"
     ],
-    "commission_store": 0.25
+    "commissions": [
+      {
+        "Commission": "0.25%"
+      }
+    ],
+    "commission_store": 0.17
   },
   {
     "offer_id": 54892,
@@ -122,7 +142,12 @@
     "merchant_domains": [
       "aosulife.com"
     ],
-    "commission_store": 8
+    "commissions": [
+      {
+        "Commission": "8%"
+      }
+    ],
+    "commission_store": 5.6
   },
   {
     "offer_id": 56623,
@@ -143,7 +168,12 @@
     "merchant_domains": [
       "aosulife.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10% - 18%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 5709,
@@ -164,7 +194,12 @@
     "merchant_domains": [
       "arbiship.com"
     ],
-    "commission_store": 16
+    "commissions": [
+      {
+        "Commission": "16%"
+      }
+    ],
+    "commission_store": 11.2
   },
   {
     "offer_id": 5172,
@@ -185,7 +220,11 @@
     "merchant_domains": [
       "arkudadigital.com"
     ],
-    "commission_store": 0.01
+    "commissions": [
+      {
+        "Commission": "0.01%"
+      }
+    ]
   },
   {
     "offer_id": 44043,
@@ -206,7 +245,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 20
+    "commissions": [
+      {
+        "Commission": "20%"
+      }
+    ],
+    "commission_store": 14
   },
   {
     "offer_id": 44065,
@@ -227,7 +271,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 11
+    "commissions": [
+      {
+        "Commission": "11%"
+      }
+    ],
+    "commission_store": 7.7
   },
   {
     "offer_id": 44121,
@@ -248,7 +297,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 20
+    "commissions": [
+      {
+        "Commission": "20%"
+      }
+    ],
+    "commission_store": 14
   },
   {
     "offer_id": 44123,
@@ -269,7 +323,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 25
+    "commissions": [
+      {
+        "Commission": "25%"
+      }
+    ],
+    "commission_store": 17.5
   },
   {
     "offer_id": 44248,
@@ -290,7 +349,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 44402,
@@ -311,7 +375,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 15
+    "commissions": [
+      {
+        "Commission": "15%"
+      }
+    ],
+    "commission_store": 10.5
   },
   {
     "offer_id": 44405,
@@ -332,7 +401,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 15
+    "commissions": [
+      {
+        "Commission": "15%"
+      }
+    ],
+    "commission_store": 10.5
   },
   {
     "offer_id": 45206,
@@ -353,7 +427,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 45458,
@@ -374,7 +453,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 45629,
@@ -395,7 +479,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 35
+    "commissions": [
+      {
+        "Commission": "35%"
+      }
+    ],
+    "commission_store": 24.5
   },
   {
     "offer_id": 46106,
@@ -416,7 +505,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 46238,
@@ -437,7 +531,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 12
+    "commissions": [
+      {
+        "Commission": "12%"
+      }
+    ],
+    "commission_store": 8.4
   },
   {
     "offer_id": 49345,
@@ -458,7 +557,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 15
+    "commissions": [
+      {
+        "Commission": "15%"
+      }
+    ],
+    "commission_store": 10.5
   },
   {
     "offer_id": 49395,
@@ -479,7 +583,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 15
+    "commissions": [
+      {
+        "Commission": "15%"
+      }
+    ],
+    "commission_store": 10.5
   },
   {
     "offer_id": 49441,
@@ -500,7 +609,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 15
+    "commissions": [
+      {
+        "Commission": "15%"
+      }
+    ],
+    "commission_store": 10.5
   },
   {
     "offer_id": 49442,
@@ -521,7 +635,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 15
+    "commissions": [
+      {
+        "Commission": "15%"
+      }
+    ],
+    "commission_store": 10.5
   },
   {
     "offer_id": 49444,
@@ -542,7 +661,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 15
+    "commissions": [
+      {
+        "Commission": "15%"
+      }
+    ],
+    "commission_store": 10.5
   },
   {
     "offer_id": 49492,
@@ -563,7 +687,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 20
+    "commissions": [
+      {
+        "Commission": "20%"
+      }
+    ],
+    "commission_store": 14
   },
   {
     "offer_id": 49760,
@@ -584,7 +713,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 49949,
@@ -605,7 +739,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 49951,
@@ -626,7 +765,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 49952,
@@ -647,7 +791,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 20
+    "commissions": [
+      {
+        "Commission": "20%"
+      }
+    ],
+    "commission_store": 14
   },
   {
     "offer_id": 49959,
@@ -668,7 +817,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 15
+    "commissions": [
+      {
+        "Commission": "15%"
+      }
+    ],
+    "commission_store": 10.5
   },
   {
     "offer_id": 50008,
@@ -689,7 +843,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 15
+    "commissions": [
+      {
+        "Commission": "15%"
+      }
+    ],
+    "commission_store": 10.5
   },
   {
     "offer_id": 50059,
@@ -710,7 +869,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 50352,
@@ -731,7 +895,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 15
+    "commissions": [
+      {
+        "Commission": "15%"
+      }
+    ],
+    "commission_store": 10.5
   },
   {
     "offer_id": 50385,
@@ -752,7 +921,12 @@
     "merchant_domains": [
       "artemisads.com"
     ],
-    "commission_store": 15
+    "commissions": [
+      {
+        "Commission": "15%"
+      }
+    ],
+    "commission_store": 10.5
   },
   {
     "offer_id": 49920,
@@ -773,7 +947,12 @@
     "merchant_domains": [
       "artzmiami.com"
     ],
-    "commission_store": 15
+    "commissions": [
+      {
+        "Commission": "15%"
+      }
+    ],
+    "commission_store": 10.5
   },
   {
     "offer_id": 36253,
@@ -794,7 +973,12 @@
     "merchant_domains": [
       "avidlove.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 33479,
@@ -815,7 +999,12 @@
     "merchant_domains": [
       "bestchoiceproducts.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 17151,
@@ -836,7 +1025,12 @@
     "merchant_domains": [
       "bistromd.com"
     ],
-    "commission_store": 7
+    "commissions": [
+      {
+        "Commission": "7%"
+      }
+    ],
+    "commission_store": 4.9
   },
   {
     "offer_id": 48404,
@@ -857,7 +1051,11 @@
     "merchant_domains": [
       "byteplus.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10% - 50%"
+      }
+    ]
   },
   {
     "offer_id": 47961,
@@ -878,7 +1076,12 @@
     "merchant_domains": [
       "capelin-crew.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 47158,
@@ -899,7 +1102,12 @@
     "merchant_domains": [
       "casecess.com"
     ],
-    "commission_store": 15
+    "commissions": [
+      {
+        "Commission": "15%"
+      }
+    ],
+    "commission_store": 10.5
   },
   {
     "offer_id": 34200,
@@ -920,7 +1128,12 @@
     "merchant_domains": [
       "cliganic.com"
     ],
-    "commission_store": 15
+    "commissions": [
+      {
+        "Commission": "15%"
+      }
+    ],
+    "commission_store": 10.5
   },
   {
     "offer_id": 56975,
@@ -941,7 +1154,12 @@
     "merchant_domains": [
       "conqueco.com"
     ],
-    "commission_store": 15
+    "commissions": [
+      {
+        "Commission": "15%"
+      }
+    ],
+    "commission_store": 10.5
   },
   {
     "offer_id": 54303,
@@ -962,7 +1180,12 @@
     "merchant_domains": [
       "creao.ai"
     ],
-    "commission_store": 25
+    "commissions": [
+      {
+        "Commission": "25%"
+      }
+    ],
+    "commission_store": 17.5
   },
   {
     "offer_id": 43990,
@@ -983,7 +1206,12 @@
     "merchant_domains": [
       "ctrader.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 47529,
@@ -1004,7 +1232,12 @@
     "merchant_domains": [
       "pi.inc"
     ],
-    "commission_store": 20
+    "commissions": [
+      {
+        "Commission": "20%"
+      }
+    ],
+    "commission_store": 14
   },
   {
     "offer_id": 12108,
@@ -1025,7 +1258,12 @@
     "merchant_domains": [
       "dhgate.com"
     ],
-    "commission_store": 2
+    "commissions": [
+      {
+        "Commission": "2% - 50%"
+      }
+    ],
+    "commission_store": 1.4
   },
   {
     "offer_id": 23708,
@@ -1046,7 +1284,12 @@
     "merchant_domains": [
       "shop.doreljuvenile.com"
     ],
-    "commission_store": 5
+    "commissions": [
+      {
+        "Commission": "5%"
+      }
+    ],
+    "commission_store": 3.5
   },
   {
     "offer_id": 49634,
@@ -1086,6 +1329,11 @@
     "preview_url": "http://dymocks.com.au",
     "merchant_domains": [
       "dymocks.com.au"
+    ],
+    "commissions": [
+      {
+        "Commission": "0%"
+      }
     ]
   },
   {
@@ -1107,7 +1355,12 @@
     "merchant_domains": [
       "ebrands.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 24273,
@@ -1128,7 +1381,12 @@
     "merchant_domains": [
       "ebrands.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 24275,
@@ -1149,7 +1407,12 @@
     "merchant_domains": [
       "ebrands.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 24278,
@@ -1170,7 +1433,12 @@
     "merchant_domains": [
       "ebrands.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 24279,
@@ -1191,7 +1459,12 @@
     "merchant_domains": [
       "ebrands.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 48235,
@@ -1211,6 +1484,11 @@
     "preview_url": "https://thebestprop.com",
     "merchant_domains": [
       "thebestprop.com"
+    ],
+    "commissions": [
+      {
+        "Commission": "0%"
+      }
     ]
   },
   {
@@ -1232,7 +1510,12 @@
     "merchant_domains": [
       "esdcodes.com"
     ],
-    "commission_store": 5
+    "commissions": [
+      {
+        "Commission": "5%"
+      }
+    ],
+    "commission_store": 3.5
   },
   {
     "offer_id": 49323,
@@ -1273,7 +1556,12 @@
     "merchant_domains": [
       "zenhotels.com"
     ],
-    "commission_store": 6.5
+    "commissions": [
+      {
+        "Commission": "6.5%"
+      }
+    ],
+    "commission_store": 4.55
   },
   {
     "offer_id": 22181,
@@ -1294,7 +1582,12 @@
     "merchant_domains": [
       "pelago.com"
     ],
-    "commission_store": 2
+    "commissions": [
+      {
+        "Commission": "2% - 15%"
+      }
+    ],
+    "commission_store": 1.4
   },
   {
     "offer_id": 48791,
@@ -1315,7 +1608,11 @@
     "merchant_domains": [
       "esimo.io"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ]
   },
   {
     "offer_id": 40711,
@@ -1336,7 +1633,12 @@
     "merchant_domains": [
       "esmondnaturalusa.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 32662,
@@ -1357,7 +1659,12 @@
     "merchant_domains": [
       "autofull.com"
     ],
-    "commission_store": 5
+    "commissions": [
+      {
+        "Commission": "5%"
+      }
+    ],
+    "commission_store": 3.5
   },
   {
     "offer_id": 17524,
@@ -1378,7 +1685,12 @@
     "merchant_domains": [
       "sandandsky.com"
     ],
-    "commission_store": 2
+    "commissions": [
+      {
+        "Commission": "2%"
+      }
+    ],
+    "commission_store": 1.4
   },
   {
     "offer_id": 52759,
@@ -1419,7 +1731,12 @@
     "merchant_domains": [
       "flowerknows.co"
     ],
-    "commission_store": 5
+    "commissions": [
+      {
+        "Commission": "5%"
+      }
+    ],
+    "commission_store": 3.5
   },
   {
     "offer_id": 45298,
@@ -1440,7 +1757,12 @@
     "merchant_domains": [
       "flowerknows.co"
     ],
-    "commission_store": 5
+    "commissions": [
+      {
+        "Commission": "5%"
+      }
+    ],
+    "commission_store": 3.5
   },
   {
     "offer_id": 56649,
@@ -1461,7 +1783,12 @@
     "merchant_domains": [
       "fragrancespice.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 42783,
@@ -1482,7 +1809,12 @@
     "merchant_domains": [
       "bleequp.com"
     ],
-    "commission_store": 8
+    "commissions": [
+      {
+        "Commission": "8%"
+      }
+    ],
+    "commission_store": 5.6
   },
   {
     "offer_id": 50849,
@@ -1503,7 +1835,12 @@
     "merchant_domains": [
       "oppo.com"
     ],
-    "commission_store": 1
+    "commissions": [
+      {
+        "Commission": "1% - 5%"
+      }
+    ],
+    "commission_store": 0.7
   },
   {
     "offer_id": 51250,
@@ -1524,7 +1861,12 @@
     "merchant_domains": [
       "laavooextensions.com"
     ],
-    "commission_store": 12
+    "commissions": [
+      {
+        "Commission": "12%"
+      }
+    ],
+    "commission_store": 8.4
   },
   {
     "offer_id": 51251,
@@ -1545,7 +1887,12 @@
     "merchant_domains": [
       "laavooextensions.com"
     ],
-    "commission_store": 14
+    "commissions": [
+      {
+        "Commission": "14%"
+      }
+    ],
+    "commission_store": 9.8
   },
   {
     "offer_id": 51252,
@@ -1566,7 +1913,12 @@
     "merchant_domains": [
       "laavooextensions.com"
     ],
-    "commission_store": 14
+    "commissions": [
+      {
+        "Commission": "14%"
+      }
+    ],
+    "commission_store": 9.8
   },
   {
     "offer_id": 44481,
@@ -1587,7 +1939,12 @@
     "merchant_domains": [
       "poposoapsolar.com"
     ],
-    "commission_store": 12
+    "commissions": [
+      {
+        "Commission": "12%"
+      }
+    ],
+    "commission_store": 8.4
   },
   {
     "offer_id": 46802,
@@ -1608,7 +1965,12 @@
     "merchant_domains": [
       "solacechic.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 17059,
@@ -1629,7 +1991,12 @@
     "merchant_domains": [
       "rosewe.com"
     ],
-    "commission_store": 8
+    "commissions": [
+      {
+        "Commission": "8%"
+      }
+    ],
+    "commission_store": 5.6
   },
   {
     "offer_id": 48095,
@@ -1650,7 +2017,12 @@
     "merchant_domains": [
       "ashimaryhair.com"
     ],
-    "commission_store": 8
+    "commissions": [
+      {
+        "Commission": "8%"
+      }
+    ],
+    "commission_store": 5.6
   },
   {
     "offer_id": 48215,
@@ -1671,7 +2043,12 @@
     "merchant_domains": [
       "ashimaryhair.com"
     ],
-    "commission_store": 8
+    "commissions": [
+      {
+        "Commission": "8%"
+      }
+    ],
+    "commission_store": 5.6
   },
   {
     "offer_id": 27006,
@@ -1692,7 +2069,12 @@
     "merchant_domains": [
       "lightingwill.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 47094,
@@ -1713,7 +2095,12 @@
     "merchant_domains": [
       "ice.gi"
     ],
-    "commission_store": 20
+    "commissions": [
+      {
+        "Commission": "20%"
+      }
+    ],
+    "commission_store": 14
   },
   {
     "offer_id": 52158,
@@ -1734,7 +2121,12 @@
     "merchant_domains": [
       "dumblescore.com"
     ],
-    "commission_store": 40
+    "commissions": [
+      {
+        "Commission": "40%"
+      }
+    ],
+    "commission_store": 28
   },
   {
     "offer_id": 48395,
@@ -1755,7 +2147,11 @@
     "merchant_domains": [
       "mulerun.com"
     ],
-    "commission_store": 50
+    "commissions": [
+      {
+        "Commission": "50%"
+      }
+    ]
   },
   {
     "offer_id": 12258,
@@ -1776,7 +2172,11 @@
     "merchant_domains": [
       "invideo.io"
     ],
-    "commission_store": 25
+    "commissions": [
+      {
+        "Commission": "25% - 50%"
+      }
+    ]
   },
   {
     "offer_id": 53066,
@@ -1797,7 +2197,12 @@
     "merchant_domains": [
       "italist.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 53088,
@@ -1818,7 +2223,12 @@
     "merchant_domains": [
       "italist.com"
     ],
-    "commission_store": 4
+    "commissions": [
+      {
+        "Commission": "4% - 6%"
+      }
+    ],
+    "commission_store": 2.8
   },
   {
     "offer_id": 20686,
@@ -1839,7 +2249,12 @@
     "merchant_domains": [
       "jackery.com"
     ],
-    "commission_store": 8
+    "commissions": [
+      {
+        "Commission": "8%"
+      }
+    ],
+    "commission_store": 5.6
   },
   {
     "offer_id": 17916,
@@ -1860,7 +2275,12 @@
     "merchant_domains": [
       "jalbum.net"
     ],
-    "commission_store": 20
+    "commissions": [
+      {
+        "Commission": "20%"
+      }
+    ],
+    "commission_store": 14
   },
   {
     "offer_id": 38928,
@@ -1881,7 +2301,12 @@
     "merchant_domains": [
       "kingbullbike.com"
     ],
-    "commission_store": 8
+    "commissions": [
+      {
+        "Commission": "8%"
+      }
+    ],
+    "commission_store": 5.6
   },
   {
     "offer_id": 11745,
@@ -1902,7 +2327,12 @@
     "merchant_domains": [
       "kkday.com"
     ],
-    "commission_store": 2
+    "commissions": [
+      {
+        "Commission": "2% - 5%"
+      }
+    ],
+    "commission_store": 1.4
   },
   {
     "offer_id": 17995,
@@ -1923,7 +2353,12 @@
     "merchant_domains": [
       "kkday.com"
     ],
-    "commission_store": 2
+    "commissions": [
+      {
+        "Commission": "2% - 5%"
+      }
+    ],
+    "commission_store": 1.4
   },
   {
     "offer_id": 17996,
@@ -1944,7 +2379,12 @@
     "merchant_domains": [
       "kkday.com"
     ],
-    "commission_store": 2
+    "commissions": [
+      {
+        "Commission": "2% - 5%"
+      }
+    ],
+    "commission_store": 1.4
   },
   {
     "offer_id": 17998,
@@ -1965,7 +2405,12 @@
     "merchant_domains": [
       "kkday.com"
     ],
-    "commission_store": 2
+    "commissions": [
+      {
+        "Commission": "2% - 5%"
+      }
+    ],
+    "commission_store": 1.4
   },
   {
     "offer_id": 17999,
@@ -1986,7 +2431,12 @@
     "merchant_domains": [
       "kkday.com"
     ],
-    "commission_store": 2
+    "commissions": [
+      {
+        "Commission": "2% - 5%"
+      }
+    ],
+    "commission_store": 1.4
   },
   {
     "offer_id": 18000,
@@ -2007,7 +2457,12 @@
     "merchant_domains": [
       "kkday.com"
     ],
-    "commission_store": 2
+    "commissions": [
+      {
+        "Commission": "2% - 5%"
+      }
+    ],
+    "commission_store": 1.4
   },
   {
     "offer_id": 18001,
@@ -2028,7 +2483,12 @@
     "merchant_domains": [
       "kkday.com"
     ],
-    "commission_store": 2
+    "commissions": [
+      {
+        "Commission": "2% - 5%"
+      }
+    ],
+    "commission_store": 1.4
   },
   {
     "offer_id": 18003,
@@ -2049,7 +2509,12 @@
     "merchant_domains": [
       "kkday.com"
     ],
-    "commission_store": 2
+    "commissions": [
+      {
+        "Commission": "2% - 5%"
+      }
+    ],
+    "commission_store": 1.4
   },
   {
     "offer_id": 9634,
@@ -2070,7 +2535,12 @@
     "merchant_domains": [
       "lenovo.com"
     ],
-    "commission_store": 4
+    "commissions": [
+      {
+        "Commission": "4% - 8%"
+      }
+    ],
+    "commission_store": 2.8
   },
   {
     "offer_id": 25679,
@@ -2091,7 +2561,12 @@
     "merchant_domains": [
       "boatpassclub.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 17020,
@@ -2112,7 +2587,12 @@
     "merchant_domains": [
       "eechic.com"
     ],
-    "commission_store": 1
+    "commissions": [
+      {
+        "Commission": "1%"
+      }
+    ],
+    "commission_store": 0.7
   },
   {
     "offer_id": 33612,
@@ -2133,7 +2613,12 @@
     "merchant_domains": [
       "macrosoft.store"
     ],
-    "commission_store": 18
+    "commissions": [
+      {
+        "Commission": "18%"
+      }
+    ],
+    "commission_store": 12.6
   },
   {
     "offer_id": 53169,
@@ -2154,7 +2639,12 @@
     "merchant_domains": [
       "flowith.io"
     ],
-    "commission_store": 20
+    "commissions": [
+      {
+        "Commission": "20%"
+      }
+    ],
+    "commission_store": 14
   },
   {
     "offer_id": 44973,
@@ -2175,7 +2665,12 @@
     "merchant_domains": [
       "margovil.com"
     ],
-    "commission_store": 15
+    "commissions": [
+      {
+        "Commission": "15%"
+      }
+    ],
+    "commission_store": 10.5
   },
   {
     "offer_id": 4482,
@@ -2196,7 +2691,12 @@
     "merchant_domains": [
       "martinic.com"
     ],
-    "commission_store": 30
+    "commissions": [
+      {
+        "Commission": "30%"
+      }
+    ],
+    "commission_store": 21
   },
   {
     "offer_id": 47550,
@@ -2217,7 +2717,12 @@
     "merchant_domains": [
       "vollyc.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 47696,
@@ -2238,7 +2743,12 @@
     "merchant_domains": [
       "vollyc.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 26283,
@@ -2259,7 +2769,12 @@
     "merchant_domains": [
       "mfimedical.com"
     ],
-    "commission_store": 1
+    "commissions": [
+      {
+        "Commission": "1%"
+      }
+    ],
+    "commission_store": 0.7
   },
   {
     "offer_id": 46776,
@@ -2280,7 +2795,12 @@
     "merchant_domains": [
       "primebrandsgroup.co.uk"
     ],
-    "commission_store": 15
+    "commissions": [
+      {
+        "Commission": "15%"
+      }
+    ],
+    "commission_store": 10.5
   },
   {
     "offer_id": 18134,
@@ -2301,7 +2821,12 @@
     "merchant_domains": [
       "mushroomsupplies.com"
     ],
-    "commission_store": 5
+    "commissions": [
+      {
+        "Commission": "5% - 8%"
+      }
+    ],
+    "commission_store": 3.5
   },
   {
     "offer_id": 48219,
@@ -2322,7 +2847,11 @@
     "merchant_domains": [
       "myebikes.com"
     ],
-    "commission_store": 5
+    "commissions": [
+      {
+        "Commission": "5% - 8%"
+      }
+    ]
   },
   {
     "offer_id": 45081,
@@ -2343,7 +2872,12 @@
     "merchant_domains": [
       "mynextbike.co.uk"
     ],
-    "commission_store": 5
+    "commissions": [
+      {
+        "Commission": "5%"
+      }
+    ],
+    "commission_store": 3.5
   },
   {
     "offer_id": 17382,
@@ -2384,7 +2918,12 @@
     "merchant_domains": [
       "nobis.com"
     ],
-    "commission_store": 5
+    "commissions": [
+      {
+        "Commission": "5%"
+      }
+    ],
+    "commission_store": 3.5
   },
   {
     "offer_id": 21135,
@@ -2405,7 +2944,12 @@
     "merchant_domains": [
       "onemilebike.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 52398,
@@ -2426,7 +2970,12 @@
     "merchant_domains": [
       "oceanhotels.com"
     ],
-    "commission_store": 6
+    "commissions": [
+      {
+        "Commission": "6%"
+      }
+    ],
+    "commission_store": 4.2
   },
   {
     "offer_id": 14044,
@@ -2446,6 +2995,11 @@
     "preview_url": "https://www.oneplus.com",
     "merchant_domains": [
       "oneplus.com"
+    ],
+    "commissions": [
+      {
+        "Commission": "0%"
+      }
     ]
   },
   {
@@ -2467,7 +3021,12 @@
     "merchant_domains": [
       "outin.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 20231,
@@ -2488,7 +3047,12 @@
     "merchant_domains": [
       "parallels.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 40471,
@@ -2509,7 +3073,12 @@
     "merchant_domains": [
       "yce.perfectcorp.com"
     ],
-    "commission_store": 25
+    "commissions": [
+      {
+        "Commission": "25%"
+      }
+    ],
+    "commission_store": 17.5
   },
   {
     "offer_id": 48595,
@@ -2530,7 +3099,12 @@
     "merchant_domains": [
       "plusmetrica.com"
     ],
-    "commission_store": 20
+    "commissions": [
+      {
+        "Commission": "20%"
+      }
+    ],
+    "commission_store": 14
   },
   {
     "offer_id": 51732,
@@ -2551,7 +3125,12 @@
     "merchant_domains": [
       "store.pongbotsports.com"
     ],
-    "commission_store": 5
+    "commissions": [
+      {
+        "Commission": "5%"
+      }
+    ],
+    "commission_store": 3.5
   },
   {
     "offer_id": 24422,
@@ -2572,7 +3151,11 @@
     "merchant_domains": [
       "preply.com"
     ],
-    "commission_store": 70
+    "commissions": [
+      {
+        "Commission": "70%"
+      }
+    ]
   },
   {
     "offer_id": 35652,
@@ -2593,7 +3176,12 @@
     "merchant_domains": [
       "printerpix.de"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 14559,
@@ -2614,7 +3202,12 @@
     "merchant_domains": [
       "propmoney.com"
     ],
-    "commission_store": 3
+    "commissions": [
+      {
+        "Commission": "3%"
+      }
+    ],
+    "commission_store": 2.1
   },
   {
     "offer_id": 56905,
@@ -2635,7 +3228,12 @@
     "merchant_domains": [
       "protoarc.com"
     ],
-    "commission_store": 12
+    "commissions": [
+      {
+        "Commission": "12%"
+      }
+    ],
+    "commission_store": 8.4
   },
   {
     "offer_id": 19759,
@@ -2656,7 +3254,12 @@
     "merchant_domains": [
       "redtop.com"
     ],
-    "commission_store": 8
+    "commissions": [
+      {
+        "Commission": "8%"
+      }
+    ],
+    "commission_store": 5.6
   },
   {
     "offer_id": 54856,
@@ -2677,7 +3280,12 @@
     "merchant_domains": [
       "riibase.com"
     ],
-    "commission_store": 75
+    "commissions": [
+      {
+        "Commission": "75%"
+      }
+    ],
+    "commission_store": 52.5
   },
   {
     "offer_id": 55630,
@@ -2698,7 +3306,12 @@
     "merchant_domains": [
       "riibase.com"
     ],
-    "commission_store": 75
+    "commissions": [
+      {
+        "Commission": "75%"
+      }
+    ],
+    "commission_store": 52.5
   },
   {
     "offer_id": 30391,
@@ -2719,7 +3332,12 @@
     "merchant_domains": [
       "rowabi.com"
     ],
-    "commission_store": 5
+    "commissions": [
+      {
+        "Commission": "5%"
+      }
+    ],
+    "commission_store": 3.5
   },
   {
     "offer_id": 51196,
@@ -2740,7 +3358,12 @@
     "merchant_domains": [
       "medo.dev"
     ],
-    "commission_store": 20
+    "commissions": [
+      {
+        "Commission": "20% - 30%"
+      }
+    ],
+    "commission_store": 14
   },
   {
     "offer_id": 13624,
@@ -2780,6 +3403,11 @@
     "preview_url": "https://gomining.com",
     "merchant_domains": [
       "gomining.com"
+    ],
+    "commissions": [
+      {
+        "Commission": "0%"
+      }
     ]
   },
   {
@@ -2801,7 +3429,12 @@
     "merchant_domains": [
       "esimx.com"
     ],
-    "commission_store": 15
+    "commissions": [
+      {
+        "Commission": "15%"
+      }
+    ],
+    "commission_store": 10.5
   },
   {
     "offer_id": 51258,
@@ -2822,7 +3455,12 @@
     "merchant_domains": [
       "store.starforged.com"
     ],
-    "commission_store": 8
+    "commissions": [
+      {
+        "Commission": "8%"
+      }
+    ],
+    "commission_store": 5.6
   },
   {
     "offer_id": 48398,
@@ -2843,7 +3481,12 @@
     "merchant_domains": [
       "surveysparrow.com"
     ],
-    "commission_store": 25
+    "commissions": [
+      {
+        "Commission": "25%"
+      }
+    ],
+    "commission_store": 17.5
   },
   {
     "offer_id": 17189,
@@ -2864,7 +3507,12 @@
     "merchant_domains": [
       "lumibricks.com"
     ],
-    "commission_store": 8
+    "commissions": [
+      {
+        "Commission": "8%"
+      }
+    ],
+    "commission_store": 5.6
   },
   {
     "offer_id": 17190,
@@ -2885,7 +3533,12 @@
     "merchant_domains": [
       "lumibricks.com"
     ],
-    "commission_store": 8
+    "commissions": [
+      {
+        "Commission": "8%"
+      }
+    ],
+    "commission_store": 5.6
   },
   {
     "offer_id": 55039,
@@ -2906,7 +3559,12 @@
     "merchant_domains": [
       "terraandco.com"
     ],
-    "commission_store": 15
+    "commissions": [
+      {
+        "Commission": "15%"
+      }
+    ],
+    "commission_store": 10.5
   },
   {
     "offer_id": 57010,
@@ -2927,7 +3585,12 @@
     "merchant_domains": [
       "terraandco.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 47751,
@@ -2948,7 +3611,12 @@
     "merchant_domains": [
       "bstd.ai"
     ],
-    "commission_store": 20
+    "commissions": [
+      {
+        "Commission": "20%"
+      }
+    ],
+    "commission_store": 14
   },
   {
     "offer_id": 56915,
@@ -2969,7 +3637,12 @@
     "merchant_domains": [
       "thxsilk.com"
     ],
-    "commission_store": 12
+    "commissions": [
+      {
+        "Commission": "12%"
+      }
+    ],
+    "commission_store": 8.4
   },
   {
     "offer_id": 16372,
@@ -2989,6 +3662,11 @@
     "preview_url": "http://www.tiktok.com/",
     "merchant_domains": [
       "tiktok.com"
+    ],
+    "commissions": [
+      {
+        "Commission": "0%"
+      }
     ]
   },
   {
@@ -3010,7 +3688,12 @@
     "merchant_domains": [
       "tinylandus.com"
     ],
-    "commission_store": 5
+    "commissions": [
+      {
+        "Commission": "5% - 12%"
+      }
+    ],
+    "commission_store": 3.5
   },
   {
     "offer_id": 55781,
@@ -3031,7 +3714,12 @@
     "merchant_domains": [
       "tripo3d.ai"
     ],
-    "commission_store": 20
+    "commissions": [
+      {
+        "Commission": "20% - 60%"
+      }
+    ],
+    "commission_store": 14
   },
   {
     "offer_id": 15155,
@@ -3052,7 +3740,12 @@
     "merchant_domains": [
       "uperfectmonitor.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 55878,
@@ -3073,7 +3766,11 @@
     "merchant_domains": [
       "v2fun.art"
     ],
-    "commission_store": 30
+    "commissions": [
+      {
+        "Commission": "30%"
+      }
+    ]
   },
   {
     "offer_id": 21526,
@@ -3094,7 +3791,12 @@
     "merchant_domains": [
       "ravpower.com"
     ],
-    "commission_store": 3
+    "commissions": [
+      {
+        "Commission": "3% - 8%"
+      }
+    ],
+    "commission_store": 2.1
   },
   {
     "offer_id": 21553,
@@ -3115,7 +3817,12 @@
     "merchant_domains": [
       "ravpower.com"
     ],
-    "commission_store": 8
+    "commissions": [
+      {
+        "Commission": "8%"
+      }
+    ],
+    "commission_store": 5.6
   },
   {
     "offer_id": 21554,
@@ -3136,7 +3843,12 @@
     "merchant_domains": [
       "ravpower.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 22815,
@@ -3157,7 +3869,12 @@
     "merchant_domains": [
       "vevor.com"
     ],
-    "commission_store": 5
+    "commissions": [
+      {
+        "Commission": "5%"
+      }
+    ],
+    "commission_store": 3.5
   },
   {
     "offer_id": 33456,
@@ -3178,7 +3895,12 @@
     "merchant_domains": [
       "vistasocial.com"
     ],
-    "commission_store": 20
+    "commissions": [
+      {
+        "Commission": "20%"
+      }
+    ],
+    "commission_store": 14
   },
   {
     "offer_id": 54011,
@@ -3199,7 +3921,12 @@
     "merchant_domains": [
       "xteink.com"
     ],
-    "commission_store": 8
+    "commissions": [
+      {
+        "Commission": "8%"
+      }
+    ],
+    "commission_store": 5.6
   },
   {
     "offer_id": 17634,
@@ -3240,7 +3967,12 @@
     "merchant_domains": [
       "zenxvape.com"
     ],
-    "commission_store": 10
+    "commissions": [
+      {
+        "Commission": "10%"
+      }
+    ],
+    "commission_store": 7
   },
   {
     "offer_id": 54952,
@@ -3261,7 +3993,12 @@
     "merchant_domains": [
       "zenxvape.com"
     ],
-    "commission_store": 1
+    "commissions": [
+      {
+        "Commission": "1% - 25%"
+      }
+    ],
+    "commission_store": 0.7
   },
   {
     "offer_id": 47959,
@@ -3282,7 +4019,12 @@
     "merchant_domains": [
       "airzlink.com"
     ],
-    "commission_store": 15
+    "commissions": [
+      {
+        "Commission": "15%"
+      }
+    ],
+    "commission_store": 10.5
   },
   {
     "offer_id": 48402,
@@ -3303,7 +4045,11 @@
     "merchant_domains": [
       "airzlink.com"
     ],
-    "commission_store": 50
+    "commissions": [
+      {
+        "Commission": "50%"
+      }
+    ]
   },
   {
     "offer_id": 49149,
@@ -3324,7 +4070,12 @@
     "merchant_domains": [
       "chat.z.ai"
     ],
-    "commission_store": 15
+    "commissions": [
+      {
+        "Commission": "15%"
+      }
+    ],
+    "commission_store": 10.5
   },
   {
     "offer_id": 45354,
@@ -3345,6 +4096,11 @@
     "merchant_domains": [
       "ekrcover.com"
     ],
-    "commission_store": 4
+    "commissions": [
+      {
+        "Commission": "4%"
+      }
+    ],
+    "commission_store": 2.8
   }
 ]

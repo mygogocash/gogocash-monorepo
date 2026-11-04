@@ -31,7 +31,7 @@ import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse
 import { usePullToRefresh } from "@mobile/hooks/usePullToRefresh";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
-import { haptics } from "@mobile/lib/haptics";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { Text } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -171,7 +171,7 @@ export function CustomerBrandDirectoryScreen() {
     setCurrentPage(1);
   };
   const updateCategory = (value: string) => {
-    haptics.impact();
+    if (value !== selectedCategory) playHaptic("segmentChange");
     setSelectedCategory(value);
     setCurrentPage(1);
   };
@@ -214,6 +214,8 @@ export function CustomerBrandDirectoryScreen() {
         logoUri={store.logoUri}
         showGrabCoupon={store.showGrabCoupon}
         expireInDays={store.expireInDays}
+        isPlatform={store.isPlatform}
+        isTopBrand={store.isTopBrand}
         scaleWithWidth={Boolean(cardScaleOptions)}
         size="L"
         testID={`brand-directory-card-${store.id}`}

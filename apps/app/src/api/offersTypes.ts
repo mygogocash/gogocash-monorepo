@@ -8,6 +8,8 @@ export type MyOfferRecord = {
   merchant_id?: number;
   offer_id?: number | string;
   offer_name?: string;
+  /** #4938 (D12): true on a Shopee TH row, whose deeplink the API leaves out. Absent on an older API. */
+  share_restricted?: boolean;
 };
 
 /** Narrow an unknown backend payload to the bare my-offers list. */

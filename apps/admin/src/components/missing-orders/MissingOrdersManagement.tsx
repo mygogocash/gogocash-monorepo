@@ -16,9 +16,7 @@ import {
   getMissingOrders,
   getMissingOrderStats,
   postMissingOrderNote,
-  putMissingOrderAssign,
   putMissingOrderSubmit,
-  putMissingOrderUnsubmit,
 } from "@/lib/api/adminModulesApi";
 import type { MissingOrderClaim } from "@/types/adminModules";
 import type { DashboardInsightRangeValue, Offer } from "@/types/api";
@@ -238,6 +236,9 @@ export default function MissingOrdersManagement() {
     const linked = searchParams?.get("claim")?.trim() ?? "";
     return /^[0-9a-f]{24}$/i.test(linked) ? linked : null;
   });
+  // #3115 (D27): only claims sent to the partner 30 or more days ago that
+  // still have no partner record (the API's no_answer frame).
+  const [noAnswerOnly, setNoAnswerOnly] = useState(false);
   const [note, setNote] = useState("");
   const [noteType, setNoteType] = useState<"admin" | "rejection">("admin");
   const [rejNote, setRejNote] = useState("");
@@ -285,6 +286,7 @@ export default function MissingOrdersManagement() {
       rangeFrom,
       rangeTo,
       offerId,
+      noAnswerOnly,
       countrySet,
     ],
     queryFn: () =>
@@ -294,8 +296,14 @@ export default function MissingOrdersManagement() {
         from: range === "all" ? undefined : rangeFrom,
         to: range === "all" ? undefined : rangeTo,
         offerId,
+        // Spread, so no stage key is sent while the toggle is off.
+        ...(noAnswerOnly ? { stage: "no_answer" } : {}),
       }),
     enabled: canFetch,
+    // #3115 review LOW: keep the date-range (and brand) row mounted while the
+    // no-answer frame reloads. Without this, listQ.isLoading flips true and the
+    // page swaps to AdminTableSkeleton, which drops the Insight time range.
+    placeholderData: keepPreviousData,
   });
   const detailQ = useQuery({
     queryKey: ["admin", "mo", "detail", claimId, countrySet],
@@ -304,14 +312,6 @@ export default function MissingOrdersManagement() {
   });
   const featureStatus = useFeatureStatus();
 
-  const assign = useMutation({
-    mutationFn: (id: string) => putMissingOrderAssign(id),
-    onSuccess: () => {
-      toast.success("Assigned");
-      void qc.invalidateQueries({ queryKey: ["admin", "mo"] });
-    },
-    onError: (error) => toast.error(missingOrderApiError(error)),
-  });
   const addNote = useMutation({
     mutationFn: () =>
       postMissingOrderNote(
@@ -332,14 +332,6 @@ export default function MissingOrdersManagement() {
     mutationFn: (id: string) => putMissingOrderSubmit(id),
     onSuccess: () => {
       toast.success("Marked as sent to partner");
-      void qc.invalidateQueries({ queryKey: ["admin", "mo"] });
-    },
-    onError: (error) => toast.error(missingOrderApiError(error)),
-  });
-  const unsubmitClaim = useMutation({
-    mutationFn: (id: string) => putMissingOrderUnsubmit(id),
-    onSuccess: () => {
-      toast.success("Claim moved back to New");
       void qc.invalidateQueries({ queryKey: ["admin", "mo"] });
     },
     onError: (error) => toast.error(missingOrderApiError(error)),
@@ -408,7 +400,7 @@ export default function MissingOrdersManagement() {
             ) : null}
             {/* No Approve / Reject here (#3115): only the partner's own record
                 decides a claim, through the partner-record sync. Our side
-                ends at "Mark sent to partner". */}
+                ends at "Mark sent to partner", which is one-way (#3503). */}
           </div>
 
           {detailQ.isError ? (
@@ -423,8 +415,6 @@ export default function MissingOrdersManagement() {
               <AlreadyTrackedFrame claim={detailQ.data} />
               <PartnerTrackingFrame
                 claim={detailQ.data}
-                onUndo={() => void unsubmitClaim.mutateAsync(claimId!)}
-                undoPending={unsubmitClaim.isPending}
                 evidenceUploadsOff={Boolean(
                   featureReportedOff(
                     featureStatus.data,
@@ -570,6 +560,10 @@ export default function MissingOrdersManagement() {
                   label: "Avg resolution (h)",
                   value: stats.avgResolutionHours,
                 },
+                {
+                  label: "No partner answer (30+ days)",
+                  value: stats.byStage?.noAnswer ?? 0,
+                },
               ].map((s) => (
                 <div
                   key={s.label}
@@ -587,6 +581,17 @@ export default function MissingOrdersManagement() {
           )}
 
           <div className="flex flex-wrap items-end justify-end gap-3">
+            <button
+              type="button"
+              aria-pressed={noAnswerOnly}
+              onClick={() => {
+                setNoAnswerOnly((on) => !on);
+                setPage(1);
+              }}
+              className={noteTabClass(noAnswerOnly)}
+            >
+              Show only no partner answer
+            </button>
             <div className="w-full min-w-0 sm:max-w-sm sm:flex-1">
               <Autocomplete
                 id="missing-orders-brand"
@@ -693,11 +698,6 @@ export default function MissingOrdersManagement() {
                                 setRejNote("");
                               },
                             },
-                            {
-                              key: "assign",
-                              label: "Assign me",
-                              onSelect: () => void assign.mutateAsync(c.id),
-                            },
                           ]}
                         />
                       }
@@ -792,11 +792,6 @@ export default function MissingOrdersManagement() {
                                     setNoteType("admin");
                                     setRejNote("");
                                   },
-                                },
-                                {
-                                  key: "assign",
-                                  label: "Assign me",
-                                  onSelect: () => void assign.mutateAsync(c.id),
                                 },
                               ]}
                             />

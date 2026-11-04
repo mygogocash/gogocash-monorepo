@@ -75,6 +75,39 @@ describe('#3112 catalogue visibility alerts', () => {
     expect(nextDay.occurrenceId).not.toBe(first.occurrenceId);
   });
 
+  // #4108 N3: a circuit hide carries its own hide time, so a brand that hides
+  // again on the same UTC day emails again. The sweep keeps the day.
+  it('keys a circuit hide by the hide time, so each hide emails once, even on the same day', async () => {
+    process.env.CATALOGUE_VISIBILITY_EMAILS_ENABLED = '1';
+    const dispatch = jest.fn().mockResolvedValue({ status: 'sent' });
+    const input = {
+      kind: 'hidden' as const,
+      source: 'involve',
+      programmeIds: ['a'],
+      names: ['A'],
+      reason: 'mint_failures',
+      now,
+    };
+    const morning = new Date('2026-10-21T03:00:00.000Z');
+    const afternoon = new Date('2026-10-21T14:00:00.000Z');
+
+    await dispatchCatalogueVisibilityAlert({ dispatch } as never, {
+      ...input,
+      now: morning,
+      occurredAt: morning,
+    });
+    await dispatchCatalogueVisibilityAlert({ dispatch } as never, {
+      ...input,
+      now: afternoon,
+      occurredAt: afternoon,
+    });
+
+    const [first, second] = dispatch.mock.calls.map(
+      (call: unknown[]) => call[0] as Record<string, any>,
+    );
+    expect(second.occurrenceId).not.toBe(first.occurrenceId);
+  });
+
   it('never throws when the sender does', async () => {
     process.env.CATALOGUE_VISIBILITY_EMAILS_ENABLED = '1';
     const dispatch = jest.fn().mockRejectedValue(new Error('mail down'));

@@ -15,6 +15,7 @@ import {
   toSendErrorKind,
   type PhoneAuthOperationStep,
 } from "@mobile/auth/authSendErrorKind";
+import { FirebaseLoginExchangeError } from "@mobile/auth/firebaseLogin";
 import { authSendErrorMessages } from "@mobile/i18n/toastMessages";
 
 function firebaseError(code: string) {
@@ -327,10 +328,7 @@ describe("toExpectedPhoneAuthOutcome", () => {
 
     it("keeps unexpected Firebase and downstream failures on the exception path", () => {
     expect(
-      toExpectedPhoneAuthOutcome(
-        firebaseError("auth/network-request-failed"),
-        "send",
-      ),
+      toExpectedPhoneAuthOutcome(firebaseError("auth/internal-error"), "send"),
     ).toBeNull();
     expect(
       toExpectedPhoneAuthOutcome(
@@ -340,6 +338,51 @@ describe("toExpectedPhoneAuthOutcome", () => {
     ).toBeNull();
     expect(
       toExpectedPhoneAuthOutcome(new Error("storage unavailable"), "persist"),
+    ).toBeNull();
+  });
+});
+
+// Founder decision (2026-10-23, option B): a phone that lost its connection
+// mid sign-in is not a defect to fix, so it leaves Error Tracking. login_failed
+// still counts it. A server that answered with an error stays an exception.
+describe("toExpectedPhoneAuthOutcome — the member's connection dropped", () => {
+  it.each(["send", "confirm", "exchange"] as const)(
+    "given Firebase could not reach its servers at %s > then it is an expected network outcome",
+    (step) => {
+      expect(
+        toExpectedPhoneAuthOutcome(
+          firebaseError("auth/network-request-failed"),
+          step,
+        ),
+      ).toBe("network");
+    },
+  );
+
+  it("given the sign-in exchange never reached the API (status 0) > then it is an expected network outcome", () => {
+    const transport = new FirebaseLoginExchangeError("service-unavailable", 0, {
+      cause: new TypeError("Network request failed"),
+    });
+    expect(toExpectedPhoneAuthOutcome(transport, "exchange")).toBe("network");
+  });
+
+  it.each([429, 500, 503])(
+    "given the API answered the exchange with %i > then it stays an exception",
+    (status) => {
+      expect(
+        toExpectedPhoneAuthOutcome(
+          new FirebaseLoginExchangeError("service-unavailable", status),
+          "exchange",
+        ),
+      ).toBeNull();
+    },
+  );
+
+  it("given a network code while saving the session on the phone > then it stays an exception", () => {
+    expect(
+      toExpectedPhoneAuthOutcome(
+        firebaseError("auth/network-request-failed"),
+        "persist",
+      ),
     ).toBeNull();
   });
 });

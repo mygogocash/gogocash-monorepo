@@ -70,6 +70,7 @@ import { House as PhHouse } from "phosphor-react-native/src/icons/House";
 import { ImageSquare as PhImageSquare } from "phosphor-react-native/src/icons/ImageSquare";
 import { Info as PhInfo } from "phosphor-react-native/src/icons/Info";
 import { Link as PhLink } from "phosphor-react-native/src/icons/Link";
+import { LinkBreak as PhLinkBreak } from "phosphor-react-native/src/icons/LinkBreak";
 import { LinkSimple as PhLinkSimple } from "phosphor-react-native/src/icons/LinkSimple";
 import { List as PhList } from "phosphor-react-native/src/icons/List";
 import { Lock as PhLock } from "phosphor-react-native/src/icons/Lock";
@@ -169,6 +170,7 @@ import { LinkedinLogo as PhLinkedinLogo } from "phosphor-react-native/src/icons/
 import { DiscordLogo as PhDiscordLogo } from "phosphor-react-native/src/icons/DiscordLogo";
 import { GithubLogo as PhGithubLogo } from "phosphor-react-native/src/icons/GithubLogo";
 import { HandPeace as PhHandPeace } from "phosphor-react-native/src/icons/HandPeace";
+import { Vibrate as PhVibrate } from "phosphor-react-native/src/icons/Vibrate";
 
 export type IconProps = Omit<PhosphorIconProps, "weight" | "size"> & {
   // Screens pass numeric sizes; keep this `number` so the adapter stays
@@ -264,6 +266,7 @@ export const Info: IconComponent = adapt(PhInfo, "Info");
 export const Landmark: IconComponent = adapt(PhBank, "Landmark");
 export const Link: IconComponent = adapt(PhLink, "Link");
 export const Link2: IconComponent = adapt(PhLinkSimple, "Link2");
+export const LinkBreak: IconComponent = adapt(PhLinkBreak, "LinkBreak");
 export const List: IconComponent = adapt(PhList, "List");
 export const Lock: IconComponent = adapt(PhLock, "Lock");
 export const LockKeyhole: IconComponent = adapt(PhLockKey, "LockKeyhole");
@@ -371,3 +374,4 @@ export const LinkedinLogo: IconComponent = adapt(PhLinkedinLogo, "LinkedinLogo")
 export const DiscordLogo: IconComponent = adapt(PhDiscordLogo, "DiscordLogo");
 export const GithubLogo: IconComponent = adapt(PhGithubLogo, "GithubLogo");
 export const HandPeace: IconComponent = adapt(PhHandPeace, "HandPeace");
+export const Vibrate: IconComponent = adapt(PhVibrate, "Vibrate");

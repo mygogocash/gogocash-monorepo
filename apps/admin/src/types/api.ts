@@ -1,5 +1,6 @@
 import type { Permission } from "@/lib/rbac/permissions";
 import type { AdminCountrySet, AdminGeoScope } from "@/lib/rbac/geoScope";
+import type { WithdrawRejectionCode } from "@gogocash/contracts";
 
 // API Types
 export interface LoginRequest {
@@ -273,6 +274,12 @@ export interface DashboardKpiBlock {
   current: DashboardKpiSnapshot;
   prior: DashboardKpiSnapshot | null;
   newUsersInPeriod: number;
+  /**
+   * #3680: members who joined in the period before, for the New members
+   * change line. Null when the range has no period before (All). Optional
+   * while the admin and the API deploy apart.
+   */
+  priorNewUsersInPeriod?: number | null;
 }
 
 export interface DashboardTopOfferRow {
@@ -288,6 +295,11 @@ export interface DashboardTopOfferRow {
   payout: number;
   /** Financial values are fail-closed to THB; conversions span currencies. */
   currency: "THB";
+  /**
+   * #3677: the brand's own logo, or null when the catalogue has none.
+   * Optional while the admin and the API deploy apart.
+   */
+  logoUrl?: string | null;
 }
 
 export interface DashboardNetworkRow {
@@ -758,7 +770,7 @@ export type TrackingLivenessRow = {
   merchant_id: number;
   offer_name: string;
   offer_name_display?: string;
-  source: "involve";
+  source: "involve" | "accesstrade" | "optimise" | "impact";
   tracking_link_host: string | null;
   preview_host: string | null;
   provider_offer_id: number | null;
@@ -935,6 +947,11 @@ export interface Offer {
   tracking_link: string;
   /** Admin-reviewed hostname-only advertiser authority for product-level redirects; never derived from tracking or preview URLs. */
   merchant_domains?: string[];
+  /**
+   * #3054: the product page a Shop now opens instead of the partner's default
+   * link. Must be on `merchant_domains`; the API checks it on save.
+   */
+  shop_now_url?: string | null;
   /**
    * Which integration the row came from. Mirrors `OfferSource` in the API
    * schema. The admin list branch of `findAll` applies no projection, so this
@@ -1171,6 +1188,38 @@ export interface WithdrawQuery {
    * more specific request.
    */
   excludeStatus?: string;
+  /**
+   * #3524 — `oldest` lists the longest-waiting request first (Page 2's
+   * "To review"). Absent means newest first, the API default.
+   */
+  sort?: "oldest" | "newest";
+}
+
+/** One method bucket of `GET /admin/withdraw-summary` (#3523). */
+export interface WithdrawSummaryMethod {
+  key: "bank" | "promptpay" | "crypto";
+  count: number;
+  /** THB; non-THB legs converted with the API FX module. */
+  totalThb: number;
+  /** True when any leg was converted, so the UI prefixes "≈". */
+  approx: boolean;
+}
+
+/**
+ * `GET /admin/withdraw-summary` (#3523): totals across the whole
+ * market-scoped dataset, not one page of rows. `byMethod` splits the
+ * transferred (settled) requests only.
+ */
+export interface WithdrawSummary {
+  pending: {
+    count: number;
+    totalThb: number;
+    approx: boolean;
+    /** ISO timestamp of the longest-waiting pending request. */
+    oldestAt: string | null;
+  };
+  transferred: { count: number; totalThb: number; approx: boolean };
+  byMethod: WithdrawSummaryMethod[];
 }
 
 export interface ConversionQuery {
@@ -1327,6 +1376,18 @@ export interface DataWithdrawsList {
   slip_file: string;
   payout_correction_fields?: string[];
   payout_correction_note?: string;
+  /** When an admin asked the member to fix their payout details. */
+  payout_correction_requested_at?: string | Date;
+  /**
+   * #3473: the deadline the daily expiry job stored, the first instant after
+   * the last day the member can update on. Absent until the job stamps it, and
+   * never stamped for a member the job cannot email.
+   */
+  payout_correction_expires_at?: string | null;
+  /** The admin's reason, on a rejected request. */
+  rejection_reason?: string;
+  /** Why the system ended the request, when it did (#3473). */
+  rejection_code?: WithdrawRejectionCode;
   /**
    * #3113 — set when the bank sent a confirmed transfer back. Reason and
    * evidence are admin-only: the API returns them on the admin list only.
@@ -1397,6 +1458,19 @@ export interface DataConversion {
    * will fail the same way.
    */
   release_refused_reason?: string | null;
+  /**
+   * #3107 follow-up 6: `true` only while paid-only withdrawals are on and the
+   * partner approved this order but has not paid GoGoCash yet, so it is not
+   * withdrawable. Absent otherwise.
+   */
+  awaiting_partner_payment?: true;
+  /**
+   * #3107 D3-B: `true` only while the partner's take-back of this order is
+   * open: the partner reversed it after it was Confirmed, a take-back line on
+   * the member's balance offsets its cashback, and it stays approved. Absent
+   * otherwise.
+   */
+  partner_reversal_open?: true;
   affiliate_remarks: string | null;
   currency: string;
   sale_amount: string;
@@ -1426,6 +1500,10 @@ export interface DataConversion {
   original_bonus_payout?: number | null;
   ingest_fx_rate?: number | null;
   ingest_fx_at?: Date | string | null;
+  /** #3097 — which rate priced the pin; absent on rows priced before it was kept. */
+  ingest_fx_source?: string | null;
+  ingest_fx_bot_day?: string | null;
+  ingest_fx_last_good?: boolean | null;
 }
 
 /** Max-cap mode for global or per-region fee rules. */
@@ -1474,6 +1552,10 @@ export interface ResponseFee {
   global_withdraw_currency?: string;
   /** Referrer earns this % of a referred friend's approved cashback (0-100). */
   referral_bonus_percent?: number;
+  /** Member withdrawal processing time in business days, lower bound (1-30). */
+  withdraw_processing_days_min?: number;
+  /** Member withdrawal processing time in business days, upper bound (2-30). */
+  withdraw_processing_days_max?: number;
 }
 
 /** One network row from `GET /admin/affiliate/catalog-coverage`. */
@@ -1540,4 +1622,80 @@ export interface FeeSettingsForm {
   global_withdraw_currency: string;
   /** Referrer earns this % of a referred friend's approved cashback (0-100). */
   referral_bonus_percent: number;
+  /** Member withdrawal processing time in business days, lower bound (1-30). */
+  withdraw_processing_days_min?: number;
+  /** Member withdrawal processing time in business days, upper bound (2-30). */
+  withdraw_processing_days_max?: number;
+}
+
+/**
+ * A partial `PATCH /admin/update-fee-rate/:id` body. The redesigned Fee
+ * structure page saves one section at a time and sends only that section's
+ * fields, so a save never rewrites values another section owns.
+ */
+export type FeeRatePatch = Partial<
+  Omit<FeeSettingsForm, "id" | "referral_bonus_percent">
+>;
+
+/** A country row as a fee change records it when it is added or removed. */
+export interface FeeRegionSnapshot {
+  currency: string;
+  feeWithdraw: number;
+  minimumWithdraw: number;
+}
+
+/**
+ * One value an admin moved (#3962). `field` is the stored path: a top-level
+ * fee field (`system`, `global_withdraw_fee`, ...), `withdraw_regions` for a
+ * country row added (`from` null) or removed (`to` null), or
+ * `withdraw_regions.<key>` for one value of the row named by `country`.
+ * Units are `%` or a currency code, per side.
+ */
+export interface FeeRateChange {
+  field: string;
+  country?: string;
+  from: number | string | null | FeeRegionSnapshot;
+  to: number | string | null | FeeRegionSnapshot;
+  from_unit?: string;
+  to_unit?: string;
+}
+
+/** One saved fee change: who, when, and every value it moved. */
+export interface FeeRateHistoryEntry {
+  id: string;
+  occurred_at: string | null;
+  actor: { id: string | null; label: string | null; role: string | null };
+  changes: FeeRateChange[];
+}
+
+/** `GET /admin/fee-rate-history`: one page, newest first. */
+export interface FeeRateHistoryResponse {
+  data: FeeRateHistoryEntry[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+/** A brand's Max cap and member rate as a terms version records them (#3106). */
+export interface OfferTerms {
+  /** Above 0 is On; 0, below 0 or null is Off (the platform-wide cap applies). */
+  max_cap: number | null;
+  /** `commission_store`, a percent. */
+  member_rate: number | null;
+}
+
+/** One saved change to a brand's Max cap or member rate (#3106). */
+export interface OfferTermsHistoryEntry {
+  id: string;
+  /** When the change took effect: the save time. */
+  effective_from: string | null;
+  actor: { id: string | null; label: string | null; role: string | null };
+  before: OfferTerms;
+  after: OfferTerms;
+}
+
+/** `GET /admin/offer/:id/terms-history`: the newest 50 listed changes, newest first. */
+export interface OfferTermsHistoryResponse {
+  data: OfferTermsHistoryEntry[];
+  total: number;
 }

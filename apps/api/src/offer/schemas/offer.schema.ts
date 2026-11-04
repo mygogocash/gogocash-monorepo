@@ -89,6 +89,16 @@ export class Offer {
   @Prop({ type: [String], required: false })
   merchant_domains?: string[];
 
+  /**
+   * #3054: the Shop now page, an admin-set page on the offer's reviewed
+   * merchant domains. Checked on save by checkShopNowUrl (shop-now-url.ts).
+   * Never written by a partner sync (AFFILIATE_SYNC_FORBIDDEN_FIELDS). The mint
+   * re-checks it at every mint and reads it only behind SHOP_NOW_PAGE_MINT_ENABLED.
+   * Absent or null keeps the network default.
+   */
+  @Prop({ type: String, required: false })
+  shop_now_url?: string | null;
+
   /** Whether upstream affiliate network supports product-level deep linking. */
   @Prop({ type: Boolean, required: false })
   allows_deep_linking?: boolean;
@@ -323,6 +333,12 @@ export class Offer {
   @Prop({ required: false, type: Number, default: null })
   upsize_special_commission?: number | null;
 
+  /**
+   * #4365: its currency is not stored. The payout counts a THB purchase in
+   * THB and converts any other to USD at ingest, so the cap is THB on a THB
+   * program and USD on any other: `adminV2UpsizeMaxCapCurrencyOf` reads it
+   * from `currency`, so a resync that changes `currency` moves it too.
+   */
   @Prop({ required: false, type: Number, default: null })
   upsize_max_cap?: number | null;
 
@@ -411,6 +427,15 @@ export class Offer {
 
   @Prop({ type: String, required: false, maxlength: 320 })
   partner_hidden_by_label?: string | null;
+
+  /**
+   * #4108 N1: whether the row was customer-live (`ACTIVE_OFFER_FILTER`) just
+   * before its automatic hide. Every automatic hide writes it with the fields
+   * above, and the un-hide clears it. The auto-return tolerates a missing rules
+   * record and an unanswered cashback question only when this is `true`.
+   */
+  @Prop({ type: Boolean, required: false })
+  partner_hidden_was_live?: boolean;
 
   @Prop({
     type: String,

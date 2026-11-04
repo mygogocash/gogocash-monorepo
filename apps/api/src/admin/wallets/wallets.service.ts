@@ -3,15 +3,25 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
-import { createHash } from 'node:crypto';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
 import { User } from 'src/user/schemas/user.schema';
+import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { Offer } from 'src/offer/schemas/offer.schema';
+import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
 import { WalletAdjustment } from './schemas/wallet-adjustment.schema';
-import { ResolveCashbackRequestDto, WalletAdjustDto } from './dto/wallet.dto';
+import {
+  ResolveCashbackRequestDto,
+  WALLET_FREEZE_REASON_MAX,
+  WALLET_FREEZE_REASON_MIN,
+  WalletAdjustDto,
+  WalletFreezeDto,
+} from './dto/wallet.dto';
 import {
   CASHBACK_REQUEST_PENDING_STATUS,
   EXTRA_CASHBACK_OFFER_NAME,
@@ -28,13 +38,43 @@ import { WithdrawService } from 'src/withdraw/withdraw.service';
 import { cutMoney2 } from 'src/withdraw/cut-money';
 import { requireTrimmedString } from 'src/common/mongo-query';
 import {
+  normalizeRewardFields,
+  requireRewardAmount,
+} from '../rewards/reward-record';
+import {
+  assertCompensationAllowed,
+  readCompensationOrderInput,
+  resolveCompensationShop,
+  type CompensationOrderRecord,
+} from '../rewards/compensation-order';
+import {
+  commitWalletAdjustment,
+  type WalletAdjustmentEffect,
+} from './wallet-adjustment-command';
+import {
   HQ_ACCESS,
+  activityGeoMetadata,
   assertInScope,
   isEmptyCountryAssignment,
   marketCodesOf,
   mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
+
+const WALLET_FREEZE_ACTIONS = ['wallet.frozen', 'wallet.unfrozen'] as const;
+
+function requireWalletFreezeReason(raw: unknown): string {
+  const reason = typeof raw === 'string' ? raw.trim() : '';
+  if (
+    reason.length < WALLET_FREEZE_REASON_MIN ||
+    reason.length > WALLET_FREEZE_REASON_MAX
+  ) {
+    throw new BadRequestException(
+      `reason must be between ${WALLET_FREEZE_REASON_MIN} and ${WALLET_FREEZE_REASON_MAX} characters`,
+    );
+  }
+  return reason;
+}
 
 @Injectable()
 export class WalletsService {
@@ -50,6 +90,16 @@ export class WalletsService {
     private readonly adminActivity: AdminActivityService,
     private readonly withdrawService: WithdrawService,
     @InjectConnection() private readonly connection: Connection,
+    // #3114: the partner catalogue (a compensation's shop offer ID) and the
+    // missing-order claims (an open claim on the order). Optional so hand-built
+    // specs keep compiling. A compensation without them fails closed with 503:
+    // it never credits an order it could not check.
+    @Optional()
+    @InjectModel(Offer.name)
+    private readonly offerModel?: Model<Offer>,
+    @Optional()
+    @InjectModel(MissionOrder.name)
+    private readonly missionOrderModel?: Model<MissionOrder>,
   ) {}
 
   async findAll(
@@ -161,6 +211,9 @@ export class WalletsService {
         country: user.country,
         wallet_frozen: user.wallet_frozen ?? false,
         wallet_frozen_at: (user as any).wallet_frozen_at,
+        // #3479: the admin id of the latest freeze. The reason is not here; it
+        // lives in the freeze log (`GET :userId/freeze-log`).
+        wallet_frozen_by: (user as any).wallet_frozen_by,
         createdAt: (user as any).createdAt,
       },
       conversions,
@@ -189,58 +242,47 @@ export class WalletsService {
 
   async freeze(
     userId: string,
+    dto: WalletFreezeDto,
     actor: AdminActor,
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
-    if (!Types.ObjectId.isValid(userId)) {
-      throw new NotFoundException(`User ${userId} not found`);
-    }
-
-    const existing = await this.userModel.findById(userId).lean().exec();
-    if (!existing) {
-      throw new NotFoundException(`User ${userId} not found`);
-    }
-    assertInScope(marketCodesOf(existing), access.countrySet);
-
-    const user = await this.userModel
-      .findByIdAndUpdate(
-        userId,
-        {
-          wallet_frozen: true,
-          wallet_frozen_at: new Date(),
-        },
-        { returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
-
-    if (!user) {
-      throw new NotFoundException(`User ${userId} not found`);
-    }
-
-    await this.adminActivity.append({
-      actor_type: 'admin',
-      actor_id: actor.id,
-      actor_label: actor.label,
-      action: 'wallet.frozen',
-      entity_type: 'user',
-      entity_id: userId,
-      summary: 'Froze customer wallet',
-      metadata: {},
-    });
-
-    return {
-      _id: user._id?.toString(),
-      wallet_frozen: user.wallet_frozen,
-      wallet_frozen_at: (user as any).wallet_frozen_at,
-    };
+    return this.changeFreezeState(userId, dto, actor, access, true);
   }
 
   async unfreeze(
     userId: string,
+    dto: WalletFreezeDto,
     actor: AdminActor,
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
+    return this.changeFreezeState(userId, dto, actor, access, false);
+  }
+
+  /**
+   * #3479: freeze or unfreeze with a required reason, as one conditional
+   * transition plus its audit row, in one transaction.
+   *
+   *  - The reason is re-validated here (5-500 characters after trimming), so a
+   *    bypassed validation pipe still writes nothing.
+   *  - The update predicate names the current state (`wallet_frozen != true`
+   *    to freeze, `== true` to unfreeze). Freezing a frozen wallet therefore
+   *    matches nothing: 409, no re-stamp of `wallet_frozen_at`, no second log
+   *    row. Two admins racing on one wallet get exactly one transition.
+   *  - The activity row is written with `appendRequired` on the same session,
+   *    so a lost audit write aborts the freeze instead of committing a silent
+   *    compliance action.
+   *  - The reason lives only in the activity row (`metadata.reason`), next to
+   *    the admin's role and the member's market, which makes the row visible
+   *    to market-scoped admins in Platform Activity. No new user column.
+   */
+  private async changeFreezeState(
+    userId: string,
+    dto: WalletFreezeDto | undefined,
+    actor: AdminActor,
+    access: AdminGeoAccess,
+    freeze: boolean,
+  ) {
+    const reason = requireWalletFreezeReason(dto?.reason);
     if (!Types.ObjectId.isValid(userId)) {
       throw new NotFoundException(`User ${userId} not found`);
     }
@@ -251,35 +293,134 @@ export class WalletsService {
     }
     assertInScope(marketCodesOf(existing), access.countrySet);
 
-    const user = await this.userModel
-      .findByIdAndUpdate(
-        userId,
-        {
-          wallet_frozen: false,
-        },
-        { returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
+    const now = new Date();
+    const session = await this.connection.startSession();
+    let committed: Record<string, unknown> | null = null;
+    try {
+      await session.withTransaction(async () => {
+        // A retried transaction body starts clean.
+        committed = null;
+        // #4336 (#5199 review M2): a merged account's wallet is neither
+        // frozen nor unfrozen; its money is on the kept account.
+        const memberId = new Types.ObjectId(userId);
+        const updated = (await this.userModel
+          .findOneAndUpdate(
+            freeze
+              ? { _id: memberId, wallet_frozen: { $ne: true }, ...NOT_MERGED }
+              : { _id: memberId, wallet_frozen: true, ...NOT_MERGED },
+            freeze
+              ? {
+                  $set: {
+                    wallet_frozen: true,
+                    wallet_frozen_at: now,
+                    wallet_frozen_by: actor.id,
+                  },
+                }
+              : { $set: { wallet_frozen: false } },
+            { returnDocument: 'after', session },
+          )
+          .lean()
+          .exec()) as unknown as Record<string, unknown> | null;
+        if (!updated) {
+          await refuseIfMerged(this.userModel, memberId, session);
+          throw new ConflictException(
+            freeze
+              ? 'This wallet is already frozen. Nothing was changed.'
+              : 'This wallet is not frozen. Nothing was changed.',
+          );
+        }
 
+        await this.adminActivity.appendRequired(
+          {
+            actor_type: 'admin',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: freeze ? 'wallet.frozen' : 'wallet.unfrozen',
+            entity_type: 'user',
+            entity_id: userId,
+            summary: freeze
+              ? 'Froze customer wallet'
+              : 'Unfroze customer wallet',
+            metadata: {
+              reason,
+              actor_role: actor.role ?? null,
+              ...activityGeoMetadata(
+                marketCodesOf(updated as { market?: unknown }),
+                access,
+              ),
+            },
+          },
+          session,
+        );
+        committed = updated;
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    const user = committed as Record<string, unknown> | null;
+    if (!user) {
+      throw new ConflictException('The wallet change was not committed.');
+    }
+    return freeze
+      ? {
+          _id: String(user._id),
+          wallet_frozen: user.wallet_frozen,
+          wallet_frozen_at: user.wallet_frozen_at,
+          wallet_frozen_by: user.wallet_frozen_by,
+        }
+      : {
+          _id: String(user._id),
+          wallet_frozen: user.wallet_frozen,
+        };
+  }
+
+  /**
+   * #3479: one member's freeze and unfreeze history, newest first.
+   * Rows written before the reason was recorded return `reason: null` and
+   * `actor_role: null`; the admin shows them as "Not recorded".
+   */
+  async getFreezeLog(
+    userId: string,
+    query: { page?: string | number; limit?: string | number },
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    if (!Types.ObjectId.isValid(userId)) {
+      throw new NotFoundException(`User ${userId} not found`);
+    }
+    const user = await this.userModel.findById(userId).lean().exec();
     if (!user) {
       throw new NotFoundException(`User ${userId} not found`);
     }
+    assertInScope(marketCodesOf(user), access.countrySet);
 
-    await this.adminActivity.append({
-      actor_type: 'admin',
-      actor_id: actor.id,
-      actor_label: actor.label,
-      action: 'wallet.unfrozen',
+    const history = await this.adminActivity.listEntityHistory({
       entity_type: 'user',
       entity_id: userId,
-      summary: 'Unfroze customer wallet',
-      metadata: {},
+      actions: WALLET_FREEZE_ACTIONS,
+      page: query?.page,
+      limit: query?.limit,
     });
 
+    const textOrNull = (value: unknown) =>
+      typeof value === 'string' && value.trim() ? value : null;
     return {
-      _id: user._id?.toString(),
-      wallet_frozen: user.wallet_frozen,
+      data: history.rows.map((row) => {
+        const metadata = (row.metadata ?? {}) as Record<string, unknown>;
+        return {
+          occurred_at: row.occurred_at,
+          action: row.action,
+          reason: textOrNull(metadata.reason),
+          actor_label: row.actor_label ?? null,
+          actor_role: textOrNull(metadata.actor_role),
+        };
+      }),
+      meta: {
+        total: history.total,
+        page: history.page,
+        limit: history.limit,
+        totalPages: Math.ceil(history.total / history.limit),
+      },
     };
   }
 
@@ -312,7 +453,62 @@ export class WalletsService {
     if (currency !== 'USD' && currency !== 'THB') {
       throw new BadRequestException('currency must be THB or USD');
     }
-    const reason = String(dto.reason ?? '').trim();
+    // #3483: a credit that names a reward_kind is the one reward record:
+    // type, free-text reason, optional reference, at most 2 decimals. Debits
+    // never carry reward fields. #3114: a compensation also names its order
+    // through the three order fields, which count as reward fields here.
+    const hasOrderFields = [
+      dto.order_partner,
+      dto.order_shop_offer_id,
+      dto.order_number,
+    ].some((value) => value !== undefined && value !== null);
+    const wantsReward =
+      dto.reward_kind !== undefined ||
+      dto.reference !== undefined ||
+      hasOrderFields;
+    if (wantsReward && type !== 'credit') {
+      throw new BadRequestException(
+        'reward_kind and reference apply to credits only',
+      );
+    }
+    const reward = wantsReward
+      ? normalizeRewardFields({
+          reward_kind: dto.reward_kind,
+          reason: dto.reason,
+          reference: dto.reference,
+        })
+      : undefined;
+    if (reward) requireRewardAmount(amount);
+    if (hasOrderFields && reward?.reward_kind !== 'compensation') {
+      throw new BadRequestException({
+        code: 'COMPENSATION_ORDER_FIELDS_UNEXPECTED',
+        message: 'Only a compensation names an order. Nothing was credited.',
+      });
+    }
+    // #3114: a compensation's order is read and its shop resolved before the
+    // write. The "needs an order" check runs inside the write, after the
+    // replay check, so a command an older build wrote still replays.
+    const isCompensation = reward?.reward_kind === 'compensation';
+    const offerModel = this.offerModel;
+    const missionOrderModel = this.missionOrderModel;
+    let compensationOrder: CompensationOrderRecord | null = null;
+    if (isCompensation) {
+      if (!offerModel || !missionOrderModel) {
+        throw new ServiceUnavailableException({
+          code: 'COMPENSATION_CHECKS_UNAVAILABLE',
+          message:
+            'Compensation checks are unavailable right now. Nothing was credited.',
+        });
+      }
+      const orderInput = readCompensationOrderInput(dto);
+      if (orderInput) {
+        compensationOrder = await resolveCompensationShop(
+          offerModel,
+          orderInput,
+        );
+      }
+    }
+    const reason = reward ? reward.reason : String(dto.reason ?? '').trim();
     if (!reason || reason.length > 500) {
       throw new BadRequestException(
         'reason must be between 1 and 500 characters',
@@ -328,9 +524,15 @@ export class WalletsService {
         'The Idempotency-Key header you provided is not valid.',
       );
     }
-    const idempotencyEffectHash = createHash('sha256')
-      .update(JSON.stringify({ amount, currency, reason, type }))
-      .digest('hex');
+    const effect: WalletAdjustmentEffect = {
+      type,
+      amount,
+      currency,
+      reason,
+      ...(reward ? { reward_kind: reward.reward_kind } : {}),
+      ...(reward?.reference ? { reference: reward.reference } : {}),
+      ...(compensationOrder ? { compensation_order: compensationOrder } : {}),
+    };
 
     const existing = await this.userModel.findById(userId).lean().exec();
     if (!existing) {
@@ -338,104 +540,90 @@ export class WalletsService {
     }
     assertInScope(marketCodesOf(existing), access.countrySet);
 
-    const session = await this.connection.startSession();
-    let adjustment:
-      | Awaited<ReturnType<Model<WalletAdjustment>['create']>>[number]
-      | undefined;
-    try {
-      await session.withTransaction(async () => {
-        // Use the same per-user serialization point as withdrawal creation.
-        // This orders a debit/credit against every concurrent balance check.
-        const user = await this.userModel
-          .findOneAndUpdate(
-            { _id: new Types.ObjectId(userId) },
-            { $inc: { withdraw_lock_seq: 1 } },
-            { returnDocument: 'after', session },
-          )
-          .lean()
-          .exec();
-        if (!user) {
-          throw new NotFoundException(`User ${userId} not found`);
-        }
-
-        const existingCommand = await this.walletAdjustmentModel
-          .findOne({
-            user_id: new Types.ObjectId(userId),
-            idempotency_key: idempotencyKey,
-          })
-          .session(session)
-          .exec();
-        if (existingCommand) {
-          if (
-            existingCommand.idempotency_effect_hash !== idempotencyEffectHash
-          ) {
-            throw new ConflictException(
-              'This Idempotency-Key is already bound to a different wallet adjustment.',
-            );
-          }
-          adjustment = existingCommand;
-          return;
-        }
-
-        if (type === 'debit') {
-          const balance = await this.withdrawService.checkWithdraw(userId);
-          const available = Number(
-            currency === 'THB' ? balance.netAmountTHB : balance.netAmount,
-          );
-          if (!Number.isFinite(available) || amount > available + 1e-6) {
-            throw new ConflictException(
-              // #3106: the text prints the balance cut; the check is unchanged.
-              `Debit exceeds available balance (${cutMoney2(Math.max(0, available || 0)).toFixed(2)} ${currency})`,
-            );
-          }
-        }
-
-        [adjustment] = await this.walletAdjustmentModel.create(
-          [
-            {
-              user_id: new Types.ObjectId(userId),
-              type,
-              amount,
-              currency,
-              reason,
-              admin_id: actor.id,
-              admin_name: actor.label,
-              idempotency_key: idempotencyKey,
-              idempotency_effect_hash: idempotencyEffectHash,
-            },
-          ],
-          { session },
-        );
-
-        await this.adminActivity.appendRequired(
-          {
-            actor_type: 'admin',
-            actor_id: actor.id,
-            actor_label: actor.label,
-            action: 'wallet.adjusted',
-            entity_type: 'user',
-            entity_id: userId,
-            summary: `Wallet ${type} ${amount} ${currency}`,
-            metadata: {
-              adjustment_id: String(adjustment._id),
-              type,
-              amount,
-              currency,
-              reason,
-            },
+    return commitWalletAdjustment(
+      {
+        userModel: this.userModel,
+        walletAdjustmentModel: this.walletAdjustmentModel,
+        connection: this.connection,
+        adminActivity: this.adminActivity,
+      },
+      {
+        userId,
+        effect,
+        actor,
+        idempotencyKey,
+        beforeWrite:
+          type === 'debit'
+            ? async () => {
+                const balance =
+                  await this.withdrawService.checkWithdraw(userId);
+                const available = Number(
+                  currency === 'THB' ? balance.netAmountTHB : balance.netAmount,
+                );
+                if (!Number.isFinite(available) || amount > available + 1e-6) {
+                  throw new ConflictException(
+                    // #3106: the text prints the balance cut; the check is unchanged.
+                    `Debit exceeds available balance (${cutMoney2(Math.max(0, available || 0)).toFixed(2)} ${currency})`,
+                  );
+                }
+              }
+            : isCompensation
+              ? async (session) => {
+                  if (!compensationOrder || !offerModel || !missionOrderModel) {
+                    throw new BadRequestException({
+                      code: 'COMPENSATION_ORDER_REQUIRED',
+                      message:
+                        'A compensation must name its order: partner, shop offer ID and order number. Nothing was credited.',
+                    });
+                  }
+                  await assertCompensationAllowed(
+                    {
+                      conversionModel: this.conversionModel,
+                      walletAdjustmentModel: this.walletAdjustmentModel,
+                      missionOrderModel,
+                    },
+                    {
+                      userId: new Types.ObjectId(userId),
+                      orderNumberKey: compensationOrder.order_number_key,
+                    },
+                    session,
+                  );
+                }
+              : undefined,
+        activity: (adjustmentId) => ({
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'wallet.adjusted',
+          entity_type: 'user',
+          entity_id: userId,
+          summary: `Wallet ${type} ${amount} ${currency}`,
+          metadata: {
+            adjustment_id: adjustmentId,
+            type,
+            amount,
+            currency,
+            reason,
+            ...(reward
+              ? {
+                  reward_kind: reward.reward_kind,
+                  reference: reward.reference ?? null,
+                }
+              : {}),
+            ...(compensationOrder
+              ? {
+                  compensation_order: {
+                    partner: compensationOrder.partner,
+                    shop_offer_id: compensationOrder.shop_offer_id,
+                    shop_name: compensationOrder.shop_name,
+                    order_number: compensationOrder.order_number,
+                  },
+                }
+              : {}),
           },
-          session,
-        );
-      });
-    } finally {
-      await session.endSession();
-    }
-
-    if (!adjustment) {
-      throw new ConflictException('Wallet adjustment was not committed');
-    }
-
-    return adjustment.toObject();
+        }),
+      },
+    );
   }
 
   /**

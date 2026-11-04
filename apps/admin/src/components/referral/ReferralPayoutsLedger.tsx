@@ -34,7 +34,8 @@ import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csvExport";
 import { useEffect, useState } from "react";
 
 /**
- * The payout ledger: every referral bonus the programme has actually paid.
+ * The payout ledger: every referral bonus the programme has recorded, with where
+ * each one stands: paid, waiting for the partner, or voided (#3484 S2b).
  *
  * The only surface on this money. Before it, nobody could answer "who was paid
  * this, and why" — support could not, finance could not, and a wrong payment
@@ -54,12 +55,19 @@ import { useEffect, useState } from "react";
  * the server works out which it is looking at.
  *
  * NO PAID DATE COLUMN, by the owner's call on 2026-09-13 — it reads on the line
- * in the receipt instead. The From/To filter still narrows by it, and the CSV
- * still carries it, because totalling a period is why finance opens this.
+ * in the receipt instead. The From/To filter still narrows by it (a paid bonus by
+ * the day it was paid, a waiting or voided one by the day it was minted), and the
+ * CSV still carries it, because totalling a period is why finance opens this.
  */
 
-/** The market this ledger reads in — see `listPayouts` for why it is pinned. */
-const BONUS_CURRENCY = "THB";
+/**
+ * #4361: each bonus is printed in the currency its bonus row was credited in
+ * (the API's `bonus_currency`). One whose currency cannot be read says so,
+ * and is never labelled THB.
+ */
+const UNKNOWN_CURRENCY = "currency unknown";
+const currencyOf = (r: ReferralPayoutRow) =>
+  r.bonusCurrency ?? UNKNOWN_CURRENCY;
 
 /** A page big enough to total a month, bounded so an export cannot hang. */
 const EXPORT_LIMIT = 1000;
@@ -72,13 +80,23 @@ const PAYOUT_CSV_COLUMNS: readonly CsvColumn[] = [
   { key: "friendName", header: "friend" },
   { key: "friendId", header: "friend_id" },
   { key: "conversionId", header: "conversion_id" },
-  { key: "bonus", header: `bonus_${BONUS_CURRENCY}` },
+  { key: "bonus", header: "bonus" },
+  // #3484 S2b: last, so the columns finance already reconciles against keep their place.
+  { key: "state", header: "status" },
+  // #4361: each row's own currency, last so every column before it keeps its
+  // place; the bonus header no longer claims THB for every row.
+  { key: "currency", header: "currency" },
+  // 18B: `open` or `final` for a paid bonus the clawback took back, empty
+  // for any other; last, so every column before it keeps its place
+  // (founder, 1 Nov 2026, #4812).
+  { key: "takenBack", header: "taken_back" },
 ];
 
 /** Design-set roles rather than raw sizes: the date box is a small field. */
 const FIELD =
   "text-head-sm h-9 rounded-lg border border-gray-300 bg-white px-2 text-gray-600 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-400";
 import DatePicker from "@/components/form/date-picker";
+import { bonusStateLabelOf } from "./referralBonusState";
 
 export default function ReferralPayoutsLedger() {
   const cardList = useAdminCardList();
@@ -161,7 +179,10 @@ export default function ReferralPayoutsLedger() {
     downloadCsv(
       "referral-payouts.csv",
       toCsv(
-        all.data.map((row) => ({ ...row })),
+        all.data.map((row) => ({
+          ...row,
+          currency: row.bonusCurrency ?? "unknown",
+        })),
         PAYOUT_CSV_COLUMNS,
       ),
     );
@@ -184,13 +205,21 @@ export default function ReferralPayoutsLedger() {
     />
   );
 
+  // 18B (#4812, R119): a paid bonus the clawback took back says so beside its
+  // amount; the amount itself stays gross (founder, R119).
+  const statusCell = (r: ReferralPayoutRow) => (
+    <span className="text-head-sm font-medium text-gray-900 dark:text-white">
+      {bonusStateLabelOf(r.state, r.takenBack)}
+    </span>
+  );
+
   const bonusCell = (r: ReferralPayoutRow) => (
     <>
       <div className="text-head-sm font-medium text-gray-900 dark:text-white">
         {r.bonus > 0 ? r.bonus.toLocaleString() : "—"}
       </div>
       <div className="text-head-sm-desc text-gray-600 dark:text-gray-400">
-        {BONUS_CURRENCY}
+        {currencyOf(r)}
       </div>
     </>
   );
@@ -215,7 +244,7 @@ export default function ReferralPayoutsLedger() {
             >
               {(
                 [
-                  ["paid", "Paid"],
+                  ["paid", "Bonuses"],
                   ["unpaid", "Not paid"],
                 ] as const
               ).map(([key, label]) => (
@@ -246,8 +275,9 @@ export default function ReferralPayoutsLedger() {
         {view === "paid" && (
           <>
             <p className="text-head-sm-desc mt-1 max-w-2xl text-gray-600 dark:text-gray-400">
-              Every referral bonus paid out of GoGoCash&apos;s own fee. One row
-              is one purchase by one friend that paid the member who invited
+              Every referral bonus from GoGoCash&apos;s own fee, and where each
+              one stands: paid, waiting for the partner, or voided. One row is
+              one purchase by one friend that earned the member who invited
               them.
             </p>
 
@@ -314,8 +344,12 @@ export default function ReferralPayoutsLedger() {
                         label: "Bonus",
                         value:
                           r.bonus > 0
-                            ? `${r.bonus.toLocaleString()} ${BONUS_CURRENCY}`
+                            ? `${r.bonus.toLocaleString()} ${currencyOf(r)}`
                             : "—",
+                      },
+                      {
+                        label: "Status",
+                        value: bonusStateLabelOf(r.state, r.takenBack),
                       },
                     ]}
                     actions={actionsMenu(r)}
@@ -330,13 +364,14 @@ export default function ReferralPayoutsLedger() {
                       {/*
                        * No Paid column, by the owner's call on 2026-09-13: the date
                        * lives on the line in the receipt. The From/To filter above
-                       * still narrows by it, so a period can be picked without it
-                       * being on screen.
+                       * still narrows by it (a paid bonus by its paid day), so a
+                       * period can be picked without it being on screen.
                        */}
                       <th className={REFERRAL_TH}>Inviter</th>
                       <th className={REFERRAL_TH}>Friend</th>
                       <th className={REFERRAL_TH}>Conversion</th>
                       <th className={REFERRAL_TH}>Bonus</th>
+                      <th className={REFERRAL_TH}>Status</th>
                       <th className={REFERRAL_TH}>Actions</th>
                     </tr>
                   </thead>
@@ -359,6 +394,7 @@ export default function ReferralPayoutsLedger() {
                         </td>
                         <td className={REFERRAL_TD}>{conversionCell(r)}</td>
                         <td className={REFERRAL_TD}>{bonusCell(r)}</td>
+                        <td className={REFERRAL_TD}>{statusCell(r)}</td>
                         <td className={`relative ${REFERRAL_TD}`}>
                           {actionsMenu(r)}
                         </td>

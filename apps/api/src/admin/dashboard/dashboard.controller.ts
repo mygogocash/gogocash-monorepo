@@ -61,6 +61,8 @@ export class DashboardController {
         query.range,
         access ?? HQ_ACCESS,
         query.market,
+        // #4366: GoGoCash's share only when the request asks for it.
+        { share: query.include === 'share' },
       ),
     );
   }

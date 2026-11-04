@@ -1,4 +1,5 @@
 import { IsOptional, IsString } from 'class-validator';
+import { NotNegativeMaxCap } from '../negative-max-cap';
 
 /**
  * #2069 — admin `POST /offer` create body. Multipart fields arrive as strings;
@@ -85,6 +86,7 @@ export class CreateAdminOfferDto {
 
   @IsOptional()
   @IsString()
+  @NotNegativeMaxCap()
   max_cap?: string;
 
   @IsOptional()

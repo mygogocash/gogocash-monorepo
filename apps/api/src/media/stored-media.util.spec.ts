@@ -1,3 +1,5 @@
+import { BadRequestException } from '@nestjs/common';
+
 import {
   buildGcsPublicUrl,
   buildCommandOwnedMediaObjectKey,
@@ -5,6 +7,7 @@ import {
   buildLocalMediaRef,
   classifyStoredMediaValue,
   isLegacyGoogleDriveFileId,
+  isObjectKeyInMediaFolder,
   parseGcsPublicUrl,
   parseLocalMediaRef,
   rewriteGcsPublicUrlToR2,
@@ -112,6 +115,41 @@ describe('stored-media.util', () => {
         'Invalid readable media path',
       );
     });
+
+    // The uploaded file name is client-controlled. A name that borrows the
+    // reserved readable prefix with a malformed path is a bad upload (400),
+    // not a server fault (500) that pages on-call.
+    it('rejects a client file name with a malformed readable prefix as a 400', () => {
+      const build = () =>
+        buildCommandOwnedMediaObjectKey(
+          'brand-banners',
+          'offer-media:request-1:banner',
+          'attempt-a',
+          'a'.repeat(64),
+          'readable-media-v1--a--b--c--d--e--f--g.png',
+        );
+
+      expect(build).toThrow(BadRequestException);
+      expect(build).toThrow('Invalid readable media path');
+    });
+
+    it('rejects a readable prefix whose encoding does not round-trip as a 400', () => {
+      expect(() =>
+        buildCommandOwnedMediaObjectKey(
+          'brand-banners',
+          'offer-media:request-1:banner',
+          'attempt-a',
+          'a'.repeat(64),
+          'readable-media-v1--Tiktok Shop.png',
+        ),
+      ).toThrow(BadRequestException);
+    });
+
+    it('rejects an empty readable media key path as a 400', () => {
+      expect(() => buildReadableMediaOriginalName('../', 'logo.png')).toThrow(
+        BadRequestException,
+      );
+    });
   });
 
   describe('parseGcsPublicUrl', () => {
@@ -198,6 +236,61 @@ describe('stored-media.util', () => {
         classifyStoredMediaValue('1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh'),
       ).toBe('drive_id');
       expect(classifyStoredMediaValue('uploads/mock.png')).toBe('other');
+    });
+  });
+  describe('isObjectKeyInMediaFolder', () => {
+    it('given a key directly under the folder > then it is in the folder', () => {
+      expect(
+        isObjectKeyInMediaFolder(
+          'profile-avatars/1700000000000-me.webp',
+          'profile-avatars',
+        ),
+      ).toBe(true);
+    });
+
+    it('given a GCS-migrated copy of a folder key > then it is in the folder', () => {
+      expect(
+        isObjectKeyInMediaFolder(
+          'gcs/gogocash-abc123/profile-avatars/1700000000000-me.webp',
+          'profile-avatars',
+        ),
+      ).toBe(true);
+    });
+
+    it('given a key in another folder > then it is not in the folder', () => {
+      expect(
+        isObjectKeyInMediaFolder(
+          'withdraw-slips/1700000000000-slip.png',
+          'profile-avatars',
+        ),
+      ).toBe(false);
+      expect(
+        isObjectKeyInMediaFolder(
+          'pdpa-exports/0123456789abcdef01234567/1700000000000-gogocash-data-export.zip',
+          'profile-avatars',
+        ),
+      ).toBe(false);
+    });
+
+    it('given dot segments, backslashes, a bare folder or a look-alike folder > then it is not in the folder', () => {
+      for (const key of [
+        'profile-avatars/../withdraw-slips/x.png',
+        'profile-avatars/./x.png',
+        'profile-avatars\\x.png',
+        'profile-avatars/',
+        'profile-avatars',
+        'profile-avatars-evil/x.png',
+        'gcs/b/../profile-avatars/x.png',
+        '',
+      ]) {
+        expect(isObjectKeyInMediaFolder(key, 'profile-avatars')).toBe(false);
+      }
+    });
+
+    it('given a folder override with upper case > then it matches the slug the uploader writes', () => {
+      expect(
+        isObjectKeyInMediaFolder('custom-avatars/1-x.png', 'Custom Avatars'),
+      ).toBe(true);
     });
   });
 });

@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, View, type TextInputProps } from "react-native";
+import { StyleSheet, View, type TextInputProps } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
 import { GuideButton, GuideIconDisc } from "@mobile/design/guide/GuideControls";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
@@ -39,13 +41,13 @@ export function InfoCard({
           {title}
         </GText>
         {onEdit && !editing ? (
-          <Pressable accessibilityLabel={`${tc(COPY.edit)} ${title}`} accessibilityRole="button" onPress={onEdit} style={styles.editHit}>
+          <MotionPressable hoverLift={false} accessibilityLabel={`${tc(COPY.edit)} ${title}`} accessibilityRole="button" onPress={onEdit} style={styles.editHit}>
             {({ pressed }) => (
               <View style={[styles.editPill, pressed ? styles.pressed : null]}>
                 <GText size={14}>{tc(COPY.edit)}</GText>
               </View>
             )}
-          </Pressable>
+          </MotionPressable>
         ) : null}
       </View>
       <View style={editing ? styles.fields : styles.rows}>{children}</View>
@@ -93,11 +95,11 @@ export function TextAction({ accessibilityLabel, label, onPress }: { accessibili
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
   return (
-    <Pressable accessibilityLabel={accessibilityLabel ?? label} accessibilityRole="button" onPress={onPress} style={styles.textAction}>
+    <MotionPressable hoverLift={false} accessibilityLabel={accessibilityLabel ?? label} accessibilityRole="button" onPress={onPress} style={styles.textAction}>
       <GText color={g.greenText} size={14}>
         {label}
       </GText>
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -138,7 +140,9 @@ export function PickBox({
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
+      pressScale={motion.scale.subtlePress}
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
@@ -151,7 +155,7 @@ export function PickBox({
         {value || placeholder}
       </GText>
       <Icon color={g.ink3} size={20} />
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -203,38 +207,30 @@ export function SaveCancel({ busy, disabled, onCancel, onSave, testID }: { busy:
   return (
     <View style={styles.saveCancel}>
       <GuideButton disabled={disabled} label={tc(COPY.save)} loading={busy} onPress={onSave} testID={testID ? `${testID}-save` : undefined} />
-      <Pressable accessibilityRole="button" disabled={busy} onPress={onCancel} style={styles.cancel} testID={testID ? `${testID}-cancel` : undefined}>
+      <MotionPressable hoverLift={false} accessibilityRole="button" disabled={busy} onPress={onCancel} style={styles.cancel} testID={testID ? `${testID}-cancel` : undefined}>
         <GText color={g.ink2} size={14} style={styles.underline}>
           {tc(COPY.cancel)}
         </GText>
-      </Pressable>
+      </MotionPressable>
     </View>
   );
 }
 
-/** A 51×31 switch: on Green with the knob right, off Line strong; the knob 27 white. */
-export function GuideSwitch({ on }: { on: boolean }) {
-  const styles = useGuideStyles(createStyles);
-  const g = useGuide();
-  return (
-    <View style={[styles.switch, { backgroundColor: on ? g.green : g.lineStrong }]}>
-      <View style={[styles.knob, on ? { right: 2 } : { left: 2 }]} />
-    </View>
-  );
-}
+/** The kit's animated switch, kept under its old name here for this page's callers. */
+export { GuideSwitch } from "@mobile/design/guide/GuideControls";
 
 /** A Line-edged list row to another page: 40 disc, 16 words, a 16 Ink 3 arrow. */
 export function LinkRow({ icon, label, onPress }: { icon: IconComponent; label: string; onPress: () => void }) {
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
   return (
-    <Pressable accessibilityLabel={label} accessibilityRole="link" onPress={onPress} style={({ pressed }) => [styles.linkRow, pressed ? styles.pressed : null]}>
+    <MotionPressable hoverLift={false} pressScale={motion.scale.subtlePress} accessibilityLabel={label} accessibilityRole="link" onPress={onPress} pressedTint={g.surface} style={[styles.linkRow]}>
       <GuideIconDisc icon={icon} />
       <GText size={16} style={styles.grow}>
         {label}
       </GText>
       <ChevronRight color={g.ink3} size={16} />
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -276,7 +272,9 @@ export function ChoiceSheet({
         {options.map((option, index) => {
           const on = option.value === picked;
           return (
-            <Pressable
+            <MotionPressable
+              hoverLift={false}
+              pressScale={motion.scale.subtlePress}
               accessibilityRole="radio"
               accessibilityState={{ checked: on }}
               aria-checked={on}
@@ -294,7 +292,7 @@ export function ChoiceSheet({
               ) : (
                 <View style={styles.choiceOff} />
               )}
-            </Pressable>
+            </MotionPressable>
           );
         })}
       </View>
@@ -342,14 +340,12 @@ const createStyles = (g: GuidePalette) =>
     grow: { flex: 1, minWidth: 0 },
     input: { color: g.ink, flex: 1, fontSize: 16, height: 48, minWidth: 0 },
     // A switch's knob is white by day and night, as on every phone.
-    knob: { backgroundColor: g.white, borderRadius: GUIDE_ROUND, boxShadow: "0px 1px 3px rgba(16, 24, 20, 0.2)", height: 27, position: "absolute", top: 2, width: 27 },
     linkRow: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 56, paddingHorizontal: 16, paddingVertical: 8 },
     pressed: { backgroundColor: g.surface },
     readRow: { alignItems: "center", flexDirection: "row", gap: 12 },
     readWords: { flex: 1, gap: 2, minWidth: 0 },
     rows: { gap: 16 },
     saveCancel: { marginTop: 8 },
-    switch: { borderRadius: GUIDE_ROUND, flexShrink: 0, height: 31, width: 51 },
     textAction: { alignItems: "center", height: 44, justifyContent: "center", marginVertical: -10 },
     underline: { textDecorationLine: "underline" },
   });

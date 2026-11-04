@@ -485,6 +485,7 @@ describe("store launch configuration contract", () => {
       env: {
         EXPO_PUBLIC_ENABLE_GOGOPASS: "1",
         EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY: "0",
+        EXPO_PUBLIC_ENABLE_HOME_WIDGETS: "0",
       },
     });
     const productionGoGoPass = eas.build["production-gogopass"];
@@ -518,6 +519,7 @@ describe("store launch configuration contract", () => {
       ios: { distribution: "store" },
       env: {
         EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY: "0",
+        EXPO_PUBLIC_ENABLE_HOME_WIDGETS: "0",
         EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS: "1",
       },
     });
@@ -553,6 +555,7 @@ describe("store launch configuration contract", () => {
       env: {
         EXPO_PUBLIC_ENABLE_GOGOPASS: "1",
         EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY: "0",
+        EXPO_PUBLIC_ENABLE_HOME_WIDGETS: "0",
       },
     });
     const profile = eas.build["staging-gogopass"];

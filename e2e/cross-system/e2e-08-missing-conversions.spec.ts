@@ -142,12 +142,14 @@ test.describe("E2E-08 customer missing conversion ↔ Admin workflow", () => {
         ],
       });
 
-      const assignResponse = await request.put(
-        `${seed.apiUrl}/admin/missing-orders/${claimId}/assign`,
+      // #3503: there is no assign route; sending the claim to the partner is
+      // the one-way step that moves it to under_review.
+      const submitResponse = await request.put(
+        `${seed.apiUrl}/admin/missing-orders/${claimId}/submit`,
         { headers: adminHeaders, data: {} },
       );
-      expect(assignResponse.ok(), await assignResponse.text()).toBeTruthy();
-      await expect(assignResponse.json()).resolves.toMatchObject({
+      expect(submitResponse.ok(), await submitResponse.text()).toBeTruthy();
+      await expect(submitResponse.json()).resolves.toMatchObject({
         id: claimId,
         status: "under_review",
       });

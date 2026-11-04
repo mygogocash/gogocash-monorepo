@@ -1,4 +1,5 @@
 import {
+  areRevenueCatEntitlementsEnabled,
   createRevenueCatOptions,
   GOGOPASS_LAUNCH_PRODUCT_IDS,
   GOGOPASS_REQUIRED_V2_PRODUCT_IDS,
@@ -225,5 +226,70 @@ describe('createRevenueCatOptions', () => {
     expect(railwayMatrix).toContain('REVENUECAT_GOGOPASS_PURCHASE_OPENS_AT');
     expect(railwayMatrix).toContain('REVENUECAT_ENTITLEMENTS_ENABLED=false');
     expect(railwayMatrix).toContain('EXPO_PUBLIC_ENABLE_GOGOPASS=0');
+  });
+});
+
+describe('areRevenueCatEntitlementsEnabled', () => {
+  const complete = {
+    REVENUECAT_ENTITLEMENTS_ENABLED: 'true',
+    REVENUECAT_SECRET_API_KEY: 'rc-secret-test-only',
+    REVENUECAT_WEBHOOK_AUTHORIZATION: `Bearer ${'a'.repeat(64)}`,
+    REVENUECAT_WEBHOOK_HMAC_SECRET: 'b'.repeat(64),
+    REVENUECAT_GOGOPASS_TIER_ID: '65f0c0ffee1234567890abcd',
+    REVENUECAT_GOGOPASS_PILOT_USER_IDS: '65f0c0ffee1234567890abce',
+    REVENUECAT_GOGOPASS_PRODUCT_IDS: GOGOPASS_REQUIRED_V2_PRODUCT_IDS.join(','),
+    REVENUECAT_ACCEPTED_ENVIRONMENT: 'production',
+    REVENUECAT_RESTORE_BEHAVIOR: 'keep_original',
+  };
+
+  it.each(['true', '1', ' YeS '])(
+    'is on when the flag reads %p and both v2 products are configured',
+    (flag) => {
+      expect(
+        areRevenueCatEntitlementsEnabled({
+          ...complete,
+          REVENUECAT_ENTITLEMENTS_ENABLED: flag,
+        }),
+      ).toBe(true);
+    },
+  );
+
+  it('is off without throwing when the flag is on but a v2 product is not listed', () => {
+    expect(
+      areRevenueCatEntitlementsEnabled({
+        ...complete,
+        REVENUECAT_GOGOPASS_PRODUCT_IDS:
+          'gogopass_annual_thb,gogopass_monthly_thb',
+      }),
+    ).toBe(false);
+  });
+
+  it('is off without throwing when the flag is on but the server secrets are missing', () => {
+    expect(
+      areRevenueCatEntitlementsEnabled({
+        REVENUECAT_ENTITLEMENTS_ENABLED: 'true',
+      }),
+    ).toBe(false);
+  });
+
+  it('is off when the flag is off, even with a complete configuration', () => {
+    expect(
+      areRevenueCatEntitlementsEnabled({
+        ...complete,
+        REVENUECAT_ENTITLEMENTS_ENABLED: 'false',
+      }),
+    ).toBe(false);
+  });
+
+  it('reads process.env when no env is passed', () => {
+    const previous = process.env;
+    try {
+      process.env = { ...complete };
+      expect(areRevenueCatEntitlementsEnabled()).toBe(true);
+      process.env = { ...complete, REVENUECAT_ENTITLEMENTS_ENABLED: 'false' };
+      expect(areRevenueCatEntitlementsEnabled()).toBe(false);
+    } finally {
+      process.env = previous;
+    }
   });
 });

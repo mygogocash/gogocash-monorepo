@@ -22,13 +22,8 @@
     "gcloud",
     "gitleaks",
     "gitleaks-binary-that-does-not-exist",
-    "next",
     "depot",
-    "railway",
-    "wrangler"
-  ],
-  "ignoreUnresolved": [
-    "dotenv/config"
+    "railway"
   ],
   "ignoreDependencies": [
     "react",
@@ -51,13 +46,10 @@
     "@nestjs/passport",
     "@posthog/core",
     "@types/passport-jwt",
-    "jwks-rsa",
     "mime-types",
     "mongodb",
     "passport-jwt",
     "swagger-ui-express",
-    "expo-modules-core",
-    "@svgr/webpack",
     "@types/react-transition-group",
     "tailwindcss",
     "source-map-support",
@@ -68,9 +60,7 @@
     "react-native-screens",
     "react-native-worklets",
     "@nestjs/platform-express",
-    "mongoose",
     "happy-dom",
-    "typescript-eslint",
     "@typescript/native",
     "repomix",
     "@mui/material",
@@ -145,13 +135,12 @@
   "workspaces": {
     ".": {
       "entry": [
+        "scripts/agent-doctor.mjs",
         "scripts/deployment/*.mjs",
         "scripts/release-readiness.mjs",
         "scripts/reconcile-affiliate-mint-reservations.cjs",
         "scripts/staging-coupon-qa-evidence.cjs",
         "scripts/staging-coupon-qa-mongo.cjs",
-        "scripts/ops/tiktok-shop-1525-audit.mjs",
-        "scripts/ops/tiktok-shop-1525-remediate.mjs",
         "scripts/ops/tiktok-shop-1525-lib.mjs"
       ],
       "project": [
@@ -160,7 +149,6 @@
     },
     "apps/api": {
       "entry": [
-        "src/main.ts",
         "src/worker.ts",
         "scripts/*.ts",
         "test/**/*.ts"
@@ -205,16 +193,12 @@
       ]
     },
     "packages/gototrack-mcp": {
-      "entry": [
-        "src/index.ts"
-      ],
       "project": [
         "src/**/*.ts"
       ]
     },
     "packages/admin-mcp": {
       "entry": [
-        "src/stdio.ts",
         "src/worker.ts"
       ],
       "project": [
@@ -222,9 +206,6 @@
       ]
     },
     "packages/contracts": {
-      "entry": [
-        "src/index.ts"
-      ],
       "project": [
         "src/**/*.ts"
       ]

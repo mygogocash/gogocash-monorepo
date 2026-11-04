@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 
 import Badge from "@/components/ui/badge/Badge";
@@ -11,10 +11,10 @@ import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
+  bangkokDayOf,
   describeBonusPeriod,
   formatDay,
   fromDateInput,
-  toDateInput,
 } from "./bonusPeriodStatus";
 import { REFERRAL_SECTION_SCROLL_CLASS } from "@/components/referral/ReferralProgrammeGuide";
 
@@ -62,18 +62,41 @@ interface ProgrammeResponse {
   };
 }
 
-function readDate(value: unknown): Date | null {
-  if (typeof value !== "string" && !(value instanceof Date)) return null;
-  const parsed = value instanceof Date ? value : new Date(value);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
+/**
+ * The two stored boundaries as instants, as the API answered them (#5239, review
+ * L2). The status pill reads these, not the days, so a boundary saved with its
+ * own time shows the engine's real state.
+ */
+interface StoredInstants {
+  startsAt: Date | null;
+  endsAt: Date | null;
+}
+
+const NO_INSTANTS: StoredInstants = { startsAt: null, endsAt: null };
+
+function instantOf(value: string | null | undefined): Date | null {
+  if (typeof value !== "string") return null;
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? null : new Date(ms);
+}
+
+function storedInstantsFrom(
+  reward: ProgrammeResponse["reward"],
+): StoredInstants {
+  return {
+    startsAt: instantOf(reward?.bonus_period_starts_at),
+    endsAt: instantOf(reward?.bonus_period_ends_at),
+  };
 }
 
 function draftFrom(reward: ProgrammeResponse["reward"]): PeriodDraft {
   const conversions = reward?.bonus_period_max_conversions;
   const cap = reward?.bonus_period_max_cap;
   return {
-    starts: toDateInput(readDate(reward?.bonus_period_starts_at)),
-    ends: toDateInput(readDate(reward?.bonus_period_ends_at)),
+    // #5239: the Bangkok day of each stored boundary, the day the operator
+    // typed, never the UTC day or the machine's own.
+    starts: bangkokDayOf(reward?.bonus_period_starts_at),
+    ends: bangkokDayOf(reward?.bonus_period_ends_at),
     // Zero is the campaign saying "no limit"; absent is it saying nothing at
     // all, which leaves the everyday number in force inside the window too.
     conversionsMode:
@@ -90,11 +113,22 @@ function draftFrom(reward: ProgrammeResponse["reward"]): PeriodDraft {
   };
 }
 
+/** In place of Edit, or beside the greyed Launch, for an admin who may manage fees but is not head office (#5367). */
+const HEAD_OFFICE_NOTE =
+  "The special bonus period is set by head office for every country, so it is read only here.";
+
 export default function BonusPeriodSection() {
-  const { can } = usePermissions();
-  const canManage = can("fee:manage");
+  const { can, canChangeGlobalSetting } = usePermissions();
+  const roleCanManage = can("fee:manage");
+  // #5326 and #5367: the programme is one offer for every country, so only
+  // head office launches or changes a period, and the API refuses anyone
+  // else (403 GLOBAL_SETTING_COUNTRY_SCOPED).
+  const canManage = roleCanManage && canChangeGlobalSetting;
+  const headOfficeOnly = roleCanManage && !canChangeGlobalSetting;
+  const headOfficeNoteId = useId();
 
   const [saved, setSaved] = useState<PeriodDraft>(EMPTY);
+  const [stored, setStored] = useState<StoredInstants>(NO_INSTANTS);
   const [draft, setDraft] = useState<PeriodDraft>(EMPTY);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -111,6 +145,7 @@ export default function BonusPeriodSection() {
         const next = draftFrom(res?.reward);
         setSaved(next);
         setDraft(next);
+        setStored(storedInstantsFrom(res?.reward));
       } catch (error) {
         if (cancelled) return;
         devError("bonus period load failed", error);
@@ -127,11 +162,13 @@ export default function BonusPeriodSection() {
   const status = useMemo(
     () =>
       describeBonusPeriod({
-        startsAt: fromDateInput(saved.starts),
-        endsAt: fromDateInput(saved.ends),
+        // #5239 (review L2): the stored instants, so a boundary saved with its
+        // own time reads as the engine reads it, not as its whole day.
+        startsAt: stored.startsAt,
+        endsAt: stored.endsAt,
         now: new Date(),
       }),
-    [saved.starts, saved.ends],
+    [stored.startsAt, stored.endsAt],
   );
 
   const dirty = useMemo(
@@ -154,6 +191,21 @@ export default function BonusPeriodSection() {
       setEditing(false);
       return;
     }
+    /*
+     * #5239: "Number" with an empty, zero or fractional box. Number("") is 0,
+     * and a period's 0 means no limit at all, so it would have been saved as
+     * Unlimited. Stop before anything is sent.
+     */
+    const conversions = Number(draft.conversions);
+    if (
+      draft.conversionsMode === "number" &&
+      !(Number.isInteger(conversions) && conversions >= 1)
+    ) {
+      toast.error(
+        "Earned conversion(s) must be a whole number of 1 or more. To remove the limit, choose Unlimited.",
+      );
+      return;
+    }
     setSaving(true);
     try {
       /*
@@ -162,22 +214,32 @@ export default function BonusPeriodSection() {
        * string — which would leave yesterday's campaign quietly running.
        */
       const payload: Record<string, unknown> = {
-        bonus_period_starts_at: draft.starts || null,
-        bonus_period_ends_at: draft.ends || null,
         bonus_period_max_conversions:
           draft.conversionsMode === "usual"
             ? null
             : draft.conversionsMode === "unlimited"
               ? 0
-              : Number(draft.conversions),
+              : conversions,
         bonus_period_max_cap: draft.cap === "" ? null : Number(draft.cap),
       };
+      /*
+       * #5239: a day is sent only when the operator changed it. The API turns
+       * a day into the whole Bangkok day, so sending back an unchanged day
+       * would stretch a start or end that was saved with its own time.
+       */
+      if (draft.starts !== saved.starts) {
+        payload.bonus_period_starts_at = draft.starts || null;
+      }
+      if (draft.ends !== saved.ends) {
+        payload.bonus_period_ends_at = draft.ends || null;
+      }
       const res = await apiClient.saveReferralProgramme<ProgrammeResponse>(
         payload as unknown as Record<string, string>,
       );
       const next = draftFrom(res?.reward);
       setSaved(next);
       setDraft(next);
+      setStored(storedInstantsFrom(res?.reward));
       setEditing(false);
       toast.success("Special bonus period saved");
     } catch (error) {
@@ -246,6 +308,14 @@ export default function BonusPeriodSection() {
             Special-period promotion — temporarily overrides the inviter reward
             above with its own conversion limit and max cap for a set window.
           </p>
+          {headOfficeOnly ? (
+            <p
+              id={headOfficeNoteId}
+              className="text-head-sm max-w-2xl text-gray-600 dark:text-gray-400"
+            >
+              {HEAD_OFFICE_NOTE}
+            </p>
+          ) : null}
 
           {!editing && !launched ? (
             /*
@@ -258,6 +328,7 @@ export default function BonusPeriodSection() {
                 variant="blue"
                 onClick={() => setEditing(true)}
                 disabled={loading || !canManage}
+                aria-describedby={headOfficeOnly ? headOfficeNoteId : undefined}
               >
                 Launch special bonus period
               </SecondaryButton>

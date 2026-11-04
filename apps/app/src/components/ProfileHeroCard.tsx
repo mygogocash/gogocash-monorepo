@@ -17,6 +17,7 @@ import { mobileShellLayout, webProfileHeroCard } from "@mobile/design/webDesignP
 import { useProfileAvatarUpload } from "@mobile/hooks/useProfileAvatarUpload";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { readMembershipTier } from "@mobile/lib/membershipTier";
 import { useToast } from "@mobile/hooks/useToast";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
@@ -82,6 +83,7 @@ export function ProfileHeroCard({ session }: { session: MobileSession }) {
   const copyValue = async (value: string, successMessage: string) => {
     const copied = await copyToClipboard(value);
     toast.show(tc(copied ? successMessage : webProfileHeroCard.copyFailedToast));
+    if (copied) playHaptic("valueCopied");
   };
 
   // Copy glyph sits on the solid #376C63 button in dark (6.0:1) and on the mint

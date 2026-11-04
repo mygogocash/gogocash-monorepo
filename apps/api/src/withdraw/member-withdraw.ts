@@ -29,7 +29,8 @@ import type { Withdraw } from './schemas/withdraw.schema';
  * (`idempotency_key`, `idempotency_effect_hash`, every `authorization_*` and
  * `chain_record_*` field), MyCashback companion bookkeeping, fee and coupon
  * snapshots, and the previous account snapshot. Admin routes keep the full
- * record behind admin auth.
+ * record behind admin auth. The PDPA data export uses its own superset,
+ * `PDPA_WITHDRAW_EXPORT_FIELDS`, and this list must not grow for it.
  */
 export const MEMBER_WITHDRAW_FIELDS = [
   '_id',
@@ -46,6 +47,10 @@ export const MEMBER_WITHDRAW_FIELDS = [
   // #3113: when the member fixed a returned transfer. Unset means the panel
   // still asks for the fix; the return's reason and evidence stay admin-only.
   'return_fixed_at',
+  // #3473: the payout-details deadline the daily expiry job stamps on a waiting
+  // request. The correction panel shows its last day. Absent until stamped, and
+  // never stamped for a member the job cannot email.
+  'payout_correction_expires_at',
   'createdAt',
   'updatedAt',
 ] as const;
@@ -90,6 +95,64 @@ export function toMemberWithdrawDetail(
   return row ? toMemberWithdraw(row) : null;
 }
 
+/**
+ * The fields the PDPA data export may carry for one withdrawal: the app
+ * allowlist plus the member's own payout facts. A superset of
+ * `MEMBER_WITHDRAW_FIELDS`, which stays the app's allowlist.
+ */
+export const PDPA_WITHDRAW_EXPORT_FIELDS = [
+  ...MEMBER_WITHDRAW_FIELDS,
+  'tx_hash',
+  'chain',
+  'address',
+  'paid_at',
+  'rate',
+  'market',
+  'withdraw_fee_base',
+  'withdraw_fee_discount',
+  'withdraw_fee_final',
+  'coupon_code',
+  'percent_fee',
+  'approved_at',
+  'returned_at',
+  'gogopass_fee_waiver',
+  'gogopass_benefit_period_start',
+  'gogopass_benefit_period_end',
+  'payout_correction_requested_at',
+  'payout_correction_corrected_at',
+  'conversion_id',
+  'payout_correction_previous_account_number',
+  'payout_correction_previous_account_name',
+  'payout_correction_previous_bank_name',
+] as const;
+
+/** The PDPA export's projection of one stored withdraw row. */
+export type PdpaWithdraw = Partial<
+  Pick<StoredWithdraw, (typeof PDPA_WITHDRAW_EXPORT_FIELDS)[number]>
+>;
+
+/**
+ * Allowlist projection for the PDPA data export. It is the export's superset:
+ * the member's own payout facts and former bank details, never staff ids, staff
+ * notes, fraud flags or signing and idempotency internals. The rejection and
+ * return reasons are operator notes written in the admin and are not disclosed
+ * (founder decision 2026-10-25, revised the same day); the member already sees
+ * the status. The gather does not select the `select: false` `return_reason`.
+ *
+ * Values are copied as stored, as in `toMemberWithdraw`: a field absent on the
+ * row stays absent.
+ */
+export function toPdpaWithdraw(row: object): PdpaWithdraw {
+  const projected: Record<string, unknown> = {};
+  if (!row || typeof row !== 'object') return projected;
+  const stored = row as Record<string, unknown>;
+  for (const field of PDPA_WITHDRAW_EXPORT_FIELDS) {
+    const value = stored[field];
+    if (value !== undefined) projected[field] = value;
+  }
+  return projected as PdpaWithdraw;
+}
+
 /** Conversion rows without the partner's rejection note (#3131). */
 function memberConversionRows(rows: unknown): unknown {
   return Array.isArray(rows) ? withoutPartnerRejectionNotes(rows) : rows;
@@ -116,10 +179,14 @@ function memberConversionBuckets(data: unknown): unknown {
 /**
  * `POST /withdraw/list-check` for the member. Every other key (summaries,
  * conversions, fee, saved methods, the member's own profile summary) is passed
- * through, so the wallet balance and history totals are the very values the
- * admin route returns. The withdraw rows are projected, and a conversion that
- * carries a rejection reason type loses the partner's own note (#3131): the
- * type says why, and the note is admin-only. Amounts are never touched.
+ * through, so the wallet balance and history totals are the values the admin
+ * route returns, with one difference made upstream: the service already sends
+ * each conversion in the member's words, pending, approved or rejected, and
+ * its buckets and totals follow them (#3095, #3107, `memberStatusWords`).
+ * The withdraw rows are projected, and a
+ * conversion that carries a rejection reason type loses the partner's own note
+ * (#3131): the type says why, and the note is admin-only. Amounts are never
+ * touched.
  */
 export function toMemberListCheck<T extends { withdrawList?: unknown }>(
   result: T,
@@ -141,6 +208,63 @@ export function toMemberListCheck<T extends { withdrawList?: unknown }>(
       : {}),
     withdrawList: rows.map((row) => toMemberWithdraw(row as object)),
   };
+}
+
+/**
+ * The only fields of one approved purchase row that `POST /withdraw/check`
+ * returns to the member (#3130). No client reads them today: the app reads the
+ * totals and whether `data` is empty. So the list is the purchase's identity
+ * only.
+ *
+ * Everything else stays server-side on this route: the stored postback (`raw`),
+ * staff stamps and notes, flag reasons, partner remarks, the partner payout
+ * (GoGoCash's commission, not the member's amount), the stamped terms, the
+ * catalog snapshots, the click ids and the joined offer document. A field added
+ * to the conversion schema later stays private until someone adds it here on
+ * purpose.
+ */
+const MEMBER_CHECK_CONVERSION_FIELDS = [
+  'conversion_id',
+  'offer_id',
+  'offer_name',
+  'currency',
+  'conversion_status',
+  'datetime_conversion',
+] as const;
+
+/**
+ * Allowlist projection for the conversion rows of `POST /withdraw/check`. Each
+ * object row becomes a new object holding only the allowlisted fields whose
+ * value is not `undefined`, copied as stored. A row that is not an object
+ * (`null` included) passes through, and so does a `data` that is not an array.
+ * The array length never changes, and the input is never mutated.
+ */
+function toMemberCheckConversionRows(data: unknown): unknown {
+  if (!Array.isArray(data)) return data;
+  return data.map((row: unknown) => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+    const stored = row as Record<string, unknown>;
+    const projected: Record<string, unknown> = {};
+    for (const field of MEMBER_CHECK_CONVERSION_FIELDS) {
+      const value = stored[field];
+      if (value !== undefined) projected[field] = value;
+    }
+    return projected;
+  });
+}
+
+/**
+ * `POST /withdraw/check` for the member: each conversion row keeps only the
+ * purchase identity (#3130). The totals, the fee and every other top-level key
+ * pass through untouched.
+ */
+export function toMemberCheckWithdraw<T extends { data?: unknown }>(
+  result: T,
+): Omit<T, 'data'> & { data?: unknown } {
+  if (!result || typeof result !== 'object' || !('data' in result)) {
+    return result;
+  }
+  return { ...result, data: toMemberCheckConversionRows(result.data) };
 }
 
 /** `GET /withdraw` for the member: counters untouched, rows projected. */

@@ -13,6 +13,8 @@ const state = vi.hoisted(() => ({
   toast: vi.fn(),
   haptic: vi.fn(),
   prompt: vi.fn(() => 1),
+  /** The rewarded-ad double UI flag (`rewarded-ad-double-v1`); on unless a test turns it off. */
+  doubleFlag: true,
 }));
 
 vi.mock("@mobile/config/env", async (importOriginal) => {
@@ -45,6 +47,11 @@ vi.mock("@mobile/legal/legalAcceptanceRecheck", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@mobile/legal/legalAcceptanceRecheck")>();
   return { ...actual, requestLegalAcceptancePrompt: () => state.prompt() };
 });
+vi.mock("@mobile/analytics/uiFlags", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mobile/analytics/uiFlags")>()),
+  useUiFlag: <T,>(key: string, safeDefault: T) =>
+    (key === "rewarded-ad-double-v1" ? state.doubleFlag : safeDefault) as T,
+}));
 vi.mock("expo-router", () => ({
   Link: ({ children, href }: { children: ReactElement; href: string }) =>
     createElement("span", { "data-href": String(href) }, children),
@@ -285,6 +292,8 @@ describe("HomeV2DailyRewardsCard — states", () => {
 
     expect(await screen.findByText("You are offline")).toBeTruthy();
     expect(screen.queryByTestId("daily-rewards-claim")).toBeNull();
+    // Offline is not a refusal: the claim may have landed, so no failure haptic.
+    expect(state.haptic).not.toHaveBeenCalledWith("saveFailed");
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     state.post.mockResolvedValueOnce(claimPayload(3, true));
@@ -344,6 +353,8 @@ describe("HomeV2DailyRewardsCard — states", () => {
       expect(state.toast).toHaveBeenCalledWith("Couldn't claim today's reward. Please try again.", { variant: "error" }),
     );
     expect(await screen.findByRole("button", { name: "Claim today's +15" })).toBeTruthy();
+    // Haptic language (2026-10-22): the claim failed, so one failure haptic.
+    expect(state.haptic.mock.calls.filter(([moment]) => moment === "saveFailed")).toHaveLength(1);
   });
 
   it("error: an inline message with Try again, no toast loop", async () => {
@@ -394,8 +405,9 @@ describe("HomeV2DailyRewardsCard — states", () => {
     expect(screen.queryByTestId("daily-rewards-burst")).toBeNull();
     expect(state.haptic).not.toHaveBeenCalledWith("rewardLanded");
     expect(announce).not.toHaveBeenCalled();
-    // A Terms refusal is not a generic failure: no error toast.
+    // A Terms refusal is not a generic failure: no error toast, no failure haptic.
     expect(state.toast).not.toHaveBeenCalled();
+    expect(state.haptic).not.toHaveBeenCalledWith("saveFailed");
 
     fireEvent.click(screen.getByRole("button", { name: "Review Terms now" }));
     expect(state.prompt).toHaveBeenCalledTimes(1);
@@ -436,6 +448,18 @@ describe("HomeV2DailyRewardsCard — ad boost (boost, never gate)", () => {
     renderCard({ adsEnabled: false, adClient: fakeAdClient("rewarded", true) });
     await screen.findByText("Come back tomorrow for +20");
     expect(screen.queryByTestId("daily-rewards-boost")).toBeNull();
+  });
+
+  it("stays hidden while the rewarded-ad double UI flag is off", async () => {
+    state.doubleFlag = false;
+    try {
+      state.get.mockResolvedValue(claimedWithBoost());
+      renderCard({ adsEnabled: true, adClient: fakeAdClient("rewarded", true) });
+      await screen.findByText("Come back tomorrow for +20");
+      expect(screen.queryByTestId("daily-rewards-boost")).toBeNull();
+    } finally {
+      state.doubleFlag = true;
+    }
   });
 
   it("stays hidden on a platform without rewarded ads (web)", async () => {

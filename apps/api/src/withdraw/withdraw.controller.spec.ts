@@ -13,8 +13,9 @@ import { validate } from 'class-validator';
 import type { Request } from 'express';
 import request from 'supertest';
 import { WithdrawController } from './withdraw.controller';
-import { WithdrawService } from './withdraw.service';
+import { BALANCE_READ_FX, WithdrawService } from './withdraw.service';
 import { UserContactOtpService } from './user-contact-otp.service';
+import { AdminMemberErasureService } from './admin-member-erasure.service';
 import {
   CreateManualWithdrawRequestDto,
   CreateWithdrawDto,
@@ -25,6 +26,7 @@ import {
   RequestCreateRewardList,
 } from './dto/create-withdraw.dto';
 import { CreateWithdrawMethod } from './dto/update-withdraw.dto';
+import { DeleteWithdrawUserDataDto } from './dto/user-contact-otp.dto';
 import { RequestCreateConversionReward } from 'src/user/dto/create-conversion-reward.dto';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
@@ -188,6 +190,13 @@ describe('CreateWithdrawMethod account-number boundary', () => {
 });
 
 describe('WithdrawController unsupported mutation routes (HTTP)', () => {
+  const erasure = {
+    scheduleErasure: jest.fn().mockResolvedValue({
+      status: 'scheduled',
+      deletionScheduledFor: '2026-11-27T10:00:00.000Z',
+      anonymizedAt: null,
+    }),
+  };
   const authorization = 'Bearer authenticated-regression-member';
   let app: INestApplication;
 
@@ -218,6 +227,7 @@ describe('WithdrawController unsupported mutation routes (HTTP)', () => {
           provide: AdminActivityService,
           useValue: { appendRead: jest.fn().mockResolvedValue(undefined) },
         },
+        { provide: AdminMemberErasureService, useValue: erasure },
       ],
     })
       .overrideGuard(FirebaseAuthGuard)
@@ -256,16 +266,43 @@ describe('WithdrawController unsupported mutation routes (HTTP)', () => {
       .set('Authorization', authorization)
       .expect(404);
   });
+
+  it('answers an authenticated POST /withdraw/delete-user-data (#4066; the route was missing)', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/withdraw/delete-user-data')
+      .set('Authorization', authorization)
+      .send({ userId: '69520564e1e210338c1d2b87' })
+      .expect(201);
+
+    expect(response.body).toEqual({
+      status: 'scheduled',
+      deletionScheduledFor: '2026-11-27T10:00:00.000Z',
+      anonymizedAt: null,
+    });
+    expect(erasure.scheduleErasure).toHaveBeenCalledWith(
+      '69520564e1e210338c1d2b87',
+      { id: 'authenticated-member', label: 'authenticated-member' },
+      HQ_ACCESS,
+    );
+  });
 });
 
 describe('WithdrawController', () => {
   let controller: WithdrawController;
   let service: jest.Mocked<Partial<WithdrawService>>;
   let adminActivity: { appendRead: jest.Mock };
+  let erasure: { scheduleErasure: jest.Mock };
 
   beforeEach(async () => {
     service = makeService();
     adminActivity = { appendRead: jest.fn().mockResolvedValue(undefined) };
+    erasure = {
+      scheduleErasure: jest.fn().mockResolvedValue({
+        status: 'scheduled',
+        deletionScheduledFor: '2026-11-27T10:00:00.000Z',
+        anonymizedAt: null,
+      }),
+    };
     const moduleRef: TestingModule = await Test.createTestingModule({
       controllers: [WithdrawController],
       providers: [
@@ -282,6 +319,7 @@ describe('WithdrawController', () => {
           provide: AdminActivityService,
           useValue: adminActivity,
         },
+        { provide: AdminMemberErasureService, useValue: erasure },
       ],
     })
       // Guards carry real Mongoose/JWT dependencies; we test controller
@@ -367,14 +405,121 @@ describe('WithdrawController', () => {
     it('checkWithdraw > given an authenticated request > then it queries the caller sub only', async () => {
       const result = await controller.checkWithdraw(reqWithUser('user-self'));
 
-      expect(service.checkWithdraw).toHaveBeenCalledWith('user-self');
+      // #3928 — a balance read: never waits on the FX site.
+      expect(service.checkWithdraw).toHaveBeenCalledWith(
+        'user-self',
+        undefined,
+        BALANCE_READ_FX,
+      );
       expect(result).toEqual({ balance: 100 });
+    });
+
+    // #3130: the member's balance answer carries only each purchase's identity.
+    // The stored postback, the staff stamps, the flag, the partner payout and
+    // the joined offer document are admin-only.
+    it('checkWithdraw > given approved rows with a postback, staff stamps and a joined offer > then the response keeps only the purchase identity', async () => {
+      service.checkWithdraw.mockResolvedValueOnce({
+        totalPayoutTHB: 100,
+        data: [
+          {
+            conversion_id: 'c1',
+            offer_id: 1,
+            offer_name: 'Oppo',
+            currency: 'THB',
+            conversion_status: 'approved',
+            datetime_conversion: '2026-10-01T03:04:05.000Z',
+            payout: 10,
+            max_cap: 5,
+            raw: {
+              claim_attached_by: 'staff-1',
+              release_note: 'note',
+              url: 'https://invl.us/raw-1',
+            },
+            flag_reason: 'unmatched_attribution',
+            offer: {
+              offer_id: 1,
+              product_type: [
+                {
+                  name: 'Oppo',
+                  deeplink: 'https://invl.us/raw-1',
+                  tracking_link: 'https://invl.us/raw-1',
+                },
+              ],
+              tracking_link: 'https://invl.us/raw-2',
+            },
+          },
+        ],
+      } as never);
+
+      const result = await controller.checkWithdraw(reqWithUser('user-self'));
+
+      expect(JSON.stringify(result)).not.toContain('invl.us');
+      expect(JSON.stringify(result)).not.toContain('staff-1');
+      expect(result).toEqual({
+        totalPayoutTHB: 100,
+        data: [
+          {
+            conversion_id: 'c1',
+            offer_id: 1,
+            offer_name: 'Oppo',
+            currency: 'THB',
+            conversion_status: 'approved',
+            datetime_conversion: '2026-10-01T03:04:05.000Z',
+          },
+        ],
+      });
     });
 
     it('checkWithdraw > given a request with no user > then it forwards undefined (no cross-user leak)', async () => {
       await controller.checkWithdraw(reqWithUser(undefined));
 
-      expect(service.checkWithdraw).toHaveBeenCalledWith(undefined);
+      expect(service.checkWithdraw).toHaveBeenCalledWith(
+        undefined,
+        undefined,
+        BALANCE_READ_FX,
+      );
+    });
+
+    // #3107: the wallet and withdraw screens announce the paid-only cut-over
+    // the member's own balance answer carries.
+    describe('paid-only notice (#3107)', () => {
+      const previous = process.env.PAID_ONLY_WITHDRAW_FROM;
+
+      beforeEach(() => {
+        delete process.env.PAID_ONLY_WITHDRAW_FROM;
+      });
+
+      afterEach(() => {
+        if (previous === undefined) delete process.env.PAID_ONLY_WITHDRAW_FROM;
+        else process.env.PAID_ONLY_WITHDRAW_FROM = previous;
+      });
+
+      it('checkWithdraw > given PAID_ONLY_WITHDRAW_FROM set to a cut-over still ahead > then the answer carries the cut-over instant for the notice', async () => {
+        process.env.PAID_ONLY_WITHDRAW_FROM = '2099-11-13T00:00:00+07:00';
+
+        const result = await controller.checkWithdraw(reqWithUser('user-self'));
+
+        expect(result).toEqual({
+          balance: 100,
+          paidOnlyWithdrawFrom: '2099-11-12T17:00:00.000Z',
+        });
+      });
+
+      it('checkWithdraw > given PAID_ONLY_WITHDRAW_FROM unset > then the answer has no notice key, exactly as before', async () => {
+        const result = await controller.checkWithdraw(reqWithUser('user-self'));
+
+        expect(result).toEqual({ balance: 100 });
+        expect(result).not.toHaveProperty('paidOnlyWithdrawFrom');
+      });
+
+      it('checkWithdraw > given a cut-over more than 45 days ago > then the notice has ended and the answer has no notice key', async () => {
+        process.env.PAID_ONLY_WITHDRAW_FROM = '2020-01-01T00:00:00+07:00';
+
+        const result = await controller.checkWithdraw(reqWithUser('user-self'));
+
+        expect(result).toEqual({ balance: 100 });
+        expect(result).not.toHaveProperty('paidOnlyWithdrawFrom');
+      });
     });
   });
 
@@ -390,6 +535,7 @@ describe('WithdrawController', () => {
       expect(service.checkWithdraw).toHaveBeenCalledWith(
         'target-user',
         HQ_ACCESS,
+        BALANCE_READ_FX,
       );
       expect(service.checkWithdraw).not.toHaveBeenCalledWith('admin-1');
       expect(adminActivity.appendRead).toHaveBeenCalledWith(
@@ -402,9 +548,14 @@ describe('WithdrawController', () => {
   });
 
   describe('listCheckWithdraw / admin variant', () => {
-    it('listCheckWithdraw > given a self request > then it uses the caller sub', () => {
+    it('listCheckWithdraw > given a self request > then it uses the caller sub and the member status words', () => {
       controller.listCheckWithdraw(reqWithUser('user-self'));
-      expect(service.listCheckWithdrawNew).toHaveBeenCalledWith('user-self');
+      expect(service.listCheckWithdrawNew).toHaveBeenCalledWith(
+        'user-self',
+        undefined,
+        BALANCE_READ_FX,
+        { memberStatusWords: true },
+      );
     });
 
     it('listCheckWithdrawAdmin > given a target userId > then it uses the path userId', async () => {
@@ -412,9 +563,12 @@ describe('WithdrawController', () => {
         reqWithUser('admin-1'),
         'target-user',
       );
+      // #3483: only the admin route asks for labelled reward rows.
       expect(service.listCheckWithdrawNew).toHaveBeenCalledWith(
         'target-user',
         HQ_ACCESS,
+        BALANCE_READ_FX,
+        { adminRewardRows: true },
       );
       expect(adminActivity.appendRead).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -428,7 +582,12 @@ describe('WithdrawController', () => {
   describe('checkWithdrawMyCashback / admin variant', () => {
     it('checkWithdrawMyCashback > given a self request > then it uses the caller sub', () => {
       controller.checkWithdrawMyCashback(reqWithUser('user-self'));
-      expect(service.checkWithdrawMyCashback).toHaveBeenCalledWith('user-self');
+      expect(service.checkWithdrawMyCashback).toHaveBeenCalledWith(
+        'user-self',
+        undefined,
+        undefined,
+        BALANCE_READ_FX,
+      );
     });
 
     it('checkWithdrawMyCashbackAdmin > given a target userId > then it uses the path userId', async () => {
@@ -440,6 +599,7 @@ describe('WithdrawController', () => {
         'target-user',
         undefined,
         HQ_ACCESS,
+        BALANCE_READ_FX,
       );
     });
   });
@@ -938,6 +1098,63 @@ describe('WithdrawController', () => {
       expect(JSON.stringify(result)).toContain(STAFF_ONLY_MARKER);
     });
 
+    it('listCheckWithdrawAdmin > given a request the expiry job ended > then the admin still gets its rejection_code', async () => {
+      const full = storedListCheck();
+      const ended = {
+        ...full.withdrawList[0],
+        status: 'rejected',
+        rejection_code: 'payout_details_expired',
+      };
+      service.listCheckWithdrawNew.mockResolvedValue({
+        ...full,
+        withdrawList: [ended],
+      } as never);
+
+      const result = await controller.listCheckWithdrawAdmin(
+        reqWithUser('admin-1'),
+        'target-user',
+      );
+
+      expect(result.withdrawList[0]).toMatchObject({
+        status: 'rejected',
+        rejection_code: 'payout_details_expired',
+      });
+    });
+
+    it('PIN (#4661): list-check-admin > given a row with the payout-wallet fields > then the admin gets them and the member list-check does not', async () => {
+      const full = storedListCheck();
+      const endsAt = new Date('2026-11-01T00:00:00.000Z');
+      const flagged = {
+        ...full.withdrawList[0],
+        method: 'minipay_manual',
+        payout_address_differs_from_signin_wallet: true,
+        payout_wallet_step_up_method: 'minipay',
+        payout_wallet_cooldown_ends_at: endsAt,
+      };
+      service.listCheckWithdrawNew.mockResolvedValue({
+        ...full,
+        withdrawList: [flagged],
+      } as never);
+
+      const admin = await controller.listCheckWithdrawAdmin(
+        reqWithUser('admin-1'),
+        'target-user',
+      );
+      expect(admin.withdrawList[0]).toMatchObject({
+        payout_address_differs_from_signin_wallet: true,
+        payout_wallet_step_up_method: 'minipay',
+        payout_wallet_cooldown_ends_at: endsAt,
+      });
+
+      const member = await controller.listCheckWithdraw(
+        reqWithUser('user-self'),
+      );
+      const json = JSON.stringify(member);
+      expect(json).not.toContain('payout_address_differs_from_signin_wallet');
+      expect(json).not.toContain('payout_wallet_step_up_method');
+      expect(json).not.toContain('payout_wallet_cooldown_ends_at');
+    });
+
     it('findAll > given stored rows with staff-only fields > then rows are projected and counters unchanged', async () => {
       const page = {
         data: [storedWithdraw()],
@@ -1185,13 +1402,14 @@ describe('WithdrawController', () => {
       },
     );
 
-    it('distributeQuestRank > forwards the reviewed rank, command key, and actor', async () => {
+    it('distributeQuestRank > forwards the reviewed rank, reason, command key, and actor', async () => {
       const body = {
         quest_id: '507f1f77bcf86cd799439011',
         rank: 1,
         user: '507f1f77bcf86cd799439012',
         expected_amount: 1200,
         expected_currency: 'THB',
+        reason: 'Paid by hand after the board fix',
       };
       const req = {
         user: {
@@ -1237,5 +1455,38 @@ describe('WithdrawController', () => {
         WithdrawController.prototype.checkWithdrawGGCAdmin,
       ),
     ).toBe(true);
+  });
+
+  it('deleteUserData > forwards the member id, the signed-in admin and the admin scope (#4066)', async () => {
+    const req = {
+      user: { sub: 'admin-1', username: 'Owner', role: 'superadmin' },
+      headers: {},
+    } as unknown as Request;
+
+    await controller.deleteUserData(
+      { userId: '69520564e1e210338c1d2b87' },
+      req,
+    );
+
+    expect(erasure.scheduleErasure).toHaveBeenCalledWith(
+      '69520564e1e210338c1d2b87',
+      { id: 'admin-1', label: 'Owner', role: 'superadmin' },
+      HQ_ACCESS,
+    );
+  });
+
+  it('DeleteWithdrawUserDataDto > accepts a 24-hex member id and refuses anything else (#4066)', async () => {
+    expect(
+      await validate(
+        plainToInstance(DeleteWithdrawUserDataDto, {
+          userId: '69520564e1e210338c1d2b87',
+        }),
+      ),
+    ).toHaveLength(0);
+    for (const userId of ['abc', '', 123, undefined]) {
+      expect(
+        await validate(plainToInstance(DeleteWithdrawUserDataDto, { userId })),
+      ).not.toHaveLength(0);
+    }
   });
 });

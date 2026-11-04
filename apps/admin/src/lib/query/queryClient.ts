@@ -18,7 +18,10 @@ import { QueryClient, environmentManager } from "@tanstack/react-query";
  * does carry `status` directly. Network-level failures are rethrown as plain
  * `Error`s with no status at all, and those still retry.
  */
-function retryOnlyTransient(failureCount: number, error: unknown): boolean {
+export function retryOnlyTransient(
+  failureCount: number,
+  error: unknown,
+): boolean {
   const status = (error as { status?: unknown } | null)?.status;
   if (typeof status === "number" && status >= 400 && status < 500) {
     return status === 408 || status === 429 ? failureCount < 3 : false;
@@ -44,7 +47,7 @@ function retryOnlyTransient(failureCount: number, error: unknown): boolean {
  *
  * So: a fresh client per render on the server, a singleton in the browser.
  */
-function makeQueryClient() {
+export function makeQueryClient() {
   return new QueryClient({
     defaultOptions: {
       queries: {

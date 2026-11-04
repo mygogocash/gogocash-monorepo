@@ -41,15 +41,13 @@ import {
 import { ReferralProgrammeService } from 'src/point/referral-programme.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { User } from 'src/user/schemas/user.schema';
-import {
-  buildCashbackConfirmedNotifyHook,
-  buildReferralBonusNotifyHook,
-} from 'src/notification/reward-notify.hooks';
+import { buildReferralBonusNotifyHook } from 'src/notification/reward-notify.hooks';
 import {
   anomalousApprovedConversionStatusMongoMatch,
   approvedConversionStatusMongoMatch,
   CANONICAL_APPROVED_CONVERSION_STATUS,
 } from 'src/common/conversion-status';
+import { partnerPaidWordToKeep } from 'src/common/partner-paid';
 import {
   canonicalConversionAddress,
   type CanonicalConversionAddress,
@@ -57,6 +55,7 @@ import {
 import { QuestConversionTransition } from 'src/quest-task-engine/schemas/quest-conversion-transition.schema';
 import { QuestTaskTransactionService } from 'src/quest-task-engine/quest-task-transaction.service';
 import { tryLoadOfferMaxCapIndex } from 'src/withdraw/conversion-offer-identity.util';
+import { assertInvolveReconciliationEnabled } from 'src/admin/involve-reconciliation-gate';
 
 @Injectable()
 export class TasksService {
@@ -205,6 +204,20 @@ export class TasksService {
         continue;
       }
 
+      // #3484 S1 review L7. The fold below erases the word `paid`, so an Involve
+      // or no-source row keeps it. Written first, while the row still reads paid,
+      // and the upsert strips the field, so it can only be written this way.
+      const paidWord = partnerPaidWordToKeep(fresh);
+      if (paidWord !== null) {
+        await this.conversionModel.updateOne(
+          {
+            _id: candidate._id,
+            conversion_status: fresh.conversion_status as string,
+          },
+          { $set: paidWord },
+        );
+      }
+
       const sourcePayload = { ...fresh };
       delete sourcePayload._id;
       delete sourcePayload.__v;
@@ -306,7 +319,7 @@ export class TasksService {
       .lean();
     const rate = await rateCurrencyUSD();
     const referralBonus = this.buildReferralBonusHook();
-    const notify = buildCashbackConfirmedNotifyHook(this.notifications);
+    // No cashback.confirmed notice (#3100 review round 1): see tasksService.ts.
     // One offers read for the whole batch (#2847): the inviter's share is
     // taken from what the wallet pays the friend, capped at the shop's live
     // Max cap.
@@ -323,13 +336,18 @@ export class TasksService {
         referralBonus,
         referralBonusPercent: this.referralBonusPercent(),
         offerMaxCaps,
-        notify,
       });
     }
     return { scanned: conversions.length };
   }
 
   async updateStatusConversionIsPending() {
+    // #5211 (founder, 4 Nov 2026: "Yes, gate it"): one switch stops every
+    // partner re-read, this break-glass too. With
+    // INVOLVE_RECONCILIATION_ENABLED=false it answers 403 in the month Apply's
+    // words before anything is read or written. Outside the try, so the
+    // refusal is not logged as a failed update.
+    assertInvolveReconciliationEnabled();
     try {
       let allConversions: any[] = [];
       const pendingDocs = await this.conversionModel

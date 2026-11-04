@@ -1,4 +1,8 @@
 import client from "@/lib/axios/client";
+import {
+  isWithdrawRejectionCode,
+  type WithdrawRejectionCode,
+} from "@gogocash/contracts";
 
 /**
  * #3132 — one admin search box (`GET /admin/universal-search?q=`): a member,
@@ -18,7 +22,13 @@ export type UniversalSearchQueryKind =
   | "payout_id";
 
 export type UniversalSearchMatchKind =
-  "member" | "partner_record" | "claim" | "order_number" | "tap" | "payout";
+  | "member"
+  | "partner_record"
+  | "claim"
+  | "order_number"
+  | "tap"
+  | "payout"
+  | "order_key";
 
 export type UniversalSearchMember = {
   _id: string;
@@ -62,10 +72,24 @@ export type UniversalSearchTap = {
 export type UniversalSearchPayout = {
   _id: string;
   status?: string;
+  /** Why the system ended the payout, when it did (#3473). */
+  rejection_code?: WithdrawRejectionCode;
   amount_net?: number;
   currency?: string;
   market?: string;
   created_at?: string;
+};
+
+/** A compensation: the eight fields the API returns, never the reason or admin fields. */
+export type UniversalSearchCompensation = {
+  _id: string;
+  amount?: number;
+  currency?: string;
+  created_at?: string;
+  order_partner?: string;
+  shop_offer_id?: number;
+  shop_name?: string;
+  order_number?: string;
 };
 
 export type UniversalSearchChain = {
@@ -76,6 +100,7 @@ export type UniversalSearchChain = {
   claims: UniversalSearchClaim[];
   taps: UniversalSearchTap[];
   payouts: UniversalSearchPayout[];
+  compensations: UniversalSearchCompensation[];
 };
 
 export type UniversalSearchResult = {
@@ -85,6 +110,10 @@ export type UniversalSearchResult = {
   truncated: boolean;
   taps_unavailable: boolean;
   claims_unavailable: boolean;
+  compensations_unavailable: boolean;
+  compensations_hidden: boolean;
+  /** #3132: the order-key read failed (its index is not built yet); order numbers then match on claims only. */
+  order_key_unavailable?: true;
 };
 
 const QUERY_KINDS: readonly UniversalSearchQueryKind[] = [
@@ -105,6 +134,7 @@ const MATCH_KINDS: readonly UniversalSearchMatchKind[] = [
   "order_number",
   "tap",
   "payout",
+  "order_key",
 ];
 
 export function emptyUniversalSearchResult(query = ""): UniversalSearchResult {
@@ -115,6 +145,8 @@ export function emptyUniversalSearchResult(query = ""): UniversalSearchResult {
     truncated: false,
     taps_unavailable: false,
     claims_unavailable: false,
+    compensations_unavailable: false,
+    compensations_hidden: false,
   };
 }
 
@@ -200,10 +232,27 @@ function mapPayout(value: unknown): UniversalSearchPayout | null {
   return {
     _id: value._id,
     status: asString(value.status),
+    rejection_code: isWithdrawRejectionCode(value.rejection_code)
+      ? value.rejection_code
+      : undefined,
     amount_net: asNumber(value.amount_net),
     currency: asString(value.currency),
     market: asString(value.market),
     created_at: asString(value.created_at),
+  };
+}
+
+function mapCompensation(value: unknown): UniversalSearchCompensation | null {
+  if (!isRecord(value) || typeof value._id !== "string") return null;
+  return {
+    _id: value._id,
+    amount: asNumber(value.amount),
+    currency: asString(value.currency),
+    created_at: asString(value.created_at),
+    order_partner: asString(value.order_partner),
+    shop_offer_id: asNumber(value.shop_offer_id),
+    shop_name: asString(value.shop_name),
+    order_number: asString(value.order_number),
   };
 }
 
@@ -217,6 +266,7 @@ function mapChain(value: unknown): UniversalSearchChain | null {
     claims: listOf(value.claims, mapClaim),
     taps: listOf(value.taps, mapTap),
     payouts: listOf(value.payouts, mapPayout),
+    compensations: listOf(value.compensations, mapCompensation),
   };
 }
 
@@ -239,6 +289,11 @@ export async function universalSearch(
     truncated: body.truncated === true,
     taps_unavailable: body.taps_unavailable === true,
     claims_unavailable: body.claims_unavailable === true,
+    compensations_unavailable: body.compensations_unavailable === true,
+    compensations_hidden: body.compensations_hidden === true,
+    ...(body.order_key_unavailable === true
+      ? { order_key_unavailable: true as const }
+      : {}),
   };
 }
 
@@ -255,7 +310,7 @@ export function isLinkedSearchQuery(raw: string): boolean {
   if (q.includes("@")) return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(q);
   const digits = q.replace(/\D/g, "").length;
   if (/^\+?[\d\s-]+$/.test(q) && digits >= 8 && digits <= 15) return true;
-  if (/^\d{1,15}$/.test(q)) return true;
+  if (/^\d{1,16}$/.test(q) && Number.isSafeInteger(Number(q))) return true;
   return (
     q.length >= 4 &&
     q.length <= 64 &&

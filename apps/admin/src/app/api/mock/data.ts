@@ -3,6 +3,7 @@ import {
   affiliateNetworkName,
 } from "@/data/affiliateNetworks";
 import { mockMyCashbackPhoneE164 } from "@/lib/mockMyCashbackContact";
+import type { FeeRateHistoryEntry } from "@/types/api";
 
 const now = new Date().toISOString();
 const yesterday = new Date(Date.now() - 86400000).toISOString();
@@ -462,6 +463,127 @@ const mcbPairWithdraw = {
   slip_file: "",
 };
 
+/**
+ * u1's own GGC + MCB request, still pending, so the member's Withdrawals page
+ * shows a two-wallet request with both amounts (owner, 25 Oct 2026).
+ */
+const u1PairWithdraw = {
+  ...mcbPairWithdraw,
+  _id: "w-u1-pair",
+  user_id: userRefs[0],
+  address: userRefs[0].address,
+  account_number: "1234567890",
+  account_name: "อลิซ สมิธ | Alice Smith",
+  bank_name: "Kasikorn Bank",
+  amount_total: 1500,
+  amount_net: 1480,
+  conversion_id: [5003, 5004],
+  mycashback_companion: { amount_total: 500 },
+};
+
+/**
+ * One request per Withdraw panel stage the generated rows never reach (panel
+ * board, Panel.dc.html): awaiting member details (2F), a manual crypto payout
+ * waiting to be sent (2G), a paid crypto record (2I), a returned transfer
+ * (2K) and an expired request (2L). Consts, as above, so their extra fields
+ * survive the `concat`.
+ */
+const SIXTEEN_DAYS_AGO = new Date(Date.now() - 16 * 86400000).toISOString();
+
+/** Every withdrawal status the sample rows carry. */
+type MockWithdrawStatus =
+  | "approved"
+  | "pending"
+  | "rejected"
+  | "awaiting_payout_details"
+  | "paid"
+  | "returned"
+  | "expired";
+
+const awaitingDetailsWithdraw = {
+  ...mcbPairWithdraw,
+  _id: "w-awaiting-details",
+  user_id: userRefs[2],
+  address: userRefs[2].address,
+  account_number: "135-7-91357-9",
+  account_name: "Nicha Wongsa",
+  bank_name: "Siam Commercial Bank",
+  amount_total: 820,
+  amount_net: 820,
+  mycashback_companion: undefined,
+  status: "awaiting_payout_details" as const,
+  payout_correction_fields: ["account_name"],
+  payout_correction_note: "The bank shows another name.",
+  payout_correction_requested_at: yesterday,
+  createdAt: yesterday,
+};
+
+const manualCryptoWithdraw = {
+  ...mcbPairWithdraw,
+  _id: "w-crypto-manual",
+  user_id: userRefs[3],
+  address: "0x7a3f9b2c4d5e6f708192a3b4c5d6e7f8091a2c91",
+  account_number: "",
+  account_name: "",
+  bank_name: "",
+  amount_total: 46,
+  amount_net: 45,
+  withdraw_fee_final: 1,
+  mycashback_companion: undefined,
+  method: "minipay_manual" as const,
+  withdraw_mode: "manual" as const,
+  chain: "CELO",
+  currency: "USDC" as const,
+  createdAt: yesterday,
+};
+
+const paidCryptoWithdraw = {
+  ...manualCryptoWithdraw,
+  _id: "w-crypto-paid",
+  user_id: userRefs[4],
+  address: "0x19c4e7a2b5d8f0a3c6e9b2d5f8a1c4e7b0d3f6a9",
+  amount_total: 31,
+  amount_net: 30,
+  currency: "USDT" as const,
+  status: "paid" as const,
+  tx_hash: `0x${"5f2c8a1e".repeat(8)}`,
+  createdAt: lastWeek,
+};
+
+const returnedWithdraw = {
+  ...mcbPairWithdraw,
+  _id: "w-returned",
+  user_id: userRefs[5],
+  address: userRefs[5].address,
+  account_number: "001-1-22334-4",
+  account_name: "Dao Rungrot",
+  bank_name: "Kasikorn Bank",
+  amount_total: 2320,
+  amount_net: 2320,
+  mycashback_companion: undefined,
+  status: "returned" as const,
+  return_reason: "Bank reported the account as closed.",
+  return_evidence_file: "returns/kbank-return.jpg",
+  createdAt: lastWeek,
+};
+
+const expiredWithdraw = {
+  ...mcbPairWithdraw,
+  _id: "w-expired",
+  user_id: userRefs[6],
+  address: userRefs[6].address,
+  account_number: "445-5-66778-8",
+  account_name: "Arun Wongsa",
+  bank_name: "Bangkok Bank",
+  amount_total: 660,
+  amount_net: 660,
+  mycashback_companion: undefined,
+  status: "expired" as const,
+  payout_correction_fields: ["account_name"],
+  payout_correction_requested_at: SIXTEEN_DAYS_AGO,
+  createdAt: SIXTEEN_DAYS_AGO,
+};
+
 export const mockWithdraws = Array.from({ length: 550 }, (_, i) => {
   const u = userRefs[i % userRefs.length];
   const amountTotal = 500 + (i % 50) * 200;
@@ -470,8 +592,7 @@ export const mockWithdraws = Array.from({ length: 550 }, (_, i) => {
     Math.round(amountTotal * (1 - percentFee / 100) * 100) / 100;
   // i === 0 is u1's demo crypto withdrawal ("w1"); keep it pending so u1's
   // Total Withdrawn reflects only the approved THB bank withdrawal below.
-  const status = (i === 0 ? "pending" : statuses[i % 4]) as
-    "approved" | "pending" | "rejected";
+  const status = i === 0 ? "pending" : statuses[i % 4];
   const method = i % 5 === 0 ? "crypto" : "bank_transfer";
   const currency = i % 3 === 0 ? "USD" : "THB";
   const dt = i % 3 === 0 ? lastWeek : i % 3 === 1 ? yesterday : now;
@@ -496,7 +617,8 @@ export const mockWithdraws = Array.from({ length: 550 }, (_, i) => {
     amount_total: amountTotal,
     amount_net: amountNet,
     percent_fee: percentFee,
-    status,
+    // Widened so the panel-stage rows below share the row type.
+    status: status as MockWithdrawStatus,
     method,
     tx_hash: status === "approved" && i % 2 === 0 ? `0xhash${i + 1}` : "",
     conversion_id: Array.from(
@@ -533,6 +655,12 @@ export const mockWithdraws = Array.from({ length: 550 }, (_, i) => {
     slip_file: "slips/withdraw-u1-bank.jpg",
   },
   mcbPairWithdraw,
+  u1PairWithdraw,
+  awaitingDetailsWithdraw,
+  manualCryptoWithdraw,
+  paidCryptoWithdraw,
+  returnedWithdraw,
+  expiredWithdraw,
 ]);
 const conversionOffers = [
   {
@@ -676,6 +804,39 @@ export function setManualCashbackStatus(
   return { userId: c.aff_sub1, amount: Number(c.payout) };
 }
 
+/** #3962: sample fee change history rows for the mock API (newest first). */
+export const mockFeeHistory: FeeRateHistoryEntry[] = [
+  {
+    id: "fh-2",
+    occurred_at: "2026-10-02T09:42:00.000Z",
+    actor: { id: "a-ploy", label: "ploy.k", role: "superadmin" },
+    changes: [
+      {
+        field: "withdraw_regions.minimumWithdraw",
+        country: "TH",
+        from: 150,
+        to: 100,
+        from_unit: "THB",
+        to_unit: "THB",
+      },
+    ],
+  },
+  {
+    id: "fh-1",
+    occurred_at: "2026-08-01T06:15:00.000Z",
+    actor: { id: "a-admin", label: "admin.ad", role: "superadmin" },
+    changes: [
+      { field: "system", from: 6, to: 5, from_unit: "%", to_unit: "%" },
+      {
+        field: "withdraw_regions",
+        country: "US",
+        from: null,
+        to: { currency: "USD", feeWithdraw: 1, minimumWithdraw: 5 },
+      },
+    ],
+  },
+];
+
 export const mockFee = [
   {
     _id: "f1",
@@ -687,6 +848,8 @@ export const mockFee = [
     global_withdraw_fee: 30,
     global_minimum_withdraw: 100,
     global_withdraw_currency: "THB",
+    withdraw_processing_days_min: 3,
+    withdraw_processing_days_max: 5,
     createdAt: lastWeek,
     updatedAt: now,
     __v: 0,
@@ -832,6 +995,20 @@ export const mockCategories = [
     updatedAt: now,
   },
 ];
+
+/**
+ * Categories created in this mock session (Policy "Create New" and
+ * `POST /admin/create-category`). mockApiCore.ts writes them; the v2 Phase 3
+ * category list (#4377) reads them too.
+ */
+export const mockCreatedCategories: Array<
+  (typeof mockCategories)[number] & {
+    icon_key?: string;
+    name_normalized?: string;
+    lifecycle_status?: "active" | "retired" | "purging";
+    revision?: number;
+  }
+> = [];
 
 // One entry per offerTemplates entry — couponOfferRefs indexes this array by
 // template position, so a short list yields `offer_name: undefined` and the
@@ -1297,6 +1474,10 @@ export const mockWithdrawDetail = {
     // Drives the "Linked" badge. True here so the linked state is reviewable
     // locally; the API resolves it from `mycashback_linked_ids`.
     hasLinkedMyCashback: true,
+    // #4066: the account deletion state. Null while no deletion was requested.
+    deletionRequestedAt: null,
+    deletionScheduledFor: null,
+    anonymizedAt: null,
     // --- NOT returned by the API today; mock-only, so panels fed by these
     // render locally but stay empty in production until the API serves them.
     // `buyerId`/`publisherId` deliberately absent: they live on the MyCashback
@@ -1316,15 +1497,6 @@ export const mockWithdrawDetail = {
     creditScoreType: 0,
     totalCashback: 2300,
     totalCashbackCurrency: "THB",
-    userLog: [
-      { action: "Login", at: "2026-03-14T10:30:00Z", ip: "192.168.1.1" },
-      {
-        action: "Withdraw requested",
-        at: "2026-03-13T15:00:00Z",
-        ip: "192.168.1.1",
-      },
-      { action: "Login", at: "2026-03-12T09:15:00Z", ip: "192.168.1.2" },
-    ],
   },
   withdrawSumByCurrency: {
     approved: { THB: { netAmount: 1425, count: 1 } },

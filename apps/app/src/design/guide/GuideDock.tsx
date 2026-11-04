@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Pressable, View, type ViewStyle } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 import Animated from "react-native-reanimated";
 
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
@@ -9,6 +9,7 @@ import { bottomNavRouteIdFromHref, type BottomNavRouteId } from "@mobile/navigat
 import type { MobileBottomNavItem } from "@mobile/navigation/bottomNavMarketItems";
 import { Home, SquaresFour, Trophy, User, Wallet, type IconComponent } from "@mobile/theme/icons";
 
+import { guideDockGlass } from "./guideDockGlass";
 import { GuidePopIn } from "./GuideMotion";
 import { guidePop } from "./guideSegmentedModel";
 import { GText } from "./GuideText";
@@ -16,20 +17,6 @@ import { useGuide, useGuideIsDark } from "./useGuide";
 import { useSlidingThumb } from "./useSlidingThumb";
 
 const DOCK_ICONS: Partial<Record<BottomNavRouteId, IconComponent>> = { home: Home, profile: User, quest: Trophy, wallet: Wallet };
-/** The drawing's glass: white 52% over a blur, a light rim and a soft drop shadow. */
-const GLASS = {
-  backdropFilter: "blur(18px) saturate(150%)",
-  backgroundColor: "rgba(255, 255, 255, 0.52)",
-  borderColor: "rgba(255, 255, 255, 0.55)",
-  boxShadow: "0px 8px 26px rgba(0, 0, 0, 0.4), inset 0px 1px 0px rgba(255, 255, 255, 0.16)",
-} as unknown as ViewStyle;
-/** The same glass at night: the dark card colour, a hairline edge, so it never reads as a grey slab on a dark page. */
-const GLASS_DARK = {
-  backdropFilter: "blur(18px) saturate(150%)",
-  backgroundColor: "rgba(26, 31, 29, 0.72)",
-  borderColor: "rgba(255, 255, 255, 0.08)",
-  boxShadow: "0px 8px 26px rgba(0, 0, 0, 0.6), inset 0px 1px 0px rgba(255, 255, 255, 0.06)",
-} as unknown as ViewStyle;
 /** The selected tab's quiet stadium. */
 const SELECTED_BG = "rgba(16, 34, 23, 0.06)";
 const SELECTED_BG_DARK = "rgba(255, 255, 255, 0.08)";
@@ -71,7 +58,7 @@ export function GuideDock({
       accessibilityRole="tablist"
       style={[
         { borderRadius: 31, borderWidth: 1, bottom: Math.max(24, bottomInset), flexDirection: "row", height: GUIDE_DOCK_HEIGHT, left: 16, padding: 3, position: "absolute", right: 16 },
-        dark ? GLASS_DARK : GLASS,
+        guideDockGlass(Platform.OS, dark),
       ]}
       testID="guide-dock"
     >

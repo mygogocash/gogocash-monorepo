@@ -57,12 +57,11 @@ import { useEffect, useState } from "react";
  * Every one of them rendered convincingly against the mock and blank against
  * the real API (#2604).
  *
- * THE TWO NUMBERS RECONCILE BY CONSTRUCTION. Conversions and Earn are both read
- * from the payout ledger, so a count can never disagree with the money beside
- * it. Counting every approved purchase instead would routinely read higher —
- * the paying limit, the per-payout cap and purchases predating the engine all
- * split the two — and an operator comparing them would report the payout engine
- * as broken.
+ * BOTH COME FROM THE PAYOUT LEDGER, AND THEY ARE NOT THE SAME THING (#3484 S2b).
+ * Conversions counts the friend's slots: every bonus but a voided one, so a waiting
+ * bonus holds its slot. Earn is paid money only, and a waiting bonus is shown beside
+ * it as pending. Counting every approved purchase instead would read higher again
+ * for the paying limit and the per-payout cap, so the figures come from the ledger.
  */
 
 /**
@@ -96,6 +95,8 @@ const REFERRAL_CSV_COLUMNS: readonly CsvColumn[] = [
   { key: "createdAt", header: "createdAt" },
   { key: "conversions", header: "conversions" },
   { key: "earned", header: `earned_${EARN_CURRENCY}` },
+  // #3484 S2b: last, so the columns finance already reconciles against keep their place.
+  { key: "pending", header: `pending_${EARN_CURRENCY}` },
 ];
 
 function createdOn(iso: string): string {
@@ -221,7 +222,9 @@ export default function ReferralManagement() {
         {r.earned > 0 ? r.earned.toLocaleString() : "—"}
       </div>
       <div className="text-head-sm-desc text-gray-600 dark:text-gray-400">
-        {EARN_CURRENCY}
+        {r.pending > 0
+          ? `${EARN_CURRENCY} · ${r.pending.toLocaleString()} pending`
+          : EARN_CURRENCY}
       </div>
     </>
   );
@@ -320,6 +323,15 @@ export default function ReferralManagement() {
                         ? `${r.earned.toLocaleString()} ${EARN_CURRENCY}`
                         : "—",
                   },
+                  // #3484 S2b: the waiting money, shown only when there is some.
+                  ...(r.pending > 0
+                    ? [
+                        {
+                          label: "Pending",
+                          value: `${r.pending.toLocaleString()} ${EARN_CURRENCY}`,
+                        },
+                      ]
+                    : []),
                 ]}
                 actions={referralActionsMenu(r)}
               />

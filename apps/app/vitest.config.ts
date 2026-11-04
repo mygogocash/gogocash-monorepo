@@ -4,6 +4,12 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   root: __dirname,
   test: {
+    // Builds default to the new design when EXPO_PUBLIC_DESIGN_MIX is unset
+    // (owner, 2026-10-23). Unit tests pin the old design; each test opts into
+    // the pieces it covers. Same pin as vitest.render.config.ts.
+    env: {
+      EXPO_PUBLIC_DESIGN_MIX: "none",
+    },
     environment: "node",
     // Most of this suite is fast source/unit work, but a few evidence-bundle
     // tests shell out and legitimately run for seconds. Vitest's 5s default
@@ -39,6 +45,11 @@ export default defineConfig({
           __dirname,
           "./src/test-support/reanimatedStub.ts",
         ),
+      },
+      // Worklets twin of the reanimated stub: scheduleOnRN just calls the function.
+      {
+        find: "react-native-worklets",
+        replacement: path.resolve(__dirname, "./src/test-support/workletsStub.ts"),
       },
       { find: "react-native", replacement: "react-native-web" },
       {
@@ -79,6 +90,15 @@ export default defineConfig({
         replacement: path.resolve(
           __dirname,
           "./src/test-support/expoCryptoStub.ts",
+        ),
+      },
+      // ThemeProvider imports expo-status-bar, whose 58.0.4 build loads the real
+      // "expo" entry; Node cannot resolve that entry's extensionless ESM imports.
+      {
+        find: "expo-status-bar",
+        replacement: path.resolve(
+          __dirname,
+          "./src/test-support/expoStatusBarStub.ts",
         ),
       },
       {

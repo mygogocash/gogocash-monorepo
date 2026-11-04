@@ -4,6 +4,7 @@ import {
   IsBoolean,
   IsDateString,
   IsEnum,
+  IsISO8601,
   IsInt,
   IsMongoId,
   IsNumber,
@@ -16,9 +17,11 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { IsNotPartnerTrackingUrl } from 'src/affiliate/partner-tracking-url';
 
 import type {
   CatalogBannerCtaType,
@@ -98,6 +101,7 @@ export class CreateCatalogBannerDto {
   @IsOptional()
   @IsString()
   @MaxLength(500)
+  @IsNotPartnerTrackingUrl()
   cta_value?: string;
 
   @IsOptional()
@@ -276,6 +280,21 @@ export class UpdateCatalogProductDto extends CreateCatalogProductDto {
 
   @IsOptional()
   inventory_quantity!: number;
+
+  /**
+   * #4369: the product's `updatedAt` as the page read it (`Date.toISOString`).
+   * When sent, the save lands only while the product is still at that
+   * version; otherwise it is refused with 409 `CATALOG_PRODUCT_CHANGED` and
+   * `current_stock`. Leave it out so a save without it (and archive) works
+   * as before. null, week, ordinal and offset forms are refused: they are
+   * not the instant the 409 sends back.
+   */
+  @ValidateIf((_body: unknown, value: unknown) => value !== undefined)
+  @IsISO8601({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/, {
+    message: 'expected_updated_at must be a valid ISO 8601 date string',
+  })
+  expected_updated_at?: string;
 }
 
 export class UpdateShopDto {
@@ -304,6 +323,7 @@ export class UpdateShopDto {
 
   @IsOptional()
   @IsUrl({ require_tld: false })
+  @IsNotPartnerTrackingUrl()
   support_url?: string;
 
   @IsOptional()
@@ -379,4 +399,15 @@ export class CreateMediaUploadDto {
 
   @IsEnum(['banner', 'brand', 'shop', 'product'])
   folder!: 'banner' | 'brand' | 'shop' | 'product';
+}
+
+/** #4255: `GET /admin/catalog/shops/slug-check`. */
+export class ShopSlugCheckQueryDto {
+  @IsString()
+  @MaxLength(120)
+  slug!: string;
+
+  @IsOptional()
+  @IsMongoId()
+  brand_id?: string;
 }

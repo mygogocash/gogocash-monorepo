@@ -415,6 +415,32 @@ export function isIosLiveActivityEnabled(): boolean {
   );
 }
 
+// ── Home-screen widgets (wallet widget writer) ──────────────────────────────
+// Fail-closed: ONLY the literal "1" mounts the writer, unset means off, and it
+// is ignored off iOS and Android. The writer keeps the wallet queries mounted
+// for the whole session and expo-widgets 58.0.15 cannot tell whether a widget
+// is placed, so with the flag on every signed-in member pays those requests at
+// start. Unlaunched: pin "0" on every EAS profile and `ARG …=0` in both web
+// Dockerfiles. The widget kinds themselves are compiled into the binary; this
+// only gates writing data to them, so a placed widget shows its signed-out card.
+export function resolveHomeWidgetsEnabled(
+  value: string | undefined,
+  platformOS: string,
+): boolean {
+  if (platformOS !== "ios" && platformOS !== "android") {
+    return false;
+  }
+
+  return value === "1";
+}
+
+export function isHomeWidgetsEnabled(): boolean {
+  return resolveHomeWidgetsEnabled(
+    process.env.EXPO_PUBLIC_ENABLE_HOME_WIDGETS,
+    Platform.OS,
+  );
+}
+
 /**
  * Rewarded video ads (#2306 / #2311). Fail-open like GoGoPass: only the
  * literal `"0"` hides the JS surface. Unlaunched — pin `"0"` on every EAS

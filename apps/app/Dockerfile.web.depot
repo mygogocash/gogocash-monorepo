@@ -95,6 +95,7 @@ ARG EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E=0
 # is safe but the flag would be unsettable without the declaration.
 ARG EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS=0
 ARG EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY=0
+ARG EXPO_PUBLIC_ENABLE_HOME_WIDGETS=0
 # Rewarded video ads (#2311). Fail-open: only the literal "0" hides. Pin 0
 # until Play/ASC ads declarations and a dogfood profile exist. An omitted ARG
 # is undefined → enabled — the beta GoGoPass leak. AdMob has no web SDK.
@@ -113,17 +114,18 @@ ARG EXPO_PUBLIC_ENABLE_FLOATING_WIDGET=0
 # keeps today's app until a market is ready.
 ARG EXPO_PUBLIC_ENABLE_CHAT_HUB=0
 ARG EXPO_PUBLIC_ENABLE_SUPPORT_CHAT=0
-# #2587 slice 1 — GoGoLink server resolver. Fail-closed ("1" only); the client
-# resolver stays the default and the fallback.
-ARG EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER=0
+# #2587 GoGoLink server resolver, on since founder decision D32 (29 Oct 2026).
+# Fail-closed ("1" only). docker-bake.hcl sets it per app-web target; the
+# client resolver also stays the fallback for any server error.
+ARG EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER=1
 # VAPID public key for Web Push. Public by design; the private half is
 # server-side only and must never be baked into a client bundle.
 ARG EXPO_PUBLIC_VAPID_PUBLIC_KEY
 ARG EXPO_PUBLIC_TELEGRAM_BOT_USERNAME
 ARG EXPO_PUBLIC_TELEGRAM_BOT_ID
 # Design mix (style-guide design, #3409): "all" or a comma list of pieces from
-# src/design/designMix.ts. Fail-closed: empty keeps the current design. Pinned
-# empty until the owner turns a lane on.
+# src/design/designMix.ts. Empty means the new design, every piece on (owner,
+# 2026-10-23); "none" builds the old design.
 ARG EXPO_PUBLIC_DESIGN_MIX=
 # Not an EXPO_PUBLIC_* value and never inlined into the bundle: it is recorded in
 # the build's env manifest (#646, scripts/webEnvManifest.mjs) so an operator can
@@ -160,6 +162,7 @@ ENV EXPO_PUBLIC_API_URL=$EXPO_PUBLIC_API_URL \
     EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E=$EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E \
     EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS=$EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS \
     EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY=$EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY \
+    EXPO_PUBLIC_ENABLE_HOME_WIDGETS=$EXPO_PUBLIC_ENABLE_HOME_WIDGETS \
     EXPO_PUBLIC_ENABLE_REWARDED_ADS=$EXPO_PUBLIC_ENABLE_REWARDED_ADS \
     EXPO_PUBLIC_ENABLE_DAILY_CHECKIN=$EXPO_PUBLIC_ENABLE_DAILY_CHECKIN \
     EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER=$EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER \
@@ -253,6 +256,11 @@ RUN --mount=type=secret,id=POSTHOG_CLI_API_KEY \
     find /app/apps/app/dist -type f -name '*.map' -delete; \
     test -z "$(find /app/apps/app/dist -type f -name '*.map' -print -quit)"
 
+# Brotli twins for nginx to serve (#3929). After the step above: the PostHog
+# inject rewrites every bundle, and a twin made earlier would serve different
+# bytes than its `.js`.
+RUN node apps/app/scripts/precompress-web-assets.mjs --dir /app/apps/app/dist
+
 # Bake only the validated Firebase helper host and API host into the nginx
 # template. Keep ${PORT} intact for nginx:alpine's runtime envsubst entrypoint.
 # The API host serves the share smart links the template proxies (/q/, /s/,
@@ -294,6 +302,8 @@ ENV PORT=8080
 #                          that still holds the old build. Quoted: `>` is a
 #                          redirect.
 #   libx11             -> >=1.8.14-r0 (CVE-2026-88806). Floor, quoted, as above.
+#   brotli-libs        -> >=1.2.1-r0 (CVE-2026-111497). Floor, quoted, as above.
+#   curl/libcurl       -> >=8.23.0-r0 (CVE-2026-92392). Floor, quoted, as above.
 #   libuuid            -> 2.42.3-r1 (CVE-2026-53612/53613/53614, CVE-2026-76642,
 #                          CVE-2026-78408/78409/78410)
 # Upgrades of the base image's own packages, not new dependencies.
@@ -303,7 +313,7 @@ ENV PORT=8080
 # aarch64 — so the edge/main repository override is no longer needed. Keep the
 # exact version pin: it is also what busts a stale apk layer in the BuildKit
 # cache when the package moves.
-RUN apk add --no-cache --upgrade libcrypto3 libssl3 "libexpat>=2.9.0-r0" "libx11>=1.8.14-r0" libuuid=2.42.3-r1 \
+RUN apk add --no-cache --upgrade libcrypto3 libssl3 "libexpat>=2.9.0-r0" "libx11>=1.8.14-r0" "brotli-libs>=1.2.1-r0" "curl>=8.23.0-r0" "libcurl>=8.23.0-r0" libuuid=2.42.3-r1 \
  && rm -f /etc/nginx/conf.d/default.conf \
  && mkdir -p /etc/nginx/templates /var/cache/nginx /var/run \
  && chown -R nginx:nginx /etc/nginx/conf.d /etc/nginx/templates /var/cache/nginx /var/run

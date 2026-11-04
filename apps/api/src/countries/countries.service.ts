@@ -16,12 +16,17 @@ import {
   isCountryLocaleId,
   isCountryPayoutRail,
   parseIso2,
+  ADMIN_V2_OTHER_COUNTRIES_REGION,
+  type AdminV2CountriesWithRegionsResponse,
   type CountryRecord,
 } from '@gogocash/contracts';
 
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
-import { SEA_ADMIN_REGION } from '../admin/scope/admin-geo-scope';
+import {
+  SEA_ADMIN_REGION,
+  type AdminRegionRecord,
+} from '../admin/scope/admin-geo-scope';
 import { AdminRegion } from '../admin/scope/admin-region.schema';
 import { CreateCountryDto } from './dto/create-country.dto';
 import { CountryEntry, type CountryDocument } from './schemas/country.schema';
@@ -130,6 +135,53 @@ export class CountriesService implements OnApplicationBootstrap {
         updated_by:
           typeof row.updated_by === 'string' ? row.updated_by : undefined,
       })),
+    };
+  }
+
+  /**
+   * #4365 (BE-26): `GET /admin/countries-with-regions`, every country the
+   * brand country picker shows, grouped by the admin regions. A region lists
+   * the registry countries it names, in its own order, with the registry's
+   * name; a code the registry does not hold, a repeat and a region left
+   * empty are dropped. A registry country no region names is listed last
+   * under Other countries, by name: a brand can hold any registry code (the
+   * backfill and `PUT /brand/:id/countries` take one), so the picker must be
+   * able to show every one.
+   */
+  async listWithRegions(
+    regions: readonly AdminRegionRecord[],
+  ): Promise<AdminV2CountriesWithRegionsResponse> {
+    const { countries } = await this.list();
+    const names = new Map(
+      countries.map((country) => [country.iso2, country.name]),
+    );
+    const named = new Set<string>();
+    const grouped = regions.flatMap((region) => {
+      const seen = new Set<string>();
+      const listed = region.countryCodes.flatMap((raw) => {
+        const iso2 = String(raw).trim().toUpperCase();
+        const name = names.get(iso2);
+        if (name === undefined || seen.has(iso2)) return [];
+        seen.add(iso2);
+        named.add(iso2);
+        return [{ iso2, name }];
+      });
+      return listed.length > 0
+        ? [{ slug: region.slug, label: region.label, countries: listed }]
+        : [];
+    });
+    const other = [...names]
+      .filter(([iso2]) => !named.has(iso2))
+      .map(([iso2, name]) => ({ iso2, name }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'en'));
+    return {
+      regions:
+        other.length > 0
+          ? [
+              ...grouped,
+              { ...ADMIN_V2_OTHER_COUNTRIES_REGION, countries: other },
+            ]
+          : grouped,
     };
   }
 

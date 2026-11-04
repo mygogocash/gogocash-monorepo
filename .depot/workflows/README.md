@@ -8,7 +8,7 @@ directory's README). Project: `8jr212srbj` (`depot.json`).
 
 | File | Trigger | What it does | Secrets |
 | --- | --- | --- | --- |
-| `ci.yml` | PR → `main`, push → `main` | Path-filtered FAST gate on sized Depot runners. Push runs bind `CI gate` to the exact merge SHA. | none |
+| `ci.yml` | PR → `main`, push → `main` | Path-filtered FAST gate on sized Depot runners. Push runs bind `CI gate` to the exact merge SHA and are never cancelled (concurrency keys on the SHA); a newer PR push cancels its older run. | none |
 | `devsecops.yml` | PR → `main`, push → `main` / `preview` / `production`, weekly | Gitleaks `HEAD` baseline, Semgrep `1.171.0`, Trivy vulnerability + misconfiguration scan, and blocking `Release readiness · DevSecOps`. | none |
 | `docker-cache.yml` | Dockerfile / bake / lockfile on PR + `main` | `depot/bake-action` cache warm into Depot Registry. | OIDC → Depot |
 | `images.yml` | push → `preview` / `production` | Build immutable candidates, inject/upload private PostHog web maps, publish map-free GHCR images only after exact-digest Trivy scans. | `GHCR_TOKEN`; branch-scoped `POSTHOG_CLI_*`; lane-scoped `*_PUBLIC_BUILD_CONFIG_JSON` |
@@ -20,6 +20,7 @@ directory's README). Project: `8jr212srbj` (`depot.json`).
 | `native-ios.yml` | manual | EAS **cloud** iOS build; the runner only submits the job, because a local iOS build needs macOS/Xcode that Linux cannot host. Optional opt-in App Store Connect submit. | `EXPO_TOKEN` |
 | `production-smoke.yml` | cron `0 2,14 * * *` + push → `production` + manual | External uptime + `scripts/railway-acceptance.sh` foreign-host guard on canonical prod hosts. Restores the retired Actions production smoke on Depot. | `CLOUDFLARE_ACCESS_CLIENT_ID` / `CLOUDFLARE_ACCESS_CLIENT_SECRET` |
 | `staging-smoke.yml` | cron `0 2,14 * * *` + manual | Staging custom-domain health + foreign-host guard. Optional Involve postback when `INVOLVE_POSTBACK_TEST_TOKEN` is set. | Access token pair; optional `INVOLVE_POSTBACK_TEST_TOKEN` |
+| `e2e-preview.yml` | push → `preview` + cron `30 3 * * *` + manual (`main`/`preview` refs only) | **Advisory** customer-app Playwright run against `https://preview.gogocash.co`. Waits for the `env-manifest.json` release marker when the push rebuilds the app image, refuses any build whose manifest is not the preview build, runs only the reviewed `PREVIEW_SAFE_SPECS` on Chromium + WebKit, and uploads the HTML report and traces on failure. The Playwright step is `continue-on-error`; no release gate reads this check. | optional `E2E_PREVIEW_CUSTOMER_USER_ID` + `E2E_PREVIEW_CUSTOMER_TOKEN` (customer JWT specs skip without them) |
 | `branch-hidden-code-scan.yml` | cron `23 * * * *` + manual (main) | Sweep every branch and tag tip with `scripts/check-hidden-code.mjs --each-ref` (trees read from the object store; nothing checked out, installed or built). A hit opens or comments on one alert issue. | none (`issues: write` app token) |
 
 Every third-party action is pinned to a full commit SHA. Downloaded scanner and
@@ -31,9 +32,25 @@ release-age window.
 
 | Job class                                                    | Label                  |
 | ------------------------------------------------------------ | ---------------------- |
-| Heavy (api / app / admin / repo-wide)                        | `depot-ubuntu-24.04-8` |
-| Medium (mcp / knowledge / delivery / secrets / bake / scans) | `depot-ubuntu-24.04-4` |
+| Heavy (api-test / app typecheck + test shards / admin-test / repo-wide) | `depot-ubuntu-24.04-8` |
+| Medium (api and admin typecheck + lint / mcp / knowledge / delivery / secrets / bake / scans) | `depot-ubuntu-24.04-4` |
 | Light (changes / workflows / ci-gate)                        | `depot-ubuntu-24.04`   |
+
+## CI gate speedups
+
+- **App tests** run as three shard processes on one `-8` runner. Each shard sets
+  `VITEST_COVERAGE_SHARD=1` and `--shard`, which skips the coverage thresholds. The merge step
+  (`--merge-reports`, no shard env) enforces the same floors as pre-push. The
+  `tsc` runs in the same job, before the shards.
+- **API tests** run `npm run test:ci` (4 workers). Local `npm run test` keeps 2.
+- **Admin** runs as three parallel jobs: typecheck, `lint:ci`, tests.
+- **Knowledge** runs with plain `node` and no install. Its imports are Node
+  built-ins and repo-local modules only; keep it that way or restore the install.
+- **Promote** re-checks `origin/main` before every readiness attempt and exits when
+  a newer main push owns the promote.
+- **npm cache:** the setup composite restores the npm download store only on a
+  `node_modules` cache miss. Jobs that install nothing set
+  `package-manager-cache: false`.
 
 ## Secrets (Depot CI settings)
 

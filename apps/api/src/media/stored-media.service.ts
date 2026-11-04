@@ -1,5 +1,6 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
+import sharp from 'sharp';
 
 import { readMulterUploadBuffer } from 'src/common/multer-upload-buffer';
 import { GoogleDriveService } from 'src/google-drive/google-drive.service';
@@ -20,6 +21,11 @@ import {
   canonicalMediaOriginalName,
   isLegacyGoogleDriveFileId,
   isLocalMediaRef,
+  isCanonicalObjectKey,
+  isObjectKeyInMediaFolder,
+  parseLocalMediaRef,
+  parseR2PublicUrl,
+  unnestGcsObjectKey,
 } from './stored-media.util';
 
 export type StoredMediaAsset =
@@ -35,6 +41,10 @@ export type StoredMediaAsset =
       original_name?: string;
       content_type?: string;
       uploaded_at?: Date;
+      /** #3980 — stored-byte facts for admin file details; omit when unknown. */
+      width?: number;
+      height?: number;
+      size_bytes?: number;
     }
   | {
       provider: 'legacy-unverified';
@@ -46,6 +56,19 @@ export type CommandOwnedStoredMediaAsset = Extract<
   StoredMediaAsset,
   { provider: 'r2' }
 >;
+
+/**
+ * Limits what one caller may stream. Omitted fields keep the unscoped
+ * behaviour, so existing callers are unchanged.
+ */
+export type StoredMediaReadScope = {
+  /** Stream R2 and local-media refs only when the object sits in one of these folders. */
+  folders?: readonly MediaFolder[];
+  /** Object-key prefixes this caller may never stream. */
+  deniedKeyPrefixes?: readonly string[];
+  /** Stream bare legacy Google Drive file ids. Defaults to true. */
+  legacyDriveIds?: boolean;
+};
 
 export type PreparedCommandOwnedUpload = {
   asset: CommandOwnedStoredMediaAsset;
@@ -136,6 +159,16 @@ export class StoredMediaService {
       originalName,
     );
     const planned = this.r2ObjectStorage.describeUploadAtKey(objectKey, access);
+    let width: number | undefined;
+    let height: number | undefined;
+    try {
+      const meta = await sharp(buffer).metadata();
+      if (typeof meta.width === 'number' && meta.width > 0) width = meta.width;
+      if (typeof meta.height === 'number' && meta.height > 0)
+        height = meta.height;
+    } catch {
+      // Non-image or unreadable bytes: leave pixels unset rather than invent.
+    }
     const asset: CommandOwnedStoredMediaAsset = {
       provider: 'r2',
       ownership: 'command-owned',
@@ -149,6 +182,10 @@ export class StoredMediaService {
       // lets strict deletion recompute and verify the object key later.
       original_name: originalName,
       content_type: contentType,
+      uploaded_at: new Date(),
+      size_bytes: buffer.length,
+      ...(width != null ? { width } : {}),
+      ...(height != null ? { height } : {}),
     };
     return { asset, file: optimized, access };
   }
@@ -314,7 +351,110 @@ export class StoredMediaService {
     }
   }
 
-  async getReadableStream(stored: string) {
+  /**
+   * Deletes `stored` only when it is an R2 or local-media object this service
+   * owns inside `folder`, and returns false, deleting nothing, for any other
+   * ref. Unlike `deleteStored`, a provider failure escapes, so a caller that
+   * must not lose the object (account erasure) can retry. An R2 delete is
+   * followed by an edge purge of the exact URL, as in `deleteCommandOwnedStrict`.
+   */
+  async deleteStoredInFolderStrict(
+    stored: unknown,
+    folder: MediaFolder,
+  ): Promise<boolean> {
+    if (typeof stored !== 'string') {
+      return false;
+    }
+    const trimmed = stored.trim();
+    const objectKey = this.ownedObjectKey(trimmed);
+    if (
+      objectKey === null ||
+      !isObjectKeyInMediaFolder(objectKey, resolveMediaFolder(folder))
+    ) {
+      return false;
+    }
+    if (this.r2ObjectStorage.ownsUrl(trimmed)) {
+      await this.r2ObjectStorage.deleteObjectStrict(
+        this.r2ObjectStorage.getBucketName(),
+        objectKey,
+      );
+      // Avatars are served with a 1-year max-age, so without this a photo
+      // fetched during the grace window keeps serving from the edge after
+      // erasure. Best-effort: the authoritative delete already succeeded.
+      await this.cdnCachePurge.purgeUrls([trimmed]).catch(() => undefined);
+    } else {
+      await deleteLocalMediaRef(trimmed);
+    }
+    return true;
+  }
+
+  /**
+   * True when `stored` is an R2 or local-media ref this service owns and its
+   * object sits in `folder`. Foreign URLs, Drive ids and non-strings are false.
+   */
+  isStoredInFolder(stored: unknown, folder: MediaFolder): boolean {
+    if (typeof stored !== 'string') {
+      return false;
+    }
+    const objectKey = this.ownedObjectKey(stored.trim());
+    return (
+      objectKey !== null &&
+      isObjectKeyInMediaFolder(objectKey, resolveMediaFolder(folder))
+    );
+  }
+
+  private ownedObjectKey(stored: string): string | null {
+    if (this.r2ObjectStorage.ownsUrl(stored)) {
+      return (
+        parseR2PublicUrl(stored, this.r2ObjectStorage.getPublicBaseUrl())
+          ?.objectKey ?? null
+      );
+    }
+    return parseLocalMediaRef(stored);
+  }
+
+  private assertReadableInScope(
+    stored: string,
+    scope: StoredMediaReadScope,
+  ): void {
+    const refuse = () => {
+      throw new HttpException(
+        'Unsupported media reference',
+        HttpStatus.BAD_REQUEST,
+      );
+    };
+    if (isLegacyGoogleDriveFileId(stored)) {
+      if (scope.legacyDriveIds === false) refuse();
+      return;
+    }
+    if (!scope.folders && !scope.deniedKeyPrefixes) {
+      return;
+    }
+    // Scoped reads fail closed: a ref must resolve to exactly one object we own.
+    const objectKey = this.ownedObjectKey(stored);
+    if (objectKey === null || !isCanonicalObjectKey(objectKey)) {
+      refuse();
+      return;
+    }
+    const unnested = unnestGcsObjectKey(objectKey);
+    if (
+      scope.deniedKeyPrefixes?.some(
+        (prefix) => objectKey.startsWith(prefix) || unnested.startsWith(prefix),
+      )
+    ) {
+      refuse();
+    }
+    if (
+      scope.folders &&
+      !scope.folders.some((folder) =>
+        isObjectKeyInMediaFolder(objectKey, resolveMediaFolder(folder)),
+      )
+    ) {
+      refuse();
+    }
+  }
+
+  async getReadableStream(stored: string, scope: StoredMediaReadScope = {}) {
     const trimmed = stored.trim();
     if (!trimmed) {
       throw new HttpException(
@@ -322,6 +462,7 @@ export class StoredMediaService {
         HttpStatus.BAD_REQUEST,
       );
     }
+    this.assertReadableInScope(trimmed, scope);
 
     if (this.r2ObjectStorage.ownsUrl(trimmed)) {
       return this.r2ObjectStorage.getFileStream(trimmed);

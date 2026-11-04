@@ -18,16 +18,23 @@ import { type ClientSession, Model, type QueryFilter, Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
+import {
+  diffActivityFields,
+  summarizeActivityChanges,
+} from 'src/admin/activity/admin-activity-changes';
 import {
   Deeplink,
   XTRA_CLICK_SOURCE,
 } from 'src/involve/schemas/deeplink.schema';
+import { isShopeeThLinkRow } from 'src/involve/involve-shopee-shop';
 import { publicCompetitorRateLabels } from 'src/offer/competitor-rates';
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
 import { toPublicMediaAsset } from 'src/media/public-media-asset';
 import { type PublicCategory, toPublicCategory } from './public-category';
+import { assertMaxCapNotNegative } from './negative-max-cap';
 import { User } from 'src/user/schemas/user.schema';
 import { GetMyOfferDto, SaveMissingOrderDto } from './dto/create-offer.dto';
 import { Category } from './schemas/category.schema';
@@ -50,6 +57,8 @@ import {
   shouldAppendPublicCmsCountryQuery,
 } from '@gogocash/contracts';
 import type {
+  AdminV2CategoriesSummary,
+  AdminV2SummaryResponse,
   MissingOrderBrandOption,
   MissingOrderTrackedStatus,
 } from '@gogocash/contracts';
@@ -84,6 +93,12 @@ import {
   StoredMediaService,
 } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER, type MediaFolder } from 'src/media/media-folders.config';
+import {
+  applyAutoBrandCardTags,
+  autoExtraCashbackTag,
+  autoGrabCouponTag,
+} from './auto-brand-card-tags';
+import { isAutoBrandCardTagsEnabled } from './auto-brand-card-tags.enabled';
 import { parseOfferDisplayTagsField } from './offer-display-tags.util';
 import { parseProductTypeRowsField } from './product-type.util';
 import { resolvePublicOfferLogo } from './offer-logo.util';
@@ -95,6 +110,22 @@ import { SearchBoostRule } from 'src/admin/search/schemas/boost-rule.schema';
 import { SearchBlacklist } from 'src/admin/search/schemas/blacklist.schema';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { customerLiveOfferClauses } from './customer-live-offer-filter';
+import {
+  liveBrandsInCategoryFilter,
+  offerCategoryClause,
+  termsBrandsOfCategoryFilter,
+} from './offer-category-filters';
+import { compareCategoriesByDisplayOrder } from './category-display-order';
+import {
+  ownTermsCategoryName,
+  pickedTermsCategoryId,
+  sameCategoryNameFilter,
+} from './category-terms';
+import {
+  ADMIN_V2_SUMMARY_MAX_TIME_MS,
+  adminV2SummaryBlock,
+  noSummaryPart,
+} from 'src/admin/summary/admin-v2-summary';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import {
   countriesToIso2Tokens,
@@ -137,7 +168,6 @@ import {
   normalizeLandingRailMeta,
   sortLandingRails,
 } from './landing-rail.contract';
-import { syncOfferTopBrandMembership } from './top-brand-membership';
 import { MISSION_ORDER_SCHEMA_VERSION } from './schemas/missing-order.schema';
 import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { readClaimTapSnapshot } from 'src/tracking-tap/tap-snapshot';
@@ -170,9 +200,21 @@ import {
   neutralizeEvidenceImage,
 } from 'src/media/image-optimizer.service';
 import { AffiliateProviderRegistry } from '../affiliate/affiliate-provider.registry';
-import { isUntaggedAccesstradeRow } from '../affiliate/member-tag';
+import {
+  accesstradeLinkRefused,
+  isUntaggedAccesstradeRow,
+} from '../affiliate/member-tag';
+import { isAccesstradeTrackingLink } from '../affiliate/tracking-link-authority';
 import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
-import { resolveCustomerOfferName } from './offer-display-name';
+import {
+  parsePartnerProgrammeName,
+  resolveCustomerOfferName,
+} from './offer-display-name';
+import {
+  customerOfferName,
+  loadLinkedBrandNames,
+  withCustomerOfferName,
+} from './customer-offer-names';
 import {
   MARKET_DEDUPE_BRAND_SELECT,
   MARKET_DEDUPE_SELECT,
@@ -192,6 +234,7 @@ import {
   PUBLIC_OFFER_LIST_SELECT,
   pickPublicOfferDetail,
   pickPublicOfferListItem,
+  toPublicProductTypeRows,
 } from './public-offer-fields';
 
 const EMPTY_BRAND_PRESENTATION = {} as Brand;
@@ -440,6 +483,18 @@ function parseOptionalNumber(value: unknown): number | null {
     return Number.isFinite(parsed) ? parsed : null;
   }
   return null;
+}
+
+/** A KOL, Bonus or Non-deeplinkable sub-programme of a shop (offer-market-dedupe rule 5). */
+function isNarrowerProgramme(offer: {
+  offer_name?: unknown;
+  offer_name_display?: unknown;
+}): boolean {
+  const name = (value: unknown) => (typeof value === 'string' ? value : '');
+  return (
+    parsePartnerProgrammeName(name(offer.offer_name)).limitedProgramme ||
+    parsePartnerProgrammeName(name(offer.offer_name_display)).limitedProgramme
+  );
 }
 
 /**
@@ -762,6 +817,9 @@ function parseProductTypeRows(value: unknown): any[] {
 const MY_OFFERS_DEFAULT_LIMIT = 10;
 const MY_OFFERS_MAX_LIMIT = 50;
 
+/** #4968: the shop detail's terms category read; a slow read names none. */
+const TERMS_CATEGORY_READ_MAX_TIME_MS = 2_000;
+
 /**
  * #3130 — `POST /offer/my-offers` lists the member's own links, and the
  * profile's My offers screen lets them copy one. A minted row's `deeplink` is
@@ -1035,19 +1093,7 @@ export class OfferService implements OnApplicationBootstrap {
       // #438 — match partner feed `categories` OR an enabled admin brand-category
       // display override. Admin-assigned Electronics brands were invisible in
       // customer category browse when only the display tag was set.
-      const safeCategory = escapeRegexLiteral(categories);
-      const categoryClause = {
-        $or: [
-          { categories: { $regex: safeCategory, $options: 'i' } },
-          {
-            'offer_display_tags.brand_category_enabled': true,
-            'offer_display_tags.brand_category_label': {
-              $regex: safeCategory,
-              $options: 'i',
-            },
-          },
-        ],
-      };
+      const categoryClause = offerCategoryClause(categories);
       if (!Array.isArray(filter.$and)) {
         filter.$and = [];
       }
@@ -1139,10 +1185,13 @@ export class OfferService implements OnApplicationBootstrap {
       preserveAdminPartnerFallback: admin,
       customerName: !admin,
     });
+    const tagged = admin
+      ? presented
+      : await this.withAutoBrandCardTags(presented);
     // Admin only. `mintability` must never appear on a customer response.
     const presentedData = admin
-      ? await this.attachMintability(presented)
-      : presented.map((offer) =>
+      ? await this.attachMintability(tagged)
+      : tagged.map((offer) =>
           pickPublicOfferListItem(offer as unknown as Record<string, any>),
         );
     const total = await this.offerModel.countDocuments(listFilter);
@@ -1240,7 +1289,7 @@ export class OfferService implements OnApplicationBootstrap {
   }
 
   /**
-   * #1093 — every brand a customer may file a Missing Conversions claim against.
+   * #1093: every brand a customer may file a Missing Conversions claim against.
    *
    * Two things separate this from public browse (`findAll`):
    *
@@ -1248,10 +1297,17 @@ export class OfferService implements OnApplicationBootstrap {
    *    purchase; the brand may have been disabled since. Browse must keep hiding
    *    them, so this cannot be a flag on `findAll`.
    * 2. **No pagination, deterministic order.** Browse has no sort on the public
-   *    branch, so its `limit=80` page-1 was an arbitrary slice of natural order —
+   *    branch, so its `limit=80` page-1 was an arbitrary slice of natural order,
    *    which is why Shopee and Lazada were missing from the dropdown. Sorted by
-   *    display name against `claim_brand_options_order`, the whole list ships so
-   *    the client can type-to-filter without a round trip per keystroke.
+   *    the name the member sees, the whole list ships so the client can
+   *    type-to-filter without a round trip per keystroke.
+   *
+   * The name is the one the member saw in the app (#2839, #2872): the linked,
+   * enabled Brand's name, else the display or partner name without programme
+   * text. Rows that share that name collapse to one. A live variant beats a
+   * retired one. Between equally live variants the main programme beats a
+   * narrower KOL, Bonus or Non-deeplinkable one, so a claim with no tap names
+   * the main shop.
    *
    * Projection is name-only: no tracking links, no commission, nothing that
    * would let this route stand in for a browse card.
@@ -1274,20 +1330,24 @@ export class OfferService implements OnApplicationBootstrap {
 
     const rows = await this.offerModel
       .find(filter)
-      .select('offer_name_display offer_name disabled status')
+      .select('offer_name_display offer_name disabled status brand_id')
       .sort({ offer_name_display: 1, offer_name: 1 })
       .lean();
+    // #2839: the shop name the member sees. Two rows that show the same name
+    // ("Adidas" and "Adidas MY - CPS") collapse to one option below.
+    const brandNames = await loadLinkedBrandNames(this.brandModel, rows);
 
-    const byBrand = new Map<string, MissingOrderBrandOption>();
+    const byBrand = new Map<
+      string,
+      { option: MissingOrderBrandOption; narrower: boolean }
+    >();
     for (const row of rows) {
       const offer = row as unknown as {
         _id: unknown;
-        offer_name_display?: string;
-        offer_name?: string;
         disabled?: boolean;
         status?: string;
       };
-      const brand = (offer.offer_name_display || offer.offer_name || '').trim();
+      const brand = customerOfferName(row, brandNames);
       if (!brand) {
         continue;
       }
@@ -1295,16 +1355,34 @@ export class OfferService implements OnApplicationBootstrap {
         offer.disabled !== true &&
         offer.status !== 'pending_review' &&
         offer.status !== 'rejected';
+      const narrower = isNarrowerProgramme(row);
       const key = brand.toLowerCase();
       const existing = byBrand.get(key);
-      // A live variant is the better claim target when a brand has several.
-      if (existing && (existing.live || !live)) {
-        continue;
+      if (existing) {
+        // A live variant is the better claim target when a brand has several.
+        // Between equally live variants, the main programme beats a narrower
+        // one: "(" sorts before "-", so a live KOL row would otherwise win.
+        const better =
+          (live && !existing.option.live) ||
+          (live === existing.option.live && existing.narrower && !narrower);
+        if (!better) {
+          continue;
+        }
       }
-      byBrand.set(key, { id: String(offer._id), brand, live });
+      byBrand.set(key, {
+        option: { id: String(offer._id), brand, live },
+        narrower,
+      });
     }
 
-    return { data: [...byBrand.values()] };
+    // The shown name can sort differently from the stored one, so order by what
+    // the member reads. Stable: equal names keep the query's order.
+    const data = [...byBrand.values()]
+      .map((entry) => entry.option)
+      .sort((left, right) =>
+        left.brand.localeCompare(right.brand, 'en', { sensitivity: 'base' }),
+      );
+    return { data };
   }
 
   async getFeaturedSearchTerms() {
@@ -1331,7 +1409,8 @@ export class OfferService implements OnApplicationBootstrap {
       dataExtra,
       CUSTOMER_NAME,
     );
-    return presented.map((offer) =>
+    const tagged = await this.withAutoBrandCardTags(presented);
+    return tagged.map((offer) =>
       pickPublicOfferListItem(offer as unknown as Record<string, any>),
     );
   }
@@ -1357,9 +1436,8 @@ export class OfferService implements OnApplicationBootstrap {
       } as any)
       .select(PUBLIC_OFFER_DETAIL_SELECT)
       .lean();
-    const [presentedOffer] = await this.projectLinkedBrandPresentation(
-      [offer],
-      CUSTOMER_NAME,
+    const [presentedOffer] = await this.withAutoBrandCardTags(
+      await this.projectLinkedBrandPresentation([offer], CUSTOMER_NAME),
     );
     const picked = pickPublicOfferDetail(
       presentedOffer as Record<string, any> | null,
@@ -1371,13 +1449,67 @@ export class OfferService implements OnApplicationBootstrap {
     // see; the raw mode/day/validation fields stay admin-only.
     // competitor_rate_labels is a detail-only projection; list GET /offer
     // still omits competitor_rates entirely.
+    const termsCategoryId = await this.followedTermsCategoryId(
+      offer as Record<string, any>,
+    );
     return {
       ...picked,
+      ...(termsCategoryId ? { policy_category_id: termsCategoryId } : {}),
       tracking_period: resolveTrackingPeriod(offer as Record<string, any>),
       competitor_rate_labels: publicCompetitorRateLabels(
         (offer as Record<string, any> | null)?.competitor_rates,
       ),
     };
+  }
+
+  /**
+   * #4968 (founder decision, 1 Nov 2026): a brand with no terms pick follows
+   * its own category. The app reads a category's terms only when
+   * `policy_category_id` is set, so for such a brand the shop detail names
+   * the active category of its own name (`ownTermsCategoryName`), first in
+   * display order, and the app then reads that category's current terms. A
+   * picked category or custom terms is returned as stored; nothing is
+   * written. A failed or slow category read leaves the shop page as it was
+   * before.
+   */
+  private async followedTermsCategoryId(
+    offer: Record<string, any>,
+  ): Promise<string | null> {
+    if (pickedTermsCategoryId(offer)) return null;
+    // The app shows a brand's own text before any category terms, so a brand
+    // with text names no category: no read here, and no extra call from the
+    // app to the rate-limited GET /policy/category/:id (#4968 F8).
+    if (
+      typeof offer.custom_terms === 'string' &&
+      offer.custom_terms.trim() !== ''
+    ) {
+      return null;
+    }
+    const name = ownTermsCategoryName(offer);
+    if (!name) return null;
+    try {
+      const matches: Array<{
+        _id: unknown;
+        sort_order?: number | null;
+        createdAt?: Date;
+      }> = await this.categoryModel
+        .find({
+          ...this.activeCategoryFilter(''),
+          name: sameCategoryNameFilter(name),
+        })
+        .select('_id name sort_order createdAt')
+        .maxTimeMS(TERMS_CATEGORY_READ_MAX_TIME_MS)
+        .lean();
+      const [first] = [...matches].sort(compareCategoriesByDisplayOrder);
+      return first ? String(first._id) : null;
+    } catch (error) {
+      this.logger.warn(
+        `terms_category_not_resolved offer=${String(offer._id)} reason=${
+          error instanceof Error ? error.name : 'UnknownError'
+        }`,
+      );
+      return null;
+    }
   }
 
   /** Full offer detail for authenticated admin editors only. */
@@ -1692,6 +1824,8 @@ export class OfferService implements OnApplicationBootstrap {
         'Provider identity must be configured through the reviewed manual-offer binding command',
       );
     }
+    // #2837: a negative Max cap is refused before any read, upload or write.
+    assertMaxCapNotNegative(body.max_cap, 'Max cap');
     const rawTrackingLink = String(
       body.affiliate_tracking_link ?? body.tracking_link ?? '',
     ).trim();
@@ -1702,6 +1836,10 @@ export class OfferService implements OnApplicationBootstrap {
       rawTrackingLink,
       'affiliate_tracking_link',
     );
+    // #3808: an AccessTrade link cannot carry the member tag, so refuse it.
+    if (isAccesstradeTrackingLink(trackingLink)) {
+      throw accesstradeLinkRefused();
+    }
     const policyCategoryId = String(body.policy_category_id ?? '').trim();
     const customTerms = parseBoundedOptionalText(
       body.custom_terms,
@@ -1714,7 +1852,6 @@ export class OfferService implements OnApplicationBootstrap {
       MAX_NOTE_TO_USER_LENGTH,
     );
     const trackingPeriodFields = parseTrackingPeriodCreateFields(body);
-    const wantsTopBrand = parseBoolean(body.extra_store, false);
     const fallbackCountry = defaultCountryLabelForAccess(access);
     const countries =
       String(body.countries ?? fallbackCountry).trim() || fallbackCountry;
@@ -1778,14 +1915,8 @@ export class OfferService implements OnApplicationBootstrap {
             String(body.categories ?? 'Shopping').trim() || 'Shopping',
           countries,
           countries_iso: countriesIso,
-          commissions: [
-            {
-              Commission:
-                commissionStore != null && !Number.isNaN(commissionStore)
-                  ? `${commissionStore}%`
-                  : '0%',
-            },
-          ],
+          // #5125: no partner rate is known at create (see the enforced path).
+          commissions: [],
           special_commissions: [],
           tracking_link: trackingLink,
           commission_tracking: 'CPS',
@@ -1796,10 +1927,12 @@ export class OfferService implements OnApplicationBootstrap {
           banner: bannerAsset,
           banner_mobile: bannerAsset,
           logo_circle: logoAsset,
-          disabled: parseBoolean(body.disabled, false),
+          // #3830: no programme-rules record yet, so it is created off; the editor switches it on.
+          disabled: true,
           commission_store: commissionStore,
           max_cap: maxCap,
-          extra_store: parseBoolean(body.extra_store, false),
+          // #3830: not on Top Brands at create; the Brand Info toggle adds it later.
+          extra_store: false,
           extra_point: parseOptionalNumber(body.extra_point) ?? 1,
           product_type: parseProductTypeRows(
             body.product_types ?? body.product_type,
@@ -1876,14 +2009,12 @@ export class OfferService implements OnApplicationBootstrap {
           categories,
           countries,
           countries_iso: countriesIso,
-          commissions: [
-            {
-              Commission:
-                commissionStore != null && !Number.isNaN(commissionStore)
-                  ? `${commissionStore}%`
-                  : '0%',
-            },
-          ],
+          // #5125: `commissions` is the partner rate; the member-rate rule
+          // reads it as the ceiling. Create Brand asks only for the member
+          // rate (`commission_store`), so it stores no partner rate, as the
+          // paste attaches do (`brand.service.ts`). Copying the member rate
+          // here made every new brand look above its own limit.
+          commissions: [],
           special_commissions: [],
           tracking_link: trackingLink,
           commission_tracking: 'CPS',
@@ -1894,10 +2025,12 @@ export class OfferService implements OnApplicationBootstrap {
           banner: String(body.banner ?? '').trim(),
           banner_mobile: String(body.banner_mobile ?? body.banner ?? '').trim(),
           logo_circle: String(body.logo_circle ?? body.logo ?? '').trim(),
-          disabled: parseBoolean(body.disabled, false),
+          // #3830: no programme-rules record yet, so it is created off; the editor switches it on.
+          disabled: true,
           commission_store: commissionStore,
           max_cap: maxCap,
-          extra_store: parseBoolean(body.extra_store, false),
+          // #3830: not on Top Brands at create; the Brand Info toggle adds it later.
+          extra_store: false,
           extra_point: parseOptionalNumber(body.extra_point) ?? 1,
           product_type: parseProductTypeRows(
             body.product_types ?? body.product_type,
@@ -2046,25 +2179,6 @@ export class OfferService implements OnApplicationBootstrap {
       },
     });
 
-    // #475 — create with Top Brand on also upserts the curated list.
-    const createdId = String(
-      (created as { _id?: unknown } | null | undefined)?._id ?? '',
-    );
-    if (createdId && wantsTopBrand) {
-      try {
-        await syncOfferTopBrandMembership(
-          this.topBrandConfigModel,
-          createdId,
-          true,
-        );
-      } catch (error) {
-        // Keep Brand Info toggle aligned when the curated list is full.
-        await this.offerModel
-          .findByIdAndUpdate(createdId, { $set: { extra_store: false } })
-          .exec();
-        throw error;
-      }
-    }
     return created;
   }
 
@@ -2095,7 +2209,73 @@ export class OfferService implements OnApplicationBootstrap {
     }));
   }
 
+  /**
+   * #4361 (BE-02, pages 33 and 38): `GET /offer/admin/category/list/summary`.
+   * One item per category the admin list shows for the same search, keyed by
+   * category id; a category with no brands is listed with zeros.
+   * - `brands` (page 33): the live brands the customer browse lists for the
+   *   category with no country, through the browse's own category rule.
+   * - `terms_brands` (page 38): the live brands whose terms are the
+   *   category's terms, picked as "Category template" or by their own
+   *   category, as the admin's Terms editor resolves them.
+   * Categories are global, like the list, so no country scope applies. Every
+   * read is bounded, and a read that times out fails the request.
+   */
+  async getAdminCategoryListSummary(
+    search: string,
+    now: Date = new Date(),
+  ): Promise<AdminV2SummaryResponse<AdminV2CategoriesSummary>> {
+    const categories: Array<{
+      _id: unknown;
+      name?: unknown;
+      sort_order?: number | null;
+      createdAt?: Date;
+    }> = await this.categoryModel
+      .find(this.activeCategoryFilter(search))
+      .select('_id name sort_order createdAt')
+      .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
+      .lean()
+      .exec();
+    categories.sort(compareCategoriesByDisplayOrder);
+    const count = (filter: Record<string, unknown>) =>
+      this.offerModel
+        .countDocuments(filter as never)
+        .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
+        .exec();
+    const items = await Promise.all(
+      categories.map(async (category) => {
+        const id = String(category._id);
+        const name = String(category.name ?? '');
+        const [brands, termsBrands] = await Promise.all([
+          count(liveBrandsInCategoryFilter(name)),
+          count(termsBrandsOfCategoryFilter({ id, name })),
+        ]);
+        return [id, { counts: { brands, terms_brands: termsBrands } }] as const;
+      }),
+    );
+    return adminV2SummaryBlock(
+      {
+        counts: noSummaryPart(),
+        totals: noSummaryPart(),
+        items: Object.fromEntries(items),
+      },
+      now,
+    );
+  }
+
   private async findActiveCategories(search: string) {
+    const categories = await this.categoryModel
+      .find(this.activeCategoryFilter(search))
+      .lean();
+    return [...categories].sort(compareCategoriesByDisplayOrder);
+  }
+
+  /**
+   * The category lists' one filter (#2842), shared with the summary (#4361)
+   * so its items are the list's rows: active or legacy categories, and a
+   * search as an escaped, case-insensitive part of the name, never trimmed.
+   */
+  private activeCategoryFilter(search: string): Record<string, unknown> {
     const filter: Record<string, unknown> = {
       $or: [
         { lifecycle_status: 'active' },
@@ -2108,7 +2288,7 @@ export class OfferService implements OnApplicationBootstrap {
         $options: 'i',
       };
     }
-    return this.categoryModel.find(filter).lean();
+    return filter;
   }
 
   async findMyOffer(user_id: string, payload: GetMyOfferDto) {
@@ -2125,8 +2305,11 @@ export class OfferService implements OnApplicationBootstrap {
       MY_OFFERS_MAX_LIMIT,
       Math.max(1, Math.trunc(Number(payload.limit)) || MY_OFFERS_DEFAULT_LIMIT),
     );
+    // `_id` desc gives newest-first paging a stable order; without a sort,
+    // skip/limit pages over natural order and can repeat or drop rows.
     const list = await this.deeplinkModel
       .find({ user_id: user._id })
+      .sort({ _id: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
       .lean();
@@ -2148,10 +2331,19 @@ export class OfferService implements OnApplicationBootstrap {
         offer.offer_name,
       ]),
     );
-    return list.map((item) => ({
-      ...withMemberTaggedXtraClickLink(item, user._id),
-      offer_name: offerNames.get(offerKey(item.source, item.offer_id)),
-    }));
+    return list.map((item) => {
+      const row = withMemberTaggedXtraClickLink(item, user._id);
+      // #4938 (founder decision D12): Shopee TH's terms forbid sharing its
+      // links in chat apps. A Shopee TH row is marked so the app hides Copy,
+      // and its link is left out so no app version, old or new, can copy it.
+      const shareRestricted = isShopeeThLinkRow(item);
+      const { deeplink: _restricted, ...withoutLink } = row;
+      return {
+        ...(shareRestricted ? (withoutLink as typeof row) : row),
+        offer_name: offerNames.get(offerKey(item.source, item.offer_id)),
+        share_restricted: shareRestricted,
+      };
+    });
   }
 
   async favoriteOfferByUser(
@@ -2251,12 +2443,22 @@ export class OfferService implements OnApplicationBootstrap {
         (offer): offer is Record<string, unknown> =>
           typeof offer === 'object' && offer !== null && '_id' in offer,
       );
-    const presentedOffers = await this.projectLinkedBrandPresentation(
-      populatedOffers,
-      CUSTOMER_NAME,
+    const presentedOffers = await this.withAutoBrandCardTags(
+      await this.projectLinkedBrandPresentation(populatedOffers, CUSTOMER_NAME),
+    );
+    // #3130: favorites are member-visible, so their product-type rows get the same public projection as the anonymous offer routes.
+    const publicOffers = presentedOffers.map((offer) =>
+      'product_type' in offer
+        ? {
+            ...offer,
+            product_type: toPublicProductTypeRows(
+              (offer as Record<string, unknown>).product_type,
+            ),
+          }
+        : offer,
     );
     const presentedById = new Map(
-      presentedOffers.map((offer) => [String(offer._id), offer]),
+      publicOffers.map((offer) => [String(offer._id), offer]),
     );
     const presentedData = data.map((favorite) => {
       const favoriteRow = favorite as unknown as Record<string, unknown>;
@@ -2452,6 +2654,66 @@ export class OfferService implements OnApplicationBootstrap {
         return [String(row._id), toTopBrandCard(offer, brand)];
       }),
     );
+  }
+
+  /**
+   * #3984 — when `AUTO_BRAND_CARD_TAGS_ENABLED=1`, replace the two app tags
+   * on customer offer payloads with live Upsize / Grab Coupon answers. Off
+   * means the stored hand-set switches are unchanged. Brand info rollups are
+   * computed separately on the brand page and are not gated by this switch.
+   */
+  private async withAutoBrandCardTags<T>(offers: readonly T[]): Promise<T[]> {
+    if (!isAutoBrandCardTagsEnabled() || offers.length === 0) {
+      return [...offers];
+    }
+    const now = new Date();
+    const nowMs = now.getTime();
+    const rows = offers as unknown as Array<Record<string, unknown>>;
+    const offerIds = rows
+      .map((row) => row._id)
+      .filter(
+        (id): id is Types.ObjectId | string =>
+          Boolean(id) && Types.ObjectId.isValid(String(id)),
+      )
+      .map((id) =>
+        id instanceof Types.ObjectId ? id : new Types.ObjectId(String(id)),
+      );
+    const coupons =
+      offerIds.length === 0
+        ? []
+        : ((await this.couponModel
+            .find({
+              archived_at: { $exists: false },
+              offer_id: { $in: offerIds },
+            })
+            .lean()) as unknown as Record<string, unknown>[]);
+    const couponsByOffer = new Map<string, Record<string, unknown>[]>();
+    for (const coupon of coupons) {
+      const offerId =
+        coupon.offer_id &&
+        typeof coupon.offer_id === 'object' &&
+        coupon.offer_id !== null &&
+        '_id' in (coupon.offer_id as object)
+          ? String((coupon.offer_id as { _id: unknown })._id)
+          : String(coupon.offer_id ?? '');
+      if (!offerId || offerId === 'undefined') continue;
+      const list = couponsByOffer.get(offerId) ?? [];
+      list.push(coupon);
+      couponsByOffer.set(offerId, list);
+    }
+    return rows.map((row) => {
+      const id = String(row._id ?? '');
+      const forOffer = couponsByOffer.get(id) ?? [];
+      return {
+        ...row,
+        offer_display_tags: applyAutoBrandCardTags({
+          stored: row.offer_display_tags,
+          autoEnabled: true,
+          extraCashback: autoExtraCashbackTag(row, nowMs),
+          grabCoupon: autoGrabCouponTag(forOffer, now),
+        }),
+      };
+    }) as T[];
   }
 
   /**
@@ -2686,6 +2948,7 @@ export class OfferService implements OnApplicationBootstrap {
   async updateCoupon(
     body: UpdateCouponDto,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
   ) {
     assertCouponUpdateRuntimeShape(body);
     const offerId = requireObjectId(String(body.offer_id), 'offer_id');
@@ -2764,17 +3027,69 @@ export class OfferService implements OnApplicationBootstrap {
         ? { terms_and_conditions: body.terms_and_conditions.trim() }
         : {}),
     };
+    const couponAuditKeys = Object.keys(patch);
+    const couponAuditRow = (row: Record<string, unknown>) =>
+      Object.fromEntries(couponAuditKeys.map((key) => [key, row[key]]));
     if (body?.id) {
-      return this.couponModel.findByIdAndUpdate(
-        requireObjectId(body.id),
+      const couponId = requireObjectId(body.id);
+      const before = await this.couponModel.findById(couponId).lean().exec();
+      const updated = await this.couponModel.findByIdAndUpdate(
+        couponId,
         mongoSetUpdate(patch),
         { returnDocument: 'after' },
       );
+      if (actor?.id && before && updated && this.adminActivity) {
+        const beforeRow = couponAuditRow(
+          before as unknown as Record<string, unknown>,
+        );
+        const afterRow = couponAuditRow(
+          updated.toObject() as unknown as Record<string, unknown>,
+        );
+        const changes = diffActivityFields(
+          beforeRow,
+          afterRow,
+          couponAuditKeys,
+        );
+        if (changes.length > 0) {
+          await this.adminActivity.append({
+            actor_type: 'admin',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: 'brand_coupon.updated',
+            entity_type: 'brand_coupon',
+            entity_id: String(couponId),
+            summary: summarizeActivityChanges(changes),
+            metadata: { changes },
+          });
+        }
+      }
+      return updated;
     }
-    return this.couponModel.create({
+    const created = await this.couponModel.create({
       ...patch,
       disabled: disabled as boolean,
     });
+    if (actor?.id && this.adminActivity) {
+      const afterRow = couponAuditRow(
+        created.toObject() as unknown as Record<string, unknown>,
+      );
+      const changes = diffActivityFields(
+        Object.fromEntries(couponAuditKeys.map((key) => [key, null])),
+        afterRow,
+        couponAuditKeys,
+      );
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'brand_coupon.created',
+        entity_type: 'brand_coupon',
+        entity_id: String(created._id),
+        summary: summarizeActivityChanges(changes),
+        metadata: { changes },
+      });
+    }
+    return created;
   }
 
   async getCoupon(
@@ -2869,6 +3184,26 @@ export class OfferService implements OnApplicationBootstrap {
     );
 
     if (archived) {
+      if (this.adminActivity) {
+        await this.adminActivity.append({
+          actor_type: 'admin',
+          actor_id: actor.adminId,
+          actor_label: actor.adminEmail?.trim() || actor.adminId,
+          action: 'brand_coupon.archived',
+          entity_type: 'brand_coupon',
+          entity_id: couponId.toHexString(),
+          summary: 'Archived brand coupon',
+          metadata: {
+            changes: [
+              {
+                field: 'archived_at',
+                from: null,
+                to: archivedAt.toISOString(),
+              },
+            ],
+          },
+        });
+      }
       return {
         alreadyArchived: false,
         archived: true,
@@ -2901,13 +3236,17 @@ export class OfferService implements OnApplicationBootstrap {
         'offer_name',
         'offer_name_display',
         'tracking_link',
+        'brand_id',
       ])
       .select(PUBLIC_COUPON_SELECT)
       .sort({ end_date: 1, createdAt: -1 })
       .lean()) as unknown as Record<string, any>[];
-    return coupons
-      .filter((coupon) => isPublicCouponEligible(coupon, now))
-      .map(pickPublicCoupon);
+    const eligible = coupons.filter((coupon) =>
+      isPublicCouponEligible(coupon, now),
+    );
+    return (await this.withCustomerCouponOfferNames(eligible)).map(
+      pickPublicCoupon,
+    );
   }
 
   /**
@@ -2931,14 +3270,44 @@ export class OfferService implements OnApplicationBootstrap {
         'offer_name_display',
         'tracking_link',
         'logo_circle',
+        'brand_id',
       ])
       .select(PUBLIC_COUPON_SELECT)
       .sort({ end_date: 1, createdAt: -1 })
       .limit(PUBLIC_COUPON_BROWSE_LIMIT)
       .lean()) as unknown as Record<string, any>[];
-    return coupons
-      .filter((coupon) => isPublicCouponEligible(coupon, now))
-      .map(pickPublicCoupon);
+    const eligible = coupons.filter((coupon) =>
+      isPublicCouponEligible(coupon, now),
+    );
+    return (await this.withCustomerCouponOfferNames(eligible)).map(
+      pickPublicCoupon,
+    );
+  }
+
+  /**
+   * #2839 (#2872): a coupon names its shop like the shop page does: the linked
+   * Brand's name, else the display or partner name without programme text. Only
+   * `offer_name_display` changes. `brand_id` is read here and never leaves,
+   * because `pickPublicCoupon` allowlists the populated offer's fields.
+   */
+  private async withCustomerCouponOfferNames(
+    coupons: Record<string, any>[],
+  ): Promise<Record<string, any>[]> {
+    const populated = (offer: unknown): offer is Record<string, unknown> =>
+      Boolean(offer) &&
+      typeof offer === 'object' &&
+      !(offer instanceof Types.ObjectId);
+    const offers = coupons.map((coupon) => coupon.offer_id).filter(populated);
+    if (offers.length === 0) return coupons;
+    const brandNames = await loadLinkedBrandNames(this.brandModel, offers);
+    return coupons.map((coupon) =>
+      populated(coupon.offer_id)
+        ? {
+            ...coupon,
+            offer_id: withCustomerOfferName(coupon.offer_id, brandNames),
+          }
+        : coupon,
+    );
   }
 
   private questTaskOfferObjectId(
@@ -2981,9 +3350,8 @@ export class OfferService implements OnApplicationBootstrap {
         } as any)
         .select(PUBLIC_OFFER_LIST_SELECT)
         .lean();
-      const presentedOffers = await this.projectLinkedBrandPresentation(
-        offers,
-        CUSTOMER_NAME,
+      const presentedOffers = await this.withAutoBrandCardTags(
+        await this.projectLinkedBrandPresentation(offers, CUSTOMER_NAME),
       );
       const offerById = new Map(
         presentedOffers.map((offer) => [String((offer as any)._id), offer]),
@@ -3033,9 +3401,8 @@ export class OfferService implements OnApplicationBootstrap {
       .select(PUBLIC_OFFER_EXTRA_POINT_SELECT)
       .sort({ extra_point: -1, offer_name: 1 })
       .lean();
-    const presented = await this.projectLinkedBrandPresentation(
-      offers,
-      CUSTOMER_NAME,
+    const presented = await this.withAutoBrandCardTags(
+      await this.projectLinkedBrandPresentation(offers, CUSTOMER_NAME),
     );
     return presented.map((offer) => {
       const row = offer as unknown as Record<string, any>;

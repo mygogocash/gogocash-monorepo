@@ -6,12 +6,25 @@ import {
   canonicalizeStoredQuestTask,
   QuestTaskProgressResponse,
 } from 'src/point/quest-task.contract';
+import { reverseQuestTaskAdDouble } from 'src/ads/ad-double-reversal';
+import { parseQuestTaskAwardKey } from 'src/ads/rewarded-ads-double';
 import { displayOnlyLedgerPrefix } from 'src/partner/partner-program.contract';
 import { assertSamePointLedgerEffect } from 'src/point/point-ledger-idempotency';
 import { isPositiveReferralCap } from 'src/point/quest-revision-readiness';
 import { Point } from 'src/point/schemas/point.schema';
 import { Quest, QuestDocument } from 'src/point/schemas/quest.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
+import {
+  customerOfferName,
+  loadLinkedBrandNames,
+  type LinkedBrandNames,
+} from 'src/offer/customer-offer-names';
 import { User } from 'src/user/schemas/user.schema';
+import {
+  MergedAccountUnresolvedError,
+  rawMergeLinkLoader,
+  resolveMergedUserId,
+} from 'src/user/merged-account';
 import { ReferralClaim } from 'src/user/schemas/referral-claim.schema';
 import { attributionRestsOnInviterWord } from 'src/user/referral-claim-settle';
 import {
@@ -31,6 +44,7 @@ import {
   REVENUECAT_OPTIONS,
   type RevenueCatOptions,
 } from 'src/customer-billing/revenuecat.types';
+import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
 
 import { QuestEngineFailureInjectionHook } from './quest-engine-failure-injection.hook';
 import { canonicalConversionIdentity } from './conversion-provider-identity';
@@ -380,6 +394,12 @@ export async function contributionFromConversion(
       ? { rate: 1, as_of: occurredAt, source: 'identity:THB' }
       : await fx.quoteToThb(currency, occurredAt);
   if (!quote) throw new QuestFxUnavailableError(currency);
+  // #3106 owner call 2: goal progress is not money. It counts an order's
+  // value toward a points goal; nobody is paid, charged or shown a balance
+  // from it, and FX already moves it on every partner update. So it keeps
+  // the nearest whole satang (a 999.999 THB order counts 1,000.00) and is the
+  // one written exception to "cut, never round"
+  // (knowledge/ledger/conversion-net.md).
   const originalAmountMinor = Math.round(amount * 100);
   const normalized = Math.round(amount * quote.rate * 100);
   return {
@@ -490,10 +510,20 @@ function canonicalTaskForQuest(
   ) as unknown as CanonicalQuestTask;
 }
 
-export function customerOffer(task: CanonicalQuestTask) {
+/**
+ * The shop a brand_purchase task points at, as the customer sees it. The name
+ * follows the shop page (#2839, #2872): the linked Brand's name from
+ * `brandNames`, else the display or partner name without programme text.
+ */
+export function customerOffer(
+  task: CanonicalQuestTask,
+  brandNames?: LinkedBrandNames,
+) {
   if (task.task_type !== 'brand_purchase') return undefined;
   const populated =
-    task.offer && typeof task.offer === 'object'
+    task.offer &&
+    typeof task.offer === 'object' &&
+    !(task.offer instanceof Types.ObjectId)
       ? (task.offer as Record<string, unknown>)
       : undefined;
   const id = String(populated?._id ?? task.offer ?? '');
@@ -504,7 +534,7 @@ export function customerOffer(task: CanonicalQuestTask) {
     populated?.logo;
   return {
     id,
-    name: String(populated?.offer_name_display ?? populated?.offer_name ?? ''),
+    name: populated ? customerOfferName(populated, brandNames) : '',
     ...(logo ? { logo_url: String(logo) } : {}),
     ...(id ? { shop_path: `/shop/${encodeURIComponent(id)}` } : {}),
   };
@@ -528,6 +558,23 @@ export function referralScopeKey(
   stage: ReferralStage,
 ): string {
   return `referrer:${beneficiaryId.toHexString()}:referee:${refereeId.toHexString()}:stage:${stage}`;
+}
+
+/**
+ * A progress row that has paid its beneficiary at some point: active now,
+ * completed, or awarded in an earlier epoch (#2819 C6). The one definition:
+ * the referral fences in this file use it, and so does the admin inviter
+ * repair's undo (#2608 D17), which must refuse once the repaired inviter has
+ * been paid quest points for the friend.
+ */
+export function everAwardedProgressFilter() {
+  return {
+    $or: [
+      { active_award: true },
+      { completed: true },
+      { award_epoch: { $gt: 0 } },
+    ],
+  };
 }
 
 /**
@@ -696,6 +743,14 @@ export class QuestTaskProgressService {
     @Optional()
     @Inject(REFERRAL_V2_START_LINE_PROVIDER)
     private readonly referralV2StartLine?: ReferralV2StartLineProvider,
+    /**
+     * #2839 (#2872): names a task's shop after its linked Brand on the customer
+     * progress read. Optional: without it names are only stripped of programme
+     * text. quest-task-engine.brand-model.module.spec pins it.
+     */
+    @Optional()
+    @InjectModel(Brand.name)
+    private readonly brandModel?: Model<Brand>,
   ) {}
 
   /** Cached once drawn: the line is written once and never moves. */
@@ -1129,15 +1184,56 @@ export class QuestTaskProgressService {
     // cannot widen the access and break tsc.
     if (task.task_type !== 'friend_referral') return null;
     if (task.completion_rule !== 'first_earning_conversion') return null;
-    const referee = (await this.userModel.findById(userId, null, {
+    // #4336 review round 2 (MR2-2): the friend is the account whose tag or
+    // click made the order, the `merged_from_user_id` pin on an order a merge
+    // moved or forwarded, never the kept account it now sits on. The same
+    // friend as the cash bonus (`referralFriendOf`), so a merge pays or takes
+    // back no referral half: C's inviter is paid as with no merge.
+    const pin = (current as { merged_from_user_id?: unknown })
+      .merged_from_user_id;
+    const pinnedFriend = pin == null ? null : objectId(pin);
+    if (pin != null && !pinnedFriend) return null;
+    const friendId = pinnedFriend ?? userId;
+    const referee = (await this.userModel.findById(friendId, null, {
       session,
     })) as unknown as {
       referred_by?: string;
       createdAt?: unknown;
       referral_window_days?: number;
     } | null;
-    const beneficiaryId = objectId(referee?.referred_by);
-    if (!beneficiaryId || beneficiaryId.equals(userId)) return null;
+    const inviterId = objectId(referee?.referred_by);
+    if (!inviterId) return null;
+    // #4336 review round 1 money L3: an inviter merged into another account
+    // is that account (read raw), before the self check: a kept account
+    // invited by its own closed account earns nothing on its own purchase,
+    // and no points land on an account nobody can sign in to. A merge link
+    // that cannot be followed pays no half (fail closed).
+    let beneficiaryId: Types.ObjectId;
+    let friendKeptId = friendId;
+    try {
+      beneficiaryId = await resolveMergedUserId(
+        inviterId,
+        rawMergeLinkLoader(this.userModel, session),
+      );
+      if (pinnedFriend) {
+        friendKeptId = await resolveMergedUserId(
+          pinnedFriend,
+          rawMergeLinkLoader(this.userModel, session),
+        );
+      }
+    } catch (error) {
+      if (error instanceof MergedAccountUnresolvedError) return null;
+      throw error;
+    }
+    // The friend, the order's owner and the friend's kept account are one
+    // person: an inviter that is any of them is a self-referral.
+    if (
+      beneficiaryId.equals(friendId) ||
+      beneficiaryId.equals(userId) ||
+      beneficiaryId.equals(friendKeptId)
+    ) {
+      return null;
+    }
     // The friend has REFERRAL_PURCHASE_WINDOW_DAYS from signing up to buy
     // something that counts. Measured signup → purchase, not signup → cashback
     // approval: a shop can sit on an approval for two months, and the referrer
@@ -1160,7 +1256,7 @@ export class QuestTaskProgressService {
     ) {
       return null;
     }
-    const scopeKey = referralScopeKey(beneficiaryId, userId, 'purchased');
+    const scopeKey = referralScopeKey(beneficiaryId, friendId, 'purchased');
     // #2586 rule 1 — under the approved rules the purchased half, like the
     // joined half, pays once per friend across every quest. Two overlapping
     // quests both contain the join date, and each would otherwise pay it. A
@@ -1194,7 +1290,7 @@ export class QuestTaskProgressService {
     // A half already paid before this check stays reversible: while it is
     // active the only ledger move left to it is a removal.
     if (
-      (await this.restsOnInviterWord(userId, beneficiaryId, session)) &&
+      (await this.restsOnInviterWord(friendId, beneficiaryId, session)) &&
       !(await this.holdsActiveAward(
         quest._id,
         task.task_key,
@@ -1208,7 +1304,7 @@ export class QuestTaskProgressService {
       quest,
       task,
       beneficiaryId,
-      refereeId: userId,
+      refereeId: friendId,
       scopeKey,
       target: 1,
       awardPoints: referralStageAwardPoints(task, 'purchased'),
@@ -1339,13 +1435,7 @@ export class QuestTaskProgressService {
   }
 
   private everAwardedFilter() {
-    return {
-      $or: [
-        { active_award: true },
-        { completed: true },
-        { award_epoch: { $gt: 0 } },
-      ],
-    };
+    return everAwardedProgressFilter();
   }
 
   private async acquireAwardCapacity(
@@ -1355,12 +1445,15 @@ export class QuestTaskProgressService {
     refereeId: Types.ObjectId | undefined,
     session: ClientSession,
   ): Promise<AwardRefusal | null> {
+    // #4336 (#5199 review M2): a merged beneficiary is not locked, so its
+    // award is refused (the transaction aborts), never written to it.
     const locked = await this.userModel.updateOne(
-      { _id: beneficiaryId },
+      { _id: beneficiaryId, ...NOT_MERGED },
       { $inc: { quest_task_award_lock_seq: 1 } },
       { session },
     );
     if (locked.matchedCount !== 1) {
+      await refuseIfMerged(this.userModel, beneficiaryId, session);
       throw new Error('Quest award-cap beneficiary lock was not acquired.');
     }
 
@@ -1801,6 +1894,21 @@ export class QuestTaskProgressService {
           previousProgress?.active_gogopass_bonus_points,
           session,
         );
+        // #4012: a reversed plain task award takes its rewarded-ad double back
+        // in this session. Referral and partner display-only awards are not
+        // plain identities, so they never look up a double.
+        if (
+          parseQuestTaskAwardKey(
+            `${awardIdentity}:epoch:0`,
+            beneficiaryId.toHexString(),
+          ) !== null
+        ) {
+          await reverseQuestTaskAdDouble({
+            pointModel: this.pointModel,
+            awardIdentity,
+            session,
+          });
+        }
       }
       const bonusLedger = resolveGoGoPassQuestBonusLedger({
         baseLedgerKey: decision.ledger.idempotency_key,
@@ -2033,8 +2141,17 @@ export class QuestTaskProgressService {
       .populate({
         path: 'tasks.offer',
         select:
-          'offer_id merchant_id offer_name offer_name_display logo logo_circle logo_mobile logo_desktop disabled status',
+          'offer_id merchant_id offer_name offer_name_display logo logo_circle logo_mobile logo_desktop disabled status brand_id',
       });
+    // #2839 (#2872): one Brand read for every task shop in these quests.
+    const brandNames = await loadLinkedBrandNames(
+      this.brandModel,
+      quests.flatMap((quest) =>
+        (quest.tasks ?? []).map(
+          (task) => (task as unknown as { offer?: unknown }).offer,
+        ),
+      ),
+    );
     const response: QuestTaskProgressResponse[] = [];
     for (const quest of quests) {
       if (!(await this.isAudienceEligible(quest, id, at))) continue;
@@ -2096,7 +2213,7 @@ export class QuestTaskProgressService {
             wording_en: String(task.wording_en ?? ''),
             wording_th: String(task.wording_th ?? ''),
             ...(task.task_type === 'brand_purchase'
-              ? { offer: customerOffer(task) }
+              ? { offer: customerOffer(task, brandNames) }
               : {}),
             // The app cannot describe a referral task without this. An
             // `account_created` task pays its points whole; a

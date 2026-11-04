@@ -5,6 +5,7 @@ import { Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { createSessionQueryCacheBridge } from "@mobile/account/sessionQueryCacheBridge";
+import { loadAdSenseAfterLaunch, shouldLoadAdSense } from "@mobile/ads/adsenseLoader";
 import { AnalyticsIdentityBridge } from "@mobile/analytics/AnalyticsIdentityBridge";
 import {
   registerAnalyticsAdapter,
@@ -23,7 +24,6 @@ import { SessionReplayGate } from "@mobile/analytics/SessionReplayGate";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { useMobileSessionHydrated } from "@mobile/auth/useMobileSessionHydrated";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
-import { resolveMobileSessionAccountScope } from "@mobile/auth/session";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { ToastProvider } from "@mobile/components/Toast";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
@@ -40,14 +40,17 @@ import { GoGoTrackBackgroundPromptBridge } from "@mobile/gototrack/GoGoTrackBack
 import { DeepLinkReplay } from "@mobile/navigation/DeepLinkReplay";
 import { subscribeEarlyDeepLinkCapture } from "@mobile/navigation/pendingDeepLink";
 import { AccountResourceWarmup } from "@mobile/providers/AccountResourceWarmup";
+import { useAccountTreeKeyForSession } from "@mobile/providers/accountTreeKey";
 import { AppLifecycleTracker } from "@mobile/analytics/AppLifecycleTracker";
 import { ClickoutLiveActivityLifecycle } from "@mobile/liveactivity/ClickoutLiveActivityLifecycle";
 import { PublicCatalogRefetchOnFocus } from "@mobile/providers/PublicCatalogRefetchOnFocus";
+import { TrackingPromptOnLaunch } from "@mobile/providers/TrackingPromptOnLaunch";
 import { customerQueryDefaults } from "@mobile/query/queryDefaults";
 import { PrivacyScreenGuard } from "@mobile/security/PrivacyScreenGuard";
 import { loadDesignMixLightFont } from "@mobile/design/designMixFonts";
 import { isDesignMixTextRulesOn } from "@mobile/design/designMixType";
 import { designMixOnlyFonts, gogoCashRuntimeFonts } from "@mobile/theme/appFonts";
+import { areLaunchFontsReady } from "@mobile/theme/fontLaunchGate";
 import { NavDensityProvider } from "@mobile/navigation/NavDensityProvider";
 import { ThemeProvider } from "@mobile/theme/ThemeProvider";
 import { useOtaUpdateOnLaunch } from "@mobile/updates/useOtaUpdateOnLaunch";
@@ -89,11 +92,10 @@ export function AppProviders({ children }: PropsWithChildren) {
       warn: console.warn,
     });
   }, []);
-  const { isAuthed, ready: sessionReady } = useAuthGuardSession();
+  const { ready: sessionReady } = useAuthGuardSession();
   const sessionHydrated = useMobileSessionHydrated();
   const session = useMobileSessionSnapshot();
-  const sessionScope = resolveMobileSessionAccountScope(session);
-  const accountTreeKey = sessionScope ?? (isAuthed ? "auth-pending" : "guest");
+  const accountTreeKey = useAccountTreeKeyForSession(session);
   const { consent } = useConsentStore();
   const queryClient = useMemo(
     () =>
@@ -115,7 +117,11 @@ export function AppProviders({ children }: PropsWithChildren) {
       }),
     [posthogConfig, consent.product_analytics],
   );
-  const fontsReady = fontsLoaded || Boolean(fontError);
+  const fontsReady = areLaunchFontsReady({
+    platform: Platform.OS,
+    loaded: fontsLoaded,
+    error: fontError,
+  });
   const appReady = fontsReady && sessionReady && sessionHydrated;
 
   useEffect(() => {
@@ -155,6 +161,22 @@ export function AppProviders({ children }: PropsWithChildren) {
     return () => unregisterAnalyticsAdapter("GA");
   }, [appReady, consent.marketing_analytics, posthogConfig?.gaMeasurementId]);
 
+  // AdSense Auto ads, after the app is interactive rather than ahead of the
+  // bundle (#3929). Web only: there is no AdSense SDK on native. Only after
+  // marketing consent, the same gate as GA4 (#5106); withdrawing it cancels a
+  // start still pending (a script already on the page stays until reload).
+  useEffect(() => {
+    if (
+      !shouldLoadAdSense({
+        platformOS: Platform.OS,
+        appReady,
+        marketingConsent: consent.marketing_analytics,
+      })
+    )
+      return;
+    return loadAdSenseAfterLaunch(window);
+  }, [appReady, consent.marketing_analytics]);
+
   // Login/logout must not serve the previous identity's cached resource data.
   useEffect(
     () => createSessionQueryCacheBridge({ queryClient }),
@@ -177,6 +199,7 @@ export function AppProviders({ children }: PropsWithChildren) {
       <PublicCatalogRefetchOnFocus />
       <AppLifecycleTracker />
       <ClickoutLiveActivityLifecycle />
+      <TrackingPromptOnLaunch />
       <ToastProvider>
         <FavoriteBrandsProvider key={accountTreeKey}>
           {children}

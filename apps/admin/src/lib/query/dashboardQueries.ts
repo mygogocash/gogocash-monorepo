@@ -16,7 +16,7 @@ const DASHBOARD_API_CONFIGURATION_MESSAGE =
  * Production must fail closed when its API URL was accidentally omitted, rather
  * than quietly serving fixture numbers as if they were real.
  */
-function assertDashboardApiConfiguration(): void {
+export function assertDashboardApiConfiguration(): void {
   if (
     process.env.NODE_ENV === "production" &&
     !isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)
@@ -31,9 +31,10 @@ export const DASHBOARD_INSIGHTS_EMPTY_MESSAGE = "No dashboard insights.";
 
 export async function fetchDashboardInsights(
   range: DashboardInsightRangeValue = "30d",
+  market?: string,
 ): Promise<DashboardInsightsResponse> {
   assertDashboardApiConfiguration();
-  return apiClient.getDashboardInsights({ range });
+  return apiClient.getDashboardInsights(market ? { range, market } : { range });
 }
 
 /**
@@ -44,10 +45,17 @@ export async function fetchDashboardInsights(
 export function dashboardInsightsQueryOptions(
   range: DashboardInsightRangeValue = "30d",
   countrySet: AdminCountrySet | undefined = "all",
+  /**
+   * #3678: one market the admin picked, within their own set. Empty or
+   * omitted is the same query, and cache entry, as every market they may see.
+   */
+  market?: string,
 ) {
   return {
-    queryKey: [...DASHBOARD_INSIGHTS_QUERY_KEY, range, countrySet] as const,
-    queryFn: () => fetchDashboardInsights(range),
+    queryKey: market
+      ? ([...DASHBOARD_INSIGHTS_QUERY_KEY, range, countrySet, market] as const)
+      : ([...DASHBOARD_INSIGHTS_QUERY_KEY, range, countrySet] as const),
+    queryFn: () => fetchDashboardInsights(range, market || undefined),
     enabled: canFetchForCountrySet(countrySet),
     staleTime: 60_000,
     refetchOnMount: "always" as const,

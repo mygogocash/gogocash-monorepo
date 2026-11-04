@@ -47,6 +47,8 @@ const REFUSAL_LABEL: Record<HeldReleaseRefusal, string> = {
   wrong_flag_reason: "This hold cannot be released here",
   original_status_missing: "No original status was kept",
   original_status_not_releasable: "The network rejected it",
+  integrity_hold: "Failed the integrity check",
+  programme_hold: "Partner does not allow cashback",
   refused_earlier: "An earlier release was refused",
 };
 

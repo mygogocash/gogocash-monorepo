@@ -44,9 +44,17 @@ export const NOTIFICATION_EVENT_KEYS = [
   'withdrawal.paid',
   'withdrawal.rejected',
   'withdrawal.returned',
+  // #3473: the deadline for an open payout-details request, its day-12
+  // reminder, and its expiry.
+  'withdrawal.payout_details_requested',
+  'withdrawal.payout_details_reminder',
+  'withdrawal.payout_details_expired',
   'quest.points_earned',
   'referral.friend_joined',
   'referral.bonus_credited',
+  // 18B (#4812): a paid Referral bonus taken back, and given back.
+  'referral.bonus_taken_back',
+  'referral.bonus_restored',
   'security.email_changed',
   'security.new_sign_in',
 ] as const;
@@ -79,6 +87,25 @@ export interface NotificationEventVars {
    * friend and promises nothing, so a missing value can never promise money.
    */
   readonly inviterReward?: string;
+  /**
+   * `withdrawal.payout_details_requested` and `withdrawal.payout_details_reminder`
+   * only: the last ISO-8601 instant the
+   * member can still answer on, which is the payout-details deadline less 1 ms
+   * (#3473 M1), so the day it falls on is the stated day. The one exception to
+   * "pre-formatted": each locale's copy formats it as a day on the Bangkok
+   * calendar, in that locale's member date format, so the stored value is the
+   * same for every reader.
+   */
+  readonly dueAt?: string;
+  /**
+   * `cashback.tracked` only, and never printed: which sentence says when the
+   * cashback becomes withdrawable (#3107 paid-only). Exactly `'partner_paid'`
+   * says it moves to the withdrawable balance once the store has paid
+   * GoGoCash; the sender writes it only while `PAID_ONLY_WITHDRAW_FROM` is set
+   * and `waitsForPartnerPayment` holds. Absent sends today's sentence, which
+   * says it moves once the store confirms the order.
+   */
+  readonly withdrawableWhen?: 'partner_paid';
 }
 
 export interface RenderedNotification {
@@ -161,6 +188,31 @@ const definitions: Record<NotificationEventKey, NotificationEventDefinition> = {
     alwaysSend: false,
     label: 'Withdrawal returned by the bank',
   },
+  // #3473: the member has to act on the deadline notice, and the expiry notice
+  // says the money is back. Both are sent whatever the marketing preference is
+  // (`alwaysSend`), and both go out on the channels a rejection uses.
+  'withdrawal.payout_details_requested': {
+    key: 'withdrawal.payout_details_requested',
+    category: 'money',
+    channels: EMAIL_PUSH_AND_LINE,
+    alwaysSend: true,
+    label: 'Payout details needed',
+  },
+  // #3473: one reminder from day 12, sent like the deadline notice it repeats.
+  'withdrawal.payout_details_reminder': {
+    key: 'withdrawal.payout_details_reminder',
+    category: 'money',
+    channels: EMAIL_PUSH_AND_LINE,
+    alwaysSend: true,
+    label: 'Payout details reminder',
+  },
+  'withdrawal.payout_details_expired': {
+    key: 'withdrawal.payout_details_expired',
+    category: 'money',
+    channels: EMAIL_PUSH_AND_LINE,
+    alwaysSend: true,
+    label: 'Withdrawal ended without payout details',
+  },
   'quest.points_earned': {
     key: 'quest.points_earned',
     category: 'rewards',
@@ -181,6 +233,22 @@ const definitions: Record<NotificationEventKey, NotificationEventDefinition> = {
     channels: EMAIL_PUSH_AND_LINE,
     alwaysSend: false,
     label: 'Referral bonus credited',
+  },
+  // 18B (#4812): the inviter's own balance moved, so both are money events sent
+  // like a returned transfer, and both respect the member's opt-out.
+  'referral.bonus_taken_back': {
+    key: 'referral.bonus_taken_back',
+    category: 'money',
+    channels: EMAIL_PUSH_AND_LINE,
+    alwaysSend: false,
+    label: 'Referral bonus taken back',
+  },
+  'referral.bonus_restored': {
+    key: 'referral.bonus_restored',
+    category: 'money',
+    channels: EMAIL_PUSH_AND_LINE,
+    alwaysSend: false,
+    label: 'Referral bonus given back',
   },
   'security.email_changed': {
     key: 'security.email_changed',

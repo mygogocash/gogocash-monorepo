@@ -25,7 +25,9 @@ store updates (entitlement off, phone + email only) can ship meanwhile. GitHub
   **coupled** — if the Apple availability probe fails on a device, Google is
   withdrawn with it rather than left standing alone, because Google alone is the
   violation. Apple is never offered on Android (no implementation exists).
-  Facebook is an explicit native rollout gate; LINE/Telegram are web-only.
+  Facebook is an explicit native rollout gate, opened for production from
+  1.0.12 (owner, 2026-10-24; see `knowledge/identity/auth-providers.md`).
+  LINE/Telegram are web-only.
   Browser-to-native auth handoff is disabled. `ios.usesAppleSignIn` must be
   matched by the capability enabled on `co.gogocash.app` in Apple Developer or the
   build fails to **sign**; console prerequisites are in

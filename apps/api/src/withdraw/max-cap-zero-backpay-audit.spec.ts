@@ -1,7 +1,7 @@
 import {
   accumulateMaxCapZeroBackpay,
   emptyMaxCapZeroBackpaySummary,
-  FIX_NOT_ON_MAIN_NOTICE,
+  FIX_ON_MAIN_NOTICE,
   formatBackpayCsv,
   formatMaxCapZeroBackpayReport,
   loadOfferMaxCapIndex,
@@ -20,11 +20,11 @@ import {
 } from './withdraw-conversion-cap';
 
 /*
- * #2844: the "Max cap 0 = Off" fix is NOT on main; whether to ship it is a
- * founder decision. Before deciding, the founder needs the back-pay it would
- * release: purchases since the cutoff at a 0-cap shop would stop being capped
- * at 0 and be capped at the global safety limit instead. This is that count,
- * per currency, in exact minor units, read-only.
+ * #2837 / D1: the "Max cap 0 = Off" fix is on main, and the founder approved
+ * the back-pay it releases. This counts that release: purchases since the
+ * cutoff at a 0-cap shop were capped at 0 before the fix and are capped at the
+ * global safety limit now. It is that count, per currency, in exact minor
+ * units, read-only.
  */
 
 const CUTOFF = DEFAULT_MAX_CAP_ENFORCE_FROM;
@@ -104,16 +104,8 @@ describe('accumulateMaxCapZeroBackpay (#2844)', () => {
     for (const payout of [100, 12.34, 0.07, 5000]) {
       const s = await summarise([conversion({ payout })]);
       const row = s.list[0];
-      const today = cappedConversionNet(
-        payout,
-        FEE.system,
-        effectiveMaxCap({
-          datetimeConversion: POST,
-          cutoff: CUTOFF,
-          offerMaxCap: 0,
-          feeMaxCap: FEE.max_cap,
-        }),
-      );
+      // The rule before #2837: a cap of 0 paid min(net, 0).
+      const today = cappedConversionNet(payout, FEE.system, 0);
       const fixed = cappedConversionNet(
         payout,
         FEE.system,
@@ -269,10 +261,12 @@ describe('accumulateMaxCapZeroBackpay (#2844)', () => {
         referral_bonus_dispatch_outcome: 'zero_bonus',
       }),
     ]);
+    // #2837 / D1: a 0 cap is Off, so the debt note now values both at the
+    // global limit (100 after the 30% fee is 70, owed 15% of it) and shows them.
     expect(s.referral_owed.THB).toEqual({
       count: 2,
       owed_minor: 2100,
-      already_in_debt_note: 0,
+      already_in_debt_note: 2,
     });
   });
 
@@ -286,12 +280,22 @@ describe('accumulateMaxCapZeroBackpay (#2844)', () => {
     warnOnSafetyLimit(s, {});
     warnOnSafetyLimit(s, {});
     expect(s.warnings).toHaveLength(1);
-    expect(s.warnings[0]).toMatch(/uncapped/);
+    expect(s.warnings[0]).toMatch(/pays nothing/);
+  });
+
+  it('a non-finite safety limit does not move a post-cutoff 0-cap purchase into before_cutoff, and Off pays nothing (#2837 / D1)', async () => {
+    const s = await summarise([conversion({ payout: 100 })], {
+      ...FEE,
+      max_cap: null,
+    });
+    expect(s.skipped.before_cutoff).toBe(0);
+    expect(s.backpay.THB.withdrawable_now.count).toBe(1);
+    expect(s.backpay.THB.withdrawable_now.extra_minor).toBe(0);
   });
 });
 
 describe('formatMaxCapZeroBackpayReport', () => {
-  it('says the fix is not on main, prints exact 2 dp totals and the safety limit, and no member ids', async () => {
+  it('says the fix is on main, prints exact 2 dp totals and the safety limit, and no member ids', async () => {
     const s = await summarise([conversion({ payout: 100 })]);
     s.list = [];
     const text = formatMaxCapZeroBackpayReport(s, {
@@ -301,8 +305,8 @@ describe('formatMaxCapZeroBackpayReport', () => {
       ],
       cutoff: CUTOFF,
     });
-    expect(text).toContain(FIX_NOT_ON_MAIN_NOTICE);
-    expect(text).toMatch(/NOT on main/);
+    expect(text).toContain(FIX_ON_MAIN_NOTICE);
+    expect(text).toMatch(/is on main/);
     expect(text).toContain('safety limit Off would use): 1000');
     expect(text).toContain(
       'THB withdrawable at once: 1 purchase(s), extra 70.00',
@@ -314,7 +318,7 @@ describe('formatMaxCapZeroBackpayReport', () => {
   it('masks member ids in the --list CSV and repeats the notice', async () => {
     const s = await summarise([conversion({ payout: 100 })]);
     const csv = formatBackpayCsv(s.list);
-    expect(csv.split('\n')[0]).toContain('NOT on main');
+    expect(csv.split('\n')[0]).toContain('is on main');
     expect(csv).not.toMatch(/68bf99fed/);
     expect(csv).toMatch(/,\.\.\.6376\d{2},/);
   });

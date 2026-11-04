@@ -33,6 +33,26 @@ function compare(a: unknown, b: unknown): number {
   return left < right ? -1 : 1;
 }
 
+/**
+ * `$type` for the values the fixtures use. A JS number has no int or double
+ * of its own: a whole one reads as "int", any other as "double".
+ */
+function bsonTypeName(value: unknown): string {
+  if (value === undefined) return 'missing';
+  if (value === null) return 'null';
+  if (typeof value === 'string') return 'string';
+  if (typeof value === 'boolean') return 'bool';
+  if (typeof value === 'number') {
+    return Number.isInteger(value) ? 'int' : 'double';
+  }
+  if (value instanceof Date) return 'date';
+  if (Array.isArray(value)) return 'array';
+  if ((value as { _bsontype?: unknown })._bsontype === 'ObjectId') {
+    return 'objectId';
+  }
+  return 'object';
+}
+
 function fieldPath(doc: Doc, path: string): unknown {
   return path.split('.').reduce<unknown>((value, key) => {
     if (value === null || typeof value !== 'object') return undefined;
@@ -120,6 +140,19 @@ function evaluate(expr: unknown, doc: Doc, vars: Vars): unknown {
     }
     case '$isNumber':
       return typeof evaluate(arg, doc, vars) === 'number';
+    // #4366: the dashboard share's wallet owner (`heldByAWallet`).
+    case '$type':
+      return bsonTypeName(evaluate(arg, doc, vars));
+    case '$regexMatch': {
+      const spec = arg as Doc;
+      const input = evaluate(spec.input, doc, vars);
+      // MongoDB refuses any input but text (null and missing match nothing).
+      if (input === null || input === undefined) return false;
+      if (typeof input !== 'string') {
+        throw new Error('$regexMatch needs input to be of type string');
+      }
+      return new RegExp(String(spec.regex)).test(input);
+    }
     // #3106: the cut (`cutMoney2Expression`).
     case '$round': {
       const [value, place] = args() as number[];
@@ -268,14 +301,36 @@ export const PAYOUT_PARITY_CASES: readonly {
     wallet: PAYOUT_PARITY_FEE.max_cap,
   },
   {
-    // Main's rule: a cap of 0 caps the net at 0 (#2844 is undecided).
+    // #2837 / D1: a shop cap of 0 is Off, so the global limit applies.
     name: 'partner purchase at a shop with a Max cap of 0',
     conversion: {
       payout: 2000,
       datetime_conversion: POST,
       offer: { max_cap: 0 },
     },
-    wallet: 0,
+    wallet: PAYOUT_PARITY_FEE.max_cap,
+  },
+  {
+    // #2837 / D1: a negative shop cap is Off too.
+    name: 'partner purchase at a shop with a negative Max cap',
+    conversion: {
+      payout: 2000,
+      datetime_conversion: POST,
+      offer: { max_cap: -5 },
+    },
+    wallet: PAYOUT_PARITY_FEE.max_cap,
+  },
+  {
+    // #2837 / D1: a click-time snapshot of 0 or below is Off.
+    name: 'manual-link purchase with a click-time Max cap of 0',
+    conversion: {
+      payout: 2000,
+      datetime_conversion: POST,
+      catalog_offer_source: 'manual',
+      catalog_max_cap: 0,
+      offer: { max_cap: 900 },
+    },
+    wallet: PAYOUT_PARITY_FEE.max_cap,
   },
   {
     name: 'manual-link purchase on its click-time snapshot',
@@ -353,7 +408,7 @@ export const PAYOUT_PARITY_CASES: readonly {
     wallet: 80,
   },
   {
-    // #3106: a saved cap of 0 still pays nothing (#2844 is undecided).
+    // #2837 / D1: a saved cap of 0 is Off: the global limit applies.
     name: 'purchase with a saved Max cap of 0',
     conversion: {
       payout: 2000,
@@ -362,6 +417,18 @@ export const PAYOUT_PARITY_CASES: readonly {
       terms_max_cap: 0,
       offer: { max_cap: 50 },
     },
-    wallet: 0,
+    wallet: PAYOUT_PARITY_FEE.max_cap,
+  },
+  {
+    // #2837 / D1: a saved cap below 0 is Off too.
+    name: 'purchase with a saved Max cap below 0',
+    conversion: {
+      payout: 2000,
+      datetime_conversion: POST,
+      terms_fee_percent: 30,
+      terms_max_cap: -5,
+      offer: { max_cap: 50 },
+    },
+    wallet: PAYOUT_PARITY_FEE.max_cap,
   },
 ];

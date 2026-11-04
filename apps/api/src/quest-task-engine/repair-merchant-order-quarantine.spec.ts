@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import {
   MERCHANT_ORDER_IDENTITY_CONFLICT,
   planMerchantOrderQuarantineRepair,
@@ -102,6 +104,52 @@ describe('repair-merchant-order-quarantine (#3093)', () => {
     ]);
   });
 
+  it("marks a parked Lotus's TH sibling line for a partner re-read, not a review", async () => {
+    const sibling = {
+      source: 'involve',
+      provider_account: 'publisher-th',
+      provider_conversion_id: '880000002',
+      conversion_id: 880000002,
+      merchant_id: 103606,
+      offer_name: "Lotus's TH - CPS",
+      adv_sub1: 'LTTH0000000001',
+      adv_sub2: '123a45b67c890d123456ef7g8901h2',
+      adv_sub3: '23456789',
+      conversion_status: 'approved',
+    };
+    // The whole-order (v1) claim the old fence made for this order, held by line 880000001.
+    // The fixed fence never reads it for a line; it checks the sibling's own product claim.
+    const wholeOrderClaim = `merchant-order:v1:${createHash('sha256')
+      .update('v1\u0000103606\u0000123a45b67c890d123456ef7g8901h2')
+      .digest('hex')}`;
+    const productClaim = `merchant-order:v2:${createHash('sha256')
+      .update(
+        'v2\u0000103606\u0000123a45b67c890d123456ef7g8901h2\u0000product:23456789',
+      )
+      .digest('hex')}`;
+    const deps = reader([{ ...sibling, conversion_status: 'pending' }], {
+      [wholeOrderClaim]: 'involve:publisher-th:880000001',
+    });
+
+    const plans = await planMerchantOrderQuarantineRepair(
+      [row({}, sibling)],
+      deps,
+    );
+
+    expect(deps.claimOwner).toHaveBeenCalledWith(productClaim);
+    expect(plans).toEqual([
+      expect.objectContaining({
+        quarantineId: 'q-1',
+        providerConversionId: '880000002',
+        merchantId: 103606,
+        strategy: 'adv_sub2_line',
+        fence: 'clear',
+        conversion: 'pending',
+        action: 'needs_partner_reread',
+      }),
+    ]);
+  });
+
   it('marks a parked approval whose conversion was never stored for a partner re-read', async () => {
     const plans = await planMerchantOrderQuarantineRepair([row()], reader());
 
@@ -195,6 +243,82 @@ describe('repair-merchant-order-quarantine (#3093)', () => {
 
     expect(plans[0]).toMatchObject({
       strategy: 'trip_booking',
+      fence: 'conflict',
+      action: 'needs_review',
+    });
+  });
+
+  it("sends a parked Lotus's line whose product claim another identity holds to review", async () => {
+    const reissue = {
+      source: 'involve',
+      provider_account: 'publisher-th',
+      provider_conversion_id: '880000003',
+      conversion_id: 880000003,
+      merchant_id: 103606,
+      offer_name: "Lotus's TH - CPS",
+      adv_sub1: 'LTTH0000000001',
+      adv_sub2: '123a45b67c890d123456ef7g8901h2',
+      adv_sub3: '12345678',
+      conversion_status: 'approved',
+    };
+    // Line 880000001 holds this order's claim for product 12345678.
+    const productClaim = `merchant-order:v2:${createHash('sha256')
+      .update(
+        'v2\u0000103606\u0000123a45b67c890d123456ef7g8901h2\u0000product:12345678',
+      )
+      .digest('hex')}`;
+
+    const plans = await planMerchantOrderQuarantineRepair(
+      [row({}, reissue)],
+      reader([{ ...reissue, conversion_status: 'pending' }], {
+        [productClaim]: 'involve:publisher-th:880000001',
+      }),
+    );
+
+    expect(plans[0]).toMatchObject({
+      strategy: 'adv_sub2_line',
+      fence: 'conflict',
+      action: 'needs_review',
+    });
+  });
+
+  it("sends a parked Lotus's line whose order an admin entered by hand to review", async () => {
+    const line = {
+      source: 'involve',
+      provider_account: 'publisher-th',
+      provider_conversion_id: '880000002',
+      conversion_id: 880000002,
+      merchant_id: 103606,
+      offer_name: "Lotus's TH - CPS",
+      adv_sub1: 'LTTH0000000001',
+      adv_sub2: '123a45b67c890d123456ef7g8901h2',
+      adv_sub3: '23456789',
+      conversion_status: 'approved',
+    };
+    // The manual admin row for the same order, which the line-item filter finds.
+    const manual = {
+      provider_conversion_id: 'admin-order:abc',
+      provider_account: 'default',
+      source: 'involve',
+      conversion_id: -1,
+      merchant_id: 103606,
+      adv_sub2: '123a45b67c890d123456ef7g8901h2',
+      conversion_status: 'pending',
+    };
+
+    const plans = await planMerchantOrderQuarantineRepair([row({}, line)], {
+      findOne: jest.fn((filter: Record<string, unknown>) =>
+        Promise.resolve(
+          (filter.provider_conversion_id as { $regex?: string } | undefined)
+            ?.$regex === '^admin-order:'
+            ? manual
+            : { ...line, conversion_status: 'pending' },
+        ),
+      ),
+      claimOwner: jest.fn(() => Promise.resolve(null)),
+    });
+
+    expect(plans[0]).toMatchObject({
       fence: 'conflict',
       action: 'needs_review',
     });

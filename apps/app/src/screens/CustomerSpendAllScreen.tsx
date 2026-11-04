@@ -322,6 +322,7 @@ export function CustomerSpendAllScreen() {
   const onCopyRef = useCallback(async (rowId: string, ref: string) => {
     const ok = await copyToClipboard(ref);
     if (!ok) return;
+    playHaptic("valueCopied");
     setCopiedId(rowId);
   }, []);
 
@@ -1261,13 +1262,6 @@ function createStyles(colors: ThemeColors) {
       justifyContent: "center",
       minHeight: CONTROL_HEIGHT,
       paddingHorizontal: spacing.md,
-    },
-    primaryLabel: {
-      color: colors.onPrimary,
-      fontFamily: typography.family,
-      fontSize: typography.action,
-      fontWeight: typography.actionWeight,
-      lineHeight: typography.actionLineHeight,
     },
     deleteButton: {
       alignItems: "center",

@@ -18,16 +18,16 @@
         "SENTRY_DISABLE_AUTO_UPLOAD": "true",
         "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "0",
         "EXPO_PUBLIC_ENABLE_DAILY_CHECKIN": "0",
-        "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "0",
+        "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "1",
         "EXPO_PUBLIC_ENABLE_HOME_V2_MORE_FEED": "0",
         "EXPO_PUBLIC_ENABLE_FLASH_SALE": "0",
         "EXPO_PUBLIC_ENABLE_FLOATING_WIDGET": "0",
         "EXPO_PUBLIC_ENABLE_CHAT_HUB": "0",
         "EXPO_PUBLIC_ENABLE_SUPPORT_CHAT": "0",
         "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "1",
+        "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "1",
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
-        "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true"
       },
       "node": "26.5.1"
@@ -50,16 +50,16 @@
         "SENTRY_DISABLE_AUTO_UPLOAD": "true",
         "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "0",
         "EXPO_PUBLIC_ENABLE_DAILY_CHECKIN": "0",
-        "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "0",
+        "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "1",
         "EXPO_PUBLIC_ENABLE_HOME_V2_MORE_FEED": "0",
         "EXPO_PUBLIC_ENABLE_FLASH_SALE": "0",
         "EXPO_PUBLIC_ENABLE_FLOATING_WIDGET": "0",
         "EXPO_PUBLIC_ENABLE_CHAT_HUB": "0",
         "EXPO_PUBLIC_ENABLE_SUPPORT_CHAT": "0",
         "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
+        "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "0",
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
-        "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true"
       },
       "node": "26.5.1"
@@ -88,9 +88,10 @@
         "EXPO_PUBLIC_ENABLE_WEBMCP": "0",
         "EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS": "0",
         "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
-        "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "0",
+        "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "0",
+        "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "1",
         "EXPO_PUBLIC_ENABLE_DAILY_CHECKIN": "0",
-        "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "0",
+        "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "1",
         "EXPO_PUBLIC_ENABLE_HOME_V2_MORE_FEED": "0",
         "EXPO_PUBLIC_ENABLE_FLASH_SALE": "0",
         "EXPO_PUBLIC_ENABLE_FLOATING_WIDGET": "0",
@@ -103,7 +104,6 @@
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
         "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a,armeabi-v7a",
-        "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true",
         "EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E": "0"
       },
@@ -134,9 +134,10 @@
         "EXPO_PUBLIC_ENABLE_WEBMCP": "0",
         "EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS": "0",
         "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
-        "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "0",
+        "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "0",
+        "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "1",
         "EXPO_PUBLIC_ENABLE_DAILY_CHECKIN": "0",
-        "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "0",
+        "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "1",
         "EXPO_PUBLIC_ENABLE_HOME_V2_MORE_FEED": "0",
         "EXPO_PUBLIC_ENABLE_FLASH_SALE": "0",
         "EXPO_PUBLIC_ENABLE_FLOATING_WIDGET": "0",
@@ -149,7 +150,6 @@
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
         "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a,armeabi-v7a",
-        "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true",
         "EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E": "0"
       },
@@ -171,17 +171,17 @@
         "EXPO_PUBLIC_ENABLE_GOTOTRACK": "1",
         "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "0",
         "EXPO_PUBLIC_ENABLE_DAILY_CHECKIN": "0",
-        "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "0",
+        "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "1",
         "EXPO_PUBLIC_ENABLE_HOME_V2_MORE_FEED": "0",
         "EXPO_PUBLIC_ENABLE_FLASH_SALE": "0",
         "EXPO_PUBLIC_ENABLE_FLOATING_WIDGET": "0",
         "EXPO_PUBLIC_ENABLE_CHAT_HUB": "0",
         "EXPO_PUBLIC_ENABLE_SUPPORT_CHAT": "0",
         "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
+        "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "0",
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
         "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a,armeabi-v7a",
-        "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true"
       },
       "node": "26.5.1"
@@ -189,7 +189,7 @@
     "production": {
       "autoIncrement": true,
       "channel": "production",
-      "resourceClass": "large",
+      "resourceClass": "medium",
       "environment": "production",
       "env": {
         "EXPO_PUBLIC_EAS_PROJECT_ID": "0039c25f-f88e-491d-8da9-85b8d6e66558",
@@ -197,7 +197,7 @@
         "EXPO_PUBLIC_APP_ENV": "production",
         "EXPO_PUBLIC_ACCOUNT_DATA_SOURCE": "backend",
         "EXPO_PUBLIC_FRONTEND_URL": "https://app.gogocash.co",
-        "EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS": "line",
+        "EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS": "line,facebook",
         "EXPO_PUBLIC_LINE_CHANNEL_ID": "2009098578",
         "SENTRY_DISABLE_AUTO_UPLOAD": "true",
         "EXPO_PUBLIC_ENABLE_GOTOTRACK": "0",
@@ -209,9 +209,10 @@
         "EXPO_PUBLIC_ENABLE_WEBMCP": "0",
         "EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS": "0",
         "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
-        "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "0",
+        "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "0",
+        "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "1",
         "EXPO_PUBLIC_ENABLE_DAILY_CHECKIN": "0",
-        "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "0",
+        "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "1",
         "EXPO_PUBLIC_ENABLE_HOME_V2_MORE_FEED": "0",
         "EXPO_PUBLIC_ENABLE_FLASH_SALE": "0",
         "EXPO_PUBLIC_ENABLE_FLOATING_WIDGET": "0",
@@ -224,7 +225,6 @@
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
         "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a,armeabi-v7a",
-        "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true",
         "EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E": "0"
       },
@@ -248,7 +248,8 @@
       },
       "env": {
         "EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS": "1",
-        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0"
+        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
+        "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "0"
       }
     },
     "production-gototrack": {
@@ -257,7 +258,8 @@
       "channel": "production-gototrack",
       "env": {
         "EXPO_PUBLIC_ENABLE_GOTOTRACK": "1",
-        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0"
+        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
+        "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "0"
       }
     },
     "production-gogopass": {
@@ -266,7 +268,8 @@
       "environment": "production",
       "env": {
         "EXPO_PUBLIC_ENABLE_GOGOPASS": "1",
-        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0"
+        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
+        "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "0"
       }
     },
     "staging-gogopass": {
@@ -275,7 +278,8 @@
       "environment": "preview",
       "env": {
         "EXPO_PUBLIC_ENABLE_GOGOPASS": "1",
-        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0"
+        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
+        "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "0"
       }
     }
   },

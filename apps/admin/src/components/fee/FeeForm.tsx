@@ -32,6 +32,11 @@ import toast from "react-hot-toast";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isDirty } from "@/lib/isDirty";
 import { usePermissions } from "@/hooks/usePermissions";
+import {
+  feeSaveBody,
+  hasProcessingDays,
+  withdrawProcessingDaysError,
+} from "./withdrawProcessingDays";
 
 function isCommonCurrency(code: string): boolean {
   return (COMMON_CURRENCIES as readonly string[]).includes(code.toUpperCase());
@@ -196,8 +201,13 @@ function CashbackMaxCapFields({
 }
 
 export default function FeeForm() {
-  const { canMutateGlobal } = usePermissions();
+  const { canMutateGlobal, canChangeGlobalSetting } = usePermissions();
   const mayMutateGlobal = canMutateGlobal ?? true;
+  // #5366 (founder decision, 3 Nov 2026): the referral bonus applies to every
+  // country, so only head office changes it; anyone else sees it read only.
+  // The API refuses their change too, and accepts the unchanged number the
+  // save sends back.
+  const mayChangeReferralBonus = canChangeGlobalSetting === true;
   const [forms, setForms] = useState<FeeSettingsForm>({
     system: 0,
     fee_withdraw_usd: 0,
@@ -214,6 +224,8 @@ export default function FeeForm() {
     global_minimum_withdraw: 0,
     global_withdraw_currency: "THB",
     referral_bonus_percent: 15,
+    withdraw_processing_days_min: 3,
+    withdraw_processing_days_max: 5,
   });
 
   const [presetValue, setPresetValue] = useState("");
@@ -227,6 +239,12 @@ export default function FeeForm() {
   const [initialForms, setInitialForms] = useState<FeeSettingsForm | null>(
     null,
   );
+
+  /**
+   * True when the loaded fee carried both processing-time fields. Only then are
+   * the inputs shown and the fields sent, so an API that predates them is safe.
+   */
+  const [processingDaysKnown, setProcessingDaysKnown] = useState(false);
 
   const feeCountryOptions = useMemo(() => getFeeCountrySelectOptions(), []);
   const feeCountryCodeSet = useMemo(() => getFeeCountryCodeSet(), []);
@@ -264,8 +282,11 @@ export default function FeeForm() {
       global_minimum_withdraw: withdrawalDefaults.minimum,
       global_withdraw_currency: withdrawalDefaults.currency,
       referral_bonus_percent: res.referral_bonus_percent ?? 15,
+      withdraw_processing_days_min: res.withdraw_processing_days_min ?? 3,
+      withdraw_processing_days_max: res.withdraw_processing_days_max ?? 5,
     };
     setForms(loaded);
+    setProcessingDaysKnown(hasProcessingDays(res));
     // Baseline reflects the LOADED entity so Save stays disabled until edited.
     setInitialForms(structuredClone(loaded));
   }, []);
@@ -421,6 +442,16 @@ export default function FeeForm() {
       toast.error(globalWithdrawalError);
       return;
     }
+    if (processingDaysKnown) {
+      const processingDaysError = withdrawProcessingDaysError(
+        forms.withdraw_processing_days_min,
+        forms.withdraw_processing_days_max,
+      );
+      if (processingDaysError) {
+        toast.error(processingDaysError);
+        return;
+      }
+    }
     const legacy = deriveLegacyWithdrawFields(normalized);
     const payload: FeeSettingsForm = {
       ...forms,
@@ -434,9 +465,12 @@ export default function FeeForm() {
       withdraw_regions: normalized,
     };
     const savedSnapshot = structuredClone(payload);
+    // An API that predates the processing-time fields answers 400 to unknown
+    // keys, so they are sent only when the loaded fee had them.
+    const body = feeSaveBody(payload, processingDaysKnown);
     setSaving(true);
     try {
-      await apiClient.updateFee(payload);
+      await apiClient.updateFee(body);
       // Refresh baseline so Save disables again until the next edit.
       setInitialForms(savedSnapshot);
       toast.success("Fee settings updated successfully");
@@ -514,7 +548,9 @@ export default function FeeForm() {
               </div>
             </div>
             <div>
-              <Label>Referral bonus % (of the friend&apos;s cashback)</Label>
+              <Label htmlFor="referral-bonus-percent">
+                Referral bonus % (of the friend&apos;s cashback)
+              </Label>
               <p className="mt-0.5 text-sm text-gray-500 dark:text-gray-400">
                 The inviter&apos;s share of the cashback their friend actually
                 receives — 15 means 15% of a 70 cashback, paying 10.50. It comes
@@ -531,11 +567,13 @@ export default function FeeForm() {
               </p>
               <div className="mt-2 flex max-w-md items-center gap-3">
                 <Input
+                  id="referral-bonus-percent"
                   placeholder="0.00"
                   type="number"
                   value={forms.referral_bonus_percent}
                   min="0"
                   max="100"
+                  disabled={!mayChangeReferralBonus}
                   onChange={(e) =>
                     setForms({
                       ...forms,
@@ -547,6 +585,12 @@ export default function FeeForm() {
                   %
                 </span>
               </div>
+              {mayChangeReferralBonus ? null : (
+                <p className="text-head-sm mt-1 font-medium text-amber-600">
+                  The referral bonus is set by head office for every country, so
+                  it is read only here.
+                </p>
+              )}
             </div>
             <div>
               <Label>Max cap</Label>
@@ -832,6 +876,50 @@ export default function FeeForm() {
                 </div>
               </div>
             </div>
+
+            {processingDaysKnown ? (
+              <div>
+                <Label className="mb-1">
+                  Withdrawal processing time (business days)
+                </Label>
+                <div className="grid gap-5 md:grid-cols-3">
+                  <div>
+                    <Label className="mb-1">From</Label>
+                    <Input
+                      type="number"
+                      min="1"
+                      max="30"
+                      value={forms.withdraw_processing_days_min}
+                      onChange={(event) =>
+                        setForms((current) => ({
+                          ...current,
+                          withdraw_processing_days_min: parseNum(
+                            event.target.value,
+                          ),
+                        }))
+                      }
+                    />
+                  </div>
+                  <div>
+                    <Label className="mb-1">To</Label>
+                    <Input
+                      type="number"
+                      min="2"
+                      max="30"
+                      value={forms.withdraw_processing_days_max}
+                      onChange={(event) =>
+                        setForms((current) => ({
+                          ...current,
+                          withdraw_processing_days_max: parseNum(
+                            event.target.value,
+                          ),
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
+              </div>
+            ) : null}
 
             <div>
               <h4 className="text-sm font-semibold text-gray-800 dark:text-gray-200">

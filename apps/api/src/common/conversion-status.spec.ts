@@ -5,6 +5,7 @@ import {
   canonicalConversionStatus,
   foldPaidToApproved,
   isFinalConversionStatus,
+  isRejectedConversionStatus,
   isReleasableOriginalConversionStatus,
   movesFinalConversionStatusBackwards,
   isReleasableQuarantineReason,
@@ -18,6 +19,26 @@ import {
   UNCONFIRMED_FIRST_APPROVAL_REASON,
   UNMATCHED_ATTRIBUTION_REASON,
 } from 'src/involve/postback-attribution';
+
+describe('isRejectedConversionStatus (#3108)', () => {
+  it.each(['rejected', 'reversed', 'cancelled', 'declined'])(
+    'given %s > then it is rejected',
+    (status) => {
+      expect(isRejectedConversionStatus(status)).toBe(true);
+    },
+  );
+
+  it('given a padded, mixed-case rejection > then it is rejected', () => {
+    expect(isRejectedConversionStatus('Rejected ')).toBe(true);
+  });
+
+  it.each(['approved', 'paid', 'pending', 'quarantined', '', undefined])(
+    'given %p > then it is not rejected',
+    (status) => {
+      expect(isRejectedConversionStatus(status)).toBe(false);
+    },
+  );
+});
 
 describe('foldPaidToApproved', () => {
   it('given paid > then returns approved', () => {

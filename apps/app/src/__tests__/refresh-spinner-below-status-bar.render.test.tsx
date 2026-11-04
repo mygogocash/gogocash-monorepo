@@ -49,7 +49,7 @@ function withClient(node: ReturnType<typeof createElement>) {
 }
 
 afterEach(() => {
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
 });
 
 describe("pull to refresh · spinner below the status bar", () => {

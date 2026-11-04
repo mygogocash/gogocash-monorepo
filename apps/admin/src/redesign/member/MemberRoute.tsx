@@ -1,0 +1,301 @@
+"use client";
+
+import {
+  useParams,
+  usePathname,
+  useRouter,
+  useSearchParams,
+} from "next/navigation";
+import { useEffect, type ReactNode } from "react";
+
+import { usePermissions } from "@/hooks/usePermissions";
+import { isAdminApiConfigured } from "@/lib/adminApiMode";
+import { shouldShowMockOtpHint } from "@/lib/mockOtpHint";
+import { isSuperadminApiRole } from "@/lib/rbac/roles";
+
+import { useFramePageCrumbs, useFramePagePlace } from "../frame/pageCrumbs";
+import MemberMergePage from "../merge/MemberMergePage";
+
+import MemberActivityPage from "./MemberActivityPage";
+import MemberBenefitsPage from "./MemberBenefitsPage";
+import MemberDeletePage from "./MemberDeletePage";
+import { LoadError } from "./MemberDrill";
+import MemberHub from "./MemberHub";
+import MemberLoginPage from "./MemberLoginPage";
+import MemberProfileEditPage from "./MemberProfileEditPage";
+import MemberProfilePage from "./MemberProfilePage";
+import MemberReferralsPage from "./MemberReferralsPage";
+import MemberWalletPage from "./MemberWalletPage";
+import MemberWithdrawalsPage from "./MemberWithdrawalsPage";
+import { memberHome, memberLinks, type MemberLinks } from "./memberLinks";
+import {
+  buildMemberHub,
+  buildMemberProfile,
+  memberHeading,
+  type MemberSource,
+} from "./memberModel";
+import { useMemberQuestPoints } from "./useMemberQuestPoints";
+import { useMemberRecord } from "./useMemberRecord";
+import { useMemberSignIns } from "./useMemberSignIns";
+
+/** The trail each section page adds after the member's name. */
+const SECTION_CRUMBS: Readonly<Record<string, readonly string[]>> = {
+  profile: ["Profile details"],
+  "profile-edit": ["Profile details", "Edit"],
+  benefits: ["Benefits and scoring"],
+  wallet: ["Wallet and conversions"],
+  withdrawals: ["Withdrawals"],
+  activity: ["Activity"],
+  login: ["Login and tracking history"],
+  referrals: ["Referrals"],
+  delete: ["Delete personal data"],
+  merge: ["Merge two accounts"],
+};
+
+/**
+ * `/withdraw/[id]` with the `member` design-mix piece on. `?classic=1` keeps
+ * today's page, including its tabs. Slice 1 is the hub and profile details.
+ * `merge` is the `merge` piece (#4337): More actions › Merge with another
+ * account and `?section=merge`, for Super Admins only.
+ */
+export default function MemberRoute({
+  legacy,
+  merge = false,
+}: {
+  legacy: ReactNode;
+  merge?: boolean;
+}) {
+  const params = useParams();
+  const searchParams = useSearchParams();
+  const userId = typeof params.id === "string" ? params.id : "";
+  if (searchParams.get("classic") === "1") return <>{legacy}</>;
+  const section = searchParams.get("section");
+  return (
+    <MemberRedesign
+      userId={userId}
+      from={searchParams.get("from")}
+      // With the piece off, `?section=merge` is just the hub.
+      section={section === "merge" && !merge ? null : section}
+      merge={merge}
+    />
+  );
+}
+
+function MemberRedesign({
+  userId,
+  from,
+  section,
+  merge,
+}: {
+  userId: string;
+  from: string | null;
+  section: string | null;
+  merge: boolean;
+}) {
+  const router = useRouter();
+  const pathname = usePathname() || "";
+  // The merge routes are @Roles('superadmin') on the API (#4336), so only a
+  // Super Admin is offered the item or the page; anyone else who opens
+  // `?section=merge` gets Access denied, named as the guards name it.
+  const { apiRole, ready } = usePermissions();
+  const superAdmin = isSuperadminApiRole(apiRole);
+  const mergeDenied = section === "merge" && ready && !superAdmin;
+  useEffect(() => {
+    if (mergeDenied)
+      router.replace(`/403?from=${encodeURIComponent(pathname)}`);
+  }, [mergeDenied, pathname, router]);
+  const record = useMemberRecord(userId, from);
+  const name =
+    record.phase === "ready"
+      ? memberHeading(record.source.user, record.source.routeUserId)
+      : "";
+  // The board's trail: "… › Withdraw requests › Somchai Jaidee", then the
+  // section a card opens.
+  // A member lives under Members, wherever they were opened from: the
+  // breadcrumb shows that home, the hub's back link returns to the list.
+  useFramePagePlace(
+    memberHome(
+      from,
+      record.phase === "ready" ? record.source.myCashbackOnly : null,
+    ),
+  );
+  useFramePageCrumbs(
+    name ? [name, ...(SECTION_CRUMBS[section ?? ""] ?? [])] : [],
+  );
+  if (mergeDenied) {
+    return <p className="text-ggc-body text-ggc-ink-muted m-0">Redirecting…</p>;
+  }
+  if (record.phase === "loading" || (section === "merge" && !ready)) {
+    return <p className="text-ggc-body text-ggc-ink-muted m-0">Loading…</p>;
+  }
+  if (record.phase === "error") {
+    return <LoadError message={record.message} onRetry={record.retry} />;
+  }
+  const benefits =
+    record.source.creditScoreEnabled || record.source.gogoPassEnabled;
+  const links = memberLinks(userId, from, benefits);
+  if (section === "profile") {
+    return <MemberProfileSection source={record.source} links={links} />;
+  }
+  if (section === "wallet") {
+    const profile = buildMemberProfile(record.source);
+    return (
+      <MemberWalletPage
+        userId={profile.userId}
+        heading={profile.heading}
+        chip={profile.chip}
+        links={links}
+        figures={record.source}
+      />
+    );
+  }
+  if (section === "merge") {
+    const profile = buildMemberProfile(record.source);
+    return (
+      <MemberMergePage
+        userId={profile.userId}
+        from={from}
+        heading={profile.heading}
+        username={record.source.user?.username ?? null}
+        chip={profile.chip}
+        links={links}
+      />
+    );
+  }
+  if (section === "delete") {
+    const profile = buildMemberProfile(record.source);
+    return (
+      <MemberDeletePage
+        heading={profile.heading}
+        chip={profile.chip}
+        links={links}
+        deleted={profile.deleted}
+      />
+    );
+  }
+  if (section === "referrals") {
+    const profile = buildMemberProfile(record.source);
+    return (
+      <MemberReferralsPage
+        userId={profile.userId}
+        heading={profile.heading}
+        chip={profile.chip}
+        links={links}
+      />
+    );
+  }
+  if (section === "login") {
+    const profile = buildMemberProfile(record.source);
+    return (
+      <MemberLoginPage
+        userId={profile.userId}
+        heading={profile.heading}
+        chip={profile.chip}
+        links={links}
+      />
+    );
+  }
+  if (section === "activity") {
+    const profile = buildMemberProfile(record.source);
+    return (
+      <MemberActivityPage
+        userId={profile.userId}
+        heading={profile.heading}
+        chip={profile.chip}
+        links={links}
+      />
+    );
+  }
+  if (section === "withdrawals") {
+    const profile = buildMemberProfile(record.source);
+    return (
+      <MemberWithdrawalsPage
+        userId={profile.userId}
+        heading={profile.heading}
+        chip={profile.chip}
+        links={links}
+      />
+    );
+  }
+  if (section === "benefits" && benefits) {
+    const profile = buildMemberProfile(record.source);
+    return (
+      <MemberBenefitsPage
+        userId={profile.userId}
+        username={record.source.user?.username ?? ""}
+        heading={profile.heading}
+        chip={profile.chip}
+        links={links}
+      />
+    );
+  }
+  if (section === "profile-edit") {
+    const profile = buildMemberProfile(record.source);
+    return (
+      <MemberProfileEditPage
+        user={record.source.user ?? {}}
+        userId={profile.userId}
+        chip={profile.chip}
+        deleted={profile.deleted}
+        links={links}
+        showMockOtpHint={shouldShowMockOtpHint()}
+      />
+    );
+  }
+  return (
+    <MemberHubSection
+      source={record.source}
+      links={links}
+      sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
+      mergeHref={merge && superAdmin ? links.merge : null}
+    />
+  );
+}
+
+/**
+ * The hub is the only view that draws the newest sign-ins (Last login and the
+ * Login and tracking card, #3478), so only it reads them: a section page never
+ * asks for, or logs a read of, sign-ins it does not show.
+ */
+function MemberHubSection({
+  source,
+  links,
+  sample,
+  mergeHref,
+}: {
+  source: MemberSource;
+  links: MemberLinks;
+  sample: boolean;
+  mergeHref: string | null;
+}) {
+  const signIns = useMemberSignIns(source.routeUserId);
+  return (
+    <MemberHub
+      model={buildMemberHub({ ...source, signIns })}
+      links={links}
+      sample={sample}
+      mergeHref={mergeHref}
+    />
+  );
+}
+
+/**
+ * Profile details is the only page that draws the member's quest points
+ * (#4068), so only it reads them: the hub and the other sections never
+ * ask the API to rank a quest board they do not show.
+ */
+function MemberProfileSection({
+  source,
+  links,
+}: {
+  source: MemberSource;
+  links: MemberLinks;
+}) {
+  const questPoints = useMemberQuestPoints(source);
+  return (
+    <MemberProfilePage
+      model={buildMemberProfile({ ...source, questPoints })}
+      links={links}
+    />
+  );
+}

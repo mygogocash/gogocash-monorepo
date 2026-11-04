@@ -19,6 +19,7 @@ import {
 } from 'src/user/mycashback-link';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { toPdpaWithdraw } from 'src/withdraw/member-withdraw';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { TermsAcceptance } from 'src/legal-documents/schemas/terms-acceptance.schema';
 import { TermsDecision } from 'src/legal-documents/schemas/terms-decision.schema';
@@ -34,6 +35,8 @@ import { SavedItemsMemberDataService } from 'src/saved/saved-items-member-data.s
 import { DailyCheckinMemberDataService } from 'src/daily-checkin/daily-checkin-member-data.service';
 import { CampaignInboxMemberDataService } from 'src/notification-campaign/campaign-inbox-member-data.service';
 import { TrackingTapMemberDataService } from 'src/tracking-tap/tracking-tap-member-data.service';
+import { GoGoPassBillingMemberDataService } from 'src/customer-billing/gogopass-billing-member-data.service';
+import { MemberSignInService } from 'src/member-sign-in/member-sign-in.service';
 import { normalizeUserLocale } from '@gogocash/contracts';
 
 /** Explicit allowlist — never dump the full User document (lock seq, etc.). */
@@ -145,6 +148,10 @@ export type PdpaDataBundle = {
   campaignUpdatesReadState: Record<string, unknown> | null;
   /** Shop Now taps (#2873): when, which shop and partner, and why one failed. */
   trackingTaps: Record<string, unknown>[];
+  /** GoGoPass billing events (#4069): what was charged or refunded, when. */
+  goGoPassBilling: Record<string, unknown>[];
+  /** Sign-ins (#3478): when, how, the IP, the User-Agent, any app build. */
+  signIns: Record<string, unknown>[];
 };
 
 @Injectable()
@@ -197,6 +204,10 @@ export class PdpaGatherService {
     private readonly dailyCheckinData?: DailyCheckinMemberDataService,
     @Optional()
     private readonly trackingTapData?: TrackingTapMemberDataService,
+    @Optional()
+    private readonly goGoPassBillingData?: GoGoPassBillingMemberDataService,
+    @Optional()
+    private readonly memberSignIns?: MemberSignInService,
   ) {}
 
   async gatherForUser(userId: string): Promise<PdpaDataBundle> {
@@ -245,6 +256,8 @@ export class PdpaGatherService {
       campaignInboxBundle,
       dailyCheckinBundle,
       trackingTapBundle,
+      goGoPassBillingBundle,
+      signInsBundle,
     ] = await Promise.all([
       this.findMyCashbacks(user as unknown as MyCashbackLinkableUser),
       this.withdrawMethodModel.find({ user_id: oid }).lean(),
@@ -299,13 +312,23 @@ export class PdpaGatherService {
         Promise.resolve({ dailyCheckins: [] }),
       this.trackingTapData?.gatherForUser(userId) ??
         Promise.resolve({ trackingTaps: [] }),
+      this.goGoPassBillingData?.gatherForUser(userId) ??
+        Promise.resolve({ goGoPassBilling: [] }),
+      this.memberSignIns?.gatherForUser(userId) ??
+        Promise.resolve({ signIns: [] }),
     ]);
 
     return {
       profile,
       myCashbacks: myCashbacks.map((row) => this.stripMyCashbackSecrets(row)),
       withdrawMethods: withdrawMethods as unknown as Record<string, unknown>[],
-      withdrawals: withdrawals as unknown as Record<string, unknown>[],
+      // The PDPA export's superset (founder decision 2026-10-25, revised the same
+      // day): the member's own payout facts and former bank details. Staff ids,
+      // staff notes, the operator's rejection and return reasons, fraud flags and
+      // signing internals never reach it, like commerce `admin_note` below.
+      withdrawals: withdrawals.map(
+        (row) => toPdpaWithdraw(row) as Record<string, unknown>,
+      ),
       favoriteOffers: favoriteOffers as unknown as Record<string, unknown>[],
       missionOrders: missionOrders.map((row) =>
         this.pickMissionOrder(row as unknown as Record<string, unknown>),
@@ -360,6 +383,11 @@ export class PdpaGatherService {
       campaignUpdatesReadState: campaignInboxBundle.campaignUpdatesReadState,
       // Already allowlisted by the owning module: no row id or member id.
       trackingTaps: trackingTapBundle.trackingTaps,
+      // Allowlisted by the owning module, which also applies the member read
+      // rules: nothing for an erased account, no row linked to another member.
+      goGoPassBilling: goGoPassBillingBundle.goGoPassBilling,
+      // Allowlisted by the owning module: no row id, member id or expiry.
+      signIns: signInsBundle.signIns,
     };
   }
 

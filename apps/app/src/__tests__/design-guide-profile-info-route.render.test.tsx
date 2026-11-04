@@ -34,6 +34,7 @@ vi.mock("expo-router", async () => {
 
 import { FavoriteBrandsProvider } from "@mobile/account/FavoriteBrandsProvider";
 import { ToastProvider } from "@mobile/components/Toast";
+import { haptics } from "@mobile/lib/haptics";
 import { CustomerProfileDetailScreen } from "@mobile/screens/CustomerProfileDetailScreen";
 
 function renderInfo() {
@@ -56,7 +57,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
 });
 
 describe("Personal Information · design H on the real page", () => {
@@ -67,7 +68,7 @@ describe("Personal Information · design H on the real page", () => {
   });
 
   it("page > given the mix off > keeps today's page", () => {
-    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
     renderInfo();
     expect(screen.queryByTestId("profile-info-guide-screen")).toBeNull();
   });
@@ -102,5 +103,19 @@ describe("Personal Information · design H on the real page", () => {
   it("password > given no signed-in email password (test data) > no password row", () => {
     renderInfo();
     expect(screen.queryByTestId("profile-info-password-row")).toBeNull();
+  });
+
+  it("sign-in > a way in this build cannot link yet > the toast says so, refused with the Warning feel (owner, 2026-10-24)", async () => {
+    const moment = vi.spyOn(haptics, "moment").mockResolvedValue();
+    try {
+      renderInfo();
+
+      fireEvent.click(screen.getByTestId("profile-info-signin-facebook"));
+
+      expect(await screen.findByText(/This sign-in method is not available yet\./)).toBeTruthy();
+      expect(moment.mock.calls).toEqual([["attention"]]);
+    } finally {
+      moment.mockRestore();
+    }
   });
 });

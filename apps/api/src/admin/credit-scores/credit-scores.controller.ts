@@ -16,13 +16,19 @@ import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
+import { requireGlobalSettingWrite } from '../scope/global-setting-write';
 import { CreditScoresService } from './credit-scores.service';
 import {
+  CreditScoreHistoryQueryDto,
   CreditScoreQueryDto,
   UpdateCreditScoreConfigDto,
   OverrideCreditScoreDto,
 } from './dto/credit-score.dto';
 import { requireAdminActor } from '../activity/admin-activity.actor';
+import { AdminActivityService } from '../activity/admin-activity.service';
+import { recordAdminRead } from '../activity/admin-activity-read';
+import { RateLimit } from 'src/auth/rate-limit.decorator';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 
 @ApiTags('Admin Credit Scores')
 @Controller('admin/credit-scores')
@@ -32,6 +38,7 @@ import { requireAdminActor } from '../activity/admin-activity.actor';
 export class CreditScoresController {
   constructor(
     private readonly creditScoresService: CreditScoresService,
+    private readonly adminActivity: AdminActivityService,
     @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
@@ -41,13 +48,71 @@ export class CreditScoresController {
       : Promise.resolve(HQ_ACCESS);
   }
 
+  /**
+   * #4703: every member's email, up to 100 a page, to the viewer tier. GET
+   * /user's rate limit, and each read writes one admin access-log entry (the
+   * count, page and member ids; never the search). If that write fails, the
+   * read fails.
+   */
   @Roles('viewer')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
   @Get()
   async findAll(@Query() query: CreditScoreQueryDto, @Req() req?: Request) {
-    return this.creditScoresService.findAll(
+    const result = await this.creditScoresService.findAll(
       query,
       await this.resolveAccess(req),
     );
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'credit_score.list_viewed',
+      entity_type: 'credit_score',
+      summary: 'Viewed credit score list',
+      search: query.search,
+      result: { data: result.data, pagination: result.meta },
+    });
+    return result;
+  }
+
+  /**
+   * #4361 (BE-02, page 25): members per credit tier for the list's own
+   * query (paging ignored, `tier` left to the frames), with the list's tier
+   * and market scope. Declared above `:userId`, which would otherwise take
+   * `summary` as a member id.
+   */
+  // #4703: the list's rate limit too, so this summary keeps its list's
+  // guards (pinned in admin-rbac-guards.spec.ts, BE-02).
+  @Roles('viewer')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
+  @Get('summary')
+  async summary(@Query() query: CreditScoreQueryDto, @Req() req?: Request) {
+    const access = await this.resolveAccess(req);
+    // Either read failing fails the view, so no entry is written short.
+    const [result, matchedIds] = await Promise.all([
+      this.creditScoresService.summary(query, access),
+      this.creditScoresService.summaryMatchedIds(query, access),
+    ]);
+    // #5041: a search makes these counts an existence check, so every view
+    // writes one admin access-log entry, like the MyCashback users counts: the
+    // kind and length of the search, the members counted and, for a search,
+    // the members it matched (at most 100), never the search. If that write
+    // fails, the read fails.
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'credit_score.summary_viewed',
+      entity_type: 'credit_score',
+      summary: 'Viewed credit score counts',
+      search: query.search,
+      result: {
+        data: matchedIds.map((_id) => ({ _id })),
+        pagination: {
+          total: Object.values(result.summary.counts).reduce(
+            (sum, count) => sum + count,
+            0,
+          ),
+        },
+      },
+    });
+    return result;
   }
 
   @Roles('viewer')
@@ -56,10 +121,20 @@ export class CreditScoresController {
     return this.creditScoresService.getConfig();
   }
 
+  /**
+   * #5301 and #5326: the weights and tiers score members in every country,
+   * so they are head office's: a region lead or a country-scoped Super Admin
+   * is refused (403, nothing stored). The read above is unchanged.
+   */
   @Roles('superadmin')
   @Put('config')
-  updateConfig(@Body() dto: UpdateCreditScoreConfigDto, @Req() req: Request) {
-    return this.creditScoresService.updateConfig(dto, requireAdminActor(req));
+  async updateConfig(
+    @Body() dto: UpdateCreditScoreConfigDto,
+    @Req() req: Request,
+  ) {
+    const actor = requireAdminActor(req);
+    await requireGlobalSettingWrite(this.adminScope, req);
+    return this.creditScoresService.updateConfig(dto, actor);
   }
 
   @Roles('viewer')
@@ -76,6 +151,25 @@ export class CreditScoresController {
   async getAudit(@Param('userId') userId: string, @Req() req?: Request) {
     return this.creditScoresService.getAudit(
       userId,
+      await this.resolveAccess(req),
+    );
+  }
+
+  /**
+   * #3480 (BE-25, board 3A): the member's credit score by Bangkok month, for
+   * the Score history range filter. The audit route's guards, lookup and
+   * market scope. Read only.
+   */
+  @Roles('viewer')
+  @Get(':userId/history')
+  async getScoreHistory(
+    @Param('userId') userId: string,
+    @Query() query: CreditScoreHistoryQueryDto,
+    @Req() req?: Request,
+  ) {
+    return this.creditScoresService.getScoreHistory(
+      userId,
+      query,
       await this.resolveAccess(req),
     );
   }

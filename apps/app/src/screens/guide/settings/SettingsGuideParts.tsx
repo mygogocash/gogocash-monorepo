@@ -1,9 +1,12 @@
 import type { ReactNode } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, View, type AccessibilityRole } from "react-native";
+import { ActivityIndicator, StyleSheet, View, type AccessibilityRole } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { ClipPath, Defs, G, Polygon, Rect } from "react-native-svg";
 
-import { GuideRoundButton } from "@mobile/design/guide/GuideControls";
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
+import { GuideSelectedFill } from "@mobile/design/guide/GuideMotion";
+import { GuideRoundButton, GuideSwitch } from "@mobile/design/guide/GuideControls";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
@@ -14,7 +17,7 @@ import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 import { SETTINGS_GUIDE_COPY as COPY } from "./settingsGuideCopy";
 
 /** The section in the bar, the page's own name beneath (as My Rating Score look B). */
-export function SettingsHeader({ onBack, title }: { onBack: () => void; title: string }) {
+export function SettingsHeader({ onBack, section, title }: { onBack: () => void; section?: string; title: string }) {
   const styles = useGuideStyles(createStyles);
   const tc = useCopy();
   // The page draws edge to edge, so the bar clears the status bar itself.
@@ -24,7 +27,7 @@ export function SettingsHeader({ onBack, title }: { onBack: () => void; title: s
       <View style={styles.bar}>
         <GuideRoundButton accessibilityLabel={tc(COPY.back)} icon={ArrowLeft} onPress={onBack} />
         <GText bold size={16} style={styles.barWords}>
-          {tc(COPY.section)}
+          {section ?? tc(COPY.section)}
         </GText>
         <View style={styles.side} />
       </View>
@@ -119,18 +122,21 @@ export function SettingsRow({
     );
   }
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
+      pressScale={motion.scale.subtlePress}
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityRole={accessibilityRole ?? "button"}
       accessibilityState={{ checked, disabled }}
       aria-checked={checked}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [...frame, pressed ? styles.pressed : null]}
+      pressedTint={g.surface}
+      style={[...frame]}
       testID={testID}
     >
       {body}
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -176,10 +182,10 @@ export function SoonTag() {
 /** A 51×31 switch: on Green with the knob right, off Line strong; half see-through while it cannot be used. */
 export function SettingsSwitch({ dim, on }: { dim: boolean; on: boolean }) {
   const styles = useGuideStyles(createStyles);
-  const g = useGuide();
   return (
-    <View style={[styles.switch, { backgroundColor: on ? g.green : g.lineStrong }, dim ? styles.dim : null]}>
-      <View style={[styles.knob, on ? { right: 2 } : { left: 2 }]} />
+    // The kit's switch: the knob slides and the green fades in (founder option B, 2026-10-23).
+    <View style={dim ? styles.dim : null}>
+      <GuideSwitch on={on} />
     </View>
   );
 }
@@ -241,15 +247,19 @@ export function LookTiles({ onPick, value }: { onPick: (value: LookValue) => voi
       {tiles.map((tile) => {
         const on = tile.value === value;
         return (
-          <Pressable
+          <MotionPressable
+            hoverLift={false}
+            pressScale={motion.scale.tilePress}
             accessibilityLabel={tile.label}
             accessibilityRole="radio"
             accessibilityState={{ checked: on }}
             aria-checked={on}
             key={tile.value}
             onPress={() => onPick(tile.value)}
-            style={[styles.tile, on ? styles.tileOn : styles.tileOff]}
+            style={[styles.tile, styles.tileOff]}
           >
+            {/* The chosen tile's tint and 2 point green edge fade in over its line edge. */}
+            <GuideSelectedFill borderColor={g.green} color={g.tint} edgeWidth={2} outset={1} radius={16} selected={on} />
             {on ? (
               <View style={styles.tileTick}>
                 <Check color={g.white} size={12} weight="bold" />
@@ -259,7 +269,7 @@ export function LookTiles({ onPick, value }: { onPick: (value: LookValue) => voi
             <GText bold={on} size={14}>
               {tile.label}
             </GText>
-          </Pressable>
+          </MotionPressable>
         );
       })}
     </View>
@@ -306,15 +316,18 @@ export function PickSheet({
         {options.map((option) => {
           const on = option.value === value;
           return (
-            <Pressable
+            <MotionPressable
+              hoverLift={false}
+              pressScale={motion.scale.subtlePress}
               accessibilityLabel={option.label}
               accessibilityRole="radio"
               accessibilityState={{ checked: on }}
               aria-checked={on}
               key={option.value}
               onPress={() => onPick(option.value)}
-              style={[styles.choice, on ? styles.choiceOn : styles.choiceOff]}
+              style={[styles.choice, styles.choiceOff]}
             >
+              <GuideSelectedFill borderColor={g.green} color={g.tint} edgeWidth={2} outset={1} radius={16} selected={on} />
               {option.flag ? <GText size={16}>{option.flag}</GText> : null}
               <View style={styles.rowWords}>
                 <GText bold={on} size={16}>
@@ -333,7 +346,7 @@ export function PickSheet({
               ) : (
                 <View style={styles.untick} />
               )}
-            </Pressable>
+            </MotionPressable>
           );
         })}
       </View>
@@ -364,20 +377,21 @@ export function DangerButton({
   const g = useGuide();
   const off = disabled && !loading;
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
       accessibilityLabel={label}
       accessibilityRole="button"
       accessibilityState={{ busy: loading, disabled: disabled || loading }}
       disabled={disabled || loading}
       onPress={onPress}
-      style={({ pressed }) => [styles.danger, { backgroundColor: off ? g.surface : g.red }, pressed ? styles.dangerPressed : null]}
+      style={[styles.danger, { backgroundColor: off ? g.surface : g.red }]}
       testID={testID}
     >
       {loading ? <ActivityIndicator color={g.white} size="small" /> : null}
       <GText bold color={off ? g.ink3 : g.white} size={16}>
         {loading && loadingLabel ? loadingLabel : label}
       </GText>
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -385,11 +399,11 @@ export function DangerButton({
 export function UnderlineButton({ disabled = false, label, onPress }: { disabled?: boolean; label: string; onPress: () => void }) {
   const styles = useGuideStyles(createStyles);
   return (
-    <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={styles.underlineHit}>
+    <MotionPressable hoverLift={false} accessibilityRole="button" disabled={disabled} onPress={onPress} style={styles.underlineHit}>
       <GText size={16} style={styles.underline}>
         {label}
       </GText>
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -399,28 +413,22 @@ const createStyles = (g: GuidePalette) =>
     barWords: { flex: 1, textAlign: "center" },
     choice: { alignItems: "center", borderRadius: 16, flexDirection: "row", gap: 12, minHeight: 64, paddingHorizontal: 16, paddingVertical: 10 },
     choiceOff: { backgroundColor: g.card, borderColor: g.line, borderWidth: 1 },
-    choiceOn: { backgroundColor: g.tint, borderColor: g.green, borderWidth: 2 },
     choices: { gap: 8 },
     danger: { alignItems: "center", borderRadius: GUIDE_ROUND, flexDirection: "row", gap: 8, height: 52, justifyContent: "center" },
-    dangerPressed: { opacity: 0.9 },
     dim: { opacity: 0.5 },
     disc: { alignItems: "center", borderRadius: GUIDE_ROUND, flexShrink: 0, height: 40, justifyContent: "center", width: 40 },
     end: { alignItems: "center", flexDirection: "row", flexShrink: 0, gap: 8 },
     // A switch's knob is white by day and night, as on every phone.
-    knob: { backgroundColor: g.white, borderRadius: GUIDE_ROUND, boxShadow: "0px 1px 3px rgba(16, 24, 20, 0.2)", height: 27, position: "absolute", top: 2, width: 27 },
     list: { backgroundColor: g.card, borderColor: g.line, borderRadius: 16, borderWidth: 1, overflow: "hidden" },
-    pressed: { backgroundColor: g.surface },
     row: { alignItems: "center", flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingVertical: 8 },
     rowLine: { borderBottomColor: g.line, borderBottomWidth: 1 },
     note: { marginBottom: 12 },
     rowWords: { flex: 1, gap: 2, minWidth: 0 },
     side: { width: 44 },
     soon: { alignItems: "center", backgroundColor: g.surface, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 22, justifyContent: "center", paddingHorizontal: 8 },
-    switch: { borderRadius: GUIDE_ROUND, flexShrink: 0, height: 31, width: 51 },
     tick: { alignItems: "center", backgroundColor: g.green, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 24, justifyContent: "center", width: 24 },
     tile: { alignItems: "center", borderRadius: 16, flex: 1, gap: 10, paddingBottom: 12, paddingTop: 16 },
     tileOff: { backgroundColor: g.card, borderColor: g.line, borderWidth: 1 },
-    tileOn: { backgroundColor: g.tint, borderColor: g.green, borderWidth: 2 },
     tileTick: { alignItems: "center", backgroundColor: g.green, borderRadius: GUIDE_ROUND, height: 20, justifyContent: "center", position: "absolute", right: 8, top: 8, width: 20, zIndex: 1 },
     tiles: { flexDirection: "row", gap: 8 },
     title: { marginTop: 8 },

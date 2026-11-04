@@ -1,3 +1,5 @@
+import type { AdminV2MemberName } from "@gogocash/contracts";
+
 import client from "@/lib/axios/client";
 
 /**
@@ -54,20 +56,57 @@ export type HeldReleaseRefusal =
   | "wrong_flag_reason"
   | "original_status_missing"
   | "original_status_not_releasable"
+  | "integrity_hold"
+  | "programme_hold"
   | "refused_earlier";
+
+/**
+ * #5185: board 1B's click proof for a held row, sent only on request
+ * (`include_review`). Both counts take the member's clicks from `window_days`
+ * (30) before the order up to the order: on this shop (the member's links the
+ * hold itself accepts for the order: its network, merchant and offer, and an
+ * Involve card's relinked identity) and on every other link of the member. A
+ * count is null when the order date cannot be read. `first_link_at` is the
+ * date the "Order dated before the member's first link" hold compares with;
+ * null when the member has no link for this shop.
+ */
+export type HeldClickProof = {
+  window_days: number;
+  this_shop_clicks: number | null;
+  other_clicks: number | null;
+  first_link_at: string | null;
+};
 
 export type HeldConversionRow = {
   conversion_id: string | number;
   offer_id: number | null;
   offer_name: string | null;
   member_ref: string;
+  /**
+   * #5185, only when the list or the preview was asked with `include_review`
+   * (page 17): the member the click proof reads, 24 hex in lower case; null
+   * when the row names no member. The classic panel never asks, so it gets
+   * only the masked `member_ref`.
+   */
+  user_id?: string | null;
+  /** #5185, with `include_review` only: D3's name, the username or none. */
+  memberName?: AdminV2MemberName;
   market: string | null;
   payout: string | null;
   currency: string | null;
   flag_reason: HeldReason | string | null;
   awaiting_fx: boolean;
   held_since: string | null;
+  /**
+   * #5185: the order date the partner sent (`datetime_conversion`), or null.
+   * Absent from an API before #5370, which the page greys.
+   */
+  ordered_at?: string | null;
+  /** #5185: the order's network; null means Involve, the schema's default. */
+  source?: string | null;
   evidence: EvidenceBucket;
+  /** #5185, only with `include_review`: null when the row names no member. */
+  click_proof?: HeldClickProof | null;
   open_hold: boolean;
   original_conversion_status: string | null;
   release: {
@@ -133,6 +172,18 @@ export type MyCashbackPreviewSummary = {
   verdict?: MyCashbackVerdict;
 };
 
+/**
+ * A count of conversions and their commission per currency, as exact decimal
+ * strings. #5211 round 2: `payout_unknown`, sent only when above 0, counts
+ * those whose commission the server could not read; none of it is in the
+ * totals.
+ */
+export type CountAndCommission = {
+  count: number;
+  payout_by_currency: MoneyAmounts;
+  payout_unknown?: number;
+};
+
 export type PartnerRefreshSummary = {
   cohort: string;
   range: { start_date: string; end_date: string };
@@ -147,16 +198,27 @@ export type PartnerRefreshSummary = {
   partner_rows: number;
   unchanged: number;
   new_rows: number;
+  /**
+   * #5211: the rows in `new_rows` by the status Involve gives them, before our
+   * checks (the ingest may still hold some), each with its count and
+   * commission per currency, the shape of `transitions`. A server before
+   * #5211 PR 3 does not send it.
+   */
+  new_rows_by_status?: Record<string, CountAndCommission>;
   held_rows: number;
   /** Would move a final row back to open; the re-read never passes these on. */
   skipped_backwards: number;
   /** Final rows in a month older than the lookback; left alone. */
   skipped_final: number;
+  /** #4157: rows never stored, in a month before the floor; not imported. */
+  skipped_never_stored_before_floor?: number;
+  /** #4157: the first month a never-stored row is imported, e.g. "2026-01". */
+  never_stored_floor_cohort?: string;
   transitions: Record<
     string,
     { count: number; payout_by_currency: MoneyAmounts }
   >;
-  newly_approved: { count: number; payout_by_currency: MoneyAmounts };
+  newly_approved: CountAndCommission;
   samples: Array<{
     conversion_id: string;
     from: string;
@@ -179,12 +241,166 @@ export type PartnerRefreshResult = ApplyResult & {
   ingested?: number;
   skipped_final?: number;
   skipped_backwards?: number;
+  skipped_never_stored_before_floor?: number;
+  never_stored_floor_cohort?: string;
   failed_rows?: number;
   truncated?: "page_cap" | "budget" | null;
   partner_read_failed?: boolean;
   deferred?: boolean;
   reason?: string;
 };
+
+/**
+ * #3108 slice 3: the Unclaimed list and Attach member. The shapes mirror the
+ * API's `listUnclaimedConversions`, `previewClaimAttach` and `claimAttach`.
+ */
+
+/** An open missing-order claim that names one of the order's numbers. */
+export type ClaimRef = {
+  claim_id: string;
+  user_id: string;
+  order_number: string;
+  status: "pending" | "under_review" | "approved";
+  programme: string | null;
+  provider_offer_id: number | null;
+  filed_at: string | null;
+};
+
+/** Why an Unclaimed row offers no Attach member, in the order the server checks. */
+export type UnclaimedAttachBlock =
+  | "not_involve"
+  | "partner_rejected"
+  | "partner_status_unknown"
+  | "fx_pending"
+  | "no_order_number"
+  | "claims_unreadable"
+  | "claims_conflict";
+
+export type UnclaimedRow = {
+  conversion_id: string;
+  source: string | null;
+  offer_id: number | null;
+  offer_name: string | null;
+  market: string | null;
+  /** Exact decimal string from the API; never summed or rounded here. */
+  payout: string | null;
+  sale_amount: string | null;
+  currency: string | null;
+  /** The partner's own status word, as stored. */
+  partner_status: string | null;
+  /** ISO time of the order. */
+  ordered_at: string | null;
+  /** ISO time the stored row was created. */
+  held_since: string | null;
+  awaiting_fx: boolean;
+  order_numbers: string[];
+  claims: ClaimRef[];
+  claimant_ids: string[];
+  attach_block: UnclaimedAttachBlock | null;
+};
+
+export type UnclaimedList = {
+  rows: UnclaimedRow[];
+  page: number;
+  limit: number;
+  total: number;
+  /** False when the claims could not be read; Attach member is then off. */
+  claims_complete: boolean;
+  /** Payout totals for the rows on this page only. */
+  payout_by_currency: MoneyAmounts;
+};
+
+/** The claim fence's refusals (#3108 slice 3), checked in this order. */
+type ClaimFenceRefusal =
+  | "no_order_number"
+  | "order_number_not_on_order"
+  | "claims_unreadable"
+  | "claims_conflict"
+  | "claimed_by_other_member";
+
+/** Every refusal claim-attach can give: the ingest's (#3103) and the fence's. */
+export type ClaimAttachRefusal =
+  | "reviewer_required"
+  | "reason_required"
+  | "idempotency_key_required"
+  | "user_id_invalid"
+  | "lifecycle_unavailable"
+  | "not_found"
+  | "not_involve"
+  | "ambiguous_conversion_id"
+  | "already_attached"
+  | "already_attached_other_user"
+  | "not_quarantined"
+  | "wrong_flag_reason"
+  | "already_has_member"
+  | "already_paid"
+  | "fx_pending"
+  | "other_hold_recorded"
+  | "original_status_missing"
+  | "original_status_not_releasable"
+  | "integrity_hold"
+  | "programme_hold"
+  | "user_not_found"
+  | "user_disabled"
+  | "user_deletion_pending"
+  | "preview_stale"
+  | "lifecycle_quarantined"
+  | "lifecycle_rejected"
+  | "order_compensated"
+  | ClaimFenceRefusal;
+
+/** The request a claim-attach preview and its apply are bound to. */
+export type ClaimAttachBody = {
+  conversion_id: string;
+  user_id: string;
+  order_id: string;
+};
+
+type ClaimAttachSnapshot = {
+  conversion_status: string | null;
+  flag_reason: string | null;
+  flagged: boolean;
+  user_id: string | null;
+  attribution_source: string | null;
+  market: string | null;
+};
+
+type ClaimAttachEvidence = {
+  offer_id: number | null;
+  offer_name: string | null;
+  currency: string | null;
+  /** The stored amounts, unformatted. The screen shows `payout` and `sale_amount`. */
+  sale_amount: unknown;
+  payout: unknown;
+  datetime_conversion: string | null;
+  merchant_order_refs: string[];
+};
+
+/**
+ * A claim-attach preview's summary. A refusal carries no preview token; an
+ * attachable preview carries the change the apply would make.
+ */
+export type ClaimAttachSummary =
+  | (ClaimAttachBody & {
+      attachable: false;
+      refusal: ClaimAttachRefusal;
+      attached_user_id?: string;
+      original_status?: string;
+      order_numbers?: string[];
+      claims?: ClaimRef[];
+    })
+  | (ClaimAttachBody & {
+      attachable: true;
+      restored_status: string;
+      evidence: ClaimAttachEvidence;
+      before: ClaimAttachSnapshot;
+      after: ClaimAttachSnapshot;
+      payout: string;
+      sale_amount: string | null;
+      order_numbers: string[];
+      claims: ClaimRef[];
+      evidence_kind: "member_claim" | "no_claim";
+    });
 
 const BASE = "/admin/money-operations";
 
@@ -201,12 +417,34 @@ export async function listHeldConversions(): Promise<HeldConversionList> {
   return res.data;
 }
 
+/**
+ * Page 17's held list (#5185): the same rows plus each row's member, D3 name
+ * and click proof (`include_review=true`). The classic panel and the
+ * dashboard keep `listHeldConversions` and never ask. A function of its own,
+ * not an option: the classic panel passes `listHeldConversions` itself as a
+ * `queryFn`, which TanStack calls with its query context.
+ */
+export async function listHeldConversionsForReview(): Promise<HeldConversionList> {
+  const res = await client.get<HeldConversionList>(`${BASE}/held-conversions`, {
+    params: { include_review: true },
+  });
+  return res.data;
+}
+
+/**
+ * The held preview. Page 17 sets `includeReview` (#5185), so the summary
+ * carries the member, D3's name and the click proof its panel draws; the
+ * classic panel sets nothing and sends `{ conversion_id }` as before.
+ */
 export async function previewHeldConversion(
   conversionId: string,
+  { includeReview = false }: { includeReview?: boolean } = {},
 ): Promise<Preview<HeldConversionPreview>> {
   const res = await client.post<Preview<HeldConversionPreview>>(
     `${BASE}/held-conversions/preview`,
-    { conversion_id: conversionId },
+    includeReview
+      ? { conversion_id: conversionId, include_review: true }
+      : { conversion_id: conversionId },
   );
   return res.data;
 }
@@ -218,6 +456,30 @@ export async function decideHeldConversion(
     `${BASE}/held-conversions/decide`,
     body,
   );
+  return res.data;
+}
+
+export async function listUnclaimedConversions(
+  params: { page?: number; limit?: number } = {},
+): Promise<UnclaimedList> {
+  const res = await client.get<UnclaimedList>(`${BASE}/unclaimed`, { params });
+  return res.data;
+}
+
+export async function previewClaimAttach(
+  body: ClaimAttachBody,
+): Promise<Preview<ClaimAttachSummary>> {
+  const res = await client.post<Preview<ClaimAttachSummary>>(
+    `${BASE}/claim-attach/preview`,
+    body,
+  );
+  return res.data;
+}
+
+export async function claimAttach(
+  body: ConfirmFields & ClaimAttachBody,
+): Promise<ApplyResult> {
+  const res = await client.post<ApplyResult>(`${BASE}/claim-attach`, body);
   return res.data;
 }
 
@@ -285,6 +547,11 @@ export function describeRefreshResult(result: PartnerRefreshResult): string {
   }
   if (result.skipped_final) {
     parts.push(`${result.skipped_final} final rows left alone`);
+  }
+  if (result.skipped_never_stored_before_floor) {
+    parts.push(
+      `${result.skipped_never_stored_before_floor} never-stored rows before ${result.never_stored_floor_cohort ?? "the floor month"} not imported`,
+    );
   }
   if (result.failed_rows) {
     parts.push(`${result.failed_rows} rows failed and retry tonight`);

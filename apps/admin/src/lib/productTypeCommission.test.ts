@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
+  cashMemberAmountHint,
+  cashMemberAmountLabel,
   netCommissionFromRaw,
   rawCommissionFromNet,
   finalizeProductTypeRows,
@@ -147,5 +149,26 @@ describe("finalizeProductTypeRows (PR #283 review HIGH-1)", () => {
         20,
       ),
     ).toEqual([]);
+  });
+});
+
+describe("cash member amount copy (#3129)", () => {
+  it("names the member amount after the fee, at the Fee Structure rate", () => {
+    expect(cashMemberAmountLabel(30)).toBe("Member amount (after 30% fee)");
+    expect(cashMemberAmountLabel()).toBe("Member amount (after 30% fee)");
+  });
+
+  it("names the member amount after 25% when Fee Structure is 25%", () => {
+    expect(cashMemberAmountLabel(25)).toBe("Member amount (after 25% fee)");
+  });
+
+  it("says the amount is shown as typed, with the USD 9.10 to USD 6.37 example at 30%", () => {
+    expect(cashMemberAmountHint(30)).toBe(
+      "Members see this amount exactly as typed. Enter what the member receives after the 30% fee, cut to 2 decimals (partner USD 9.10 → USD 6.37).",
+    );
+  });
+
+  it("cuts the 25% example to USD 6.82 (9.10 x 0.75 = 6.825, cut to 6.82, never rounded up)", () => {
+    expect(cashMemberAmountHint(25)).toContain("USD 6.82");
   });
 });

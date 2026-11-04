@@ -1,7 +1,18 @@
 import { Logger } from '@nestjs/common';
 import type { ClientSession, Model, Types } from 'mongoose';
 
+import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import type { PartnerHiddenReason } from 'src/offer/schemas/offer.schema';
+import {
+  brandIdOf,
+  diffOfferProgrammeFields,
+  offerProgrammeActivityMetadata,
+  PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS,
+  partnerSyncCommercialSummary,
+  partnerSyncHideSummary,
+  partnerSyncReturnSummary,
+  programmeDisplayName,
+} from 'src/admin/activity/offer-programme-activity';
 
 import type { PartnerFeedBaseline } from './schemas/partner-feed-baseline.schema';
 
@@ -44,23 +55,32 @@ export function catalogueSyncActor(
 }
 
 /**
- * Hides the auto-return may undo: the partner dropped the programme, or its
- * link reached a pause page. Both are the partner's state, so the partner
- * listing it again with a link that opens the shop answers them. A mint-circuit
- * hide has its own recovery (`brand-mint-circuit.ts`) and is never returned
- * here; a row hidden before #3112 has no saved reason and is never returned
- * either, because nobody knows why it was hidden.
+ * The saved reasons the partner's own listing answers: `partner_dropped` and
+ * `link_paused`. The auto-return brings one of these back once the partner lists
+ * the programme again and its link opens the shop. It also returns a mint-circuit
+ * hide (`mint_failures`, `brand-mint-circuit.ts`), but only once that circuit is
+ * no longer open (#4108), so that reason is not in this list. A hide with no saved
+ * reason is never returned, because nothing says why it was hidden: a row hidden
+ * before #3112 has none, and neither does an admin's PATCH hide.
  */
 export const AUTO_RETURN_HIDDEN_REASONS: readonly PartnerHiddenReason[] = [
   'partner_dropped',
   'link_paused',
 ];
 
-/** The five saved-reason fields, written with the hide itself. */
+/**
+ * The saved-reason fields, written with the hide itself. `wasLive` is whether
+ * the row was customer-live (`ACTIVE_OFFER_FILTER`) just before this hide (#4108
+ * N1). Only `true` lets the auto-return skip an unanswered cashback question and
+ * a missing rules record. Partner terms or rules that prohibit cashback, and a
+ * missing member rate, still keep the row hidden. Only hides recorded from this
+ * release carry the marker.
+ */
 export function partnerHiddenFields(
   reason: PartnerHiddenReason,
   actor: CatalogueActor,
   now: Date,
+  wasLive: boolean,
 ): Record<string, unknown> {
   return {
     partner_hidden_reason: reason,
@@ -68,16 +88,18 @@ export function partnerHiddenFields(
     partner_hidden_by_type: actor.type,
     partner_hidden_by_id: actor.id.slice(0, 128),
     partner_hidden_by_label: actor.label.slice(0, 320),
+    partner_hidden_was_live: wasLive,
   };
 }
 
-/** Clears the saved reason when a programme comes back. */
+/** Clears the saved reason, and the was-live marker, when a programme comes back. */
 export const PARTNER_HIDDEN_CLEARED = {
   partner_hidden_reason: null,
   partner_hidden_at: null,
   partner_hidden_by_type: null,
   partner_hidden_by_id: null,
   partner_hidden_by_label: null,
+  partner_hidden_was_live: null,
 } as const;
 
 /** Plain-words reason for emails and the audit trail. */
@@ -243,23 +265,38 @@ export type CatalogueVisibilityRow = {
   offer_id?: number;
   source?: string | null;
   name: string;
+  /** #3982: brand change history joins on this. */
+  brand_id?: string | null;
   /**
    * It was serving customers before the change (approved, on, cashback
    * allowed). Absent when the caller did not load those fields.
    */
   live?: boolean;
+  /**
+   * A return that passed only because the was-live tolerance skipped the
+   * missing rules record or the unanswered cashback question (#4108 N1).
+   */
+  unreviewed?: boolean;
 };
 
 type SweepCandidate = {
   _id: Types.ObjectId;
   offer_id?: number;
   source?: string | null;
+  brand_id?: unknown;
   offer_name?: string;
   offer_name_display?: string;
   status?: string;
   disabled?: boolean;
   cashback_allowed?: boolean | null;
 };
+
+/** Brand history wording (#3982): Involve Asia / Optimise, not the actor id. */
+function partnerSyncDisplayName(actor: CatalogueActor): string {
+  if (actor.id === 'catalogue-sync:involve') return 'Involve Asia';
+  if (actor.id === 'catalogue-sync:optimise') return 'Optimise';
+  return actor.label;
+}
 
 export function catalogueRowName(row: {
   offer_name_display?: unknown;
@@ -272,7 +309,10 @@ export function catalogueRowName(row: {
   return String(row.offer_id ?? 'unnamed programme');
 }
 
-function wasServing(row: SweepCandidate): boolean {
+/** It was serving customers before a change: on, approved and cashback allowed. */
+function wasServing(
+  row: Pick<SweepCandidate, 'disabled' | 'status' | 'cashback_allowed'>,
+): boolean {
   return (
     row.disabled !== true &&
     row.status !== 'pending_review' &&
@@ -285,13 +325,19 @@ function wasServing(row: SweepCandidate): boolean {
  * Hides the programmes `filter` matches (the sync's missing-from-feed rule),
  * saving why on the ones this run hides.
  *
- * Two writes, in this order:
- *  1. rows not hidden yet get `patch` plus the saved reason, so the reason
- *     and its date describe this hide and never overwrite an older one;
- *  2. every matched row gets `patch` alone, exactly as before #3112, so a
+ * Three writes, in this order:
+ *  1. the rows the partner no longer lists that are not hidden yet and are
+ *     customer-live when the write lands (`ACTIVE_OFFER_FILTER`) get `patch`
+ *     plus the saved reason, marked `partner_hidden_was_live: true`, so the
+ *     reason and its date describe this hide and never overwrite an older one;
+ *  2. the other rows the partner no longer lists that are not hidden yet, which
+ *     were not live when step 1 landed, get the same write marked
+ *     `partner_hidden_was_live: false`. A row that turns live between the two
+ *     steps is marked false: the strict side (#4108 N1);
+ *  3. every matched row gets `patch` alone, exactly as before #3112, so a
  *     row already hidden keeps its sync stamp fresh and its original reason.
  *
- * Returns the rows step 1 hid, for the audit trail and the email.
+ * Returns the rows steps 1 and 2 could hide, for the audit trail and the email.
  */
 export async function hideProgrammesMissingFromFeed(input: {
   offerModel: Model<any>;
@@ -307,21 +353,39 @@ export async function hideProgrammesMissingFromFeed(input: {
   const newlyHidden = (await input.offerModel
     .find(
       { ...input.filter, partner_availability: { $ne: 'unavailable' } },
-      '_id offer_id source offer_name offer_name_display status disabled cashback_allowed',
+      '_id offer_id source brand_id offer_name offer_name_display status disabled cashback_allowed',
       ...extra,
     )
     .lean()) as SweepCandidate[] | undefined;
   const rows = Array.isArray(newlyHidden) ? newlyHidden : [];
   if (rows.length > 0) {
+    const ids = rows.map((row) => row._id);
     await input.offerModel.updateMany(
-      {
-        _id: { $in: rows.map((row) => row._id) },
-        partner_availability: { $ne: 'unavailable' },
-      },
+      { _id: { $in: ids }, ...ACTIVE_OFFER_FILTER },
       {
         $set: {
           ...input.patch,
-          ...partnerHiddenFields('partner_dropped', input.actor, input.now),
+          ...partnerHiddenFields(
+            'partner_dropped',
+            input.actor,
+            input.now,
+            true,
+          ),
+        },
+      },
+      ...extra,
+    );
+    await input.offerModel.updateMany(
+      { _id: { $in: ids }, partner_availability: { $ne: 'unavailable' } },
+      {
+        $set: {
+          ...input.patch,
+          ...partnerHiddenFields(
+            'partner_dropped',
+            input.actor,
+            input.now,
+            false,
+          ),
         },
       },
       ...extra,
@@ -336,6 +400,7 @@ export async function hideProgrammesMissingFromFeed(input: {
     _id: row._id,
     offer_id: row.offer_id,
     source: row.source ?? null,
+    brand_id: brandIdOf(row),
     name: catalogueRowName(row),
     live: wasServing(row),
   }));
@@ -377,11 +442,17 @@ export async function auditCatalogueVisibility(
     input.kind === 'hidden'
       ? 'catalogue.brand_hidden'
       : 'catalogue.brand_returned';
+  const display = partnerSyncDisplayName(input.actor);
   for (const row of input.rows) {
+    // #3982 Brand change history wording. Reason stays in metadata for export.
     const summary =
       input.kind === 'hidden'
-        ? `Hid ${row.name}: ${hiddenReasonLabel(input.reason)}`
-        : `Brought ${row.name} back: the partner lists it again and its link opens the shop`;
+        ? partnerSyncHideSummary({ actorLabel: display, program: row.name })
+        : partnerSyncReturnSummary({
+            actorLabel: display,
+            program: row.name,
+          });
+    const brandId = row.brand_id ?? null;
     try {
       await activity.append({
         actor_type: input.actor.type,
@@ -394,9 +465,14 @@ export async function auditCatalogueVisibility(
         occurred_at: input.now,
         metadata: {
           reason: input.reason,
+          reason_label: hiddenReasonLabel(input.reason),
           source: row.source ?? 'involve',
           offer_id: row.offer_id ?? null,
           was_live: row.live ?? null,
+          ...(brandId ? { brand_id: brandId, subject_ids: [brandId] } : {}),
+          ...(input.kind === 'returned'
+            ? { unreviewed: row.unreviewed === true }
+            : {}),
         },
       });
     } catch (error) {
@@ -406,5 +482,64 @@ export async function auditCatalogueVisibility(
         }`,
       );
     }
+  }
+}
+
+/**
+ * #3982 — when a partner sync rewrites commercial fields on a stored
+ * programme, append one system activity row with before/after. Best effort:
+ * a failed append is logged and never fails the sync.
+ */
+export async function auditPartnerSyncCommercialChange(
+  activity: CatalogueActivityWriter | undefined,
+  input: {
+    actor: CatalogueActor;
+    before: Record<string, unknown> | null | undefined;
+    afterPatch: Record<string, unknown>;
+    now: Date;
+  },
+): Promise<void> {
+  if (!activity || !input.before) return;
+  const before = input.before;
+  const after = { ...before, ...input.afterPatch };
+  const changes = diffOfferProgrammeFields(
+    before,
+    after,
+    PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS,
+  );
+  if (changes.length === 0) return;
+  const program = programmeDisplayName(before);
+  const brandId = brandIdOf(before);
+  const display = partnerSyncDisplayName(input.actor);
+  try {
+    await activity.append({
+      actor_type: input.actor.type,
+      actor_id: input.actor.id,
+      actor_label: input.actor.label,
+      action: 'offer.partner_sync.updated',
+      entity_type: 'offer',
+      entity_id: String(before._id ?? ''),
+      summary: partnerSyncCommercialSummary({
+        actorLabel: display,
+        program,
+        changes,
+        currency: after.currency ?? before.currency,
+      }),
+      occurred_at: input.now,
+      metadata: offerProgrammeActivityMetadata({
+        brandId,
+        changes,
+        extra: {
+          source: before.source ?? null,
+          offer_id: before.offer_id ?? null,
+        },
+      }),
+    });
+  } catch (error) {
+    logger.error(
+      `Partner sync commercial audit not saved for ${String(before._id)}: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
   }
 }

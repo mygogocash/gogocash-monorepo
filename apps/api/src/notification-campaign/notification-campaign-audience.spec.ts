@@ -1,5 +1,11 @@
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { validate } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
+
+import {
+  HQ_ACCESS,
+  type AdminGeoAccess,
+} from 'src/admin/scope/admin-geo-scope';
 
 import { SaveNotificationCampaignDto } from './dto/notification-campaign.dto';
 import {
@@ -10,6 +16,7 @@ import {
   normalizeAudienceValues,
   normalizeCampaignChannels,
   resolveCampaignCopy,
+  scopedAdminCampaignMarket,
 } from './notification-campaign-audience';
 import { areNotificationCampaignsEnabled } from './notification-campaign-enabled';
 
@@ -221,5 +228,57 @@ describe('campaignEmailCopy', () => {
       lines: ['There'],
       text: 'Hi\n\nThere',
     });
+  });
+});
+
+describe('scopedAdminCampaignMarket', () => {
+  const REGISTERED = ['TH', 'VN', 'LA'];
+  const country = (...codes: string[]): AdminGeoAccess => ({
+    scope: { kind: 'country', countryCodes: codes },
+    countrySet: codes,
+  });
+
+  it('leaves HQ on TH by default and on any registered market it names', () => {
+    expect(scopedAdminCampaignMarket(undefined, REGISTERED, HQ_ACCESS)).toBe(
+      'TH',
+    );
+    expect(scopedAdminCampaignMarket('vn', REGISTERED, HQ_ACCESS)).toBe('VN');
+  });
+
+  it('still refuses an unregistered market with 400', () => {
+    expect(() =>
+      scopedAdminCampaignMarket('ZZ', REGISTERED, HQ_ACCESS),
+    ).toThrow(BadRequestException);
+  });
+
+  it('treats an explicit TH as a request for TH, not as no market', () => {
+    expect(
+      scopedAdminCampaignMarket('TH', REGISTERED, country('VN', 'TH')),
+    ).toBe('TH');
+    expect(() =>
+      scopedAdminCampaignMarket('TH', REGISTERED, country('VN')),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('defaults to TH when assigned, else to the first assigned market', () => {
+    expect(
+      scopedAdminCampaignMarket(undefined, REGISTERED, country('VN', 'TH')),
+    ).toBe('TH');
+    expect(
+      scopedAdminCampaignMarket(' ', REGISTERED, country('VN', 'LA')),
+    ).toBe('VN');
+  });
+
+  it('refuses every request from an assignment with no markets', () => {
+    const empty: AdminGeoAccess = {
+      scope: { kind: 'region', regionIds: ['missing-region'] },
+      countrySet: [],
+    };
+    expect(() =>
+      scopedAdminCampaignMarket(undefined, REGISTERED, empty),
+    ).toThrow(ForbiddenException);
+    expect(() => scopedAdminCampaignMarket('TH', REGISTERED, empty)).toThrow(
+      ForbiddenException,
+    );
   });
 });

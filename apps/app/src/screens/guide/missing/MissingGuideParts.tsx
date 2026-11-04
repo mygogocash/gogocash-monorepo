@@ -1,7 +1,8 @@
 import type { ReactElement, ReactNode } from "react";
-import { Pressable, StyleSheet, View, type RefreshControlProps } from "react-native";
+import { StyleSheet, View, type RefreshControlProps } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { GuideSegmented } from "@mobile/design/guide/GuideBlocks";
 import { GuideRoundButton } from "@mobile/design/guide/GuideControls";
@@ -11,6 +12,7 @@ import { webMissingOrdersPage } from "@mobile/design/webDesignParity";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { ArrowLeft, Copy, Storefront, type IconComponent } from "@mobile/theme/icons";
 import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
@@ -139,12 +141,15 @@ export function MissingCopyValue({ value }: { value: string }) {
   const tc = useCopy();
   const toast = useToast();
   return (
-    <Pressable
+    <MotionPressable
+      hoverLift={false}
       accessibilityLabel={`${tc("Copy")} ${value}`}
       accessibilityRole="button"
       onPress={() => {
         void copyToClipboard(value).then((ok) => {
-          if (ok) toast.show(tc("Copied to clipboard"));
+          if (!ok) return;
+          toast.show(tc("Copied to clipboard"));
+          playHaptic("valueCopied");
         });
       }}
       style={styles.copy}
@@ -153,7 +158,7 @@ export function MissingCopyValue({ value }: { value: string }) {
         {value}
       </GText>
       <Copy color={g.ink} size={16} />
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -225,11 +230,11 @@ export function MissingTextButton({ disabled = false, label, onPress }: { disabl
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
   return (
-    <Pressable accessibilityLabel={label} accessibilityRole="button" disabled={disabled} onPress={onPress} style={styles.textButton}>
+    <MotionPressable hoverLift={false} accessibilityLabel={label} accessibilityRole="button" disabled={disabled} onPress={onPress} style={styles.textButton}>
       <GText color={g.ink2} size={14} style={styles.underline}>
         {label}
       </GText>
-    </Pressable>
+    </MotionPressable>
   );
 }
 

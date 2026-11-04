@@ -52,6 +52,20 @@ export const BACKUP_STATUS_WINDOW_MS = 30_000;
  * own states ("mint is still pending", reservation conflicts, lost fences).
  * Those carry no code, and in the ledger case a primary mint may still be in
  * flight or already made, so a backup would mint twice for one tap.
+ *
+ * `CASHBACK_NOT_ALLOWED` is deliberately NOT here either. On the twin path (a
+ * flagged Involve row beside an unflagged row for the same offer id) the mint
+ * refuses with that code, so the tap never asks for a backup (#3118).
+ *
+ * #2880, decided 27 Oct 2026: a programme marked "Partner allows cashback: No"
+ * is never re-routed to a backup partner. A flagged row with no unflagged twin
+ * fails earlier with OFFER_NOT_ACTIVE, which is in this set, so findBackup
+ * itself refuses any primary programme the partner forbids cashback on
+ * (`primaryRefusesCashback`), including the programme a relinked primary row
+ * wraps (#3118). The status poll reads a backup only through
+ * findBackup (readBackupMintStatus), so it applies the same rule, whatever its
+ * primary read threw. Backup runs only when BACKUP_PARTNER_ENABLED is "1", and
+ * it is off by default.
  */
 const BACKUP_QUALIFYING_CODES = new Set([
   // Involve: timeout, 5xx or network drop at the partner.
@@ -68,6 +82,8 @@ const BACKUP_QUALIFYING_CODES = new Set([
   'AFFILIATE_PROVIDER_DISABLED',
   // The partner answered with a link we cannot trust.
   'PROVIDER_INVALID_LINK',
+  // The partner cannot tag the member (#3111); a same-brand backup that can is the fix (#3719).
+  'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
 ]);
 
 /** Transport errors a provider can surface unwrapped. */
@@ -130,6 +146,7 @@ type LinkRow = {
   countries_iso?: string[] | null;
   is_global?: boolean;
   tracking_link?: unknown;
+  provider_offer_id?: unknown;
 };
 
 /** Legacy rows with no `source` are Involve (same rule as the mint lookup). */
@@ -225,10 +242,16 @@ export class BackupPartnerResolver {
         merchant_id: primary.merchant_id,
       })
       .select(
-        '_id brand_id source countries countries_iso is_global tracking_link',
+        '_id brand_id source countries countries_iso is_global tracking_link provider_offer_id',
       )
       .maxTimeMS(maxTimeMs)
       .lean()) as LinkRow | null;
+    // #2880, decided 27 Oct 2026: never re-route a programme the partner
+    // forbids cashback on, whatever made its own link fail. #3118 follow-up:
+    // that includes the programme a relinked primary row wraps.
+    if (await this.primaryRefusesCashback(primary, primaryRow, maxTimeMs)) {
+      return null;
+    }
     if (!primaryRow?.brand_id) return null;
     // A worldwide primary gives no market to match, so no backup can be
     // shown to serve the member's country.
@@ -308,5 +331,43 @@ export class BackupPartnerResolver {
       merchant_id: positiveId(chosen.merchant_id) as number,
       deeplink: general ? '' : requested,
     };
+  }
+
+  /**
+   * #2880: true when the partner forbids cashback on the primary programme.
+   * It is #3118's rule: any row of the primary's own network that records
+   * "Partner allows cashback: No", under the programme's offer id or as the
+   * programme a relinked row wraps (`provider_offer_id`), refuses it, even
+   * beside an unflagged twin. #3118 follow-up (fresh review of #4346): when
+   * the primary row was itself relinked in place, the programme it wraps
+   * (its own `provider_offer_id`) is read the same way, because that is what
+   * its mint earns on. Involve includes legacy rows with no `source`.
+   * Missing, `null` and `true` stay allowed, as `CASHBACK_ALLOWED_CLAUSE`
+   * reads them. Bounded like every other read of this lookup.
+   */
+  private async primaryRefusesCashback(
+    primary: BackupMintRequest,
+    primaryRow: LinkRow | null,
+    maxTimeMs: number,
+  ): Promise<boolean> {
+    const programmeIds = [primary.offer_id];
+    const wrapped = positiveId(Number(primaryRow?.provider_offer_id));
+    if (wrapped !== null && wrapped !== primary.offer_id) {
+      programmeIds.push(wrapped);
+    }
+    const flagged = await this.offerModel
+      .exists({
+        source: {
+          $in:
+            primary.source === 'involve' ? ['involve', null] : [primary.source],
+        },
+        cashback_allowed: false,
+        $or: programmeIds.flatMap((id) => [
+          { offer_id: id },
+          { provider_offer_id: id },
+        ]),
+      })
+      .maxTimeMS(maxTimeMs);
+    return flagged !== null;
   }
 }

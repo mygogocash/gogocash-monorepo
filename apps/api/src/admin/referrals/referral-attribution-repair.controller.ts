@@ -29,9 +29,11 @@ import { ReferralAttributionRepairService } from './referral-attribution-repair.
  *
  * Reads (history, preview) are `viewer`, the same bar as the receipt that
  * already shows who invited whom and what was paid. The two writes are
- * `approver`, the same bar as settling a missing-inviter claim — the other
- * route that changes who earns from whom. The operator always comes from the
- * session, never the body: this is the audit trail.
+ * `superadmin` (founder decision D17): a repair moves money, so the narrowest
+ * role applies it, and an undo moves the same money back. Only the built-in
+ * Super Admin passes; no permission opens either write to a lower or custom
+ * role. The operator always comes from the session, never the body: this is
+ * the audit trail.
  */
 @ApiTags('Admin Referrals')
 @Controller('admin')
@@ -71,7 +73,7 @@ export class ReferralAttributionRepairController {
     );
   }
 
-  @Roles('approver')
+  @Roles('superadmin')
   @Post('referrals/:friendId/attribution-repairs')
   async apply(
     @Param('friendId') friendId: string,
@@ -87,7 +89,7 @@ export class ReferralAttributionRepairController {
     );
   }
 
-  @Roles('approver')
+  @Roles('superadmin')
   @Post('referral-attribution-repairs/:repairId/undo')
   async undo(
     @Param('repairId') repairId: string,

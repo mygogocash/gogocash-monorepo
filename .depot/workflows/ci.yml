@@ -32,8 +32,11 @@ on:
   push:
     branches: [main]
 
+# PR runs cancel superseded runs of the same branch. Main pushes key on the commit
+# SHA (head_ref is empty on push), so no two main commits share a group: a merge
+# never cancels the gate of an earlier main commit.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.head_ref || github.sha }}
   cancel-in-progress: true
 
 permissions:
@@ -74,6 +77,8 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"
+          # Installs nothing, so skip the npm cache lookup (#4079).
+          package-manager-cache: false
       - name: Hidden code (before anything executes)
         run: node scripts/check-hidden-code.mjs
       - uses: dorny/paths-filter@7b450fff21473bca461d4b92ce414b9d0420d706 # v4.0.2
@@ -162,6 +167,8 @@ jobs:
               - '.github/**'
               - '.depot/**'
               - 'scripts/ci-workflows.test.mjs'
+              # Shared path-area manifest + detector (scripts/ci/areas.json).
+              - 'scripts/ci/**'
 
   # The api gates run as three parallel jobs: serialized they were the
   # longest job in CI (~118s); split, wall clock tracks the slowest leg.
@@ -197,11 +204,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.depot/actions/setup-node-monorepo
-      # test:cov, never plain test: coverage carries the #853 OOM guards.
-      - run: npm run test:cov -w gogocash-api
+      # test:ci, never plain test: it carries the same coverage flags and #853 OOM
+      # guards as test:cov, with 4 workers for this 8-vCPU runner (test keeps 2).
+      - run: npm run test:ci -w gogocash-api
 
+  # Three shard processes share this runner. Each keeps fileParallelism off and
+  # writes its own coverage directory (vitest.coverage.config.ts), so the shared
+  # coverage/.tmp race cannot return. A shard skips the coverage thresholds only
+  # when it runs with --shard and VITEST_COVERAGE_SHARD=1; the merge step enforces
+  # them on the merged result.
   app:
-    name: app · typecheck + tests
+    name: app · typecheck + tests (3 shards + merge)
     needs: changes
     if: needs.changes.outputs.app == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
     runs-on: depot-ubuntu-24.04-8
@@ -210,11 +223,69 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run typecheck -w @gogocash/mobile
-      # test:coverage covers the unit AND render projects (plain `test` does not).
-      - run: npm run test:coverage -w @gogocash/mobile
+      - name: Run app test shards
+        env:
+          VITEST_COVERAGE_SHARD: "1"
+        run: |
+          set -uo pipefail
+          # npm runs each shard inside apps/app, so the reports live there. Remove
+          # any stale report first: it must never reach the merge.
+          rm -rf apps/app/.vitest-reports
+          pids=()
+          for i in 1 2 3; do
+            npm run test:coverage -w @gogocash/mobile -- \
+              --shard="${i}/3" \
+              --reporter=blob \
+              --reporter=dot \
+              --outputFile.blob=".vitest-reports/blob-${i}.json" \
+              --coverage.reporter=text-summary \
+              --coverage.reportsDirectory="coverage/shard-${i}" &
+            pids+=("$!")
+          done
+          failed=0
+          for pid in "${pids[@]}"; do
+            wait "$pid" || failed=1
+          done
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::An app test shard failed; the merge step did not run."
+            exit 1
+          fi
+      # The only step that enforces the coverage thresholds. It has no
+      # VITEST_COVERAGE_SHARD and no --shard, so the config loads the full
+      # thresholds. test:coverage already passes --coverage.
+      - name: Merge shard reports and enforce coverage thresholds
+        run: |
+          set -uo pipefail
+          n=0
+          if [ -d apps/app/.vitest-reports ]; then n=$(ls apps/app/.vitest-reports | wc -l | tr -d ' '); fi
+          [ "$n" -eq 3 ] || { echo "expected 3 shard reports, found $n"; exit 1; }
+          npm run test:coverage -w @gogocash/mobile -- --merge-reports=.vitest-reports
 
-  admin:
-    name: admin · typecheck + lint:ci + tests
+  # The admin gates run as three parallel jobs, the way api already does.
+  admin-typecheck:
+    name: admin · typecheck
+    needs: changes
+    if: needs.changes.outputs.admin == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: npx turbo run typecheck --filter=gogocash-admin
+
+  admin-lint:
+    name: admin · lint:ci
+    needs: changes
+    if: needs.changes.outputs.admin == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: npm run lint:ci -w gogocash-admin
+
+  admin-test:
+    name: admin · tests
     needs: changes
     if: needs.changes.outputs.admin == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
     runs-on: depot-ubuntu-24.04-8
@@ -222,8 +293,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.depot/actions/setup-node-monorepo
-      - run: npx turbo run typecheck --filter=gogocash-admin
-      - run: npm run lint:ci -w gogocash-admin
+      # test:coverage covers the unit AND render projects (plain `test` does not).
       - run: npm run test:coverage -w gogocash-admin
 
   mcp:
@@ -286,10 +356,16 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.depot/actions/setup-node-monorepo
-      - run: npm run test:knowledge
-      - run: npm run knowledge:validate
-      - run: npm run knowledge:check
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          package-manager-cache: false
+      # Node built-ins and repo-local modules only, so no install. Plain node, not
+      # npm run: npm enforces the devEngines pin against the image npm. These are
+      # the test:knowledge, knowledge:validate and knowledge:check scripts.
+      - run: node --test scripts/knowledge/*.test.mjs
+      - run: node scripts/knowledge/validate.mjs
+      - run: node scripts/knowledge/generate.mjs --check
 
   delivery:
     name: delivery scripts · guards
@@ -313,6 +389,7 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"
+          package-manager-cache: false
       # Dependency-free (node:test / node:fs only) — no install needed.
       - run: node --test scripts/ci-workflows.test.mjs
 
@@ -365,6 +442,47 @@ jobs:
           test -f .gitleaks.toml
           gitleaks dir . --config .gitleaks.toml --redact --no-banner
 
+  # Advisory only: classifies changed paths and emits ::warning:: on protected /
+  # founder-locked hits. Deliberately NOT listed under ci-gate needs — a warn or
+  # even a red risk-tier job must never fail the aggregate gate. Labels are
+  # suggested in the job summary; this job never applies them.
+  risk-tier:
+    name: risk-tier · advisory
+    needs: changes
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          # Classifier is dependency-free (node:fs / child_process only).
+          package-manager-cache: false
+      - name: Suggest risk tier (warn on protected paths; never apply labels)
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+            HEAD="${{ github.event.pull_request.head.sha }}"
+          else
+            BASE="${{ github.event.before }}"
+            HEAD="${{ github.sha }}"
+            if [ -z "${BASE}" ] || [ "${BASE}" = "0000000000000000000000000000000000000000" ]; then
+              BASE="$(git rev-parse "${HEAD}^")"
+            fi
+          fi
+          {
+            echo "## Risk tier (advisory)"
+            echo ""
+            echo "Labels below are **suggestions only** — this job does not apply them."
+            echo ""
+            echo '```'
+            node scripts/risk-tier.mjs --base "${BASE}" --head "${HEAD}" --warn
+            echo '```'
+          } | tee -a "${GITHUB_STEP_SUMMARY}"
+
   ci-gate:
     name: CI gate
     # Runs even when a dependency failed, so the aggregate status is always reported.
@@ -376,7 +494,9 @@ jobs:
         api-lint,
         api-test,
         app,
-        admin,
+        admin-typecheck,
+        admin-lint,
+        admin-test,
         mcp,
         packages,
         gototrack,
@@ -397,7 +517,9 @@ jobs:
             "${{ needs.api-lint.result }}"
             "${{ needs.api-test.result }}"
             "${{ needs.app.result }}"
-            "${{ needs.admin.result }}"
+            "${{ needs.admin-typecheck.result }}"
+            "${{ needs.admin-lint.result }}"
+            "${{ needs.admin-test.result }}"
             "${{ needs.mcp.result }}"
             "${{ needs.packages.result }}"
             "${{ needs.gototrack.result }}"

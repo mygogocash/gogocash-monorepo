@@ -71,13 +71,7 @@ const failed = {
 };
 
 function renderFrame(partnerTracking: MissingOrderPartnerTracking) {
-  render(
-    <PartnerTrackingFrame
-      claim={{ ...claim, partnerTracking }}
-      onUndo={vi.fn()}
-      undoPending={false}
-    />,
-  );
+  render(<PartnerTrackingFrame claim={{ ...claim, partnerTracking }} />);
   return screen.getByRole("region", { name: "Partner tracking" });
 }
 
@@ -181,5 +175,31 @@ describe("PartnerTrackingFrame failed taps", () => {
     expect(frame).toHaveTextContent("Failed Shopee taps");
     expect(frame).not.toHaveTextContent("link failed");
     expect(frame).not.toHaveTextContent("no tracking found");
+  });
+});
+
+describe("PartnerTrackingFrame proof of purchase", () => {
+  it("given a bare legacy Drive id and a stored-media ref > shows the Drive thumbnail and streams the stored one", () => {
+    render(
+      <PartnerTrackingFrame
+        claim={{
+          ...claim,
+          evidence: [
+            "1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh",
+            "https://media.gogocash.co/missing-orders/abc/slip.webp",
+          ],
+        }}
+      />,
+    );
+    const frame = screen.getByRole("region", { name: "Partner tracking" });
+
+    expect(
+      Array.from(frame.querySelectorAll("img")).map((img) =>
+        img.getAttribute("src"),
+      ),
+    ).toEqual([
+      "https://drive.google.com/thumbnail?id=1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh&sz=w640",
+      "/api/backend/admin/stored-media/stream?ref=https%3A%2F%2Fmedia.gogocash.co%2Fmissing-orders%2Fabc%2Fslip.webp",
+    ]);
   });
 });

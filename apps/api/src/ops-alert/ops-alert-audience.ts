@@ -47,33 +47,74 @@ const AUDIENCE_BY_EVENT: Record<
   'ops.withdrawal.requested': ['superadmin', 'approver', 'accountant'],
   'ops.withdrawal.paid': ['superadmin', 'approver', 'accountant'],
   'ops.withdrawal.sla_due': ['superadmin', 'approver', 'accountant'],
+  // #3473: a payout-details request ended at its deadline, and an ending that
+  // could not run. The same people as the other withdrawal alerts.
+  'ops.withdrawal.payout_details_expired': [
+    'superadmin',
+    'approver',
+    'accountant',
+  ],
+  'ops.withdrawal.payout_details_expiry_blocked': [
+    'superadmin',
+    'approver',
+    'accountant',
+  ],
+  // #3473: deadline notices that did not go out. The same people again.
+  'ops.withdrawal.payout_details_notice_undelivered': [
+    'superadmin',
+    'approver',
+    'accountant',
+  ],
+  // #3113, owner decision on the issue (2 Oct 2026): no backup approver;
+  // overdue alerts go to the accountant and the owner. The shared ops mailbox
+  // is copied on every alert as well.
+  'ops.withdrawal.sla_overdue': ['superadmin', 'accountant'],
   'ops.scheduler.heartbeat_stale': ['superadmin'],
   'ops.scheduler.heartbeat_conflict': ['superadmin'],
   'ops.offers.pending_review_batch': ['superadmin', 'approver'],
   'ops.affiliate.stuck_mint_reservations': ['superadmin', 'approver'],
   'ops.affiliate.tracking_hop_hidden_batch': ['superadmin', 'approver'],
   'ops.conversion.attributed_quarantine': ['superadmin', 'approver'],
+  // #3484 S2b: referral bonuses waiting more than 45 days for the partner; the
+  // same conversion operators as the on-hold digest.
+  'ops.referral.bonus_pending_overdue': ['superadmin', 'approver'],
   // #3093 — an approval held back as a possible repeat order; the same
   // conversion operators who handle the on-hold digest.
   'ops.conversion.merchant_order_identity_conflict': ['superadmin', 'approver'],
+  // #4157: a member-tagged row the floor skipped, for the same conversion
+  // operators as the other conversion alerts.
+  'ops.conversion.floor_skipped_member_tag': ['superadmin', 'approver'],
   // #3097 — orders waiting for an exchange rate; same audience as the other
   // conversion alerts until a dedicated FX on-call list exists.
   'ops.fx.rate_fetch_failed': ['superadmin', 'approver'],
+  // #3097 (D7 follow-up): the Bank of Thailand rate down for a day; the same
+  // people as the exchange-rate alert above.
+  'ops.fx.bot_rate_unavailable': ['superadmin', 'approver'],
   // #3133 — notice silence, notices not saved, orders past their confirmation
   // time. The same people as the other conversion alerts until the email
   // alert plan names each audience.
   'ops.conversion.involve_notice_silence': ['superadmin', 'approver'],
   'ops.conversion.save_failed': ['superadmin', 'approver'],
   'ops.conversion.overdue_confirmation': ['superadmin', 'approver'],
+  // #3107: approved orders Involve has not paid; the same conversion operators.
+  'ops.conversion.payment_overdue': ['superadmin', 'approver'],
   // #3110: a partner's orders not coming back; the same conversion operators.
   'ops.conversion.partner_reread_unhealthy': ['superadmin', 'approver'],
   // #3130 — untagged orders over the weekly level: the same conversion
   // operators until the email alert plan (#3127) names who gets this one.
   'ops.conversion.untagged_orders': ['superadmin', 'approver'],
+  // #3096: the weekly taps report is the same morning queue as the daily
+  // report (#2878), so the same people get it.
+  'ops.tracking.taps_vs_conversions': ['superadmin', 'approver'],
+  // #3133 F2: the daily shop orders watch, for the same people as the weekly
+  // taps report until the email alert plan names its audience.
+  'ops.tracking.shop_orders_drop': ['superadmin', 'approver'],
   'ops.scheduler.heartbeat_healthy': ['superadmin', 'approver'],
   'ops.affiliate.involve_mint_quota_warn': ['superadmin', 'approver'],
   // #2781 — a privacy obligation. Escalated by the people who can act on it.
   'ops.account.erasure_incomplete': ['superadmin'],
+  // #3110: a privacy copy that did not store; the people who can fix storage.
+  'ops.archive.partner_orders_failed': ['superadmin'],
   // #2878 — the morning queue: Admins send claims to partners, so they get it
   // with the super admins.
   'ops.daily.report': ['superadmin', 'approver'],

@@ -52,6 +52,33 @@ describe('audienceForOpsAlert', () => {
     }
   });
 
+  // #3473: the payout-details alerts go to the same people as the other
+  // withdrawal alerts: requests ending, an ending that could not run, and
+  // deadline notices that did not go out.
+  it('sends the payout-details alerts to the same tiers as the other withdrawal alerts', () => {
+    for (const key of [
+      'ops.withdrawal.payout_details_expired',
+      'ops.withdrawal.payout_details_expiry_blocked',
+      'ops.withdrawal.payout_details_notice_undelivered',
+    ] as const) {
+      expect(audienceForOpsAlert(key)).toEqual([
+        'superadmin',
+        'approver',
+        'accountant',
+      ]);
+    }
+  });
+
+  // #3113, owner decision on the issue (2 Oct 2026): "no backup approver";
+  // "overdue alerts go to the accountant and the owner". The shared ops mailbox
+  // is copied on every alert as well.
+  it('sends the overdue withdrawal alert to super admins and the Accountant (owner decision, 2 Oct 2026)', () => {
+    expect(audienceForOpsAlert('ops.withdrawal.sla_overdue')).toEqual([
+      'superadmin',
+      'accountant',
+    ]);
+  });
+
   it('keeps the Accountant off every alert that is not about withdrawals', () => {
     for (const key of OPS_ALERT_EVENT_KEYS) {
       if (key.startsWith('ops.withdrawal.')) continue;
@@ -65,24 +92,37 @@ describe('audienceForOpsAlert', () => {
       'ops.affiliate.stuck_mint_reservations',
       'ops.affiliate.tracking_hop_hidden_batch',
       'ops.conversion.attributed_quarantine',
+      // #3484 S2b: referral bonuses waiting more than 45 days for the partner,
+      // for the same conversion operators.
+      'ops.referral.bonus_pending_overdue',
       'ops.scheduler.heartbeat_healthy',
       'ops.affiliate.involve_mint_quota_warn',
       // #3097 — orders waiting for an exchange rate: same conversion queue.
       'ops.fx.rate_fetch_failed',
+      // #3097 (D7 follow-up) — the Bank of Thailand rate down for a day.
+      'ops.fx.bot_rate_unavailable',
       // #3093 — an approval held back as a possible repeat order: the same
       // conversion operators.
       'ops.conversion.merchant_order_identity_conflict',
+      // #4157 — a member-tagged row the 2026-01 floor skipped: the same
+      // conversion operators.
+      'ops.conversion.floor_skipped_member_tag',
       // #2878 — the daily report is the same people's morning queue.
       'ops.daily.report',
       // #3133 — notice silence, notices not saved, overdue confirmations.
       'ops.conversion.involve_notice_silence',
       'ops.conversion.save_failed',
       'ops.conversion.overdue_confirmation',
+      // #3107: approved orders Involve has not paid, for the conversion operators.
+      'ops.conversion.payment_overdue',
       // #3110: a partner's orders not coming back, for the conversion operators.
       'ops.conversion.partner_reread_unhealthy',
       // #3130 — untagged orders over the weekly level: the same conversion
       // operators until the email alert plan (#3127) names its own audience.
       'ops.conversion.untagged_orders',
+      // #3096: the weekly taps report, the same morning queue as the daily
+      // report.
+      'ops.tracking.taps_vs_conversions',
       // #3130 slice D: a programme's rules changed; the people who approve
       // and switch programmes on.
       'ops.affiliate.programme_rules_changed',
@@ -100,6 +140,12 @@ describe('audienceForOpsAlert', () => {
     // A privacy obligation, not an operational queue: the people who can
     // escalate it, not everyone who handles withdrawals.
     expect(audienceForOpsAlert('ops.account.erasure_incomplete')).toEqual([
+      'superadmin',
+    ]);
+  });
+
+  it('sends a failed monthly archive to super admins only (#3110)', () => {
+    expect(audienceForOpsAlert('ops.archive.partner_orders_failed')).toEqual([
       'superadmin',
     ]);
   });

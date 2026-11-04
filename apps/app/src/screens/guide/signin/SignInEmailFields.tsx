@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import { GText } from "@mobile/design/guide/GuideText";
 import { type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -53,7 +54,8 @@ export function SignInEmailFields({ email }: { email: SignInEmailProps }) {
         value={email.password}
       />
       {email.signUp ? null : (
-        <Pressable
+        <MotionPressable
+          hoverLift={false}
           accessibilityRole="link"
           disabled={email.disabled}
           onPress={email.onForgotPassword}
@@ -67,7 +69,7 @@ export function SignInEmailFields({ email }: { email: SignInEmailProps }) {
           >
             {tc("Forgot password?")}
           </GText>
-        </Pressable>
+        </MotionPressable>
       )}
       {email.errorText ? (
         <GText accessibilityRole="alert" color={g.red} size={12}>
@@ -164,7 +166,8 @@ export function SignInPasswordBox({
           textContentType={newPassword ? "newPassword" : "password"}
           value={value}
         />
-        <Pressable
+        <MotionPressable
+          hoverLift={false}
           accessibilityLabel={tc(shown ? "Hide password" : "Show password")}
           accessibilityRole="button"
           onPress={() => setShown((visible) => !visible)}
@@ -175,7 +178,7 @@ export function SignInPasswordBox({
           ) : (
             <Eye color={g.ink3} size={20} />
           )}
-        </Pressable>
+        </MotionPressable>
       </View>
     </View>
   );

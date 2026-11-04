@@ -11,6 +11,7 @@ import { AffiliateProviderRegistry } from './affiliate-provider.registry';
 import { InvolveAffiliateProvider } from './involve.provider';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { JwtService } from '@nestjs/jwt';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
@@ -26,6 +27,7 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { CatalogueAutoReturnService } from './catalogue-auto-return.service';
 import { CatalogueDailyRunCron } from './catalogue-daily-run.cron';
+import { ProgrammeAutoLiveService } from './programme-auto-live.service';
 
 /**
  * The affiliate provider seam.
@@ -55,6 +57,8 @@ import { CatalogueDailyRunCron } from './catalogue-daily-run.cron';
     OpsAlertModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
+      // #3111: ImpactAffiliateProvider, declared in this module, writes the mint receipt.
+      { name: Deeplink.name, schema: DeeplinkSchema },
       { name: User.name, schema: UserSchema },
       // #2880: the backup partner reads the brand's main links.
       { name: Brand.name, schema: BrandSchema },
@@ -89,6 +93,8 @@ import { CatalogueDailyRunCron } from './catalogue-daily-run.cron';
     // #3112 S2 auto-return and S3 daily 05:00 catalogue run.
     CatalogueAutoReturnService,
     CatalogueDailyRunCron,
+    // #3884 slice 2: the auto-live step (dry-run or apply behind the switch).
+    ProgrammeAutoLiveService,
     JwtService,
     RateLimitGuard,
   ],

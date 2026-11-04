@@ -11,6 +11,7 @@ import {
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useToast } from "@mobile/hooks/useToast";
 import { copyToClipboard } from "@mobile/lib/clipboard";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { webProfileHeroCard } from "@mobile/design/webDesignParity";
 import { Copy as CopyIcon, Eye as EyeIcon, EyeSlash as EyeSlashIcon } from "@mobile/theme/icons";
 import { Text } from "@mobile/theme/AppText";
@@ -50,6 +51,7 @@ export function MaskedUserIdRow({
   const copyUserId = async () => {
     const copied = await copyToClipboard(userId);
     toast.show(tc(copied ? webProfileHeroCard.userIdCopiedToast : webProfileHeroCard.copyFailedToast));
+    if (copied) playHaptic("valueCopied");
   };
 
   return (

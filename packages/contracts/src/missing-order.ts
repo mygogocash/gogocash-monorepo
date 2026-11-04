@@ -2,8 +2,8 @@
  * Missing Conversions (missing-order claim) contract shared by the API
  * response DTO, the admin table, and the customer app (issue #19, P4-1).
  *
- * The API's serializer may narrow fields (e.g. it currently always emits
- * `expectedCashback: null`) — literal narrowing is assignable to this shape.
+ * The API's serializer may narrow fields. `expectedCashback` stays null until
+ * a linked conversion can be priced (#3502); literal null is assignable here.
  */
 export const MISSING_ORDER_STATUSES = [
   "pending",
@@ -160,6 +160,43 @@ export interface MissingOrderPartnerRecord {
   linkedAt: string | null;
 }
 
+/**
+ * Partner payment words the claim panel can show (#3502). `paid` is the
+ * partner's own settled word (Involve `paid`, AccessTrade `success`, Optimise
+ * `validated`) when that word is still on the conversion. Ingest stores those
+ * as canonical `approved`, so a row that only says `approved` is not claimed
+ * as Paid.
+ */
+export const MISSING_ORDER_PARTNER_PAYMENTS = [
+  "pending",
+  "approved",
+  "paid",
+  "rejected",
+] as const;
+
+export type MissingOrderPartnerPayment =
+  (typeof MISSING_ORDER_PARTNER_PAYMENTS)[number];
+
+/**
+ * Admin only (#3502): the partner conversion behind a claim. Cashback is the
+ * member net the wallet would pay. `withdrawable` is that gate, which can be
+ * true for a folded `approved` row while `partnerPaid` is false.
+ */
+export interface MissingOrderPartnerSettlement {
+  payment: MissingOrderPartnerPayment;
+  /** False when a folded `approved` row no longer has the partner's word. */
+  paymentKnown: boolean;
+  /** True only when `payment` is `paid` and that word is still known. */
+  partnerPaid: boolean;
+  conversionIds: string[];
+  /** When the partner status last changed, if the conversion recorded it. */
+  updatedAt: string | null;
+  /** Sum of the order's line nets. Null when any line cannot be priced. */
+  cashback: number | null;
+  currency: string | null;
+  withdrawable: boolean;
+}
+
 export interface MissingOrderClaim {
   id: string;
   userId: string;
@@ -174,6 +211,10 @@ export interface MissingOrderClaim {
   orderAmount: number;
   currency: string;
   purchaseDate: string;
+  /**
+   * Member net of the linked conversion (#3502), in major units. Null when
+   * the order is not tracked or a line cannot be priced. Not an estimate.
+   */
   expectedCashback: number | null;
   overrideCashback: number | null;
   submittedDate: string;
@@ -200,6 +241,11 @@ export interface MissingOrderClaim {
   trackedConversions?: MissingOrderTrackedConversion[];
   /** Admin only (#3115): the partner record linked to this claim, if any. */
   partnerRecord?: MissingOrderPartnerRecord | null;
+  /**
+   * Admin only (#3502): paid vs approved, cashback and whether the wallet
+   * would pay it, from the claimant's own conversion for this order.
+   */
+  partnerSettlement?: MissingOrderPartnerSettlement | null;
   /** Admin only (#3115): `partner_record` when that record decided the claim. */
   resolvedBy?: string | null;
 }

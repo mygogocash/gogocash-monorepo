@@ -4,6 +4,7 @@ import {
   HttpException,
   NotFoundException,
   ServiceUnavailableException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
@@ -27,6 +28,10 @@ import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import { Offer } from '../offer/schemas/offer.schema';
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
+import {
+  programmeDistinct,
+  programmeRows,
+} from 'src/test-support/offer-programme-rows';
 import { User } from '../user/schemas/user.schema';
 import { Category } from '../offer/schemas/category.schema';
 import { Conversion } from '../withdraw/schemas/conversion.schema';
@@ -71,13 +76,40 @@ type DeeplinkModelMock = {
 };
 
 function query<T>(value: T) {
+  // Supports both `await q.lean()` and `await q.select().lean().exec()`
+  // (#3982 commercial before-read on catalogue sync).
+  const leanResult = {
+    exec: () => Promise.resolve(value),
+    then: (
+      onFulfilled: (value: T) => unknown,
+      onRejected?: (reason: unknown) => unknown,
+    ) => Promise.resolve(value).then(onFulfilled, onRejected),
+  };
   const result = {
     session: jest.fn(),
-    lean: jest.fn().mockResolvedValue(value),
+    select: jest.fn(),
+    lean: jest.fn(() => leanResult),
   };
   result.session.mockReturnValue(result);
+  result.select.mockReturnValue(result);
   return result;
 }
+
+/**
+ * #3118 follow-up: an in-place relinked card. Its catalogue id 120045 stays;
+ * the live programme 4635 sits in provider_offer_id, and only 4635's own row
+ * says "Partner allows cashback: No".
+ */
+const RELINKED_CARD_ROWS: Record<string, unknown>[] = [
+  {
+    source: 'involve',
+    offer_id: 120045,
+    merchant_id: 920045,
+    provider_offer_id: 4635,
+    provider_merchant_id: 94635,
+  },
+  { source: 'involve', offer_id: 4635, cashback_allowed: false },
+];
 
 /**
  * Live Involve mint lookup vs the #2156 dead-row follow-up.
@@ -232,6 +264,8 @@ describe('InvolveService', () => {
       findOne: jest.fn().mockReturnValue(query(null)),
       find: jest.fn(),
       aggregate: jest.fn(),
+      exists: jest.fn().mockResolvedValue(null),
+      distinct: jest.fn().mockResolvedValue([]),
     };
     reservationStore = new Map();
     reservationCollection = makeReservationCollection(reservationStore);
@@ -647,6 +681,82 @@ describe('InvolveService', () => {
       expect(mockedAxios.post).not.toHaveBeenCalled();
     });
 
+    it('createAffiliate > given a cached link for a programme the partner forbids cashback on (#3118) > then refuses it without a click record or a provider call', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
+      const cached = {
+        _id: 'dl-existing',
+        deeplink: 'https://existing.example/tracked',
+        destination_url: 'https://merchant.example/deal?coupon=1',
+        source: 'involve',
+      };
+      deeplinkModel.findOne.mockResolvedValue(cached);
+      deeplinkModel.findOneAndUpdate.mockResolvedValue(cached);
+      offerModel.exists.mockImplementation(
+        programmeRows([
+          { source: 'involve', offer_id: 7, cashback_allowed: false },
+        ]),
+      );
+
+      await expect(
+        service.createAffiliate(
+          {
+            offer_id: 7,
+            merchant_id: 8,
+            deeplink: ' HTTPS://MERCHANT.EXAMPLE:443/deal?coupon=1 ',
+          } as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+      });
+      expect(deeplinkModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, Record<string, unknown>[]]>([
+      [
+        'cashback_allowed null',
+        [{ source: 'involve', offer_id: 7, cashback_allowed: null }],
+      ],
+      [
+        'only another network saying No',
+        [{ source: 'optimise', offer_id: 7, cashback_allowed: false }],
+      ],
+    ])(
+      'createAffiliate > given a cached link and %s (#3118) > then reuses the cached row',
+      async (_label, rows) => {
+        const user = { _id: new Types.ObjectId() };
+        userModel.findOne.mockResolvedValue(user);
+        deeplinkModel.collection.indexes.mockResolvedValue([
+          destinationIndex(),
+        ]);
+        const cached = {
+          _id: 'dl-existing',
+          deeplink: 'https://existing.example/tracked',
+          destination_url: 'https://merchant.example/deal?coupon=1',
+          source: 'involve',
+        };
+        deeplinkModel.findOne.mockResolvedValue(cached);
+        deeplinkModel.findOneAndUpdate.mockResolvedValue(cached);
+        offerModel.exists.mockImplementation(programmeRows(rows));
+
+        const result = await service.createAffiliate(
+          {
+            offer_id: 7,
+            merchant_id: 8,
+            deeplink: ' HTTPS://MERCHANT.EXAMPLE:443/deal?coupon=1 ',
+          } as never,
+          user._id.toString(),
+        );
+
+        expect(result).toEqual(cached);
+        expect(mockedAxios.post).not.toHaveBeenCalled();
+      },
+    );
+
     it('createAffiliate > given a hash lookup collision with a different full destination > then fails closed without provider use', async () => {
       const user = { _id: new Types.ObjectId() };
       userModel.findOne.mockResolvedValue(user);
@@ -755,6 +865,144 @@ describe('InvolveService', () => {
       }
     });
 
+    it('createAffiliate > given a new mint for a programme the partner forbids cashback on (#3118) > then refuses it before any reservation is written', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.findOne.mockResolvedValue(null);
+      const stored = {
+        _id: new Types.ObjectId(),
+        source: 'involve',
+        offer_id: 4896,
+        merchant_id: 103742,
+        offer_name: 'Shopee TH (KOL) - CPS',
+        cashback_allowed: false,
+      };
+      offerModel.findOne.mockImplementation(
+        (filter: Record<string, unknown>) => {
+          if (!filter || !isLiveInvolveMintLookup(filter)) {
+            return query({ _id: stored._id, offer_id: stored.offer_id });
+          }
+          // Only the cashback clause is evaluated: the rest of this lookup is
+          // pinned by the tests above.
+          const admits =
+            !('cashback_allowed' in filter) ||
+            matchesMongoFilter(
+              { cashback_allowed: filter.cashback_allowed },
+              stored,
+            );
+          return query(admits ? stored : null);
+        },
+      );
+      // The partner's answer is read before the reservation is written.
+      offerModel.exists.mockImplementation(programmeRows([stored]));
+      // The quota is spent only after the partner's answer, so a refused
+      // programme never reaches it.
+      const mintQuota = { assertAllows: jest.fn() };
+      const guarded = new InvolveService(
+        cache as never,
+        offerModel as never,
+        deeplinkModel as never,
+        userModel as never,
+        categoryModel as never,
+        conversionModel as never,
+        feeRateModel as never,
+        involveShopModel as never,
+        categoryIntegrity as never,
+        undefined,
+        mintQuota as never,
+      );
+
+      await expect(
+        guarded.createAffiliate(
+          {
+            offer_id: 4896,
+            merchant_id: 103742,
+            deeplink: 'https://merchant.example/kol',
+          } as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+      });
+      expect(mintQuota.assertAllows).not.toHaveBeenCalled();
+      expect(reservationCollection.insertOne).not.toHaveBeenCalled();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
+    it('createAffiliate > given a new mint for a relinked card whose wrapped programme the partner forbids cashback on (#3118) > then refuses it before any quota, reservation or partner call', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.findOne.mockResolvedValue(null);
+      offerModel.exists.mockImplementation(programmeRows(RELINKED_CARD_ROWS));
+      offerModel.distinct.mockImplementation(
+        programmeDistinct(RELINKED_CARD_ROWS),
+      );
+      // The quota is spent only after the partner's answer, so a refused
+      // programme never reaches it.
+      const mintQuota = { assertAllows: jest.fn() };
+      const guarded = new InvolveService(
+        cache as never,
+        offerModel as never,
+        deeplinkModel as never,
+        userModel as never,
+        categoryModel as never,
+        conversionModel as never,
+        feeRateModel as never,
+        involveShopModel as never,
+        categoryIntegrity as never,
+        undefined,
+        mintQuota as never,
+      );
+
+      await expect(
+        guarded.createAffiliate(
+          { offer_id: 120045, merchant_id: 920045, deeplink: '' } as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+      });
+      expect(mintQuota.assertAllows).not.toHaveBeenCalled();
+      expect(reservationCollection.insertOne).not.toHaveBeenCalled();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
+    it('createAffiliate > given a cached link for a relinked card whose wrapped programme the partner forbids cashback on (#3118) > then refuses it without a click record or a partner call', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
+      const cached = {
+        _id: 'dl-existing',
+        deeplink: 'https://existing.example/tracked',
+        destination_url: 'https://merchant.example/deal?coupon=1',
+        source: 'involve',
+      };
+      deeplinkModel.findOne.mockResolvedValue(cached);
+      deeplinkModel.findOneAndUpdate.mockResolvedValue(cached);
+      offerModel.exists.mockImplementation(programmeRows(RELINKED_CARD_ROWS));
+      offerModel.distinct.mockImplementation(
+        programmeDistinct(RELINKED_CARD_ROWS),
+      );
+
+      await expect(
+        service.createAffiliate(
+          {
+            offer_id: 120045,
+            merchant_id: 920045,
+            deeplink: ' HTTPS://MERCHANT.EXAMPLE:443/deal?coupon=1 ',
+          } as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+      });
+      expect(deeplinkModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
     it('createAffiliate > given a different destination hash > then mints and persists a separate exact target', async () => {
       const user = { _id: new Types.ObjectId() };
       userModel.findOne.mockResolvedValue(user);
@@ -830,6 +1078,33 @@ describe('InvolveService', () => {
       );
       expect(deeplinkModel.findOneAndUpdate).not.toHaveBeenCalled();
       expect(reservationCollection.insertOne).not.toHaveBeenCalled();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
+    it('createAffiliate > given a hashless legacy Involve cache for a programme the partner forbids cashback on (#3118) > then refuses it without recording the tap time', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        _id: new Types.ObjectId(),
+        deeplink: 'https://existing.example/general',
+        source: 'involve',
+      });
+      offerModel.exists.mockImplementation(
+        programmeRows([
+          { source: 'involve', offer_id: 7, cashback_allowed: false },
+        ]),
+      );
+
+      await expect(
+        service.createAffiliate(
+          { offer_id: 7, merchant_id: 8, deeplink: '' } as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+      });
+      expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
       expect(mockedAxios.post).not.toHaveBeenCalled();
     });
 
@@ -1015,6 +1290,719 @@ describe('InvolveService', () => {
       ).rejects.toBeInstanceOf(BadGatewayException);
       expect(deeplinkModel.findOneAndUpdate).not.toHaveBeenCalled();
       expect(deeplinkModel.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('checkLegacyMintDestination (#2835)', () => {
+    const REVIEWED_SHOPEE = {
+      source: 'involve',
+      offer_id: 5031,
+      merchant_id: 103877,
+      tracking_link: 'https://invol.co/aff_m?offer_id=5031&aff_id=1',
+      merchant_domains: ['shopee.co.th'],
+    };
+    const catalogue = (row: Record<string, unknown> | null) =>
+      offerModel.findOne.mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue(row),
+        }),
+      });
+
+    it('checkLegacyMintDestination > given a deeplink host outside the reviewed merchant domains > then it refuses before any mint', async () => {
+      catalogue(REVIEWED_SHOPEE);
+
+      await expect(
+        service.checkLegacyMintDestination({
+          offer_id: 5031,
+          merchant_id: 103877,
+          deeplink: 'https://evil.example/landing',
+        }),
+      ).rejects.toThrow('deeplink host does not match the selected merchant');
+      expect(offerModel.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({ offer_id: 5031, merchant_id: 103877 }),
+      );
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
+    it('checkLegacyMintDestination > given a shop page on the reviewed domain > then it lets the mint through', async () => {
+      catalogue(REVIEWED_SHOPEE);
+
+      await expect(
+        service.checkLegacyMintDestination({
+          offer_id: 5031,
+          merchant_id: 103877,
+          deeplink: 'https://shopee.co.th/xiaomi.thailand',
+        }),
+      ).resolves.toBeUndefined();
+    });
+  });
+
+  describe('rationed page destination (#3054)', () => {
+    it('createAffiliate > given a new destination refused by the quota on a cache miss > then nothing is written and no partner call is made', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
+      deeplinkModel.findOne.mockResolvedValue(null);
+      // The quota refuses the new destination before any reservation or partner
+      // call, so a rationed page attempt spends no quota and leaves nothing behind.
+      const mintQuota = {
+        assertAllows: jest.fn().mockRejectedValue(
+          new UnprocessableEntityException({
+            message:
+              "This month's cashback-link budget for new shops is used up.",
+            code: 'INVOLVE_MINT_QUOTA_RATIONED',
+          }),
+        ),
+      };
+      const guarded = new InvolveService(
+        cache as never,
+        offerModel as never,
+        deeplinkModel as never,
+        userModel as never,
+        categoryModel as never,
+        conversionModel as never,
+        feeRateModel as never,
+        involveShopModel as never,
+        categoryIntegrity as never,
+        undefined,
+        mintQuota as never,
+      );
+
+      await expect(
+        guarded.createAffiliate(
+          {
+            offer_id: 7,
+            merchant_id: 8,
+            deeplink: 'https://merchant.example/shop/now',
+          } as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({
+          code: 'INVOLVE_MINT_QUOTA_RATIONED',
+        }),
+      });
+
+      expect(mintQuota.assertAllows).toHaveBeenCalledTimes(1);
+      expect(deeplinkModel.create).not.toHaveBeenCalled();
+      expect(deeplinkModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
+      expect(reservationCollection.insertOne).not.toHaveBeenCalled();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('shop now page refusals (#3054 review)', () => {
+    // A relink test queues a second partner answer for a mint that a refused
+    // relink never makes. Drop it after every test, pass or fail, so it can
+    // never answer the next test's partner call (#4414).
+    afterEach(() => {
+      mockedAxios.post.mockReset();
+    });
+
+    // The real shape of the permanent refusal on /deeplink/generate (see the
+    // test above): an HTTP 500 "Something went wrong", which becomes a 502
+    // PROVIDER_REJECTED.
+    const permanentRefusal = () =>
+      Object.assign(new Error('Request failed with status code 500'), {
+        response: {
+          status: 500,
+          data: { status: 'error', message: 'Something went wrong', data: [] },
+        },
+      });
+
+    function arrangeProgrammeMint(overrides: Record<string, unknown> = {}) {
+      const user = { _id: new Types.ObjectId() };
+      const stored = {
+        _id: new Types.ObjectId(),
+        offer_id: 349,
+        merchant_id: 7349,
+        offer_name: 'Shop',
+        consecutive_mint_failures: 0,
+        ...overrides,
+      };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.findOne.mockResolvedValue(null);
+      cache.get.mockResolvedValue('tok');
+      offerModel.findOne.mockImplementation((filter: Record<string, unknown>) =>
+        query(isLiveInvolveMintLookup(filter) ? stored : null),
+      );
+      offerModel.findOneAndUpdate = jest.fn().mockReturnValue(query(null));
+      // An empty offer index: the relink finds no replacement, so it never rewrites the row.
+      (service as unknown as { offerIndexCache: unknown }).offerIndexCache = {
+        at: Date.now(),
+        index: new Map(),
+      };
+      return { user, stored };
+    }
+
+    it('createAffiliate > given a page destination the partner refuses > then the brand circuit and the offer row are left unchanged', async () => {
+      const { user } = arrangeProgrammeMint();
+      mockedAxios.post.mockRejectedValueOnce(permanentRefusal());
+
+      await expect(
+        service.createAffiliate(
+          {
+            offer_id: 349,
+            merchant_id: 7349,
+            deeplink: 'https://merchant.example/shop/now',
+          } as never,
+          user._id.toString(),
+          { shopNowPage: true },
+        ),
+      ).rejects.toMatchObject({
+        status: 502,
+        response: { code: 'PROVIDER_REJECTED' },
+      });
+
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(offerModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('createAffiliate > given the same refusal for a product link > then the brand circuit still counts it, as before', async () => {
+      const { user, stored } = arrangeProgrammeMint();
+      mockedAxios.post.mockRejectedValueOnce(permanentRefusal());
+
+      await expect(
+        service.createAffiliate(
+          {
+            offer_id: 349,
+            merchant_id: 7349,
+            deeplink: 'https://merchant.example/product/1',
+          } as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({
+        status: 502,
+        response: { code: 'PROVIDER_REJECTED' },
+      });
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: stored._id },
+        expect.objectContaining({
+          $inc: { consecutive_mint_failures: 1 },
+        }),
+        expect.anything(),
+      );
+    });
+
+    it('createAffiliate > given nine product failures and a Shop now page success, then one more product failure leaves the count at 1', async () => {
+      const { user } = arrangeProgrammeMint();
+      // A small model of the offer row: the failure $inc and the success reset are applied to it.
+      const row = { consecutive_mint_failures: 0 };
+      offerModel.findOneAndUpdate = jest.fn(
+        (
+          _filter: unknown,
+          update: { $inc?: { consecutive_mint_failures?: number } },
+        ) => {
+          row.consecutive_mint_failures +=
+            update.$inc?.consecutive_mint_failures ?? 0;
+          return query({ ...row });
+        },
+      );
+      offerModel.updateOne = jest.fn(
+        (_filter: unknown, update: { $set?: Record<string, unknown> }) => {
+          if (typeof update.$set?.consecutive_mint_failures === 'number') {
+            row.consecutive_mint_failures =
+              update.$set.consecutive_mint_failures;
+          }
+          return Promise.resolve({});
+        },
+      );
+      const productDestination = (n: number) =>
+        ({
+          offer_id: 349,
+          merchant_id: 7349,
+          deeplink: `https://merchant.example/product/${n}`,
+        }) as never;
+      for (let n = 1; n <= 9; n += 1) {
+        mockedAxios.post.mockRejectedValueOnce(permanentRefusal());
+        await expect(
+          service.createAffiliate(productDestination(n), user._id.toString()),
+        ).rejects.toMatchObject({ status: 502 });
+      }
+      expect(row.consecutive_mint_failures).toBe(9);
+
+      mockedAxios.post.mockResolvedValueOnce({
+        data: { data: { tracking_link: 'https://track.example/page' } },
+      });
+      deeplinkModel.create.mockReturnValueOnce({ _id: 'dl-page' });
+      await expect(
+        service.createAffiliate(
+          {
+            offer_id: 349,
+            merchant_id: 7349,
+            deeplink: 'https://merchant.example/shop/now',
+          } as never,
+          user._id.toString(),
+          { shopNowPage: true },
+        ),
+      ).resolves.toEqual({ _id: 'dl-page' });
+
+      mockedAxios.post.mockRejectedValueOnce(permanentRefusal());
+      await expect(
+        service.createAffiliate(productDestination(10), user._id.toString()),
+      ).rejects.toMatchObject({ status: 502 });
+      expect(row.consecutive_mint_failures).toBe(1);
+    });
+
+    // A unique replacement campaign on the same preview host, so the relink would
+    // rewrite the offer row if it were allowed to run.
+    function arrangeReplacement() {
+      (service as unknown as { offerIndexCache: unknown }).offerIndexCache = {
+        at: Date.now(),
+        index: new Map([
+          [
+            777,
+            {
+              offer_id: 777,
+              merchant_id: 888,
+              preview_url: 'https://shop.example/',
+              offer_name: 'Shop',
+              tracking_link: 'https://track.example/relinked',
+            },
+          ],
+        ]),
+      };
+    }
+
+    it('createAffiliate > given a page destination refused on a programme with a unique replacement campaign, then the relink is not run and the offer row is not rewritten', async () => {
+      const { user } = arrangeProgrammeMint({
+        preview_url: 'https://shop.example/',
+        offer_name: 'Shop',
+      });
+      arrangeReplacement();
+      mockedAxios.post.mockRejectedValueOnce(permanentRefusal());
+
+      await expect(
+        service.createAffiliate(
+          {
+            offer_id: 349,
+            merchant_id: 7349,
+            deeplink: 'https://merchant.example/shop/now',
+          } as never,
+          user._id.toString(),
+          { shopNowPage: true },
+        ),
+      ).rejects.toMatchObject({
+        status: 502,
+        response: { code: 'PROVIDER_REJECTED' },
+      });
+
+      expect(offerModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('createAffiliate > given a product destination refused on a programme with a unique replacement campaign, then the relink rewrites the offer row to the replacement', async () => {
+      const { user, stored } = arrangeProgrammeMint({
+        preview_url: 'https://shop.example/',
+        offer_name: 'Shop',
+      });
+      arrangeReplacement();
+      mockedAxios.post
+        .mockRejectedValueOnce(permanentRefusal())
+        .mockResolvedValueOnce({
+          data: { data: { tracking_link: 'https://track.example/relinked' } },
+        });
+      deeplinkModel.create.mockReturnValueOnce({ _id: 'dl-relinked' });
+
+      await expect(
+        service.createAffiliate(
+          {
+            offer_id: 349,
+            merchant_id: 7349,
+            deeplink: 'https://merchant.example/product/1',
+          } as never,
+          user._id.toString(),
+        ),
+      ).resolves.toEqual({ _id: 'dl-relinked' });
+
+      expect(offerModel.updateOne).toHaveBeenCalledWith(
+        { _id: stored._id },
+        {
+          $set: expect.objectContaining({
+            provider_offer_id: 777,
+            provider_merchant_id: 888,
+          }),
+        },
+      );
+    });
+
+    it('createAffiliate > given a refused product link whose unique replacement campaign the partner forbids cashback on (#3118) > then the card is not relinked onto it and no second mint is made', async () => {
+      const { user, stored } = arrangeProgrammeMint({
+        preview_url: 'https://shop.example/',
+        offer_name: 'Shop',
+      });
+      arrangeReplacement();
+      offerModel.exists.mockImplementation(
+        programmeRows([
+          { source: 'involve', offer_id: 777, cashback_allowed: false },
+        ]),
+      );
+      mockedAxios.post
+        .mockRejectedValueOnce(permanentRefusal())
+        .mockResolvedValueOnce({
+          data: { data: { tracking_link: 'https://track.example/relinked' } },
+        });
+      deeplinkModel.create.mockReturnValueOnce({ _id: 'dl-relinked' });
+
+      await expect(
+        service.createAffiliate(
+          {
+            offer_id: 349,
+            merchant_id: 7349,
+            deeplink: 'https://merchant.example/product/1',
+          } as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({
+        status: 502,
+        response: { code: 'PROVIDER_REJECTED' },
+      });
+      expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+      expect(offerModel.updateOne).not.toHaveBeenCalledWith(
+        { _id: stored._id },
+        { $set: expect.objectContaining({ provider_offer_id: 777 }) },
+      );
+    });
+
+    // #4414: a read error on the replacement campaign's "Partner allows
+    // cashback" flag, in the Mongo driver's shape (no partner `response`).
+    const flagReadFailure = () =>
+      Object.assign(new Error('operation exceeded time limit'), {
+        name: 'MongoServerError',
+        code: 50,
+        codeName: 'MaxTimeMSExpired',
+      });
+
+    // The other partner answer that starts a relink: the programme is not
+    // available (#1232).
+    const programmeUnavailable = () =>
+      Object.assign(new Error('Request failed with status code 422'), {
+        response: {
+          status: 422,
+          data: {
+            status: 'error',
+            message: 'Program is not available in Involve Asia',
+          },
+        },
+      });
+
+    it.each<[string, () => Error, number, number, string]>([
+      [
+        'a 422 programme-unavailable refusal',
+        programmeUnavailable,
+        422,
+        422,
+        'PROVIDER_PROGRAM_UNAVAILABLE',
+      ],
+      [
+        'the permanent 500 refusal',
+        permanentRefusal,
+        500,
+        502,
+        'PROVIDER_REJECTED',
+      ],
+    ])(
+      "createAffiliate > given %s and a failed read of the replacement campaign's cashback flag at the brand circuit's 10th failure (#4414) > then the refusal stays definite: no relink, no second mint, the reservation is fenced as rejected and the circuit hides the row, and the warn names the error code and both ids",
+      async (_label, refusal, providerStatus, status, code) => {
+        // Nine failures in a row already, so this refusal is the brand
+        // circuit's 10th (#4414 review L4).
+        const { user, stored } = arrangeProgrammeMint({
+          preview_url: 'https://shop.example/',
+          offer_name: 'Shop',
+          consecutive_mint_failures: 9,
+        });
+        arrangeReplacement();
+        offerModel.findOneAndUpdate.mockReturnValue(
+          query({ ...stored, consecutive_mint_failures: 10 }),
+        );
+        const leak = 'operation exceeded time limit';
+        const logger = (service as any).logger;
+        const loggerSpies = (
+          ['warn', 'error', 'log', 'debug', 'verbose'] as const
+        ).map((method) =>
+          jest.spyOn(logger, method).mockImplementation(() => undefined),
+        );
+        const warn = loggerSpies[0];
+        // Only the relink's read fails. The card check before the mint sends
+        // no $or, so it still reads "not flagged".
+        offerModel.exists.mockImplementation(
+          async (filter: { $or?: unknown }) => {
+            if (Array.isArray(filter.$or)) throw flagReadFailure();
+            return null;
+          },
+        );
+        // The second answer lets a fail-open relink mint, so the test can see it.
+        mockedAxios.post
+          .mockRejectedValueOnce(refusal())
+          .mockResolvedValueOnce({
+            data: { data: { tracking_link: 'https://track.example/relinked' } },
+          });
+        deeplinkModel.create.mockReturnValueOnce({ _id: 'dl-relinked' });
+
+        await expect(
+          service.createAffiliate(
+            {
+              offer_id: 349,
+              merchant_id: 7349,
+              deeplink: 'https://merchant.example/product/1',
+            } as never,
+            user._id.toString(),
+          ),
+        ).rejects.toMatchObject({ status, response: { code } });
+        // The relink reached the read, so this test is not vacuous.
+        expect(offerModel.exists).toHaveBeenCalledWith({
+          source: { $in: ['involve', null] },
+          cashback_allowed: false,
+          $or: [{ offer_id: 777 }, { provider_offer_id: 777 }],
+        });
+        // A flag that was not read never relinks or mints.
+        expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+        expect(offerModel.updateOne).not.toHaveBeenCalledWith(
+          { _id: stored._id },
+          { $set: expect.objectContaining({ provider_offer_id: 777 }) },
+        );
+        // The partner's refusal is fenced as definite, never left uncertain.
+        expect(Array.from(reservationStore.values())[0]).toMatchObject({
+          status: 'provider_rejected',
+          provider_status_code: providerStatus,
+        });
+        // #4414 review L4: the circuit counts the refusal once, as a definite
+        // failure, so at its threshold it hides the row.
+        expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+        expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+          { _id: stored._id },
+          expect.objectContaining({ $inc: { consecutive_mint_failures: 1 } }),
+          expect.anything(),
+        );
+        expect(offerModel.updateOne).toHaveBeenCalledWith(
+          expect.objectContaining({ _id: stored._id }),
+          {
+            $set: expect.objectContaining({
+              partner_availability: 'unavailable',
+              partner_hidden_reason: 'mint_failures',
+            }),
+          },
+        );
+        // #4414 review L3 / N2: the warn names the read error by its name
+        // and code, and the card and programme ids. No logger method carries
+        // the error's message (watching warn alone would miss a leak on error;
+        // JSON.stringify of an Error is "{}", so dump message too).
+        for (const spy of loggerSpies) {
+          const dumped = spy.mock.calls
+            .flat()
+            .map((arg) =>
+              arg instanceof Error
+                ? `${arg.name}: ${arg.message}`
+                : typeof arg === 'string'
+                  ? arg
+                  : JSON.stringify(arg),
+            )
+            .join('\n');
+          expect(dumped).not.toContain(leak);
+        }
+        const warned = warn.mock.calls.map(([line]) => String(line));
+        expect(
+          warned.filter((line) => line.startsWith('Involve relink skipped')),
+        ).toEqual([
+          'Involve relink skipped for offer 349: the cashback flag of replacement programme 777 could not be read (name=MongoServerError code=50 codeName=MaxTimeMSExpired), so the partner refusal stands.',
+        ]);
+      },
+    );
+  });
+
+  describe('readCachedDestinationForUser (#3054 review round 2)', () => {
+    const POLL = { offer_id: 7, merchant_id: 8, deeplink: '' };
+    const legacyRow = {
+      _id: 'dl-legacy',
+      deeplink: 'https://go.invol.co/legacy-member-link',
+      source: 'involve',
+      offer_id: 7,
+      merchant_id: 8,
+    };
+
+    it('readCachedDestinationForUser > given only a legacy general row > then returns it, writes nothing, and records the tap only when asked', async () => {
+      const user = { _id: new Types.ObjectId() };
+      deeplinkModel.findOne
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(legacyRow);
+
+      const served = await service.readCachedDestinationForUser(
+        POLL as never,
+        user._id.toString(),
+      );
+
+      expect(served).toMatchObject({ deeplink: legacyRow.deeplink });
+      expect(deeplinkModel.create).not.toHaveBeenCalled();
+      expect(deeplinkModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
+      expect(reservationCollection.insertOne).not.toHaveBeenCalled();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+
+      served?.recordTap();
+      expect(deeplinkModel.updateOne).toHaveBeenCalledWith(
+        { _id: 'dl-legacy', destination_hash: { $exists: false } },
+        { $push: { click_date: expect.any(Date) } },
+      );
+    });
+
+    it('readCachedDestinationForUser > given the exact row, then returns it and writes nothing', async () => {
+      const user = { _id: new Types.ObjectId() };
+      deeplinkModel.findOne.mockResolvedValueOnce({
+        _id: 'dl-exact',
+        deeplink: 'https://tracked.example/exact',
+        destination_url: 'https://merchant.example/deal',
+        source: 'involve',
+      });
+
+      await expect(
+        service.readCachedDestinationForUser(
+          {
+            offer_id: 7,
+            merchant_id: 8,
+            deeplink: 'https://merchant.example/deal',
+          } as never,
+          user._id.toString(),
+        ),
+      ).resolves.toMatchObject({ deeplink: 'https://tracked.example/exact' });
+      expect(deeplinkModel.findOne).toHaveBeenCalledTimes(1);
+      expect(deeplinkModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('readCachedDestinationForUser > given a Shop now page destination, then it never reads the legacy general row', async () => {
+      const user = { _id: new Types.ObjectId() };
+      deeplinkModel.findOne.mockResolvedValue(null);
+
+      await expect(
+        service.readCachedDestinationForUser(
+          {
+            offer_id: 7,
+            merchant_id: 8,
+            deeplink: 'https://merchant.example/shop/now',
+          } as never,
+          user._id.toString(),
+        ),
+      ).resolves.toBeNull();
+      expect(deeplinkModel.findOne).toHaveBeenCalledTimes(1);
+    });
+
+    it('readCachedDestinationForUser > given a programme that refuses cashback, then it refuses with the guard 422 and reads no row', async () => {
+      const user = { _id: new Types.ObjectId() };
+      offerModel.exists.mockImplementation(
+        programmeRows([
+          { source: 'involve', offer_id: 7, cashback_allowed: false },
+        ]),
+      );
+
+      await expect(
+        service.readCachedDestinationForUser(
+          POLL as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+      });
+      expect(deeplinkModel.findOne).not.toHaveBeenCalled();
+    });
+
+    it('readCachedDestinationForUser > given a relinked card whose wrapped programme says No (#3118), then it refuses with the guard 422 and reads no row', async () => {
+      const user = { _id: new Types.ObjectId() };
+      deeplinkModel.findOne
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(legacyRow);
+      offerModel.exists.mockImplementation(programmeRows(RELINKED_CARD_ROWS));
+      offerModel.distinct.mockImplementation(
+        programmeDistinct(RELINKED_CARD_ROWS),
+      );
+
+      await expect(
+        service.readCachedDestinationForUser(
+          { ...POLL, offer_id: 120045, merchant_id: 920045 } as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+      });
+      expect(deeplinkModel.findOne).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('readCachedAffiliateForUser (#3118)', () => {
+    // The Shop Now status poll reads this cache; it must refuse what a new
+    // mint would refuse, and read nothing when it does.
+    const POLL = {
+      offer_id: 7,
+      merchant_id: 8,
+      deeplink: ' HTTPS://MERCHANT.EXAMPLE:443/deal?coupon=1 ',
+    };
+    const cached = {
+      _id: 'dl-existing',
+      deeplink: 'https://existing.example/tracked',
+      destination_url: 'https://merchant.example/deal?coupon=1',
+      source: 'involve',
+    };
+
+    it('given a cached link beside a flagged Involve row for the same offer id > then refuses it with the guard 422 and reads no cache row', async () => {
+      const user = { _id: new Types.ObjectId() };
+      deeplinkModel.findOne.mockResolvedValue(cached);
+      offerModel.exists.mockImplementation(
+        programmeRows([
+          { source: 'involve', offer_id: 7, cashback_allowed: false },
+          // An unflagged legacy twin under the same offer id does not answer
+          // for the flagged Involve row.
+          { offer_id: 7 },
+        ]),
+      );
+
+      await expect(
+        service.readCachedAffiliateForUser(POLL as never, user._id.toString()),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+      });
+      expect(deeplinkModel.findOne).not.toHaveBeenCalled();
+    });
+
+    it('given a cached link and only an unanswered legacy twin > then returns the cached row', async () => {
+      const user = { _id: new Types.ObjectId() };
+      deeplinkModel.findOne.mockResolvedValue(cached);
+      offerModel.exists.mockImplementation(programmeRows([{ offer_id: 7 }]));
+
+      await expect(
+        service.readCachedAffiliateForUser(POLL as never, user._id.toString()),
+      ).resolves.toEqual(cached);
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
+    it('given a cached link for a relinked card whose wrapped programme says No (#3118) > then refuses it with the guard 422 and reads no cache row', async () => {
+      const user = { _id: new Types.ObjectId() };
+      deeplinkModel.findOne.mockResolvedValue(cached);
+      offerModel.exists.mockImplementation(programmeRows(RELINKED_CARD_ROWS));
+      offerModel.distinct.mockImplementation(
+        programmeDistinct(RELINKED_CARD_ROWS),
+      );
+
+      await expect(
+        service.readCachedAffiliateForUser(
+          { ...POLL, offer_id: 120045, merchant_id: 920045 } as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+      });
+      expect(deeplinkModel.findOne).not.toHaveBeenCalled();
+    });
+
+    it('given an invalid user id > then rejects before the partner flag is read', async () => {
+      await expect(
+        service.readCachedAffiliateForUser(POLL as never, 'not-a-valid-id'),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(offerModel.exists).not.toHaveBeenCalled();
     });
   });
 
@@ -2896,7 +3884,10 @@ describe('InvolveService', () => {
           { offer_id: 1, merchant_id: 2, email: 'nobody@x.co' } as never,
           'nobody@x.co',
         ),
-      ).rejects.toThrow('User not found');
+      ).rejects.toMatchObject({
+        message: 'User not found',
+        response: { statusCode: 404 },
+      });
     });
 
     it('createAffiliateAi > given an existing deeplink > then returns it without calling Involve', async () => {
@@ -2914,6 +3905,32 @@ describe('InvolveService', () => {
       );
 
       expect(result).toBe(existing);
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
+    it('createAffiliateAi > given an existing link for a programme the partner forbids cashback on (#3118) > then refuses it without calling Involve', async () => {
+      userModel.findOne.mockResolvedValue({ _id: new Types.ObjectId() });
+      const existing = {
+        deeplink: 'https://existing-ai.example/tracked',
+        destination_url: '',
+        source: 'involve',
+      };
+      deeplinkModel.findOne.mockResolvedValue(existing);
+      offerModel.exists.mockImplementation(
+        programmeRows([
+          { source: 'involve', offer_id: 3, cashback_allowed: false },
+        ]),
+      );
+
+      await expect(
+        service.createAffiliateAi(
+          { offer_id: 3, merchant_id: 4, email: 'a@x.co' } as never,
+          'a@x.co',
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+      });
       expect(mockedAxios.post).not.toHaveBeenCalled();
     });
   });
@@ -3145,9 +4162,8 @@ describe('InvolveService', () => {
       feeRateModel.findOne.mockReturnValue(query({ max_cap: 500 }));
     });
 
-    it('given a manual link with Max cap 0 > then the click snapshots 0, not the global limit (main today; #2844 undecided)', async () => {
-      // The brand-page port (#2850) deliberately leaves the "0 means Off"
-      // change out, so the click-time snapshot keeps the shop's own 0.
+    it('given a manual link with Max cap 0 > then the click snapshots 0 (the writer is unchanged; the wallet reads a 0 snapshot as Off, #2837 / D1)', async () => {
+      // The writer keeps the shop's own 0; the wallet reads it as Off.
       const activationCollection = {
         createIndex: jest.fn().mockResolvedValue('manual-ttl'),
         insertOne: jest.fn().mockResolvedValue({ acknowledged: true }),
@@ -3322,6 +4338,162 @@ describe('InvolveService', () => {
         }
       },
     );
+
+    // A manual link with no answer of its own, wrapping Involve offer
+    // `providerOfferId`. Returns the activation evidence collection.
+    function wrappingManualLink(
+      providerOfferId: number,
+      trackingLink = 'https://invl.me/manual-link',
+    ) {
+      const activationCollection = {
+        createIndex: jest.fn().mockResolvedValue('manual-ttl'),
+        insertOne: jest.fn().mockResolvedValue({ acknowledged: true }),
+      };
+      deeplinkModel.db.collection.mockImplementation((name: string) =>
+        name === 'gogosense_activation_events'
+          ? activationCollection
+          : reservationCollection,
+      );
+      const row = {
+        source: 'manual',
+        offer_id: 116955730846111,
+        merchant_id: 116955730846111,
+        provider_offer_id: providerOfferId,
+        provider_merchant_id: 103494,
+        max_cap: 250,
+        currency: 'THB',
+        updatedAt: new Date('2026-07-30T12:00:00.000Z'),
+        tracking_link: trackingLink,
+        status: 'approved',
+        disabled: false,
+      };
+      offerModel.findOne.mockImplementation((filter: Record<string, unknown>) =>
+        query(matchesMongoFilter(filter, row) ? row : null),
+      );
+      return activationCollection;
+    }
+
+    it('given a manual link that wraps an Involve programme the partner forbids cashback on (#3118) > then refuses it, whatever the manual row says', async () => {
+      const activationCollection = wrappingManualLink(4635);
+      offerModel.exists.mockImplementation(
+        programmeRows([
+          { source: 'involve', offer_id: 4635, cashback_allowed: false },
+        ]),
+      );
+
+      await expect(
+        service.activateManualOffer(USER_HEX, 116955730846111),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+      });
+      expect(activationCollection.insertOne).not.toHaveBeenCalled();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
+    it('given a manual link that wraps a programme whose Involve row was relinked in place and says No (#3118) > then refuses it before any write', async () => {
+      const activationCollection = wrappingManualLink(4635);
+      offerModel.exists.mockImplementation(
+        programmeRows([
+          // The catalogue id 2001 is kept; the live programme 4635 sits in
+          // provider_offer_id, which is what the manual link wraps.
+          {
+            source: 'involve',
+            offer_id: 2001,
+            provider_offer_id: 4635,
+            cashback_allowed: false,
+          },
+        ]),
+      );
+
+      await expect(
+        service.activateManualOffer(USER_HEX, 116955730846111),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+      });
+      expect(activationCollection.insertOne).not.toHaveBeenCalled();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, Record<string, unknown>[]]>([
+      [
+        'an Involve row that does not answer',
+        [{ source: 'involve', offer_id: 4635 }],
+      ],
+      ['no Involve row at all', []],
+    ])(
+      'given a manual link that wraps 4635 and %s (#3118) > then it activates',
+      async (_label, rows) => {
+        const activationCollection = wrappingManualLink(4635);
+        offerModel.exists.mockImplementation(programmeRows(rows));
+
+        await expect(
+          service.activateManualOffer(USER_HEX, 116955730846111),
+        ).resolves.toMatchObject({ deeplink: expect.any(String) });
+        expect(activationCollection.insertOne).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.each([
+      ['an AccessTrade redirect host', 'https://atth.me/abc123'],
+      ['an AccessTrade regional host', 'https://click.accesstrade.in.th/x'],
+    ])(
+      'given a manual link on %s (#3808) > then refuses it as untaggable before any write',
+      async (_label, trackingLink) => {
+        const activationCollection = wrappingManualLink(4635, trackingLink);
+
+        await expect(
+          service.activateManualOffer(USER_HEX, 116955730846111),
+        ).rejects.toMatchObject({
+          status: 422,
+          response: expect.objectContaining({
+            code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+          }),
+        });
+        expect(activationCollection.insertOne).not.toHaveBeenCalled();
+        expect(mockedAxios.post).not.toHaveBeenCalled();
+      },
+    );
+
+    it('given a manual link on a host listed only in ACCESSTRADE_TRACKING_HOSTS (#3808) > then refuses it', async () => {
+      const previous = process.env.ACCESSTRADE_TRACKING_HOSTS;
+      process.env.ACCESSTRADE_TRACKING_HOSTS = 'ops-accesstrade.global';
+      try {
+        const activationCollection = wrappingManualLink(
+          4635,
+          'https://ops-accesstrade.global/x',
+        );
+
+        await expect(
+          service.activateManualOffer(USER_HEX, 116955730846111),
+        ).rejects.toMatchObject({
+          status: 422,
+          response: expect.objectContaining({
+            code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+          }),
+        });
+        expect(activationCollection.insertOne).not.toHaveBeenCalled();
+      } finally {
+        if (previous === undefined) {
+          delete process.env.ACCESSTRADE_TRACKING_HOSTS;
+        } else {
+          process.env.ACCESSTRADE_TRACKING_HOSTS = previous;
+        }
+      }
+    });
+
+    it('given a manual link on an Involve host (#3808) > then it still activates', async () => {
+      const activationCollection = wrappingManualLink(
+        5030,
+        'https://invl.me/xyz',
+      );
+
+      await expect(
+        service.activateManualOffer(USER_HEX, 116955730846111),
+      ).resolves.toMatchObject({ deeplink: expect.any(String) });
+      expect(activationCollection.insertOne).toHaveBeenCalledTimes(1);
+    });
 
     it('rejects an unknown/non-approved manual offer without writing evidence', async () => {
       const activationCollection = {
@@ -3868,7 +5040,10 @@ describe('InvolveService', () => {
           { page: 1, limit: 10 } as never,
           new Types.ObjectId().toString(),
         ),
-      ).rejects.toThrow('User not found');
+      ).rejects.toMatchObject({
+        message: 'User not found',
+        response: { statusCode: 404 },
+      });
     });
 
     // A malformed (non-24-hex) id must take the not-found path, not throw a raw
@@ -3880,7 +5055,10 @@ describe('InvolveService', () => {
           { page: 1, limit: 10 } as never,
           'not-a-valid-object-id',
         ),
-      ).rejects.toThrow('User not found');
+      ).rejects.toMatchObject({
+        message: 'User not found',
+        response: { statusCode: 404 },
+      });
       expect(userModel.findOne).not.toHaveBeenCalled();
     });
 
@@ -3925,7 +5103,10 @@ describe('InvolveService', () => {
           { page: 1, limit: 10 } as never,
           new Types.ObjectId().toString(),
         ),
-      ).rejects.toThrow('User not found');
+      ).rejects.toMatchObject({
+        message: 'User not found',
+        response: { statusCode: 404 },
+      });
     });
 
     // A malformed (non-24-hex) id must take the not-found path, not throw a raw
@@ -3936,7 +5117,10 @@ describe('InvolveService', () => {
           { page: 1, limit: 10 } as never,
           'not-a-valid-object-id',
         ),
-      ).rejects.toThrow('User not found');
+      ).rejects.toMatchObject({
+        message: 'User not found',
+        response: { statusCode: 404 },
+      });
       expect(userModel.findOne).not.toHaveBeenCalled();
     });
 
@@ -4238,6 +5422,346 @@ describe('InvolveService', () => {
         }),
       );
     });
+
+    describe('member status words (#3107)', () => {
+      const CUT_OVER = '2026-11-10T00:00:00+07:00';
+      const AFTER = new Date('2026-11-20T03:00:00.000Z');
+      let previousCutOver: string | undefined;
+      const user = { _id: new Types.ObjectId() };
+
+      beforeEach(() => {
+        previousCutOver = process.env.PAID_ONLY_WITHDRAW_FROM;
+        delete process.env.PAID_ONLY_WITHDRAW_FROM;
+        userModel.findOne.mockResolvedValue(user);
+        feeRateModel.findOne.mockReturnValue({
+          exec: jest.fn().mockResolvedValue({ system: 30, max_cap: 1000 }),
+        });
+        mockConvertToUSD.mockResolvedValue({ usdAmount: 0 });
+        mockConvertToTHB.mockResolvedValue({ amount: 0 });
+      });
+
+      afterEach(() => {
+        if (previousCutOver === undefined) {
+          delete process.env.PAID_ONLY_WITHDRAW_FROM;
+        } else {
+          process.env.PAID_ONLY_WITHDRAW_FROM = previousCutOver;
+        }
+      });
+
+      function thb(
+        id: string,
+        status: string,
+        payoutNew: number,
+        extra: Record<string, unknown> = {},
+      ): Record<string, unknown> {
+        return {
+          _id: id,
+          conversion_id: id,
+          conversion_status: status,
+          currency: 'THB',
+          offer_name: 'Shopee TH - CPS',
+          payoutNew,
+          ...extra,
+        };
+      }
+
+      function waiting(extra: Record<string, unknown> = {}) {
+        return {
+          conversion_status: 'approved',
+          source: 'involve',
+          offer_name: 'Shopee TH - CPS',
+          datetime_conversion: AFTER,
+          partner_approved_at: AFTER,
+          ...extra,
+        };
+      }
+
+      async function run(rows: Record<string, unknown>[]) {
+        conversionModel.aggregate.mockReturnValue({
+          exec: jest.fn().mockResolvedValue(rows),
+        });
+        return service.getConversationAllPage(
+          { page: 1, limit: 10 } as never,
+          user._id.toString(),
+        );
+      }
+
+      function statusById(rows: unknown): Record<string, unknown> {
+        return Object.fromEntries(
+          (rows as Record<string, unknown>[]).map((row) => [
+            row.conversion_id,
+            row.conversion_status,
+          ]),
+        );
+      }
+
+      function pipeline(): Array<Record<string, any>> {
+        return conversionModel.aggregate.mock.calls[0][0];
+      }
+
+      it('getConversationAllPage > given processing, reversed, declined and cancelled rows > then the member reads pending or rejected and the totals follow', async () => {
+        const result = await run([
+          thb('c-approved', 'approved', 100),
+          thb('c-pending', 'pending', 9),
+          thb('c-processing', 'processing', 4),
+          thb('c-reversed', 'reversed', 6),
+          thb('c-declined', 'declined', 8),
+          thb('c-cancelled', 'cancelled', 1),
+        ]);
+
+        expect(statusById(result.data)).toEqual({
+          'c-approved': 'approved',
+          'c-pending': 'pending',
+          'c-processing': 'pending',
+          'c-reversed': 'rejected',
+          'c-declined': 'rejected',
+          'c-cancelled': 'rejected',
+        });
+        expect(result.totalTHB.pending).toBe(13);
+        expect(result.totalTHB.approved).toBe(100);
+      });
+
+      it('getConversationAllPage > given a hold the team can still release > then it reads pending and counts as pending, and a hold no release can pay keeps quarantined', async () => {
+        const result = await run([
+          thb('c-held', 'quarantined', 40, {
+            member_hold: {
+              flag_reason: 'unmatched_attribution',
+              original_conversion_status: 'approved',
+            },
+          }),
+          thb('c-compensated', 'quarantined', 7, {
+            member_hold: {
+              flag_reason: 'order_compensated',
+              original_conversion_status: 'approved',
+            },
+          }),
+          thb('c-refused', 'quarantined', 3, {
+            member_hold: {
+              flag_reason: 'unmatched_attribution',
+              original_conversion_status: 'rejected',
+            },
+          }),
+        ]);
+
+        expect(statusById(result.data)).toEqual({
+          'c-held': 'pending',
+          'c-compensated': 'quarantined',
+          'c-refused': 'quarantined',
+        });
+        expect(result.totalTHB.pending).toBe(40);
+        expect(result.totalTHB.approved).toBe(0);
+      });
+
+      it('getConversationAllPage > given the switch 1 and a held (flagged) approved order > then it reads quarantined and leaves the approved total, unless its take-back line is open (#3108 item 4)', async () => {
+        const previousSwitch = process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
+        process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED = '1';
+        try {
+          const result = await run([
+            thb('c-held', 'approved', 40, {
+              member_hold: {
+                flagged: true,
+                flag_reason: 'missing_merchant_id',
+              },
+            }),
+            thb('c-take-back', 'approved', 7, {
+              member_hold: { flagged: true, partner_reversal_open_at: AFTER },
+            }),
+            thb('c-clean', 'approved', 100, { member_hold: {} }),
+          ]);
+
+          expect(statusById(result.data)).toEqual({
+            'c-held': 'quarantined',
+            'c-take-back': 'approved',
+            'c-clean': 'approved',
+          });
+          expect(result.totalTHB.approved).toBe(107);
+          expect(result.totalTHB.pending).toBe(0);
+          for (const row of result.data) {
+            expect(row).not.toHaveProperty('member_hold');
+          }
+        } finally {
+          if (previousSwitch === undefined) {
+            delete process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
+          } else {
+            process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED = previousSwitch;
+          }
+        }
+      });
+
+      it('getConversationAllPage > given the switch unset or false > then a held (flagged) approved order reads approved and stays in the approved total, as before (#3108 item 4)', async () => {
+        const previousSwitch = process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
+        try {
+          for (const value of [undefined, 'false']) {
+            if (value === undefined) {
+              delete process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
+            } else {
+              process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED = value;
+            }
+            const result = await run([
+              thb('c-held', 'approved', 40, {
+                member_hold: {
+                  flagged: true,
+                  flag_reason: 'missing_merchant_id',
+                },
+              }),
+              thb('c-clean', 'approved', 100, { member_hold: {} }),
+            ]);
+
+            expect(statusById(result.data)).toEqual({
+              'c-held': 'approved',
+              'c-clean': 'approved',
+            });
+            expect(result.totalTHB.approved).toBe(140);
+          }
+        } finally {
+          if (previousSwitch === undefined) {
+            delete process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
+          } else {
+            process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED = previousSwitch;
+          }
+        }
+      });
+
+      it('getConversationAllPage > given the cut-over > then an Involve order approved after it and not yet paid reads pending and leaves the approved total', async () => {
+        process.env.PAID_ONLY_WITHDRAW_FROM = CUT_OVER;
+
+        const result = await run([
+          thb('c-waiting', 'approved', 40, {
+            member_hold: {},
+            member_paid_only: waiting(),
+          }),
+          thb('c-paid', 'approved', 100, {
+            member_hold: {},
+            member_paid_only: waiting({ partner_paid_at: AFTER }),
+          }),
+          thb('c-legacy-paid', 'approved', 20, {
+            member_hold: {},
+            member_paid_only: waiting({ conversion_status: 'paid' }),
+          }),
+        ]);
+
+        expect(statusById(result.data)).toEqual({
+          'c-waiting': 'pending',
+          'c-paid': 'approved',
+          'c-legacy-paid': 'approved',
+        });
+        expect(result.totalTHB.approved).toBe(120);
+        expect(result.totalTHB.pending).toBe(40);
+      });
+
+      it('getConversationAllPage > given the cut-over unset > then an approved order reads approved and no paid-only fact is projected', async () => {
+        const result = await run([
+          thb('c-waiting', 'approved', 40, {
+            member_hold: {},
+            member_paid_only: waiting(),
+          }),
+          thb('c-paid', 'approved', 100, {
+            member_hold: {},
+            member_paid_only: waiting({ partner_paid_at: AFTER }),
+          }),
+          thb('c-legacy-paid', 'approved', 20, {
+            member_hold: {},
+            member_paid_only: waiting({ conversion_status: 'paid' }),
+          }),
+        ]);
+
+        expect(statusById(result.data)).toEqual({
+          'c-waiting': 'approved',
+          'c-paid': 'approved',
+          'c-legacy-paid': 'approved',
+        });
+        expect(result.totalTHB.approved).toBe(160);
+        expect(pipeline()[1].$addFields).toEqual({
+          member_hold: {
+            flag_reason: '$flag_reason',
+            release_refused_reason: '$raw.release_refused_reason',
+            hold_release: '$hold_release',
+            flagged: '$flagged',
+            partner_reversal_open_at: '$partner_reversal_open_at',
+            original_conversion_status: '$raw.original_conversion_status',
+          },
+        });
+        const project = pipeline().find((s) => '$project' in s).$project;
+        expect(project.member_hold).toBe(1);
+        expect(project).not.toHaveProperty('member_paid_only');
+      });
+
+      it('getConversationAllPage > given the cut-over > then the facts are read before the status is rewritten and never leave the service', async () => {
+        process.env.PAID_ONLY_WITHDRAW_FROM = CUT_OVER;
+
+        const result = await run([
+          thb('c-waiting', 'approved', 40, {
+            member_hold: {},
+            member_paid_only: waiting(),
+          }),
+          thb('c-paid', 'approved', 100, {
+            member_hold: {},
+            member_paid_only: waiting({ partner_paid_at: AFTER }),
+          }),
+          thb('c-legacy-paid', 'approved', 20, {
+            member_hold: {},
+            member_paid_only: waiting({ conversion_status: 'paid' }),
+          }),
+          thb('c-held', 'quarantined', 40, {
+            member_hold: {
+              flag_reason: 'unmatched_attribution',
+              original_conversion_status: 'approved',
+            },
+          }),
+        ]);
+
+        expect(pipeline()[0]).toHaveProperty('$match');
+        expect(pipeline()[1]).toEqual({
+          $addFields: {
+            member_hold: {
+              flag_reason: '$flag_reason',
+              release_refused_reason: '$raw.release_refused_reason',
+              hold_release: '$hold_release',
+              flagged: '$flagged',
+              partner_reversal_open_at: '$partner_reversal_open_at',
+              original_conversion_status: '$raw.original_conversion_status',
+            },
+            member_paid_only: {
+              conversion_status: '$conversion_status',
+              source: '$source',
+              offer_name: '$offer_name',
+              quest_synthetic_reward: '$quest_synthetic_reward',
+              datetime_conversion: '$datetime_conversion',
+              partner_status: '$partner_status',
+              partner_paid_at: '$partner_paid_at',
+              partner_approved_at: '$partner_approved_at',
+              partner_reversal_open_at: '$partner_reversal_open_at',
+            },
+          },
+        });
+        expect(
+          pipeline().findIndex(
+            (s) => s.$addFields && 'conversion_status' in s.$addFields,
+          ),
+        ).toBe(2);
+        const project = pipeline().find((s) => '$project' in s).$project;
+        expect(project.member_hold).toBe(1);
+        expect(project.member_paid_only).toBe(1);
+        for (const row of result.data) {
+          expect(row).not.toHaveProperty('member_hold');
+          expect(row).not.toHaveProperty('member_paid_only');
+        }
+      });
+
+      it('getConversationAllPage > given a reversed order with no note > then it reads rejected and keeps the reason its own word gives', async () => {
+        const result = await run([
+          thb('c-reversed', 'reversed', 6, { offer_name_display: 'Shopee' }),
+        ]);
+
+        expect(result.data[0]).toEqual(
+          expect.objectContaining({
+            conversion_status: 'rejected',
+            rejection_reason_type: 'cancelled_or_returned',
+            rejection_brand: 'Shopee',
+          }),
+        );
+      });
+    });
   });
 
   // ---------------------------------------------------------------------------
@@ -4325,10 +5849,12 @@ describe('InvolveService', () => {
           sync_mode: 'managed',
           currency: 'THB',
           commissions: [{ Commission: '5%' }],
-          partner_availability: 'available',
           partner_last_sync_state: 'succeeded',
         }),
       );
+      // A sync never changes availability on a stored row: it is seeded on
+      // insert only, so a hidden programme stays hidden through a resync.
+      expect(update.$set).not.toHaveProperty('partner_availability');
       // #1331 — tracking_link is admin-owned: seeded on insert, never $set over
       // an existing offer, so a resync cannot revert an operator's manual URL.
       expect(update.$set).not.toHaveProperty('tracking_link');
@@ -4342,6 +5868,7 @@ describe('InvolveService', () => {
           partner_description: 'Partner campaign copy',
           status: 'pending_review',
           disabled: true,
+          partner_availability: 'available',
         }),
       );
       for (const field of [
@@ -4530,7 +6057,14 @@ describe('InvolveService', () => {
         expect(update.$set).not.toHaveProperty(field);
         expect(update.$setOnInsert).not.toHaveProperty(field);
       }
-      expect(offerModel.findOne).not.toHaveBeenCalled();
+      // #3982: findOne is the commercial before-read only — never a media copy.
+      expect(offerModel.findOne).toHaveBeenCalled();
+      expect(
+        offerModel.findOne.mock.results[0]?.value.select,
+      ).toHaveBeenCalledWith(expect.stringContaining('commissions'));
+      expect(
+        offerModel.findOne.mock.results[0]?.value.select,
+      ).toHaveBeenCalledWith(expect.not.stringMatching(/\blogo\b|\bbanner\b/));
     });
 
     it('findAll > marks missing campaigns unavailable without disabling or unpublishing them', async () => {
@@ -4625,8 +6159,10 @@ describe('InvolveService', () => {
       expect(commercialRefresh?.[1].$set).toEqual(
         expect.objectContaining({
           commissions: [{ Hotel: '3.92%' }],
-          partner_availability: 'available',
         }),
+      );
+      expect(commercialRefresh?.[1].$set).not.toHaveProperty(
+        'partner_availability',
       );
       expect(commercialRefresh?.[1].$set).not.toHaveProperty('tracking_link');
     });
@@ -4673,6 +6209,114 @@ describe('InvolveService', () => {
       expect(commercial?.[1].$set).not.toHaveProperty('partner_availability');
       expect(commercial?.[1].$set).not.toHaveProperty('disabled');
       expect(commercial?.[1].$set).not.toHaveProperty('status');
+    });
+
+    it('findAll > given a hidden brand whose Involve id moved > then retargets tracking and keeps the brand hidden', async () => {
+      primeFindAll();
+      const catalogId = new Types.ObjectId();
+      offerModel.find.mockReturnValue({
+        select: jest.fn().mockReturnThis(),
+        lean: jest.fn().mockResolvedValue([
+          {
+            _id: catalogId,
+            offer_id: 4216,
+            merchant_id: 103062,
+            offer_name: 'Trip.com - CPS',
+            preview_url: 'https://www.trip.com/index',
+            partner_availability: 'unavailable',
+          },
+        ]),
+      });
+      jest.spyOn(service, 'getOfferAll').mockResolvedValue({
+        data: {
+          data: [
+            {
+              offer_id: 5103,
+              merchant_id: 103949,
+              offer_name: 'Trip.com - CPS',
+              preview_url: 'https://www.trip.com/index',
+              tracking_link:
+                'https://invl.app/aff_m?offer_id=103949&aff_id=23854&source=ia_api_offer',
+              commissions: [{ Hotel: '3.92%' }],
+            },
+          ],
+          nextPage: null,
+        },
+      } as never);
+
+      await service.findAll();
+
+      // The relink repairs the link and claims the id, but the sync may not
+      // revive the hidden row: the relink write leaves availability alone.
+      const relink = offerModel.updateOne.mock.calls.find((call: unknown[]) =>
+        (call[0] as { _id?: Types.ObjectId })._id?.equals?.(catalogId),
+      );
+      expect(relink?.[1].$set).toEqual(
+        expect.objectContaining({ provider_offer_id: 5103 }),
+      );
+      expect(relink?.[1].$set).not.toHaveProperty('partner_availability');
+
+      // The claimed write refreshes commercial data on the card and leaves
+      // availability alone, so the brand stays hidden.
+      const commercialRefresh = offerModel.updateOne.mock.calls.find(
+        (call: unknown[]) =>
+          Boolean((call[0] as { $or?: unknown }).$or) &&
+          (call[1] as { $set?: { commissions?: unknown } }).$set?.commissions,
+      );
+      expect(commercialRefresh?.[1].$set).toEqual(
+        expect.objectContaining({ commissions: [{ Hotel: '3.92%' }] }),
+      );
+      expect(commercialRefresh?.[1].$set).not.toHaveProperty(
+        'partner_availability',
+      );
+      // No update call in the sync makes a hidden row live. The missing-from-feed
+      // sweep may hide a programme ('unavailable'), but no write sets 'available'
+      // or 'unknown' (#4108).
+      const revives = [
+        ...offerModel.updateOne.mock.calls,
+        ...offerModel.updateMany.mock.calls,
+      ].filter((call: unknown[]) => {
+        const set = (call[1] as { $set?: { partner_availability?: unknown } })
+          ?.$set;
+        return (
+          set?.partner_availability !== undefined &&
+          set.partner_availability !== 'unavailable'
+        );
+      });
+      expect(revives).toEqual([]);
+    });
+
+    it('findAll > given a programme switched off that the catalogue read does not return > then the upsert writes availability on insert only', async () => {
+      primeFindAll();
+      jest.spyOn(service, 'getOfferAll').mockResolvedValue({
+        data: {
+          data: [
+            { offer_id: 1, merchant_id: 77, offer_name: 'Partner campaign' },
+          ],
+          nextPage: null,
+        },
+      } as never);
+
+      await service.findAll();
+
+      // A switched-off or unapproved row is missing from the catalogue read, so
+      // its id is never claimed and the upsert matches the stored row. Mongo
+      // applies $setOnInsert only on insert, so availability must not be in $set.
+      const upsert = offerModel.updateOne.mock.calls.find(
+        (call: unknown[]) =>
+          (call[2] as { upsert?: boolean } | undefined)?.upsert === true,
+      );
+      expect(upsert?.[1].$set).toEqual(
+        expect.objectContaining({ partner_last_sync_state: 'succeeded' }),
+      );
+      expect(upsert?.[1].$set).not.toHaveProperty('partner_availability');
+      expect(upsert?.[1].$setOnInsert).toEqual(
+        expect.objectContaining({
+          partner_availability: 'available',
+          status: 'pending_review',
+          disabled: true,
+        }),
+      );
     });
 
     it('findAll > given a live brand whose tracking hop is Involve paused > then hides that brand', async () => {

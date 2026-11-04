@@ -181,6 +181,9 @@ export const EVENT_PAYLOAD_KEYS: Readonly<
   live_activity_ended: ["brand_id", "end_reason", "journey_id"],
   live_activity_blocked: ["brand_id", "blocked_reason", "journey_id"],
   affiliate_link_failed: ["brand_id", "brand_name", "failure_stage", "failure_reason", "journey_id"],
+  mint_retry_attempted: ["stage", "reason"],
+  mint_retry_succeeded: ["stage", "reason"],
+  mint_retry_failed: ["stage", "reason"],
   cashback_activation_confirmed: ["brand_id", "confirmation_method", "elapsed_ms", "journey_id"],
   cashback_activation_abandoned: ["brand_id", "last_stage", "elapsed_ms", "journey_id"],
   store_return_detected: ["brand_id", "away_duration_s", "purchase_intent_signal"],
@@ -316,6 +319,11 @@ export const EVENT_PAYLOAD_KEYS: Readonly<
   floating_widget_viewed: ["widget_id"],
   floating_widget_clicked: ["widget_id", "destination_kind"],
   floating_widget_dismissed: ["widget_id"],
+  rewarded_ad_card_shown: ["placement", "source_section", "remaining_today", "daily_cap"],
+  rewarded_ad_tapped: ["placement", "source_section"],
+  rewarded_ad_loaded: ["placement", "source_section"],
+  rewarded_ad_finished: ["placement", "source_section", "show_outcome"],
+  rewarded_ad_outcome: ["placement", "source_section", "outcome"],
 };
 
 function truncateValue(value: unknown): unknown {

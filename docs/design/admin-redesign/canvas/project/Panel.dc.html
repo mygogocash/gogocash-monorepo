@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Withdrawal detail panel</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 480px; box-sizing: border-box; padding: 20px; background: #F4F6F5; font-family: 'DM Sans', system-ui, sans-serif; color: #1F2421; font-size: 14px; line-height: 20px">
+  <section aria-labelledby="panel-title" style="width: 440px; background: #FFFFFF; border: 1px solid #E6EAE8; border-radius: 14px; box-shadow: 0 12px 32px rgba(31,36,33,0.10); display: flex; flex-direction: column; overflow: hidden">
+    <div style="display: flex; align-items: flex-start; gap: 12px; padding: 20px 20px 16px; border-bottom: 1px solid #E6EAE8">
+      <div style="flex: 1 1 auto; display: flex; flex-direction: column; gap: 4px; min-width: 0">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+          <h2 id="panel-title" style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700">{{panelTitle}}</h2>
+          <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 2px 8px; background: {{sel.look.bg}}; color: {{sel.look.fg}}"><span style="width: 6px; height: 6px; border-radius: 999px; background: {{sel.look.fg}}"></span>{{sel.look.label}}</span>
+        </div>
+        <span style="color: #56605C">{{sel.user}} · {{sel.email}}</span>
+        <div style="display: flex; flex-wrap: wrap; gap: 12px">
+          <a href="#" style="color: #00805F; font-weight: 500">View user profile</a>
+          <a href="#" style="color: #00805F; font-weight: 500">User withdrawal history</a>
+        </div>
+      </div>
+      <button type="button" aria-label="Close panel" style="font: inherit; width: 36px; height: 36px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #56605C; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+      </button>
+    </div>
+
+    <div style="padding: 20px; display: flex; flex-direction: column; gap: 20px">
+      <p style="margin: 0; color: #56605C">{{panelSubtitle}}</p>
+
+      <sc-if value="{{showExpiry}}" hint-placeholder-val="{{false}}">
+        <div style="display: flex; gap: 10px; padding: 12px 14px; border-radius: 10px; background: #EAF0FB">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2457C5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 18px; margin-top: 1px"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2"></path></svg>
+          <div style="display: flex; flex-direction: column; gap: 2px">
+            <span style="font-weight: 700; color: #2457C5">{{expiryTitle}}</span>
+            <span style="color: #56605C">{{expiryLine}}</span>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{done}}" hint-placeholder-val="{{false}}">
+        <div role="status" style="display: flex; gap: 10px; padding: 12px 14px; border-radius: 10px; background: #E7F6F0; color: #006B52">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 18px; margin-top: 1px"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12.5l2.5 2.5L16 9.5"></path></svg>
+          <span>{{doneText}}</span>
+        </div>
+      </sc-if>
+
+      <div style="display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 12px; background: #F4F6F5; font-variant-numeric: tabular-nums">
+        <sc-if value="{{showBreakdown}}" hint-placeholder-val="{{true}}">
+          <div style="display: flex; flex-direction: column; gap: 10px">
+            <div style="display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 2px 12px">
+              <span>Wallet deducted</span>
+              <span style="font-weight: 500; text-align: right">{{sel.deducted}}</span>
+              <span style="grid-column: 1 / -1; font-size: 12px; line-height: 16px; color: #626C67">{{sel.walletSrc}}</span>
+            </div>
+            <div style="display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 2px 12px">
+              <span>Withdraw fee</span>
+              <span style="font-weight: 500; text-align: right; color: #C2410C">{{sel.feeAmt}}</span>
+              <span style="grid-column: 1 / -1; font-size: 12px; line-height: 16px; color: #626C67">{{sel.feeCalc}}</span>
+            </div>
+          </div>
+        </sc-if>
+        <div style="display: flex; align-items: center; gap: 12px; padding-top: 2px">
+          <div style="flex: 1 1 auto; display: flex; flex-direction: column">
+            <span style="font-size: 12px; line-height: 16px; color: #56605C; font-weight: 700">Send to member</span>
+            <span style="font-size: 28px; line-height: 36px; font-weight: 700">{{sel.transfer}}</span>
+          </div>
+          <button type="button" aria-label="Copy amount to send" style="font: inherit; height: 36px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421; cursor: pointer">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h11v11H9zM5 15H4V4h11v1"></path></svg>
+            Copy
+          </button>
+        </div>
+      </div>
+
+      <sc-if value="{{showBank}}" hint-placeholder-val="{{true}}">
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <h3 style="margin: 0; font-size: 16px; line-height: 24px; font-weight: 700">Pay to</h3>
+          <div style="display: flex; flex-direction: column; gap: 2px; padding: 8px 4px 8px 14px; border: 1px solid #E6EAE8; border-radius: 10px; background: #FFFFFF">
+            <sc-for list="{{sel.payLines}}" as="pl" hint-placeholder-count="3">
+              <div style="display: grid; grid-template-columns: 140px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 2px 0">
+                <span style="color: #56605C">{{pl.label}}</span>
+                <span style="min-width: 0; overflow-wrap: anywhere; font-family: {{pl.font}}">{{pl.value}}</span>
+                <button type="button" aria-label="{{pl.copyLabel}}" style="font: inherit; width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: #56605C; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h11v11H9zM5 15H4V4h11v1"></path></svg>
+                </button>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{isEdit}}" hint-placeholder-val="{{true}}">
+        <fieldset style="margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 8px">
+          <legend style="padding: 0; font-size: 16px; line-height: 24px; font-weight: 700">Status</legend>
+          <span style="color: #56605C; margin-bottom: 4px">{{statusHelp}}</span>
+          <sc-for list="{{options}}" as="op" hint-placeholder-count="4">
+            <label style="display: flex; gap: 12px; padding: 12px 14px; border: 1px solid {{op.line}}; border-radius: 10px; background: {{op.bg}}; cursor: {{op.cursor}}; opacity: {{op.opacity}}">
+              <input type="radio" name="{{radioName}}" checked="{{op.checked}}" disabled="{{op.disabled}}" onChange="{{op.pick}}" style="accent-color: #00805F; width: 16px; height: 16px; margin: 2px 0 0">
+              <span style="display: flex; flex-direction: column; gap: 2px">
+                <span style="font-weight: 700">{{op.label}}</span>
+                <span style="color: #56605C">{{op.help}}</span>
+              </span>
+            </label>
+          </sc-for>
+        </fieldset>
+
+        <sc-if value="{{dApprove}}" hint-placeholder-val="{{true}}">
+          <div style="display: flex; flex-direction: column; gap: 8px">
+            <span style="font-weight: 700">Payment slip <span style="color: #C2410C">*</span></span>
+            <sc-if value="{{noSlip}}" hint-placeholder-val="{{true}}">
+              <button type="button" onClick="{{attachSlip}}" style="font: inherit; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 20px; border: 1px dashed #C9D1CD; border-radius: 10px; background: #F4F6F5; color: #1F2421; cursor: pointer">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#00805F" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7.5 8.5 12 4l4.5 4.5M5 20h14"></path></svg>
+                <span style="font-weight: 700">Attach payment slip</span>
+                <span style="color: #56605C">Image of the bank transfer</span>
+              </button>
+            </sc-if>
+            <sc-if value="{{slip}}" hint-placeholder-val="{{false}}">
+              <div style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid #E6EAE8; border-radius: 10px">
+                <img src="./assets/sample-transfer-slip.jpg" alt="Payment slip preview" style="width: 48px; height: 48px; flex: 0 0 48px; border-radius: 8px; border: 1px solid #E6EAE8; object-fit: cover; object-position: top">
+                <span style="flex: 1 1 auto; min-width: 0">transfer-slip.jpg</span>
+                <button type="button" onClick="{{removeSlip}}" style="font: inherit; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: #C2410C; cursor: pointer">Remove</button>
+              </div>
+            </sc-if>
+            <span style="font-size: 12px; line-height: 16px; color: #56605C">{{slipHelp}}</span>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{dReject}}" hint-placeholder-val="{{false}}">
+          <label style="display: flex; flex-direction: column; gap: 6px">
+            <span style="font-weight: 700">Reason for rejection <span style="color: #C2410C">*</span></span>
+            <textarea rows="3" maxlength="500" value="{{reason}}" onChange="{{setReason}}" placeholder="e.g. Account name does not match the member's verified name." style="font: inherit; padding: 10px 12px; border: 1px solid #C9D1CD; border-radius: 8px; resize: vertical; color: #1F2421"></textarea>
+            <span style="font-size: 12px; line-height: 16px; color: #56605C">Required. Recorded against this request so the team can see why it was refused.</span>
+          </label>
+        </sc-if>
+
+        <sc-if value="{{dAsk}}" hint-placeholder-val="{{false}}">
+          <fieldset style="margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 8px">
+            <legend style="padding: 0; font-weight: 700">What is wrong <span style="color: #C2410C">*</span></legend>
+            <span style="font-size: 12px; line-height: 16px; color: #56605C">The member will correct these fields. You never type their account number.</span>
+            <sc-for list="{{askFields}}" as="af" hint-placeholder-count="3">
+              <label style="display: flex; align-items: center; gap: 10px; cursor: pointer">
+                <input type="checkbox" checked="{{af.checked}}" onChange="{{af.toggle}}" style="accent-color: #00805F; width: 16px; height: 16px; margin: 0">
+                <span>{{af.label}}</span>
+              </label>
+            </sc-for>
+            <label style="display: flex; flex-direction: column; gap: 6px; margin-top: 6px">
+              <span style="font-weight: 700">Note to member</span>
+              <textarea rows="3" maxlength="500" placeholder="e.g. Account number must be digits, not a name." style="font: inherit; padding: 10px 12px; border: 1px solid #C9D1CD; border-radius: 8px; resize: vertical; color: #1F2421"></textarea>
+            </label>
+          </fieldset>
+        </sc-if>
+
+      </sc-if>
+
+      <sc-if value="{{isManual}}" hint-placeholder-val="{{false}}">
+        <div style="display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid #E6EAE8; border-radius: 12px">
+          <div style="display: flex; flex-wrap: wrap; gap: 6px">
+            <span style="font-size: 12px; line-height: 16px; font-weight: 500; color: #1F2421; background: #F4F6F5; border: 1px solid #E6EAE8; border-radius: 999px; padding: 2px 8px">Manual payout</span>
+            <span style="font-size: 12px; line-height: 16px; font-weight: 500; color: #1F2421; background: #F4F6F5; border: 1px solid #E6EAE8; border-radius: 999px; padding: 2px 8px">{{sel.token}}</span>
+          </div>
+          <span style="color: #56605C">{{sel.chain}} · send externally then record the tx hash here</span>
+          <dl style="margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px">
+            <dt style="color: #56605C">Recipient wallet</dt><dd style="margin: 0; font-family: ui-monospace, Menlo, monospace; overflow-wrap: anywhere">{{sel.wallet}}</dd>
+            <dt style="color: #56605C">Amount to send</dt><dd style="margin: 0; font-weight: 700">{{sel.transfer}}</dd>
+          </dl>
+          <sc-if value="{{paidStep0}}" hint-placeholder-val="{{true}}">
+            <button type="button" onClick="{{startPaid}}" style="font: inherit; align-self: flex-start; height: 36px; padding: 0 16px; border: 0; border-radius: 8px; background: #00805F; color: #FFFFFF; font-weight: 700; cursor: pointer">Mark as paid</button>
+          </sc-if>
+          <sc-if value="{{paidStep1}}" hint-placeholder-val="{{false}}">
+            <label style="display: flex; flex-direction: column; gap: 6px">
+              <span style="font-weight: 700">Tx hash of the {{sel.token}} payout on {{sel.chain}}</span>
+              <input type="text" value="{{tx}}" onChange="{{setTx}}" placeholder="0x…" spellcheck="false" style="font: inherit; height: 36px; padding: 0 12px; border: 1px solid #C9D1CD; border-radius: 8px; font-family: ui-monospace, Menlo, monospace; color: #1F2421">
+            </label>
+            <label style="display: flex; gap: 10px; cursor: pointer">
+              <input type="checkbox" checked="{{verified}}" onChange="{{toggleVerified}}" style="accent-color: #00805F; width: 16px; height: 16px; margin: 2px 0 0">
+              <span style="overflow-wrap: anywhere">I verified the exact tuple: {{sel.chain}} · {{sel.transfer}} · {{sel.wallet}}.</span>
+            </label>
+            <div style="display: flex; gap: 8px">
+              <button type="button" disabled="{{paidDisabled}}" onClick="{{confirmPaid}}" style="font: inherit; height: 36px; padding: 0 16px; border: 0; border-radius: 8px; background: {{paidBg}}; color: {{paidFg}}; font-weight: 700; cursor: pointer">Confirm paid</button>
+              <button type="button" onClick="{{cancelPaid}}" style="font: inherit; height: 36px; padding: 0 16px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421; cursor: pointer">Cancel</button>
+            </div>
+          </sc-if>
+        </div>
+        <span style="font-size: 12px; line-height: 16px; color: #56605C">Approve, reject and ask-for-details are for bank transfers only.</span>
+      </sc-if>
+
+      <sc-if value="{{isView}}" hint-placeholder-val="{{false}}">
+        <div style="display: flex; flex-direction: column; gap: 12px">
+          <sc-if value="{{vSlip}}" hint-placeholder-val="{{false}}">
+            <span style="font-weight: 700">Payment slip</span>
+            <img src="./assets/sample-transfer-slip.jpg" alt="Payment slip: Krungthai transfer from GoGo Holding (Thailand), sample" style="display: block; width: 220px; max-width: 100%; height: auto; border-radius: 10px; border: 1px solid #E6EAE8">
+          </sc-if>
+          <sc-if value="{{vTx}}" hint-placeholder-val="{{false}}">
+            <span style="font-weight: 700">Transaction hash</span>
+            <span style="font-family: ui-monospace, Menlo, monospace; overflow-wrap: anywhere; color: #1F2421">{{sel.txHash}}</span>
+          </sc-if>
+          <sc-if value="{{vRejected}}" hint-placeholder-val="{{false}}">
+            <span style="font-weight: 700">Reason for rejection</span>
+            <div style="padding: 12px 14px; border-radius: 10px; background: #FDEDE6; color: #1F2421">{{sel.reason}}</div>
+          </sc-if>
+          <sc-if value="{{vReturned}}" hint-placeholder-val="{{false}}">
+            <div style="padding: 12px 14px; border-radius: 10px; background: #F4F6F5">Returned by the bank. The full amount, fee included, is back in the member's balance.</div>
+            <span style="font-weight: 700">Reason for the return (admin only)</span>
+            <div style="padding: 12px 14px; border: 1px solid #E6EAE8; border-radius: 10px">{{sel.reason}}</div>
+            <span style="font-weight: 700">Return evidence</span>
+            <div style="height: 120px; border-radius: 10px; background: #E6EAE8; display: flex; align-items: center; justify-content: center; color: #56605C">Bank evidence image</div>
+            <span style="font-weight: 700">Member bank details</span>
+            <span style="color: #56605C">Waiting for the member to update their bank details.</span>
+          </sc-if>
+          <sc-if value="{{vExpired}}" hint-placeholder-val="{{false}}">
+            <div style="padding: 12px 14px; border-radius: 10px; background: #F4F6F5">Expired on {{sel.expiredAt}}. The member didn't update their bank details within 15 days, so the full amount, fee included, went back to their balance.</div>
+            <span style="font-weight: 700">What the member was asked to fix</span>
+            <span style="color: #56605C">{{sel.askedFields}} · asked on {{sel.askedAt}}</span>
+          </sc-if>
+          <sc-if value="{{vCanReturn}}" hint-placeholder-val="{{false}}">
+            <button type="button" style="font: inherit; align-self: flex-start; height: 36px; padding: 0 16px; border: 1px solid #F3C2AE; border-radius: 8px; background: #FFFFFF; color: #C2410C; font-weight: 700; cursor: pointer">Transfer returned</button>
+            <span style="font-size: 12px; line-height: 16px; color: #56605C">Use only when the bank sent this payout back. The full amount, fee included, goes back to the member's balance.</span>
+          </sc-if>
+        </div>
+      </sc-if>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 8px; padding: 16px 20px; border-top: 1px solid #E6EAE8; background: #FFFFFF">
+      <sc-if value="{{confirm}}" hint-placeholder-val="{{false}}">
+        <div role="alert" style="display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; background: #FDF1E4">
+          <span style="font-weight: 700">{{confirmText}}</span>
+          <span style="font-size: 12px; line-height: 16px; color: #56605C">Check the slip matches this amount and account.</span>
+        </div>
+        <div style="display: flex; gap: 8px; justify-content: flex-end">
+          <button type="button" onClick="{{cancelConfirm}}" style="font: inherit; height: 36px; padding: 0 16px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421; cursor: pointer">Back</button>
+          <button type="button" onClick="{{commit}}" style="font: inherit; height: 36px; padding: 0 16px; border: 0; border-radius: 8px; background: #00805F; color: #FFFFFF; font-weight: 700; cursor: pointer">Yes, approve</button>
+        </div>
+      </sc-if>
+      <sc-if value="{{notConfirm}}" hint-placeholder-val="{{true}}">
+        <sc-if value="{{showSaveHint}}" hint-placeholder-val="{{true}}">
+          <span style="font-size: 12px; line-height: 16px; color: #56605C">{{saveHint}}</span>
+        </sc-if>
+        <div style="display: flex; gap: 8px; justify-content: flex-end">
+          <button type="button" style="font: inherit; height: 36px; padding: 0 16px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421; cursor: pointer">Close</button>
+          <sc-if value="{{showPrimary}}" hint-placeholder-val="{{true}}">
+            <button type="button" disabled="{{primaryDisabled}}" onClick="{{primaryAct}}" style="font: inherit; height: 36px; padding: 0 16px; border: 0; border-radius: 8px; background: {{primaryBg}}; color: {{primaryFg}}; font-weight: 700; cursor: {{primaryCursor}}">{{primaryLabel}}</button>
+          </sc-if>
+        </div>
+      </sc-if>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"stage":{"editor":"enum","options":["approve","approve-confirm","approved-done","reject","ask","awaiting","crypto","approved","paid","rejected","returned","expired"],"default":"approve","section":"Stage"},"$preview":{"width":480,"height":1440}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = this.initial((props && props.stage) || 'approve');
+  }
+
+  componentDidUpdate(prevProps) {
+    if (prevProps.stage !== this.props.stage) {
+      this.setState(this.initial(this.props.stage || 'approve'));
+    }
+  }
+
+  initial(stage) {
+    const base = { selectedId: 'p1', decision: 'approve', slip: false, reason: '', ask: {}, confirm: false, done: '', paidStep: 0, tx: '', verified: false };
+    const S = {
+      'approve': {},
+      'approve-confirm': { slip: true, confirm: true },
+      'approved-done': { slip: true, done: 'approve' },
+      'reject': { decision: 'reject', reason: "Account name does not match the member's verified name." },
+      'ask': { decision: 'ask', ask: { acct: true } },
+      'awaiting': { selectedId: 'p2', decision: 'ask', ask: { name: true } },
+      'crypto': { selectedId: 'p3', paidStep: 1, tx: '0x9c1e5a7b3d2f4e6a8c0b1d3f5e7a9c2b4d6f8a0c1e3b5d7f9a2c4e6b8d0f1a3c', verified: true },
+      'approved': { selectedId: 'h1' },
+      'paid': { selectedId: 'h4' },
+      'rejected': { selectedId: 'h2' },
+      'returned': { selectedId: 'h3' },
+      'expired': { selectedId: 'h5' }
+    };
+    return Object.assign(base, S[stage] || {});
+  }
+
+  rows() {
+    return [
+      { id: 'p1', user: 'somchai.p', email: 'somchai@example.com', method: 'bank', status: 'pending', transfer: '1,980.00 THB', breakdown: 'GGC 1,500.00 · MCB 500.00 · Fee 20.00', deducted: '2,000.00 THB', feeLine: '30.00 − 10.00 coupon → 20.00 THB', coupon: 'WDFEE10', bank: 'Kasikorn Bank', acct: '0123456789', nameTh: 'สมชาย ใจดี', nameEn: 'Somchai Jaidee' },
+      { id: 'p2', user: 'nicha.w', email: 'nicha@example.com', method: 'bank', status: 'awaiting', askedAt: '13/10/2026 20:10', expiresAt: '28/10/2026 20:10', daysLeft: 14,transfer: '800.00 THB', breakdown: 'GGC 820.00 · Fee 20.00', deducted: '820.00 THB', feeLine: '20.00 THB', coupon: '', bank: 'SCB', acct: '1357913579', nameTh: '', nameEn: 'Nicha Wongsa' },
+      { id: 'p3', user: 'arthit.k', email: 'arthit@example.com', method: 'web3', manual: true, status: 'pending', transfer: '45.00 USDC', breakdown: 'GGC 46.00 · Fee 1.00', deducted: '46.00 USDC', feeLine: '1.00 USDC', coupon: '', token: 'USDC', chain: 'CELO', wallet: '0x7a3f9b2c4d5e6f708192a3b4c5d6e7f8091a2c91e' },
+      { id: 'h1', user: 'mali.t', email: 'mali@example.com', method: 'bank', status: 'approved', transfer: '1,180.00 THB', breakdown: 'GGC 1,200.00 · Fee 20.00', deducted: '1,200.00 THB', feeLine: '20.00 THB', coupon: '', bank: 'Krungthai Bank', acct: '9876543210', nameEn: 'Mali Thongdee', nameTh: '' },
+      { id: 'h2', user: 'krit.n', email: 'krit@example.com', method: 'bank', status: 'rejected', transfer: '500.00 THB', breakdown: 'GGC 520.00 · Fee 20.00', deducted: '520.00 THB', feeLine: '20.00 THB', coupon: '', bank: 'SCB', acct: '5550001112', nameEn: 'Somsak Nakorn', nameTh: '', reason: "Account name does not match the member's name." },
+      { id: 'h3', user: 'dao.r', email: 'dao@example.com', method: 'bank', status: 'returned', transfer: '2,300.00 THB', breakdown: 'MCB 2,320.00 · Fee 20.00', deducted: '2,320.00 THB', feeLine: '20.00 THB', coupon: '', bank: 'Kasikorn Bank', acct: '0011223344', nameEn: 'Dao Rungrot', nameTh: '', reason: 'Bank reported the account as closed.' },
+      { id: 'h5', user: 'arun.w', email: 'arun@example.com', method: 'bank', status: 'expired', transfer: '640.00 THB', breakdown: 'GGC 660.00 · Fee 20.00', deducted: '660.00 THB', feeLine: '20.00 THB', coupon: '', bank: 'Bangkok Bank', acct: '4455667788', nameEn: 'Arun Wongsa', nameTh: '', askedAt: '29/09/2026 11:20', expiredAt: '14/10/2026 11:20', askedFields: 'Account name' },
+      { id: 'h4', user: 'ton.c', email: 'ton@example.com', method: 'web3', status: 'paid', transfer: '30.00 USDT', breakdown: 'GGC 31.00 · Fee 1.00', deducted: '31.00 USDT', feeLine: '1.00 USDT', coupon: '', token: 'USDT', chain: 'CELO', wallet: '0x19c4e7a2b5d8f0a3c6e9b2d5f8a1c4e7b0d3f6a9', txHash: '0x5f2c8a1e9b4d7f3a6c0e2b5d8f1a4c7e9b2d5f8a1c4e7b0d3f6a9c2e5b8d1f4a' }
+    ];
+  }
+
+  renderVals() {
+    const self = this;
+    const st = this.state;
+    const accent = '#00805F';
+    const LOOK = {
+      pending: { label: 'Pending', fg: '#A35300', bg: '#FDF1E4' },
+      awaiting: { label: 'Awaiting details', fg: '#2457C5', bg: '#EAF0FB' },
+      approved: { label: 'Approved', fg: '#006B52', bg: '#E7F6F0' },
+      paid: { label: 'Paid', fg: '#006B52', bg: '#E7F6F0' },
+      rejected: { label: 'Rejected', fg: '#C2410C', bg: '#FDEDE6' },
+      returned: { label: 'Returned', fg: '#1F2421', bg: '#E6EAE8' },
+      expired: { label: 'Expired', fg: '#56605C', bg: '#EEF1EF' }
+    };
+    const R = this.rows();
+    const selRaw = R.find(function (r) { return r.id === st.selectedId; }) || R[0];
+    const editable = selRaw.status === 'pending' || selRaw.status === 'awaiting';
+    const isBank = selRaw.method === 'bank';
+    const isEdit = editable && isBank;
+    const isManual = editable && selRaw.method === 'web3';
+    const isView = !editable;
+
+    const selCur = (selRaw.transfer || '').split(' ').pop();
+    const selParts = (selRaw.breakdown || '').split(' · ');
+    const walletSrc = selParts.filter(function (p) { return p.indexOf('Fee') !== 0; }).join(' + ');
+    const feePart = selParts.find(function (p) { return p.indexOf('Fee') === 0; }) || 'Fee 0.00';
+    const feeAmt = '− ' + feePart.replace('Fee ', '') + ' ' + selCur;
+    const feeCalc = selRaw.coupon ? (selRaw.feeLine.split(' → ')[0].replace(' − ', ' fee − ') + ' ' + selRaw.coupon) : '';
+
+    const payLines = [];
+    if (isBank) {
+      payLines.push({ label: 'Bank name', value: selRaw.bank, font: 'inherit' });
+      payLines.push({ label: 'Account number', value: selRaw.acct, font: 'ui-monospace, Menlo, monospace' });
+      if (selRaw.nameTh) { payLines.push({ label: 'Account name (TH)', value: selRaw.nameTh, font: 'inherit' }); }
+      payLines.push({ label: selRaw.nameTh ? 'Account name (EN)' : 'Account name', value: selRaw.nameEn, font: 'inherit' });
+    }
+    payLines.forEach(function (pl) { pl.copyLabel = 'Copy ' + pl.label.toLowerCase(); });
+
+    const awaiting = selRaw.status === 'awaiting';
+    const OPTS = [
+      { key: 'approve', label: 'Approve', help: awaiting ? 'Unavailable until the member updates their details.' : 'The money has been sent. Attach the payment slip.', disabled: awaiting },
+      { key: 'reject', label: 'Reject', help: 'Refuse the request. A reason is required.', disabled: false },
+      { key: 'ask', label: 'Ask member to update details', help: awaiting ? 'Already asked. Change what the member must fix.' : 'The payout account is wrong. The member fixes it.', disabled: false }
+    ];
+    const options = OPTS.map(function (o) {
+      const on = st.decision === o.key;
+      return { label: o.label, help: o.help, checked: on, disabled: o.disabled, line: on ? accent : '#E6EAE8', bg: on ? '#F3FAF7' : '#FFFFFF', cursor: o.disabled ? 'not-allowed' : 'pointer', opacity: o.disabled ? 0.6 : 1,
+        pick: function () { if (!o.disabled) { self.setState({ decision: o.key, confirm: false, done: '' }); } } };
+    });
+    const ASK = [['acct', 'Account number'], ['name', 'Account name'], ['bank', 'Bank name']];
+    const askFields = ASK.map(function (a) {
+      const on = !!st.ask[a[0]];
+      return { label: a[1], checked: on, toggle: function () { const n = Object.assign({}, st.ask); if (on) { delete n[a[0]]; } else { n[a[0]] = true; } self.setState({ ask: n }); } };
+    });
+    const askCount = Object.keys(st.ask).length;
+
+    let primaryLabel = '';
+    let enabled = false;
+    let hint = '';
+    if (isEdit) {
+      if (st.decision === 'approve') { primaryLabel = 'Approve withdrawal'; enabled = st.slip; hint = st.slip ? 'You will confirm the amount and account next.' : 'Attach the payment slip to approve.'; }
+      if (st.decision === 'reject') { primaryLabel = 'Reject withdrawal'; enabled = st.reason.trim().length > 0; hint = enabled ? '' : 'Add a reason to reject.'; }
+      if (st.decision === 'ask') {
+        const askChanged = !awaiting || Object.keys(st.ask).sort().join(',') !== 'name';
+        primaryLabel = awaiting ? 'Update what to fix' : 'Ask member to update';
+        enabled = askCount > 0 && askChanged;
+        hint = askCount === 0 ? 'Tick at least one thing to fix.' : (askChanged ? '' : 'Already waiting for the member. Change what to fix, or pick another status.');
+      }
+      if (st.decision === 'pending') { primaryLabel = 'Move back to Pending'; enabled = awaiting; hint = ''; }
+      if (st.confirm || st.done) { enabled = false; }
+    }
+    const statusAfter = { approve: 'Approved', reject: 'Rejected', ask: 'Awaiting details', pending: 'Pending' };
+    const txOk = /^0x[0-9a-fA-F]{64}$/.test(st.tx.trim());
+    const paidOk = txOk && st.verified;
+
+    return {
+      radioName: 'decision-' + (this.props.stage || 'approve'),
+      statusHelp: awaiting ? 'Reject to decline, or change what the member must fix.' : 'Approve once the money is sent, reject to decline, or ask the member to fix their bank details.',
+      showExpiry: awaiting,
+      expiryTitle: awaiting ? 'Expires in ' + selRaw.daysLeft + ' days' : '',
+      expiryLine: awaiting ? 'Asked the member on ' + selRaw.askedAt + '. If they don’t update by ' + selRaw.expiresAt + ', the request expires.' : '',
+      notConfirm: !(isEdit && st.confirm),
+      panelTitle: isView ? 'Withdrawal record' : 'Review withdrawal',
+      panelSubtitle: isView ? 'This request has already been handled. Shown here as a record of the decision.' : (isManual ? 'Send the crypto payout outside the admin, then record the transaction hash here.' : 'Check the amount and the account, transfer the money, then record your decision.'),
+      sel: {
+        user: selRaw.user, email: selRaw.email, look: LOOK[selRaw.status], transfer: selRaw.transfer,
+        deducted: selRaw.deducted, payLines: payLines, token: selRaw.token, chain: selRaw.chain, wallet: selRaw.wallet,
+        txHash: selRaw.txHash, reason: selRaw.reason, walletSrc: walletSrc, feeAmt: feeAmt, feeCalc: feeCalc,
+        expiredAt: selRaw.expiredAt, askedAt: selRaw.askedAt, askedFields: selRaw.askedFields
+      },
+      vExpired: isView && selRaw.status === 'expired',
+      showBreakdown: isBank,
+      showBank: isBank,
+      slipHelp: st.slip ? 'Slip attached. You will confirm the amount and account next.' : 'Required — attach proof that the payout was sent.',
+      isEdit: isEdit,
+      isManual: isManual,
+      isView: isView,
+      options: options,
+      dApprove: isEdit && st.decision === 'approve',
+      dReject: isEdit && st.decision === 'reject',
+      dAsk: isEdit && st.decision === 'ask',
+      slip: st.slip,
+      noSlip: !st.slip,
+      attachSlip: function () { self.setState({ slip: true }); },
+      removeSlip: function () { self.setState({ slip: false, confirm: false }); },
+      reason: st.reason,
+      setReason: function (e) { self.setState({ reason: e.target.value }); },
+      askFields: askFields,
+      confirm: isEdit && st.confirm,
+      confirmText: 'Approve ' + selRaw.transfer + ' to ' + (selRaw.bank || '') + ' · ' + (selRaw.acct || '') + '?',
+      commit: function () { self.setState({ confirm: false, done: 'approve' }); },
+      cancelConfirm: function () { self.setState({ confirm: false }); },
+      done: !!st.done,
+      doneText: st.done === 'paid' ? 'Marked as paid. (Mock: nothing was saved.)' : ('Saved as ' + statusAfter[st.done] + '. (Mock: nothing was saved.)'),
+      showPrimary: isEdit,
+      primaryLabel: primaryLabel,
+      primaryDisabled: !enabled,
+      primaryBg: enabled ? accent : '#E6EAE8',
+      primaryFg: enabled ? '#FFFFFF' : '#626C67',
+      primaryCursor: enabled ? 'pointer' : 'not-allowed',
+      primaryAct: function () {
+        if (!enabled) { return; }
+        if (st.decision === 'approve') { self.setState({ confirm: true }); } else { self.setState({ done: st.decision }); }
+      },
+      showSaveHint: isEdit && hint !== '' && !st.done,
+      saveHint: hint,
+      paidStep0: st.paidStep === 0 && !st.done,
+      paidStep1: st.paidStep === 1 && !st.done,
+      startPaid: function () { self.setState({ paidStep: 1 }); },
+      cancelPaid: function () { self.setState({ paidStep: 0, tx: '', verified: false }); },
+      tx: st.tx,
+      setTx: function (e) { self.setState({ tx: e.target.value }); },
+      verified: st.verified,
+      toggleVerified: function () { self.setState({ verified: !st.verified }); },
+      paidDisabled: !paidOk,
+      paidBg: paidOk ? accent : '#E6EAE8',
+      paidFg: paidOk ? '#FFFFFF' : '#626C67',
+      confirmPaid: function () { if (paidOk) { self.setState({ done: 'paid', paidStep: 0 }); } },
+      vSlip: isView && selRaw.status === 'approved',
+      vTx: isView && selRaw.status === 'paid',
+      vRejected: isView && selRaw.status === 'rejected',
+      vReturned: isView && selRaw.status === 'returned',
+      vCanReturn: isView && selRaw.status === 'approved' && isBank
+    };
+  }
+}
+</script>
+</body>
+</html>

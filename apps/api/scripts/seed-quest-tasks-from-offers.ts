@@ -37,14 +37,10 @@ import {
 } from '../src/offer/schemas/offer.schema';
 import {
   QuestSeed,
+  SEED_OFFER_FIELDS,
+  SEED_OFFER_FILTER,
   planQuestTaskSeed,
 } from '../src/point/quest-task-seed-from-offers';
-
-/** Mirrors ACTIVE_OFFER_FILTER at point.service.ts:91 and offer.service.ts:95. */
-const ACTIVE_OFFER_FILTER = {
-  disabled: { $ne: true },
-  status: { $nin: ['pending_review', 'rejected'] },
-};
 
 /** Mirrors the catalogue's own ordering so seeded sort_order matches what customers see. */
 const CATALOG_ORDER = { extra_point: -1, offer_name: 1, _id: 1 } as const;
@@ -111,11 +107,9 @@ async function main() {
 
     const offers = (await OfferModel.find({
       extra_point: { $gt: 1 },
-      ...ACTIVE_OFFER_FILTER,
+      ...SEED_OFFER_FILTER,
     } as any)
-      .select(
-        '_id offer_id merchant_id extra_point offer_name offer_name_display',
-      )
+      .select(SEED_OFFER_FIELDS)
       .sort(CATALOG_ORDER)
       .limit(LEGACY_CATALOG_TASK_LIMIT)
       .lean()) as unknown as Record<string, unknown>[];

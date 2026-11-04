@@ -18,6 +18,7 @@
 
 import { Types } from 'mongoose';
 
+import { CASHBACK_ALLOWED_CLAUSE } from '../offer/cashback-allowed';
 import {
   effectiveQuestRewardModel,
   stableLegacyTaskKey,
@@ -51,6 +52,22 @@ export type QuestSeedPlan = {
   rejected_offers: Array<{ offer: string; reason: string }>;
   seeds: QuestSeed[];
 };
+
+/**
+ * The offers the seed plans from. The script queries with these, so the query
+ * and the planner read the same set. `SEED_OFFER_FILTER` mirrors the local
+ * ACTIVE_OFFER_FILTER in point.service.ts, which prices legacy quest points.
+ * `SEED_OFFER_FIELDS` names every field the planner reads.
+ */
+export const SEED_OFFER_FILTER = {
+  disabled: { $ne: true },
+  status: { $nin: ['pending_review', 'rejected'] },
+  // #3118: a programme the partner forbids cashback on is not priced or seeded.
+  ...CASHBACK_ALLOWED_CLAUSE,
+};
+
+export const SEED_OFFER_FIELDS =
+  '_id offer_id merchant_id extra_point offer_name offer_name_display cashback_allowed';
 
 /**
  * Mirrors `offerName` in quest-task-catalog.service.ts, which is module-private
@@ -87,6 +104,12 @@ function rejectionReason(offer: Record<string, unknown>): string | null {
   if (!Number.isSafeInteger(points) || points < 2 || points > 10_000) {
     return 'points_out_of_range';
   }
+  // #3118: a programme the partner forbids cashback on is never seeded: a
+  // stored task keeps pricing on the legacy board, so seeding it would start
+  // paying quest points for a brand the board no longer prices. The query
+  // already leaves these rows out; this keeps the plan safe if it ever stops
+  // doing so.
+  if (offer.cashback_allowed === false) return 'cashback_not_allowed';
   return null;
 }
 

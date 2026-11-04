@@ -35,11 +35,12 @@ vi.mock("@mobile/screens/home/floatingWidget/useFloatingWidget", async (importOr
 }));
 // Exposes what expo-image was asked to show: the source and the autoplay flag.
 vi.mock("expo-image", () => ({
-  Image: (props: { source: { uri: string }; autoplay?: boolean; contentFit?: string; testID?: string }) =>
+  Image: (props: { source: { uri: string }; autoplay?: boolean; contentFit?: string; onError?: () => void; testID?: string }) =>
     createElement("img", {
       "data-autoplay": String(props.autoplay),
       "data-fit": props.contentFit,
       "data-testid": props.testID,
+      onError: props.onError,
       src: props.source.uri,
     }),
 }));
@@ -246,6 +247,17 @@ describe("HomeV2FloatingWidget", () => {
       { widget_id: "songkran_2026", destination_kind: "external" },
     ]);
     expect(JSON.stringify(state.track.mock.calls)).not.toContain("gogocash.co/songkran");
+  });
+
+  it("an image that fails to load hides the widget instead of leaving an empty bubble", async () => {
+    // Device review 2026-10-23: the image failed on Android and an empty white circle with
+    // a × sat over Home, a control that looks broken and opens nothing recognisable.
+    render(<HomeV2FloatingWidget bounds={BOUNDS} />);
+    const image = await screen.findByTestId("home-v2-floating-widget-image");
+    act(() => {
+      fireEvent.error(image);
+    });
+    await waitFor(() => expect(screen.queryByTestId("home-v2-floating-widget")).toBeNull());
   });
 
   it("an invalid link hides the widget instead of opening anything", async () => {
