@@ -231,11 +231,12 @@ describe("ProgramPage", () => {
     expect(live.get("disabled")).toBe("true");
     expect(live.has("fee_mode")).toBe(false);
 
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: "Edit partner and tracking link",
-      }),
-    );
+    // Edit opens once the program is read again after the Live save.
+    const editLink = await screen.findByRole("button", {
+      name: "Edit partner and tracking link",
+    });
+    await waitFor(() => expect(editLink).toHaveProperty("disabled", false));
+    fireEvent.click(editLink);
     fireEvent.change(screen.getByLabelText("Tracking link"), {
       target: { value: "https://invl.me/cl000099" },
     });
@@ -244,6 +245,75 @@ describe("ProgramPage", () => {
     const link = mocks.patch.mock.calls[1]?.[1] as FormData;
     expect(link.get("tracking_link")).toBe("https://invl.me/cl000099");
     expect(link.has("fee_mode")).toBe(false);
+  });
+
+  // Review round 1, M1: after a save the page reads the program again. A
+  // draft opened before that read lands starts from the values the save
+  // replaced, so a later save could write them back (a Manual program
+  // saved as Auto at the old rate). Every Edit stays off until it lands.
+  it("given a Cashback save > then Edit stays off until the program is read again, and the draft opens on the saved values (#5466)", async () => {
+    mocks.apiRole = "superadmin";
+    let landRead: (program: Offer) => void = () => {};
+    mocks.fetcher.mockResolvedValueOnce(offer()).mockImplementationOnce(
+      () =>
+        new Promise<Offer>((resolve) => {
+          landRead = resolve;
+        }),
+    );
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit cashback" }),
+    );
+    fireEvent.change(screen.getByLabelText("GoGoCash fee"), {
+      target: { value: "manual" },
+    });
+    fireEvent.change(screen.getByLabelText("Members get"), {
+      target: { value: "6" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
+    const first = mocks.patch.mock.calls[0]?.[1] as FormData;
+    expect(first.get("fee_mode")).toBe("manual");
+    expect(first.get("commission_store")).toBe("6");
+
+    // The read after the save is still on its way.
+    await waitFor(() => expect(mocks.fetcher).toHaveBeenCalledTimes(2));
+    const editCashback = screen.getByRole("button", { name: "Edit cashback" });
+    expect(editCashback).toHaveProperty("disabled", true);
+    expect(editCashback.getAttribute("title")).toBe(
+      "Loading the saved program.",
+    );
+    expect(
+      screen.getByRole("button", { name: "Edit partner and tracking link" }),
+    ).toHaveProperty("disabled", true);
+    expect(
+      screen.getByRole("button", { name: "Plan an upsize event" }),
+    ).toHaveProperty("disabled", true);
+    fireEvent.click(editCashback);
+    expect(screen.queryByLabelText("GoGoCash fee")).toBeNull();
+
+    landRead(offer({ fee_mode: "manual", commission_store: 6 }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Edit cashback" }),
+      ).toHaveProperty("disabled", false),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Edit cashback" }));
+    expect(screen.getByLabelText("GoGoCash fee")).toHaveProperty(
+      "value",
+      "manual",
+    );
+    expect(screen.getByLabelText("Members get")).toHaveProperty("value", "6");
+    fireEvent.change(screen.getByLabelText("Max cap"), {
+      target: { value: "250" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(2));
+    const second = mocks.patch.mock.calls[1]?.[1] as FormData;
+    expect(second.has("fee_mode")).toBe(false);
+    expect(second.get("commission_store")).toBe("6");
+    expect(second.get("max_cap")).toBe("250");
   });
 
   it("keeps Approve off until Partner allows cashback is Yes, and Reject needs a reason", async () => {

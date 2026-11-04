@@ -10,6 +10,7 @@ import { formatDate } from "@/lib/dateFormat";
 import { formatPercentAmount, reversePlatformFee } from "@/lib/commissionFee";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { memberCashbackRate } from "@/lib/memberCashbackRate";
+import { singlePartnerPercent } from "@/lib/offerDeeplink";
 import { offerToEditForm } from "@/lib/offerEditForm";
 import { maxCapCurrency } from "@/lib/offerMaxCap";
 import {
@@ -44,17 +45,31 @@ import {
   upsizeBody,
 } from "./fields";
 import { patchOffer } from "./patchOffer";
-import SectionActions, { type SectionEdit } from "./SectionActions";
+import SectionActions, {
+  SECTION_BLOCKED,
+  type SectionEdit,
+} from "./SectionActions";
 
 const RATE_HELP = "Above 0, up to 100, up to 2 decimals.";
 const MONEY_HELP = "A number above 0, up to 2 decimals.";
+const PARTNER_RATE_NEEDED = "Type the partner rate. Auto takes the fee off it.";
 
 type FeeMode = AdminV2ProgramFeeMode;
 
 type CashDraft = {
   allTypes: boolean;
   feeMode: FeeMode;
+  /**
+   * #5466: the mode the draft opened on. A save sends `fee_mode` only when
+   * the draft differs from it, never because the program was read again
+   * under an open draft.
+   */
+  openedFeeMode: FeeMode;
   rateText: string;
+  /** #5466: the partner rate the box holds in Auto, kept while in Manual. */
+  autoText: string;
+  /** #5466: the member rate the box held in Manual, kept while in Auto. */
+  manualText: string;
   maxCap: string;
   lines: OfferProductTypeEntry[];
   insert: "type" | "tag";
@@ -115,15 +130,24 @@ function rateTextFor(
   );
 }
 
+/**
+ * `partnerText` is the partner's own percent (or empty), the Auto box of a
+ * draft that opens on Manual.
+ */
 function cashDraft(
   form: OfferRequestForm,
   feeMode: FeeMode,
   feePercent: number,
+  partnerText: string,
 ): CashDraft {
+  const rateText = rateTextFor(feeMode, form.commission_store, feePercent);
   return {
     allTypes: form.all_product_types,
     feeMode,
-    rateText: rateTextFor(feeMode, form.commission_store, feePercent),
+    openedFeeMode: feeMode,
+    rateText,
+    autoText: feeMode === "auto" ? rateText : partnerText,
+    manualText: feeMode === "manual" ? rateText : "",
     maxCap:
       form.max_cap != null && form.max_cap > 0 ? String(form.max_cap) : "",
     lines: (form.product_types ?? []).map((row) => ({ ...row })),
@@ -133,6 +157,41 @@ function cashDraft(
     newPay: "cashback",
     newVal: "",
   };
+}
+
+/**
+ * #5466: the draft after the admin switches the GoGoCash fee mode. The box
+ * keeps its number's meaning:
+ * - Auto starts from a partner rate, never from a member rate worked back
+ *   through the fee (a rate the partner may not pay): the one the box last
+ *   held in Auto. A draft that opened on Manual has the partner's own
+ *   percent there, or nothing, and the save then asks for one.
+ * - Manual starts from the member rate the box last held in Manual, unless
+ *   the admin typed a partner rate in Auto since: then from what members
+ *   get from it, the fee taken off. With neither, the stored member rate.
+ */
+function withFeeMode(
+  prev: CashDraft,
+  feeMode: FeeMode,
+  storedNet: number | null | undefined,
+  feePercent: number,
+): CashDraft {
+  if (feeMode === prev.feeMode) return prev;
+  if (feeMode === "auto") {
+    return {
+      ...prev,
+      feeMode,
+      manualText: prev.rateText,
+      rateText: prev.autoText,
+    };
+  }
+  const typedPartner = prev.rateText !== prev.autoText;
+  const members = memberNet("auto", prev.rateText, feePercent);
+  let rateText: string;
+  if (!typedPartner && prev.manualText) rateText = prev.manualText;
+  else if (members != null) rateText = formatPercentAmount(members);
+  else rateText = rateTextFor("manual", storedNet, feePercent) || prev.rateText;
+  return { ...prev, feeMode, autoText: prev.rateText, rateText };
 }
 
 function upsizeDraft(form: OfferRequestForm): UpDraft {
@@ -193,9 +252,15 @@ export default function CashbackSection({
   // #5466: the program's stored GoGoCash fee mode; a program that never
   // saved one is Auto. The section opens on it.
   const storedFeeMode = adminV2ProgramFeeModeOf(offer);
-  const [cash, setCash] = useState(() =>
-    cashDraft(form, storedFeeMode, feePercent),
-  );
+  const [cash, setCash] = useState(() => {
+    const partner = singlePartnerPercent(offer.commissions ?? []);
+    return cashDraft(
+      form,
+      storedFeeMode,
+      feePercent,
+      partner != null ? formatPercentAmount(partner) : "",
+    );
+  });
   const [up, setUp] = useState(() => upsizeDraft(form));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -219,6 +284,17 @@ export default function CashbackSection({
         );
 
   const saveCash = async () => {
+    // #5466: leaving Manual with no partner rate would keep the Manual
+    // member rate under Auto, where it can sit above partner x (1 - fee).
+    if (
+      cash.allTypes &&
+      cash.feeMode === "auto" &&
+      cash.openedFeeMode === "manual" &&
+      !cash.rateText.trim()
+    ) {
+      setError(PARTNER_RATE_NEEDED);
+      return;
+    }
     let commission = form.commission_store;
     if (cash.allTypes && cash.rateText.trim()) {
       const net = memberNet(cash.feeMode, cash.rateText, feePercent);
@@ -252,9 +328,12 @@ export default function CashbackSection({
           allProductTypes: cash.allTypes,
           productTypes: cash.lines,
           competitorRates: form.competitor_rates,
-          // #5466: sent only when the admin changed it, so a save that
-          // leaves the mode records no false change in the brand history.
-          feeMode: cash.feeMode !== storedFeeMode ? cash.feeMode : undefined,
+          // #5466: sent only when the admin changed it from the mode the
+          // draft opened on, so a save that leaves the mode records no false
+          // change in the brand history, even if the program was read again
+          // while the draft was open.
+          feeMode:
+            cash.feeMode !== cash.openedFeeMode ? cash.feeMode : undefined,
         }),
       );
       edit.onSaved("Cashback saved.");
@@ -485,6 +564,7 @@ export default function CashbackSection({
             editing={editing}
             canEdit={edit.canEdit}
             blocked={edit.blocked && !editing}
+            blockedReason={edit.blockedReason}
             saving={saving}
             onEdit={edit.onEdit}
             onCancel={edit.onClose}
@@ -496,7 +576,7 @@ export default function CashbackSection({
                 disabled={edit.blocked}
                 title={
                   edit.blocked
-                    ? "Save or cancel the open section first."
+                    ? (edit.blockedReason ?? SECTION_BLOCKED)
                     : undefined
                 }
                 onClick={onEditUpsize}
@@ -536,16 +616,12 @@ export default function CashbackSection({
             onChange={(event) => {
               const feeMode: FeeMode =
                 event.target.value === "manual" ? "manual" : "auto";
-              // #5466: the box follows the mode, from the stored member
-              // rate, so Auto > Manual > Auto shows the partner rate again
-              // instead of a member rate the fee would be taken off twice.
-              setCash((prev) => ({
-                ...prev,
-                feeMode,
-                rateText:
-                  rateTextFor(feeMode, form.commission_store, feePercent) ||
-                  prev.rateText,
-              }));
+              // #5466: the box follows the mode (`withFeeMode`), so Auto >
+              // Manual > Auto shows the partner rate again, and no number is
+              // saved under the other mode's meaning.
+              setCash((prev) =>
+                withFeeMode(prev, feeMode, form.commission_store, feePercent),
+              );
             }}
             help={
               cash.feeMode === "manual"
@@ -571,8 +647,10 @@ export default function CashbackSection({
               help={
                 cash.rateText.trim() && previewNet == null
                   ? RATE_HELP
-                  : previewNet != null && cash.feeMode === "auto"
-                    ? `Members get ${percentText(previewNet)}.`
+                  : cash.feeMode === "auto"
+                    ? previewNet != null
+                      ? `Members get ${percentText(previewNet)}.`
+                      : "What the partner pays. Members get it after the fee."
                     : "What members get. Shown on the brand card."
               }
             />

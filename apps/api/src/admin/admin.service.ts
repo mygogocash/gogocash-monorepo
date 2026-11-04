@@ -3142,11 +3142,12 @@ export class AdminService {
     if (updateData.shop_now_url !== undefined) {
       updateData = await this.withCheckedShopNowUrl(id, updateData);
     }
-    // #3982: programme field history (rates, caps, the fee mode, …) is
-    // recorded by the write itself (#5466): its before is the row as the
-    // write finds it, and on the integrity path it is saved in the write's
-    // transaction. See `offerProgrammeBefore`.
-    const updated = await this.writeOfferUpdate(
+    // #3982: programme field history (rates, caps, the fee mode, …). On the
+    // integrity path the write records it in its own transaction (#5466).
+    // The legacy path has no transaction: the write hands back the before it
+    // read just ahead of it, and the row is appended below, after the write
+    // and its Top Brands syncs, as before #5466. See `offerProgrammeBefore`.
+    const { updated, legacyProgrammeBefore } = await this.writeOfferUpdate(
       id,
       updateData,
       actor,
@@ -3182,6 +3183,19 @@ export class AdminService {
           cashback_allowed: next,
           ...(brandId ? { brand_id: brandId, subject_ids: [brandId] } : {}),
         },
+      });
+    }
+    // #5466: the legacy path's row, outside the write's error wrapping, so a
+    // failed append is reported as itself and the write's Top Brands syncs
+    // have already run.
+    if (actor && legacyProgrammeBefore && updated) {
+      await this.recordOfferProgrammeActivity({
+        offerId: id,
+        before: legacyProgrammeBefore,
+        after: updated as unknown as Record<string, unknown>,
+        patch: updateData as unknown as Record<string, unknown>,
+        actor,
+        access,
       });
     }
     return updated;
@@ -3373,7 +3387,12 @@ export class AdminService {
     return { ...updateData, shop_now_url: checked.url };
   }
 
-  /** The write half of `updateOffer`, after its checks. */
+  /**
+   * The write half of `updateOffer`, after its checks. #5466: with an admin,
+   * the integrity path records the programme history row in its transaction;
+   * the legacy path returns the row's before (`legacyProgrammeBefore`) for
+   * `updateOffer` to append the row after this returns.
+   */
   private async writeOfferUpdate(
     id: string,
     updateData: AdminOfferUpdateData,
@@ -3386,9 +3405,16 @@ export class AdminService {
       if (updateData.extra_store === true) {
         await syncOfferTopBrandMembership(this.topBrandConfigModel, id, true);
       }
+      let legacyProgrammeBefore = null as Record<string, unknown> | null;
       const updated = await this.categoryIntegrity.withNormalWrite({
-        legacy: () =>
-          this.updateOfferLegacy(id, updateData, actor, programmeAudit),
+        legacy: async () => {
+          // #3982: ahead of the write and its media uploads, so a failed
+          // read changes nothing.
+          legacyProgrammeBefore = programmeAudit
+            ? await this.offerProgrammeBefore(id)
+            : null;
+          return this.updateOfferLegacy(id, updateData, actor);
+        },
         enforced: () =>
           this.updateOfferWithIntegrity(id, updateData, actor, programmeAudit),
       });
@@ -3399,7 +3425,7 @@ export class AdminService {
       if (updateData.disabled === true) {
         await syncOfferTopBrandMembership(this.topBrandConfigModel, id, false);
       }
-      return updated;
+      return { updated, legacyProgrammeBefore };
     } catch (error) {
       // #697 — the brand media-write path (durable R2 upload + integrity
       // transaction) could throw a bare Error, which Nest renders as a
@@ -3787,7 +3813,6 @@ export class AdminService {
     id: string,
     updateData: AdminOfferUpdateData,
     actor?: AdminActor,
-    programmeAudit?: OfferProgrammeAudit,
   ) {
     const offer = await this.offerModel.findById(requireObjectId(id)).exec();
     if (!offer) throw new NotFoundException('Offer not found');
@@ -3795,10 +3820,6 @@ export class AdminService {
     assertAdminSaveGoLiveAnswered(offer, updateData);
     assertAdminSaveGoLiveMemberRate(offer, updateData);
     await this.assertSaveGoLiveProgrammeRules(id, offer, updateData);
-    // #3982: before any media upload, so a failed read changes nothing.
-    const programmeBefore = programmeAudit
-      ? await this.offerProgrammeBefore(id)
-      : null;
     // #493 — the wide hero and the square logo need different width caps.
     const logoFolder = MEDIA_FOLDER.BRANDS;
     const bannerFolder = MEDIA_FOLDER.BRAND_BANNERS;
@@ -3936,15 +3957,6 @@ export class AdminService {
       )
       .exec();
     await this.recordOfferTermsVersion(offer, saved, actor);
-    if (programmeAudit && programmeBefore && saved) {
-      await this.recordOfferProgrammeActivity({
-        offerId: id,
-        before: programmeBefore,
-        after: saved as unknown as Record<string, unknown>,
-        patch: updateData as unknown as Record<string, unknown>,
-        ...programmeAudit,
-      });
-    }
     return saved;
   }
 

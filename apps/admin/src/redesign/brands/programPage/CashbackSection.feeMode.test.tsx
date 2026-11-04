@@ -62,24 +62,28 @@ function renderSection(
   { open = true, upsizeOpen = false } = {},
 ) {
   const onSaved = vi.fn();
-  render(
+  const edit = {
+    canEdit: true,
+    open,
+    blocked: false,
+    onEdit: vi.fn(),
+    onClose: vi.fn(),
+    onSaved,
+  };
+  const section = (next: Offer) => (
     <CashbackSection
-      offer={program}
+      offer={next}
       feePercent={30}
       feeIsFallback={false}
-      edit={{
-        canEdit: true,
-        open,
-        blocked: false,
-        onEdit: vi.fn(),
-        onClose: vi.fn(),
-        onSaved,
-      }}
+      edit={edit}
       upsizeOpen={upsizeOpen}
       onEditUpsize={vi.fn()}
-    />,
+    />
   );
-  return { onSaved };
+  const view = render(section(program));
+  /** The page's read of the program lands again with the draft still open. */
+  const programReadAgain = (next: Offer) => view.rerender(section(next));
+  return { onSaved, programReadAgain };
 }
 
 /** The value next to a label in the section's read view. */
@@ -237,6 +241,132 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
 
       const body = await savedBody();
       expect(body.has("fee_mode")).toBe(false);
+    });
+
+    // Review round 1, M1: the draft opened on Auto, then the page's read of
+    // the program landed with Manual (the admin's own save a moment before).
+    // The admin left the mode alone, so the save sends none: comparing with
+    // the live program instead of the mode the draft opened on sent
+    // fee_mode=auto and logged a false "manual → auto".
+    it("given the program read again as Manual under a draft opened on Auto > then a save that leaves the mode sends no fee_mode", async () => {
+      const { programReadAgain } = renderSection(offer());
+
+      programReadAgain(offer({ fee_mode: "manual", commission_store: 3.57 }));
+      expect(screen.getByLabelText("GoGoCash fee")).toHaveValue("auto");
+      await userEvent.type(screen.getByLabelText("Max cap"), "250");
+      await save();
+
+      const body = await savedBody();
+      expect(body.has("fee_mode")).toBe(false);
+      expect(body.get("max_cap")).toBe("250");
+    });
+  });
+
+  describe("switching the mode", () => {
+    // Review round 1, L1: a program with no member rate yet. The partner
+    // rate typed in Auto becomes what members get, not the same number
+    // under the other meaning (5 saved as the members' rate, above 3.5).
+    it("given no stored member rate and a partner rate typed in Auto > then Manual shows what members get and saves it", async () => {
+      renderSection(offer({ commission_store: 0, status: "pending_review" }));
+
+      await userEvent.type(screen.getByLabelText("Partner rate"), "5");
+      expect(screen.getByText("Members get 3.5%.")).toBeTruthy();
+      await userEvent.selectOptions(
+        screen.getByLabelText("GoGoCash fee"),
+        "manual",
+      );
+      expect(screen.getByLabelText("Members get")).toHaveValue("3.5");
+      await save();
+
+      const body = await savedBody();
+      expect(body.get("fee_mode")).toBe("manual");
+      expect(body.get("commission_store")).toBe("3.5");
+    });
+
+    it("given no stored member rate and a member rate typed in Manual > then back in Auto the box is not that number as a partner rate", async () => {
+      renderSection(offer({ commission_store: 0, status: "pending_review" }));
+      const fee = screen.getByLabelText("GoGoCash fee");
+
+      await userEvent.selectOptions(fee, "manual");
+      await userEvent.type(screen.getByLabelText("Members get"), "3");
+      await userEvent.selectOptions(fee, "auto");
+      expect(screen.getByLabelText("Partner rate")).toHaveValue("");
+      await save();
+
+      // 3 read as a partner rate would have saved 2.1.
+      const body = await savedBody();
+      expect(body.has("fee_mode")).toBe(false);
+      expect(body.get("commission_store")).toBe("0");
+    });
+
+    // Review round 1, L2: Auto is partner x (1 - fee). A Manual member rate
+    // worked back through the fee is a partner rate the partner does not pay
+    // (3 gave 4.29 while the partner pays 4%).
+    it("given a Manual program switched to Auto > then Partner rate is the partner's own rate and the save keeps partner x (1 - fee)", async () => {
+      renderSection(
+        offer({
+          fee_mode: "manual",
+          commission_store: 3,
+          commissions: [{ Commission: "4%" }],
+        }),
+      );
+
+      await userEvent.selectOptions(
+        screen.getByLabelText("GoGoCash fee"),
+        "auto",
+      );
+      expect(screen.getByLabelText("Partner rate")).toHaveValue("4");
+      await save();
+
+      const body = await savedBody();
+      expect(body.get("fee_mode")).toBe("auto");
+      // 4 x 0.7, not the Manual 3, which is above the partner's limit.
+      expect(body.get("commission_store")).toBe("2.8");
+    });
+
+    it("given a Manual program switched to Auto and back with no partner rate typed > then Members get is its member rate again", async () => {
+      renderSection(
+        offer({
+          fee_mode: "manual",
+          commission_store: 3,
+          commissions: [{ Commission: "4%" }],
+        }),
+      );
+      const fee = screen.getByLabelText("GoGoCash fee");
+
+      await userEvent.selectOptions(fee, "auto");
+      await userEvent.selectOptions(fee, "manual");
+      // Not 2.8 (the partner's 4% with the fee taken off).
+      expect(screen.getByLabelText("Members get")).toHaveValue("3");
+      await save();
+
+      const body = await savedBody();
+      expect(body.has("fee_mode")).toBe(false);
+      expect(body.get("commission_store")).toBe("3");
+    });
+
+    it("given a Manual program switched to Auto with no one partner percent > then the box is empty and the save asks for the partner rate", async () => {
+      renderSection(
+        offer({
+          fee_mode: "manual",
+          commission_store: 3,
+          commissions: [{ Commission: "2%" }, { Commission: "8%" }],
+        }),
+      );
+
+      await userEvent.selectOptions(
+        screen.getByLabelText("GoGoCash fee"),
+        "auto",
+      );
+      expect(screen.getByLabelText("Partner rate")).toHaveValue("");
+      await save();
+
+      expect(
+        await screen.findByText(
+          "Type the partner rate. Auto takes the fee off it.",
+        ),
+      ).toBeTruthy();
+      expect(mocks.patch).not.toHaveBeenCalled();
     });
   });
 });

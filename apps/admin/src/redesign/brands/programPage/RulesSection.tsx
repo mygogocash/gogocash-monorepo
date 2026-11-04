@@ -141,6 +141,7 @@ export default function RulesSection({
               editing={edit.open}
               canEdit={edit.canEdit}
               blocked={edit.blocked}
+              blockedReason={edit.blockedReason}
               saving={record.isPending}
               saveLabel="Save rules"
               onEdit={edit.onEdit}
