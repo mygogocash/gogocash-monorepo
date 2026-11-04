@@ -31,7 +31,6 @@ import {
   acknowledgeDurableRewardGrantCommand,
   confirmDurableRewardGrantCommand,
   discardPendingDurableRewardGrantCommand,
-  normalizeRewardGrantIntent,
   readDurableRewardGrantCommand,
   rewardKeyReleased,
   stageDurableRewardGrantCommand,
@@ -395,15 +394,17 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
         // A retry sends a key that was already sent; a first send stages a
         // new key, which nothing on the server can have read yet.
         const prior = readDurableRewardGrantCommand(window.localStorage);
-        const retry =
-          prior?.status === "pending" &&
-          prior.ownerId === ownerId &&
-          prior.intent === normalizeRewardGrantIntent(payload);
         const command = stageDurableRewardGrantCommand(
           window.localStorage,
           ownerId,
           payload,
         );
+        // #5383 (review I2): a retry is the very command already staged and
+        // sent, read from what was staged rather than compared by owner.
+        const retry =
+          prior?.status === "pending" &&
+          command.status === "pending" &&
+          command.key === prior.key;
         if (command.status === "confirmed") {
           return { command, newlyConfirmed: false } as const;
         }
