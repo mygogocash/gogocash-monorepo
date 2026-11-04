@@ -792,8 +792,16 @@ function listTransactions(
 
 /** `DEFAULT_MARKET`: a conversion stored without a market counts as TH. */
 const HOME_MARKET = "TH";
-/** `FINANCIAL_INCLUDED_STATUSES`: the statuses whose money counts. */
-const MONEY_STATUSES: readonly string[] = ["approved", "pending", "paid"];
+/**
+ * `FINANCIAL_INCLUDED_STATUSES`: the statuses whose money counts, `yet to
+ * consume` (a travel booking before its stay) included (#5456).
+ */
+const MONEY_STATUSES: readonly string[] = [
+  "approved",
+  "pending",
+  "paid",
+  "yet to consume",
+];
 /** `DashboardInsightsQueryDto`: two letters, or nothing. */
 const MARKET_SHAPE = /^([A-Za-z]{2})?$/;
 /** `dashboardRange`'s custom window. */
@@ -1335,7 +1343,7 @@ function currencyLabel(code: string): string {
 
 /**
  * Counts one conversion. Its money counts when its status is approved,
- * pending or paid and, for a THB-only figure, when it is in THB; each amount
+ * pending, paid or yet to consume and, for a THB-only figure, when it is in THB; each amount
  * is cut to whole satang or cents first (`moneyLine`).
  */
 function tally(
