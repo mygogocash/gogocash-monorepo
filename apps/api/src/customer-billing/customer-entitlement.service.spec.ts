@@ -1371,9 +1371,12 @@ describe('the tier RevenueCat maps after a refused Off (#5535)', () => {
       message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE,
     });
     expect(tier.row.is_active).toBe(true);
+    const readsBefore = tier.model.findById.mock.calls.length;
     await expect(
       service.sync(userId.toHexString(), now),
     ).resolves.toMatchObject({ isActive: true });
+    // The sync read the row the refused save left, not a tier of its own.
+    expect(tier.model.findById.mock.calls.length).toBeGreaterThan(readsBefore);
   });
 
   it('answers 503 for that member while the tier is Off, which the refusal prevents', async () => {

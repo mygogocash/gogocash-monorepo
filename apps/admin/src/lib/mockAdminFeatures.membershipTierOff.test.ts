@@ -74,8 +74,12 @@ describe("the classic tier mock and the tier RevenueCat maps (#5535)", () => {
     },
   );
 
-  it("lets a save that keeps GoGoPass Plus On through", () => {
-    const result = save(PLUS, { isActive: true, is_active: true });
+  it.each([
+    [{ isActive: true, is_active: true }],
+    [{ is_active: "true" }],
+    [{ isActive: true }],
+  ])("lets %j through on GoGoPass Plus, as the API does", (on) => {
+    const result = save(PLUS, on);
 
     expect(result?.status).toBe(200);
     expect(tier(PLUS).isActive).toBe(true);

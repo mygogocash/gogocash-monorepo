@@ -18,7 +18,10 @@ import {
 
 import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
-import { createRevenueCatOptions } from 'src/customer-billing/revenuecat.options';
+import {
+  createRevenueCatOptions,
+  GOGOPASS_LAUNCH_PRODUCT_IDS,
+} from 'src/customer-billing/revenuecat.options';
 import { REVENUECAT_OPTIONS } from 'src/customer-billing/revenuecat.types';
 import { User } from 'src/user/schemas/user.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
@@ -193,26 +196,54 @@ describe('PUT /admin/membership/tiers/:id: the tier RevenueCat maps stays On (#5
     },
   );
 
-  it("given the mapped tier's id in upper case > then it is refused the same way", async () => {
-    await boot([tierRow(MAPPED)]);
+  /**
+   * Every setting the switch-on branch of `createRevenueCatOptions` needs, as
+   * production sets them (the OD1 delete tests use the same). That branch
+   * reads the tier id on its own, so a boot with the switch off never runs
+   * the code production uses.
+   */
+  const switchOn = {
+    REVENUECAT_ENTITLEMENTS_ENABLED: 'true',
+    REVENUECAT_SECRET_API_KEY: 'rc-secret-test-only',
+    REVENUECAT_WEBHOOK_AUTHORIZATION: `Bearer ${'a'.repeat(64)}`,
+    REVENUECAT_WEBHOOK_HMAC_SECRET: 'b'.repeat(64),
+    REVENUECAT_GOGOPASS_PILOT_USER_IDS: '65f0c0ffee1234567890abd0',
+    REVENUECAT_GOGOPASS_PRODUCT_IDS: GOGOPASS_LAUNCH_PRODUCT_IDS.join(','),
+    REVENUECAT_ACCEPTED_ENVIRONMENT: 'production',
+    REVENUECAT_RESTORE_BEHAVIOR: 'keep_original',
+  };
 
-    const res = await put(MAPPED.toHexString().toUpperCase(), {
-      is_active: false,
+  describe.each<[string, Record<string, string>, boolean]>([
+    ['off', {}, false],
+    ['on, as production runs it', switchOn, true],
+  ])('with the RevenueCat switch %s', (_switch, switchEnv, enabled) => {
+    /** The env with `configured` as the mapped tier, on this branch. */
+    function envFor(configured: string) {
+      const env = { ...switchEnv, REVENUECAT_GOGOPASS_TIER_ID: configured };
+      // The factory took the branch this case names.
+      expect(createRevenueCatOptions(env).enabled).toBe(enabled);
+      return env;
+    }
+
+    it("given the mapped tier's id in upper case > then it is refused the same way", async () => {
+      await boot([tierRow(MAPPED)], envFor(MAPPED.toHexString()));
+
+      const res = await put(MAPPED.toHexString().toUpperCase(), {
+        is_active: false,
+      });
+
+      expectOffRefusal(res);
+      expect(stored(MAPPED)?.is_active).toBe(true);
     });
 
-    expectOffRefusal(res);
-    expect(stored(MAPPED)?.is_active).toBe(true);
-  });
+    it("given RevenueCat's tier id set in upper case > then the same tier is refused", async () => {
+      await boot([tierRow(MAPPED)], envFor(MAPPED.toHexString().toUpperCase()));
 
-  it("given RevenueCat's tier id set in upper case > then the same tier is refused", async () => {
-    await boot([tierRow(MAPPED)], {
-      REVENUECAT_GOGOPASS_TIER_ID: MAPPED.toHexString().toUpperCase(),
+      const res = await put(MAPPED.toHexString(), { is_active: false });
+
+      expectOffRefusal(res);
+      expect(stored(MAPPED)?.is_active).toBe(true);
     });
-
-    const res = await put(MAPPED.toHexString(), { is_active: false });
-
-    expectOffRefusal(res);
-    expect(stored(MAPPED)?.is_active).toBe(true);
   });
 
   it('given another tier > then Off saves, and Platform activity records it', async () => {

@@ -1749,10 +1749,33 @@ describe("the tier save's refusals (#5535)", () => {
       ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE,
     );
     await waitFor(() => expect(document.activeElement).toBe(alert));
+    // A browser focuses a paragraph only with a tabindex (happy-dom does
+    // without one), so the attribute is what keeps rule 8 true.
+    expect(alert.getAttribute("tabindex")).toBe("-1");
     expect(
       screen.getByRole("dialog", { name: "Edit tier: GoGoPass Plus" }),
     ).toBeTruthy();
     expect(screen.queryByText("You saved GoGoPass Plus.")).toBeNull();
+  });
+
+  it("moves focus to the words again when the same refusal comes back after another Save", async () => {
+    h.put.mockRejectedValueOnce(OFF_REFUSAL).mockRejectedValueOnce(OFF_REFUSAL);
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await saveOff(user);
+    const first = await within(dialog).findByRole("alert");
+    await waitFor(() => expect(document.activeElement).toBe(first));
+
+    const save = within(dialog).getByRole("button", { name: "Save tier" });
+    await user.click(save);
+    await waitFor(() => expect(h.put).toHaveBeenCalledTimes(2));
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(dialog).getByRole("alert")),
+    );
+    expect(within(dialog).getByRole("alert").textContent).toBe(
+      ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE,
+    );
   });
 
   it("shows a 403's words as they came", async () => {
