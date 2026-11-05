@@ -264,19 +264,44 @@ export function assertInScope(
 }
 
 /**
+ * True only for a scope whose two halves agree, as `resolveAccessFromUser`
+ * builds them: head office and only head office reads every country
+ * (`'all'`); any other scope lists its countries as non-empty strings; and a
+ * country scope lists exactly the countries it is assigned. The helpers read
+ * `countrySet` alone, so a country scope carrying `'all'` would otherwise be
+ * read as head office.
+ */
+function isConsistentAdminGeoAccess(access: unknown): boolean {
+  if (access == null || typeof access !== 'object') return false;
+  const { scope, countrySet } = access as Partial<AdminGeoAccess>;
+  const kind = scope?.kind;
+  if (!isAdminGeoScopeKind(kind)) return false;
+  if (kind === 'hq') return countrySet === 'all';
+  if (!Array.isArray(countrySet)) return false;
+  const codes: readonly unknown[] = countrySet;
+  if (!codes.every((code) => typeof code === 'string' && code.trim() !== '')) {
+    return false;
+  }
+  if (kind === 'country') {
+    const assigned = readCountryCodes(scope.countryCodes);
+    return (
+      assigned.length === codes.length &&
+      assigned.every((code) => codes.includes(code))
+    );
+  }
+  return true;
+}
+
+/**
  * #5291: a service method that takes the admin's scope calls this first. A
- * call that arrives without a scope, or with something that is not one, is
+ * call that arrives without a scope, or with one whose halves disagree, is
  * refused with the out-of-scope 403 before anything is read or changed. It is
  * never read as head office: a head-office caller passes `HQ_ACCESS` itself.
  */
 export function requireAdminGeoAccess(
   access: AdminGeoAccess | null | undefined,
 ): asserts access is AdminGeoAccess {
-  const countrySet = access?.countrySet;
-  if (
-    !isAdminGeoScopeKind(access?.scope?.kind) ||
-    !(isHqCountrySet(countrySet) || Array.isArray(countrySet))
-  ) {
+  if (!isConsistentAdminGeoAccess(access)) {
     throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
   }
 }

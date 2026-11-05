@@ -107,6 +107,12 @@ describe('ReferralsService: the admin scope is required (#5291)', () => {
   describe.each([
     ['no scope', undefined],
     ['null', null],
+    // L1 of the #5291 review: the helpers read `countrySet` alone, so this
+    // would otherwise be read as head office.
+    [
+      'a country scope that reads every country',
+      { scope: { kind: 'country', countryCodes: ['TH'] }, countrySet: 'all' },
+    ],
   ])('called with %s', (_label, missing) => {
     it.each(ROWS)(
       '%s refuses with the out-of-scope 403 and touches nothing',

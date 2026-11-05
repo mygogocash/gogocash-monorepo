@@ -2705,6 +2705,7 @@ export class AdminService {
     access: AdminGeoAccess,
     now: Date = new Date(),
   ): Promise<AdminV2SummaryResponse<AdminV2ConversionListSummary>> {
+    requireAdminGeoAccess(access);
     const counts: AdminV2ConversionListCounts = {
       pending: 0,
       approved: 0,
@@ -2773,6 +2774,7 @@ export class AdminService {
     query: { search?: string; key?: string; status?: string; market?: string },
     access: AdminGeoAccess,
   ): Promise<{ csv: string; rowCount: number }> {
+    requireAdminGeoAccess(access);
     const market = query.market?.trim() ?? '';
     if (market !== '' && parseIso2(market) === undefined) {
       throw new BadRequestException(CONVERSION_EXPORT_MARKET_MESSAGE);
@@ -4945,6 +4947,7 @@ export class AdminService {
     query: { search?: string; status?: string; banned?: string },
     access: AdminGeoAccess,
   ): Promise<string[]> {
+    requireAdminGeoAccess(access);
     const { search, bannedFilter } = this.myCashbackUsersFilterInput(query);
     if (!search || !isHqCountrySet(access.countrySet)) return [];
     const rows = await this.userMyCashbackModel
@@ -5545,6 +5548,7 @@ export class AdminService {
    * request writes nothing.
    */
   async updateConversionDataByConversionId(id: string, access: AdminGeoAccess) {
+    requireAdminGeoAccess(access);
     if (!isHqCountrySet(access.countrySet)) {
       const stored = await this.storedInvolveMarket(id);
       assertInScope(stored ? marketCodesOf(stored) : [], access.countrySet);

@@ -174,6 +174,26 @@ const ROWS: readonly Row[] = [
   ],
 ];
 
+/*
+ * L2 of the #5291 review: these four already required the scope but did not
+ * check it at run time, so a missing scope failed as a TypeError (500) or,
+ * for the export, read before failing. They are guarded like the 33.
+ */
+const GUARDED_ROWS: readonly Row[] = [
+  ['conversionListSummary', (s, a) => s.conversionListSummary({}, a)],
+  ['exportConversionList', (s, a) => s.exportConversionList({}, a)],
+  [
+    'myCashbackUsersMatchedIds',
+    (s, a) => s.myCashbackUsersMatchedIds({ search: 'ann' }, a),
+  ],
+  [
+    'updateConversionDataByConversionId',
+    (s, a) => s.updateConversionDataByConversionId('c-1', a),
+  ],
+];
+
+const ALL_ROWS: readonly Row[] = [...ROWS, ...GUARDED_ROWS];
+
 /** Runs a call, sync or async, and returns what it threw (or `undefined`). */
 async function outcomeOf(run: () => unknown): Promise<unknown> {
   try {
@@ -209,16 +229,23 @@ describe('AdminService: the admin scope is required (#5291)', () => {
     }
   });
 
-  it('covers all 33 methods that take the scope', () => {
+  it('covers the 33 methods that defaulted the scope and the 4 that did not check it', () => {
     expect(ROWS).toHaveLength(33);
-    expect(new Set(ROWS.map(([name]) => name)).size).toBe(33);
+    expect(GUARDED_ROWS).toHaveLength(4);
+    expect(new Set(ALL_ROWS.map(([name]) => name)).size).toBe(37);
   });
 
   describe.each([
     ['no scope', undefined],
     ['null', null],
+    // L1 of the #5291 review: the helpers read `countrySet` alone, so this
+    // would otherwise be read as head office.
+    [
+      'a country scope that reads every country',
+      { scope: { kind: 'country', countryCodes: ['TH'] }, countrySet: 'all' },
+    ],
   ])('called with %s', (_label, missing) => {
-    it.each(ROWS)(
+    it.each(ALL_ROWS)(
       '%s refuses with the out-of-scope 403 and touches nothing',
       async (_name, call) => {
         const { service, touched } = trappedService();
@@ -231,7 +258,7 @@ describe('AdminService: the admin scope is required (#5291)', () => {
     );
   });
 
-  it.each(ROWS)(
+  it.each(ALL_ROWS)(
     '%s still runs for head office when HQ_ACCESS is passed',
     async (_name, call) => {
       const { service, touched } = trappedService();
