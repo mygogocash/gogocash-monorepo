@@ -93,6 +93,9 @@ export default function ProgramSections({
             label="GoGoCash fee"
             as="select"
             value={draft.feeMode}
+            // Round 2 L-d: as the program page, no switch while Fee
+            // structure loads, so it never converts with the fallback fee.
+            disabled={feePending}
             options={[
               { value: "auto", label: autoLabel },
               { value: "manual", label: "Manual" },

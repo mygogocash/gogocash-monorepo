@@ -17,6 +17,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ADMIN_V2_BRAND_JOIN_CHANGED_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_DIFFERENT_BRANDS_MESSAGE,
   ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
   ADMIN_V2_FIND_CAMPAIGN_NOT_SUPPORTED_MESSAGE,
   type AdminV2BrandJoinRequest,
@@ -184,9 +185,9 @@ const URL_STUBS = {
   revokeObjectURL: () => {},
 };
 
-function renderPage() {
+function renderPage(client = makeTestQueryClient()) {
   return render(
-    <QueryClientProvider client={makeTestQueryClient()}>
+    <QueryClientProvider client={client}>
       <CreateBrandPage />
       <CarriedToast />
     </QueryClientProvider>,
@@ -811,7 +812,7 @@ describe("Create brand: fresh-review fixes", () => {
     expect(screen.queryByRole("textbox", { name: "Brand name" })).toBeNull();
     expect(
       screen.getByText(
-        /Shopee is created\. Its name, category, countries, logo and shop profile are saved/,
+        /Shopee is created\. Its name, category, logo and shop profile are saved/,
       ),
     ).toBeTruthy();
     await user.click(
@@ -959,7 +960,7 @@ describe("Create brand: fresh-review fixes", () => {
     expect(screen.getByText("500.00 USD")).toBeTruthy();
   });
 
-  it("L12: leaving the page while the writes run never navigates afterwards", async () => {
+  it("L12 and round 2 L-c: leaving while the writes run skips only the navigation; the refetch and the toast still happen", async () => {
     let finish: (value: unknown) => void = () => {};
     const join = h.joinBrand.getMockImplementation()!;
     h.joinBrand.mockImplementation(
@@ -968,7 +969,9 @@ describe("Create brand: fresh-review fixes", () => {
           finish = () => resolve(join(body));
         }),
     );
-    const view = renderPage();
+    const client = makeTestQueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const view = renderPage(client);
     const user = await getInfo();
     await screen.findByRole("heading", { name: "2 · Brand group" });
     await user.click(within(bar()).getByRole("button", { name: "Confirm" }));
@@ -976,9 +979,86 @@ describe("Create brand: fresh-review fixes", () => {
       within(bar()).getByRole("button", { name: "Add to Shopee" }),
     );
     view.unmount();
+    invalidate.mockClear();
     finish(undefined);
     await waitFor(() => expect(h.patchOffer).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 0));
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["brand-pages"] }),
+    );
     expect(h.push).not.toHaveBeenCalled();
+    // The layout shows the toast on whatever page the admin went to.
+    render(<CarriedToast />);
+    expect(screen.getByText("Added to Shopee")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+  });
+
+  it("round 2 L-a: without a link, a failed countries save locks the saved fields, keeps Countries open, and the retry creates once", async () => {
+    h.apiRole = "support";
+    h.saveBrandCountries.mockRejectedValueOnce({ message: "Brand not found." });
+    renderPage();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Brand name"), "Klook");
+    await screen.findByLabelText("Category");
+    await user.click(screen.getByRole("button", { name: "Countries" }));
+    await user.click(screen.getByRole("checkbox", { name: "Thailand" }));
+    pickLogo();
+    await user.click(
+      within(bar()).getByRole("button", { name: "Create brand" }),
+    );
+    expect(
+      await screen.findByText(/Saving the brand's countries did not finish/),
+    ).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Brand name" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Choose file for square logo" }),
+    ).toBeNull();
+    expect(screen.getByText(/Klook is created\./)).toBeTruthy();
+    // Countries is the step still to save, so it stays editable.
+    await user.click(screen.getByRole("checkbox", { name: "Singapore" }));
+    await user.click(
+      within(bar()).getByRole("button", { name: "Create brand" }),
+    );
+    await waitFor(() => expect(h.push).toHaveBeenCalledWith("/brands"));
+    expect(h.createCanonicalBrand).toHaveBeenCalledTimes(1);
+    expect(h.saveBrandCountries).toHaveBeenLastCalledWith("b-new", {
+      countries: ["TH", "SG"],
+    });
+    expect(
+      await screen.findByText("Klook created in Thailand and Singapore"),
+    ).toBeTruthy();
+  });
+
+  it("round 2 L-b: two different brands linked read the API's one-brand rule", async () => {
+    h.matchBrands.mockImplementation(async (body: { name?: string }) =>
+      body.name
+        ? matched({
+            TH: [candidate("TH")],
+            SG: [candidate("SG", { brand_id: "b-other", name: "Shopee" })],
+          })
+        : MATCHED_4B,
+    );
+    renderPage();
+    const user = await getInfo();
+    await screen.findByRole("heading", { name: "2 · Brand group" });
+    await user.click(screen.getByRole("checkbox", { name: "Pick Create new" }));
+    await user.click(within(bar()).getByRole("button", { name: "Confirm" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Link to Shopee in Thailand" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Link to Shopee in Singapore" }),
+    );
+    expect(
+      within(bar()).getByText(ADMIN_V2_BRAND_JOIN_DIFFERENT_BRANDS_MESSAGE),
+    ).toBeTruthy();
+  });
+
+  it("round 2 L-d: the fee cannot be switched while Fee structure loads", async () => {
+    renderPage();
+    const user = await getInfo();
+    await screen.findByRole("heading", { name: "2 · Brand group" });
+    h.fee = { feePercent: 30, isFallback: true, isPending: true };
+    await user.click(within(bar()).getByRole("button", { name: "Confirm" }));
+    expect(screen.getByLabelText("GoGoCash fee")).toBeDisabled();
   });
 });

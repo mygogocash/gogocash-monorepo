@@ -512,7 +512,10 @@ export default function CreateBrandPage() {
     return undefined;
   };
 
-  const run = async (plan: ChainPlan, done: (kept: ChainProgress) => void) => {
+  const run = async (
+    plan: ChainPlan,
+    done: (kept: ChainProgress, go: (path: string) => void) => void,
+  ) => {
     setBusy(true);
     setWriteError(null);
     let kept = progress;
@@ -520,7 +523,6 @@ export default function CreateBrandPage() {
       kept = next;
       setProgress(next);
     });
-    if (!stillMounted()) return;
     setBusy(false);
     if (!result.ok) {
       setWriteError(
@@ -532,7 +534,12 @@ export default function CreateBrandPage() {
       return;
     }
     refetchAll();
-    done(result.progress);
+    // Review L12 and round 2 L-c: a page the admin left never navigates,
+    // but the lists still refetch and the toast is still carried (the
+    // layout shows it on whatever page the admin is on).
+    done(result.progress, (path) => {
+      if (stillMounted()) router.push(path);
+    });
   };
 
   const countriesWords = countryChoice.worldwide
@@ -559,13 +566,13 @@ export default function CreateBrandPage() {
     const brand = target.name;
     void run(
       { brandId: target.brandId, link: linkFor(), program: programFor },
-      (kept) => {
+      (kept, go) => {
         carryToast({
           title: `Added to ${brand}`,
           text: `${campaign.name || "The link"} is in ${brand} in ${andList(linkCountries.map(nameOf))}. ${kept.program ? programStateWords(kept.program) : ""}`.trim(),
           undo: undoFor(kept.undoId, brand),
         });
-        router.push(
+        go(
           `/brands/brand/${encodeURIComponent(target.brandId)}/${encodeURIComponent(linkCountries[0] ?? target.country)}`,
         );
       },
@@ -574,6 +581,8 @@ export default function CreateBrandPage() {
 
   const createBrand = (withLink: boolean) => {
     const name = brandName.trim();
+    // Review round 2 L-e: a later name check cannot change what a retry saves.
+    setCountries(countryChoice);
     void run(
       {
         create: {
@@ -582,14 +591,14 @@ export default function CreateBrandPage() {
         },
         ...(withLink ? { link: linkFor(), program: programFor } : {}),
       },
-      (kept) => {
+      (kept, go) => {
         carryToast({
           title: `${name} created in ${countriesWords}`,
           text: withLink
             ? `The link is in ${name}. ${kept.program ? programStateWords(kept.program) : ""}`.trim()
             : "It shows on No-offer brands for a Super Admin to link.",
         });
-        router.push("/brands");
+        go("/brands");
       },
     );
   };
@@ -638,8 +647,16 @@ export default function CreateBrandPage() {
     onAction: () => void;
   } | null = null;
 
+  const countriesProblem =
+    !progress.countriesSaved &&
+    !countryChoice.worldwide &&
+    countryChoice.codes.length === 0
+      ? "Pick a country to create"
+      : null;
   if (mode === "noLink") {
-    const problem = brandProblem();
+    // Once created, only the countries can still be missing (round 2 L-a);
+    // the slug check would call the brand's own slug taken.
+    const problem = created ? countriesProblem : brandProblem();
     bar = {
       title: problem ?? "Ready to create",
       line: `Creates ${brandName.trim() || "the brand"}${countriesWords ? ` in ${countriesWords}` : ""}. A Super Admin adds its link later.`,
@@ -719,14 +736,14 @@ export default function CreateBrandPage() {
               },
               program: programFor,
             },
-            (kept) => {
+            (kept, go) => {
               carryToast({
                 title: `Added to ${target.name}`,
                 text: kept.program
                   ? programStateWords(kept.program)
                   : undefined,
               });
-              router.push("/brands");
+              go("/brands");
             },
           );
         },
@@ -746,8 +763,9 @@ export default function CreateBrandPage() {
                 name: e.name,
                 logo: "",
               })),
-              [],
+              linkCountries,
               nameOf,
+              outsideCodes,
             )
           : !nothingNew &&
               (countryChoice.worldwide || countryChoice.codes.length > 0)
@@ -777,7 +795,8 @@ export default function CreateBrandPage() {
           ]),
       };
     } else if (created) {
-      const problem = linkProblem ?? programProblem ?? feeProblem;
+      const problem =
+        countriesProblem ?? linkProblem ?? programProblem ?? feeProblem;
       bar = {
         title: problem ?? "Ready to finish",
         line: `${brandName.trim()} is created. The link joins it${linkCountries.length ? ` in ${andList(linkCountries.map(nameOf))}` : ""}.`,
@@ -866,6 +885,8 @@ export default function CreateBrandPage() {
   const brandSections = (first: number, hits: ReactNode, grey: boolean) => (
     <NewBrandSections
       first={first}
+      locked={created}
+      countriesLocked={Boolean(progress.countriesSaved)}
       name={brandName}
       onName={setBrandName}
       categories={categoryState}
@@ -879,7 +900,7 @@ export default function CreateBrandPage() {
       countriesHelp={countriesHelp}
       nameOf={nameOf}
       hits={hits}
-      media={(children) => <Greyed on={grey}>{children}</Greyed>}
+      media={(children) => <Greyed on={grey || created}>{children}</Greyed>}
       logo={logo}
       onLogo={setLogo}
       cover={cover}
@@ -920,6 +941,17 @@ export default function CreateBrandPage() {
       />
     ) : null;
 
+  // Reviews M4 and round 2 L-a: what POST /brand saved is locked once it lands.
+  const createdNotice = created ? (
+    <Notice tone="rule">
+      {brandName.trim()} is created. Its name, category, logo and shop profile
+      are saved: change them on the brand page.{" "}
+      {progress.countriesSaved ? "" : "Its countries are not saved yet. "}
+      Press Create brand to finish
+      {mode === "link" ? " adding the link." : "."}
+    </Notice>
+  ) : null;
+
   let body: ReactNode = null;
   if (mode === "noLink") {
     body = (
@@ -929,6 +961,7 @@ export default function CreateBrandPage() {
             ? `Linking a brand is not available yet. ${linkingOff.whenOff}`
             : "A Super Admin adds tracking links. Create the brand now: it shows on No-offer brands for a Super Admin to link."}
         </Notice>
+        {createdNotice}
         {brandSections(1, null, false)}
       </>
     );
@@ -1044,17 +1077,11 @@ export default function CreateBrandPage() {
               onChange={created ? undefined : () => setStep("group")}
             />
             {impactCountryField}
-            {created ? (
-              <>
-                <Notice tone="rule">
-                  {brandName.trim()} is created. Its name, category, countries,
-                  logo and shop profile are saved: change them on the brand
-                  page. Press Create brand to finish adding the link.
-                </Notice>
-                <Greyed on>{brandSections(3, null, false)}</Greyed>
-              </>
-            ) : (
-              brandSections(3, hits.length ? hits : null, nothingNew)
+            {createdNotice}
+            {brandSections(
+              3,
+              !created && hits.length ? hits : null,
+              nothingNew,
             )}
             <Greyed on={nothingNew}>
               {campaignBlock(6)}
