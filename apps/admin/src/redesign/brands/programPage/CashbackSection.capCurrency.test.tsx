@@ -74,6 +74,7 @@ function renderSection(
       offer={program}
       feePercent={30}
       feeIsFallback={false}
+      feePending={false}
       edit={{
         canEdit: true,
         open: open.cashback ?? false,

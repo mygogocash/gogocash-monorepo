@@ -14,7 +14,11 @@
  *   category refusal, shop slug check while typing, upsize Max cap currency.
  *   Add program is #3983.
  * - BE-26 fee (#4969): a program's GoGoCash fee mode, Auto or Manual.
- * - #3890: Find campaign from a pasted tracking link.
+ * - #3890: Find campaign from a pasted tracking link. #5486 slice A: Find
+ *   also says which program already holds the link, and returns the
+ *   partner's tracking model, max cap, currency and category. #5486 slice B:
+ *   the brand match per country (board 4B) and the Create new duplicate
+ *   check (boards 4E, 4F).
  * - BE-18 (#4232): Send back with a note on notification campaigns. The BE-07
  *   remainder report is covered by `GET /admin/referral-unpaid?reason=rounded_away`
  *   (D7, satang cut already live).
@@ -379,6 +383,16 @@ export interface AdminV2BrandSwitchState {
  * empty (`""`, `[]`, or `null`), never guessed. Optimise's cashback rule is
  * filled from one live `findOfferByOfferId` call; when that call fails the
  * rule is null and `cashback_rule_note` says so.
+ *
+ * #5486 slice A (additive): the answer also carries the tracking model,
+ * currency, category and max cap when the matched row holds them (each key is
+ * left out when it does not; never 0, "" or a default currency), and, when a
+ * program in one of our brands already carries this exact link, `owner`
+ * (board 4D). Followed markets: a program outside the admin's markets is told
+ * as taken, and nothing of ours is sent, neither in `owner` nor in the
+ * campaign fields: they come from a matching row no brand holds, or else only
+ * the partner's own fields are sent (name from the partner's display name or
+ * "", no countries, category or max cap).
  */
 export const ADMIN_V2_FIND_CAMPAIGN_PATH = "/admin/find-campaign";
 
@@ -439,6 +453,78 @@ export interface AdminV2FindCampaignFound {
    * shows this next to the empty cashback rule.
    */
   cashback_rule_note: string | null;
+  /**
+   * #5486: the partner's tracking model as its feed spells it (for example
+   * "CPS", "CPA_SALES"), from the synced row's `commission_tracking`. Left
+   * out when the partner gave none.
+   */
+  tracking_model?: string;
+  /**
+   * #5486: the max cap stored on our program row, a number above 0: the
+   * admin's cap once set, not read from the partner's feed. Left out when
+   * none, and outside the admin's markets.
+   */
+  max_cap?: number;
+  /** #5486: the partner's currency as stored (for example "THB"). Left out when none. */
+  currency?: string;
+  /**
+   * #5486: the category stored on our program row (Attach sets the brand's);
+   * no partner sync writes it, so a new synced campaign rarely has one. Left
+   * out when none, and outside the admin's markets.
+   */
+  category?: string;
+  /**
+   * #5486: a program in one of our brands already carries this exact link
+   * (board 4D, "This exact link was added before"). Left out when the link
+   * is free.
+   */
+  owner?: AdminV2FindCampaignOwner;
+}
+
+/**
+ * #5486: who already holds the pasted link. A link is held when a program
+ * that belongs to a brand (`brand_id` set) stores a tracking link the paste
+ * matches by Find's own rule, an exact-link match: the partner's synced row
+ * Find matched, or a manual program made from the pasted link. Managed Attach
+ * refuses a synced row already in another brand; manual paste-attach never
+ * refuses a duplicate, so for a manual holder this is information only.
+ *
+ * Not reported: a manual program that holds a different deeplink to the same
+ * campaign, and a manual-only holder whose link matches no synced partner row
+ * (Find then answers not_found). With several holders, the oldest the
+ * admin's markets include is named; none of them included means
+ * `{ in_your_markets: false }`.
+ */
+export type AdminV2FindCampaignOwner =
+  | AdminV2FindCampaignOwnerInYourMarkets
+  | AdminV2FindCampaignOwnerOutsideYourMarkets;
+
+/** The holding program is in one of the admin's markets: it is named. */
+export interface AdminV2FindCampaignOwnerInYourMarkets {
+  in_your_markets: true;
+  /** Our program's id (the offer `_id`), for View. */
+  program_id: string;
+  /** The program's name as the program page shows it. */
+  program_name: string;
+  /** The program's brand; null when that brand was deleted or no longer exists (the link is still taken). */
+  brand: AdminV2FindCampaignOwnerBrand | null;
+  /** The program's countries as ISO-2 codes, sorted; [] when worldwide or none stored. */
+  countries: string[];
+  /** True when the program is used in every country. */
+  is_worldwide: boolean;
+}
+
+/**
+ * The holding program is outside the admin's markets: the link is taken, and
+ * neither the program nor its brand is named.
+ */
+export interface AdminV2FindCampaignOwnerOutsideYourMarkets {
+  in_your_markets: false;
+}
+
+export interface AdminV2FindCampaignOwnerBrand {
+  id: string;
+  name: string;
 }
 
 export interface AdminV2FindCampaignNotFound {
@@ -455,6 +541,197 @@ export type AdminV2FindCampaignResponse =
   | AdminV2FindCampaignFound
   | AdminV2FindCampaignNotFound
   | AdminV2FindCampaignNotSupported;
+
+/* ---------- #5486 slice B: brand match per country (boards 4B, 4E, 4F) ---------- */
+
+/**
+ * NEW route, `POST`: `support` + brands:manage, like Find. Read only: it
+ * writes nothing and logs nothing.
+ *
+ * Board 4B ("Brand group"): after Find, the page sends the campaign Find
+ * returned (`partner` + `campaign_id`) and gets, for each country of the
+ * campaign, our brands that match it, each with its reason and at most one
+ * Recommended. Boards 4E and 4F (Create new): the page sends the same
+ * campaign plus the brand name being typed (and, when given, the shop
+ * website names); the same rule then says, per country, which of our brands
+ * already carry that name, so no brand is made twice.
+ *
+ * What is compared ("From the link"):
+ * - Name: the partner's offer name (its display name first), or the typed
+ *   name, with the partner's programme text removed as the customer list
+ *   removes it (#2839: "Shopee TH - CPS" reads "Shopee"), then lower case,
+ *   accents folded on Latin letters ("Café" reads "cafe", "Thế" reads
+ *   "the"; a letter with no accent to remove, such as đ, stays itself), and
+ *   every character that is not a letter, mark or digit a word break
+ *   ("@Home" reads "home"). Our brand's name is read the same way, by the
+ *   database read too, so a typed name with or without accents finds it.
+ * - Website: the program's reviewed shop domains (`merchant_domains`), else
+ *   the partner's website (`preview_url`); a partner's tracking host never
+ *   counts. Two websites are the same when their site name is: the domain
+ *   without its public ending (shopee.co.th, shopee.sg and shopee.com.my are
+ *   all "shopee"). A brand's websites are those of its programs the
+ *   admin's markets may read (a program the Brands list hides never counts).
+ * - Countries: the campaign's countries as ISO-2 codes, in the admin's tab
+ *   order; a worldwide campaign brings every market tab, as on the brand
+ *   page.
+ *
+ * Reasons:
+ * - `same_name_and_website`: the names are equal and the websites share a
+ *   site name.
+ * - `similar_name`: any other close name: equal names without a shared
+ *   website, the same letters and digits with other spacing or punctuation
+ *   ("ShopeeFood", "Shopee Food"), or one name's words starting the other's
+ *   ("Shopee", "Shopee Mall"; the shorter at least 3 letters or digits).
+ *   Nothing else is matched (no spelling distance).
+ *
+ * Recommended: per country, at most one candidate, and only a
+ * `same_name_and_website` one that is not switched off: a brand already in
+ * that country first, then the most programs there, then the older brand.
+ * A similar name is never Recommended, so the page never ticks it for the
+ * admin.
+ *
+ * Reads: a brand whose whole name reads as the compared one is always read
+ * (up to 50); close names (the same first word, or the same letters) are
+ * read up to 100 more, in name order.
+ *
+ * Followed markets: a country outside the admin's markets answers
+ * `{ in_your_markets: false }` and names no brand; a brand is listed only
+ * when the admin's markets may read it (as on the Brands list). A deleted
+ * brand (switched off with no switch-off record, #3981) is never listed; a
+ * brand that is only switched off is listed with `switched_off: true`.
+ *
+ * A campaign already in one of our brands answers `already_added`: Find
+ * says which program holds it (board 4D), and the link cannot join another
+ * brand. Nothing of ours is read from it.
+ */
+export const ADMIN_V2_BRAND_MATCH_PATH = "/admin/brand-match";
+
+/** Partners Find returns campaigns for (Impact has no campaign API). */
+export const ADMIN_V2_BRAND_MATCH_PARTNERS = [
+  "involve",
+  "accesstrade",
+  "optimise",
+] as const;
+export type AdminV2BrandMatchPartner =
+  (typeof ADMIN_V2_BRAND_MATCH_PARTNERS)[number];
+
+export const ADMIN_V2_BRAND_MATCH_REASONS = [
+  "same_name_and_website",
+  "similar_name",
+] as const;
+export type AdminV2BrandMatchReason =
+  (typeof ADMIN_V2_BRAND_MATCH_REASONS)[number];
+
+/** Most candidates one country lists, Recommended first. */
+export const ADMIN_V2_BRAND_MATCH_MAX_CANDIDATES = 10;
+/** The campaign id Find returned: the partner's numeric offer id. */
+export const ADMIN_V2_BRAND_MATCH_CAMPAIGN_ID_MAX_LENGTH = 15;
+/** Longest typed brand name, as Create brand (`brand_name`). */
+export const ADMIN_V2_BRAND_MATCH_NAME_MAX_LENGTH = 120;
+/** Most website names, as a program's reviewed shop domains. */
+export const ADMIN_V2_BRAND_MATCH_WEBSITES_MAX = 20;
+export const ADMIN_V2_BRAND_MATCH_WEBSITE_MAX_LENGTH = 253;
+
+export const ADMIN_V2_BRAND_MATCH_BAD_CAMPAIGN_ID_MESSAGE =
+  "campaign_id must be the campaign id Find returned, digits only.";
+export const ADMIN_V2_BRAND_MATCH_BAD_WEBSITE_MESSAGE =
+  "Each website must be a website name, like shopee.co.th.";
+export const ADMIN_V2_BRAND_MATCH_ALREADY_ADDED_MESSAGE =
+  "This link was added before, so it cannot join another brand. Find shows where it is.";
+
+/** `POST /admin/brand-match` body. Any other key is 400. */
+export interface AdminV2BrandMatchRequest {
+  partner: AdminV2BrandMatchPartner;
+  /** `campaign_id` from Find's answer. */
+  campaign_id: string;
+  /**
+   * Create new (4E, 4F): the brand name being typed, trimmed and not empty.
+   * Absent: the campaign's own name (4B).
+   */
+  name?: string;
+  /**
+   * Create new: the shop website names typed (a full link gives its host).
+   * Absent: the campaign's own website; [] compares no website; null is 400.
+   */
+  websites?: string[];
+}
+
+/** What the brands were compared with ("From the link"). */
+export interface AdminV2BrandMatchFrom {
+  /** The name compared, programme text removed; "" when there is none. */
+  name: string;
+  /** The website hosts compared, lower case without `www.`; [] when none. */
+  websites: string[];
+  /** The campaign's countries, ISO-2, in tab order; [] when none stored. */
+  countries: string[];
+}
+
+/** One of our brands that matches, in one country. */
+export interface AdminV2BrandMatchCandidate {
+  brand_id: string;
+  name: string;
+  /** The brand's square logo; "" when none. */
+  logo: string;
+  /** The country this candidate is listed under (ISO-2). */
+  country: string;
+  reason: AdminV2BrandMatchReason;
+  recommended: boolean;
+  /**
+   * The brand's programs that work in this country today (its worldwide
+   * ones included). 0: the country is new for the brand ("Add to Shopee").
+   */
+  programs_in_country: number;
+  /** Those programs' partner labels ("Involve Asia", "Manual link"), each once, in partner order. */
+  partners_in_country: string[];
+  /** Switched off (#3981); never Recommended. */
+  switched_off: boolean;
+}
+
+/** A country in the admin's markets: its candidates, in order. */
+export interface AdminV2BrandMatchCountryInYourMarkets {
+  country: string;
+  in_your_markets: true;
+  /**
+   * Recommended first, then same name and website, then brands already in
+   * the country, then the most programs there, then A to Z; at most
+   * `ADMIN_V2_BRAND_MATCH_MAX_CANDIDATES`. [] when none match.
+   */
+  candidates: AdminV2BrandMatchCandidate[];
+}
+
+/** A country outside the admin's markets: no brand is named. */
+export interface AdminV2BrandMatchCountryOutsideYourMarkets {
+  country: string;
+  in_your_markets: false;
+}
+
+export type AdminV2BrandMatchCountry =
+  | AdminV2BrandMatchCountryInYourMarkets
+  | AdminV2BrandMatchCountryOutsideYourMarkets;
+
+export interface AdminV2BrandMatched {
+  status: "matched";
+  from: AdminV2BrandMatchFrom;
+  /** One entry per country of `from.countries`, in the same order. */
+  countries: AdminV2BrandMatchCountry[];
+}
+
+/** No synced campaign of this partner has this id (Find's words). */
+export interface AdminV2BrandMatchNotFound {
+  status: "not_found";
+  message: typeof ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE;
+}
+
+/** The campaign is already a program of one of our brands. */
+export interface AdminV2BrandMatchAlreadyAdded {
+  status: "already_added";
+  message: typeof ADMIN_V2_BRAND_MATCH_ALREADY_ADDED_MESSAGE;
+}
+
+export type AdminV2BrandMatchResponse =
+  | AdminV2BrandMatched
+  | AdminV2BrandMatchNotFound
+  | AdminV2BrandMatchAlreadyAdded;
 
 /* ---------- BE-16 (#4216): search rule clash (page 35) ---------- */
 
