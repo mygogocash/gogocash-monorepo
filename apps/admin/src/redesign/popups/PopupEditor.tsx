@@ -273,10 +273,10 @@ export default function PopupEditor({
               ))}
             </fieldset>
             <p className="text-ggc-caption text-ggc-ink-muted m-0">
-              Web covers every browser, including the LINE mini-app. If the
-              picture or link mentions the App Store or Google Play, tick Web
-              only: Apple and Google reject apps that show another
-              platform&rsquo;s store.
+              Web covers every browser, including the LINE mini-app. App
+              versions released before this setting ignore it and show every
+              pop-up, so keep App Store, Google Play and download-the-app
+              pop-ups switched off until those versions are retired.
             </p>
           </DetailPanelSection>
 

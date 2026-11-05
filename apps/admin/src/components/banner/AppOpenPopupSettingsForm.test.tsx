@@ -396,11 +396,16 @@ describe("AppOpenPopupSettingsForm > platforms (#5117)", () => {
     expect(saveMock).not.toHaveBeenCalled();
   });
 
-  it("explains that store badges belong on web only", async () => {
+  it("warns that older app versions show every popup, so store campaigns stay off until they are retired", async () => {
     render(<AppOpenPopupSettingsForm isActive />);
 
-    await waitFor(() =>
-      expect(screen.getByText(/App Store or Google Play/i)).toBeInTheDocument(),
+    const hint = await screen.findByText(
+      /App versions released before this setting ignore it and show every popup/,
     );
+    expect(hint.textContent).toMatch(
+      /keep App Store, Google Play and download-the-app popups switched off until those versions are retired/,
+    );
+    // Ticking Web only is not enough while those versions are in use.
+    expect(screen.queryByText(/tick Web only/i)).toBeNull();
   });
 });

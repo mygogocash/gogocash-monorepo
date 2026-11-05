@@ -276,6 +276,22 @@ describe("PopupsPage: platforms (#5117)", () => {
     ).toEqual(["Web", "iOS", "Android"]);
   });
 
+  it("warns that older app versions show every pop-up, so store campaigns stay off until they are retired", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderPage();
+    await screen.findByText("Pop-up 1");
+    await user.click(screen.getByRole("button", { name: "Edit Pop-up 1" }));
+    const panel = await screen.findByRole("dialog", { name: "Pop-up 1" });
+
+    const hint = within(panel).getByText(
+      /App versions released before this setting ignore it and show every pop-up/,
+    );
+    expect(hint.textContent).toMatch(
+      /keep App Store, Google Play and download-the-app pop-ups switched off until those versions are retired/,
+    );
+    expect(within(panel).queryByText(/tick Web only/i)).toBeNull();
+  });
+
   it("blocks Save when a pop-up has no platform, and says which one", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderPage();
