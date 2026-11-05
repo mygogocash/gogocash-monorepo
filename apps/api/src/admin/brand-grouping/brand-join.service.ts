@@ -347,9 +347,10 @@ export class BrandJoinService {
           );
           // Involve's legacy row of the same campaign (no source): no field of
           // ours changes, but a write that matches only while it is in no
-          // brand makes a grouping of it that races this join conflict, so
-          // this join does not split the campaign. Grouping alone can still
-          // group a legacy duplicate on its own; that is a separate issue.
+          // brand makes a grouping or Attach of it that races this join
+          // conflict, so this join does not split the campaign. Grouping and
+          // Attach hold this program the same way (#5549,
+          // `involve-duplicate.ts`), so the other ordering conflicts too.
           for (const sibling of siblings) {
             const held = await this.offerModel.updateOne(
               { _id: sibling._id, brand_id: null },

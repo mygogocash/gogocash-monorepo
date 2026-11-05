@@ -872,9 +872,8 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
           .countDocuments({ brand_id: shopee, disabled: { $ne: true } }),
       ).resolves.toBe(0);
       const now = await offer(row._id);
-      const hidden = (
-        stored?.switched_off as { offer_ids: Types.ObjectId[] }
-      ).offer_ids.map(String);
+      const record = stored!.switched_off as { offer_ids: Types.ObjectId[] };
+      const hidden = record.offer_ids.map(String);
       if (join.status === 'rejected') {
         expect([
           'BRAND_JOIN_CHANGED',
