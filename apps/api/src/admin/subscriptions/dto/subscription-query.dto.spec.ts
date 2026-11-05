@@ -33,7 +33,8 @@ describe('SubscriptionQueryDto (global validation pipe)', () => {
 
   it.each([
     ['u1'],
-    // 12 characters: Mongoose reads any 12-byte string as an ObjectId.
+    // 12 characters: old bson read any 12-byte string as an ObjectId; the
+    // installed bson refuses it too, and the DTO must not depend on that.
     ['abcdefghijkl'],
     ['64f2a1c9e3b07d5a1c2e9f4'],
     ['64f2a1c9e3b07d5a1c2e9f40a'],
