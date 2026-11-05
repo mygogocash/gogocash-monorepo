@@ -4,6 +4,7 @@
  * page is tested without a browser. Boards:
  * docs/design/admin-redesign/canvas/project/Dashboard*.dc.html.
  */
+import { bangkokDayKey } from "@gogocash/contracts";
 import type {
   DashboardCurrencyRow,
   DashboardInsightRange,
@@ -14,11 +15,7 @@ import type {
 import { marketDisplayName, orderedMarketCodes } from "@/lib/marketFilter";
 import { isHqCountrySet, type AdminCountrySet } from "@/lib/rbac/geoScope";
 
-import {
-  formatDateTimeLine,
-  formatDateTimeParts,
-  formatMoney,
-} from "../format";
+import { EMPTY_VALUE, formatDateTimeLine, formatMoney } from "../format";
 import { FILED_RANGES, type FiledRange } from "../ui/RangeToggle";
 
 /** The board's range toggle, the same four windows as the list pages. */
@@ -69,8 +66,13 @@ function toDate(value: string | null | undefined): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-function dateOnly(value: string | null | undefined): string {
-  return formatDateTimeParts(value ?? null).date;
+/**
+ * "15/10/2026": the Bangkok day an instant falls on, the day the API cut, on
+ * every viewer's clock (#5540). Unreadable input is the kit's `EMPTY_VALUE`.
+ */
+function bangkokDate(value: string | null | undefined): string {
+  const date = toDate(value);
+  return (date && bangkokDayKey(date, { format: "DD/MM/YYYY" })) ?? EMPTY_VALUE;
 }
 
 /* ------------------------------------------------------------------ */
@@ -514,15 +516,20 @@ export function buildKpiFrames(
   ];
 }
 
-/** "Last 30 days, 16/09/2026 to 15/10/2026, against the 30 days before." */
+/**
+ * "Last 30 days, 16/09/2026 to 15/10/2026, against the same dates one period
+ * earlier." The API counts 7D, 30D and 90D on whole Bangkok days, today
+ * included, and compares them like for like (#5540), so the window is named
+ * by its Bangkok days.
+ */
 export function rangeSentence(
   range: DashboardRangeLabel,
   period: { from: string; to: string },
 ): string {
-  const to = dateOnly(period.to);
+  const to = bangkokDate(period.to);
   const days = RANGE_DAYS[range];
   if (!days) return `All time, to ${to}.`;
-  return `Last ${days} days, ${dateOnly(period.from)} to ${to}, against the ${days} days before.`;
+  return `Last ${days} days, ${bangkokDate(period.from)} to ${to}, against the same dates one period earlier.`;
 }
 
 /** The page subtitle: what the page is for, and when the numbers were made. */

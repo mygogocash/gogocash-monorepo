@@ -155,10 +155,81 @@ describe("periodRange", () => {
 
 describe("the scorecard sentence", () => {
   it("names the window and the window before", () => {
-    const answer = executiveAnswer();
+    // 30D at noon on 15/10/2026, as the API cuts it (#5540).
+    const answer = executiveAnswer({
+      period: {
+        from: "2026-09-15T17:00:00.000Z",
+        to: "2026-10-15T05:00:00.000Z",
+      },
+    });
     expect(scorecardSentence("30D", answer)).toBe(
-      `${SAMPLE_SPAN}, against the 30 days before. Pick a number to chart it.`,
+      "16/09 to 15/10/2026, against the same dates one period earlier. Pick a number to chart it.",
     );
+  });
+
+  it("names 7D, 30D and 90D by their dates at 00:00, 00:01, 12:00 and 23:59 in Bangkok, never by a count of days before, in every viewer's zone (#5540)", () => {
+    // 15/10/2026 in Bangkok. Before noon a 30D window is 29 days and some
+    // hours long, which a count of days would call "the 29 days before".
+    const ends = [
+      "2026-10-14T17:00:00.000Z",
+      "2026-10-14T17:01:00.000Z",
+      "2026-10-15T05:00:00.000Z",
+      "2026-10-15T16:59:00.000Z",
+    ];
+    const windows = [
+      ["7D", "2026-10-08T17:00:00.000Z", "09/10"],
+      ["30D", "2026-09-15T17:00:00.000Z", "16/09"],
+      ["90D", "2026-07-17T17:00:00.000Z", "18/07"],
+    ] as const;
+    for (const zone of VIEWER_ZONES) {
+      inZone(zone, () => {
+        for (const [period, from, first] of windows) {
+          for (const to of ends) {
+            const answer = executiveAnswer({ period: { from, to } });
+            expect([
+              zone,
+              period,
+              to,
+              scorecardSentence(period, answer),
+            ]).toEqual([
+              zone,
+              period,
+              to,
+              `${first} to 15/10/2026, against the same dates one period earlier. Pick a number to chart it.`,
+            ]);
+          }
+        }
+      });
+    }
+  });
+
+  it("names the same Bangkok dates in the export as in the sentence (#5540)", () => {
+    // 30D at 00:01 on 15/10/2026 in Bangkok; UTC still reads 14/10.
+    const period = {
+      from: "2026-09-15T17:00:00.000Z",
+      to: "2026-10-14T17:01:00.000Z",
+    };
+    const answer = executiveAnswer({ period });
+    for (const zone of VIEWER_ZONES) {
+      inZone(zone, () => {
+        expect([zone, exportFileName("30D", period)]).toEqual([
+          zone,
+          "executive-overview-16-09-2026-to-15-10-2026.csv",
+        ]);
+        const csv = buildExportCsv({
+          range: "30D",
+          period,
+          cards: buildCards(answer, "30D"),
+          partners: buildPartners(answer),
+          brands: buildBrands(answer),
+          brandsSentence: brandsSentence(answer.topOffers.length),
+        });
+        expect([zone, csv.split("\r\n")[1]]).toEqual([
+          zone,
+          "Period,16/09/2026 to 15/10/2026,,,",
+        ]);
+      });
+    }
   });
 
   it("names the window on Bangkok days, the days the API cut, whatever the viewer's clock says", () => {
@@ -286,10 +357,11 @@ describe("the scorecard sentence", () => {
 
   it("names both years of a window that crosses a year's end, in the sentence and in the empty chart", () => {
     // 30D on 10/01/2027 and 7D on 05/01/2027: every January (90D to March).
+    // Each runs from 00:00 Bangkok on its first day (#5540).
     const january = executiveAnswer({
       lastUpdated: "2027-01-10T05:00:00.000Z",
       period: {
-        from: "2026-12-11T05:00:00.000Z",
+        from: "2026-12-11T17:00:00.000Z",
         to: "2027-01-10T05:00:00.000Z",
       },
     });
@@ -297,7 +369,7 @@ describe("the scorecard sentence", () => {
       ...noSalesAnswer(),
       lastUpdated: "2027-01-05T05:00:00.000Z",
       period: {
-        from: "2026-12-29T05:00:00.000Z",
+        from: "2026-12-29T17:00:00.000Z",
         to: "2027-01-05T05:00:00.000Z",
       },
     };
@@ -305,11 +377,11 @@ describe("the scorecard sentence", () => {
       inZone(zone, () => {
         expect([zone, scorecardSentence("30D", january)]).toEqual([
           zone,
-          "11/12/2026 to 10/01/2027, against the 30 days before. Pick a number to chart it.",
+          "12/12/2026 to 10/01/2027, against the same dates one period earlier. Pick a number to chart it.",
         ]);
         expect([zone, buildChart(noSales, "7D", "sales").empty?.text]).toEqual([
           zone,
-          "No partner sent a sale between 29/12/2026 and 05/01/2027.",
+          "No partner sent a sale between 30/12/2026 and 05/01/2027.",
         ]);
       });
     }

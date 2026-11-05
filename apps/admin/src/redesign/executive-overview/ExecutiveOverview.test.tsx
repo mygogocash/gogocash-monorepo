@@ -1309,9 +1309,11 @@ describe("ExecutiveOverview", () => {
               }),
       );
       renderPage();
+      // 30D, the period the page opens on, against the same dates one period
+      // earlier (#5540).
       expect(
         await screen.findByText(
-          "01/10 to 31/10/2026, against the 31 days before. Pick a number to chart it.",
+          "01/10 to 31/10/2026, against the same dates one period earlier. Pick a number to chart it.",
         ),
       ).toBeTruthy();
       fireEvent.click(

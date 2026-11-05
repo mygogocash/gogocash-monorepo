@@ -786,7 +786,10 @@ function currencySharePipeline(
       },
       countrySet,
     ),
-    // Only the orders the commission counts reach the offer join below.
+    // Only the orders the commission counts reach the offer join below. The
+    // scope runs from the window before's start to now, but the window before
+    // ends at this window's minute one period earlier (#5540): an order
+    // between the two is in neither window, so it is not priced.
     {
       $match: {
         $expr: {
@@ -795,6 +798,14 @@ function currencySharePipeline(
             FINANCIAL_INCLUDED_STATUSES,
           ],
         },
+        ...(window.prior
+          ? {
+              $or: [
+                { datetime_conversion: { $gte: window.current.from } },
+                { datetime_conversion: { $lte: window.prior.to } },
+              ],
+            }
+          : {}),
       },
     },
     { $project: SHARE_CONVERSION_FIELDS },
@@ -839,8 +850,8 @@ function currencySharePipeline(
     {
       $group: {
         _id: {
-          // The scope holds both windows and nothing else, and the window
-          // before ends 1 ms before this one starts.
+          // Only the two windows' orders reach here, and the window before
+          // ends before this one starts.
           period: window.prior
             ? {
                 $cond: [

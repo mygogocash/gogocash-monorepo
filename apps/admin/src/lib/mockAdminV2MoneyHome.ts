@@ -91,6 +91,7 @@ import {
   ADMIN_V2_TRANSACTIONS_DEFAULT_LIMIT,
   ADMIN_V2_TRANSACTIONS_MAX_LIMIT,
   cutMoneyToMinor,
+  nextBangkokMidnight,
   parseIso2,
   type AdminV2DashboardCurrencyMoney,
   type AdminV2DashboardInsightsMoney,
@@ -149,7 +150,7 @@ const NUMBER_STRING = /^[+-]?([0-9]*[.])?[0-9]+$/;
 const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 /** Plain decimal text, as the API's exact-decimal helper reads it. */
 const DECIMAL_TEXT = /^(-)?(\d+)(?:\.(\d+))?$/;
-/** The dashboard's presets (`dashboard-range.ts`): days of 24 hours back from now. */
+/** The dashboard's presets (`dashboard-range.ts`): whole Bangkok days, today included. */
 const RANGE_DAYS: Record<AdminV2TransactionRange, number> = {
   "7d": 7,
   "30d": 30,
@@ -773,7 +774,7 @@ function listTransactions(
   const search = searchParams.get("search");
   const now = Date.now();
   const since = isTransactionRange(range)
-    ? now - RANGE_DAYS[range] * DAY_MS
+    ? presetFrom(RANGE_DAYS[range], now)
     : null;
   const source: readonly TransactionSeed[] =
     state === "empty" ? [] : transactions;
@@ -1588,6 +1589,15 @@ function isRangePreset(value: string): value is AdminV2DashboardRangePreset {
   return ADMIN_V2_DASHBOARD_RANGE_PRESETS.some((preset) => preset === value);
 }
 
+/**
+ * `dashboardRange`'s preset start (#5540): 00:00 Bangkok on the first of the
+ * `days` Bangkok days that end with today.
+ */
+function presetFrom(days: number, now: number): number {
+  // `now` is the clock, so it always has a next Bangkok midnight.
+  return (nextBangkokMidnight(now) ?? now) - days * DAY_MS;
+}
+
 /** `parseBangkokDate`: a real calendar day, as its first millisecond in Bangkok; else null. */
 function bangkokDayStart(day: string): number | null {
   const [year, month, date] = day.split("-").map(Number);
@@ -1625,13 +1635,14 @@ function dashboardWindow(raw: string | null, now: number): DashboardWindow {
   if (range === "all") {
     return { range, current: { from: 0, to: now }, prior: null };
   }
+  // Like for like: the period before is the same dates one period earlier,
+  // up to the same minute.
   const span = RANGE_DAYS[range] * DAY_MS;
-  const from = now - span;
-  const priorTo = from - 1;
+  const from = presetFrom(RANGE_DAYS[range], now);
   return {
     range,
     current: { from, to: now },
-    prior: { from: priorTo - span + 1, to: priorTo },
+    prior: { from: from - span, to: now - span },
   };
 }
 
