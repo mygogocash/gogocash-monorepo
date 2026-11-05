@@ -36,6 +36,23 @@ describe("memberSubscriptionOf", () => {
     expect(memberSubscriptionOf(rows, "u1")?.id).toBe("older");
   });
 
+  it("with none active, prefers a paused subscription over a newer one in another status, so Resume stays in reach", () => {
+    const rows = [
+      row({ id: "newer", status: "cancelled" }),
+      row({ id: "paused", status: "paused" }),
+      row({ id: "oldest", status: "expired" }),
+    ];
+    expect(memberSubscriptionOf(rows, "u1")?.id).toBe("paused");
+  });
+
+  it("an active subscription still wins over a paused one", () => {
+    const rows = [
+      row({ id: "paused", status: "paused" }),
+      row({ id: "active", status: "active" }),
+    ];
+    expect(memberSubscriptionOf(rows, "u1")?.id).toBe("active");
+  });
+
   it("with none active, takes the newest (the list's first row)", () => {
     const rows = [
       row({ id: "newer", status: "expired" }),
