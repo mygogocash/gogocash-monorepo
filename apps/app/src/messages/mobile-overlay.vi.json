@@ -1978,6 +1978,8 @@
   "mobileGoLinkNotShopLinkHint": "Hãy sao chép toàn bộ liên kết từ ứng dụng hoặc trang web của cửa hàng, rồi dán lại.",
   "mobileGoLinkStoreUnrecognised": "Chúng tôi không xác định được liên kết này thuộc cửa hàng nào.",
   "mobileGoLinkStoreUnrecognisedHint": "Hãy dán liên kết đến trang sản phẩm hoặc trang cửa hàng từ ứng dụng hoặc trang web của cửa hàng.",
+  "mobileGoLinkShopeeFoodUnsupported": "GoGoLink chưa hỗ trợ liên kết ShopeeFood.",
+  "mobileGoLinkShopeeFoodUnsupportedHint": "GoGoLink không thể theo dõi hoàn tiền cho đơn hàng ShopeeFood.",
   "mobileGoLinkUnsupportedStoreHint": "Khám phá cửa hàng trên GoGoCash để tìm nơi bạn có thể nhận hoàn tiền.",
   "mobileW2_300": "Mỗi lần vào cửa hàng từ GoGoCash chỉ ghi nhận một đơn hàng. Trước đơn hàng tiếp theo, hãy bắt đầu lại từ GoGoCash, nếu không đơn hàng có thể không được hoàn tiền.",
   "mobileW2_301": "Liên kết này chỉ theo dõi hoàn tiền cho lượt truy cập này. Hãy bắt đầu lại từ GoGoCash mỗi lần bạn mua sắm.",

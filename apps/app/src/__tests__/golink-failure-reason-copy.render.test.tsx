@@ -99,6 +99,15 @@ const SERVER_CASES: ReadonlyArray<{
     retryable: false,
   },
   {
+    // #4951: a ShopeeFood link: its host reads as Shopee, but a Shopee
+    // marketplace link cannot track a food order.
+    decision: { status: "unmatched", reason: "shopee_food_not_supported" },
+    settled: { status: "unmatched", reason: "shopee_food_not_supported" },
+    title: "ShopeeFood links aren't supported by GoGoLink yet.",
+    body: "GoGoLink can't track cashback on ShopeeFood orders.",
+    retryable: false,
+  },
+  {
     decision: { status: "invalid_url", reason: "invalid_url" },
     settled: { status: "unmatched", reason: "invalid_url" },
     title: "This doesn't look like a shop link.",
@@ -187,13 +196,13 @@ describe("goLinkResolutionFailureCopy — server path (server resolver flag on)"
     },
   );
 
-  it("gives the three unmatched reasons three different titles", () => {
+  it("gives the four unmatched reasons four different titles", () => {
     const titles = new Set(
-      (["no_catalog_match", "no_brand_token", "invalid_url"] as const).map(
-        (reason) => goLinkResolutionFailureCopy("unmatched", reason).title,
-      ),
+      (
+        ["no_catalog_match", "no_brand_token", "invalid_url", "shopee_food_not_supported"] as const
+      ).map((reason) => goLinkResolutionFailureCopy("unmatched", reason).title),
     );
-    expect(titles.size).toBe(3);
+    expect(titles.size).toBe(4);
   });
 
   it("does not claim the store is unsupported when the server could not name the store", () => {
@@ -271,6 +280,7 @@ describe("GoGoLink result copy — both dialogs show the true reason", () => {
       "Browse shops in GoGoCash to find stores where you can earn cashback.",
       "We couldn't tell which store this link is from.",
       "This doesn't look like a shop link.",
+      "ShopeeFood links aren't supported by GoGoLink yet.",
     ]) {
       expect(text.legacy).not.toContain(serverOnly);
       expect(text.v2).not.toContain(serverOnly);
