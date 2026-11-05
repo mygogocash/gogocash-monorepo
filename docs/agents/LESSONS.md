@@ -120,6 +120,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## money
 
+### 2026-11-05 — Count withdrawal requests, not rows
+- Lesson: To count or total withdrawals as requests in an aggregation, first `$group` by `{ $ifNull: ['$parent_withdraw_id', '$_id'] }`, keep only groups holding the parent row, then group by currency; leave out `mycashback_voided_at` rows with `notSelfVoidedMongoFilter()`.
+- Why: A MyCashback companion is its own row with the parent's status, so a plain `$sum: 1` counts one request twice, and a companion left behind by its request adds money to no request.
+- Source: #4965 (answers #5130 review M1)
+
 ### 2026-11-04 — A new stored money field needs a real-Mongo pin
 - Lesson: When a money record gains a field (here `walletadjustments.not_for_order`), declare it with `@Prop` and pin it in a `*.mongo.spec.ts` that reads the stored row back. Unit fakes store whatever the writer passes, so they stay green when Mongoose strict mode drops an undeclared field on save.
 - Why: Mutation check on #4179: with the `@Prop` removed every unit spec passed and only the real-Mongo pin failed; the key still replayed, so the loss was silent.

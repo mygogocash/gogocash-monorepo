@@ -600,6 +600,27 @@ export interface AdminV2DashboardPeriodMoney extends AdminV2DashboardCurrencyMon
   gogocashShare?: number;
 }
 
+/**
+ * NEW (#4965): one currency's requests waiting on member bank details
+ * (withdrawal status `awaiting_payout_details`) and their money, for the
+ * Platform dashboard's task.
+ * - `currency`: the request's stored code, trimmed and upper case;
+ *   `ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY` when it has none (never THB).
+ * - `count`: requests, at least 1. A request's MyCashback companion row
+ *   (`parent_withdraw_id`) is part of its request, never one of its own.
+ * - `total`: major units: the `amount_total` of each request and of its
+ *   MyCashback companion, each cut to 2 decimals (never rounded) before the
+ *   sum. A companion counts only beside its request, waiting in the same
+ *   countries. A row whose own MyCashback void is set (#4809) holds no money
+ *   and is no request.
+ * Amounts in different currencies are never added together (D22, #4416).
+ */
+export interface AdminV2AwaitingPayoutDetailsMoney {
+  currency: string;
+  count: number;
+  total: number;
+}
+
 /** A Top brands row: one partner offer with conversions in the window. */
 export interface AdminV2DashboardTopOffer {
   offerId: number;
@@ -675,4 +696,16 @@ export interface AdminV2DashboardInsightsMoney {
   topOffers: AdminV2DashboardTopOffer[];
   /** Every partner: most conversions first, then by `networkId`. */
   networkBreakdown: AdminV2DashboardNetwork[];
+  /**
+   * NEW (#4965): the requests waiting on member bank details now, whatever
+   * `range` says, in the admin's countries (or the `market` asked for; TH
+   * also counts the requests stored without a market). One line per stored
+   * currency code (`AdminV2AwaitingPayoutDetailsMoney`), most requests first,
+   * then by the code. Empty when none wait. null when the API's read of them
+   * failed or did not finish within its bound (3 seconds on the database):
+   * show no count and no amount then, never 0. An API from before #4965
+   * leaves the key out. The Platform dashboard reads its task from here and
+   * downloads no withdrawal to add them up.
+   */
+  awaitingPayoutDetailsByCurrency: AdminV2AwaitingPayoutDetailsMoney[] | null;
 }
