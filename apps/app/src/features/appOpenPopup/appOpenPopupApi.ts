@@ -1,7 +1,10 @@
 import {
   APP_OPEN_POPUP_DURATIONS,
+  isAppOpenPopupPlatform,
+  normalizeAppOpenPopupPlatforms,
   type AppOpenPopup,
   type AppOpenPopupDuration,
+  type AppOpenPopupPlatform,
 } from "@gogocash/contracts";
 
 import { appendWithdrawMarketCountryQueryParam } from "@mobile/account/customerAccountResourceEndpoints";
@@ -27,6 +30,13 @@ import { appendWithdrawMarketCountryQueryParam } from "@mobile/account/customerA
  * formats, `endDate >= startDate`, and that the returned set is active and
  * sorted by `order`. `normalizeAppOpenPopups` is a SHAPE gate against a
  * malformed/hostile body, not a second copy of that business validation.
+ *
+ * ## Platform (#5117)
+ *
+ * The app names its platform (`?platform=ios|android|web`) and the API returns
+ * only popups marked for it, so a web-only "download the app" campaign never
+ * shows inside the native apps (App Store guideline 2.3.10). The filter is the
+ * server's; the app only says what it is.
  */
 
 const APP_OPEN_POPUPS_PATH = "/app-open-popups";
@@ -78,7 +88,20 @@ function normalizeOne(entry: unknown): AppOpenPopup | null {
     endForever: raw.endForever === true,
     endDate: asString(raw.endDate),
     enabled: raw.enabled !== false,
+    // An API from before #5117 sends no list; that means every platform.
+    platforms: normalizeAppOpenPopupPlatforms(raw.platforms),
   };
+}
+
+/**
+ * The popup platform for a React Native `Platform.OS`. Every browser runtime is
+ * `web`: the web app, the LINE mini-app (LIFF) and in-app browsers all run the
+ * web build. A runtime the popups do not target sends no platform.
+ */
+export function appOpenPopupPlatformFor(
+  platformOS: string,
+): AppOpenPopupPlatform | null {
+  return isAppOpenPopupPlatform(platformOS) ? platformOS : null;
 }
 
 /** Shape gate over an untrusted `AppOpenPopupSetResponse`-ish body. */
@@ -99,6 +122,7 @@ export async function fetchActiveAppOpenPopups(
   baseUrl: string,
   fetchImpl: typeof fetch = fetch,
   regionCode?: string | null,
+  platform?: AppOpenPopupPlatform | null,
 ): Promise<AppOpenPopup[]> {
   const origin = baseUrl.trim().replace(/\/+$/, "");
   if (!origin) {
@@ -106,10 +130,13 @@ export async function fetchActiveAppOpenPopups(
   }
 
   try {
-    const path = appendWithdrawMarketCountryQueryParam(
+    const withCountry = appendWithdrawMarketCountryQueryParam(
       APP_OPEN_POPUPS_PATH,
       regionCode,
     );
+    const path = platform
+      ? `${withCountry}${withCountry.includes("?") ? "&" : "?"}platform=${platform}`
+      : withCountry;
     const response = await fetchImpl(`${origin}${path}`, {
       method: "GET",
       headers: { Accept: "application/json" },

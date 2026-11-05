@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  appOpenPopupPlatformFor,
   fetchActiveAppOpenPopups,
   normalizeAppOpenPopups,
 } from "@mobile/features/appOpenPopup/appOpenPopupApi";
@@ -26,6 +27,7 @@ const POPUP = {
   endForever: true,
   endDate: "",
   enabled: true,
+  platforms: ["web", "ios", "android"],
 };
 
 describe("fetchActiveAppOpenPopups", () => {
@@ -55,6 +57,35 @@ describe("fetchActiveAppOpenPopups", () => {
     await fetchActiveAppOpenPopups(BASE_URL, fetchImpl as unknown as typeof fetch, "TW");
     expect(fetchImpl).toHaveBeenCalledWith(
       `${BASE_URL}/app-open-popups`,
+      expect.objectContaining({ method: "GET" }),
+    );
+  });
+
+  // #5117: a web-only popup reached the iOS app and App Review rejected it.
+  // The app names its platform so the API returns only popups marked for it.
+  it("given platform ios > then asks the API for ios popups only", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ popups: [] }));
+    await fetchActiveAppOpenPopups(BASE_URL, fetchImpl as unknown as typeof fetch, null, "ios");
+    expect(fetchImpl).toHaveBeenCalledWith(
+      `${BASE_URL}/app-open-popups?platform=ios`,
+      expect.objectContaining({ method: "GET" }),
+    );
+  });
+
+  it("given region VN and platform android > then sends both", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ popups: [] }));
+    await fetchActiveAppOpenPopups(BASE_URL, fetchImpl as unknown as typeof fetch, "VN", "android");
+    expect(fetchImpl).toHaveBeenCalledWith(
+      `${BASE_URL}/app-open-popups?country=VN&platform=android`,
+      expect.objectContaining({ method: "GET" }),
+    );
+  });
+
+  it("given platform web > then asks for web popups", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ popups: [] }));
+    await fetchActiveAppOpenPopups(BASE_URL, fetchImpl as unknown as typeof fetch, null, "web");
+    expect(fetchImpl).toHaveBeenCalledWith(
+      `${BASE_URL}/app-open-popups?platform=web`,
       expect.objectContaining({ method: "GET" }),
     );
   });
@@ -109,6 +140,19 @@ describe("fetchActiveAppOpenPopups", () => {
   });
 });
 
+describe("appOpenPopupPlatformFor (#5117)", () => {
+  it("maps the runtime to the popup platform: every browser, the LINE mini-app included, is web", () => {
+    expect(appOpenPopupPlatformFor("ios")).toBe("ios");
+    expect(appOpenPopupPlatformFor("android")).toBe("android");
+    expect(appOpenPopupPlatformFor("web")).toBe("web");
+  });
+
+  it("given a runtime the popups do not target > then sends no platform", () => {
+    expect(appOpenPopupPlatformFor("windows")).toBeNull();
+    expect(appOpenPopupPlatformFor("macos")).toBeNull();
+  });
+});
+
 describe("normalizeAppOpenPopups", () => {
   it("given a non-object payload > then returns an empty list", () => {
     expect(normalizeAppOpenPopups(null)).toEqual([]);
@@ -140,5 +184,19 @@ describe("normalizeAppOpenPopups", () => {
     expect(popups[0].link).toBe("");
     expect(popups[0].startDate).toBe("");
     expect(popups[0].endDate).toBe("");
+  });
+
+  it("given platforms from the API > then keeps them; given none (an API before #5117) > then every platform", () => {
+    const popups = normalizeAppOpenPopups({
+      popups: [
+        { ...POPUP, id: "web-only", platforms: ["web"] },
+        { ...POPUP, id: "legacy", platforms: undefined },
+      ],
+    });
+
+    expect(popups.map((popup) => [popup.id, popup.platforms])).toEqual([
+      ["web-only", ["web"]],
+      ["legacy", ["web", "ios", "android"]],
+    ]);
   });
 });
