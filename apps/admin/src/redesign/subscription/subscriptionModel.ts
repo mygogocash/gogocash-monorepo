@@ -127,8 +127,8 @@ function moneyWords(amount: unknown, currency = "THB"): string {
 
 /**
  * "66,518.00": the money format's number alone. The stats' `total_revenue`
- * adds up plan prices in any currency and billing cycle, so it is in no one
- * currency (#5514).
+ * adds up the plan price of each active subscription, in any currency and
+ * billing cycle, so it is in no one currency (#5514).
  */
 function amountFigure(amount: number): string {
   const text = moneyWords(amount, "THB");
@@ -154,7 +154,9 @@ export function subscriptionFrames(stats: SubscriptionStats): SummaryTotal[] {
       value: amountFigure(stats.activePlanValue),
       // Never THB: a VN plan's VND price is in the same sum (#5514).
       unit: "in plan prices",
-      foot: "Each active plan's price added up, in any currency or cycle",
+      // Each active subscription adds its plan's price: a plan with three
+      // subscribers counts three times.
+      foot: "The plan price of each active subscription, added up, in any currency or cycle",
     },
   ];
 }

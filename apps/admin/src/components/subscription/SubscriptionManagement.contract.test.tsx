@@ -206,7 +206,7 @@ describe("classic Subscription frames (#5514)", () => {
 
     // The server adds up plan prices in any currency and cycle.
     const label = await screen.findByText(
-      "Active plan prices added up (any currency, any cycle)",
+      "Plan price of each active subscription, added up (any currency, any cycle)",
     );
     const frame = label.parentElement!;
     expect(within(frame).getByText("1,234.56")).toBeInTheDocument();
@@ -217,7 +217,7 @@ describe("classic Subscription frames (#5514)", () => {
   it("a whole sum still shows 2 decimals", async () => {
     renderPage();
     const label = await screen.findByText(
-      "Active plan prices added up (any currency, any cycle)",
+      "Plan price of each active subscription, added up (any currency, any cycle)",
     );
     expect(within(label.parentElement!).getByText("79.00")).toBeInTheDocument();
   });

@@ -132,7 +132,7 @@ describe("frames", () => {
     expect(frames[2]).toMatchObject({
       value: "66,518.00",
       unit: "in plan prices",
-      foot: "Each active plan's price added up, in any currency or cycle",
+      foot: "The plan price of each active subscription, added up, in any currency or cycle",
     });
     expect(JSON.stringify(frames[2])).not.toContain("THB");
   });

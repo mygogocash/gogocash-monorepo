@@ -167,7 +167,7 @@ describe("SubscriptionPage: drawn states", () => {
     expect(within(value).getByText("in plan prices")).toBeTruthy();
     expect(
       within(value).getByText(
-        "Each active plan's price added up, in any currency or cycle",
+        "The plan price of each active subscription, added up, in any currency or cycle",
       ),
     ).toBeTruthy();
     expect(value.textContent).not.toContain("THB");

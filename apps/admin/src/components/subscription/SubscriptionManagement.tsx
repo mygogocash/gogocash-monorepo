@@ -271,10 +271,11 @@ export default function SubscriptionManagement() {
               value: statsQ.data.cancelledSubscriptions.toLocaleString(),
             },
             {
-              // The server adds up plan prices in any currency and billing
-              // cycle, so the sum is never labelled THB (#5514). Cut to 2
-              // decimals, never rounded (#3106).
-              label: "Active plan prices added up (any currency, any cycle)",
+              // The server adds the plan price of each active subscription,
+              // in any currency and billing cycle, so the sum is never
+              // labelled THB (#5514). Cut to 2 decimals, never rounded (#3106).
+              label:
+                "Plan price of each active subscription, added up (any currency, any cycle)",
               value: cutMoney2(statsQ.data.activePlanValue).toLocaleString(
                 "en-US",
                 { minimumFractionDigits: 2, maximumFractionDigits: 2 },
