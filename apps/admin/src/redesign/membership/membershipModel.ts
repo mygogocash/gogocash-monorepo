@@ -274,9 +274,12 @@ export function tierChanges(
   return changes;
 }
 
-/** A Save with nothing changed sends nothing, and says so (#5547). */
+/**
+ * A Save with nothing changed sends nothing, and says so (#5547). The name
+ * shows trimmed, as `tierChanges` compares it.
+ */
 export function tierUnchangedWords(name: string): string {
-  return `You changed nothing on ${name}, so nothing was saved.`;
+  return `You changed nothing on ${name.trim()}, so nothing was saved.`;
 }
 
 /* ---------- Members on a paid tier ---------- */

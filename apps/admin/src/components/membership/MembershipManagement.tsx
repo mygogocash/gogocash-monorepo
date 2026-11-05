@@ -78,6 +78,9 @@ const DELETE_TIER_REFUSED =
  */
 const SAVE_TIER_UNCONFIRMED =
   "We could not confirm the save, so it may have been saved. The list is read again: check the tier before you save it again.";
+/** A tier delete with no clear answer may have removed it, the same way. */
+const DELETE_TIER_UNCONFIRMED =
+  "We could not confirm the delete, so the tier may have been removed. The list is read again: check it before you delete the tier again.";
 /** A field the API does not keep yet (#5547), in the redesign page's words. */
 const WAITING_ON_SERVER = "Waiting on the server";
 const COUNTRY_TEAM_TIERS =
@@ -121,13 +124,10 @@ function saveRefusalWords(error: unknown): string {
 
 /**
  * #4367: a delete refused below 500 says why in the server's words (members
- * on the tier, or the tier RevenueCat maps). A 5xx gives no reason the admin
- * can act on (the API's filter sends "Internal server error"), and a network
- * failure has no server words, so both keep the general words and their next
- * step.
+ * on the tier, or the tier RevenueCat maps), or what fits its status. A 5xx
+ * or no answer may have removed the tier instead (#5547, `delTier`).
  */
-function deleteFailureWords(error: unknown): string {
-  if (!isRefusal(error)) return DELETE_TIER_FAILED;
+function deleteRefusalWords(error: unknown): string {
   return getApiErrorMessage(
     error,
     mayTryAgain(error) ? DELETE_TIER_FAILED : DELETE_TIER_REFUSED,
@@ -219,6 +219,22 @@ export default function MembershipManagement() {
   // read, and a second Add cannot add a tier twice.
   const writing = useIsMutating({ mutationKey: TIER_WRITE_KEY }) > 0;
   const writesLocked = writing || tiersQ.isFetching;
+  // House rule 8 (#5547): a read that fails, the re-read after a tier write
+  // included, puts the error view in place of the page, and Try again brings
+  // the page back. Focus that fell to <body> either way moves to what shows
+  // now: the error view, or the tiers heading. Focus the admin put elsewhere
+  // stays.
+  const loadFailed = statsQ.isError || tiersQ.isError;
+  const errorView = useRef<HTMLDivElement>(null);
+  const failedBefore = useRef(false);
+  useEffect(() => {
+    const cameBack = failedBefore.current && !loadFailed;
+    failedBefore.current = loadFailed;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    if (loadFailed) errorView.current?.focus();
+    if (cameBack) tiersHeading.current?.focus();
+  }, [loadFailed]);
   const plusTierId = (tiersQ.data ?? []).find(
     (t) => t.name === "GoGoPass Plus",
   )?.id;
@@ -308,7 +324,19 @@ export default function MembershipManagement() {
       toast.success("Tier removed");
       setHeadingFocus((count) => count + 1);
     },
-    onError: (error) => toast.error(deleteFailureWords(error)),
+    onError: async (error) => {
+      if (isRefusal(error)) {
+        // Nothing was removed: the server's words, or what fits its status.
+        toast.error(deleteRefusalWords(error));
+        return;
+      }
+      // #5547 (house rule 9): no clear answer may have removed the tier, and
+      // its card with it. Focus moves to the tiers heading, and every tier
+      // write stays off until the tiers are read again.
+      toast.error(DELETE_TIER_UNCONFIRMED);
+      setHeadingFocus((count) => count + 1);
+      await qc.invalidateQueries({ queryKey: qk.tiers });
+    },
   });
 
   function saveDraft() {
@@ -333,7 +361,8 @@ export default function MembershipManagement() {
     const changes = tierChanges(tierDraftOf(tierModal), check.body);
     if (Object.keys(changes).length === 0) {
       closeTier({ focusHeading: true });
-      toast.success(tierUnchangedWords(tierModal.name));
+      // A plain toast, not a success one: nothing was saved.
+      toast(tierUnchangedWords(tierModal.name));
       return;
     }
     saveTier.mutate({
@@ -361,15 +390,17 @@ export default function MembershipManagement() {
 
   if (statsQ.isLoading || tiersQ.isLoading) return <AdminTableSkeleton />;
 
-  if (statsQ.isError || tiersQ.isError) {
+  if (loadFailed) {
     return (
-      <AdminQueryError
-        title="Could not load membership"
-        onRetry={() => {
-          void statsQ.refetch();
-          void tiersQ.refetch();
-        }}
-      />
+      <div ref={errorView} tabIndex={-1}>
+        <AdminQueryError
+          title="Could not load membership"
+          onRetry={() => {
+            void statsQ.refetch();
+            void tiersQ.refetch();
+          }}
+        />
+      </div>
     );
   }
 
@@ -677,6 +708,9 @@ export default function MembershipManagement() {
           Tier
         </h4>
         <div className="space-y-3">
+          {/* #5547: the fields the API keeps are off while a save runs and
+              the tiers are read again, so nothing typed then is lost when
+              the pop-up closes. Focus is on Save then, which keeps it. */}
           <label
             htmlFor="tier-name"
             className="block text-sm font-medium text-gray-700 dark:text-gray-300"
@@ -686,6 +720,7 @@ export default function MembershipManagement() {
           <Input
             id="tier-name"
             value={draft.name}
+            disabled={writing}
             error={Boolean(draftErrors.name)}
             hint={draftErrors.name}
             onChange={(e) => setDraft({ ...draft, name: e.target.value })}
@@ -716,6 +751,7 @@ export default function MembershipManagement() {
                 id="tier-monthly-price"
                 inputMode="decimal"
                 value={draft.monthlyPrice}
+                disabled={writing}
                 error={Boolean(draftErrors.monthlyPrice)}
                 hint={draftErrors.monthlyPrice}
                 onChange={(e) =>
@@ -753,6 +789,7 @@ export default function MembershipManagement() {
                 id="tier-cashback"
                 inputMode="decimal"
                 value={draft.cashbackPercent}
+                disabled={writing}
                 error={Boolean(draftErrors.cashbackPercent)}
                 hint={draftErrors.cashbackPercent}
                 onChange={(e) =>
@@ -786,6 +823,7 @@ export default function MembershipManagement() {
             <input
               type="checkbox"
               checked={draft.isOn}
+              disabled={writing}
               onChange={(e) => setDraft({ ...draft, isOn: e.target.checked })}
             />
             Active

@@ -292,6 +292,22 @@ describe("MembershipManagement tier save refusals (#5535)", () => {
       expect(document.activeElement).not.toBe(document.body);
     },
   );
+
+  it("when the tiers cannot be read again after a 502, the error view takes focus, never <body> (#5547)", async () => {
+    tierApi.updateTier.mockRejectedValueOnce(refusal(502, {}));
+    renderScreen();
+    await screen.findByRole("button", { name: "Edit" });
+    // From here on every tiers read fails, the retries included.
+    api.getMembershipTiers.mockRejectedValue(refusal(503, {}));
+    await turnTheTierOff();
+
+    await waitFor(() => expect(toasts.error).toHaveBeenCalledWith(UNCONFIRMED));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load membership");
+    const view = alert.parentElement!;
+    await waitFor(() => expect(document.activeElement).toBe(view));
+    expect(view).toHaveAttribute("tabindex", "-1");
+  });
 });
 
 describe("MembershipManagement tier write lock (#5547, house rule 3)", () => {

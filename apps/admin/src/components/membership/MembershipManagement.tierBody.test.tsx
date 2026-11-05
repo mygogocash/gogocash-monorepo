@@ -35,7 +35,8 @@ const h = vi.hoisted(() => ({
     apiRole: "superadmin" as string | undefined,
     canMutateGlobal: true,
   },
-  toasts: { error: vi.fn(), success: vi.fn() },
+  // `toast(...)` itself is the plain toast, with no success mark.
+  toasts: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }),
 }));
 
 vi.mock("@/lib/axios/client", () => ({
@@ -473,15 +474,112 @@ describe("MembershipManagement tier body (#5547)", () => {
     await openEdit();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
+    // A plain toast: nothing was saved, so no success mark (#5547).
     await waitFor(() =>
-      expect(h.toasts.success).toHaveBeenCalledWith(
+      expect(h.toasts).toHaveBeenCalledWith(
         "You changed nothing on GoGoPass Plus, so nothing was saved.",
       ),
     );
+    expect(h.toasts.success).not.toHaveBeenCalled();
     expect(h.put).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(heading()));
     expect(heading()).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("a Save with nothing changed names the tier trimmed, as the page compares it (#5547)", async () => {
+    rows = [plusRow({ name: "Basic " })];
+    renderScreen();
+    await openEdit();
+    const name = screen.getByLabelText("Name");
+    expect(name).toHaveValue("Basic ");
+    fireEvent.change(name, { target: { value: "Basic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(h.toasts).toHaveBeenCalledWith(
+        "You changed nothing on Basic, so nothing was saved.",
+      ),
+    );
+    expect(h.put).not.toHaveBeenCalled();
+  });
+
+  it("keeps the pop-up's fields off while the tiers are read again after a save, so nothing typed is lost (#5547)", async () => {
+    renderScreen();
+    await openEdit();
+    fireEvent.change(screen.getByLabelText("Monthly THB"), {
+      target: { value: "59" },
+    });
+    const reread = held();
+    const save = screen.getByRole("button", { name: "Save" });
+    save.focus();
+    fireEvent.click(save);
+
+    await waitFor(() => expect(tierReads).toBe(2));
+    await waitFor(() => {
+      for (const label of ["Name", "Monthly THB", "Cashback %"]) {
+        expect(screen.getByLabelText(label), label).toBeDisabled();
+      }
+      expect(screen.getByRole("checkbox", { name: "Active" })).toBeDisabled();
+    });
+    // Save keeps focus meanwhile (aria-disabled, never disabled).
+    expect(document.activeElement).toBe(save);
+    reread.release();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("when the tiers cannot be read again after a save, the error view takes focus, never <body> (#5547)", async () => {
+    renderScreen();
+    await openEdit();
+    fireEvent.change(screen.getByLabelText("Monthly THB"), {
+      target: { value: "59" },
+    });
+    // From here on every tiers read fails, the retries included.
+    const answer = h.get.getMockImplementation()!;
+    h.get.mockImplementation(async (url: string) => {
+      if (url === "/admin/membership/tiers") {
+        throw { status: 503, data: { statusCode: 503, message: "No answer" } };
+      }
+      return answer(url);
+    });
+    const save = screen.getByRole("button", { name: "Save" });
+    save.focus();
+    fireEvent.click(save);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load membership");
+    const view = alert.parentElement!;
+    await waitFor(() => expect(document.activeElement).toBe(view));
+    // A browser focuses a div only with a tabindex (happy-dom does without).
+    expect(view).toHaveAttribute("tabindex", "-1");
+    // The save itself landed; focus stays on the error view.
+    await waitFor(() => expect(h.toasts.success).toHaveBeenCalledWith("Saved"));
+    expect(document.activeElement).toBe(view);
+  });
+
+  it("when Try again brings the page back, focus moves to the tiers heading, never <body> (#5547)", async () => {
+    // The tiers read fails, the retries included, until Try again.
+    const answer = h.get.getMockImplementation()!;
+    let tiersDown = true;
+    h.get.mockImplementation(async (url: string) => {
+      if (url === "/admin/membership/tiers" && tiersDown) {
+        throw { status: 503, data: { statusCode: 503, message: "No answer" } };
+      }
+      return answer(url);
+    });
+    renderScreen();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not load membership",
+    );
+
+    tiersDown = false;
+    const retry = screen.getByRole("button", { name: "Try again" });
+    // A browser focuses the button it clicks; the page then replaces it.
+    retry.focus();
+    fireEvent.click(retry);
+    expect(await screen.findByText("GoGoPass Plus")).toBeInTheDocument();
+    await waitFor(() => expect(document.activeElement).toBe(heading()));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("after a save, focus moves to the tiers heading, never to <body>", async () => {

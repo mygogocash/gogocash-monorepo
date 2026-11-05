@@ -354,6 +354,12 @@ describe("tierChanges (#5547)", () => {
       "You changed nothing on GoGoPass Plus, so nothing was saved.",
     );
   });
+
+  it("names the tier trimmed, as an Edit compares the name (#5547)", () => {
+    expect(tierUnchangedWords(" Basic ")).toBe(
+      "You changed nothing on Basic, so nothing was saved.",
+    );
+  });
 });
 
 describe("members", () => {
