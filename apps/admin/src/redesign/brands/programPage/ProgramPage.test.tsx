@@ -188,7 +188,7 @@ function rulesView(
     partner_terms: null,
     history: [],
     methods: [],
-    recheck_after_days: 180,
+    recheck_after_days: 31,
   };
 }
 
@@ -553,7 +553,7 @@ describe("ProgramPage", () => {
     const ANSWER_FIRST =
       "Answer \u201cPartner allows cashback\u201d before switching this on.";
     const ANSWERED_NO =
-      "\u201cPartner allows cashback\u201d is No, so this cannot be switched on.";
+      "\u201cPartner allows cashback\u201d is No on this program, so it cannot be switched on. Change it in Program rules.";
     const RULES_UNREADABLE = "Program rules block switching this on.";
 
     beforeEach(() => {
@@ -608,6 +608,21 @@ describe("ProgramPage", () => {
           "Record this programme's rules (allowed and prohibited promotion methods, from the partner's terms) before it can go live.",
       },
       {
+        // Recording Prohibited also stores No, so this is the usual pair.
+        state: "rules that prohibit cashback and answered No",
+        cashbackAllowed: false,
+        rules: RULES_PROHIBIT,
+        reason:
+          "This programme's rules prohibit cashback, so it cannot go live.",
+      },
+      {
+        state: "no rules recorded and answered No",
+        cashbackAllowed: false,
+        rules: RULES_MISSING,
+        reason:
+          "Record this programme's rules (allowed and prohibited promotion methods, from the partner's terms) before it can go live.",
+      },
+      {
         state: "rules that prohibit cashback with no readable reason",
         cashbackAllowed: true,
         rules: rulesView({
@@ -655,11 +670,7 @@ describe("ProgramPage", () => {
       expect(live.hasAttribute("aria-describedby")).toBe(false);
       expect(live.hasAttribute("title")).toBe(false);
       // No stray hidden reason for a screen reader to read in browse mode.
-      expect(
-        screen.queryByText(
-          /before switching this on|switched on|switching this on/,
-        ),
-      ).toBeNull();
+      expect(live.parentElement?.querySelector(".sr-only")).toBeNull();
     });
 
     it("given a live program with cashback not answered > then switching it off is not locked and has no description", async () => {
@@ -674,11 +685,7 @@ describe("ProgramPage", () => {
       expect(live.hasAttribute("aria-describedby")).toBe(false);
       expect(live.hasAttribute("title")).toBe(false);
       // No stray hidden reason for a screen reader to read in browse mode.
-      expect(
-        screen.queryByText(
-          /before switching this on|switched on|switching this on/,
-        ),
-      ).toBeNull();
+      expect(live.parentElement?.querySelector(".sr-only")).toBeNull();
     });
   });
 });
