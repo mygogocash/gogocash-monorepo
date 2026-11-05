@@ -709,3 +709,19 @@ describe("the subscription card finds the member's subscription on the API (#551
     });
   });
 });
+
+describe("the subscription card prefers the member's active subscription (#5514)", () => {
+  it("an older active subscription shows over a newer cancelled one", async () => {
+    const active = (await api.getSubscriptions()).data[0];
+    api.getSubscriptions.mockResolvedValue({
+      data: [
+        { ...active, id: "s-newer", status: "cancelled" },
+        { ...active, id: "s-older", status: "active" },
+      ],
+    });
+    renderPage();
+    const card = await benefitCard("Monthly");
+    expect(within(card).getByText("Active")).toBeTruthy();
+    expect(within(card).queryByText("Cancelled")).toBeNull();
+  });
+});

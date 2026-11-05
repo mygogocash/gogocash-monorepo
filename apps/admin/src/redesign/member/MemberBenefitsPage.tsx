@@ -12,7 +12,8 @@ import {
   putSubscriptionAction,
 } from "@/lib/api/adminModulesApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
-import type { Subscription, UserMembership } from "@/types/adminModules";
+import { memberSubscriptionOf } from "@/lib/memberSubscription";
+import type { UserMembership } from "@/types/adminModules";
 
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import StatusPill from "../ui/StatusPill";
@@ -125,10 +126,7 @@ export default function MemberBenefitsPage({
       (row: UserMembership) => row.userId === userId,
     ) ?? null;
   const tier = (tiersQ.data ?? []).find((row) => row.id === membership?.tierId);
-  const subscription =
-    (subscriptionsQ.data?.data ?? []).find(
-      (row: Subscription) => row.userId === userId,
-    ) ?? null;
+  const subscription = memberSubscriptionOf(subscriptionsQ.data?.data, userId);
   const plan = (plansQ.data ?? []).find(
     (row) => row.id === subscription?.planId,
   );

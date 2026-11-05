@@ -208,6 +208,21 @@ describe("useMemberRecord > the hub finds the member's subscription on the API (
     });
   });
 
+  it("given an older active and a newer cancelled subscription > then the record carries the active one", async () => {
+    serve([
+      apiRow({ _id: "6720f0c2a1b2c3d4e5f6079b", status: "cancelled" }),
+      apiRow({ _id: "6720f0c2a1b2c3d4e5f6079c", status: "active" }),
+    ]);
+    const { result } = renderRecord(MEMBER, null);
+    await waitFor(() => {
+      if (result.current.phase !== "ready") throw new Error("not ready");
+      expect(result.current.source.subscription).toMatchObject({
+        id: "6720f0c2a1b2c3d4e5f6079c",
+        status: "active",
+      });
+    });
+  });
+
   it("given the MyCashback list's entry > then the subscriptions are read by the member's own ID, not the MyCashback ID", async () => {
     serve([apiRow()]);
     const { result } = renderRecord("mcb-7781", "mycashback");

@@ -13,8 +13,9 @@ import { getMemberActivity } from "@/lib/api/memberActivityApi";
 import { appLinks } from "@/lib/appLinks";
 import { fetcher, fetcherPost } from "@/lib/axios/client";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { memberSubscriptionOf } from "@/lib/memberSubscription";
 import { withdrawWalletLabel } from "@/lib/withdrawRowDisplay";
-import type { Subscription, UserMembership } from "@/types/adminModules";
+import type { UserMembership } from "@/types/adminModules";
 import type { MyCashbackResponse } from "@/types/user";
 import type {
   ResDataWithdrawsListByUser,
@@ -154,10 +155,7 @@ export function useMemberRecord(
       (membershipQ.data?.data ?? []).find(
         (row: UserMembership) => row.userId === ownerId,
       ) ?? null,
-    subscription:
-      (subscriptionQ.data?.data ?? []).find(
-        (row: Subscription) => row.userId === ownerId,
-      ) ?? null,
+    subscription: memberSubscriptionOf(subscriptionQ.data?.data, ownerId),
     wallet: walletRead(
       walletQ.isPending,
       walletQ.data?.wallet.status,
