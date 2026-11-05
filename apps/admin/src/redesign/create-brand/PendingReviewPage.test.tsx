@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   rejectOffer: vi.fn(),
   apiRole: "approver" as string,
   canManage: true,
+  fee: { feePercent: 30, isFallback: false, isPending: false },
 }));
 
 vi.mock("@/lib/axios/client", () => ({ fetcher: h.fetcher }));
@@ -31,7 +32,7 @@ vi.mock("@/hooks/usePermissions", () => ({
   }),
 }));
 vi.mock("@/hooks/useSystemFeePercent", () => ({
-  useSystemFeePercent: () => ({ feePercent: 30, isFallback: false }),
+  useSystemFeePercent: () => h.fee,
 }));
 
 import PendingReviewPage from "./PendingReviewPage";
@@ -51,7 +52,9 @@ const WAITING = {
   commissions: [{ Commission: "4.20%" }],
   confirm_days: 45,
   tracking_link: "https://invl.me/clm1234",
-  datetime_created: "2026-10-28T03:00:00.000Z",
+  // Noon UTC reads 28/10/2026 in Bangkok, UTC and Los Angeles alike: the
+  // Applied date is a shown timestamp, in the viewer's own zone.
+  datetime_created: "2026-10-28T12:00:00.000Z",
   status: "pending_review",
   cashback_allowed: null,
 } as unknown as Offer;
@@ -67,6 +70,7 @@ function renderPage() {
 beforeEach(() => {
   h.apiRole = "approver";
   h.canManage = true;
+  h.fee = { feePercent: 30, isFallback: false, isPending: false };
   h.fetcher.mockResolvedValue(WAITING);
   h.approveOffer.mockResolvedValue({});
   h.rejectOffer.mockResolvedValue({});
@@ -227,5 +231,47 @@ describe("PendingReviewPage, board 2C (#3513)", () => {
     expect(within(document.body).getAllByText("None").length).toBeGreaterThan(
       0,
     );
+  });
+});
+
+/*
+ * #5538, a sibling of #5527: "When it goes Live" said "The partner rate
+ * after GoGoCash's 30% fee" while Fee Structure loaded, and after it failed,
+ * as if 30% were the configured fee.
+ */
+describe("PendingReviewPage > Members' rate follows Fee Structure (#5538)", () => {
+  function membersRate(): string {
+    return (
+      screen.getByText("Members' rate", { selector: "dt" }).nextElementSibling
+        ?.textContent ?? ""
+    );
+  }
+
+  it("given Fee Structure has not answered > then it names no fee", async () => {
+    h.fee = { feePercent: 30, isFallback: true, isPending: true };
+    renderPage();
+    await screen.findByText("Members' rate", { selector: "dt" });
+
+    expect(membersRate()).toBe(
+      "The partner rate after GoGoCash's fee. Loading the fee structure.",
+    );
+  });
+
+  it("given Fee Structure failed > then it names no fee, and says it could not be read", async () => {
+    h.fee = { feePercent: 30, isFallback: true, isPending: false };
+    renderPage();
+    await screen.findByText("Members' rate", { selector: "dt" });
+
+    expect(membersRate()).toBe(
+      "The partner rate after GoGoCash's fee. The fee could not be read here.",
+    );
+  });
+
+  it("given the fee landed at 5% > then it names 5%", async () => {
+    h.fee = { feePercent: 5, isFallback: false, isPending: false };
+    renderPage();
+    await screen.findByText("Members' rate", { selector: "dt" });
+
+    expect(membersRate()).toBe("The partner rate after GoGoCash's 5% fee");
   });
 });

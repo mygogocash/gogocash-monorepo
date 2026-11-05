@@ -387,15 +387,15 @@ describe("Commission page writes: the admin's own markets (#5465)", () => {
     });
   });
 
-  // #5465: Get best rate answers with the partner rate cut to 2 decimals,
-  // never rounded (#3106). The admin's Auto mode takes the fee off it and
-  // saves the result as the member rate, which the member-rate limit
-  // (partner x 70%, cut) holds at 2.99 for 4.2857%: a rounded 4.29 gave 3.00.
-  it('answers a 4.2857% partner rate as 4.28, never the rounded 4.29', async () => {
+  // #5491: Get best rate answers with the partner rate exactly as the
+  // member-rate limit reads it, never cut or rounded. The admin's Auto mode
+  // takes the fee off it once and cuts the result, which is then the limit
+  // (partner x 70%, cut): 2.99 for 4.2857%. A rounded 4.29 gave 3.00 (#5465).
+  it('answers a 4.2857% partner rate as 4.2857, never cut or rounded', async () => {
     const response = await getBestRate('th-approver', TH_PROGRAM);
 
     expect(response.status).toBe(201);
-    expect(response.body.bestRatePercent).toBe(4.28);
+    expect(response.body.bestRatePercent).toBe(4.2857);
   });
 
   describe('a country approver in its own market', () => {

@@ -47,6 +47,12 @@ export type WalletAdjustmentEffect = {
   /** #3114: the order a compensation pays for, resolved before the write. */
   compensation_order?: CompensationOrderRecord;
   /**
+   * #4179: set only on a compensation marked not for an order, whose
+   * `reference` is its support ticket. It never carries `compensation_order`.
+   * Hashed and stored.
+   */
+  not_for_order?: true;
+  /**
    * #3504 S1: set only by a reward list row, as the contract keeps it in the
    * key's effect: the row's `pay_at` in UTC milliseconds, or null when the
    * row sent none. Undefined for every other write, whose hash stays as it
@@ -59,9 +65,11 @@ export type WalletAdjustmentEffect = {
  * Hash binding an Idempotency-Key to one effect. A credit without reward
  * fields hashes exactly as before #3483, so retrying a command staged by an
  * older admin build still matches its first write. A compensation that names
- * its order hashes the order too (#3114), and a reward list row hashes its
- * `pay_at` too (#3504 S1). The admin computes the same string
- * (walletAdjustmentCommandStorage.ts); keep the key order.
+ * its order hashes the order too (#3114), a compensation marked not for an
+ * order hashes the mark (#4179), and a reward list row hashes its `pay_at`
+ * too (#3504 S1). The admin computes the same string for what its wallet
+ * panel sends (walletAdjustmentCommandStorage.ts, which sends no mark yet);
+ * keep the key order.
  */
 export function walletAdjustmentEffectHash(
   effect: WalletAdjustmentEffect,
@@ -83,6 +91,8 @@ export function walletAdjustmentEffectHash(
       ? {
           amount: effect.amount,
           currency: effect.currency,
+          // #4179: only a compensation marked not for an order sets the mark.
+          ...(effect.not_for_order === true ? { not_for_order: true } : {}),
           // #3504 S1: only a list row sets pay_at, so every other hash keeps
           // its exact JSON (keys stay in this order).
           ...(effect.pay_at !== undefined ? { pay_at: effect.pay_at } : {}),
@@ -261,6 +271,7 @@ export async function commitWalletAdjustmentWithOutcome(
             ...(effect.compensation_order
               ? { compensation_order: effect.compensation_order }
               : {}),
+            ...(effect.not_for_order === true ? { not_for_order: true } : {}),
             ...(input.scheduledPayout
               ? {
                   scheduled_id: input.scheduledPayout.scheduled_id,

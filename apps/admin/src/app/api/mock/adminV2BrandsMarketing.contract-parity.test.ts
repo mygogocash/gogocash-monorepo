@@ -5,6 +5,11 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  ADMIN_V2_BRAND_JOIN_ERROR_CODES,
+  ADMIN_V2_BRAND_JOIN_STATUSES,
+  ADMIN_V2_BRAND_MATCH_MAX_CANDIDATES,
+  ADMIN_V2_BRAND_MATCH_PARTNERS,
+  ADMIN_V2_BRAND_MATCH_REASONS,
   ADMIN_V2_BRAND_COUNTRIES_BAD_CODE_MESSAGE,
   ADMIN_V2_BRAND_COUNTRIES_CHANGED_MESSAGE,
   ADMIN_V2_BRAND_LIST_BAD_COUNTRY_MESSAGE,
@@ -119,6 +124,18 @@ const ROUTES: [string, string, unknown?][] = [
     { note: "Fix copy" },
   ],
   ["GET", "admin/referral-funnel/journeys"],
+  ["POST", "admin/brand-match", { partner: "involve", campaign_id: "7208" }],
+  [
+    "POST",
+    "admin/brand-join",
+    {
+      partner: "involve",
+      campaign_id: "7208",
+      picks: [{ country: "TH", brand_id: SHOPEE }],
+      request_id: "join-12345678",
+    },
+  ],
+  ["POST", "admin/brand-join/665f0c0ffee00000000e0001/undo"],
 ];
 
 beforeEach(() => __resetMockAdminV2BrandsMarketingForTest());
@@ -611,6 +628,407 @@ describe("Admin v2 Brands and Marketing mock matches the contract (#4377)", () =
       changed: true,
       campaign: { status: "draft", send_back: { note: "Again" } },
     });
+  });
+});
+
+/**
+ * #5486 slice A: Find's answer gained the partner's tracking model, max cap,
+ * currency and category, and `owner` (board 4D). The field lists are pinned
+ * as literals, so a contract change fails here until the mock follows, and
+ * every fixture answer is checked against the parsed contract: no field
+ * outside it, and a partner field the partner did not give is left out,
+ * never sent empty.
+ */
+describe("Find campaign mock matches the contract (#5486)", () => {
+  const FIND = "admin/find-campaign";
+  // Every fixture link the mock knows: free, held in the admin's markets,
+  // held outside them.
+  const FIXTURES: Array<{ partner: string; link: string }> = [
+    { partner: "involve", link: "https://invl.me/aff_c?offer_id=4242" },
+    { partner: "involve", link: "https://invl.me/aff_c?offer_id=5031" },
+    { partner: "involve", link: "https://invl.me/aff_c?offer_id=6060" },
+    { partner: "involve", link: "https://invl.me/cl007208" },
+    { partner: "involve", link: "https://invl.me/cl007300" },
+    { partner: "accesstrade", link: "https://atth.me/x?mcn=9001" },
+    { partner: "optimise", link: "https://omgt1.com/c/1001" },
+  ];
+
+  it("pins the found answer's fields and the owner's two shapes", () => {
+    expect(fields("AdminV2FindCampaignFound")).toEqual({
+      required: [
+        "approved",
+        "campaign_id",
+        "cashback_rule",
+        "cashback_rule_note",
+        "confirm_days",
+        "countries",
+        "name",
+        "rate",
+        "status",
+        "tracking_days",
+      ],
+      optional: ["category", "currency", "max_cap", "owner", "tracking_model"],
+    });
+    expect(fields("AdminV2FindCampaignOwnerInYourMarkets")).toEqual({
+      required: [
+        "brand",
+        "countries",
+        "in_your_markets",
+        "is_worldwide",
+        "program_id",
+        "program_name",
+      ],
+      optional: [],
+    });
+    expect(fields("AdminV2FindCampaignOwnerOutsideYourMarkets")).toEqual({
+      required: ["in_your_markets"],
+      optional: [],
+    });
+    expect(fields("AdminV2FindCampaignOwnerBrand")).toEqual({
+      required: ["id", "name"],
+      optional: [],
+    });
+  });
+
+  it("every fixture answer has the contract's fields, and partner fields are present with a value or left out", async () => {
+    const owners: boolean[] = [];
+    for (const { partner, link } of FIXTURES) {
+      const { status, body } = await call("POST", FIND, { partner, link });
+      expect(status, link).toBe(200);
+      const found = body as Record<string, unknown>;
+      expect(found.status, link).toBe("found");
+      expectShape(found, fields("AdminV2FindCampaignFound"), link);
+      for (const key of ["tracking_model", "currency", "category"]) {
+        if (key in found) {
+          expect(typeof found[key], `${link} ${key}`).toBe("string");
+          expect((found[key] as string).trim(), `${link} ${key}`).not.toBe("");
+        }
+      }
+      if ("max_cap" in found) {
+        expect(typeof found.max_cap, `${link} max_cap`).toBe("number");
+        expect(found.max_cap as number, `${link} max_cap`).toBeGreaterThan(0);
+      }
+      if (!("owner" in found)) continue;
+      const owner = found.owner as Record<string, unknown>;
+      owners.push(owner.in_your_markets as boolean);
+      if (owner.in_your_markets === true) {
+        expectShape(
+          owner,
+          fields("AdminV2FindCampaignOwnerInYourMarkets"),
+          `${link} owner`,
+        );
+        if (owner.brand !== null) {
+          expectShape(
+            owner.brand,
+            fields("AdminV2FindCampaignOwnerBrand"),
+            `${link} owner brand`,
+          );
+        }
+      } else {
+        expectShape(
+          owner,
+          fields("AdminV2FindCampaignOwnerOutsideYourMarkets"),
+          `${link} owner`,
+        );
+        expect(owner.in_your_markets, `${link} owner`).toBe(false);
+      }
+    }
+    // Both owner shapes are drawn, and at least one link is free.
+    expect(owners.sort()).toEqual([false, true]);
+  });
+});
+
+/**
+ * #5486 slice B: the brand match per country (board 4B) and the Create new
+ * duplicate check (4E, 4F). The field lists, reasons and partners are pinned
+ * as literals, so a contract change fails here until the mock follows, and
+ * every fixture answer is checked against the parsed contract: both country
+ * shapes, both reasons, and at most one Recommended per country, only for a
+ * same name and website.
+ */
+describe("Brand match mock matches the contract (#5486 slice B)", () => {
+  const MATCH = "admin/brand-match";
+  // Every fixture campaign the mock knows, and the duplicate check.
+  const BODIES: Array<Record<string, unknown>> = [
+    { partner: "involve", campaign_id: "4242" },
+    { partner: "involve", campaign_id: "7208" },
+    { partner: "involve", campaign_id: "7208", name: "Shopee Mall" },
+    { partner: "involve", campaign_id: "7208", name: "Shopee", websites: [] },
+    { partner: "involve", campaign_id: "7300" },
+    { partner: "accesstrade", campaign_id: "9001" },
+    { partner: "optimise", campaign_id: "1001" },
+    { partner: "involve", campaign_id: "5031" },
+    { partner: "involve", campaign_id: "6060" },
+    { partner: "involve", campaign_id: "9999" },
+  ];
+
+  it("pins the request, the answers and the candidate's fields", () => {
+    expect(fields("AdminV2BrandMatchRequest")).toEqual({
+      required: ["campaign_id", "partner"],
+      optional: ["name", "websites"],
+    });
+    expect(fields("AdminV2BrandMatched")).toEqual({
+      required: ["countries", "from", "status"],
+      optional: [],
+    });
+    expect(fields("AdminV2BrandMatchFrom")).toEqual({
+      required: ["countries", "name", "websites"],
+      optional: [],
+    });
+    expect(fields("AdminV2BrandMatchCountryInYourMarkets")).toEqual({
+      required: ["candidates", "country", "in_your_markets"],
+      optional: [],
+    });
+    expect(fields("AdminV2BrandMatchCountryOutsideYourMarkets")).toEqual({
+      required: ["country", "in_your_markets"],
+      optional: [],
+    });
+    expect(fields("AdminV2BrandMatchCandidate")).toEqual({
+      required: [
+        "brand_id",
+        "country",
+        "joinable",
+        "logo",
+        "name",
+        "partners_in_country",
+        "programs_in_country",
+        "reason",
+        "recommended",
+        "switched_off",
+      ],
+      optional: [],
+    });
+    expect(fields("AdminV2BrandMatchNotFound")).toEqual({
+      required: ["message", "status"],
+      optional: [],
+    });
+    expect(fields("AdminV2BrandMatchAlreadyAdded")).toEqual({
+      required: ["message", "status"],
+      optional: [],
+    });
+    // Literals, not the constants: a renamed or reordered value must fail here.
+    expect(ADMIN_V2_BRAND_MATCH_REASONS).toEqual([
+      "same_name_and_website",
+      "similar_name",
+    ]);
+    expect(ADMIN_V2_BRAND_MATCH_PARTNERS).toEqual([
+      "involve",
+      "accesstrade",
+      "optimise",
+    ]);
+    expect(ADMIN_V2_BRAND_MATCH_MAX_CANDIDATES).toBe(10);
+  });
+
+  it("every fixture answer has the contract's fields; both country shapes, both reasons and every status are drawn", async () => {
+    const statuses = new Set<string>();
+    const shapes = new Set<boolean>();
+    const reasons = new Set<string>();
+    for (const body of BODIES) {
+      const label = JSON.stringify(body);
+      const { status, body: answer } = await call("POST", MATCH, body);
+      expect(status, label).toBe(200);
+      const result = answer as Record<string, unknown>;
+      statuses.add(result.status as string);
+      if (result.status === "not_found") {
+        expectShape(result, fields("AdminV2BrandMatchNotFound"), label);
+        continue;
+      }
+      if (result.status === "already_added") {
+        expectShape(result, fields("AdminV2BrandMatchAlreadyAdded"), label);
+        continue;
+      }
+      expectShape(result, fields("AdminV2BrandMatched"), label);
+      expectShape(
+        result.from,
+        fields("AdminV2BrandMatchFrom"),
+        `${label} from`,
+      );
+      const from = result.from as { countries: string[] };
+      const countries = result.countries as Array<Record<string, unknown>>;
+      expect(
+        countries.map((entry) => entry.country),
+        `${label} one entry per country, in order`,
+      ).toEqual(from.countries);
+      for (const entry of countries) {
+        shapes.add(entry.in_your_markets as boolean);
+        if (entry.in_your_markets === false) {
+          expectShape(
+            entry,
+            fields("AdminV2BrandMatchCountryOutsideYourMarkets"),
+            `${label} ${String(entry.country)}`,
+          );
+          continue;
+        }
+        expectShape(
+          entry,
+          fields("AdminV2BrandMatchCountryInYourMarkets"),
+          `${label} ${String(entry.country)}`,
+        );
+        const candidates = entry.candidates as Array<Record<string, unknown>>;
+        expect(candidates.length).toBeLessThanOrEqual(
+          ADMIN_V2_BRAND_MATCH_MAX_CANDIDATES,
+        );
+        const recommended = candidates.filter((c) => c.recommended === true);
+        expect(
+          recommended.length,
+          `${label} one Recommended`,
+        ).toBeLessThanOrEqual(1);
+        for (const candidate of candidates) {
+          expectShape(
+            candidate,
+            fields("AdminV2BrandMatchCandidate"),
+            `${label} candidate`,
+          );
+          expect(candidate.country).toBe(entry.country);
+          expect(ADMIN_V2_BRAND_MATCH_REASONS).toContain(candidate.reason);
+          reasons.add(candidate.reason as string);
+          if (candidate.recommended === true) {
+            expect(candidate.reason).toBe("same_name_and_website");
+            expect(candidate.switched_off).toBe(false);
+            // #5549: never a brand the admin cannot join.
+            expect(candidate.joinable).toBe(true);
+            // Recommended is listed first.
+            expect(candidates[0]).toBe(candidate);
+          }
+        }
+      }
+    }
+    expect([...statuses].sort()).toEqual([
+      "already_added",
+      "matched",
+      "not_found",
+    ]);
+    expect([...shapes].sort()).toEqual([false, true]);
+    expect([...reasons].sort()).toEqual(
+      [...ADMIN_V2_BRAND_MATCH_REASONS].sort(),
+    );
+  });
+});
+
+/**
+ * #5486 slice C: the join with Undo (boards 4C, 4F). The field lists,
+ * statuses and codes are pinned as literals; the codes are also read from
+ * the API's own source, so a code the API adds or drops fails here before
+ * the page branches on it. Every mock answer, a refusal included, is checked
+ * against the parsed contract.
+ */
+describe("Brand join mock matches the contract (#5486 slice C)", () => {
+  const JOIN = "admin/brand-join";
+  const BODY = {
+    partner: "involve",
+    campaign_id: "7208",
+    picks: ["TH", "SG", "MY"].map((country) => ({
+      country,
+      brand_id: SHOPEE,
+    })),
+    request_id: "join-parity-1",
+  };
+  const apiCodes = readFileSync(
+    resolve(REPO_ROOT, "apps/api/src/admin/brand-grouping/brand-join.codes.ts"),
+    "utf8",
+  );
+  const apiAllowlist = readFileSync(
+    resolve(REPO_ROOT, "apps/api/src/common/feature-error-codes.ts"),
+    "utf8",
+  );
+
+  it("pins the request, the pick, the join and the answer", () => {
+    expect(fields("AdminV2BrandJoinRequest")).toEqual({
+      required: ["campaign_id", "partner", "picks", "request_id"],
+      optional: [],
+    });
+    expect(fields("AdminV2BrandJoinPick")).toEqual({
+      required: ["brand_id", "country"],
+      optional: [],
+    });
+    expect(fields("AdminV2BrandJoin")).toEqual({
+      required: [
+        "brand_id",
+        "brand_name",
+        "campaign_id",
+        "countries",
+        "joined_at",
+        "partner",
+        "program_id",
+        "request_id",
+        "status",
+        "undo_id",
+        "undone_at",
+      ],
+      optional: [],
+    });
+    expect(fields("AdminV2BrandJoinResponse")).toEqual({
+      required: ["join", "replayed"],
+      optional: [],
+    });
+    // Literals, not the constants: a renamed or dropped value must fail here.
+    expect(ADMIN_V2_BRAND_JOIN_STATUSES).toEqual(["joined", "undone"]);
+    expect(ADMIN_V2_BRAND_JOIN_ERROR_CODES).toEqual([
+      "BRAND_JOIN_DIFFERENT_BRANDS",
+      "BRAND_JOIN_CAMPAIGN_NOT_FOUND",
+      "BRAND_JOIN_LINK_HELD",
+      "BRAND_JOIN_COUNTRY_NOT_IN_CAMPAIGN",
+      "BRAND_JOIN_COUNTRY_LEFT_OUT",
+      "BRAND_JOIN_BRAND_NOT_FOUND",
+      "BRAND_JOIN_WORLDWIDE_BRAND_FOR_COUNTRY_TEAM",
+      "BRAND_JOIN_BRAND_SWITCHED_OFF",
+      "BRAND_JOIN_CHANGED",
+      "BRAND_JOIN_REQUEST_REUSED",
+      "BRAND_JOIN_NOT_FOUND",
+      "BRAND_JOIN_UNDO_CHANGED",
+    ]);
+  });
+
+  it("the API sends exactly the contract's codes, each allowlisted by its error filter", () => {
+    const sent = [...apiCodes.matchAll(/=\s*'(BRAND_JOIN_[A-Z_]+)'/g)].map(
+      (m) => m[1],
+    );
+    expect(sent).toEqual([...ADMIN_V2_BRAND_JOIN_ERROR_CODES]);
+    for (const code of ADMIN_V2_BRAND_JOIN_ERROR_CODES) {
+      expect(apiAllowlist, code).toContain(`'${code}'`);
+    }
+  });
+
+  it("a join, its replay, its Undo and its refusals have the contract's shape", async () => {
+    const joined = await call("POST", JOIN, BODY);
+    expect(joined.status).toBe(200);
+    expectShape(joined.body, fields("AdminV2BrandJoinResponse"), "join");
+    const join = (joined.body as { join: Record<string, unknown> }).join;
+    expectShape(join, fields("AdminV2BrandJoin"), "join.join");
+    expect(ADMIN_V2_BRAND_JOIN_STATUSES).toContain(join.status);
+
+    const replay = await call("POST", JOIN, BODY);
+    expect(replay.body).toEqual({ join, replayed: true });
+
+    const undone = await call("POST", `${JOIN}/${String(join.undo_id)}/undo`);
+    expect(undone.status).toBe(200);
+    expectShape(undone.body, fields("AdminV2BrandJoinResponse"), "undo");
+    expectShape(
+      (undone.body as { join: unknown }).join,
+      fields("AdminV2BrandJoin"),
+      "undo.join",
+    );
+
+    const codes = new Set<string>();
+    for (const body of [
+      { ...BODY, request_id: "join-parity-2", campaign_id: "9999" },
+      { ...BODY, request_id: "join-parity-3", picks: BODY.picks.slice(1) },
+      { ...BODY, request_id: "join-parity-1", picks: BODY.picks.slice(0, 1) },
+    ]) {
+      const refused = await call("POST", JOIN, body);
+      const envelope = refused.body as Record<string, unknown>;
+      expect(Object.keys(envelope).sort()).toEqual(
+        ["code", "message", "path", "statusCode", "timestamp"].sort(),
+      );
+      expect(envelope.statusCode).toBe(refused.status);
+      expect(ADMIN_V2_BRAND_JOIN_ERROR_CODES).toContain(envelope.code);
+      codes.add(envelope.code as string);
+    }
+    expect([...codes].sort()).toEqual([
+      "BRAND_JOIN_CAMPAIGN_NOT_FOUND",
+      "BRAND_JOIN_COUNTRY_LEFT_OUT",
+      "BRAND_JOIN_REQUEST_REUSED",
+    ]);
   });
 });
 

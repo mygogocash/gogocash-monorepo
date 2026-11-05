@@ -58,19 +58,23 @@ const emptyTier: Omit<MembershipTier, "id" | "memberCount"> = {
 
 const DELETE_TIER_FAILED =
   "Couldn't remove the membership tier. Please try again, or contact an administrator if it continues.";
+const SAVE_TIER_FAILED =
+  "Couldn't save the membership tier. Please try again, or contact an administrator if it continues.";
 
 /**
- * #4367: a refusal below 500 says why in the server's words (members on the
- * tier, or the tier RevenueCat maps). A 5xx gives no reason the admin can act
- * on (the API's filter sends "Internal server error"), and a network failure
- * has no server words, so both keep the general words and their next step.
- * The admin client rejects with the response, so `status` is on the error.
+ * #4367 (delete) and #5535 (save): a refusal below 500 says why in the
+ * server's words (members on the tier, the tier RevenueCat maps, which can be
+ * neither deleted nor turned Off, or a body the API refuses). A 5xx gives no
+ * reason the admin can act on (the API's filter sends "Internal server
+ * error"), and a network failure has no server words, so both keep the
+ * general words and their next step. The admin client rejects with the
+ * response, so `status` is on the error.
  */
-function deleteTierFailure(error: unknown): string {
+function refusalWords(error: unknown, fallback: string): string {
   const status = (error as { status?: unknown } | null)?.status;
   return typeof status === "number" && status >= 400 && status < 500
-    ? getApiErrorMessage(error, DELETE_TIER_FAILED)
-    : DELETE_TIER_FAILED;
+    ? getApiErrorMessage(error, fallback)
+    : fallback;
 }
 
 export default function MembershipManagement() {
@@ -139,10 +143,7 @@ export default function MembershipManagement() {
       void qc.invalidateQueries({ queryKey: qk.tiers });
       setTierModal(false);
     },
-    onError: () =>
-      toast.error(
-        "Couldn't save the membership tier. Please try again, or contact an administrator if it continues.",
-      ),
+    onError: (error) => toast.error(refusalWords(error, SAVE_TIER_FAILED)),
   });
 
   const delTier = useMutation({
@@ -151,7 +152,7 @@ export default function MembershipManagement() {
       toast.success("Tier removed");
       void qc.invalidateQueries({ queryKey: qk.tiers });
     },
-    onError: (error) => toast.error(deleteTierFailure(error)),
+    onError: (error) => toast.error(refusalWords(error, DELETE_TIER_FAILED)),
   });
 
   if (statsQ.isLoading || tiersQ.isLoading) return <AdminTableSkeleton />;
@@ -563,8 +564,10 @@ export default function MembershipManagement() {
             />
             Active
           </label>
+          {/* mutate, not mutateAsync: a refusal goes to onError only, never
+              to an unhandled rejection. */}
           <ControlButton
-            onClick={() => void saveTier.mutateAsync()}
+            onClick={() => saveTier.mutate()}
             disabled={saveTier.isPending}
           >
             Save

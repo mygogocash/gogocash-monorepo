@@ -60,6 +60,8 @@ vi.mock("next/link", () => ({
 
 import CommissionPage from "./CommissionPage";
 
+import { useSystemFeePercent } from "@/hooks/useSystemFeePercent";
+
 import { COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY } from "@/lib/query/offersQueries";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
@@ -306,6 +308,148 @@ describe("CommissionPage (#4224)", () => {
         name: "Save link",
       }),
     ).toBeTruthy();
+  });
+
+  // #5491: Get best rate answers the partner rate exactly as the member-rate
+  // limit reads it. The pop-up shows that rate and takes the fee off it once:
+  // 1.4286 x 0.7 = 1.00002 is 1%, the limit. A rate cut to 1.42% first would
+  // say 0.99%.
+  it("1B Best rate fetched: shows the partner's exact rate, and members get the fee taken off it once", async () => {
+    const user = userEvent.setup();
+    api.fetchBestRate.mockResolvedValue({
+      ...BEST,
+      bestRatePercent: 1.4286,
+      partnerRates: ["1.4286%", "Up to 12%"],
+    });
+    renderPage();
+    await screen.findByRole("button", { name: "Get best rate" });
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+
+    const dialog = await screen.findByRole("dialog");
+    const compare = within(dialog).getByRole("table", {
+      name: "Now against what the partner says",
+    });
+    expect(within(compare).getByText("1.4286%")).toBeTruthy();
+    expect(within(compare).queryByText("1.42%")).toBeNull();
+    expect(
+      within(dialog).getByText("Members get 1% after the fee"),
+    ).toBeTruthy();
+    // The facts row under the program shows the same rate.
+    const partnerRateFact = screen.getByText("Partner rate").parentElement!;
+    expect(within(partnerRateFact).getByText("1.4286%")).toBeTruthy();
+  });
+
+  // #5491 review: more than 4 decimals stays whole as well. Rounded to 2%,
+  // the partner rate would sit beside "Members get 1.39%", which no 2% gives.
+  it("1B Best rate fetched: a partner rate with more than 4 decimals is shown whole, beside what members get", async () => {
+    const user = userEvent.setup();
+    api.fetchBestRate.mockResolvedValue({
+      ...BEST,
+      bestRatePercent: 1.99995,
+      partnerRates: ["1.99995%"],
+    });
+    renderPage();
+    await screen.findByRole("button", { name: "Get best rate" });
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+
+    const dialog = await screen.findByRole("dialog");
+    const compare = within(dialog).getByRole("table", {
+      name: "Now against what the partner says",
+    });
+    expect(within(compare).getByText("1.99995%")).toBeTruthy();
+    expect(within(compare).queryByText("2%")).toBeNull();
+    expect(
+      within(dialog).getByText("Members get 1.39% after the fee"),
+    ).toBeTruthy();
+  });
+
+  // #5491 review: Get best rate answers 0 when no partner rate is a plain
+  // percent (#5125), for rows such as "Up to 12%" too. That is not "the
+  // partner pays 0%": the pop-up shows no partner rate, not marked as a
+  // change, and asks for a check by hand; the facts row keeps the partner's
+  // own words.
+  it("1B Best rate fetched: when no partner rate is a plain percent, nothing says 0% and the admin is told to check by hand", async () => {
+    const user = userEvent.setup();
+    api.listCommissionPrograms.mockResolvedValue([
+      { ...PROGRAM, partnerRates: ["Up to 12%"] },
+    ]);
+    api.fetchBestRate.mockResolvedValue({
+      ...BEST,
+      bestRatePercent: 0,
+      partnerRates: ["Up to 12%"],
+    });
+    renderPage();
+    await screen.findByRole("button", { name: "Get best rate" });
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+
+    const dialog = await screen.findByRole("dialog");
+    const compare = within(dialog).getByRole("table", {
+      name: "Now against what the partner says",
+    });
+    const rateRow = within(compare)
+      .getByRole("rowheader", { name: "Rate" })
+      .closest("tr")!;
+    const [, between, partnerSays] = Array.from(rateRow.querySelectorAll("td"));
+    expect(partnerSays.textContent).toBe("—");
+    expect(partnerSays.querySelector(".font-bold")).toBeNull();
+    expect(within(between).queryByText("Not the same")).toBeNull();
+    expect(within(between).queryByText("Same on both")).toBeNull();
+    expect(within(dialog).queryByText("0%")).toBeNull();
+    expect(within(dialog).queryByText(/Members get/)).toBeNull();
+    expect(
+      within(dialog).getByText(
+        "No partner rate is a plain percent. Check the partner terms by hand.",
+      ),
+    ).toBeTruthy();
+    const partnerRateFact = screen.getByText("Partner rate").parentElement!;
+    expect(within(partnerRateFact).getByText("Up to 12%")).toBeTruthy();
+    expect(within(partnerRateFact).queryByText("0%")).toBeNull();
+  });
+
+  // #5491 review round 2 (L5): Get best rate refreshes the partner's words.
+  // With a 0 answer, the facts row shows the words it answered with, not the
+  // older words the program list loaded.
+  it("1B Best rate fetched: with a 0 answer the facts row shows the partner's words from the answer, not the older ones on the list", async () => {
+    const user = userEvent.setup();
+    api.listCommissionPrograms.mockResolvedValue([
+      { ...PROGRAM, partnerRates: ["Up to 10%"] },
+    ]);
+    api.fetchBestRate.mockResolvedValue({
+      ...BEST,
+      bestRatePercent: 0,
+      partnerRates: ["Up to 12%"],
+    });
+    renderPage();
+    await screen.findByRole("button", { name: "Get best rate" });
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+    await screen.findByRole("dialog");
+
+    const partnerRateFact = screen.getByText("Partner rate").parentElement!;
+    expect(within(partnerRateFact).getByText("Up to 12%")).toBeTruthy();
+    expect(within(partnerRateFact).queryByText("Up to 10%")).toBeNull();
+  });
+
+  // #5491 review round 2 (L5): a 0 answer with no partner words at all shows
+  // no partner rate. The member rate (Cashback 3.5%) is never shown as the
+  // partner's rate.
+  it("1B Best rate fetched: with a 0 answer and no partner words the facts row shows no partner rate, never the member rate", async () => {
+    const user = userEvent.setup();
+    api.listCommissionPrograms.mockResolvedValue([
+      { ...PROGRAM, partnerRates: [], adminCommission: 3.5 },
+    ]);
+    api.fetchBestRate.mockResolvedValue({
+      ...BEST,
+      bestRatePercent: 0,
+      partnerRates: [],
+    });
+    renderPage();
+    await screen.findByRole("button", { name: "Get best rate" });
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+    await screen.findByRole("dialog");
+
+    const partnerRateFact = screen.getByText("Partner rate").parentElement!;
+    expect(within(partnerRateFact).getByText("—")).toBeTruthy();
+    expect(within(partnerRateFact).queryByText("3.5%")).toBeNull();
   });
 
   it("1C Link saved: toast after Save link", async () => {
@@ -1261,5 +1405,118 @@ describe("a program list that cannot be read (#5477)", () => {
     );
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText("Could not load programs")).toBeNull();
+  });
+});
+
+/** Another screen that reads Fee Structure through the shared hook. */
+function FeeReader() {
+  const fee = useSystemFeePercent();
+  return (
+    <p>
+      {fee.isPending
+        ? "Fee pending"
+        : `Fee ${fee.feePercent}% ${fee.isFallback ? "fallback" : "configured"}`}
+    </p>
+  );
+}
+
+/*
+ * #5538: the Commission page cached the fee as a bare number under the key
+ * where `useSystemFeePercent()` keeps Fee Structure's answer. After the
+ * program page the Commission page read that answer as no fee and said what
+ * members get at 30%; after the Commission page the program page read the
+ * number as no fee and worked its rates with the 30% fallback.
+ */
+describe("CommissionPage > what members get follows Fee Structure (#5538)", () => {
+  const TEN = { ...BEST, bestRatePercent: 10, partnerRates: ["10%"] };
+
+  async function openBestRate() {
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Get best rate" }),
+    );
+    return screen.findByRole("dialog");
+  }
+
+  it("given another screen read Fee Structure first > then the pop-up takes the configured fee off, not 30%", async () => {
+    api.getFee.mockResolvedValue([{ system: 5 }]);
+    api.fetchBestRate.mockResolvedValue(TEN);
+    const client = makeTestQueryClient();
+    const reader = render(
+      <QueryClientProvider client={client}>
+        <FeeReader />
+      </QueryClientProvider>,
+    );
+    await screen.findByText("Fee 5% configured");
+    reader.unmount();
+
+    renderPage(client);
+    const dialog = await openBestRate();
+    // 10 x 0.95, not 10 x 0.7.
+    expect(
+      await within(dialog).findByText("Members get 9.5% after the fee"),
+    ).toBeTruthy();
+    expect(within(dialog).queryByText(/Members get 7%/)).toBeNull();
+  });
+
+  it("given the Commission page read Fee Structure first > then another screen gets the configured fee", async () => {
+    api.getFee.mockResolvedValue([{ system: 5 }]);
+    api.fetchBestRate.mockResolvedValue(TEN);
+    const { client, unmount } = renderPage();
+    const dialog = await openBestRate();
+    await within(dialog).findByText("Members get 9.5% after the fee");
+    // The entry keeps Fee Structure's own answer, the shape every reader of
+    // the key expects, never a number the page worked out.
+    expect(client.getQueryData(["admin", "system-fee-percent"])).toEqual([
+      { system: 5 },
+    ]);
+    unmount();
+
+    render(
+      <QueryClientProvider client={client}>
+        <FeeReader />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Fee 5% configured")).toBeTruthy();
+  });
+
+  it("given Fee Structure has not answered > then the pop-up says what members get waits for it, with nothing worked through 30%", async () => {
+    api.getFee.mockImplementation(() => new Promise(() => {}));
+    api.fetchBestRate.mockResolvedValue(TEN);
+    renderPage();
+
+    const dialog = await openBestRate();
+    expect(
+      within(dialog).getByText(
+        "Loading the fee structure. What members get shows once it answers.",
+      ),
+    ).toBeTruthy();
+    expect(within(dialog).queryByText(/Members get/)).toBeNull();
+  });
+
+  it("given Fee Structure failed > then the pop-up names the 30% fallback it used", async () => {
+    api.getFee.mockRejectedValue(new Error("fee structure is down"));
+    api.fetchBestRate.mockResolvedValue(TEN);
+    renderPage();
+
+    const dialog = await openBestRate();
+    expect(
+      await within(dialog).findByText(
+        "Members get 7% after the fee. Fee structure has not loaded, so 30% is used.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("given no partner rate is a plain percent > then the pop-up says so whatever the fee", async () => {
+    api.getFee.mockImplementation(() => new Promise(() => {}));
+    api.fetchBestRate.mockResolvedValue({ ...BEST, bestRatePercent: 0 });
+    renderPage();
+
+    const dialog = await openBestRate();
+    expect(
+      within(dialog).getByText(
+        "No partner rate is a plain percent. Check the partner terms by hand.",
+      ),
+    ).toBeTruthy();
   });
 });

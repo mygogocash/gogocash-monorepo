@@ -69,6 +69,7 @@ function renderCashback(feePercent: number) {
       offer={offer({ all_product_types: false, product_types: [] })}
       feePercent={feePercent}
       feeIsFallback={false}
+      feePending={false}
       edit={{
         canEdit: true,
         open: true,

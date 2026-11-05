@@ -346,6 +346,52 @@ export function memberUserIdFromEvent(
 }
 
 /**
+ * #5536: what a `transaction.detail_viewed` entry says an admin opened, as
+ * ID rows for the panel: the record it names as its entity (the conversion
+ * or the withdrawal), then the people it names as its subjects. A
+ * withdrawal's one person is its member. A buyer's conversion names the
+ * member a claim gave it, its MyCashback account and the member who linked
+ * that account, which the entry does not tell apart, so each is a numbered
+ * person. Null for any other entry, and for one written before #5536, whose
+ * entity is the member (the Member block shows it).
+ */
+export function openedRecordRows(
+  event: AdminV2ActivityEvent,
+): { label: string; id: string; copyLabel: string }[] | null {
+  const id = event.entity_id?.trim();
+  const kind =
+    event.entity_type === "conversion" || event.entity_type === "withdrawal"
+      ? event.entity_type
+      : null;
+  if (event.action !== "transaction.detail_viewed" || !kind || !id) {
+    return null;
+  }
+  const subjects = event.metadata?.subject_ids;
+  const people = (Array.isArray(subjects) ? subjects : []).filter(
+    (person): person is string =>
+      typeof person === "string" && person.trim() !== "",
+  );
+  const record = kind === "conversion" ? "Conversion" : "Withdrawal";
+  const onlyMember = kind === "withdrawal" && people.length === 1;
+  return [
+    { label: `${record} ID`, id, copyLabel: `Copy ${kind} ID ${id}` },
+    ...people.map((person, index) =>
+      onlyMember
+        ? {
+            label: "Member User ID",
+            id: person,
+            copyLabel: `Copy member User ID ${person}`,
+          }
+        : {
+            label: `Person ${index + 1}`,
+            id: person,
+            copyLabel: `Copy person ${index + 1} ID ${person}`,
+          },
+    ),
+  ];
+}
+
+/**
  * `changes` is NEW on #3960. Absent means the live list has not shipped the
  * field yet — the panel greys that part with "Waiting on the server".
  */

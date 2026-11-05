@@ -10,6 +10,7 @@ import {
   MEMBER_RATE_MISSING,
   memberCeiling,
   memberRateCheck,
+  partnerPercent,
   resolveMemberRateFeePercent,
   xtraMemberRate,
   xtraPartnerFractionFloor,
@@ -52,6 +53,158 @@ describe('memberCeiling (#3112 S4)', () => {
   it('follows the Fee Structure fee, and an unusable fee counts as 30%', () => {
     expect(memberCeiling(4, 25)).toBe(3);
     expect(memberCeiling(4, Number.NaN)).toBe(2.8);
+  });
+});
+
+/*
+ * #5491: the partner percent the limit is taken from. Get best rate answers
+ * with this same number (commission-partner.util.ts), so the two never read
+ * a partner's rows differently.
+ */
+describe('partnerPercent (#5491)', () => {
+  it('is the highest percent among the partner rows, exactly as read', () => {
+    expect(
+      partnerPercent([
+        { Commission: '3.5%' },
+        { Commission: '4.2857%' },
+        { 'New users': '0.49% - 1.47%' },
+      ]),
+    ).toBe(4.2857);
+  });
+
+  it('reads each value whole: a range is its top, and a bare number is a percent', () => {
+    expect(partnerPercent([{ Commission: '3-5%' }])).toBe(5);
+    expect(partnerPercent([{ Commission: '7.25' }])).toBe(7.25);
+    expect(partnerPercent(['6%', 2.5])).toBe(6);
+  });
+
+  it('a fixed amount, or a number inside other words, is not a percent', () => {
+    expect(
+      partnerPercent([{ Commission: '4.2857%' }, { 'New users': 'Up to 12%' }]),
+    ).toBe(4.2857);
+    expect(
+      partnerPercent([
+        { Single: 'USD 9.10' },
+        '12% for new users',
+        'Flat 10 THB',
+      ]),
+    ).toBeNull();
+    expect(partnerPercent([])).toBeNull();
+    expect(partnerPercent(undefined)).toBeNull();
+  });
+
+  it('is the number the limit is taken from', () => {
+    const commissions = [
+      { Commission: '4.2857%' },
+      { 'New users': 'Up to 12%' },
+      { Single: 'USD 9.10' },
+    ];
+
+    expect(memberCeiling(partnerPercent(commissions)!, 30)).toBe(2.99);
+    expect(classifyMemberRates({ commissions }, 30).percent_ceiling).toBe(2.99);
+  });
+});
+
+/*
+ * #5491 review (H1): AccessTrade writes a percent reward with its sign
+ * (`'5%'`) and a fixed reward as a plain number (`{ type: 'CPC', reward: 100
+ * }`, the live item in accesstrade.mappers.spec.ts), and its mapper stores
+ * that number as sent (`{ CPC: '100' }`). Read as a percent, it put Get best
+ * rate at 100 and the limit at 70 at a 30% fee, so Auto suggested 70% where
+ * the partner pays 5%, and the limit agreed.
+ */
+describe('partner rows from AccessTrade, which writes a percent with its sign (#5491 review)', () => {
+  const STORED_LIVE_ROW = [{ CPA_SALES: '5%' }, { CPC: '100' }];
+
+  it('a value without % is not a percent: the stored live row reads 5, never 100', () => {
+    expect(partnerPercent(STORED_LIVE_ROW, 'accesstrade')).toBe(5);
+    expect(partnerPercent([{ CPC: '100' }], 'accesstrade')).toBeNull();
+    expect(partnerPercent([{ CPC: 100 }], 'accesstrade')).toBeNull();
+    expect(partnerPercent([{ CPS: '3-5%' }], 'accesstrade')).toBe(5);
+  });
+
+  it('the limit reads the rows the same way: 3.50 at a 30% fee, so a saved 70% is above it', () => {
+    const result = classifyMemberRates(
+      {
+        source: 'accesstrade',
+        commissions: STORED_LIVE_ROW,
+        commission_store: 70,
+      },
+      30,
+    );
+
+    expect(result.percent_ceiling).toBe(3.5);
+    expect(result.status).toBe('over_ceiling');
+  });
+
+  it('a fixed reward written with its currency is an amount, and the percent limit is the same', () => {
+    const result = classifyMemberRates(
+      {
+        source: 'accesstrade',
+        commissions: [{ CPA_SALES: '5%' }, { CPC: 'THB 100' }],
+      },
+      30,
+    );
+
+    expect(result.percent_ceiling).toBe(3.5);
+    expect(result.amount_ceilings).toEqual({ THB: 70 });
+  });
+
+  it('other networks still read a bare number as a percent', () => {
+    const optimise = [{ payout: 'CPS 5%' }, { commission: '5' }];
+
+    expect(partnerPercent(optimise, 'optimise')).toBe(5);
+    expect(partnerPercent([{ Commission: '7.25' }], 'involve')).toBe(7.25);
+    expect(partnerPercent([{ Commission: '7.25' }])).toBe(7.25);
+    expect(
+      classifyMemberRates({ source: 'optimise', commissions: optimise }, 30)
+        .percent_ceiling,
+    ).toBe(3.5);
+  });
+});
+
+/*
+ * #5491 review round 2 (M1): Impact writes a percent with its sign too. The
+ * bulk CSV import stores `4.25%`, the seed `5%` or `35% - 45%`, and the
+ * catalogue refresh `8%`; an amount is `USD 9.10`. Before #5176 the bulk
+ * import stored a flat amount with no currency bare (`{ Commission: '5' }`),
+ * and #5176 left those rows as they were. Read as a percent, that amount put
+ * Get best rate at 5 and Auto at 3.50 on a programme that pays a flat
+ * amount, and the limit agreed, so nothing flagged it.
+ */
+describe('partner rows from Impact, which writes a percent with its sign (#5491 review round 2)', () => {
+  const LEGACY_FLAT_ROW = [{ Commission: '5' }];
+
+  it('a flat amount the bulk import stored bare is not a percent: the row has no partner percent', () => {
+    expect(partnerPercent(LEGACY_FLAT_ROW, 'impact')).toBeNull();
+    expect(partnerPercent([{ Commission: 5 }], 'impact')).toBeNull();
+  });
+
+  it('every form an Impact writer stores still reads as it did', () => {
+    expect(partnerPercent([{ Commission: '4.25%' }], 'impact')).toBe(4.25);
+    expect(partnerPercent([{ Commission: '35% - 45%' }], 'impact')).toBe(45);
+    expect(
+      partnerPercent(
+        [{ Commission: '8%' }, { Commission: 'USD 50.00' }],
+        'impact',
+      ),
+    ).toBe(8);
+    expect(
+      classifyMemberRates(
+        { source: 'impact', commissions: [{ Commission: 'USD 9.10' }] },
+        30,
+      ).amount_ceilings,
+    ).toEqual({ USD: 6.37 });
+  });
+
+  it('the limit has no partner percent on that row either: a Cashback is checked by hand, never passed against 3.50', () => {
+    const result = classifyMemberRates(
+      { source: 'impact', commissions: LEGACY_FLAT_ROW, commission_store: 3.5 },
+      30,
+    );
+
+    expect(result.percent_ceiling).toBeNull();
+    expect(result.status).toBe('not_checkable');
   });
 });
 

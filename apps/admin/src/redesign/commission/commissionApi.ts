@@ -19,6 +19,11 @@ export type CommissionProgramRow = {
 
 /** Response from `POST /admin/commission-management/fetch-best`. */
 export type BestRateResponse = {
+  /**
+   * The partner's rate exactly as the member-rate limit reads it, never cut
+   * or rounded; 0 when none is on file (#5125, #5491). Members get it with
+   * the fee taken off once (`membersGetAfterFee`).
+   */
   bestRatePercent: number;
   currency: string;
   suggestedDeeplink: string;

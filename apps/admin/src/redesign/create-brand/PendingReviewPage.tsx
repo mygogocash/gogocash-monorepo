@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { useSystemFeePercent } from "@/hooks/useSystemFeePercent";
 import { usePermissions } from "@/hooks/usePermissions";
+import { FEE_STRUCTURE_LOADING } from "@/lib/commissionFee";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 import { fetcher } from "@/lib/axios/client";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -68,7 +69,7 @@ function notFound(error: unknown): boolean {
 export default function PendingReviewPage({ offerId }: { offerId: string }) {
   const queryClient = useQueryClient();
   const { apiRole, can } = usePermissions();
-  const { feePercent } = useSystemFeePercent();
+  const fee = useSystemFeePercent();
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const offerQuery = useQuery<Offer>({
@@ -169,7 +170,14 @@ export default function PendingReviewPage({ offerId }: { offerId: string }) {
   const whenLive: KeyValueItem[] = [
     {
       label: "Members' rate",
-      value: `The partner rate after GoGoCash's ${feePercent}% fee`,
+      // #5538: no fee named while Fee Structure loads, nor the 30% fallback
+      // as if configured after it failed. This page works no rate itself:
+      // Approve works the member rate with the server's own Fee Structure.
+      value: fee.isPending
+        ? `The partner rate after GoGoCash's fee. ${FEE_STRUCTURE_LOADING}`
+        : fee.isFallback
+          ? "The partner rate after GoGoCash's fee. The fee could not be read here."
+          : `The partner rate after GoGoCash's ${fee.feePercent}% fee`,
     },
     { label: "Main link", value: "Auto-pick decides" },
     {

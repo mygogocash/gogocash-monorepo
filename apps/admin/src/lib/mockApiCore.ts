@@ -35,8 +35,8 @@ import {
   affiliateNetworkName,
   resolveAffiliateNetworkIdForOffer,
 } from "@/data/affiliateNetworks";
+import { bestPartnerRawFromCommissions } from "@/lib/autoCommissionFromPartner";
 import {
-  bestPercentFromPartnerRates,
   buildSuggestedAppDeeplink,
   resolveTopBrandCashbackLabel,
 } from "@/lib/offerDeeplink";
@@ -120,7 +120,6 @@ import { tryMockContestedRequest } from "@/lib/mockContested";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
-  cutMoney2,
   HOME_MARKET,
   HOME_MARKET_ALWAYS_LAUNCHED_MESSAGE,
   MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE,
@@ -148,6 +147,8 @@ import {
   sumMoneyLines,
   ADMIN_V2_PROGRAM_FEE_MODES,
   type AdminV2ProgramFeeMode,
+  ADMIN_V2_REWARD_COMPENSATION_MESSAGE,
+  adminV2CompensationNotForOrderProblem,
 } from "@gogocash/contracts";
 import { resolveWithdrawAmountBreakdown } from "@/components/withdraw/withdrawAmountBreakdown";
 import type { OfferTermsHistoryResponse, WithdrawSummary } from "@/types/api";
@@ -3722,6 +3723,13 @@ async function handleMockPOST(
       reward_amount?: number | string;
       reward_currency?: string;
       user?: string;
+      reward_kind?: unknown;
+      reason?: unknown;
+      reference?: unknown;
+      not_for_order?: unknown;
+      order_partner?: unknown;
+      order_shop_offer_id?: unknown;
+      order_number?: unknown;
     };
     const userInput = String(b.user ?? "").trim();
     const rewardType = String(b.reward_type ?? "").trim();
@@ -3746,6 +3754,35 @@ async function handleMockPOST(
       .toUpperCase();
     if (currency !== "THB" && currency !== "USD") {
       return jsonErr(400, { message: "Invalid currency" });
+    }
+    // #4179: the API's checks of the not-for-an-order mark, with its words.
+    const notForOrderProblem = adminV2CompensationNotForOrderProblem(b);
+    if (notForOrderProblem) return jsonErr(400, notForOrderProblem);
+    const rewardKind =
+      typeof b.reward_kind === "string"
+        ? b.reward_kind.trim().toLowerCase()
+        : "";
+    if (rewardKind === "compensation" && b.not_for_order !== true) {
+      return jsonErr(400, {
+        code: "COMPENSATION_FROM_MEMBER_WALLET",
+        message: `${ADMIN_V2_REWARD_COMPENSATION_MESSAGE} Nothing was credited.`,
+      });
+    }
+    if (rewardKind === "compensation") {
+      // As the API with its reward record switch on: the record, with the
+      // mark and the ticket (the check above proved `reference` is one).
+      return ok({
+        record: "wallet_adjustment",
+        _id: `mock-reward-${Date.now()}`,
+        user_id: found._id,
+        type: "credit",
+        amount: Number(b.reward_amount) || 0,
+        currency,
+        reason: typeof b.reason === "string" ? b.reason.trim() : rewardType,
+        reward_kind: "compensation",
+        reference: String(b.reference).trim(),
+        not_for_order: true,
+      });
     }
     return ok({
       conversion_id: Date.now(),
@@ -4302,21 +4339,18 @@ async function handleMockPOST(
     const affiliateNetworkId = requestedNw || expectedNw;
     // #5125: as the API, the partner rate only, 0 when none is on file. Never
     // `commission_store` (the member rate): Auto takes the fee off this number.
-    const fromPartner = bestPercentFromPartnerRates(offer.commissions ?? []);
-    /** Mock: slight variance by network feed (replace with real API merge). */
-    const networkBonus: Record<string, number> = {
-      involve_asia: 0.05,
-      optimise: 0.02,
-      accesstrade: 0.03,
-    };
-    const base =
-      fromPartner > 0
-        ? fromPartner + (networkBonus[affiliateNetworkId] ?? 0)
-        : 0;
-    // #5465: as the API, cut to 2 decimals, never rounded: Auto takes the fee
-    // off this number, and a rounded one could land above the member-rate
-    // limit (4.2857% rounded to 4.29 gave 3.00 against 2.99 at a 30% fee).
-    const bestRatePercent = cutMoney2(base);
+    // #5491: as the API, the rows on file read as the member-rate limit reads
+    // them, and the rate exactly as read, never cut or rounded: Auto takes the
+    // fee off it once and lands on the limit. No made-up feed variance on top:
+    // a number above the rows on file is one no limit check would agree with.
+    // #5491 review: with the program's network, as the API reads the row's
+    // `source`. Mock offers carry no `source`, so their network stands in:
+    // AccessTrade and Impact, the networks that write a percent with its
+    // sign, have one name for both.
+    const bestRatePercent = bestPartnerRawFromCommissions(
+      offer.commissions ?? [],
+      affiliateNetworkId,
+    );
     const suggestedDeeplink = buildSuggestedAppDeeplink(
       offer,
       affiliateNetworkId,
@@ -6940,6 +6974,12 @@ function requiredWritePermission(
   // like Create brand. Without this the fail-closed admin rule would demand
   // adminUsers:manage.
   if (p0 === "admin" && p1 === "find-campaign") return "brands:manage";
+  // #5486 slice B: the brand match per country is Find's bar.
+  if (p0 === "admin" && p1 === "brand-match") return "brands:manage";
+  // #5486 slice C: mockAdminV2BrandsMarketing checks the join and its Undo
+  // (Super Admin, no permission, as brand grouping). Skipping the fail-closed
+  // adminUsers:manage check keeps every other role on that module's envelope.
+  if (m === "POST" && p0 === "admin" && p1 === "brand-join") return null;
   // #4377: search clash dry-run and brand country list write.
   if (
     p0 === "admin" &&

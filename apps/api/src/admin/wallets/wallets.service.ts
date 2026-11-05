@@ -43,7 +43,9 @@ import {
 } from '../rewards/reward-record';
 import {
   assertCompensationAllowed,
+  readCompensationNotForOrder,
   readCompensationOrderInput,
+  sendsNotForOrderMark,
   resolveCompensationShop,
   type CompensationOrderRecord,
 } from '../rewards/compensation-order';
@@ -462,10 +464,12 @@ export class WalletsService {
       dto.order_shop_offer_id,
       dto.order_number,
     ].some((value) => value !== undefined && value !== null);
+    // #4179: the not-for-an-order mark is a reward field too; false is no mark.
     const wantsReward =
       dto.reward_kind !== undefined ||
       dto.reference !== undefined ||
-      hasOrderFields;
+      hasOrderFields ||
+      sendsNotForOrderMark(dto.not_for_order);
     if (wantsReward && type !== 'credit') {
       throw new BadRequestException(
         'reward_kind and reference apply to credits only',
@@ -485,14 +489,25 @@ export class WalletsService {
         message: 'Only a compensation names an order. Nothing was credited.',
       });
     }
+    // #4179: a compensation marked not for an order names its support ticket
+    // in `reference` and no order field, so it skips the order checks below.
+    const notForOrder = readCompensationNotForOrder({
+      reward_kind: reward?.reward_kind,
+      not_for_order: dto.not_for_order,
+      reference: reward?.reference,
+      order_partner: dto.order_partner,
+      order_shop_offer_id: dto.order_shop_offer_id,
+      order_number: dto.order_number,
+    });
     // #3114: a compensation's order is read and its shop resolved before the
     // write. The "needs an order" check runs inside the write, after the
     // replay check, so a command an older build wrote still replays.
     const isCompensation = reward?.reward_kind === 'compensation';
+    const needsOrder = isCompensation && !notForOrder;
     const offerModel = this.offerModel;
     const missionOrderModel = this.missionOrderModel;
     let compensationOrder: CompensationOrderRecord | null = null;
-    if (isCompensation) {
+    if (needsOrder) {
       if (!offerModel || !missionOrderModel) {
         throw new ServiceUnavailableException({
           code: 'COMPENSATION_CHECKS_UNAVAILABLE',
@@ -532,6 +547,7 @@ export class WalletsService {
       ...(reward ? { reward_kind: reward.reward_kind } : {}),
       ...(reward?.reference ? { reference: reward.reference } : {}),
       ...(compensationOrder ? { compensation_order: compensationOrder } : {}),
+      ...(notForOrder ? { not_for_order: true as const } : {}),
     };
 
     const existing = await this.userModel.findById(userId).lean().exec();
@@ -571,7 +587,7 @@ export class WalletsService {
                   );
                 }
               }
-            : isCompensation
+            : needsOrder
               ? async (session) => {
                   if (!compensationOrder || !offerModel || !missionOrderModel) {
                     throw new BadRequestException({
@@ -614,6 +630,8 @@ export class WalletsService {
                   reference: reward.reference ?? null,
                 }
               : {}),
+            // #4179: the reference above is then the support ticket.
+            ...(notForOrder ? { not_for_order: true } : {}),
             ...(compensationOrder
               ? {
                   compensation_order: {

@@ -28,11 +28,12 @@ import { TransactionsService } from './transactions.service';
  * withdrawal holds its member's payout account (the account name and number,
  * the wallet address of a crypto payout, and the account a payout-detail
  * correction replaced). Opening such a row writes exactly one access-log
- * entry, `transaction.detail_viewed`: the signed-in admin, the row's member as
- * the entity when the row names one, and every person the row names as the
- * subjects, by the rule #5341 names them by (a withdrawal: its member; a
- * buyer's row: the member a claim gave it, the MyCashback account its sub
- * names and the member who linked that account). Never the phone, the sub,
+ * entry, `transaction.detail_viewed`: the signed-in admin, the record it
+ * opened as the entity (#5536: the conversion or withdrawal, by its id), and
+ * every person the row names as the subjects, by the rule #5341 names them
+ * by (a withdrawal: its member; a buyer's row: the member a claim gave it,
+ * the MyCashback account its sub names and the member who linked that
+ * account). Never the phone, the sub,
  * the account name, the number, the bank or the address. Any other row
  * writes none. The entry is written after the read and before the answer: a
  * read that fails (not found, outside the admin's countries) writes none, and
@@ -317,10 +318,13 @@ const DETAIL_ACTION = 'transaction.detail_viewed';
 const CONVERSION_SUMMARY = 'Viewed a conversion with a MyCashback phone';
 const WITHDRAWAL_SUMMARY = 'Viewed a withdrawal with its account details';
 
-/** The entry the access log stores for one opened row. */
+/**
+ * The entry the access log stores for one opened row. #5536: the row itself
+ * is the entity, by its type and id; the people it names are the subjects.
+ */
 const storedEntryFor = (
-  summary: string,
-  memberId: string | undefined,
+  type: 'conversion' | 'withdrawal',
+  row: Doc,
   subjectIds: string[],
 ) => ({
   occurred_at: expect.any(Date),
@@ -328,9 +332,9 @@ const storedEntryFor = (
   actor_id: ADMIN.sub,
   actor_label: ADMIN.email,
   action: DETAIL_ACTION,
-  entity_type: 'user',
-  entity_id: memberId,
-  summary,
+  entity_type: type,
+  entity_id: rowId(row),
+  summary: type === 'conversion' ? CONVERSION_SUMMARY : WITHDRAWAL_SUMMARY,
   // One row was read, by no search; no field of the row is kept.
   metadata: {
     result_count: 1,
@@ -348,27 +352,28 @@ const PERSONAL_ROWS: [string, Doc, ReturnType<typeof storedEntryFor>][] = [
     "a buyer's conversion (the phone sub, no member)",
     BUYER_ROW,
     // The MyCashback account the sub names, then the member who linked it.
-    storedEntryFor(CONVERSION_SUMMARY, undefined, [ACCOUNT, OWNER]),
+    storedEntryFor('conversion', BUYER_ROW, [ACCOUNT, OWNER]),
   ],
   [
     "a buyer's conversion a claim gave a member",
     CLAIMED_BUYER_ROW,
-    storedEntryFor(CONVERSION_SUMMARY, MEMBER, [MEMBER, ACCOUNT, OWNER]),
+    // The member stays a subject: the record is the entity.
+    storedEntryFor('conversion', CLAIMED_BUYER_ROW, [MEMBER, ACCOUNT, OWNER]),
   ],
   [
     'a bank withdrawal (an account name and number)',
     BANK_WITHDRAWAL,
-    storedEntryFor(WITHDRAWAL_SUMMARY, MEMBER, [MEMBER]),
+    storedEntryFor('withdrawal', BANK_WITHDRAWAL, [MEMBER]),
   ],
   [
     'a crypto withdrawal (a wallet address)',
     WALLET_WITHDRAWAL,
-    storedEntryFor(WITHDRAWAL_SUMMARY, MEMBER, [MEMBER]),
+    storedEntryFor('withdrawal', WALLET_WITHDRAWAL, [MEMBER]),
   ],
   [
     'a withdrawal holding only the account a correction replaced',
     CORRECTED_WITHDRAWAL,
-    storedEntryFor(WITHDRAWAL_SUMMARY, MEMBER, [MEMBER]),
+    storedEntryFor('withdrawal', CORRECTED_WITHDRAWAL, [MEMBER]),
   ],
 ];
 
@@ -431,7 +436,7 @@ describe('GET /admin/transactions/:id and /export at the HTTP boundary (#5423)',
 
   describe('opening one transaction', () => {
     it.each(PERSONAL_ROWS)(
-      '%s answers the row as before and writes exactly one entry naming its people, never their data',
+      '%s answers the row as before and writes exactly one entry naming the record and its people, never their data',
       async (_label, row, entry) => {
         const res = await request(app.getHttpServer())
           .get(DETAIL(row))
@@ -439,11 +444,11 @@ describe('GET /admin/transactions/:id and /export at the HTTP boundary (#5423)',
         // The answer is unchanged: the list's row and the stored row as `raw`.
         expect(res.body._id).toBe(rowId(row));
         expect(res.body.raw._id).toBe(rowId(row));
+        // #5536: the row's id is in the entry as its entity, and only there.
         expect(storedEntries()).toEqual([entry]);
         const written = JSON.stringify(storedEntries());
         for (const shown of [
           ...PERSONAL,
-          rowId(row),
           'Shopee TH',
           String(PAYOUT),
           String(AMOUNT),
@@ -514,7 +519,7 @@ describe('GET /admin/transactions/:id and /export at the HTTP boundary (#5423)',
         .get(DETAIL(BANK_WITHDRAWAL))
         .expect(200);
       expect(storedEntries()).toEqual([
-        storedEntryFor(WITHDRAWAL_SUMMARY, MEMBER, [MEMBER]),
+        storedEntryFor('withdrawal', BANK_WITHDRAWAL, [MEMBER]),
       ]);
     });
 
@@ -566,10 +571,7 @@ describe('GET /admin/transactions/:id and /export at the HTTP boundary (#5423)',
 
 describe("Opening one transaction: the controller's order and identity (#5423)", () => {
   /** The controller over a stub service that answers this row. */
-  function controllerWith(
-    row: Doc,
-    personal: { memberId: string | null; subjectIds: string[] } | null,
-  ) {
+  function controllerWith(row: Doc, personal: { subjectIds: string[] } | null) {
     const record = { _id: rowId(row), type: 'withdrawal', raw: row };
     const service = {
       findOne: jest.fn(async (_id: string, _access: unknown) => record),
@@ -585,7 +587,7 @@ describe("Opening one transaction: the controller's order and identity (#5423)",
     return { controller, service, adminActivity, adminScope, record };
   }
 
-  const PEOPLE = { memberId: MEMBER, subjectIds: [MEMBER] };
+  const PEOPLE = { subjectIds: [MEMBER] };
 
   it("reads the row in the admin's scope, asks who it names, then writes the entry, then answers", async () => {
     const { controller, service, adminActivity, record } = controllerWith(
@@ -606,8 +608,9 @@ describe("Opening one transaction: the controller's order and identity (#5423)",
       actor_id: ADMIN.sub,
       actor_label: ADMIN.email,
       action: DETAIL_ACTION,
-      entity_type: 'user',
-      entity_id: MEMBER,
+      // #5536: the record it opened; the member stays a subject.
+      entity_type: 'withdrawal',
+      entity_id: rowId(BANK_WITHDRAWAL),
       summary: WITHDRAWAL_SUMMARY,
       metadata: {
         result_count: 1,
@@ -622,6 +625,23 @@ describe("Opening one transaction: the controller's order and identity (#5423)",
     expect(
       service.personalDataOfRecord.mock.invocationCallOrder[0],
     ).toBeLessThan(adminActivity.appendRead.mock.invocationCallOrder[0]);
+  });
+
+  it('names the record by the id it is stored under, in whatever case the path sent it (#5536)', async () => {
+    const { controller, service, adminActivity } = controllerWith(
+      BANK_WITHDRAWAL,
+      PEOPLE,
+    );
+    const asked = rowId(BANK_WITHDRAWAL).toUpperCase();
+    await controller.findOne(asked, { user: ADMIN } as never);
+    // The path's id is the one read; the entry names the record as stored.
+    expect(service.findOne).toHaveBeenCalledWith(asked, TH_ACCESS);
+    expect(adminActivity.appendRead).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entity_type: 'withdrawal',
+        entity_id: rowId(BANK_WITHDRAWAL),
+      }),
+    );
   });
 
   it('a read that fails asks no one and writes no entry', async () => {
@@ -698,16 +718,53 @@ describe('Who an opened transaction names, over stored rows (#5423)', () => {
   it("reads the prefix as the list does, in any case and after spaces, and names the account's people", async () => {
     const { entries } = await open(SPACED_BUYER_ROW);
     expect(entries).toEqual([
-      storedEntryFor(CONVERSION_SUMMARY, undefined, [ACCOUNT, OWNER]),
+      storedEntryFor('conversion', SPACED_BUYER_ROW, [ACCOUNT, OWNER]),
     ]);
   });
 
-  it('a phone sub that names no stored account still writes the entry, naming no one', async () => {
+  it('a phone sub that names no stored account still writes the entry: the record it opened, naming no one (#5536)', async () => {
     const { entries } = await open(UNKNOWN_BUYER_ROW);
     expect(entries).toEqual([
-      storedEntryFor(CONVERSION_SUMMARY, undefined, []),
+      storedEntryFor('conversion', UNKNOWN_BUYER_ROW, []),
     ]);
     expect(JSON.stringify(entries)).not.toContain('0899999999');
+  });
+
+  it('a withdrawal with account details and no member still writes the entry: the record it opened, naming no one (#5536)', async () => {
+    const row = withdrawal('d08', {
+      user_id: undefined,
+      account_name: ACCOUNT_NAME,
+    });
+    const { entries } = await open(row, harness([row]));
+    expect(entries).toEqual([storedEntryFor('withdrawal', row, [])]);
+    expect(JSON.stringify(entries)).not.toContain(ACCOUNT_NAME);
+  });
+
+  it('the access log keeps the record as the entity, and still drops a key it does not allow (#5536)', async () => {
+    const world = harness();
+    await world.adminActivity.appendRead({
+      actor_id: ADMIN.sub,
+      actor_label: ADMIN.email,
+      action: DETAIL_ACTION,
+      entity_type: 'conversion',
+      entity_id: rowId(BUYER_ROW),
+      summary: CONVERSION_SUMMARY,
+      metadata: {
+        result_count: 1,
+        query_kind: 'empty',
+        query_len: 0,
+        subject_ids: [ACCOUNT, OWNER],
+        // Not on the read log's allowlist: never stored.
+        aff_sub1: SUB,
+        phone: PHONE,
+        record_id: rowId(BUYER_ROW),
+      },
+    });
+    const stored = world.activityModel.create.mock.calls.map(([doc]) => doc);
+    expect(stored).toEqual([
+      storedEntryFor('conversion', BUYER_ROW, [ACCOUNT, OWNER]),
+    ]);
+    expect(JSON.stringify(stored)).not.toContain(PHONE);
   });
 
   it("looks the buyer up by the sub alone, as #5341 does, and a withdrawal's member by the row", async () => {
@@ -741,13 +798,11 @@ describe('Who an opened transaction names, over stored rows (#5423)', () => {
       { payout_correction_previous_account_number: OLD_ACCOUNT_NUMBER },
     ],
   ])(
-    'a withdrawal that keeps only %s writes the entry, naming its member and never the value',
+    'a withdrawal that keeps only %s writes the entry, naming the record and its member and never the value',
     async (_label, fields) => {
       const row = withdrawal('d09', fields);
       const { entries } = await open(row, harness([row]));
-      expect(entries).toEqual([
-        storedEntryFor(WITHDRAWAL_SUMMARY, MEMBER, [MEMBER]),
-      ]);
+      expect(entries).toEqual([storedEntryFor('withdrawal', row, [MEMBER])]);
       const written = JSON.stringify(entries);
       for (const shown of Object.values(fields)) {
         expect(written).not.toContain(shown);

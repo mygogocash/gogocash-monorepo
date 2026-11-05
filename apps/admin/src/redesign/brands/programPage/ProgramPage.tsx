@@ -2,7 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useId, useState } from "react";
 
 import { useSystemFeePercent } from "@/hooks/useSystemFeePercent";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -10,6 +10,7 @@ import { apiClient } from "@/lib/api";
 import { useProgrammeRules } from "@/lib/api/programmeRulesApi";
 import {
   CASHBACK_ALLOWED_SWITCH_ON_REASON,
+  CASHBACK_NOT_ALLOWED_SWITCH_ON_REASON,
   cashbackAllowedAnswer,
 } from "@/lib/cashbackAllowed";
 import { fetcher } from "@/lib/axios/client";
@@ -37,7 +38,11 @@ import PartnerLinkSection from "./PartnerLinkSection";
 import { patchOffer } from "./patchOffer";
 import ReviewSection from "./ReviewSection";
 import RulesSection from "./RulesSection";
-import { SECTION_REFRESHING, type SectionEdit } from "./SectionActions";
+import {
+  SECTION_FEE_LOADING,
+  SECTION_REFRESHING,
+  type SectionEdit,
+} from "./SectionActions";
 import TermsSection from "./TermsSection";
 import TrackingPeriodSection from "./TrackingPeriodSection";
 
@@ -49,6 +54,18 @@ type SectionKey =
   | "tracking"
   | "terms"
   | "rules";
+
+/**
+ * #5526: why the Live switch is locked when the rules block it but their
+ * answer carries no reason to show, so a locked switch always says why.
+ */
+const PROGRAM_RULES_SWITCH_ON_REASON = "Program rules block switching this on.";
+/**
+ * #5526: where this page changes a No (the Program rules save also stores the
+ * answer). Said only once the rules have loaded, since that section has no
+ * Edit while they are loading, failed or unusable.
+ */
+const CHANGE_IN_PROGRAM_RULES = "Change it in Program rules.";
 
 function headerStatus(offer: Offer): StatusName {
   if (offer.status === "pending_review") return "Waiting for review";
@@ -65,11 +82,16 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const { apiRole, can, countrySet, isHq } = usePermissions();
-  const { feePercent, isFallback: feeIsFallback } = useSystemFeePercent();
+  const {
+    feePercent,
+    isFallback: feeIsFallback,
+    isPending: feePending,
+  } = useSystemFeePercent();
   const [editing, setEditing] = useState<SectionKey | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
   const [liveBusy, setLiveBusy] = useState(false);
+  const liveReasonId = useId();
   const closeToast = useCallback(() => setToast(null), []);
 
   const offerQuery = useQuery<Offer>({
@@ -138,14 +160,21 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
   // every Edit stays off, so no draft opens on the values the save replaced:
   // a Cashback draft opened on them could write the old fee mode and member
   // rate back.
+  // #5512: Cashback also waits for Fee Structure. Its draft keeps the fee it
+  // opens with (a stored 2.94 shown as 4.2 at the 30% fallback was saved as
+  // 3.99 once a 5% fee landed), so opened while the fee loads it would show
+  // and save every rate with the fallback instead of the real fee.
   const blockedWhen = (
     otherOpen: boolean,
+    needsFee = false,
   ): Pick<SectionEdit, "blocked" | "blockedReason"> =>
     otherOpen
       ? { blocked: true }
       : offerQuery.isFetching
         ? { blocked: true, blockedReason: SECTION_REFRESHING }
-        : { blocked: false };
+        : needsFee && feePending
+          ? { blocked: true, blockedReason: SECTION_FEE_LOADING }
+          : { blocked: false };
   const section = (key: SectionKey): SectionEdit => ({
     canEdit,
     open: editing === key,
@@ -158,6 +187,7 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
     ...section("cashback"),
     ...blockedWhen(
       editing !== null && editing !== "cashback" && editing !== "upsize",
+      true,
     ),
   };
 
@@ -179,11 +209,17 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
     rules.data?.status.prohibits_cashback || rules.data?.block,
   );
   const liveLocked = offer.disabled && (answered !== true || rulesBlock);
-  const liveReason = rules.data?.block?.message
-    ? rules.data.block.message
-    : answered !== true
+  // #5526: the rules' own reason first (recording them also stores the
+  // cashback answer), then the answer, and never a locked switch with none.
+  const liveReason =
+    rules.data?.block?.message ||
+    (answered === null
       ? CASHBACK_ALLOWED_SWITCH_ON_REASON
-      : undefined;
+      : answered === false
+        ? rules.data
+          ? `${CASHBACK_NOT_ALLOWED_SWITCH_ON_REASON} ${CHANGE_IN_PROGRAM_RULES}`
+          : CASHBACK_NOT_ALLOWED_SWITCH_ON_REASON
+        : PROGRAM_RULES_SWITCH_ON_REASON);
   const showLive =
     canEdit && offer.status !== "pending_review" && offer.status !== "rejected";
 
@@ -255,7 +291,10 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
                 aria-checked={!offer.disabled}
                 aria-label="Live"
                 disabled={liveLocked || liveBusy}
+                // #5526: a title alone is not reliably read, and a disabled
+                // switch cannot take focus to show it (as Edit, #5512).
                 title={liveLocked ? liveReason : undefined}
+                aria-describedby={liveLocked ? liveReasonId : undefined}
                 onClick={() => void toggleLive()}
                 className={`rounded-ggc-pill focus-visible:outline-ggc-focus relative inline-flex h-6 w-10 items-center border-0 p-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed ${
                   offer.disabled ? "bg-ggc-line-strong" : "bg-ggc-accent"
@@ -268,6 +307,11 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
                   }`}
                 />
               </button>
+              {liveLocked ? (
+                <span id={liveReasonId} className="sr-only">
+                  {liveReason}
+                </span>
+              ) : null}
               <span className="text-ggc-caption text-ggc-ink-muted">
                 {offer.disabled
                   ? "Off · skipped in the order"
@@ -295,6 +339,7 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
         offer={offer}
         feePercent={feePercent}
         feeIsFallback={feeIsFallback}
+        feePending={feePending}
         edit={cashbackEdit}
         upsizeOpen={editing === "upsize"}
         onEditUpsize={() => setEditing("upsize")}

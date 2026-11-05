@@ -188,7 +188,8 @@ describe('buildBulkCommissionPatch', () => {
  * the same way in the member-rate rule (`member-rate-rule.ts`), or a save on
  * that programme is checked against the wrong limit once
  * MEMBER_RATE_CEILING_REFUSE_ENABLED is `1`. The rule reads an amount only as
- * `CCC n` (`USD 9.10`), and a bare number as a percent.
+ * `CCC n` (`USD 9.10`), and a percent on an Impact row only with its sign
+ * (#5491 review round 2).
  */
 describe('a CSV row`s partner terms, as the member-rate rule reads them (#5176)', () => {
   /** CSV columns → what the import would store in `commissions`, or why not. */
@@ -208,19 +209,21 @@ describe('a CSV row`s partner terms, as the member-rate rule reads them (#5176)'
     expect(storedTerms({ commission_type: 'flat', default_rate: 5 })).toBe(
       'flat_currency_must_be_3_letter_code',
     );
-    // Before #5176 it stored "5", which the rule reads as a 5% partner rate:
-    // a 4% Cashback on that programme was refused against a 3.5% limit.
+    // Before #5176 it stored "5", and those rows keep it. The rule read it as
+    // a 5% partner rate, so a 4% Cashback on that programme was refused
+    // against a 3.5% limit. Impact writes a percent with its sign, so since
+    // #5491 a value without % on its row is no percent: the Cashback is
+    // checked by hand, never refused against a limit from a flat amount.
+    const legacy = {
+      source: 'impact',
+      commissions: [{ Commission: '5' }],
+      commission_store: 4,
+    };
     expect(
-      memberRateRefusals(
-        { source: 'impact', commission_store: 0 },
-        {
-          source: 'impact',
-          commissions: [{ Commission: '5' }],
-          commission_store: 4,
-        },
-        30,
-      ).refusals,
-    ).toEqual([{ field: 'commission_store', member: '4%', ceiling: '3.5%' }]);
+      memberRateRefusals({ source: 'impact', commission_store: 0 }, legacy, 30)
+        .refusals,
+    ).toEqual([]);
+    expect(classifyMemberRates(legacy, 30).status).toBe('not_checkable');
   });
 
   it.each([['US$'], ['baht'], ['  '], ['USDT']])(

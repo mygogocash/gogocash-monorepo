@@ -27,7 +27,7 @@
       "path": "apps/api/src/admin/brand-grouping/brand-grouping.service.ts",
       "domains": ["Brand"],
       "classification": "registry-transaction-fenced",
-      "evidence": ["withIntegrityMutation", "touchAttachInSession"]
+      "evidence": ["runInOneUnit", "touchAttachInSession"]
     },
     {
       "id": "category-direct-media",
