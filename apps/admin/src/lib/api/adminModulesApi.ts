@@ -540,7 +540,8 @@ export async function putMembershipUserCancel(userId: string) {
 export async function putMembershipUserAction(
   userId: string,
   action: "cancel" | "pause" | "resume" | "extend",
-  body?: { days?: number },
+  // `reason`: membership cancel only; its DTO requires one (#5469).
+  body?: { days?: number; reason?: string },
 ) {
   const { data } = await client.put(
     `/admin/membership/users/${userId}/${action}`,

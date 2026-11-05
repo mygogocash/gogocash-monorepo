@@ -9,6 +9,8 @@ import client from "@/lib/axios/client";
 import {
   ADMIN_V2_BRAND_LIST_PATH,
   ADMIN_V2_BRAND_LIST_SUMMARY_PATH,
+  ADMIN_V2_BRAND_JOIN_PATH,
+  ADMIN_V2_BRAND_MATCH_PATH,
   ADMIN_V2_BRAND_SHOP_SLUG_CHECK_PATH,
   ADMIN_V2_CATEGORY_ORDER_PATH,
   ADMIN_V2_COUNTRIES_WITH_REGIONS_PATH,
@@ -16,6 +18,7 @@ import {
   ADMIN_V2_INVITE_CODE_JOURNEYS_PATH,
   ADMIN_V2_SEARCH_RULE_CLASH_CHECK_PATH,
   adminV2BrandCountriesPath,
+  adminV2BrandJoinUndoPath,
   adminV2BrandPath,
   adminV2BrandSwitchPath,
   adminV2CampaignSendBackPath,
@@ -25,6 +28,10 @@ import {
   type AdminV2BrandListResponse,
   type AdminV2BrandListSummary,
   type AdminV2BrandListSummaryQuery,
+  type AdminV2BrandJoinRequest,
+  type AdminV2BrandJoinResponse,
+  type AdminV2BrandMatchRequest,
+  type AdminV2BrandMatchResponse,
   type AdminV2BrandShopSlugCheck,
   type AdminV2BrandShopSlugCheckQuery,
   type AdminV2BrandSwitchedOff,
@@ -110,6 +117,45 @@ export async function findCampaign(
   const { data } = await client.post<AdminV2FindCampaignResponse>(
     ADMIN_V2_FIND_CAMPAIGN_PATH,
     body,
+  );
+  return data;
+}
+
+/**
+ * #5486 slice B: our brands per country for a campaign Find returned (board
+ * 4B), or the Create new duplicate check with the typed name (4E, 4F).
+ */
+export async function matchBrands(
+  body: AdminV2BrandMatchRequest,
+): Promise<AdminV2BrandMatchResponse> {
+  const { data } = await client.post<AdminV2BrandMatchResponse>(
+    ADMIN_V2_BRAND_MATCH_PATH,
+    body,
+  );
+  return data;
+}
+
+/**
+ * #5486 slice C: one join of the campaign Find returned to the brand picked
+ * in every country of the link (boards 4C, 4F). Send the same `request_id`
+ * on a retry; the answer's `undo_id` is what the toast's Undo sends.
+ */
+export async function joinBrand(
+  body: AdminV2BrandJoinRequest,
+): Promise<AdminV2BrandJoinResponse> {
+  const { data } = await client.post<AdminV2BrandJoinResponse>(
+    ADMIN_V2_BRAND_JOIN_PATH,
+    body,
+  );
+  return data;
+}
+
+/** #5486 slice C: the toast's Undo of one join. */
+export async function undoBrandJoin(
+  undoId: string,
+): Promise<AdminV2BrandJoinResponse> {
+  const { data } = await client.post<AdminV2BrandJoinResponse>(
+    adminV2BrandJoinUndoPath(undoId),
   );
   return data;
 }

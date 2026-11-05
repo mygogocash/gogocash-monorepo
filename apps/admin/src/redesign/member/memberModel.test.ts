@@ -203,6 +203,23 @@ describe("member hub as the MemberC board draws it (owner, 25 Oct 2026)", () => 
     expect(lastLogin({ signIns: { state: "error" } })).toBe("Could not load");
   });
 
+  // #5503: a travel booking before its stay is open money, as on the
+  // dashboard and in the app (#5456).
+  it("wallet > Waiting on partners counts yet to consume with pending, cut to 2 decimals", () => {
+    const wallet = buildMemberHub({
+      ...source(),
+      totals: [
+        { status: "approved", totalTHB: 9860.25 },
+        { status: "pending", totalTHB: 28.8 },
+        { status: "yet to consume", totalTHB: 10.009 },
+      ],
+    }).cards.find((card) => card.kind === "wallet");
+    if (wallet?.kind !== "wallet") throw new Error("missing wallet");
+    expect(
+      wallet.rows.find((row) => row.label === "Waiting on partners")?.value,
+    ).toBe("38.80 THB");
+  });
+
   it("wallet > the member's open claims counted, the new ones in a pill (#3481)", () => {
     const wallet = buildMemberHub(source()).cards.find(
       (card) => card.kind === "wallet",

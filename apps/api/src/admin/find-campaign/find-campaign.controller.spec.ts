@@ -29,18 +29,32 @@ describe('FindCampaignController (#3890)', () => {
     ]);
   });
 
-  it('delegates to the service', async () => {
+  it("delegates to the service with the admin's markets (#5486)", async () => {
     const find = jest.fn().mockResolvedValue({ status: 'not_found' });
-    const controller = new FindCampaignController({ find } as never);
+    const access = {
+      scope: { kind: 'country', countryCodes: ['TH'] },
+      countrySet: ['TH'],
+    };
+    const resolveFromRequest = jest.fn().mockResolvedValue(access);
+    const controller = new FindCampaignController(
+      { find } as never,
+      { resolveFromRequest } as never,
+    );
+    const req = { user: { sub: 'admin-1', scope: access.scope } };
     await expect(
-      controller.find({
-        partner: 'involve',
-        link: 'https://invl.me/aff_c?offer_id=1',
-      }),
+      controller.find(
+        {
+          partner: 'involve',
+          link: 'https://invl.me/aff_c?offer_id=1',
+        },
+        req as never,
+      ),
     ).resolves.toEqual({ status: 'not_found' });
+    expect(resolveFromRequest).toHaveBeenCalledWith(req);
     expect(find).toHaveBeenCalledWith(
       'involve',
       'https://invl.me/aff_c?offer_id=1',
+      access,
     );
   });
 });

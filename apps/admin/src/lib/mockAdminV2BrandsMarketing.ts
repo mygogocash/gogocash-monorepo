@@ -17,6 +17,9 @@
  *   GET  /brand/shop-slug-check               key shop-slug-check (#4365)
  *   POST /admin/notification-campaigns/:id/send-back  key send-back (#4232)
  *   GET  /admin/referral-funnel/journeys      key invite-code-journeys (#4971)
+ *   POST /admin/brand-match                   key brand-match (#5486 slice B)
+ *   POST /admin/brand-join                    key brand-join (#5486 slice C)
+ *   POST /admin/brand-join/:id/undo           key brand-join-undo (#5486 slice C)
  * The category routes read the categories mockApiCore.ts keeps
  * (`mockCategories` and `mockCreatedCategories` in `@/app/api/mock/data`), so
  * a category created in this session is listed and must be ordered. The
@@ -27,7 +30,8 @@
  * list of <key>:<state>, where state is
  *   empty    the success shape with nothing in it (no rows; zero counts and
  *            no countries; no categories; no clashes; slug free; send-back
- *            not waiting; no invite code journeys);
+ *            not waiting; no invite code journeys; no brand matching in any
+ *            country);
  *   error    500, the API's envelope with "Internal server error"
  *            (the drawn "Could not load" or "Could not save");
  *   refused  403, the API's envelope with the API's words: the list and its
@@ -35,11 +39,14 @@
  *            permission words, the category order the country-team words,
  *            send-back the permission words, the invite code journeys the
  *            out-of-market words (an admin whose markets leave out Thailand);
- *   conflict brand-countries only: 409 with the API's lost-race words
+ *   conflict brand-countries: 409 with the API's lost-race words
  *            (ADMIN_V2_BRAND_COUNTRIES_CHANGED_MESSAGE), as if another save
  *            landed between the API's read and its write. It comes after the
  *            code check, and a save that changes nothing still answers 200.
- *            Every other key ignores it.
+ *            brand-join: 409 BRAND_JOIN_CHANGED after the body checks and a
+ *            replay; brand-join-undo: 409 BRAND_JOIN_UNDO_CHANGED (the link
+ *            moved) after the id checks and an undone join's replay. Every
+ *            other key ignores it.
  *
  * Invite code journeys (#4971, joined friends only): GG7N2K, and its
  * inviter's member id 665f0c0ffee00000000c0001 (a `referral_id` link), answer
@@ -59,12 +66,27 @@
  * one `message` string, `timestamp` and `path` (the request path with each
  * query value redacted), and no `error` key.
  *
- * Roles, as the API: the category order, brand countries, Find and the clash
- * check are support + brands:manage (mockApiCore refuses a role without the
- * write permission first). Send back is approver + notification:approve.
- * The reads sit at the viewer floor and are not checked. Markets are not
- * modelled: every call reads as head office, and `refused` draws a country
- * team (or a missing permission for send-back).
+ * Roles, as the API: the category order, brand countries, Find, the brand
+ * match and the clash check are support + brands:manage (mockApiCore refuses
+ * a role without the write permission first). Send back is approver +
+ * notification:approve. The reads sit at the viewer floor and are not
+ * checked. Markets are not modelled: every call reads as head office, and
+ * `refused` draws a country team (or a missing permission for send-back).
+ * The exceptions are fixture-declared: Find's link 6060 and the brand
+ * match's campaign 7300 (Indonesia) stand for a program or a country outside
+ * the admin's markets.
+ *
+ * The brand join (#5486 slice C) is Super Admin only, like the API. It joins
+ * the brand match's fixture campaigns: one brand in every country of the
+ * campaign, an existing fixture brand that is on; 5031 and 6060 are held,
+ * and 7300 (Indonesia outside the admin's markets) answers the out-of-market
+ * 403. Joins are kept in memory until reset: a joined campaign answers the
+ * brand match `already_added` and a second join 409, and its Undo frees it.
+ * A deleted brand and a link that went live since the join are not
+ * modelled (draw them with `conflict`), nor the country team's refusal of a
+ * worldwide brand (BRAND_JOIN_WORLDWIDE_BRAND_FOR_COUNTRY_TEAM): every call
+ * reads as head office and no fixture brand is worldwide. The pipe's 400 for a picks value
+ * that is not an array is its first message only.
  *
  * The brand switch keeps which fixture brands are switched off, in memory
  * until reset. Brand countries keep a per-brand list the same way. Send back
@@ -85,6 +107,28 @@ import {
   ADMIN_V2_BRAND_LIST_MAX_LIMIT,
   ADMIN_V2_BRAND_LIST_SORTS,
   ADMIN_V2_BRAND_LIST_WORLDWIDE,
+  ADMIN_V2_BRAND_JOIN_BAD_COUNTRY_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_BAD_ID_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_BAD_REQUEST_ID_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_BRAND_NOT_FOUND_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_CAMPAIGN_NOT_FOUND_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_CHANGED_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_DIFFERENT_BRANDS_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_DUPLICATE_COUNTRY_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_NOT_FOUND_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_PICKS_MAX,
+  ADMIN_V2_BRAND_JOIN_REQUEST_ID_PATTERN,
+  ADMIN_V2_BRAND_JOIN_REQUEST_REUSED_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_UNDO_MOVED_MESSAGE,
+  ADMIN_V2_BRAND_MATCH_ALREADY_ADDED_MESSAGE,
+  ADMIN_V2_BRAND_MATCH_BAD_CAMPAIGN_ID_MESSAGE,
+  ADMIN_V2_BRAND_MATCH_BAD_WEBSITE_MESSAGE,
+  ADMIN_V2_BRAND_MATCH_CAMPAIGN_ID_MAX_LENGTH,
+  ADMIN_V2_BRAND_MATCH_MAX_CANDIDATES,
+  ADMIN_V2_BRAND_MATCH_NAME_MAX_LENGTH,
+  ADMIN_V2_BRAND_MATCH_PARTNERS,
+  ADMIN_V2_BRAND_MATCH_WEBSITE_MAX_LENGTH,
+  ADMIN_V2_BRAND_MATCH_WEBSITES_MAX,
   ADMIN_V2_BRAND_PARTNERS,
   ADMIN_V2_BRAND_SHOP_SLUG_MAX_LENGTH,
   ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH,
@@ -112,13 +156,26 @@ import {
   ADMIN_V2_SEARCH_RULE_KEYWORDS_MAX,
   ADMIN_V2_SEARCH_RULE_TREATMENTS,
   COMPILED_COUNTRY_CODES,
+  PARTNER_TRACKING_HOSTS,
   SEEDED_COUNTRIES,
+  adminV2BrandJoinBrandSwitchedOffMessage,
+  adminV2BrandJoinCountryLeftOutMessage,
+  adminV2BrandJoinCountryNotInCampaignMessage,
   type AdminV2BrandCountriesResponse,
+  type AdminV2BrandJoin,
+  type AdminV2BrandJoinErrorCode,
+  type AdminV2BrandJoinPick,
+  type AdminV2BrandJoinResponse,
   type AdminV2BrandListCounts,
   type AdminV2BrandListProgram,
   type AdminV2BrandListResponse,
   type AdminV2BrandListRow,
   type AdminV2BrandListSummary,
+  type AdminV2BrandMatchCandidate,
+  type AdminV2BrandMatchCountry,
+  type AdminV2BrandMatchPartner,
+  type AdminV2BrandMatchReason,
+  type AdminV2BrandMatchResponse,
   type AdminV2BrandPartner,
   type AdminV2BrandShopSlugCheck,
   type AdminV2BrandShopSlugRefusal,
@@ -130,6 +187,7 @@ import {
   type AdminV2CategoryOrderResponse,
   type AdminV2CountriesWithRegionsResponse,
   type AdminV2FindCampaignFound,
+  type AdminV2FindCampaignOwner,
   type AdminV2FindCampaignPartner,
   type AdminV2FindCampaignResponse,
   type AdminV2InviteCodeJourney,
@@ -171,7 +229,10 @@ type RouteKey =
   | "brand-countries"
   | "shop-slug-check"
   | "send-back"
-  | "invite-code-journeys";
+  | "invite-code-journeys"
+  | "brand-match"
+  | "brand-join"
+  | "brand-join-undo";
 type MockState = "empty" | "error" | "refused" | "conflict";
 const MOCK_STATES: readonly MockState[] = [
   "empty",
@@ -204,13 +265,31 @@ const REFUSED_MESSAGES: Record<RouteKey, string> = {
   "shop-slug-check": FORBIDDEN_MESSAGE,
   "send-back": FORBIDDEN_MESSAGE,
   "invite-code-journeys": OUT_OF_MARKETS_MESSAGE,
+  "brand-match": FORBIDDEN_MESSAGE,
+  "brand-join": OUT_OF_MARKETS_MESSAGE,
+  "brand-join-undo": OUT_OF_MARKETS_MESSAGE,
 };
 
-/** Fixture campaigns Find matches by partner + stored tracking link (#3890). */
+/**
+ * Fixture campaigns Find matches by partner + stored tracking link (#3890).
+ * #5486: `held_by` says who already holds the link: `{ link }`, a fixture
+ * link id of the Brands list (so the owner's name, brand and country come
+ * from the same seed), or "outside_your_markets" (a program the signed-in
+ * admin's markets leave out). Absent: the link is free. Fields the row does
+ * not hold are left out of `found`; category and max cap are stored on our
+ * program row, so a free synced row rarely carries them (#5486 review).
+ * Links: 4242 (Involve, free), 5031 (Involve, Shopee TH - CPS holds it), 6060
+ * (Involve, held outside the admin's markets: partner fields only),
+ * AccessTrade 9001 and Optimise 1001 (free). #5486 slice B: 7208 (Involve,
+ * free, board 4B's Shopee link for Thailand, Singapore and Malaysia) and
+ * 7300 (Involve, free, Zalora in Thailand and Indonesia), for the brand
+ * match.
+ */
 const FIND_CAMPAIGNS: ReadonlyArray<{
   partner: AdminV2FindCampaignPartner;
   tracking_link: string;
-  found: AdminV2FindCampaignFound;
+  found: Omit<AdminV2FindCampaignFound, "owner">;
+  held_by?: { link: string } | "outside_your_markets";
 }> = [
   {
     partner: "involve",
@@ -226,6 +305,91 @@ const FIND_CAMPAIGNS: ReadonlyArray<{
       confirm_days: 45,
       cashback_rule: "allowed",
       cashback_rule_note: null,
+      tracking_model: "CPS",
+      currency: "THB",
+    },
+  },
+  {
+    // Board 4D: Shopee TH - CPS is already a program of Shopee in Thailand.
+    partner: "involve",
+    tracking_link: "https://invl.me/aff_c?offer_id=5031",
+    found: {
+      status: "found",
+      name: "Shopee TH - CPS",
+      campaign_id: "5031",
+      rate: "Up to 21.43%",
+      countries: ["TH"],
+      approved: true,
+      tracking_days: 7,
+      confirm_days: 45,
+      cashback_rule: "allowed",
+      cashback_rule_note: null,
+      tracking_model: "CPS",
+      currency: "THB",
+      category: "Marketplace",
+    },
+    // Fixture link 0001 below (`ID_PREFIX` is declared after this list).
+    held_by: { link: "665f0c0ffee00000000b0001" },
+  },
+  {
+    // Held by a program in Singapore, outside a Thailand team's markets, and
+    // no free row matches: only the partner's own fields come back (the
+    // partner's display name, no countries, category or cap of ours).
+    partner: "involve",
+    tracking_link: "https://invl.me/aff_c?offer_id=6060",
+    found: {
+      status: "found",
+      name: "Shopee SG - CPS",
+      campaign_id: "6060",
+      rate: "Up to 9%",
+      countries: [],
+      approved: true,
+      tracking_days: 7,
+      confirm_days: 45,
+      cashback_rule: "allowed",
+      cashback_rule_note: null,
+      tracking_model: "CPS",
+      currency: "SGD",
+    },
+    held_by: "outside_your_markets",
+  },
+  {
+    // Board 4B's sample: a Shopee link on Involve Asia for three countries.
+    partner: "involve",
+    tracking_link: "https://invl.me/cl007208",
+    found: {
+      status: "found",
+      name: "Shopee - CPS",
+      campaign_id: "7208",
+      rate: "Up to 8.57%",
+      countries: ["TH", "SG", "MY"],
+      approved: true,
+      tracking_days: 7,
+      confirm_days: 45,
+      cashback_rule: "allowed",
+      cashback_rule_note: null,
+      tracking_model: "CPS",
+      currency: "THB",
+    },
+  },
+  {
+    // Zalora in Thailand and Indonesia; the brand match keeps Indonesia
+    // outside the signed-in admin's markets.
+    partner: "involve",
+    tracking_link: "https://invl.me/cl007300",
+    found: {
+      status: "found",
+      name: "Zalora - CPS",
+      campaign_id: "7300",
+      rate: "Up to 9%",
+      countries: ["TH", "ID"],
+      approved: true,
+      tracking_days: 7,
+      confirm_days: 45,
+      cashback_rule: "allowed",
+      cashback_rule_note: null,
+      tracking_model: "CPS",
+      currency: "THB",
     },
   },
   {
@@ -242,6 +406,8 @@ const FIND_CAMPAIGNS: ReadonlyArray<{
       confirm_days: null,
       cashback_rule: null,
       cashback_rule_note: null,
+      tracking_model: "CPA_SALES",
+      currency: "THB",
     },
   },
   {
@@ -258,6 +424,7 @@ const FIND_CAMPAIGNS: ReadonlyArray<{
       confirm_days: null,
       cashback_rule: "allowed",
       cashback_rule_note: null,
+      tracking_model: "percentage",
     },
   },
 ];
@@ -685,6 +852,10 @@ let sendBackFixture: SendBackCampaign = {
 };
 
 export function __resetMockAdminV2BrandsMarketingForTest(): void {
+  brandJoins.clear();
+  joinRequests.clear();
+  joinedCampaigns.clear();
+  nextJoin = 1;
   categoryOrder = [];
   switchedOff.clear();
   brandCountries.clear();
@@ -717,9 +888,11 @@ function apiError(
   status: number,
   message: string | string[],
   path: string,
+  code?: AdminV2BrandJoinErrorCode,
 ): MockApiResult {
   const body: AdminV2BrandsMarketingErrorBody = {
     statusCode: status,
+    ...(code ? { code } : {}),
     message: Array.isArray(message) ? message.join(", ") : message,
     timestamp: new Date().toISOString(),
     path,
@@ -1940,6 +2113,10 @@ function findCampaign(body: unknown, path: string): MockApiResult {
     };
     return ok(answer);
   }
+  const owner = findCampaignOwner(match.held_by);
+  const found: AdminV2FindCampaignFound = owner
+    ? { ...match.found, owner }
+    : { ...match.found };
   // Fixture switch `find-campaign:empty` already returned not_found above via
   // state; the Optimise cashback-unavailable fixture is a query key on link.
   if (
@@ -1947,13 +2124,732 @@ function findCampaign(body: unknown, path: string): MockApiResult {
     String(link).includes("cashback_unavailable=1")
   ) {
     const answer: AdminV2FindCampaignFound = {
-      ...match.found,
+      ...found,
       cashback_rule: null,
       cashback_rule_note: ADMIN_V2_FIND_CAMPAIGN_CASHBACK_UNAVAILABLE_MESSAGE,
     };
     return ok(answer);
   }
-  return ok(match.found);
+  return ok(found);
+}
+
+/**
+ * #5486: the API's owner answer for a fixture's `held_by`. A link id names
+ * that Brands list program as the API does (`programmeView`: name, then
+ * display name, then id), with its brand and countries; outside the admin's
+ * markets nothing is named.
+ */
+function findCampaignOwner(
+  heldBy: (typeof FIND_CAMPAIGNS)[number]["held_by"],
+): AdminV2FindCampaignOwner | undefined {
+  if (!heldBy) return undefined;
+  if (heldBy === "outside_your_markets") return { in_your_markets: false };
+  const program = LINKS.find((link) => link.id === heldBy.link);
+  if (!program || !program.brand) return undefined;
+  const brand = BRAND_BY_ID.get(program.brand);
+  return {
+    in_your_markets: true,
+    program_id: program.id,
+    program_name: program.name || program.display || program.id,
+    brand: brand ? { id: brand.id, name: brand.name } : null,
+    countries: program.worldwide ? [] : [...program.countries].sort(),
+    is_worldwide: program.worldwide,
+  };
+}
+
+/* ---------- #5486 slice B: brand match per country ---------- */
+
+/**
+ * The campaigns Find's fixtures return, as the brand match reads them: the
+ * partner's offer name, its website hosts and its countries (ISO-2, in tab
+ * order). `held` campaigns are already a program of one of our brands;
+ * `outside` names countries outside the signed-in admin's markets.
+ */
+const BRAND_MATCH_CAMPAIGNS: ReadonlyArray<{
+  partner: AdminV2BrandMatchPartner;
+  campaign_id: string;
+  name: string;
+  websites: string[];
+  countries: string[];
+  outside?: string[];
+  held?: true;
+}> = [
+  {
+    partner: "involve",
+    campaign_id: "4242",
+    name: "Shopee TH - CPS",
+    websites: ["shopee.co.th"],
+    countries: ["TH"],
+  },
+  {
+    partner: "involve",
+    campaign_id: "5031",
+    name: "Shopee TH - CPS",
+    websites: ["shopee.co.th"],
+    countries: ["TH"],
+    held: true,
+  },
+  {
+    partner: "involve",
+    campaign_id: "6060",
+    name: "Shopee SG - CPS",
+    websites: ["shopee.sg"],
+    countries: ["SG"],
+    held: true,
+  },
+  {
+    partner: "involve",
+    campaign_id: "7208",
+    name: "Shopee - CPS",
+    websites: ["shopee.co.th"],
+    countries: ["TH", "SG", "MY"],
+  },
+  {
+    partner: "involve",
+    campaign_id: "7300",
+    name: "Zalora - CPS",
+    websites: ["zalora.co.th"],
+    countries: ["TH", "ID"],
+    outside: ["ID"],
+  },
+  {
+    partner: "accesstrade",
+    campaign_id: "9001",
+    name: "Lazada AT",
+    websites: ["lazada.co.th"],
+    countries: [],
+  },
+  {
+    partner: "optimise",
+    campaign_id: "1001",
+    name: "Acme Store",
+    websites: ["acme-store.example.com"],
+    countries: ["TH"],
+  },
+];
+
+/** The fixture brands' websites: their programs' reviewed shop domains. */
+const BRAND_WEBSITES: Readonly<Record<string, readonly string[]>> = {
+  [`${ID_PREFIX}1001`]: ["shopee.co.th", "shopee.sg"],
+  [`${ID_PREFIX}1002`]: ["lazada.co.th"],
+  [`${ID_PREFIX}1003`]: ["agoda.com"],
+  [`${ID_PREFIX}1004`]: ["adidas.co.th"],
+  [`${ID_PREFIX}1005`]: ["central.co.th"],
+  [`${ID_PREFIX}1006`]: ["zalora.co.th"],
+};
+
+const MATCH_BODY_KEYS = ["partner", "campaign_id", "name", "websites"];
+const MATCH_CAMPAIGN_ID = new RegExp(
+  `^[0-9]{1,${ADMIN_V2_BRAND_MATCH_CAMPAIGN_ID_MAX_LENGTH}}$`,
+);
+const PAYOUT_SUFFIX = /\s*-\s*CP[SALICOM](?:\s*\+\s*CP[SALICOM])*$/;
+const MARKET_TAG_SUFFIX =
+  /\s*\((?:TH|MY|SG|ID|PH|VN|TW|HK|IN|Global|International|NEW|General|KOL)\)$/i;
+const MARKET_CODE_SUFFIX = /\s+(?:Bonus\s+)?(?:TH|MY|SG|ID|PH|VN|TW|HK|IN)$/;
+const MARKETLESS_SUFFIX = /\s+(?:Global|International)$/i;
+/** Public endings of two parts the fixtures use; any other host drops one. */
+const TWO_PART_ENDINGS = [
+  "co.th",
+  "com.my",
+  "com.sg",
+  "co.id",
+  "com.ph",
+  "com.vn",
+];
+const PARTNER_HOSTS: readonly string[] = Object.values(
+  PARTNER_TRACKING_HOSTS,
+).flat();
+
+/**
+ * A short copy of the API's name rule (`brand-match.rule.ts`): the
+ * partner's programme text removed (#2839), enough for the fixtures.
+ */
+function matchShopName(raw: string): string {
+  let name = raw.replace(/\s+/g, " ").trim();
+  for (let changed = true; changed;) {
+    changed = false;
+    const next = name
+      .replace(PAYOUT_SUFFIX, "")
+      .replace(MARKET_TAG_SUFFIX, "")
+      .replace(MARKET_CODE_SUFFIX, "")
+      .replace(MARKETLESS_SUFFIX, "")
+      .trim();
+    if (next && next !== name) {
+      name = next;
+      changed = true;
+    }
+  }
+  return name;
+}
+
+function matchKey(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/([A-Za-z])\p{M}+/gu, "$1")
+    .normalize("NFC")
+    .toLowerCase()
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** The API's `nameRelation`: same, similar or none. */
+function matchRelation(a: string, b: string): "same" | "similar" | null {
+  if (!a || !b) return null;
+  if (a === b) return "same";
+  const compact = (key: string) => key.replace(/ /g, "");
+  if (compact(a) === compact(b)) return "similar";
+  const aw = a.split(" ");
+  const bw = b.split(" ");
+  const [shorter, longer] = aw.length <= bw.length ? [aw, bw] : [bw, aw];
+  const prefix = shorter.every((word, index) => longer[index] === word);
+  return shorter.length < longer.length &&
+    compact(shorter.join(" ")).length >= 3 &&
+    prefix
+    ? "similar"
+    : null;
+}
+
+function matchSiteName(host: string): string | null {
+  const parts = host.split(".");
+  if (parts.length < 2) return null;
+  const rest = TWO_PART_ENDINGS.includes(parts.slice(-2).join("."))
+    ? parts.slice(0, -2)
+    : parts.slice(0, -1);
+  return rest.length > 0 ? rest[rest.length - 1] : null;
+}
+
+/** The API's `websiteHost` plus its tracking-host refusal; null when not a shop website. */
+function matchShopHost(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  let host: string;
+  try {
+    host = new URL(trimmed.includes("://") ? trimmed : `https://${trimmed}`)
+      .hostname;
+  } catch {
+    return null;
+  }
+  host = host
+    .toLowerCase()
+    .replace(/\.$/, "")
+    .replace(/^www\./, "");
+  if (/^\d+(?:\.\d+){3}$/.test(host) || !matchSiteName(host)) return null;
+  const tracking = PARTNER_HOSTS.some(
+    (root) => host === root || host.endsWith(`.${root}`),
+  );
+  return tracking ? null : host;
+}
+
+function shareSite(left: readonly string[], right: readonly string[]): boolean {
+  const sites = new Set(left.map(matchSiteName));
+  return right.some((host) => {
+    const site = matchSiteName(host);
+    return site !== null && sites.has(site);
+  });
+}
+
+/** `BrandMatchDto`'s messages, in the order the API's pipe gives them. */
+function brandMatchBodyMessages(fields: Record<string, unknown>): string[] {
+  const messages = Object.keys(fields)
+    .filter((key) => !MATCH_BODY_KEYS.includes(key))
+    .map((key) => `property ${key} should not exist`);
+  if (
+    typeof fields.partner !== "string" ||
+    !(ADMIN_V2_BRAND_MATCH_PARTNERS as readonly string[]).includes(
+      fields.partner,
+    )
+  ) {
+    messages.push(
+      `partner must be one of the following values: ${ADMIN_V2_BRAND_MATCH_PARTNERS.join(", ")}`,
+    );
+  }
+  if (
+    typeof fields.campaign_id !== "string" ||
+    !MATCH_CAMPAIGN_ID.test(fields.campaign_id)
+  ) {
+    messages.push(ADMIN_V2_BRAND_MATCH_BAD_CAMPAIGN_ID_MESSAGE);
+  }
+  const name =
+    typeof fields.name === "string" ? fields.name.trim() : fields.name;
+  if (name !== undefined && name !== null) {
+    if (
+      typeof name !== "string" ||
+      validatorLength(name) > ADMIN_V2_BRAND_MATCH_NAME_MAX_LENGTH
+    ) {
+      messages.push(
+        `name must be shorter than or equal to ${ADMIN_V2_BRAND_MATCH_NAME_MAX_LENGTH} characters`,
+      );
+    }
+    if (name === "") messages.push("name should not be empty");
+    if (typeof name !== "string") messages.push("name must be a string");
+  }
+  // Only absence skips the checks, as the DTO's @ValidateIf: null is 400.
+  const websites = fields.websites;
+  if (websites !== undefined) {
+    const values = Array.isArray(websites) ? websites : [websites];
+    if (
+      values.some(
+        (value) =>
+          typeof value !== "string" ||
+          validatorLength(value) > ADMIN_V2_BRAND_MATCH_WEBSITE_MAX_LENGTH,
+      )
+    ) {
+      messages.push(
+        `each value in websites must be shorter than or equal to ${ADMIN_V2_BRAND_MATCH_WEBSITE_MAX_LENGTH} characters`,
+      );
+    }
+    if (values.some((value) => typeof value !== "string")) {
+      messages.push("each value in websites must be a string");
+    }
+    if (
+      !Array.isArray(websites) ||
+      websites.length > ADMIN_V2_BRAND_MATCH_WEBSITES_MAX
+    ) {
+      messages.push(
+        `websites must contain no more than ${ADMIN_V2_BRAND_MATCH_WEBSITES_MAX} elements`,
+      );
+    }
+    if (!Array.isArray(websites)) messages.push("websites must be an array");
+  }
+  return messages;
+}
+
+/** The API's `rankCountryCandidates`: one Recommended at most, then its order, capped. */
+function rankMatchCandidates(
+  candidates: AdminV2BrandMatchCandidate[],
+): AdminV2BrandMatchCandidate[] {
+  const presence = (
+    a: AdminV2BrandMatchCandidate,
+    b: AdminV2BrandMatchCandidate,
+  ) =>
+    Number(b.programs_in_country > 0) - Number(a.programs_in_country > 0) ||
+    b.programs_in_country - a.programs_in_country;
+  const byId = (
+    a: AdminV2BrandMatchCandidate,
+    b: AdminV2BrandMatchCandidate,
+  ) => (a.brand_id < b.brand_id ? -1 : a.brand_id > b.brand_id ? 1 : 0);
+  const best = candidates
+    .filter(
+      (c) =>
+        c.reason === "same_name_and_website" && !c.switched_off && c.joinable,
+    )
+    .sort((a, b) => presence(a, b) || byId(a, b))[0];
+  const reasonRank = (reason: AdminV2BrandMatchReason) =>
+    reason === "same_name_and_website" ? 0 : 1;
+  return candidates
+    .map((c) => ({ ...c, recommended: c.brand_id === best?.brand_id }))
+    .sort(
+      (a, b) =>
+        Number(b.recommended) - Number(a.recommended) ||
+        reasonRank(a.reason) - reasonRank(b.reason) ||
+        presence(a, b) ||
+        a.name.localeCompare(b.name, "en", { sensitivity: "base" }) ||
+        byId(a, b),
+    )
+    .slice(0, ADMIN_V2_BRAND_MATCH_MAX_CANDIDATES);
+}
+
+/** Partner labels, each once, in the partner list's order. */
+function matchPartnerLabels(links: LinkSeed[]): string[] {
+  return ADMIN_V2_BRAND_PARTNERS.filter((partner) =>
+    links.some((link) => link.source === partner),
+  ).map((partner) => PARTNER_LABELS[partner]);
+}
+
+/**
+ * `POST /admin/brand-match` (#5486 slice B), as `BrandMatchService.match`
+ * answers, over the Brands list seed. The signed-in admin reads every brand;
+ * a fixture's `outside` countries name none. `empty` keeps the countries and
+ * lists no brand.
+ */
+function brandMatch(
+  body: unknown,
+  path: string,
+  state: MockState | null,
+): MockApiResult {
+  const fields = bodyObject(body);
+  const messages = brandMatchBodyMessages(fields);
+  if (messages.length > 0) return apiError(400, messages, path);
+  let typedWebsites: string[] | null = null;
+  if (Array.isArray(fields.websites)) {
+    typedWebsites = [];
+    for (const value of fields.websites as string[]) {
+      const host = matchShopHost(value);
+      if (!host) {
+        return apiError(400, ADMIN_V2_BRAND_MATCH_BAD_WEBSITE_MESSAGE, path);
+      }
+      if (!typedWebsites.includes(host)) typedWebsites.push(host);
+    }
+  }
+  const campaign = BRAND_MATCH_CAMPAIGNS.find(
+    (row) =>
+      row.partner === fields.partner &&
+      Number(row.campaign_id) === Number(fields.campaign_id),
+  );
+  if (!campaign) {
+    const answer: AdminV2BrandMatchResponse = {
+      status: "not_found",
+      message: ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
+    };
+    return ok(answer);
+  }
+  if (
+    campaign.held ||
+    joinedCampaigns.has(joinCampaignKey(campaign.partner, campaign.campaign_id))
+  ) {
+    const answer: AdminV2BrandMatchResponse = {
+      status: "already_added",
+      message: ADMIN_V2_BRAND_MATCH_ALREADY_ADDED_MESSAGE,
+    };
+    return ok(answer);
+  }
+  const name = matchShopName(
+    typeof fields.name === "string" ? fields.name.trim() : campaign.name,
+  );
+  const websites = typedWebsites ?? [...campaign.websites];
+  const key = matchKey(name);
+  const matched =
+    state === "empty"
+      ? []
+      : BRANDS.flatMap((brand) => {
+          const relation = matchRelation(
+            key,
+            matchKey(matchShopName(brand.name)),
+          );
+          if (!relation) return [];
+          const reason: AdminV2BrandMatchReason =
+            relation === "same" &&
+            shareSite(websites, BRAND_WEBSITES[brand.id] ?? [])
+              ? "same_name_and_website"
+              : "similar_name";
+          return [{ brand, reason }];
+        });
+  const countries = campaign.countries.map(
+    (country): AdminV2BrandMatchCountry => {
+      if (campaign.outside?.includes(country)) {
+        return { country, in_your_markets: false };
+      }
+      const candidates = matched.map(({ brand, reason }) => {
+        const here = LINKS.filter(
+          (link) => link.brand === brand.id && inCountry(link, country),
+        );
+        return {
+          brand_id: brand.id,
+          name: brand.name,
+          logo: brand.logo,
+          country,
+          reason,
+          recommended: false,
+          programs_in_country: here.length,
+          partners_in_country: matchPartnerLabels(here),
+          switched_off: switchedOff.has(brand.id),
+          // #5549: every call reads as head office and no fixture brand is
+          // worldwide, so every fixture candidate may be joined.
+          joinable: true,
+        };
+      });
+      return {
+        country,
+        in_your_markets: true,
+        candidates: rankMatchCandidates(candidates),
+      };
+    },
+  );
+  const answer: AdminV2BrandMatchResponse = {
+    status: "matched",
+    from: { name, websites, countries: [...campaign.countries] },
+    countries,
+  };
+  return ok(answer);
+}
+
+/* #5486 slice C: one join with Undo (boards 4C, 4F) */
+
+const JOIN_BODY_KEYS = ["partner", "campaign_id", "picks", "request_id"];
+const JOIN_PICK_KEYS = ["country", "brand_id"];
+const JOIN_COUNTRY = /^[A-Z]{2}$/;
+const JOIN_MONGO_ID = /^[0-9a-f]{24}$/i;
+const JOIN_REQUEST_ID = new RegExp(ADMIN_V2_BRAND_JOIN_REQUEST_ID_PATTERN);
+/** A fixture campaign's program id: this prefix and its id in six digits. */
+const JOIN_PROGRAM_ID_PREFIX = "665f0c0ffee00000d0";
+const JOIN_UNDO_ID_PREFIX = "665f0c0ffee00000000e";
+
+type MockJoin = { join: AdminV2BrandJoin; hash: string; campaign: string };
+/** Joins made this session, by undo id. */
+const brandJoins = new Map<string, MockJoin>();
+/** request id → undo id. */
+const joinRequests = new Map<string, string>();
+/** Campaigns a join of this session holds → undo id. */
+const joinedCampaigns = new Map<string, string>();
+let nextJoin = 1;
+
+function joinCampaignKey(partner: string, campaignId: string): string {
+  return `${partner}:${Number(campaignId)}`;
+}
+
+/** The pipe's 400 messages for a join body, unknown keys first. */
+function brandJoinBodyMessages(fields: Record<string, unknown>): string[] {
+  const messages = Object.keys(fields)
+    .filter((key) => !JOIN_BODY_KEYS.includes(key))
+    .map((key) => `property ${key} should not exist`);
+  if (
+    typeof fields.partner !== "string" ||
+    !(ADMIN_V2_BRAND_MATCH_PARTNERS as readonly string[]).includes(
+      fields.partner,
+    )
+  ) {
+    messages.push(
+      `partner must be one of the following values: ${ADMIN_V2_BRAND_MATCH_PARTNERS.join(", ")}`,
+    );
+  }
+  if (
+    typeof fields.campaign_id !== "string" ||
+    !MATCH_CAMPAIGN_ID.test(fields.campaign_id)
+  ) {
+    messages.push(ADMIN_V2_BRAND_MATCH_BAD_CAMPAIGN_ID_MESSAGE);
+  }
+  const picks = fields.picks;
+  if (!Array.isArray(picks)) {
+    messages.push("picks must be an array");
+  } else {
+    if (picks.length === 0) {
+      messages.push("picks must contain at least 1 elements");
+    }
+    if (picks.length > ADMIN_V2_BRAND_JOIN_PICKS_MAX) {
+      messages.push(
+        `picks must contain no more than ${ADMIN_V2_BRAND_JOIN_PICKS_MAX} elements`,
+      );
+    }
+    const countries = picks.map((pick) =>
+      typeof pick === "object" && pick !== null
+        ? (pick as Record<string, unknown>).country
+        : pick,
+    );
+    if (new Set(countries).size !== countries.length) {
+      messages.push(ADMIN_V2_BRAND_JOIN_DUPLICATE_COUNTRY_MESSAGE);
+    }
+    picks.forEach((raw, index) => {
+      const pick = bodyObject(raw);
+      for (const key of Object.keys(pick)) {
+        if (!JOIN_PICK_KEYS.includes(key)) {
+          messages.push(`picks.${index}.property ${key} should not exist`);
+        }
+      }
+      if (
+        typeof pick.country !== "string" ||
+        !JOIN_COUNTRY.test(pick.country)
+      ) {
+        messages.push(
+          `picks.${index}.${ADMIN_V2_BRAND_JOIN_BAD_COUNTRY_MESSAGE}`,
+        );
+      }
+      if (
+        typeof pick.brand_id !== "string" ||
+        !JOIN_MONGO_ID.test(pick.brand_id)
+      ) {
+        messages.push(`picks.${index}.brand_id must be a mongodb id`);
+      }
+    });
+  }
+  if (
+    typeof fields.request_id !== "string" ||
+    !JOIN_REQUEST_ID.test(fields.request_id)
+  ) {
+    messages.push(ADMIN_V2_BRAND_JOIN_BAD_REQUEST_ID_MESSAGE);
+  }
+  return messages;
+}
+
+/**
+ * `POST /admin/brand-join` (#5486 slice C), in `BrandJoinService.join`'s
+ * order: the body, one brand, the request id, the campaign, the markets,
+ * a holder, the countries, the brand.
+ */
+function brandJoin(
+  body: unknown,
+  path: string,
+  state: MockState | null,
+): MockApiResult {
+  const fields = bodyObject(body);
+  const messages = brandJoinBodyMessages(fields);
+  if (messages.length > 0) return apiError(400, messages, path);
+  const picks = fields.picks as AdminV2BrandJoinPick[];
+  const partner = fields.partner as AdminV2BrandMatchPartner;
+  const campaignId = fields.campaign_id as string;
+  const requestId = fields.request_id as string;
+  const brandIds = new Set(picks.map((pick) => pick.brand_id.toLowerCase()));
+  if (brandIds.size !== 1) {
+    return apiError(
+      400,
+      ADMIN_V2_BRAND_JOIN_DIFFERENT_BRANDS_MESSAGE,
+      path,
+      "BRAND_JOIN_DIFFERENT_BRANDS",
+    );
+  }
+  const hash = JSON.stringify({
+    partner,
+    campaign_id: String(Number(campaignId)),
+    picks: picks
+      .map((pick) => `${pick.country}:${pick.brand_id.toLowerCase()}`)
+      .sort(),
+  });
+  const prior = joinRequests.get(requestId);
+  if (prior) {
+    const entry = brandJoins.get(prior)!;
+    if (entry.hash !== hash) {
+      return apiError(
+        409,
+        ADMIN_V2_BRAND_JOIN_REQUEST_REUSED_MESSAGE,
+        path,
+        "BRAND_JOIN_REQUEST_REUSED",
+      );
+    }
+    const answer: AdminV2BrandJoinResponse = {
+      join: { ...entry.join, countries: [...entry.join.countries] },
+      replayed: true,
+    };
+    return ok(answer);
+  }
+  if (state === "conflict") {
+    return apiError(
+      409,
+      ADMIN_V2_BRAND_JOIN_CHANGED_MESSAGE,
+      path,
+      "BRAND_JOIN_CHANGED",
+    );
+  }
+  const campaign = BRAND_MATCH_CAMPAIGNS.find(
+    (row) =>
+      row.partner === partner && Number(row.campaign_id) === Number(campaignId),
+  );
+  if (!campaign) {
+    return apiError(
+      404,
+      ADMIN_V2_BRAND_JOIN_CAMPAIGN_NOT_FOUND_MESSAGE,
+      path,
+      "BRAND_JOIN_CAMPAIGN_NOT_FOUND",
+    );
+  }
+  if (campaign.outside && campaign.outside.length > 0) {
+    return apiError(403, OUT_OF_MARKETS_MESSAGE, path);
+  }
+  const key = joinCampaignKey(partner, campaign.campaign_id);
+  if (campaign.held || joinedCampaigns.has(key)) {
+    return apiError(
+      409,
+      ADMIN_V2_BRAND_MATCH_ALREADY_ADDED_MESSAGE,
+      path,
+      "BRAND_JOIN_LINK_HELD",
+    );
+  }
+  const countries = [...campaign.countries];
+  for (const pick of picks) {
+    if (!countries.includes(pick.country)) {
+      return apiError(
+        400,
+        adminV2BrandJoinCountryNotInCampaignMessage(pick.country),
+        path,
+        "BRAND_JOIN_COUNTRY_NOT_IN_CAMPAIGN",
+      );
+    }
+  }
+  const picked = new Set(picks.map((pick) => pick.country));
+  const leftOut = countries.filter((country) => !picked.has(country));
+  if (leftOut.length > 0) {
+    return apiError(
+      400,
+      adminV2BrandJoinCountryLeftOutMessage(leftOut),
+      path,
+      "BRAND_JOIN_COUNTRY_LEFT_OUT",
+    );
+  }
+  const [brandId] = [...brandIds];
+  const brand = BRANDS.find((row) => row.id.toLowerCase() === brandId);
+  if (!brand) {
+    return apiError(
+      404,
+      ADMIN_V2_BRAND_JOIN_BRAND_NOT_FOUND_MESSAGE,
+      path,
+      "BRAND_JOIN_BRAND_NOT_FOUND",
+    );
+  }
+  if (switchedOff.has(brand.id)) {
+    return apiError(
+      409,
+      adminV2BrandJoinBrandSwitchedOffMessage(brand.name),
+      path,
+      "BRAND_JOIN_BRAND_SWITCHED_OFF",
+    );
+  }
+  const undoId = `${JOIN_UNDO_ID_PREFIX}${String(nextJoin++).padStart(4, "0")}`;
+  const join: AdminV2BrandJoin = {
+    undo_id: undoId,
+    request_id: requestId,
+    partner,
+    campaign_id: campaignId,
+    program_id: `${JOIN_PROGRAM_ID_PREFIX}${campaign.campaign_id.padStart(6, "0")}`,
+    brand_id: brand.id,
+    brand_name: brand.name,
+    countries,
+    status: "joined",
+    joined_at: new Date().toISOString(),
+    undone_at: null,
+  };
+  brandJoins.set(undoId, { join, hash, campaign: key });
+  joinRequests.set(requestId, undoId);
+  joinedCampaigns.set(key, undoId);
+  const answer: AdminV2BrandJoinResponse = {
+    join: { ...join, countries: [...countries] },
+    replayed: false,
+  };
+  return ok(answer);
+}
+
+/** `POST /admin/brand-join/:id/undo` (#5486 slice C), as `BrandJoinService.undo`. */
+function undoBrandJoin(
+  undoId: string,
+  path: string,
+  state: MockState | null,
+): MockApiResult {
+  if (!JOIN_MONGO_ID.test(undoId)) {
+    return apiError(400, ADMIN_V2_BRAND_JOIN_BAD_ID_MESSAGE, path);
+  }
+  const entry = brandJoins.get(undoId.toLowerCase());
+  if (!entry) {
+    return apiError(
+      404,
+      ADMIN_V2_BRAND_JOIN_NOT_FOUND_MESSAGE,
+      path,
+      "BRAND_JOIN_NOT_FOUND",
+    );
+  }
+  if (entry.join.status === "undone") {
+    const answer: AdminV2BrandJoinResponse = {
+      join: { ...entry.join, countries: [...entry.join.countries] },
+      replayed: true,
+    };
+    return ok(answer);
+  }
+  if (state === "conflict") {
+    return apiError(
+      409,
+      ADMIN_V2_BRAND_JOIN_UNDO_MOVED_MESSAGE,
+      path,
+      "BRAND_JOIN_UNDO_CHANGED",
+    );
+  }
+  entry.join = {
+    ...entry.join,
+    status: "undone",
+    undone_at: new Date().toISOString(),
+  };
+  joinedCampaigns.delete(entry.campaign);
+  const answer: AdminV2BrandJoinResponse = {
+    join: { ...entry.join, countries: [...entry.join.countries] },
+    replayed: false,
+  };
+  return ok(answer);
 }
 
 /** The mock key of a route this module owns, or null for every other route. */
@@ -2009,6 +2905,19 @@ function routeKey(method: string, path: string[]): RouteKey | null {
   if (method === "GET" && joined === "admin/referral-funnel/journeys") {
     return "invite-code-journeys";
   }
+  if (method === "POST" && joined === "admin/brand-match") {
+    return "brand-match";
+  }
+  if (method === "POST" && joined === "admin/brand-join") return "brand-join";
+  if (
+    method === "POST" &&
+    path.length === 4 &&
+    path[0] === "admin" &&
+    path[1] === "brand-join" &&
+    path[3] === "undo"
+  ) {
+    return "brand-join-undo";
+  }
   return null;
 }
 
@@ -2030,6 +2939,7 @@ export function tryMockAdminV2BrandsMarketingRequest(
     (key === "category-order" ||
       key === "brand-switch" ||
       key === "find-campaign" ||
+      key === "brand-match" ||
       key === "search-clash" ||
       key === "brand-countries") &&
     !mayManageBrands(role)
@@ -2037,6 +2947,13 @@ export function tryMockAdminV2BrandsMarketingRequest(
     return apiError(403, FORBIDDEN_MESSAGE, path);
   }
   if (key === "send-back" && !mayApproveNotifications(role)) {
+    return apiError(403, FORBIDDEN_MESSAGE, path);
+  }
+  // The join and its Undo: Super Admin, no permission (as brand grouping).
+  if (
+    (key === "brand-join" || key === "brand-join-undo") &&
+    !meetsApiRoleFloor(role, "superadmin")
+  ) {
     return apiError(403, FORBIDDEN_MESSAGE, path);
   }
   const state = stateFor(key);
@@ -2051,6 +2968,11 @@ export function tryMockAdminV2BrandsMarketingRequest(
       return ok(answer);
     }
     return findCampaign(input.body, path);
+  }
+  if (key === "brand-match") return brandMatch(input.body, path, state);
+  if (key === "brand-join") return brandJoin(input.body, path, state);
+  if (key === "brand-join-undo") {
+    return undoBrandJoin(input.path[2] ?? "", path, state);
   }
   if (key === "search-clash") {
     if (state === "empty") {

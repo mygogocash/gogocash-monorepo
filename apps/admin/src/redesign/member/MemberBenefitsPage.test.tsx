@@ -233,19 +233,12 @@ describe("MemberBenefitsPage as board 3A draws it (owner, 25 Oct 2026)", () => {
     const actions = within(card).getByLabelText("Actions") as HTMLSelectElement;
     expect([...actions.options].map((o) => o.text)).toEqual([
       "Choose…",
-      "Pause",
-      "Resume",
-      "Add days",
+      // #5469: the membership routes serve Cancel alone.
       "Cancel",
     ]);
+    // A value the card does not offer sends nothing.
     fireEvent.change(actions, { target: { value: "pause" } });
-    await waitFor(() =>
-      expect(api.putMembershipUserAction).toHaveBeenCalledWith(
-        "u1",
-        "pause",
-        undefined,
-      ),
-    );
+    expect(api.putMembershipUserAction).not.toHaveBeenCalled();
   });
 
   it("billing history > no invented rows: the empty line, no filters, the cards still show", async () => {
@@ -386,9 +379,13 @@ describe("Cancel asks in the kit ConfirmDialog, never the browser's own confirm 
     );
     expect(browserConfirm).not.toHaveBeenCalled();
     expect(api.putMembershipUserAction).not.toHaveBeenCalled();
+    // #5469: the membership cancel needs a reason, so the reason box comes first.
+    const reason = within(dialog).getByRole("textbox", { name: "Reason" });
+    expect(reason).toHaveFocus();
     expect(
-      within(dialog).getByRole("button", { name: "Cancel" }),
-    ).toHaveFocus();
+      within(dialog).getByRole("button", { name: "Cancel membership" }),
+    ).toBeDisabled();
+    fireEvent.change(reason, { target: { value: "Member asked by email" } });
 
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Cancel membership" }),
@@ -403,11 +400,9 @@ describe("Cancel asks in the kit ConfirmDialog, never the browser's own confirm 
     answer({});
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.putMembershipUserAction).toHaveBeenCalledTimes(1);
-    expect(api.putMembershipUserAction).toHaveBeenCalledWith(
-      "u1",
-      "cancel",
-      undefined,
-    );
+    expect(api.putMembershipUserAction).toHaveBeenCalledWith("u1", "cancel", {
+      reason: "Member asked by email",
+    });
     expect(toast.success).toHaveBeenCalledWith("Membership updated");
     expect(actions).toHaveFocus();
   });

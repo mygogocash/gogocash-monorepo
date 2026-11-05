@@ -552,8 +552,8 @@ export interface AdminV2DashboardInsightsQuery {
  *   Ingest stores non-THB money as USD, so Vietnam shows mostly a USD line.
  * - `conversions`: every status, as the conversion counts.
  * - `gmv` (sale) and `payout` (commission, what the partner pays
- *   GoGoCash): approved, pending and paid conversions only (status trimmed,
- *   any case). Major units; each conversion is cut to 2 decimals (never
+ *   GoGoCash): approved, pending, paid and yet to consume (a travel booking
+ *   before its stay, #5456) conversions only (status trimmed, any case). Major units; each conversion is cut to 2 decimals (never
  *   rounded) before the sum.
  */
 export interface AdminV2DashboardCurrencyMoney {
@@ -567,7 +567,7 @@ export interface AdminV2DashboardCurrencyMoney {
  * A period line (`currencyBreakdown`, `priorCurrencyBreakdown`): one
  * currency's money and, NEW (BE-27, #4366), GoGoCash's share of partner
  * commission. Founder decision, 1 Nov 2026: gross share. For the orders
- * `payout` counts (approved, pending and paid, in this currency):
+ * `payout` counts (approved, pending, paid and yet to consume, in this currency):
  * - `memberCashback`: what those orders pay members, as their wallets show
  *   it (the wallet's own fee, Max cap, saved purchase terms and locked
  *   cashback); each order cut to 2 decimals, and an order whose wallet shows

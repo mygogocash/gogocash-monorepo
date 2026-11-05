@@ -8,6 +8,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import {
   ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE,
   adminV2MembershipTierInUseMessage,
   type AdminV2MembershipTierDeleteResponse,
 } from '@gogocash/contracts';
@@ -53,9 +54,10 @@ const MEMBERSHIP_TIER_AUDIT_FIELDS = [
 ] as const;
 
 /**
- * #4367 OD1: the tier delete's refusal code for the tier RevenueCat maps
- * (`ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE` in the contract). On the client
- * allowlist (`feature-error-codes.ts`).
+ * #4367 OD1: the refusal code for the tier RevenueCat maps
+ * (`ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE` in the contract), on its delete
+ * and, since #5535, on a save that would turn it Off. On the client allowlist
+ * (`feature-error-codes.ts`).
  */
 const MEMBERSHIP_TIER_REVENUECAT_MAPPED = 'MEMBERSHIP_TIER_REVENUECAT_MAPPED';
 
@@ -129,6 +131,16 @@ export class MembershipService {
     return row;
   }
 
+  /**
+   * #5535 (founder, 4 Nov 2026, batch 4 item 8, answer A): a save that sets
+   * the tier RevenueCat maps Off is refused with OD1's code, before any write,
+   * whatever that tier holds now. Every GoGoPass entitlement sync answers 503
+   * while it is Off (`CustomerEntitlementService`), so within a day every
+   * member would lose their benefits. The DTO turns any present `is_active`
+   * but true into false; a save that leaves it out, or sets it On, goes ahead.
+   * A refusal writes nothing, so it records no Platform activity event. To
+   * retire the tier, see knowledge/delivery/gogopass-entitlement-identifiers.md.
+   */
   async updateTier(
     id: string,
     data: UpdateMembershipTierDto,
@@ -139,6 +151,18 @@ export class MembershipService {
       .findById(tierId)
       .lean()
       .exec();
+    if (!before) {
+      throw new NotFoundException(`Tier ${id} not found`);
+    }
+    if (
+      data.is_active === false &&
+      tierId.toHexString() === this.revenueCatOptions.tierId
+    ) {
+      throw new ConflictException({
+        code: MEMBERSHIP_TIER_REVENUECAT_MAPPED,
+        message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE,
+      });
+    }
     const patch: Partial<UpdateMembershipTierDto> = {};
     if (data.name !== undefined) patch.name = data.name;
     if (data.price !== undefined) patch.price = data.price;
@@ -159,7 +183,7 @@ export class MembershipService {
       throw new NotFoundException(`Tier ${id} not found`);
     }
 
-    if (actor?.id && before) {
+    if (actor?.id) {
       const changes = diffActivityFields(
         before as unknown as Record<string, unknown>,
         tier as unknown as Record<string, unknown>,

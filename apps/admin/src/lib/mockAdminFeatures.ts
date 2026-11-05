@@ -3,6 +3,8 @@
  * Routed from `handleMockApiRequest` when path starts with `admin/<feature>/...`.
  */
 import {
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE,
   ADMIN_V2_REFERRAL_PAYOUT_STATE_MESSAGE,
   ADMIN_V2_REFERRAL_PAYOUT_STATES,
 } from "@gogocash/contracts";
@@ -31,6 +33,42 @@ const jsonErr = (status: number, body: unknown): MockApiResult => ({
   status,
   body,
 });
+
+/**
+ * The tier RevenueCat maps (the API's `REVENUECAT_GOGOPASS_TIER_ID`): here the
+ * classic fixture's GoGoPass Plus. Its delete is refused (#4367 OD1, in the
+ * v2 mock), and so is a save that turns it Off (#5535, below).
+ */
+export const MOCK_REVENUECAT_TIER_ID = "tier_plus";
+
+/**
+ * #5535: the API refuses a save that turns Off the tier RevenueCat maps, with
+ * OD1's code and its own words, before any write. The API turns any present
+ * `is_active` but true into false; the classic page sends `isActive`, which
+ * this mock also reads. Any other save goes on as before.
+ */
+function mappedTierOffRefusal(
+  id: string,
+  body: unknown,
+  path: string[],
+): MockApiResult | null {
+  if (id !== MOCK_REVENUECAT_TIER_ID) return null;
+  if (typeof body !== "object" || body === null) return null;
+  const fields = body as Record<string, unknown>;
+  const off =
+    ("is_active" in fields &&
+      fields.is_active !== true &&
+      fields.is_active !== "true") ||
+    fields.isActive === false;
+  if (!off) return null;
+  return jsonErr(409, {
+    statusCode: 409,
+    message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE,
+    code: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
+    timestamp: new Date().toISOString(),
+    path: `/${path.join("/")}`,
+  });
+}
 
 function paginate<T>(items: T[], page = 1, limit = 10) {
   const p = Math.max(1, page);
@@ -1303,6 +1341,8 @@ export function tryMockAdminFeaturesRequest(
     }
     if (m === "PUT" && path[2] === "tiers" && path[3]) {
       const id = path[3];
+      const refused = mappedTierOffRefusal(id, body, path);
+      if (refused) return refused;
       const b = body as Partial<MembershipTier>;
       membershipTiers = membershipTiers.map((x) =>
         x.id === id ? { ...x, ...b, id } : x,

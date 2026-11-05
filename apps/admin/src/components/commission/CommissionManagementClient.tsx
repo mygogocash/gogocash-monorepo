@@ -13,6 +13,10 @@ import toast from "react-hot-toast";
 import { COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY } from "@/lib/query/offersQueries";
 import { usePermissions } from "@/hooks/usePermissions";
 import AffiliateCatalogPanel from "@/components/commission/AffiliateCatalogPanel";
+import {
+  hasPartnerPercent,
+  NO_PARTNER_PERCENT_LINE,
+} from "@/redesign/commission/commissionModel";
 
 export type CommissionBrandRow = {
   id: string;
@@ -134,6 +138,12 @@ export default function CommissionManagementClient({
     },
     onSuccess: (data) => {
       setDeeplinkOverride(data.suggestedDeeplink);
+      // #5491 review round 2: a 0 answer means no partner rate is a plain
+      // percent (#5125), not a partner paying 0%. No success toast for it.
+      if (!hasPartnerPercent(data.bestRatePercent)) {
+        toast(NO_PARTNER_PERCENT_LINE, { icon: "⚠️" });
+        return;
+      }
       const capBits: string[] = [];
       if (data.partnerMaxCap != null) {
         capBits.push(
@@ -546,10 +556,16 @@ export default function CommissionManagementClient({
                     Best cashback
                   </p>
                   <p className="text-brand-900 dark:text-brand-50 mt-1 text-lg font-semibold tabular-nums">
-                    {lastFetch.bestRatePercent}%
-                    <span className="text-brand-800/80 dark:text-brand-200/80 ml-1 text-sm font-normal">
-                      {lastFetch.currency}
-                    </span>
+                    {hasPartnerPercent(lastFetch.bestRatePercent) ? (
+                      <>
+                        {lastFetch.bestRatePercent}%
+                        <span className="text-brand-800/80 dark:text-brand-200/80 ml-1 text-sm font-normal">
+                          {lastFetch.currency}
+                        </span>
+                      </>
+                    ) : (
+                      "—"
+                    )}
                   </p>
                 </div>
                 <div className="border-brand-200/60 dark:border-brand-800/40 rounded-lg border bg-white/80 p-3 dark:bg-white/[0.03]">
@@ -590,6 +606,9 @@ export default function CommissionManagementClient({
                     ? lastFetch.partnerRates.join(" · ")
                     : "—"}
                 </li>
+                {hasPartnerPercent(lastFetch.bestRatePercent) ? null : (
+                  <li>{NO_PARTNER_PERCENT_LINE}</li>
+                )}
               </ul>
               <p className="text-brand-800/80 dark:text-brand-200/80 mt-2 text-xs">
                 Suggested app tracking link is filled below — edit if needed,

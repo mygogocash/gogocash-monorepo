@@ -22,8 +22,23 @@
  * gets neither the grant check nor the hold. So does an Involve row whose order
  * number sits in no adv_sub field in that form. For that reason compensation is
  * open for Involve orders only.
+ *
+ * #4179 (founder decision A): a compensation for a problem with no order is
+ * marked not for an order and names its support ticket in `reference`
+ * (`readCompensationNotForOrder`). It names no order field, so none of the
+ * checks above apply to it and it holds no partner row.
  */
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import {
+  ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_CODE,
+  ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_MESSAGE,
+  adminV2CompensationNotForOrderProblem,
+  type AdminV2CompensationNotForOrderInput,
+} from '@gogocash/contracts';
 import type { ClientSession, Model, Types } from 'mongoose';
 import {
   canonicalConversionStatus,
@@ -84,6 +99,47 @@ export type CompensationOrderFields = {
 
 function refuse(code: string, message: string): BadRequestException {
   return new BadRequestException({ code, message });
+}
+
+/**
+ * #4179: true when a request sends the not-for-an-order mark at all: any
+ * value but undefined, null and false. Such a request is checked by
+ * `readCompensationNotForOrder`, which refuses every mark but `true` on a
+ * compensation with its ticket.
+ */
+export function sendsNotForOrderMark(value: unknown): boolean {
+  return value !== undefined && value !== null && value !== false;
+}
+
+/**
+ * #4179: true when the grant is a compensation marked not for an order whose
+ * `reference` names a support ticket; false when it is not marked
+ * (`not_for_order` absent, null or false), which keeps today's rules. Any
+ * other mark is refused with 400 and the contract's code and words
+ * (`adminV2CompensationNotForOrderProblem`): not a boolean, on another kind,
+ * with an order field, or without a ticket. Pass the kind and the reference
+ * as the grant normalized them. Body checks only, so they may run before the
+ * key is read: they refuse the same body every time.
+ */
+export function readCompensationNotForOrder(
+  input: AdminV2CompensationNotForOrderInput,
+): boolean {
+  const problem = adminV2CompensationNotForOrderProblem(input);
+  if (problem) throw refuse(problem.code, problem.message);
+  return input.not_for_order === true;
+}
+
+/**
+ * #4179: Create Reward's 503 for a compensation marked not for an order
+ * while its reward record switch is off. The grant would be a conversion,
+ * which keeps no kind, mark or ticket. Nothing is written, and the same
+ * request gives the compensation once the switch is on.
+ */
+export function compensationNotForOrderOffRefusal(): ServiceUnavailableException {
+  return new ServiceUnavailableException({
+    code: ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_CODE,
+    message: ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_MESSAGE,
+  });
 }
 
 /**

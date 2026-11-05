@@ -922,6 +922,41 @@ describe("rates: the partner rate the file writes, and the member rate (round 3,
     expect(noFee.lines[0]?.note).toBe("Members get 4.90%");
   });
 
+  // #5466: with PROGRAM_MANUAL_FEE_ENABLED=1 the server keeps a Manual
+  // program's typed member rate and writes the partner rate only. Its row
+  // carries member_rate_kept and no member rate.
+  it("a kept row on a Manual program says the member rate is kept, beside an Auto row's member rate (#5466)", () => {
+    const view = buildPreviewView(
+      {
+        ...FIXTURE_RATES_PREVIEW,
+        commission_update: [
+          {
+            ...FIXTURE_RATES_PREVIEW.commission_update[0]!,
+            commission_type: "percent",
+            proposed_commissions: [{ Commission: "7%" }],
+            commission_note: undefined,
+            member_rate_kept: true,
+          },
+          FIXTURE_RATES_PREVIEW.commission_update[1]!,
+        ],
+      },
+      FIXTURE_RATES_FILE_ROWS,
+    );
+
+    expect(view.lines[0]).toMatchObject({
+      name: "Adidas TH",
+      words: "Will update the rate",
+      note: "Member rate kept: the program is Manual",
+      writes: true,
+    });
+    expect(view.lines[1]).toMatchObject({
+      name: "Sephora TH",
+      note: "Members get 4.90% after the 30% fee",
+    });
+    // Kept is not a flat rate left to set by hand.
+    expect(view.manualRateCount).toBe(0);
+  });
+
   it("a member-rate note sits after the live-address note", () => {
     const both = buildPreviewView(
       {

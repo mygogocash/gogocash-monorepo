@@ -614,14 +614,16 @@ function shortNumber(value: number): string | null {
 
 /**
  * What the rate does to the member rate, from the server's own numbers: a
- * flat rate leaves it to be set by hand, and a percent rate names the member
- * rate after the fee. Nothing when the server sends neither.
+ * flat rate leaves it to be set by hand, a Manual program keeps the rate its
+ * admin typed (#5466, `member_rate_kept`), and a percent rate names the
+ * member rate after the fee. Nothing when the server sends none of them.
  */
 function memberRateNote(row: BulkAttachTrackingPreviewRow): string {
   if (!writesRate(row)) return "";
   if (manualRate(row)) {
     return "Member rate not changed: set it by hand on the brand";
   }
+  if (row.member_rate_kept) return "Member rate kept: the program is Manual";
   if (row.proposed_commission_store === undefined) return "";
   const member = cutTwo(row.proposed_commission_store);
   if (member === null) return "";

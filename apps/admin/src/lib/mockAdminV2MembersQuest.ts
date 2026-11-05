@@ -193,7 +193,10 @@ import {
 } from "@gogocash/contracts";
 import { mockMyCashback, mockUsers } from "@/app/api/mock/data";
 import { tierFromScore } from "@/lib/creditTier";
-import { tryMockAdminFeaturesRequest } from "@/lib/mockAdminFeatures";
+import {
+  MOCK_REVENUECAT_TIER_ID,
+  tryMockAdminFeaturesRequest,
+} from "@/lib/mockAdminFeatures";
 import {
   isMockLookupMemberDisabled,
   isMockLookupMemberId,
@@ -251,11 +254,6 @@ const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 const MOCK_MEMBER_ID = /^u\d+$/;
 /** The classic tier fixture's ids, `tier_basic` or `tier_<time>`. */
 const MOCK_TIER_ID = /^tier_[a-z0-9_]+$/;
-/**
- * The tier RevenueCat maps (the API's `REVENUECAT_GOGOPASS_TIER_ID`): here
- * the classic fixture's GoGoPass Plus. Its delete is always refused (#4367 OD1).
- */
-const MOCK_REVENUECAT_TIER_ID = "tier_plus";
 /** The activity DTO's CALENDAR_DAY_SHAPE; the pipe prints it in its words. */
 const DAY_SHAPE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
