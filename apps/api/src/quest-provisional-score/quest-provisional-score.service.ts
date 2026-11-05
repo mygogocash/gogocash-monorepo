@@ -726,12 +726,18 @@ export class QuestProvisionalScoreService {
       const session = await this.projectionModel.db.startSession();
       try {
         await session.withTransaction(async () => {
-          const [freshPoint, freshQuest] = await Promise.all([
-            this.pointModel.findById(pointId, null, { session }).lean(),
-            this.questModel
-              .findById(candidateQuest._id, null, { session })
-              .lean(),
-          ]);
+          // One read, then the other (#4940). The first operation starts the
+          // transaction, and two sent at once both try to: the server refuses
+          // the second ("Only servers in a sharded cluster can start a new
+          // transaction at the active transaction number"). This refresh then
+          // failed on every replica set, and a referral or social point moved
+          // the board only when a purchase rebuilt that member's row.
+          const freshPoint = await this.pointModel
+            .findById(pointId, null, { session })
+            .lean();
+          const freshQuest = await this.questModel
+            .findById(candidateQuest._id, null, { session })
+            .lean();
           const freshSource = freshPoint
             ? questPointSourceTimestamp(
                 freshPoint as unknown as QuestPointSourceRow,

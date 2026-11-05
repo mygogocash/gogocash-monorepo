@@ -106,6 +106,81 @@ describe('QuestProvisionalScoreService Point refresh', () => {
     expect(session.endSession).toHaveBeenCalledTimes(1);
   });
 
+  it('opens the refresh transaction with one read, then the next (#4940)', async () => {
+    // Two operations at once at the start of a transaction both try to start
+    // it, and a replica set refuses the second. Real Mongo proof:
+    // src/point/quest-referral-leaderboard.mongo.spec.ts.
+    const pointId = new Types.ObjectId('68886cf00000000000000001');
+    const userId = new Types.ObjectId('68886cf00000000000000002');
+    const observedAt = new Date('2026-07-28T05:00:00.000Z');
+    const point = {
+      _id: pointId,
+      user_id: userId,
+      point: 20,
+      type: 'add',
+      action: 'referral',
+      createdAt: new Date('2026-07-20T05:00:00.000Z'),
+      updatedAt: observedAt,
+    };
+    const quest = {
+      _id: new Types.ObjectId(questId),
+      provisional_scoring: {
+        policy: TRACKED_PENDING_POLICY,
+        state: 'shadow' as const,
+        projection_version: 1,
+        window_start_at: new Date('2026-06-30T17:00:00.000Z'),
+        window_end_exclusive_at: new Date('2026-07-31T17:00:00.000Z'),
+        arrival_grace_end_at: new Date('2026-08-07T17:00:00.000Z'),
+        frozen_at: null,
+      },
+    };
+    let releasePoint!: (value: unknown) => void;
+    const pointInTransaction = new Promise((resolve) => {
+      releasePoint = resolve;
+    });
+    const questModel = {
+      find: jest.fn().mockReturnValue(query([quest])),
+      findById: jest.fn().mockReturnValue(query(quest)),
+    };
+    const pointModel = {
+      findById: jest
+        .fn()
+        .mockReturnValueOnce(query(point))
+        .mockReturnValueOnce({ lean: () => pointInTransaction }),
+    };
+    const session = {
+      withTransaction: jest.fn(async (operation) => operation()),
+      endSession: jest.fn().mockResolvedValue(undefined),
+    };
+    const service = new QuestProvisionalScoreService(
+      questModel as never,
+      {} as never,
+      pointModel as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { db: { startSession: jest.fn().mockResolvedValue(session) } } as never,
+      {} as never,
+      {} as never,
+    );
+    jest
+      .spyOn(service, 'rebuildUserProjectionInSession')
+      .mockResolvedValue({ score: 20 } as never);
+
+    const refreshed = service.refreshPointDerivedProjection(
+      pointId,
+      observedAt,
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(pointModel.findById).toHaveBeenCalledTimes(2);
+    expect(questModel.findById).not.toHaveBeenCalled();
+
+    releasePoint(point);
+    await expect(refreshed).resolves.toBe(1);
+    expect(questModel.findById).toHaveBeenCalledTimes(1);
+  });
+
   it('does no Point or projection work while the consumer kill switch is off', async () => {
     process.env.QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED = 'false';
     const pointModel = { findById: jest.fn() };
