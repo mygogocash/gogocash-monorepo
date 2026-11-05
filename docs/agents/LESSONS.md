@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-05 — A row on the admin roster is not a row you may manage
+- Lesson: Gate admin-user row controls on the API's manage rule (`assertActorCanManageAdmin`), not on the row being listed: outside head office only a country-scoped admin whose countries all sit in the viewer's set, and never Change countries for a country team or on your own row.
+- Why: GET /admin shows a non-HQ viewer head-office admins and partly overlapping ones too, so "it is in my list" drew role selects and menus the API then refuses with 403.
+- Source: #5159 (slice B, L3)
+
 ### 2026-11-05 — A disabled control's reason goes in `aria-describedby`, and names the state it is in
 - Lesson: When a button or switch is disabled for a reason, point `aria-describedby` at a `sr-only` span holding that reason (the `SectionActions` pattern) and keep `title` for the pointer; render the span only while it is disabled. Pick the reason from the control's actual state, with a fallback, so a locked control never says nothing or the wrong thing.
 - Why: A `title` is not reliably read and a disabled control cannot take focus to show it. The program page's Live switch said why only in its title, and told a program answered No to "Answer Partner allows cashback" first.
@@ -65,6 +70,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #938; see [mock-mode](../../knowledge/admin/mock-mode.md)
 
 ## api
+
+### 2026-11-05 — A field taken out of an upsert's `$set` is seeded in `$setOnInsert`
+- Lesson: When a guard removes a field from a sync upsert's `$set` so that a later compare-and-set can decide it, put the same value in `$setOnInsert`. Decide the guarded write in the database (a filter on the row's own `_id`), not from the earlier read.
+- Why: A row deleted between the guard's read and the upsert is inserted again with no value for that field. On #5438 a re-inserted program would have had no currency and read as THB. The compare-and-set on `_id` also keeps the currency when an admin saves a cap after the read.
+- Source: #5438
 
 ### 2026-11-05 — A required parameter does not stop an explicit `undefined` in apps/api
 - Lesson: apps/api compiles with `strictNullChecks: false`, so dropping a default such as `access = HQ_ACCESS` only catches calls that leave the argument out; a call that passes `undefined` still compiles. Pair the required parameter with a run-time check (`requireAdminGeoAccess`) and search for `undefined` in that position.
