@@ -144,6 +144,11 @@ describe('app-open-popup contract parity', () => {
       undefined,
       null,
       'web',
+      'android',
+      'desktop',
+      '',
+      1,
+      {},
       [],
       ['ios'],
       ['android', 'web', 'android'],
@@ -174,6 +179,18 @@ describe('app-open-popup contract parity', () => {
       ).toEqual(
         apiContract.selectActiveAppOpenPopups(set, now, undefined, platform),
       );
+    }
+  });
+
+  it('contracts package: only a missing platforms field means every platform; a known string is one platform; other values show nowhere (#5117)', () => {
+    expect(contracts.normalizeAppOpenPopupPlatforms(undefined)).toEqual([
+      'web',
+      'ios',
+      'android',
+    ]);
+    expect(contracts.normalizeAppOpenPopupPlatforms('web')).toEqual(['web']);
+    for (const value of [null, '', 'desktop', 'iOS', 1, true, {}]) {
+      expect(contracts.normalizeAppOpenPopupPlatforms(value)).toEqual([]);
     }
   });
 

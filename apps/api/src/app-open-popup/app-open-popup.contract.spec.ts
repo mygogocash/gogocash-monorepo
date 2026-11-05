@@ -302,11 +302,36 @@ describe('app-open popup platforms (#5117)', () => {
       'ios',
       'android',
     ]);
-    expect(normalizeAppOpenPopupPlatforms(null)).toEqual([
-      'web',
-      'ios',
-      'android',
-    ]);
+  });
+
+  it('normalizeAppOpenPopupPlatforms > given a stored value that is not a list > then a known platform string is a one-item list and anything else shows nowhere', () => {
+    // A hand-edited `"web"` means web, not every platform.
+    expect(normalizeAppOpenPopupPlatforms('web')).toEqual(['web']);
+    expect(normalizeAppOpenPopupPlatforms('ios')).toEqual(['ios']);
+    // Only a missing field means every platform; other junk fails closed.
+    for (const value of [null, '', 'desktop', 'iOS', 1, true, {}]) {
+      expect(normalizeAppOpenPopupPlatforms(value)).toEqual([]);
+    }
+  });
+
+  it('selectActiveAppOpenPopups > given a popup whose stored platforms is null > then no platform receives it', () => {
+    const set = [
+      popup({
+        id: 'nulled',
+        order: 1,
+        platforms: null as unknown as AppOpenPopup['platforms'],
+      }),
+    ];
+    for (const platform of APP_OPEN_POPUP_PLATFORMS) {
+      expect(
+        selectActiveAppOpenPopups(
+          set,
+          BKK_2026_07_26_2300,
+          undefined,
+          platform,
+        ),
+      ).toEqual([]);
+    }
   });
 
   it('normalizeAppOpenPopupPlatforms > keeps each known platform once, in the fixed order, and drops anything else', () => {

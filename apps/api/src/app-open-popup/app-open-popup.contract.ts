@@ -94,15 +94,19 @@ export function isAppOpenPopupPlatform(
 /**
  * A stored or received platform list in its canonical form.
  *
- * Not a list (rows saved before #5117 have no field) means every platform. A
- * list keeps each known platform once, in APP_OPEN_POPUP_PLATFORMS order, and
- * drops anything else, so a hand-edited list of unknown values reaches no
- * platform rather than all of them.
+ * Only a missing field (`undefined`: rows saved before #5117) means every
+ * platform. A lone known platform string (a hand-edited `"web"`) is a one-item
+ * list. A list keeps each known platform once, in APP_OPEN_POPUP_PLATFORMS
+ * order, and drops anything else. Any other value (`null`, an unknown string, a
+ * number, an object) reaches no platform: unknown data fails closed rather than
+ * showing everywhere.
  */
 export function normalizeAppOpenPopupPlatforms(
   value: unknown,
 ): AppOpenPopupPlatform[] {
-  if (!Array.isArray(value)) return [...APP_OPEN_POPUP_PLATFORMS];
+  if (value === undefined) return [...APP_OPEN_POPUP_PLATFORMS];
+  if (isAppOpenPopupPlatform(value)) return [value];
+  if (!Array.isArray(value)) return [];
   const listed: readonly unknown[] = value;
   return APP_OPEN_POPUP_PLATFORMS.filter((platform) =>
     listed.includes(platform),
