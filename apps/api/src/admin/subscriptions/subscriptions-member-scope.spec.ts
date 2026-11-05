@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
@@ -247,4 +248,57 @@ describe('SubscriptionsService: the market scope starts from the subscriptions (
     expect(page.meta.total).toBe(0);
     expect(userModel.find).not.toHaveBeenCalled();
   });
+});
+
+describe('SubscriptionsService: the list by one member (#5514 item 3)', () => {
+  it('lists the member’s own subscriptions, by the member’s ID', async () => {
+    const { service } = build();
+
+    const page = await service.getSubscriptions({
+      userId: String(TH_SUBSCRIBER),
+    });
+
+    expect(userIds(page.data as Doc[])).toEqual(
+      [TH_SUBSCRIBER, TH_SUBSCRIBER].map(String),
+    );
+    expect(page.meta.total).toBe(2);
+  });
+
+  it('a member with no subscription lists none', async () => {
+    const { service } = build();
+
+    const page = await service.getSubscriptions({
+      userId: String(TH_BYSTANDER),
+    });
+
+    expect(page.data).toEqual([]);
+  });
+
+  it('holds to the admin’s markets: a member elsewhere lists none', async () => {
+    const { service, usersRead } = build();
+
+    const outside = await service.getSubscriptions(
+      { userId: String(VN_SUBSCRIBER) },
+      TH_ACCESS,
+    );
+    expect(outside.data).toEqual([]);
+
+    const inside = await service.getSubscriptions(
+      { userId: String(TH_LEGACY), status: 'paused' },
+      TH_ACCESS,
+    );
+    expect(userIds(inside.data as Doc[])).toEqual([String(TH_LEGACY)]);
+    for (const filter of usersRead) expect(idClause(filter)).toBeDefined();
+  });
+
+  it.each([['abcdefghijkl'], ['u1'], ['']])(
+    'refuses the userId %j, which is not a 24-hex ID',
+    async (userId) => {
+      const { service } = build();
+
+      await expect(service.getSubscriptions({ userId })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    },
+  );
 });

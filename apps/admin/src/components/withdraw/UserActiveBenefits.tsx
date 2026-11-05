@@ -47,7 +47,7 @@ export default function UserActiveBenefits({
   const { data: userSubscriptions } = useQuery({
     queryKey: ["admin", "subscription", "withdraw-detail", withdrawUserId],
     queryFn: () =>
-      getSubscriptions({ page: 1, limit: 20, search: withdrawUserId }),
+      getSubscriptions({ page: 1, limit: 20, userId: withdrawUserId }),
     enabled: Boolean(withdrawUserId),
   });
   const { data: userMembershipResp } = useQuery({

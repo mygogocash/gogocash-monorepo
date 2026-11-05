@@ -96,7 +96,7 @@ export default function MemberBenefitsPage({
 
   const subscriptionsQ = useQuery({
     queryKey: subscriptionKey,
-    queryFn: () => getSubscriptions({ page: 1, limit: 20, search: userId }),
+    queryFn: () => getSubscriptions({ page: 1, limit: 20, userId }),
     enabled: Boolean(userId),
   });
   const membershipsQ = useQuery({

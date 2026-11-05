@@ -74,7 +74,7 @@ export function useMemberRecord(
   });
   const subscriptionQ = useQuery({
     queryKey: ["admin", "subscription", "withdraw-detail", userId],
-    queryFn: () => getSubscriptions({ page: 1, limit: 20, search: userId }),
+    queryFn: () => getSubscriptions({ page: 1, limit: 20, userId }),
     enabled: Boolean(userId) && gogoPass,
   });
   const walletQ = useQuery(walletDetailQuery(userId));

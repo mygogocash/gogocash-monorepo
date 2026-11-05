@@ -116,6 +116,12 @@ describe("Benefits tab on the withdraw detail (legacy page)", () => {
     // used to build made-up rows.
     await screen.findAllByText("GoGoPass Plus");
     await screen.findAllByText("Monthly");
+    // By the member's ID: the API's search matches only email and username.
+    expect(api.getSubscriptions).toHaveBeenCalledWith({
+      page: 1,
+      limit: 20,
+      userId: "u1",
+    });
     expect(screen.getByText("No billing history.")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.queryByText("Credit card")).toBeNull();

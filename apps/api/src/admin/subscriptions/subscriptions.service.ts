@@ -34,6 +34,8 @@ import {
   summarizeActivityChanges,
 } from '../activity/admin-activity-changes';
 
+const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
+
 const SUBSCRIPTION_PLAN_AUDIT_FIELDS = [
   'name',
   'description',
@@ -320,6 +322,7 @@ export class SubscriptionsService {
       search?: string;
       status?: string;
       planId?: string;
+      userId?: string;
     },
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
@@ -345,6 +348,15 @@ export class SubscriptionsService {
 
     if (query.planId) {
       filter.plan_id = requireObjectId(query.planId, 'plan id');
+    }
+
+    // One member's subscriptions (#5514): the search matches only email and
+    // username. A 24-hex ID only, as the query DTO holds it.
+    if (query.userId !== undefined) {
+      if (!OBJECT_ID_HEX.test(query.userId)) {
+        throw new BadRequestException('The user id you provided is not valid.');
+      }
+      filter.user_id = new Types.ObjectId(query.userId);
     }
 
     const needsUserScope =

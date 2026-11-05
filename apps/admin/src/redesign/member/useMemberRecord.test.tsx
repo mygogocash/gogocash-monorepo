@@ -9,10 +9,10 @@ import { useMemberRecord } from "./useMemberRecord";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
-const h = vi.hoisted(() => ({ fetcherPost: vi.fn() }));
+const h = vi.hoisted(() => ({ fetcherPost: vi.fn(), get: vi.fn() }));
 
 vi.mock("@/lib/axios/client", () => ({
-  default: { patch: vi.fn() },
+  default: { patch: vi.fn(), get: h.get },
   fetcherPost: h.fetcherPost,
   fetcher: vi.fn(),
 }));
@@ -130,5 +130,70 @@ describe("useMemberRecord > a token request reaches the hub in its own currency 
       "1,980.00 THB",
       "10.2205 USDC",
     ]);
+  });
+});
+
+describe("useMemberRecord > the hub finds the member's subscription on the API (#5514)", () => {
+  it("given an active subscription > then the record carries it, read by the member's ID through the real client", async () => {
+    const MEMBER = "64f2a1c9e3b07d5a1c2e9f40";
+    h.fetcherPost.mockImplementation(async (url: string) =>
+      url.startsWith("/withdraw/list-check-admin/")
+        ? {
+            user: {
+              _id: MEMBER,
+              username: "somchai.p",
+              email: "s@example.com",
+            },
+            withdrawList: [],
+          }
+        : {},
+    );
+    // As the API answers: `userId` finds the member's rows, and `search`
+    // matches only email and username, never an ID.
+    h.get.mockImplementation(
+      async (url: string, config?: { params?: URLSearchParams }) => {
+        // Every other read fails, as with no API: the hub still loads.
+        if (url !== "/admin/subscription/subscriptions") {
+          throw new Error(`No API route for GET ${url}`);
+        }
+        const rows =
+          config?.params?.get("userId") === MEMBER
+            ? [
+                {
+                  _id: "6720f0c2a1b2c3d4e5f60799",
+                  user_id: { _id: MEMBER, username: "somchai.p" },
+                  plan_id: {
+                    _id: "6720f0c2a1b2c3d4e5f60720",
+                    name: "Pro",
+                    price: 79,
+                    currency: "THB",
+                    billing_cycle: "monthly",
+                  },
+                  status: "active",
+                  current_period_start: "2026-10-01T00:00:00.000Z",
+                  current_period_end: "2026-11-01T00:00:00.000Z",
+                  paused_at: null,
+                  cancelled_at: null,
+                },
+              ]
+            : [];
+        return { data: { data: rows, meta: { total: rows.length } } };
+      },
+    );
+    const client = makeTestQueryClient();
+    const { result } = renderHook(() => useMemberRecord(MEMBER, null), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    await waitFor(() => {
+      if (result.current.phase !== "ready") throw new Error("not ready");
+      expect(result.current.source.subscription).toMatchObject({
+        id: "6720f0c2a1b2c3d4e5f60799",
+        userId: MEMBER,
+        planName: "Pro",
+        status: "active",
+      });
+    });
   });
 });
