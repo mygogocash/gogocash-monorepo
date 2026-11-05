@@ -328,6 +328,10 @@ function build(
           (options.claimants ?? [USER_A, USER_B]).map((id) => ({ _id: id })),
         );
       }
+      // #4786: the settled owners' erased read asks for erased rows only.
+      if ('anonymized_at' in filter) {
+        return query(users.filter((user) => user.anonymized_at != null));
+      }
       return query(users);
     }),
     updateOne: jest.fn(() => query({ matchedCount: 1 })),
@@ -1972,26 +1976,35 @@ describe('AdminMoneyOperationsService — MyCashback ownership', () => {
   });
 
   // #4786: once the nightly purge has erased a member (`anonymized_at`), no
-  // MyCashback account is linked to them and nothing is recorded as done.
-  // The 30-day grace window is not refused.
-  describe('an erased member (#4786)', () => {
+  // MyCashback account is linked to them and nothing is recorded as done
+  // (the contact edits' 409). Review round 1 (L1): a member who asked for
+  // deletion is refused too, as the admin MyCashback claim refuses them (400
+  // "This user cannot be linked."); the erased refusal comes first.
+  describe('an erased member, or one who asked for deletion (#4786)', () => {
     // The words the admin contact edits already answer with (#4422).
     const ERASED_MESSAGE =
       "This member's personal data was removed, so their profile and contacts can't be changed.";
+    // The words the admin MyCashback claim already answers with.
+    const NOT_LINKABLE_MESSAGE = 'This user cannot be linked.';
     const UserDocumentModel = createConnection().model(User.name, UserSchema);
-    /** What the purge writes (UserService.purgeDueAccountDeletions). */
+    /** A deletion request still in its 30-day grace window. */
+    const DELETION_REQUESTED = {
+      deletion_requested_at: new Date('2026-09-01T05:00:00.000Z'),
+      deletion_scheduled_for: new Date('2026-10-01T05:00:00.000Z'),
+    };
+    /** The request, then what the purge writes (purgeDueAccountDeletions). */
     const PURGE = {
+      ...DELETION_REQUESTED,
       anonymized_at: new Date('2026-10-02T03:00:00.000Z'),
       disabled: true,
       mycashback_linked_ids: [],
     };
-    /** USER_A, a Thai member whose deletion is due, before the purge. */
+    /** USER_A, a live Thai member with no link and no deletion request. */
     const memberA = (fields: Record<string, unknown> = {}) => ({
       _id: new Types.ObjectId(USER_A),
       market: 'TH',
       mycashback_linked_ids: [],
-      deletion_requested_at: new Date('2026-09-01T05:00:00.000Z'),
-      deletion_scheduled_for: new Date('2026-10-01T05:00:00.000Z'),
+      deletion_requested_at: null,
       anonymized_at: null,
       ...fields,
     });
@@ -2059,6 +2072,8 @@ describe('AdminMoneyOperationsService — MyCashback ownership', () => {
         filter: Record<string, unknown>,
       ) => {
         if ('$or' in filter) return claimantRead(filter);
+        // The settled owners' erased read: erased rows only.
+        const erasedOnly = 'anonymized_at' in filter;
         let projection: Record<string, unknown> = {};
         const q = {
           select: (fields: Record<string, unknown>) => {
@@ -2067,7 +2082,16 @@ describe('AdminMoneyOperationsService — MyCashback ownership', () => {
           },
           lean: () => q,
           exec: async () =>
-            [stored, memberB].map((one) => shape(project(one, projection))),
+            [stored, memberB]
+              .filter(
+                (one: Record<string, unknown>) =>
+                  !erasedOnly || one.anonymized_at != null,
+              )
+              .map((one) => shape(project(one, projection))),
+          then: (
+            onFulfilled: (rows: unknown[]) => unknown,
+            onRejected?: (error: unknown) => unknown,
+          ) => q.exec().then(onFulfilled, onRejected),
         };
         return q;
       }) as never);
@@ -2132,11 +2156,12 @@ describe('AdminMoneyOperationsService — MyCashback ownership', () => {
     function expectNothingLinkedOrDone(
       ctx: ReturnType<typeof build>,
       stored: Record<string, unknown>,
+      message = ERASED_MESSAGE,
     ) {
       expect(stored.mycashback_linked_ids).toEqual([]);
       expect(ctx.adminActivity.appendRequired).not.toHaveBeenCalled();
       expect(ctx.operations.docs).toEqual([
-        expect.objectContaining({ status: 'failed', error: ERASED_MESSAGE }),
+        expect.objectContaining({ status: 'failed', error: message }),
       ]);
     }
 
@@ -2236,7 +2261,74 @@ describe('AdminMoneyOperationsService — MyCashback ownership', () => {
       expect(stored.mycashback_linked_ids).toEqual([]);
     });
 
-    it('given a member still in the 30-day deletion grace window > then the preview and Link work as before', async () => {
+    it.each(SHAPES)(
+      'given %s document of a member who asked for deletion > then the preview answers 400 in the MyCashback claim words and stores no preview',
+      async (_label, shape) => {
+        const ctx = build();
+        storeMemberA(ctx, memberA(DELETION_REQUESTED), shape);
+
+        await expect(previewA(ctx)).rejects.toMatchObject({
+          status: 400,
+          message: NOT_LINKABLE_MESSAGE,
+        });
+        expect(ctx.previews.docs).toHaveLength(0);
+      },
+    );
+
+    it('given a member who asks for deletion after the preview > then Link answers 400 before anything is linked, and the run is recorded as failed', async () => {
+      const ctx = build();
+      const stored = storeMemberA(ctx, memberA());
+      const preview = (await previewA(ctx)) as { preview_token: string };
+      Object.assign(stored, DELETION_REQUESTED);
+
+      await expect(applyA(ctx, preview.preview_token)).rejects.toMatchObject({
+        status: 400,
+        message: NOT_LINKABLE_MESSAGE,
+      });
+      expect(ctx.userModel.updateOne).not.toHaveBeenCalled();
+      expectNothingLinkedOrDone(ctx, stored, NOT_LINKABLE_MESSAGE);
+    });
+
+    it('given a deletion request lands between the member read and the fence write > then the fence misses and Link answers 400, not a gained link', async () => {
+      const ctx = build();
+      const stored = storeMemberA(ctx, memberA(), leanShape, (row) =>
+        Object.assign(row, DELETION_REQUESTED),
+      );
+      const preview = (await previewA(ctx)) as { preview_token: string };
+
+      await expect(applyA(ctx, preview.preview_token)).rejects.toMatchObject({
+        status: 400,
+        message: NOT_LINKABLE_MESSAGE,
+      });
+      expect(ctx.userModel.updateOne).toHaveBeenCalledTimes(1);
+      expectNothingLinkedOrDone(ctx, stored, NOT_LINKABLE_MESSAGE);
+    });
+
+    it('given settled withdrawals that name only an erased member > then a live claimant is still refused, and told the erased member cannot be linked either', async () => {
+      const ctx = build({
+        users: [
+          { _id: new Types.ObjectId(USER_A), ...PURGE },
+          { _id: new Types.ObjectId(USER_B), mycashback_linked_ids: [] },
+        ],
+        settled: [{ userId: USER_A }],
+      });
+
+      const result = (await ctx.service.previewMyCashbackAdjudication(
+        { account_id: ACCOUNT, user_id: USER_B },
+        ADMIN,
+        HQ_ACCESS,
+      )) as { summary: { verdict: { refusal?: string; message?: string } } };
+
+      expect(result).not.toHaveProperty('preview_token');
+      expect(result.summary.verdict.refusal).toBe(
+        'settled_history_names_another_user',
+      );
+      expect(result.summary.verdict.message).toContain(
+        `${USER_A} had their personal data removed, so this account cannot be linked to them either.`,
+      );
+    });
+
+    it('given a live member with no deletion request > then the preview and Link work as before', async () => {
       const ctx = build();
       const stored = storeMemberA(ctx, memberA());
       const preview = (await previewA(ctx)) as { preview_token: string };

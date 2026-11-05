@@ -8,18 +8,23 @@ import { ConflictException } from '@nestjs/common';
  *
  * The writes that refuse: the three admin contact edits
  * (`UserContactOtpService`: send a code, check it, save), the credit-score
- * override (`CreditScoresService.override`) and the MyCashback ownership
- * decision (`AdminMoneyOperationsService`, its preview and its apply).
+ * override (`CreditScoresService.override`), the MyCashback ownership
+ * decision (`assertMyCashbackLinkSubject`: the admin preview and Link, and
+ * scripts/adjudicate-mycashback-link.ts) and the MyCashback backfill's
+ * compare-and-set (scripts/backfill-mycashback-links.ts).
  *
- * A deletion still in its 30-day grace window is not refused: the member can
- * still cancel it, and the purge resets what these writes set. Each write
+ * This check does not refuse a deletion still in its 30-day grace window: the
+ * member can still cancel it, and the purge resets what the contact edits and
+ * the score override set. A MyCashback link is money, so the ownership
+ * decision refuses that member too, as the admin MyCashback claim does
+ * (`mycashback-link-subject.ts`, review round 1 of #4786). Each write
  * calls {@link assertMemberNotErased} after its market or head-office check,
  * so an admin outside the member's markets gets that refusal and learns
  * nothing of the deletion. A write whose filter can carry a condition adds
  * {@link NOT_ERASED}, so a purge that commits after the read leaves it
  * unmatched, and answers {@link erasedMemberRefusal} for that miss.
  */
-const ERASED_MEMBER_MESSAGE =
+export const ERASED_MEMBER_MESSAGE =
   "This member's personal data was removed, so their profile and contacts can't be changed.";
 
 /** A write filter's extra condition: not erased (`anonymized_at` absent or null). */
