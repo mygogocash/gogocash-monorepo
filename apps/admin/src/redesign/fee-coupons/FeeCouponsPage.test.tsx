@@ -562,6 +562,73 @@ describe("FeeCouponsPage: who sees the writes (#5158)", () => {
   });
 });
 
+describe("FeeCouponsPage: an empty list (#5158 review L3)", () => {
+  const ASK = "Add a fee coupon to cut or waive the withdrawal fee.";
+  const NONE = "Fee coupons show here once one is added.";
+  // PT6: label, role, API role, may change worldwide settings, markets,
+  // Add buttons (the header's and the empty list's), the empty list's words.
+  it.each<
+    [
+      string,
+      string,
+      string | undefined,
+      boolean,
+      "all" | string[],
+      number,
+      string,
+    ]
+  >([
+    ["a Super Admin", "super_admin", "superadmin", true, "all", 2, ASK],
+    ["an Admin", "admin", "approver", true, "all", 2, ASK],
+    [
+      "an Admin in a region with Thailand",
+      "admin",
+      "admin",
+      true,
+      ["TH", "VN"],
+      2,
+      ASK,
+    ],
+    ["an Editor", "editor", "support", true, "all", 0, NONE],
+    ["an Accountant", "accountant", "accountant", true, "all", 0, NONE],
+    ["a Viewer", "viewer", "viewer", true, "all", 0, NONE],
+    [
+      "a custom role holding coupon:manage",
+      "marketing-lead",
+      "marketing-lead",
+      true,
+      "all",
+      0,
+      NONE,
+    ],
+    ["a session with no API role", "viewer", undefined, true, "all", 0, NONE],
+    [
+      "a Super Admin on a country team in Thailand",
+      "super_admin",
+      "superadmin",
+      false,
+      ["TH"],
+      0,
+      NONE,
+    ],
+  ])(
+    "%s",
+    async (_label, role, apiRole, canMutateGlobal, countrySet, adds, words) => {
+      signIn(role, apiRole);
+      perms.canMutateGlobal = canMutateGlobal;
+      perms.countrySet = countrySet;
+      listRows([]);
+      renderPage();
+      await screen.findByText("No fee coupons yet");
+      expect(
+        screen.queryAllByRole("button", { name: "Add a fee coupon" }),
+      ).toHaveLength(adds);
+      expect(screen.getByText(words)).toBeTruthy();
+      expect(screen.queryByText(words === ASK ? NONE : ASK)).toBeNull();
+    },
+  );
+});
+
 describe("FeeCouponsPage: what Add sends (#5158)", () => {
   // PT6
   it("an Admin's Add opens as a percent off with a total uses limit", async () => {

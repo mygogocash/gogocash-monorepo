@@ -6,6 +6,12 @@
  * moved: move the page rule with it. #5216: `feeCouponRowControls` offers
  * Switch off to every writer because the API skips the Super Admin rule for
  * a write that only switches a coupon off (RT4).
+ *
+ * RT5 to RT7 (#5158 review L2) go past the service: the controller's guards
+ * and RolesGuard's rank path, the API's role names and ranks, and its scope
+ * helpers. They work out from those sources which admins the API takes a
+ * write from and check `feeCouponWriteAccess` gives the same answer, so a
+ * renamed role, a new guard or a widened scope fails here, not on a 403.
  */
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -13,29 +19,55 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import {
+  ADMIN_GEO_SCOPE_KINDS,
+  ROLES,
+  canMutateGlobalBrand,
+  type AdminCountrySet,
+} from "@/lib/rbac";
+
+import { feeCouponWriteAccess } from "./feeCouponsModel";
+
 const REPO_ROOT = resolve(
   dirname(fileURLToPath(import.meta.url)),
   "../../../../..",
 );
-const SERVICE = readFileSync(
-  resolve(
-    REPO_ROOT,
-    "apps/api/src/admin/withdraw-fee-coupons/withdraw-fee-coupons.service.ts",
-  ),
-  "utf8",
+const read = (path: string) => readFileSync(resolve(REPO_ROOT, path), "utf8");
+const SERVICE = read(
+  "apps/api/src/admin/withdraw-fee-coupons/withdraw-fee-coupons.service.ts",
 );
+const CONTROLLER = read(
+  "apps/api/src/admin/withdraw-fee-coupons/withdraw-fee-coupons.controller.ts",
+);
+const GUARD = read("apps/api/src/admin/roles.guard.ts");
+const ROLE_SCHEMA = read(
+  "apps/api/src/admin/user-admin/schemas/user-admin.schema.ts",
+);
+const GEO_SCOPE = read("apps/api/src/admin/scope/admin-geo-scope.ts");
+const PERMISSIONS_HOOK = read("apps/admin/src/hooks/usePermissions.ts");
 
 function count(text: string, needle: string): number {
   return text.split(needle).length - 1;
 }
 
-/** A class member's text: its signature, found once, to its closing brace. */
-function member(signature: string): string {
-  expect(count(SERVICE, signature), signature).toBe(1);
-  const from = SERVICE.indexOf(signature);
-  const end = SERVICE.indexOf("\n  }\n", from);
+/**
+ * A member's text: its signature, found once, to its closing brace. A class
+ * member closes at two spaces, a module function at none.
+ */
+function member(
+  signature: string,
+  source = SERVICE,
+  close = "\n  }\n",
+): string {
+  expect(count(source, signature), signature).toBe(1);
+  const from = source.indexOf(signature);
+  const end = source.indexOf(close, from);
   expect(end, `${signature} closes`).toBeGreaterThan(from);
-  return SERVICE.slice(from, end);
+  return source.slice(from, end);
+}
+
+function moduleFunction(source: string, signature: string): string {
+  return member(signature, source, "\n}\n");
 }
 
 /** Its lines, trimmed, blank lines dropped. */
@@ -46,7 +78,101 @@ function lines(text: string): string[] {
     .filter(Boolean);
 }
 
+/** Its lines without the comments. */
+function code(text: string): string[] {
+  return lines(text).filter((line) => !line.startsWith("//"));
+}
+
+/** The decorator lines right above a signature, found once. */
+function decorators(source: string, signature: string): string[] {
+  expect(count(source, signature), signature).toBe(1);
+  const above = source.slice(0, source.indexOf(signature)).split("\n");
+  // The last entry is the signature line's own indent.
+  const out: string[] = [];
+  for (let at = above.length - 2; at >= 0; at -= 1) {
+    const line = above[at]!.trim();
+    if (!line.startsWith("@")) break;
+    out.unshift(line);
+  }
+  return out;
+}
+
+/** A `const NAME: Record<...> = { key: 'value' | number, ... };` block. */
+function record(source: string, header: string): Map<string, string> {
+  expect(count(source, header), header).toBe(1);
+  const from = source.indexOf(header) + header.length;
+  const block = source.slice(from, source.indexOf("\n};", from));
+  const entries = new Map<string, string>();
+  for (const line of lines(block)) {
+    const entry = line.match(/^([a-z_]+): (?:'([a-z_]+)'|(\d+)),$/);
+    expect(entry, `${header} ${line}`).toBeTruthy();
+    entries.set(entry![1]!, entry![2] ?? entry![3]!);
+  }
+  return entries;
+}
+
+/** The first group of the first match of a pattern, which must match. */
+function captured(text: string, pattern: RegExp): string {
+  const found = text.match(pattern);
+  expect(found, String(pattern)).toBeTruthy();
+  return found![1]!;
+}
+
 const WRITES = ["async create(", "async update("];
+
+/** `user-admin.schema.ts`, as RT6 pins it. */
+const API_RANK = record(
+  ROLE_SCHEMA,
+  "const ROLE_RANK: Record<AdminRole, number> = {",
+);
+const API_UI_ROLE = record(
+  ROLE_SCHEMA,
+  "const UI_ROLE_TO_API: Record<string, AdminRole> = {",
+);
+
+function apiNormalizeRole(role: string | undefined): string | undefined {
+  if (role == null) return undefined;
+  return API_UI_ROLE.get(role) ?? role;
+}
+
+/** The API's `roleHasAccess`, line for line (RT6 pins its lines). */
+function apiRoleHasAccess(actual: string | undefined, required: string) {
+  const a = apiNormalizeRole(actual) ?? "viewer";
+  const req = apiNormalizeRole(required) ?? required;
+  return Number(API_RANK.get(a) ?? -1) >= Number(API_RANK.get(req));
+}
+
+/** RolesGuard's built-in test: a missing role counts as `viewer`. */
+function apiIsBuiltInRole(role: string | undefined): boolean {
+  return API_RANK.has(apiNormalizeRole(role || undefined) ?? "viewer");
+}
+
+/** `@Roles(...)` on create and update, the floor RolesGuard checks (RT5). */
+const GUARD_FLOOR = captured(
+  decorators(CONTROLLER, "async create(").join("\n"),
+  /^@Roles\('([a-z_]+)'\)$/m,
+);
+/** The service's rank floor for every write (RT1). */
+const WRITE_FLOOR = captured(
+  member("private assertCanMutateCoupons("),
+  /if \(!roleHasAccess\(actor\.role, '([a-z_]+)'\)\) \{/,
+);
+/** The rank that may save a waiver, a fixed amount, 100% or no limit (RT2). */
+const ELEVATED_FLOOR = captured(
+  member("private assertActorMayManagePrivilege("),
+  /if \(roleHasAccess\(actor\.role, '([a-z_]+)'\)\) \{/,
+);
+
+/**
+ * True when the API takes a fee coupon write from this role, at head office.
+ * RolesGuard lets a built-in role through on rank and a custom role through
+ * on `coupon:manage` (taken as held: the most a custom role can have); the
+ * service then asks its own rank of the role on the token.
+ */
+function apiTakesWrite(role: string | undefined): boolean {
+  const guard = apiRoleHasAccess(role, GUARD_FLOOR) || !apiIsBuiltInRole(role);
+  return guard && apiRoleHasAccess(role, WRITE_FLOOR);
+}
 
 describe("fee coupon write rule, as the API applies it (#5158)", () => {
   // RT1
@@ -133,5 +259,222 @@ describe("fee coupon write rule, as the API applies it (#5158)", () => {
       "}",
       "if (dto.start_at || dto.end_at) {",
     ]);
+  });
+
+  // RT5
+  it("guards: create and update pass RolesGuard at support or on coupon:manage, with no money approval, then run the service's rules on the token's role", () => {
+    expect(
+      decorators(CONTROLLER, "export class WithdrawFeeCouponsController {"),
+    ).toEqual([
+      "@ApiTags('Withdraw Fee Coupons')",
+      "@Controller('admin/withdraw-fee-coupons')",
+      "@UseGuards(AuthAdminGuard, RolesGuard)",
+      "@ApiSecurity('access-token')",
+      "@ApiBearerAuth()",
+    ]);
+    expect(decorators(CONTROLLER, "async create(")).toEqual([
+      "@Post()",
+      "@Roles('support')",
+      "@RequirePermission('coupon:manage')",
+    ]);
+    expect(decorators(CONTROLLER, "async update(")).toEqual([
+      "@Patch(':id')",
+      "@Roles('support')",
+      "@RequirePermission('coupon:manage')",
+    ]);
+    // `@MoneyApproval()` would refuse every admin without withdraw:approve
+    // (no Admin or Super Admin holds it) once WITHDRAW_APPROVAL_ACCOUNTANT_ONLY
+    // is on, so the page's rank rule would no longer hold.
+    expect(count(CONTROLLER, "MoneyApproval")).toBe(0);
+    for (const [write, call] of [
+      [
+        "async create(",
+        "return this.service.create(dto, requireAdminActor(req), access);",
+      ],
+      [
+        "async update(",
+        "return this.service.update(id, dto, requireAdminActor(req), access);",
+      ],
+    ] as const) {
+      const body = lines(member(write, CONTROLLER));
+      expect(body, write).toContain(
+        "const access = await this.requireFeeCouponAccess(req);",
+      );
+      expect(body, write).toContain(call);
+    }
+    // RolesGuard: a built-in role passes or fails on rank alone; only a
+    // custom role reaches the permission.
+    const rank = code(member("private rankOrPermission(", GUARD));
+    const passes = rank.indexOf(
+      "if (required.some((role) => roleHasAccess(user?.role, role))) {",
+    );
+    expect(rank.slice(passes, passes + 2)).toEqual([
+      "if (required.some((role) => roleHasAccess(user?.role, role))) {",
+      "return true;",
+    ]);
+    const builtIn = rank.indexOf("if (isBuiltInAdminRole(user?.role)) {");
+    expect(builtIn).toBeGreaterThan(passes);
+    expect(rank[builtIn + 1]).toBe("deny();");
+    // So the guard's floor never binds: the service asks more of every role.
+    expect(apiRoleHasAccess(WRITE_FLOOR, GUARD_FLOOR)).toBe(true);
+  });
+
+  // RT6
+  it("role names: every role the API ranks, in either vocabulary, writes on the page exactly when the API takes its write", () => {
+    expect(
+      code(moduleFunction(ROLE_SCHEMA, "function normalizeRole(")),
+    ).toEqual([
+      "function normalizeRole(role: string | undefined | null): AdminRole | undefined {",
+      "if (role == null) return undefined;",
+      "return (UI_ROLE_TO_API[role] ?? role) as AdminRole;",
+    ]);
+    expect(
+      code(moduleFunction(ROLE_SCHEMA, "export function roleHasAccess(")),
+    ).toEqual([
+      "export function roleHasAccess(",
+      "actual: AdminRole | string | undefined | null,",
+      "required: AdminRole,",
+      "): boolean {",
+      "const a = (normalizeRole(actual) ?? 'viewer') as AdminRole;",
+      "const req = (normalizeRole(required) ?? required) as AdminRole;",
+      "return (ROLE_RANK[a] ?? -1) >= ROLE_RANK[req];",
+    ]);
+    const roles = [
+      ...new Set([...API_RANK.keys(), ...API_UI_ROLE.keys(), ...ROLES]),
+      "marketing-lead",
+      "",
+      undefined,
+    ];
+    const pageWriters: string[] = [];
+    const pageElevated: string[] = [];
+    for (const apiRole of roles) {
+      const page = feeCouponWriteAccess({
+        apiRole,
+        canMutateGlobal: true,
+        countrySet: "all",
+      });
+      const write = apiTakesWrite(apiRole);
+      expect(page, `role ${JSON.stringify(apiRole)}`).toStrictEqual({
+        mayWrite: write,
+        mayManageElevated: write && apiRoleHasAccess(apiRole, ELEVATED_FLOOR),
+      });
+      if (page.mayWrite) pageWriters.push(String(apiRole));
+      if (page.mayManageElevated) pageElevated.push(String(apiRole));
+    }
+    // The sources were read: someone writes, someone does not, and the
+    // Super Admin kinds are narrower than writing.
+    expect(pageWriters.length).toBeGreaterThan(pageElevated.length);
+    expect(pageElevated.length).toBeGreaterThan(0);
+    expect(pageWriters.length).toBeLessThan(roles.length);
+  });
+
+  // RT7
+  it("scope: head office, a region and a country team write on the page exactly when the API's scope helpers take them", () => {
+    const kinds = GEO_SCOPE.match(
+      /^export const ADMIN_GEO_SCOPE_KINDS = \[([^\]]*)\] as const;$/m,
+    );
+    expect(kinds).toBeTruthy();
+    expect([...ADMIN_GEO_SCOPE_KINDS]).toEqual(
+      [...kinds![1]!.matchAll(/'([a-z]+)'/g)].map((m) => m[1]),
+    );
+    const global = code(
+      moduleFunction(GEO_SCOPE, "export function canMutateGlobalBrand("),
+    );
+    expect(global).toEqual([
+      "export function canMutateGlobalBrand(kind: AdminGeoScopeKind): boolean {",
+      "return kind === 'hq' || kind === 'region';",
+    ]);
+    const globalKinds = [...global[1]!.matchAll(/kind === '([a-z]+)'/g)].map(
+      (m) => m[1]!,
+    );
+    expect(
+      code(moduleFunction(GEO_SCOPE, "export function assertCanMutateGlobal(")),
+    ).toEqual([
+      "export function assertCanMutateGlobal(access: AdminGeoAccess): void {",
+      "if (!canMutateGlobalBrand(access.scope.kind)) {",
+      "throw new ForbiddenException(",
+      "'Country teams cannot change worldwide brand settings.',",
+      ");",
+      "}",
+    ]);
+    expect(
+      code(moduleFunction(GEO_SCOPE, "export function isHqCountrySet(")),
+    ).toEqual([
+      "export function isHqCountrySet(",
+      "countrySet: AdminCountrySet,",
+      "): countrySet is 'all' {",
+      "return countrySet === 'all';",
+    ]);
+    expect(
+      code(moduleFunction(GEO_SCOPE, "export function assertInScope(")),
+    ).toEqual([
+      "export function assertInScope(",
+      "countryCodes: readonly string[],",
+      "countrySet: AdminCountrySet,",
+      "): void {",
+      "if (isHqCountrySet(countrySet)) return;",
+      "if (!tokensSubsetOfCountrySet(countryCodes, countrySet)) {",
+      "throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);",
+      "}",
+    ]);
+    expect(
+      code(moduleFunction(GEO_SCOPE, "function tokensSubsetOfCountrySet(")),
+    ).toEqual([
+      "function tokensSubsetOfCountrySet(",
+      "tokens: readonly string[] | null | undefined,",
+      "countrySet: AdminCountrySet,",
+      "): boolean {",
+      "if (isHqCountrySet(countrySet)) return true;",
+      "const meaningful = (tokens ?? [])",
+      ".map((token) => toIso2Server(token))",
+      ".filter(",
+      "(token) => token && token !== 'INTERNATIONAL' && token !== 'GLOBAL',",
+      ");",
+      "if (meaningful.length === 0) return false;",
+      "return meaningful.every((token) => countrySet.includes(token));",
+    ]);
+    // A two-letter code reads as itself in `toIso2Server`.
+    const market = captured(
+      SERVICE,
+      /^const FEE_COUPON_MARKET = '([A-Z]{2})';$/m,
+    );
+    // The page's `canMutateGlobal` is the scope kind through the same rule.
+    expect(
+      count(
+        PERMISSIONS_HOOK,
+        "canMutateGlobal: canMutateGlobalBrand(access.scope.kind),",
+      ),
+    ).toBe(1);
+
+    const scopes: [(typeof ADMIN_GEO_SCOPE_KINDS)[number], AdminCountrySet][] =
+      [
+        ["hq", "all"],
+        ["region", [market, "VN"]],
+        ["region", ["VN", "MY"]],
+        ["region", []],
+        ["country", [market]],
+        ["country", ["VN"]],
+      ];
+    const taken: string[] = [];
+    for (const [kind, countrySet] of scopes) {
+      // assertCanMutateGlobal, then assertInScope([FEE_COUPON_MARKET], ...).
+      const api =
+        globalKinds.includes(kind) &&
+        (countrySet === "all" || countrySet.includes(market));
+      const label = `${kind} ${JSON.stringify(countrySet)}`;
+      for (const apiRole of ["superadmin", "approver"]) {
+        expect(
+          feeCouponWriteAccess({
+            apiRole,
+            canMutateGlobal: canMutateGlobalBrand(kind),
+            countrySet,
+          }).mayWrite,
+          `${apiRole} in ${label}`,
+        ).toBe(api && apiTakesWrite(apiRole));
+      }
+      if (api) taken.push(label);
+    }
+    expect(taken).not.toHaveLength(0);
+    expect(taken.length).toBeLessThan(scopes.length);
   });
 });

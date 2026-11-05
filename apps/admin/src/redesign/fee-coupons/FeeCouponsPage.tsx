@@ -453,7 +453,12 @@ export default function FeeCouponsPage() {
         <StateBlock
           variant="empty"
           title="No fee coupons yet"
-          text="Add a fee coupon to cut or waive the withdrawal fee."
+          // Only an admin the API takes a write from is asked to add one.
+          text={
+            mayWrite
+              ? "Add a fee coupon to cut or waive the withdrawal fee."
+              : "Fee coupons show here once one is added."
+          }
           action={
             mayWrite ? (
               <Button type="button" variant="primary" onClick={openAdd}>
