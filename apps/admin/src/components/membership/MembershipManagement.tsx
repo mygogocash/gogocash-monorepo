@@ -114,6 +114,15 @@ function mayTryAgain(error: unknown): boolean {
   return status === 408 || status === 429;
 }
 
+/**
+ * House rule 8 (#5547): focus fell to the page body, or nowhere, so moving it
+ * takes nothing from the admin.
+ */
+function focusOnBody(): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body;
+}
+
 /** A save refused below 500: the server's words, or what fits its status. */
 function saveRefusalWords(error: unknown): string {
   return getApiErrorMessage(
@@ -230,8 +239,7 @@ export default function MembershipManagement() {
   useEffect(() => {
     const cameBack = failedBefore.current && !loadFailed;
     failedBefore.current = loadFailed;
-    const active = document.activeElement;
-    if (active !== null && active !== document.body) return;
+    if (!focusOnBody()) return;
     if (loadFailed) errorView.current?.focus();
     if (cameBack) tiersHeading.current?.focus();
   }, [loadFailed]);
@@ -314,6 +322,14 @@ export default function MembershipManagement() {
     },
   });
 
+  // House rule 8 (#5547): a delete moves focus to the tiers heading only from
+  // where it left focus, the pressed Delete or <body> once its card went,
+  // never from where the admin has moved on to, such as the members search.
+  const deletePressed = useRef<Element | null>(null);
+  function deleteLeftFocus(): boolean {
+    return focusOnBody() || document.activeElement === deletePressed.current;
+  }
+
   const delTier = useMutation({
     mutationKey: TIER_WRITE_KEY,
     mutationFn: deleteMembershipTier,
@@ -322,7 +338,7 @@ export default function MembershipManagement() {
       // tiers heading.
       await qc.invalidateQueries({ queryKey: qk.tiers });
       toast.success("Tier removed");
-      setHeadingFocus((count) => count + 1);
+      if (deleteLeftFocus()) setHeadingFocus((count) => count + 1);
     },
     onError: async (error) => {
       if (isRefusal(error)) {
@@ -331,10 +347,10 @@ export default function MembershipManagement() {
         return;
       }
       // #5547 (house rule 9): no clear answer may have removed the tier, and
-      // its card with it. Focus moves to the tiers heading, and every tier
-      // write stays off until the tiers are read again.
+      // its card with it. Focus the delete left moves to the tiers heading,
+      // and every tier write stays off until the tiers are read again.
       toast.error(DELETE_TIER_UNCONFIRMED);
-      setHeadingFocus((count) => count + 1);
+      if (deleteLeftFocus()) setHeadingFocus((count) => count + 1);
       await qc.invalidateQueries({ queryKey: qk.tiers });
     },
   });
@@ -385,7 +401,12 @@ export default function MembershipManagement() {
     if (writesBusy()) return;
     // mutate, not mutateAsync: a refusal goes to onError only, never to an
     // unhandled rejection.
-    if (confirm(`Delete tier “${tier.name}”?`)) delTier.mutate(tier.id);
+    if (confirm(`Delete tier “${tier.name}”?`)) {
+      // What the delete leaves focused: the pressed Delete, once the
+      // question closes.
+      deletePressed.current = document.activeElement;
+      delTier.mutate(tier.id);
+    }
   }
 
   if (statsQ.isLoading || tiersQ.isLoading) return <AdminTableSkeleton />;

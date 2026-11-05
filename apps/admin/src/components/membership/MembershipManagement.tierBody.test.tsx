@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -580,6 +581,43 @@ describe("MembershipManagement tier body (#5547)", () => {
     expect(await screen.findByText("GoGoPass Plus")).toBeInTheDocument();
     await waitFor(() => expect(document.activeElement).toBe(heading()));
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("leaves focus the admin put outside the page when a read fails and when it comes back (#5547)", async () => {
+    // The tiers read fails, the retries included, until Try again.
+    const answer = h.get.getMockImplementation()!;
+    let tiersDown = true;
+    h.get.mockImplementation(async (url: string) => {
+      if (url === "/admin/membership/tiers" && tiersDown) {
+        throw { status: 503, data: { statusCode: 503, message: "No answer" } };
+      }
+      return answer(url);
+    });
+    render(
+      <>
+        <input aria-label="Outside the page" />
+        <QueryClientProvider client={testClient()}>
+          <MembershipManagement />
+        </QueryClientProvider>
+      </>,
+    );
+    const outside = screen.getByLabelText("Outside the page");
+    outside.focus();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not load membership",
+    );
+    await act(async () => {});
+    expect(document.activeElement).toBe(outside);
+
+    // Try again, then the admin moves on before the page comes back.
+    tiersDown = false;
+    const retry = screen.getByRole("button", { name: "Try again" });
+    retry.focus();
+    fireEvent.click(retry);
+    outside.focus();
+    expect(await screen.findByText("GoGoPass Plus")).toBeInTheDocument();
+    await act(async () => {});
+    expect(document.activeElement).toBe(outside);
   });
 
   it("after a save, focus moves to the tiers heading, never to <body>", async () => {

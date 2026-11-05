@@ -106,6 +106,8 @@ function refusal(status: number, data: unknown) {
 async function deleteTheTier() {
   const remove = await screen.findByRole("button", { name: "Delete" });
   await waitFor(() => expect(remove).not.toHaveAttribute("aria-disabled"));
+  // A browser focuses the button it clicks (#5547, house rule 8).
+  remove.focus();
   fireEvent.click(remove);
   // TanStack Query passes the mutation context as a second argument.
   await waitFor(() =>
@@ -310,6 +312,35 @@ describe("MembershipManagement tier delete refusals (#4367)", () => {
     await waitFor(() => expectWrites(false));
     expect(api.getMembershipTiers).toHaveBeenCalledTimes(1);
   });
+
+  // House rule 8 (#5547): an answer that comes after the admin moved on
+  // leaves focus where the admin put it.
+  it.each([
+    ["a 502", false, UNCONFIRMED],
+    ["a success", true, "Tier removed"],
+  ])(
+    "keeps focus in the members search when a slow delete answers with %s (#5547)",
+    async (_label, landed, words) => {
+      const answer = pending<unknown>();
+      api.deleteMembershipTier.mockImplementationOnce(() => answer.promise);
+      renderScreen();
+      await deleteTheTier();
+      // The admin moves on and types in the members search meanwhile.
+      const search = screen.getByPlaceholderText("Search name or email…");
+      search.focus();
+      fireEvent.change(search, { target: { value: "som" } });
+
+      await act(async () => {
+        if (landed) answer.resolve({ deleted: true });
+        else answer.reject(refusal(502, {}));
+      });
+      const said = landed ? toasts.success : toasts.error;
+      await waitFor(() => expect(said).toHaveBeenCalledWith(words));
+      await waitFor(() => expectWrites(false));
+      await act(async () => {});
+      expect(document.activeElement).toBe(search);
+    },
+  );
 
   // House rule 11 (#5547): retrying cannot change a refusal, so one with no
   // words offers no retry; a timeout or a rate limit may pass on another try.
