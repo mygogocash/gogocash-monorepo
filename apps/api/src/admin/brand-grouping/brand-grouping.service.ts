@@ -330,7 +330,10 @@ export class BrandGroupingService {
             ],
             options,
           );
-          compensate(() => this.brandModel.deleteOne({ _id: brandId }));
+          compensate(
+            () => this.brandModel.deleteOne({ _id: brandId }),
+            `grouping's new brand ${String(brandId)}`,
+          );
         } else {
           const fields = changedMedia(brandBefore!, brandAfter);
           if (fields.length) {
@@ -351,11 +354,13 @@ export class BrandGroupingService {
                 `${preview.brand.name} was changed while you were grouping. Preview again.`,
               );
             }
-            compensate(() =>
-              this.brandModel.updateOne(
-                { _id: brandId },
-                restoreUpdate(brandBefore!, fields),
-              ),
+            compensate(
+              () =>
+                this.brandModel.updateOne(
+                  { _id: brandId },
+                  restoreUpdate(brandBefore!, fields),
+                ),
+              `grouping's media of brand ${String(brandId)}`,
             );
           }
         }
@@ -400,13 +405,15 @@ export class BrandGroupingService {
               `${name} changed while you were grouping. Preview again.`,
             );
           }
-          compensate(() =>
-            this.offerModel.updateOne(
-              { _id: link.offer_id, brand_id: brandId },
-              link.before_brand_id
-                ? { $set: { brand_id: link.before_brand_id } }
-                : { $unset: { brand_id: 1 } },
-            ),
+          compensate(
+            () =>
+              this.offerModel.updateOne(
+                { _id: link.offer_id, brand_id: brandId },
+                link.before_brand_id
+                  ? { $set: { brand_id: link.before_brand_id } }
+                  : { $unset: { brand_id: 1 } },
+              ),
+            `grouping of link ${String(link.offer_id)} into brand ${String(brandId)}`,
           );
         }
 
@@ -453,7 +460,10 @@ export class BrandGroupingService {
         }
 
         const [created] = await this.groupingModel.create([record], options);
-        compensate(() => this.groupingModel.deleteOne({ _id: created._id }));
+        compensate(
+          () => this.groupingModel.deleteOne({ _id: created._id }),
+          `grouping record ${String(created._id)}`,
+        );
         const groupingId = String(created._id);
         await this.activity.appendRequired(
           {
@@ -612,11 +622,16 @@ export class BrandGroupingService {
           }
           if (res.matchedCount === 1) {
             reverted.push(String(link.offer_id));
-            compensate(() =>
-              this.offerModel.updateOne(
-                { _id: link.offer_id, brand_id: link.before_brand_id ?? null },
-                { $set: { brand_id: brandId } },
-              ),
+            compensate(
+              () =>
+                this.offerModel.updateOne(
+                  {
+                    _id: link.offer_id,
+                    brand_id: link.before_brand_id ?? null,
+                  },
+                  { $set: { brand_id: brandId } },
+                ),
+              `undo of grouping ${String(grouping._id)}, link ${String(link.offer_id)}`,
             );
           } else {
             skipped.push(String(link.offer_id));
@@ -696,10 +711,12 @@ export class BrandGroupingService {
                 );
               } else {
                 brandRemoved = true;
-                compensate(() =>
-                  this.brandModel.collection.insertOne(
-                    brand as unknown as Record<string, unknown>,
-                  ),
+                compensate(
+                  () =>
+                    this.brandModel.collection.insertOne(
+                      brand as unknown as Record<string, unknown>,
+                    ),
+                  `undo of grouping ${String(grouping._id)}, brand ${String(brandId)}`,
                 );
               }
             }
@@ -721,11 +738,13 @@ export class BrandGroupingService {
             );
             if (res.matchedCount === 1) {
               mediaRestored = true;
-              compensate(() =>
-                this.brandModel.updateOne(
-                  { _id: brandId },
-                  restoreUpdate(grouping.brand_after, fields),
-                ),
+              compensate(
+                () =>
+                  this.brandModel.updateOne(
+                    { _id: brandId },
+                    restoreUpdate(grouping.brand_after, fields),
+                  ),
+                `undo of grouping ${String(grouping._id)}, media of brand ${String(brandId)}`,
               );
             } else {
               notes.push(
@@ -760,14 +779,16 @@ export class BrandGroupingService {
         if (!done) {
           throw new ConflictException('This grouping was already undone.');
         }
-        compensate(() =>
-          this.groupingModel.updateOne(
-            { _id: grouping._id },
-            {
-              $set: { status: 'applied' },
-              $unset: { undone_by: 1, undone_at: 1, undo_result: 1 },
-            },
-          ),
+        compensate(
+          () =>
+            this.groupingModel.updateOne(
+              { _id: grouping._id },
+              {
+                $set: { status: 'applied' },
+                $unset: { undone_by: 1, undone_at: 1, undo_result: 1 },
+              },
+            ),
+          `undo of grouping ${String(grouping._id)}, its record`,
         );
         await this.activity.appendRequired(
           {

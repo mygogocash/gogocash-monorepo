@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { HttpException } from '@nestjs/common';
+import { HttpException, Logger } from '@nestjs/common';
 import mongoose, { type ClientSession, type Connection, Types } from 'mongoose';
 
 import { BrandService } from 'src/brand/brand.service';
@@ -76,6 +76,8 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
   let afterCampaignRead: (
     rows: Array<{ _id: Types.ObjectId }>,
   ) => Promise<void>;
+  /** #5549: Undo's program read, followed by another writer's change. */
+  let afterProgramRead: () => Promise<void>;
   let gate: () => Promise<void>;
   let failActivity: boolean;
 
@@ -148,6 +150,20 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
     );
     const racedOfferModel = new Proxy(offerModel, {
       get(target, prop, receiver) {
+        if (prop === 'findById') {
+          return (id: unknown) => {
+            const query = target.findById(id);
+            const exec = query.exec.bind(query);
+            query.exec = (async () => {
+              const row = await exec();
+              const hook = afterProgramRead;
+              afterProgramRead = async () => undefined;
+              await hook();
+              return row;
+            }) as never;
+            return query;
+          };
+        }
         if (prop !== 'find') return Reflect.get(target, prop, receiver);
         return (filter: Record<string, unknown>) => {
           const query = target.find(filter);
@@ -232,6 +248,7 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
     gate = rendezvous(2, 1_500);
     failActivity = false;
     afterCampaignRead = async () => undefined;
+    afterProgramRead = async () => undefined;
   });
 
   const db = () => connection.db!;
@@ -1000,6 +1017,159 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
       expect(updatedAt).toBeInstanceOf(Date);
       expect(rest).toEqual(before);
       expect(await joinsOf(row._id)).toEqual([]);
+    }, 30_000);
+  });
+  /* ---------- #5549 item 6: the join's fallback-mode leftovers ---------- */
+
+  for (const stored of ['missing', 'empty'] as const) {
+    it(`given countries_iso ${stored} (countries only in the text field) > then the join compares it as read: it joins, and a country added meanwhile refuses it (#5549)`, async () => {
+      gate = async () => undefined;
+      const shopee = await brand(`Shopee iso ${stored}`);
+      const free = await program(['TH']);
+      const raced = await program(['TH']);
+      for (const row of [free, raced]) {
+        await db()
+          .collection('offers')
+          .updateOne(
+            { _id: row._id },
+            stored === 'missing'
+              ? { $unset: { countries_iso: 1 } }
+              : { $set: { countries_iso: [] } },
+          );
+      }
+
+      await expect(
+        racedJoins.join(joinBody(free, shopee), HQ_ACCESS, ACTOR),
+      ).resolves.toMatchObject({ join: { countries: ['TH'] } });
+      expect(String((await offer(free._id))?.brand_id)).toBe(String(shopee));
+
+      afterCampaignRead = async () => {
+        await db()
+          .collection('offers')
+          .updateOne(
+            { _id: raced._id },
+            { $set: { countries_iso: ['TH', 'VN'] } },
+          );
+      };
+      const refused = await racedJoins
+        .join(joinBody(raced, shopee), HQ_ACCESS, ACTOR)
+        .catch((error: unknown) => error);
+      expect(codeOf(refused)).toBe('BRAND_JOIN_CHANGED');
+      expect(await offer(raced._id)).not.toHaveProperty('brand_id');
+      expect(await joinsOf(raced._id)).toEqual([]);
+    }, 30_000);
+  }
+
+  it("given a country added to the program between Undo's read and its write > then the Undo refuses and the program stays joined (#5549)", async () => {
+    gate = async () => undefined;
+    const shopee = await brand('Shopee undo vn');
+    const row = await program(['TH']);
+    const joined = await joins.join(joinBody(row, shopee), HQ_ACCESS, ACTOR);
+    afterProgramRead = async () => {
+      await db()
+        .collection('offers')
+        .updateOne(
+          { _id: row._id },
+          { $set: { countries: 'TH, VN', countries_iso: ['TH', 'VN'] } },
+        );
+    };
+
+    const refused = await racedJoins
+      .undo(joined.join.undo_id, HQ_ACCESS, ACTOR)
+      .catch((error: unknown) => error);
+
+    expect(codeOf(refused)).toBe('BRAND_JOIN_UNDO_CHANGED');
+    expect(String((await offer(row._id))?.brand_id)).toBe(String(shopee));
+    const [record] = await joinsOf(row._id);
+    expect(record.status).toBe('joined');
+
+    // Read again, the Undo goes ahead.
+    await expect(
+      racedJoins.undo(joined.join.undo_id, HQ_ACCESS, ACTOR),
+    ).resolves.toMatchObject({ replayed: false, join: { status: 'undone' } });
+  }, 30_000);
+
+  describe('before integrity v2: a put-back that matches nothing (#5549)', () => {
+    /** A legacy join service whose activity entry approves the program, then fails. */
+    function approvingThenFailing(action: string, programId: Types.ObjectId) {
+      return new BrandJoinService(
+        connection.model(Offer.name) as never,
+        connection.model(Brand.name) as never,
+        connection.model(BrandJoin.name) as never,
+        connection.model(BrandRoute.name) as never,
+        {
+          withNormalWrite: ({ legacy }: { legacy: () => Promise<unknown> }) =>
+            legacy(),
+        } as never,
+        {
+          appendRequired: async (input: { action: string }) => {
+            if (input.action !== action) return;
+            // Another admin approves the program meanwhile.
+            await db()
+              .collection('offers')
+              .updateOne(
+                { _id: programId },
+                { $set: { status: 'approved', disabled: false } },
+              );
+            throw new Error('audit down');
+          },
+        } as never,
+      );
+    }
+
+    it("given the program was approved before the join's put-back > then it stays in the brand, no record is kept, and the step is logged by its ids", async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      try {
+        const shopee = await brand('Shopee legacy approved');
+        const row = await program();
+        const service = approvingThenFailing('brand.join.applied', row._id);
+
+        await expect(
+          service.join(joinBody(row, shopee), HQ_ACCESS, ACTOR),
+        ).rejects.toThrow('audit down');
+
+        const now = await offer(row._id);
+        expect(String(now?.brand_id)).toBe(String(shopee));
+        expect(now?.status).toBe('approved');
+        expect(await joinsOf(row._id)).toEqual([]);
+        expect(warn.mock.calls.map(([m]) => String(m))).toEqual([
+          `A put-back after a failed brand write matched nothing at join ${String(row._id)} into brand ${String(shopee)} (another writer changed it meanwhile); the write it undoes is left in place.`,
+        ]);
+      } finally {
+        warn.mockRestore();
+      }
+    }, 30_000);
+
+    it("given the program was approved before Undo's put-back > then the record stays undone, as the program is out of the brand", async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      try {
+        gate = async () => undefined;
+        const shopee = await brand('Shopee legacy undo approved');
+        const row = await program();
+        const joined = await legacyJoins.join(
+          joinBody(row, shopee),
+          HQ_ACCESS,
+          ACTOR,
+        );
+        const service = approvingThenFailing('brand.join.undone', row._id);
+
+        await expect(
+          service.undo(joined.join.undo_id, HQ_ACCESS, ACTOR),
+        ).rejects.toThrow('audit down');
+
+        const now = await offer(row._id);
+        expect(now).not.toHaveProperty('brand_id');
+        expect(now?.status).toBe('approved');
+        const [record] = await joinsOf(row._id);
+        expect(record.status).toBe('undone');
+        expect(warn).toHaveBeenCalledTimes(1);
+      } finally {
+        warn.mockRestore();
+      }
     }, 30_000);
   });
 });
