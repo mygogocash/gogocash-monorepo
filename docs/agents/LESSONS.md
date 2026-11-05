@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-05 — A disabled control's reason goes in `aria-describedby`, and names the state it is in
+- Lesson: When a button or switch is disabled for a reason, point `aria-describedby` at a `sr-only` span holding that reason (the `SectionActions` pattern) and keep `title` for the pointer; render the span only while it is disabled. Pick the reason from the control's actual state, with a fallback, so a locked control never says nothing or the wrong thing.
+- Why: A `title` is not reliably read and a disabled control cannot take focus to show it. The program page's Live switch said why only in its title, and told a program answered No to "Answer Partner allows cashback" first.
+- Source: #5526 (same gap as #5512 for Edit)
+
 ### 2026-11-04 — One query key, one reader, one shape
 - Lesson: Before adding a `useQuery`, `git grep` its key; if another screen already reads it, reuse that hook (`useSystemFeePercent()`, the brands list hook) instead of a second `queryFn` that stores a different shape.
 - Why: The Commission page kept a bare number where the hook keeps `ResponseFee[]`, so each screen read the other's entry as no fee and worked rates at the 30% fallback; #5477 broke the same way on the brands list.

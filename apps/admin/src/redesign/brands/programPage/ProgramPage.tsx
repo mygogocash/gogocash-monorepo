@@ -2,7 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useId, useState } from "react";
 
 import { useSystemFeePercent } from "@/hooks/useSystemFeePercent";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -10,6 +10,7 @@ import { apiClient } from "@/lib/api";
 import { useProgrammeRules } from "@/lib/api/programmeRulesApi";
 import {
   CASHBACK_ALLOWED_SWITCH_ON_REASON,
+  CASHBACK_NOT_ALLOWED_SWITCH_ON_REASON,
   cashbackAllowedAnswer,
 } from "@/lib/cashbackAllowed";
 import { fetcher } from "@/lib/axios/client";
@@ -54,6 +55,12 @@ type SectionKey =
   | "terms"
   | "rules";
 
+/**
+ * #5526: why the Live switch is locked when the rules block it but their
+ * answer carries no reason to show, so a locked switch always says why.
+ */
+const PROGRAM_RULES_SWITCH_ON_REASON = "Program rules block switching this on.";
+
 function headerStatus(offer: Offer): StatusName {
   if (offer.status === "pending_review") return "Waiting for review";
   if (offer.status === "rejected" || offer.disabled) return "Inactive";
@@ -78,6 +85,7 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
   const [liveBusy, setLiveBusy] = useState(false);
+  const liveReasonId = useId();
   const closeToast = useCallback(() => setToast(null), []);
 
   const offerQuery = useQuery<Offer>({
@@ -195,11 +203,15 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
     rules.data?.status.prohibits_cashback || rules.data?.block,
   );
   const liveLocked = offer.disabled && (answered !== true || rulesBlock);
-  const liveReason = rules.data?.block?.message
-    ? rules.data.block.message
-    : answered !== true
+  // #5526: the rules' own reason first (recording them also stores the
+  // cashback answer), then the answer, and never a locked switch with none.
+  const liveReason =
+    rules.data?.block?.message ||
+    (answered === null
       ? CASHBACK_ALLOWED_SWITCH_ON_REASON
-      : undefined;
+      : answered === false
+        ? CASHBACK_NOT_ALLOWED_SWITCH_ON_REASON
+        : PROGRAM_RULES_SWITCH_ON_REASON);
   const showLive =
     canEdit && offer.status !== "pending_review" && offer.status !== "rejected";
 
@@ -271,7 +283,10 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
                 aria-checked={!offer.disabled}
                 aria-label="Live"
                 disabled={liveLocked || liveBusy}
+                // #5526: a title alone is not reliably read, and a disabled
+                // switch cannot take focus to show it (as Edit, #5512).
                 title={liveLocked ? liveReason : undefined}
+                aria-describedby={liveLocked ? liveReasonId : undefined}
                 onClick={() => void toggleLive()}
                 className={`rounded-ggc-pill focus-visible:outline-ggc-focus relative inline-flex h-6 w-10 items-center border-0 p-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed ${
                   offer.disabled ? "bg-ggc-line-strong" : "bg-ggc-accent"
@@ -284,6 +299,11 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
                   }`}
                 />
               </button>
+              {liveLocked ? (
+                <span id={liveReasonId} className="sr-only">
+                  {liveReason}
+                </span>
+              ) : null}
               <span className="text-ggc-caption text-ggc-ink-muted">
                 {offer.disabled
                   ? "Off · skipped in the order"
