@@ -153,6 +153,37 @@ describe("1A · Access denied (page 82, #4334)", () => {
     ).toBeInTheDocument();
   });
 
+  it.each([
+    ["/referral-payouts", "Referral payouts"],
+    ["/referral-programme", "Referral offer"],
+    ["/invite-funnel", "Invite funnel"],
+    ["/invite-claims", "Invite claims"],
+  ])(
+    "given a custom role without users:view sent from %s > then it names %s (#5537)",
+    (blocked, page) => {
+      // It holds the two permissions the menu used to ask for two of these
+      // pages; neither opens them now.
+      session.user = {
+        ...ANALYST,
+        role: "country_lead_th",
+        apiRole: undefined,
+      };
+      catalog.roles = [
+        {
+          id: "country_lead_th",
+          label: "Country lead TH",
+          system: false,
+          permissions: ["brands:view", "fee:view", "conversion:view"],
+        },
+      ];
+      openFrom(blocked);
+
+      expect(
+        screen.getByText(`Your role, Country lead TH, cannot open ${page}.`),
+      ).toBeInTheDocument();
+    },
+  );
+
   it("given a custom role the role list grants the page (a stale link) > then it says this page", () => {
     session.user = { ...ANALYST, role: "country_lead_th", apiRole: undefined };
     catalog.roles = [

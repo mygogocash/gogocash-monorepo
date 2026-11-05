@@ -3,14 +3,16 @@ import {
   BUILT_IN_ADMIN_ROLE_PERMISSIONS,
 } from "@gogocash/contracts";
 import { afterEach, describe, it, expect, vi } from "vitest";
+import { getPermissionMeta } from "@/lib/rbac/permissionCatalog";
 import {
+  ALL_PERMISSIONS,
   can,
   canAny,
   canWithDynamicPermissions,
   permissionForRoute,
   ROLE_PERMISSIONS,
 } from "@/lib/rbac/permissions";
-import { asRole, DEFAULT_ROLE } from "@/lib/rbac/roles";
+import { asRole, DEFAULT_ROLE, ROLES } from "@/lib/rbac/roles";
 
 describe("can", () => {
   it("super_admin can manage admin users", () => {
@@ -222,6 +224,52 @@ describe("permissionForRoute > Markets on the redesign kit (#4263)", () => {
     ]) {
       expect(permissionForRoute(path)).toBe("adminUsers:manage");
     }
+  });
+});
+
+/**
+ * #5537 (founder decision, 4 Nov 2026, batch 4 item 11): the four referral
+ * pages open on users:view, as /referral does. Before, only the menu hid them,
+ * so a custom role without users:view opened them by URL. `/referral` never
+ * covered them: a prefix matches itself and the pages under it only.
+ */
+describe("permissionForRoute > the four referral pages need users:view (#5537)", () => {
+  const REFERRAL_PAGES = [
+    "/referral-payouts",
+    "/referral-programme",
+    "/invite-funnel",
+    "/invite-claims",
+  ];
+
+  it.each(REFERRAL_PAGES)("%s asks users:view", (path) => {
+    expect(permissionForRoute(path)).toBe("users:view");
+  });
+
+  it.each(REFERRAL_PAGES)("%s still opens for every built-in role", (path) => {
+    const permission = permissionForRoute(path);
+    expect(permission).not.toBeNull();
+    expect(ROLES.filter((role) => !can(role, permission!))).toEqual([]);
+  });
+
+  it.each(REFERRAL_PAGES)(
+    "%s refuses a custom role without users:view and opens for one with it",
+    (path) => {
+      const permission = permissionForRoute(path);
+      expect(permission).not.toBeNull();
+      const everyOther = ALL_PERMISSIONS.filter((p) => p !== "users:view");
+      expect(
+        canWithDynamicPermissions("ops_lead", permission!, everyOther),
+      ).toBe(false);
+      expect(
+        canWithDynamicPermissions("ops_lead", permission!, ["users:view"]),
+      ).toBe(true);
+    },
+  );
+
+  it("the role editor lists them under users:view", () => {
+    expect(getPermissionMeta("users:view").routes).toEqual(
+      expect.arrayContaining(REFERRAL_PAGES),
+    );
   });
 });
 
