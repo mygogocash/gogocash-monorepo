@@ -36,6 +36,15 @@ import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS } from 'src/admin/activity/offer-programme-activity';
 import {
+  CAP_CURRENCY_GUARD_FIELDS,
+  capCurrencyGuardMode,
+  type HeldCapCurrency,
+  planCapCurrencyWrite,
+  reportHeldCapCurrencies,
+  settleCapCurrency,
+  withCapCurrencyPlan,
+} from 'src/affiliate/cap-currency-guard';
+import {
   flagManualMemberRateAfterPartnerSync,
   manualFeeFlagPercent,
   PROGRAM_FEE_FLAG_FIELDS,
@@ -389,10 +398,15 @@ export class OptimiseService {
         ...PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS,
         // #4969: the mode and typed rates the Manual fee flag reads.
         ...PROGRAM_FEE_FLAG_FIELDS,
+        // #5438: the currency and both caps the currency guard reads.
+        ...CAP_CURRENCY_GUARD_FIELDS,
       ]),
     ].join(' ');
     // #4969: once per run, and only while PROGRAM_MANUAL_FEE_ENABLED=1.
     const manualFeePercent = await manualFeeFlagPercent(this.feeRateModel);
+    // #5438: read once per run; the capped programs whose currency it kept.
+    const guardMode = capCurrencyGuardMode();
+    const heldCurrencies: HeldCapCurrency[] = [];
     for (const campaign of campaigns) {
       const mapped = mapOptimiseCampaignToOffer(campaign);
       const offerId = mapped.offer_id as number;
@@ -411,32 +425,51 @@ export class OptimiseService {
         source: 'optimise',
         offer_id: offerId,
       };
-      const before = await this.offerModel
+      const before = (await this.offerModel
         .findOne(offerFilter)
         .select(commercialSelect)
         .lean()
-        .exec();
-      const written = await this.offerModel.updateOne(offerFilter, update, {
-        upsert: true,
-      });
+        .exec()) as unknown as Record<string, unknown> | null;
+      // #5438: a capped program keeps its currency (cap-currency-guard.ts).
+      const currency = planCapCurrencyWrite(guardMode, before, update.$set);
+      const written = await this.offerModel.updateOne(
+        offerFilter,
+        withCapCurrencyPlan(update, currency),
+        { upsert: true },
+      );
       // #3982: best-effort commercial history on refresh; never fails the sync.
       if (before && written.upsertedId == null) {
+        const afterPatch = {
+          ...currency.$set,
+          ...(await settleCapCurrency(
+            this.offerModel,
+            currency,
+            before,
+            heldCurrencies,
+          )),
+        };
         await auditPartnerSyncCommercialChange(this.adminActivity, {
           actor: syncActor,
-          before: before as unknown as Record<string, unknown>,
-          afterPatch: update.$set,
+          before,
+          afterPatch,
           now,
         });
         // #4969: a new partner rate above a Manual rate is flagged for ops.
         await flagManualMemberRateAfterPartnerSync(this.adminActivity, {
           actor: syncActor,
-          before: before as unknown as Record<string, unknown>,
-          afterPatch: update.$set,
+          before,
+          afterPatch,
           feePercent: manualFeePercent,
           now,
         });
       }
     }
+    await reportHeldCapCurrencies(this.adminActivity, this.opsAlerts, {
+      source: 'optimise',
+      actor: syncActor,
+      held: heldCurrencies,
+      now: new Date(),
+    });
     await this.hideMissingCampaigns(ids, complete);
     return {
       upserted: ids.length,
