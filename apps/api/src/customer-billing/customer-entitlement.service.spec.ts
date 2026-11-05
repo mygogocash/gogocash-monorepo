@@ -1,5 +1,10 @@
 import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import { Types } from 'mongoose';
+import {
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE,
+} from '@gogocash/contracts';
+import { MembershipService } from '../admin/membership/membership.service';
 import { CustomerEntitlementService } from './customer-entitlement.service';
 import type {
   RevenueCatEntitlementProvider,
@@ -28,6 +33,8 @@ function makeService(
     membership?: Record<string, unknown> | null;
     provider?: Partial<RevenueCatEntitlementProvider>;
     options?: Partial<RevenueCatOptions>;
+    /** A tier collection another service writes too (#5535). */
+    tierModel?: { findById: jest.Mock };
   } = {},
 ) {
   const user = {
@@ -72,7 +79,7 @@ function makeService(
       }),
     ),
   };
-  const tierModel = {
+  const tierModel = overrides.tierModel ?? {
     findById: jest
       .fn()
       .mockReturnValue(query({ _id: tierId, is_active: true })),
@@ -139,6 +146,7 @@ function makeService(
   return {
     indexReadiness,
     membershipModel,
+    options,
     permitModel,
     provider,
     questModel,
@@ -1312,6 +1320,73 @@ describe('CustomerEntitlementService', () => {
         }),
       }),
       { returnDocument: 'after', runValidators: true, upsert: true },
+    );
+  });
+});
+
+/**
+ * #5535: the admin tier save and the entitlement sync read one tier row. The
+ * save refuses Off on the tier RevenueCat maps (founder, 4 Nov 2026, batch 4
+ * item 8), so the sync keeps answering an active member; with that tier Off,
+ * every sync answers 503.
+ */
+describe('the tier RevenueCat maps after a refused Off (#5535)', () => {
+  /** One tier row: the admin save writes it, the entitlement sync reads it. */
+  function sharedTier(isActive: boolean) {
+    const row: Record<string, unknown> = {
+      _id: tierId,
+      name: 'GoGoPass Plus',
+      is_active: isActive,
+    };
+    const model = {
+      findById: jest.fn(() => query({ ...row })),
+      findByIdAndUpdate: jest.fn(
+        (_id: unknown, update: { $set: Record<string, unknown> }) => {
+          Object.assign(row, update.$set);
+          return query({ ...row });
+        },
+      ),
+    };
+    return { model, row };
+  }
+
+  it('refuses the admin save, so sync still answers an active member', async () => {
+    const tier = sharedTier(true);
+    const { options, service } = makeService({ tierModel: tier.model });
+    const admin = new MembershipService(
+      {} as never,
+      tier.model as never,
+      {} as never,
+      { append: jest.fn() } as never,
+      options,
+    );
+
+    const refused = await admin
+      .updateTier(tierId.toHexString(), { is_active: false } as never)
+      .catch((caught: unknown) => caught);
+
+    expect(refused).toBeInstanceOf(ConflictException);
+    expect((refused as ConflictException).getResponse()).toEqual({
+      code: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
+      message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE,
+    });
+    expect(tier.row.is_active).toBe(true);
+    await expect(
+      service.sync(userId.toHexString(), now),
+    ).resolves.toMatchObject({ isActive: true });
+  });
+
+  it('answers 503 for that member while the tier is Off, which the refusal prevents', async () => {
+    const tier = sharedTier(false);
+    const { service } = makeService({ tierModel: tier.model });
+
+    const outcome = await service
+      .sync(userId.toHexString(), now)
+      .catch((caught: unknown) => caught);
+
+    expect(outcome).toBeInstanceOf(ServiceUnavailableException);
+    expect((outcome as ServiceUnavailableException).message).toBe(
+      'Membership tier is not configured for enrollment.',
     );
   });
 });

@@ -21,6 +21,7 @@ import userEvent from "@testing-library/user-event";
 import {
   ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
   ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE,
 } from "@gogocash/contracts";
 import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -76,7 +77,7 @@ const TURN_OFF_RULE =
   "Turn the tier Off instead: nobody new can buy it, and members already on it keep it until their period ends. While it is Off, store renewals are not applied. Delete opens once no member is on it.";
 /** #4367 OD1: what the server does with the tier RevenueCat maps. */
 const REVENUECAT_RULE =
-  "Delete opens only after an engineer sets GoGoPass to another tier on the server. Turning this tier Off is no way around it: nobody new can buy GoGoPass, and store renewals are not applied.";
+  "Delete opens only after an engineer sets GoGoPass to another tier on the server. Turning this tier Off is refused too: every GoGoPass member would lose their benefits.";
 /** The API's OD1 refusal, as the admin client rejects with it. */
 const REVENUECAT_REFUSAL = {
   status: 409,
@@ -1695,4 +1696,116 @@ describe("Who can change what", () => {
     await tiersTable();
     expect(screen.queryByText(COUNTRY_TEAM_TIERS)).toBeNull();
   });
+});
+
+/**
+ * #5535: the tier save's answers. Only a 4xx is the server's answer, and its
+ * words show as they came, the refusal to turn Off the tier RevenueCat maps
+ * among them (founder, 4 Nov 2026, batch 4 item 8). A 5xx, an edge page or no
+ * answer may have saved, so the pop-up says so and the tiers are read again.
+ */
+describe("the tier save's refusals (#5535)", () => {
+  const UNCONFIRMED =
+    "We could not confirm the save, so it may have been saved. The list is read again: check the tier before you save it again.";
+  const OFF_REFUSAL = {
+    status: 409,
+    data: {
+      statusCode: 409,
+      message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE,
+      code: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
+      timestamp: "2026-11-05T05:00:00.000Z",
+      path: `/admin/membership/tiers/${PLUS_ID}`,
+    },
+  };
+
+  /** Edit GoGoPass Plus, set it Off and press Save tier. */
+  async function saveOff(user: ReturnType<typeof userEvent.setup>) {
+    const tiers = await tiersTable();
+    await user.click(
+      within(tiers).getByRole("button", { name: "Edit GoGoPass Plus" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit tier: GoGoPass Plus",
+    });
+    await user.selectOptions(
+      within(dialog).getByRole("combobox", { name: "On or off" }),
+      "off",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Save tier" }));
+    await waitFor(() => expect(h.put).toHaveBeenCalledTimes(1));
+    expect(h.put.mock.calls[0]?.[0]).toBe(`/admin/membership/tiers/${PLUS_ID}`);
+    expect(h.put.mock.calls[0]?.[1]).toMatchObject({ is_active: false });
+    return dialog;
+  }
+
+  it("shows the refusal to turn Off the tier RevenueCat maps in the server's words, keeps the pop-up open and moves focus to the words", async () => {
+    h.put.mockRejectedValueOnce(OFF_REFUSAL);
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await saveOff(user);
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert.textContent).toBe(
+      ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE,
+    );
+    await waitFor(() => expect(document.activeElement).toBe(alert));
+    expect(
+      screen.getByRole("dialog", { name: "Edit tier: GoGoPass Plus" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("You saved GoGoPass Plus.")).toBeNull();
+  });
+
+  it("shows a 403's words as they came", async () => {
+    h.put.mockRejectedValueOnce({
+      status: 403,
+      data: { statusCode: 403, message: FORBIDDEN },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await saveOff(user);
+
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+      FORBIDDEN,
+    );
+  });
+
+  it.each([
+    [
+      "the API's 500 envelope",
+      {
+        status: 500,
+        data: {
+          statusCode: 500,
+          message: "Internal server error",
+          timestamp: "2026-11-05T05:00:00.000Z",
+          path: `/admin/membership/tiers/${PLUS_ID}`,
+        },
+      },
+    ],
+    [
+      "an edge page with no body",
+      { status: 502, data: "<html>Bad gateway</html>" },
+    ],
+    ["no answer", new Error("Network Error")],
+  ])(
+    "says %s may have saved, never its own words, and reads the tiers again",
+    async (_label, rejection) => {
+      h.put.mockRejectedValueOnce(rejection);
+      const user = userEvent.setup();
+      renderPage();
+      await tiersTable();
+      const readsBefore = callsTo("/admin/membership/tiers").length;
+      const dialog = await saveOff(user);
+
+      expect((await within(dialog).findByRole("alert")).textContent).toBe(
+        UNCONFIRMED,
+      );
+      expect(screen.queryByText("Internal server error")).toBeNull();
+      await waitFor(() =>
+        expect(callsTo("/admin/membership/tiers").length).toBeGreaterThan(
+          readsBefore,
+        ),
+      );
+    },
+  );
 });

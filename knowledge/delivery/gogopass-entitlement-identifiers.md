@@ -64,16 +64,28 @@ only until the new IDs are live in production env; then detach/archive.
   production on an unsafe sandbox value.
 - A paywall or Customer Center surface (issue #1665) reads the existing
   `gogopass` offering. It must not introduce a second entitlement identifier.
-- The tier `REVENUECAT_GOGOPASS_TIER_ID` names cannot be deleted from the
-  admin, even with no member on it: `DELETE /admin/membership/tiers/:id`
-  answers 409 `MEMBERSHIP_TIER_REVENUECAT_MAPPED` (#4367 OD1, founder
-  decision 3 Nov 2026). Turning it Off is no way around it: the purchase and
-  renewal sync answers 503 for an Off tier too.
+- The tier `REVENUECAT_GOGOPASS_TIER_ID` names can be neither deleted nor
+  turned Off from the admin, even with no member on it.
+  `DELETE /admin/membership/tiers/:id` answers 409
+  `MEMBERSHIP_TIER_REVENUECAT_MAPPED` (#4367 OD1, founder decision 3 Nov
+  2026), and so does a `PUT /admin/membership/tiers/:id` that sets
+  `is_active` false (#5535, founder decision 4 Nov 2026), before anything is
+  written. While that tier is Off, every purchase and renewal sync answers
+  503 "Membership tier is not configured for enrollment.": the app's sync,
+  the RevenueCat webhook and the hourly refresh. Benefits need a check within
+  24 hours, so every GoGoPass member would lose them within about a day.
 - Retiring that tier is an identifier change under this policy, not a
-  variable edit. It needs an owner decision, and a migration that moves every
-  RevenueCat membership row to the new tier (`tier_id` and each
-  `provider_entitlement_periods[].tier_id`) in the same cut as the variable
-  change. Never point `REVENUECAT_GOGOPASS_TIER_ID` at another tier on its
+  variable edit. It needs an owner decision, and goes in this order:
+  1. Stop new sales. Set `REVENUECAT_GOGOPASS_PURCHASE_OPENS_AT` on
+     `gogocash-api` to an instant far in the future: new enrolment and
+     purchase then answer 503 `GOGOPASS_PURCHASE_NOT_OPEN`, while members
+     already on GoGoPass keep syncing and renewing (see
+     [GoGoPass rollout controls](kill-switches.md#gogopass-rollout-controls)).
+  2. In one cut, move every RevenueCat membership row to the new tier
+     (`tier_id` and each `provider_entitlement_periods[].tier_id`) and point
+     `REVENUECAT_GOGOPASS_TIER_ID` at it.
+  3. Only then turn the old tier Off or delete it from the admin.
+  Never point `REVENUECAT_GOGOPASS_TIER_ID` at another tier on its
   own. `exactProviderIdentity()`, `revenueCatBenefitMembershipFilter()` and
   the hourly refresh (`RevenueCatEntitlementRefreshService`) accept only rows
   on the configured tier, so every current GoGoPass member would lose the
