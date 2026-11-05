@@ -77,7 +77,8 @@ const CAMPAIGN_FIELDS =
   'source offer_id offer_name offer_name_display brand_id countries countries_iso is_global status disabled';
 const BRAND_FIELDS =
   'brand_name is_global default_country disabled switched_off';
-const PROGRAM_FIELDS = 'brand_id status disabled countries countries_iso';
+const PROGRAM_FIELDS =
+  'brand_id status disabled countries countries_iso is_global';
 
 type CampaignRow = ProgrammeOffer & {
   _id: Types.ObjectId;
@@ -333,23 +334,27 @@ export class BrandJoinService {
           }
           // Put back only the program as the join left it, so a later
           // failure never takes the brand off a program approved or switched
-          // meanwhile.
-          compensate(() =>
-            this.offerModel.updateOne(
-              {
-                _id: program._id,
-                brand_id: brand._id,
-                status: before.status,
-                disabled: before.disabled,
-              } as Record<string, unknown>,
-              { $unset: { brand_id: 1 } },
-            ),
+          // meanwhile. When it matches nothing the program stays in the
+          // brand with no record; the unit logs that step by its ids (#5549).
+          compensate(
+            () =>
+              this.offerModel.updateOne(
+                {
+                  _id: program._id,
+                  brand_id: brand._id,
+                  status: before.status,
+                  disabled: before.disabled,
+                } as Record<string, unknown>,
+                { $unset: { brand_id: 1 } },
+              ),
+            `join ${String(program._id)} into brand ${String(brand._id)}`,
           );
           // Involve's legacy row of the same campaign (no source): no field of
           // ours changes, but a write that matches only while it is in no
-          // brand makes a grouping of it that races this join conflict, so
-          // this join does not split the campaign. Grouping alone can still
-          // group a legacy duplicate on its own; that is a separate issue.
+          // brand makes a grouping or Attach of it that races this join
+          // conflict, so this join does not split the campaign. Grouping and
+          // Attach hold this program the same way (#5549,
+          // `involve-duplicate.ts`), so the other ordering conflicts too.
           for (const sibling of siblings) {
             const held = await this.offerModel.updateOne(
               { _id: sibling._id, brand_id: null },
@@ -378,7 +383,10 @@ export class BrandJoinService {
             });
           }
           const [created] = await this.joinModel.create([record], options);
-          compensate(() => this.joinModel.deleteOne({ _id: created._id }));
+          compensate(
+            () => this.joinModel.deleteOne({ _id: created._id }),
+            `join record ${String(created._id)}`,
+          );
           await this.activity.appendRequired(
             {
               actor_type: 'admin',
@@ -478,13 +486,18 @@ export class BrandJoinService {
           }
           // Back to no brand, only while the program is still in this brand
           // and as the join left it: a program put live since would
-          // otherwise be live with no brand.
+          // otherwise be live with no brand. #5549: and only while its
+          // countries and worldwide flag are as this Undo read them (the
+          // admin's markets were checked on them), as the join compares.
           const res = await this.offerModel.updateOne(
             {
               _id: record.program_id,
               brand_id: record.brand_id,
               status: before?.status ?? null,
               disabled: before?.disabled ?? null,
+              countries_iso: program?.countries_iso ?? null,
+              countries: program?.countries ?? null,
+              is_global: program?.is_global ?? null,
             } as Record<string, unknown>,
             { $unset: { brand_id: 1 } },
             options,
@@ -505,16 +518,34 @@ export class BrandJoinService {
                 : ADMIN_V2_BRAND_JOIN_UNDO_STATE_CHANGED_MESSAGE,
             });
           }
-          compensate(() =>
-            this.offerModel.updateOne(
-              {
-                _id: record.program_id,
-                brand_id: null,
-                status: before?.status ?? null,
-                disabled: before?.disabled ?? null,
-              } as Record<string, unknown>,
-              { $set: { brand_id: record.brand_id } },
-            ),
+          // #5549: one put-back for the program and the record, so the
+          // record goes back to joined only when the program went back into
+          // the brand. A program changed meanwhile stays out of it, and its
+          // record stays undone, as the program is.
+          let recordUndone = false;
+          compensate(
+            async () => {
+              const back = await this.offerModel.updateOne(
+                {
+                  _id: record.program_id,
+                  brand_id: null,
+                  status: before?.status ?? null,
+                  disabled: before?.disabled ?? null,
+                } as Record<string, unknown>,
+                { $set: { brand_id: record.brand_id } },
+              );
+              if (back.matchedCount === 1 && recordUndone) {
+                await this.joinModel.updateOne(
+                  { _id: record._id },
+                  {
+                    $set: { status: 'joined' },
+                    $unset: { undone_by: 1, undone_at: 1 },
+                  },
+                );
+              }
+              return back;
+            },
+            `undo ${String(record._id)} of program ${String(record.program_id)}`,
           );
           const finished = (await this.joinModel
             .findOneAndUpdate(
@@ -532,15 +563,7 @@ export class BrandJoinService {
           if (!finished) {
             throw new ConflictException('This join was already undone.');
           }
-          compensate(() =>
-            this.joinModel.updateOne(
-              { _id: record._id },
-              {
-                $set: { status: 'joined' },
-                $unset: { undone_by: 1, undone_at: 1 },
-              },
-            ),
-          );
+          recordUndone = true;
           await this.activity.appendRequired(
             {
               actor_type: 'admin',

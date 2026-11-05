@@ -50,8 +50,21 @@ import {
   type BrandGroupingUndoResult,
 } from './brand-grouping.schema';
 import { runInOneUnit, type Compensate } from './brand-grouping.unit';
+import {
+  duplicateHeldElsewhere,
+  holdInvolveDuplicates,
+  rowsSplitFromDuplicate,
+  type InvolveRow,
+} from './involve-duplicate';
 
-const OFFER_FIELDS = `${BRAND_PAGE_OFFER_FIELDS} logo_asset banner_asset`;
+/**
+ * #5549 review: an Undo refused because it would split an Involve campaign
+ * across two brands. Allowlisted in `FEATURE_ERROR_CODES`.
+ */
+const GROUPING_UNDO_SPLITS_CAMPAIGN = 'GROUPING_UNDO_SPLITS_CAMPAIGN';
+
+// #5549: `offer_id` tells Involve's duplicate rows of one campaign apart.
+const OFFER_FIELDS = `${BRAND_PAGE_OFFER_FIELDS} logo_asset banner_asset offer_id`;
 const BRAND_FIELDS = `${BRAND_PAGE_BRAND_FIELDS} brand_slug disabled`;
 /** Brand media fields grouping can write and Undo can put back. */
 const MEDIA_FIELDS = ['logo', 'banner'] as const;
@@ -325,7 +338,10 @@ export class BrandGroupingService {
             ],
             options,
           );
-          compensate(() => this.brandModel.deleteOne({ _id: brandId }));
+          compensate(
+            () => this.brandModel.deleteOne({ _id: brandId }),
+            `grouping's new brand ${String(brandId)}`,
+          );
         } else {
           const fields = changedMedia(brandBefore!, brandAfter);
           if (fields.length) {
@@ -346,11 +362,13 @@ export class BrandGroupingService {
                 `${preview.brand.name} was changed while you were grouping. Preview again.`,
               );
             }
-            compensate(() =>
-              this.brandModel.updateOne(
-                { _id: brandId },
-                restoreUpdate(brandBefore!, fields),
-              ),
+            compensate(
+              () =>
+                this.brandModel.updateOne(
+                  { _id: brandId },
+                  restoreUpdate(brandBefore!, fields),
+                ),
+              `grouping's media of brand ${String(brandId)}`,
             );
           }
         }
@@ -395,13 +413,36 @@ export class BrandGroupingService {
               `${name} changed while you were grouping. Preview again.`,
             );
           }
-          compensate(() =>
-            this.offerModel.updateOne(
-              { _id: link.offer_id, brand_id: brandId },
-              link.before_brand_id
-                ? { $set: { brand_id: link.before_brand_id } }
-                : { $unset: { brand_id: 1 } },
-            ),
+          compensate(
+            () =>
+              this.offerModel.updateOne(
+                { _id: link.offer_id, brand_id: brandId },
+                link.before_brand_id
+                  ? { $set: { brand_id: link.before_brand_id } }
+                  : { $unset: { brand_id: 1 } },
+              ),
+            `grouping of link ${String(link.offer_id)} into brand ${String(brandId)}`,
+          );
+        }
+
+        // #5549: a moved link's Involve duplicate row (the same campaign)
+        // must be in no brand or in this one, as the preview checked. The
+        // write holds it in this unit, so a join or Attach of the campaign
+        // racing this Apply conflicts and the campaign is never split.
+        const moved = links.map(
+          (link) =>
+            offerById.get(String(link.offer_id)) ?? { _id: link.offer_id },
+        );
+        if (
+          !(await holdInvolveDuplicates(
+            this.offerModel,
+            moved,
+            brandId,
+            session,
+          ))
+        ) {
+          throw new ConflictException(
+            'Another row of the same Involve campaign was put in another brand while you were grouping. Preview again.',
           );
         }
 
@@ -427,7 +468,10 @@ export class BrandGroupingService {
         }
 
         const [created] = await this.groupingModel.create([record], options);
-        compensate(() => this.groupingModel.deleteOne({ _id: created._id }));
+        compensate(
+          () => this.groupingModel.deleteOne({ _id: created._id }),
+          `grouping record ${String(created._id)}`,
+        );
         const groupingId = String(created._id);
         await this.activity.appendRequired(
           {
@@ -586,16 +630,78 @@ export class BrandGroupingService {
           }
           if (res.matchedCount === 1) {
             reverted.push(String(link.offer_id));
-            compensate(() =>
-              this.offerModel.updateOne(
-                { _id: link.offer_id, brand_id: link.before_brand_id ?? null },
-                { $set: { brand_id: brandId } },
-              ),
+            compensate(
+              () =>
+                this.offerModel.updateOne(
+                  {
+                    _id: link.offer_id,
+                    brand_id: link.before_brand_id ?? null,
+                  },
+                  { $set: { brand_id: brandId } },
+                ),
+              `undo of grouping ${String(grouping._id)}, link ${String(link.offer_id)}`,
             );
           } else {
             skipped.push(String(link.offer_id));
           }
         }
+        // #5549 review: a link going back into the brand it came from must
+        // not split its Involve campaign: the campaign's other row must be
+        // in no brand or in that brand, as Apply and Attach require. The
+        // write holds it in this unit (a racing write conflicts; without a
+        // transaction it is checked after the links moved). Refused, not
+        // skipped: a partial Undo would leave this grouping's links in two
+        // places, and the admin can move the other row first, then Undo.
+        const goingBack = new Map<string, Types.ObjectId[]>();
+        for (const link of grouping.links) {
+          if (!link.before_brand_id) continue;
+          if (!reverted.includes(String(link.offer_id))) continue;
+          const key = String(link.before_brand_id);
+          goingBack.set(key, [...(goingBack.get(key) ?? []), link.offer_id]);
+        }
+        if (goingBack.size > 0) {
+          const rows = (await this.offerModel
+            .find(
+              { _id: { $in: [...goingBack.values()].flat() } },
+              'source offer_id',
+            )
+            .session(session ?? null)
+            .lean()) as unknown as InvolveRow[];
+          for (const [into, ids] of goingBack) {
+            const going = rows.filter((row) =>
+              ids.some((id) => String(id) === String(row._id)),
+            );
+            if (
+              !(await holdInvolveDuplicates(
+                this.offerModel,
+                going,
+                oid(into),
+                session,
+              ))
+            ) {
+              // Ids only. Moving the other row alone into the old brand is
+              // itself refused (it would split the campaign the other way),
+              // so the words give the two ways that work.
+              const held = await duplicateHeldElsewhere(
+                this.offerModel,
+                going,
+                oid(into),
+                session,
+              );
+              const link = held?.row ?? 'a link';
+              const other = held
+                ? `link ${held.duplicate} of the same Involve campaign is in brand ${held.brand}`
+                : 'another link of the same Involve campaign is in another brand';
+              throw new ConflictException({
+                code: GROUPING_UNDO_SPLITS_CAMPAIGN,
+                message:
+                  `Undoing this grouping would put ${held ? `link ${link}` : link} back into brand ${into}, while ${other}. ` +
+                  `Undo the later grouping that moved that link, or group both links into brand ${into} together.`,
+              });
+            }
+          }
+        }
+
         const sourceGone = sourceDeleted.length;
         if (sourceGone) {
           const into = text(grouping.brand_after.brand_name) || 'the brand';
@@ -670,10 +776,12 @@ export class BrandGroupingService {
                 );
               } else {
                 brandRemoved = true;
-                compensate(() =>
-                  this.brandModel.collection.insertOne(
-                    brand as unknown as Record<string, unknown>,
-                  ),
+                compensate(
+                  () =>
+                    this.brandModel.collection.insertOne(
+                      brand as unknown as Record<string, unknown>,
+                    ),
+                  `undo of grouping ${String(grouping._id)}, brand ${String(brandId)}`,
                 );
               }
             }
@@ -695,11 +803,13 @@ export class BrandGroupingService {
             );
             if (res.matchedCount === 1) {
               mediaRestored = true;
-              compensate(() =>
-                this.brandModel.updateOne(
-                  { _id: brandId },
-                  restoreUpdate(grouping.brand_after, fields),
-                ),
+              compensate(
+                () =>
+                  this.brandModel.updateOne(
+                    { _id: brandId },
+                    restoreUpdate(grouping.brand_after, fields),
+                  ),
+                `undo of grouping ${String(grouping._id)}, media of brand ${String(brandId)}`,
               );
             } else {
               notes.push(
@@ -734,14 +844,16 @@ export class BrandGroupingService {
         if (!done) {
           throw new ConflictException('This grouping was already undone.');
         }
-        compensate(() =>
-          this.groupingModel.updateOne(
-            { _id: grouping._id },
-            {
-              $set: { status: 'applied' },
-              $unset: { undone_by: 1, undone_at: 1, undo_result: 1 },
-            },
-          ),
+        compensate(
+          () =>
+            this.groupingModel.updateOne(
+              { _id: grouping._id },
+              {
+                $set: { status: 'applied' },
+                $unset: { undone_by: 1, undone_at: 1, undo_result: 1 },
+              },
+            ),
+          `undo of grouping ${String(grouping._id)}, its record`,
         );
         await this.activity.appendRequired(
           {
@@ -925,6 +1037,13 @@ export class BrandGroupingService {
       }
     }
 
+    // #5549: a link whose Involve duplicate row is in another brand.
+    const splitLinkIds = await rowsSplitFromDuplicate(
+      this.offerModel,
+      offers,
+      targetId,
+    );
+
     const preview = planBrandGrouping({
       country,
       offers,
@@ -933,6 +1052,7 @@ export class BrandGroupingService {
       currentBrands: new Map(others.map((b) => [idOf(b), b])),
       currentMembers,
       routedLinkIds,
+      splitLinkIds,
       logoOfferId: dto.logo_offer_id,
       coverOfferId: dto.cover_offer_id,
     });
