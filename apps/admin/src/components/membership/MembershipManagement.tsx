@@ -4,7 +4,12 @@ import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
 import { usePermissions } from "@/hooks/usePermissions";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   deleteMembershipTier,
   getMembershipStats,
@@ -17,8 +22,11 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import { createTier, updateTier } from "@/redesign/membership/membershipApi";
 import {
+  TIER_PRICE_RULE,
   checkTierDraft,
   emptyTierDraft,
+  tierChanges,
+  tierUnchangedWords,
   type TierDraft,
   type TierDraftField,
   type TierWriteBody,
@@ -37,7 +45,7 @@ import NoData from "@/components/common/NoData";
 import MemberAdminCard from "@/components/membership/MemberAdminCard";
 import SupportButton from "@/components/ui/button/SupportButton";
 import toast from "react-hot-toast";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const qk = {
   stats: ["admin", "membership", "stats"] as const,
@@ -56,6 +64,15 @@ const DELETE_TIER_FAILED =
 const SAVE_TIER_FAILED =
   "Couldn't save the membership tier. Please try again, or contact an administrator if it continues.";
 /**
+ * #5547 (house rule 11): a refusal that came with no words we can show (an
+ * edge or Access page). Another try cannot change a refusal, so these offer
+ * none; only a timeout or a rate limit keeps the words above.
+ */
+const SAVE_TIER_REFUSED =
+  "Not saved: the server refused it without saying why. Ask an administrator.";
+const DELETE_TIER_REFUSED =
+  "Not removed: the server refused it without saying why. Ask an administrator.";
+/**
  * #5547 (house rule 9): a tier save with no clear answer (a 5xx, an edge page,
  * a timeout, no answer) may have saved. The redesign page's words.
  */
@@ -66,10 +83,40 @@ const WAITING_ON_SERVER = "Waiting on the server";
 const COUNTRY_TEAM_TIERS =
   "Country teams cannot change tiers: one tier list serves every country.";
 
+/**
+ * #5547 (house rule 3): every tier write (save, add, delete) runs under this
+ * key, so the page keeps the others off while one runs, across remounts.
+ */
+const TIER_WRITE_KEY = ["admin", "membership", "tier-write"] as const;
+
+/** One tier write: an Add sends the whole body, an Edit only its changes. */
+type TierWrite = { popUp: number } & (
+  | { id: null; body: TierWriteBody }
+  | { id: string; body: Partial<TierWriteBody> }
+);
+
+function errorStatus(error: unknown): unknown {
+  return (error as { status?: unknown } | null)?.status;
+}
+
 /** The admin client rejects with the response, so `status` is on the error. */
 function isRefusal(error: unknown): boolean {
-  const status = (error as { status?: unknown } | null)?.status;
+  const status = errorStatus(error);
   return typeof status === "number" && status >= 400 && status < 500;
+}
+
+/** A timeout or a rate limit: another try may work. */
+function mayTryAgain(error: unknown): boolean {
+  const status = errorStatus(error);
+  return status === 408 || status === 429;
+}
+
+/** A save refused below 500: the server's words, or what fits its status. */
+function saveRefusalWords(error: unknown): string {
+  return getApiErrorMessage(
+    error,
+    mayTryAgain(error) ? SAVE_TIER_FAILED : SAVE_TIER_REFUSED,
+  );
 }
 
 /**
@@ -79,23 +126,35 @@ function isRefusal(error: unknown): boolean {
  * failure has no server words, so both keep the general words and their next
  * step.
  */
-function refusalWords(error: unknown, fallback: string): string {
-  return isRefusal(error) ? getApiErrorMessage(error, fallback) : fallback;
+function deleteFailureWords(error: unknown): string {
+  if (!isRefusal(error)) return DELETE_TIER_FAILED;
+  return getApiErrorMessage(
+    error,
+    mayTryAgain(error) ? DELETE_TIER_FAILED : DELETE_TIER_REFUSED,
+  );
+}
+
+/** A stored amount as the pop-up shows it: "" when there is no number. */
+function amountText(value: number | null | undefined): string {
+  return typeof value === "number" && Number.isFinite(value)
+    ? String(value)
+    : "";
 }
 
 /**
  * #5547: the pop-up edits the redesign page's draft, so a save goes through
- * its mapping to the API's own fields (`checkTierDraft`); the API refuses any
- * other key. The benefits ride along as they are: the pop-up does not show
- * them, and a draft without them would save an empty list.
+ * its mapping to the API's own fields (`checkTierDraft`). An amount the read
+ * has no number for opens empty, so the check asks for one, never a faked 0.
+ * The draft has no benefits: the pop-up does not show them, so an edit never
+ * sends them (`tierChanges`), and an add sends none.
  */
 function tierDraftOf(tier: MembershipTier): TierDraft {
   return {
     name: tier.name,
     isOn: tier.isActive,
-    gives: tier.benefits.map((benefit) => benefit.label).join("\n"),
-    monthlyPrice: String(tier.monthlyPrice),
-    cashbackPercent: String(tier.cashbackRate),
+    gives: "",
+    monthlyPrice: amountText(tier.storedPrice),
+    cashbackPercent: amountText(tier.storedCashbackRate),
   };
 }
 
@@ -128,9 +187,38 @@ export default function MembershipManagement() {
   const [draftErrors, setDraftErrors] = useState<
     Partial<Record<TierDraftField, string>>
   >({});
+  // The server's words for a refusal, shown in the pop-up (house rule 8).
+  const [serverError, setServerError] = useState<string | null>(null);
+  // A new number on every open and every close of the pop-up: an answer that
+  // comes back after its pop-up closed never acts on the page (house rule 3).
+  const popUpRef = useRef(0);
+  // House rule 8: once the pop-up or a card goes, focus moves to the tiers
+  // heading, never to <body>; a refusal's words take it in the pop-up.
+  const tiersHeading = useRef<HTMLHeadingElement>(null);
+  const [headingFocus, setHeadingFocus] = useState(0);
+  useEffect(() => {
+    if (headingFocus > 0) tiersHeading.current?.focus();
+  }, [headingFocus]);
+  const serverErrorRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (serverError) serverErrorRef.current?.focus();
+  }, [serverError]);
 
   const statsQ = useQuery({ queryKey: qk.stats, queryFn: getMembershipStats });
-  const tiersQ = useQuery({ queryKey: qk.tiers, queryFn: getMembershipTiers });
+  // House rule 2 (#5547): every Edit is built from this read, so each visit
+  // reads it again rather than trusting a cache another admin's save made
+  // stale.
+  const tiersQ = useQuery({
+    queryKey: qk.tiers,
+    queryFn: getMembershipTiers,
+    refetchOnMount: "always",
+    staleTime: 0,
+  });
+  // House rule 3 (#5547): tier writes stay off while one runs (its re-read
+  // included) and while the tiers are read, so nothing is built from an old
+  // read, and a second Add cannot add a tier twice.
+  const writing = useIsMutating({ mutationKey: TIER_WRITE_KEY }) > 0;
+  const writesLocked = writing || tiersQ.isFetching;
   const plusTierId = (tiersQ.data ?? []).find(
     (t) => t.name === "GoGoPass Plus",
   )?.id;
@@ -161,63 +249,111 @@ export default function MembershipManagement() {
     enabled: Boolean(plusTierId),
   });
 
+  /** The lock as it is at a press, before the page has drawn it. */
+  function writesBusy(): boolean {
+    return (
+      qc.isMutating({ mutationKey: TIER_WRITE_KEY }) > 0 ||
+      qc.isFetching({ queryKey: qk.tiers, exact: true }) > 0
+    );
+  }
+
+  function closeTier({ focusHeading = false } = {}) {
+    popUpRef.current += 1;
+    setTierModal(false);
+    setServerError(null);
+    if (focusHeading) setHeadingFocus((count) => count + 1);
+  }
+
   const saveTier = useMutation({
-    mutationFn: ({ id, body }: { id: string | null; body: TierWriteBody }) =>
-      id === null ? createTier(body) : updateTier(id, body),
-    onSuccess: () => {
+    mutationKey: TIER_WRITE_KEY,
+    mutationFn: (write: TierWrite) =>
+      write.id === null
+        ? createTier(write.body)
+        : updateTier(write.id, write.body),
+    onSuccess: async (_data, write) => {
+      // House rule 2: the tiers are read again before the page says it
+      // saved. The write still runs meanwhile, so writes stay off.
+      await qc.invalidateQueries({ queryKey: qk.tiers });
       toast.success("Saved");
-      void qc.invalidateQueries({ queryKey: qk.tiers });
-      setTierModal(false);
+      if (popUpRef.current === write.popUp) closeTier({ focusHeading: true });
     },
-    onError: (error) => {
+    onError: async (error, write) => {
+      const ownPopUp = popUpRef.current === write.popUp;
       if (isRefusal(error)) {
-        // The server's words: the refusal to turn Off the tier RevenueCat
-        // maps (#5535), a 403, a body the API refuses. Nothing was saved, so
-        // the pop-up stays open.
-        toast.error(getApiErrorMessage(error, SAVE_TIER_FAILED));
+        // Nothing was saved. The server's words (the refusal to turn Off the
+        // tier RevenueCat maps, a 403, a body the API refuses) show in the
+        // pop-up that sent the save and take focus, or in a toast once it
+        // has closed.
+        const words = saveRefusalWords(error);
+        if (ownPopUp) setServerError(words);
+        else toast.error(words);
         return;
       }
       // #5547 (house rule 9): no clear answer may have saved. The pop-up
-      // closes and the tiers are read again; Add a tier stays off until that
-      // read lands, so a second Add cannot add the tier twice.
-      setTierModal(false);
+      // closes, and every tier write stays off until the tiers are read
+      // again, so nothing is built from the read before the save.
+      if (ownPopUp) closeTier({ focusHeading: true });
       toast.error(SAVE_TIER_UNCONFIRMED);
-      void qc.invalidateQueries({ queryKey: qk.tiers });
+      await qc.invalidateQueries({ queryKey: qk.tiers });
     },
   });
 
   const delTier = useMutation({
+    mutationKey: TIER_WRITE_KEY,
     mutationFn: deleteMembershipTier,
-    onSuccess: () => {
+    onSuccess: async () => {
+      // Read again before saying it; the card goes, so focus moves to the
+      // tiers heading.
+      await qc.invalidateQueries({ queryKey: qk.tiers });
       toast.success("Tier removed");
-      void qc.invalidateQueries({ queryKey: qk.tiers });
+      setHeadingFocus((count) => count + 1);
     },
-    onError: (error) => toast.error(refusalWords(error, DELETE_TIER_FAILED)),
+    onError: (error) => toast.error(deleteFailureWords(error)),
   });
 
   function saveDraft() {
-    if (!tierModal) return;
-    const check = checkTierDraft(draft, { create: tierModal === "create" });
+    if (!tierModal || writesBusy()) return;
+    const create = tierModal === "create";
+    const check = checkTierDraft(draft, { create });
     if (!check.ok) {
       setDraftErrors(check.errors);
       return;
     }
     setDraftErrors({});
+    // Cleared first, so the same refusal again still takes focus.
+    setServerError(null);
     // mutate, not mutateAsync: a refusal goes to onError only, never to an
     // unhandled rejection.
+    if (create) {
+      saveTier.mutate({ id: null, body: check.body, popUp: popUpRef.current });
+      return;
+    }
+    // House rule 2 (#5547): an edit sends only what changed since the pop-up
+    // opened, so it never puts back a field another admin saved since.
+    const changes = tierChanges(tierDraftOf(tierModal), check.body);
+    if (Object.keys(changes).length === 0) {
+      closeTier({ focusHeading: true });
+      toast.success(tierUnchangedWords(tierModal.name));
+      return;
+    }
     saveTier.mutate({
-      id: tierModal === "create" ? null : tierModal.id,
-      body: check.body,
+      id: tierModal.id,
+      body: changes,
+      popUp: popUpRef.current,
     });
   }
 
   function openTier(tier: MembershipTier | "create") {
+    if (writesBusy()) return;
+    popUpRef.current += 1;
     setDraft(tier === "create" ? emptyTierDraft() : tierDraftOf(tier));
     setDraftErrors({});
+    setServerError(null);
     setTierModal(tier);
   }
 
   function askToDelete(tier: MembershipTier) {
+    if (writesBusy()) return;
     // mutate, not mutateAsync: a refusal goes to onError only, never to an
     // unhandled rejection.
     if (confirm(`Delete tier “${tier.name}”?`)) delTier.mutate(tier.id);
@@ -293,15 +429,20 @@ export default function MembershipManagement() {
 
       <section>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+          <h2
+            ref={tiersHeading}
+            tabIndex={-1}
+            className="text-lg font-semibold text-gray-900 dark:text-white"
+          >
             Membership tiers
           </h2>
           {mayChangeTiers ? (
-            // Off while the tiers are read, so after a save that may have
-            // landed, Add waits for the list (#5547).
+            // Off while a tier write or the tiers read runs (#5547). It keeps
+            // focus (aria-disabled), and openTier ignores a press.
             <PrimaryButton
               variant="blue"
-              disabled={tiersQ.isFetching}
+              aria-disabled={writesLocked || undefined}
+              className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
               onClick={() => openTier("create")}
             >
               + Add tier
@@ -319,6 +460,7 @@ export default function MembershipManagement() {
               tier={t}
               onEdit={mayChangeTiers ? openTier : undefined}
               onDelete={mayChangeTiers ? askToDelete : undefined}
+              locked={writesLocked}
             />
           ))}
         </div>
@@ -524,10 +666,14 @@ export default function MembershipManagement() {
 
       <Modal
         isOpen={Boolean(tierModal)}
-        onClose={() => setTierModal(false)}
+        onClose={() => closeTier()}
+        labelledBy="tier-dialog-title"
         className="max-h-[90vh] max-w-lg overflow-y-auto p-6"
       >
-        <h4 className="mb-4 text-lg font-semibold text-gray-900 dark:text-white">
+        <h4
+          id="tier-dialog-title"
+          className="mb-4 text-lg font-semibold text-gray-900 dark:text-white"
+        >
           Tier
         </h4>
         <div className="space-y-3">
@@ -568,7 +714,7 @@ export default function MembershipManagement() {
               </label>
               <Input
                 id="tier-monthly-price"
-                type="number"
+                inputMode="decimal"
                 value={draft.monthlyPrice}
                 error={Boolean(draftErrors.monthlyPrice)}
                 hint={draftErrors.monthlyPrice}
@@ -592,6 +738,9 @@ export default function MembershipManagement() {
               />
             </div>
           </div>
+          <p className="text-head-sm-desc text-gray-600 dark:text-gray-400">
+            {TIER_PRICE_RULE}
+          </p>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label
@@ -602,7 +751,7 @@ export default function MembershipManagement() {
               </label>
               <Input
                 id="tier-cashback"
-                type="number"
+                inputMode="decimal"
                 value={draft.cashbackPercent}
                 error={Boolean(draftErrors.cashbackPercent)}
                 hint={draftErrors.cashbackPercent}
@@ -641,7 +790,23 @@ export default function MembershipManagement() {
             />
             Active
           </label>
-          <ControlButton onClick={saveDraft} disabled={saveTier.isPending}>
+          {serverError ? (
+            <p
+              ref={serverErrorRef}
+              role="alert"
+              tabIndex={-1}
+              className="text-head-sm text-red-600 dark:text-red-300"
+            >
+              {serverError}
+            </p>
+          ) : null}
+          {/* Off while a tier write runs; it keeps focus (aria-disabled), and
+              saveDraft ignores a press, so a double click sends once. */}
+          <ControlButton
+            aria-disabled={writesLocked || undefined}
+            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+            onClick={saveDraft}
+          >
             Save
           </ControlButton>
         </div>

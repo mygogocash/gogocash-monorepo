@@ -135,6 +135,42 @@ describe("adminModulesApi", () => {
     ]);
   });
 
+  it("getMembershipTiers > keeps the stored price and percent for the tier pop-up: the number as stored, or null when there is none (#5547)", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: [
+        {
+          _id: "6942b79d7b9f8214ada6eed1",
+          name: "Basic",
+          price: 49.5,
+          cashback_bonus_percent: 7,
+          is_active: true,
+        },
+        {
+          _id: "6942b79d7b9f8214ada6eed2",
+          name: "Gold",
+          price: null,
+          cashback_bonus_percent: "7.5",
+          is_active: true,
+        },
+      ],
+    });
+
+    const [basic, gold] = await getMembershipTiers();
+    expect(basic).toMatchObject({
+      monthlyPrice: 49.5,
+      storedPrice: 49.5,
+      cashbackRate: 7,
+      storedCashbackRate: 7,
+    });
+    // The other screens keep 0; the pop-up asks for a value instead.
+    expect(gold).toMatchObject({
+      monthlyPrice: 0,
+      storedPrice: null,
+      cashbackRate: 0,
+      storedCashbackRate: null,
+    });
+  });
+
   it("getSubscriptionPlans__given_missing_response_data__then_returns_empty_array", async () => {
     mockClient.get.mockResolvedValueOnce({ data: {} });
 

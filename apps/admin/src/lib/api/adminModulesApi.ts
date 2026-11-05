@@ -116,11 +116,19 @@ function membershipTierFromApi(value: unknown): MembershipTier | null {
         ? value.is_active
         : value.isActive === true,
     memberCount: numberOrDefault(value.memberCount, 0),
+    storedPrice: finiteOrNull(value.price ?? value.monthlyPrice),
+    storedCashbackRate: finiteOrNull(
+      value.cashback_bonus_percent ?? value.cashbackRate,
+    ),
   };
 }
 
 function numberOrDefault(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function finiteOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 const CREDIT_TIERS: readonly CreditTier[] = [

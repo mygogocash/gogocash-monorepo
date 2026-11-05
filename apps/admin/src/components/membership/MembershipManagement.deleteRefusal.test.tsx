@@ -4,9 +4,14 @@
  * delete, in the server's own words: the members refusal, and OD1's refusal
  * for the tier RevenueCat maps. Before, every refusal was the same generic
  * "please try again" toast, which a 5xx and a network failure still get.
+ * #5547: a refusal with no words offers no retry (house rule 11); a delete is
+ * said only after the tiers are read again, and focus then moves to the tiers
+ * heading, as the card it was on is gone (house rules 2 and 8). Runs on the
+ * app's own query client, with only the retry delay zeroed.
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -36,13 +41,20 @@ vi.mock("@/hooks/usePermissions", () => ({
 vi.mock("react-hot-toast", () => ({ default: toasts }));
 
 import MembershipManagement from "./MembershipManagement";
+import { makeQueryClient } from "@/lib/query/queryClient";
 
 const GENERIC =
   "Couldn't remove the membership tier. Please try again, or contact an administrator if it continues.";
+const REFUSED =
+  "Not removed: the server refused it without saying why. Ask an administrator.";
 
 function renderScreen() {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  // House rule 2: the app's own client; only the retry delay is zeroed.
+  const queryClient = makeQueryClient();
+  const defaults = queryClient.getDefaultOptions();
+  queryClient.setDefaultOptions({
+    ...defaults,
+    queries: { ...defaults.queries, retryDelay: 0 },
   });
   return render(
     <QueryClientProvider client={queryClient}>
@@ -52,12 +64,20 @@ function renderScreen() {
 }
 
 /** The admin client rejects with the response: `{ status, data }`. */
-function refusal(status: number, data: Record<string, unknown>) {
-  return { status, data: { statusCode: status, ...data } };
+function refusal(status: number, data: unknown) {
+  return {
+    status,
+    data:
+      typeof data === "object" && data !== null
+        ? { statusCode: status, ...data }
+        : data,
+  };
 }
 
 async function deleteTheTier() {
-  fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+  const remove = await screen.findByRole("button", { name: "Delete" });
+  await waitFor(() => expect(remove).not.toHaveAttribute("aria-disabled"));
+  fireEvent.click(remove);
   // TanStack Query passes the mutation context as a second argument.
   await waitFor(() =>
     expect(api.deleteMembershipTier.mock.calls[0]?.[0]).toBe("tier-plus"),
@@ -102,7 +122,9 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  // Reset, not clear: a queued answer a failed test left must not reach the
+  // next test.
+  vi.resetAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -186,6 +208,53 @@ describe("MembershipManagement tier delete refusals (#4367)", () => {
 
     await waitFor(() => expect(toasts.error).toHaveBeenCalledWith(GENERIC));
     expect(toasts.error).toHaveBeenCalledTimes(1);
+  });
+
+  // House rule 11 (#5547): retrying cannot change a refusal, so one with no
+  // words offers no retry; a timeout or a rate limit may pass on another try.
+  it.each([
+    [
+      "an edge page's 403 with no words",
+      refusal(403, "<html>Access denied</html>"),
+      REFUSED,
+    ],
+    ["a 400 with no message", refusal(400, {}), REFUSED],
+    ["a rate limit with no words", refusal(429, {}), GENERIC],
+    ["a 408 timeout with no words", refusal(408, {}), GENERIC],
+  ])("says what fits for %s (#5547)", async (_label, rejection, words) => {
+    api.deleteMembershipTier.mockRejectedValueOnce(rejection);
+    renderScreen();
+    await deleteTheTier();
+
+    await waitFor(() => expect(toasts.error).toHaveBeenCalledWith(words));
+  });
+
+  it("says a delete only after the tiers are read again, then moves focus to the tiers heading (#5547)", async () => {
+    let land: (tiers: unknown[]) => void = () => {};
+    api.deleteMembershipTier.mockResolvedValueOnce({ deleted: true });
+    renderScreen();
+    await screen.findByRole("button", { name: "Delete" });
+    api.getMembershipTiers.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          land = resolve;
+        }),
+    );
+    await deleteTheTier();
+
+    await waitFor(() =>
+      expect(api.getMembershipTiers).toHaveBeenCalledTimes(2),
+    );
+    expect(toasts.success).not.toHaveBeenCalled();
+    await act(async () => {
+      land([]);
+    });
+    await waitFor(() =>
+      expect(toasts.success).toHaveBeenCalledWith("Tier removed"),
+    );
+    const heading = screen.getByRole("heading", { name: "Membership tiers" });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    expect(heading).toHaveAttribute("tabindex", "-1");
   });
 
   it("sends nothing when the admin cancels the question", async () => {

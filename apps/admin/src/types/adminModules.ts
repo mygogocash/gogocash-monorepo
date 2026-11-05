@@ -41,6 +41,14 @@ export interface MembershipTier {
   maxCashbackPerMonth: number;
   isActive: boolean;
   memberCount: number;
+  /**
+   * #5547: the price and the cashback percent as stored, for the classic tier
+   * pop-up: null when the read has no finite number, so the pop-up asks for
+   * one instead of showing a faked 0 (`monthlyPrice` and `cashbackRate` keep
+   * 0 for the other screens). Set by the classic read.
+   */
+  storedPrice?: number | null;
+  storedCashbackRate?: number | null;
 }
 
 export interface UserMembership {
