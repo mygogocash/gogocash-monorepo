@@ -272,6 +272,28 @@ describe("the subscription mock serves the API's shapes (#5286)", () => {
     }
   });
 
+  it("GET subscriptions: filters by userId, as the query DTO names it, and the search never matches an ID (#5514)", () => {
+    expect(names(dtoFields("SubscriptionQueryDto"))).toContain("userId");
+    expect(serviceMethod("getSubscriptions", "getDetail")).toContain(
+      "query.userId",
+    );
+    const all = mockList({ limit: "100" }).data;
+    const memberOf = (row: Row) => String((row.user_id as Row)._id);
+    const member = memberOf(all[0]);
+    const mine = mockList({ userId: member, limit: "100" });
+    expect(mine.meta.total).toBe(
+      all.filter((row) => memberOf(row) === member).length,
+    );
+    expect(mine.data.every((row) => memberOf(row) === member)).toBe(true);
+    // The API's search reads only email and username.
+    for (const row of mockList({ search: member, limit: "100" }).data) {
+      const user = row.user_id as Row;
+      expect(
+        `${String(user.email)} ${String(user.username)}`.toLowerCase(),
+      ).toContain(member.toLowerCase());
+    }
+  });
+
   it("GET subscriptions/:id: populated as getDetail selects", () => {
     const detail = serviceMethod("getDetail", "performAction");
     const [first] = mockList().data;
@@ -373,7 +395,7 @@ describe("the typed client sends only what the API's DTOs accept (#5286)", () =>
     expect(http.put.mock.calls[0][1]).toEqual({ is_active: false });
   });
 
-  it("the list sends only the query DTO's fields: planId, never plan or autoRenew", async () => {
+  it("the list sends only the query DTO's fields: planId and userId, never plan or autoRenew", async () => {
     http.get.mockResolvedValue({ data: { data: [], meta: {} } });
     await getSubscriptions({
       page: 2,
@@ -381,6 +403,7 @@ describe("the typed client sends only what the API's DTOs accept (#5286)", () =>
       search: "somchai",
       status: "paused",
       planId: "6720f0c2a1b2c3d4e5f60718",
+      userId: "64f2a1c9e3b07d5a1c2e9f40",
     });
     const params = (http.get.mock.calls[0][1] as { params: URLSearchParams })
       .params;
@@ -394,6 +417,7 @@ describe("the typed client sends only what the API's DTOs accept (#5286)", () =>
       search: "somchai",
       status: "paused",
       planId: "6720f0c2a1b2c3d4e5f60718",
+      userId: "64f2a1c9e3b07d5a1c2e9f40",
     });
   });
 });

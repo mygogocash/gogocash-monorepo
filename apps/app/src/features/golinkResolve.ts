@@ -266,6 +266,47 @@ export function buildGoLinkTrackingUrl(
   }
 }
 
+/** A pasted value as a URL, with or without its scheme; null when it does not parse. */
+function parseLooseUrl(url: string): URL | null {
+  for (const candidate of [url.trim(), `https://${url.trim()}`]) {
+    try {
+      return new URL(candidate);
+    } catch {
+      // try next candidate
+    }
+  }
+  return null;
+}
+
+/**
+ * #4951: a ShopeeFood link: the `spf.shopee.co.th` share host, or, on a
+ * Shopee host, a `/now-food` page or a link tagged `utm_medium=affiliate_food`
+ * (the `mmp.shopee.co.th/mmp/v1/uls_click` hop an spf link redirects to,
+ * #2615). ShopeeFood is a separate affiliate programme from the Shopee
+ * marketplace, so a Shopee marketplace link cannot track its orders, and
+ * GoGoLink refuses these instead of minting one (#2615 step 2). Mirrors the
+ * API's `isShopeeFoodUrl` (apps/api/src/golink/golink-resolve.util.ts).
+ */
+export function isShopeeFoodGoLinkUrl(url: string): boolean {
+  const host = parseHost(url)?.replace(/\.$/, "");
+  if (!host) {
+    return false;
+  }
+  if (host === "spf.shopee.co.th") {
+    return true;
+  }
+  const parsed = parseLooseUrl(url);
+  if (!parsed || goLinkBrandToken(host) !== "shopee") {
+    return false;
+  }
+  return (
+    /^\/now-food(?:\/|$)/i.test(parsed.pathname) ||
+    parsed.searchParams
+      .getAll("utm_medium")
+      .some((medium) => medium.trim().toLowerCase() === "affiliate_food")
+  );
+}
+
 /**
  * Shopee product URLs embed `i.{shopId}.{itemId}`, `/product/{shopId}/{itemId}`,
  * or `/{username}/{shopId}/{itemId}`. That shopId is the Involve Xtra dedupe
@@ -281,15 +322,7 @@ export function parseShopeeShopIdFromUrl(url: string): string | null {
   if (!host || goLinkBrandToken(host) !== "shopee") {
     return null;
   }
-  let pathname = "";
-  for (const candidate of [url.trim(), `https://${url.trim()}`]) {
-    try {
-      pathname = new URL(candidate).pathname;
-      break;
-    } catch {
-      // try next candidate
-    }
-  }
+  const pathname = parseLooseUrl(url)?.pathname ?? "";
   if (!pathname) {
     return null;
   }

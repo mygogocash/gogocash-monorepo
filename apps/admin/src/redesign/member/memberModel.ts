@@ -776,7 +776,11 @@ function benefitsRows(source: MemberSource, user: MemberUser | null): HubRow[] {
     if (next) {
       rows.push({
         label: "Next billing",
-        value: `${formatDateTimeLine(next)} · ${memberMoney(source.subscription?.amount)}`,
+        // In the plan's own currency: a VND plan never reads THB (#5514).
+        value: `${formatDateTimeLine(next)} · ${memberMoneyCode(
+          source.subscription?.amount,
+          source.subscription?.currency,
+        )}`,
       });
     }
     const cycle =

@@ -137,6 +137,7 @@ export type GoLinkServerDecisionReason =
   | "no_xtra_coverage"
   | "xtra_lookup_failed"
   | "short_link_unresolved"
+  | "shopee_food_not_supported"
   | "invalid_url";
 
 const SERVER_DECISION_STATUSES: ReadonlySet<string> = new Set<GoLinkServerDecisionStatus>([
@@ -157,6 +158,7 @@ const SERVER_DECISION_REASONS: ReadonlySet<string> = new Set<GoLinkServerDecisio
   "no_xtra_coverage",
   "xtra_lookup_failed",
   "short_link_unresolved",
+  "shopee_food_not_supported",
   "invalid_url",
 ]);
 

@@ -32,6 +32,7 @@ export const GOLINK_DECISION_REASONS = [
   'no_xtra_coverage',
   'xtra_lookup_failed',
   'short_link_unresolved',
+  'shopee_food_not_supported',
   'invalid_url',
 ] as const;
 export type GoLinkDecisionReason = (typeof GOLINK_DECISION_REASONS)[number];
@@ -122,6 +123,31 @@ export function goLinkHostRequiresResolution(hostname: string): boolean {
     host === 'shp.ee' ||
     host.endsWith('.shp.ee') ||
     host.startsWith('s.shopee.')
+  );
+}
+
+/**
+ * #4951: a ShopeeFood link: the `spf.shopee.co.th` share host, or, on a
+ * Shopee host, a `/now-food` page or a link tagged `utm_medium=affiliate_food`
+ * (the `mmp.shopee.co.th/mmp/v1/uls_click` hop an spf link redirects to,
+ * #2615). ShopeeFood is a separate affiliate programme from the Shopee
+ * marketplace, so a Shopee marketplace link cannot track its orders, and
+ * GoGoLink refuses these instead of minting one (#2615 step 2). Mirrors the
+ * client's `isShopeeFoodGoLinkUrl`.
+ */
+export function isShopeeFoodUrl(url: URL): boolean {
+  const host = normalizeHost(url.hostname);
+  if (host === 'spf.shopee.co.th') {
+    return true;
+  }
+  if (goLinkMatchBrandTokenFromHost(host) !== 'shopee') {
+    return false;
+  }
+  return (
+    /^\/now-food(?:\/|$)/i.test(url.pathname) ||
+    url.searchParams
+      .getAll('utm_medium')
+      .some((medium) => medium.trim().toLowerCase() === 'affiliate_food')
   );
 }
 
