@@ -36,8 +36,9 @@ import {
   memberCashbackPercent,
   memberCashbackRate,
 } from 'src/offer/member-cashback-rate';
+import { parsePartnerProgrammeName } from 'src/offer/offer-display-name';
 
-import type { ProgrammeView } from './brand-page.util';
+import type { ProgrammeState, ProgrammeView } from './brand-page.util';
 import { countryName } from './program-order.util';
 
 /** Rates this close (in percentage points) are a close call. */
@@ -63,6 +64,13 @@ export type LinkHealth = {
   partner_last_sync_error?: string | null;
   consecutive_mint_failures?: number | null;
   mint_circuit_last_failure_at?: Date | string | null;
+  /**
+   * #3883: the partner and display names, read by the auto-pick to tell a
+   * sub-programme (KOL, Bonus, Non-deeplinkable). In the brand page's
+   * projection already.
+   */
+  offer_name?: unknown;
+  offer_name_display?: unknown;
 };
 
 /**
@@ -283,10 +291,13 @@ export function suggestMainLink(input: {
   };
 }
 
-/** The suggestion's winning reasons: the ones the system can pick on. */
+/**
+ * The suggestion's winning reasons the system picks on. A tie that only the
+ * name decides is left to an admin (#3883 review round 1).
+ */
 export type AutoPickReason = Exclude<
   SuggestionReason,
-  'no_eligible_link' | 'rates_not_comparable'
+  'no_eligible_link' | 'rates_not_comparable' | 'tie'
 >;
 
 /** Why the system set no Primary in a country (#3883). */
@@ -295,10 +306,43 @@ export type AutoPickSkip =
   | 'already_chosen'
   /** Fewer than two live links: one is used without a choice. */
   | 'not_a_choice'
-  /** Live links from more than one partner (Lazada TH): an admin chooses. */
+  /**
+   * Links from more than one partner (Lazada TH), counting every one that
+   * can come back live without an admin: an admin chooses.
+   */
   | 'several_partners'
   | 'no_eligible_link'
-  | 'rates_not_comparable';
+  | 'rates_not_comparable'
+  /** The top two tie on rate and approval, so only the name would decide. */
+  | 'name_tie'
+  /** The winner is a sub-programme (KOL, Bonus, Non-deeplinkable). */
+  | 'sub_programme'
+  /** The winner's rate was never checked, or its last check failed. */
+  | 'rate_unchecked';
+
+/**
+ * #3883 review round 1: link states that never come back live by
+ * themselves. Every other state (switched off, paused or hidden by the
+ * partner, waiting for review) can, so such a link still counts as a partner
+ * in the country.
+ */
+const NEVER_BACK_BY_ITSELF: ReadonlySet<ProgrammeState> = new Set([
+  'rejected',
+  'cashback_not_allowed',
+]);
+
+/**
+ * A narrower sub-programme (KOL, Bonus, Non-deeplinkable), by the rule the
+ * customer list uses to prefer the main programme (`offer-market-dedupe.ts`,
+ * rule 5).
+ */
+function isSubProgramme(health: LinkHealth): boolean {
+  const name = (value: unknown) => (typeof value === 'string' ? value : '');
+  return (
+    parsePartnerProgrammeName(name(health.offer_name)).limitedProgramme ||
+    parsePartnerProgrammeName(name(health.offer_name_display)).limitedProgramme
+  );
+}
 
 export type AutoPick =
   | {
@@ -325,10 +369,18 @@ export type AutoPick =
  *   works here, or a saved order (D13, 25 Oct: an admin's pick stays until it
  *   stops working, and the daily check only suggests). What happens once a
  *   stored pick stops working is not this rule's call.
- * - Live links from more than one partner: nothing, even when only one of
- *   them could serve today, so the system never chooses a partner (founder,
- *   30 Oct: Lazada TH keeps waiting and an admin is asked to choose).
+ * - Links from more than one partner: nothing, so the system never chooses
+ *   a partner (founder, 30 Oct: Lazada TH keeps waiting and an admin is asked
+ *   to choose). Every link that can come back live without an admin counts
+ *   (switched off, paused, hidden, waiting for review), else its partner
+ *   would find the system's pick in place, counted as a choice, once it is
+ *   back; only a rejected link and one the partner does not allow cashback on
+ *   do not (#3883 review round 1).
  * - Otherwise the suggestion's winner, or nothing when it names none.
+ * - Left to an admin until the founder relaxes them (review round 1): a tie
+ *   that only the name decides, a sub-programme winner (KOL, Bonus,
+ *   Non-deeplinkable), and a winner whose rate was never checked or whose
+ *   last check failed.
  */
 export function autoPickMainLink(input: {
   country: string;
@@ -348,9 +400,12 @@ export function autoPickMainLink(input: {
   if (input.chosen) return skip('already_chosen');
   const live = input.links.filter((l) => l.state === 'live');
   if (live.length < 2) return skip('not_a_choice');
-  if (new Set(live.map((l) => l.source)).size > 1) {
-    return skip('several_partners');
-  }
+  const partners = new Set(
+    input.links
+      .filter((l) => !NEVER_BACK_BY_ITSELF.has(l.state))
+      .map((l) => l.source),
+  );
+  if (partners.size > 1) return skip('several_partners');
   const suggestion = suggestMainLink({
     country,
     links: input.links,
@@ -360,6 +415,13 @@ export function autoPickMainLink(input: {
   const winner = suggestion.candidates[0];
   if (!suggestion.suggested_offer_id || !winner) {
     return skip(suggestion.reason as AutoPickSkip);
+  }
+  if (suggestion.reason === 'tie') return skip('name_tie');
+  if (isSubProgramme(input.healthOf(winner.offer_id))) {
+    return skip('sub_programme');
+  }
+  if (winner.last_rate_check.state !== 'succeeded') {
+    return skip('rate_unchecked');
   }
   return {
     country,
@@ -387,7 +449,6 @@ export function autoPickSummary(pick: {
   const why: Record<AutoPickReason, string> = {
     highest_rate: `it has the highest member rate (${rate})`,
     close_call_shorter_approval: `its member rate (${rate}) is within ${CLOSE_CALL_POINTS} point of the highest and its approval is the shortest (${days} days)`,
-    tie: `it ties with another program on member rate (${rate}) and approval (${days} days), so the name decided`,
     only_eligible_link: 'it is the only program there that can serve members',
   };
   return `Made ${name} primary in ${countryName(pick.country)}, where none was chosen: ${why[pick.reason]}`;

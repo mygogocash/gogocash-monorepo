@@ -9,6 +9,11 @@ import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import {
+  TopBrandConfig,
+  TopBrandConfigSchema,
+} from 'src/offer/schemas/top-brand-config.schema';
+import { syncOfferTopBrandMembership } from 'src/offer/top-brand-membership';
+import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
@@ -47,6 +52,7 @@ suite('Main-link auto-pick on a real Mongo (#3883)', () => {
   let brandModel: mongoose.Model<Brand>;
   let offerModel: mongoose.Model<Offer>;
   let activityModel: mongoose.Model<AdminActivityEvent>;
+  let topBrandModel: mongoose.Model<TopBrandConfig>;
   /** Runs once between the system's read and its write, then clears. */
   let meanwhile: (() => Promise<unknown>) | null;
   let service: BrandPagesService;
@@ -60,6 +66,10 @@ suite('Main-link auto-pick on a real Mongo (#3883)', () => {
     activityModel = connection.model<AdminActivityEvent>(
       AdminActivityEvent.name,
       AdminActivityEventSchema,
+    );
+    topBrandModel = connection.model<TopBrandConfig>(
+      TopBrandConfig.name,
+      TopBrandConfigSchema,
     );
     // The real model, except that a colleague's save can land just before
     // the system's write.
@@ -87,14 +97,36 @@ suite('Main-link auto-pick on a real Mongo (#3883)', () => {
           lean: () => ({ exec: async () => ({ system: 30 }) }),
         }),
       } as never,
-      { updateOffer: jest.fn() } as never,
+      {
+        // The Top Brands part of AdminService.updateOffer: the curated list
+        // takes the link before the flag goes on, and lets go after it goes
+        // off (writeOfferUpdate).
+        updateOffer: async (id: string, patch: { extra_store?: boolean }) => {
+          if (patch.extra_store === true) {
+            await syncOfferTopBrandMembership(topBrandModel as never, id, true);
+          }
+          await offerModel.collection.updateOne(
+            { _id: new Types.ObjectId(id) },
+            { $set: { extra_store: patch.extra_store } },
+          );
+          if (patch.extra_store === false) {
+            await syncOfferTopBrandMembership(
+              topBrandModel as never,
+              id,
+              false,
+            );
+          }
+          return {};
+        },
+      } as never,
       new AdminActivityService(activityModel as never),
       {} as never,
     );
   });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     meanwhile = null;
+    await topBrandModel.collection.deleteMany({});
   });
 
   afterAll(async () => {
@@ -119,6 +151,8 @@ suite('Main-link auto-pick on a real Mongo (#3883)', () => {
       status: 'approved',
       partner_availability: 'available',
       cashback_allowed: true,
+      // #3883 review round 1: the job picks only a checked rate.
+      partner_last_sync_state: 'succeeded',
       validation_terms: 60,
       payment_terms: 45,
       ...over,
@@ -287,5 +321,137 @@ suite('Main-link auto-pick on a real Mongo (#3883)', () => {
       allPick,
       { country: 'TH', offer_id: cps, set_by: 'the system', set_at: NOW },
     ]);
+  });
+
+  /** The curated Top Brands list, as the home page reads it. */
+  const curated = async () => {
+    const config = await topBrandModel.collection.findOne({});
+    const entries = (list: unknown) =>
+      ((list ?? []) as Array<{ offerId: string; cashback: string }>).map(
+        ({ offerId, cashback }) => ({ offerId, cashback }),
+      );
+    return {
+      desktop: entries(config?.brandsDesktop),
+      mobile: entries(config?.brandsMobile),
+    };
+  };
+  const extraStore = async (id: Types.ObjectId) =>
+    (await offerModel.collection.findOne({ _id: id }))?.extra_store;
+
+  it('given Top Brands on the App and an admin picks TH meanwhile > then the curated list is exactly as it was: every slot keeps its place and cashback text (review round 1, L1)', async () => {
+    const { brandId, cps, app } = await seed();
+    await offerModel.collection.updateOne(
+      { _id: app },
+      { $set: { extra_store: true } },
+    );
+    const list = [
+      { offerId: new Types.ObjectId().toHexString(), cashback: 'Up to 5%' },
+      { offerId: String(app), cashback: 'Up to 12%' },
+      { offerId: new Types.ObjectId().toHexString(), cashback: '' },
+    ];
+    await topBrandModel.collection.insertOne({
+      market: 'TH',
+      brands: list,
+      brandsDesktop: list,
+      brandsMobile: list,
+    });
+    meanwhile = () =>
+      brandModel.collection.updateOne(
+        { _id: brandId },
+        {
+          $set: {
+            main_links: [
+              { country: 'TH', offer_id: app, set_by: 'ploy.k', set_at: NOW },
+            ],
+          },
+        },
+      );
+
+    const results = await service.autoPickMainLinks(String(brandId), ['TH'], {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(results).toEqual([expect.objectContaining({ applied: false })]);
+    expect(await curated()).toEqual({ desktop: list, mobile: list });
+    expect(await extraStore(app)).toBe(true);
+    expect(await extraStore(cps)).toBeUndefined();
+  });
+
+  it('given Top Brands on the App and nobody chose > then the pick takes Top Brands, as Make main link does', async () => {
+    const { brandId, cps, app } = await seed();
+    await offerModel.collection.updateOne(
+      { _id: app },
+      { $set: { extra_store: true } },
+    );
+    const other = {
+      offerId: new Types.ObjectId().toHexString(),
+      cashback: 'Up to 5%',
+    };
+    const list = [other, { offerId: String(app), cashback: 'Up to 12%' }];
+    await topBrandModel.collection.insertOne({
+      market: 'TH',
+      brands: list,
+      brandsDesktop: list,
+      brandsMobile: list,
+    });
+
+    const results = await service.autoPickMainLinks(String(brandId), ['TH'], {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(results).toEqual([expect.objectContaining({ applied: true })]);
+    // The App's slot goes and the pick joins at the end, as after Make main
+    // link. (Every curated-list write stores the legacy cashback text blank:
+    // `normalizeTopBrandEntries`, not this change.)
+    const { desktop, mobile } = await curated();
+    expect(desktop.map((e) => e.offerId)).toEqual([other.offerId, String(cps)]);
+    expect(mobile.map((e) => e.offerId)).toEqual([other.offerId, String(cps)]);
+    expect(await extraStore(app)).toBe(false);
+    expect(await extraStore(cps)).toBe(true);
+  });
+
+  it('given Top Brands cannot take the pick (the curated list is full) > then the pick is taken back, nothing is logged, and the error is passed on', async () => {
+    const { brandId, cps, sg } = await seed();
+    const sgPick = {
+      country: 'SG',
+      offer_id: sg,
+      set_by: 'ploy.k',
+      set_at: new Date('2026-10-01T00:00:00.000Z'),
+    };
+    await brandModel.collection.updateOne(
+      { _id: brandId },
+      { $set: { main_links: [sgPick] } },
+    );
+    await offerModel.collection.updateOne(
+      { _id: sg },
+      { $set: { extra_store: true } },
+    );
+    const full = [
+      { offerId: String(sg), cashback: '' },
+      ...Array.from({ length: 29 }, () => ({
+        offerId: new Types.ObjectId().toHexString(),
+        cashback: '',
+      })),
+    ];
+    await topBrandModel.collection.insertOne({
+      market: 'TH',
+      brands: full,
+      brandsDesktop: full,
+      brandsMobile: full,
+    });
+
+    await expect(
+      service.autoPickMainLinks(String(brandId), ['TH'], {
+        apply: true,
+        now: NOW,
+      }),
+    ).rejects.toThrow('Top brands is limited to 30 offers');
+
+    expect((await readBrand(brandId))?.main_links).toEqual([sgPick]);
+    expect(await autoPickRows(brandId)).toHaveLength(0);
+    expect(await extraStore(cps)).toBeUndefined();
+    expect(await curated()).toEqual({ desktop: full, mobile: full });
   });
 });

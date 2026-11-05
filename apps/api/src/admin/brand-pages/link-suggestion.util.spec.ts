@@ -624,20 +624,45 @@ describe('autoPickMainLink (#3883)', () => {
     expect(p).toMatchObject({ offer_id: null, skipped: 'several_partners' });
   });
 
-  it('given a switched-off link from another partner > then it does not count, and the live links of one partner are ranked', () => {
-    const p = pick([
-      view({ offer_id: 'cps', highest_rate: 15 }),
-      view({ offer_id: 'app', highest_rate: 3.5 }),
-      view({
-        offer_id: 'at',
-        source: 'accesstrade',
-        state: 'inactive',
-        highest_rate: 20,
-      }),
-    ]);
+  // #3883 review round 1 (Medium): a link of another partner that is only
+  // switched off, paused, hidden or waiting for review can come back live
+  // without an admin. Picking now would leave that country with the system's
+  // choice between partners once it does, and no admin asked.
+  it.each(['inactive', 'hidden_by_partner', 'pending_review'] as const)(
+    "given another partner's link that is %s > then it still counts as a partner, and nothing is picked",
+    (state) => {
+      const p = pick([
+        view({ offer_id: 'cps', highest_rate: 15 }),
+        view({ offer_id: 'app', highest_rate: 3.5 }),
+        view({
+          offer_id: 'at',
+          source: 'accesstrade',
+          state,
+          highest_rate: 20,
+        }),
+      ]);
 
-    expect(p).toMatchObject({ offer_id: 'cps', reason: 'highest_rate' });
-  });
+      expect(p).toMatchObject({ offer_id: null, skipped: 'several_partners' });
+    },
+  );
+
+  it.each(['rejected', 'cashback_not_allowed'] as const)(
+    "given another partner's link that is %s > then it does not count, and the live links of one partner are ranked",
+    (state) => {
+      const p = pick([
+        view({ offer_id: 'cps', highest_rate: 15 }),
+        view({ offer_id: 'app', highest_rate: 3.5 }),
+        view({
+          offer_id: 'at',
+          source: 'accesstrade',
+          state,
+          highest_rate: 20,
+        }),
+      ]);
+
+      expect(p).toMatchObject({ offer_id: 'cps', reason: 'highest_rate' });
+    },
+  );
 
   it('given one live link > then there is no choice to make: that link is used already', () => {
     const p = pick([
@@ -706,6 +731,111 @@ describe('autoPickMainLink (#3883)', () => {
   });
 });
 
+describe('autoPickMainLink, left to an admin (#3883 review round 1)', () => {
+  // The founder decides before the switch goes on; until then the job only
+  // picks where the page's own suggestion is plain. Each of these can be
+  // relaxed later.
+  function pick(
+    links: ProgrammeView[],
+    health: Record<string, LinkHealth> = {},
+  ) {
+    const stored = (id: string) =>
+      links.find((l) => l.offer_id === id)?.highest_rate ?? 0;
+    return autoPickMainLink({
+      country: 'TH',
+      links,
+      chosen: false,
+      healthOf: (id) => ({
+        commission_store: stored(id),
+        ...(health[id] ?? OK),
+      }),
+    });
+  }
+
+  it('given the top two tie on rate and approval, so only the name decides > then nothing is picked', () => {
+    const p = pick([
+      view({ offer_id: 'b', name: 'Shopee TH - B', highest_rate: 4 }),
+      view({ offer_id: 'a', name: 'Shopee TH - A', highest_rate: 4 }),
+    ]);
+
+    expect(p).toMatchObject({ offer_id: null, skipped: 'name_tie' });
+  });
+
+  it.each([
+    ['never checked', { ...OK, partner_last_sync_state: null }],
+    [
+      'last check failed',
+      {
+        ...OK,
+        partner_last_sync_state: 'failed',
+        partner_last_sync_error: 'provider_request_failed',
+      },
+    ],
+  ] as const)(
+    "given the winner's rate was %s > then nothing is picked",
+    (_label, health) => {
+      const p = pick(
+        [
+          view({ offer_id: 'cps', highest_rate: 15 }),
+          view({ offer_id: 'app', highest_rate: 3.5 }),
+        ],
+        { cps: health as LinkHealth },
+      );
+
+      expect(p).toMatchObject({ offer_id: null, skipped: 'rate_unchecked' });
+    },
+  );
+
+  it("given only the runner-up's rate is unchecked > then the checked winner is still picked", () => {
+    const p = pick(
+      [
+        view({ offer_id: 'cps', highest_rate: 15 }),
+        view({ offer_id: 'app', highest_rate: 3.5 }),
+      ],
+      { app: { ...OK, partner_last_sync_state: null } },
+    );
+
+    expect(p).toMatchObject({ offer_id: 'cps', reason: 'highest_rate' });
+  });
+
+  it.each([
+    ['KOL', { offer_name: 'Shopee TH (KOL) - CPS' }],
+    ['Bonus', { offer_name: 'Shopee TH (Bonus) - CPS' }],
+    [
+      'Non-deeplinkable',
+      { offer_name_display: 'Taobao (Non-deeplinkable) - CPS' },
+    ],
+  ] as const)(
+    'given the winner is a %s sub-programme > then nothing is picked',
+    (_label, names) => {
+      const p = pick(
+        [
+          view({ offer_id: 'kol', highest_rate: 18 }),
+          view({ offer_id: 'cps', highest_rate: 15 }),
+        ],
+        { kol: { ...OK, ...names } },
+      );
+
+      expect(p).toMatchObject({ offer_id: null, skipped: 'sub_programme' });
+    },
+  );
+
+  it('given a sub-programme that is not the winner > then the main programme is still picked', () => {
+    const p = pick(
+      [
+        view({ offer_id: 'cps', highest_rate: 15 }),
+        view({ offer_id: 'kol', highest_rate: 12 }),
+      ],
+      {
+        cps: { ...OK, offer_name: 'Shopee TH - CPS' },
+        kol: { ...OK, offer_name: 'Shopee TH (KOL) - CPS' },
+      },
+    );
+
+    expect(p).toMatchObject({ offer_id: 'cps', reason: 'highest_rate' });
+  });
+});
+
 describe('autoPickSummary (#3883)', () => {
   const candidate = {
     name: 'Shopee TH - CPS',
@@ -721,10 +851,6 @@ describe('autoPickSummary (#3883)', () => {
     [
       'close_call_shorter_approval',
       'Made Shopee TH - CPS primary in Thailand, where none was chosen: its member rate (15%) is within 0.1 point of the highest and its approval is the shortest (105 days)',
-    ],
-    [
-      'tie',
-      'Made Shopee TH - CPS primary in Thailand, where none was chosen: it ties with another program on member rate (15%) and approval (105 days), so the name decided',
     ],
     [
       'only_eligible_link',
