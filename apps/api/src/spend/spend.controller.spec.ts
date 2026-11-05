@@ -1,7 +1,9 @@
 import { NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { PATH_METADATA } from '@nestjs/common/constants';
 import type { Request } from 'express';
 
-import { ProductAccessService } from 'src/product-access/product-access.service';
+import type { ProductAccessGate } from 'src/product-access/product-access-gate';
+import { productAccessGateOver } from 'src/test-support/product-access-gate';
 import { SpendController } from './spend.controller';
 import { SpendImportService } from './spend-import.service';
 import { SpendService } from './spend.service';
@@ -97,8 +99,8 @@ describe('SpendController allowlist', () => {
       } as unknown as SpendImportService,
       { status: jest.fn(), startConnect: jest.fn() } as never,
       {
-        canUse: jest.fn().mockResolvedValue(true),
-      } as unknown as ProductAccessService,
+        allows: jest.fn().mockResolvedValue(true),
+      } as unknown as ProductAccessGate,
     );
 
     await expect(
@@ -158,11 +160,130 @@ function makeController(
     } as unknown as SpendImportService,
     { status: jest.fn(), startConnect: jest.fn() } as never,
     {
-      canUse: jest.fn().mockResolvedValue(allowed),
-    } as unknown as ProductAccessService,
+      allows: jest.fn().mockResolvedValue(allowed),
+    } as unknown as ProductAccessGate,
   );
 }
 
 function reqWithSub(sub: string): Request {
   return { user: { sub } } as unknown as Request;
 }
+
+/**
+ * #4921: the country switch (`feature.spend`) holds on the server, on every
+ * Spend route, not only by hiding the tab in the app. The gate is real here
+ * (product access and the app menu switch); only Mongo is faked.
+ */
+describe.each(['everyone', 'allowlist'] as const)(
+  'SpendController country switch, %s mode',
+  (mode) => {
+    const TH_MEMBER = '507f1f77bcf86cd7994390b1';
+    const VN_MEMBER = '507f1f77bcf86cd7994390b2';
+
+    function controllerOver() {
+      const spend = {
+        summary: jest.fn().mockResolvedValue({ month: '2026-11' }),
+        listMonths: jest.fn(),
+        listTxs: jest.fn(),
+        addTx: jest.fn(),
+        updateTx: jest.fn(),
+        deleteTx: jest.fn(),
+        listCategories: jest.fn(),
+        createCategory: jest.fn(),
+      };
+      const imports = {
+        enqueue: jest.fn(),
+        getJob: jest.fn(),
+        countSucceeded: jest.fn().mockResolvedValue(0),
+      };
+      const bankLink = { status: jest.fn(), startConnect: jest.fn() };
+      const { gate } = productAccessGateOver({
+        modes: { spend: mode },
+        grants: { spend: [TH_MEMBER, VN_MEMBER] },
+        members: {
+          [TH_MEMBER]: { market: 'TH' },
+          [VN_MEMBER]: { market: 'VN' },
+        },
+        // Compare is on in Vietnam, so a check of the wrong product shows.
+        switches: {
+          TH: { spend: 'live', compare: 'hidden' },
+          VN: { spend: 'hidden', compare: 'live' },
+        },
+      });
+      const controller = new SpendController(
+        spend as unknown as SpendService,
+        imports as unknown as SpendImportService,
+        bankLink as never,
+        gate,
+      );
+      return { controller, spend, mocks: [spend, imports, bankLink] };
+    }
+
+    const upload = {
+      buffer: Buffer.from('date,amount\n'),
+      originalname: 'a.csv',
+    } as Express.Multer.File;
+    const ROUTES: Record<
+      string,
+      (controller: SpendController, req: Request) => Promise<unknown>
+    > = {
+      summary: (c, req) => c.summary(req, '2026-11'),
+      listMonths: (c, req) => c.listMonths(req),
+      listTxs: (c, req) => c.listTxs(req, '2026-11'),
+      addTx: (c, req) =>
+        c.addTx(req, {
+          amount_minor: 100,
+          type: 'expense',
+          occurred_on: '2026-11-01',
+          category: 'อาหาร',
+        }),
+      updateTx: (c, req) => c.updateTx(req, 'tx-1', { note: 'n' }),
+      deleteTx: (c, req) => c.deleteTx(req, 'tx-1'),
+      enqueueImport: (c, req) => c.enqueueImport(req, upload),
+      readSlip: (c, req) => c.readSlip(req, upload),
+      bankLinkStatus: (c, req) => c.bankLinkStatus(req),
+      startBankLink: (c, req) => c.startBankLink(req),
+      getImport: (c, req) => c.getImport(req, 'job-1'),
+      listCategories: (c, req) => c.listCategories(req),
+      createCategory: (c, req) =>
+        c.createCategory(req, { name: 'Pets', type: 'expense' }),
+    };
+
+    it('lists every Spend route, so a new one cannot skip these cases', () => {
+      const routes = Object.getOwnPropertyNames(SpendController.prototype)
+        .filter((name) => name !== 'constructor')
+        .filter((name) =>
+          Reflect.hasMetadata(
+            PATH_METADATA,
+            (SpendController.prototype as unknown as Record<string, object>)[
+              name
+            ],
+          ),
+        );
+      expect(routes.sort()).toEqual(Object.keys(ROUTES).sort());
+    });
+
+    it.each(Object.keys(ROUTES))(
+      'given GoGoSpend off in Vietnam > then %s answers 404 to a Vietnam member and does nothing',
+      async (route) => {
+        const { controller, mocks } = controllerOver();
+        await expect(
+          ROUTES[route](controller, reqWithSub(VN_MEMBER)),
+        ).rejects.toBeInstanceOf(NotFoundException);
+        for (const mock of mocks) {
+          for (const fn of Object.values(mock)) {
+            expect(fn).not.toHaveBeenCalled();
+          }
+        }
+      },
+    );
+
+    it('given GoGoSpend on in Thailand > then a Thailand member still gets the summary', async () => {
+      const { controller, spend } = controllerOver();
+      await expect(
+        controller.summary(reqWithSub(TH_MEMBER), '2026-11'),
+      ).resolves.toEqual({ month: '2026-11', successful_import_count: 0 });
+      expect(spend.summary).toHaveBeenCalledWith(TH_MEMBER, '2026-11');
+    });
+  },
+);

@@ -66,6 +66,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-05 — A member's country for a server check is `users.market`, not `users.country`
+- Lesson: To judge a signed-in member by country (a product switch, a market rule), read `users.market` and fold only a missing or null market into Thailand, as `marketScopeFilter` does; never read `users.country` or a country the request names.
+- Why: `country` is the dial-code country, so a traveller registered in one market with another country's phone was judged by the wrong country; the app reads the switch for the session's `market`, so the server must too.
+- Source: #4921 (the closed draft #5039 read `country`)
+
 ### 2026-11-05 — A required parameter does not stop an explicit `undefined` in apps/api
 - Lesson: apps/api compiles with `strictNullChecks: false`, so dropping a default such as `access = HQ_ACCESS` only catches calls that leave the argument out; a call that passes `undefined` still compiles. Pair the required parameter with a run-time check (`requireAdminGeoAccess`) and search for `undefined` in that position.
 - Why: When `access` became required on 45 admin methods, tsc listed 393 calls and missed 43 spec calls that passed `undefined` to get the old head-office default.
