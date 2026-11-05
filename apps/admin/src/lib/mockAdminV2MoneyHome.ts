@@ -1732,6 +1732,15 @@ const DASHBOARD_AWAITING_WITHDRAWALS: readonly AwaitingWithdrawalSeed[] = [
     voided: true,
   },
   { _id: "aw06", market: "PH", currency: "USD", amount_total: 8.5 },
+  // Its half: written before #1890 (no market), its status padded, so it
+  // never moved with the request. It still adds 1.50.
+  {
+    _id: "aw10",
+    parent: "aw06",
+    currency: "USD",
+    amount_total: 1.509,
+    status: "pending ",
+  },
   // A request whose own void is set: no money, no request.
   {
     _id: "aw07",
@@ -1760,35 +1769,31 @@ const DASHBOARD_AWAITING_WITHDRAWALS: readonly AwaitingWithdrawalSeed[] = [
 /**
  * `awaitingPayoutDetailsPipeline`: the requests waiting on member bank
  * details in the market, one line per stored code, most requests first,
- * then by the code. A request is its row and its companion (a companion
- * counts only beside its request); a voided row adds nothing; each row is
- * cut to whole satang or cents before the sum.
+ * then by the code. A request is its own row; its money adds every live
+ * MyCashback half whatever the half's status or market; a voided row adds
+ * nothing; each row is cut to whole satang or cents before the sum.
  */
 function awaitingPayoutDetails(
   market: string | undefined,
 ): AdminV2AwaitingPayoutDetailsMoney[] {
-  const waiting = DASHBOARD_AWAITING_WITHDRAWALS.filter(
+  const requests = DASHBOARD_AWAITING_WITHDRAWALS.filter(
     (seed) =>
+      seed.parent === undefined &&
       (seed.status ?? AWAITING_PAYOUT_DETAILS) === AWAITING_PAYOUT_DETAILS &&
       seed.voided !== true &&
       inMarket(seed, market),
   );
-  const requests = new Map<string, { code: string | null; minors: number[] }>();
-  for (const seed of waiting) {
-    const id = seed.parent ?? seed._id;
-    const request = requests.get(id) ?? { code: null, minors: [] };
-    if (seed.parent === undefined) {
-      request.code = (seed.currency ?? "").trim().toUpperCase();
-    }
-    request.minors.push(cutMoneyToMinor(seed.amount_total));
-    requests.set(id, request);
-  }
   const byCode = new Map<string, { count: number; minors: number[] }>();
-  for (const { code, minors } of requests.values()) {
-    if (code === null) continue;
+  for (const request of requests) {
+    const code = (request.currency ?? "").trim().toUpperCase();
     const line = byCode.get(code) ?? { count: 0, minors: [] };
     line.count += 1;
-    line.minors.push(...minors);
+    line.minors.push(cutMoneyToMinor(request.amount_total));
+    for (const half of DASHBOARD_AWAITING_WITHDRAWALS) {
+      if (half.parent === request._id && half.voided !== true) {
+        line.minors.push(cutMoneyToMinor(half.amount_total));
+      }
+    }
     byCode.set(code, line);
   }
   return [...byCode.entries()]

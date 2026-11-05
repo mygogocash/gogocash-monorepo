@@ -3152,73 +3152,83 @@ describe('DashboardService response contract', () => {
 
     /** Every stage the read sends, for the scope it is given. */
     function expectedStages(scope: Record<string, unknown> = {}) {
-      const isParentRow = {
-        $eq: [{ $ifNull: ['$parent_withdraw_id', null] }, null],
-      };
+      /** One amount cut to whole satang (`cutMoneyToMinorExpression`). */
+      const cutMinor = (field: string) => ({
+        $trunc: {
+          $round: [
+            {
+              $multiply: [
+                {
+                  $convert: {
+                    input: field,
+                    to: 'double',
+                    onError: 0,
+                    onNull: 0,
+                  },
+                },
+                100,
+              ],
+            },
+            6,
+          ],
+        },
+      });
       return [
         {
           $match: {
             status: 'awaiting_payout_details',
+            // A request's own row, never its MyCashback half.
+            parent_withdraw_id: null,
             mycashback_voided_at: null,
             ...scope,
           },
         },
         {
+          // Every live half, whatever its own status or market.
+          $lookup: {
+            from: 'withdraws',
+            localField: '_id',
+            foreignField: 'parent_withdraw_id',
+            pipeline: [
+              { $match: { mycashback_voided_at: null } },
+              { $project: { _id: 0, amount_total: 1 } },
+            ],
+            as: 'halves',
+          },
+        },
+        {
           $group: {
-            _id: { $ifNull: ['$parent_withdraw_id', '$_id'] },
-            parents: { $sum: { $cond: [isParentRow, 1, 0] } },
-            currency: {
-              $max: {
-                $cond: [
-                  isParentRow,
-                  {
-                    $toUpper: {
-                      $trim: {
-                        input: {
-                          $convert: {
-                            input: '$currency',
-                            to: 'string',
-                            onError: '',
-                            onNull: '',
-                          },
-                        },
-                      },
+            _id: {
+              $toUpper: {
+                $trim: {
+                  input: {
+                    $convert: {
+                      input: '$currency',
+                      to: 'string',
+                      onError: '',
+                      onNull: '',
                     },
                   },
-                  null,
-                ],
-              },
-            },
-            minor: {
-              $sum: {
-                $trunc: {
-                  $round: [
-                    {
-                      $multiply: [
-                        {
-                          $convert: {
-                            input: '$amount_total',
-                            to: 'double',
-                            onError: 0,
-                            onNull: 0,
-                          },
-                        },
-                        100,
-                      ],
-                    },
-                    6,
-                  ],
                 },
               },
             },
-          },
-        },
-        { $match: { parents: { $gt: 0 } } },
-        {
-          $group: {
-            _id: '$currency',
             count: { $sum: 1 },
-            minor: { $sum: '$minor' },
+            minor: {
+              $sum: {
+                $add: [
+                  cutMinor('$amount_total'),
+                  {
+                    $sum: {
+                      $map: {
+                        input: '$halves',
+                        as: 'half',
+                        in: cutMinor('$$half.amount_total'),
+                      },
+                    },
+                  },
+                ],
+              },
+            },
           },
         },
         { $sort: { count: -1, _id: 1 } },
@@ -3264,7 +3274,7 @@ describe('DashboardService response contract', () => {
       expect(result.awaitingPayoutDetailsByCurrency).toEqual([]);
     });
 
-    it('sends one read of its own after the status buckets, bounded, counting a request and its MyCashback companion once and leaving out self-voided rows', async () => {
+    it('sends one read of its own after the status buckets, bounded: requests only, each with its live MyCashback halves, self-voided rows left out', async () => {
       primeWithdrawReads([], []);
 
       await service.getInsights('30d', HQ);
@@ -3426,6 +3436,7 @@ describe('DashboardService response contract', () => {
       expect(matches.withdrawScope).toEqual({ currency: 'THB', market });
       expect(matches.awaitingScope).toEqual({
         status: 'awaiting_payout_details',
+        parent_withdraw_id: null,
         mycashback_voided_at: null,
         market,
       });
@@ -3500,6 +3511,7 @@ describe('DashboardService response contract', () => {
         expect(matches.withdrawScope).toEqual({ currency: 'THB' });
         expect(matches.awaitingScope).toEqual({
           status: 'awaiting_payout_details',
+          parent_withdraw_id: null,
           mycashback_voided_at: null,
         });
       },

@@ -889,6 +889,36 @@ describe("PlatformDashboard", () => {
     ).toBeNull();
   });
 
+  it("drops the missing claims once their read fails again, keeping only the failure line, never the old count", async () => {
+    const client = makeTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <PlatformDashboard />
+      </QueryClientProvider>,
+    );
+    await openTasks(5);
+    expect(screen.getByText("7 to send")).toBeTruthy();
+
+    api.getMissingOrderStats.mockRejectedValue(
+      new Error("Missing claims are down."),
+    );
+    await act(() =>
+      client.invalidateQueries({
+        queryKey: ["redesign-dashboard", "missing-orders-stats"],
+      }),
+    );
+
+    expect(
+      await screen.findByText(
+        "Could not check missing conversion claims: Missing claims are down.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("7 to send")).toBeNull();
+    expect(
+      screen.queryByText("Missing conversion claims not sent to the partner"),
+    ).toBeNull();
+  });
+
   it("shows the empty state when nothing needs the admin and nothing converted", async () => {
     api.getDashboardInsights.mockResolvedValue(
       insights({
@@ -1189,7 +1219,7 @@ describe("PlatformDashboard against the Phase 4 mock (#4378)", () => {
       text.startsWith("Waiting on member bank details"),
     );
     expect(row).toBe(
-      "Waiting on member bank details4 requests1,650.67 THB · 20.84 USDView",
+      "Waiting on member bank details4 requests1,650.67 THB · 22.34 USDView",
     );
   });
 

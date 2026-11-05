@@ -655,28 +655,27 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     expect(API_SERVICE).toContain("{ maxTimeMS: SHARE_READ_MAX_TIME_MS },");
     expect(API_SERVICE).not.toContain("currencyShare: currencyShareStages(");
     // #4965: the money waiting on member bank details, in a bounded read of
-    // its own: every currency in the admin's countries, a request and its
-    // MyCashback companion counted once (a companion only with its request),
+    // its own: every currency in the admin's countries, requests only, each
+    // with every live MyCashback half (whatever the half's status or market),
     // self-voided rows left out, each row cut to whole satang before the sum.
     const awaitingStages = functionText("awaitingPayoutDetailsPipeline");
     expect(awaitingStages).toContain(
-      "{ status: AWAITING_PAYOUT_DETAILS, ...notSelfVoidedMongoFilter() },\n        countrySet,",
+      "status: AWAITING_PAYOUT_DETAILS,\n          parent_withdraw_id: null,\n          ...notSelfVoidedMongoFilter(),\n        },\n        countrySet,",
     );
     expect(awaitingStages).toContain(
-      "_id: { $ifNull: ['$parent_withdraw_id', '$_id'] },",
+      "from: 'withdraws',\n        localField: '_id',\n        foreignField: 'parent_withdraw_id',\n        pipeline: [\n          { $match: notSelfVoidedMongoFilter() },\n          { $project: { _id: 0, amount_total: 1 } },\n        ],",
     );
     expect(awaitingStages).toContain(
-      "parents: { $sum: { $cond: [isParentRow(), 1, 0] } },",
+      "_id: normalizedMongoString('$currency', 'upper'),\n        count: { $sum: 1 },",
     );
-    expect(awaitingStages).toContain("{ $match: { parents: { $gt: 0 } } },");
     expect(awaitingStages).toContain(
-      "$sum: cutMoneyToMinorExpression(numericMongoField('$amount_total')),",
+      "cutMoneyToMinorExpression(numericMongoField('$amount_total')),",
+    );
+    expect(awaitingStages).toContain(
+      "in: cutMoneyToMinorExpression(\n                      numericMongoField('$$half.amount_total'),",
     );
     expect(awaitingStages).toContain("{ $sort: { count: -1, _id: 1 } },");
     expect(awaitingStages).not.toContain("DASHBOARD_CURRENCY");
-    expect(functionText("isParentRow")).toContain(
-      "return { $eq: [{ $ifNull: ['$parent_withdraw_id', null] }, null] };",
-    );
     const awaitingLines = functionText("awaitingPayoutDetailsLines");
     expect(awaitingLines).toContain("total: minor / 100,");
     expect(awaitingLines).toContain(

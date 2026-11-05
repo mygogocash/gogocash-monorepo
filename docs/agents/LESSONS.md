@@ -121,8 +121,8 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 ## money
 
 ### 2026-11-05 — Count withdrawal requests, not rows
-- Lesson: To count or total withdrawals as requests in an aggregation, first `$group` by `{ $ifNull: ['$parent_withdraw_id', '$_id'] }`, keep only groups holding the parent row, then group by currency; leave out `mycashback_voided_at` rows with `notSelfVoidedMongoFilter()`.
-- Why: A MyCashback companion is its own row with the parent's status, so a plain `$sum: 1` counts one request twice, and a companion left behind by its request adds money to no request.
+- Lesson: To count or total withdrawals as requests in an aggregation, match the request rows only (`parent_withdraw_id: null`, plus `notSelfVoidedMongoFilter()`), then `$lookup` their live MyCashback halves by `parent_withdraw_id` with any status or market, as the admin list folds them in.
+- Why: A companion is its own row, so a plain `$sum: 1` counts one request twice; and matching halves by status or market drops a half stored with a padded status (it never moved with its request) or written before #1890 with no market.
 - Source: #4965 (answers #5130 review M1)
 
 ### 2026-11-04 — A new stored money field needs a real-Mongo pin

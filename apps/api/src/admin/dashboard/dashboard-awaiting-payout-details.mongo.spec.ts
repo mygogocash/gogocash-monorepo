@@ -14,9 +14,10 @@ import { DashboardService } from './dashboard.service';
  * unit spec pins the stages the read sends; this runs them on stored
  * withdrawals and checks what the Platform dashboard's task shows: one line
  * per currency, each request cut to 2 decimals before the sum, a request and
- * its MyCashback companion counted once (#5130 review M1), voided halves and
- * other statuses left out, the admin's country scope, and an index under the
- * read.
+ * its MyCashback companion counted once (#5130 review M1), every live half
+ * added whatever its own status or market (round 1 review L3), voided rows
+ * and other statuses left out, the admin's country scope, and an index under
+ * the read and under each half's look-up.
  *
  * Lean CI skip, as the other *.mongo.spec.ts suites: set QA_LOCAL_MONGO_URI
  * to a loopback mongodb:// URI to run it, or use
@@ -104,6 +105,13 @@ describeLocalMongo(
         .createIndex(
           { market: 1, status: 1, createdAt: -1 },
           { name: 'market_1_status_1_createdAt_-1' },
+        );
+      // The schema index a request's MyCashback half is found by.
+      await connection
+        .collection('withdraws')
+        .createIndex(
+          { parent_withdraw_id: 1, status: 1 },
+          { name: 'parent_withdraw_id_1_status_1' },
         );
       const aggregate = withdrawModel.aggregate.bind(withdrawModel);
       const recorded = {
@@ -248,6 +256,52 @@ describeLocalMongo(
       ]);
     });
 
+    it("adds a request's live MyCashback half whatever the half's own status, as the admin list does: a half stored as 'Pending ' never moved with its request", async () => {
+      const request = new Types.ObjectId();
+      await seed([
+        withdrawal({ _id: request, amount_total: 100 }),
+        // The status move matches the exact status, so a padded one stayed.
+        withdrawal({
+          parent_withdraw_id: request,
+          status: 'Pending ',
+          amount_total: 50.009,
+        }),
+      ]);
+
+      const result = await service.getInsights('30d', HQ_ACCESS);
+
+      // 100 + 50.00, one request.
+      expect(result.awaitingPayoutDetailsByCurrency).toEqual([
+        { currency: 'THB', count: 1, total: 150 },
+      ]);
+    });
+
+    it("adds the half of a Vietnamese request stored with no market (before #1890) to a Vietnamese admin's figure, and leaves both out of a Thai admin's", async () => {
+      const request = new Types.ObjectId();
+      await seed([
+        withdrawal({
+          _id: request,
+          currency: 'USD',
+          market: 'VN',
+          amount_total: 10,
+        }),
+        withdrawal({
+          parent_withdraw_id: request,
+          currency: 'USD',
+          market: undefined,
+          amount_total: 2.509,
+        }),
+      ]);
+
+      const vietnamese = await service.getInsights('30d', vietnam);
+      const thai = await service.getInsights('30d', thailand);
+
+      expect(vietnamese.awaitingPayoutDetailsByCurrency).toEqual([
+        { currency: 'USD', count: 1, total: 12.5 },
+      ]);
+      expect(thai.awaitingPayoutDetailsByCurrency).toEqual([]);
+    });
+
     it('answers an empty list when nothing waits, whatever else is stored', async () => {
       await seed([withdrawal({ status: 'pending', amount_total: 10 })]);
 
@@ -269,14 +323,21 @@ describeLocalMongo(
         // The second withdrawals read is the bank-details one (the first is the
         // status buckets, unchanged).
         expect(sent).toHaveLength(2);
-        const plan = JSON.stringify(
-          await connection
-            .collection('withdraws')
-            .aggregate(sent[1] as never[])
-            .explain('executionStats'),
-        );
+        const explained = (await connection
+          .collection('withdraws')
+          .aggregate(sent[1] as never[])
+          .explain('executionStats')) as { stages?: Row[] };
+        const plan = JSON.stringify(explained);
         expect(plan).toContain('"IXSCAN"');
         expect(plan).not.toContain('"COLLSCAN"');
+        // Each request's MyCashback halves are found through their index.
+        const lookup = (explained.stages ?? []).find(
+          (stage) => '$lookup' in stage,
+        );
+        expect(lookup).toMatchObject({
+          collectionScans: 0,
+          indexesUsed: ['parent_withdraw_id_1_status_1'],
+        });
       },
     );
   },

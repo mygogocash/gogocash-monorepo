@@ -922,34 +922,32 @@ type AwaitingPayoutDetailsMoney = {
 };
 
 /**
- * A request's own row, not its MyCashback companion: no `parent_withdraw_id`
- * (null or missing, as in the admin list's `parent_withdraw_id: null`).
- * A fresh object per call.
- */
-function isParentRow() {
-  return { $eq: [{ $ifNull: ['$parent_withdraw_id', null] }, null] };
-}
-
-/**
  * #4965: the requests waiting on member bank details and their money, one
  * line per currency, in the admin's countries (`mergeMarketScope`, so TH
- * also counts the rows stored without a market).
+ * also counts the requests stored without a market).
  *
  * - Every currency, not only the THB status buckets: amounts in different
  *   currencies are never added together (D22, #4416).
- * - A request is its own row plus its MyCashback companion (#5130 review
- *   M1): the companion carries `parent_withdraw_id` and moves to this status
- *   with it (`AdminService.updateRequestWithdraw`). The first `$group` makes
- *   one entry per request, so the count is requests, never rows, and a
- *   companion counts only beside its request; one whose request is not
- *   waiting in this scope adds nothing. The request's currency is its own.
- * - A row whose own MyCashback void is set (#4809) no longer settles, so it
- *   holds no money and is no request (`notSelfVoidedMongoFilter`).
- * - Each row's `amount_total` is cut to whole satang or cents before the sum
- *   (#3106); the total is divided by 100 once, in `awaitingPayoutDetailsLines`.
+ * - A request is its own row (`parent_withdraw_id` null or missing, as the
+ *   admin list reads it), so the count is requests, never rows (#5130
+ *   review M1). Its money adds each live MyCashback half (a row whose
+ *   `parent_withdraw_id` is the request and whose void is not set), whatever
+ *   the half's own status or market, as the admin list folds it in
+ *   (`liveCompanionMongoFilter` in `AdminService.getWithdrawAll`): a half
+ *   stored with a padded status never moved with its request, and one
+ *   written before #1890 has no market. A half whose request is not waiting
+ *   adds nothing. The half is in the request's currency.
+ * - A request whose own MyCashback void is set (#4809) no longer settles, so
+ *   it holds no money and is no request (`notSelfVoidedMongoFilter`).
+ * - The money is `amount_total` before the withdrawal fee, as the page added
+ *   it before #4965; the admin list's rows show the transfer amount, which
+ *   is less by each request's fee. Each row is cut to whole satang or cents
+ *   before the sum (#3106); the total is divided by 100 once, in
+ *   `awaitingPayoutDetailsLines`.
  *
  * Served by `status_1_createdAt_-1`, or `market_1_status_1_createdAt_-1` for a
- * country admin (`withdraw.schema.ts`): the status is an exact value.
+ * country admin, and the halves by `parent_withdraw_id_1_status_1`
+ * (`withdraw.schema.ts`): one indexed look-up per waiting request.
  */
 function awaitingPayoutDetailsPipeline(
   countrySet: AdminCountrySet,
@@ -957,34 +955,48 @@ function awaitingPayoutDetailsPipeline(
   return [
     {
       $match: mergeMarketScope(
-        { status: AWAITING_PAYOUT_DETAILS, ...notSelfVoidedMongoFilter() },
+        {
+          status: AWAITING_PAYOUT_DETAILS,
+          parent_withdraw_id: null,
+          ...notSelfVoidedMongoFilter(),
+        },
         countrySet,
       ),
     },
     {
+      $lookup: {
+        from: 'withdraws',
+        localField: '_id',
+        foreignField: 'parent_withdraw_id',
+        pipeline: [
+          { $match: notSelfVoidedMongoFilter() },
+          { $project: { _id: 0, amount_total: 1 } },
+        ],
+        as: 'halves',
+      },
+    },
+    {
       $group: {
-        _id: { $ifNull: ['$parent_withdraw_id', '$_id'] },
-        parents: { $sum: { $cond: [isParentRow(), 1, 0] } },
-        currency: {
-          $max: {
-            $cond: [
-              isParentRow(),
-              normalizedMongoString('$currency', 'upper'),
-              null,
+        _id: normalizedMongoString('$currency', 'upper'),
+        count: { $sum: 1 },
+        minor: {
+          $sum: {
+            $add: [
+              cutMoneyToMinorExpression(numericMongoField('$amount_total')),
+              {
+                $sum: {
+                  $map: {
+                    input: '$halves',
+                    as: 'half',
+                    in: cutMoneyToMinorExpression(
+                      numericMongoField('$$half.amount_total'),
+                    ),
+                  },
+                },
+              },
             ],
           },
         },
-        minor: {
-          $sum: cutMoneyToMinorExpression(numericMongoField('$amount_total')),
-        },
-      },
-    },
-    { $match: { parents: { $gt: 0 } } },
-    {
-      $group: {
-        _id: '$currency',
-        count: { $sum: 1 },
-        minor: { $sum: '$minor' },
       },
     },
     { $sort: { count: -1, _id: 1 } },

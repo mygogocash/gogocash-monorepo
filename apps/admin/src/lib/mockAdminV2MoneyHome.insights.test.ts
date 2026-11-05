@@ -934,10 +934,11 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
 describe("#4965 waiting on member bank details", () => {
   it("gives one line per currency, each request cut before the sum, a request and its MyCashback half counted once, never added across currencies", () => {
     // THB: 1,000.55 + its 200 half, and a legacy 450.12 with no market.
-    // USD: 12.34 (its voided half adds nothing) and 8.50.
+    // USD: 12.34 (its voided half adds nothing), and 8.50 + its 1.50 half
+    // (no market, a padded status: still a live half, as the list adds it).
     expect(insights().awaitingPayoutDetailsByCurrency).toEqual([
       { currency: "THB", count: 2, total: 1650.67 },
-      { currency: "USD", count: 2, total: 20.84 },
+      { currency: "USD", count: 2, total: 22.34 },
     ]);
   });
 
@@ -957,8 +958,9 @@ describe("#4965 waiting on member bank details", () => {
     expect(insights({ market: "VN" }).awaitingPayoutDetailsByCurrency).toEqual([
       { currency: "USD", count: 1, total: 12.34 },
     ]);
+    // The Philippine request's half has no market and still counts with it.
     expect(insights({ market: "PH" }).awaitingPayoutDetailsByCurrency).toEqual([
-      { currency: "USD", count: 1, total: 8.5 },
+      { currency: "USD", count: 1, total: 10 },
     ]);
     expect(insights({ market: "LA" }).awaitingPayoutDetailsByCurrency).toEqual(
       [],

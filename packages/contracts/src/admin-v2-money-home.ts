@@ -608,12 +608,17 @@ export interface AdminV2DashboardPeriodMoney extends AdminV2DashboardCurrencyMon
  *   `ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY` when it has none (never THB).
  * - `count`: requests, at least 1. A request's MyCashback companion row
  *   (`parent_withdraw_id`) is part of its request, never one of its own.
- * - `total`: major units: the `amount_total` of each request and of its
- *   MyCashback companion, each cut to 2 decimals (never rounded) before the
- *   sum. A companion counts only beside its request, waiting in the same
- *   countries. A row whose own MyCashback void is set (#4809) holds no money
- *   and is no request.
- * Amounts in different currencies are never added together (D22, #4416).
+ * - `total`: major units, BEFORE the withdrawal fee: the `amount_total` of
+ *   each request plus that of each live MyCashback half (void not set),
+ *   whatever the half's own status or market, as the admin list folds it
+ *   in; each row cut to 2 decimals (never rounded) before the sum. The page
+ *   added the same `amount_total` before #4965 (the GoGoCash half only).
+ *   The admin list's rows show the transfer amount (GoGoCash plus
+ *   MyCashback, less the fee), so this total is higher than the sum of
+ *   those rows by the requests' fees. A request whose own MyCashback void
+ *   is set (#4809) holds no money and is no request.
+ * Amounts in different currencies are never added together (D22, #4416);
+ * every currency is cut to 2 decimals, USD included.
  */
 export interface AdminV2AwaitingPayoutDetailsMoney {
   currency: string;
