@@ -443,7 +443,8 @@ describe('AppOpenPopupService', () => {
       // the public route reads React Native's default User-Agent instead.
       describe('public route with no platform query', () => {
         const IOS_APP = 'GoGoCash/50 CFNetwork/1568 Darwin/25.0.0';
-        const ANDROID_APP = 'okhttp/4.12.0';
+        // React Native 0.88's Android default: `<app label>/<versionName>`.
+        const ANDROID_APP = 'GoGoCash/1.0.12';
         const SAFARI_IPHONE =
           'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 

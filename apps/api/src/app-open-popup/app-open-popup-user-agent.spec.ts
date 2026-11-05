@@ -12,7 +12,25 @@ describe('appOpenPopupPlatformFromUserAgent (#5117)', () => {
       'GoGoCash/50 Darwin/25.0.0',
       'ios',
     ],
-    ['the Android app', 'android', 'okhttp/4.12.0', 'android'],
+    // React Native 0.88 on Android sends `<app label>/<versionName>`.
+    ['the Android app 1.0.12', 'android', 'GoGoCash/1.0.12', 'android'],
+    ['the Android app 1.0.11', 'android', 'GoGoCash/1.0.11', 'android'],
+    // Older React Native on Android sent OkHttp's own default.
+    ['an older Android build', 'android', 'okhttp/4.12.0', 'android'],
+    // Near-misses: only the whole string `GoGoCash/<version>` is the app.
+    [
+      'GoGoCash with a trailing token',
+      'every popup',
+      'GoGoCash/1.0.12 extra',
+      undefined,
+    ],
+    [
+      'another app named like ours',
+      'every popup',
+      'NotGoGoCash/1.0',
+      undefined,
+    ],
+    ['GoGoCash with no version', 'every popup', 'GoGoCash/', undefined],
     [
       'Safari on iPhone',
       'every popup',

@@ -86,7 +86,7 @@ export class AppOpenPopupController {
     required: false,
     enum: APP_OPEN_POPUP_PLATFORMS,
     description:
-      "The caller's platform; only popups marked for it are returned. When omitted, a native-app User-Agent (CFNetwork or Darwin/ is ios, okhttp is android) picks the platform; a browser (Mozilla/), any other User-Agent or none gets every platform. Any other value is a 400.",
+      "The caller's platform; only popups marked for it are returned. When omitted, a native-app User-Agent picks the platform (CFNetwork or Darwin/ is ios; exactly GoGoCash/<version>, React Native's Android default, or okhttp from older builds is android); a browser (Mozilla/), any other User-Agent or none gets every platform. Any other value is a 400.",
   })
   listActive(
     @Query('country') country?: string,

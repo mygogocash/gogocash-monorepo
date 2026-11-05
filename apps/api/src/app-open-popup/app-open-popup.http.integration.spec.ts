@@ -132,7 +132,9 @@ describe('app-open-popup HTTP boundary', () => {
     // default User-Agent names the app; browsers keep every popup.
     it.each([
       ['the iOS app', 'GoGoCash/50 CFNetwork/1568 Darwin/25.0.0', 'ios'],
-      ['the Android app', 'okhttp/4.12.0', 'android'],
+      ['the Android app', 'GoGoCash/1.0.12', 'android'],
+      ['an older Android build', 'okhttp/4.12.0', 'android'],
+      ['a near-miss of the Android app', 'GoGoCash/1.0.12 extra', undefined],
       [
         'Chrome on Android',
         'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36',
