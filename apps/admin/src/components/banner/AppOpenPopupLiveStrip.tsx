@@ -177,7 +177,7 @@ export default function AppOpenPopupLiveStrip() {
                     {popup.link ? ` · ${popup.link}` : " · No redirect link"}
                   </p>
                   <p className="text-head-sm-desc mt-0.5 text-gray-600 dark:text-gray-400">
-                    Shows on {appOpenPopupPlatformsLabel(popup.platforms)}
+                    Shows on: {appOpenPopupPlatformsLabel(popup.platforms)}
                   </p>
                   {status === "Needs image" ? (
                     <p className="mt-0.5 text-xs text-rose-700 dark:text-rose-300">

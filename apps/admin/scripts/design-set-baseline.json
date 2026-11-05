@@ -1174,7 +1174,7 @@
       "file": "src/components/banner/AppOpenPopupStatusTable.tsx",
       "rule": "color",
       "token": "text-gray-500",
-      "count": 9
+      "count": 4
     },
     {
       "file": "src/components/banner/AppOpenPopupStatusTable.tsx",
@@ -1198,7 +1198,7 @@
       "file": "src/components/banner/AppOpenPopupStatusTable.tsx",
       "rule": "size",
       "token": "text-xs",
-      "count": 7
+      "count": 2
     },
     {
       "file": "src/components/banner/BannerInactiveSlotsSection.tsx",

@@ -95,6 +95,23 @@ describe("AppOpenPopupStatusTable", () => {
     expect(rows[1].textContent).toContain("Web, iOS, Android");
   });
 
+  it("styles the Shows on heading like every other column heading (#5117)", async () => {
+    fetchMock.mockResolvedValue([popup()]);
+
+    render(<AppOpenPopupStatusTable />);
+
+    const showsOn = await screen.findByRole("columnheader", {
+      name: "Shows on",
+    });
+    const headings = screen.getAllByRole("columnheader");
+    expect(headings.length).toBeGreaterThan(1);
+    for (const heading of headings) {
+      expect(heading.className).toBe(showsOn.className);
+    }
+    expect(showsOn.className).toContain("text-xs");
+    expect(showsOn.className).toContain("text-gray-500");
+  });
+
   it("given a disabled popup > then labels it Disabled rather than Active", async () => {
     fetchMock.mockResolvedValue([popup({ enabled: false })]);
 

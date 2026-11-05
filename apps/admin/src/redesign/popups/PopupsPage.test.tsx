@@ -232,7 +232,7 @@ describe("PopupsPage: platforms (#5117)", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderPage();
     await screen.findByText("Pop-up 1");
-    expect(screen.getAllByText("Shows on Web, iOS, Android")).toHaveLength(3);
+    expect(screen.getAllByText("Shows on: Web, iOS, Android")).toHaveLength(3);
 
     await user.click(screen.getByRole("button", { name: "Edit Pop-up 1" }));
     const panel = await screen.findByRole("dialog", { name: "Pop-up 1" });
@@ -243,7 +243,7 @@ describe("PopupsPage: platforms (#5117)", () => {
 
     await user.click(box("iOS"));
     await user.click(box("Android"));
-    expect(await screen.findByText("Shows on Web")).toBeTruthy();
+    expect(await screen.findByText("Shows on: Web")).toBeTruthy();
     await user.click(
       screen.getByRole("button", { name: "Save pop-ups for Thailand" }),
     );
@@ -285,6 +285,7 @@ describe("PopupsPage: platforms (#5117)", () => {
     for (const name of ["Web", "iOS", "Android"]) {
       await user.click(within(panel).getByRole("checkbox", { name }));
     }
+    expect(await screen.findByText("Shows on: none")).toBeTruthy();
     await user.click(
       screen.getByRole("button", { name: "Save pop-ups for Thailand" }),
     );

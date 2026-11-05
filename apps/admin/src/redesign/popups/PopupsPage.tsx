@@ -292,7 +292,7 @@ export default function PopupsPage() {
                         Opens {row.opensLabel} · {row.staysLabel}
                       </p>
                       <p className="text-ggc-caption text-ggc-ink-muted m-0">
-                        {`Shows on ${row.platformsLabel}`}
+                        {`Shows on: ${row.platformsLabel}`}
                       </p>
                       <StatusPill
                         label={row.status}

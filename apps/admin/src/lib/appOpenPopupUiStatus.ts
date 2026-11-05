@@ -78,12 +78,14 @@ export const APP_OPEN_POPUP_PLATFORM_LABELS: Record<
 };
 
 /**
- * Where a popup shows, for lists. A popup saved before #5117 has no list and
- * reads as every platform, the same rule the public feed applies.
+ * Where a popup shows, for lists: "Web, iOS", or "none". Lines prefix it as
+ * "Shows on: …"; the status table puts it under a Shows on column. A popup
+ * saved before #5117 has no list and reads as every platform, the same rule
+ * the public feed applies.
  */
 export function appOpenPopupPlatformsLabel(platforms: unknown): string {
   const list = normalizeAppOpenPopupPlatforms(platforms);
-  if (list.length === 0) return "No platform";
+  if (list.length === 0) return "none";
   return list
     .map((platform) => APP_OPEN_POPUP_PLATFORM_LABELS[platform])
     .join(", ");

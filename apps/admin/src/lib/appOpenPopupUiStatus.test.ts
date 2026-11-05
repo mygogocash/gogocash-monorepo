@@ -93,7 +93,7 @@ describe("appOpenPopupPlatformsLabel (#5117)", () => {
     expect(appOpenPopupPlatformsLabel(undefined)).toBe("Web, iOS, Android");
   });
 
-  it("given no known platform > then says it shows nowhere", () => {
-    expect(appOpenPopupPlatformsLabel([])).toBe("No platform");
+  it("given no known platform > then says none, so the line reads Shows on: none", () => {
+    expect(appOpenPopupPlatformsLabel([])).toBe("none");
   });
 });

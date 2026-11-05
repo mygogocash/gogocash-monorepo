@@ -83,14 +83,16 @@ describe("AppOpenPopupLiveStrip", () => {
     fetchMock.mockResolvedValue([
       popup({ id: "download", order: 1, platforms: ["web"] }),
       popup({ id: "everywhere", order: 2 }),
+      popup({ id: "nowhere", order: 3, platforms: [] }),
     ]);
 
     render(<AppOpenPopupLiveStrip />);
 
     await waitFor(() =>
-      expect(screen.getByText("Shows on Web")).toBeInTheDocument(),
+      expect(screen.getByText("Shows on: Web")).toBeInTheDocument(),
     );
-    expect(screen.getByText("Shows on Web, iOS, Android")).toBeInTheDocument();
+    expect(screen.getByText("Shows on: Web, iOS, Android")).toBeInTheDocument();
+    expect(screen.getByText("Shows on: none")).toBeInTheDocument();
   });
 
   it("given ?market=PH > then loads the PH set and labels Asia/Manila", async () => {
