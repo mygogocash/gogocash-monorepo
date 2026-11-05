@@ -3,7 +3,7 @@ type: Entity
 title: Banners and popups
 description: Banners and CMS Modal popups (image) are stored on the API (Mongo); hardcoded post-login text intro retired.
 tags: [audience:internal, content]
-timestamp: 2026-07-27T00:00:00Z
+timestamp: 2026-11-05T00:00:00Z
 ---
 
 # Banners and popups
@@ -35,6 +35,22 @@ Mongo collection **`app_open_popup_sets`**. The Thai singleton stays
 enabled, in the Asia/Bangkok schedule window, and with at least one artwork URL.
 Same country policy as home banners: empty VN is `{ popups: [] }`; US/FR/SG
 keep the Thai public set.
+
+### Platforms (#5117)
+
+Each popup carries a **`platforms`** list of `web`, `ios` and `android`
+(`web` is every browser, including the LINE mini-app). Admin Save requires at
+least one. A stored row with no `platforms` field reads as every platform; a
+lone known string such as `"web"` reads as that one platform; any other value
+(`null`, an unknown string) reads as none.
+
+The public feed takes an optional **`platform`** query
+(`GET /app-open-popups?country=&platform=ios`) and returns only popups whose
+list includes it. Any other value is a 400. With no `platform` it returns every
+active popup, which is what app builds released before #5117 receive. Keep App
+Store, Google Play and download-the-app popups switched off until those builds
+are retired. The customer app sends its platform and also drops any popup not
+marked for it.
 
 There is **no revision history** — each Save replaces the whole set (max 3).
 Edit on `/banner/modal-popups`; audit status on `/banner/popup-history`
