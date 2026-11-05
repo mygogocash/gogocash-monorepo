@@ -51,6 +51,7 @@ import {
 } from "./programDisplay";
 import ProgramsSection from "./ProgramsSection";
 import SwitchOffSection from "./SwitchOffSection";
+import CarriedToast from "../../create-brand/CarriedToast";
 
 const pageKey = (brandId: string, country: string) =>
   ["brand-pages", "page", brandId, country] as const;
@@ -430,6 +431,8 @@ export default function BrandPage({
         description="Every change to this brand and its programs, with who made them."
       />
       <Toast toast={toast} onClose={closeToast} />
+      {/* #3513: Create brand's "added" toast with Undo, when it lands here. */}
+      <CarriedToast />
       {canAddProgram ? (
         <DetailPanelDock>
           <AddProgramPanel
