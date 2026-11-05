@@ -96,6 +96,7 @@ only until the new IDs are live in production env; then detach/archive.
      its earlier value. While it is set, the app tells everyone that
      enrolment opens later.
   5. Only then turn the old tier Off or delete it from the admin.
+
   Never point `REVENUECAT_GOGOPASS_TIER_ID` at another tier on its
   own. `exactProviderIdentity()`, `revenueCatBenefitMembershipFilter()` and
   the hourly refresh (`RevenueCatEntitlementRefreshService`) accept only rows
