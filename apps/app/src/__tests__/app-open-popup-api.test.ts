@@ -90,6 +90,41 @@ describe("fetchActiveAppOpenPopups", () => {
     );
   });
 
+  // #5117 defence in depth: even if the API ignores `platform` (an old or
+  // misconfigured server), the app never renders a popup not marked for it.
+  it("given platform ios and a feed with a web-only popup > then keeps only popups for ios or with no platforms field (old API)", async () => {
+    const { platforms: _omitted, ...legacy } = POPUP;
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({
+        popups: [
+          { ...POPUP, id: "web-only", platforms: ["web"] },
+          { ...POPUP, id: "ios", platforms: ["ios"] },
+          { ...legacy, id: "legacy" },
+          { ...POPUP, id: "nowhere", platforms: [] },
+        ],
+      }),
+    );
+
+    const popups = await fetchActiveAppOpenPopups(BASE_URL, fetchImpl as unknown as typeof fetch, null, "ios");
+
+    expect(popups.map((popup) => popup.id)).toEqual(["ios", "legacy"]);
+  });
+
+  it("given no platform > then keeps every popup the API returned", async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({
+        popups: [
+          { ...POPUP, id: "web-only", platforms: ["web"] },
+          { ...POPUP, id: "ios", platforms: ["ios"] },
+        ],
+      }),
+    );
+
+    const popups = await fetchActiveAppOpenPopups(BASE_URL, fetchImpl as unknown as typeof fetch);
+
+    expect(popups.map((popup) => popup.id)).toEqual(["web-only", "ios"]);
+  });
+
   it("given no popups configured > then returns an empty list", async () => {
     const fetchImpl = vi.fn(async () => jsonResponse({ popups: [] }));
 

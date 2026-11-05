@@ -35,8 +35,10 @@ import { appendWithdrawMarketCountryQueryParam } from "@mobile/account/customerA
  *
  * The app names its platform (`?platform=ios|android|web`) and the API returns
  * only popups marked for it, so a web-only "download the app" campaign never
- * shows inside the native apps (App Store guideline 2.3.10). The filter is the
- * server's; the app only says what it is.
+ * shows inside the native apps (App Store guideline 2.3.10). The app filters
+ * again as a defence: a popup stays only when its list includes this platform,
+ * or when it has no `platforms` field at all (an API from before #5117, which
+ * `normalizeOne` reads as every platform).
  */
 
 const APP_OPEN_POPUPS_PATH = "/app-open-popups";
@@ -144,7 +146,10 @@ export async function fetchActiveAppOpenPopups(
     if (!response.ok) {
       return [];
     }
-    return normalizeAppOpenPopups(await response.json());
+    const popups = normalizeAppOpenPopups(await response.json());
+    return platform
+      ? popups.filter((popup) => popup.platforms.includes(platform))
+      : popups;
   } catch {
     // Offline, DNS failure, TLS error, non-JSON body — all "no popup".
     return [];
