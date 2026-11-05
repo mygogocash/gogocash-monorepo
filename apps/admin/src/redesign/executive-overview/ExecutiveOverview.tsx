@@ -255,7 +255,7 @@ export default function ExecutiveOverview() {
             </p>
           </div>
           {/* min-w-0: a flex item keeps its content's width unless told
-              otherwise, so this row held the toggle's 328px, hung over the
+              otherwise, so this row held the toggle's min-content width (328px), hung over the
               column at 360px and was cut by the frame at 320px (measured). */}
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             {/* Six periods on the kit's toggle (its card says four) take
