@@ -61,7 +61,7 @@ import {
  * #5549 review: an Undo refused because it would split an Involve campaign
  * across two brands. Allowlisted in `FEATURE_ERROR_CODES`.
  */
-export const GROUPING_UNDO_SPLITS_CAMPAIGN = 'GROUPING_UNDO_SPLITS_CAMPAIGN';
+const GROUPING_UNDO_SPLITS_CAMPAIGN = 'GROUPING_UNDO_SPLITS_CAMPAIGN';
 
 // #5549: `offer_id` tells Involve's duplicate rows of one campaign apart.
 const OFFER_FIELDS = `${BRAND_PAGE_OFFER_FIELDS} logo_asset banner_asset offer_id`;
