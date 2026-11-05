@@ -4,13 +4,14 @@ import {
   ForbiddenException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { Types } from 'mongoose';
+import { createConnection, Types } from 'mongoose';
 
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import {
   applyPostbackIntegrityQuarantine,
   OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON,
 } from 'src/involve/postback-attribution';
+import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { JobService } from 'src/withdraw/cronjob/job.service';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
@@ -1968,6 +1969,287 @@ describe('AdminMoneyOperationsService — MyCashback ownership', () => {
       response: { code: 'PREVIEW_STALE' },
     });
     expect(ctx.userModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  // #4786: once the nightly purge has erased a member (`anonymized_at`), no
+  // MyCashback account is linked to them and nothing is recorded as done.
+  // The 30-day grace window is not refused.
+  describe('an erased member (#4786)', () => {
+    // The words the admin contact edits already answer with (#4422).
+    const ERASED_MESSAGE =
+      "This member's personal data was removed, so their profile and contacts can't be changed.";
+    const UserDocumentModel = createConnection().model(User.name, UserSchema);
+    /** What the purge writes (UserService.purgeDueAccountDeletions). */
+    const PURGE = {
+      anonymized_at: new Date('2026-10-02T03:00:00.000Z'),
+      disabled: true,
+      mycashback_linked_ids: [],
+    };
+    /** USER_A, a Thai member whose deletion is due, before the purge. */
+    const memberA = (fields: Record<string, unknown> = {}) => ({
+      _id: new Types.ObjectId(USER_A),
+      market: 'TH',
+      mycashback_linked_ids: [],
+      deletion_requested_at: new Date('2026-09-01T05:00:00.000Z'),
+      deletion_scheduled_for: new Date('2026-10-01T05:00:00.000Z'),
+      anonymized_at: null,
+      ...fields,
+    });
+    const leanShape = (row: Record<string, unknown>) => row;
+    const hydratedShape = (row: Record<string, unknown>) =>
+      UserDocumentModel.hydrate(row);
+    const SHAPES = [
+      ['a lean', leanShape],
+      // A hydrated document copies none of its schema paths when spread, so
+      // the check must read anonymized_at from the document itself.
+      ['a hydrated Mongoose', hydratedShape],
+    ] as const;
+
+    /** Only the fields a projection selects, as Mongo returns them. */
+    const project = (
+      row: Record<string, unknown>,
+      projection: Record<string, unknown>,
+    ) =>
+      Object.fromEntries(
+        Object.entries(row).filter(([field]) => Boolean(projection[field])),
+      );
+    /** A member filter as Mongo reads it: null also matches a missing field. */
+    function memberRowMatches(
+      row: Record<string, unknown>,
+      filter: Record<string, unknown>,
+    ): boolean {
+      return Object.entries(filter).every(([field, condition]) => {
+        if (field === '$or') {
+          return (condition as Record<string, unknown>[]).some((clause) =>
+            memberRowMatches(row, clause),
+          );
+        }
+        const value = row[field];
+        if (field === '_id') return String(value) === String(condition);
+        if (condition === null) return value === undefined || value === null;
+        if (
+          typeof condition === 'object' &&
+          '$size' in (condition as Record<string, unknown>)
+        ) {
+          return (
+            Array.isArray(value) &&
+            value.length === (condition as { $size: number }).$size
+          );
+        }
+        return value === condition;
+      });
+    }
+
+    /**
+     * USER_A as one stored row: the member read honours its projection and
+     * answers `shape(row)`; a read by `_id` (with a session) honours its own;
+     * the fence write matches its filter against the row. `beforeWrite` runs
+     * just before the write, as a purge committing in between would.
+     */
+    function storeMemberA(
+      ctx: ReturnType<typeof build>,
+      row: Record<string, unknown>,
+      shape: (projected: Record<string, unknown>) => unknown = leanShape,
+      beforeWrite: (stored: Record<string, unknown>) => void = () => {},
+    ) {
+      const stored = { ...row };
+      const memberB = { _id: new Types.ObjectId(USER_B) };
+      const claimantRead = ctx.userModel.find.getMockImplementation()!;
+      ctx.userModel.find.mockImplementation(((
+        filter: Record<string, unknown>,
+      ) => {
+        if ('$or' in filter) return claimantRead(filter);
+        let projection: Record<string, unknown> = {};
+        const q = {
+          select: (fields: Record<string, unknown>) => {
+            projection = fields;
+            return q;
+          },
+          lean: () => q,
+          exec: async () =>
+            [stored, memberB].map((one) => shape(project(one, projection))),
+        };
+        return q;
+      }) as never);
+      const ownerRead = ctx.userModel.findOne.getMockImplementation()!;
+      ctx.userModel.findOne.mockImplementation(((
+        filter: Record<string, unknown>,
+      ) => {
+        // The account's owner lookup (by link) keeps the build's answer.
+        if (!('_id' in filter)) return ownerRead();
+        let projection: Record<string, unknown> = {};
+        const q = {
+          select: (fields: Record<string, unknown>) => {
+            projection = fields;
+            return q;
+          },
+          session: () => q,
+          lean: () => q,
+          exec: async () =>
+            memberRowMatches(stored, { _id: filter._id })
+              ? project(stored, projection)
+              : null,
+        };
+        return q;
+      }) as never);
+      ctx.userModel.updateOne.mockImplementation(((
+        filter: Record<string, unknown>,
+        update: { $set: Record<string, unknown> },
+      ) =>
+        query(() => {
+          beforeWrite(stored);
+          const hit = memberRowMatches(stored, filter);
+          if (hit) Object.assign(stored, update.$set);
+          return { matchedCount: hit ? 1 : 0 };
+        })) as never);
+      return stored;
+    }
+
+    const previewA = (ctx: ReturnType<typeof build>, access = HQ_ACCESS) =>
+      ctx.service.previewMyCashbackAdjudication(
+        { account_id: ACCOUNT, user_id: USER_A },
+        ADMIN,
+        access,
+      );
+    const applyA = (
+      ctx: ReturnType<typeof build>,
+      previewToken: string,
+      access = HQ_ACCESS,
+    ) =>
+      ctx.service.adjudicateMyCashback(
+        {
+          account_id: ACCOUNT,
+          user_id: USER_A,
+          reason: REASON,
+          confirm: true,
+          preview_token: previewToken,
+          idempotency_key: key(),
+        },
+        ADMIN,
+        access,
+      );
+
+    function expectNothingLinkedOrDone(
+      ctx: ReturnType<typeof build>,
+      stored: Record<string, unknown>,
+    ) {
+      expect(stored.mycashback_linked_ids).toEqual([]);
+      expect(ctx.adminActivity.appendRequired).not.toHaveBeenCalled();
+      expect(ctx.operations.docs).toEqual([
+        expect.objectContaining({ status: 'failed', error: ERASED_MESSAGE }),
+      ]);
+    }
+
+    it.each(SHAPES)(
+      'given %s erased member document > then the preview answers 409 in the contact edits words and stores no preview',
+      async (_label, shape) => {
+        const ctx = build();
+        storeMemberA(ctx, memberA(PURGE), shape);
+
+        await expect(previewA(ctx)).rejects.toMatchObject({
+          status: 409,
+          message: ERASED_MESSAGE,
+        });
+        expect(ctx.previews.docs).toHaveLength(0);
+      },
+    );
+
+    it.each(SHAPES)(
+      'given %s member document erased after the preview > then Link answers 409 before anything is linked, and the run is recorded as failed',
+      async (_label, shape) => {
+        const ctx = build();
+        const stored = storeMemberA(ctx, memberA(), shape);
+        const preview = (await previewA(ctx)) as { preview_token: string };
+        Object.assign(stored, PURGE);
+
+        await expect(applyA(ctx, preview.preview_token)).rejects.toMatchObject({
+          status: 409,
+          message: ERASED_MESSAGE,
+        });
+        expect(ctx.userModel.updateOne).not.toHaveBeenCalled();
+        expectNothingLinkedOrDone(ctx, stored);
+      },
+    );
+
+    it('given the purge also blanked their contacts, so the contest changed since the preview > then Link still answers the erased 409, not a stale preview', async () => {
+      const claimants = [USER_A, USER_B];
+      const ctx = build({ claimants });
+      const stored = storeMemberA(ctx, memberA());
+      const preview = (await previewA(ctx)) as { preview_token: string };
+      Object.assign(stored, PURGE);
+      // The account's phone no longer matches USER_A's blanked contacts.
+      claimants.splice(0, 1);
+
+      await expect(applyA(ctx, preview.preview_token)).rejects.toMatchObject({
+        status: 409,
+        message: ERASED_MESSAGE,
+      });
+      expect(ctx.userModel.updateOne).not.toHaveBeenCalled();
+      expectNothingLinkedOrDone(ctx, stored);
+    });
+
+    it('given the purge commits between the member read and the fence write > then the fence misses and Link answers 409, not a gained link', async () => {
+      const ctx = build();
+      const stored = storeMemberA(ctx, memberA(), leanShape, (row) =>
+        Object.assign(row, PURGE),
+      );
+      const preview = (await previewA(ctx)) as { preview_token: string };
+
+      await expect(applyA(ctx, preview.preview_token)).rejects.toMatchObject({
+        status: 409,
+        message: ERASED_MESSAGE,
+      });
+      expect(ctx.userModel.updateOne).toHaveBeenCalledTimes(1);
+      expectNothingLinkedOrDone(ctx, stored);
+    });
+
+    it('given a live member gains a link before the fence write > then the answer is still a gained link', async () => {
+      const ctx = build();
+      const otherAccount = new Types.ObjectId();
+      const stored = storeMemberA(ctx, memberA(), leanShape, (row) => {
+        row.mycashback_linked_ids = [otherAccount];
+      });
+      const preview = (await previewA(ctx)) as { preview_token: string };
+
+      await expect(applyA(ctx, preview.preview_token)).resolves.toMatchObject({
+        linked: false,
+        refusal: 'user_gained_link',
+        operation_status: 'refused',
+      });
+      expect(stored.mycashback_linked_ids).toEqual([otherAccount]);
+      expect(ctx.adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it('given a country-scoped admin > then the head-office refusal comes first, on the preview and on Link', async () => {
+      const ctx = build();
+      const stored = storeMemberA(ctx, memberA(PURGE));
+
+      await expect(previewA(ctx, COUNTRY_ACCESS)).rejects.toThrow(
+        new ForbiddenException(MONEY_OPERATIONS_HQ_ONLY),
+      );
+      await expect(
+        applyA(ctx, 'preview-token-000000000001', COUNTRY_ACCESS),
+      ).rejects.toThrow(new ForbiddenException(MONEY_OPERATIONS_HQ_ONLY));
+      expect(ctx.userModel.updateOne).not.toHaveBeenCalled();
+      expect(ctx.previews.docs).toHaveLength(0);
+      expect(ctx.operations.docs).toHaveLength(0);
+      expect(stored.mycashback_linked_ids).toEqual([]);
+    });
+
+    it('given a member still in the 30-day deletion grace window > then the preview and Link work as before', async () => {
+      const ctx = build();
+      const stored = storeMemberA(ctx, memberA());
+      const preview = (await previewA(ctx)) as { preview_token: string };
+
+      await expect(applyA(ctx, preview.preview_token)).resolves.toMatchObject({
+        linked: true,
+        operation_status: 'completed',
+      });
+      expect((stored.mycashback_linked_ids as unknown[]).map(String)).toEqual([
+        ACCOUNT,
+      ]);
+      expect(ctx.adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+    });
   });
 
   it.each([undefined, '', 'TRUE', '1', 'yes'])(

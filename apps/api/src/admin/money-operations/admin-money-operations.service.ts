@@ -65,6 +65,10 @@ import {
   type MyCashbackObservationModels,
 } from 'src/user/mycashback-adjudication-observations';
 import { maskTail } from 'src/user/mycashback-backfill-claims';
+import {
+  NOT_ERASED,
+  assertMemberNotErased,
+} from 'src/user/erased-member-refusal';
 import { User } from 'src/user/schemas/user.schema';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import {
@@ -1083,6 +1087,8 @@ export class AdminMoneyOperationsService {
     if (!subject) {
       throw new NotFoundException('That user does not exist.');
     }
+    // #4786: no preview to confirm for an erased member.
+    assertMemberNotErased(subject);
     const verdict = this.adjudicationVerdict(
       input.user_id,
       subject,
@@ -1140,6 +1146,8 @@ export class AdminMoneyOperationsService {
           input.user_id,
         );
         if (!subject) throw new NotFoundException('That user does not exist.');
+        // #4786: before anything is linked; the run is recorded as failed.
+        assertMemberNotErased(subject);
         this.assertPreviewCurrent(
           preview.state_hash,
           this.contestState(input.user_id, subject, observation),
@@ -1173,13 +1181,16 @@ export class AdminMoneyOperationsService {
           account_owner_user_id: input.user_id,
         };
         const outcome = await this.inTransaction(async (session) => {
-          // The script's fence, unchanged: only ever writes onto an EMPTY link
-          // set, so a link acquired mid-run is never overwritten; the unique
-          // partial index rejects a second user taking the same account.
+          // The script's fence: only ever writes onto an EMPTY link set, so a
+          // link acquired mid-run is never overwritten; the unique partial
+          // index rejects a second user taking the same account. #4786: and
+          // never onto an erased member, whose link set the purge empties.
+          const userOid = new Types.ObjectId(input.user_id);
           const write = await this.userModel
             .updateOne(
               {
-                _id: new Types.ObjectId(input.user_id),
+                _id: userOid,
+                ...NOT_ERASED,
                 $or: [
                   { mycashback_linked_ids: null },
                   { mycashback_linked_ids: { $size: 0 } },
@@ -1195,7 +1206,19 @@ export class AdminMoneyOperationsService {
               { session },
             )
             .exec();
-          if (write.matchedCount !== 1) return 'user_gained_link' as const;
+          if (write.matchedCount !== 1) {
+            // A purge that committed after the member read misses the fence
+            // too: read the member again in this transaction, so that answer
+            // is the erased refusal, not a gained link.
+            const current = await this.userModel
+              .findOne({ _id: userOid })
+              .select({ anonymized_at: 1 })
+              .session(session)
+              .lean()
+              .exec();
+            if (current) assertMemberNotErased(current);
+            return 'user_gained_link' as const;
+          }
           await this.adminActivity.appendRequired(
             {
               actor_type: 'admin',
@@ -2699,6 +2722,8 @@ export class AdminMoneyOperationsService {
         createdAt: 1,
         disabled: 1,
         mycashback_linked_ids: 1,
+        // #4786: the preview and Link refuse an erased member.
+        anonymized_at: 1,
       })
       .lean()
       .exec()) as unknown as Record<string, unknown>[];
