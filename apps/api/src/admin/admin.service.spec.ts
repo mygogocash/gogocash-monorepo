@@ -11169,7 +11169,7 @@ describe('AdminService', () => {
         );
 
         const failure = await service
-          .updateOffer(offerId, { commission_store: 4 }, undefined, actor)
+          .updateOffer(offerId, { commission_store: 4 }, HQ_ACCESS, actor)
           .catch((error: unknown) => error);
 
         expect(failure).toBeInstanceOf(ConflictException);
@@ -14530,7 +14530,7 @@ describe('AdminService', () => {
         }),
       );
 
-      const check = await service.getOfferMemberRateCheck(offerId);
+      const check = await service.getOfferMemberRateCheck(offerId, HQ_ACCESS);
 
       expect(check).toEqual(
         expect.objectContaining({
