@@ -26,6 +26,7 @@ import { FlashSaleAdminController } from 'src/flash-sale/flash-sale-admin.contro
 import { FloatingWidgetAdminController } from 'src/floating-widget/floating-widget-admin.controller';
 import { TrackingLinksController } from './tracking-links/tracking-links.controller';
 import { BrandGroupingController } from './brand-grouping/brand-grouping.controller';
+import { BrandJoinController } from './brand-grouping/brand-join.controller';
 import { AdminMoneyOperationsController } from './money-operations/admin-money-operations.controller';
 import { ShopLinksController } from './shop-links/shop-links.controller';
 import { FeatureStatusController } from './feature-status/feature-status.controller';
@@ -82,6 +83,8 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     TrackingLivenessController,
     TrackingLinksController,
     BrandGroupingController,
+    // #5486 slice C: the join with Undo.
+    BrandJoinController,
     AdminMoneyOperationsController,
     ShopLinksController,
     FeatureStatusController,
@@ -207,6 +210,17 @@ describe('Admin money/sensitive controllers enforce roles', () => {
         'superadmin',
       ]);
       expect(permissionsOnMethod(BrandGroupingController, method)).toEqual([]);
+    }
+  });
+
+  // #5486 slice C: the join moves a partner link into a brand, and its Undo
+  // out of it, so both keep grouping's bar.
+  it('brand join routes are superadmin with no catalog permission', () => {
+    for (const method of ['join', 'undo']) {
+      expect(rolesOnMethod(BrandJoinController, method)).toEqual([
+        'superadmin',
+      ]);
+      expect(permissionsOnMethod(BrandJoinController, method)).toEqual([]);
     }
   });
 

@@ -120,6 +120,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## money
 
+### 2026-11-04 — A new stored money field needs a real-Mongo pin
+- Lesson: When a money record gains a field (here `walletadjustments.not_for_order`), declare it with `@Prop` and pin it in a `*.mongo.spec.ts` that reads the stored row back. Unit fakes store whatever the writer passes, so they stay green when Mongoose strict mode drops an undeclared field on save.
+- Why: Mutation check on #4179: with the `@Prop` removed every unit spec passed and only the real-Mongo pin failed; the key still replayed, so the loss was silent.
+- Source: #4179
+
 ### 2026-11-01 — Every value-giving admin action refuses a frozen wallet
 - Lesson: Create Reward, Add extra cashback (credits), and Give points now must refuse a frozen wallet inside the same write lock; do not add a new credit path that skips the check. Debits/take-backs may still commit.
 - Why: Three admin money paths still paid into frozen wallets after the earlier rewards refusal. Founder rule: [R121](../../.claude/skills/gogocash-founder-decisions/references/precedents.md).

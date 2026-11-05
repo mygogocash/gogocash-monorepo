@@ -49,6 +49,7 @@ import {
   type BrandGroupingLink,
   type BrandGroupingUndoResult,
 } from './brand-grouping.schema';
+import { runInOneUnit, type Compensate } from './brand-grouping.unit';
 
 const OFFER_FIELDS = `${BRAND_PAGE_OFFER_FIELDS} logo_asset banner_asset`;
 const BRAND_FIELDS = `${BRAND_PAGE_BRAND_FIELDS} brand_slug disabled`;
@@ -61,9 +62,6 @@ type GroupingRecord = BrandGrouping & {
   createdAt?: Date;
   updatedAt?: Date;
 };
-
-/** Registers a step that puts a legacy (non-transactional) write back. */
-type Compensate = (undo: () => Promise<unknown>) => void;
 
 export type BrandGroupingView = {
   _id: string;
@@ -941,34 +939,14 @@ export class BrandGroupingService {
     return { preview, offers, target, country };
   }
 
-  /**
-   * One transaction once the category-integrity switch is on. Before that
-   * there are no transactions, so each write registers how to put it back and
-   * a failure puts everything back, newest first.
-   */
+  /** The unit grouping and the brand join share (`brand-grouping.unit.ts`). */
   private inOneUnit<T>(
     work: (
       session: ClientSession | undefined,
       compensate: Compensate,
     ) => Promise<T>,
   ): Promise<T> {
-    return this.categoryIntegrity.withNormalWrite({
-      legacy: async () => {
-        const undo: Array<() => Promise<unknown>> = [];
-        try {
-          return await work(undefined, (step) => undo.push(step));
-        } catch (error) {
-          for (const step of undo.reverse()) {
-            await step().catch(() => undefined);
-          }
-          throw error;
-        }
-      },
-      enforced: () =>
-        this.categoryIntegrity.withIntegrityMutation((session) =>
-          work(session, () => undefined),
-        ),
-    });
+    return runInOneUnit(this.categoryIntegrity, work);
   }
 
   private async findByRequest(

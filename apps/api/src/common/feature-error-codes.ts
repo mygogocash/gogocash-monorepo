@@ -89,4 +89,20 @@ export const FEATURE_ERROR_CODES = [
   // with no member on it (#4367 OD1, src/admin/membership/membership.service.ts):
   // the Membership page explains it and offers no "Turn tier off".
   'MEMBERSHIP_TIER_REVENUECAT_MAPPED',
+  // Create brand's one join with Undo (#5486 slice C,
+  // src/admin/brand-grouping/brand-join.codes.ts): the page branches on the
+  // refusal (picks, a link already held, a switched-off brand, a lost race,
+  // a reused request id) and shows the message as written.
+  'BRAND_JOIN_DIFFERENT_BRANDS',
+  'BRAND_JOIN_CAMPAIGN_NOT_FOUND',
+  'BRAND_JOIN_LINK_HELD',
+  'BRAND_JOIN_COUNTRY_NOT_IN_CAMPAIGN',
+  'BRAND_JOIN_COUNTRY_LEFT_OUT',
+  'BRAND_JOIN_BRAND_NOT_FOUND',
+  'BRAND_JOIN_WORLDWIDE_BRAND_FOR_COUNTRY_TEAM',
+  'BRAND_JOIN_BRAND_SWITCHED_OFF',
+  'BRAND_JOIN_CHANGED',
+  'BRAND_JOIN_REQUEST_REUSED',
+  'BRAND_JOIN_NOT_FOUND',
+  'BRAND_JOIN_UNDO_CHANGED',
 ] as const;

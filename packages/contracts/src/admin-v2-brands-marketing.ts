@@ -47,7 +47,8 @@ import type { AdminV2SummaryNone } from "./admin-v2-shared.ts";
  * - 400 validation: the ValidationPipe's messages, the DTO's keys in order
  *   and each key's checks as the pipe reports them; a route's own check
  *   answers its own message.
- * - 403 refused and 409 changed: the same envelope.
+ * - 403 refused and 409 changed: the same envelope. The brand join adds an
+ *   allowlisted `code` to its own refusals (#5486 slice C).
  * - 500: `{ statusCode: 500, message: "Internal server error", timestamp, path }`.
  */
 export interface AdminV2BrandsMarketingErrorBody {
@@ -58,7 +59,10 @@ export interface AdminV2BrandsMarketingErrorBody {
   timestamp: string;
   /** The request path, query values redacted, stamped by the API's filter. */
   path: string;
-  /** A rate-limit 429 only: the allowlisted fields. */
+  /**
+   * An allowlisted code: a rate-limit 429, and the brand join's refusals
+   * (`ADMIN_V2_BRAND_JOIN_ERROR_CODES`, #5486 slice C).
+   */
   code?: string;
   retry_after_seconds?: number;
   bucket?: string;
@@ -732,6 +736,231 @@ export type AdminV2BrandMatchResponse =
   | AdminV2BrandMatched
   | AdminV2BrandMatchNotFound
   | AdminV2BrandMatchAlreadyAdded;
+
+/* ---------- #5486 slice C: one join with Undo (boards 4C, 4F) ---------- */
+
+/**
+ * NEW routes, `POST`: `superadmin`, no catalog permission, as brand grouping
+ * (`POST /admin/brand-grouping`) and Attach (`POST /brand/:id/integrations`),
+ * because a join moves a partner link into a brand. The admin's markets are
+ * followed.
+ *
+ * Board 4C ("Add to Shopee") and 4F (every country linked): one call joins
+ * the campaign Find returned (`partner` + `campaign_id`, as the brand match
+ * takes it) to the brand picked in each of its countries, and answers an
+ * undo id. The toast's Undo sends that id to the undo route.
+ *
+ * One program row holds one brand (founder, 4 Nov 2026): every pick names
+ * the same brand, and the picks name every country the link works in, each
+ * once: the countries the brand match lists (`from.countries`; a worldwide
+ * link brings every market tab). The link then joins that brand in all of
+ * them. Picks that name different brands are refused, until the data model
+ * holds one link in several brands.
+ *
+ * What a join writes: the program row's `brand_id`, from none to the picked
+ * brand. Nothing else of the program changes: not its rates, Max cap,
+ * countries, name, logo, status or switch, and no brand route is written. A
+ * pending program stays pending and hidden; going live stays on the program
+ * page, with its checks. The brand itself is not changed. The join, its
+ * record and its Platform activity entry are written together (one
+ * transaction once category integrity v2 is active).
+ *
+ * Create new (4E) is not a join: the page creates the brand first, then
+ * joins the link to it. A pick names an existing brand.
+ *
+ * Request id: a retry with the same `request_id` and the same body answers
+ * the first join again (`replayed: true`, the same `undo_id`, its status as
+ * it is now) and joins nothing; the same id with another body is 409
+ * `BRAND_JOIN_REQUEST_REUSED`. The id is looked up right after the body
+ * checks (the first two refusals below).
+ *
+ * Refusals, in the order the API checks them (`code` lets the page branch;
+ * `message` is shown as written):
+ * - 400 validation (the pipe's messages; a pick's own message starts with
+ *   its place, "picks.0.country must be ..."); picks naming one country
+ *   twice.
+ * - 400 `BRAND_JOIN_DIFFERENT_BRANDS`: the picks name different brands.
+ * - 404 `BRAND_JOIN_CAMPAIGN_NOT_FOUND`: no synced campaign of this partner
+ *   has this id.
+ * - 403 (no code, `ADMIN_V2_OUT_OF_SCOPE_MESSAGE`): the link works in a
+ *   country outside the admin's markets, or is worldwide for a country
+ *   team; nothing outside the markets is named.
+ * - 409 `BRAND_JOIN_LINK_HELD`: one of our brands already holds the link
+ *   (Find says which).
+ * - 400 `BRAND_JOIN_COUNTRY_NOT_IN_CAMPAIGN`: a pick names a country the
+ *   link does not work in. 400 `BRAND_JOIN_COUNTRY_LEFT_OUT`: a country the
+ *   link works in has no pick.
+ * - 404 `BRAND_JOIN_BRAND_NOT_FOUND`: no such brand.
+ * - 403 `BRAND_JOIN_WORLDWIDE_BRAND_FOR_COUNTRY_TEAM`, its own words: a
+ *   country team picked a worldwide brand, which only head office and
+ *   region leads change (as brand grouping).
+ * - 403 (no code): the admin may not change the brand otherwise (as brand
+ *   grouping).
+ * - 404 `BRAND_JOIN_BRAND_NOT_FOUND`, its own words: the brand was deleted
+ *   (switched off with no switch-off record, #3981).
+ * - 409 `BRAND_JOIN_BRAND_SWITCHED_OFF`: the brand is switched off; switch
+ *   it on first (as brand grouping and Attach).
+ * - 409 `BRAND_JOIN_CHANGED`: the link was joined, grouped, approved or
+ *   switched, or its countries or worldwide flag changed, or the brand was
+ *   deleted or switched off, between the checks and the write. Nothing was joined; of two joins of one link at once,
+ *   exactly one wins.
+ */
+export const ADMIN_V2_BRAND_JOIN_PATH = "/admin/brand-join";
+
+/**
+ * NEW route, `POST`, `superadmin`, the admin's markets: Undo of one join.
+ * It puts the program back with no brand, exactly as before the join, and
+ * writes a Platform activity entry. No time limit, as brand grouping's Undo.
+ *
+ * Refused, with nothing undone (409 `BRAND_JOIN_UNDO_CHANGED`, words for
+ * each), when since the join the program moved to another brand or out of
+ * this one, was approved, switched on or switched off, or became a brand
+ * route of the brand. 404 `BRAND_JOIN_NOT_FOUND`: no such join. An id that
+ * is not one is 400. Undo of a join already undone answers it again
+ * (`replayed: true`); of two Undos at once, one undoes and the other
+ * answers the result.
+ */
+export function adminV2BrandJoinUndoPath(undoId: string): string {
+  return `${ADMIN_V2_BRAND_JOIN_PATH}/${encodeURIComponent(undoId)}/undo`;
+}
+
+/** Most picks one join takes (one per country of the link). */
+export const ADMIN_V2_BRAND_JOIN_PICKS_MAX = 50;
+
+/** A client-made id per join: 8 to 64 letters, digits, `_` or `-`. */
+export const ADMIN_V2_BRAND_JOIN_REQUEST_ID_PATTERN = "^[A-Za-z0-9_-]{8,64}$";
+
+export const ADMIN_V2_BRAND_JOIN_ERROR_CODES = [
+  "BRAND_JOIN_DIFFERENT_BRANDS",
+  "BRAND_JOIN_CAMPAIGN_NOT_FOUND",
+  "BRAND_JOIN_LINK_HELD",
+  "BRAND_JOIN_COUNTRY_NOT_IN_CAMPAIGN",
+  "BRAND_JOIN_COUNTRY_LEFT_OUT",
+  "BRAND_JOIN_BRAND_NOT_FOUND",
+  "BRAND_JOIN_WORLDWIDE_BRAND_FOR_COUNTRY_TEAM",
+  "BRAND_JOIN_BRAND_SWITCHED_OFF",
+  "BRAND_JOIN_CHANGED",
+  "BRAND_JOIN_REQUEST_REUSED",
+  "BRAND_JOIN_NOT_FOUND",
+  "BRAND_JOIN_UNDO_CHANGED",
+] as const;
+export type AdminV2BrandJoinErrorCode =
+  (typeof ADMIN_V2_BRAND_JOIN_ERROR_CODES)[number];
+
+export const ADMIN_V2_BRAND_JOIN_BAD_REQUEST_ID_MESSAGE =
+  "request_id must be 8 to 64 letters, digits, _ or -.";
+export const ADMIN_V2_BRAND_JOIN_DUPLICATE_COUNTRY_MESSAGE =
+  "Pick each country once.";
+/**
+ * A pick's country that is not an ISO-2 code. The pipe puts the pick's place
+ * in front: "picks.0.country must be an ISO-2 code, e.g. TH.".
+ */
+export const ADMIN_V2_BRAND_JOIN_BAD_COUNTRY_MESSAGE =
+  "country must be an ISO-2 code, e.g. TH.";
+export const ADMIN_V2_BRAND_JOIN_DIFFERENT_BRANDS_MESSAGE =
+  "A link can be in one brand only for now. Pick the same brand in every country.";
+export const ADMIN_V2_BRAND_JOIN_CAMPAIGN_NOT_FOUND_MESSAGE =
+  "This partner campaign was not found. Find the link again.";
+export const ADMIN_V2_BRAND_JOIN_BRAND_NOT_FOUND_MESSAGE =
+  "That brand was not found.";
+/**
+ * 403 `BRAND_JOIN_WORLDWIDE_BRAND_FOR_COUNTRY_TEAM`. The brand match lists
+ * worldwide brands to a country team (and may mark one Recommended), but only
+ * head office and region leads change a worldwide brand.
+ */
+export const ADMIN_V2_BRAND_JOIN_WORLDWIDE_BRAND_FOR_COUNTRY_TEAM_MESSAGE =
+  "A country team can't add a link to a worldwide brand. Ask head office, or pick a brand in your country.";
+export const ADMIN_V2_BRAND_JOIN_BRAND_DELETED_MESSAGE =
+  "That brand was deleted, so the link cannot join it.";
+export const ADMIN_V2_BRAND_JOIN_CHANGED_MESSAGE =
+  "The link changed while you were joining, so nothing was joined. Find the link again.";
+export const ADMIN_V2_BRAND_JOIN_REQUEST_REUSED_MESSAGE =
+  "This request id was already used for a different join, so nothing was joined.";
+export const ADMIN_V2_BRAND_JOIN_BAD_ID_MESSAGE = "Invalid join id.";
+export const ADMIN_V2_BRAND_JOIN_NOT_FOUND_MESSAGE = "That join was not found.";
+export const ADMIN_V2_BRAND_JOIN_UNDO_MOVED_MESSAGE =
+  "The link moved since the join, so nothing was undone.";
+export const ADMIN_V2_BRAND_JOIN_UNDO_STATE_CHANGED_MESSAGE =
+  "The link was approved, switched on or switched off since the join, so nothing was undone. Change it on its program page.";
+
+/** 400 `BRAND_JOIN_COUNTRY_NOT_IN_CAMPAIGN`. */
+export function adminV2BrandJoinCountryNotInCampaignMessage(
+  country: string,
+): string {
+  return `This link does not work in ${country}, so it cannot join a brand there.`;
+}
+
+/** 400 `BRAND_JOIN_COUNTRY_LEFT_OUT`: the link's countries with no pick. */
+export function adminV2BrandJoinCountryLeftOutMessage(
+  countries: readonly string[],
+): string {
+  return `Pick the brand in ${countries.join(", ")} too. A link is in one brand, so it joins that brand in every country it works in.`;
+}
+
+/** 409 `BRAND_JOIN_BRAND_SWITCHED_OFF`. */
+export function adminV2BrandJoinBrandSwitchedOffMessage(
+  brandName: string,
+): string {
+  return `${brandName || "That brand"} is switched off. Switch it on before adding links.`;
+}
+
+/** 409 `BRAND_JOIN_CHANGED`, when the brand went off during the join. */
+export function adminV2BrandJoinBrandChangedMessage(brandName: string): string {
+  return `${brandName || "That brand"} was deleted or switched off while you were joining, so nothing was joined.`;
+}
+
+/** 409 `BRAND_JOIN_UNDO_CHANGED`, when the link is now a brand route. */
+export function adminV2BrandJoinUndoRoutedMessage(brandName: string): string {
+  return `The link is now a brand route of ${brandName || "the brand"}. Remove that route first, then Undo.`;
+}
+
+/** One country's pick: the brand the link joins there (ISO-2, uppercase). */
+export interface AdminV2BrandJoinPick {
+  country: string;
+  brand_id: string;
+}
+
+/** `POST /admin/brand-join` body. Any other key is 400. */
+export interface AdminV2BrandJoinRequest {
+  partner: AdminV2BrandMatchPartner;
+  /** `campaign_id` from Find's answer. */
+  campaign_id: string;
+  /** One per country of the link, each naming the same brand. */
+  picks: AdminV2BrandJoinPick[];
+  /** Made by the page once per join; a retry sends it again. */
+  request_id: string;
+}
+
+export const ADMIN_V2_BRAND_JOIN_STATUSES = ["joined", "undone"] as const;
+export type AdminV2BrandJoinStatus =
+  (typeof ADMIN_V2_BRAND_JOIN_STATUSES)[number];
+
+/** One join, as it stands now. */
+export interface AdminV2BrandJoin {
+  /** What Undo takes: `adminV2BrandJoinUndoPath(undo_id)`. */
+  undo_id: string;
+  request_id: string;
+  partner: AdminV2BrandMatchPartner;
+  campaign_id: string;
+  /** Our program row that joined (the partner's synced campaign row). */
+  program_id: string;
+  brand_id: string;
+  /** The brand's name when the link joined it. */
+  brand_name: string;
+  /** The countries the link joined the brand in, ISO-2, in tab order. */
+  countries: string[];
+  status: AdminV2BrandJoinStatus;
+  joined_at: string;
+  /** null until undone. */
+  undone_at: string | null;
+}
+
+/** What both routes answer, 200. */
+export interface AdminV2BrandJoinResponse {
+  join: AdminV2BrandJoin;
+  /** true: this answers an earlier join or Undo again; nothing was written. */
+  replayed: boolean;
+}
 
 /* ---------- BE-16 (#4216): search rule clash (page 35) ---------- */
 
