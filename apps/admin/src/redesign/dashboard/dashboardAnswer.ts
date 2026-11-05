@@ -116,9 +116,27 @@ function isNetwork(value: unknown): boolean {
   );
 }
 
-/** What "Needs you today" reads: the waiting withdrawals. */
+/** One currency's requests waiting on member bank details (#4965). */
+function isAwaitingLine(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.currency === "string" &&
+    numbers(value, ["count", "total"])
+  );
+}
+
+/**
+ * What "Needs you today" reads: the waiting withdrawals and (#4965) the
+ * requests waiting on member bank details, null when the server could not
+ * total them and absent on a server from before #4965.
+ */
 function isWithdrawals(value: Fields): boolean {
-  const { withdrawByStatus, withdrawMetrics, withdrawQueue } = value;
+  const {
+    withdrawByStatus,
+    withdrawMetrics,
+    withdrawQueue,
+    awaitingPayoutDetailsByCurrency,
+  } = value;
   return (
     isRecord(withdrawByStatus) &&
     isRecord(withdrawByStatus.pending) &&
@@ -127,7 +145,9 @@ function isWithdrawals(value: Fields): boolean {
     isNumber(withdrawMetrics.pendingOver48hCount) &&
     (withdrawQueue === undefined ||
       withdrawQueue === null ||
-      isRecord(withdrawQueue))
+      isRecord(withdrawQueue)) &&
+    (awaitingPayoutDetailsByCurrency === null ||
+      isOptionalList(awaitingPayoutDetailsByCurrency, isAwaitingLine))
   );
 }
 

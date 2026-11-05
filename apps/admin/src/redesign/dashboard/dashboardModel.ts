@@ -4,7 +4,11 @@
  * page is tested without a browser. Boards:
  * docs/design/admin-redesign/canvas/project/Dashboard*.dc.html.
  */
-import { bangkokDayKey } from "@gogocash/contracts";
+import {
+  bangkokDayKey,
+  sumMoneyLines,
+  type AdminV2AwaitingPayoutDetailsMoney,
+} from "@gogocash/contracts";
 import type {
   DashboardCurrencyRow,
   DashboardInsightRange,
@@ -98,12 +102,22 @@ export type DashboardTask = {
   action: { label: "Review" | "View"; href: string; primary: boolean };
 };
 
+/**
+ * The insights blocks the rows read. `awaitingPayoutDetailsByCurrency`
+ * (#4965) is null when the server could not total the requests waiting on
+ * member bank details, and absent on a server from before it.
+ */
+type TaskInsights = Pick<
+  DashboardInsightsResponse,
+  "withdrawByStatus" | "withdrawMetrics" | "withdrawQueue"
+> & {
+  awaitingPayoutDetailsByCurrency?:
+    readonly AdminV2AwaitingPayoutDetailsMoney[] | null;
+};
+
 /** Only the fields the rows read, so the server's answers pass as they are. */
 export type TaskSources = {
-  insights?: Pick<
-    DashboardInsightsResponse,
-    "withdrawByStatus" | "withdrawMetrics" | "withdrawQueue"
-  > | null;
+  insights?: TaskInsights | null;
   missingStats?: {
     byStatus?: Record<string, number>;
     oldestPendingAt?: string | null;
@@ -113,10 +127,6 @@ export type TaskSources = {
     total: number;
     truncated: boolean;
     payout_by_currency: Record<string, string>;
-  } | null;
-  awaiting?: {
-    data: { amount_total: number; currency: string }[];
-    pagination: { total: number };
   } | null;
 };
 
@@ -145,21 +155,42 @@ function moneyByCurrency(amounts: Record<string, string>): string {
 }
 
 /**
- * Whole-satang sum of THB amounts, or null when any row is another currency or
- * the page did not hold every request: a partial total would read as the whole.
+ * #4965: the server's requests waiting on member bank details, counted
+ * across currencies (a count, not money), with one amount per currency
+ * (D22): "1,055.00 THB · 99.50 USD". Two lines of one code are added in
+ * whole satang, never one kept over the other; an amount is cut, never
+ * rounded, and one with no currency on record names no code.
  */
-function awaitingThbTotal(awaiting: NonNullable<TaskSources["awaiting"]>) {
-  const rows = awaiting.data;
-  if (rows.length !== awaiting.pagination.total) return null;
-  if (!rows.every((row) => row.currency?.trim().toUpperCase() === "THB")) {
-    return null;
+function awaitingTotals(lines: readonly AdminV2AwaitingPayoutDetailsMoney[]): {
+  count: number;
+  amount: string;
+} {
+  let count = 0;
+  const byCurrency = new Map<string, number[]>();
+  for (const line of lines) {
+    if (!Number.isFinite(line.count) || !Number.isFinite(line.total)) continue;
+    count += line.count;
+    const key = currencyKey(line.currency) || UNKNOWN_CURRENCY;
+    byCurrency.set(key, [...(byCurrency.get(key) ?? []), line.total]);
   }
-  let satang = 0;
-  for (const row of rows) {
-    if (!Number.isFinite(row.amount_total)) return null;
-    satang += Math.round(row.amount_total * 100);
-  }
-  return (satang / 100).toFixed(2);
+  const amount = [...byCurrency.entries()]
+    .map(([key, totals]) =>
+      formatMoney(sumMoneyLines(totals), currencyUnit(key)),
+    )
+    .join(" · ");
+  return { count, amount };
+}
+
+/**
+ * #4965: why "Needs you today" has no bank-details row although insights
+ * answered, or null when it has its figure. The server sends null when it
+ * could not total them, and a server from before #4965 sends nothing.
+ */
+export function bankDetailsFailure(insights: TaskInsights): string | null {
+  const figure = insights.awaitingPayoutDetailsByCurrency;
+  if (figure === null) return "The server could not total them just now.";
+  if (figure === undefined) return "This server does not total them yet.";
+  return null;
 }
 
 /**
@@ -168,7 +199,7 @@ function awaitingThbTotal(awaiting: NonNullable<TaskSources["awaiting"]>) {
  */
 export function buildTasks(sources: TaskSources): DashboardTask[] {
   const tasks: DashboardTask[] = [];
-  const { insights, missingStats, held, awaiting } = sources;
+  const { insights, missingStats, held } = sources;
 
   if (insights) {
     const pending = insights.withdrawByStatus.pending;
@@ -252,14 +283,17 @@ export function buildTasks(sources: TaskSources): DashboardTask[] {
     });
   }
 
-  if (awaiting && awaiting.pagination.total > 0) {
-    const total = awaitingThbTotal(awaiting);
+  // #4965: from the server's figure only. Without it there is no honest
+  // count, so the row is left out and the page says why (`bankDetailsFailure`).
+  const awaiting = insights?.awaitingPayoutDetailsByCurrency;
+  const waiting = awaiting ? awaitingTotals(awaiting) : null;
+  if (waiting && waiting.count > 0) {
     tasks.push({
       key: "bank-details",
       tone: "info",
       title: "Waiting on member bank details",
-      detail: plural(awaiting.pagination.total, "request", "requests"),
-      amount: total === null ? "" : formatMoney(total),
+      detail: plural(waiting.count, "request", "requests"),
+      amount: waiting.amount,
       action: {
         label: "View",
         href: "/withdraw?status=awaiting_payout_details",
