@@ -15,6 +15,12 @@ import {
   WalletAdjustment,
   WalletAdjustmentSchema,
 } from './schemas/wallet-adjustment.schema';
+import {
+  RewardKeyRefusal,
+  RewardKeyRefusalSchema,
+  RewardKeyRelease,
+  RewardKeyReleaseSchema,
+} from '../rewards/schemas/reward-key.schema';
 import { WalletsService } from './wallets.service';
 
 /**
@@ -52,6 +58,8 @@ describeLocalMongo(
     let connection: Connection;
     let userModel: AnyModel;
     let walletAdjustmentModel: AnyModel;
+    let refusalModel: AnyModel;
+    let releaseModel: AnyModel;
     let service: WalletsService;
 
     beforeAll(async () => {
@@ -78,6 +86,16 @@ describeLocalMongo(
         AdminActivityEvent.name,
         AdminActivityEventSchema,
       ) as AnyModel;
+      // #5484 review L1: every credit reads the reward key store; without it
+      // the service refuses every credit (fail closed).
+      refusalModel = connection.model(
+        RewardKeyRefusal.name,
+        RewardKeyRefusalSchema,
+      ) as AnyModel;
+      releaseModel = connection.model(
+        RewardKeyRelease.name,
+        RewardKeyReleaseSchema,
+      ) as AnyModel;
       // #4805: let every model's init settle first, so no index build
       // outlives dropDatabase.
       await Promise.allSettled(
@@ -100,6 +118,10 @@ describeLocalMongo(
         new AdminActivityService(activityModel as never),
         unused as never, // withdrawService: only a debit checks the balance
         connection as never,
+        undefined, // offerModel: a plain credit names no order
+        undefined, // missionOrderModel
+        refusalModel as never,
+        releaseModel as never,
       );
     });
 
