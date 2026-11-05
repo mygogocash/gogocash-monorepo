@@ -73,9 +73,12 @@ export function useMemberRecord(
     queryFn: () => getMembershipUsers({ page: 1, limit: 20, search: username }),
     enabled: Boolean(userId) && Boolean(username) && gogoPass,
   });
-  // By the member's own ID once the record names it: from the MyCashback
-  // list the route carries the MyCashback ID (#5514).
-  const memberId = detailQ.data?.user?._id?.trim() ?? "";
+  // By the member's own ID (#5514). Every list but MyCashback opens the
+  // member by that ID, so the read starts at once, beside the record; from
+  // the MyCashback list the route carries the MyCashback ID, so the read
+  // waits for the record to name the member.
+  const memberId =
+    from === "mycashback" ? (detailQ.data?.user?._id?.trim() ?? "") : userId;
   const subscriptionQ = useQuery({
     queryKey: ["admin", "subscription", "withdraw-detail", memberId],
     queryFn: () => getSubscriptions({ page: 1, limit: 20, userId: memberId }),

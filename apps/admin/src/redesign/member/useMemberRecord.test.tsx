@@ -238,4 +238,42 @@ describe("useMemberRecord > the hub finds the member's subscription on the API (
       .map(([, config]) => (config as { params: URLSearchParams }).params);
     expect(asked.map((params) => params.get("userId"))).toEqual([MEMBER]);
   });
+
+  /** The subscriptions reads made so far, by the userId each one asked for. */
+  const subscriptionReads = () =>
+    h.get.mock.calls
+      .filter(([url]) => url === "/admin/subscription/subscriptions")
+      .map(([, config]) =>
+        (config as { params: URLSearchParams }).params.get("userId"),
+      );
+
+  /** The list-check read never answers: the record is still loading. */
+  function holdRecord() {
+    h.fetcherPost.mockImplementation((url: string) =>
+      url.startsWith("/withdraw/list-check-admin/")
+        ? new Promise(() => {})
+        : Promise.resolve({}),
+    );
+  }
+
+  it.each([null, "withdraw", "users"])(
+    "given an open from %s > then the subscriptions are read by the route ID at once, without waiting for the record",
+    async (from) => {
+      serve([apiRow()]);
+      holdRecord();
+      const { result } = renderRecord(MEMBER, from);
+      await waitFor(() => expect(subscriptionReads()).toEqual([MEMBER]));
+      expect(result.current.phase).toBe("loading");
+    },
+  );
+
+  it("given the MyCashback list's entry > then no subscription read is made until the record names the member", async () => {
+    serve([apiRow()]);
+    holdRecord();
+    const { result } = renderRecord("mcb-7781", "mycashback");
+    await waitFor(() => expect(result.current.phase).toBe("loading"));
+    // Give any read that would start a chance to.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(subscriptionReads()).toEqual([]);
+  });
 });
