@@ -1237,8 +1237,9 @@ export interface AdminV2RewardHistoryResponse {
  *    for good and one `ADMIN_V2_REWARD_KEY_RELEASED_ACTION` event is
  *    written, in the same transaction.
  * A grant of a released key afterwards, on any route and for any member, is
- * refused: the single give and the quest prize answer 409
- * `REWARD_KEY_RELEASED`, a list row and a later payout at its time answer
+ * refused: the single give, the quest prize and a credit on Add extra
+ * cashback answer 409 `REWARD_KEY_RELEASED`, a list row and a later payout
+ * at its time answer
  * `key_conflict`. A grant of a key the server recorded as refused for
  * another member is refused too (409 `REWARD_KEY_HELD_FOR_ANOTHER_MEMBER`,
  * a list row's `key_conflict`): a release locks only its own member's row,
