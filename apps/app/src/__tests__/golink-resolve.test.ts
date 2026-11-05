@@ -8,6 +8,7 @@ import {
   buildGoLinkXtraShopQuery,
   goLinkBrandToken,
   goLinkBrandTokenFromUrl,
+  isShopeeFoodGoLinkUrl,
   mapXtraShopToGoLinkOffer,
   matchGoLinkOffer,
   parseShopeeShopIdFromUrl,
@@ -146,6 +147,48 @@ describe("matchGoLinkOffer", () => {
     const href = "https://shopee.co.th/product/1/2";
     expect(matchGoLinkOffer(href, thPage1WithoutShopee)).toBeNull();
     expect(matchGoLinkOffer(href, OFFERS)?._id).toBe("shopee-id");
+  });
+});
+
+describe("isShopeeFoodGoLinkUrl (#4951)", () => {
+  // The same table as the API's `isShopeeFoodUrl` cases in
+  // apps/api/src/golink/golink-resolve.util.spec.ts, so both resolvers refuse
+  // the same links. ShopeeFood is a separate programme a Shopee marketplace
+  // link cannot track.
+  it.each([
+    "https://spf.shopee.co.th/2gB3DolGuT",
+    "https://SPF.Shopee.co.th/share?id=1",
+    "https://spf.shopee.co.th./2gB3DolGuT",
+    "https://shopee.co.th/now-food/shop/1234567",
+    "https://www.shopee.co.th/now-food",
+    "https://shopee.co.th/now-food/",
+    "https://shopee.co.th/Now-Food/affiliate/landing-page?tab=buy",
+    // The paste box accepts a link without its scheme.
+    "spf.shopee.co.th/2gB3DolGuT",
+    "  shopee.co.th/now-food/shop/1234567  ",
+  ])("recognises %j as a ShopeeFood link", (url) => {
+    expect(isShopeeFoodGoLinkUrl(url)).toBe(true);
+  });
+
+  it.each([
+    "https://shopee.co.th/",
+    "https://shopee.co.th/shop/123456",
+    "https://shopee.co.th/product/123/456",
+    "https://shopee.co.th/Some-Item-i.123.456",
+    "https://shopee.co.th/opaanlp/12700335/43081183143",
+    "https://shopee.co.th/search?keyword=now-food",
+    "https://shopee.co.th/now-foodie-shop",
+    "https://shopee.co.th/shop/now-food",
+    "https://s.shopee.co.th/8KpFUUfV1s",
+    "https://shp.ee/abc",
+    "https://now-food.example.com/now-food",
+    "https://spf.shopee.co.th.evil.com/x",
+    "https://shopee.co.th.evil.com/now-food",
+    "https://lazada.co.th/now-food",
+    "not a url",
+    "",
+  ])("leaves %j to the marketplace rules", (url) => {
+    expect(isShopeeFoodGoLinkUrl(url)).toBe(false);
   });
 });
 

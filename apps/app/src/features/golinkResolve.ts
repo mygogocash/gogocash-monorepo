@@ -266,6 +266,37 @@ export function buildGoLinkTrackingUrl(
   }
 }
 
+/** Path of a pasted value, with or without its scheme; "" when it does not parse. */
+function parsePathname(url: string): string {
+  for (const candidate of [url.trim(), `https://${url.trim()}`]) {
+    try {
+      return new URL(candidate).pathname;
+    } catch {
+      // try next candidate
+    }
+  }
+  return "";
+}
+
+/**
+ * #4951: a ShopeeFood link: the `spf.shopee.co.th` share host, or a
+ * `/now-food` page on a Shopee host. ShopeeFood is a separate affiliate
+ * programme from the Shopee marketplace, so a Shopee marketplace link cannot
+ * track its orders, and GoGoLink refuses these instead of minting one (#2615
+ * step 2). Mirrors the API's `isShopeeFoodUrl`
+ * (apps/api/src/golink/golink-resolve.util.ts).
+ */
+export function isShopeeFoodGoLinkUrl(url: string): boolean {
+  const host = parseHost(url)?.replace(/\.$/, "");
+  if (!host) {
+    return false;
+  }
+  if (host === "spf.shopee.co.th") {
+    return true;
+  }
+  return goLinkBrandToken(host) === "shopee" && /^\/now-food(?:\/|$)/i.test(parsePathname(url));
+}
+
 /**
  * Shopee product URLs embed `i.{shopId}.{itemId}`, `/product/{shopId}/{itemId}`,
  * or `/{username}/{shopId}/{itemId}`. That shopId is the Involve Xtra dedupe
@@ -281,15 +312,7 @@ export function parseShopeeShopIdFromUrl(url: string): string | null {
   if (!host || goLinkBrandToken(host) !== "shopee") {
     return null;
   }
-  let pathname = "";
-  for (const candidate of [url.trim(), `https://${url.trim()}`]) {
-    try {
-      pathname = new URL(candidate).pathname;
-      break;
-    } catch {
-      // try next candidate
-    }
-  }
+  const pathname = parsePathname(url);
   if (!pathname) {
     return null;
   }

@@ -301,3 +301,97 @@ describe("settleGoLinkServerDecision", () => {
     });
   });
 });
+
+describe("useGoLinkResolution: ShopeeFood is not supported (#4951)", () => {
+  const SHOPEE_FOOD_REFUSAL = {
+    offer: null,
+    status: "unmatched",
+    reason: "shopee_food_not_supported",
+  } as const;
+
+  it.each([
+    "https://spf.shopee.co.th/2gB3DolGuT",
+    "https://shopee.co.th/now-food/shop/1234567",
+    "spf.shopee.co.th/2gB3DolGuT",
+  ])("given the client path > then refuses %j and reads no catalog", async (href) => {
+    const hook = await settle(href);
+
+    expect(hook.result.current.match).toEqual(SHOPEE_FOOD_REFUSAL);
+    expect(catalogFetch).not.toHaveBeenCalled();
+    expect(fetchGoLinkPreview).not.toHaveBeenCalled();
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledTimes(1);
+    // No `unmatched_reason`: none of the schema's three is true for it.
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledWith({
+      status: "unmatched",
+      brandToken: "shopee",
+      wasShortLink: false,
+    });
+  });
+
+  it("given the client path > then refuses a short link that expands to ShopeeFood", async () => {
+    const walk = { ...PREVIEW, resolvedUrl: "https://shopee.co.th/now-food/shop/1234567" };
+    fetchGoLinkPreview.mockResolvedValueOnce(walk);
+
+    const hook = await settle("https://s.shopee.co.th/8KpFUUfV1s");
+
+    expect(hook.result.current.match).toEqual(SHOPEE_FOOD_REFUSAL);
+    // GGC-331: the walk stays, so the footer names the real destination.
+    expect(hook.result.current.productPreview).toEqual(walk);
+    expect(fetchGoLinkPreview).toHaveBeenCalledTimes(1);
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledTimes(1);
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledWith({
+      status: "unmatched",
+      brandToken: "shopee",
+      wasShortLink: true,
+    });
+  });
+
+  it.each(["https://s.shopee.co.th/8KpFUUfV1s", "https://shp.ee/abc"])(
+    "given the client path > then still matches the Shopee short link %s",
+    async (href) => {
+      fetchGoLinkPreview.mockResolvedValueOnce({
+        ...PREVIEW,
+        resolvedUrl: "https://shopee.co.th/opaanlp",
+      });
+
+      const hook = await settle(href);
+
+      expect(hook.result.current.match).toEqual({ offer: CLIENT_OFFER, status: "matched" });
+    },
+  );
+
+  it.each(["https://shopee.co.th/", "https://shopee.co.th/now-foodie-shop"])(
+    "given the client path > then still matches the Shopee link %s",
+    async (href) => {
+      const hook = await settle(href);
+
+      expect(hook.result.current.match).toEqual({ offer: CLIENT_OFFER, status: "matched" });
+    },
+  );
+
+  it("given the client path > then still judges a Shopee product link as a product", async () => {
+    const hook = await settle("https://shopee.co.th/product/123/456");
+
+    expect(hook.result.current.match).toEqual({ offer: null, status: "product_not_covered" });
+  });
+
+  it("given the flag is on > then renders the server's ShopeeFood refusal", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER", "1");
+    fetchGoLinkServerResolution.mockResolvedValueOnce(
+      serverResolution({ status: "unmatched", reason: "shopee_food_not_supported", offer: null }),
+    );
+
+    const hook = await settle("https://spf.shopee.co.th/2gB3DolGuT");
+
+    expect(hook.result.current.match).toEqual(SHOPEE_FOOD_REFUSAL);
+    // An unmatched paste shows no product card.
+    expect(hook.result.current.productPreview.title).toBeNull();
+    expect(catalogFetch).not.toHaveBeenCalled();
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledTimes(1);
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledWith({
+      status: "unmatched",
+      brandToken: "shopee",
+      wasShortLink: false,
+    });
+  });
+});

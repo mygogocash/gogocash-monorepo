@@ -68,7 +68,7 @@ unchanged. It is the same route, so the same 30/min per-IP limit applies.
 | Field | Meaning |
 | --- | --- |
 | `status` | `matched`, `unmatched`, `product_not_covered`, `coverage_check_failed`, `link_unresolved`, `invalid_url` |
-| `reason` | `merchant_domain_match`, `catalog_match`, `xtra_shop_match`, `no_brand_token`, `no_catalog_match`, `no_xtra_coverage`, `xtra_lookup_failed`, `short_link_unresolved`, `invalid_url` |
+| `reason` | `merchant_domain_match`, `catalog_match`, `xtra_shop_match`, `no_brand_token`, `no_catalog_match`, `no_xtra_coverage`, `xtra_lookup_failed`, `short_link_unresolved`, `shopee_food_not_supported`, `invalid_url` |
 | `brand_token`, `was_short_link` | Which token was matched, and whether the paste was a redirect-only short link. |
 | `offer` | Uses the app's `GoLinkOfferLike` field names. It is non-null only when `status` is `matched`. Xtra offers carry `isXtra` and `xtraShopId`, never `tracking_link` (#3130): `POST /involve/xtra-click` loads the shop link from the row and adds the member tag. |
 
@@ -93,6 +93,13 @@ The server makes the same decisions the client does:
   new outbound fetch.
 - A Shopee TH product is covered only by an Xtra row. It never falls back to
   the parent campaign.
+- A ShopeeFood link (`spf.shopee.co.th`, or a `/now-food` page on a Shopee
+  host, pasted or reached through a Shopee short link) settles as `unmatched`
+  with `shopee_food_not_supported` before any catalog read (#4951).
+  ShopeeFood is a separate affiliate programme, so a Shopee marketplace link
+  cannot track its orders (#2615). Nothing is minted. The client fallback
+  refuses the same links with the same reason, and `golink_paste_resolved`
+  carries no `unmatched_reason` for it on either path.
 
 One thing is new: an admin-reviewed `merchant_domains` entry on the judged host
 wins over the name guess. If two offers claim the same host, neither wins.
@@ -208,11 +215,13 @@ words.
 | `unmatched` / `no_catalog_match` | "This store isn't supported by GoGoLink yet." plus "Browse shops in GoGoCash…" |
 | `unmatched` / `no_brand_token` | "We couldn't tell which store this link is from." plus "Paste a link to a product or store page…" |
 | `invalid_url` | "This doesn't look like a shop link." plus "Copy the full link…" |
+| `unmatched` / `shopee_food_not_supported` | "ShopeeFood links aren't supported by GoGoLink yet." plus "GoGoLink can't track cashback on ShopeeFood orders." (also on the client path, #4951) |
 | `product_not_covered`, `coverage_check_failed`, `link_unresolved` | Unchanged; each already names its reason and next step |
 
-With the flag off, the client path sets no reason, and every status keeps its
-existing copy. When the Xtra flag overrides the server's status, the reason is
-dropped, so the copy matches the status shown. The new strings live in
+With the flag off, the client path sets no reason except for a ShopeeFood
+link, and every other status keeps its existing copy. When the Xtra flag
+overrides the server's status, the reason is dropped, so the copy matches the
+status shown. The new strings live in
 `mobile-overlay.{en,th,vi}.json`.
 
 ## The rate on a match (#3129)

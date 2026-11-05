@@ -98,6 +98,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## app
 
+### 2026-11-05 — A new GoGoLink server reason goes into the app's parser in the same PR
+- Lesson: When you add a value to the API's `GOLINK_DECISION_REASONS` or statuses, add it to `SERVER_DECISION_REASONS` (or the status set) in `apps/app/src/api/golinkPreview.ts` with a `parseGoLinkServerDecision` test, and make the client fallback reach the same outcome.
+- Why: The parser returns null for a value it does not know, so the app drops the whole decision and runs its own resolver; no test fails, and installed builds keep doing that until they update.
+- Source: #4951
+
 ### 2026-11-01 — Analytics must drop sign-in codes and cookies
 - Lesson: PostHog/GA4 must scrub sign-in codes, tokens, oobCode, invite ids, and app cookies from every channel (initial URL, vitals, replay, heatmaps, ingest relay) — not only `before_send`.
 - Why: `before_send` never sees `$initial_current_url`, web-vitals URLs, or Cookie/Referer on `/ingest`, so invite and LINE return codes leaked on every later page.

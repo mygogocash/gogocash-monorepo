@@ -2,9 +2,48 @@ import {
   goLinkHostRequiresResolution,
   goLinkMatchBrandTokenFromHost,
   goLinkXtraShopIdRequiringCoverage,
+  isShopeeFoodUrl,
   parseGoLinkResolvableUrl,
   parseShopeeShopIdFromUrl,
 } from './golink-resolve.util';
+
+/*
+ * #4951: the same table as the app's `isShopeeFoodGoLinkUrl` cases in
+ * apps/app/src/__tests__/golink-resolve.test.ts, so both resolvers refuse the
+ * same links.
+ */
+describe('isShopeeFoodUrl', () => {
+  it.each([
+    'https://spf.shopee.co.th/2gB3DolGuT',
+    'https://SPF.Shopee.co.th/share?id=1',
+    'https://spf.shopee.co.th./2gB3DolGuT',
+    'https://shopee.co.th/now-food/shop/1234567',
+    'https://www.shopee.co.th/now-food',
+    'https://shopee.co.th/now-food/',
+    'https://shopee.co.th/Now-Food/affiliate/landing-page?tab=buy',
+  ])('%s is a ShopeeFood link', (value) => {
+    expect(isShopeeFoodUrl(new URL(value))).toBe(true);
+  });
+
+  it.each([
+    'https://shopee.co.th/',
+    'https://shopee.co.th/shop/123456',
+    'https://shopee.co.th/product/123/456',
+    'https://shopee.co.th/Some-Item-i.123.456',
+    'https://shopee.co.th/opaanlp/12700335/43081183143',
+    'https://shopee.co.th/search?keyword=now-food',
+    'https://shopee.co.th/now-foodie-shop',
+    'https://shopee.co.th/shop/now-food',
+    'https://s.shopee.co.th/8KpFUUfV1s',
+    'https://shp.ee/abc',
+    'https://now-food.example.com/now-food',
+    'https://spf.shopee.co.th.evil.com/x',
+    'https://shopee.co.th.evil.com/now-food',
+    'https://lazada.co.th/now-food',
+  ])('%s is left to the marketplace rules', (value) => {
+    expect(isShopeeFoodUrl(new URL(value))).toBe(false);
+  });
+});
 
 describe('parseGoLinkResolvableUrl', () => {
   it.each([

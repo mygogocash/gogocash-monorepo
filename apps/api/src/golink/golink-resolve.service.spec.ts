@@ -273,6 +273,117 @@ describe('GolinkResolveService.resolve', () => {
     });
   });
 
+  describe('ShopeeFood links (#4951)', () => {
+    // ShopeeFood is a separate programme from the Shopee marketplace: a Shopee
+    // marketplace link cannot track a food order, so these are refused before
+    // any catalog read and nothing is minted (#2615 step 2).
+    it.each([
+      'https://spf.shopee.co.th/2gB3DolGuT',
+      'https://shopee.co.th/now-food/shop/1234567',
+      'https://www.shopee.co.th/now-food',
+    ])('refuses %s as not supported, before any catalog read', async (url) => {
+      const { service, filters, findShopCoverage } = build({
+        tokenRows: [SHOPEE],
+        domainRows: [SHOPEE],
+      });
+      await expect(
+        service.resolve(url, { country: 'TH', preview: preview(null) }),
+      ).resolves.toEqual({
+        status: 'unmatched',
+        reason: 'shopee_food_not_supported',
+        brand_token: 'shopee',
+        was_short_link: false,
+        offer: null,
+      });
+      expect(filters).toHaveLength(0);
+      expect(findShopCoverage).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      'https://shopee.co.th/now-food/shop/1234567',
+      'https://spf.shopee.co.th/2gB3DolGuT',
+    ])(
+      'refuses a Shopee short link whose destination is %s',
+      async (destination) => {
+        const { service, filters, findShopCoverage } = build({
+          tokenRows: [SHOPEE],
+          domainRows: [SHOPEE],
+        });
+        await expect(
+          service.resolve('https://s.shopee.co.th/8KpFUUfV1s', {
+            country: 'TH',
+            preview: preview(destination),
+          }),
+        ).resolves.toEqual({
+          status: 'unmatched',
+          reason: 'shopee_food_not_supported',
+          brand_token: 'shopee',
+          was_short_link: true,
+          offer: null,
+        });
+        // Only the token lookup that starts before the walk; no merchant
+        // domain read and no Xtra read for the destination.
+        expect(filters.some((f) => 'merchant_domains' in f)).toBe(false);
+        expect(findShopCoverage).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ['https://shopee.co.th/', null, 'matched', 'catalog_match', false],
+      [
+        'https://shopee.co.th/search?keyword=now-food',
+        null,
+        'matched',
+        'catalog_match',
+        false,
+      ],
+      [
+        'https://shopee.co.th/now-foodie-shop',
+        null,
+        'matched',
+        'catalog_match',
+        false,
+      ],
+      [
+        'https://shopee.co.th/product/123/456',
+        null,
+        'product_not_covered',
+        'no_xtra_coverage',
+        false,
+      ],
+      [
+        'https://s.shopee.co.th/abc',
+        'https://shopee.co.th/opaanlp',
+        'matched',
+        'catalog_match',
+        true,
+      ],
+      [
+        'https://shp.ee/abc',
+        'https://shopee.co.th/opaanlp',
+        'matched',
+        'catalog_match',
+        true,
+      ],
+    ])(
+      'still judges the Shopee marketplace link %s as before',
+      async (url, resolvedUrl, status, reason, wasShortLink) => {
+        const { service } = build({ tokenRows: [SHOPEE] });
+        await expect(
+          service.resolve(url, {
+            country: 'TH',
+            preview: preview(resolvedUrl),
+          }),
+        ).resolves.toMatchObject({
+          status,
+          reason,
+          brand_token: 'shopee',
+          was_short_link: wasShortLink,
+        });
+      },
+    );
+  });
+
   describe('Shopee TH product coverage', () => {
     const PRODUCT = 'https://shopee.co.th/opaanlp/12700335/43081183143';
 
