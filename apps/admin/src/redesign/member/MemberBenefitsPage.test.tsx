@@ -81,14 +81,17 @@ beforeEach(() => {
       {
         id: "s1",
         userId: "u1",
+        userName: "somchai.p",
         planId: "p1",
         planName: "Monthly",
+        billingCycle: "monthly",
+        amount: 49,
+        currency: "THB",
         startDate: "2026-10-01",
         nextBillingDate: "2026-11-01",
-        amount: 49,
-        paymentMethod: "card",
+        pausedAt: null,
+        cancelledAt: null,
         status: "active",
-        autoRenew: true,
       },
     ],
   });
@@ -96,10 +99,14 @@ beforeEach(() => {
     {
       id: "p1",
       name: "Monthly",
+      description: "Billed every month",
+      price: 49,
+      currency: "THB",
       billingCycle: "monthly",
+      features: [],
       trialDays: 30,
-      gracePeriodDays: 3,
       status: "active",
+      subscriberCount: 1,
     },
   ]);
   api.getCreditScoreDetail.mockResolvedValue({

@@ -101,6 +101,43 @@ describe('brand match rule (#5486 slice B)', () => {
       expect(same('Shopee', 'My Shopee')).toBe(false);
     });
 
+    /**
+     * #5549: a brand stored with the partner's market or programme text
+     * ("The Body Shop TH") is the same name by the rule, so the same-name
+     * read must find it too, never only the capped close-name read.
+     */
+    it('same: also a stored name followed by market or programme words the rule removes', () => {
+      for (const stored of [
+        'The Body Shop TH',
+        'The Body Shop (Thailand) - CPS',
+        'The Body Shop TH (KOL) - CPS',
+        'The Body Shop Bonus ID',
+        'The Body Shop Global',
+        'The Body Shop (Hong Kong)',
+        'The Body Shop (Non-Deeplinkable)',
+        'The Body Shop - CPA + CPS',
+      ]) {
+        expect(key(stored)).toBe('the body shop');
+        expect(same('The Body Shop', stored)).toBe(true);
+      }
+      // Any other trailing word is not programme text.
+      expect(same('The Body Shop', 'The Body Shop Cafe')).toBe(false);
+      expect(same('The Body Shop', 'The Body Shop THX')).toBe(false);
+      expect(same('Shopee', 'Shopee Thai')).toBe(false);
+    });
+
+    it('same: the trailing words stay linear on a hostile name', () => {
+      const { same: s } = brandNameReadPatterns(key('Shopee'))!;
+      const started = Date.now();
+      expect(new RegExp(s, 'iu').test(`Shopee${' TH -'.repeat(5000)}x`)).toBe(
+        false,
+      );
+      expect(new RegExp(s, 'iu').test(`Shopee${'!'.repeat(5000)}x`)).toBe(
+        false,
+      );
+      expect(Date.now() - started).toBeLessThan(500);
+    });
+
     it('close: the same first word, or the same letters and digits, ending at a word break', () => {
       expect(close('Shopee', 'Shopee')).toBe(true);
       expect(close('Shopee', 'SHOPEE Mall')).toBe(true);
@@ -286,6 +323,7 @@ describe('brand match rule (#5486 slice B)', () => {
       programs_in_country: 1,
       partners_in_country: ['Involve Asia'],
       switched_off: false,
+      joinable: true,
       ...more,
     });
     const picked = (list: ReturnType<typeof rankCountryCandidates>) =>
@@ -367,6 +405,23 @@ describe('brand match rule (#5486 slice B)', () => {
           rankCountryCandidates('TH', [
             candidate('b1', { switched_off: true }),
           ]),
+        ),
+      ).toEqual([]);
+    });
+
+    it('a brand the admin cannot join is never recommended; the next one is (#5549)', () => {
+      const list = rankCountryCandidates('TH', [
+        candidate('b1', { joinable: false, programs_in_country: 9 }),
+        candidate('b2', { programs_in_country: 1 }),
+      ]);
+      expect(picked(list)).toEqual(['b2']);
+      expect(list.find((c) => c.brand_id === 'b1')).toMatchObject({
+        joinable: false,
+        recommended: false,
+      });
+      expect(
+        picked(
+          rankCountryCandidates('TH', [candidate('b1', { joinable: false })]),
         ),
       ).toEqual([]);
     });

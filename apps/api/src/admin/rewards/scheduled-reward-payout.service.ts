@@ -27,12 +27,14 @@ import {
   walletAdjustmentEffectHash,
   type WalletAdjustmentEffect,
 } from '../wallets/wallet-adjustment-command';
+import { assertRewardKeyNotReleased } from './reward-key-release';
 import { KEY_HELD_BY_CONVERSION, notGivenCodeOf } from './reward-list.service';
 import { isRewardScheduleEnabled } from './reward-schedule-switch';
 import {
   ScheduledReward,
   ensureScheduledRewardIndexes,
 } from './schemas/scheduled-reward.schema';
+import { RewardKeyRelease } from './schemas/reward-key.schema';
 
 /** How long a worker holds a payout it took; one that dies loses it after this. */
 const LEASE_MS = 60_000;
@@ -189,6 +191,11 @@ export class ScheduledRewardPayoutService {
     private readonly conversionModel: Model<Conversion>,
     @InjectConnection() private readonly connection: Connection,
     private readonly adminActivity: AdminActivityService,
+    // #5484 review LOW-3: last and TS-optional so hand-built constructions
+    // compile, but required by Nest; missing, a payout fails closed (tried
+    // again, then failed), never paid.
+    @InjectModel(RewardKeyRelease.name)
+    private readonly rewardKeyReleaseModel?: Model<RewardKeyRelease>,
   ) {}
 
   /** One tick: settles the payouts due at `now`, oldest first, at most PAYOUTS_PER_TICK. */
@@ -323,6 +330,16 @@ export class ScheduledRewardPayoutService {
           refuseClosedAccount: true,
           beforeWrite: async (session) => {
             await this.refuseConversionKey(payout, session);
+            // #5484 review LOW-3: a key a money approver released never pays
+            // on any route. Read after the writer's member lock; the 409 is
+            // this payout's not_given key_conflict (notGivenCodeOf). Only
+            // the release: a refusal of the same key recorded later for
+            // another member does not take this kept payout away.
+            await assertRewardKeyNotReleased(
+              this.rewardKeyReleaseModel,
+              payout.idempotency_key,
+              session,
+            );
             await this.markPaid(payout, recordId, late, paidAt, session);
           },
           activity: (adjustmentId) => paidActivity(payout, adjustmentId, late),

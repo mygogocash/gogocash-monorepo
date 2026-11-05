@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  Logger,
   ConflictException,
   ForbiddenException,
   HttpException,
@@ -804,6 +805,32 @@ describe('BrandJoinService (#5486 slice C)', () => {
       );
       expect(joinModel.deleteOne).toHaveBeenCalledWith({ _id: JOIN });
     });
+
+    it('given category integrity is not active and the program changed before the put-back > then the program left in the brand is logged by its id (#5549)', async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      try {
+        useLegacyWrites();
+        activity.appendRequired.mockRejectedValueOnce(new Error('audit down'));
+        // The join's write matches; the guarded put-back then matches
+        // nothing, as another writer approved or switched the program.
+        offerModel.updateOne
+          .mockResolvedValueOnce({ matchedCount: 1 })
+          .mockResolvedValueOnce({ matchedCount: 0 });
+
+        await expect(service.join(DTO, HQ_ACCESS, ACTOR)).rejects.toThrow(
+          'audit down',
+        );
+
+        const messages = warn.mock.calls.map(([message]) => String(message));
+        expect(messages).toEqual([
+          `A put-back after a failed brand write matched nothing at join ${String(PROGRAM)} into brand ${String(SHOPEE)} (another writer changed it meanwhile); the write it undoes is left in place.`,
+        ]);
+      } finally {
+        warn.mockRestore();
+      }
+    });
   });
 
   describe('undo', () => {
@@ -848,12 +875,18 @@ describe('BrandJoinService (#5486 slice C)', () => {
         integration_id: PROGRAM,
       });
       expect(offerModel.updateOne).toHaveBeenCalledTimes(1);
+      // #5549: the countries and worldwide flag as this Undo read them (the
+      // admin's markets were checked on them), so a country added before
+      // the write refuses the Undo instead of acting unchecked.
       expect(offerModel.updateOne).toHaveBeenCalledWith(
         {
           _id: PROGRAM,
           brand_id: SHOPEE,
           status: 'pending_review',
           disabled: true,
+          countries_iso: ['TH', 'SG', 'MY'],
+          countries: null,
+          is_global: null,
         },
         { $unset: { brand_id: 1 } },
         { session: 'session-1' },
@@ -1021,6 +1054,41 @@ describe('BrandJoinService (#5486 slice C)', () => {
           $unset: { undone_by: 1, undone_at: 1 },
         },
       );
+    });
+
+    it('given category integrity is not active and the program put-back matches nothing > then the record stays undone, as the program is (#5549)', async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      try {
+        useLegacyWrites();
+        activity.appendRequired.mockRejectedValueOnce(new Error('audit down'));
+        offerModel.updateOne
+          .mockResolvedValueOnce({ matchedCount: 1 })
+          .mockResolvedValueOnce({ matchedCount: 0 });
+
+        await expect(
+          service.undo(String(JOIN), HQ_ACCESS, ACTOR),
+        ).rejects.toThrow('audit down');
+
+        // The program put-back was tried, guarded, and matched nothing.
+        expect(offerModel.updateOne).toHaveBeenLastCalledWith(
+          {
+            _id: PROGRAM,
+            brand_id: null,
+            status: 'pending_review',
+            disabled: true,
+          },
+          { $set: { brand_id: SHOPEE } },
+        );
+        // So the record is not put back to joined.
+        expect(joinModel.updateOne).not.toHaveBeenCalled();
+        expect(warn.mock.calls.map(([m]) => String(m))).toEqual([
+          `A put-back after a failed brand write matched nothing at undo ${String(JOIN)} of program ${String(PROGRAM)} (another writer changed it meanwhile); the write it undoes is left in place.`,
+        ]);
+      } finally {
+        warn.mockRestore();
+      }
     });
   });
 });

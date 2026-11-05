@@ -135,6 +135,10 @@ const API_CREDIT = readSource(
 const API_MEMBERSHIP = readSource(
   "apps/api/src/admin/membership/membership.service.ts",
 );
+const API_MEMBERSHIP_DTO = readSource(
+  "apps/api/src/admin/membership/dto/membership.dto.ts",
+);
+const MOCK_FEATURES = readSource("apps/admin/src/lib/mockAdminFeatures.ts");
 const API_GRANT = readSource("apps/api/src/point/admin-point-grant.ts");
 /** Where the grant's member refusals live (#5124, #5325). */
 const API_MEMBER_REFUSALS = readSource(
@@ -429,6 +433,74 @@ describe("Admin v2 Phase 5 mock matches the contract (#4379)", () => {
       message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE,
       path: "/admin/membership/tiers/tier_plus",
     });
+  });
+
+  it("tier save and add: a body key the API's DTOs do not declare is the pipe's 400, before the Off refusal (#5547)", async () => {
+    // Bound to the two DTO classes and to the mock's own list.
+    const declared = (name: string) =>
+      keysOf(
+        captureOnce(
+          API_MEMBERSHIP_DTO,
+          new RegExp(`\\nexport class ${name} \\{\\n([\\s\\S]*?)\\n\\}\\n`),
+        )[1]!,
+        /^ {2}([a-z_]+)\??: /gm,
+      );
+    const mockFields = keysOf(
+      captureOnce(
+        MOCK_FEATURES,
+        /\nconst MEMBERSHIP_TIER_FIELDS = new Set\(\[\n([\s\S]*?)\]\);\n/,
+      )[1]!,
+      /"([a-z_]+)"/g,
+    );
+    expect(mockFields).toHaveLength(7);
+    expect(mockFields).toEqual(declared("CreateMembershipTierDto"));
+    expect(mockFields).toEqual(declared("UpdateMembershipTierDto"));
+    expect(API_PIPE).toContain("forbidNonWhitelisted: true,");
+
+    // The classic page's save body before #5547, on the tier RevenueCat
+    // maps: the pipe's words, as the API sends them, and no Off refusal.
+    const old = await call("PUT", "admin/membership/tiers/tier_plus", {
+      name: "GoGoPass Plus",
+      description: "Premium boost",
+      monthlyPrice: 149,
+      annualPrice: 1490,
+      color: "#ec4899",
+      icon: "crown",
+      benefits: [],
+      cashbackRate: 8,
+      maxCashbackPerMonth: 200000,
+      isActive: false,
+    });
+    expect(old.status).toBe(400);
+    expect(old.body).toEqual({
+      statusCode: 400,
+      message:
+        "property description should not exist, property monthlyPrice should not exist, property annualPrice should not exist, property color should not exist, property icon should not exist, property cashbackRate should not exist, property maxCashbackPerMonth should not exist, property isActive should not exist",
+      timestamp: expect.any(String),
+      path: "/admin/membership/tiers/tier_plus",
+    });
+    // Its add also sent a member count.
+    const oldAdd = await call("POST", "admin/membership/tiers", {
+      name: "Gold",
+      monthlyPrice: 99,
+      isActive: true,
+      memberCount: 0,
+    });
+    expect(oldAdd.status).toBe(400);
+    expect(messageOf(oldAdd.body)).toBe(
+      "property monthlyPrice should not exist, property isActive should not exist, property memberCount should not exist",
+    );
+    // Every field the DTOs declare goes through (GoGoPass Plus stays On).
+    const saved = await call("PUT", "admin/membership/tiers/tier_plus", {
+      name: "GoGoPass Plus",
+      price: 149,
+      currency: "THB",
+      benefits: ["20% boost", "Higher monthly cap"],
+      cashback_bonus_percent: 8,
+      is_active: true,
+      sort_order: 1,
+    });
+    expect(saved.status).toBe(200);
   });
 
   it("points grant: the API's limits, words and answer", async () => {

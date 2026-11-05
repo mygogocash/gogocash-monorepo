@@ -78,6 +78,11 @@ export type GroupingPlanInput = {
   currentMembers?: Map<string, GroupingOffer[]>;
   /** Chosen links a brand route of their current brand points at. */
   routedLinkIds?: ReadonlySet<string>;
+  /**
+   * #5549: chosen links whose Involve duplicate row (the same campaign) is
+   * in another brand; grouping one would split the campaign.
+   */
+  splitLinkIds?: ReadonlySet<string>;
   logoOfferId?: string;
   coverOfferId?: string;
 };
@@ -400,6 +405,12 @@ export function planBrandGrouping(
     if (current && current === targetId) continue;
     if (!view.is_worldwide && !view.countries.includes(country)) {
       blockers.push(`${view.name} does not work in ${country}.`);
+      continue;
+    }
+    if (input.splitLinkIds?.has(id)) {
+      blockers.push(
+        `${view.name}: another row of the same Involve campaign is in another brand. Choose that row too, or group this one into that brand.`,
+      );
       continue;
     }
     if (current) {

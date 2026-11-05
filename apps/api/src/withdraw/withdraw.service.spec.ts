@@ -68,6 +68,11 @@ import { GoGoPassIndexReadinessService } from 'src/customer-billing/gogopass-ind
 import { resolveMarketAvailability } from '@gogocash/contracts';
 import { MarketAvailabilityService } from 'src/market-availability/market-availability.service';
 import { ReauthProofService } from 'src/auth/reauth-proof.service';
+import {
+  RewardKeyRefusal,
+  RewardKeyRelease,
+} from 'src/admin/rewards/schemas/reward-key.schema';
+import { fakeRewardKeyStore } from 'src/test-support/reward-key-store';
 
 const revenueCatOptions = {
   acceptedEnvironment: 'production',
@@ -333,6 +338,7 @@ async function buildService(): Promise<Mocks> {
 
   // #4661: the real proof service over an in-memory store, so the manual
   // route's proof checks run as they do in production.
+  const rewardKeys = fakeRewardKeyStore();
   const reauthProofModel = makeReauthProofModel();
   const reauthProofs = new ReauthProofService(reauthProofModel as never);
 
@@ -373,6 +379,15 @@ async function buildService(): Promise<Mocks> {
       {
         provide: getModelToken(WalletAdjustment.name),
         useValue: walletAdjustmentModel,
+      },
+      // #5484: the reward key store; empty, so no key is released.
+      {
+        provide: getModelToken(RewardKeyRefusal.name),
+        useValue: rewardKeys.refusalModel,
+      },
+      {
+        provide: getModelToken(RewardKeyRelease.name),
+        useValue: rewardKeys.releaseModel,
       },
       { provide: InvolveService, useValue: involveService },
       { provide: PointService, useValue: pointService },

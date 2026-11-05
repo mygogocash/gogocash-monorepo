@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { fakePayoutRecordsDb } from '../test-support/payout-records-fake-db';
+import { fakeRewardKeyStore } from '../test-support/reward-key-store';
 import { WithdrawService } from './withdraw.service';
 
 /**
@@ -21,6 +22,7 @@ function buildHarness(options: { failWrites?: boolean } = {}) {
   const conversions: Row[] = [];
   const adjustments: Row[] = [];
   const activityRows: Row[] = [];
+  const rewardKeys = fakeRewardKeyStore();
   const fake = fakePayoutRecordsDb({
     conversions,
     walletadjustments: adjustments,
@@ -130,6 +132,11 @@ function buildHarness(options: { failWrites?: boolean } = {}) {
     unused as never, // revenueCatOptions
     unused as never, // gogopassIndexReadiness
     unused as never, // marketAvailability
+    undefined, // analytics
+    undefined, // countries
+    undefined, // reauthProofs
+    rewardKeys.refusalModel as never,
+    rewardKeys.releaseModel as never,
   );
   return {
     service,

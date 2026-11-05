@@ -1199,3 +1199,133 @@ export interface AdminV2RewardHistoryResponse {
   data: AdminV2RewardHistoryRow[];
   meta: AdminV2RewardHistoryMeta;
 }
+
+/* ---------- Releasing a reward key (#5484) ---------- */
+
+/**
+ * `POST /admin/rewards/key-release` (#5484, founder answer 4 Nov 2026,
+ * option B): a money approver releases a reward key that the server refused
+ * and that never paid, so the browser holding it can drop the reward without
+ * clearing site data (which would reopen the double payment #5358 closed).
+ *
+ * Who: the give's guard, `@Roles('superadmin')` with `@MoneyApproval()`
+ * (the Accountant only while `WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1`), then the
+ * actor header (409 `ADMIN_ACTOR_PRECONDITION_FAILED`), then head office
+ * (403 `ADMIN_V2_REWARD_HQ_ONLY_MESSAGE`). Never the admin who asked for the
+ * reward: the server knows that admin from its own record of the refused
+ * send, never from the request.
+ *
+ * The server records a send it refused for a reason that does not depend on
+ * the key (`ADMIN_V2_REWARD_KEY_REFUSAL_CODES`): the key, the member, the
+ * admin from the session and the refusal, the first one only. A key it never
+ * refused cannot be released: send the reward again first. It either pays
+ * once, replays an earlier payment, or is refused and recorded.
+ *
+ * Checked in this order, each with its own words:
+ * 1. the key (400 `ADMIN_V2_REWARD_KEY_RELEASE_KEY_MESSAGE`, no code);
+ * 2. the reason, 1 to 200 characters after trimming (400
+ *    `REWARD_KEY_RELEASE_REASON_REQUIRED`);
+ * 3. a key the server never refused (404 `REWARD_KEY_NEVER_REFUSED`);
+ * 4. a key already released (409 `REWARD_KEY_ALREADY_RELEASED`);
+ * 5. the admin who asked for the reward (403 `REWARD_KEY_RELEASE_BY_ASKER`);
+ * 6. in one transaction, after locking the member row every grant locks: a
+ *    reward recorded under the key for ANY member (a member merge moves a
+ *    closed account's reward records to the kept account, #5484 review),
+ *    paid (409 `REWARD_KEY_PAID`, `ADMIN_V2_REWARD_KEY_PAID_MESSAGE`) or
+ *    kept as a later payout (409 `REWARD_KEY_PAID`,
+ *    `ADMIN_V2_REWARD_KEY_SCHEDULED_MESSAGE`). Otherwise the key is voided
+ *    for good and one `ADMIN_V2_REWARD_KEY_RELEASED_ACTION` event is
+ *    written, in the same transaction.
+ * A grant of a released key afterwards, on any route and for any member, is
+ * refused: the single give, the quest prize and a credit on Add extra
+ * cashback answer 409 `REWARD_KEY_RELEASED`, a list row and a later payout
+ * at its time answer `key_conflict`. A grant of a key the server recorded as
+ * refused for another member is refused too (409
+ * `REWARD_KEY_HELD_FOR_ANOTHER_MEMBER`, a list row's `key_conflict`): a
+ * release locks only its own member's row, so this is how a grant for
+ * another member meets it.
+ */
+export const ADMIN_V2_REWARD_KEY_RELEASE_PATH = "/admin/rewards/key-release";
+/** The release's reason, after trimming. */
+export const ADMIN_V2_REWARD_KEY_RELEASE_REASON_MAX_LENGTH = 200;
+/** The Platform activity action of a release. */
+export const ADMIN_V2_REWARD_KEY_RELEASED_ACTION = "reward.key_released";
+
+/**
+ * The refusals the server records against a key, the only ones a release
+ * accepts. Each is final for the key and was answered with nothing written:
+ * - `account_closed`: anonymized or scheduled for deletion (#5124), or, on a
+ *   list row, also merged (`adminV2RewardAccountClosed`);
+ * - `account_merged`: the single give's 409 `MEMBER_ACCOUNT_MERGED` (#4336);
+ * - `wallet_frozen`: the wallet is frozen (#5124);
+ * - `member_not_found`: no member has that id;
+ * - `over_cap`: the single give's 400 `REWARD_OVER_CAP` (#3504 S0);
+ * - `compensation`: the single give's 400 for a new compensation (#3114).
+ * A key conflict, a refusal before the key is read (the role, the actor
+ * header, head office, a switch, a malformed body) and a failure that may
+ * not be final (a lost lock, a timeout) are never recorded.
+ */
+export const ADMIN_V2_REWARD_KEY_REFUSAL_CODES = [
+  "account_closed",
+  "account_merged",
+  "wallet_frozen",
+  "member_not_found",
+  "over_cap",
+  "compensation",
+] as const;
+export type AdminV2RewardKeyRefusalCode =
+  (typeof ADMIN_V2_REWARD_KEY_REFUSAL_CODES)[number];
+
+/** The codes of the release's refusals, and of a grant of a released key. */
+export const ADMIN_V2_REWARD_KEY_RELEASE_ERROR_CODES = [
+  "REWARD_KEY_RELEASE_REASON_REQUIRED",
+  "REWARD_KEY_NEVER_REFUSED",
+  "REWARD_KEY_ALREADY_RELEASED",
+  "REWARD_KEY_RELEASE_BY_ASKER",
+  "REWARD_KEY_PAID",
+  "REWARD_KEY_RELEASED",
+  "REWARD_KEY_HELD_FOR_ANOTHER_MEMBER",
+] as const;
+export type AdminV2RewardKeyReleaseErrorCode =
+  (typeof ADMIN_V2_REWARD_KEY_RELEASE_ERROR_CODES)[number];
+
+export const ADMIN_V2_REWARD_KEY_RELEASE_KEY_MESSAGE =
+  "key must be 1 to 128 letters, digits or . _ : -.";
+export const ADMIN_V2_REWARD_KEY_RELEASE_REASON_MESSAGE =
+  "Give a reason for dropping this reward: 1 to 200 characters. Nothing was changed.";
+export const ADMIN_V2_REWARD_KEY_NEVER_REFUSED_MESSAGE =
+  "The server has no refused send of this reward, so it cannot be dropped. Send the reward again first: it either pays once or is refused, and a refused reward can then be dropped. Nothing was changed.";
+export const ADMIN_V2_REWARD_KEY_ALREADY_RELEASED_MESSAGE =
+  "This reward was already dropped. It can never pay. Nothing was changed.";
+export const ADMIN_V2_REWARD_KEY_RELEASE_BY_ASKER_MESSAGE =
+  "You asked for this reward, so you cannot drop it. Another admin with the Accountant role must drop it. Nothing was changed.";
+export const ADMIN_V2_REWARD_KEY_PAID_MESSAGE =
+  "This reward was already given under this key, so it cannot be dropped. Nothing was changed.";
+export const ADMIN_V2_REWARD_KEY_SCHEDULED_MESSAGE =
+  "This reward is kept as a later payout under this key, so it cannot be dropped. Cancel the payout instead. Nothing was changed.";
+/** A grant of a released key: the single give and the quest prize. */
+export const ADMIN_V2_REWARD_KEY_RELEASED_MESSAGE =
+  "This reward was dropped by a money approver, so its key can never pay. Nothing was credited.";
+/** A grant of a key the server recorded as refused for another member. */
+export const ADMIN_V2_REWARD_KEY_OTHER_MEMBER_MESSAGE =
+  "This reward's key was first sent for another member, so it cannot pay this one. Nothing was credited.";
+
+/** `POST /admin/rewards/key-release` body. */
+export interface AdminV2RewardKeyReleaseRequest {
+  /** The reward's key: the single give's Idempotency-Key or a list row's `key`. */
+  key: string;
+  /** Why it is dropped: 1 to 200 characters after trimming. */
+  reason: string;
+}
+
+/** 200: the key is voided for good. */
+export interface AdminV2RewardKeyReleaseResponse {
+  key: string;
+  /** The member the server's record names, 24 hex lowercase. */
+  user: string;
+  /** The refusal the server recorded for the key. */
+  refusal: AdminV2RewardKeyRefusalCode;
+  release_id: string;
+  /** UTC, with milliseconds. */
+  released_at: string;
+}

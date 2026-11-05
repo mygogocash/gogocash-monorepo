@@ -63,6 +63,9 @@ describeLocalMongo(
     const atHome = id();
     const zalora = id();
     const zaloraDecoys = Array.from({ length: 120 }, () => id());
+    // #5549: a same name stored with market text, behind 120 close names.
+    const bodyShopTh = id();
+    const theDecoys = Array.from({ length: 120 }, () => id());
 
     beforeAll(async () => {
       connection = await mongoose
@@ -119,6 +122,11 @@ describeLocalMongo(
         ...zaloraDecoys.map((decoy, index) =>
           brand(decoy, `Zalora Mall ${String(index + 1).padStart(3, '0')}`),
         ),
+        brand(bodyShopTh, 'The Body Shop TH'),
+        // "The Aardvark NNN" sorts before "The Body Shop TH" in the index.
+        ...theDecoys.map((decoy, index) =>
+          brand(decoy, `The Aardvark ${String(index + 1).padStart(3, '0')}`),
+        ),
       ]);
       const program = (
         brand_id: Types.ObjectId,
@@ -159,6 +167,12 @@ describeLocalMongo(
         program(zalora, 11, { merchant_domains: ['zalora.co.th'] }),
         ...zaloraDecoys.map((decoy, index) =>
           program(decoy, 100 + index, { merchant_domains: ['zalora.co.th'] }),
+        ),
+        program(bodyShopTh, 12, { merchant_domains: ['thebodyshop.co.th'] }),
+        ...theDecoys.map((decoy, index) =>
+          program(decoy, 300 + index, {
+            merchant_domains: ['thebodyshop.co.th'],
+          }),
         ),
       ]);
       service = new BrandMatchService(offerModel as never, brandModel as never);
@@ -257,6 +271,33 @@ describeLocalMongo(
         true,
       ]);
       expect(candidates).toHaveLength(10);
+    });
+
+    it('a same name stored with market text ("The Body Shop TH") stays Recommended for a Thailand team behind 120 close names (#5549)', async () => {
+      const thailandTeam = {
+        scope: { kind: 'country' as const, countryCodes: ['TH'] },
+        countrySet: ['TH'],
+      };
+      for (const access of [HQ_ACCESS, thailandTeam]) {
+        const answer = await service.match(
+          {
+            partner: 'involve',
+            campaign_id: '7208',
+            name: 'The Body Shop',
+            websites: ['thebodyshop.co.th'],
+          },
+          access,
+        );
+        if (answer.status !== 'matched') throw new Error(answer.status);
+        const th = answer.countries[0];
+        if (!th.in_your_markets) throw new Error('TH must be in the markets');
+        expect(th.candidates[0]).toMatchObject({
+          brand_id: String(bodyShopTh),
+          name: 'The Body Shop TH',
+          reason: 'same_name_and_website',
+          recommended: true,
+        });
+      }
     });
 
     it("the service's own brand reads use the { disabled, brand_name } index, never a collection scan, accented key included", async () => {
