@@ -681,14 +681,14 @@ export default function AppOpenPopupSettingsForm({
                 </div>
 
                 <fieldset>
-                  <legend className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
+                  <legend className="text-head-sm-desc mb-1 block font-medium text-gray-600 dark:text-gray-400">
                     Shows on
                   </legend>
                   <div className="flex flex-wrap gap-2">
                     {APP_OPEN_POPUP_PLATFORMS.map((platform) => (
                       <label
                         key={platform}
-                        className="flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-700 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200"
+                        className="text-head-sm-desc flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-gray-800 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-300"
                       >
                         <input
                           type="checkbox"
@@ -708,7 +708,7 @@ export default function AppOpenPopupSettingsForm({
                       </label>
                     ))}
                   </div>
-                  <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  <p className="text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400">
                     Web covers every browser, including the LINE mini-app. If
                     the artwork or link mentions the App Store or Google Play,
                     tick Web only: Apple and Google reject apps that show

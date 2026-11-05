@@ -147,7 +147,7 @@ export default function AppOpenPopupStatusTable() {
                 <th className="px-4 py-3 text-left text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
                   Status
                 </th>
-                <th className="px-4 py-3 text-left text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                <th className="text-head-sm-desc px-4 py-3 text-left font-medium tracking-wide text-gray-600 uppercase dark:text-gray-400">
                   Shows on
                 </th>
                 <th className="px-4 py-3 text-left text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
@@ -192,7 +192,7 @@ export default function AppOpenPopupStatusTable() {
                     <td className="px-4 py-3 text-sm whitespace-nowrap">
                       <span className={badgeClass}>{status}</span>
                     </td>
-                    <td className="px-4 py-3 text-sm whitespace-nowrap text-gray-700 dark:text-gray-300">
+                    <td className="text-head-sm px-4 py-3 whitespace-nowrap text-gray-800 dark:text-gray-300">
                       {appOpenPopupPlatformsLabel(popup.platforms)}
                     </td>
                     <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">
