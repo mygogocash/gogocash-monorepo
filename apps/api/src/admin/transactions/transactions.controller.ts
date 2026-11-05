@@ -105,21 +105,23 @@ const RECORD_READ_SUMMARY = {
 
 /**
  * #5423: the one personal-data read entry opening a transaction writes, when
- * its stored row holds a person's own data (`personalDataOfRecord`). The
- * shape is #5341's: the row's member as the entity when the row names one,
- * and every person the row names as the subjects, with a count of one row
- * and no search. Never a field of the row: no phone, sub, account name,
- * account number, bank or wallet.
+ * its stored row holds a person's own data (`personalDataOfRecord`): every
+ * person the row names as the subjects, with a count of one row and no
+ * search. #5536 (founder decision, 4 Nov 2026, batch 4 item 14): its entity
+ * is the record it opened, the conversion or the withdrawal, by the id it is
+ * stored under, as the flag events name a row. So an entry whose row names
+ * no one still says which record was read. Never a field of the row: no
+ * phone, sub, account name, account number, bank or wallet.
  */
 function recordReadOf(
-  type: keyof typeof RECORD_READ_SUMMARY,
-  people: { memberId: string | null; subjectIds: string[] },
+  record: { _id: string; type: keyof typeof RECORD_READ_SUMMARY },
+  people: { subjectIds: string[] },
 ): Parameters<typeof recordAdminRead>[2] {
   return {
     action: 'transaction.detail_viewed',
-    entity_type: 'user',
-    entity_id: people.memberId ?? undefined,
-    summary: RECORD_READ_SUMMARY[type],
+    entity_type: record.type,
+    entity_id: record._id,
+    summary: RECORD_READ_SUMMARY[record.type],
     // Each person as a row id, for `subject_ids`; no row goes in the entry.
     result: {
       data: people.subjectIds.map((id) => ({ _id: id })),
@@ -298,7 +300,7 @@ export class TransactionsController {
       await recordAdminRead(
         this.adminActivity,
         req,
-        recordReadOf(record.type, people),
+        recordReadOf(record, people),
       );
     }
     return record;
