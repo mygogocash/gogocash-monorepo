@@ -529,7 +529,7 @@ describe('a merged account takes no adjustment (#4336)', () => {
 /**
  * #3504 S0: with `refuseClosedAccount` (Create Reward), a CREDIT to a closed
  * account (#5124's rule) is refused from the locked row, after the replay
- * check and before the frozen check. Without it ("Add extra cashback")
+ * check and before the frozen check. Without it (the writer default)
  * nothing changes. A debit still commits.
  */
 describe('a closed account takes no Create Reward credit (#3504 S0)', () => {
@@ -626,7 +626,7 @@ describe('a closed account takes no Create Reward credit (#3504 S0)', () => {
  * as "Give points now" does (#5325), with MEMBER_ACCOUNT_DISABLED. The writer
  * refuses it when the caller asks (`refuseDisabledAccount`), from the locked
  * row, after the replay check and the closed check and before the frozen
- * check. A debit still commits.
+ * check. Asking for it turns the closed check on too. A debit still commits.
  */
 describe('a disabled account takes no credit when the caller refuses it (#5376)', () => {
   const DISABLED_CREDIT = {
@@ -639,6 +639,10 @@ describe('a disabled account takes no credit when the caller refuses it (#5376)'
     h: ReturnType<typeof harness>,
     effect: Row = {},
     key = 'key-1',
+    flags: {
+      refuseClosedAccount?: boolean;
+      refuseDisabledAccount?: boolean;
+    } = { refuseClosedAccount: true, refuseDisabledAccount: true },
   ) {
     return commitWalletAdjustment(h.deps as never, {
       userId: h.userId,
@@ -652,8 +656,7 @@ describe('a disabled account takes no credit when the caller refuses it (#5376)'
       } as never,
       actor: ACTOR,
       idempotencyKey: key,
-      refuseClosedAccount: true,
-      refuseDisabledAccount: true,
+      ...flags,
       activity: (adjustmentId) => ({
         actor_type: 'admin',
         actor_id: ACTOR.id,
@@ -692,6 +695,33 @@ describe('a disabled account takes no credit when the caller refuses it (#5376)'
       code: 'MEMBER_ACCOUNT_CLOSED',
     });
   });
+
+  it.each<[string, Row]>([
+    [
+      'anonymized (anonymizing also disables)',
+      { anonymized_at: new Date('2026-10-30T00:00:00.000Z'), disabled: true },
+    ],
+    [
+      'scheduled for deletion',
+      { deletion_scheduled_for: new Date('2026-11-30T00:00:00.000Z') },
+    ],
+  ])(
+    'given only refuseDisabledAccount and an account %s > still the closed refusal, nothing is written',
+    async (_label, closed) => {
+      const h = harness({ lockedUser: closed });
+
+      const refusal = await refusalOf(
+        adjustRefusingDisabled(h, {}, 'key-1', { refuseDisabledAccount: true }),
+      );
+
+      expect(refusal.getStatus()).toBe(403);
+      expect(refusal.getResponse()).toMatchObject({
+        code: 'MEMBER_ACCOUNT_CLOSED',
+      });
+      expect(h.adjustments).toEqual([]);
+      expect(h.activity).toEqual([]);
+    },
+  );
 
   it('given a disabled account with a frozen wallet > the disabled refusal, checked before frozen', async () => {
     const h = harness({ lockedUser: { disabled: true, wallet_frozen: true } });

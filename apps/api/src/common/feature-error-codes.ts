@@ -40,8 +40,9 @@ export const FEATURE_ERROR_CODES = [
   'PAYOUT_WALLET_PROOF_REQUIRED',
   'PAYOUT_WALLET_COOLDOWN',
   // Admin credits refused on a frozen wallet (Create Reward, Add extra
-  // cashback, Give points now) or a closed account (Give points now, #5124;
-  // Create Reward, #3504 S0), or a disabled account (Give points now), #5325
+  // cashback, Give points now), a closed account (Give points now, #5124;
+  // Create Reward, #3504 S0; Add extra cashback, #5376) or a disabled account
+  // (Give points now, #5325; Add extra cashback, #5376)
   // (src/admin/wallets/frozen-wallet-refusal.ts).
   'MEMBER_WALLET_FROZEN',
   'MEMBER_ACCOUNT_CLOSED',

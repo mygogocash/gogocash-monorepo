@@ -143,8 +143,9 @@ export type WalletAdjustmentWriteInput = {
   /**
    * #5376: also refuse a CREDIT to a disabled account (#5325's
    * `isAccountDisabled`), from the same locked row, after the closed check
-   * and before the frozen check, so an anonymized account (also disabled) is
-   * still refused as closed. "Add extra cashback" sets it; Create Reward
+   * and before the frozen check. It turns the closed check on too, whatever
+   * `refuseClosedAccount` says, so an anonymized account (also disabled) is
+   * always refused as closed. "Add extra cashback" sets it; Create Reward
    * does not yet.
    */
   refuseDisabledAccount?: boolean;
@@ -225,13 +226,17 @@ export async function commitWalletAdjustmentWithOutcome(
 
       await input.beforeWrite?.(session);
 
-      // #3504 S0: Create Reward also refuses a closed account, from the same
-      // locked row and after the same replay and caller checks, so a key that
-      // already paid still replays. Closed is checked before frozen, as #5124
-      // orders them.
+      // #3504 S0, #5376: a caller that refuses a closed or a disabled account
+      // (Create Reward's single give, its list and its later payouts refuse
+      // closed; "Add extra cashback" refuses both) reads it from the same
+      // locked row, after the same replay and caller checks, so a key that
+      // already paid still replays. The order is closed, disabled, frozen:
+      // anonymizing also sets `disabled`, so asking for the disabled refusal
+      // alone still answers an anonymized account as closed.
       if (
         effect.type === 'credit' &&
-        input.refuseClosedAccount === true &&
+        (input.refuseClosedAccount === true ||
+          input.refuseDisabledAccount === true) &&
         isAccountClosed(user)
       ) {
         throw closedAccountCreditRefusal();
