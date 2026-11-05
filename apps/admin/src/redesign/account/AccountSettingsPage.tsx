@@ -13,10 +13,26 @@ import Button from "../ui/Button";
 import FormField from "../ui/FormField";
 import Notice from "../ui/Notice";
 import AppearanceToggle from "./AppearanceToggle";
-import { PASSWORD_CHANGED_HREF } from "./PasswordChangedNotice";
+
+/**
+ * Where a password change sends the admin: the marker page 81 reads
+ * (`PASSWORD_CHANGED_PARAM` and `PASSWORD_CHANGED_VALUE` in SignInPage.tsx)
+ * to show its green Password changed line.
+ */
+const PASSWORD_CHANGED_HREF = "/signin?passwordChanged=1";
 
 /** The API's words for an accepted change (user-admin-service.ts). */
 const PASSWORD_UPDATED = "Password updated. Please sign in again.";
+
+/**
+ * Why the password boxes take no second change after an accepted one: the
+ * old password no longer works, so a resend could only be refused (#5147).
+ */
+const PASSWORD_LOCKED =
+  "The password boxes stay locked until you sign in with your new password.";
+
+/** The alert after an unconfirmed sign-out, which also says why the boxes lock. */
+const SIGN_OUT_ALERT_ID = "account-password-sign-out";
 
 /** For a sign-out failure that brings no words of the admin client's own. */
 const SIGN_OUT_UNFINISHED =
@@ -35,6 +51,19 @@ function signOutWords(error: unknown): string {
 }
 
 /**
+ * True only when GET /admin/profile and this browser's session name the same
+ * admin (#5147, #5051 review L4). Either email missing reads as not the same,
+ * so an answer that cannot be matched never fills the name box.
+ */
+function isThisAdmin(answerEmail: unknown, sessionEmail: unknown): boolean {
+  if (typeof answerEmail !== "string" || typeof sessionEmail !== "string") {
+    return false;
+  }
+  const answer = answerEmail.trim().toLowerCase();
+  return answer.length > 0 && answer === sessionEmail.trim().toLowerCase();
+}
+
+/**
  * Page 83, boards 2A–2C · Account settings (#4335). Three parts that each
  * save on their own; each Save stays off until its part changes. A password
  * change signs out of both sessions and opens sign-in with
@@ -42,15 +71,24 @@ function signOutWords(error: unknown): string {
  * change shows the server's words and signs nobody out. If the change is
  * accepted but this browser's sign-out cannot be confirmed, the page says the
  * password was updated, then the sign-out's words, and offers Finish signing
- * out (#5110).
+ * out (#5110); the password boxes stay locked from the accepted change on
+ * (#5147).
  */
 export default function AccountSettingsPage() {
   const { data: session, update } = useSession();
   // The box shows the name the server holds (the last save's answer, else
   // GET /admin/profile's, else the session's until the profile answers)
   // unless the admin has typed. Typed text stays until a save lands, so a
-  // slow profile answer can no longer replace it (#5147).
-  const [profileName, setProfileName] = useState("");
+  // slow profile answer can no longer replace it. An answer whose email is
+  // not the session's never fills the box (#5147).
+  const [profile, setProfile] = useState<{
+    username: string;
+    email: unknown;
+  } | null>(null);
+  const profileName =
+    profile && isThisAdmin(profile.email, session?.user?.email)
+      ? profile.username
+      : "";
   const [savedName, setSavedName] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const currentName = savedName ?? (profileName || session?.user?.name || "");
@@ -72,13 +110,22 @@ export default function AccountSettingsPage() {
   // confirmed (#5110): the words shown above Finish signing out.
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
+  // Set when the API accepts a change, and never cleared on this page: the
+  // old password no longer works, so the boxes lock and the guard stays held
+  // until the admin signs in again (#5147).
+  const [passwordChanged, setPasswordChanged] = useState(false);
+  // Only an accepted change sets signOutError, so the alert is the reason
+  // the locked boxes and Update password point at.
+  const lockedReason = signOutError ? SIGN_OUT_ALERT_ID : undefined;
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
-        const profile = await apiClient.getProfile();
-        if (!cancelled && profile.username) setProfileName(profile.username);
+        const answer = await apiClient.getProfile();
+        if (!cancelled && answer.username) {
+          setProfile({ username: answer.username, email: answer.email });
+        }
       } catch {
         // Keep the session name if the profile fetch fails.
       }
@@ -155,7 +202,9 @@ export default function AccountSettingsPage() {
         },
       });
     } catch (error) {
-      setSignOutError(`${PASSWORD_UPDATED} ${signOutWords(error)}`);
+      setSignOutError(
+        `${PASSWORD_UPDATED} ${signOutWords(error)} ${PASSWORD_LOCKED}`,
+      );
     } finally {
       setSigningOut(false);
     }
@@ -192,12 +241,13 @@ export default function AccountSettingsPage() {
       setPasswordSaving(false);
       return;
     }
-    // The old password no longer works: clear the boxes so nothing resends it.
+    // The old password no longer works: clear and lock the boxes, and keep
+    // the guard held, so nothing resends it (#5147).
+    setPasswordChanged(true);
     setCurrentPassword("");
     setNewPassword("");
     setConfirmPassword("");
     await finishSignOut();
-    passwordInFlight.current = false;
     setPasswordSaving(false);
   }
 
@@ -229,6 +279,7 @@ export default function AccountSettingsPage() {
           </p>
         </div>
         <form
+          method="post"
           onSubmit={(event) => void handleNameSave(event)}
           className="flex max-w-md flex-col gap-4"
         >
@@ -275,6 +326,7 @@ export default function AccountSettingsPage() {
           </p>
         </div>
         <form
+          method="post"
           onSubmit={(event) => void handlePasswordSave(event)}
           className="flex max-w-md flex-col gap-4"
         >
@@ -283,6 +335,8 @@ export default function AccountSettingsPage() {
             label="Current password"
             name="currentPassword"
             type="password"
+            readOnly={passwordChanged}
+            aria-describedby={lockedReason}
             autoComplete="current-password"
             value={currentPassword}
             onChange={(event) => {
@@ -296,6 +350,8 @@ export default function AccountSettingsPage() {
             label="New password"
             name="password"
             type="password"
+            readOnly={passwordChanged}
+            aria-describedby={lockedReason}
             autoComplete="new-password"
             value={newPassword}
             onChange={(event) => {
@@ -308,6 +364,8 @@ export default function AccountSettingsPage() {
             label="Confirm new password"
             name="passwordConfirmation"
             type="password"
+            readOnly={passwordChanged}
+            aria-describedby={lockedReason}
             autoComplete="new-password"
             value={confirmPassword}
             onChange={(event) => {
@@ -320,8 +378,9 @@ export default function AccountSettingsPage() {
           <div>
             <Button
               type="submit"
-              disabled={!passwordDirty || passwordSaving}
+              disabled={!passwordDirty || passwordSaving || passwordChanged}
               aria-label="Update password"
+              aria-describedby={lockedReason}
             >
               {passwordSaving ? "Updating…" : "Update password"}
             </Button>
@@ -329,7 +388,11 @@ export default function AccountSettingsPage() {
         </form>
         {signOutError ? (
           <div className="flex max-w-md flex-col gap-4">
-            <p role="alert" className="text-ggc-body text-ggc-ink m-0">
+            <p
+              id={SIGN_OUT_ALERT_ID}
+              role="alert"
+              className="text-ggc-body text-ggc-ink m-0"
+            >
               {signOutError}
             </p>
             <div>
