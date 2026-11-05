@@ -55,15 +55,20 @@ no `platform`, so when the query is absent the API reads the `User-Agent`
 (`appOpenPopupPlatformFromUserAgent` in `apps/api/src/app-open-popup`), first
 match wins:
 
-| User-Agent                                           | Treated as                    |
-| ---------------------------------------------------- | ----------------------------- |
-| contains `Mozilla/` (any browser, LINE, in-app)      | every active popup, as before |
-| contains `CFNetwork` or `Darwin/` (React Native iOS) | `ios`                         |
-| contains `okhttp` (React Native Android)             | `android`                     |
-| anything else, or none                               | every active popup, as before |
+| User-Agent                                                                               | Treated as                    |
+| ---------------------------------------------------------------------------------------- | ----------------------------- |
+| contains `Mozilla/` (any browser, LINE, in-app)                                          | every active popup, as before |
+| contains `CFNetwork` or `Darwin/` (React Native iOS)                                     | `ios`                         |
+| exactly `GoGoCash/<version>`, e.g. `GoGoCash/1.0.12` (React Native 0.88 Android default) | `android`                     |
+| contains `okhttp` (older Android builds)                                                 | `android`                     |
+| anything else, or none                                                                   | every active popup, as before |
 
-An explicit valid `platform` always wins over the User-Agent. Nothing is logged
-per request.
+The app sets no User-Agent of its own. On Android, React Native 0.88 derives
+`<app label>/<versionName>` (`NetworkingModule.kt`, `createDefaultUserAgent`),
+so 1.0.11 and 1.0.12 send `GoGoCash/1.0.11` and `GoGoCash/1.0.12`; only that
+whole string matches, so `GoGoCash/1.0.12 extra` or `NotGoGoCash/1.0` gets every
+popup. An explicit valid `platform` always wins over the User-Agent. Nothing is
+logged per request.
 
 There is **no revision history** — each Save replaces the whole set (max 3).
 Edit on `/banner/modal-popups`; audit status on `/banner/popup-history`
