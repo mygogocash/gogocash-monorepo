@@ -241,6 +241,37 @@ describe("MissingOrdersManagement real API states", () => {
     });
   });
 
+  it("#5540 keeps its own dates: 30d sends and shows the 30 days back on the viewer's calendar, not the dashboard's Bangkok window", async () => {
+    // Noon on 15/10/2026 on the viewer's own clock. The dashboard's 30d would
+    // start on 16/09 (or later); Missing orders' filter starts on 15/09.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 9, 15, 12, 0, 0));
+    try {
+      renderManagement();
+      expect(await screen.findByText("ORDER-9")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "30d" }));
+
+      await waitFor(() =>
+        expect(api.getMissingOrders).toHaveBeenLastCalledWith({
+          page: 1,
+          limit: 10,
+          from: "2026-09-15",
+          to: "2026-10-15",
+          offerId: undefined,
+        }),
+      );
+      expect(
+        (screen.getByLabelText("From date") as HTMLInputElement).value,
+      ).toBe("2026-09-15");
+      expect((screen.getByLabelText("To date") as HTMLInputElement).value).toBe(
+        "2026-10-15",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("filters the claim list by the selected brand offer id", async () => {
     const user = userEvent.setup();
     renderManagement();

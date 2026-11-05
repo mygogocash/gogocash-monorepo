@@ -34,6 +34,14 @@ const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/**
+ * 19:00 on 15/10/2026 in Bangkok (#5540). Only Date is frozen, so the windows
+ * are known instants: 30d runs from 00:00 on 16/09, and the period before
+ * from 00:00 on 17/08 to 19:00 on 15/09. The driver's timers run as usual.
+ */
+const NOW = new Date('2026-10-15T12:00:00.000Z');
+/** 30d's first instant at NOW: 00:00 on 16/09 in Bangkok. */
+const WINDOW_START = new Date('2026-09-15T17:00:00.000Z');
 const FEE = { system: 30, max_cap: 1000 };
 // Mirrors FINANCIAL_INCLUDED_STATUSES in dashboard.service.ts (#5503).
 const FINANCIAL = ['approved', 'pending', 'paid', 'yet to consume'];
@@ -53,6 +61,25 @@ describeLocalMongo("GoGoCash's share on a real MongoDB (#4366)", () => {
   let service: DashboardService;
 
   beforeAll(async () => {
+    jest.useFakeTimers({
+      now: NOW,
+      doNotFake: [
+        'hrtime',
+        'nextTick',
+        'performance',
+        'queueMicrotask',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+        'requestIdleCallback',
+        'cancelIdleCallback',
+        'setImmediate',
+        'clearImmediate',
+        'setInterval',
+        'clearInterval',
+        'setTimeout',
+        'clearTimeout',
+      ],
+    });
     // The wallet's defaults, whatever the shell running this has set.
     delete process.env.MAX_CAP_ENFORCE_FROM;
     delete process.env.CASHBACK_LOCK_ENABLED;
@@ -110,6 +137,14 @@ describeLocalMongo("GoGoCash's share on a real MongoDB (#4366)", () => {
       order({ user_id: memberB, currency: 'USD', payout: 2.019 }),
       // The period before: member A, 10 -> 7.
       order({ user_id: memberA, payout: 10, datetime_conversion: daysAgo(40) }),
+      // #5540: 19:30 on 15/09 in Bangkok, after the period before ends (19:00,
+      // the same minute 30 days back) and before 30d starts (00:00 on 16/09):
+      // in neither window, so in neither line and neither share.
+      order({
+        user_id: memberA,
+        payout: 10,
+        datetime_conversion: new Date('2026-09-15T12:30:00.000Z'),
+      }),
       // A quest prize written as a conversion: never commercial.
       order({ user_id: memberA, payout: 100, quest_synthetic_reward: true }),
     ]);
@@ -150,6 +185,7 @@ describeLocalMongo("GoGoCash's share on a real MongoDB (#4366)", () => {
       await connection.dropDatabase();
       await connection.close();
     }
+    jest.useRealTimers();
   });
 
   it('answers each period line with payout = member cashback + share to the satang, counting no cashback for an order no wallet holds', async () => {
@@ -237,7 +273,8 @@ describeLocalMongo("GoGoCash's share on a real MongoDB (#4366)", () => {
         {
           $match: {
             quest_synthetic_reward: { $ne: true },
-            datetime_conversion: { $gte: new Date(Date.now() - 30 * DAY_MS) },
+            // 30d's own window (#5540), which leaves the 15/09 order out.
+            datetime_conversion: { $gte: WINDOW_START },
           },
         },
       ])
@@ -267,6 +304,38 @@ describeLocalMongo("GoGoCash's share on a real MongoDB (#4366)", () => {
       (line) => line.currency === 'THB',
     );
     expect(cutMoneyToMinor(thb!.memberCashback!)).toBe(walletMinor);
+  });
+
+  it('leaves the order between the period before and 30d out of both lines and both shares, so no line loses its share (#5540)', async () => {
+    const result = await service.getInsights(
+      '30d',
+      HQ_ACCESS,
+      undefined,
+      SHARE,
+    );
+
+    expect(result.period).toEqual({
+      from: WINDOW_START.toISOString(),
+      to: NOW.toISOString(),
+    });
+    // Six THB orders this period and one before: the 19:30 order on 15/09
+    // is in neither.
+    expect(
+      result.currencyBreakdown.map((line) => [line.currency, line.conversions]),
+    ).toEqual([
+      ['THB', 6],
+      ['USD', 1],
+    ]);
+    expect(result.priorCurrencyBreakdown).toEqual([
+      {
+        currency: 'THB',
+        conversions: 1,
+        gmv: 0,
+        payout: 10,
+        memberCashback: 7,
+        gogocashShare: 3,
+      },
+    ]);
   });
 
   it('answers the same money with no share on any line when the request does not ask for it (page 7)', async () => {
@@ -306,13 +375,14 @@ describeLocalMongo("GoGoCash's share on a real MongoDB (#4366)", () => {
 
     expect(result.priorCurrencyBreakdown).toBeNull();
     expect(result.currencyBreakdown).toEqual([
+      // All has no gap: the 15/09 order counts here.
       {
         currency: 'THB',
-        conversions: 7,
+        conversions: 8,
         gmv: 0,
-        payout: 171.75,
-        memberCashback: 64.88,
-        gogocashShare: 106.87,
+        payout: 181.75,
+        memberCashback: 71.88,
+        gogocashShare: 109.87,
       },
       {
         currency: 'USD',

@@ -480,7 +480,7 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
     ]);
     const quarter = insights({ range: "90d" });
     expect(quarter.currencyBreakdown).toMatchObject([
-      line("THB", 19, 2905.85, 145.39),
+      line("THB", 20, 2945.85, 147.79),
       line("USD", 5, 111.01, 4.53),
       line("UNKNOWN", 1, 75, 3.5),
       line("US D", 1, 40, 2),
@@ -852,6 +852,22 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
     // it, both edges included.
     expect(week.priorCurrencyBreakdown?.[0]).toMatchObject(
       line("THB", 4, 25, 1.5),
+    );
+  });
+
+  it("counts a sale between 30d's period before and its start in neither window, and in 90d, as the API does (#5540)", () => {
+    // Gap Shop's sale is at 18:00 on 30/09: the period before ends at noon on
+    // 30/09, the same minute 30 days back, and 30d starts at 00:00 on 01/10.
+    const month = insights();
+    expect(month.currencyBreakdown[0]).toMatchObject(
+      line("THB", 8, 1275.85, 64.14),
+    );
+    expect(month.priorCurrencyBreakdown?.[0]).toMatchObject(
+      line("THB", 2, 800, 40),
+    );
+    // It is a real sale: 90d, which runs past both edges, counts it.
+    expect(insights({ range: "90d" }).currencyBreakdown[0]).toMatchObject(
+      line("THB", 20, 2945.85, 147.79),
     );
   });
 

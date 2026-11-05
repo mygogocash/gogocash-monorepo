@@ -1184,6 +1184,24 @@ const DASHBOARD_CONVERSIONS: readonly DashboardConversionSeed[] = [
     merchant_id: 9710,
     source: "involve",
   },
+  // #5540: in 30d's gap. At noon on 30/10 it is 18:00 on 30/09: after the
+  // period before ends (noon on 30/09, the same minute 30 days back) and
+  // before 30d starts (00:00 on 01/10), so it is in neither window. At 00:00
+  // on 30/10 it is 06:00 on 30/09, in the gap as well.
+  {
+    _id: "665f0c0ffee0000000000f11",
+    days_ago: 29.75,
+    market: "TH",
+    currency: "THB",
+    conversion_status: "approved",
+    sale_amount: 40,
+    payout: 2.4,
+    offer_id: 720,
+    offer_name: "Gap Shop",
+    merchant_id: 9720,
+    source: "optimise",
+    provider_account: "opt-th",
+  },
   {
     _id: "665f0c0ffee0000000000f01",
     days_ago: 80,
