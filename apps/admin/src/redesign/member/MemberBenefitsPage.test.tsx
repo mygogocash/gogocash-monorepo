@@ -700,8 +700,12 @@ describe("the subscription card finds the member's subscription on the API (#551
     expect(within(card).getByText("Next billing")).toBeTruthy();
     expect(within(card).queryByText("No subscription.")).toBeNull();
     const read = http.get.mock.calls.find(([url]) => url === SUBSCRIPTIONS_URL);
-    expect(
-      Object.fromEntries((read?.[1] as { params: URLSearchParams }).params),
-    ).toEqual({ page: "1", limit: "20", userId: MEMBER });
+    expect(read).toBeDefined();
+    const { params } = read![1] as { params: URLSearchParams };
+    expect(Object.fromEntries(params)).toEqual({
+      page: "1",
+      limit: "20",
+      userId: MEMBER,
+    });
   });
 });
