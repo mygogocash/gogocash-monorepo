@@ -71,6 +71,12 @@ import TiersTable from "./TiersTable";
 const SUBTITLE =
   "Paid membership tiers, what each one gives, and who is on them.";
 const NO_ANSWER = "The server did not answer. Try again in a moment.";
+/**
+ * #5535: a tier save with no clear answer (a 5xx, an edge page, no answer) may
+ * have saved, so the pop-up says so and the tiers are read again.
+ */
+const SAVE_UNCONFIRMED =
+  "We could not confirm the save, so it may have been saved. The list is read again: check the tier before you save it again.";
 
 /** Every read on this page sits under the classic page's root key. */
 const ROOT = ["admin", "membership"] as const;
@@ -197,12 +203,24 @@ export default function MembershipPage() {
       });
       readAgain();
     },
-    onError: (error) =>
+    onError: (error) => {
+      // #5535: only a 4xx is the server's answer, and its words show as they
+      // came: the refusal to turn Off the tier RevenueCat maps, a 403, a body
+      // the API refuses. Anything else may have saved.
+      const status = errorStatus(error);
+      const refused = status !== undefined && status >= 400 && status < 500;
       setTierEdit((edit) =>
         edit
-          ? { ...edit, serverError: getApiErrorMessage(error, NO_ANSWER) }
+          ? {
+              ...edit,
+              serverError: refused
+                ? getApiErrorMessage(error, NO_ANSWER)
+                : SAVE_UNCONFIRMED,
+            }
           : edit,
-      ),
+      );
+      if (!refused) readAgain();
+    },
   });
 
   const removeTier = useMutation({

@@ -99,3 +99,32 @@ describe('RequestCreateConversionReward > reward_amount', () => {
     },
   );
 });
+
+/**
+ * #4179: `not_for_order` marks a compensation not for an order. Only a real
+ * boolean is read: no coercion, so the text "false" can never turn into a
+ * mark (a non-empty string is truthy).
+ */
+describe('RequestCreateConversionReward > not_for_order (#4179)', () => {
+  const grant = { ...base, reward_amount: 50 };
+
+  it.each([
+    ['true', true],
+    ['false', false],
+    ['absent', undefined],
+  ])('given %s > then it is accepted', (_label, value) => {
+    expect(
+      errorsFor({ ...grant, not_for_order: value }, 'not_for_order'),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ['the text "true"', 'true'],
+    ['the text "false"', 'false'],
+    ['the number 1', 1],
+  ])('given %s > then it is rejected', (_label, value) => {
+    expect(
+      errorsFor({ ...grant, not_for_order: value }, 'not_for_order').length,
+    ).toBeGreaterThan(0);
+  });
+});

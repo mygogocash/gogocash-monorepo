@@ -50,8 +50,9 @@ vi.mock("@/components/common/RemoteOrBlobImage", () => ({
   ),
 }));
 
+// Callable as well: the on-file fallback calls `toast(message, { icon })`.
 vi.mock("react-hot-toast", () => ({
-  default: { error: vi.fn(), success: vi.fn() },
+  default: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }),
 }));
 
 type Deferred<T> = {
@@ -1044,6 +1045,234 @@ describe("FormOffer behavior", () => {
     );
     expect(toast.success).not.toHaveBeenCalled();
     expect(screen.getByTestId("commission-store")).toHaveTextContent("5");
+  });
+
+  // #5491: Get best rate answers the partner rate exactly as the member-rate
+  // limit reads it (1.4286% here). Auto takes the fee off it once and cuts:
+  // 1.4286 x 0.7 = 1.00002 is 1.00, the limit. It used to cut the answer to
+  // 1.42 first, and 1.42 x 0.7 = 0.994 saved 0.99.
+  it("Auto takes the fee off Get best rate's exact answer once, so it saves the member-rate limit (#5491)", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
+    );
+    mocks.post.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === "/admin/commission-management/fetch-best"
+          ? {
+              data: {
+                bestRatePercent: 1.4286,
+                partnerRates: ["1.4286%"],
+                currency: "THB",
+                suggestedDeeplink: "",
+                trackingModel: "CPS",
+                offerName: "Offer partner-7",
+                affiliateNetworkId: "involve_asia",
+                affiliateNetworkName: "Involve Asia",
+                partnerMaxCap: null,
+                adminMaxCap: null,
+              },
+            }
+          : { data: {} },
+      ),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const partnerOffer: Offer = {
+      ...offer("partner-7"),
+      commissions: [{ Commission: "1.4286%" }],
+    };
+    render(root(queryClient, form("partner-7", 0.5), partnerOffer));
+    const user = userEvent.setup();
+
+    await user.click(
+      within(section("offer-section-cashback")).getByRole("button", {
+        name: "Edit",
+      }),
+    );
+    await user.click(
+      within(section("offer-section-cashback")).getByRole("button", {
+        name: "Auto applying with 30% fee",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("commission-store")).toHaveTextContent(/^1$/);
+    });
+    expect(rawCommissionInput()).toHaveValue("1.4286");
+    expect(toast.success).toHaveBeenCalledWith(
+      "Loaded partner rate 1.4286% (user-facing 1% after 30% fee)",
+    );
+  });
+
+  // #5491: when the partner cannot be reached, Auto falls back to the rows on
+  // file and reads them as the member-rate limit does. "Up to 12%" is not a
+  // rate the limit reads, so Auto saves 2.99 from 4.2857%, never 8.4 from 12.
+  it("Auto on the rows on file reads them as the member-rate limit does when the partner cannot be reached (#5491)", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
+    );
+    mocks.post.mockImplementation((path: string) =>
+      path === "/admin/commission-management/fetch-best"
+        ? Promise.reject(new Error("Network Error"))
+        : Promise.resolve({ data: {} }),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const partnerOffer: Offer = {
+      ...offer("partner-12"),
+      commissions: [{ Commission: "4.2857%" }, { "New users": "Up to 12%" }],
+    };
+    render(root(queryClient, form("partner-12", 0.5), partnerOffer));
+    const user = userEvent.setup();
+
+    await user.click(
+      within(section("offer-section-cashback")).getByRole("button", {
+        name: "Edit",
+      }),
+    );
+    await user.click(
+      within(section("offer-section-cashback")).getByRole("button", {
+        name: "Auto applying with 30% fee",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("commission-store")).toHaveTextContent(
+        /^2\.99$/,
+      );
+    });
+    expect(rawCommissionInput()).toHaveValue("4.2857");
+    expect(toast).toHaveBeenCalledWith(
+      "Showing the rate on file 4.2857% — live partner sync unavailable, this is not a fresh partner rate",
+      { icon: "⚠️" },
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  // #5491 review (H1): an AccessTrade program synced before the API wrote a
+  // fixed reward as an amount holds it bare (`{ CPC: "100" }`, a THB amount
+  // per click). On the rows on file Auto reads it as no percent, as the API
+  // does, so it saves 3.5 from the partner's 5%, never 70 from "100".
+  it("Auto on an AccessTrade program's rows on file never reads a fixed reward as a percent (#5491 review)", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
+    );
+    mocks.post.mockImplementation((path: string) =>
+      path === "/admin/commission-management/fetch-best"
+        ? Promise.reject(new Error("Network Error"))
+        : Promise.resolve({ data: {} }),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const partnerOffer: Offer = {
+      ...offer("partner-at"),
+      source: "accesstrade",
+      commissions: [{ CPA_SALES: "5%" }, { CPC: "100" }],
+    };
+    render(
+      root(
+        queryClient,
+        { ...form("partner-at", 0.5), affiliate_network_id: "accesstrade" },
+        partnerOffer,
+      ),
+    );
+    const user = userEvent.setup();
+
+    await user.click(
+      within(section("offer-section-cashback")).getByRole("button", {
+        name: "Edit",
+      }),
+    );
+    await user.click(
+      within(section("offer-section-cashback")).getByRole("button", {
+        name: "Auto applying with 30% fee",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("commission-store")).toHaveTextContent(
+        /^3\.5$/,
+      );
+    });
+    expect(rawCommissionInput()).toHaveValue("5");
+    expect(toast).toHaveBeenCalledWith(
+      "Showing the rate on file 5% — live partner sync unavailable, this is not a fresh partner rate",
+      { icon: "⚠️" },
+    );
+  });
+
+  // #5491 review round 2 (M1): before #5176 the Impact bulk import stored a
+  // flat amount with no currency bare (`{ Commission: "5" }`), and those rows
+  // keep it. Impact writes a percent with its sign, so Get best rate answers
+  // 0 for that row, and Auto on the rows on file reads it as no percent too:
+  // it says no partner rate was found, never 3.5 from a flat amount.
+  it("Auto on an Impact program whose rows on file hold a bare flat amount finds no partner rate (#5491 review round 2)", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
+    );
+    mocks.post.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === "/admin/commission-management/fetch-best"
+          ? {
+              data: {
+                bestRatePercent: 0,
+                partnerRates: ["5"],
+                currency: "USD",
+                suggestedDeeplink: "",
+                trackingModel: "impact",
+                offerName: "OPPO",
+                affiliateNetworkId: "impact",
+                affiliateNetworkName: "Impact",
+                partnerMaxCap: null,
+                adminMaxCap: null,
+              },
+            }
+          : { data: {} },
+      ),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const partnerOffer: Offer = {
+      ...offer("partner-impact"),
+      source: "impact",
+      commissions: [{ Commission: "5" }],
+    };
+    render(
+      root(
+        queryClient,
+        { ...form("partner-impact", 0.5), affiliate_network_id: "impact" },
+        partnerOffer,
+      ),
+    );
+    const user = userEvent.setup();
+
+    await user.click(
+      within(section("offer-section-cashback")).getByRole("button", {
+        name: "Edit",
+      }),
+    );
+    await user.click(
+      within(section("offer-section-cashback")).getByRole("button", {
+        name: "Auto applying with 30% fee",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        "No partner rate found. Set commission in Commission Management or switch to Manual.",
+      );
+    });
+    expect(mocks.post).toHaveBeenCalledWith(
+      "/admin/commission-management/fetch-best",
+      { offerId: "partner-impact", affiliateNetworkId: "impact" },
+    );
+    expect(toast).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(screen.getByTestId("commission-store")).toHaveTextContent(/^0\.5$/);
   });
 
   // #518 — Edit Brand exposes the raw affiliate URL and auto-generates the app

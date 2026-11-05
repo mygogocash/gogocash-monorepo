@@ -3,6 +3,8 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
+import { mapAccesstradeCampaignToOffer } from 'src/accesstrade/accesstrade.mappers';
+import { AccesstradeAffiliateProvider } from 'src/accesstrade/accesstrade.provider';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { CommissionManagementService } from './commission-management.service';
 
@@ -176,10 +178,12 @@ describe('CommissionManagementService', () => {
     expect(offerModel.updateOne).not.toHaveBeenCalled();
   });
 
-  // #5465: the partner rate is cut to 2 decimals, never rounded (#3106). The
-  // admin's Auto mode takes the fee off it and saves the result as the member
-  // rate: a rounded 4.29 gave 3.00 against a 2.99 limit at a 30% fee.
-  it('fetchBest > given a 4.2857% partner rate > answers 4.28, never the rounded 4.29 (#5465)', async () => {
+  // #5491: the partner rate exactly as the member-rate limit reads it, never
+  // cut or rounded. The admin's Auto mode takes the fee off it once and cuts
+  // the result, which is then the limit itself: 2.99 at a 30% fee. A rounded
+  // 4.29 gave 3.00 (#5465), and the cut 4.28 put Auto 0.01 under the limit
+  // for other rates (1.4286% gave 0.99 against 1.00).
+  it('fetchBest > given a 4.2857% partner rate > answers 4.2857 exactly, never cut or rounded (#5491)', async () => {
     registry.providerFor.mockReturnValue({
       source: 'involve',
       isEnabled: jest.fn().mockReturnValue(true),
@@ -207,8 +211,169 @@ describe('CommissionManagementService', () => {
       HQ_ACCESS,
     );
 
-    expect(result.bestRatePercent).toBe(4.28);
+    expect(result.bestRatePercent).toBe(4.2857);
     expect(result.partnerRates).toEqual(['4.2857%']);
+  });
+
+  // #5491: Get best rate and the member-rate limit read a partner's rows the
+  // same way. "Up to 12%" is not a rate the limit can read, so the answer is
+  // 4.2857, never the 12 that put Auto at 8.40 against a 2.99 limit.
+  it('fetchBest > given partner rows [4.2857%, "Up to 12%"] > answers 4.2857, the rate the member-rate limit reads (#5491)', async () => {
+    registry.providerFor.mockReturnValue({
+      source: 'involve',
+      isEnabled: jest.fn().mockReturnValue(true),
+      refreshOffer: jest.fn().mockResolvedValue({
+        commissions: [{ Commission: '4.2857%' }, { 'New users': 'Up to 12%' }],
+      }),
+    });
+    offerModel.findById.mockReturnValue({
+      lean: jest.fn().mockResolvedValue({
+        _id: '507f1f77bcf86cd799439011',
+        offer_id: 1001,
+        offer_name: 'Shop A',
+        source: 'involve',
+        countries_iso: ['TH'],
+        commissions: [{ Commission: '5%' }],
+        currency: 'THB',
+      }),
+    });
+
+    const result = await service.fetchBest(
+      {
+        offerId: '507f1f77bcf86cd799439011',
+        affiliateNetworkId: 'involve_asia',
+      },
+      HQ_ACCESS,
+    );
+
+    expect(result.bestRatePercent).toBe(4.2857);
+    expect(result.partnerRates).toEqual(['4.2857%', 'Up to 12%']);
+  });
+
+  /*
+   * #5491 review (H1): the AccessTrade live item (accesstrade.mappers.spec.ts)
+   * pays 5% of a sale and a fixed reward per click, which AccessTrade sends as
+   * a plain number. Read as a percent, Get best rate answered 100 and Auto
+   * suggested 70% at a 30% fee.
+   */
+  const AT_LIVE_ITEM = {
+    id: 1115,
+    name: 'DMM Point Shop',
+    url: 'https://atth.me/x',
+    currency: 'THB',
+    highestRewardSummaries: [
+      { type: 'CPA_SALES', reward: '5%' },
+      { type: 'CPC', reward: 100 },
+    ],
+  };
+  const atStoredOffer = (commissions: unknown[]) => ({
+    _id: '507f1f77bcf86cd799439011',
+    offer_id: 1115,
+    offer_name: 'DMM Point Shop',
+    source: 'accesstrade',
+    countries_iso: ['TH'],
+    currency: 'THB',
+    commissions,
+  });
+
+  it('fetchBest > given AccessTrade rows on file with the fixed reward as AccessTrade sent it > answers 5, never 100 (#5491 review)', async () => {
+    // AccessTrade off here: the answer comes from the rows on file.
+    registry.providerFor.mockReturnValue(null);
+    offerModel.findById.mockReturnValue({
+      lean: jest
+        .fn()
+        .mockResolvedValue(
+          atStoredOffer([{ CPA_SALES: '5%' }, { CPC: '100' }]),
+        ),
+    });
+
+    const result = await service.fetchBest(
+      {
+        offerId: '507f1f77bcf86cd799439011',
+        affiliateNetworkId: 'accesstrade',
+      },
+      HQ_ACCESS,
+    );
+
+    expect(result.bestRatePercent).toBe(5);
+    expect(result.partnerRates).toEqual(['5%', '100']);
+    expect(offerModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  // #5491 review round 2 (L3): the mapper keeps a fixed reward as AccessTrade
+  // sends it. Written as an amount (`THB 100`), a per-click reward became a
+  // THB limit for members' cash plans and turned a Cashback above the
+  // percent limit into "the partner pays fixed amounts".
+  it('fetchBest > given the AccessTrade live item refreshed through its provider and mapper > answers 5 and saves the fixed reward as AccessTrade sent it (#5491 review)', async () => {
+    const lookup = {
+      findOfferByOfferId: jest
+        .fn()
+        .mockResolvedValue(mapAccesstradeCampaignToOffer(AT_LIVE_ITEM)),
+    };
+    const provider = new AccesstradeAffiliateProvider(lookup as never);
+    jest.spyOn(provider, 'isEnabled').mockReturnValue(true);
+    registry.providerFor.mockReturnValue(provider);
+    offerModel.findById.mockReturnValue({
+      lean: jest
+        .fn()
+        .mockResolvedValue(
+          atStoredOffer([{ CPA_SALES: '5%' }, { CPC: '100' }]),
+        ),
+    });
+
+    const result = await service.fetchBest(
+      {
+        offerId: '507f1f77bcf86cd799439011',
+        affiliateNetworkId: 'accesstrade',
+      },
+      HQ_ACCESS,
+    );
+
+    expect(lookup.findOfferByOfferId).toHaveBeenCalledWith(1115);
+    expect(result.bestRatePercent).toBe(5);
+    expect(result.partnerRates).toEqual(['5%', '100']);
+    expect(offerModel.updateOne).toHaveBeenCalledWith(
+      { _id: '507f1f77bcf86cd799439011' },
+      {
+        $set: expect.objectContaining({
+          commissions: [{ CPA_SALES: '5%' }, { CPC: '100' }],
+        }),
+      },
+    );
+  });
+
+  // #5491 review round 2 (M1): before #5176 the Impact bulk import stored a
+  // flat amount with no currency bare (`{ Commission: '5' }`), and those rows
+  // keep that label. Impact writes a percent with its sign, so the amount is
+  // no percent: Get best rate answers 0, as it did before #5491, never 5
+  // (Auto 3.50 on a programme that pays a flat amount).
+  it('fetchBest > given an Impact row the bulk import stored with a bare flat amount > answers 0, never 5 (#5491 review round 2)', async () => {
+    // Impact off here: the answer comes from the rows on file.
+    registry.providerFor.mockReturnValue(null);
+    offerModel.findById.mockReturnValue({
+      lean: jest.fn().mockResolvedValue({
+        _id: '507f1f77bcf86cd799439011',
+        offer_id: 99999,
+        offer_name: 'OPPO',
+        source: 'impact',
+        countries_iso: ['TH'],
+        currency: 'USD',
+        commissions: [{ Commission: '5' }],
+        commission_store: 0,
+      }),
+    });
+
+    const result = await service.fetchBest(
+      {
+        offerId: '507f1f77bcf86cd799439011',
+        affiliateNetworkId: 'impact',
+      },
+      HQ_ACCESS,
+    );
+
+    expect(result.bestRatePercent).toBe(0);
+    expect(result.partnerRates).toEqual(['5']);
+    expect(offerModel.updateOne).not.toHaveBeenCalled();
   });
 
   // #5465: both Commission page writes keep to the admin's own markets, by

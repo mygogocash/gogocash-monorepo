@@ -3,7 +3,20 @@
  * #3504 S1 and S2): which give the page draws, the checks before Review, the
  * paid date and time, and the words for a list and its rows. A reward that
  * pays now sends no `pay_at`; one that pays later sends the text
- * `@/lib/rewardPayAt` writes, kept with the row's key.
+ * `@/lib/rewardPayAt` writes, kept with the row's key. A later reward whose
+ * time passed with no clear answer is pointed at Pay now instead (#5421).
+ *
+ * #5421 review round 1: a reward that may have been given is found in Given
+ * rewards under More filters with Status set to All statuses, since the
+ * default list shows paid rewards only and a later payout still waiting
+ * would not be there (L5); a later reward held back while paying later is
+ * off says so (L4).
+ *
+ * #5421 review round 2: every way forward for a reward this page may still
+ * send says not to give it again by hand. Its key may hold nothing, so Given
+ * rewards shows nothing, yet that key pays once it is sent again (M1). While
+ * this page cannot tell whether paying later is on, a later reward is held
+ * the same way, and the words say the page cannot tell (L1).
  */
 import {
   ADMIN_V2_REWARD_LIST_MAX_ROWS,
@@ -16,7 +29,9 @@ import {
 import type { AdminV2RewardNotGivenCode } from "@gogocash/contracts";
 
 import {
-  isRewardListRowDone,
+  canPayRewardListRowNow,
+  isRewardListRowHeld,
+  isRewardListRowKeptEarlier,
   type RewardListIntent,
   type RewardListRow,
 } from "@/lib/rewardListCommand";
@@ -44,8 +59,24 @@ export const LIST_REASON_MAX = ADMIN_V2_REWARD_REASON_MAX_LENGTH;
 export const LIST_FULL = `A list holds at most ${ADMIN_V2_REWARD_LIST_MAX_ROWS} rewards. Give this list first.`;
 export const LIST_OFF_WORDS =
   "Giving a list of rewards is switched off on the server. Give or clear the saved list below.";
-export const LIST_PENDING =
-  "Rewards in this list were sent from this browser with no clear answer, so they may have been given. Tick the box and press Give again: each is sent with the same key and never pays twice. Another list waits until each has an answer.";
+/**
+ * The guard for a reward this page may still send (#5421 review round 2,
+ * M1): giving it by hand as well would pay it twice once its key is sent.
+ */
+const NOT_BY_HAND = "Do not give it again by hand.";
+const NOT_THEM_BY_HAND = "Do not give them again by hand.";
+export const LIST_PENDING = `Rewards in this list were sent from this browser with no clear answer, so they may have been given. Tick the box and press Give again: each is sent with the same key and never pays twice. ${NOT_THEM_BY_HAND} Each stays in the list until its answer is clear: Clear list keeps it and clears the rest.`;
+/** Every reward that may have been given is held back (#5421 review round 1, L4). */
+export const LIST_PENDING_HELD = `Rewards in this list were sent from this browser with no clear answer, so they may have been given. ${NOT_THEM_BY_HAND} Each stays in the list until its answer is clear: Clear list keeps it and clears the rest.`;
+/** Paying later is off: a later reward waits, and the others can be given (round 1, L4). */
+export const LIST_HELD =
+  "Paying later is switched off on the server, so a reward in this list that pays later is held back: it keeps its key and is not sent, and the other rewards can still be given. It is sent with the same key once paying later is back on.";
+/**
+ * The same hold while this page cannot tell whether paying later is on: the
+ * switch read is loading, failed, or names no such switch (round 2, L1).
+ */
+export const LIST_HELD_UNKNOWN =
+  "This page cannot tell whether paying later is on, so a reward in this list that pays later is held back: it keeps its key and is not sent, and the other rewards can still be given. It is sent with the same key once this page reads that paying later is on.";
 export const SINGLE_FIRST =
   "A reward sent from this browser has no clear answer yet. Retry it below. The list of several rewards opens here once it has an answer and this page is opened again.";
 /** Both held: the single reward first, and why the list waits (the 2a money review, LOW-1). */
@@ -54,9 +85,15 @@ export const SINGLE_FIRST_LIST_KEPT =
 /** The kept list, drawn once the single reward before it has its answer. */
 export const LIST_AFTER_SINGLE =
   "The reward sent before has its answer: see it in Given rewards. This browser's saved list is below.";
+/**
+ * The kept list, drawn once the single reward before it stopped waiting with
+ * nothing saved: its Retry was refused and released (the 2b-1 review, round
+ * 2). Fixed words, so the single give stays as it is (#5421, decision 5).
+ */
+export const SINGLE_REFUSED =
+  "The reward sent before was refused and not given. Check Given rewards before you give it again. This browser's saved list is below.";
 /** The list switch is off while rewards wait for an answer (the 2a money review, LOW-3). */
-export const LIST_OFF_UNRESOLVED_WORDS =
-  "Giving a list is switched off on the server. These rewards may have been given, and can be sent again only once it is back on. Until then this browser cannot give rewards.";
+export const LIST_OFF_UNRESOLVED_WORDS = `Giving a list is switched off on the server. These rewards may have been given, and can be sent again only once it is back on. Until then this browser cannot give rewards. ${NOT_THEM_BY_HAND}`;
 /** The board's rule (`Rewards.dc.html:1595`), while a reward can pay later. */
 export const LIST_SCHEDULE_RULES =
   "Rewards go into the member's wallet on the paid date and time you set, and can then be withdrawn. They can't be undone here. Missing orders are not paid here: claim them with the partner on Missing conversions.";
@@ -81,11 +118,66 @@ const NOT_GIVEN_WORDS: Readonly<Record<AdminV2RewardNotGivenCode, string>> = {
   failed:
     "Not given: the server could not write it. Give the list again: it is sent with the same key and never pays twice.",
 };
-const EARLIER_SEND =
-  " An earlier send had no clear answer: if you remove it, check Given rewards before you give this reward again.";
+/** The cause alone, for a reward held back while paying later is off (round 1, L4). */
+const NOT_GIVEN_CAUSE: Readonly<Record<AdminV2RewardNotGivenCode, string>> = {
+  ...NOT_GIVEN_WORDS,
+  wallet_frozen: "Not given: the member's wallet is frozen.",
+  failed: "Not given: the server could not write it.",
+};
+/**
+ * Where a reward an earlier send may hold shows: Given rewards' default list
+ * has paid rewards only, so a later payout still waiting to pay is found
+ * with All statuses (#5421 review round 1, L5).
+ */
+const FIND_IT =
+  "look for it in Given rewards under More filters, with Status set to All statuses";
+/** A reward Given rewards shows as Scheduled, or as given, still pays or was paid. */
+const DO_NOT_GIVE_AGAIN =
+  "Unless it shows Cancelled, Not given or Failed there, do not give it again by hand.";
+/**
+ * After FIND_IT, for a reward this page may still send (#5421 review round
+ * 2, M1): a key that holds nothing shows nothing in Given rewards, yet pays
+ * once it is sent again, so "not there" is said to mean not given yet, never
+ * that it may be given by hand.
+ */
+const MAY_STILL_PAY = `If it is not there, it has not been given yet, but the key this browser keeps can still pay it. ${DO_NOT_GIVE_AGAIN}`;
+/** A retry answered not given may have paid, so it stays (the #5410 review, LOW-2). */
+const EARLIER_SEND = ` An earlier send had no clear answer, so it stays in the list: give the list again to send it with the same key. To see whether the earlier send gave it, ${FIND_IT}. ${MAY_STILL_PAY}`;
+const NO_ANSWER_YET = "No clear answer yet, so it may have been given.";
+const GIVE_AGAIN = `Give the list again: it is sent with the same key and never pays twice. ${NOT_BY_HAND}`;
+const PAY_NOW_WAITING = `Sent to pay now with no clear answer yet, so it may have been given. Give the list again or press Pay now instead: it is sent with the same key and no paid time, and never pays twice. ${NOT_BY_HAND}`;
+const PAID_NOW_INSTEAD =
+  "Given now instead of at its paid time. In the member's wallet now.";
+const KEPT_EARLIER = `Kept earlier: an earlier send already holds this reward under its key, so it was not paid now and is never sent again. It may still be scheduled, waiting to pay: ${FIND_IT}. ${DO_NOT_GIVE_AGAIN}`;
 const KIND_WORD = { giveaway: "Giveaway", prize: "Prize" } as const;
 
 export type ListSwitch = "loading" | "on" | "off";
+
+/**
+ * `reward_schedule` as this page knows it (#5421 review round 2, L1):
+ * "unknown" while the switch read is loading, after it failed, or when the
+ * server names no such switch. Give holds a later reward back unless it is
+ * "on", and the words say whether the server switched it off.
+ */
+export type ScheduleSwitch = "on" | "off" | "unknown";
+type HeldBecause = Exclude<ScheduleSwitch, "on">;
+
+/** A held reward that may have been given (#5421 review round 1, L4). */
+const HELD_SENT: Readonly<Record<HeldBecause, string>> = {
+  off: `Paying later is switched off on the server, so it is held back with its key and not sent: the other rewards can still be given. Once paying later is back on, give the list again: it is sent with the same key and never pays twice. To see whether the earlier send kept it, ${FIND_IT}. ${MAY_STILL_PAY}`,
+  unknown: `This page cannot tell whether paying later is on, so it is held back with its key and not sent: the other rewards can still be given. Once this page reads that paying later is on, give the list again: it is sent with the same key and never pays twice. To see whether the earlier send kept it, ${FIND_IT}. ${MAY_STILL_PAY}`,
+};
+/** A held reward never sent. */
+const HELD_NOT_SENT: Readonly<Record<HeldBecause, string>> = {
+  off: "Paying later is switched off on the server, so it is held back and not sent. Remove it, or give the list again once paying later is back on.",
+  unknown:
+    "This page cannot tell whether paying later is on, so it is held back and not sent. Remove it, or give the list again once this page reads that paying later is on.",
+};
+/** The summary's count of held rewards. */
+const HELD_COUNT: Readonly<Record<HeldBecause, string>> = {
+  off: "held back while paying later is off",
+  unknown: "held back while this page cannot tell whether paying later is on",
+};
 
 /** The list switch as `GET /admin/feature-status` reports it; a failed read is off. */
 export function rewardListSwitch(input: {
@@ -97,12 +189,17 @@ export function rewardListSwitch(input: {
   return row?.enabled === true ? "on" : "off";
 }
 
-/** Whether the server reports `reward_schedule` on; loading, unknown or failed is off. */
-export function rewardScheduleOn(
+/**
+ * `reward_schedule` as the server reports it; still loading, a failed read
+ * or a server that names no such switch is "unknown", never "off", as
+ * `featureReportedOff` reads a switch (#5421 review round 2, L1).
+ */
+export function rewardScheduleSwitch(
   data: readonly AdminFeatureStatus[] | undefined,
-): boolean {
+): ScheduleSwitch {
   const row = data?.find((feature) => feature.key === REWARD_SCHEDULE_FEATURE);
-  return row?.enabled === true;
+  if (row === undefined) return "unknown";
+  return row.enabled ? "on" : "off";
 }
 
 /**
@@ -253,18 +350,72 @@ export function listTickText(count: number, later = false): string {
   return `I checked ${who}, types, amounts and reasons. Each reward goes into its member's wallet now, and this can't be undone here.`;
 }
 
-/** A card's answer, from the server's proven answer for that row only. */
-export function rowOutcomeWords(row: RewardListRow): string | null {
+/**
+ * The way forward for a card Pay now instead can send at `nowMs` (#5421, the
+ * 2b-1 review, LOW-3): its paid time, in the viewer's zone; null otherwise.
+ */
+function payNowWay(row: RewardListRow, nowMs: number | undefined) {
+  if (
+    nowMs === undefined ||
+    row.payNow ||
+    !canPayRewardListRowNow(row, nowMs)
+  ) {
+    return null;
+  }
+  return `Its paid time, ${paidDateText(row.intent)}, has passed: press Pay now instead to send it with the same key and no paid time. It never pays twice. ${NOT_BY_HAND}`;
+}
+
+/**
+ * A held reward's words (#5421 review round 1, L4): its cause, if any, and
+ * that it waits with its key while the other rewards can be given, because
+ * the server switched paying later off or this page cannot tell (round 2,
+ * L1). Pay now instead, once it can send it, is the way forward.
+ */
+function heldWords(
+  row: RewardListRow,
+  payNow: string | null,
+  because: HeldBecause,
+): string {
   const { answer } = row;
+  const cause =
+    answer?.outcome === "not_given" ? NOT_GIVEN_CAUSE[answer.code] : null;
+  if (!row.sent) {
+    const notSent = HELD_NOT_SENT[because];
+    return cause === null ? notSent : `${cause} ${notSent}`;
+  }
+  const may =
+    cause === null
+      ? NO_ANSWER_YET
+      : `${cause} An earlier send had no clear answer, so it may have been given.`;
+  return `${may} ${payNow ?? HELD_SENT[because]}`;
+}
+
+/**
+ * A card's answer, from the server's proven answer for that row only. With
+ * the browser's clock, a later reward Pay now instead can send says so;
+ * unless `schedule` is "on", a later reward Give holds back says why
+ * (`isRewardListRowHeld`).
+ */
+export function rowOutcomeWords(
+  row: RewardListRow,
+  nowMs?: number,
+  schedule: ScheduleSwitch = "on",
+): string | null {
+  const { answer } = row;
+  const payNow = payNowWay(row, nowMs);
+  if (schedule !== "on" && isRewardListRowHeld(row, true)) {
+    return heldWords(row, payNow, schedule);
+  }
   if (answer === null) {
-    return row.sent
-      ? "No clear answer yet, so it may have been given. Give the list again: it is sent with the same key and never pays twice."
-      : null;
+    if (!row.sent) return null;
+    if (row.payNow) return PAY_NOW_WAITING;
+    return `${NO_ANSWER_YET} ${payNow ?? GIVE_AGAIN}`;
   }
   if (answer.outcome === "paid") {
-    return answer.replayed
-      ? "Already given by an earlier send. Not paid again."
-      : "Given. In the member's wallet now.";
+    if (answer.replayed) {
+      return "Already given by an earlier send. Not paid again.";
+    }
+    return row.payNow ? PAID_NOW_INSTEAD : "Given. In the member's wallet now.";
   }
   if (answer.outcome === "scheduled") {
     const when = formatDateTimeLine(answer.pay_at);
@@ -272,10 +423,15 @@ export function rowOutcomeWords(row: RewardListRow): string | null {
       ? `Already scheduled by an earlier send, for ${when}. Not scheduled again.`
       : `Scheduled for ${when}. It goes into the member's wallet then.`;
   }
+  if (isRewardListRowKeptEarlier(row)) return KEPT_EARLIER;
   const words = NOT_GIVEN_WORDS[answer.code];
-  return row.sent && answer.code !== "failed"
-    ? `${words}${EARLIER_SEND}`
-    : words;
+  if (payNow !== null) return `${words} ${payNow}`;
+  // A first send not given kept nothing under its key. A retry may have
+  // paid by its earlier send, so it is never given by hand (round 2, M1).
+  if (!row.sent) return words;
+  return answer.code === "failed"
+    ? `${words} ${NOT_BY_HAND}`
+    : `${words}${EARLIER_SEND}`;
 }
 
 /** A later payout's slot: its time as the server kept it, in the viewer's zone. */
@@ -310,9 +466,22 @@ function wereWord(count: number): string {
 }
 
 /**
+ * Kept earlier, in done (#5421 review round 1, L5): held by an earlier send
+ * and not paid now, it may still be waiting to pay, so the words say where
+ * Given rewards shows it and not to give it again by hand.
+ */
+function keptEarlierWords(count: number): string {
+  return count === 1
+    ? `1 reward was kept earlier by an earlier send and not paid now. It may still be scheduled, waiting to pay: ${FIND_IT}. ${DO_NOT_GIVE_AGAIN}`
+    : `${count} rewards were kept earlier by earlier sends and not paid now. They may still be scheduled, waiting to pay: look for them in Given rewards under More filters, with Status set to All statuses. Unless one shows Cancelled, Not given or Failed there, do not give it again by hand.`;
+}
+
+/**
  * Done, from the proven answers (`Rewards.dc.html:1691-1702`): a reward this
  * send paid now or scheduled is given; one the server replayed is said to be
- * given or scheduled earlier, never again.
+ * given or scheduled earlier, never again; one kept earlier (#5421) is said
+ * to be held by an earlier send, not paid now, after "Logged as given",
+ * which names only the rewards given or scheduled.
  */
 export function listDoneWords(
   rows: readonly RewardListRow[],
@@ -348,27 +517,192 @@ export function listDoneWords(
       `${wereWord(replayedLater.length)} already scheduled by an earlier send and not scheduled again.`,
     );
   }
-  parts.push(`Logged as given by ${adminName || "you"}.`);
+  if (parts.length > 0) parts.push(`Logged as given by ${adminName || "you"}.`);
+  const keptEarlier = rows.filter(isRewardListRowKeptEarlier).length;
+  if (keptEarlier > 0) parts.push(keptEarlierWords(keptEarlier));
   return parts.join(" ");
 }
 
-/** After an answer where some rewards were not given. */
-export function listSummaryWords(rows: readonly RewardListRow[]): string {
-  const given = rows.filter(isRewardListRowDone).length;
-  const notGiven = rows.filter(
-    (row) => row.answer?.outcome === "not_given",
-  ).length;
-  return `${given} given, ${notGiven} not given. Each reward's answer is on its card below.`;
+/**
+ * After an answer where some rewards are not done: given now, scheduled and
+ * kept earlier are counted apart (the 2b-1 review, INFO-2); a count of none
+ * is left out. A reward never sent is not sent yet, not one with no clear
+ * answer (#5421 review round 1, L1), and one Give holds back while
+ * `schedule` is not "on" is counted as held back (L4), in words that say
+ * whether the server switched paying later off (round 2, L1).
+ */
+export function listSummaryWords(
+  rows: readonly RewardListRow[],
+  schedule: ScheduleSwitch = "on",
+): string {
+  const held = (row: RewardListRow) =>
+    isRewardListRowHeld(row, schedule !== "on");
+  const count = (test: (row: RewardListRow) => boolean) =>
+    rows.filter(test).length;
+  const parts: Array<[number, string]> = [
+    [count((row) => row.answer?.outcome === "paid"), "given now"],
+    [count((row) => row.answer?.outcome === "scheduled"), "scheduled"],
+    [count(isRewardListRowKeptEarlier), "kept earlier"],
+    [
+      count(
+        (row) =>
+          row.answer?.outcome === "not_given" &&
+          !isRewardListRowKeptEarlier(row) &&
+          !held(row),
+      ),
+      "not given",
+    ],
+    [
+      count((row) => row.sent && row.answer === null && !held(row)),
+      "with no clear answer yet",
+    ],
+    [
+      count((row) => !row.sent && row.answer === null && !held(row)),
+      "not sent yet",
+    ],
+    [count(held), schedule === "on" ? "" : HELD_COUNT[schedule]],
+  ];
+  const counted = parts
+    .filter(([total]) => total > 0)
+    .map(([total, words]) => `${total} ${words}`);
+  return `${counted.join(", ")}. Each reward's answer is on its card below.`;
 }
 
-/** A refusal of the whole list: the server's words, and that every key stays. */
-export function listRefusedWords(words: string): string {
-  return `${words} Every reward keeps its key. Fix the cause or remove rewards, then give the list again.`;
+/** "a", "a and b", "a, b and c". */
+function namesText(names: readonly string[]): string {
+  if (names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** One reward a refused send carried, or one Pay now instead can send. */
+export type ListRefusalRow = Readonly<{ id: string; name: string }>;
+
+/** What the page knows of a refused list (#5421 review round 1, L2). */
+export type ListRefusal = Readonly<{
+  /** The refusal's status and code (`rewardListRefusalOf`). */
+  status: number | null;
+  code: string | null;
+  /** Each reward the send carried, in order: the server's "Row N" is the Nth. */
+  sent: readonly ListRefusalRow[];
+  /** Each saved reward Pay now instead can send at the press. */
+  stuck: readonly ListRefusalRow[];
+  /** Whether any reward left in the list can be removed. */
+  removable: boolean;
+}>;
+
+const NO_REFUSAL: ListRefusal = {
+  status: null,
+  code: null,
+  sent: [],
+  stuck: [],
+  removable: true,
+};
+
+/**
+ * "Row 2: " or "Rows 1, 3 and 4: ", as `adminV2RewardRowsMessage` writes it:
+ * the numbers count only the rows sent, so they can point at the wrong card.
+ */
+const ROW_PREFIX = /^Rows? (\d+(?:, \d+)*(?: and \d+)?): /;
+/** The server's problem for a row whose paid time passed. */
+const PAST_TIME = "pay_at must be now or later. ";
+/** Refusals that would refuse Pay now instead too: the same route and guards. */
+const PAY_NOW_REFUSED_TOO: readonly number[] = [401, 403, 404, 409, 429];
+const FIX_OR_REMOVE =
+  "Fix the cause or remove rewards, then give the list again.";
+const FIX_ONLY = "Fix the cause, then give the list again.";
+const SCHEDULE_OFF_WAY =
+  "While paying later is off, a reward that pays later is held back in the list with its key, and the other rewards can still be given: give the list again.";
+
+/**
+ * Each stuck reward's way forward: Pay now instead, and what Given rewards
+ * shows for it, ending with the guard (#5421 review round 2, M1).
+ */
+function stuckWords(stuck: readonly ListRefusalRow[]): string {
+  const names = namesText(stuck.map((row) => row.name));
+  return stuck.length === 1
+    ? `The paid time for ${names} has passed: press Pay now instead on its card. To see whether an earlier send gave it, ${FIND_IT}. ${MAY_STILL_PAY}`
+    : `The paid times for ${names} have passed: press Pay now instead on each card. To see whether an earlier send gave one, ${FIND_IT}. If one is not there, it has not been given yet, but the key this browser keeps can still pay it. Unless one shows Cancelled, Not given or Failed there, do not give it again by hand.`;
+}
+
+/**
+ * A refusal of the whole list: the server's words, with each "Row N" it
+ * names as the member, and that every key stays (#5421 review round 1, L2).
+ * A row's past paid time, when each row named is one Pay now instead can
+ * send, points at Pay now instead alone (the 2b-1 review, LOW-3). Any other
+ * refusal keeps its way forward ("or remove rewards" only while one can be)
+ * and names the rewards Pay now instead can send, unless the refusal would
+ * stop Pay now instead too.
+ */
+export function listRefusedWords(
+  words: string,
+  refusal: ListRefusal = NO_REFUSAL,
+): string {
+  const prefix = ROW_PREFIX.exec(words);
+  const named = (prefix?.[1].split(/, | and /) ?? []).map(
+    (number): ListRefusalRow | undefined => refusal.sent[Number(number) - 1],
+  );
+  const rows = named.every((row): row is ListRefusalRow => row !== undefined)
+    ? named
+    : [];
+  const rest = prefix ? words.slice(prefix[0].length) : words;
+  const past = rows.length > 0 && rest.startsWith(PAST_TIME);
+  const stuckIds = new Set(refusal.stuck.map((row) => row.id));
+  if (past && rows.every((row) => stuckIds.has(row.id))) {
+    return `${rest.slice(PAST_TIME.length)} Every reward keeps its key. ${stuckWords(refusal.stuck)}`;
+  }
+  const names = namesText(rows.map((row) => row.name));
+  let text = words;
+  if (past) {
+    text =
+      rows.length === 1
+        ? `${rest.slice(PAST_TIME.length)} The paid time for ${names} has passed.`
+        : `${rest.slice(PAST_TIME.length)} The paid times for ${names} have passed.`;
+  } else if (rows.length > 0) {
+    text = `${names}: ${rest}`;
+  }
+  const way =
+    refusal.code === "REWARD_SCHEDULE_DISABLED"
+      ? SCHEDULE_OFF_WAY
+      : refusal.removable
+        ? FIX_OR_REMOVE
+        : FIX_ONLY;
+  const payNowRefused =
+    refusal.code === "REWARD_BATCH_DISABLED" ||
+    (refusal.status !== null && PAY_NOW_REFUSED_TOO.includes(refusal.status));
+  const payNow =
+    refusal.stuck.length > 0 && !payNowRefused
+      ? ` ${stuckWords(refusal.stuck)}`
+      : "";
+  return `${text} Every reward keeps its key. ${way}${payNow}`;
+}
+
+/**
+ * Clear list kept each reward that may have been given by an earlier send
+ * and cleared the rest (#5421 review round 1, L4).
+ */
+export function listClearedWords(kept: number): string {
+  return kept === 1
+    ? `The other rewards were cleared. 1 reward that may have been given by an earlier send stays in the list with its key. ${NOT_BY_HAND}`
+    : `The other rewards were cleared. ${kept} rewards that may have been given by an earlier send stay in the list with their keys. ${NOT_THEM_BY_HAND}`;
 }
 
 /** No answer, or one that did not prove every reward. */
 export function listUnsureWords(words: string): string {
-  return `${words} Some rewards may have been given. Tick the box and press Give again: each is sent with the same key and never pays twice.`;
+  return `${words} Some rewards may have been given. Tick the box and press Give again: each is sent with the same key and never pays twice. ${NOT_THEM_BY_HAND}`;
+}
+
+/**
+ * Pay now instead refused before any write (#5421): nothing changed. This
+ * press paid nothing, but an earlier send of the key may have, and a key
+ * that holds nothing still pays once sent (#5421 review round 2, M1).
+ */
+export function payNowRefusedWords(words: string): string {
+  return `${words} This press paid nothing, and the reward keeps its key. Press Pay now instead again once the cause is fixed. To see whether an earlier send gave it, ${FIND_IT}. ${MAY_STILL_PAY}`;
+}
+
+/** Pay now instead with no answer, or one that did not prove it (#5421). */
+export function payNowUnsureWords(words: string): string {
+  return `${words} It may have been paid. Press Pay now instead again: it is sent with the same key and no paid time, and never pays twice. ${NOT_BY_HAND}`;
 }
 
 /** The first record the answer paid, for Given rewards to mark. */

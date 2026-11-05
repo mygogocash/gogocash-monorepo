@@ -22,6 +22,8 @@ const api = vi.hoisted(() => ({
   postTrackingLivenessProbe: vi.fn(),
   postTrackingLivenessRelink: vi.fn(),
   postTrackingLivenessUnhide: vi.fn(),
+  postTrackingLivenessRelinkScan: vi.fn(),
+  postTrackingLivenessClearOverride: vi.fn(),
 }));
 
 const perms = vi.hoisted(() => ({
@@ -34,10 +36,10 @@ vi.mock("@/lib/api/adminModulesApi", () => ({
   getTrackingLivenessRun: api.getTrackingLivenessRun,
   postTrackingLivenessCatalogProbe: api.postTrackingLivenessCatalogProbe,
   postTrackingLivenessCatalogSync: api.postTrackingLivenessCatalogSync,
-  postTrackingLivenessClearOverride: vi.fn(),
+  postTrackingLivenessClearOverride: api.postTrackingLivenessClearOverride,
   postTrackingLivenessProbe: api.postTrackingLivenessProbe,
   postTrackingLivenessRelink: api.postTrackingLivenessRelink,
-  postTrackingLivenessRelinkScan: vi.fn(),
+  postTrackingLivenessRelinkScan: api.postTrackingLivenessRelinkScan,
   postTrackingLivenessUnhide: api.postTrackingLivenessUnhide,
 }));
 
@@ -99,6 +101,11 @@ beforeEach(() => {
   api.postTrackingLivenessProbe.mockResolvedValue(FIXTURE_LIST.data[0]);
   api.postTrackingLivenessRelink.mockResolvedValue(FIXTURE_RELINK_ROW);
   api.postTrackingLivenessUnhide.mockResolvedValue(FIXTURE_SHOW_AGAIN_ROW);
+  api.postTrackingLivenessRelinkScan.mockResolvedValue({
+    run_id: "run-3",
+    status: "queued",
+  });
+  api.postTrackingLivenessClearOverride.mockResolvedValue(FIXTURE_LIST.data[0]);
 });
 
 afterEach(() => {
@@ -221,5 +228,170 @@ describe("TrackingLivenessPage: drawn states", () => {
         screen.getByText(/Could not load tracking liveness/i),
       ).toBeTruthy();
     });
+  });
+});
+
+/** The list with Double A held visible by an override (`skip_auto_hide`). */
+const WITH_OVERRIDE = {
+  ...FIXTURE_LIST,
+  data: FIXTURE_LIST.data.map((row) =>
+    row._id === "tl-paused-involve" ? { ...row, skip_auto_hide: true } : row,
+  ),
+};
+
+describe("TrackingLivenessPage: the classic page's three actions (#5474)", () => {
+  it("Scan unique relinks starts the scan and shows its progress", async () => {
+    const user = userEvent.setup();
+    api.getTrackingLivenessRun.mockResolvedValue({
+      _id: "run-3",
+      kind: "relink_scan",
+      status: "running",
+      total: 4,
+      completed: 1,
+      counts: {},
+      error_code: null,
+      started_at: null,
+      finished_at: null,
+      progressed_at: null,
+      actor_type: "admin",
+      actor_label: "admin",
+    });
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Scan unique relinks" }),
+    );
+    expect(api.postTrackingLivenessRelinkScan).toHaveBeenCalledTimes(1);
+    expect(
+      await screen.findByText(/Scanning unique relinks: 1 of 4 done/),
+    ).toBeTruthy();
+  });
+
+  it("a refused scan shows the server's words", async () => {
+    const user = userEvent.setup();
+    api.postTrackingLivenessRelinkScan.mockRejectedValue({
+      data: { message: "A scan is already running." },
+    });
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Scan unique relinks" }),
+    );
+    expect(await screen.findByText(/A scan is already running\./)).toBeTruthy();
+  });
+
+  it("Override unhide asks for a reason of at least 20 characters, then keeps serving the brand", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Override unhide Double A" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Keep serving Double A?",
+    });
+    const confirm = within(dialog).getByRole("button", {
+      name: "Override unhide",
+    });
+    expect(confirm).toBeDisabled();
+    const reason = within(dialog).getByRole("textbox", { name: "Reason" });
+    await user.type(reason, "   too short   ");
+    expect(confirm).toBeDisabled();
+    await user.clear(reason);
+    await user.type(reason, "  Partner confirmed the link is live again  ");
+    expect(confirm).toBeEnabled();
+    await user.click(confirm);
+    await waitFor(() =>
+      expect(api.postTrackingLivenessUnhide).toHaveBeenCalledWith(
+        "tl-paused-involve",
+        { override: true, reason: "Partner confirmed the link is live again" },
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Keep serving Double A?" }),
+      ).toBeNull(),
+    );
+  });
+
+  it("a refused override stays in its dialog in the server's words", async () => {
+    const user = userEvent.setup();
+    api.postTrackingLivenessUnhide.mockRejectedValue({
+      data: { message: "Only a Super Admin can override." },
+    });
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Override unhide Double A" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Keep serving Double A?",
+    });
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Reason" }),
+      "Partner confirmed the link is live again",
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Override unhide" }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Only a Super Admin can override.",
+    );
+  });
+
+  it("Clear override asks first, then clears it", async () => {
+    const user = userEvent.setup();
+    api.getTrackingLivenessList.mockResolvedValue(WITH_OVERRIDE);
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Clear override Double A" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Clear the override on Double A?",
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Clear override" }),
+    );
+    await waitFor(() =>
+      expect(api.postTrackingLivenessClearOverride).toHaveBeenCalledWith(
+        "tl-paused-involve",
+      ),
+    );
+  });
+
+  it("who sees what: a Super Admin all three, an Admin only the scan, a viewer none", async () => {
+    api.getTrackingLivenessList.mockResolvedValue(WITH_OVERRIDE);
+    renderPage();
+    expect(
+      await screen.findByRole("button", { name: "Scan unique relinks" }),
+    ).toBeTruthy();
+    expect(
+      await screen.findByRole("button", { name: "Override unhide Double A" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Clear override Double A" }),
+    ).toBeTruthy();
+    cleanup();
+
+    perms.role = "admin";
+    renderPage();
+    expect(
+      await screen.findByRole("button", { name: "Scan unique relinks" }),
+    ).toBeTruthy();
+    await screen.findByText("Double A");
+    expect(
+      screen.queryByRole("button", { name: "Override unhide Double A" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Clear override Double A" }),
+    ).toBeNull();
+    cleanup();
+
+    perms.role = "viewer";
+    perms.canMutateGlobal = false;
+    renderPage();
+    await screen.findByText("Double A");
+    expect(
+      screen.queryByRole("button", { name: "Scan unique relinks" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Override unhide|Clear override/ }),
+    ).toBeNull();
   });
 });

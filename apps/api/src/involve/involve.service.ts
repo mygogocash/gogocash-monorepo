@@ -129,7 +129,9 @@ import {
 import { PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS } from 'src/admin/activity/offer-programme-activity';
 import {
   flagManualMemberRateAfterPartnerSync,
+  type ManualFeeFlagInput,
   manualFeeFlagPercent,
+  mayFlagManualMemberRate,
   PROGRAM_FEE_FLAG_FIELDS,
 } from 'src/offer/program-fee-mode';
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
@@ -3484,14 +3486,21 @@ export class InvolveService implements OnModuleInit {
       sweep,
       keepPayoutCap: options.keepPayoutCap === true,
     };
+    // #5466: on the transactional path the Manual fee flags wait for the
+    // commit (`flagManualFeeAfterWrite`).
+    const manualFeeFlags: ManualFeeFlagInput[] = [];
     const persisted = await this.categoryIntegrity.withNormalWrite({
       legacy: () =>
         this.persistInvolveCommercialData(offers, undefined, persistOptions),
       enforced: () =>
         this.categoryIntegrity.withIntegrityMutation((session) =>
-          this.persistInvolveCommercialData(offers, session, persistOptions),
+          this.persistInvolveCommercialData(offers, session, {
+            ...persistOptions,
+            manualFeeFlags,
+          }),
         ),
     });
+    await this.appendManualFeeFlags(manualFeeFlags);
     // The audit trail, the baseline and the emails follow the write, so a
     // rolled-back sync never reports a hide it did not make.
     await this.finishCatalogueSweep(sweep, new Date());
@@ -3804,7 +3813,9 @@ export class InvolveService implements OnModuleInit {
     if (deltaOffers.length === 0) {
       return [];
     }
-    return this.categoryIntegrity.withNormalWrite({
+    // #5466: as `findAll`, the Manual fee flags follow the commit.
+    const manualFeeFlags: ManualFeeFlagInput[] = [];
+    const persisted = await this.categoryIntegrity.withNormalWrite({
       legacy: () =>
         this.persistInvolveCommercialData(deltaOffers, undefined, {
           markMissingUnavailable: false,
@@ -3813,9 +3824,45 @@ export class InvolveService implements OnModuleInit {
         this.categoryIntegrity.withIntegrityMutation((session) =>
           this.persistInvolveCommercialData(deltaOffers, session, {
             markMissingUnavailable: false,
+            manualFeeFlags,
           }),
         ),
     });
+    await this.appendManualFeeFlags(manualFeeFlags);
+    return persisted;
+  }
+
+  /**
+   * #4969: after a partner write, a new partner rate above a Manual
+   * program's typed rate is flagged for ops. #5466: inside a transaction
+   * (`deferred` given) the flag waits for the commit, as finishCatalogueSweep's
+   * audit does: a `withTransaction` retry runs the writes again, and an
+   * aborted run saved nothing, so a flag appended inside would come twice or
+   * name a change that was never made. Only a write that can flag is kept
+   * (`mayFlagManualMemberRate`). Without a transaction the write is already
+   * saved, so its flag is appended at once.
+   */
+  private async flagManualFeeAfterWrite(
+    deferred: ManualFeeFlagInput[] | undefined,
+    input: ManualFeeFlagInput,
+  ): Promise<void> {
+    if (!deferred) {
+      await flagManualMemberRateAfterPartnerSync(this.adminActivity, input);
+      return;
+    }
+    if (mayFlagManualMemberRate(input)) deferred.push(input);
+  }
+
+  /**
+   * #5466: the Manual fee flags a committed transaction kept, in write order.
+   * Each is best effort and never throws (`flagManualMemberRateAfterPartnerSync`).
+   */
+  private async appendManualFeeFlags(
+    flags: readonly ManualFeeFlagInput[],
+  ): Promise<void> {
+    for (const input of flags) {
+      await flagManualMemberRateAfterPartnerSync(this.adminActivity, input);
+    }
   }
 
   /**
@@ -3833,6 +3880,13 @@ export class InvolveService implements OnModuleInit {
       sweep?: InvolveSweepOutcome;
       /** #3112 S3: keep each stored programme's `max_cap`. */
       keepPayoutCap?: boolean;
+      /**
+       * #5466: on the transactional path, where the Manual fee flags wait
+       * until the transaction commits (`flagManualFeeAfterWrite`). Absent on
+       * the legacy path, which has no transaction: each write is saved as it
+       * is made, so its flag is appended right after it.
+       */
+      manualFeeFlags?: ManualFeeFlagInput[];
     },
   ) {
     const now = new Date();
@@ -3842,6 +3896,7 @@ export class InvolveService implements OnModuleInit {
       options.sweep.swept = false;
       options.sweep.hidden = [];
     }
+    if (options?.manualFeeFlags) options.manualFeeFlags.length = 0;
     const market = resolveConfiguredSyncMarket(process.env.INVOLVE_MARKET);
     const feedRows: InvolveTrackingFeedRow[] = [];
     for (const mapped of offers) {
@@ -3941,7 +3996,7 @@ export class InvolveService implements OnModuleInit {
           now,
         });
         // #4969: a new partner rate above a Manual rate is flagged for ops.
-        await flagManualMemberRateAfterPartnerSync(this.adminActivity, {
+        await this.flagManualFeeAfterWrite(options?.manualFeeFlags, {
           actor: syncActor,
           before: beforeClaimed as unknown as Record<string, unknown> | null,
           afterPatch: update.$set,
@@ -3978,7 +4033,7 @@ export class InvolveService implements OnModuleInit {
           now,
         });
         // #4969: a new partner rate above a Manual rate is flagged for ops.
-        await flagManualMemberRateAfterPartnerSync(this.adminActivity, {
+        await this.flagManualFeeAfterWrite(options?.manualFeeFlags, {
           actor: syncActor,
           before: beforeRefresh as unknown as Record<string, unknown>,
           afterPatch: intakeUpdate.$set ?? {},

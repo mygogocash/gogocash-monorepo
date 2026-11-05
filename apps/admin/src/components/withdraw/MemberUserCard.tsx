@@ -1,13 +1,11 @@
 "use client";
-import DatePicker from "@/components/form/date-picker";
-
-import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import toast from "react-hot-toast";
 import { formatDate } from "@/lib/dateFormat";
 import { STATUS_BADGE_BASE } from "@/lib/statusBadge";
 import { putMembershipUserAction } from "@/lib/api/adminModulesApi";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type { MembershipTier, UserMembership } from "@/types/adminModules";
 
 /** Membership benefit card (any tier) shown on the user detail "Benefits" tab. */
@@ -21,58 +19,26 @@ export default function MemberUserCard({
   withdrawUserId: string;
 }) {
   const queryClient = useQueryClient();
-  const [editingNextBilling, setEditingNextBilling] = useState(false);
-  const [nextBillingDraft, setNextBillingDraft] = useState("");
-  const act = useMutation({
-    mutationFn: ({
-      userId,
-      action,
-      days,
-    }: {
-      userId: string;
-      action: "cancel" | "pause" | "resume" | "extend";
-      days?: number;
-    }) =>
-      putMembershipUserAction(
-        userId,
-        action,
-        action === "extend" ? { days } : undefined,
-      ),
+  // #5469: the API serves membership tier and cancel only, and cancel needs a
+  // reason, so this card offers Cancel alone. Pause, Resume and Add days are
+  // not offered (the Membership page owns the tier).
+  const cancel = useMutation({
+    mutationFn: ({ userId, reason }: { userId: string; reason: string }) =>
+      putMembershipUserAction(userId, "cancel", { reason }),
     onSuccess: () => {
       toast.success("Membership updated");
       void queryClient.invalidateQueries({
         queryKey: ["admin", "membership", "withdraw-detail", withdrawUserId],
       });
     },
+    onError: (error) =>
+      toast.error(getApiErrorMessage(error, "Couldn't cancel the membership.")),
   });
   const runAction = (action: string) => {
-    if (!membership) return;
-    if (action === "extend") {
-      setNextBillingDraft(membership.expiryDate);
-      setEditingNextBilling(true);
-    } else if (action === "cancel") {
-      if (confirm("Cancel membership?")) {
-        void act.mutateAsync({ userId: membership.userId, action: "cancel" });
-      }
-    } else if (action === "pause" || action === "resume") {
-      void act.mutateAsync({ userId: membership.userId, action });
-    }
-  };
-  const saveNextBilling = () => {
-    if (!membership || !nextBillingDraft) return;
-    const days = Math.round(
-      (new Date(nextBillingDraft).getTime() -
-        new Date(membership.expiryDate).getTime()) /
-        86400000,
-    );
-    if (days !== 0) {
-      void act.mutateAsync({
-        userId: membership.userId,
-        action: "extend",
-        days,
-      });
-    }
-    setEditingNextBilling(false);
+    if (!membership || action !== "cancel") return;
+    const reason = window.prompt("Why cancel this membership?")?.trim();
+    if (!reason) return;
+    cancel.mutate({ userId: membership.userId, reason });
   };
 
   return (
@@ -121,36 +87,7 @@ export default function MemberUserCard({
           <div className="flex items-center justify-between gap-3">
             <dt className="text-gray-500 dark:text-gray-400">Next billing</dt>
             <dd className="font-medium text-gray-800 dark:text-gray-200">
-              {editingNextBilling ? (
-                <span className="flex items-center gap-1">
-                  <DatePicker
-                    id="member-next-billing"
-                    ariaLabel="Next billing date"
-                    size="S"
-                    value={nextBillingDraft}
-                    onValueChange={setNextBillingDraft}
-                    className="h-9 rounded-lg border border-gray-300 px-2 text-xs text-gray-800 lg:h-7 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
-                  />
-                  <button
-                    type="button"
-                    onClick={saveNextBilling}
-                    className="text-brand-600 dark:text-brand-400 text-xs font-medium"
-                  >
-                    Save
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditingNextBilling(false)}
-                    className="text-xs text-gray-500 dark:text-gray-400"
-                  >
-                    Cancel
-                  </button>
-                </span>
-              ) : membership.autoRenew ? (
-                formatDate(membership.expiryDate)
-              ) : (
-                "—"
-              )}
+              {membership.autoRenew ? formatDate(membership.expiryDate) : "—"}
             </dd>
           </div>
           <div className="flex items-center justify-between gap-3">
@@ -200,14 +137,11 @@ export default function MemberUserCard({
             className="h-9 rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-800 shadow-sm transition hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
             value=""
             onChange={(e) => runAction(e.target.value)}
-            disabled={act.isPending}
+            disabled={cancel.isPending}
           >
             <option value="" disabled hidden>
               Actions
             </option>
-            <option value="pause">Pause</option>
-            <option value="resume">Resume</option>
-            <option value="extend">Add days</option>
             <option value="cancel">Cancel</option>
           </select>
         )}

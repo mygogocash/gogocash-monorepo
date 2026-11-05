@@ -18,9 +18,23 @@
  *   request leaves and kept until the server proves that reward's outcome; a
  *   refusal of the whole list keeps every key.
  * - Done shows only after a proven answer and the re-read of Given rewards.
+ * - Pay now instead (#5421): a later reward sent with no clear answer, whose
+ *   paid time is more than 5 minutes past by this browser's clock, gets a
+ *   button that sends that reward alone, under its same key and with no
+ *   `pay_at`, one request per press (the same ref and lock as Give).
+ * - A reward sent again that is not done may have paid: no Remove, and Clear
+ *   keeps it while it clears the rest (the #5410 review, LOW-2; #5421 review
+ *   round 1, L4).
+ * - While the server does not report `reward_schedule` on, a saved reward
+ *   that would send its `pay_at` is held back: Give sends the others, so it
+ *   never stops this browser giving rewards (#5421 review round 1, L4). The
+ *   words say whether the server switched it off or this page cannot tell
+ *   (round 2, L1).
+ * - The tick confirms the rewards Give sends: it clears whenever they
+ *   change, a switch read that holds or releases one included (round 2, L2).
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ADMIN_V2_REWARD_LIST_MAX_ROWS } from "@gogocash/contracts";
 import type { AdminV2MemberLookupHit } from "@gogocash/contracts";
@@ -28,15 +42,21 @@ import type { AdminV2MemberLookupHit } from "@gogocash/contracts";
 import { useNowMs } from "@/components/flash-sale/useNowMs";
 import { getRewardHistory } from "@/lib/api/adminModulesApi";
 import { giveRewardList } from "@/lib/api/adminV2RewardsApi";
+import { FEATURE_STATUS_QUERY_KEY } from "@/lib/api/featureStatusApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import {
+  canPayRewardListRowNow,
   closeRewardList,
   createRewardListRowId,
   isRewardListRowDone,
+  isRewardListRowHeld,
+  isRewardListRowKeptEarlier,
   isRewardListRowUnresolved,
+  payRewardListRowNow,
   readRewardListCommand,
   removeRewardListRow,
   rewardListFingerprint,
+  rewardListRefusalOf,
   sendRewardList,
   type RewardListChange,
   type RewardListCommand,
@@ -53,14 +73,18 @@ import Notice from "../ui/Notice";
 import TickConfirm from "../ui/TickConfirm";
 import {
   LIST_FULL,
+  LIST_HELD,
+  LIST_HELD_UNKNOWN,
   LIST_OFF_UNRESOLVED_WORDS,
   LIST_OFF_WORDS,
   LIST_PENDING,
+  LIST_PENDING_HELD,
   LIST_REASON_MAX,
   PAID_DATE_HELP,
   PAID_TIME_HELP,
   firstPaidRecordId,
   listChip,
+  listClearedWords,
   listDoneWords,
   listGiveLabel,
   listHint,
@@ -72,8 +96,11 @@ import {
   listTickText,
   listUnsureWords,
   paidDateText,
+  payNowRefusedWords,
+  payNowUnsureWords,
   rowOutcomeWords,
   takenWords,
+  type ScheduleSwitch,
 } from "./rewardListModel";
 import {
   AMOUNT_RULE,
@@ -122,11 +149,40 @@ function useDebouncedText(value: string, delayMs: number): string {
   return settled;
 }
 
-/** A card's Paid date: Now, or the later time in the viewer's zone with Scheduled. */
-function paidItem(intent: RewardListIntent): KeyValueItem {
-  return intent.pay_at === null
+/**
+ * A card's Paid date: Now, or the later time in the viewer's zone with
+ * Scheduled. A later reward the server paid (at once, or by Pay now instead)
+ * was paid now (the 2b-1 review, INFO-2), and one marked Pay now instead is
+ * sent to pay now (#5421 review round 1, L3). One kept earlier keeps its
+ * time with no pill: the earlier send holds it, paid or still waiting.
+ */
+function paidItem(card: Card): KeyValueItem {
+  if (card.saved !== null && isRewardListRowKeptEarlier(card.saved)) {
+    return { label: "Paid date", value: paidDateText(card.intent) };
+  }
+  return card.intent.pay_at === null ||
+    card.saved?.answer?.outcome === "paid" ||
+    card.saved?.payNow === true
     ? { label: "Paid date", pill: "Now" }
-    : { label: "Paid date", value: paidDateText(intent), pill: "Scheduled" };
+    : {
+        label: "Paid date",
+        value: paidDateText(card.intent),
+        pill: "Scheduled",
+      };
+}
+
+/** A card as the list command reads it: a draft is a row never sent. */
+function rowOf(card: Card): RewardListRow {
+  return (
+    card.saved ?? {
+      id: card.id,
+      intent: card.intent,
+      key: null,
+      sent: false,
+      payNow: false,
+      answer: null,
+    }
+  );
 }
 
 type SavedList = {
@@ -172,8 +228,11 @@ type Props = {
   adminName: string;
   /** `reward_list` is reported on; off, a kept list can still be sent or cleared. */
   listOn: boolean;
-  /** `reward_schedule` is reported on: a card can pay later. */
-  scheduleOn: boolean;
+  /**
+   * `reward_schedule` as reported: "on", a card can pay later; "off" or
+   * "unknown" (loading, failed, or not named), a later reward is held back.
+   */
+  schedule: ScheduleSwitch;
   /** Reads Given rewards and the totals again; resolves once they are read. */
   onGiven: (recordId: string | null) => Promise<void>;
   /** The kept list closed: the page reads again what this browser holds. */
@@ -184,7 +243,7 @@ export default function GiveList({
   ownerId,
   adminName,
   listOn,
-  scheduleOn,
+  schedule,
   onGiven,
   onClosed,
 }: Props) {
@@ -227,6 +286,7 @@ export default function GiveList({
   const summaryRef = useRef<HTMLDivElement>(null);
   const alertRef = useRef<HTMLParagraphElement>(null);
 
+  const queryClient = useQueryClient();
   const command = saved.command;
   const shown = rewardListFingerprint(command);
   const rows = command?.rows ?? [];
@@ -236,10 +296,23 @@ export default function GiveList({
     ? []
     : rows.map((row) => ({ id: row.id, intent: row.intent, saved: row }));
   const cards = [...savedCards, ...drafts];
+  // #5421 review round 1, L4: while the server does not report paying later
+  // on, a reward that would send its pay_at is held back, so Give sends the
+  // others and a reward that may have paid never stops this browser. Round
+  // 2, L1: a read still loading or failed holds it too.
+  const scheduleOn = schedule === "on";
+  const scheduleOff = !scheduleOn;
+  const isHeld = (card: Card) => isRewardListRowHeld(rowOf(card), scheduleOff);
   const sendable = cards.filter(
-    (card) => card.saved === null || !isRewardListRowDone(card.saved),
+    (card) => !isRewardListRowDone(rowOf(card)) && !isHeld(card),
   );
+  const anyHeld = cards.some(isHeld);
   const unresolved = rows.some(isRewardListRowUnresolved);
+  // Give sends again a reward that may have paid only when it is not held.
+  const unresolvedSendable = rows.some(
+    (row) =>
+      isRewardListRowUnresolved(row) && !isRewardListRowHeld(row, scheduleOff),
+  );
   const member = readyMember(check, memberText);
   const memberId = member ? member.userId.toLowerCase() : "";
   const memberName = member ? member.name.displayName || memberId : "";
@@ -248,7 +321,11 @@ export default function GiveList({
     memberId !== "" && cards.some((card) => card.intent.user === memberId);
   const full = cards.length >= ADMIN_V2_REWARD_LIST_MAX_ROWS;
   const problem = listRowProblem({ kind, reference, currency, amount, reason });
-  const nowMs = useNowMs(30_000);
+  // The browser's clock, re-read every 30 s and at each refused Give, so a
+  // card the refusal words name always shows its Pay now instead (#5421).
+  const tickMs = useNowMs(30_000);
+  const [refusedAtMs, setRefusedAtMs] = useState(0);
+  const nowMs = Math.max(tickMs, refusedAtMs);
   // While reward_schedule is on: both empty pays now and sends no pay_at; a
   // later time is read in the viewer's zone, and the clock only advises.
   const paid = scheduleOn
@@ -422,9 +499,16 @@ export default function GiveList({
       });
       afterChange(change);
       formHeadingRef.current?.focus();
+      if (change.kind !== "saved") return;
+      // A reward that may have paid stays with its key; the rest are cleared
+      // (#5421 review round 1, L4), and the summary, focused, says so.
+      if (change.command !== null) {
+        setSummary(listClearedWords(change.command.rows.length));
+        return;
+      }
       // A closed list hands the give back to the page (the 2a money review,
       // LOW-3): with the list switch off, the single Give returns at once.
-      if (change.kind === "saved") onClosed();
+      onClosed();
     } catch (error) {
       setAlertWords(getApiErrorMessage(error, "Could not clear the list."));
     } finally {
@@ -432,7 +516,49 @@ export default function GiveList({
     }
   }
 
-  async function send(pinned: readonly Card[]) {
+  /**
+   * A proven answer: Given rewards and the totals are read again before the
+   * page says so; a failed read never turns a proven answer into a refusal.
+   * Drafts are dropped only when this send carried them.
+   */
+  async function afterAnswer(
+    command: RewardListCommand,
+    recordId: string | null,
+    sentDrafts: boolean,
+  ) {
+    await onGiven(recordId).catch(() => undefined);
+    setSaved({ sessionKey, command, error: null });
+    if (sentDrafts) setDrafts([]);
+    if (command.rows.every(isRewardListRowDone)) {
+      setDoneShown((count) => count + 1);
+    } else {
+      setSummary(listSummaryWords(command.rows, schedule));
+    }
+  }
+
+  /** The member a card names: the name looked up for it, else its member ID. */
+  function nameOf(row: RewardListRow): string {
+    return names.get(row.id) ?? row.intent.user;
+  }
+
+  /**
+   * A switch refused the send: the switches are read again, so the page
+   * holds back what the server refuses (#5421 review round 1, L4).
+   */
+  function rereadSwitches(error: unknown) {
+    const { code } = rewardListRefusalOf(error);
+    if (
+      code === "REWARD_SCHEDULE_DISABLED" ||
+      code === "REWARD_BATCH_DISABLED"
+    ) {
+      void queryClient.invalidateQueries({
+        queryKey: FEATURE_STATUS_QUERY_KEY,
+      });
+    }
+  }
+
+  /** `pressedAtMs`: the browser's clock when Give was pressed. */
+  async function send(pinned: readonly Card[], pressedAtMs: number) {
     try {
       const result = await sendRewardList({
         storage: window.localStorage,
@@ -440,6 +566,7 @@ export default function GiveList({
         shown,
         drafts: pinned.map((card) => ({ id: card.id, intent: card.intent })),
         request: (giveRows) => giveRewardList(giveRows, ownerId),
+        scheduleOff,
       });
       if (result.kind === "blocked") {
         setAlertWords(result.words);
@@ -447,17 +574,11 @@ export default function GiveList({
         return;
       }
       if (result.kind === "answered") {
-        const recordId = firstPaidRecordId(result.command.rows);
-        // Given rewards and the totals are read again before the page says
-        // so; a failed read never turns a proven answer into a refusal.
-        await onGiven(recordId).catch(() => undefined);
-        setSaved({ sessionKey, command: result.command, error: null });
-        setDrafts([]);
-        if (result.command.rows.every(isRewardListRowDone)) {
-          setDoneShown((count) => count + 1);
-        } else {
-          setSummary(listSummaryWords(result.command.rows));
-        }
+        await afterAnswer(
+          result.command,
+          firstPaidRecordId(result.command.rows),
+          true,
+        );
         return;
       }
       setSaved({ sessionKey, command: result.command, error: null });
@@ -466,10 +587,33 @@ export default function GiveList({
         result.error,
         "Could not give the list.",
       );
+      if (result.kind === "unsure") {
+        setAlertWords(listUnsureWords(words));
+        return;
+      }
+      rereadSwitches(result.error);
+      // The 2b-1 review, LOW-3: each saved reward Pay now instead can send
+      // is named, and its button shows. #5421 review round 1, L2: the
+      // server's "Row N" is named as the member it counts, and any other
+      // refusal keeps its own way forward.
+      setRefusedAtMs(pressedAtMs);
+      const byId = new Map(result.command.rows.map((row) => [row.id, row]));
+      const named = (row: RewardListRow) => ({ id: row.id, name: nameOf(row) });
       setAlertWords(
-        result.kind === "refused"
-          ? listRefusedWords(words)
-          : listUnsureWords(words),
+        listRefusedWords(words, {
+          ...rewardListRefusalOf(result.error),
+          sent: result.sent.map((id) => {
+            const row = byId.get(id);
+            return row ? named(row) : { id, name: id };
+          }),
+          stuck: result.command.rows
+            .filter((row) => canPayRewardListRowNow(row, pressedAtMs))
+            .map(named),
+          removable: result.command.rows.some(
+            (row) =>
+              !isRewardListRowDone(row) && !isRewardListRowUnresolved(row),
+          ),
+        }),
       );
     } catch (error) {
       // The browser-wide lock itself failed, before anything was saved or sent.
@@ -479,13 +623,69 @@ export default function GiveList({
     }
   }
 
-  function give() {
+  function give(pressedAtMs: number) {
     if (giving.current || sendable.length === 0) return;
     giving.current = true;
     setBusy(true);
     setAlertWords(null);
     setSummary(null);
-    void send(drafts);
+    void send(drafts, pressedAtMs);
+  }
+
+  /** Pay now instead for one saved reward: that reward alone, no pay_at. */
+  async function sendPayNow(row: RewardListRow, pressedAtMs: number) {
+    try {
+      const result = await payRewardListRowNow({
+        storage: window.localStorage,
+        ownerId,
+        shown,
+        rowId: row.id,
+        nowMs: pressedAtMs,
+        request: (giveRows) => giveRewardList(giveRows, ownerId),
+      });
+      if (result.kind === "blocked") {
+        setAlertWords(result.words);
+        setSaved(restoreList(sessionKey, ownerId, true));
+        return;
+      }
+      if (result.kind === "answered") {
+        // Drafts not sent yet stay: Pay now sends only this reward.
+        await afterAnswer(
+          result.command,
+          firstPaidRecordId(
+            result.command.rows.filter((item) => item.id === row.id),
+          ),
+          false,
+        );
+        return;
+      }
+      setSaved({ sessionKey, command: result.command, error: null });
+      if (result.kind === "refused") rereadSwitches(result.error);
+      const words = getApiErrorMessage(
+        result.error,
+        "Could not pay the reward now.",
+      );
+      setAlertWords(
+        result.kind === "refused"
+          ? payNowRefusedWords(words)
+          : payNowUnsureWords(words),
+      );
+    } catch (error) {
+      // The browser-wide lock itself failed, before anything was saved or sent.
+      setAlertWords(getApiErrorMessage(error, "Could not pay the reward now."));
+    } finally {
+      finish();
+    }
+  }
+
+  // One request per press: the same ref as Give, set inside the click.
+  function payNow(row: RewardListRow, pressedAtMs: number) {
+    if (giving.current) return;
+    giving.current = true;
+    setBusy(true);
+    setAlertWords(null);
+    setSummary(null);
+    void sendPayNow(row, pressedAtMs);
   }
 
   return (
@@ -697,16 +897,27 @@ export default function GiveList({
           </div>
           {unresolved ? (
             <p className="text-ggc-body text-ggc-ink-muted m-0">
-              {LIST_PENDING}
+              {unresolvedSendable ? LIST_PENDING : LIST_PENDING_HELD}
+            </p>
+          ) : null}
+          {anyHeld ? (
+            <p className="text-ggc-body text-ggc-ink-muted m-0">
+              {schedule === "off" ? LIST_HELD : LIST_HELD_UNKNOWN}
             </p>
           ) : null}
           {cards.map((card) => {
             const name = names.get(card.id) ?? null;
-            const words = card.saved ? rowOutcomeWords(card.saved) : null;
+            // A draft has no answer; a held one says why it is not sent.
+            const words = rowOutcomeWords(rowOf(card), nowMs, schedule);
             const removable =
               card.saved === null ||
               (!isRewardListRowDone(card.saved) &&
                 !isRewardListRowUnresolved(card.saved));
+            // #5421: only a saved row Pay now instead may send at this clock.
+            const payable =
+              card.saved !== null && canPayRewardListRowNow(card.saved, nowMs)
+                ? card.saved
+                : null;
             return (
               <div key={card.id} className="flex flex-col items-start gap-3">
                 <KeyValueList
@@ -732,7 +943,7 @@ export default function GiveList({
                             card.intent.currency,
                           ),
                         },
-                        paidItem(card.intent),
+                        paidItem(card),
                       ],
                     },
                     {
@@ -744,29 +955,62 @@ export default function GiveList({
                     },
                   ]}
                 />
-                <Button
-                  variant="secondary"
-                  onClick={() => void onRemove(card)}
-                  disabled={busy || !removable}
-                  aria-label={`Remove ${name ?? card.intent.user} from the list`}
-                >
-                  Remove
-                </Button>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  {payable ? (
+                    <Button
+                      variant="secondary"
+                      onClick={() => payNow(payable, Date.now())}
+                      disabled={busy}
+                      aria-label={`Pay now instead for ${name ?? card.intent.user}`}
+                    >
+                      Pay now instead
+                    </Button>
+                  ) : null}
+                  <Button
+                    variant="secondary"
+                    onClick={() => void onRemove(card)}
+                    disabled={busy || !removable}
+                    aria-label={`Remove ${name ?? card.intent.user} from the list`}
+                  >
+                    Remove
+                  </Button>
+                </div>
               </div>
             );
           })}
-          <TickConfirm
-            mode="unlocks"
-            text={listTickText(
-              sendable.length,
-              sendable.some((card) => card.intent.pay_at !== null),
-            )}
-            actionLabel={listGiveLabel(sendable.length)}
-            onAction={give}
-            resetKey={`${shown}|${drafts.map((card) => card.id).join(",")}|${attempt}`}
-            onClear={() => void onClearList()}
-            disabled={busy || sendable.length === 0}
-          />
+          {sendable.length > 0 ? (
+            <TickConfirm
+              mode="unlocks"
+              text={listTickText(
+                sendable.length,
+                // A reward marked Pay now instead is sent with no pay_at (#5421).
+                sendable.some(
+                  (card) =>
+                    card.intent.pay_at !== null && card.saved?.payNow !== true,
+                ),
+              )}
+              actionLabel={listGiveLabel(sendable.length)}
+              onAction={() => give(Date.now())}
+              // The rewards Give sends are in the key, so a switch read that
+              // holds or releases one clears the tick (round 2, L2).
+              resetKey={`${shown}|${drafts.map((card) => card.id).join(",")}|${sendable.map((card) => card.id).join(",")}|${attempt}`}
+              onClear={() => void onClearList()}
+              disabled={busy}
+            />
+          ) : (
+            // Every reward left is done or held back (#5421 review round 1,
+            // L4): nothing to tick or give, and Clear list still clears the
+            // rest.
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <Button
+                variant="secondary"
+                onClick={() => void onClearList()}
+                disabled={busy}
+              >
+                Clear list
+              </Button>
+            </div>
+          )}
         </section>
       ) : null}
     </div>
