@@ -96,7 +96,9 @@ export default function UserActiveBenefits({
       new Set(
         (subscriptionPlans ?? [])
           .filter((p) => p.status === "active")
-          .map((p) => `${CYCLE_LABEL[p.billingCycle]} Sub`),
+          .flatMap((p) =>
+            p.billingCycle ? [`${CYCLE_LABEL[p.billingCycle]} Sub`] : [],
+          ),
       ),
     ).map((l) => ({ value: l, label: l })),
   ];
