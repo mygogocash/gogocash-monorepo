@@ -1,6 +1,7 @@
 import { normalizeUserEmails, normalizeUserMobiles } from "@/lib/userContact";
 import {
   createContactRow,
+  genderSelectStart,
   type WithdrawUserEditDraft,
 } from "@/lib/withdrawUserContactState";
 
@@ -50,7 +51,8 @@ export function profileEditStart(user: MemberUser): ProfileEditStart {
         : [createContactRow("")],
       // The Username box (#5314): the API sends no full name.
       fullName: user.username ?? "",
-      gender: user.gender ?? "",
+      // #5361: "male" opens as Male; an unknown value as itself.
+      gender: genderSelectStart(user.gender),
       birthdate,
     },
     initialEmails: new Set(emails.map((value) => value.toLowerCase())),

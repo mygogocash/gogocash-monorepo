@@ -504,3 +504,73 @@ describe("WithdrawDetail > gender and birth date only when changed (#5361)", () 
     expect(USER.birthdate).toBe("");
   });
 });
+
+// #5361: the customer app stores gender lower case ("male", "unspecified"),
+// which matched no option, so the select showed "Select gender" and an admin
+// who went back to it cleared the member's gender.
+describe("WithdrawDetail > a stored gender the options do not spell (#5361)", () => {
+  beforeEach(() => {
+    mocks.searchParams = new URLSearchParams("editUser=1");
+  });
+
+  async function changeUsername(user: ReturnType<typeof userEvent.setup>) {
+    const username = await screen.findByLabelText("Username");
+    await user.clear(username);
+    await user.type(username, "ada.byron");
+  }
+
+  it("a stored lower-case gender > opens as its option, and untouched is not sent", async () => {
+    USER.gender = "male";
+    const user = userEvent.setup();
+    renderDetail();
+    expect(await screen.findByLabelText("Gender")).toHaveValue("Male");
+    await changeUsername(user);
+    const body = await saveAndReadBody(user);
+    expect(body).not.toHaveProperty("gender");
+    expect(USER.gender).toBe("male");
+  });
+
+  it("another gender picked, then the stored one again > sends no gender", async () => {
+    USER.gender = "male";
+    const user = userEvent.setup();
+    renderDetail();
+    const gender = await screen.findByLabelText("Gender");
+    await user.selectOptions(gender, "Female");
+    await user.selectOptions(gender, "Male");
+    await changeUsername(user);
+    const body = await saveAndReadBody(user);
+    expect(body).not.toHaveProperty("gender");
+    expect(USER.gender).toBe("male");
+  });
+
+  it("a stored gender no option matches > offered as Current, and going back to it sends nothing", async () => {
+    USER.gender = "unspecified";
+    const user = userEvent.setup();
+    renderDetail();
+    const gender = await screen.findByLabelText("Gender");
+    expect(gender).toHaveValue("unspecified");
+    expect(
+      screen.getByRole("option", { name: "Current: unspecified" }),
+    ).toBeInTheDocument();
+    await user.selectOptions(gender, "Female");
+    await user.selectOptions(gender, "Current: unspecified");
+    await changeUsername(user);
+    const body = await saveAndReadBody(user);
+    expect(body).not.toHaveProperty("gender");
+    expect(USER.gender).toBe("unspecified");
+  });
+
+  it("a deliberate clear > sends an empty gender", async () => {
+    USER.gender = "male";
+    const user = userEvent.setup();
+    renderDetail();
+    await user.selectOptions(
+      await screen.findByLabelText("Gender"),
+      "Select gender",
+    );
+    const body = await saveAndReadBody(user);
+    expect(body).toMatchObject({ gender: "" });
+    expect(body).not.toHaveProperty("birthdate");
+    expect(USER.gender).toBe("");
+  });
+});

@@ -11,6 +11,7 @@ import { isDirty } from "@/lib/isDirty";
 import {
   buildWithdrawUserContactSavePlan,
   ensureUserContactRows,
+  genderSelectOptions,
   profileFieldForSave,
   usernameForSave,
   type WithdrawUserEditDraft,
@@ -32,8 +33,6 @@ import {
 import { birthTextToIso, profileEditStart } from "./memberEdit";
 import type { MemberLinks } from "./memberLinks";
 import type { MemberChip, MemberUser } from "./memberModel";
-
-const GENDERS = ["Male", "Female", "LGBTQIA+", "Prefer not to say"] as const;
 
 /** What a save sends, so Save stays off until one of these changes. */
 function contactValues(rows: WithdrawUserEditDraft["emailRows"]): string[] {
@@ -95,7 +94,12 @@ export default function MemberProfileEditPage({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const birthdate = birthTextToIso(birthText);
+  // #5361: an untouched birth date is neither checked nor sent, so a stored
+  // date that does not exist (1994-02-30) cannot hold a save of other fields.
+  const birthdate =
+    birthText === start.birthText
+      ? start.draft.birthdate
+      : birthTextToIso(birthText);
   const plan = buildWithdrawUserContactSavePlan(
     draft,
     start.initialEmails,
@@ -248,9 +252,9 @@ export default function MemberProfileEditPage({
                   className={`${FORM_CONTROL} px-2.5`}
                 >
                   <option value="">Select gender</option>
-                  {GENDERS.map((gender) => (
-                    <option key={gender} value={gender}>
-                      {gender}
+                  {genderSelectOptions(start.draft.gender).map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
                     </option>
                   ))}
                 </select>

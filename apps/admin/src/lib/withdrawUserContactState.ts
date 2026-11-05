@@ -200,6 +200,45 @@ export function profileFieldForSave(
   return current !== start ? current : undefined;
 }
 
+/** The genders the admin profile forms offer. */
+const PROFILE_GENDERS = [
+  "Male",
+  "Female",
+  "LGBTQIA+",
+  "Prefer not to say",
+] as const;
+
+/**
+ * #5361: the gender select's starting value. The customer app stores gender
+ * in lower case ("male", "female", "unspecified"), which matched no option, so
+ * the select showed "Select gender" and going back to it cleared the member's
+ * gender. A stored value an option spells, ignoring case, opens as that
+ * option; any other opens as itself, offered as "Current: <value>"
+ * (`genderSelectOptions`). A save sends the gender only when it differs from
+ * this value (`profileFieldForSave`), so neither is ever written back unasked.
+ */
+export function genderSelectStart(stored: string | null | undefined): string {
+  const value = (stored ?? "").trim();
+  return (
+    PROFILE_GENDERS.find(
+      (option) => option.toLowerCase() === value.toLowerCase(),
+    ) ?? value
+  );
+}
+
+/** #5361: the gender options, after "Select gender", for `genderSelectStart`. */
+export function genderSelectOptions(
+  start: string,
+): { value: string; label: string }[] {
+  const options = PROFILE_GENDERS.map((gender) => ({
+    value: gender,
+    label: gender,
+  }));
+  return start && !options.some((option) => option.value === start)
+    ? [{ value: start, label: `Current: ${start}` }, ...options]
+    : options;
+}
+
 export function emptyWithdrawUserEditDraft(): WithdrawUserEditDraft {
   return {
     emailRows: [createContactRow("")],

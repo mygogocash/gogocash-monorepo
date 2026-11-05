@@ -5,6 +5,8 @@ import {
   contactRowVerified,
   createContactRow,
   emptyWithdrawUserEditDraft,
+  genderSelectOptions,
+  genderSelectStart,
   mergeContactValue,
   profileFieldForSave,
   rowNeedsOtp,
@@ -198,5 +200,42 @@ describe("profileFieldForSave (#5361)", () => {
   it("given an emptied box > then the empty value is sent, which clears it", () => {
     expect(profileFieldForSave("Male", "")).toBe("");
     expect(profileFieldForSave("1994-05-12", "")).toBe("");
+  });
+});
+
+describe("genderSelectStart (#5361)", () => {
+  it("given a stored gender an option spells in another case > then that option", () => {
+    expect(genderSelectStart("male")).toBe("Male");
+    expect(genderSelectStart(" FEMALE ")).toBe("Female");
+    expect(genderSelectStart("lgbtqia+")).toBe("LGBTQIA+");
+    expect(genderSelectStart("Prefer not to say")).toBe("Prefer not to say");
+  });
+
+  it("given a stored gender no option matches > then the stored value", () => {
+    expect(genderSelectStart("unspecified")).toBe("unspecified");
+  });
+
+  it("given no gender > then empty", () => {
+    expect(genderSelectStart(undefined)).toBe("");
+    expect(genderSelectStart(null)).toBe("");
+    expect(genderSelectStart("  ")).toBe("");
+  });
+});
+
+describe("genderSelectOptions (#5361)", () => {
+  const plain = ["Male", "Female", "LGBTQIA+", "Prefer not to say"];
+
+  it("given a start an option spells, or none > then the four options", () => {
+    expect(genderSelectOptions("Male").map((o) => o.value)).toEqual(plain);
+    expect(genderSelectOptions("").map((o) => o.value)).toEqual(plain);
+  });
+
+  it("given a start no option matches > then it comes first, as Current", () => {
+    const options = genderSelectOptions("unspecified");
+    expect(options[0]).toEqual({
+      value: "unspecified",
+      label: "Current: unspecified",
+    });
+    expect(options.slice(1).map((o) => o.value)).toEqual(plain);
   });
 });
