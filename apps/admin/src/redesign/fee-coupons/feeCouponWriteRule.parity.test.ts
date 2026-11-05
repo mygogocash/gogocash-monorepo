@@ -12,6 +12,7 @@
  * helpers. They work out from those sources which admins the API takes a
  * write from and check `feeCouponWriteAccess` gives the same answer, so a
  * renamed role, a new guard or a widened scope fails here, not on a 403.
+ * RT8 pins every refusing call in the writes, in order, so a new one fails.
  */
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -83,18 +84,51 @@ function code(text: string): string[] {
   return lines(text).filter((line) => !line.startsWith("//"));
 }
 
-/** The decorator lines right above a signature, found once. */
+/** One decorator call: `@Name(...)`, one level of nested parentheses. */
+const DECORATOR = /@[A-Za-z]+\((?:[^()]|\([^()]*\))*\)/g;
+
+/**
+ * Every decorator between the previous member (or statement) and a
+ * signature found once, comments skipped, so one above a comment still
+ * counts. Anything else in that stretch fails the test.
+ */
 function decorators(source: string, signature: string): string[] {
   expect(count(source, signature), signature).toBe(1);
   const above = source.slice(0, source.indexOf(signature)).split("\n");
-  // The last entry is the signature line's own indent.
-  const out: string[] = [];
-  for (let at = above.length - 2; at >= 0; at -= 1) {
-    const line = above[at]!.trim();
-    if (!line.startsWith("@")) break;
-    out.unshift(line);
+  above.pop(); // the signature line's own indent
+  const kept: string[] = [];
+  for (let at = above.length - 1; at >= 0; at -= 1) {
+    const line = above[at]!.replace(/\s+\/\/.*$/, "").trim();
+    if (
+      line === "" ||
+      line.startsWith("//") ||
+      line.startsWith("/*") ||
+      line.startsWith("*")
+    ) {
+      continue;
+    }
+    const ends = line === "}" || line.endsWith(";") || line.endsWith("{");
+    if (ends && !line.startsWith("@")) break;
+    kept.unshift(line);
   }
-  return out;
+  const text = kept.join(" ");
+  expect(
+    text.replace(DECORATOR, "").trim(),
+    `only decorators above ${signature}`,
+  ).toBe("");
+  return text.match(DECORATOR) ?? [];
+}
+
+/**
+ * The calls that can refuse a write, in order: every `assert*` and
+ * `require*` helper and every `throw new`, so a new refusal shows here.
+ */
+function refusals(body: string): string[] {
+  return [
+    ...body.matchAll(
+      /\b((?:this\.)?(?:assert|require)[A-Za-z]*)\(|throw new ([A-Za-z]+)\(/g,
+    ),
+  ].map((m) => m[1] ?? `throw ${m[2]}`);
 }
 
 /** A `const NAME: Record<...> = { key: 'value' | number, ... };` block. */
@@ -282,6 +316,10 @@ describe("fee coupon write rule, as the API applies it (#5158)", () => {
       "@Roles('support')",
       "@RequirePermission('coupon:manage')",
     ]);
+    // The class's two guards are the only ones anywhere in the controller.
+    expect(
+      [...CONTROLLER.matchAll(/@UseGuards\(([^)]*)\)/g)].map((m) => m[1]),
+    ).toEqual(["AuthAdminGuard, RolesGuard"]);
     // `@MoneyApproval()` would refuse every admin without withdraw:approve
     // (no Admin or Super Admin holds it) once WITHDRAW_APPROVAL_ACCOUNTANT_ONLY
     // is on, so the page's rank rule would no longer hold.
@@ -476,5 +514,65 @@ describe("fee coupon write rule, as the API applies it (#5158)", () => {
     }
     expect(taken).not.toHaveLength(0);
     expect(taken.length).toBeLessThan(scopes.length);
+  });
+
+  // RT8 (this PR's review, round 1, L2): RT1 and RT3 find the lines they
+  // know; this fails when a write gains a refusal the page does not copy.
+  it("refusals: create and update refuse only through the checks the page copies or Save repeats, in this order", () => {
+    // The scope helpers the service may call at all.
+    expect(
+      lines(
+        SERVICE.slice(
+          SERVICE.lastIndexOf(
+            "import {",
+            SERVICE.indexOf("} from '../scope/admin-geo-scope';"),
+          ),
+          SERVICE.indexOf("} from '../scope/admin-geo-scope';"),
+        ),
+      ),
+    ).toEqual([
+      "import {",
+      "assertCanMutateGlobal,",
+      "assertInScope,",
+      "type AdminGeoAccess,",
+    ]);
+    expect(refusals(member("async create("))).toEqual([
+      "assertCanMutateGlobal", // canMutateGlobal
+      "assertInScope", // Thailand in the markets
+      "this.assertCanMutateCoupons", // rank approver
+      "this.assertDiscountValue", // Save: more than 0, a percent to 100
+      "this.assertQuantity", // Save: total uses a whole number from 1
+      "this.assertUsagePerUser", // Save: uses per member 1 to 1000
+      "this.assertActorMayManagePrivilege", // the Super Admin kinds
+      "throw BadRequestException", // Save: the end on or after the start
+      "throw ConflictException", // the code is taken: the server's words
+    ]);
+    expect(refusals(member("async update("))).toEqual([
+      "assertCanMutateGlobal",
+      "assertInScope",
+      "this.assertCanMutateCoupons",
+      "throw BadRequestException", // a bad id: never from a listed row
+      "throw NotFoundException", // gone since the list was read
+      "this.assertDiscountValue",
+      "this.assertQuantity",
+      "this.assertActorMayManagePrivilege", // skipped for a switch off (RT4)
+      "throw BadRequestException",
+      "this.assertUsagePerUser",
+    ]);
+    for (const write of WRITES) {
+      expect(refusals(member(write, CONTROLLER)), write).toEqual([
+        "this.requireFeeCouponAccess",
+        "requireAdminActor",
+      ]);
+    }
+    const access = member("private async requireFeeCouponAccess(", CONTROLLER);
+    expect(refusals(access)).toEqual([
+      "requireFeeCouponAccess",
+      "requireAdminActor", // a signed-in admin
+      "throw ForbiddenException", // no scope service: nothing is written
+    ]);
+    expect(lines(access).at(-1)).toBe(
+      "return this.adminScope.resolveFromRequest(req);",
+    );
   });
 });

@@ -563,9 +563,13 @@ describe("FeeCouponsPage: who sees the writes (#5158)", () => {
 });
 
 describe("FeeCouponsPage: an empty list (#5158 review L3)", () => {
-  const ASK = "Add a fee coupon to cut or waive the withdrawal fee.";
+  // A Super Admin may save a waiver; an Admin only a limited percent off.
+  const ASK_ANY = "Add a fee coupon to cut or waive the withdrawal fee.";
+  const ASK_PERCENT =
+    "Add a fee coupon to take a percent off the withdrawal fee.";
   const NONE = "Fee coupons show here once one is added.";
-  // PT6: label, role, API role, may change worldwide settings, markets,
+  const WORDS = [ASK_ANY, ASK_PERCENT, NONE];
+  // PT19: label, role, API role, may change worldwide settings, markets,
   // Add buttons (the header's and the empty list's), the empty list's words.
   it.each<
     [
@@ -578,8 +582,17 @@ describe("FeeCouponsPage: an empty list (#5158 review L3)", () => {
       string,
     ]
   >([
-    ["a Super Admin", "super_admin", "superadmin", true, "all", 2, ASK],
-    ["an Admin", "admin", "approver", true, "all", 2, ASK],
+    ["a Super Admin", "super_admin", "superadmin", true, "all", 2, ASK_ANY],
+    [
+      "a Super Admin in a region with Thailand",
+      "super_admin",
+      "super_admin",
+      true,
+      ["TH", "VN"],
+      2,
+      ASK_ANY,
+    ],
+    ["an Admin", "admin", "approver", true, "all", 2, ASK_PERCENT],
     [
       "an Admin in a region with Thailand",
       "admin",
@@ -587,7 +600,7 @@ describe("FeeCouponsPage: an empty list (#5158 review L3)", () => {
       true,
       ["TH", "VN"],
       2,
-      ASK,
+      ASK_PERCENT,
     ],
     ["an Editor", "editor", "support", true, "all", 0, NONE],
     ["an Accountant", "accountant", "accountant", true, "all", 0, NONE],
@@ -624,7 +637,60 @@ describe("FeeCouponsPage: an empty list (#5158 review L3)", () => {
         screen.queryAllByRole("button", { name: "Add a fee coupon" }),
       ).toHaveLength(adds);
       expect(screen.getByText(words)).toBeTruthy();
-      expect(screen.queryByText(words === ASK ? NONE : ASK)).toBeNull();
+      for (const other of WORDS.filter((each) => each !== words)) {
+        expect(screen.queryByText(other)).toBeNull();
+      }
+      expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
+    },
+  );
+});
+
+describe("FeeCouponsPage: a search that finds nothing", () => {
+  // PT20: label, role, API role, Add buttons (the header's only).
+  it.each<[string, string, string, number]>([
+    ["a Super Admin", "super_admin", "superadmin", 1],
+    ["an Admin", "admin", "approver", 1],
+    ["a Viewer", "viewer", "viewer", 0],
+  ])(
+    "%s reads that nothing matches, not that none exist, and Clear search lists them again",
+    async (_label, role, apiRole, adds) => {
+      signIn(role, apiRole);
+      // The server searches code and name; "zzz" matches neither.
+      api.listFeeCoupons.mockImplementation(
+        async ({ search }: { search?: string }) => {
+          const rows = search ? [] : ALL_ROWS;
+          return { data: rows, total: rows.length, page: 1, limit: 100 };
+        },
+      );
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByText("Twenty percent");
+      const box = screen.getByRole("searchbox", { name: "Find a coupon" });
+      await user.type(box, "  zzz ");
+      await screen.findByText("No fee coupon matches");
+      expect(
+        screen.getByText('Nothing for "zzz" in name or code.'),
+      ).toBeTruthy();
+      expect(api.listFeeCoupons).toHaveBeenLastCalledWith({
+        search: "  zzz ",
+        page: 1,
+        limit: 100,
+      });
+      expect(screen.queryByText("No fee coupons yet")).toBeNull();
+      expect(
+        screen.queryByText("Fee coupons show here once one is added."),
+      ).toBeNull();
+      expect(screen.queryByText(/^Add a fee coupon to/)).toBeNull();
+      expect(
+        screen.queryAllByRole("button", { name: "Add a fee coupon" }),
+      ).toHaveLength(adds);
+
+      await user.click(screen.getByRole("button", { name: "Clear search" }));
+      await screen.findByText("Twenty percent");
+      expect(box).toHaveValue("");
+      expect(screen.queryByText("No fee coupon matches")).toBeNull();
+      // The button goes away once pressed: focus waits in the search box.
+      expect(document.activeElement).toBe(box);
     },
   );
 });
