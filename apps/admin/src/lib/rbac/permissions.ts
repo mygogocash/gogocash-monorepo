@@ -170,6 +170,14 @@ const ROUTE_VIEW_PERMISSION: {
   { prefix: "/subscription", permission: "users:view" },
   { prefix: "/credit-score", permission: "users:view" },
   { prefix: "/referral", permission: "users:view" },
+  // #5537 (founder decision, 4 Nov 2026, batch 4 item 11): the four referral
+  // pages open on users:view, as /referral does. `/referral` does not reach
+  // them: a prefix matches itself and the pages under it, never
+  // `/referral-payouts`. The menus ask the same (routePermissions.guard.test.ts).
+  { prefix: "/referral-payouts", permission: "users:view" },
+  { prefix: "/referral-programme", permission: "users:view" },
+  { prefix: "/invite-funnel", permission: "users:view" },
+  { prefix: "/invite-claims", permission: "users:view" },
   { prefix: "/brands", permission: "brands:view" },
   // #2835: shops inside Shopee / Lazada, listed under Brands Management.
   { prefix: "/shops", permission: "brands:view" },
