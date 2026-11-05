@@ -27,6 +27,12 @@ export type SystemFeePercent = {
 export const FEE_STRUCTURE_LOADING = "Loading the fee structure.";
 
 /**
+ * #5525: what a screen says when Fee Structure's read failed and no earlier
+ * answer stands in for it, so the fee would only be the 30% fallback.
+ */
+export const FEE_STRUCTURE_FAILED = "Fee structure did not load.";
+
+/**
  * #5512, #5527, #5538: what a screen says when the 30% fallback stands in for
  * Fee Structure's fee.
  */

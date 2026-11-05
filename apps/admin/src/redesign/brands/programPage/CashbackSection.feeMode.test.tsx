@@ -374,12 +374,15 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
       expect(body.get("commission_store")).toBe("3");
     });
 
-    it("given a Manual program switched to Auto with no one partner percent > then the box is empty and the save asks for the partner rate", async () => {
+    // #5525: the partner rate is read as Get best rate reads it, so two
+    // rates start Auto from the top one (CashbackSection.autoPrefill.test.tsx).
+    // "Up to 12%" is no partner rate at all.
+    it("given a Manual program switched to Auto with no partner percent > then the box is empty and the save asks for the partner rate", async () => {
       renderSection(
         offer({
           fee_mode: "manual",
           commission_store: 3,
-          commissions: [{ Commission: "2%" }, { Commission: "8%" }],
+          commissions: [{ Commission: "Up to 12%" }],
         }),
       );
 
@@ -1015,6 +1018,48 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
       expect(
         await screen.findByText(
           "In Auto, members get at most 2.8%: the partner's 4% after the 30% fee. Above it: Hotels at 2.805%. Remove each one and add it again with its partner rate, or set GoGoCash fee to Manual.",
+        ),
+      ).toBeInTheDocument();
+      expect(mocks.patch).not.toHaveBeenCalled();
+    });
+
+    // #5525 (#5512 review round 3, Low 1): 2.805 rounds up to 2.81, so a
+    // rounded compare, or one with a tolerance under half a hundredth, still
+    // refused it. 2.803 rounds to 2.8, the limit itself.
+    it("given a product type 0.003 above the limit > then the refusal names it as saved, so the compare is never rounded", async () => {
+      renderSection(
+        offer({
+          commission_store: 2.803,
+          commissions: [{ Commission: "4%" }],
+          ...productTypes(["Hotels", "2.803"]),
+        }),
+      );
+
+      await save();
+
+      expect(
+        await screen.findByText(
+          "In Auto, members get at most 2.8%: the partner's 4% after the 30% fee. Above it: Hotels at 2.803%. Remove each one and add it again with its partner rate, or set GoGoCash fee to Manual.",
+        ),
+      ).toBeInTheDocument();
+      expect(mocks.patch).not.toHaveBeenCalled();
+    });
+
+    it("given a GoGoCash rate 0.003 above the limit > then the refusal names it as saved, so the compare is never rounded", async () => {
+      renderSection(
+        offer({
+          commission_store: 2.803,
+          commissions: [{ Commission: "4%" }],
+          all_product_types: false,
+          product_types: [],
+        }),
+      );
+
+      await save();
+
+      expect(
+        await screen.findByText(
+          "In Auto, members get at most 2.8%: the partner's 4% after the 30% fee. Above it: the GoGoCash rate at 2.803%. Add a product type with its partner rate, or set GoGoCash fee to Manual.",
         ),
       ).toBeInTheDocument();
       expect(mocks.patch).not.toHaveBeenCalled();

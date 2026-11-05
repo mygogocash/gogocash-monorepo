@@ -57,6 +57,8 @@ async function visitedEarlier(client: QueryClient, system: number) {
       feePercent: system,
       isFallback: false,
       isPending: false,
+      readFailed: false,
+      readAgain: expect.any(Function),
     }),
   );
   first.unmount();
@@ -87,6 +89,8 @@ describe("useSystemFeePercent on the app's query client (#5538)", () => {
         feePercent: 5,
         isFallback: false,
         isPending: false,
+        readFailed: false,
+        readAgain: expect.any(Function),
       }),
     );
   });
@@ -112,10 +116,14 @@ describe("useSystemFeePercent on the app's query client (#5538)", () => {
 
     fee.fail();
     await waitFor(() => expect(next.result.current.isPending).toBe(false));
+    // #5525: an earlier answer stands in, so this is no failed read: a
+    // screen that needs the fee is not held back by it.
     expect(next.result.current).toEqual({
       feePercent: 5,
       isFallback: false,
       isPending: false,
+      readFailed: false,
+      readAgain: expect.any(Function),
     });
     // The classic editor reconciles its rates on every fee change: a switch
     // to 30 would have recomputed a partner rate the admin had typed.
@@ -134,6 +142,52 @@ describe("useSystemFeePercent on the app's query client (#5538)", () => {
         feePercent: 30,
         isFallback: true,
         isPending: false,
+        readFailed: true,
+        readAgain: expect.any(Function),
+      }),
+    );
+  });
+
+  // #5525: a failed read with no answer behind it says so (`readFailed`), so
+  // the program page holds Cashback's Edit and offers Try again, which reads
+  // Fee Structure again (`readAgain`).
+  it("given Fee Structure never answered > then readAgain reads it again: pending while it reads, then the fee it answers and no failed read", async () => {
+    const client = makeTestQueryClient();
+    const fee = feeOnItsWay();
+    const first = mountOn(client);
+    fee.fail();
+    await waitFor(() => expect(first.result.current.readFailed).toBe(true));
+
+    const again = feeOnItsWay();
+    first.result.current.readAgain();
+    await waitFor(() => expect(first.result.current.isPending).toBe(true));
+    expect(first.result.current.readFailed).toBe(false);
+    expect(api.getFee).toHaveBeenCalledTimes(2);
+
+    again.land(5);
+    await waitFor(() =>
+      expect(first.result.current).toEqual({
+        feePercent: 5,
+        isFallback: false,
+        isPending: false,
+        readFailed: false,
+        readAgain: expect.any(Function),
+      }),
+    );
+  });
+
+  it("given a Fee Structure answer with no usable fee > then the fee is the named 30% fallback, but no failed read", async () => {
+    const client = makeTestQueryClient();
+    api.getFee.mockResolvedValueOnce(feeAnswer(140));
+    const first = mountOn(client);
+
+    await waitFor(() =>
+      expect(first.result.current).toEqual({
+        feePercent: 30,
+        isFallback: true,
+        isPending: false,
+        readFailed: false,
+        readAgain: expect.any(Function),
       }),
     );
   });

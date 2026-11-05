@@ -4,7 +4,7 @@ import {
   adminV2ProgramFeeModeOf,
   type AdminV2ProgramFeeMode,
 } from "@gogocash/contracts";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { formatDate } from "@/lib/dateFormat";
 import {
@@ -13,6 +13,7 @@ import {
   formatPercentAmount,
   reversePlatformFee,
 } from "@/lib/commissionFee";
+import { bestPartnerRawFromCommissions } from "@/lib/autoCommissionFromPartner";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { memberCashbackRate } from "@/lib/memberCashbackRate";
 import { singlePartnerPercent } from "@/lib/offerDeeplink";
@@ -52,11 +53,17 @@ import {
 import { patchOffer } from "./patchOffer";
 import SectionActions, {
   SECTION_BLOCKED,
+  SECTION_FEE_FAILED,
   SECTION_FEE_LOADING,
   type SectionEdit,
 } from "./SectionActions";
 
 const RATE_HELP = "Above 0, up to 100, up to 2 decimals.";
+/**
+ * #5525: a partner rate keeps the partner's own decimals (4.2857), so Auto
+ * takes the fee off it once (`memberNet`). What members get has at most 2.
+ */
+const PARTNER_RATE_HELP = "Above 0, up to 100.";
 const MONEY_HELP = "A number above 0, up to 2 decimals.";
 const PARTNER_RATE_NEEDED = "Type the partner rate. Auto takes the fee off it.";
 
@@ -128,6 +135,11 @@ function percentText(value: number | null | undefined): string {
   return `${formatPercentAmount(value)}%`;
 }
 
+/** #5525: what a rate box takes in each GoGoCash fee mode. */
+function rateHelp(mode: FeeMode): string {
+  return mode === "auto" ? PARTNER_RATE_HELP : RATE_HELP;
+}
+
 function hasUpsize(form: OfferRequestForm): boolean {
   return Boolean(
     form.upsize_start_date ||
@@ -156,9 +168,9 @@ function rateTextFor(
 }
 
 /**
- * `partnerText` is the partner's own percent (or empty), the Auto box of a
- * draft that opens on Manual. `fee` is the Fee Structure fee as Edit opens;
- * the draft keeps it (#5512).
+ * `partnerText` is the partner rate as Get best rate reads it (#5525), or
+ * empty: the Auto box of a draft that opens on Manual. `fee` is the Fee
+ * Structure fee as Edit opens; the draft keeps it (#5512).
  */
 function cashDraft(
   form: OfferRequestForm,
@@ -194,8 +206,9 @@ function cashDraft(
  * keeps its number's meaning:
  * - Auto starts from a partner rate, never from a member rate worked back
  *   through the fee (a rate the partner may not pay): the one the box last
- *   held in Auto. A draft that opened on Manual has the partner's own
- *   percent there, or nothing, and the save then asks for one.
+ *   held in Auto. A draft that opened on Manual has the partner rate as
+ *   Get best rate reads it there (#5525), or nothing, and the save then
+ *   asks for one.
  * - Manual starts from the member rate the box last held in Manual, unless
  *   the admin typed a partner rate in Auto since: then from what members
  *   get from it, the fee taken off. With neither, the stored member rate.
@@ -391,7 +404,7 @@ function cashbackSave(
   let rateFrom: RateFrom = "stored";
   if (draft.allTypes && draft.rateText.trim()) {
     const net = memberNet(draft.feeMode, draft.rateText, draft.fee);
-    if (net == null) return { error: RATE_HELP };
+    if (net == null) return { error: rateHelp(draft.feeMode) };
     commission = net;
     rateFrom = "box";
   }
@@ -503,16 +516,28 @@ export default function CashbackSection({
   // saved one is Auto. The section opens on it.
   const storedFeeMode = adminV2ProgramFeeModeOf(offer);
   const [cash, setCash] = useState(() => {
-    const partner = singlePartnerPercent(offer.commissions ?? []);
+    // #5525: the partner rate an Auto draft starts from, read from the
+    // partner's rows as Get best rate and the member-rate limit read them
+    // (#5491), on the program's network, and kept exactly as read. Auto takes
+    // the fee off it once, so 1.4286% gives members 1.00, the limit, not 0.99
+    // (cut first to 1.42), and "Up to 12%" is no partner rate (it gave 8.4).
+    const partner = bestPartnerRawFromCommissions(
+      offer.commissions ?? [],
+      offer.source,
+    );
     return cashDraft(
       form,
       storedFeeMode,
       { percent: feePercent, isFallback: feeIsFallback },
-      partner != null ? formatPercentAmount(partner) : "",
+      partner > 0 ? String(partner) : "",
     );
   });
   // #5512: what a blocked Edit and Plan an upsize event both point at.
   const blockedReasonId = useId();
+  // #5525: Try again goes away as Fee Structure is read again, so it moves
+  // focus to the section first, never to the page.
+  const sectionRef = useRef<HTMLElement>(null);
+  const readFeeAgain = edit.onReadFeeAgain;
   const [up, setUp] = useState(() => upsizeDraft(form));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -593,7 +618,7 @@ export default function CashbackSection({
     if (cash.newPay === "cashback") {
       const net = memberNet(cash.feeMode, cash.newVal, cash.fee);
       if (net == null) {
-        setError(RATE_HELP);
+        setError(rateHelp(cash.feeMode));
         return;
       }
       draft.commission_raw = cash.newVal.trim();
@@ -789,8 +814,10 @@ export default function CashbackSection({
 
   return (
     <section
+      ref={sectionRef}
+      tabIndex={-1}
       aria-labelledby="program-cashback-title"
-      className="flex flex-col gap-3"
+      className="flex flex-col gap-3 outline-none"
     >
       <SectionHead
         id="program-cashback-title"
@@ -828,6 +855,21 @@ export default function CashbackSection({
         }
       />
       {error ? <ErrorLine>{error}</ErrorLine> : null}
+      {readFeeAgain && edit.canEdit && !editing ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <ErrorLine>{SECTION_FEE_FAILED}</ErrorLine>
+          <Button
+            variant="secondary"
+            size="header"
+            onClick={() => {
+              sectionRef.current?.focus();
+              readFeeAgain();
+            }}
+          >
+            Try again
+          </Button>
+        </div>
+      ) : null}
       {edit.open ? (
         <div className="rounded-ggc-xl border-ggc-accent flex flex-col gap-4 border px-4 py-4">
           <FormField
@@ -886,7 +928,7 @@ export default function CashbackSection({
               }
               help={
                 cash.rateText.trim() && previewNet == null
-                  ? RATE_HELP
+                  ? rateHelp(cash.feeMode)
                   : cash.feeMode === "auto"
                     ? previewNet != null
                       ? `Members get ${percentText(previewNet)}.`
@@ -986,7 +1028,7 @@ export default function CashbackSection({
                     help={
                       cash.newPay === "cash"
                         ? `${cashMemberAmountHint(cash.fee)} In ${currency}.`
-                        : RATE_HELP
+                        : rateHelp(cash.feeMode)
                     }
                   />
                 </>

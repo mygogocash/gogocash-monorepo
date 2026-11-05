@@ -2,6 +2,7 @@ import type { AdminV2ProgramFeeMode } from "@gogocash/contracts";
 
 import { isPlausibleDeeplinkStoreId } from "@/data/deeplinkStores";
 import { applyPlatformFee, formatPercentAmount } from "@/lib/commissionFee";
+import { serializeCompetitorRates } from "@/lib/competitorRates";
 import { appendCashbackPatchFields } from "@/lib/offerCashbackSave";
 import type { MaxCapCurrency } from "@/lib/offerMaxCap";
 import { appendUpsizePatchFields } from "@/lib/offerUpsizeSave";
@@ -22,6 +23,19 @@ import type {
 export function parseRate(raw: string): number | null {
   const text = raw.trim();
   if (!/^\d{1,3}(?:\.\d{1,2})?$/.test(text)) return null;
+  const value = Number(text);
+  if (!Number.isFinite(value) || value <= 0 || value > 100) return null;
+  return value;
+}
+
+/**
+ * #5525: a partner rate, the number Auto takes the fee off: above 0, up to
+ * 100, with the partner's own decimals (4.2857). It is never cut first: cut
+ * to 1.42 first, 1.4286 gave members 0.99 against a limit of 1.00.
+ */
+function parsePartnerRateText(raw: string): number | null {
+  const text = raw.trim();
+  if (!/^\d{1,3}(?:\.\d+)?$/.test(text)) return null;
   const value = Number(text);
   if (!Number.isFinite(value) || value <= 0 || value > 100) return null;
   return value;
@@ -63,7 +77,9 @@ export function parseClock(raw: string): string | null {
 
 /**
  * The number stored as the member rate. Auto takes the fee off the typed
- * partner rate. Manual stores the typed number, which is what members get.
+ * partner rate once and cuts it (`applyPlatformFee`, the member-rate limit's
+ * own formula), so a partner rate as read lands on the limit (#5525). Manual
+ * stores the typed number, which is what members get, at most 2 decimals.
  * The choice is the program's stored `fee_mode` (#4969, #5466), which the
  * Cashback save sends only when the admin changed it (`cashbackBody`).
  */
@@ -72,10 +88,12 @@ export function memberNet(
   typed: string,
   feePercent: number,
 ): number | null {
-  const value = parseRate(typed);
-  if (value == null) return null;
-  if (mode === "manual") return Number(formatPercentAmount(value));
-  return applyPlatformFee(value, feePercent);
+  if (mode === "manual") {
+    const value = parseRate(typed);
+    return value == null ? null : Number(formatPercentAmount(value));
+  }
+  const partner = parsePartnerRateText(typed);
+  return partner == null ? null : applyPlatformFee(partner, feePercent);
 }
 
 export function parseDomains(
@@ -213,6 +231,19 @@ export function cashbackBody(input: {
     competitor_rates: input.competitorRates,
   });
   if (input.feeMode !== undefined) body.append("fee_mode", input.feeMode);
+  return body;
+}
+
+/**
+ * #5525: the Competitor rate save sends `competitor_rates` alone. The API
+ * keeps every field a save does not send, so it writes no member rate: only
+ * the Cashback save (`cashbackSave`) writes those, held to the Auto limit.
+ * It used to resend the stored Cashback fields, a second Cashback body that
+ * rule never saw, so a stale read wrote old member rates back.
+ */
+export function competitorRatesBody(rates: OfferCompetitorRate[]): FormData {
+  const body = new FormData();
+  body.append("competitor_rates", serializeCompetitorRates(rates));
   return body;
 }
 
