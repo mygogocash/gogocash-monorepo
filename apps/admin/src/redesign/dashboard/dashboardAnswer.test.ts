@@ -49,6 +49,15 @@ describe("readDashboardAnswer", () => {
     expect(readDashboardAnswer(answer)).toBe(answer);
   });
 
+  it("passes a server from before #4965 with no bank-details figure, and one whose bank-details read failed (null)", () => {
+    const older = mockAnswer({ range: "30d" });
+    delete older.awaitingPayoutDetailsByCurrency;
+    expect(readDashboardAnswer(older)).toBe(older);
+    const failed = mockAnswer({ range: "30d" });
+    failed.awaitingPayoutDetailsByCurrency = null;
+    expect(readDashboardAnswer(failed)).toBe(failed);
+  });
+
   it("refuses an answer missing a block the page reads", () => {
     for (const block of [
       "kpis",
@@ -108,6 +117,32 @@ describe("readDashboardAnswer", () => {
         (a) => {
           const kpis = a.kpis as { current: Record<string, unknown> };
           kpis.current.conversionTotalSaleAmount = null;
+        },
+      ],
+      [
+        "a bank-details line with a text total (#4965)",
+        (a) => {
+          a.awaitingPayoutDetailsByCurrency = [
+            { currency: "THB", count: 1, total: "800.00" },
+          ];
+        },
+      ],
+      [
+        "a bank-details line with no count",
+        (a) => {
+          a.awaitingPayoutDetailsByCurrency = [{ currency: "THB", total: 800 }];
+        },
+      ],
+      [
+        "a bank-details line with no currency",
+        (a) => {
+          a.awaitingPayoutDetailsByCurrency = [{ count: 1, total: 800 }];
+        },
+      ],
+      [
+        "a bank-details figure that is not a list",
+        (a) => {
+          a.awaitingPayoutDetailsByCurrency = { THB: 800 };
         },
       ],
       [
