@@ -57,14 +57,25 @@ export class SubscriptionsService {
     private readonly adminActivity: AdminActivityService,
   ) {}
 
-  async getStats() {
+  /**
+   * The frames above the list, held to the admin's markets as the list is
+   * (#5286): an admin with no markets sees zeros.
+   */
+  async getStats(access: AdminGeoAccess = HQ_ACCESS) {
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return { by_status: {}, total_revenue: 0 };
+    }
+    const scope = await this.membersInScope(access);
     const [statusCounts, revenueResult] = await Promise.all([
       this.subscriptionModel
-        .aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }])
+        .aggregate([
+          ...(scope ? [{ $match: scope }] : []),
+          { $group: { _id: '$status', count: { $sum: 1 } } },
+        ])
         .exec(),
       this.subscriptionModel
         .aggregate([
-          { $match: { status: 'active' } },
+          { $match: { status: 'active', ...scope } },
           {
             $lookup: {
               from: 'subscriptionplans',
@@ -96,8 +107,59 @@ export class SubscriptionsService {
     };
   }
 
-  async getPlans() {
-    return this.subscriptionPlanModel.find().sort({ price: 1 }).lean().exec();
+  /**
+   * Every plan, cheapest first, each with `subscriber_count`: its active
+   * subscriptions, counted within the admin's markets (#5286). An admin with
+   * no markets still sees every plan, each at 0.
+   */
+  async getPlans(access: AdminGeoAccess = HQ_ACCESS) {
+    const plans = await this.subscriptionPlanModel
+      .find()
+      .sort({ price: 1 })
+      .lean()
+      .exec();
+    const counts = new Map<string, number>();
+    if (!isEmptyCountryAssignment(access.countrySet)) {
+      const scope = await this.membersInScope(access);
+      const perPlan: { _id: unknown; count: number }[] =
+        await this.subscriptionModel
+          .aggregate([
+            { $match: { status: 'active', ...scope } },
+            { $group: { _id: '$plan_id', count: { $sum: 1 } } },
+          ])
+          .exec();
+      // A plan stored once as an ObjectId and once as text groups twice, so
+      // the counts add up instead of the last group winning.
+      for (const entry of perPlan) {
+        const key = String(entry._id);
+        counts.set(key, (counts.get(key) ?? 0) + entry.count);
+      }
+    }
+    return plans.map((plan) => ({
+      ...plan,
+      subscriber_count: counts.get(String(plan._id)) ?? 0,
+    }));
+  }
+
+  /**
+   * The `user_id` clause that holds a subscription read to the admin's
+   * markets, or null for head office (every market). Callers return early
+   * for an empty assignment, which reads nothing.
+   */
+  private async membersInScope(
+    access: AdminGeoAccess,
+  ): Promise<{ user_id: { $in: Types.ObjectId[] } } | null> {
+    if (isHqCountrySet(access.countrySet)) return null;
+    const members = await this.userModel
+      .find(mongoFilter(mergeMarketScope({}, access.countrySet)))
+      .select('_id')
+      .lean()
+      .exec();
+    return {
+      user_id: {
+        $in: members.map((u) => new Types.ObjectId(u._id?.toString())),
+      },
+    };
   }
 
   async createPlan(data: CreateSubscriptionPlanDto, actor?: AdminActor) {

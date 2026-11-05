@@ -1,6 +1,11 @@
 "use client";
 
-import React, { useState, useSyncExternalStore } from "react";
+import React, {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import Label from "@/components/form/Label";
 import Input from "@/components/form/input/InputField";
 import Checkbox from "@/components/form/input/Checkbox";
@@ -9,6 +14,7 @@ import { useSession } from "next-auth/react";
 import apiClient from "@/lib/api";
 import { parseAmount } from "@/lib/formValidation";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { pendingRewardOf } from "@/redesign/rewards/rewardsModel";
 import {
   acknowledgeDurableRewardGrantCommand,
   confirmDurableRewardGrantCommand,
@@ -16,6 +22,7 @@ import {
   isValidRewardMemberId,
   normalizeRewardGrantIntent,
   readDurableRewardGrantCommand,
+  REWARD_GRANT_COMMAND_STORAGE_KEY,
   REWARD_KINDS,
   rewardKeyReleased,
   stageDurableRewardGrantCommand,
@@ -47,6 +54,84 @@ type RestoredRewardConfirmation = {
   command: ConfirmedRewardGrantCommand | null;
   error: string | null;
 };
+
+/** Re-renders when another tab stages, answers or clears the stored reward. */
+function subscribeToStoredReward(onChange: () => void): () => void {
+  const listener = (event: StorageEvent) => {
+    if (event.key === null || event.key === REWARD_GRANT_COMMAND_STORAGE_KEY) {
+      onChange();
+    }
+  };
+  window.addEventListener("storage", listener);
+  return () => window.removeEventListener("storage", listener);
+}
+
+function storedRewardSnapshot(): string | null {
+  try {
+    return window.localStorage.getItem(REWARD_GRANT_COMMAND_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function serverStoredRewardSnapshot(): string | null {
+  return null;
+}
+
+/**
+ * #5383: a reward this admin started that is still waiting for an answer, so
+ * a retry never depends on memory. `canFill` only when this form can rebuild
+ * exactly that intent, so its send reuses the stored key; anything else
+ * (another page's intent) is shown but not filled.
+ */
+function waitingRewardOf(ownerId: string) {
+  if (typeof window === "undefined") return null;
+  let command;
+  try {
+    command = readDurableRewardGrantCommand(window.localStorage);
+  } catch {
+    return null;
+  }
+  if (!command || command.status !== "pending") return null;
+  if (command.ownerId !== ownerId.trim()) return null;
+  const pending = pendingRewardOf(command.intent);
+  if (!pending) return null;
+  let rebuilt: string | null = null;
+  try {
+    rebuilt =
+      pending.kind === null
+        ? null
+        : normalizeRewardGrantIntent({
+            reward_type: pending.reason,
+            reward_amount: Number(pending.amount),
+            reward_currency: pending.currency,
+            user: pending.memberId,
+            reward_kind: pending.kind,
+            reason: pending.reason,
+            ...(pending.reference ? { reference: pending.reference } : {}),
+          });
+  } catch {
+    // A stored intent this form cannot rebuild (a bad member ID) is shown,
+    // never filled, and never crashes the page.
+    rebuilt = null;
+  }
+  return {
+    ...pending,
+    key: command.key,
+    intent: command.intent,
+    canFill: rebuilt === command.intent,
+  };
+}
+
+/** Said when a filled-in reward was answered elsewhere before this send. */
+const ANSWERED_ELSEWHERE =
+  "This reward was answered in another tab. Check Given rewards: if it was not paid, press Give reward again.";
+
+const WAITING_KIND_WORD = {
+  giveaway: "Giveaway",
+  prize: "Prize",
+  compensation: "Compensation",
+} as const;
 
 function restoreRewardConfirmation(
   sessionKey: string,
@@ -132,10 +217,50 @@ function CreateRewardFormForOwner({
     );
   }
   const confirmedCommand = confirmation.command;
+  // Read again whenever another tab changes the stored reward (#5383 review).
+  const storedReward = useSyncExternalStore(
+    subscribeToStoredReward,
+    storedRewardSnapshot,
+    serverStoredRewardSnapshot,
+  );
+  const waiting =
+    clientReady && authenticated && !confirmedCommand && storedReward
+      ? waitingRewardOf(ownerId)
+      : null;
+  // Every waiting reward this tab showed, filled in or typed by hand, intent
+  // to key, until this tab knows its outcome: a send of that intent must
+  // still be that very pending command, or it is refused once rather than
+  // given a new key for a reward that may be paid. Kept per intent, so a
+  // different reward shown later never erases an earlier one (#5383 review).
+  const shownWaiting = useRef<Map<string, string>>(new Map());
+  // One send per press: set inside the submit before any render, as page 4's
+  // Give does, so a second submit on the same render never sends.
+  const submitting = useRef(false);
+  const waitingKey = waiting?.key;
+  const waitingIntent = waiting?.intent;
+  useEffect(() => {
+    if (waitingKey && waitingIntent) {
+      shownWaiting.current.set(waitingIntent, waitingKey);
+    }
+  }, [waitingKey, waitingIntent]);
+  const fillWaiting = () => {
+    if (!waiting?.canFill || !waiting.kind) return;
+    shownWaiting.current.set(waiting.intent, waiting.key);
+    setRewardKind(waiting.kind);
+    setRewardReason(waiting.reason);
+    setRewardReference(waiting.reference);
+    setRewardAmount(waiting.amount);
+    setRewardCurrency(waiting.currency);
+    setRewardUser(waiting.memberId);
+    setReviewConfirmed(false);
+    setSubmitError(null);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!reviewConfirmed || isSubmitting) return;
+    // The submit itself needs the tick, so an Enter in the form never
+    // bypasses the disabled button, and one send per press (#5383 review 3).
+    if (!reviewConfirmed || isSubmitting || submitting.current) return;
 
     setSubmitError(null);
     setSubmitSuccess(null);
@@ -182,7 +307,9 @@ function CreateRewardFormForOwner({
       return;
     }
 
+    submitting.current = true;
     setIsSubmitting(true);
+    let answered = false;
     try {
       // `reward_type` carries the reason, so with the API's reward-record
       // switch off the conversion it writes is named by the reason.
@@ -199,15 +326,31 @@ function CreateRewardFormForOwner({
         // A retry sends a key that was already sent; a first send stages a
         // new key, which nothing on the server can have read yet (#5358).
         const prior = readDurableRewardGrantCommand(window.localStorage);
-        const retry =
-          prior?.status === "pending" &&
-          prior.ownerId === ownerId &&
-          prior.intent === normalizeRewardGrantIntent(payload);
+        const intent = normalizeRewardGrantIntent(payload);
+        const shownKey = shownWaiting.current.get(intent);
+        if (
+          shownKey !== undefined &&
+          (prior?.status !== "pending" || prior.key !== shownKey)
+        ) {
+          // A waiting reward this tab showed was answered in another tab:
+          // sending it now would mint a new key for a reward that may be paid.
+          // Said once, and the tick is cleared: only a fresh tick and press
+          // after checking sends it, never a double press.
+          shownWaiting.current.delete(intent);
+          answered = true;
+          throw new Error(ANSWERED_ELSEWHERE);
+        }
         const command = stageDurableRewardGrantCommand(
           window.localStorage,
           ownerId,
           payload,
         );
+        // #5383 (review I2): a retry is the very command already staged and
+        // sent, read from what was staged rather than compared by owner.
+        const retry =
+          prior?.status === "pending" &&
+          command.status === "pending" &&
+          command.key === prior.key;
         if (command.status === "confirmed") {
           return { command, newlyConfirmed: false } as const;
         }
@@ -233,6 +376,8 @@ function CreateRewardFormForOwner({
               window.localStorage,
               command,
             );
+            // This tab knows the outcome: nothing is waiting any more.
+            shownWaiting.current.delete(command.intent);
           }
           throw error;
         }
@@ -246,6 +391,8 @@ function CreateRewardFormForOwner({
           newlyConfirmed: true,
         } as const;
       });
+      // This tab got the answer itself, so the guard has done its job.
+      shownWaiting.current.delete(result.command.intent);
       setConfirmation({
         sessionKey: confirmationSessionKey,
         command: result.command,
@@ -259,9 +406,11 @@ function CreateRewardFormForOwner({
       setReviewConfirmed(false);
       setHistoryRefreshToken((value) => value + 1);
     } catch (error) {
+      if (answered) setReviewConfirmed(false);
       setSubmitError(getApiErrorMessage(error, "Failed to give the reward"));
     }
 
+    submitting.current = false;
     setIsSubmitting(false);
   };
 
@@ -309,6 +458,40 @@ function CreateRewardFormForOwner({
         className="border-t border-gray-100 px-6 py-6 dark:border-gray-800"
       >
         <div className="max-w-md space-y-6">
+          {waiting ? (
+            <div className="text-head-sm rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-600">
+              <p className="font-medium">
+                A reward is waiting for an answer from the server.
+              </p>
+              <p className="mt-1">
+                {waiting.kind ? WAITING_KIND_WORD[waiting.kind] : "No type"} ·{" "}
+                {waiting.amount} {waiting.currency} to member {waiting.memberId}
+                {waiting.reference ? ` · ${waiting.reference}` : ""} · Reason:{" "}
+                {waiting.reason}
+              </p>
+              {waiting.canFill ? (
+                <>
+                  <p className="mt-1">
+                    Send it again with exactly these settings: it keeps its key,
+                    so it can never be paid twice.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={fillWaiting}
+                    className="mt-3 rounded-lg border border-amber-400 px-3 py-1.5 font-medium"
+                  >
+                    Fill in the pending reward
+                  </button>
+                </>
+              ) : (
+                <p className="mt-1">
+                  This form cannot send exactly this reward again, so it keeps
+                  waiting. Do not clear site data: that drops its key and could
+                  pay it twice. Ask a developer to release it on the server.
+                </p>
+              )}
+            </div>
+          ) : null}
           <div>
             <Label htmlFor="reward-kind">
               Type <span className="text-red-500">*</span>
