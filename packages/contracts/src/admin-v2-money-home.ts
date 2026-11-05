@@ -515,6 +515,17 @@ export const ADMIN_V2_DASHBOARD_INCLUDE_MESSAGE = "include must be share";
 export const ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT = 8;
 /** The `currency` of a line whose conversions have no currency on record. */
 export const ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY = "UNKNOWN";
+/**
+ * NEW (#4965): the withdrawal statuses whose money is reserved but not yet
+ * sent (the API's `isUnsentReservedWithdrawStatus`). A MyCashback half adds
+ * to `AdminV2AwaitingPayoutDetailsMoney.total` only while its status,
+ * trimmed and lower case, is one of these. The API's look-up and the admin
+ * mock both read this list.
+ */
+export const ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES = [
+  "pending",
+  "awaiting_payout_details",
+] as const;
 
 /**
  * `GET /admin/dashboard/insights` query. Another key is 400 ("property
@@ -610,16 +621,19 @@ export interface AdminV2DashboardPeriodMoney extends AdminV2DashboardCurrencyMon
  *   (`parent_withdraw_id`) is part of its request, never one of its own.
  * - `total`: major units, BEFORE the withdrawal fee: the `amount_total` of
  *   each request plus that of each live MyCashback half (void not set)
- *   whose money is still held, whatever the half's market, as the admin
- *   list folds it in; each row cut to 2 decimals (never rounded) before the
- *   sum. A half's money is held while its status, trimmed and lower case,
- *   is pending, awaiting_payout_details, approved, paid or completed; a half
- *   rejected or returned, or with any other status, is back in the
- *   member's balance and adds nothing. The page added the same
+ *   whose money is still to be sent, whatever the half's market, as the
+ *   admin list folds it in; each row cut to 2 decimals (never rounded)
+ *   before the sum. A half is still to be sent while its status, trimmed
+ *   and lower case, is one of `ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES`
+ *   (pending, awaiting_payout_details). A half rejected or returned is back
+ *   in the member's balance; one approved, paid or completed on its own has
+ *   already left GoGoCash; one with any other status is in neither; none of
+ *   them adds anything. The page added the same
  *   `amount_total` before #4965 (the GoGoCash half only). The admin list's
  *   rows show the transfer amount (GoGoCash plus MyCashback, less the fee,
  *   with any live half whatever its status), so this total differs from
- *   the sum of those rows by the requests' fees and by any released half.
+ *   the sum of those rows by the requests' fees and by any released or
+ *   settled half.
  *   A request whose own MyCashback void is set (#4809) holds no money and
  *   is no request.
  * Amounts in different currencies are never added together (D22, #4416);

@@ -13,6 +13,7 @@ import {
   ADMIN_V2_DASHBOARD_RANGE_PRESETS,
   ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT,
   ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY,
+  ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES,
   ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
 } from "@gogocash/contracts";
 import { handleMockApiRequest } from "@/lib/mockApiCore";
@@ -436,6 +437,11 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     expect(ADMIN_V2_DASHBOARD_INCLUDE_MESSAGE).toBe("include must be share");
     expect(ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT).toBe(8);
     expect(ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY).toBe("UNKNOWN");
+    // #4965 L5: a MyCashback half adds only while still to be sent.
+    expect([...ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES]).toEqual([
+      "pending",
+      "awaiting_payout_details",
+    ]);
     expect(ADMIN_V2_OUT_OF_SCOPE_MESSAGE).toBe(
       "This record is outside your assigned markets.",
     );
@@ -656,15 +662,31 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     expect(API_SERVICE).not.toContain("currencyShare: currencyShareStages(");
     // #4965: the money waiting on member bank details, in a bounded read of
     // its own: every currency in the admin's countries, requests only, each
-    // with every live MyCashback half whose money is still held (whatever
-    // the half's market; never a rejected or returned half), self-voided
-    // rows left out, each row cut to whole satang before the sum.
+    // with every live MyCashback half whose money is still to be sent
+    // (whatever the half's market; never a released or settled half),
+    // self-voided rows left out, each row cut to whole satang before the sum.
+    // The API and the mock read one list from the contract (L5), and the
+    // mock keeps no copy of it.
+    expect(
+      readFileSync(
+        resolve(REPO_ROOT, "apps/admin/src/lib/mockAdminV2MoneyHome.ts"),
+        "utf8",
+      ),
+    ).toContain(
+      "ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES as readonly string[]\n  ).includes(status);",
+    );
+    expect(
+      readFileSync(
+        resolve(REPO_ROOT, "apps/admin/src/lib/mockAdminV2MoneyHome.ts"),
+        "utf8",
+      ),
+    ).not.toContain("HELD_STATUSES");
     const awaitingStages = functionText("awaitingPayoutDetailsPipeline");
     expect(awaitingStages).toContain(
       "status: AWAITING_PAYOUT_DETAILS,\n          parent_withdraw_id: null,\n          ...notSelfVoidedMongoFilter(),\n        },\n        countrySet,",
     );
     expect(awaitingStages).toContain(
-      "from: 'withdraws',\n        localField: '_id',\n        foreignField: 'parent_withdraw_id',\n        pipeline: [\n          {\n            $match: {\n              ...notSelfVoidedMongoFilter(),\n              $expr: {\n                $in: [\n                  normalizedMongoString('$status', 'lower'),\n                  [...WITHDRAW_RESERVED_STATUSES],\n                ],\n              },\n            },\n          },\n          { $project: { _id: 0, amount_total: 1 } },\n        ],",
+      "from: 'withdraws',\n        localField: '_id',\n        foreignField: 'parent_withdraw_id',\n        pipeline: [\n          {\n            $match: {\n              ...notSelfVoidedMongoFilter(),\n              $expr: {\n                $in: [\n                  normalizedMongoString('$status', 'lower'),\n                  [...ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES],\n                ],\n              },\n            },\n          },\n          { $project: { _id: 0, amount_total: 1 } },\n        ],",
     );
     expect(awaitingStages).toContain(
       "_id: normalizedMongoString('$currency', 'upper'),\n        count: { $sum: 1 },",

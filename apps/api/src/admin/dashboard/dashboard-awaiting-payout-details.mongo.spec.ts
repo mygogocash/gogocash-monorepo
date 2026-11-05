@@ -302,14 +302,18 @@ describeLocalMongo(
       expect(thai.awaitingPayoutDetailsByCurrency).toEqual([]);
     });
 
-    it('adds a half only while its money is still held: a half rejected or returned (any case or spacing), or with a status outside the held set, adds nothing; an approved or paid one still adds', async () => {
+    it('adds a half only while its money is still to be sent (pending or waiting on bank details, any case or spacing): a released half, a settled one (approved, paid, completed) or one outside the vocabulary adds nothing', async () => {
       const halves: [string, number][] = [
         ['rejected', 10],
         ['Returned ', 20],
         // Legacy, not in the withdrawal vocabulary: never held.
         ['cancelled', 30],
+        // Settled on its own: the money already left GoGoCash.
         ['approved', 40.009],
         [' PAID ', 5],
+        ['completed', 6],
+        // Still to be sent, padded and in another case.
+        [' Awaiting_Payout_Details ', 7.009],
       ];
       const rows: Row[] = [];
       halves.forEach(([status, amount], i) => {
@@ -327,10 +331,9 @@ describeLocalMongo(
 
       const result = await service.getInsights('30d', HQ_ACCESS);
 
-      // 100 + 200 + 300 + (400 + 40.00) + (500 + 5): the released halves
-      // (10, 20, 30) are back in the members' balances.
+      // 100 + 200 + ... + 700, plus the one half still to be sent (7.00).
       expect(result.awaitingPayoutDetailsByCurrency).toEqual([
-        { currency: 'THB', count: 5, total: 1545 },
+        { currency: 'THB', count: 7, total: 2807 },
       ]);
     });
 

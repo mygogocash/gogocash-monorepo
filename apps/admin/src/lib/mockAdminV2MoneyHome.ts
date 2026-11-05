@@ -78,6 +78,7 @@ import {
   ADMIN_V2_DASHBOARD_RANGE_PRESETS,
   ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT,
   ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY,
+  ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES,
   ADMIN_V2_MONEY_OPERATIONS_HQ_ONLY_MESSAGE,
   ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
   ADMIN_V2_REFERRAL_UNPAID_DEFAULT_LIMIT,
@@ -1708,19 +1709,15 @@ type AwaitingWithdrawalSeed = {
 };
 
 const AWAITING_PAYOUT_DETAILS = "awaiting_payout_details";
-/** `WITHDRAW_RESERVED_STATUSES`: a half's money is held while its status is one. */
-const HELD_STATUSES: readonly string[] = [
-  "pending",
-  AWAITING_PAYOUT_DETAILS,
-  "approved",
-  "paid",
-  "completed",
-];
-
-/** A half's money is still held: its status, trimmed and lower case, is reserved. */
-function isHeld(seed: AwaitingWithdrawalSeed): boolean {
+/**
+ * A half's money is still to be sent: its status, trimmed and lower case, is
+ * one of the contract's unsent statuses, the list the API's look-up reads.
+ */
+function isUnsent(seed: AwaitingWithdrawalSeed): boolean {
   const status = (seed.status ?? AWAITING_PAYOUT_DETAILS).trim().toLowerCase();
-  return HELD_STATUSES.includes(status);
+  return (
+    ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES as readonly string[]
+  ).includes(status);
 }
 
 const DASHBOARD_AWAITING_WITHDRAWALS: readonly AwaitingWithdrawalSeed[] = [
@@ -1735,6 +1732,14 @@ const DASHBOARD_AWAITING_WITHDRAWALS: readonly AwaitingWithdrawalSeed[] = [
   },
   // A legacy Thai request: no market, a padded lower-case code, 450.12.
   { _id: "aw03", currency: " thb ", amount_total: 450.129 },
+  // Its half, approved on its own: the money already left, so it adds nothing.
+  {
+    _id: "aw13",
+    parent: "aw03",
+    currency: "THB",
+    amount_total: 25,
+    status: "approved",
+  },
   // A Vietnamese request of 12.349 USD whose MyCashback half was voided.
   { _id: "aw04", market: "VN", currency: "USD", amount_total: 12.349 },
   {
@@ -1803,7 +1808,7 @@ const DASHBOARD_AWAITING_WITHDRAWALS: readonly AwaitingWithdrawalSeed[] = [
  * `awaitingPayoutDetailsPipeline`: the requests waiting on member bank
  * details in the market, one line per stored code, most requests first,
  * then by the code. A request is its own row; its money adds every live
- * MyCashback half whose money is still held (`isHeld`), whatever the half's
+ * MyCashback half whose money is still to be sent (`isUnsent`), whatever the half's
  * market; a voided row adds nothing; each row is cut to whole satang or
  * cents before the sum.
  */
@@ -1824,7 +1829,11 @@ function awaitingPayoutDetails(
     line.count += 1;
     line.minors.push(cutMoneyToMinor(request.amount_total));
     for (const half of DASHBOARD_AWAITING_WITHDRAWALS) {
-      if (half.parent === request._id && half.voided !== true && isHeld(half)) {
+      if (
+        half.parent === request._id &&
+        half.voided !== true &&
+        isUnsent(half)
+      ) {
         line.minors.push(cutMoneyToMinor(half.amount_total));
       }
     }

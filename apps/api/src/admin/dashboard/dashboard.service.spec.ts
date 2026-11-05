@@ -10,6 +10,10 @@ import { buildConversionOfferLookupVariables } from '../../withdraw/conversion-o
 import { buildConversionPayoutStages } from '../../withdraw/conversion-payout-stages';
 import { cutMoneyToMinor } from '../../withdraw/cut-money';
 import { resolveMaxCapEnforceFrom } from '../../withdraw/withdraw-conversion-cap';
+import {
+  WITHDRAW_KNOWN_STATUSES,
+  isUnsentReservedWithdrawStatus,
+} from '../../withdraw/withdraw-status';
 import { HQ_ACCESS as HQ } from '../scope/admin-geo-scope';
 import {
   DashboardService,
@@ -3184,7 +3188,7 @@ describe('DashboardService response contract', () => {
           },
         },
         {
-          // Every live half whose money is held, whatever its market.
+          // Every live half still to be sent, whatever its market.
           $lookup: {
             from: 'withdraws',
             localField: '_id',
@@ -3193,7 +3197,7 @@ describe('DashboardService response contract', () => {
               {
                 $match: {
                   mycashback_voided_at: null,
-                  // Only while its money is held (round 1 delta L4).
+                  // Only while its money is still to be sent (L4, L5).
                   $expr: {
                     $in: [
                       {
@@ -3210,13 +3214,7 @@ describe('DashboardService response contract', () => {
                           },
                         },
                       },
-                      [
-                        'pending',
-                        'awaiting_payout_details',
-                        'approved',
-                        'paid',
-                        'completed',
-                      ],
+                      ['pending', 'awaiting_payout_details'],
                     ],
                   },
                 },
@@ -3320,7 +3318,7 @@ describe('DashboardService response contract', () => {
       expect(options).toEqual({ maxTimeMS: 3_000 });
     });
 
-    it('adds a half only while its money is held: the reserved statuses, trimmed and lower case, never rejected or returned (round 1 delta L4)', async () => {
+    it("adds a half only while its money is still to be sent: the ledger's unsent reserved statuses, trimmed and lower case, never released or settled (delta reviews L4 and L5)", async () => {
       primeWithdrawReads([], []);
 
       await service.getInsights('30d', HQ);
@@ -3341,15 +3339,22 @@ describe('DashboardService response contract', () => {
           },
         },
       });
-      expect(held[1]).toEqual([
-        'pending',
-        'awaiting_payout_details',
+      expect(held[1]).toEqual(['pending', 'awaiting_payout_details']);
+      // The ledger's own rule for reserved but not yet sent.
+      expect(held[1]).toEqual(
+        WITHDRAW_KNOWN_STATUSES.filter((status) =>
+          isUnsentReservedWithdrawStatus(status),
+        ),
+      );
+      for (const gone of [
+        'rejected',
+        'returned',
         'approved',
         'paid',
         'completed',
-      ]);
-      expect(held[1]).not.toContain('rejected');
-      expect(held[1]).not.toContain('returned');
+      ]) {
+        expect(held[1]).not.toContain(gone);
+      }
     });
 
     it.each([
