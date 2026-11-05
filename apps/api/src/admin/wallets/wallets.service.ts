@@ -49,6 +49,11 @@ import {
   resolveCompensationShop,
   type CompensationOrderRecord,
 } from '../rewards/compensation-order';
+import { assertRewardKeyOpen } from '../rewards/reward-key-release';
+import {
+  RewardKeyRefusal,
+  RewardKeyRelease,
+} from '../rewards/schemas/reward-key.schema';
 import {
   commitWalletAdjustment,
   type WalletAdjustmentEffect,
@@ -102,6 +107,14 @@ export class WalletsService {
     @Optional()
     @InjectModel(MissionOrder.name)
     private readonly missionOrderModel?: Model<MissionOrder>,
+    // #5484 review L1: the reward key store, read by every credit. Last and
+    // TS-optional so hand-built specs still compile, but not @Optional(): a
+    // module that does not register the schemas fails at boot. When either
+    // model is missing anyway, every credit is refused (fail closed).
+    @InjectModel(RewardKeyRefusal.name)
+    private readonly rewardKeyRefusalModel?: Model<RewardKeyRefusal>,
+    @InjectModel(RewardKeyRelease.name)
+    private readonly rewardKeyReleaseModel?: Model<RewardKeyRelease>,
   ) {}
 
   async findAll(
@@ -583,29 +596,42 @@ export class WalletsService {
                   );
                 }
               }
-            : needsOrder
-              ? async (session) => {
-                  if (!compensationOrder || !offerModel || !missionOrderModel) {
-                    throw new BadRequestException({
-                      code: 'COMPENSATION_ORDER_REQUIRED',
-                      message:
-                        'A compensation must name its order: partner, shop offer ID and order number. Nothing was credited.',
-                    });
-                  }
-                  await assertCompensationAllowed(
-                    {
-                      conversionModel: this.conversionModel,
-                      walletAdjustmentModel: this.walletAdjustmentModel,
-                      missionOrderModel,
-                    },
-                    {
-                      userId: new Types.ObjectId(userId),
-                      orderNumberKey: compensationOrder.order_number_key,
-                    },
-                    session,
-                  );
+            : async (session) => {
+                // #5484 review L1: a released reward key never pays, on this
+                // route too, nor a key recorded as refused for another
+                // member. beforeWrite runs after the writer's member lock
+                // (the row a release also locks) and its replay check, so a
+                // key that already paid still replays its first answer.
+                await assertRewardKeyOpen(
+                  {
+                    releases: this.rewardKeyReleaseModel,
+                    refusals: this.rewardKeyRefusalModel,
+                  },
+                  idempotencyKey,
+                  userId,
+                  session,
+                );
+                if (!needsOrder) return;
+                if (!compensationOrder || !offerModel || !missionOrderModel) {
+                  throw new BadRequestException({
+                    code: 'COMPENSATION_ORDER_REQUIRED',
+                    message:
+                      'A compensation must name its order: partner, shop offer ID and order number. Nothing was credited.',
+                  });
                 }
-              : undefined,
+                await assertCompensationAllowed(
+                  {
+                    conversionModel: this.conversionModel,
+                    walletAdjustmentModel: this.walletAdjustmentModel,
+                    missionOrderModel,
+                  },
+                  {
+                    userId: new Types.ObjectId(userId),
+                    orderNumberKey: compensationOrder.order_number_key,
+                  },
+                  session,
+                );
+              },
         activity: (adjustmentId) => ({
           actor_type: 'admin',
           actor_id: actor.id,

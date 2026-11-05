@@ -44,6 +44,7 @@ import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import {
+  CANCEL_SESSION_CHANGED,
   CANCEL_UNPROVEN,
   dateFilterBounds,
   GIVEN_REWARDS_DATE_OPTIONS,
@@ -142,23 +143,29 @@ export default function GivenRewards({
   const [cancelOwner, setCancelOwner] = useState("");
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const [alertWords, setAlertWords] = useState<string | null>(null);
 
   // The cancel is bound to the admin who opened it (the 2b-2 money review,
   // LOW-3): a session that changes to another admin closes the dialog.
   // Adjusted during render, as RewardsPage's held key is, so no effect sets
-  // state.
+  // state. The page says why, since the dialog that would say it is gone
+  // (#5377).
   if (target !== null && cancelOwner !== ownerId) {
     setTarget(null);
     setDialogError(null);
+    setAlertWords(CANCEL_SESSION_CHANGED);
   }
-  const [done, setDone] = useState<string | null>(null);
-  const [alertWords, setAlertWords] = useState<string | null>(null);
   // One cancel per press: set inside the click handler, before any render.
   const cancelling = useRef(false);
+  // Whether the dialog is still open when a cancel's answer comes, so a
+  // refusal after a session change shows on the page, not in a closed dialog.
+  const dialogOpen = useRef(false);
+  useEffect(() => {
+    dialogOpen.current = target !== null;
+  }, [target]);
   const doneRef = useRef<HTMLDivElement>(null);
   const alertRef = useRef<HTMLParagraphElement>(null);
-
-  const dates = useMemo(() => dateFilterBounds(dateFilter), [dateFilter]);
 
   // Back to page 1 whenever a filter changes, a type frame above the list
   // included (#4373), without an effect.
@@ -190,8 +197,11 @@ export default function GivenRewards({
       q ?? "",
       refreshToken,
     ],
-    queryFn: () =>
-      getRewardHistory({
+    queryFn: () => {
+      // Read from the clock when the list is read, so a Refresh after
+      // midnight moves Last 7 or 30 days on to today (#5377).
+      const dates = dateFilterBounds(dateFilter);
+      return getRewardHistory({
         page,
         limit: GIVEN_REWARDS_PAGE_SIZE,
         ...(kind ? { kind } : {}),
@@ -201,7 +211,8 @@ export default function GivenRewards({
         ...(q ? { q } : {}),
         // Given is the server's default (today's list): sent only for another.
         ...(status !== "given" ? { status } : {}),
-      }),
+      });
+    },
     placeholderData: keepPreviousData,
     retry: false,
   });
@@ -262,6 +273,7 @@ export default function GivenRewards({
       );
       setTarget(null);
       if (cancelProven(answer, row.scheduled_id)) {
+        setAlertWords(null);
         setDone(cancelDoneWords(row));
       } else {
         setAlertWords(CANCEL_UNPROVEN);
@@ -272,9 +284,11 @@ export default function GivenRewards({
         setTarget(null);
         setAlertWords(getApiErrorMessage(error));
       } else {
-        setDialogError(
-          getApiErrorMessage(error, "Could not cancel the reward."),
-        );
+        const words = getApiErrorMessage(error, "Could not cancel the reward.");
+        // A session change closed the dialog while this was on its way: its
+        // words go on the page, never into a dialog no one sees (#5377).
+        if (dialogOpen.current) setDialogError(words);
+        else setAlertWords(words);
       }
     } finally {
       cancelling.current = false;

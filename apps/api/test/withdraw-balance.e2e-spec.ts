@@ -50,6 +50,12 @@ import {
   WalletAdjustment,
   WalletAdjustmentSchema,
 } from '../src/admin/wallets/schemas/wallet-adjustment.schema';
+import {
+  RewardKeyRefusal,
+  RewardKeyRefusalSchema,
+  RewardKeyRelease,
+  RewardKeyReleaseSchema,
+} from '../src/admin/rewards/schemas/reward-key.schema';
 import { AdminActivityService } from '../src/admin/activity/admin-activity.service';
 import {
   GoGoPassBenefitRedemption,
@@ -136,6 +142,10 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
             name: WalletAdjustment.name,
             schema: WalletAdjustmentSchema,
           },
+          // #5484: the reward key store WithdrawService injects, registered
+          // as WithdrawModule registers it. This spec grants no reward.
+          { name: RewardKeyRefusal.name, schema: RewardKeyRefusalSchema },
+          { name: RewardKeyRelease.name, schema: RewardKeyReleaseSchema },
           // WithdrawService requires the GoGoPass fee waiver's two models,
           // registered as WithdrawModule registers them.
           {

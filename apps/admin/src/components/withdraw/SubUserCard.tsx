@@ -79,7 +79,8 @@ export default function SubUserCard({
         subscription
           ? {
               borderTopColor:
-                planCycle(subscription.planName) === "annual"
+                (subscription.billingCycle ??
+                  planCycle(subscription.planName)) === "annual"
                   ? "#7c3aed"
                   : "#3b82f6",
               borderTopWidth: 4,
@@ -91,28 +92,28 @@ export default function SubUserCard({
         <div>
           <h3 className="font-semibold text-gray-900 dark:text-white">
             {subscription
-              ? CYCLE_LABEL[planCycle(subscription.planName)]
+              ? CYCLE_LABEL[
+                  subscription.billingCycle ?? planCycle(subscription.planName)
+                ]
               : "Subscription"}
           </h3>
           <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
             Subscription
           </p>
         </div>
-        {subscription && (
+        {subscription?.status && (
           <span
             className={`${STATUS_BADGE_BASE} ${
               subscription.status === "active"
                 ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200"
-                : subscription.status === "trialing"
-                  ? "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200"
-                  : subscription.status === "past_due"
-                    ? "bg-gray-100 text-gray-600 dark:bg-white/[0.02] dark:text-gray-300"
-                    : subscription.status === "cancelled"
-                      ? "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200"
-                      : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+                : subscription.status === "cancelled"
+                  ? "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200"
+                  : subscription.status === "paused"
+                    ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+                    : "bg-gray-100 text-gray-600 dark:bg-white/[0.02] dark:text-gray-300"
             }`}
           >
-            {subscription.status.replace("_", " ")}
+            {subscription.status}
           </span>
         )}
       </div>
@@ -158,16 +159,6 @@ export default function SubUserCard({
               )}
             </dd>
           </div>
-          <div className="flex items-center justify-between gap-3">
-            <dt className="text-gray-500 dark:text-gray-400">Auto-renew</dt>
-            <dd className="font-medium text-gray-800 dark:text-gray-200">
-              {subscription.autoRenew ? (
-                <span className="text-blue-600 dark:text-blue-400">Yes</span>
-              ) : (
-                "No"
-              )}
-            </dd>
-          </div>
           {plan && (
             <>
               <div className="border-t border-gray-100 pt-1.5 dark:border-gray-800" />
@@ -175,14 +166,6 @@ export default function SubUserCard({
                 <dt className="text-gray-500 dark:text-gray-400">Trial</dt>
                 <dd className="font-medium text-gray-800 dark:text-gray-200">
                   {plan.trialDays} days
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-gray-500 dark:text-gray-400">
-                  Grace period
-                </dt>
-                <dd className="font-medium text-gray-800 dark:text-gray-200">
-                  {plan.gracePeriodDays} days
                 </dd>
               </div>
             </>

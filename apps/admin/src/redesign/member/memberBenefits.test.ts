@@ -54,25 +54,30 @@ const subscription: Subscription = {
   id: "s1",
   userId: "u1",
   userName: "Somchai",
-  email: "somchai@example.com",
   planId: "p-monthly",
   planName: "Monthly plan",
+  billingCycle: "monthly",
+  amount: 49,
+  currency: "THB",
   startDate: "2026-10-01",
   nextBillingDate: "2026-11-01",
-  amount: 49,
-  paymentMethod: "card",
+  pausedAt: null,
+  cancelledAt: null,
   status: "active",
-  autoRenew: true,
 };
 
-const plan = {
+const plan: SubscriptionPlan = {
   id: "p-monthly",
   name: "Monthly plan",
+  description: "Billed every month",
+  price: 49,
+  currency: "THB",
   billingCycle: "monthly",
+  features: [],
   trialDays: 30,
-  gracePeriodDays: 3,
   status: "active",
-} as SubscriptionPlan;
+  subscriberCount: 1,
+};
 
 describe("benefit cards (board 3A, owner, 25 Oct 2026)", () => {
   it("membership > the plan in plus, its period, renewal and the tier's cashback", () => {
@@ -106,20 +111,36 @@ describe("benefit cards (board 3A, owner, 25 Oct 2026)", () => {
     expect(capOf(1234.5)).toBe("1,234.50 THB");
   });
 
-  it("subscription > the cycle as its title in info blue, trial and grace from the plan", () => {
+  it("subscription > the cycle as its title in info blue, the trial from the plan", () => {
     const card = subscriptionCard(subscription, plan);
     expect(card.title).toBe("Monthly");
     expect(card.sub).toBe("Subscription");
     expect(card.frame).toBe("info");
-    expect(card.rows[0]).toEqual({
-      label: "Period",
-      value: "01/10/2026 to 01/11/2026",
-    });
+    expect(card.pill).toEqual({ label: "Active", tone: "positive" });
+    // No auto-renew and no grace days: the API stores neither (#5286).
+    expect(card.rows).toEqual([
+      { label: "Period", value: "01/10/2026 to 01/11/2026" },
+      { label: "Next billing", value: "01/11/2026" },
+    ]);
     expect(card.rows2).toEqual([
       { label: "Trial", value: "30 days (unknown)" },
-      { label: "Grace period", value: "3 days" },
     ]);
     expect(card.admin.label).toBe("Open subscription admin →");
+  });
+
+  it("subscription > the cycle comes from the plan the read carries, not the plan's name (#5286)", () => {
+    const card = subscriptionCard(
+      { ...subscription, planName: "Cashback Pro", billingCycle: "annual" },
+      plan,
+    );
+    expect(card.title).toBe("Annually");
+    expect(card.frame).toBe("violet");
+  });
+
+  it("subscription > a status the admin does not know draws no pill (#5286)", () => {
+    expect(
+      subscriptionCard({ ...subscription, status: null }, plan).pill,
+    ).toBeNull();
   });
 
   it("trial > used or unknown, and a stray status never reads not used (#4069)", () => {

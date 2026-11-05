@@ -59,7 +59,9 @@ import {
   monthFrames,
   parseMemberStatus,
   summaryQuery,
+  tierChanges,
   tierDraftFrom,
+  tierUnchangedWords,
   type MemberStatusFilter,
   type TierDraft,
   type TierDraftField,
@@ -132,7 +134,14 @@ export default function MembershipPage() {
     queryFn: getMembershipStats,
     enabled: isHq,
   });
-  const tiersQ = useQuery({ queryKey: TIERS_KEY, queryFn: getTierRows });
+  // House rule 2 (#5547): an edit is built from this read, so every visit
+  // reads it again, never from a cache another admin's save made stale.
+  const tiersQ = useQuery({
+    queryKey: TIERS_KEY,
+    queryFn: getTierRows,
+    refetchOnMount: "always",
+    staleTime: 0,
+  });
 
   // Search, status, page and the open member stay in this component, never
   // in the URL: the list shows usernames.
@@ -192,16 +201,22 @@ export default function MembershipPage() {
     mutationFn: async (edit: TierEdit) => {
       const check = checkTierDraft(edit.draft, { create: edit.tier === null });
       if (!check.ok) throw new Error("unreachable: checked before saving");
-      if (edit.tier) await updateTier(edit.tier.id, check.body);
-      else await createTier(check.body);
+      // #5547: an edit sends only what changed since the pop-up opened.
+      if (edit.tier) {
+        await updateTier(
+          edit.tier.id,
+          tierChanges(tierDraftFrom(edit.tier), check.body),
+        );
+      } else await createTier(check.body);
       return check.body.name;
     },
-    onSuccess: (name, edit) => {
+    onSuccess: async (name, edit) => {
+      // House rule 2: the tiers are read again before the page says so.
+      await qc.invalidateQueries({ queryKey: ROOT });
       setTierEdit(null);
       say(edit.tier ? `You saved ${name}.` : `You added ${name}.`, {
         focus: true,
       });
-      readAgain();
     },
     onError: (error) => {
       // #5535: only a 4xx is the server's answer, and its words show as they
@@ -272,6 +287,16 @@ export default function MembershipPage() {
     });
     if (!check.ok) {
       setTierEdit({ ...tierEdit, errors: check.errors, serverError: null });
+      return;
+    }
+    if (
+      tierEdit.tier &&
+      Object.keys(tierChanges(tierDraftFrom(tierEdit.tier), check.body))
+        .length === 0
+    ) {
+      // #5547: nothing changed, so nothing is sent.
+      setTierEdit(null);
+      say(tierUnchangedWords(tierEdit.tier.name), { focus: true });
       return;
     }
     const edit = { ...tierEdit, errors: {}, serverError: null };

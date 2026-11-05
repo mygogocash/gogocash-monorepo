@@ -8,6 +8,12 @@ import {
 } from 'src/admin/activity/schemas/admin-activity-event.schema';
 import { REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV } from 'src/admin/rewards/reward-record';
 import {
+  RewardKeyRefusal,
+  RewardKeyRefusalSchema,
+  RewardKeyRelease,
+  RewardKeyReleaseSchema,
+} from 'src/admin/rewards/schemas/reward-key.schema';
+import {
   WalletAdjustment,
   WalletAdjustmentSchema,
 } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
@@ -56,6 +62,8 @@ describeLocalMongo(
     let userModel: AnyModel;
     let conversionModel: AnyModel;
     let walletAdjustmentModel: AnyModel;
+    let rewardKeyRefusalModel: AnyModel;
+    let rewardKeyReleaseModel: AnyModel;
     let service: WithdrawService;
 
     beforeAll(async () => {
@@ -85,6 +93,15 @@ describeLocalMongo(
         AdminActivityEvent.name,
         AdminActivityEventSchema,
       ) as AnyModel;
+      // #5484: the reward key store every grant reads.
+      rewardKeyRefusalModel = connection.model(
+        RewardKeyRefusal.name,
+        RewardKeyRefusalSchema,
+      ) as AnyModel;
+      rewardKeyReleaseModel = connection.model(
+        RewardKeyRelease.name,
+        RewardKeyReleaseSchema,
+      ) as AnyModel;
       // #4805: let every model's init settle first, so no index build
       // outlives dropDatabase.
       await Promise.allSettled(
@@ -95,10 +112,14 @@ describeLocalMongo(
         'conversions',
         'walletadjustments',
         'admin_activity_events',
+        'reward_key_refusals',
+        'reward_key_releases',
       ]) {
         await connection.createCollection(name);
       }
       await walletAdjustmentModel.createIndexes();
+      await rewardKeyRefusalModel.createIndexes();
+      await rewardKeyReleaseModel.createIndexes();
       await connection.collection('conversions').createIndex(
         { reward_idempotency_key: 1 },
         {
@@ -134,6 +155,11 @@ describeLocalMongo(
         unused as never, // revenueCatOptions
         unused as never, // gogopassIndexReadiness
         unused as never, // marketAvailability
+        undefined, // analytics
+        undefined, // countries
+        undefined, // reauthProofs
+        rewardKeyRefusalModel as never,
+        rewardKeyReleaseModel as never,
       );
     });
 

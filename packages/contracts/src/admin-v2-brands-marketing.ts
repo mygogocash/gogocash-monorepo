@@ -589,14 +589,17 @@ export type AdminV2FindCampaignResponse =
  *   Nothing else is matched (no spelling distance).
  *
  * Recommended: per country, at most one candidate, and only a
- * `same_name_and_website` one that is not switched off: a brand already in
- * that country first, then the most programs there, then the older brand.
- * A similar name is never Recommended, so the page never ticks it for the
- * admin.
+ * `same_name_and_website` one that is not switched off and that the admin
+ * may join (`joinable`, #5549: a country team cannot join a worldwide
+ * brand): a brand already in that country first, then the most programs
+ * there, then the older brand. A similar name is never Recommended, so the
+ * page never ticks it for the admin.
  *
- * Reads: a brand whose whole name reads as the compared one is always read
- * (up to 50); close names (the same first word, or the same letters) are
- * read up to 100 more, in name order.
+ * Reads: a brand whose whole name reads as the compared one, or as it
+ * followed by the partner's market and programme words the name rule
+ * removes ("The Body Shop TH", #5549), is always read (up to 50); close
+ * names (the same first word, or the same letters) are read up to 100
+ * more, in name order.
  *
  * Followed markets: a country outside the admin's markets answers
  * `{ in_your_markets: false }` and names no brand; a brand is listed only
@@ -689,6 +692,13 @@ export interface AdminV2BrandMatchCandidate {
   partners_in_country: string[];
   /** Switched off (#3981); never Recommended. */
   switched_off: boolean;
+  /**
+   * #5549: the admin may join a link to this brand, by the join's rule
+   * (grouping's): false for a worldwide brand when the admin is a country
+   * team, which only head office and region leads change. Listed so the
+   * admin sees it exists; never Recommended when false.
+   */
+  joinable: boolean;
 }
 
 /** A country in the admin's markets: its candidates, in order. */

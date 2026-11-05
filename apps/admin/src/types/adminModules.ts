@@ -41,6 +41,14 @@ export interface MembershipTier {
   maxCashbackPerMonth: number;
   isActive: boolean;
   memberCount: number;
+  /**
+   * #5547: the price and the cashback percent as stored, for the classic tier
+   * pop-up: null when the read has no finite number, so the pop-up asks for
+   * one instead of showing a faked 0 (`monthlyPrice` and `cashbackRate` keep
+   * 0 for the other screens). Set by the classic read.
+   */
+  storedPrice?: number | null;
+  storedCashbackRate?: number | null;
 }
 
 export interface UserMembership {
@@ -97,31 +105,84 @@ export interface AdminFeatureStatus {
   whenOff: string;
 }
 
+/*
+ * Members › Subscription (#5286). The Nest API serves snake_case lean
+ * documents and takes snake_case DTOs; the typed client in
+ * `@/lib/api/adminModulesApi` maps both ways, so these are what the classic
+ * and the redesigned page read. Nothing here is a field the API does not
+ * store: no grace days, no auto-renew, no Draft or Archived plan.
+ */
+
+/** A billing cycle as the admin names it; the API's `yearly` is `annual`. */
+export type SubscriptionBillingCycle = "monthly" | "quarterly" | "annual";
+
+/** Active or Inactive, from the plan's `is_active`. */
+export type SubscriptionPlanStatus = "active" | "inactive";
+
 export interface SubscriptionPlan {
   id: string;
   name: string;
-  billingCycle: "monthly" | "quarterly" | "annual";
-  price: number;
+  description: string;
+  /** Null when the read carries no readable price. */
+  price: number | null;
+  /** ISO 4217; THB, the server's default, when the read carries none. */
+  currency: string;
+  /** Null for a cycle the admin does not know. */
+  billingCycle: SubscriptionBillingCycle | null;
+  features: string[];
   trialDays: number;
-  gracePeriodDays: number;
-  features: Record<string, boolean>;
-  status: "active" | "draft" | "archived";
-  subscriberCount: number;
+  status: SubscriptionPlanStatus;
+  /**
+   * The plan's active subscriptions, counted within the admin's markets by
+   * the server. Null when the read carries none (a save's answer).
+   */
+  subscriberCount: number | null;
 }
+
+/** A plan add or edit: only the fields the API's plan DTOs accept. */
+export interface SubscriptionPlanInput {
+  name: string;
+  description: string;
+  price: number;
+  currency?: string;
+  billingCycle: SubscriptionBillingCycle;
+  features?: string[];
+  trialDays?: number;
+  status?: SubscriptionPlanStatus;
+}
+
+/** The statuses the API stores, and the only ones its list filter accepts. */
+export const SUBSCRIPTION_STATUSES = [
+  "active",
+  "paused",
+  "cancelled",
+  "expired",
+] as const;
+
+export type SubscriptionStatus = (typeof SUBSCRIPTION_STATUSES)[number];
 
 export interface Subscription {
   id: string;
   userId: string;
+  /**
+   * The member's username, "" when they have none. Pages then name the
+   * member by `userId`, never by the email (D3), so the read keeps no email.
+   */
   userName: string;
-  email: string;
   planId: string;
   planName: string;
+  billingCycle: SubscriptionBillingCycle | null;
+  /** The plan's price; null when the read carries none. */
+  amount: number | null;
+  currency: string;
+  /** `current_period_start`. */
   startDate: string;
+  /** `current_period_end`: when the current period ends. */
   nextBillingDate: string;
-  amount: number;
-  paymentMethod: string;
-  status: "active" | "trialing" | "past_due" | "cancelled" | "paused";
-  autoRenew: boolean;
+  pausedAt: string | null;
+  cancelledAt: string | null;
+  /** Null for a status the admin does not know (none is stored today). */
+  status: SubscriptionStatus | null;
 }
 
 /**

@@ -8,11 +8,13 @@ const api = vi.hoisted(() => ({
   getMembershipTiers: vi.fn(),
   getMembershipUsers: vi.fn(),
   deleteMembershipTier: vi.fn(),
-  postMembershipTier: vi.fn(),
-  putMembershipTier: vi.fn(),
 }));
 
 vi.mock("@/lib/api/adminModulesApi", () => api);
+// A head-office Super Admin: only one may add, edit or delete a tier (#5547).
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({ apiRole: "superadmin", canMutateGlobal: true }),
+}));
 vi.mock("react-hot-toast", () => ({
   default: { error: vi.fn(), success: vi.fn() },
 }));

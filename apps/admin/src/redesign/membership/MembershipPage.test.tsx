@@ -595,7 +595,7 @@ describe("1A Membership, round 2", () => {
 });
 
 describe("1B A tier on edit mode", () => {
-  it("edits a tier and sends the API's own fields only", async () => {
+  it("edits a tier and sends only the field it changed (#5547)", async () => {
     const user = userEvent.setup();
     renderPage();
     const tiers = await tiersTable();
@@ -636,12 +636,10 @@ describe("1B A tier on edit mode", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save tier" }));
 
     await waitFor(() => expect(h.put).toHaveBeenCalledTimes(1));
+    // House rule 2: an edit sends only what changed, so it never puts back
+    // a field another admin saved since the pop-up opened.
     expect(h.put).toHaveBeenCalledWith(`/admin/membership/tiers/${PLUS_ID}`, {
-      name: "GoGoPass Plus",
       price: 59,
-      benefits: ["More cashback on every order"],
-      cashback_bonus_percent: 20,
-      is_active: true,
     });
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: /Edit tier/ })).toBeNull(),
@@ -697,6 +695,11 @@ describe("1B A tier on edit mode", () => {
     const dialog = screen.getByRole("dialog", {
       name: "Edit tier: GoGoPass Plus",
     });
+    const price = within(dialog).getByRole("textbox", {
+      name: "Price a month",
+    });
+    await user.clear(price);
+    await user.type(price, "59");
     await user.click(within(dialog).getByRole("button", { name: "Save tier" }));
     expect(
       await within(dialog).findByText("property monthlyPrice should not exist"),
@@ -865,11 +868,15 @@ describe("1B A tier on edit mode", () => {
     await user.click(
       within(tiers).getByRole("button", { name: "Edit GoGoPass Plus" }),
     );
-    await user.click(
-      within(
-        screen.getByRole("dialog", { name: "Edit tier: GoGoPass Plus" }),
-      ).getByRole("button", { name: "Save tier" }),
-    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit tier: GoGoPass Plus",
+    });
+    const price = within(dialog).getByRole("textbox", {
+      name: "Price a month",
+    });
+    await user.clear(price);
+    await user.type(price, "59");
+    await user.click(within(dialog).getByRole("button", { name: "Save tier" }));
     const message = await screen.findByText("You saved GoGoPass Plus.");
     await waitFor(() => expect(document.activeElement).toBe(message));
     expect(message.getAttribute("role")).toBe("status");
@@ -886,12 +893,110 @@ describe("1B A tier on edit mode", () => {
     const dialog = screen.getByRole("dialog", {
       name: "Edit tier: GoGoPass Plus",
     });
+    const price = within(dialog).getByRole("textbox", {
+      name: "Price a month",
+    });
+    await user.clear(price);
+    await user.type(price, "59");
     await user.click(within(dialog).getByRole("button", { name: "Save tier" }));
     await waitFor(() => expect(h.put).toHaveBeenCalledTimes(1));
     await user.keyboard("{Escape}");
     expect(
       screen.getByRole("dialog", { name: "Edit tier: GoGoPass Plus" }),
     ).toBeTruthy();
+  });
+
+  it("sends nothing when nothing changed, says so, and moves focus to the message (#5547)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    await user.click(
+      within(tiers).getByRole("button", { name: "Edit GoGoPass Plus" }),
+    );
+    await user.click(
+      within(
+        screen.getByRole("dialog", { name: "Edit tier: GoGoPass Plus" }),
+      ).getByRole("button", { name: "Save tier" }),
+    );
+
+    const message = await screen.findByText(
+      "You changed nothing on GoGoPass Plus, so nothing was saved.",
+    );
+    await waitFor(() => expect(document.activeElement).toBe(message));
+    expect(screen.queryByRole("dialog", { name: /Edit tier/ })).toBeNull();
+    expect(h.put).not.toHaveBeenCalled();
+  });
+
+  it("says it saved only after the tiers are read again (#5547)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    await user.click(
+      within(tiers).getByRole("button", { name: "Edit GoGoPass Plus" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit tier: GoGoPass Plus",
+    });
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const readsBefore = callsTo("/admin/membership/tiers").length;
+    h.get.mockImplementation(async (url: string) => {
+      if (url === "/admin/membership/tiers") await held;
+      return answer(route(url));
+    });
+    const price = within(dialog).getByRole("textbox", {
+      name: "Price a month",
+    });
+    await user.clear(price);
+    await user.type(price, "59");
+    await user.click(within(dialog).getByRole("button", { name: "Save tier" }));
+
+    await waitFor(() =>
+      expect(callsTo("/admin/membership/tiers").length).toBeGreaterThan(
+        readsBefore,
+      ),
+    );
+    expect(screen.queryByText("You saved GoGoPass Plus.")).toBeNull();
+    expect(
+      screen.getByRole("dialog", { name: "Edit tier: GoGoPass Plus" }),
+    ).toBeTruthy();
+    release();
+    expect(await screen.findByText("You saved GoGoPass Plus.")).toBeTruthy();
+  });
+
+  it("reads the tiers again on every visit, and an edit then never puts back another admin's change (#5547)", async () => {
+    const user = userEvent.setup();
+    const client = newClient();
+    const first = renderPage(client);
+    await tiersTable();
+    first.unmount();
+    const readsBefore = callsTo("/admin/membership/tiers").length;
+
+    // Another admin saves a new price meanwhile.
+    routes.tiers = ok([{ ...TIERS[0], price: 79 }, TIERS[1]]);
+    renderPage(client);
+    await waitFor(() =>
+      expect(callsTo("/admin/membership/tiers").length).toBe(readsBefore + 1),
+    );
+    const tiers = await tiersTable();
+    await waitFor(() => expect(within(tiers).getByText(/79/)).toBeTruthy());
+    await user.click(
+      within(tiers).getByRole("button", { name: "Edit GoGoPass Plus" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit tier: GoGoPass Plus",
+    });
+    const name = within(dialog).getByRole("textbox", { name: "Tier name" });
+    await user.clear(name);
+    await user.type(name, "GoGoPass Plus 2");
+    await user.click(within(dialog).getByRole("button", { name: "Save tier" }));
+
+    await waitFor(() => expect(h.put).toHaveBeenCalledTimes(1));
+    expect(h.put).toHaveBeenCalledWith(`/admin/membership/tiers/${PLUS_ID}`, {
+      name: "GoGoPass Plus 2",
+    });
   });
 });
 
