@@ -2400,6 +2400,108 @@ describe('Global settings are head office only (#5301, #5326)', () => {
 });
 
 /**
+ * #4922: the Markets switch (close new sign-ups, pause withdrawals) names one
+ * country per change, so it is that country's switch, not a setting that
+ * applies to every country: rule 25 (R130, R138) does not make it head office
+ * only. It stays Super Admin only (the REAL RolesGuard on the REAL route
+ * metadata), and the handler hands the service the scope it resolved from
+ * this very request, after the admin identity; the service refuses a country
+ * outside that scope (market-availability.country-write.http.spec.ts).
+ */
+describe('The Markets switch: Super Admin rank, then the admin’s own countries (#4922)', () => {
+  const guard = new RolesGuard(new Reflector());
+  const handler = AdminMarketAvailabilityController.prototype.update;
+  const run = (user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handler,
+      getClass: () => AdminMarketAvailabilityController,
+    } as unknown as ExecutionContext);
+  const VN_ONLY = {
+    scope: { kind: 'country', countryCodes: ['VN'] },
+    countrySet: ['VN'],
+  };
+  const dto = { market: 'VN', withdrawalsEnabled: false };
+
+  it('PATCH /admin/market-availability stays Super Admin only behind AuthAdminGuard and RolesGuard', () => {
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['superadmin']);
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, AdminMarketAvailabilityController),
+    ).toEqual([AuthAdminGuard, RolesGuard]);
+    expect(run({ sub: 'super-1', role: 'superadmin' })).toBe(true);
+    for (const role of ['viewer', 'support', 'approver', 'accountant']) {
+      expect(() => run({ sub: `${role}-1`, role })).toThrow(ForbiddenException);
+    }
+    expect(() =>
+      run({
+        sub: 'custom-1',
+        role: 'market_operator',
+        permissions: ['adminUsers:manage'],
+      }),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('hands the service the scope resolved from this very request', async () => {
+    const req = { user: { sub: 'super-1', role: 'superadmin' } };
+    const applyPatch = jest.fn(async (..._args: unknown[]) => ({}));
+    const scope = {
+      resolveFromRequest: jest.fn(async (asked: unknown) =>
+        asked === req ? VN_ONLY : HQ_ACCESS,
+      ),
+    };
+    const controller = new AdminMarketAvailabilityController(
+      { applyPatch } as never,
+      {} as never,
+      scope as never,
+    );
+
+    await controller.update(dto as never, req as never);
+
+    expect(scope.resolveFromRequest).toHaveBeenCalledTimes(1);
+    expect(applyPatch).toHaveBeenCalledTimes(1);
+    const [sent, actor, access] = applyPatch.mock.calls[0];
+    expect(sent).toBe(dto);
+    expect(actor).toMatchObject({ id: 'super-1' });
+    expect(access).toBe(VN_ONLY);
+  });
+
+  it('refuses a session with no admin identity (401) before the scope is read', async () => {
+    const applyPatch = jest.fn();
+    const scope = { resolveFromRequest: jest.fn(async () => HQ_ACCESS) };
+    const controller = new AdminMarketAvailabilityController(
+      { applyPatch } as never,
+      {} as never,
+      scope as never,
+    );
+
+    await expect(
+      controller.update(
+        dto as never,
+        { user: { role: 'superadmin' } } as never,
+      ),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(scope.resolveFromRequest).not.toHaveBeenCalled();
+    expect(applyPatch).not.toHaveBeenCalled();
+  });
+
+  it('refuses with 403 and never reaches the service when there is no scope service', async () => {
+    const applyPatch = jest.fn();
+    const controller = new AdminMarketAvailabilityController(
+      { applyPatch } as never,
+      {} as never,
+    );
+
+    await expect(
+      controller.update(
+        dto as never,
+        { user: { sub: 'super-1', role: 'superadmin' } } as never,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(applyPatch).not.toHaveBeenCalled();
+  });
+});
+
+/**
  * #4971 (BE-19): the invite code search names members (each friend who joined
  * through the code), so it takes GET /admin/referrals' bar: `viewer`, the same
  * guards and its rate limit, and not MCP-readable. Checked with the REAL
