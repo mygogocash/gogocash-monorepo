@@ -117,6 +117,48 @@ describe('app-open-popup HTTP boundary', () => {
       expect(response.body).toEqual({ popups: [{ id: 'live', order: 1 }] });
       expect(getActive).toHaveBeenCalledTimes(1);
     });
+
+    // #5117 acceptance: builds released before the platform filter send no
+    // platform and must keep receiving every active popup, as before.
+    it('given no platform query > then the service is asked for every platform', async () => {
+      getActive.mockResolvedValue({ popups: [] });
+
+      await request(app.getHttpServer()).get('/app-open-popups').expect(200);
+
+      expect(getActive).toHaveBeenCalledWith(undefined, undefined, undefined);
+    });
+
+    it.each(['web', 'ios', 'android'])(
+      'given platform=%s > then the service filters on that platform',
+      async (platform) => {
+        getActive.mockResolvedValue({ popups: [] });
+
+        await request(app.getHttpServer())
+          .get(`/app-open-popups?country=VN&platform=${platform}`)
+          .expect(200);
+
+        expect(getActive).toHaveBeenCalledWith(undefined, 'VN', platform);
+      },
+    );
+
+    it.each([
+      ['an unknown platform', 'platform=desktop'],
+      ['the wrong case', 'platform=iOS'],
+      ['an empty value', 'platform='],
+      ['the parameter twice', 'platform=web&platform=ios'],
+    ])(
+      'given %s > then 400 naming the allowed values, and no read',
+      async (_label, query) => {
+        const response = await request(app.getHttpServer())
+          .get(`/app-open-popups?${query}`)
+          .expect(400);
+
+        expect(JSON.stringify(response.body)).toMatch(
+          /platform must be one of web, ios, android/,
+        );
+        expect(getActive).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('admin routes', () => {
@@ -161,6 +203,7 @@ describe('app-open-popup HTTP boundary', () => {
       endForever: true,
       endDate: '',
       enabled: true,
+      platforms: ['web', 'ios', 'android'],
     };
 
     it('accepts a well-formed set of three', async () => {
@@ -213,6 +256,25 @@ describe('app-open-popup HTTP boundary', () => {
         .put('/app-open-popup-validation-probe')
         .send({ popups: [{ ...valid, link: 'javascript:alert(1)' }] })
         .expect(400);
+    });
+
+    it('400s an unknown platform (#5117)', async () => {
+      const response = await request(app.getHttpServer())
+        .put('/app-open-popup-validation-probe')
+        .send({ popups: [{ ...valid, platforms: ['web', 'desktop'] }] })
+        .expect(400);
+      expect(JSON.stringify(response.body)).toMatch(
+        /platforms must contain only web, ios, android/,
+      );
+    });
+
+    it('400s a popup with no platforms (#5117)', async () => {
+      const { platforms: _omitted, ...withoutPlatforms } = valid;
+      const response = await request(app.getHttpServer())
+        .put('/app-open-popup-validation-probe')
+        .send({ popups: [withoutPlatforms] })
+        .expect(400);
+      expect(JSON.stringify(response.body)).toMatch(/platforms/);
     });
 
     it('400s enabled without artwork', async () => {

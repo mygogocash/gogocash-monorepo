@@ -239,6 +239,7 @@ export type { CategoryIconKey } from "./category-icon-keys.ts";
 export { GUEST_AFF_SUB_ID } from "./aff-sub.ts";
 export {
   APP_OPEN_POPUP_DURATIONS,
+  APP_OPEN_POPUP_PLATFORMS,
   APP_OPEN_POPUP_TIMEZONE,
   APP_OPEN_POPUP_UI_STATUSES,
   APP_OPEN_POPUP_UTC_OFFSET_MINUTES,
@@ -251,6 +252,8 @@ export {
   hasAppOpenPopupArtwork,
   isAppOpenPopupActive,
   isAppOpenPopupCustomerVisible,
+  isAppOpenPopupPlatform,
+  normalizeAppOpenPopupPlatforms,
   selectActiveAppOpenPopups,
 } from "./app-open-popup.ts";
 export type {
@@ -258,6 +261,7 @@ export type {
   AppOpenPopupDuration,
   AppOpenPopupInput,
   AppOpenPopupMediaUploadResponse,
+  AppOpenPopupPlatform,
   AppOpenPopupReplaceSetRequest,
   AppOpenPopupSetResponse,
   AppOpenPopupUiStatus,

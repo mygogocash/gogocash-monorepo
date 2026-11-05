@@ -1,8 +1,35 @@
-import { Controller, Get, Query } from '@nestjs/common';
-import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { BadRequestException, Controller, Get, Query } from '@nestjs/common';
+import {
+  ApiOkResponse,
+  ApiOperation,
+  ApiQuery,
+  ApiTags,
+} from '@nestjs/swagger';
 
 import { AppOpenPopupService } from './app-open-popup.service';
-import type { AppOpenPopupSetResponse } from './app-open-popup.contract';
+import {
+  APP_OPEN_POPUP_PLATFORMS,
+  isAppOpenPopupPlatform,
+  type AppOpenPopupPlatform,
+  type AppOpenPopupSetResponse,
+} from './app-open-popup.contract';
+
+/**
+ * #5117 — the caller's platform. Absent means "not sent" (builds released
+ * before the filter) and returns every platform's popups, as before.
+ *
+ * Anything else that is not exactly `web`, `ios` or `android` is a 400, not a
+ * silent fallback: falling back to "every platform" would hand a web-only
+ * popup to whichever client sent the typo, and the customer app already
+ * treats any non-2xx as "no popup", so the error costs it nothing.
+ */
+function parsePlatformQuery(raw: unknown): AppOpenPopupPlatform | undefined {
+  if (raw === undefined) return undefined;
+  if (isAppOpenPopupPlatform(raw)) return raw;
+  throw new BadRequestException(
+    `platform must be one of ${APP_OPEN_POPUP_PLATFORMS.join(', ')}`,
+  );
+}
 
 /**
  * PUBLIC app-open popup feed. Deliberately unguarded: the customer app hits
@@ -40,14 +67,27 @@ export class AppOpenPopupController {
             endForever: false,
             endDate: '2026-04-15',
             enabled: true,
+            platforms: ['web', 'ios', 'android'],
           },
         ],
       },
     },
   })
+  @ApiQuery({
+    name: 'platform',
+    required: false,
+    enum: APP_OPEN_POPUP_PLATFORMS,
+    description:
+      "The caller's platform; only popups marked for it are returned. Omit for every platform (builds released before the filter). Any other value is a 400.",
+  })
   listActive(
     @Query('country') country?: string,
+    @Query('platform') platform?: unknown,
   ): Promise<AppOpenPopupSetResponse> {
-    return this.service.getActive(undefined, country);
+    return this.service.getActive(
+      undefined,
+      country,
+      parsePlatformQuery(platform),
+    );
   }
 }

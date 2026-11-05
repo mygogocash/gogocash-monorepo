@@ -2,6 +2,8 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayNotEmpty,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsIn,
@@ -14,8 +16,10 @@ import {
 
 import {
   APP_OPEN_POPUP_DURATIONS,
+  APP_OPEN_POPUP_PLATFORMS,
   MAX_APP_OPEN_POPUPS,
   type AppOpenPopupDuration,
+  type AppOpenPopupPlatform,
 } from '../app-open-popup.contract';
 import {
   HasUniquePopupIds,
@@ -115,6 +119,29 @@ export class AppOpenPopupItemDto {
   @IsBoolean()
   @IsEnabledRequiresArtwork()
   enabled!: boolean;
+
+  /**
+   * #5117 — required, not defaulted. The PUT replaces the whole set, so a
+   * client that left the field out (an admin tab opened before this release)
+   * would otherwise turn a web-only popup into an every-platform one.
+   */
+  @ApiProperty({
+    enum: APP_OPEN_POPUP_PLATFORMS,
+    isArray: true,
+    description:
+      'Where this popup may show: web (every browser, including the LINE mini-app), ios, android. At least one.',
+    example: ['web'],
+  })
+  @IsArray()
+  @ArrayNotEmpty({
+    message: `platforms must list at least one of ${APP_OPEN_POPUP_PLATFORMS.join(', ')}`,
+  })
+  @ArrayUnique({ message: 'platforms must not repeat a platform' })
+  @IsIn([...APP_OPEN_POPUP_PLATFORMS], {
+    each: true,
+    message: `platforms must contain only ${APP_OPEN_POPUP_PLATFORMS.join(', ')}`,
+  })
+  platforms!: AppOpenPopupPlatform[];
 }
 
 /** Body of `PUT /admin/app-open-popups` — replace-set, not a patch. */

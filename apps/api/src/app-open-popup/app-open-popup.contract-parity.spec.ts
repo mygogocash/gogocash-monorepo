@@ -24,6 +24,7 @@ function popup(overrides: Partial<AnyPopup> = {}): AnyPopup {
     endForever: true,
     endDate: '',
     enabled: true,
+    platforms: ['web', 'ios', 'android'],
     ...overrides,
   };
 }
@@ -133,6 +134,47 @@ describe('app-open-popup contract parity', () => {
     expect(contracts.selectActiveAppOpenPopups(set, now)).toEqual(
       apiContract.selectActiveAppOpenPopups(set, now),
     );
+  });
+
+  it('agrees on the platform vocabulary, its normalisation and platform selection (#5117)', () => {
+    expect([...contracts.APP_OPEN_POPUP_PLATFORMS]).toEqual([
+      ...apiContract.APP_OPEN_POPUP_PLATFORMS,
+    ]);
+    for (const value of [
+      undefined,
+      null,
+      'web',
+      [],
+      ['ios'],
+      ['android', 'web', 'android'],
+      ['desktop'],
+      ['web', 'miniapp', 'ios'],
+    ]) {
+      expect(contracts.normalizeAppOpenPopupPlatforms(value)).toEqual(
+        apiContract.normalizeAppOpenPopupPlatforms(value),
+      );
+      expect(contracts.isAppOpenPopupPlatform(value)).toBe(
+        apiContract.isAppOpenPopupPlatform(value),
+      );
+    }
+    const now = new Date('2026-07-26T16:00:00.000Z');
+    const art = {
+      imageDesktop: 'https://cdn.gogocash.co/app-open-popups/a.webp',
+      imageMobile: 'https://cdn.gogocash.co/app-open-popups/b.webp',
+    };
+    const set = [
+      popup({ id: 'web', order: 1, platforms: ['web'], ...art }),
+      popup({ id: 'ios', order: 2, platforms: ['ios'], ...art }),
+      popup({ id: 'apps', order: 3, platforms: ['ios', 'android'], ...art }),
+      popup({ id: 'all', order: 4, ...art }),
+    ];
+    for (const platform of [undefined, 'web', 'ios', 'android'] as const) {
+      expect(
+        contracts.selectActiveAppOpenPopups(set, now, undefined, platform),
+      ).toEqual(
+        apiContract.selectActiveAppOpenPopups(set, now, undefined, platform),
+      );
+    }
   });
 
   it('agrees on customer-visibility and UI status', () => {

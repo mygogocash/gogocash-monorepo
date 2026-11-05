@@ -44,6 +44,7 @@ function inputItem(overrides: Record<string, unknown> = {}) {
     endForever: true,
     endDate: '',
     enabled: true,
+    platforms: ['web', 'ios', 'android'],
     ...overrides,
   } as unknown as ReplaceAppOpenPopupsDto['popups'][number];
 }
@@ -138,9 +139,32 @@ describe('AppOpenPopupService', () => {
             endForever: false,
             endDate: '2026-04-15',
             enabled: true,
+            // #5117: the row predates platforms, so it reads as every platform.
+            platforms: ['web', 'ios', 'android'],
           },
         ],
       });
+    });
+
+    it('getAll > given stored platforms > then returns the known ones in the fixed order (#5117)', async () => {
+      stubRead({
+        popups: [
+          storedItem({ popup_id: 'web-only', order: 1, platforms: ['web'] }),
+          storedItem({
+            popup_id: 'apps',
+            order: 2,
+            platforms: ['android', 'ios'],
+          }),
+          storedItem({ popup_id: 'legacy', order: 3 }),
+        ],
+      });
+      const service = await buildService();
+      const result = await service.getAll();
+      expect(result.popups.map((p) => [p.id, p.platforms])).toEqual([
+        ['web-only', ['web']],
+        ['apps', ['ios', 'android']],
+        ['legacy', ['web', 'ios', 'android']],
+      ]);
     });
 
     it('returns disabled and expired popups too — admin edits the whole set', async () => {
@@ -279,6 +303,24 @@ describe('AppOpenPopupService', () => {
       );
     });
 
+    it('replaceAll > given chosen platforms > then stores them once each, in the fixed order (#5117)', async () => {
+      stubWrite({ popups: [] });
+      const service = await buildService();
+      await service.replaceAll({
+        popups: [
+          inputItem({ id: 'web-only', platforms: ['web'] }),
+          inputItem({ id: 'apps', platforms: ['android', 'ios'] }),
+        ],
+      });
+      const [, update] = findOneAndUpdate.mock.calls[0];
+      expect(
+        update.$set.popups.map((p: any) => [p.popup_id, p.platforms]),
+      ).toEqual([
+        ['web-only', ['web']],
+        ['apps', ['ios', 'android']],
+      ]);
+    });
+
     it('returns the canonical set the client should now render', async () => {
       stubWrite({
         popups: [storedItem({ popup_id: 'saved', order: 1 })],
@@ -342,6 +384,70 @@ describe('AppOpenPopupService', () => {
       const service = await buildService();
       const result = await service.getActive(BKK_2026_07_26_2300);
       expect(result.popups.map((p) => p.id)).toEqual(['live', 'ends-today']);
+    });
+
+    // #5117: the popup App Review saw. Web-only artwork with store badges must
+    // never reach a native app, and each app gets only what is marked for it.
+    describe('platform filter (#5117)', () => {
+      const SET = {
+        popups: [
+          storedItem({
+            popup_id: 'download-the-app',
+            order: 1,
+            platforms: ['web'],
+          }),
+          storedItem({ popup_id: 'ios-only', order: 2, platforms: ['ios'] }),
+          // Saved before #5117: no platforms field at all.
+          storedItem({ popup_id: 'legacy', order: 3 }),
+        ],
+      };
+
+      it('getActive > given platform ios > then never a popup that is not marked for ios', async () => {
+        stubRead(SET);
+        const service = await buildService();
+        const result = await service.getActive(
+          BKK_2026_07_26_2300,
+          undefined,
+          'ios',
+        );
+        expect(result.popups.map((p) => p.id)).toEqual(['ios-only', 'legacy']);
+      });
+
+      it('getActive > given platform android > then never a popup that is not marked for android', async () => {
+        stubRead(SET);
+        const service = await buildService();
+        const result = await service.getActive(
+          BKK_2026_07_26_2300,
+          undefined,
+          'android',
+        );
+        expect(result.popups.map((p) => p.id)).toEqual(['legacy']);
+      });
+
+      it('getActive > given platform web > then never a popup that is not marked for web', async () => {
+        stubRead(SET);
+        const service = await buildService();
+        const result = await service.getActive(
+          BKK_2026_07_26_2300,
+          undefined,
+          'web',
+        );
+        expect(result.popups.map((p) => p.id)).toEqual([
+          'download-the-app',
+          'legacy',
+        ]);
+      });
+
+      it('getActive > given no platform > then every active popup, as before #5117 (builds that cannot take an OTA)', async () => {
+        stubRead(SET);
+        const service = await buildService();
+        const result = await service.getActive(BKK_2026_07_26_2300);
+        expect(result.popups.map((p) => p.id)).toEqual([
+          'download-the-app',
+          'ios-only',
+          'legacy',
+        ]);
+      });
     });
 
     it('returns an empty set when nothing has ever been saved', async () => {

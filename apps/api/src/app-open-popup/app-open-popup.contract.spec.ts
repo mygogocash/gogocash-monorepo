@@ -1,5 +1,6 @@
 import {
   APP_OPEN_POPUP_DURATIONS,
+  APP_OPEN_POPUP_PLATFORMS,
   APP_OPEN_POPUP_TIMEZONE,
   MAX_APP_OPEN_POPUPS,
   bangkokCalendarDay,
@@ -8,6 +9,8 @@ import {
   hasAppOpenPopupArtwork,
   isAppOpenPopupActive,
   isAppOpenPopupCustomerVisible,
+  isAppOpenPopupPlatform,
+  normalizeAppOpenPopupPlatforms,
   popupUtcOffsetMinutes,
   selectActiveAppOpenPopups,
   type AppOpenPopup,
@@ -25,6 +28,7 @@ function popup(overrides: Partial<AppOpenPopup> = {}): AppOpenPopup {
     endForever: true,
     endDate: '',
     enabled: true,
+    platforms: ['web', 'ios', 'android'],
     ...overrides,
   };
 }
@@ -277,5 +281,90 @@ describe('selectActiveAppOpenPopups', () => {
     );
     expect(active).toHaveLength(MAX_APP_OPEN_POPUPS);
     expect(active.map((p) => p.id)).toEqual(['p1', 'p2', 'p3']);
+  });
+});
+
+// #5117: a web-only "download the app" popup reached the iOS app and App
+// Review rejected iOS 1.0.12 under guideline 2.3.10. Each popup now names the
+// platforms it may show on, and the public feed filters on the caller's.
+describe('app-open popup platforms (#5117)', () => {
+  it('pins the platform vocabulary to web, ios and android', () => {
+    expect([...APP_OPEN_POPUP_PLATFORMS]).toEqual(['web', 'ios', 'android']);
+    expect(isAppOpenPopupPlatform('ios')).toBe(true);
+    for (const value of ['iOS', 'miniapp', 'desktop', '', null, undefined, 1]) {
+      expect(isAppOpenPopupPlatform(value)).toBe(false);
+    }
+  });
+
+  it('normalizeAppOpenPopupPlatforms > given no stored field > then every platform, so popups saved before #5117 keep showing everywhere', () => {
+    expect(normalizeAppOpenPopupPlatforms(undefined)).toEqual([
+      'web',
+      'ios',
+      'android',
+    ]);
+    expect(normalizeAppOpenPopupPlatforms(null)).toEqual([
+      'web',
+      'ios',
+      'android',
+    ]);
+  });
+
+  it('normalizeAppOpenPopupPlatforms > keeps each known platform once, in the fixed order, and drops anything else', () => {
+    expect(
+      normalizeAppOpenPopupPlatforms(['android', 'web', 'android', 'desktop']),
+    ).toEqual(['web', 'android']);
+    // A hand-edited list with nothing known left reaches no platform rather
+    // than every platform: unknown data fails closed.
+    expect(normalizeAppOpenPopupPlatforms(['desktop'])).toEqual([]);
+  });
+
+  it('selectActiveAppOpenPopups > given a platform > then only popups marked for it', () => {
+    const set = [
+      popup({ id: 'web-only', order: 1, platforms: ['web'] }),
+      popup({ id: 'apps-only', order: 2, platforms: ['ios', 'android'] }),
+      popup({ id: 'everywhere', order: 3 }),
+    ];
+    expect(
+      selectActiveAppOpenPopups(set, BKK_2026_07_26_2300, undefined, 'ios').map(
+        (p) => p.id,
+      ),
+    ).toEqual(['apps-only', 'everywhere']);
+    expect(
+      selectActiveAppOpenPopups(
+        set,
+        BKK_2026_07_26_2300,
+        undefined,
+        'android',
+      ).map((p) => p.id),
+    ).toEqual(['apps-only', 'everywhere']);
+    expect(
+      selectActiveAppOpenPopups(set, BKK_2026_07_26_2300, undefined, 'web').map(
+        (p) => p.id,
+      ),
+    ).toEqual(['web-only', 'everywhere']);
+  });
+
+  it('selectActiveAppOpenPopups > given no platform > then every active popup, whatever its platforms', () => {
+    const set = [
+      popup({ id: 'web-only', order: 1, platforms: ['web'] }),
+      popup({ id: 'ios-only', order: 2, platforms: ['ios'] }),
+    ];
+    expect(
+      selectActiveAppOpenPopups(set, BKK_2026_07_26_2300).map((p) => p.id),
+    ).toEqual(['web-only', 'ios-only']);
+  });
+
+  it('applies the cap after the platform filter, so a popup for another platform never takes a slot', () => {
+    const set = [
+      popup({ id: 'web-1', order: 1, platforms: ['web'] }),
+      popup({ id: 'ios-1', order: 2 }),
+      popup({ id: 'ios-2', order: 3 }),
+      popup({ id: 'ios-3', order: 4 }),
+    ];
+    expect(
+      selectActiveAppOpenPopups(set, BKK_2026_07_26_2300, undefined, 'ios').map(
+        (p) => p.id,
+      ),
+    ).toEqual(['ios-1', 'ios-2', 'ios-3']);
   });
 });
