@@ -87,7 +87,11 @@ export type StrandedSearch = { q: string; press: number };
  * The API logs every search it applies as a personal-data read
  * (`mycashback.stranded_searched`), so this asks once per press of Search:
  * never per keystroke, never again on its own (no retry, no refetch, nothing
- * kept once the results are gone). The typed client throws
+ * kept once the results are gone). `staleTime: "static"` keeps the answer
+ * out of every read TanStack Query starts by itself: window focus, reconnect,
+ * mount, and an invalidation or refetch of the money-operations keys, which
+ * 5.104.3 skips for a static query (`Infinity` still let an invalidation send
+ * the search again, #5309). The typed client throws
  * STRANDED_SEARCH_NOT_APPLIED_MESSAGE when the server ignored the search.
  */
 export function useStrandedSearch(search: StrandedSearch | null) {
@@ -96,7 +100,7 @@ export function useStrandedSearch(search: StrandedSearch | null) {
     queryFn: () => getStrandedMyCashbackAccounts({ q: search?.q ?? "" }),
     enabled: search !== null,
     retry: false,
-    staleTime: Infinity,
+    staleTime: "static",
     gcTime: 0,
   });
 }

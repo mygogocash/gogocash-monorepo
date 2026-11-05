@@ -12,13 +12,21 @@
  * gone; the blank press, a failed or refused search, and Enter; a polite live
  * region for each answer, and focus kept on the search box after Clear and
  * Try again; and the 254-character check on the text sent, after trimming.
+ * Round 2 pins that the live region is polite and kept for screen readers,
+ * and that no answer is read again on its own: not on window focus, not on
+ * reconnect, not when the money-operations reads are invalidated.
  */
 import {
   ADMIN_V2_STRANDED_ACCOUNTS_PATH,
   type AdminV2StrandedAccountsResponse,
 } from "@gogocash/contracts";
-import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  QueryClientProvider,
+  focusManager,
+  onlineManager,
+} from "@tanstack/react-query";
+import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -118,6 +126,13 @@ function searchAnswer() {
   return regions[0];
 }
 
+/** Lets any read TanStack Query starts by itself run before a count is checked. */
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+}
+
 function searchBox() {
   return screen.getByRole("searchbox", { name: "Search MyCashback accounts" });
 }
@@ -139,6 +154,9 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+  // Focus and the connection are module-wide in TanStack Query: put them back.
+  focusManager.setFocused(undefined);
+  onlineManager.setOnline(true);
 });
 
 describe("MyCashback contested search (#4197, slice 2)", () => {
@@ -612,5 +630,79 @@ describe("MyCashback contested search follow-ups (#5309)", () => {
     expect(h.get).toHaveBeenCalledWith(ADMIN_V2_STRANDED_ACCOUNTS_PATH, {
       params: { q: longest },
     });
+  });
+
+  it("keeps the live region polite and on the accessibility tree, before and after an answer: role status, polite or no aria-live, sr-only, never hidden", async () => {
+    const user = userEvent.setup();
+    serve(MATCH);
+    renderPage();
+    const politeAndShown = (region: HTMLElement) => {
+      expect(region).toHaveAttribute("role", "status");
+      expect(["polite", null]).toContain(region.getAttribute("aria-live"));
+      expect(region).toHaveClass("sr-only");
+      expect(region).not.toHaveClass("hidden");
+      expect(region).not.toHaveAttribute("hidden");
+      expect(region).not.toHaveAttribute("aria-hidden");
+    };
+    politeAndShown(searchAnswer());
+    await user.type(searchBox(), "0812345678");
+    await user.click(searchButton());
+    await screen.findByRole("table", { name: "Search results" });
+    expect(searchAnswer().textContent).toBe("Search results: 1 account");
+    politeAndShown(searchAnswer());
+  });
+
+  it("never sends a search again on its own when the window gets focus back", async () => {
+    const user = userEvent.setup();
+    serve(MATCH);
+    renderPage();
+    await user.type(searchBox(), "0812345678");
+    await user.click(searchButton());
+    await screen.findByRole("table", { name: "Search results" });
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await settle();
+    expect(h.get).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole("table", { name: "Search results" }),
+    ).toBeInTheDocument();
+  });
+
+  it("never sends a search again on its own when the connection comes back", async () => {
+    const user = userEvent.setup();
+    serve(MATCH);
+    renderPage();
+    await user.type(searchBox(), "0812345678");
+    await user.click(searchButton());
+    await screen.findByRole("table", { name: "Search results" });
+    await act(async () => {
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+    });
+    await settle();
+    expect(h.get).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole("table", { name: "Search results" }),
+    ).toBeInTheDocument();
+  });
+
+  it("never sends a search again when the money-operations reads are invalidated, as a write on another money page may do", async () => {
+    const user = userEvent.setup();
+    const client = makeQueryClient();
+    serve(MATCH);
+    renderPage(client);
+    await user.type(searchBox(), "0812345678");
+    await user.click(searchButton());
+    await screen.findByRole("table", { name: "Search results" });
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["money-operations"] });
+    });
+    await settle();
+    expect(h.get).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole("table", { name: "Search results" }),
+    ).toBeInTheDocument();
   });
 });
