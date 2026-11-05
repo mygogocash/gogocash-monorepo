@@ -34,12 +34,13 @@ export type PlanDialogProps = {
 };
 
 const STATUS_MEANING =
-  "Draft = not for sale. Archived = no new subscribers; current ones keep it. A new price applies at each next renewal.";
+  "Inactive = not offered to new subscribers; current ones keep it. A new price applies at each next renewal.";
 
 /**
  * Board 1B (A plan on edit mode): a pop-up over the page with the plan's
- * name, status, billing, price, free trial and grace days. Add a plan opens
- * it empty. Drawn in the kit Dialog, 640px wide (#5210), which holds the
+ * name, description, status, billing, price and free trial. Add a plan opens
+ * it empty. No grace days: no record stores them (#5286). Drawn in the kit
+ * Dialog, 640px wide (#5210), which holds the
  * shell's rules: focus moves to the plan name on open, Tab stays inside,
  * Escape closes (never while it saves), focus rests on the pop-up while it
  * saves, and focus goes back to the opener.
@@ -95,6 +96,19 @@ export default function PlanDialog({
           onChange={(event) => set("name", event.target.value)}
         />
 
+        {/* The API needs a description on every plan (#5286). */}
+        <FormField
+          label="Description"
+          className="sm:col-span-2"
+          value={draft.description}
+          disabled={busy}
+          maxLength={200}
+          autoComplete="off"
+          state={problems.description ? "invalid" : "default"}
+          help={problems.description}
+          onChange={(event) => set("description", event.target.value)}
+        />
+
         <fieldset className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0 sm:col-span-2">
           <legend className="font-ggc text-ggc-body text-ggc-ink mb-1.5 p-0 font-medium">
             Status
@@ -148,15 +162,6 @@ export default function PlanDialog({
           state={problems.trialDays ? "invalid" : "default"}
           help={problems.trialDays ?? "Days"}
           onChange={(event) => set("trialDays", event.target.value)}
-        />
-        <FormField
-          label="Grace after a failed payment"
-          inputMode="numeric"
-          value={draft.graceDays}
-          disabled={busy}
-          state={problems.graceDays ? "invalid" : "default"}
-          help={problems.graceDays ?? "Days"}
-          onChange={(event) => set("graceDays", event.target.value)}
         />
 
         <p className="text-ggc-body text-ggc-ink-muted m-0 sm:col-span-2">

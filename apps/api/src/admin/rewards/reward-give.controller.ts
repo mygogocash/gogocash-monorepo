@@ -16,7 +16,10 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { Request } from 'express';
-import type { AdminV2RewardGiveResponse } from '@gogocash/contracts';
+import type {
+  AdminV2RewardGiveResponse,
+  AdminV2RewardKeyReleaseResponse,
+} from '@gogocash/contracts';
 
 import {
   assertExpectedAdminActor,
@@ -29,6 +32,8 @@ import { RolesGuard } from '../roles.guard';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { RewardCancelDto } from './dto/reward-cancel.dto';
 import { RewardGiveDto } from './dto/reward-give.dto';
+import { RewardKeyReleaseDto } from './dto/reward-key-release.dto';
+import { RewardKeyReleaseService } from './reward-key-release.service';
 import { RewardListService } from './reward-list.service';
 import type { RewardHistoryRow } from './rewards.service';
 import { ScheduledRewardCancelService } from './scheduled-reward-cancel.service';
@@ -54,6 +59,7 @@ export class RewardGiveController {
     private readonly rewardList: RewardListService,
     private readonly adminScope: AdminScopeService,
     private readonly rewardCancel: ScheduledRewardCancelService,
+    private readonly rewardKeyRelease: RewardKeyReleaseService,
   ) {}
 
   @Roles('superadmin')
@@ -107,5 +113,43 @@ export class RewardGiveController {
     assertExpectedAdminActor(expectedAdminId, actor.id);
     const access = await this.adminScope.resolveFromRequest(req);
     return this.rewardCancel.cancel(id, body?.reason, actor, access);
+  }
+
+  /**
+   * #5484 (founder answer 4 Nov 2026, option B): release a reward key the
+   * server refused and that never paid, so the browser holding it can drop
+   * the reward. `POST /admin/rewards/key-release`
+   * (`ADMIN_V2_REWARD_KEY_RELEASE_PATH`). The give's guard: Super Admin with
+   * `@MoneyApproval()`, then the `X-Expected-Admin-Id` check (409 before
+   * anything else is read), then in the service head office, the key, the
+   * reason, the server's record of the refused send, "never the admin who
+   * asked", and the proof with the void in one transaction. No switch: a
+   * release writes no money. 200 with the voided key.
+   */
+  @Roles('superadmin')
+  @MoneyApproval()
+  @Post('key-release')
+  @HttpCode(200)
+  @ApiBody({ type: RewardKeyReleaseDto })
+  @ApiHeader({
+    name: 'X-Expected-Admin-Id',
+    required: true,
+    description:
+      'Admin identity bound to the reviewed release; must match the authenticated actor',
+  })
+  async releaseKey(
+    @Req() req: Request,
+    @Body() body: RewardKeyReleaseDto,
+    @Headers('x-expected-admin-id') expectedAdminId?: string,
+  ): Promise<AdminV2RewardKeyReleaseResponse> {
+    const actor = requireAdminActor(req);
+    assertExpectedAdminActor(expectedAdminId, actor.id);
+    const access = await this.adminScope.resolveFromRequest(req);
+    return this.rewardKeyRelease.release(
+      body?.key,
+      body?.reason,
+      actor,
+      access,
+    );
   }
 }

@@ -10,6 +10,7 @@ import {
   trackedOrderFilter,
 } from 'src/offer/missing-order-tracked-order';
 import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.util';
+import { fakeRewardKeyStore } from 'src/test-support/reward-key-store';
 
 import { WalletsService } from './wallets.service';
 
@@ -245,6 +246,9 @@ function buildHarness(
     })),
   };
 
+  // #5484 review L1: every credit reads the reward key store; none released.
+  const keys = fakeRewardKeyStore();
+
   const service = Object.create(WalletsService.prototype) as WalletsService;
   Object.assign(service as unknown as Row, {
     userModel,
@@ -255,6 +259,8 @@ function buildHarness(
     adminActivity,
     withdrawService,
     connection,
+    rewardKeyRefusalModel: keys.refusalModel,
+    rewardKeyReleaseModel: keys.releaseModel,
   });
   return {
     service,

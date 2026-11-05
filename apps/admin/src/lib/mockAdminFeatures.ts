@@ -315,86 +315,163 @@ let userMemberships: UserMembership[] = mockUsers.slice(0, 35).map((u, i) => ({
   status: i % 11 === 0 ? "pending" : i % 13 === 0 ? "cancelled" : "active",
 }));
 
-type SubPlan = {
-  id: string;
+/*
+ * Members › Subscription (#5286), in the Nest API's shapes: snake_case lean
+ * documents with `_id`, plans read with their `subscriber_count`, and rows
+ * with `user_id` / `plan_id` populated as the service selects them. Pinned by
+ * `app/api/mock/subscription.contract-parity.test.ts`.
+ */
+type MockBillingCycle = "monthly" | "quarterly" | "yearly";
+
+type MockSubscriptionPlan = {
+  _id: string;
   name: string;
-  billingCycle: "monthly" | "quarterly" | "annual";
+  description: string;
   price: number;
-  trialDays: number;
-  gracePeriodDays: number;
-  features: Record<string, boolean>;
-  status: "active" | "draft" | "archived";
-  subscriberCount: number;
+  currency: string;
+  billing_cycle: MockBillingCycle;
+  features: string[];
+  trial_days: number;
+  is_active: boolean;
+  createdAt: string;
+  updatedAt: string;
 };
 
-let subscriptionPlans: SubPlan[] = [
+type MockSubscriptionStatus = "active" | "paused" | "cancelled" | "expired";
+
+type MockSubscription = {
+  _id: string;
+  user_id: string;
+  plan_id: string;
+  status: MockSubscriptionStatus;
+  current_period_start: string;
+  current_period_end: string;
+  paused_at: string | null;
+  cancelled_at: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+const MOCK_PLAN_MONTHLY_ID = "64f1a2b3c4d5e6f7a8b9c001";
+const MOCK_PLAN_ANNUAL_ID = "64f1a2b3c4d5e6f7a8b9c002";
+const MOCK_SUBSCRIPTIONS_STARTED = "2026-06-01T00:00:00.000Z";
+
+let subscriptionPlans: MockSubscriptionPlan[] = [
   {
-    id: "plan_monthly",
+    _id: MOCK_PLAN_MONTHLY_ID,
     name: "Monthly Premium",
-    billingCycle: "monthly",
+    description: "Premium cashback, billed every month.",
     price: 149,
-    trialDays: 7,
-    gracePeriodDays: 3,
-    features: { cashback: true, quests: true, premiumOffers: true },
-    status: "active",
-    subscriberCount: 120,
+    currency: "THB",
+    billing_cycle: "monthly",
+    features: ["cashback", "quests", "premium_offers"],
+    trial_days: 7,
+    is_active: true,
+    createdAt: MOCK_SUBSCRIPTIONS_STARTED,
+    updatedAt: MOCK_SUBSCRIPTIONS_STARTED,
   },
   {
-    id: "plan_annual",
+    _id: MOCK_PLAN_ANNUAL_ID,
     name: "Annual Premium",
-    billingCycle: "annual",
+    description: "Premium cashback, billed once a year.",
     price: 1490,
-    trialDays: 14,
-    gracePeriodDays: 7,
-    features: { cashback: true, quests: true, premiumOffers: true },
-    status: "active",
-    subscriberCount: 64,
+    currency: "THB",
+    billing_cycle: "yearly",
+    features: ["cashback", "quests", "premium_offers"],
+    trial_days: 14,
+    is_active: true,
+    createdAt: MOCK_SUBSCRIPTIONS_STARTED,
+    updatedAt: MOCK_SUBSCRIPTIONS_STARTED,
   },
 ];
 
-type SubscriptionRow = {
-  id: string;
-  userId: string;
-  userName: string;
-  email: string;
-  planId: string;
-  planName: string;
-  startDate: string;
-  nextBillingDate: string;
-  amount: number;
-  paymentMethod: string;
-  status: "active" | "trialing" | "past_due" | "cancelled" | "paused";
-  autoRenew: boolean;
-};
+const mockIsoDay = (offsetDays: number) =>
+  new Date(Date.now() + offsetDays * 86400000).toISOString();
 
 // Derive subscription records from each user's `subscriptionPlan` (the single
 // source the Users table and user-info page read), so the subscription module,
 // the Users table, and the per-user Benefits section all agree on who is subscribed.
-let subscriptions: SubscriptionRow[] = mockUsers
+let subscriptions: MockSubscription[] = mockUsers
   .filter((u) => u.subscriptionPlan)
   .map((u, i) => {
-    const status: SubscriptionRow["status"] =
-      i % 9 === 0 ? "past_due" : i % 7 === 0 ? "paused" : "active";
+    const status: MockSubscriptionStatus =
+      i % 11 === 0
+        ? "expired"
+        : i % 9 === 0
+          ? "cancelled"
+          : i % 7 === 0
+            ? "paused"
+            : "active";
     const isMonthly = u.subscriptionPlan === "Monthly Premium";
+    const start = mockIsoDay(-i * 6);
     return {
-      id: `sub_${u._id}`,
-      userId: u._id,
-      userName: u.username,
-      email: u.email,
-      planId: isMonthly ? "plan_monthly" : "plan_annual",
-      planName: u.subscriptionPlan as string,
-      startDate: new Date(Date.now() - i * 86400000 * 6)
-        .toISOString()
-        .slice(0, 10),
-      nextBillingDate: new Date(Date.now() + 86400000 * (15 + i))
-        .toISOString()
-        .slice(0, 10),
-      amount: isMonthly ? 149 : 1490,
-      paymentMethod: i % 3 === 0 ? "card" : "promptpay",
+      _id: `sub_${u._id}`,
+      user_id: u._id,
+      plan_id: isMonthly ? MOCK_PLAN_MONTHLY_ID : MOCK_PLAN_ANNUAL_ID,
       status,
-      autoRenew: status === "active",
+      current_period_start: start,
+      current_period_end:
+        status === "expired" ? mockIsoDay(-1 - i) : mockIsoDay(15 + i),
+      paused_at: status === "paused" ? mockIsoDay(-2) : null,
+      cancelled_at: status === "cancelled" ? mockIsoDay(-3) : null,
+      createdAt: start,
+      updatedAt: start,
     };
   });
+
+/** `.populate('user_id', …)`: the fields the service selects, `_id` first. */
+function mockSubscriber(userId: string, withMarket: boolean) {
+  const user = mockUsers.find((u) => u._id === userId);
+  if (!user) return null;
+  return {
+    _id: user._id,
+    email: user.email,
+    username: user.username,
+    ...(withMarket ? { market: user.country } : {}),
+  };
+}
+
+/** `.populate('plan_id', …)`: the list's fields, or the detail's wider set. */
+function mockSubscribedPlan(planId: string, detail: boolean) {
+  const plan = subscriptionPlans.find((p) => p._id === planId);
+  if (!plan) return null;
+  return {
+    _id: plan._id,
+    name: plan.name,
+    ...(detail ? { description: plan.description } : {}),
+    price: plan.price,
+    currency: plan.currency,
+    billing_cycle: plan.billing_cycle,
+    ...(detail ? { features: plan.features } : {}),
+  };
+}
+
+function mockSubscriptionRead(row: MockSubscription, detail: boolean) {
+  return {
+    ...row,
+    user_id: mockSubscriber(row.user_id, detail),
+    plan_id: mockSubscribedPlan(row.plan_id, detail),
+  };
+}
+
+/** The create and update DTOs' fields: anything else is a 400, as on the API. */
+const MOCK_PLAN_FIELDS = [
+  "name",
+  "description",
+  "price",
+  "currency",
+  "billing_cycle",
+  "features",
+  "trial_days",
+  "is_active",
+] as const;
+
+function mockPlanRefusal(body: Record<string, unknown>): string | null {
+  const unknown = Object.keys(body).filter(
+    (key) => !(MOCK_PLAN_FIELDS as readonly string[]).includes(key),
+  );
+  return unknown.length > 0 ? `property ${unknown[0]} should not exist` : null;
+}
 
 type ReferralRow = {
   id: string;
@@ -1370,100 +1447,148 @@ export function tryMockAdminFeaturesRequest(
     return null;
   }
 
-  /* ---------- Subscription ---------- */
+  /* ---------- Subscription (#5286): the Nest API's shapes ---------- */
   if (path[1] === "subscription") {
     if (m === "GET" && path[2] === "stats") {
+      const byStatus: Record<string, number> = {};
+      for (const row of subscriptions) {
+        byStatus[row.status] = (byStatus[row.status] ?? 0) + 1;
+      }
       return ok({
-        by_status: {
-          active: subscriptions.filter((item) => item.status === "active")
-            .length,
-          paused: subscriptions.filter((item) => item.status === "paused")
-            .length,
-          cancelled: subscriptions.filter((item) => item.status === "cancelled")
-            .length,
-        },
-        total_revenue: subscriptionPlans.reduce(
-          (total, plan) => total + plan.price * plan.subscriberCount,
-          0,
-        ),
+        by_status: byStatus,
+        total_revenue: subscriptions
+          .filter((row) => row.status === "active")
+          .reduce(
+            (total, row) =>
+              total +
+              (subscriptionPlans.find((p) => p._id === row.plan_id)?.price ??
+                0),
+            0,
+          ),
       });
     }
-    if (m === "GET" && path[2] === "plans")
-      return ok({ data: subscriptionPlans });
+    if (m === "GET" && path[2] === "plans") {
+      return ok(
+        [...subscriptionPlans]
+          .sort((a, b) => a.price - b.price)
+          .map((plan) => ({
+            ...plan,
+            subscriber_count: subscriptions.filter(
+              (row) => row.plan_id === plan._id && row.status === "active",
+            ).length,
+          })),
+      );
+    }
     if (m === "POST" && path[2] === "plans") {
-      const b = body as SubPlan;
-      const id = `plan_${Date.now()}`;
-      const p = { ...b, id, subscriberCount: b.subscriberCount ?? 0 };
-      subscriptionPlans = [...subscriptionPlans, p];
-      return ok(p);
+      const b = (body ?? {}) as Record<string, unknown>;
+      const refusal = mockPlanRefusal(b);
+      if (refusal) return jsonErr(400, { message: [refusal] });
+      const now = new Date().toISOString();
+      const plan: MockSubscriptionPlan = {
+        _id: `64f1a2b3c4d5e6f7${String(Date.now()).slice(-8)}`,
+        name: String(b.name ?? ""),
+        description: String(b.description ?? ""),
+        price: Number(b.price ?? 0),
+        currency: typeof b.currency === "string" ? b.currency : "THB",
+        billing_cycle: (b.billing_cycle as MockBillingCycle) ?? "monthly",
+        features: Array.isArray(b.features) ? (b.features as string[]) : [],
+        trial_days: Number(b.trial_days ?? 0),
+        is_active: b.is_active !== false,
+        createdAt: now,
+        updatedAt: now,
+      };
+      subscriptionPlans = [...subscriptionPlans, plan];
+      return ok(plan);
     }
     if (m === "PUT" && path[2] === "plans" && path[3]) {
       const id = path[3];
-      const b = body as Partial<SubPlan>;
+      const b = (body ?? {}) as Partial<MockSubscriptionPlan>;
+      const refusal = mockPlanRefusal(b);
+      if (refusal) return jsonErr(400, { message: [refusal] });
       subscriptionPlans = subscriptionPlans.map((x) =>
-        x.id === id ? { ...x, ...b, id } : x,
+        x._id === id
+          ? { ...x, ...b, _id: id, updatedAt: new Date().toISOString() }
+          : x,
       );
-      return ok(subscriptionPlans.find((x) => x.id === id));
+      const plan = subscriptionPlans.find((x) => x._id === id);
+      return plan
+        ? ok(plan)
+        : jsonErr(404, { message: `Plan ${id} not found` });
     }
     if (m === "DELETE" && path[2] === "plans" && path[3]) {
-      subscriptionPlans = subscriptionPlans.filter((x) => x.id !== path[3]);
-      return ok({ success: true });
+      subscriptionPlans = subscriptionPlans.filter((x) => x._id !== path[3]);
+      return ok({ deleted: true });
     }
     if (m === "GET" && path[2] === "subscriptions" && !path[3]) {
       let rows = [...subscriptions];
       if (search) {
         const s = search.toLowerCase();
-        rows = rows.filter(
-          (r) =>
-            r.userName.toLowerCase().includes(s) ||
-            r.email.toLowerCase().includes(s) ||
-            r.userId.includes(s),
-        );
+        rows = rows.filter((r) => {
+          const user = mockSubscriber(r.user_id, false);
+          return (
+            user?.username.toLowerCase().includes(s) ||
+            user?.email.toLowerCase().includes(s) ||
+            // Mock only: the member pages look a member up by ID.
+            r.user_id.includes(s)
+          );
+        });
       }
       const pst = searchParams.get("status");
       if (pst) rows = rows.filter((r) => r.status === pst);
-      const ppl = searchParams.get("plan");
-      if (ppl === "monthly")
-        rows = rows.filter((r) => r.planId === "plan_monthly");
-      else if (ppl === "annual")
-        rows = rows.filter((r) => r.planId === "plan_annual");
-      const par = searchParams.get("autoRenew");
-      if (par === "true") rows = rows.filter((r) => r.autoRenew);
-      else if (par === "false") rows = rows.filter((r) => !r.autoRenew);
-      return ok(paginate(rows, page, limit));
+      const planId = searchParams.get("planId");
+      if (planId) rows = rows.filter((r) => r.plan_id === planId);
+      const p = Math.max(1, page);
+      // The API's page size when none is asked for is 20.
+      const l = Math.min(
+        100,
+        Math.max(1, Number(searchParams.get("limit")) || 20),
+      );
+      return ok({
+        data: rows
+          .slice((p - 1) * l, p * l)
+          .map((row) => mockSubscriptionRead(row, false)),
+        meta: {
+          total: rows.length,
+          page: p,
+          limit: l,
+          totalPages: Math.ceil(rows.length / l),
+        },
+      });
     }
     if (m === "GET" && path[2] === "subscriptions" && path[3]) {
-      const sub = subscriptions.find((s) => s.id === path[3]);
-      if (!sub) return jsonErr(404, { message: "Not found" });
-      return ok({
-        ...sub,
-        billingHistory: [
-          { date: sub.startDate, amount: sub.amount, status: "paid" },
-          {
-            date: sub.nextBillingDate,
-            amount: sub.amount,
-            status: "scheduled",
-          },
-        ],
-      });
+      const sub = subscriptions.find((s) => s._id === path[3]);
+      if (!sub) {
+        return jsonErr(404, { message: `Subscription ${path[3]} not found` });
+      }
+      return ok(mockSubscriptionRead(sub, true));
     }
     if (m === "PUT" && path[2] === "subscriptions" && path[4]) {
       const id = path[3];
       const action = path[4];
+      const now = new Date().toISOString();
       subscriptions = subscriptions.map((s) => {
-        if (s.id !== id) return s;
-        if (action === "cancel") return { ...s, status: "cancelled" as const };
-        if (action === "pause") return { ...s, status: "paused" as const };
-        if (action === "resume") return { ...s, status: "active" as const };
+        if (s._id !== id) return s;
+        if (action === "cancel") {
+          return { ...s, status: "cancelled" as const, cancelled_at: now };
+        }
+        if (action === "pause") {
+          return { ...s, status: "paused" as const, paused_at: now };
+        }
+        if (action === "resume") {
+          return { ...s, status: "active" as const, paused_at: null };
+        }
         if (action === "extend") {
           const days = Number((body as { days?: number }).days ?? 30);
-          const d = new Date(s.nextBillingDate);
+          const d = new Date(s.current_period_end);
           d.setDate(d.getDate() + days);
-          return { ...s, nextBillingDate: d.toISOString().slice(0, 10) };
+          return { ...s, current_period_end: d.toISOString() };
         }
         return s;
       });
-      return ok({ success: true });
+      const updated = subscriptions.find((s) => s._id === id);
+      return updated
+        ? ok(updated)
+        : jsonErr(404, { message: `Subscription ${id} not found` });
     }
     return null;
   }

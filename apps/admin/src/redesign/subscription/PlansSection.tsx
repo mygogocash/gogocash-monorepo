@@ -23,9 +23,9 @@ type Props = {
 const COUNT = new Intl.NumberFormat("en-US");
 
 /**
- * Board 1A's Plans card: one row per plan with its name and On, Draft or
- * Archived, the price, free trial, grace after a failed payment, the
- * subscribers and Edit; Add a plan in the head.
+ * Board 1A's Plans card: one row per plan with its name and Active or
+ * Inactive, the price, free trial, the subscribers in the admin's markets and
+ * Edit; Add a plan in the head. No grace days: no record stores them (#5286).
  */
 export default function PlansSection({
   plans,
@@ -69,7 +69,7 @@ export default function PlansSection({
           <ul className="m-0 flex min-w-[760px] list-none flex-col p-0">
             {plans.map((plan, index) => (
               <PlanRow
-                // A plan read with no `id` (the API's `_id` shape) keeps a key.
+                // A plan read with no ID keeps a key.
                 key={plan.id || `plan-${index}`}
                 plan={plan}
                 mayEdit={mayEdit}
@@ -94,13 +94,13 @@ function PlanRow({
 }) {
   const nameId = useId();
   const reasonId = useId();
-  // A plan read with no ID (the API's `_id` shape, #5286) has nothing to
-  // save to: Edit is off, and says why, until the server sends one.
+  // A plan read with no ID has nothing to save to: Edit is off, and says
+  // why, until the server sends one.
   const editable = Boolean(plan.id);
   return (
     <li
       aria-labelledby={nameId}
-      className="border-ggc-line grid grid-cols-[minmax(0,1.3fr)_repeat(4,minmax(0,1fr))_96px] items-center gap-4 border-t py-4"
+      className="border-ggc-line grid grid-cols-[minmax(0,1.3fr)_repeat(3,minmax(0,1fr))_96px] items-center gap-4 border-t py-4"
     >
       <span className="flex min-w-0 flex-wrap items-center gap-2">
         <span
@@ -113,21 +113,13 @@ function PlanRow({
       </span>
       <Fact label="Price" value={priceWords(plan)} />
       <Fact label="Free trial" value={daysWords(plan.trialDays)} />
-      {/* The Nest plan has no grace days and no subscriber count yet (#5286). */}
-      <Fact
-        label="Grace after a failed payment"
-        value={
-          Number.isFinite(plan.gracePeriodDays)
-            ? daysWords(plan.gracePeriodDays)
-            : null
-        }
-      />
+      {/* A read with no count (an older server) waits on the server. */}
       <Fact
         label="Subscribers"
         value={
-          Number.isFinite(plan.subscriberCount)
-            ? COUNT.format(plan.subscriberCount)
-            : null
+          plan.subscriberCount === null
+            ? null
+            : COUNT.format(plan.subscriberCount)
         }
       />
       <span className="flex flex-col items-end gap-1">
