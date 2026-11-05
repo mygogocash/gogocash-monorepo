@@ -17,6 +17,12 @@
  * rewards shows nothing, yet that key pays once it is sent again (M1). While
  * this page cannot tell whether paying later is on, a later reward is held
  * the same way, and the words say the page cannot tell (L1).
+ *
+ * #5532 (the #5515 review, round 3): a refused Give and the summary say not
+ * to give again by hand a reward an earlier send may have given, and where
+ * Given rewards shows it (L1); a reward whose paid time the server refused
+ * as past is pointed at Pay now instead whatever this browser's clock says
+ * (L2).
  */
 import {
   ADMIN_V2_REWARD_LIST_MAX_ROWS,
@@ -32,6 +38,7 @@ import {
   canPayRewardListRowNow,
   isRewardListRowHeld,
   isRewardListRowKeptEarlier,
+  isRewardListRowUnresolved,
   type RewardListIntent,
   type RewardListRow,
 } from "@/lib/rewardListCommand";
@@ -141,6 +148,15 @@ const DO_NOT_GIVE_AGAIN =
  * that it may be given by hand.
  */
 const MAY_STILL_PAY = `If it is not there, it has not been given yet, but the key this browser keeps can still pay it. ${DO_NOT_GIVE_AGAIN}`;
+/** The same, for one of several rewards. */
+const MAY_STILL_PAY_EACH =
+  "If one is not there, it has not been given yet, but the key this browser keeps can still pay it. Unless one shows Cancelled, Not given or Failed there, do not give it again by hand.";
+/**
+ * #5532 (the #5515 review, round 3, L1): the summary's ending while a reward
+ * in the list may still pay, since an earlier send of its key had no clear
+ * answer: where Given rewards shows it, and the guard.
+ */
+const SUMMARY_MAY_STILL_PAY = `For each reward an earlier send may have given, ${FIND_IT}. ${MAY_STILL_PAY}`;
 /** A retry answered not given may have paid, so it stays (the #5410 review, LOW-2). */
 const EARLIER_SEND = ` An earlier send had no clear answer, so it stays in the list: give the list again to send it with the same key. To see whether the earlier send gave it, ${FIND_IT}. ${MAY_STILL_PAY}`;
 const NO_ANSWER_YET = "No clear answer yet, so it may have been given.";
@@ -351,14 +367,19 @@ export function listTickText(count: number, later = false): string {
 }
 
 /**
- * The way forward for a card Pay now instead can send at `nowMs` (#5421, the
+ * The way forward for a card Pay now instead can send at `nowMs`, or because
+ * the server refused its paid time as past (`serverPast`, #5532) (#5421, the
  * 2b-1 review, LOW-3): its paid time, in the viewer's zone; null otherwise.
+ * With no clock, only the server's refusal shows the time passed.
  */
-function payNowWay(row: RewardListRow, nowMs: number | undefined) {
+function payNowWay(
+  row: RewardListRow,
+  nowMs: number | undefined,
+  serverPast: boolean,
+) {
   if (
-    nowMs === undefined ||
     row.payNow ||
-    !canPayRewardListRowNow(row, nowMs)
+    !canPayRewardListRowNow(row, nowMs ?? Number.NEGATIVE_INFINITY, serverPast)
   ) {
     return null;
   }
@@ -392,7 +413,8 @@ function heldWords(
 
 /**
  * A card's answer, from the server's proven answer for that row only. With
- * the browser's clock, a later reward Pay now instead can send says so;
+ * the browser's clock, or the server's refusal of its paid time as past
+ * (`serverPast`, #5532), a later reward Pay now instead can send says so;
  * unless `schedule` is "on", a later reward Give holds back says why
  * (`isRewardListRowHeld`).
  */
@@ -400,9 +422,10 @@ export function rowOutcomeWords(
   row: RewardListRow,
   nowMs?: number,
   schedule: ScheduleSwitch = "on",
+  serverPast = false,
 ): string | null {
   const { answer } = row;
-  const payNow = payNowWay(row, nowMs);
+  const payNow = payNowWay(row, nowMs, serverPast);
   if (schedule !== "on" && isRewardListRowHeld(row, true)) {
     return heldWords(row, payNow, schedule);
   }
@@ -529,7 +552,11 @@ export function listDoneWords(
  * is left out. A reward never sent is not sent yet, not one with no clear
  * answer (#5421 review round 1, L1), and one Give holds back while
  * `schedule` is not "on" is counted as held back (L4), in words that say
- * whether the server switched paying later off (round 2, L1).
+ * whether the server switched paying later off (round 2, L1). A reward not
+ * given this time that an earlier send may have given is counted on its
+ * own, and while any reward may still pay, the words end with where Given
+ * rewards shows it and not to give it again by hand (#5532, the #5515
+ * review, round 3, L1).
  */
 export function listSummaryWords(
   rows: readonly RewardListRow[],
@@ -548,9 +575,19 @@ export function listSummaryWords(
         (row) =>
           row.answer?.outcome === "not_given" &&
           !isRewardListRowKeptEarlier(row) &&
+          !isRewardListRowUnresolved(row) &&
           !held(row),
       ),
       "not given",
+    ],
+    [
+      count(
+        (row) =>
+          row.answer?.outcome === "not_given" &&
+          isRewardListRowUnresolved(row) &&
+          !held(row),
+      ),
+      "not given this time but maybe given by an earlier send",
     ],
     [
       count((row) => row.sent && row.answer === null && !held(row)),
@@ -565,7 +602,10 @@ export function listSummaryWords(
   const counted = parts
     .filter(([total]) => total > 0)
     .map(([total, words]) => `${total} ${words}`);
-  return `${counted.join(", ")}. Each reward's answer is on its card below.`;
+  const ending = rows.some(isRewardListRowUnresolved)
+    ? ` ${SUMMARY_MAY_STILL_PAY}`
+    : "";
+  return `${counted.join(", ")}. Each reward's answer is on its card below.${ending}`;
 }
 
 /** "a", "a and b", "a, b and c". */
@@ -588,6 +628,12 @@ export type ListRefusal = Readonly<{
   stuck: readonly ListRefusalRow[];
   /** Whether any reward left in the list can be removed. */
   removable: boolean;
+  /**
+   * #5532: each reward an earlier send may have given
+   * (`isRewardListRowUnresolved`): this press gave nothing, yet its key can
+   * still pay it, so the words say not to give it again by hand.
+   */
+  unsure: readonly ListRefusalRow[];
 }>;
 
 const NO_REFUSAL: ListRefusal = {
@@ -596,6 +642,7 @@ const NO_REFUSAL: ListRefusal = {
   sent: [],
   stuck: [],
   removable: true,
+  unsure: [],
 };
 
 /**
@@ -625,13 +672,34 @@ function stuckWords(stuck: readonly ListRefusalRow[]): string {
 }
 
 /**
+ * #5532 (the #5515 review, round 3, L1): a refused Give gave nothing, but a
+ * reward an earlier send may have given can still be paid by its key, so the
+ * server's "Nothing was given" is said to be about this press alone, with
+ * where Given rewards shows it and the guard.
+ */
+function unsureWords(unsure: readonly ListRefusalRow[]): string {
+  const names = namesText(unsure.map((row) => row.name));
+  return unsure.length === 1
+    ? `This press gave nothing, but the reward for ${names} may have been given by an earlier send that had no clear answer. To see whether it was given, ${FIND_IT}. ${MAY_STILL_PAY}`
+    : `This press gave nothing, but the rewards for ${names} may have been given by earlier sends that had no clear answer. To see whether one was given, ${FIND_IT}. ${MAY_STILL_PAY_EACH}`;
+}
+
+/** The words, then those for each reward an earlier send may have given. */
+function withUnsure(text: string, unsure: readonly ListRefusalRow[]): string {
+  return unsure.length === 0 ? text : `${text} ${unsureWords(unsure)}`;
+}
+
+/**
  * A refusal of the whole list: the server's words, with each "Row N" it
  * names as the member, and that every key stays (#5421 review round 1, L2).
  * A row's past paid time, when each row named is one Pay now instead can
  * send, points at Pay now instead alone (the 2b-1 review, LOW-3). Any other
  * refusal keeps its way forward ("or remove rewards" only while one can be)
  * and names the rewards Pay now instead can send, unless the refusal would
- * stop Pay now instead too.
+ * stop Pay now instead too. The server's "Nothing was given" is about this
+ * press alone: while the list keeps a reward an earlier send may have given,
+ * the words end with where Given rewards shows it and not to give it again
+ * by hand (#5532, the #5515 review, round 3, L1).
  */
 export function listRefusedWords(
   words: string,
@@ -647,8 +715,13 @@ export function listRefusedWords(
   const rest = prefix ? words.slice(prefix[0].length) : words;
   const past = rows.length > 0 && rest.startsWith(PAST_TIME);
   const stuckIds = new Set(refusal.stuck.map((row) => row.id));
+  // A reward the stuck words name already has its own guard (#5532).
+  const unstuck = refusal.unsure.filter((row) => !stuckIds.has(row.id));
   if (past && rows.every((row) => stuckIds.has(row.id))) {
-    return `${rest.slice(PAST_TIME.length)} Every reward keeps its key. ${stuckWords(refusal.stuck)}`;
+    return withUnsure(
+      `${rest.slice(PAST_TIME.length)} Every reward keeps its key. ${stuckWords(refusal.stuck)}`,
+      unstuck,
+    );
   }
   const names = namesText(rows.map((row) => row.name));
   let text = words;
@@ -673,7 +746,10 @@ export function listRefusedWords(
     refusal.stuck.length > 0 && !payNowRefused
       ? ` ${stuckWords(refusal.stuck)}`
       : "";
-  return `${text} Every reward keeps its key. ${way}${payNow}`;
+  return withUnsure(
+    `${text} Every reward keeps its key. ${way}${payNow}`,
+    payNow === "" ? refusal.unsure : unstuck,
+  );
 }
 
 /**

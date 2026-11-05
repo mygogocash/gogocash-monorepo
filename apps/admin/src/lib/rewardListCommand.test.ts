@@ -7,6 +7,11 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  ADMIN_V2_REWARD_PAY_AT_GRACE_MS,
+  adminV2RewardPayAtWindowProblem,
+  adminV2RewardRowMessage,
+} from "@gogocash/contracts";
 import type { AdminV2RewardGiveRow } from "@gogocash/contracts";
 
 import {
@@ -20,6 +25,7 @@ import {
   readRewardListCommand,
   removeRewardListRow,
   rewardListFingerprint,
+  rewardListPastRowId,
   sendRewardList,
   type RewardListCommand,
   type RewardListDraft,
@@ -1272,6 +1278,37 @@ describe("Pay now instead (#5421)", () => {
     expect(sentRows(again)).toEqual([PAID_NOW_ROW]);
   });
 
+  it.each([["wallet_frozen"], ["key_conflict"]])(
+    "a lost Pay now on a retry answered %s is saved with no answer while it is out and stays unresolved, never with the earlier answer (#5532, the #5515 review round 3, P41)",
+    async (code) => {
+      const storage = memoryStorage();
+      await retriedLaterNotGiven(storage, code);
+      expect(saved(storage)?.rows[0]).toMatchObject({
+        sent: true,
+        payNow: false,
+        answer: { outcome: "not_given", code },
+      });
+      const seen: { row: RewardListRow | undefined } = { row: undefined };
+      const result = await payNow(storage, "r1", async () => {
+        seen.row = saved(storage)?.rows[0];
+        throw new Error("Couldn't reach the server.");
+      });
+      const waiting = {
+        key: "admin-reward:k1",
+        sent: true,
+        payNow: true,
+        answer: null,
+      };
+      expect(seen.row).toMatchObject(waiting);
+      expect(result.kind).toBe("unsure");
+      const row = result.kind === "unsure" ? result.command.rows[0] : undefined;
+      expect(row).toMatchObject(waiting);
+      expect(row && isRewardListRowUnresolved(row)).toBe(true);
+      expect(row && isRewardListRowDone(row)).toBe(false);
+      expect(saved(storage)?.rows[0]).toEqual(row);
+    },
+  );
+
   it("a Pay now an earlier Pay now already wrote is done: already given by an earlier send", async () => {
     const storage = memoryStorage();
     await stuckLater(storage);
@@ -1948,5 +1985,176 @@ describe("a reward that may have paid never stops this browser giving (#5421 rev
       }),
     ).toEqual({ kind: "saved", command: null });
     expect(storage.getItem(LIST_KEY)).toBeNull();
+  });
+});
+
+/**
+ * #5532: the server's 400 for row `index` (from 0) whose paid time is more
+ * than 5 minutes past, in the contract's own words: a paid time at 0 ms, read
+ * 5 minutes and 1 ms later.
+ */
+function pastRefusal(index: number) {
+  return {
+    status: 400,
+    data: {
+      statusCode: 400,
+      message: adminV2RewardRowMessage(
+        index,
+        adminV2RewardPayAtWindowProblem(
+          0,
+          ADMIN_V2_REWARD_PAY_AT_GRACE_MS + 1,
+        ) ?? "",
+      ),
+    },
+  };
+}
+
+describe("the server's refusal shows a paid time passed, whatever this browser's clock says (#5532, the #5515 review round 3, L2)", () => {
+  beforeEach(() => {
+    Object.defineProperty(window.navigator, "locks", {
+      configurable: true,
+      value: {
+        request: (
+          _name: string,
+          _options: unknown,
+          task: () => Promise<unknown>,
+        ) => task(),
+      },
+    });
+  });
+
+  it("names the row the server refused as past, counting the rows sent", () => {
+    expect(pastRefusal(0).data.message).toBe(
+      "Row 1: pay_at must be now or later. Nothing in the list was given.",
+    );
+    expect(rewardListPastRowId(pastRefusal(0), ["r1", "r2"])).toBe("r1");
+    expect(rewardListPastRowId(pastRefusal(1), ["r1", "r2"])).toBe("r2");
+    // A row number past the rows sent proves nothing.
+    expect(rewardListPastRowId(pastRefusal(2), ["r1", "r2"])).toBeNull();
+  });
+
+  it("reads no other refusal as past: the 90-day limit, another problem, another status, or no server words", () => {
+    const sent = ["r1", "r2"];
+    const tooFar = {
+      status: 400,
+      data: {
+        statusCode: 400,
+        message: adminV2RewardRowMessage(
+          0,
+          adminV2RewardPayAtWindowProblem(91 * 86_400_000, 0) ?? "",
+        ),
+      },
+    };
+    expect(tooFar.data.message).toBe(
+      "Row 1: pay_at must be at most 90 days ahead. Nothing in the list was given.",
+    );
+    expect(rewardListPastRowId(tooFar, sent)).toBeNull();
+    expect(
+      rewardListPastRowId(refused(400, "REWARD_OVER_CAP"), sent),
+    ).toBeNull();
+    for (const status of [409, 422, 503]) {
+      expect(
+        rewardListPastRowId({ ...pastRefusal(0), status }, sent),
+      ).toBeNull();
+    }
+    expect(
+      rewardListPastRowId(new Error(pastRefusal(0).data.message), sent),
+    ).toBeNull();
+    expect(
+      rewardListPastRowId(
+        { status: 400, data: { message: [pastRefusal(0).data.message] } },
+        sent,
+      ),
+    ).toBeNull();
+  });
+
+  it("Pay now sends a later reward the server refused as past while this browser's clock is 2 minutes behind: one request, the same key, no pay_at", async () => {
+    const storage = memoryStorage();
+    const createKey = await stuckLater(storage);
+    // This browser reads 3 minutes past the paid time; the server, 2 minutes
+    // ahead, reads more than 5 and refuses it.
+    const behind = LATER_MS + 3 * 60_000;
+    const give = await send(
+      storage,
+      [],
+      () => Promise.reject(pastRefusal(0)),
+      createKey,
+    );
+    expect(give).toMatchObject({ kind: "refused", sent: ["r1"] });
+    const pastId =
+      give.kind === "refused"
+        ? rewardListPastRowId(give.error, give.sent)
+        : null;
+    expect(pastId).toBe("r1");
+    const row = saved(storage)?.rows[0];
+    expect(row && canPayRewardListRowNow(row, behind)).toBe(false);
+    expect(row && canPayRewardListRowNow(row, behind, true)).toBe(true);
+    const request = vi.fn(async (rows: AdminV2RewardGiveRow[]) => answer(rows));
+    // This browser's clock alone still refuses, and sends nothing.
+    expect(await payNow(storage, "r1", request, behind)).toEqual({
+      kind: "blocked",
+      words: NOT_PAYABLE,
+    });
+    expect(request).not.toHaveBeenCalled();
+    const result = await payRewardListRowNow({
+      storage,
+      ownerId: OWNER,
+      shown: rewardListFingerprint(saved(storage)),
+      rowId: "r1",
+      nowMs: behind,
+      serverPast: true,
+      request,
+    });
+    expect(result.kind).toBe("answered");
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(sentRows(request)).toEqual([PAID_NOW_ROW]);
+  });
+
+  it("the server's refusal never lets Pay now send a reward it cannot: never sent, one that pays now, or one done", async () => {
+    const base: RewardListRow = {
+      id: "r1",
+      intent: intent(MEMBER_A, { pay_at: LATER }),
+      key: "admin-reward:k1",
+      sent: true,
+      payNow: false,
+      answer: null,
+    };
+    const before = LATER_MS - 60_000;
+    expect(canPayRewardListRowNow(base, before)).toBe(false);
+    expect(canPayRewardListRowNow(base, before, true)).toBe(true);
+    const cannot: RewardListRow[] = [
+      { ...base, sent: false },
+      { ...base, key: null, sent: false },
+      { ...base, intent: intent(MEMBER_A) },
+      {
+        ...base,
+        answer: { outcome: "paid", record_id: "rec-1", replayed: false },
+      },
+      {
+        ...base,
+        payNow: true,
+        answer: { outcome: "not_given", code: "key_conflict" },
+      },
+    ];
+    for (const row of cannot) {
+      expect(canPayRewardListRowNow(row, before, true)).toBe(false);
+    }
+    const storage = memoryStorage();
+    await send(storage, [draft("r1", MEMBER_A, { pay_at: LATER })], () =>
+      Promise.reject(refused(503, "REWARD_SCHEDULE_DISABLED")),
+    );
+    const request = vi.fn(async (rows: AdminV2RewardGiveRow[]) => answer(rows));
+    expect(
+      await payRewardListRowNow({
+        storage,
+        ownerId: OWNER,
+        shown: rewardListFingerprint(saved(storage)),
+        rowId: "r1",
+        nowMs: before,
+        serverPast: true,
+        request,
+      }),
+    ).toEqual({ kind: "blocked", words: NOT_PAYABLE });
+    expect(request).not.toHaveBeenCalled();
   });
 });
