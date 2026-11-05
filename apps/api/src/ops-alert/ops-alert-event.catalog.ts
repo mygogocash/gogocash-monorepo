@@ -57,6 +57,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.affiliate.catalogue_short_list',
   'ops.affiliate.catalogue_brands_hidden',
   'ops.affiliate.catalogue_brands_returned',
+  'ops.affiliate.partner_currency_held',
   'ops.archive.partner_orders_failed',
 ] as const;
 
@@ -2174,6 +2175,38 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       label: 'Open tracking health',
       href: adminUrl('/brands/tracking-liveness'),
     }),
+  },
+  // #5438 (founder decision C): a partner sync kept a capped program's
+  // currency, or would keep it (dry run). One email per sync run.
+  'ops.affiliate.partner_currency_held': {
+    key: 'ops.affiliate.partner_currency_held',
+    label: 'Partner currency change held on a capped program (ops)',
+    tag: 'Catalog',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      const partner = vars.partner?.trim() || 'A partner';
+      const programs = count ? `${count} capped program(s)` : 'Capped programs';
+      return vars.reason?.trim() === 'dry_run'
+        ? `Dry run: ${programs} would keep their currency: ${partner} sent another one`
+        : `${programs} kept their currency: ${partner} sent another one`;
+    },
+    lines: (vars) =>
+      vars.reason?.trim() === 'dry_run'
+        ? [
+            'The partner now sends these programs in another currency, and each has a Max cap or an upsize Max cap. With the guard on, the sync would keep each program in its currency.',
+            'This is a dry run: the new currency was saved, so a cap may now show in the other currency.',
+          ]
+        : [
+            'The partner now sends these programs in another currency, and each has a Max cap or an upsize Max cap. The caps were typed in the program currency, so the sync kept it. Rates and other partner fields were saved.',
+          ],
+    items: (vars) => bulletItems(vars.items),
+    itemsLabel: 'Programs:',
+    footerRows: (vars) => [...optionalRow('Batch ref', vars.reference)],
+    closingLines: () => [
+      'Until the caps are re-entered, a purchase that comes in the new currency is capped at the same number: in THB for a THB purchase, in USD for any other.',
+      'To accept the new currency, an admin re-enters the caps in it: clear both caps, let the next partner sync save the new currency, then type the caps again in the currency the program page shows.',
+    ],
+    cta: () => ({ label: 'Open brands', href: adminUrl('/brands') }),
   },
 };
 

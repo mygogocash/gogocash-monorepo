@@ -2940,3 +2940,53 @@ describe('ops.withdrawal.payout_details_expiry_blocked (#3473)', () => {
     );
   });
 });
+
+describe('ops.affiliate.partner_currency_held (#5438)', () => {
+  it('names each capped program whose currency the sync kept, and how to accept the change', () => {
+    expect(OPS_ALERT_EVENT_KEYS).toContain(
+      'ops.affiliate.partner_currency_held',
+    );
+    const rendered = renderOpsAlertEvent(
+      'ops.affiliate.partner_currency_held',
+      {
+        partner: 'Involve',
+        count: '2',
+        reason: 'held',
+        items:
+          'Shop A: caps in THB while the partner sends VND, Shop B: caps in USD while the partner sends THB',
+        reference: 'abc123',
+      },
+    );
+
+    expect(rendered.subject).toBe(
+      '2 capped program(s) kept their currency: Involve sent another one',
+    );
+    expect(rendered.items).toEqual([
+      'Shop A: caps in THB while the partner sends VND',
+      'Shop B: caps in USD while the partner sends THB',
+    ]);
+    expect(rendered.text).toContain('the sync kept it');
+    expect(rendered.text).toContain('re-enters the caps');
+    expect(rendered.text).toContain('Batch ref : abc123');
+    expect(rendered.cta?.href).toMatch(/\/brands$/);
+  });
+
+  it('says plainly that a dry run saved the new currency', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.affiliate.partner_currency_held',
+      {
+        partner: 'AccessTrade',
+        count: '1',
+        reason: 'dry_run',
+        items: 'Shop A',
+      },
+    );
+
+    expect(rendered.subject).toBe(
+      'Dry run: 1 capped program(s) would keep their currency: AccessTrade sent another one',
+    );
+    expect(rendered.text).toContain('This is a dry run');
+    expect(rendered.text).toContain('the new currency was saved');
+    expect(rendered.text).not.toContain('the sync kept it');
+  });
+});

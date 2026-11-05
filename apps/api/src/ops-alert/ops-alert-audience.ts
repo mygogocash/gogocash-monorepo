@@ -124,6 +124,8 @@ const AUDIENCE_BY_EVENT: Record<
   'ops.affiliate.catalogue_short_list': ['superadmin', 'approver'],
   'ops.affiliate.catalogue_brands_hidden': ['superadmin', 'approver'],
   'ops.affiliate.catalogue_brands_returned': ['superadmin', 'approver'],
+  // #5438: the people who approve programs and set their caps.
+  'ops.affiliate.partner_currency_held': ['superadmin', 'approver'],
 };
 
 export function audienceForOpsAlert(

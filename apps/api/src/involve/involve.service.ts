@@ -128,6 +128,15 @@ import {
 } from 'src/affiliate/catalogue-visibility';
 import { PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS } from 'src/admin/activity/offer-programme-activity';
 import {
+  CAP_CURRENCY_GUARD_FIELDS,
+  capCurrencyGuardMode,
+  type HeldCapCurrency,
+  planCapCurrencyWrite,
+  reportHeldCapCurrencies,
+  settleCapCurrency,
+  withCapCurrencyPlan,
+} from 'src/affiliate/cap-currency-guard';
+import {
   flagManualMemberRateAfterPartnerSync,
   type ManualFeeFlagInput,
   manualFeeFlagPercent,
@@ -3481,10 +3490,14 @@ export class InvolveService implements OnModuleInit {
       swept: false,
       hidden: [],
     };
+    // #5438: the capped programs whose currency the run kept, reported once
+    // the run is saved.
+    const heldCurrencies: HeldCapCurrency[] = [];
     const persistOptions = {
       feedComplete: feed.complete,
       sweep,
       keepPayoutCap: options.keepPayoutCap === true,
+      heldCurrencies,
     };
     // #5466: on the transactional path the Manual fee flags wait for the
     // commit (`flagManualFeeAfterWrite`).
@@ -3501,6 +3514,7 @@ export class InvolveService implements OnModuleInit {
         ),
     });
     await this.appendManualFeeFlags(manualFeeFlags);
+    await this.reportHeldCurrencies(heldCurrencies);
     // The audit trail, the baseline and the emails follow the write, so a
     // rolled-back sync never reports a hide it did not make.
     await this.finishCatalogueSweep(sweep, new Date());
@@ -3815,20 +3829,25 @@ export class InvolveService implements OnModuleInit {
     }
     // #5466: as `findAll`, the Manual fee flags follow the commit.
     const manualFeeFlags: ManualFeeFlagInput[] = [];
+    // #5438: as `findAll`, the held currencies follow the write.
+    const heldCurrencies: HeldCapCurrency[] = [];
     const persisted = await this.categoryIntegrity.withNormalWrite({
       legacy: () =>
         this.persistInvolveCommercialData(deltaOffers, undefined, {
           markMissingUnavailable: false,
+          heldCurrencies,
         }),
       enforced: () =>
         this.categoryIntegrity.withIntegrityMutation((session) =>
           this.persistInvolveCommercialData(deltaOffers, session, {
             markMissingUnavailable: false,
             manualFeeFlags,
+            heldCurrencies,
           }),
         ),
     });
     await this.appendManualFeeFlags(manualFeeFlags);
+    await this.reportHeldCurrencies(heldCurrencies);
     return persisted;
   }
 
@@ -3851,6 +3870,22 @@ export class InvolveService implements OnModuleInit {
       return;
     }
     if (mayFlagManualMemberRate(input)) deferred.push(input);
+  }
+
+  /**
+   * #5438: after the run is saved, the record and the ops email for each
+   * capped program whose currency the run kept (or, in dry-run, would keep).
+   * Best effort; never throws.
+   */
+  private async reportHeldCurrencies(
+    held: readonly HeldCapCurrency[],
+  ): Promise<void> {
+    await reportHeldCapCurrencies(this.adminActivity, this.opsAlerts, {
+      source: 'involve',
+      actor: catalogueSyncActor('involve'),
+      held,
+      now: new Date(),
+    });
   }
 
   /**
@@ -3887,6 +3922,11 @@ export class InvolveService implements OnModuleInit {
        * is made, so its flag is appended right after it.
        */
       manualFeeFlags?: ManualFeeFlagInput[];
+      /**
+       * #5438: filled with each capped program whose currency this run kept
+       * (or would keep), reported once the run is saved.
+       */
+      heldCurrencies?: HeldCapCurrency[];
     },
   ) {
     const now = new Date();
@@ -3897,6 +3937,10 @@ export class InvolveService implements OnModuleInit {
       options.sweep.hidden = [];
     }
     if (options?.manualFeeFlags) options.manualFeeFlags.length = 0;
+    if (options?.heldCurrencies) options.heldCurrencies.length = 0;
+    // #5438: read once per run, so the whole run is off, dry-run or on.
+    const guardMode = capCurrencyGuardMode();
+    const heldCurrencies = options?.heldCurrencies ?? [];
     const market = resolveConfiguredSyncMarket(process.env.INVOLVE_MARKET);
     const feedRows: InvolveTrackingFeedRow[] = [];
     for (const mapped of offers) {
@@ -3954,6 +3998,8 @@ export class InvolveService implements OnModuleInit {
         ...PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS,
         // #4969: the mode and typed rates the Manual fee flag reads.
         ...PROGRAM_FEE_FLAG_FIELDS,
+        // #5438: the currency and both caps the currency guard reads.
+        ...CAP_CURRENCY_GUARD_FIELDS,
       ]),
     ].join(' ');
     // #4969: Fee Structure's fee for the Manual fee flag, once per run, and
@@ -3982,24 +4028,42 @@ export class InvolveService implements OnModuleInit {
           .findOne(claimedFilter)
           .select(commercialSelect);
         if (session) claimedQuery.session(session);
-        const beforeClaimed = await claimedQuery.lean().exec();
+        const beforeClaimed = (await claimedQuery
+          .lean()
+          .exec()) as unknown as Record<string, unknown> | null;
+        // #5438: a capped program keeps its currency (cap-currency-guard.ts).
+        const claimedCurrency = planCapCurrencyWrite(
+          guardMode,
+          beforeClaimed,
+          update.$set,
+        );
         await this.offerModel.updateOne(
           claimedFilter,
-          { $set: update.$set },
+          { $set: claimedCurrency.$set },
           writeOptions,
         );
+        const claimedPatch = {
+          ...claimedCurrency.$set,
+          ...(await settleCapCurrency(
+            this.offerModel,
+            claimedCurrency,
+            beforeClaimed,
+            heldCurrencies,
+            session,
+          )),
+        };
         // #3982: best-effort partner sync rate/cap history; never fails the sync.
         await auditPartnerSyncCommercialChange(this.adminActivity, {
           actor: syncActor,
-          before: beforeClaimed as unknown as Record<string, unknown> | null,
-          afterPatch: update.$set,
+          before: beforeClaimed,
+          afterPatch: claimedPatch,
           now,
         });
         // #4969: a new partner rate above a Manual rate is flagged for ops.
         await this.flagManualFeeAfterWrite(options?.manualFeeFlags, {
           actor: syncActor,
-          before: beforeClaimed as unknown as Record<string, unknown> | null,
-          afterPatch: update.$set,
+          before: beforeClaimed,
+          afterPatch: claimedPatch,
           feePercent: manualFeePercent,
           now,
         });
@@ -4009,7 +4073,6 @@ export class InvolveService implements OnModuleInit {
       // (programme-intake-rules.ts). Off, or a programme already stored:
       // exactly as before. A skipped insert still refreshes a stored row.
       const intake = involveProgrammeIntake(mapped);
-      const intakeUpdate = withIntakeAnswer(update, intake);
       const refreshFilter: Record<string, unknown> = {
         source: { $in: ['involve', null] },
         offer_id: offerId,
@@ -4018,7 +4081,19 @@ export class InvolveService implements OnModuleInit {
         .findOne(refreshFilter)
         .select(commercialSelect);
       if (session) refreshQuery.session(session);
-      const beforeRefresh = await refreshQuery.lean().exec();
+      const beforeRefresh = (await refreshQuery
+        .lean()
+        .exec()) as unknown as Record<string, unknown> | null;
+      // #5438: a capped program keeps its currency (cap-currency-guard.ts).
+      const refreshCurrency = planCapCurrencyWrite(
+        guardMode,
+        beforeRefresh,
+        update.$set,
+      );
+      const intakeUpdate = withIntakeAnswer(
+        withCapCurrencyPlan(update, refreshCurrency),
+        intake,
+      );
       const written = await this.offerModel.updateOne(
         refreshFilter,
         intakeUpdate,
@@ -4026,17 +4101,27 @@ export class InvolveService implements OnModuleInit {
       );
       // #3982: refresh of a stored programme — record commercial before/after.
       if (beforeRefresh && written.upsertedId == null) {
+        const refreshPatch = {
+          ...(intakeUpdate.$set ?? {}),
+          ...(await settleCapCurrency(
+            this.offerModel,
+            refreshCurrency,
+            beforeRefresh,
+            heldCurrencies,
+            session,
+          )),
+        };
         await auditPartnerSyncCommercialChange(this.adminActivity, {
           actor: syncActor,
-          before: beforeRefresh as unknown as Record<string, unknown>,
-          afterPatch: intakeUpdate.$set ?? {},
+          before: beforeRefresh,
+          afterPatch: refreshPatch,
           now,
         });
         // #4969: a new partner rate above a Manual rate is flagged for ops.
         await this.flagManualFeeAfterWrite(options?.manualFeeFlags, {
           actor: syncActor,
-          before: beforeRefresh as unknown as Record<string, unknown>,
-          afterPatch: intakeUpdate.$set ?? {},
+          before: beforeRefresh,
+          afterPatch: refreshPatch,
           feePercent: manualFeePercent,
           now,
         });

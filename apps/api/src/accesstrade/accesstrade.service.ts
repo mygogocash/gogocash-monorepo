@@ -9,6 +9,16 @@ import { createHash } from 'node:crypto';
 import axios from 'axios';
 import { Model, Types } from 'mongoose';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import {
+  CAP_CURRENCY_GUARD_SELECT,
+  capCurrencyGuardMode,
+  type HeldCapCurrency,
+  planCapCurrencyWrite,
+  reportHeldCapCurrencies,
+  settleCapCurrency,
+  withCapCurrencyPlan,
+} from 'src/affiliate/cap-currency-guard';
+import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import type { CatalogueActor } from 'src/affiliate/catalogue-visibility';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import {
@@ -104,6 +114,9 @@ export class AccesstradeService {
     @Optional()
     @InjectModel(FeeRate.name)
     private readonly feeRateModel?: Model<FeeRate>,
+    // #5438: the held-currency alert. Optional only for hand-built specs;
+    // accesstrade.module.spec asserts the module imports it.
+    @Optional() private readonly opsAlerts?: OpsAlertService,
   ) {}
 
   private base(): string {
@@ -296,6 +309,9 @@ export class AccesstradeService {
     const ids: number[] = [];
     // #4969: once per run, and only while PROGRAM_MANUAL_FEE_ENABLED=1.
     const manualFeePercent = await manualFeeFlagPercent(this.feeRateModel);
+    // #5438: read once per run; the capped programs whose currency it kept.
+    const guardMode = capCurrencyGuardMode();
+    const heldCurrencies: HeldCapCurrency[] = [];
     for (const { item: campaign, affiliated } of campaigns) {
       const mapped = mapAccesstradeCampaignToOffer(campaign);
       const offerId = mapped.offer_id as number;
@@ -326,18 +342,50 @@ export class AccesstradeService {
               )
               .lean()
               .exec();
-      await this.offerModel.updateOne(filter, update, {
-        upsert: accesstradeProgrammeIntake(affiliated).insert,
-      });
+      // #5438: the stored program the currency guard reads, only while the
+      // guard is not off, so an off run reads nothing more than before.
+      const guardBefore =
+        guardMode === 'off'
+          ? null
+          : ((await this.offerModel
+              .findOne(filter)
+              .select(CAP_CURRENCY_GUARD_SELECT)
+              .lean()
+              .exec()) as unknown as Record<string, unknown> | null);
+      const currency = planCapCurrencyWrite(
+        guardMode,
+        guardBefore,
+        update.$set,
+      );
+      await this.offerModel.updateOne(
+        filter,
+        withCapCurrencyPlan(update, currency),
+        { upsert: accesstradeProgrammeIntake(affiliated).insert },
+      );
+      const afterPatch = {
+        ...currency.$set,
+        ...(await settleCapCurrency(
+          this.offerModel,
+          currency,
+          guardBefore,
+          heldCurrencies,
+        )),
+      };
       // #4969: a new partner rate above a Manual rate is flagged for ops.
       await flagManualMemberRateAfterPartnerSync(this.adminActivity, {
         actor: ACCESSTRADE_SYNC_ACTOR,
         before: manualBefore as unknown as Record<string, unknown> | null,
-        afterPatch: update.$set,
+        afterPatch,
         feePercent: manualFeePercent,
         now,
       });
     }
+    await reportHeldCapCurrencies(this.adminActivity, this.opsAlerts, {
+      source: 'accesstrade',
+      actor: ACCESSTRADE_SYNC_ACTOR,
+      held: heldCurrencies,
+      now: new Date(),
+    });
     await this.hideEndedProgrammes(ids);
     return { upserted: ids.length };
   }
