@@ -396,16 +396,15 @@ describe("AppOpenPopupSettingsForm > platforms (#5117)", () => {
     expect(saveMock).not.toHaveBeenCalled();
   });
 
-  it("warns that older app versions show every popup, so store campaigns stay off until they are retired", async () => {
+  it("says the apps get only popups marked for them and browsers get popups marked Web", async () => {
     render(<AppOpenPopupSettingsForm isActive />);
 
     const hint = await screen.findByText(
-      /App versions released before this setting ignore it and show every popup/,
+      /The iOS and Android apps show only popups marked for them\./,
     );
     expect(hint.textContent).toMatch(
-      /keep App Store, Google Play and download-the-app popups switched off until those versions are retired/,
+      /Browsers, including LINE, show popups marked Web\./,
     );
-    // Ticking Web only is not enough while those versions are in use.
-    expect(screen.queryByText(/tick Web only/i)).toBeNull();
+    expect(screen.queryByText(/released before this setting/i)).toBeNull();
   });
 });

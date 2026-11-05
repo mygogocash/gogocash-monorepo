@@ -273,10 +273,8 @@ export default function PopupEditor({
               ))}
             </fieldset>
             <p className="text-ggc-caption text-ggc-ink-muted m-0">
-              Web covers every browser, including the LINE mini-app. App
-              versions released before this setting ignore it and show every
-              pop-up, so keep App Store, Google Play and download-the-app
-              pop-ups switched off until those versions are retired.
+              The iOS and Android apps show only pop-ups marked for them.
+              Browsers, including LINE, show pop-ups marked Web.
             </p>
           </DetailPanelSection>
 

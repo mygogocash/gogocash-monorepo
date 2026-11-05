@@ -709,11 +709,8 @@ export default function AppOpenPopupSettingsForm({
                     ))}
                   </div>
                   <p className="text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400">
-                    Web covers every browser, including the LINE mini-app. App
-                    versions released before this setting ignore it and show
-                    every popup, so keep App Store, Google Play and
-                    download-the-app popups switched off until those versions
-                    are retired.
+                    The iOS and Android apps show only popups marked for them.
+                    Browsers, including LINE, show popups marked Web.
                   </p>
                 </fieldset>
 

@@ -276,7 +276,7 @@ describe("PopupsPage: platforms (#5117)", () => {
     ).toEqual(["Web", "iOS", "Android"]);
   });
 
-  it("warns that older app versions show every pop-up, so store campaigns stay off until they are retired", async () => {
+  it("says the apps get only pop-ups marked for them and browsers get pop-ups marked Web", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderPage();
     await screen.findByText("Pop-up 1");
@@ -284,12 +284,14 @@ describe("PopupsPage: platforms (#5117)", () => {
     const panel = await screen.findByRole("dialog", { name: "Pop-up 1" });
 
     const hint = within(panel).getByText(
-      /App versions released before this setting ignore it and show every pop-up/,
+      /The iOS and Android apps show only pop-ups marked for them\./,
     );
     expect(hint.textContent).toMatch(
-      /keep App Store, Google Play and download-the-app pop-ups switched off until those versions are retired/,
+      /Browsers, including LINE, show pop-ups marked Web\./,
     );
-    expect(within(panel).queryByText(/tick Web only/i)).toBeNull();
+    expect(
+      within(panel).queryByText(/released before this setting/i),
+    ).toBeNull();
   });
 
   it("blocks Save when a pop-up has no platform, and says which one", async () => {
