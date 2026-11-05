@@ -15,6 +15,7 @@ import {
   frozenWalletCreditRefusal,
 } from '../wallets/frozen-wallet-refusal';
 import { assertRewardWithinCap } from './reward-cap';
+import { compensationNotForOrderOffRefusal } from './compensation-order';
 import {
   REWARD_KEY_RELEASED,
   assertRewardKeyNotReleased,
@@ -122,6 +123,11 @@ describe('rewardKeyRefusalCode (#5484)', () => {
           code: 'REWARD_CONVERSION_IDEMPOTENCY_INDEX_NOT_READY',
           message: 'x',
         }),
+    ],
+    [
+      // #4179: the switch, not the key; the same send gives once it is on.
+      'a compensation not for an order while its switch is off (503)',
+      () => compensationNotForOrderOffRefusal(),
     ],
     [
       'another not found',

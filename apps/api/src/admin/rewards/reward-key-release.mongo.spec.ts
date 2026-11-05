@@ -22,6 +22,7 @@ import {
   WalletAdjustment,
   WalletAdjustmentSchema,
 } from '../wallets/schemas/wallet-adjustment.schema';
+import { WalletsService } from '../wallets/wallets.service';
 import { RewardKeyReleaseService } from './reward-key-release.service';
 import { RewardListService } from './reward-list.service';
 import { ScheduledRewardPayoutService } from './scheduled-reward-payout.service';
@@ -49,6 +50,8 @@ import {
  * the list's own refusal record, a key that paid the account the refused
  * member was merged into, a key reused for another member, and the later
  * payout run under a released key.
+ *
+ * #5484 review L1: Add extra cashback under a released key.
  *
  * Skipped unless QA_LOCAL_MONGO_URI is a loopback replica set URI, for example
  * mongodb://127.0.0.1:27027/?replicaSet=rs0&directConnection=true. Runs in its
@@ -85,6 +88,7 @@ describeLocalMongo(
     let releases: RewardKeyReleaseService;
     let list: RewardListService;
     let payouts: ScheduledRewardPayoutService;
+    let wallets: WalletsService;
 
     beforeAll(async () => {
       for (const name of ENV_NAMES) saved[name] = process.env[name];
@@ -214,6 +218,21 @@ describeLocalMongo(
         conversionModel as never,
         connection as never,
         activity,
+        releaseModel as never,
+      );
+      // A credit not for an order reads no withdrawal, balance, catalogue
+      // or claim.
+      wallets = new WalletsService(
+        userModel as never,
+        conversionModel as never,
+        unused as never, // withdraw
+        adjustmentModel as never,
+        activity,
+        unused as never, // withdrawService (debits only)
+        connection as never,
+        undefined, // offer
+        undefined, // missionOrder
+        refusalModel as never,
         releaseModel as never,
       );
     });
@@ -404,6 +423,43 @@ describeLocalMongo(
         expect(await paid(key)).toBe(0);
       },
     );
+
+    it('L1: Add extra cashback under a released key, once the wallet is unfrozen > 409 REWARD_KEY_RELEASED, nothing paid', async () => {
+      const key = 'admin-reward:extra-cashback-released';
+      const userId = await refusedFrozen(key);
+      await releases.release(key, REASON, APPROVER, HQ_ACCESS);
+      await connection
+        .collection('users')
+        .updateOne({ _id: userId }, { $set: { wallet_frozen: false } });
+
+      const refusal = await refusalOf(
+        wallets.adjust(
+          userId.toHexString(),
+          {
+            type: 'credit',
+            amount: 50,
+            currency: 'THB',
+            reason: 'Payout was three days late',
+            reward_kind: 'compensation',
+            not_for_order: true,
+            reference: 'CS-2041',
+          } as never,
+          ASKER,
+          key,
+          HQ_ACCESS,
+        ),
+      );
+
+      expect(refusal.getStatus()).toBe(409);
+      expect(codeOf(refusal)).toBe('REWARD_KEY_RELEASED');
+      expect(await paid(key)).toBe(0);
+      expect(
+        await connection.collection('admin_activity_events').countDocuments({
+          action: 'wallet.adjusted',
+          entity_id: userId.toHexString(),
+        }),
+      ).toBe(0);
+    });
 
     it.each(['0', '1'])(
       'switch %s: a release after the retry paid is refused, nothing released',

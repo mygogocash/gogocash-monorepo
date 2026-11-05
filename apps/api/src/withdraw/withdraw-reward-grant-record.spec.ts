@@ -2150,4 +2150,161 @@ describe('Create Reward: a compensation not for an order (#4179)', () => {
     expect(h.adjustments).toHaveLength(0);
     expect(h.activityRows).toHaveLength(0);
   });
+
+  /*
+   * #5484 review L2: #4179's refusals are about the body or the switch, not
+   * the key, so none is final for it and none is recorded. A released key
+   * sent with the mark is refused either way. A marked compensation refused
+   * for the cap or a frozen wallet is final for its key and is recorded.
+   */
+  describe('#5484 review: the key record and #4179', () => {
+    type NeverFinal = readonly [
+      string,
+      string,
+      number,
+      string,
+      Record<string, unknown>,
+    ];
+    const BODY_REFUSALS: Array<[string, Record<string, unknown>, string]> = [
+      [
+        'a mark that is not a boolean',
+        { not_for_order: 'yes' },
+        'COMPENSATION_NOT_FOR_ORDER_INVALID',
+      ],
+      [
+        'the mark on a prize',
+        { reward_kind: 'prize' },
+        'COMPENSATION_NOT_FOR_ORDER_UNEXPECTED',
+      ],
+      [
+        'the mark with an order field',
+        { order_number: 'LZ2410ABC123' },
+        'COMPENSATION_NOT_FOR_ORDER_WITH_ORDER',
+      ],
+      ['no ticket', { reference: undefined }, 'COMPENSATION_TICKET_REQUIRED'],
+      [
+        'a reference that is not a ticket',
+        { reference: 'n/a' },
+        'COMPENSATION_TICKET_INVALID',
+      ],
+    ];
+    const NEVER_FINAL: NeverFinal[] = [
+      ...(['0', '1'] as const).flatMap((flag) =>
+        BODY_REFUSALS.map(
+          ([label, patch, code]) =>
+            [flag, label, 400, code, patch] as NeverFinal,
+        ),
+      ),
+      [
+        '0',
+        'a well-formed mark while the switch is off',
+        503,
+        'COMPENSATION_NOT_FOR_ORDER_OFF',
+        {},
+      ],
+    ];
+
+    it.each(NEVER_FINAL)(
+      'switch %s, %s > %i %s, nothing written, and the key is not recorded',
+      async (flag, _label, status, code, patch) => {
+        process.env[FLAG_ENV] = flag;
+        const h = buildHarness();
+        const key = `admin-reward:never-final-${flag}-${code}`;
+
+        const refusal = await refusalOf(
+          h.service.createConversionReward(
+            notForOrder(h.userId, patch),
+            key,
+            ACTOR,
+          ),
+        );
+
+        expectRefusal(refusal, status, code);
+        expect(h.conversions.length + h.adjustments.length).toBe(0);
+        expect(h.activityRows).toHaveLength(0);
+        expect(h.keys.refusals).toHaveLength(0);
+        expect(h.keys.refusalWrites).toHaveLength(0);
+      },
+    );
+
+    it.each<[string, number, string]>([
+      ['1', 409, 'REWARD_KEY_RELEASED'],
+      ['0', 503, 'COMPENSATION_NOT_FOR_ORDER_OFF'],
+    ])(
+      'switch %s: a released key sent with the mark > %i %s, nothing written or recorded',
+      async (flag, status, code) => {
+        process.env[FLAG_ENV] = flag;
+        const h = buildHarness();
+        const key = `admin-reward:released-mark-${flag}`;
+        h.keys.seedRefusal(key, h.userId, { code: 'wallet_frozen' });
+        h.keys.seedRelease(key, h.userId);
+
+        const refusal = await refusalOf(
+          h.service.createConversionReward(notForOrder(h.userId), key, ACTOR),
+        );
+
+        expectRefusal(refusal, status, code);
+        expect(h.conversions.length + h.adjustments.length).toBe(0);
+        expect(h.activityRows).toHaveLength(0);
+        expect(h.keys.refusals).toHaveLength(1);
+        expect(h.keys.refusalWrites).toHaveLength(0);
+        expect(h.keys.releases).toHaveLength(1);
+      },
+    );
+
+    it.each<
+      [
+        string,
+        number,
+        string,
+        string,
+        Parameters<typeof buildHarness>[0],
+        Record<string, unknown>,
+      ]
+    >([
+      [
+        'over the cap',
+        400,
+        'REWARD_OVER_CAP',
+        'over_cap',
+        {},
+        { reward_amount: 10_000.01 },
+      ],
+      [
+        'to a frozen wallet',
+        403,
+        'MEMBER_WALLET_FROZEN',
+        'wallet_frozen',
+        { lockedUser: { wallet_frozen: true } },
+        {},
+      ],
+    ])(
+      'switch 1: a marked compensation %s > %i %s, nothing written, and the key is recorded as %s',
+      async (_label, status, code, recorded, options, patch) => {
+        const h = buildHarness(options);
+        const key = `admin-reward:final-mark-${recorded}`;
+
+        const refusal = await refusalOf(
+          h.service.createConversionReward(
+            notForOrder(h.userId, patch),
+            key,
+            ACTOR,
+          ),
+        );
+
+        expectRefusal(refusal, status, code);
+        expect(h.conversions.length + h.adjustments.length).toBe(0);
+        expect(h.activityRows).toHaveLength(0);
+        expect(h.keys.refusals).toEqual([
+          expect.objectContaining({
+            idempotency_key: key,
+            user_id: new Types.ObjectId(h.userId),
+            actor_id: ACTOR.id,
+            code: recorded,
+            source: 'single',
+          }),
+        ]);
+      },
+    );
+  });
 });
