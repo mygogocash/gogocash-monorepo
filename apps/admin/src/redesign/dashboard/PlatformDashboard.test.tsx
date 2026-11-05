@@ -138,6 +138,10 @@ function insights(overrides: Partial<Answer> = {}): Answer {
     },
     currencyBreakdown: [THB_NOW],
     priorCurrencyBreakdown: [THB_BEFORE],
+    // #4965: the requests waiting on member bank details, from the server.
+    awaitingPayoutDetailsByCurrency: [
+      { currency: "THB", count: 1, total: 800 },
+    ],
     topOffers: [
       {
         offerId: 1,
@@ -297,10 +301,32 @@ const HELD = {
   truncated: false,
   payout_by_currency: { THB: "412.60" },
 };
+/**
+ * The waiting withdrawals the page downloaded before #4965 to add them up. It
+ * reads the server's figure now, so a test fails if it asks for these again.
+ */
 const AWAITING = {
   data: [{ amount_total: 800, currency: "THB" }],
   pagination: { page: 1, limit: 100, total: 1, totalPages: 1 },
 };
+
+/** The "Needs you today" rows, once the list is open. */
+function taskRows(): string[] {
+  const list = document.getElementById("dashboard-todo-list");
+  if (!list) return [];
+  return within(list)
+    .getAllByRole("listitem")
+    .map((item) => item.textContent ?? "");
+}
+
+/** Opens the task list from its folded line, which names `count` tasks. */
+async function openTasks(count: number) {
+  const toggle = await screen.findByRole("button", {
+    name: new RegExp(`${count} tasks? needs? your action`),
+  });
+  await act(async () => {});
+  fireEvent.click(toggle);
+}
 
 /**
  * The Phase 4 admin mock's answer (#4378, key `dashboard-insights`), as the
@@ -480,10 +506,9 @@ describe("PlatformDashboard", () => {
         .getByRole("link", { name: "View: Waiting on member bank details" })
         .getAttribute("href"),
     ).toBe("/withdraw?status=awaiting_payout_details");
-    expect(api.getWithdraws).toHaveBeenCalledWith({
-      status: "awaiting_payout_details",
-      limit: 100,
-    });
+    // #4965: the money comes with the insights answer; no withdrawal is
+    // downloaded to add it up.
+    expect(api.getWithdraws).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: /Hide/ }));
     expect(screen.queryByText("Withdrawals waiting for review")).toBeNull();
@@ -740,6 +765,160 @@ describe("PlatformDashboard", () => {
     ).toBeTruthy();
   });
 
+  describe("Waiting on member bank details (#4965)", () => {
+    it("150 waiting requests in two currencies: counts every request and shows one amount per currency, as the server totals them, never added together", async () => {
+      api.getDashboardInsights.mockResolvedValue(
+        insights({
+          awaitingPayoutDetailsByCurrency: [
+            { currency: "THB", count: 100, total: 1055 },
+            { currency: "USD", count: 50, total: 99.5 },
+          ],
+        }),
+      );
+      renderPage();
+      await openTasks(5);
+
+      expect(taskRows().at(-1)).toBe(
+        "Waiting on member bank details150 requests1,055.00 THB · 99.50 USDView",
+      );
+      expect(screen.queryByText(/1,154\.50/)).toBeNull();
+      expect(api.getWithdraws).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        "failed or ran out of time (null)",
+        null,
+        "The server could not total them just now.",
+      ],
+      [
+        "is not sent by an older server",
+        undefined,
+        "This server does not total them yet.",
+      ],
+    ])(
+      "when the bank-details figure %s: no count and no amount, the page says so, and the other tasks stay",
+      async (_label, figure, message) => {
+        const answer = insights();
+        if (figure === undefined) {
+          delete (answer as Partial<Answer>).awaitingPayoutDetailsByCurrency;
+        } else {
+          answer.awaitingPayoutDetailsByCurrency = figure;
+        }
+        api.getDashboardInsights.mockResolvedValue(answer);
+        renderPage();
+
+        expect(
+          await screen.findByText(
+            `Could not check bank details requests: ${message}`,
+          ),
+        ).toBeTruthy();
+        await openTasks(4);
+        expect(screen.queryByText("Waiting on member bank details")).toBeNull();
+        expect(screen.queryByText("800.00 THB")).toBeNull();
+        expect(screen.getByText("Withdrawals waiting for review")).toBeTruthy();
+        expect(api.getWithdraws).not.toHaveBeenCalled();
+      },
+    );
+
+    it("when the insights read fails on a later visit: the amount read before is not shown again, and no withdrawal is downloaded instead", async () => {
+      const client = makeTestQueryClient();
+      const page = () => (
+        <QueryClientProvider client={client}>
+          <PlatformDashboard />
+        </QueryClientProvider>
+      );
+      const first = render(page());
+      await openTasks(5);
+      expect(screen.getByText("800.00 THB")).toBeTruthy();
+      first.unmount();
+
+      api.getDashboardInsights.mockRejectedValue(
+        new Error("The dashboard is down."),
+      );
+      render(page());
+
+      expect(
+        await screen.findByText(
+          "Could not check withdrawals: The dashboard is down.",
+        ),
+      ).toBeTruthy();
+      // Only the claims and the held conversions are left.
+      await openTasks(2);
+      expect(screen.queryByText("Waiting on member bank details")).toBeNull();
+      expect(screen.queryByText("800.00 THB")).toBeNull();
+      expect(screen.queryByText("Withdrawals waiting for review")).toBeNull();
+      expect(api.getWithdraws).not.toHaveBeenCalled();
+    });
+
+    it("an admin who may not open withdrawals gets no bank-details task, though the answer carries the figure", async () => {
+      permissions.denied = new Set(["withdraw:view"]);
+      renderPage();
+      await openTasks(2);
+
+      expect(screen.queryByText("Waiting on member bank details")).toBeNull();
+      expect(screen.queryByText(/bank details requests/)).toBeNull();
+    });
+  });
+
+  it("drops a source's rows once its read fails again, keeping only its failure line, never the old amount", async () => {
+    const client = makeTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <PlatformDashboard />
+      </QueryClientProvider>,
+    );
+    await openTasks(5);
+    expect(screen.getByText("412.60 THB")).toBeTruthy();
+
+    api.listHeldConversions.mockRejectedValue(new Error("Held list is down."));
+    await act(() =>
+      client.invalidateQueries({
+        queryKey: ["redesign-dashboard", "held-conversions"],
+      }),
+    );
+
+    expect(
+      await screen.findByText(
+        "Could not check held conversions: Held list is down.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("412.60 THB")).toBeNull();
+    expect(
+      screen.queryByText("Held conversions waiting for a decision"),
+    ).toBeNull();
+  });
+
+  it("drops the missing claims once their read fails again, keeping only the failure line, never the old count", async () => {
+    const client = makeTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <PlatformDashboard />
+      </QueryClientProvider>,
+    );
+    await openTasks(5);
+    expect(screen.getByText("7 to send")).toBeTruthy();
+
+    api.getMissingOrderStats.mockRejectedValue(
+      new Error("Missing claims are down."),
+    );
+    await act(() =>
+      client.invalidateQueries({
+        queryKey: ["redesign-dashboard", "missing-orders-stats"],
+      }),
+    );
+
+    expect(
+      await screen.findByText(
+        "Could not check missing conversion claims: Missing claims are down.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("7 to send")).toBeNull();
+    expect(
+      screen.queryByText("Missing conversion claims not sent to the partner"),
+    ).toBeNull();
+  });
+
   it("shows the empty state when nothing needs the admin and nothing converted", async () => {
     api.getDashboardInsights.mockResolvedValue(
       insights({
@@ -768,6 +947,7 @@ describe("PlatformDashboard", () => {
         withdrawQueue: undefined,
         currencyBreakdown: [],
         priorCurrencyBreakdown: [],
+        awaitingPayoutDetailsByCurrency: [],
         topOffers: [],
         networkBreakdown: [],
         statistics: {
@@ -780,10 +960,6 @@ describe("PlatformDashboard", () => {
       ...HELD,
       rows: [],
       total: 0,
-    });
-    api.getWithdraws.mockResolvedValue({
-      data: [],
-      pagination: { page: 1, limit: 100, total: 0, totalPages: 0 },
     });
     renderPage();
 
@@ -1024,6 +1200,26 @@ describe("PlatformDashboard against the Phase 4 mock (#4378)", () => {
     );
     expect(frameLines("Total payout").at(-1)).toBe(
       "0.00currency unknownDown 100.0%",
+    );
+  });
+
+  it("shows the mock's bank-details lines on the task, one amount per currency (#4965)", async () => {
+    const answer = await fromMock({ range: "30d" });
+    const lines = answer.awaitingPayoutDetailsByCurrency ?? [];
+    expect(lines.map((line) => line.currency)).toEqual(["THB", "USD"]);
+
+    renderPage();
+    const toggle = await screen.findByRole("button", {
+      name: /tasks? needs? your action/,
+    });
+    await act(async () => {});
+    fireEvent.click(toggle);
+
+    const row = taskRows().find((text) =>
+      text.startsWith("Waiting on member bank details"),
+    );
+    expect(row).toBe(
+      "Waiting on member bank details4 requests1,650.67 THB · 22.34 USDView",
     );
   });
 
