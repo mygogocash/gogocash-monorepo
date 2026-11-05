@@ -159,12 +159,14 @@ describe("useSystemFeePercent on the app's query client (#5538)", () => {
     await waitFor(() => expect(first.result.current.readFailed).toBe(true));
 
     const again = feeOnItsWay();
-    first.result.current.readAgain();
+    const answered = first.result.current.readAgain();
     await waitFor(() => expect(first.result.current.isPending).toBe(true));
     expect(first.result.current.readFailed).toBe(false);
     expect(api.getFee).toHaveBeenCalledTimes(2);
 
     again.land(5);
+    // #5525 review, L3: it says whether Fee Structure answered.
+    await expect(answered).resolves.toBe(true);
     await waitFor(() =>
       expect(first.result.current).toEqual({
         feePercent: 5,
@@ -174,6 +176,21 @@ describe("useSystemFeePercent on the app's query client (#5538)", () => {
         readAgain: expect.any(Function),
       }),
     );
+  });
+
+  it("given Fee Structure never answered and readAgain fails too > then it resolves false and the read is still failed", async () => {
+    const client = makeTestQueryClient();
+    const fee = feeOnItsWay();
+    const first = mountOn(client);
+    fee.fail();
+    await waitFor(() => expect(first.result.current.readFailed).toBe(true));
+
+    const again = feeOnItsWay();
+    const answered = first.result.current.readAgain();
+    again.fail();
+
+    await expect(answered).resolves.toBe(false);
+    await waitFor(() => expect(first.result.current.readFailed).toBe(true));
   });
 
   it("given a Fee Structure answer with no usable fee > then the fee is the named 30% fallback, but no failed read", async () => {

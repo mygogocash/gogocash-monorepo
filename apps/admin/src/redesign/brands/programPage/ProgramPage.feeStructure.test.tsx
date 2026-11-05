@@ -27,6 +27,8 @@ const mocks = vi.hoisted(() => ({
   patch: vi.fn(),
   getBrandPage: vi.fn(),
   getFee: vi.fn(),
+  /** #5525: the signed-in admin's role; a Super Admin unless a test says. */
+  apiRole: "superadmin",
 }));
 
 vi.mock("@/lib/axios/client", () => ({
@@ -58,7 +60,7 @@ vi.mock("@/lib/api/activityApi", () => ({
 }));
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
-    apiRole: "superadmin",
+    apiRole: mocks.apiRole,
     countrySet: "all",
     isHq: true,
     can: () => true,
@@ -256,11 +258,16 @@ describe("ProgramPage > Cashback waits for Fee Structure (#5512)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     // Try again goes away while the fee is read again: focus stays on the
-    // Cashback section, never on the page.
+    // Cashback section, never on the page. A browser focuses a section only
+    // with a tabindex (happy-dom focuses anything), so that is pinned too.
+    expect(cashbackSection()).toHaveAttribute("tabindex", "-1");
     expect(document.activeElement).toBe(cashbackSection());
     await waitFor(() => expect(edit).toHaveProperty("disabled", false));
     expect(mocks.getFee).toHaveBeenCalledTimes(2);
     expect(within(cashbackSection()).queryByRole("alert")).toBeNull();
+    // The answer is said in a status region, not only shown by Edit.
+    const loaded = await screen.findByText("Fee structure loaded.");
+    expect(loaded.closest('[role="status"]')).not.toBeNull();
     fireEvent.click(edit);
     expect(
       screen.getByRole("option", { name: "Auto · 5%" }),
@@ -288,6 +295,29 @@ describe("ProgramPage > Cashback waits for Fee Structure (#5512)", () => {
       screen.getByRole("button", { name: "Edit cashback" }),
     ).toHaveProperty("disabled", true);
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByText("Fee structure loaded.")).toBeNull();
+  });
+
+  // #5525 review, L4: Try again is part of Edit, which only a Super Admin has.
+  it("given an admin who is not a Super Admin and Fee Structure failed > then no Try again and no line, and the read view says it did not load", async () => {
+    mocks.apiRole = "approver";
+    try {
+      mocks.getFee.mockRejectedValue(new Error("fee structure is down"));
+      renderPage();
+
+      await waitFor(() =>
+        expect(shownInCashback("GoGoCash fee")).toBe(
+          "Auto · Fee structure did not load, so 30% is used.",
+        ),
+      );
+      expect(
+        screen.queryByRole("button", { name: "Edit cashback" }),
+      ).toBeNull();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      expect(within(cashbackSection()).queryByRole("alert")).toBeNull();
+    } finally {
+      mocks.apiRole = "superadmin";
+    }
   });
 
   // An answer with no usable fee is not a failed read: the API's own limit
@@ -303,8 +333,9 @@ describe("ProgramPage > Cashback waits for Fee Structure (#5512)", () => {
     expect(
       screen.getByRole("option", { name: "Auto · 30%" }),
     ).toBeInTheDocument();
+    // #5525 review, L5: it did load; it has no usable fee.
     expect(screen.getByLabelText("GoGoCash fee")).toHaveAccessibleDescription(
-      "Fee structure has not loaded, so 30% is used.",
+      "Fee structure has no usable fee, so 30% is used.",
     );
   });
 });
@@ -376,9 +407,10 @@ describe("ProgramPage > the Cashback read view waits for Fee Structure (#5527)",
     renderPage();
     await screen.findByRole("button", { name: "Edit cashback" });
 
+    // #5525 review, L5: in words true for a failed read.
     await waitFor(() =>
       expect(shownInCashback("GoGoCash fee")).toBe(
-        "Auto · Fee structure has not loaded, so 30% is used.",
+        "Auto · Fee structure did not load, so 30% is used.",
       ),
     );
     expect(shownInCashback("Default rate")).toBe(
@@ -392,9 +424,10 @@ describe("ProgramPage > the Cashback read view waits for Fee Structure (#5527)",
     renderPage();
     await screen.findByRole("button", { name: "Edit cashback" });
 
+    // #5525 review, L5: Fee Structure answered; it has no usable fee.
     await waitFor(() =>
       expect(shownInCashback("GoGoCash fee")).toBe(
-        "Auto · Fee structure has not loaded, so 30% is used.",
+        "Auto · Fee structure has no usable fee, so 30% is used.",
       ),
     );
     expect(shownInCashback("Default rate")).toBe(

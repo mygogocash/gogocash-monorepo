@@ -57,6 +57,13 @@ type SectionKey =
   | "rules";
 
 /**
+ * #5525: what the page says when Try again gets Fee Structure's answer.
+ * Without it Cashback's Edit just turns on and the line offering Try again
+ * goes away, and a screen reader hears nothing (skill rule 8).
+ */
+const FEE_STRUCTURE_LOADED = "Fee structure loaded.";
+
+/**
  * #5526: why the Live switch is locked when the rules block it but their
  * answer carries no reason to show, so a locked switch always says why.
  */
@@ -170,6 +177,12 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
   // #5525: it stays off when that read failed, with Try again. A draft on the
   // 30% fallback held stored rates to the fallback limit, and when the real
   // fee is not 30% its advice steered the admin to a lower rate or to Manual.
+  // A Try again that gets an answer says so in the toast, a status region.
+  const retryFee = () => {
+    void readFeeAgain().then((loaded) => {
+      if (loaded) setToast({ title: FEE_STRUCTURE_LOADED });
+    });
+  };
   const blockedWhen = (
     otherOpen: boolean,
     needsFee = false,
@@ -184,7 +197,7 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
             ? {
                 blocked: true,
                 blockedReason: SECTION_FEE_FAILED,
-                onReadFeeAgain: readFeeAgain,
+                onReadFeeAgain: retryFee,
               }
             : { blocked: false };
   const section = (key: SectionKey): SectionEdit => ({
@@ -352,6 +365,7 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
         feePercent={feePercent}
         feeIsFallback={feeIsFallback}
         feePending={feePending}
+        feeReadFailed={feeReadFailed}
         edit={cashbackEdit}
         upsizeOpen={editing === "upsize"}
         onEditUpsize={() => setEditing("upsize")}

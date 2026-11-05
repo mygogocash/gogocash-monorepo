@@ -212,14 +212,17 @@ export function linkBody(input: {
 /**
  * The Cashback save. `feeMode` (#5466) is the program's GoGoCash fee mode,
  * passed only when the admin changed it: with no `fee_mode` key the API keeps
- * the stored mode and records no change (#4969).
+ * the stored mode and records no change (#4969). #5525: it sends no
+ * `competitor_rates`. The Cashback section does not edit them (the Competitor
+ * rate section saves them on its own), and the API keeps a key a save does
+ * not send, so a Cashback save never writes back the rates its page read
+ * before another admin's ShopBack save.
  */
 export function cashbackBody(input: {
   commissionStore: number | null;
   maxCap: number | null;
   allProductTypes: boolean;
   productTypes: OfferProductTypeEntry[];
-  competitorRates: OfferCompetitorRate[];
   feeMode?: AdminV2ProgramFeeMode;
 }): FormData {
   const body = new FormData();
@@ -228,7 +231,6 @@ export function cashbackBody(input: {
     max_cap: input.maxCap,
     all_product_types: input.allProductTypes,
     product_types: input.productTypes,
-    competitor_rates: input.competitorRates,
   });
   if (input.feeMode !== undefined) body.append("fee_mode", input.feeMode);
   return body;

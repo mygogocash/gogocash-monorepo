@@ -204,6 +204,42 @@ describe("CashbackSection > the partner rate Auto starts from (#5525)", () => {
     expect(mocks.patch).not.toHaveBeenCalled();
   });
 
+  // #5525 review, L4: a product type added in Auto takes a partner rate
+  // too, with the same words, and the fee off it once.
+  it("given a product type added in Auto > then its partner rate takes the partner's decimals, and the box asks for a number above 0, up to 100", async () => {
+    renderSection(
+      program([{ Commission: "4.2857%" }], {
+        fee_mode: "auto",
+        commission_store: 0,
+        all_product_types: false,
+        product_types: [],
+      }),
+    );
+    await userEvent.type(screen.getByLabelText("Product type name"), "Hotels");
+    const partner = screen.getByLabelText("Partner rate");
+    expect(partner).toHaveAccessibleDescription("Above 0, up to 100.");
+
+    await userEvent.type(partner, "4.2.8");
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /^Above 0, up to 100\.$/,
+    );
+    await userEvent.clear(partner);
+    await userEvent.type(partner, "4.2857");
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    await save();
+
+    const body = await savedBody();
+    const rows = JSON.parse(String(body.get("product_types"))) as Array<{
+      name: string;
+      commission_info: string;
+    }>;
+    expect(rows.map((row) => [row.name, row.commission_info])).toEqual([
+      ["Hotels", "2.99"],
+    ]);
+    expect(body.get("commission_store")).toBe("2.99");
+  });
+
   it("given a member rate typed in Manual with 3 decimals > then it is refused: members get at most 2 decimals", async () => {
     renderSection(program([{ Commission: "4%" }]));
     const members = screen.getByLabelText("Members get");

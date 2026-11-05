@@ -12,6 +12,7 @@ import {
   feeFallbackText,
   formatPercentAmount,
   reversePlatformFee,
+  type FeeFallbackReason,
 } from "@/lib/commissionFee";
 import { bestPartnerRawFromCommissions } from "@/lib/autoCommissionFromPartner";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -79,8 +80,10 @@ type CashDraft = {
    * nothing typed.
    */
   fee: number;
-  /** #5512: `fee` is the 30% fallback; Fee Structure had no usable fee. */
+  /** #5512: `fee` is the 30% fallback, for `feeFallbackReason`. */
   feeIsFallback: boolean;
+  /** #5525: why `fee` was the fallback as Edit opened, for its help words. */
+  feeFallbackReason: FeeFallbackReason;
   allTypes: boolean;
   feeMode: FeeMode;
   /**
@@ -175,7 +178,7 @@ function rateTextFor(
 function cashDraft(
   form: OfferRequestForm,
   feeMode: FeeMode,
-  fee: { percent: number; isFallback: boolean },
+  fee: { percent: number; isFallback: boolean; reason: FeeFallbackReason },
   partnerText: string,
 ): CashDraft {
   const rateText = rateTextFor(feeMode, form.commission_store, fee.percent);
@@ -183,6 +186,7 @@ function cashDraft(
   return {
     fee: fee.percent,
     feeIsFallback: fee.isFallback,
+    feeFallbackReason: fee.reason,
     allTypes: form.all_product_types,
     feeMode,
     openedFeeMode: feeMode,
@@ -432,7 +436,6 @@ function cashbackSave(
     maxCap,
     allProductTypes: draft.allTypes,
     productTypes: draft.lines,
-    competitorRates: form.competitor_rates,
     feeMode,
   };
   if ((feeMode ?? program.storedFeeMode) === "auto") {
@@ -486,6 +489,7 @@ export default function CashbackSection({
   feePercent,
   feeIsFallback,
   feePending,
+  feeReadFailed = false,
   edit,
   upsizeOpen,
   onEditUpsize,
@@ -502,6 +506,12 @@ export default function CashbackSection({
    * fallback. The read view of an Auto program waits for the answer.
    */
   feePending: boolean;
+  /**
+   * #5525: Fee Structure's read failed with no earlier answer, so the 30%
+   * fallback stands in because of the failure, not because Fee Structure
+   * has no usable fee. The section says which (`feeFallbackText`).
+   */
+  feeReadFailed?: boolean;
   edit: SectionEdit;
   upsizeOpen: boolean;
   onEditUpsize: () => void;
@@ -515,6 +525,12 @@ export default function CashbackSection({
   // #5466: the program's stored GoGoCash fee mode; a program that never
   // saved one is Auto. The section opens on it.
   const storedFeeMode = adminV2ProgramFeeModeOf(offer);
+  // #5525: why the fallback stands in, in words true for the state.
+  const feeFallbackReason: FeeFallbackReason = feePending
+    ? "loading"
+    : feeReadFailed
+      ? "failed"
+      : "unusable";
   const [cash, setCash] = useState(() => {
     // #5525: the partner rate an Auto draft starts from, read from the
     // partner's rows as Get best rate and the member-rate limit read them
@@ -528,7 +544,11 @@ export default function CashbackSection({
     return cashDraft(
       form,
       storedFeeMode,
-      { percent: feePercent, isFallback: feeIsFallback },
+      {
+        percent: feePercent,
+        isFallback: feeIsFallback,
+        reason: feeFallbackReason,
+      },
       partner > 0 ? String(partner) : "",
     );
   });
@@ -809,7 +829,7 @@ export default function CashbackSection({
     : feePending
       ? { value: `Auto · ${SECTION_FEE_LOADING}`, tone: "muted" }
       : feeIsFallback
-        ? { value: `Auto · ${feeFallbackText(feePercent)}` }
+        ? { value: `Auto · ${feeFallbackText(feePercent, feeFallbackReason)}` }
         : { value: `Auto · ${feePercent}%` };
 
   return (
@@ -909,7 +929,7 @@ export default function CashbackSection({
               cash.feeMode === "manual"
                 ? "Members get exactly the number you type."
                 : cash.feeIsFallback
-                  ? feeFallbackText(cash.fee)
+                  ? feeFallbackText(cash.fee, cash.feeFallbackReason)
                   : "From Fee structure. Members get the value after the fee."
             }
           />
