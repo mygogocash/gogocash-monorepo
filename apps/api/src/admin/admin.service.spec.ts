@@ -652,10 +652,14 @@ describe('AdminService', () => {
           role: 'viewer',
         }),
       );
-      await service.remove(new Types.ObjectId().toHexString(), {
-        id: 'root-1',
-        label: 'Root Admin',
-      });
+      await service.remove(
+        new Types.ObjectId().toHexString(),
+        {
+          id: 'root-1',
+          label: 'Root Admin',
+        },
+        HQ_ACCESS,
+      );
 
       expect(logSpy).not.toHaveBeenCalled();
     } finally {
@@ -668,7 +672,7 @@ describe('AdminService', () => {
       userAdminModel.find.mockReturnValue(makeQuery([{ _id: 'a' }]));
       userAdminModel.countDocuments.mockReturnValue(makeQuery(1));
 
-      await service.findAll(1, 10, 'alice');
+      await service.findAll(1, 10, 'alice', HQ_ACCESS);
 
       expect(userAdminModel.find).toHaveBeenCalledWith({
         $or: [
@@ -682,7 +686,7 @@ describe('AdminService', () => {
       userAdminModel.find.mockReturnValue(makeQuery([{ _id: 'a' }]));
       userAdminModel.countDocuments.mockReturnValue(makeQuery(1));
 
-      await service.findAll(1, 10, 'a.*');
+      await service.findAll(1, 10, 'a.*', HQ_ACCESS);
 
       expect(userAdminModel.find).toHaveBeenCalledWith({
         $or: [
@@ -699,7 +703,7 @@ describe('AdminService', () => {
       userAdminModel.find.mockReturnValue(findQuery);
       userAdminModel.countDocuments.mockReturnValue(makeQuery(25));
 
-      const result = await service.findAll(3, 10);
+      const result = await service.findAll(3, 10, undefined, HQ_ACCESS);
 
       expect(findQuery.skip).toHaveBeenCalledWith(20);
       expect(findQuery.limit).toHaveBeenCalledWith(10);
@@ -716,7 +720,7 @@ describe('AdminService', () => {
       userAdminModel.find.mockReturnValue(findQuery);
       userAdminModel.countDocuments.mockReturnValue(makeQuery(0));
 
-      await service.findAll();
+      await service.findAll(undefined, undefined, undefined, HQ_ACCESS);
 
       expect(userAdminModel.find).toHaveBeenCalledWith({});
       expect(findQuery.select).toHaveBeenCalledWith('-password');
@@ -738,6 +742,9 @@ describe('AdminService', () => {
         undefined,
         'approved',
         'bank_transfer',
+        undefined,
+        undefined,
+        HQ_ACCESS,
       );
 
       expect(withdrawModel.find).toHaveBeenCalledWith({
@@ -752,7 +759,16 @@ describe('AdminService', () => {
       withdrawModel.find.mockReturnValue(findQuery);
       withdrawModel.countDocuments.mockReturnValue(makeQuery(0));
 
-      await service.getWithdrawAll(1, 10, undefined, undefined, 'promptpay');
+      await service.getWithdrawAll(
+        1,
+        10,
+        undefined,
+        undefined,
+        'promptpay',
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
 
       expect(withdrawModel.find).toHaveBeenCalledWith({
         method: 'bank_transfer',
@@ -766,7 +782,16 @@ describe('AdminService', () => {
       withdrawModel.find.mockReturnValue(findQuery);
       withdrawModel.countDocuments.mockReturnValue(makeQuery(0));
 
-      await service.getWithdrawAll(1, 10, undefined, undefined, 'bank');
+      await service.getWithdrawAll(
+        1,
+        10,
+        undefined,
+        undefined,
+        'bank',
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
 
       expect(withdrawModel.find).toHaveBeenCalledWith({
         method: 'bank_transfer',
@@ -788,7 +813,7 @@ describe('AdminService', () => {
         undefined,
         undefined,
         undefined,
-        undefined,
+        HQ_ACCESS,
         'oldest',
       );
 
@@ -805,7 +830,16 @@ describe('AdminService', () => {
       withdrawModel.find.mockReturnValue(findQuery);
       withdrawModel.countDocuments.mockReturnValue(makeQuery(0));
 
-      await service.getWithdrawAll(1, 10, undefined, 'returned');
+      await service.getWithdrawAll(
+        1,
+        10,
+        undefined,
+        'returned',
+        undefined,
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
 
       expect(findQuery.select).toHaveBeenCalledWith(
         '+return_reason +return_evidence_file',
@@ -817,7 +851,16 @@ describe('AdminService', () => {
       withdrawModel.find.mockReturnValue(findQuery);
       withdrawModel.countDocuments.mockReturnValue(makeQuery(0));
 
-      await service.getWithdrawAll(1, 10, 'abc', 'pending');
+      await service.getWithdrawAll(
+        1,
+        10,
+        'abc',
+        'pending',
+        undefined,
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
 
       expect(withdrawModel.find).toHaveBeenCalledWith({
         status: 'pending',
@@ -844,7 +887,16 @@ describe('AdminService', () => {
           withdrawModel.find.mockReturnValue(makeQuery([]));
           withdrawModel.countDocuments.mockReturnValue(makeQuery(0));
 
-          await service.getWithdrawAll(1, 10, 'Kasikorn');
+          await service.getWithdrawAll(
+            1,
+            10,
+            'Kasikorn',
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            HQ_ACCESS,
+          );
 
           const query = withdrawModel.find.mock.calls[0][0] as {
             $or: Record<string, unknown>[];
@@ -874,7 +926,16 @@ describe('AdminService', () => {
       it('getWithdrawAll > given part of an email > then rows for that customer are matched', async () => {
         arrangeWithdrawers([withdrawerA]);
 
-        await service.getWithdrawAll(1, 10, 'narongdad');
+        await service.getWithdrawAll(
+          1,
+          10,
+          'narongdad',
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          HQ_ACCESS,
+        );
 
         expect(userModel.find).toHaveBeenCalledWith(
           expect.objectContaining({
@@ -898,7 +959,16 @@ describe('AdminService', () => {
       it('getWithdrawAll > given a search term > then only customers with withdrawals are scanned', async () => {
         arrangeWithdrawers([]);
 
-        await service.getWithdrawAll(1, 10, 'a');
+        await service.getWithdrawAll(
+          1,
+          10,
+          'a',
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          HQ_ACCESS,
+        );
 
         expect(withdrawModel.distinct).toHaveBeenCalledWith(
           'user_id',
@@ -917,7 +987,16 @@ describe('AdminService', () => {
         arrangeWithdrawers([]);
         const id = new Types.ObjectId();
 
-        await service.getWithdrawAll(1, 10, id.toHexString());
+        await service.getWithdrawAll(
+          1,
+          10,
+          id.toHexString(),
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          HQ_ACCESS,
+        );
 
         const query = withdrawModel.find.mock.calls[0][0] as {
           $or: Record<string, unknown>[];
@@ -932,7 +1011,16 @@ describe('AdminService', () => {
       it('getWithdrawAll > given a term no customer matches > then no user clause is added', async () => {
         arrangeWithdrawers([]);
 
-        await service.getWithdrawAll(1, 10, 'zzzznobody');
+        await service.getWithdrawAll(
+          1,
+          10,
+          'zzzznobody',
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          HQ_ACCESS,
+        );
 
         const query = withdrawModel.find.mock.calls[0][0] as {
           $or: Record<string, unknown>[];
@@ -944,7 +1032,16 @@ describe('AdminService', () => {
       it('getWithdrawAll > given no search term > then the customer lookup is skipped', async () => {
         arrangeWithdrawers([]);
 
-        await service.getWithdrawAll();
+        await service.getWithdrawAll(
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          HQ_ACCESS,
+        );
 
         expect(withdrawModel.distinct).not.toHaveBeenCalled();
         expect(userModel.find).not.toHaveBeenCalled();
@@ -956,7 +1053,16 @@ describe('AdminService', () => {
       withdrawModel.find.mockReturnValue(findQuery);
       withdrawModel.countDocuments.mockReturnValue(makeQuery(0));
 
-      await service.getWithdrawAll();
+      await service.getWithdrawAll(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
 
       expect(withdrawModel.find).toHaveBeenCalledWith({
         parent_withdraw_id: null,
@@ -999,7 +1105,16 @@ describe('AdminService', () => {
           withdrawModel.find.mockReturnValue(findQuery);
           withdrawModel.countDocuments.mockReturnValue(makeQuery(250));
 
-          const result = await service.getWithdrawAll(page, limit);
+          const result = await service.getWithdrawAll(
+            page,
+            limit,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            HQ_ACCESS,
+          );
 
           expect(findQuery.limit).toHaveBeenCalledWith(expected.limit);
           expect(findQuery.skip).toHaveBeenCalledWith(expected.skip);
@@ -1028,7 +1143,16 @@ describe('AdminService', () => {
           withdrawModel.find.mockReturnValue(findQuery);
           withdrawModel.countDocuments.mockReturnValue(makeQuery(250));
 
-          const result = await service.getWithdrawAll(page, limit);
+          const result = await service.getWithdrawAll(
+            page,
+            limit,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            HQ_ACCESS,
+          );
 
           expect(findQuery.limit).toHaveBeenCalledWith(rows);
           expect(findQuery.skip).toHaveBeenCalledWith(skip);
@@ -1081,6 +1205,7 @@ describe('AdminService', () => {
           undefined,
           undefined,
           'pending',
+          HQ_ACCESS,
         );
 
         expect(withdrawModel.find).toHaveBeenCalledWith({
@@ -1105,6 +1230,7 @@ describe('AdminService', () => {
           undefined,
           undefined,
           'pending',
+          HQ_ACCESS,
         );
 
         const query = withdrawModel.find.mock.calls[0][0] as {
@@ -1125,6 +1251,7 @@ describe('AdminService', () => {
           undefined,
           undefined,
           'pending, Rejected ',
+          HQ_ACCESS,
         );
 
         expect(withdrawModel.find).toHaveBeenCalledWith({
@@ -1147,6 +1274,7 @@ describe('AdminService', () => {
           undefined,
           undefined,
           'pending',
+          HQ_ACCESS,
         );
 
         expect(withdrawModel.find).toHaveBeenCalledWith({
@@ -1168,6 +1296,7 @@ describe('AdminService', () => {
           undefined,
           undefined,
           { $ne: null } as never,
+          HQ_ACCESS,
         );
 
         const query = withdrawModel.find.mock.calls[0][0] as {
@@ -1189,6 +1318,7 @@ describe('AdminService', () => {
           undefined,
           undefined,
           '   ',
+          HQ_ACCESS,
         );
 
         expect(withdrawModel.find).toHaveBeenCalledWith({
@@ -1217,6 +1347,8 @@ describe('AdminService', () => {
           undefined,
           undefined,
           'VN',
+          undefined,
+          HQ_ACCESS,
         );
 
         expect(withdrawModel.find).toHaveBeenCalledWith({
@@ -1239,6 +1371,8 @@ describe('AdminService', () => {
           undefined,
           undefined,
           ' ph ',
+          undefined,
+          HQ_ACCESS,
         );
 
         expect(withdrawModel.find).toHaveBeenCalledWith({
@@ -1260,6 +1394,8 @@ describe('AdminService', () => {
           undefined,
           undefined,
           'TH',
+          undefined,
+          HQ_ACCESS,
         );
 
         expect(withdrawModel.find).toHaveBeenCalledWith({
@@ -1271,7 +1407,16 @@ describe('AdminService', () => {
       it('getWithdrawAll > given a market plus status and search > then all three narrow the query', async () => {
         arrangeEmptyList();
 
-        await service.getWithdrawAll(1, 10, 'abc', 'pending', undefined, 'VN');
+        await service.getWithdrawAll(
+          1,
+          10,
+          'abc',
+          'pending',
+          undefined,
+          'VN',
+          undefined,
+          HQ_ACCESS,
+        );
 
         expect(withdrawModel.find).toHaveBeenCalledWith({
           status: 'pending',
@@ -1294,7 +1439,16 @@ describe('AdminService', () => {
         arrangeEmptyList();
         withdrawModel.distinct.mockResolvedValue([]);
 
-        await service.getWithdrawAll(1, 10, 'abc', undefined, undefined, 'VN');
+        await service.getWithdrawAll(
+          1,
+          10,
+          'abc',
+          undefined,
+          undefined,
+          'VN',
+          undefined,
+          HQ_ACCESS,
+        );
 
         expect(withdrawModel.distinct).toHaveBeenCalledWith(
           'user_id',
@@ -1314,6 +1468,8 @@ describe('AdminService', () => {
             undefined,
             undefined,
             market,
+            undefined,
+            HQ_ACCESS,
           );
 
           expect(withdrawModel.find).toHaveBeenCalledWith({
@@ -1334,6 +1490,8 @@ describe('AdminService', () => {
             undefined,
             undefined,
             market,
+            undefined,
+            HQ_ACCESS,
           );
 
           expect(withdrawModel.find).toHaveBeenCalledWith({
@@ -1355,6 +1513,8 @@ describe('AdminService', () => {
             undefined,
             undefined,
             market,
+            undefined,
+            HQ_ACCESS,
           );
 
           expect(withdrawModel.find).toHaveBeenCalledWith({
@@ -1438,7 +1598,16 @@ describe('AdminService', () => {
         .mockReturnValueOnce(makeQuery([companion]));
       withdrawModel.countDocuments.mockReturnValue(makeQuery(1));
 
-      const result = await service.getWithdrawAll();
+      const result = await service.getWithdrawAll(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
 
       expect(withdrawModel.find).toHaveBeenNthCalledWith(2, {
         parent_withdraw_id: { $in: [parentId] },
@@ -1466,7 +1635,16 @@ describe('AdminService', () => {
         .mockReturnValueOnce(makeQuery([]));
       withdrawModel.countDocuments.mockReturnValue(makeQuery(1));
 
-      const result = await service.getWithdrawAll();
+      const result = await service.getWithdrawAll(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
 
       expect(result.data[0]).not.toHaveProperty('mycashback_companion');
     });
@@ -1489,7 +1667,16 @@ describe('AdminService', () => {
         .mockReturnValueOnce(makeQuery([]));
       withdrawModel.countDocuments.mockReturnValue(makeQuery(1));
 
-      const result = await service.getWithdrawAll();
+      const result = await service.getWithdrawAll(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
 
       expect(result.data[0]).toMatchObject({
         payout_address_differs_from_signin_wallet: true,
@@ -1529,7 +1716,16 @@ describe('AdminService', () => {
         );
       withdrawModel.countDocuments.mockReturnValue(makeQuery(1));
 
-      const result = await service.getWithdrawAll();
+      const result = await service.getWithdrawAll(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
 
       expect(result.data[0]).toMatchObject({
         mycashback_companion: { amount_total: 40 },
@@ -1562,7 +1758,16 @@ describe('AdminService', () => {
         );
       withdrawModel.countDocuments.mockReturnValue(makeQuery(1));
 
-      const result = await service.getWithdrawAll();
+      const result = await service.getWithdrawAll(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
 
       expect(result.data[0]).not.toHaveProperty('mycashback_companion');
     });
@@ -1617,6 +1822,7 @@ describe('AdminService', () => {
           },
           undefined as never,
           { id: 'admin-1', label: 'Reviewer' },
+          HQ_ACCESS,
         );
 
         const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
@@ -1638,6 +1844,7 @@ describe('AdminService', () => {
             { id, status: 'rejected' } as never,
             undefined as never,
             { id: 'admin-1', label: 'Reviewer' },
+            HQ_ACCESS,
           ),
         ).rejects.toMatchObject({
           status: 400,
@@ -1656,6 +1863,7 @@ describe('AdminService', () => {
             { id, status: 'rejected', rejection_reason: '    ' },
             undefined as never,
             { id: 'admin-1', label: 'Reviewer' },
+            HQ_ACCESS,
           ),
         ).rejects.toMatchObject({
           status: 400,
@@ -1695,6 +1903,7 @@ describe('AdminService', () => {
           { id, status: 'approved' },
           undefined as never,
           { id: 'admin-1', label: 'Approver' },
+          HQ_ACCESS,
         );
 
         const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
@@ -1712,6 +1921,7 @@ describe('AdminService', () => {
             { id, status: 'rejected', rejection_reason: 'x'.repeat(5000) },
             undefined as never,
             { id: 'admin-1', label: 'Reviewer' },
+            HQ_ACCESS,
           ),
         ).rejects.toMatchObject({ status: 400 });
 
@@ -1730,6 +1940,7 @@ describe('AdminService', () => {
             { id: new Types.ObjectId().toString(), status: 'approved' },
             file,
             { id: 'admin-1', label: 'Approver' },
+            HQ_ACCESS,
           ),
         ).rejects.toMatchObject({
           status: 503,
@@ -1790,6 +2001,7 @@ describe('AdminService', () => {
         { id, status: 'approved' },
         undefined as never,
         { id: 'admin-1', label: 'Approver' },
+        HQ_ACCESS,
       );
 
       const [arg0, arg1] = withdrawModel.findOneAndUpdate.mock.calls[0];
@@ -1838,6 +2050,7 @@ describe('AdminService', () => {
           { id, status: 'approved' },
           undefined as never,
           { id: 'admin-1', label: 'Approver' },
+          HQ_ACCESS,
         ),
       ).rejects.toMatchObject({
         status: 409,
@@ -1890,6 +2103,7 @@ describe('AdminService', () => {
           { id, status: 'approved' },
           undefined as never,
           { id: 'admin-1', label: 'Approver' },
+          HQ_ACCESS,
         ),
       ).rejects.toMatchObject({
         response: expect.objectContaining({
@@ -1933,6 +2147,7 @@ describe('AdminService', () => {
           },
           undefined as never,
           { id: 'admin-1', label: 'Reviewer' },
+          HQ_ACCESS,
         );
 
         const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
@@ -1956,6 +2171,7 @@ describe('AdminService', () => {
             { id, status: 'awaiting_payout_details' } as never,
             undefined as never,
             { id: 'admin-1', label: 'Reviewer' },
+            HQ_ACCESS,
           ),
         ).rejects.toMatchObject({ status: 400 });
 
@@ -1977,6 +2193,7 @@ describe('AdminService', () => {
           },
           undefined as never,
           { id: 'admin-1', label: 'Reviewer' },
+          HQ_ACCESS,
         );
 
         const [, parentUpdate] = withdrawModel.findOneAndUpdate.mock.calls[0];
@@ -2017,6 +2234,7 @@ describe('AdminService', () => {
           },
           undefined as never,
           { id: 'admin-1', label: 'Reviewer' },
+          HQ_ACCESS,
         );
 
         expect(withdrawModel.updateMany).toHaveBeenCalledWith(
@@ -2068,6 +2286,7 @@ describe('AdminService', () => {
           },
           undefined as never,
           { id: 'admin-1', label: 'Reviewer' },
+          HQ_ACCESS,
         );
 
         const [, parentUpdate] = withdrawModel.findOneAndUpdate.mock.calls[0];
@@ -2100,6 +2319,7 @@ describe('AdminService', () => {
             { id, status: 'approved' },
             undefined as never,
             { id: 'admin-1', label: 'Approver' },
+            HQ_ACCESS,
           ),
         ).rejects.toMatchObject({ status: 409 });
 
@@ -2127,6 +2347,7 @@ describe('AdminService', () => {
             },
             undefined as never,
             { id: 'admin-1', label: 'Reviewer' },
+            HQ_ACCESS,
           );
 
           const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
@@ -2164,6 +2385,7 @@ describe('AdminService', () => {
             },
             undefined as never,
             { id: 'admin-1', label: 'Reviewer' },
+            HQ_ACCESS,
           );
 
           const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
@@ -2205,6 +2427,7 @@ describe('AdminService', () => {
             { id, status: 'pending' },
             undefined as never,
             { id: 'admin-1', label: 'Reviewer' },
+            HQ_ACCESS,
           );
 
           const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
@@ -2246,6 +2469,7 @@ describe('AdminService', () => {
             },
             undefined as never,
             { id: 'admin-1', label: 'Reviewer' },
+            HQ_ACCESS,
           );
 
           const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
@@ -2280,10 +2504,15 @@ describe('AdminService', () => {
       );
       const file = { originalname: 'slip.png' } as Express.Multer.File;
 
-      await service.updateRequestWithdraw({ id, status: 'approved' }, file, {
-        id: 'admin-1',
-        label: 'Approver',
-      });
+      await service.updateRequestWithdraw(
+        { id, status: 'approved' },
+        file,
+        {
+          id: 'admin-1',
+          label: 'Approver',
+        },
+        HQ_ACCESS,
+      );
 
       expect(storedMediaService.upload).toHaveBeenCalledWith(
         file,
@@ -2317,6 +2546,7 @@ describe('AdminService', () => {
           { id, status: 'approved' },
           undefined as never,
           { id: 'admin-1', label: 'Approver' },
+          HQ_ACCESS,
         ),
       ).rejects.toMatchObject({ status: 409 });
 
@@ -2344,6 +2574,7 @@ describe('AdminService', () => {
           },
           undefined as never,
           { id: 'admin-1', label: 'Approver' },
+          HQ_ACCESS,
         ),
       ).rejects.toMatchObject({ status: 409 });
 
@@ -2372,6 +2603,7 @@ describe('AdminService', () => {
           { id, status: 'approved' },
           undefined as never,
           { id: 'admin-1', label: 'Approver' },
+          HQ_ACCESS,
         ),
       ).rejects.toMatchObject({ status: 403 });
 
@@ -2397,6 +2629,7 @@ describe('AdminService', () => {
           { id, status: 'pending' },
           { originalname: 'replacement.png' } as Express.Multer.File,
           { id: 'admin-1', label: 'Approver' },
+          HQ_ACCESS,
         ),
       ).rejects.toMatchObject({ status: 409 });
 
@@ -2423,6 +2656,7 @@ describe('AdminService', () => {
           { id, status: 'pending' },
           { originalname: 'slip.png' } as Express.Multer.File,
           { id: 'admin-1', label: 'Approver' },
+          HQ_ACCESS,
         ),
       ).rejects.toThrow('transaction failed');
 
@@ -2457,6 +2691,7 @@ describe('AdminService', () => {
           { id, status: 'pending' },
           { originalname: 'slip.png' } as Express.Multer.File,
           { id: 'admin-1', label: 'Approver' },
+          HQ_ACCESS,
         ),
       ).resolves.toEqual(committed);
 
@@ -2483,6 +2718,7 @@ describe('AdminService', () => {
           { id, status: 'pending' },
           { originalname: 'slip.png' } as Express.Multer.File,
           { id: 'admin-1', label: 'Approver' },
+          HQ_ACCESS,
         ),
       ).rejects.toMatchObject({
         status: 503,
@@ -2524,6 +2760,7 @@ describe('AdminService', () => {
         },
         undefined as never,
         { id: 'admin-1', label: 'Approver' },
+        HQ_ACCESS,
       );
 
       expect(adminActivity.appendRequired).toHaveBeenCalledWith(
@@ -2588,6 +2825,7 @@ describe('AdminService', () => {
         },
         undefined as never,
         { id: 'admin-1', label: 'Approver' },
+        HQ_ACCESS,
       );
 
       for (const action of [
@@ -2630,6 +2868,7 @@ describe('AdminService', () => {
         },
         undefined as never,
         { id: 'admin-1', label: 'Approver' },
+        HQ_ACCESS,
       );
 
       expect(
@@ -2681,6 +2920,7 @@ describe('AdminService', () => {
         },
         undefined as never,
         { id: 'admin-1', label: 'Approver' },
+        HQ_ACCESS,
       );
 
       expect(
@@ -2719,6 +2959,7 @@ describe('AdminService', () => {
         },
         undefined as never,
         { id: 'admin-1', label: 'Approver' },
+        HQ_ACCESS,
       );
 
       expect(analytics.capture).not.toHaveBeenCalled();
@@ -2744,6 +2985,7 @@ describe('AdminService', () => {
             },
             undefined as never,
             { id: 'admin-1', label: 'Approver' },
+            HQ_ACCESS,
           ),
         ).rejects.toMatchObject({ status: 409 });
 
@@ -2767,6 +3009,7 @@ describe('AdminService', () => {
         },
         undefined as never,
         { id: 'admin-1', label: 'Approver' },
+        HQ_ACCESS,
       );
 
       expect(
@@ -2815,6 +3058,7 @@ describe('AdminService', () => {
           { id, status: 'approved' },
           undefined as never,
           { id: 'admin-1', label: 'Approver' },
+          HQ_ACCESS,
         );
 
       it('given a pending bank withdrawal is approved > then withdrawal.approved fires once, after the transaction commits', async () => {
@@ -2931,6 +3175,7 @@ describe('AdminService', () => {
           },
           undefined as never,
           { id: 'admin-1', label: 'Reviewer' },
+          HQ_ACCESS,
         );
         await flushMicrotasks();
 
@@ -3021,6 +3266,7 @@ describe('AdminService', () => {
           } as never,
           evidence,
           { id: 'admin-9', label: 'Accountant' },
+          HQ_ACCESS,
         );
 
       it('given no return reason > then it is refused before the upload or any database work', async () => {
@@ -3032,6 +3278,7 @@ describe('AdminService', () => {
             { id, status: 'returned' } as never,
             evidence,
             { id: 'admin-9', label: 'Accountant' },
+            HQ_ACCESS,
           ),
         ).rejects.toMatchObject({
           status: 400,
@@ -3055,6 +3302,7 @@ describe('AdminService', () => {
             } as never,
             undefined as never,
             { id: 'admin-9', label: 'Accountant' },
+            HQ_ACCESS,
           ),
         ).rejects.toMatchObject({
           status: 400,
@@ -3695,6 +3943,7 @@ describe('AdminService', () => {
               { id, status: next, ...(extra ?? {}) } as never,
               { originalname: 'evidence.png' } as Express.Multer.File,
               self,
+              HQ_ACCESS,
             ),
           ).rejects.toMatchObject({
             status: 403,
@@ -3721,6 +3970,7 @@ describe('AdminService', () => {
             { id, status: 'approved' },
             undefined as never,
             colleague,
+            HQ_ACCESS,
           ),
         ).resolves.toMatchObject({ status: 'approved' });
       });
@@ -3736,6 +3986,7 @@ describe('AdminService', () => {
             { id, status: 'rejected', rejection_reason: 'Duplicate.' },
             undefined as never,
             self,
+            HQ_ACCESS,
           ),
         ).resolves.toMatchObject({ status: 'rejected' });
       });
@@ -3785,6 +4036,7 @@ describe('AdminService', () => {
           },
           undefined as never,
           { id: 'admin-1', label: 'Reviewer' },
+          HQ_ACCESS,
         );
         await flush();
 
@@ -3818,6 +4070,7 @@ describe('AdminService', () => {
           { id, status: 'rejected', rejection_reason: 'Member never replied.' },
           undefined as never,
           { id: 'admin-1', label: 'Reviewer' },
+          HQ_ACCESS,
         );
         await flush();
 
@@ -3844,6 +4097,7 @@ describe('AdminService', () => {
           },
           undefined as never,
           { id: 'admin-1', label: 'Reviewer' },
+          HQ_ACCESS,
         );
         await flush();
 
@@ -3863,6 +4117,7 @@ describe('AdminService', () => {
           { id, status: 'rejected', rejection_reason: 'Replay.' },
           undefined as never,
           { id: 'admin-1', label: 'Reviewer' },
+          HQ_ACCESS,
         );
         await flush();
 
@@ -3883,6 +4138,7 @@ describe('AdminService', () => {
           { id, status: 'rejected', rejection_reason: 'Companion leg.' },
           undefined as never,
           { id: 'admin-1', label: 'Reviewer' },
+          HQ_ACCESS,
         );
         await flush();
 
@@ -3906,6 +4162,7 @@ describe('AdminService', () => {
             { id, status: 'rejected', rejection_reason: 'Duplicate.' },
             undefined as never,
             { id: 'admin-1', label: 'Reviewer' },
+            HQ_ACCESS,
           ),
         ).rejects.toThrow('audit write failed');
         await flush();
@@ -3979,6 +4236,7 @@ describe('AdminService', () => {
           },
           undefined as never,
           actor,
+          HQ_ACCESS,
         ),
       );
     });
@@ -3998,6 +4256,7 @@ describe('AdminService', () => {
           },
           undefined as never,
           actor,
+          HQ_ACCESS,
         ),
       );
     });
@@ -4013,6 +4272,7 @@ describe('AdminService', () => {
           { id, status: 'approved' },
           undefined as never,
           actor,
+          HQ_ACCESS,
         ),
       );
     });
@@ -4026,6 +4286,7 @@ describe('AdminService', () => {
           { id, status: 'approved' },
           { originalname: 'slip.png' } as Express.Multer.File,
           actor,
+          HQ_ACCESS,
         ),
       );
       expect(storedMediaService.deleteStored).toHaveBeenCalledWith(freshSlip);
@@ -4043,6 +4304,7 @@ describe('AdminService', () => {
           { id, status: 'approved' },
           undefined as never,
           actor,
+          HQ_ACCESS,
         ),
       );
     });
@@ -4060,6 +4322,7 @@ describe('AdminService', () => {
           },
           undefined as never,
           actor,
+          HQ_ACCESS,
         );
 
         const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
@@ -4078,6 +4341,7 @@ describe('AdminService', () => {
         { id, status: 'returned', return_reason: 'Account closed.' } as never,
         { originalname: 'bank-return.png' } as Express.Multer.File,
         actor,
+        HQ_ACCESS,
       );
 
       const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
@@ -4096,6 +4360,7 @@ describe('AdminService', () => {
           { id, status: 'approved' },
           undefined as never,
           actor,
+          HQ_ACCESS,
         ),
       ).resolves.toEqual(stored);
       expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
@@ -4112,6 +4377,7 @@ describe('AdminService', () => {
           { id, status: 'pending' },
           undefined as never,
           actor,
+          HQ_ACCESS,
         ),
       );
     });
@@ -4124,6 +4390,7 @@ describe('AdminService', () => {
           { id, status: 'pending' },
           undefined as never,
           actor,
+          HQ_ACCESS,
         ),
       ).resolves.toEqual(stored);
       expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
@@ -4142,6 +4409,7 @@ describe('AdminService', () => {
           },
           undefined as never,
           actor,
+          HQ_ACCESS,
         );
 
         const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
@@ -4158,6 +4426,7 @@ describe('AdminService', () => {
           { id, status: 'approved' },
           undefined as never,
           actor,
+          HQ_ACCESS,
         );
 
         const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
@@ -4186,6 +4455,7 @@ describe('AdminService', () => {
           { id, status: 'pending' },
           undefined as never,
           actor,
+          HQ_ACCESS,
         ),
       ).rejects.toMatchObject({ status: 409 });
 
@@ -4215,6 +4485,7 @@ describe('AdminService', () => {
           { id, status: 'approved' },
           undefined as never,
           actor,
+          HQ_ACCESS,
         ),
       ).rejects.toMatchObject({ status: 409 });
 
@@ -4256,6 +4527,7 @@ describe('AdminService', () => {
           },
           undefined as never,
           actor,
+          HQ_ACCESS,
         ),
       ).rejects.toMatchObject({ status: 409 });
 
@@ -4289,6 +4561,7 @@ describe('AdminService', () => {
         },
         undefined as never,
         actor,
+        HQ_ACCESS,
       );
 
       expect(withdrawFeeCouponModel.updateOne).not.toHaveBeenCalled();
@@ -4351,6 +4624,7 @@ describe('AdminService', () => {
         },
         undefined as never,
         actor,
+        HQ_ACCESS,
       );
 
       expect(withdrawFeeCouponModel.updateOne).toHaveBeenCalledTimes(1);
@@ -4373,6 +4647,7 @@ describe('AdminService', () => {
           targetId,
           { role: 'support' },
           { id: targetId, label: 'Root Admin', role: 'superadmin' },
+          HQ_ACCESS,
         ),
       ).rejects.toMatchObject({ status: 409 });
 
@@ -4388,7 +4663,11 @@ describe('AdminService', () => {
       userAdminModel.countDocuments.mockReturnValue(makeQuery(1));
 
       await expect(
-        service.remove(targetId, { id: targetId, label: 'Root Admin' }),
+        service.remove(
+          targetId,
+          { id: targetId, label: 'Root Admin' },
+          HQ_ACCESS,
+        ),
       ).rejects.toMatchObject({ status: 409 });
 
       expect(userAdminModel.findOneAndDelete).not.toHaveBeenCalled();
@@ -4420,6 +4699,7 @@ describe('AdminService', () => {
         ownerId,
         { role: 'accountant' },
         { id: ownerId, label: 'owner@gogocash.co', role: 'superadmin' },
+        HQ_ACCESS,
       );
 
       expect(userAdminModel.findOneAndUpdate).toHaveBeenCalledWith(
@@ -4469,6 +4749,7 @@ describe('AdminService', () => {
             targetId,
             { role },
             { id: 'admin-1', label: 'Admin', role: actorRole },
+            HQ_ACCESS,
           ),
         ).rejects.toMatchObject({
           status: 403,
@@ -4726,6 +5007,7 @@ describe('AdminService', () => {
           targetId,
           { role: 'support' },
           { id: 'root-1', label: 'Root Admin' },
+          HQ_ACCESS,
         ),
       ).rejects.toMatchObject({ status: 403 });
 
@@ -4745,6 +5027,7 @@ describe('AdminService', () => {
           ownerId,
           { role: 'accountant' },
           { id: ownerId, label: 'Owner', role: 'super_admin' },
+          HQ_ACCESS,
         ),
       ).rejects.toMatchObject({ status: 409 });
       expect(userAdminModel.findOneAndUpdate).not.toHaveBeenCalled();
@@ -4772,6 +5055,7 @@ describe('AdminService', () => {
         targetId,
         { role: 'support' },
         { id: 'root-1', label: 'Root Admin', role: 'superadmin' },
+        HQ_ACCESS,
       );
 
       expect(userAdminModel.findOneAndUpdate).toHaveBeenCalledWith(
@@ -4801,6 +5085,7 @@ describe('AdminService', () => {
           targetId,
           { role: 'support' },
           { id: 'root-1', label: 'Root Admin', role: 'superadmin' },
+          HQ_ACCESS,
         ),
       ).rejects.toMatchObject({ status: 409 });
 
@@ -4824,6 +5109,7 @@ describe('AdminService', () => {
           targetId,
           { role: 'support' },
           { id: 'root-1', label: 'Root Admin', role: 'superadmin' },
+          HQ_ACCESS,
         ),
       ).rejects.toThrow('audit unavailable');
 
@@ -4848,10 +5134,14 @@ describe('AdminService', () => {
         }),
       );
 
-      const result = await service.remove(targetId, {
-        id: 'root-1',
-        label: 'Root Admin',
-      });
+      const result = await service.remove(
+        targetId,
+        {
+          id: 'root-1',
+          label: 'Root Admin',
+        },
+        HQ_ACCESS,
+      );
 
       expect(result).toEqual({ acknowledged: true, deletedCount: 1 });
       expect(userAdminModel.findOneAndDelete).toHaveBeenCalledWith(
@@ -4887,10 +5177,14 @@ describe('AdminService', () => {
         }),
       );
 
-      const result = await service.remove(targetId, {
-        id: 'root-1',
-        label: 'Root Admin',
-      });
+      const result = await service.remove(
+        targetId,
+        {
+          id: 'root-1',
+          label: 'Root Admin',
+        },
+        HQ_ACCESS,
+      );
 
       expect(result).toEqual({ acknowledged: true, deletedCount: 1 });
       expect(userAdminModel.findOneAndDelete).toHaveBeenCalledWith(
@@ -4926,6 +5220,7 @@ describe('AdminService', () => {
         targetId,
         { role: 'editor' },
         { id: 'root-1', label: 'Root Admin', role: 'superadmin' },
+        HQ_ACCESS,
       );
 
       expect(userAdminModel.findOneAndUpdate).toHaveBeenCalledWith(
@@ -4942,10 +5237,14 @@ describe('AdminService', () => {
       userAdminModel.findById.mockReturnValue(makeQuery(null));
 
       await expect(
-        service.remove(new Types.ObjectId().toString(), {
-          id: 'root-1',
-          label: 'Root Admin',
-        }),
+        service.remove(
+          new Types.ObjectId().toString(),
+          {
+            id: 'root-1',
+            label: 'Root Admin',
+          },
+          HQ_ACCESS,
+        ),
       ).rejects.toMatchObject({ status: 404 });
 
       expect(adminActivity.appendRequired).not.toHaveBeenCalled();
@@ -4958,10 +5257,28 @@ describe('AdminService', () => {
     it('getConversionAll > given no fee rate configured > then it throws HttpException 400', async () => {
       feeRateModel.findOne.mockReturnValue(makeQuery(null));
 
-      await expect(service.getConversionAll()).rejects.toBeInstanceOf(
-        HttpException,
-      );
-      await expect(service.getConversionAll()).rejects.toMatchObject({
+      await expect(
+        service.getConversionAll(
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          HQ_ACCESS,
+        ),
+      ).rejects.toBeInstanceOf(HttpException);
+      await expect(
+        service.getConversionAll(
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          HQ_ACCESS,
+        ),
+      ).rejects.toMatchObject({
         status: 400,
       });
       expect(conversionModel.aggregate).not.toHaveBeenCalled();
@@ -4976,7 +5293,15 @@ describe('AdminService', () => {
       );
       conversionModel.aggregate.mockReturnValue(makeQuery([]));
 
-      await service.getConversionAll(2, 5);
+      await service.getConversionAll(
+        2,
+        5,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
 
       const pipeline = conversionModel.aggregate.mock.calls[0][0];
       const sortIdx = pipeline.findIndex((s: any) => s.$sort);
@@ -4997,7 +5322,15 @@ describe('AdminService', () => {
       );
       conversionModel.aggregate.mockReturnValue(makeQuery([]));
 
-      await service.getConversionAll(2, 5);
+      await service.getConversionAll(
+        2,
+        5,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
 
       const pipeline = conversionModel.aggregate.mock.calls[0][0];
       const lookupIdx = pipeline.findIndex((s: any) => s.$lookup);
@@ -5016,7 +5349,15 @@ describe('AdminService', () => {
       );
       conversionModel.aggregate.mockReturnValue(makeQuery([]));
 
-      await service.getConversionAll();
+      await service.getConversionAll(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
 
       const pipeline = conversionModel.aggregate.mock.calls[0][0];
       const skip = pipeline.find((s: any) => s.$skip !== undefined).$skip;
@@ -5073,7 +5414,15 @@ describe('AdminService', () => {
       ])(
         'getConversionAll > given %s > then it reads at most 100 rows from a real page (#5041)',
         async (_label, page, limit, expected) => {
-          const result = await service.getConversionAll(page, limit);
+          const result = await service.getConversionAll(
+            page,
+            limit,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            HQ_ACCESS,
+          );
 
           expect(pagingOf()).toEqual({
             skip: expected.skip,
@@ -5103,7 +5452,15 @@ describe('AdminService', () => {
       ])(
         'getConversionAll > %s > then it reads exactly the rows asked for (#5041 PIN)',
         async (_label, page, limit, skip, rows) => {
-          const result = await service.getConversionAll(page, limit);
+          const result = await service.getConversionAll(
+            page,
+            limit,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            HQ_ACCESS,
+          );
 
           expect(pagingOf()).toEqual({ skip, limit: rows });
           expect(result.pagination).toEqual({
@@ -5140,7 +5497,15 @@ describe('AdminService', () => {
       );
       conversionModel.aggregate.mockReturnValue(makeQuery([]));
 
-      await service.getConversionAll();
+      await service.getConversionAll(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
 
       const pipeline = conversionModel.aggregate.mock.calls[0][0] as Array<
         Record<string, unknown>
@@ -5210,7 +5575,15 @@ describe('AdminService', () => {
         process.env.PAID_ONLY_WITHDRAW_FROM = '2026-11-10T00:00:00+07:00';
         conversionModel.aggregate.mockReturnValue(makeQuery([]));
 
-        await service.getConversionAll();
+        await service.getConversionAll(
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          HQ_ACCESS,
+        );
 
         expect(listProject().admin_paid_only).toEqual({
           conversion_status: '$conversion_status',
@@ -5245,7 +5618,15 @@ describe('AdminService', () => {
           )
           .mockReturnValueOnce(makeQuery([{ total: 4 }]));
 
-        const result = await service.getConversionAll();
+        const result = await service.getConversionAll(
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          HQ_ACCESS,
+        );
 
         const rows = result.data as Array<Record<string, unknown>>;
         expect(
@@ -5275,7 +5656,15 @@ describe('AdminService', () => {
           .mockReturnValueOnce(makeQuery([{ ...plain }]))
           .mockReturnValueOnce(makeQuery([{ total: 1 }]));
 
-        const result = await service.getConversionAll();
+        const result = await service.getConversionAll(
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          HQ_ACCESS,
+        );
 
         expect({
           projected: 'admin_paid_only' in listProject(),
@@ -5317,7 +5706,15 @@ describe('AdminService', () => {
       it('getConversionAll > given the cut-over unset > then the projection carries the take-back marker', async () => {
         conversionModel.aggregate.mockReturnValue(makeQuery([]));
 
-        await service.getConversionAll();
+        await service.getConversionAll(
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          HQ_ACCESS,
+        );
 
         expect(listProject().admin_partner_reversal_open_at).toBe(
           '$partner_reversal_open_at',
@@ -5346,7 +5743,15 @@ describe('AdminService', () => {
           )
           .mockReturnValueOnce(makeQuery([{ total: 2 }]));
 
-        const result = await service.getConversionAll();
+        const result = await service.getConversionAll(
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          HQ_ACCESS,
+        );
 
         const rows = result.data as Array<Record<string, unknown>>;
         expect(
@@ -5369,7 +5774,15 @@ describe('AdminService', () => {
       );
       conversionModel.aggregate.mockReturnValue(makeQuery([]));
 
-      await service.getConversionAll();
+      await service.getConversionAll(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
 
       const pipeline = conversionModel.aggregate.mock.calls[0][0] as Array<
         Record<string, unknown>
@@ -5411,6 +5824,7 @@ describe('AdminService', () => {
           undefined,
           undefined,
           'VN',
+          HQ_ACCESS,
         );
 
         expect(firstMatchStage()).toEqual({ market: 'VN' });
@@ -5426,6 +5840,7 @@ describe('AdminService', () => {
           undefined,
           undefined,
           ' la ',
+          HQ_ACCESS,
         );
 
         expect(firstMatchStage()).toEqual({ market: 'LA' });
@@ -5441,6 +5856,7 @@ describe('AdminService', () => {
           undefined,
           undefined,
           'TH',
+          HQ_ACCESS,
         );
 
         expect(firstMatchStage()).toEqual({ market: { $in: ['TH', null] } });
@@ -5456,6 +5872,7 @@ describe('AdminService', () => {
           'conversion_id',
           undefined,
           'VN',
+          HQ_ACCESS,
         );
 
         const match = firstMatchStage();
@@ -5475,6 +5892,7 @@ describe('AdminService', () => {
             undefined,
             undefined,
             market,
+            HQ_ACCESS,
           );
 
           expect(firstMatchStage()).toEqual({});
@@ -5493,6 +5911,7 @@ describe('AdminService', () => {
             undefined,
             undefined,
             market,
+            HQ_ACCESS,
           );
 
           expect(firstMatchStage()).toEqual({ market });
@@ -5511,6 +5930,7 @@ describe('AdminService', () => {
             undefined,
             undefined,
             market,
+            HQ_ACCESS,
           );
 
           expect(firstMatchStage()).toEqual({});
@@ -5590,7 +6010,15 @@ describe('AdminService', () => {
       feeRateModel.findOne.mockReturnValue(makeQuery({ system: 10 }));
       conversionModel.aggregate.mockReturnValue(makeQuery([]));
 
-      await service.getConversionAll(1, 10, ' 763322654 ', 'conversion_id');
+      await service.getConversionAll(
+        1,
+        10,
+        ' 763322654 ',
+        'conversion_id',
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
 
       const pipeline = conversionModel.aggregate.mock.calls[0][0];
       const match = pipeline.find((s: any) => s.$match).$match;
@@ -5601,7 +6029,15 @@ describe('AdminService', () => {
       feeRateModel.findOne.mockReturnValue(makeQuery({ system: 10 }));
       conversionModel.aggregate.mockReturnValue(makeQuery([]));
 
-      await service.getConversionAll(1, 10, 'CV123', 'conversion_id');
+      await service.getConversionAll(
+        1,
+        10,
+        'CV123',
+        'conversion_id',
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
 
       const pipeline = conversionModel.aggregate.mock.calls[0][0];
       const match = pipeline.find((s: any) => s.$match).$match;
@@ -5623,6 +6059,9 @@ describe('AdminService', () => {
         10,
         '763322654',
         'conversion_id',
+        undefined,
+        undefined,
+        HQ_ACCESS,
       );
 
       expect(conversionModel.aggregate).toHaveBeenCalledTimes(2);
@@ -5651,6 +6090,9 @@ describe('AdminService', () => {
         10,
         'CV123',
         'conversion_id',
+        undefined,
+        undefined,
+        HQ_ACCESS,
       );
 
       expect(result.pagination).toEqual({
@@ -5673,7 +6115,15 @@ describe('AdminService', () => {
       );
       conversionModel.aggregate.mockReturnValue(makeQuery([]));
 
-      await service.getConversionAll(1, 10);
+      await service.getConversionAll(
+        1,
+        10,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
 
       const pipeline = conversionModel.aggregate.mock.calls[0][0];
       const offerLookup = pipeline.find(
@@ -5754,7 +6204,15 @@ describe('AdminService', () => {
       conversionModel.aggregate.mockReturnValue(makeQuery([]));
       conversionModel.countDocuments.mockReturnValue(makeQuery(0));
 
-      await service.getConversionAll(1, 10);
+      await service.getConversionAll(
+        1,
+        10,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
 
       const pipeline = conversionModel.aggregate.mock.calls[0][0];
       const payoutNew = pipeline.find(
@@ -5787,7 +6245,15 @@ describe('AdminService', () => {
       conversionModel.aggregate.mockReturnValue(makeQuery([]));
       conversionModel.countDocuments.mockReturnValue(makeQuery(0));
 
-      await service.getConversionAll(1, 10);
+      await service.getConversionAll(
+        1,
+        10,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
 
       const pipeline = conversionModel.aggregate.mock.calls[0][0];
       const payoutNew = pipeline.find(
@@ -5809,7 +6275,15 @@ describe('AdminService', () => {
       conversionModel.aggregate.mockReturnValue(makeQuery([]));
       conversionModel.countDocuments.mockReturnValue(makeQuery(0));
 
-      await service.getConversionAll(1, 10);
+      await service.getConversionAll(
+        1,
+        10,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
 
       const pipeline = conversionModel.aggregate.mock.calls[0][0];
       expect(
@@ -5829,7 +6303,15 @@ describe('AdminService', () => {
       conversionModel.aggregate.mockReturnValue(makeQuery([]));
       conversionModel.countDocuments.mockReturnValue(makeQuery(0));
 
-      await service.getConversionAll(1, 10);
+      await service.getConversionAll(
+        1,
+        10,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
 
       const pipeline = conversionModel.aggregate.mock.calls[0][0];
       const capIndex = pipeline.findIndex(
@@ -5855,7 +6337,7 @@ describe('AdminService', () => {
     it('getDeepLinkList > offers $lookup is source-constrained keyed off the deeplink source', async () => {
       deeplinkModel.aggregate.mockReturnValue(makeQuery([]));
 
-      await service.getDeepLinkList();
+      await service.getDeepLinkList(HQ_ACCESS);
 
       const pipeline = deeplinkModel.aggregate.mock.calls[0][0];
       const offerLookup = pipeline.find(
@@ -5889,7 +6371,7 @@ describe('AdminService', () => {
     it('getDeepLinkList > joins only the member email, never the raw user document', async () => {
       deeplinkModel.aggregate.mockReturnValue(makeQuery([]));
 
-      await service.getDeepLinkList();
+      await service.getDeepLinkList(HQ_ACCESS);
 
       const pipeline = deeplinkModel.aggregate.mock.calls[0][0];
       const userLookup = pipeline.find(
@@ -6564,7 +7046,11 @@ describe('AdminService', () => {
         );
 
         await expect(
-          service.updateOffer(offerId, { tracking_link: 'https://atth.me/x' }),
+          service.updateOffer(
+            offerId,
+            { tracking_link: 'https://atth.me/x' },
+            HQ_ACCESS,
+          ),
         ).rejects.toMatchObject({
           status: 422,
           response: expect.objectContaining({
@@ -6591,9 +7077,13 @@ describe('AdminService', () => {
           makeQuery({ _id: offerId, source: 'accesstrade' }),
         );
 
-        await service.updateOffer(offerId, {
-          tracking_link: 'https://atth.me/x',
-        });
+        await service.updateOffer(
+          offerId,
+          {
+            tracking_link: 'https://atth.me/x',
+          },
+          HQ_ACCESS,
+        );
 
         expect(offerModel.findByIdAndUpdate).toHaveBeenCalledWith(
           new Types.ObjectId(offerId),
@@ -6622,9 +7112,13 @@ describe('AdminService', () => {
           makeQuery({ _id: offerId, source: 'manual' }),
         );
 
-        await service.updateOffer(offerId, {
-          tracking_link: 'https://invl.me/x',
-        });
+        await service.updateOffer(
+          offerId,
+          {
+            tracking_link: 'https://invl.me/x',
+          },
+          HQ_ACCESS,
+        );
 
         expect(offerModel.findByIdAndUpdate).toHaveBeenCalledWith(
           new Types.ObjectId(offerId),
@@ -6652,10 +7146,14 @@ describe('AdminService', () => {
       );
 
       await expect(
-        service.updateOffer(offerId, {
-          tracking_link: 'https://atth.me/x',
-          extra_store: true,
-        }),
+        service.updateOffer(
+          offerId,
+          {
+            tracking_link: 'https://atth.me/x',
+            extra_store: true,
+          },
+          HQ_ACCESS,
+        ),
       ).rejects.toMatchObject({
         status: 422,
         response: expect.objectContaining({
@@ -6688,7 +7186,11 @@ describe('AdminService', () => {
         );
 
         await expect(
-          service.updateOffer(offerId, { tracking_link: 'https://atth.me/x' }),
+          service.updateOffer(
+            offerId,
+            { tracking_link: 'https://atth.me/x' },
+            HQ_ACCESS,
+          ),
         ).rejects.toMatchObject({
           status: 422,
           response: expect.objectContaining({
@@ -6705,7 +7207,11 @@ describe('AdminService', () => {
       offerModel.findById.mockReturnValue(makeQuery(null));
 
       await expect(
-        service.updateOffer(offerId, { tracking_link: 'https://atth.me/x' }),
+        service.updateOffer(
+          offerId,
+          { tracking_link: 'https://atth.me/x' },
+          HQ_ACCESS,
+        ),
       ).rejects.toMatchObject({ status: 404 });
       expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
     });
@@ -6741,9 +7247,13 @@ describe('AdminService', () => {
           makeQuery({ _id: offerId }),
         );
 
-        await service.updateOffer(offerId, {
-          shop_now_url: ` ${productPage} `,
-        });
+        await service.updateOffer(
+          offerId,
+          {
+            shop_now_url: ` ${productPage} `,
+          },
+          HQ_ACCESS,
+        );
 
         const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
         expect(persisted.shop_now_url).toBe(productPage);
@@ -6761,7 +7271,7 @@ describe('AdminService', () => {
           makeQuery({ _id: offerId }),
         );
 
-        await service.updateOffer(offerId, { shop_now_url: null });
+        await service.updateOffer(offerId, { shop_now_url: null }, HQ_ACCESS);
 
         const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
         expect(persisted).toHaveProperty('shop_now_url', null);
@@ -6779,7 +7289,7 @@ describe('AdminService', () => {
           makeQuery({ _id: offerId }),
         );
 
-        await service.updateOffer(offerId, { shop_now_url: '' });
+        await service.updateOffer(offerId, { shop_now_url: '' }, HQ_ACCESS);
 
         const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
         expect(persisted).toHaveProperty('shop_now_url', null);
@@ -6797,7 +7307,11 @@ describe('AdminService', () => {
           makeQuery({ _id: offerId }),
         );
 
-        await service.updateOffer(offerId, { offer_name_display: 'TikTok' });
+        await service.updateOffer(
+          offerId,
+          { offer_name_display: 'TikTok' },
+          HQ_ACCESS,
+        );
 
         const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
         expect(persisted).not.toHaveProperty('shop_now_url');
@@ -6809,10 +7323,14 @@ describe('AdminService', () => {
       offerModel.findById.mockReturnValue(makeQuery(tiktokRow));
 
       await expect(
-        service.updateOffer(offerId, {
-          shop_now_url:
-            'https://shop.example.com/view/product/1729384756102938475',
-        }),
+        service.updateOffer(
+          offerId,
+          {
+            shop_now_url:
+              'https://shop.example.com/view/product/1729384756102938475',
+          },
+          HQ_ACCESS,
+        ),
       ).rejects.toMatchObject({
         status: 400,
         response: expect.objectContaining({
@@ -6828,9 +7346,13 @@ describe('AdminService', () => {
       offerModel.findById.mockReturnValue(makeQuery(tiktokRow));
 
       await expect(
-        service.updateOffer(offerId, {
-          shop_now_url: 'https://invl.me/clk123abc',
-        }),
+        service.updateOffer(
+          offerId,
+          {
+            shop_now_url: 'https://invl.me/clk123abc',
+          },
+          HQ_ACCESS,
+        ),
       ).rejects.toMatchObject({
         status: 400,
         response: expect.objectContaining({ code: 'SHOP_NOW_PAGE_REFUSED' }),
@@ -6845,7 +7367,11 @@ describe('AdminService', () => {
       );
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, { merchant_domains: ['example.com'] });
+      await service.updateOffer(
+        offerId,
+        { merchant_domains: ['example.com'] },
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted).toMatchObject({ merchant_domains: ['example.com'] });
@@ -6864,10 +7390,14 @@ describe('AdminService', () => {
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
       // The partner-link section sends the stored tracking link and domains, never shop_now_url.
-      await service.updateOffer(offerId, {
-        tracking_link: tiktokRow.tracking_link,
-        merchant_domains: ['shop.tiktok.com', 'tiktok.com'],
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          tracking_link: tiktokRow.tracking_link,
+          merchant_domains: ['shop.tiktok.com', 'tiktok.com'],
+        },
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted).toMatchObject({
@@ -6887,10 +7417,14 @@ describe('AdminService', () => {
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
       // The route forwards exactly tracking_link (optional on it) and merchant_domains.
-      await service.updateOffer(offerId, {
-        tracking_link: undefined,
-        merchant_domains: ['shop.tiktok.com', 'tiktok.com'],
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          tracking_link: undefined,
+          merchant_domains: ['shop.tiktok.com', 'tiktok.com'],
+        },
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted).toMatchObject({
@@ -6906,10 +7440,14 @@ describe('AdminService', () => {
       );
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, {
-        shop_now_url: productPage,
-        merchant_domains: ['shop.tiktok.com', 'tiktok.com'],
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          shop_now_url: productPage,
+          merchant_domains: ['shop.tiktok.com', 'tiktok.com'],
+        },
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted).toMatchObject({ shop_now_url: productPage });
@@ -6978,7 +7516,7 @@ describe('AdminService', () => {
           makeQuery({ ...program, fee_mode: 'auto' }),
         );
 
-        await service.updateOffer(offerId, { fee_mode: 'auto' });
+        await service.updateOffer(offerId, { fee_mode: 'auto' }, HQ_ACCESS);
 
         const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
         expect(persisted).toHaveProperty('fee_mode', 'auto');
@@ -6996,7 +7534,7 @@ describe('AdminService', () => {
           makeQuery({ ...program, fee_mode: 'manual' }),
         );
 
-        await service.updateOffer(offerId, { max_cap: 25 });
+        await service.updateOffer(offerId, { max_cap: 25 }, HQ_ACCESS);
 
         const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
         expect(persisted).not.toHaveProperty('fee_mode');
@@ -7255,7 +7793,7 @@ describe('AdminService', () => {
         );
         const state = storedProgram(program);
 
-        await service.updateOffer(offerId, { max_cap: 25 });
+        await service.updateOffer(offerId, { max_cap: 25 }, HQ_ACCESS);
 
         expect(state.row).toHaveProperty('max_cap', 25);
         expect(programmeBeforeReads(state)).toEqual([]);
@@ -7457,7 +7995,11 @@ describe('AdminService', () => {
         }),
       );
 
-      await service.updateOffer(offerId, { offer_name_display: 'Nike' });
+      await service.updateOffer(
+        offerId,
+        { offer_name_display: 'Nike' },
+        HQ_ACCESS,
+      );
 
       expect(brandTermsVersionModel.create).not.toHaveBeenCalled();
     });
@@ -7571,7 +8113,7 @@ describe('AdminService', () => {
         }),
       );
 
-      await service.updateOffer(offerId, { commission_store: 5 });
+      await service.updateOffer(offerId, { commission_store: 5 }, HQ_ACCESS);
 
       expect(categoryIntegrity.withIntegrityMutation).toHaveBeenCalledTimes(1);
       expect(brandTermsVersionModel.create).toHaveBeenCalledTimes(1);
@@ -7616,7 +8158,7 @@ describe('AdminService', () => {
       );
 
       await expect(
-        service.updateOffer(offerId, { commission_store: 5 }),
+        service.updateOffer(offerId, { commission_store: 5 }, HQ_ACCESS),
       ).rejects.toThrow('version write failed');
     });
 
@@ -7679,11 +8221,15 @@ describe('AdminService', () => {
         makeQuery({ _id: offerId, logo_desktop: 'legacy-new-logo' }),
       );
 
-      await service.updateOffer(offerId, {
-        logo_desktop: { originalname: 'logo.png' } as Express.Multer.File,
-        policy_category_id: '507f1f77bcf86cd799439011',
-        product_type: [],
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          logo_desktop: { originalname: 'logo.png' } as Express.Multer.File,
+          policy_category_id: '507f1f77bcf86cd799439011',
+          product_type: [],
+        },
+        HQ_ACCESS,
+      );
 
       expect(storedMediaService.replace).toHaveBeenCalledWith(
         expect.objectContaining({ originalname: 'logo.png' }),
@@ -7723,12 +8269,16 @@ describe('AdminService', () => {
         makeQuery({ _id: offerId, banner: 'new-asset' }),
       );
 
-      await service.updateOffer(offerId, {
-        logo_desktop: { originalname: 'logo.png' } as Express.Multer.File,
-        banner: { originalname: 'hero.png' } as Express.Multer.File,
-        policy_category_id: '507f1f77bcf86cd799439011',
-        product_type: [],
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          logo_desktop: { originalname: 'logo.png' } as Express.Multer.File,
+          banner: { originalname: 'hero.png' } as Express.Multer.File,
+          policy_category_id: '507f1f77bcf86cd799439011',
+          product_type: [],
+        },
+        HQ_ACCESS,
+      );
 
       expect(storedMediaService.replace).toHaveBeenCalledWith(
         expect.objectContaining({ originalname: 'hero.png' }),
@@ -7750,7 +8300,7 @@ describe('AdminService', () => {
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
       const failure = await service
-        .updateOffer(offerId, { max_cap: -5, product_type: [] })
+        .updateOffer(offerId, { max_cap: -5, product_type: [] }, HQ_ACCESS)
         .catch((error: unknown) => error);
 
       expect(failure).toBeInstanceOf(BadRequestException);
@@ -7767,7 +8317,11 @@ describe('AdminService', () => {
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
       const failure = await service
-        .updateOffer(offerId, { upsize_max_cap: -1, product_type: [] })
+        .updateOffer(
+          offerId,
+          { upsize_max_cap: -1, product_type: [] },
+          HQ_ACCESS,
+        )
         .catch((error: unknown) => error);
 
       expect(failure).toBeInstanceOf(BadRequestException);
@@ -7797,12 +8351,16 @@ describe('AdminService', () => {
       );
 
       const failure = await service
-        .updateOffer(offerId, {
-          max_cap: -5,
-          banner: { originalname: 'hero.png' } as Express.Multer.File,
-          policy_category_id: '507f1f77bcf86cd799439011',
-          product_type: [],
-        })
+        .updateOffer(
+          offerId,
+          {
+            max_cap: -5,
+            banner: { originalname: 'hero.png' } as Express.Multer.File,
+            policy_category_id: '507f1f77bcf86cd799439011',
+            product_type: [],
+          },
+          HQ_ACCESS,
+        )
         .catch((error: unknown) => error);
 
       expect(failure).toBeInstanceOf(BadRequestException);
@@ -7814,9 +8372,13 @@ describe('AdminService', () => {
       offerModel.findById.mockReturnValue(makeQuery(null));
 
       await expect(
-        service.updateOffer(new Types.ObjectId().toHexString(), {
-          product_type: [],
-        }),
+        service.updateOffer(
+          new Types.ObjectId().toHexString(),
+          {
+            product_type: [],
+          },
+          HQ_ACCESS,
+        ),
       ).rejects.toThrow('Offer not found');
     });
 
@@ -7828,7 +8390,7 @@ describe('AdminService', () => {
       offerModel.findById.mockReturnValue(makeQuery({ _id: offerId }));
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, { product_type: [] });
+      await service.updateOffer(offerId, { product_type: [] }, HQ_ACCESS);
 
       expect(categoryIntegrity.withIntegrityMutation).toHaveBeenCalledTimes(1);
       expect(offerModel.findByIdAndUpdate).toHaveBeenCalledWith(
@@ -7853,10 +8415,14 @@ describe('AdminService', () => {
       );
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, {
-        logo_desktop: { originalname: 'logo.png' } as Express.Multer.File,
-        product_type: [],
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          logo_desktop: { originalname: 'logo.png' } as Express.Multer.File,
+          product_type: [],
+        },
+        HQ_ACCESS,
+      );
 
       expect(storedMediaService.upload).toHaveBeenCalledWith(
         expect.objectContaining({ originalname: 'logo.png' }),
@@ -7917,10 +8483,14 @@ describe('AdminService', () => {
       });
 
       await expect(
-        service.updateOffer(offerId, {
-          logo_desktop: { originalname: 'logo.png' } as Express.Multer.File,
-          product_type: [],
-        }),
+        service.updateOffer(
+          offerId,
+          {
+            logo_desktop: { originalname: 'logo.png' } as Express.Multer.File,
+            product_type: [],
+          },
+          HQ_ACCESS,
+        ),
       ).resolves.toEqual(
         expect.objectContaining({
           _id: offerId,
@@ -7942,10 +8512,14 @@ describe('AdminService', () => {
       );
 
       await expect(
-        service.updateOffer(offerId, {
-          logo_desktop: { originalname: 'logo.png' } as Express.Multer.File,
-          product_type: [],
-        }),
+        service.updateOffer(
+          offerId,
+          {
+            logo_desktop: { originalname: 'logo.png' } as Express.Multer.File,
+            product_type: [],
+          },
+          HQ_ACCESS,
+        ),
       ).rejects.toMatchObject({
         status: 503,
         response: expect.objectContaining({
@@ -7969,10 +8543,14 @@ describe('AdminService', () => {
       );
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, {
-        banner: { originalname: 'banner.png' } as Express.Multer.File,
-        product_type: [],
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          banner: { originalname: 'banner.png' } as Express.Multer.File,
+          product_type: [],
+        },
+        HQ_ACCESS,
+      );
 
       expect(storedMediaService.upload).toHaveBeenCalledTimes(1);
       expect(storedMediaService.upload).toHaveBeenCalledWith(
@@ -8013,10 +8591,14 @@ describe('AdminService', () => {
       storedMediaService.upload.mockResolvedValue('new-banner');
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, {
-        banner: { originalname: 'banner.png' } as Express.Multer.File,
-        product_type: [],
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          banner: { originalname: 'banner.png' } as Express.Multer.File,
+          product_type: [],
+        },
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.logo_circle).toBe('square-logo');
@@ -8041,14 +8623,18 @@ describe('AdminService', () => {
         .mockResolvedValueOnce('stored-banner');
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, {
-        logo_desktop: logo,
-        logo_mobile: logo,
-        banner,
-        banner_mobile: banner,
-        logo_circle: banner,
-        product_type: [],
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          logo_desktop: logo,
+          logo_mobile: logo,
+          banner,
+          banner_mobile: banner,
+          logo_circle: banner,
+          product_type: [],
+        },
+        HQ_ACCESS,
+      );
 
       expect(storedMediaService.upload).toHaveBeenCalledTimes(2);
       expect(
@@ -8071,11 +8657,15 @@ describe('AdminService', () => {
       );
 
       await expect(
-        service.updateOffer(offerId, {
-          logo_desktop: { originalname: 'logo.png' } as Express.Multer.File,
-          policy_category_id: new Types.ObjectId().toHexString(),
-          product_type: [],
-        }),
+        service.updateOffer(
+          offerId,
+          {
+            logo_desktop: { originalname: 'logo.png' } as Express.Multer.File,
+            policy_category_id: new Types.ObjectId().toHexString(),
+            product_type: [],
+          },
+          HQ_ACCESS,
+        ),
       ).rejects.toBeInstanceOf(ConflictException);
 
       expect(storedMediaService.deleteStored).not.toHaveBeenCalled();
@@ -8116,10 +8706,14 @@ describe('AdminService', () => {
       );
 
       await expect(
-        service.updateOffer(offerId, {
-          logo_desktop: { originalname: 'logo.png' } as Express.Multer.File,
-          product_type: [],
-        }),
+        service.updateOffer(
+          offerId,
+          {
+            logo_desktop: { originalname: 'logo.png' } as Express.Multer.File,
+            product_type: [],
+          },
+          HQ_ACCESS,
+        ),
       ).rejects.toThrow('commit result is unknown');
 
       expect(offerModel.findById).toHaveBeenCalledTimes(2);
@@ -8149,10 +8743,14 @@ describe('AdminService', () => {
       );
 
       await expect(
-        service.updateOffer(offerId, {
-          logo_desktop: { originalname: 'logo.png' } as Express.Multer.File,
-          product_type: [],
-        }),
+        service.updateOffer(
+          offerId,
+          {
+            logo_desktop: { originalname: 'logo.png' } as Express.Multer.File,
+            product_type: [],
+          },
+          HQ_ACCESS,
+        ),
       ).rejects.toThrow('commit result is unknown');
 
       expect(storedMediaService.deleteStored).not.toHaveBeenCalledWith(
@@ -8181,11 +8779,15 @@ describe('AdminService', () => {
       );
 
       await expect(
-        service.updateOffer(offerId, {
-          logo_desktop: { originalname: 'logo.png' } as Express.Multer.File,
-          policy_category_id: new Types.ObjectId().toHexString(),
-          product_type: [],
-        }),
+        service.updateOffer(
+          offerId,
+          {
+            logo_desktop: { originalname: 'logo.png' } as Express.Multer.File,
+            policy_category_id: new Types.ObjectId().toHexString(),
+            product_type: [],
+          },
+          HQ_ACCESS,
+        ),
       ).rejects.toThrow('primary unavailable');
 
       expect(storedMediaService.deleteStored).not.toHaveBeenCalledWith(
@@ -8205,10 +8807,14 @@ describe('AdminService', () => {
       );
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, {
-        policy_category_id: categoryId,
-        product_type: [],
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          policy_category_id: categoryId,
+          product_type: [],
+        },
+        HQ_ACCESS,
+      );
 
       const rawCategoryInput =
         categoryIntegrity.withPolicyCategoryAssignment.mock.calls[0][1];
@@ -8235,10 +8841,14 @@ describe('AdminService', () => {
       );
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, {
-        policy_category_id: '   ',
-        product_type: [],
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          policy_category_id: '   ',
+          product_type: [],
+        },
+        HQ_ACCESS,
+      );
 
       expect(offerModel.findByIdAndUpdate).toHaveBeenCalledWith(
         new Types.ObjectId(offerId),
@@ -8253,9 +8863,13 @@ describe('AdminService', () => {
       offerModel.findById.mockReturnValue(makeQuery({ _id: offerId }));
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, {
-        product_type: '[{"name":"game","minimum":"1"}]' as never,
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          product_type: '[{"name":"game","minimum":"1"}]' as never,
+        },
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.product_type).toEqual([{ name: 'game', minimum: '1' }]);
@@ -8274,11 +8888,15 @@ describe('AdminService', () => {
           commission_info: '5.6',
         },
       ];
-      await service.updateOffer(offerId, {
-        product_type: rows as never,
-        all_product_types: false,
-        commission_store: 5.6,
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          product_type: rows as never,
+          all_product_types: false,
+          commission_store: 5.6,
+        },
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.product_type).toEqual(rows);
@@ -8298,7 +8916,11 @@ describe('AdminService', () => {
           caveat: 'in_app_only' as const,
         },
       ];
-      await service.updateOffer(offerId, { competitor_rates: rates });
+      await service.updateOffer(
+        offerId,
+        { competitor_rates: rates },
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.competitor_rates).toEqual(rates);
@@ -8320,7 +8942,7 @@ describe('AdminService', () => {
       );
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, { commission_store: 5.6 });
+      await service.updateOffer(offerId, { commission_store: 5.6 }, HQ_ACCESS);
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted).not.toHaveProperty('competitor_rates');
@@ -8350,10 +8972,14 @@ describe('AdminService', () => {
           description: 'Children / Comics / Manga',
         },
       ];
-      const saved = await service.updateOffer(offerId, {
-        product_type: rows as never,
-        all_product_types: false,
-      });
+      const saved = await service.updateOffer(
+        offerId,
+        {
+          product_type: rows as never,
+          all_product_types: false,
+        },
+        HQ_ACCESS,
+      );
       const reloaded = await offerModel
         .findById(new Types.ObjectId(offerId))
         .read('primary')
@@ -8376,10 +9002,14 @@ describe('AdminService', () => {
       offerModel.findById.mockReturnValue(makeQuery({ _id: offerId }));
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, {
-        affiliate_network_id: 'accesstrade',
-        deeplink_store_id: 'shopee_cps_new',
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          affiliate_network_id: 'accesstrade',
+          deeplink_store_id: 'shopee_cps_new',
+        },
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.affiliate_network_id).toBe('accesstrade');
@@ -8391,7 +9021,7 @@ describe('AdminService', () => {
       offerModel.findById.mockReturnValue(makeQuery({ _id: offerId }));
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, { is_platform: true });
+      await service.updateOffer(offerId, { is_platform: true }, HQ_ACCESS);
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.is_platform).toBe(true);
@@ -8403,7 +9033,7 @@ describe('AdminService', () => {
       offerModel.findById.mockReturnValue(makeQuery({ _id: offerId }));
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, { note_to_user: 'hello' });
+      await service.updateOffer(offerId, { note_to_user: 'hello' }, HQ_ACCESS);
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect('affiliate_network_id' in persisted).toBe(false);
@@ -8421,12 +9051,16 @@ describe('AdminService', () => {
           commission_info: '3.5',
         },
       ];
-      await service.updateOffer(offerId, {
-        upsize_all_product_types: false,
-        upsize_start_date: '2026-07-01',
-        upsize_end_date: '2026-07-31',
-        upsize_product_types: upsizeRows as never,
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          upsize_all_product_types: false,
+          upsize_start_date: '2026-07-01',
+          upsize_end_date: '2026-07-31',
+          upsize_product_types: upsizeRows as never,
+        },
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.upsize_all_product_types).toBe(false);
@@ -8445,9 +9079,13 @@ describe('AdminService', () => {
       );
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, {
-        offer_name_display: 'Renamed',
-      } as never);
+      await service.updateOffer(
+        offerId,
+        {
+          offer_name_display: 'Renamed',
+        } as never,
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.product_type).toBeUndefined();
@@ -8463,10 +9101,14 @@ describe('AdminService', () => {
       );
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, {
-        product_type: [],
-        tracking_link: ' https://track.example/new ',
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          product_type: [],
+          tracking_link: ' https://track.example/new ',
+        },
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.tracking_link).toBe('https://track.example/new');
@@ -8476,9 +9118,13 @@ describe('AdminService', () => {
       offerModel.findById.mockReturnValue(makeQuery({ _id: offerId }));
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, {
-        merchant_domains: [' WWW.Shopee.co.th ', 'seller.shopee.co.th'],
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          merchant_domains: [' WWW.Shopee.co.th ', 'seller.shopee.co.th'],
+        },
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.merchant_domains).toEqual([
@@ -8499,7 +9145,11 @@ describe('AdminService', () => {
       'updateOffer > given unsafe merchant domain %s > rejects before persistence',
       async (domain) => {
         await expect(
-          service.updateOffer(offerId, { merchant_domains: [domain] }),
+          service.updateOffer(
+            offerId,
+            { merchant_domains: [domain] },
+            HQ_ACCESS,
+          ),
         ).rejects.toThrow(BadRequestException);
         expect(offerModel.findById).not.toHaveBeenCalled();
       },
@@ -8524,11 +9174,15 @@ describe('AdminService', () => {
       );
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, {
-        tracking_link: 'https://invl.me/clnovxq',
-        affiliate_network_id: 'involve_asia',
-        deeplink_store_id: 'global',
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          tracking_link: 'https://invl.me/clnovxq',
+          affiliate_network_id: 'involve_asia',
+          deeplink_store_id: 'global',
+        },
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.tracking_link).toBe('https://invl.me/clnovxq');
@@ -8563,9 +9217,13 @@ describe('AdminService', () => {
       );
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, {
-        commission_store: 21,
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          commission_store: 21,
+        },
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.commission_store).toBe(21);
@@ -8582,9 +9240,13 @@ describe('AdminService', () => {
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
       await expect(
-        service.updateOffer(offerId, {
-          tracking_link: 'javascript:alert(1)',
-        } as never),
+        service.updateOffer(
+          offerId,
+          {
+            tracking_link: 'javascript:alert(1)',
+          } as never,
+          HQ_ACCESS,
+        ),
       ).rejects.toThrow();
     });
 
@@ -8598,9 +9260,13 @@ describe('AdminService', () => {
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
       await expect(
-        service.updateOffer(offerId, {
-          tracking_link: '/relative/path',
-        } as never),
+        service.updateOffer(
+          offerId,
+          {
+            tracking_link: '/relative/path',
+          } as never,
+          HQ_ACCESS,
+        ),
       ).rejects.toThrow();
     });
 
@@ -8614,9 +9280,13 @@ describe('AdminService', () => {
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
       await expect(
-        service.updateOffer(offerId, {
-          tracking_link: 'https://invol.co/aff_m?offer_id=1',
-        } as never),
+        service.updateOffer(
+          offerId,
+          {
+            tracking_link: 'https://invol.co/aff_m?offer_id=1',
+          } as never,
+          HQ_ACCESS,
+        ),
       ).resolves.toBeDefined();
     });
 
@@ -8624,12 +9294,16 @@ describe('AdminService', () => {
       offerModel.findById.mockReturnValue(makeQuery({ _id: offerId }));
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, {
-        product_type: [],
-        tracking_period_mode: 'manual',
-        tracking_days: 21,
-        confirm_days: 45,
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          product_type: [],
+          tracking_period_mode: 'manual',
+          tracking_days: 21,
+          confirm_days: 45,
+        },
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.tracking_period_mode).toBe('manual');
@@ -8648,7 +9322,7 @@ describe('AdminService', () => {
       );
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, { product_type: [] });
+      await service.updateOffer(offerId, { product_type: [] }, HQ_ACCESS);
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted).not.toHaveProperty('tracking_period_mode');
@@ -8660,12 +9334,16 @@ describe('AdminService', () => {
       offerModel.findById.mockReturnValue(makeQuery({ _id: offerId }));
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, {
-        product_type: [],
-        flow_type: 'two_step',
-        tracking_subtitle: 'after the return window closes',
-        confirm_subtitle: '',
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          product_type: [],
+          flow_type: 'two_step',
+          tracking_subtitle: 'after the return window closes',
+          confirm_subtitle: '',
+        },
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.flow_type).toBe('two_step');
@@ -8687,7 +9365,7 @@ describe('AdminService', () => {
       );
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, { product_type: [] });
+      await service.updateOffer(offerId, { product_type: [] }, HQ_ACCESS);
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted).not.toHaveProperty('flow_type');
@@ -8701,10 +9379,14 @@ describe('AdminService', () => {
       );
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, {
-        product_type: [],
-        tracking_period_mode: 'auto',
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          product_type: [],
+          tracking_period_mode: 'auto',
+        },
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.tracking_period_mode).toBe('auto');
@@ -8716,12 +9398,16 @@ describe('AdminService', () => {
       offerModel.findById.mockReturnValue(makeQuery({ _id: offerId }));
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, {
-        product_type: [],
-        policy_category_id: '68345f00aa11bb22cc33dd99',
-        custom_terms: '1. Custom term',
-        note_to_user: 'Flash sale this week only.',
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          product_type: [],
+          policy_category_id: '68345f00aa11bb22cc33dd99',
+          custom_terms: '1. Custom term',
+          note_to_user: 'Flash sale this week only.',
+        },
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.policy_category_id).toBe('68345f00aa11bb22cc33dd99');
@@ -8735,7 +9421,7 @@ describe('AdminService', () => {
       );
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, { product_type: [] });
+      await service.updateOffer(offerId, { product_type: [] }, HQ_ACCESS);
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted).not.toHaveProperty('policy_category_id');
@@ -8752,10 +9438,14 @@ describe('AdminService', () => {
       );
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, {
-        product_type: [],
-        lookup_value: '  shopee_th  ',
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          product_type: [],
+          lookup_value: '  shopee_th  ',
+        },
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.lookup_value).toBe('shopee_th');
@@ -8777,17 +9467,21 @@ describe('AdminService', () => {
       );
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, {
-        product_type: [],
-        offer_display_tags: {
-          brand_category_enabled: true,
-          brand_category_label: 'Shopping',
-          extra_cashback_tag: true,
-          grab_coupon_tag: false,
-          expire_in_days_enabled: true,
-          expire_in_days: 14,
+      await service.updateOffer(
+        offerId,
+        {
+          product_type: [],
+          offer_display_tags: {
+            brand_category_enabled: true,
+            brand_category_label: 'Shopping',
+            extra_cashback_tag: true,
+            grab_coupon_tag: false,
+            expire_in_days_enabled: true,
+            expire_in_days: 14,
+          },
         },
-      });
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.offer_display_tags).toEqual({
@@ -8817,7 +9511,7 @@ describe('AdminService', () => {
           );
 
           const failure = await service
-            .updateOffer(offerId, { disabled: false })
+            .updateOffer(offerId, { disabled: false }, HQ_ACCESS)
             .catch((error: unknown) => error);
 
           expect(failure).toBeInstanceOf(ConflictException);
@@ -8850,7 +9544,7 @@ describe('AdminService', () => {
         await service.updateOffer(
           offerId,
           { disabled: false, cashback_allowed: true },
-          undefined,
+          HQ_ACCESS,
           actor,
         );
 
@@ -8887,7 +9581,7 @@ describe('AdminService', () => {
         await service.updateOffer(
           offerId,
           { cashback_allowed: false },
-          undefined,
+          HQ_ACCESS,
           actor,
         );
 
@@ -8941,7 +9635,7 @@ describe('AdminService', () => {
           await service.updateOffer(
             offerId,
             { cashback_allowed: false },
-            undefined,
+            HQ_ACCESS,
             actor,
           );
 
@@ -8971,7 +9665,7 @@ describe('AdminService', () => {
         await service.updateOffer(
           offerId,
           { cashback_allowed: false },
-          undefined,
+          HQ_ACCESS,
           actor,
         );
 
@@ -8996,7 +9690,11 @@ describe('AdminService', () => {
           makeQuery({ _id: offerId }),
         );
 
-        await service.updateOffer(offerId, { cashback_allowed: false });
+        await service.updateOffer(
+          offerId,
+          { cashback_allowed: false },
+          HQ_ACCESS,
+        );
 
         expect(adminActivity.append).not.toHaveBeenCalled();
       });
@@ -9007,7 +9705,7 @@ describe('AdminService', () => {
         );
 
         await expect(
-          service.updateOffer(offerId, { cashback_allowed: false }),
+          service.updateOffer(offerId, { cashback_allowed: false }, HQ_ACCESS),
         ).rejects.toBeInstanceOf(UnauthorizedException);
         expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
         expect(adminActivity.append).not.toHaveBeenCalled();
@@ -9024,10 +9722,14 @@ describe('AdminService', () => {
           makeQuery({ _id: offerId }),
         );
 
-        await service.updateOffer(offerId, {
-          disabled: false,
-          lookup_value: 'brand_th',
-        });
+        await service.updateOffer(
+          offerId,
+          {
+            disabled: false,
+            lookup_value: 'brand_th',
+          },
+          HQ_ACCESS,
+        );
 
         const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
         expect(persisted.disabled).toBe(false);
@@ -9046,7 +9748,7 @@ describe('AdminService', () => {
           makeQuery({ _id: offerId }),
         );
 
-        await service.updateOffer(offerId, { disabled: true });
+        await service.updateOffer(offerId, { disabled: true }, HQ_ACCESS);
 
         const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
         expect(persisted.disabled).toBe(true);
@@ -9067,7 +9769,11 @@ describe('AdminService', () => {
           );
 
           const failure = await service
-            .updateOffer(offerId, { lookup_value: 'brand_th', ...sent })
+            .updateOffer(
+              offerId,
+              { lookup_value: 'brand_th', ...sent },
+              HQ_ACCESS,
+            )
             .catch((error: unknown) => error);
 
           expect(failure).toBeInstanceOf(ConflictException);
@@ -9105,7 +9811,7 @@ describe('AdminService', () => {
         programmeRules.assertGoLiveAllowed.mockRejectedValue(missing());
 
         const failure = await service
-          .updateOffer(offerId, { disabled: false })
+          .updateOffer(offerId, { disabled: false }, HQ_ACCESS)
           .catch((error: unknown) => error);
 
         expect(failure).toBeInstanceOf(ConflictException);
@@ -9129,7 +9835,7 @@ describe('AdminService', () => {
         programmeRules.assertGoLiveAllowed.mockRejectedValue(missing());
 
         const failure = await service
-          .updateOffer(offerId, { disabled: false })
+          .updateOffer(offerId, { disabled: false }, HQ_ACCESS)
           .catch((error: unknown) => error);
 
         expect((failure as ConflictException).getResponse()).toMatchObject({
@@ -9156,7 +9862,11 @@ describe('AdminService', () => {
         programmeRules.assertGoLiveAllowed.mockRejectedValue(missing());
 
         const failure = await service
-          .updateOffer(offerId, { lookup_value: 'brand_th', extra_store: true })
+          .updateOffer(
+            offerId,
+            { lookup_value: 'brand_th', extra_store: true },
+            HQ_ACCESS,
+          )
           .catch((error: unknown) => error);
 
         expect((failure as ConflictException).getResponse()).toMatchObject({
@@ -9178,8 +9888,12 @@ describe('AdminService', () => {
         );
         programmeRules.assertGoLiveAllowed.mockRejectedValue(missing());
 
-        await service.updateOffer(offerId, { lookup_value: 'brand_th' });
-        await service.updateOffer(offerId, { disabled: true });
+        await service.updateOffer(
+          offerId,
+          { lookup_value: 'brand_th' },
+          HQ_ACCESS,
+        );
+        await service.updateOffer(offerId, { disabled: true }, HQ_ACCESS);
 
         expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
         expect(offerModel.findByIdAndUpdate).toHaveBeenCalledTimes(2);
@@ -9196,7 +9910,7 @@ describe('AdminService', () => {
           makeQuery({ _id: offerId }),
         );
 
-        await service.updateOffer(offerId, { disabled: false });
+        await service.updateOffer(offerId, { disabled: false }, HQ_ACCESS);
 
         expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(
           offerId,
@@ -9261,7 +9975,7 @@ describe('AdminService', () => {
           await service.updateOffer(
             offerId,
             { disabled: false, lookup_value: 'brand_th' },
-            undefined,
+            HQ_ACCESS,
             actor,
           );
 
@@ -9287,7 +10001,7 @@ describe('AdminService', () => {
           await service.updateOffer(
             offerId,
             { disabled: false, lookup_value: 'brand_th' },
-            undefined,
+            HQ_ACCESS,
             actor,
           );
 
@@ -9313,7 +10027,7 @@ describe('AdminService', () => {
           );
 
           const failure = await service
-            .updateOffer(offerId, { cashback_allowed: true }, undefined, actor)
+            .updateOffer(offerId, { cashback_allowed: true }, HQ_ACCESS, actor)
             .catch((error: unknown) => error);
 
           expect(failure).toBeInstanceOf(ConflictException);
@@ -9341,7 +10055,7 @@ describe('AdminService', () => {
         await service.updateOffer(
           offerId,
           { extra_store: true },
-          undefined,
+          HQ_ACCESS,
           actor,
         );
 
@@ -9366,7 +10080,7 @@ describe('AdminService', () => {
           await service.updateOffer(
             offerId,
             { tracking_link: 'https://track.example/new' },
-            undefined,
+            HQ_ACCESS,
             actor,
           );
 
@@ -9394,7 +10108,7 @@ describe('AdminService', () => {
           await service.updateOffer(
             offerId,
             { disabled: false },
-            undefined,
+            HQ_ACCESS,
             actor,
           );
 
@@ -9444,7 +10158,7 @@ describe('AdminService', () => {
           await service.updateOffer(
             offerId,
             { disabled: false },
-            undefined,
+            HQ_ACCESS,
             actor,
           );
 
@@ -9473,7 +10187,7 @@ describe('AdminService', () => {
           await service.updateOffer(
             offerId,
             { disabled: false },
-            undefined,
+            HQ_ACCESS,
             actor,
           );
 
@@ -9494,7 +10208,7 @@ describe('AdminService', () => {
           );
 
           const failure = await service
-            .updateOffer(offerId, { disabled: false }, undefined, actor)
+            .updateOffer(offerId, { disabled: false }, HQ_ACCESS, actor)
             .catch((error: unknown) => error);
 
           expect(failure).toBeInstanceOf(ConflictException);
@@ -9524,7 +10238,7 @@ describe('AdminService', () => {
           await service.updateOffer(
             offerId,
             { disabled: false },
-            undefined,
+            HQ_ACCESS,
             actor,
           );
 
@@ -9559,7 +10273,7 @@ describe('AdminService', () => {
             makeQuery({ _id: offerId }),
           );
 
-          await service.updateOffer(offerId, change, undefined, actor);
+          await service.updateOffer(offerId, change, HQ_ACCESS, actor);
 
           expect(offerModel.findByIdAndUpdate).toHaveBeenCalledTimes(1);
           expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
@@ -9594,7 +10308,7 @@ describe('AdminService', () => {
           );
 
           await expect(
-            service.updateOffer(offerId, { disabled: false }, undefined, actor),
+            service.updateOffer(offerId, { disabled: false }, HQ_ACCESS, actor),
           ).rejects.toMatchObject({
             status: 422,
             response: expect.objectContaining({
@@ -9622,7 +10336,7 @@ describe('AdminService', () => {
           );
 
           await expect(
-            service.updateOffer(offerId, { disabled: false }, undefined, actor),
+            service.updateOffer(offerId, { disabled: false }, HQ_ACCESS, actor),
           ).rejects.toMatchObject({
             status: 422,
             response: expect.objectContaining({
@@ -9651,7 +10365,7 @@ describe('AdminService', () => {
         );
 
         await expect(
-          service.updateOffer(offerId, { extra_store: true }, undefined, actor),
+          service.updateOffer(offerId, { extra_store: true }, HQ_ACCESS, actor),
         ).rejects.toMatchObject({
           status: 422,
           response: expect.objectContaining({
@@ -9676,7 +10390,7 @@ describe('AdminService', () => {
           await service.updateOffer(
             offerId,
             { disabled: false },
-            undefined,
+            HQ_ACCESS,
             actor,
           );
 
@@ -9706,7 +10420,7 @@ describe('AdminService', () => {
           await service.updateOffer(
             offerId,
             { disabled: true },
-            undefined,
+            HQ_ACCESS,
             actor,
           );
 
@@ -9745,7 +10459,7 @@ describe('AdminService', () => {
             service.updateOffer(
               offerId,
               { tracking_link: value } as never,
-              undefined,
+              HQ_ACCESS,
               actor,
             ),
           ).rejects.toMatchObject({
@@ -9775,7 +10489,7 @@ describe('AdminService', () => {
           await service.updateOffer(
             offerId,
             { disabled: false, tracking_link: 'https://invl.me/new' },
-            undefined,
+            HQ_ACCESS,
             actor,
           );
 
@@ -9806,7 +10520,7 @@ describe('AdminService', () => {
           await service.updateOffer(
             offerId,
             { lookup_value: 'brand_th' },
-            undefined,
+            HQ_ACCESS,
             actor,
           );
 
@@ -9837,7 +10551,7 @@ describe('AdminService', () => {
           );
 
           const failure = await service
-            .updateOffer(offerId, { disabled: false })
+            .updateOffer(offerId, { disabled: false }, HQ_ACCESS)
             .catch((error: unknown) => error);
 
           expect(failure).toBeInstanceOf(ConflictException);
@@ -9864,7 +10578,7 @@ describe('AdminService', () => {
         await service.updateOffer(
           offerId,
           { disabled: false, commission_store: 2.8 },
-          undefined,
+          HQ_ACCESS,
           actor,
         );
 
@@ -9892,7 +10606,7 @@ describe('AdminService', () => {
           makeQuery({ _id: offerId }),
         );
 
-        await service.updateOffer(offerId, { disabled: false });
+        await service.updateOffer(offerId, { disabled: false }, HQ_ACCESS);
 
         expect(offerModel.findByIdAndUpdate).toHaveBeenCalled();
       });
@@ -9918,7 +10632,11 @@ describe('AdminService', () => {
         );
 
         const failure = await service
-          .updateOffer(offerId, { lookup_value: 'brand_th', extra_store: true })
+          .updateOffer(
+            offerId,
+            { lookup_value: 'brand_th', extra_store: true },
+            HQ_ACCESS,
+          )
           .catch((error: unknown) => error);
 
         expect(failure).toBeInstanceOf(ConflictException);
@@ -9940,7 +10658,11 @@ describe('AdminService', () => {
           makeQuery({ _id: offerId }),
         );
 
-        await service.updateOffer(offerId, { lookup_value: 'brand_th' });
+        await service.updateOffer(
+          offerId,
+          { lookup_value: 'brand_th' },
+          HQ_ACCESS,
+        );
 
         expect(offerModel.findByIdAndUpdate).toHaveBeenCalled();
       });
@@ -9969,7 +10691,7 @@ describe('AdminService', () => {
         await service.updateOffer(
           offerId,
           { commission_store: 4.9 },
-          undefined,
+          HQ_ACCESS,
           actor,
         );
 
@@ -10025,7 +10747,7 @@ describe('AdminService', () => {
         await service.updateOffer(
           offerId,
           { upsize_special_commission: 4.9 },
-          undefined,
+          HQ_ACCESS,
           actor,
         );
 
@@ -10084,7 +10806,7 @@ describe('AdminService', () => {
         await service.updateOffer(
           offerId,
           { commission_store: 2.94 },
-          undefined,
+          HQ_ACCESS,
           actor,
         );
 
@@ -10127,7 +10849,7 @@ describe('AdminService', () => {
         await service.updateOffer(
           offerId,
           { commission_store: 2.94 },
-          undefined,
+          HQ_ACCESS,
           actor,
         );
 
@@ -10215,7 +10937,7 @@ describe('AdminService', () => {
                 buffer: Buffer.from('png'),
               } as Express.Multer.File,
             },
-            undefined,
+            HQ_ACCESS,
             actor,
           )
           .catch((error: unknown) => error);
@@ -10246,7 +10968,7 @@ describe('AdminService', () => {
         await service.updateOffer(
           offerId,
           { commission_store: 2.94 },
-          undefined,
+          HQ_ACCESS,
           actor,
         );
 
@@ -10276,7 +10998,7 @@ describe('AdminService', () => {
                   { name: 'Plan', pay_in: 'cash', amount, currency: 'USD' },
                 ] as never,
               },
-              undefined,
+              HQ_ACCESS,
               actor,
             )
             .then(
@@ -10316,7 +11038,7 @@ describe('AdminService', () => {
                 { name: 'Flights', commission_info: '3.1' },
               ] as never,
             },
-            undefined,
+            HQ_ACCESS,
             actor,
           )
           .catch((error: unknown) => error);
@@ -10335,7 +11057,7 @@ describe('AdminService', () => {
         arrange(agoda);
 
         const failure = await service
-          .updateOffer(offerId, { upsize_special_commission: 4.9 })
+          .updateOffer(offerId, { upsize_special_commission: 4.9 }, HQ_ACCESS)
           .catch((error: unknown) => error);
 
         expect((failure as ConflictException).getResponse()).toEqual(
@@ -10351,7 +11073,7 @@ describe('AdminService', () => {
         await service.updateOffer(
           offerId,
           { commission_store: 3.5 },
-          undefined,
+          HQ_ACCESS,
           actor,
         );
 
@@ -10368,7 +11090,7 @@ describe('AdminService', () => {
         await service.updateOffer(
           offerId,
           { commission_store: 4.9, lookup_value: 'agoda_th' },
-          undefined,
+          HQ_ACCESS,
           actor,
         );
 
@@ -10382,7 +11104,7 @@ describe('AdminService', () => {
         await service.updateOffer(
           offerId,
           { commission_store: 4.9 },
-          undefined,
+          HQ_ACCESS,
           actor,
         );
 
@@ -10399,7 +11121,7 @@ describe('AdminService', () => {
           await service.updateOffer(
             offerId,
             { commission_store: 4.9 },
-            undefined,
+            HQ_ACCESS,
             actor,
           );
 
@@ -10417,7 +11139,11 @@ describe('AdminService', () => {
         delete process.env[ENV];
         arrange(agoda, { upsize_special_commission: 4.9 });
 
-        await service.updateOffer(offerId, { upsize_special_commission: 4.9 });
+        await service.updateOffer(
+          offerId,
+          { upsize_special_commission: 4.9 },
+          HQ_ACCESS,
+        );
 
         expect(feeRateModel.findOne).not.toHaveBeenCalled();
         expect(offerModel.findByIdAndUpdate).toHaveBeenCalled();
@@ -10463,7 +11189,7 @@ describe('AdminService', () => {
         await service.updateOffer(
           offerId,
           { commission_store: 4.9 },
-          undefined,
+          HQ_ACCESS,
           actor,
         );
 
@@ -10494,11 +11220,15 @@ describe('AdminService', () => {
       );
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, {
-        commission_store: 0,
-        max_cap: 0,
-        product_type: [],
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          commission_store: 0,
+          max_cap: 0,
+          product_type: [],
+        },
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.disabled).toBe(true);
@@ -10519,10 +11249,14 @@ describe('AdminService', () => {
           makeQuery({ _id: offerId }),
         );
 
-        await service.updateOffer(offerId, {
-          upsize_max_cap: upsizeMaxCap,
-          product_type: [],
-        });
+        await service.updateOffer(
+          offerId,
+          {
+            upsize_max_cap: upsizeMaxCap,
+            product_type: [],
+          },
+          HQ_ACCESS,
+        );
 
         expect(
           offerModel.findByIdAndUpdate.mock.calls[0][1].$set.upsize_max_cap,
@@ -10536,10 +11270,14 @@ describe('AdminService', () => {
       );
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
 
-      await service.updateOffer(offerId, {
-        commission_store: 3,
-        product_type: [],
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          commission_store: 3,
+          product_type: [],
+        },
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.commission_store).toBe(3);
@@ -10567,11 +11305,15 @@ describe('AdminService', () => {
           makeQuery({ _id: offerId, currency: 'THB' }),
         );
 
-        await service.updateOffer(offerId, {
-          upsize_max_cap: 500,
-          upsize_max_cap_currency: 'thb',
-          product_type: [],
-        });
+        await service.updateOffer(
+          offerId,
+          {
+            upsize_max_cap: 500,
+            upsize_max_cap_currency: 'thb',
+            product_type: [],
+          },
+          HQ_ACCESS,
+        );
 
         expect(persistedSet()).toMatchObject({ upsize_max_cap: 500 });
         expect(persistedSet()).not.toHaveProperty('upsize_max_cap_currency');
@@ -10585,11 +11327,15 @@ describe('AdminService', () => {
           makeQuery({ _id: offerId, currency: 'VND' }),
         );
 
-        await service.updateOffer(offerId, {
-          upsize_max_cap: 100000,
-          upsize_max_cap_currency: 'USD',
-          product_type: [],
-        });
+        await service.updateOffer(
+          offerId,
+          {
+            upsize_max_cap: 100000,
+            upsize_max_cap_currency: 'USD',
+            product_type: [],
+          },
+          HQ_ACCESS,
+        );
 
         expect(persistedSet()).toMatchObject({ upsize_max_cap: 100000 });
         expect(persistedSet()).not.toHaveProperty('upsize_max_cap_currency');
@@ -10601,11 +11347,15 @@ describe('AdminService', () => {
         );
 
         const failure = await service
-          .updateOffer(offerId, {
-            upsize_max_cap: 100000,
-            upsize_max_cap_currency: 'VND',
-            product_type: [],
-          })
+          .updateOffer(
+            offerId,
+            {
+              upsize_max_cap: 100000,
+              upsize_max_cap_currency: 'VND',
+              product_type: [],
+            },
+            HQ_ACCESS,
+          )
           .catch((error: unknown) => error);
 
         expect(failure).toBeInstanceOf(BadRequestException);
@@ -10625,11 +11375,15 @@ describe('AdminService', () => {
         );
 
         const failure = await service
-          .updateOffer(offerId, {
-            upsize_max_cap: 10,
-            upsize_max_cap_currency: 'USD',
-            product_type: [],
-          })
+          .updateOffer(
+            offerId,
+            {
+              upsize_max_cap: 10,
+              upsize_max_cap_currency: 'USD',
+              product_type: [],
+            },
+            HQ_ACCESS,
+          )
           .catch((error: unknown) => error);
 
         expect(failure).toBeInstanceOf(BadRequestException);
@@ -10658,7 +11412,7 @@ describe('AdminService', () => {
         await service.updateOffer(
           offerId,
           { upsize_max_cap_currency: 'thb' },
-          undefined,
+          HQ_ACCESS,
           { id: 'admin-7', label: 'ops@gogocash.co' },
         );
 
@@ -10694,10 +11448,14 @@ describe('AdminService', () => {
         );
 
         const failure = await service
-          .updateOffer(offerId, {
-            upsize_max_cap: 140000,
-            product_type: [],
-          })
+          .updateOffer(
+            offerId,
+            {
+              upsize_max_cap: 140000,
+              product_type: [],
+            },
+            HQ_ACCESS,
+          )
           .catch((error: unknown) => error);
 
         expect(failure).toBeInstanceOf(BadRequestException);
@@ -10745,11 +11503,15 @@ describe('AdminService', () => {
           );
 
           const failure = await service
-            .updateOffer(offerId, {
-              upsize_max_cap: 500,
-              upsize_max_cap_currency: currency,
-              product_type: [],
-            })
+            .updateOffer(
+              offerId,
+              {
+                upsize_max_cap: 500,
+                upsize_max_cap_currency: currency,
+                product_type: [],
+              },
+              HQ_ACCESS,
+            )
             .catch((error: unknown) => error);
 
           expect(failure).toBeInstanceOf(BadRequestException);
@@ -10766,10 +11528,14 @@ describe('AdminService', () => {
           makeQuery({ _id: offerId, commission_store: 15 }),
         );
 
-        await service.updateOffer(offerId, {
-          commission_store: 3,
-          product_type: [],
-        });
+        await service.updateOffer(
+          offerId,
+          {
+            commission_store: 3,
+            product_type: [],
+          },
+          HQ_ACCESS,
+        );
 
         expect(persistedSet()).not.toHaveProperty('upsize_max_cap_currency');
       });
@@ -10784,11 +11550,15 @@ describe('AdminService', () => {
           }),
         );
 
-        await service.updateOffer(offerId, {
-          upsize_max_cap: 100000,
-          upsize_max_cap_currency: 'USD',
-          product_type: [],
-        });
+        await service.updateOffer(
+          offerId,
+          {
+            upsize_max_cap: 100000,
+            upsize_max_cap_currency: 'USD',
+            product_type: [],
+          },
+          HQ_ACCESS,
+        );
 
         expect(persistedSet()).toMatchObject({ upsize_max_cap: 100000 });
       });
@@ -10804,7 +11574,7 @@ describe('AdminService', () => {
         );
 
         const failure = await service
-          .updateOffer(offerId, { upsize_max_cap_currency: 'VND' })
+          .updateOffer(offerId, { upsize_max_cap_currency: 'VND' }, HQ_ACCESS)
           .catch((error: unknown) => error);
 
         expect(failure).toBeInstanceOf(BadRequestException);
@@ -10826,9 +11596,13 @@ describe('AdminService', () => {
       });
 
       const failure = await service
-        .updateOffer(offerId, {
-          banner: { originalname: 'banner.png' } as Express.Multer.File,
-        })
+        .updateOffer(
+          offerId,
+          {
+            banner: { originalname: 'banner.png' } as Express.Multer.File,
+          },
+          HQ_ACCESS,
+        )
         .catch((error: unknown) => error);
 
       expect(failure).toBeInstanceOf(InternalServerErrorException);
@@ -10846,9 +11620,13 @@ describe('AdminService', () => {
       });
 
       const failure = await service
-        .updateOffer(offerId, {
-          banner: { originalname: 'banner.png' } as Express.Multer.File,
-        })
+        .updateOffer(
+          offerId,
+          {
+            banner: { originalname: 'banner.png' } as Express.Multer.File,
+          },
+          HQ_ACCESS,
+        )
         .catch((error: unknown) => error);
 
       expect(failure).toBeInstanceOf(NotFoundException);
@@ -10876,11 +11654,15 @@ describe('AdminService', () => {
       );
       topBrandConfigModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
 
-      await service.updateOffer(offerId, {
-        offer_name_display: 'Makro PRO',
-        disabled: false,
-        extra_store: true,
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          offer_name_display: 'Makro PRO',
+          disabled: false,
+          extra_store: true,
+        },
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.status).toBe('approved');
@@ -10912,11 +11694,15 @@ describe('AdminService', () => {
       );
       topBrandConfigModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
 
-      await service.updateOffer(offerId, {
-        offer_name_display: 'Central',
-        disabled: false,
-        extra_store: true,
-      });
+      await service.updateOffer(
+        offerId,
+        {
+          offer_name_display: 'Central',
+          disabled: false,
+          extra_store: true,
+        },
+        HQ_ACCESS,
+      );
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted).not.toHaveProperty('partner_availability');
@@ -10941,7 +11727,11 @@ describe('AdminService', () => {
       const created = { _id: 'cat-1', name: 'Fashion', image: '' };
       categoryIntegrity.createLegacyCategory.mockResolvedValue(created);
 
-      const result = await service.createCategory('Fashion');
+      const result = await service.createCategory(
+        'Fashion',
+        undefined,
+        HQ_ACCESS,
+      );
 
       expect(categoryIntegrity.createLegacyCategory).toHaveBeenCalledWith(
         'Fashion',
@@ -10950,7 +11740,9 @@ describe('AdminService', () => {
     });
 
     it('createCategory > given an empty/whitespace name > then it rejects with 400 "name is required"', async () => {
-      await expect(service.createCategory('   ')).rejects.toMatchObject({
+      await expect(
+        service.createCategory('   ', undefined, HQ_ACCESS),
+      ).rejects.toMatchObject({
         status: 400,
         message: 'name is required',
       });
@@ -10962,7 +11754,9 @@ describe('AdminService', () => {
         new ConflictException('A category named "Fashion" already exists'),
       );
 
-      await expect(service.createCategory('Fashion')).rejects.toMatchObject({
+      await expect(
+        service.createCategory('Fashion', undefined, HQ_ACCESS),
+      ).rejects.toMatchObject({
         status: 409,
         message: expect.stringContaining('already exists'),
       });
@@ -10972,7 +11766,9 @@ describe('AdminService', () => {
       const dbError = new Error('connection reset');
       categoryIntegrity.createLegacyCategory.mockRejectedValue(dbError);
 
-      await expect(service.createCategory('Fashion')).rejects.toBe(dbError);
+      await expect(
+        service.createCategory('Fashion', undefined, HQ_ACCESS),
+      ).rejects.toBe(dbError);
     });
   });
 
@@ -11007,9 +11803,13 @@ describe('AdminService', () => {
         makeQuery({ _id: categoryId, image: 'legacy-new-image' }),
       );
 
-      await service.updateCategory(categoryId, {
-        image: { originalname: 'image.png' } as Express.Multer.File,
-      });
+      await service.updateCategory(
+        categoryId,
+        {
+          image: { originalname: 'image.png' } as Express.Multer.File,
+        },
+        HQ_ACCESS,
+      );
 
       expect(storedMediaService.replace).toHaveBeenCalledWith(
         expect.objectContaining({ originalname: 'image.png' }),
@@ -11037,7 +11837,7 @@ describe('AdminService', () => {
       categoryModel.findByIdAndUpdate.mockReturnValue(duplicate);
 
       await expect(
-        service.updateCategory(categoryId, { name: 'Taken' }),
+        service.updateCategory(categoryId, { name: 'Taken' }, HQ_ACCESS),
       ).rejects.toMatchObject({
         status: 400,
         message: 'A category named "Taken" already exists.',
@@ -11053,7 +11853,7 @@ describe('AdminService', () => {
       categoryModel.findById.mockReturnValue(makeQuery(null));
 
       await expect(
-        service.updateCategory(categoryId, { name: 'Travel' }),
+        service.updateCategory(categoryId, { name: 'Travel' }, HQ_ACCESS),
       ).rejects.toMatchObject({ status: 404, message: 'Category not found' });
       expect(categoryModel.findByIdAndUpdate).not.toHaveBeenCalled();
     });
@@ -11062,7 +11862,7 @@ describe('AdminService', () => {
       categoryModel.findById.mockReturnValue(makeQuery(null));
 
       await expect(
-        service.updateCategory(categoryId, { name: 'Travel' }),
+        service.updateCategory(categoryId, { name: 'Travel' }, HQ_ACCESS),
       ).rejects.toMatchObject({ status: 404, message: 'Category not found' });
       expect(
         categoryIntegrity.updateLegacyCategoryMetadata,
@@ -11077,9 +11877,13 @@ describe('AdminService', () => {
       storedMediaService.upload.mockResolvedValue('new.png');
 
       await expect(
-        service.updateCategory(categoryId, {
-          image: { originalname: 'new.png' } as Express.Multer.File,
-        }),
+        service.updateCategory(
+          categoryId,
+          {
+            image: { originalname: 'new.png' } as Express.Multer.File,
+          },
+          HQ_ACCESS,
+        ),
       ).rejects.toMatchObject({
         status: 404,
         message: 'Category not found or inactive',
@@ -11095,9 +11899,13 @@ describe('AdminService', () => {
       storedMediaService.upload.mockResolvedValue('new.png');
 
       await expect(
-        service.updateCategory(categoryId, {
-          image: { originalname: 'new.png' } as Express.Multer.File,
-        }),
+        service.updateCategory(
+          categoryId,
+          {
+            image: { originalname: 'new.png' } as Express.Multer.File,
+          },
+          HQ_ACCESS,
+        ),
       ).rejects.toMatchObject({
         status: 409,
         message: 'Category changed; refresh and try again.',
@@ -11108,7 +11916,7 @@ describe('AdminService', () => {
       categoryModel.findById.mockReturnValue(
         makeQuery({ _id: categoryId, name: 'Old name', image: 'old.png' }),
       );
-      await service.updateCategory(categoryId, { name: 'New name' });
+      await service.updateCategory(categoryId, { name: 'New name' }, HQ_ACCESS);
 
       expect(
         categoryIntegrity.updateLegacyCategoryMetadata,
@@ -11123,9 +11931,13 @@ describe('AdminService', () => {
         'https://storage.googleapis.com/gogocash-catalog-staging/categories/new.png',
       );
 
-      await service.updateCategory(categoryId, {
-        image: { originalname: 'new.png' } as Express.Multer.File,
-      });
+      await service.updateCategory(
+        categoryId,
+        {
+          image: { originalname: 'new.png' } as Express.Multer.File,
+        },
+        HQ_ACCESS,
+      );
 
       expect(categoryModel.findOneAndUpdate).toHaveBeenCalledWith(
         expect.objectContaining({ _id: new Types.ObjectId(categoryId) }),
@@ -11158,7 +11970,7 @@ describe('AdminService', () => {
         originalname: 'new-wide.png',
       } as Express.Multer.File;
 
-      await service.updateCategory(categoryId, { banner });
+      await service.updateCategory(categoryId, { banner }, HQ_ACCESS);
 
       expect(storedMediaService.upload).toHaveBeenCalledWith(
         banner,
@@ -11192,10 +12004,14 @@ describe('AdminService', () => {
         name_normalized: 'new name',
       });
 
-      await service.updateCategory(categoryId, {
-        name: 'New name',
-        image: { originalname: 'new.png' } as Express.Multer.File,
-      });
+      await service.updateCategory(
+        categoryId,
+        {
+          name: 'New name',
+          image: { originalname: 'new.png' } as Express.Multer.File,
+        },
+        HQ_ACCESS,
+      );
 
       expect(
         categoryIntegrity.updateLegacyCategoryMetadata,
@@ -11225,10 +12041,14 @@ describe('AdminService', () => {
       storedMediaService.upload.mockRejectedValue(new Error('upload failed'));
 
       await expect(
-        service.updateCategory(categoryId, {
-          name: 'New name',
-          image: { originalname: 'new.png' } as Express.Multer.File,
-        }),
+        service.updateCategory(
+          categoryId,
+          {
+            name: 'New name',
+            image: { originalname: 'new.png' } as Express.Multer.File,
+          },
+          HQ_ACCESS,
+        ),
       ).rejects.toThrow('upload failed');
 
       expect(
@@ -11261,9 +12081,13 @@ describe('AdminService', () => {
       });
 
       await expect(
-        service.updateCategory(categoryId, {
-          image: { originalname: 'new.png' } as Express.Multer.File,
-        }),
+        service.updateCategory(
+          categoryId,
+          {
+            image: { originalname: 'new.png' } as Express.Multer.File,
+          },
+          HQ_ACCESS,
+        ),
       ).resolves.toEqual(
         expect.objectContaining({
           _id: categoryId,
@@ -11282,9 +12106,13 @@ describe('AdminService', () => {
       );
 
       await expect(
-        service.updateCategory(categoryId, {
-          image: { originalname: 'new.png' } as Express.Multer.File,
-        }),
+        service.updateCategory(
+          categoryId,
+          {
+            image: { originalname: 'new.png' } as Express.Multer.File,
+          },
+          HQ_ACCESS,
+        ),
       ).rejects.toMatchObject({
         status: 503,
         response: expect.objectContaining({
@@ -11303,10 +12131,14 @@ describe('AdminService', () => {
         .mockRejectedValueOnce(new Error('banner upload failed'));
 
       await expect(
-        service.updateCategory(categoryId, {
-          image: {} as Express.Multer.File,
-          banner: {} as Express.Multer.File,
-        }),
+        service.updateCategory(
+          categoryId,
+          {
+            image: {} as Express.Multer.File,
+            banner: {} as Express.Multer.File,
+          },
+          HQ_ACCESS,
+        ),
       ).rejects.toThrow('banner upload failed');
       expect(storedMediaService.deleteStored).not.toHaveBeenCalled();
       expect(policyMediaWrite.execute).toHaveBeenCalledTimes(1);
@@ -11327,10 +12159,14 @@ describe('AdminService', () => {
       );
 
       await expect(
-        service.updateCategory(categoryId, {
-          image: {} as Express.Multer.File,
-          banner: {} as Express.Multer.File,
-        }),
+        service.updateCategory(
+          categoryId,
+          {
+            image: {} as Express.Multer.File,
+            banner: {} as Express.Multer.File,
+          },
+          HQ_ACCESS,
+        ),
       ).rejects.toBeInstanceOf(ConflictException);
       expect(storedMediaService.deleteStored).not.toHaveBeenCalled();
     });
@@ -11365,10 +12201,14 @@ describe('AdminService', () => {
       );
 
       await expect(
-        service.updateCategory(categoryId, {
-          image: {} as Express.Multer.File,
-          banner: {} as Express.Multer.File,
-        }),
+        service.updateCategory(
+          categoryId,
+          {
+            image: {} as Express.Multer.File,
+            banner: {} as Express.Multer.File,
+          },
+          HQ_ACCESS,
+        ),
       ).rejects.toThrow('commit result is unknown');
 
       expect(categoryModel.findById).toHaveBeenCalledTimes(1);
@@ -11400,9 +12240,13 @@ describe('AdminService', () => {
       );
 
       await expect(
-        service.updateCategory(categoryId, {
-          image: {} as Express.Multer.File,
-        }),
+        service.updateCategory(
+          categoryId,
+          {
+            image: {} as Express.Multer.File,
+          },
+          HQ_ACCESS,
+        ),
       ).rejects.toThrow('commit result is unknown');
 
       expect(storedMediaService.deleteStored).not.toHaveBeenCalledWith(
@@ -11430,9 +12274,13 @@ describe('AdminService', () => {
       );
 
       await expect(
-        service.updateCategory(categoryId, {
-          image: {} as Express.Multer.File,
-        }),
+        service.updateCategory(
+          categoryId,
+          {
+            image: {} as Express.Multer.File,
+          },
+          HQ_ACCESS,
+        ),
       ).rejects.toBeInstanceOf(ConflictException);
 
       expect(storedMediaService.deleteStored).not.toHaveBeenCalledWith(
@@ -11467,7 +12315,7 @@ describe('AdminService', () => {
         originalname: 'new-wide.png',
       } as Express.Multer.File;
 
-      await service.updateCategory(categoryId, { banner });
+      await service.updateCategory(categoryId, { banner }, HQ_ACCESS);
 
       expect(storedMediaService.upload).toHaveBeenCalledWith(
         banner,
@@ -11510,7 +12358,7 @@ describe('AdminService', () => {
         new ConflictException('A category named "Taken" already exists'),
       );
       await expect(
-        service.updateCategory(categoryId, { name: 'Taken' }),
+        service.updateCategory(categoryId, { name: 'Taken' }, HQ_ACCESS),
       ).rejects.toMatchObject({
         status: 409,
         message: expect.stringContaining('already exists'),
@@ -11567,24 +12415,27 @@ describe('AdminService', () => {
         makeQuery({ _id: 'banner-doc' }),
       );
 
-      await service.updateBannerHome({
-        link_1: '/slot-1',
-        link_2: '',
-        link_3: '',
-        link_4: '',
-        link_5: '',
-        image_1: null,
-        image_2: null,
-        image_3: null,
-        image_4: null,
-        image_5: null,
-        enabled_1: true,
-        enabled_2: false,
-        start_date_1: '2026-06-01',
-        end_date_1: '2026-06-30',
-        start_date_2: '2026-07-01',
-        end_date_2: '2026-07-31',
-      } as never);
+      await service.updateBannerHome(
+        {
+          link_1: '/slot-1',
+          link_2: '',
+          link_3: '',
+          link_4: '',
+          link_5: '',
+          image_1: null,
+          image_2: null,
+          image_3: null,
+          image_4: null,
+          image_5: null,
+          enabled_1: true,
+          enabled_2: false,
+          start_date_1: '2026-06-01',
+          end_date_1: '2026-06-30',
+          start_date_2: '2026-07-01',
+          end_date_2: '2026-07-31',
+        } as never,
+        HQ_ACCESS,
+      );
 
       const [, update] = bannerModel.findOneAndUpdate.mock.calls[0];
       expect(update.$set).toEqual(
@@ -11623,15 +12474,18 @@ describe('AdminService', () => {
         makeQuery({ _id: 'banner-doc' }),
       );
 
-      await service.updateBannerHome({
-        link_5: 'shop:6512ab34cd56ef7890123456',
-        link_kind_5: 'app',
-        image_1: null,
-        image_2: null,
-        image_3: null,
-        image_4: null,
-        image_5: null,
-      } as never);
+      await service.updateBannerHome(
+        {
+          link_5: 'shop:6512ab34cd56ef7890123456',
+          link_kind_5: 'app',
+          image_1: null,
+          image_2: null,
+          image_3: null,
+          image_4: null,
+          image_5: null,
+        } as never,
+        HQ_ACCESS,
+      );
 
       const [, update] = bannerModel.findOneAndUpdate.mock.calls[0];
       expect(update.$set.link_5).toBe('shop:6512ab34cd56ef7890123456');
@@ -11644,14 +12498,17 @@ describe('AdminService', () => {
         makeQuery({ _id: 'banner-doc' }),
       );
 
-      await service.updateBannerHome({
-        link_1: 'https://example.com/promo',
-        image_1: null,
-        image_2: null,
-        image_3: null,
-        image_4: null,
-        image_5: null,
-      } as never);
+      await service.updateBannerHome(
+        {
+          link_1: 'https://example.com/promo',
+          image_1: null,
+          image_2: null,
+          image_3: null,
+          image_4: null,
+          image_5: null,
+        } as never,
+        HQ_ACCESS,
+      );
 
       const [, update] = bannerModel.findOneAndUpdate.mock.calls[0];
       expect(update.$set.link_kind_1).toBe('external');
@@ -11671,14 +12528,17 @@ describe('AdminService', () => {
         makeQuery({ _id: 'banner-doc' }),
       );
 
-      await service.updateBannerHome({
-        link_1: 'https://example.com/promo',
-        image_1: null,
-        image_2: null,
-        image_3: null,
-        image_4: null,
-        image_5: null,
-      } as never);
+      await service.updateBannerHome(
+        {
+          link_1: 'https://example.com/promo',
+          image_1: null,
+          image_2: null,
+          image_3: null,
+          image_4: null,
+          image_5: null,
+        } as never,
+        HQ_ACCESS,
+      );
 
       const [, update] = bannerModel.findOneAndUpdate.mock.calls[0];
       expect(update.$set.link_1).toBe('https://example.com/promo');
@@ -11697,14 +12557,17 @@ describe('AdminService', () => {
         makeQuery({ _id: 'banner-doc' }),
       );
 
-      await service.updateBannerHome({
-        link_1: '/slot-1',
-        image_1: null,
-        image_2: null,
-        image_3: null,
-        image_4: null,
-        image_5: null,
-      } as never);
+      await service.updateBannerHome(
+        {
+          link_1: '/slot-1',
+          image_1: null,
+          image_2: null,
+          image_3: null,
+          image_4: null,
+          image_5: null,
+        } as never,
+        HQ_ACCESS,
+      );
 
       const [, update] = bannerModel.findOneAndUpdate.mock.calls[0];
       expect(update.$set.link_2).toBe('shop:6512ab34cd56ef7890123456');
@@ -11726,15 +12589,18 @@ describe('AdminService', () => {
         makeQuery({ _id: 'banner-doc' }),
       );
 
-      await service.updateBannerHome({
-        link_1: '/updated-slot-1',
-        link_2: '/updated-slot-2',
-        image_1: null,
-        image_2: null,
-        image_3: null,
-        image_4: null,
-        image_5: null,
-      } as never);
+      await service.updateBannerHome(
+        {
+          link_1: '/updated-slot-1',
+          link_2: '/updated-slot-2',
+          image_1: null,
+          image_2: null,
+          image_3: null,
+          image_4: null,
+          image_5: null,
+        } as never,
+        HQ_ACCESS,
+      );
 
       const [, update] = bannerModel.findOneAndUpdate.mock.calls[0];
       expect(update.$set).toMatchObject({
@@ -11765,18 +12631,21 @@ describe('AdminService', () => {
         makeQuery({ _id: 'banner-doc' }),
       );
 
-      await service.updateBannerHome({
-        link_1: '/new-slot-1',
-        link_2: null,
-        link_3: null,
-        link_4: null,
-        link_5: null,
-        image_1: null,
-        image_2: null,
-        image_3: null,
-        image_4: null,
-        image_5: null,
-      } as never);
+      await service.updateBannerHome(
+        {
+          link_1: '/new-slot-1',
+          link_2: null,
+          link_3: null,
+          link_4: null,
+          link_5: null,
+          image_1: null,
+          image_2: null,
+          image_3: null,
+          image_4: null,
+          image_5: null,
+        } as never,
+        HQ_ACCESS,
+      );
 
       const [, update] = bannerModel.findOneAndUpdate.mock.calls[0];
       expect(update.$set).toEqual(
@@ -11801,14 +12670,17 @@ describe('AdminService', () => {
         makeQuery({ _id: 'banner-doc' }),
       );
 
-      await service.updateBannerHome({
-        link_1: '',
-        image_1: null,
-        image_2: null,
-        image_3: null,
-        image_4: null,
-        image_5: null,
-      } as never);
+      await service.updateBannerHome(
+        {
+          link_1: '',
+          image_1: null,
+          image_2: null,
+          image_3: null,
+          image_4: null,
+          image_5: null,
+        } as never,
+        HQ_ACCESS,
+      );
 
       const [, update] = bannerModel.findOneAndUpdate.mock.calls[0];
       expect(update.$set.link_1).toBe('');
@@ -11826,16 +12698,19 @@ describe('AdminService', () => {
         makeQuery({ _id: 'banner-doc' }),
       );
 
-      await service.updateBannerHome({
-        clear_image_2: true,
-        link_2: '',
-        enabled_2: false,
-        image_1: null,
-        image_2: null,
-        image_3: null,
-        image_4: null,
-        image_5: null,
-      } as never);
+      await service.updateBannerHome(
+        {
+          clear_image_2: true,
+          link_2: '',
+          enabled_2: false,
+          image_1: null,
+          image_2: null,
+          image_3: null,
+          image_4: null,
+          image_5: null,
+        } as never,
+        HQ_ACCESS,
+      );
 
       expect(storedMediaService.deleteStored).toHaveBeenCalledWith(
         'drive-file-2',
@@ -11856,17 +12731,20 @@ describe('AdminService', () => {
         makeQuery({ _id: 'banner-doc' }),
       );
 
-      await service.updateBannerHome({
-        image_1: {
-          originalname: 'hero.png',
-          mimetype: 'image/png',
-          buffer: Buffer.from('png'),
-        },
-        image_2: null,
-        image_3: null,
-        image_4: null,
-        image_5: null,
-      } as never);
+      await service.updateBannerHome(
+        {
+          image_1: {
+            originalname: 'hero.png',
+            mimetype: 'image/png',
+            buffer: Buffer.from('png'),
+          },
+          image_2: null,
+          image_3: null,
+          image_4: null,
+          image_5: null,
+        } as never,
+        HQ_ACCESS,
+      );
 
       expect(storedMediaService.replace).toHaveBeenCalledWith(
         expect.objectContaining({ originalname: 'hero.png' }),
@@ -11891,14 +12769,17 @@ describe('AdminService', () => {
         makeQuery({ _id: 'banner-doc' }),
       );
 
-      await service.updateBannerHome({
-        clear_image_3: true,
-        image_1: null,
-        image_2: null,
-        image_3: null,
-        image_4: null,
-        image_5: null,
-      } as never);
+      await service.updateBannerHome(
+        {
+          clear_image_3: true,
+          image_1: null,
+          image_2: null,
+          image_3: null,
+          image_4: null,
+          image_5: null,
+        } as never,
+        HQ_ACCESS,
+      );
 
       expect(storedMediaService.deleteStored).toHaveBeenCalledWith(
         'https://storage.googleapis.com/gogocash-catalog-staging/banner-home/old.png',
@@ -11918,20 +12799,24 @@ describe('AdminService', () => {
         'https://media.gogocash.co/banner-specific-page/shops.png',
       );
 
-      await service.updateSpecificPageBanner('all-shops', {
-        image_1: {
-          originalname: 'shops.png',
-          mimetype: 'image/png',
-          buffer: Buffer.from('png'),
-        },
-        image_4: {
-          originalname: 'hidden.png',
-          mimetype: 'image/png',
-          buffer: Buffer.from('png'),
-        },
-        link_1: '/shops/promo',
-        link_4: '/must-not-persist',
-      } as never);
+      await service.updateSpecificPageBanner(
+        'all-shops',
+        {
+          image_1: {
+            originalname: 'shops.png',
+            mimetype: 'image/png',
+            buffer: Buffer.from('png'),
+          },
+          image_4: {
+            originalname: 'hidden.png',
+            mimetype: 'image/png',
+            buffer: Buffer.from('png'),
+          },
+          link_1: '/shops/promo',
+          link_4: '/must-not-persist',
+        } as never,
+        HQ_ACCESS,
+      );
 
       expect(storedMediaService.upload).toHaveBeenCalledWith(
         expect.objectContaining({ originalname: 'shops.png' }),
@@ -11973,13 +12858,17 @@ describe('AdminService', () => {
       specificPageBannerModel.findOneAndUpdate.mockReturnValue(makeQuery({}));
       storedMediaService.upload.mockResolvedValueOnce('new-shops.png');
 
-      await service.updateSpecificPageBanner('all-shops', {
-        image_1: {
-          originalname: 'shops.png',
-          mimetype: 'image/png',
-          buffer: Buffer.from('png'),
-        } as Express.Multer.File,
-      });
+      await service.updateSpecificPageBanner(
+        'all-shops',
+        {
+          image_1: {
+            originalname: 'shops.png',
+            mimetype: 'image/png',
+            buffer: Buffer.from('png'),
+          } as Express.Multer.File,
+        },
+        HQ_ACCESS,
+      );
 
       expect(storedMediaService.deleteStored).toHaveBeenCalledWith(
         'old-shops.png',
@@ -11999,13 +12888,17 @@ describe('AdminService', () => {
       specificPageBannerModel.findOneAndUpdate.mockReturnValue(makeQuery({}));
       storedMediaService.upload.mockResolvedValueOnce('new-all-brands.png');
 
-      await service.updateSpecificPageBanner('all-brands', {
-        image_1: {
-          originalname: 'brands.png',
-          mimetype: 'image/png',
-          buffer: Buffer.from('png'),
-        } as Express.Multer.File,
-      });
+      await service.updateSpecificPageBanner(
+        'all-brands',
+        {
+          image_1: {
+            originalname: 'brands.png',
+            mimetype: 'image/png',
+            buffer: Buffer.from('png'),
+          } as Express.Multer.File,
+        },
+        HQ_ACCESS,
+      );
 
       expect(storedMediaService.deleteStored).not.toHaveBeenCalledWith(
         legacyUrl,
@@ -12039,13 +12932,17 @@ describe('AdminService', () => {
       storedMediaService.upload.mockResolvedValueOnce('new-shops.png');
 
       await expect(
-        service.updateSpecificPageBanner('all-shops', {
-          image_1: {
-            originalname: 'shops.png',
-            mimetype: 'image/png',
-            buffer: Buffer.from('png'),
-          } as Express.Multer.File,
-        }),
+        service.updateSpecificPageBanner(
+          'all-shops',
+          {
+            image_1: {
+              originalname: 'shops.png',
+              mimetype: 'image/png',
+              buffer: Buffer.from('png'),
+            } as Express.Multer.File,
+          },
+          HQ_ACCESS,
+        ),
       ).rejects.toThrow('mongo unavailable');
 
       expect(storedMediaService.deleteStored).toHaveBeenCalledWith(
@@ -12058,7 +12955,7 @@ describe('AdminService', () => {
 
     it('updateSpecificPageBanner > given an unknown target > then rejects before querying Mongo', async () => {
       await expect(
-        service.updateSpecificPageBanner('homepage', {} as never),
+        service.updateSpecificPageBanner('homepage', {} as never, HQ_ACCESS),
       ).rejects.toThrow('Unknown specific page banner target');
 
       expect(specificPageBannerModel.findOne).not.toHaveBeenCalled();
@@ -12142,7 +13039,10 @@ describe('AdminService', () => {
         makeQuery({ target: 'all-brands' }),
       );
 
-      await service.updateAllBrandBanner({ link_1: '/brand/promo' } as never);
+      await service.updateAllBrandBanner(
+        { link_1: '/brand/promo' } as never,
+        HQ_ACCESS,
+      );
 
       expect(specificPageBannerModel.findOneAndUpdate).toHaveBeenCalledWith(
         { target: 'all-brands', market: { $exists: false } },
@@ -12163,10 +13063,13 @@ describe('AdminService', () => {
       );
       bannerModel.findOneAndUpdate.mockReturnValue(makeQuery({}));
 
-      await service.updateBannerHome({
-        clear_image_1: 'false',
-        image_1: null,
-      } as never);
+      await service.updateBannerHome(
+        {
+          clear_image_1: 'false',
+          image_1: null,
+        } as never,
+        HQ_ACCESS,
+      );
 
       expect(storedMediaService.deleteStored).not.toHaveBeenCalled();
       const [, update] = bannerModel.findOneAndUpdate.mock.calls[0];
@@ -12188,7 +13091,7 @@ describe('AdminService', () => {
       );
 
       await expect(
-        service.updateUser(memberId.toHexString(), '0899999999'),
+        service.updateUser(memberId.toHexString(), '0899999999', HQ_ACCESS),
       ).rejects.toBeInstanceOf(BadRequestException);
       expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
     });
@@ -12230,7 +13133,7 @@ describe('AdminService', () => {
       userModel.findById.mockReturnValue(makeQuery(null));
 
       await expect(
-        service.updateUser(memberId.toHexString(), '0811111111'),
+        service.updateUser(memberId.toHexString(), '0811111111', HQ_ACCESS),
       ).rejects.toBeInstanceOf(NotFoundException);
     });
 
@@ -12239,7 +13142,7 @@ describe('AdminService', () => {
       userModel.findById.mockReturnValue(makeQuery(member));
 
       await expect(
-        service.updateUser(memberId.toHexString(), ' 0811111111 '),
+        service.updateUser(memberId.toHexString(), ' 0811111111 ', HQ_ACCESS),
       ).resolves.toEqual(member);
       expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
     });
@@ -12498,7 +13401,11 @@ describe('AdminService', () => {
       });
 
       it('reads no previous config and no brand names when there is no actor', async () => {
-        await service.saveTopBrands([{ offerId: offerA, cashback: '' }]);
+        await service.saveTopBrands(
+          [{ offerId: offerA, cashback: '' }],
+          undefined,
+          HQ_ACCESS,
+        );
 
         expect(brandModel.find).not.toHaveBeenCalled();
         expect(adminActivity.append).not.toHaveBeenCalled();
@@ -12513,7 +13420,7 @@ describe('AdminService', () => {
         { offerId: 'offer-2', cashback: '10.0%' },
       ];
 
-      const result = await service.saveTopBrands(brands);
+      const result = await service.saveTopBrands(brands, undefined, HQ_ACCESS);
 
       expect(topBrandConfigModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
       const [filter, update, opts] =
@@ -12540,9 +13447,11 @@ describe('AdminService', () => {
     it('saveTopBrands > given a forged cashback label > then discards it', async () => {
       topBrandConfigModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
 
-      await service.saveTopBrands([
-        { offerId: 'offer-1', cashback: 'Up to 2.02%' },
-      ]);
+      await service.saveTopBrands(
+        [{ offerId: 'offer-1', cashback: 'Up to 2.02%' }],
+        undefined,
+        HQ_ACCESS,
+      );
 
       const update = topBrandConfigModel.findOneAndUpdate.mock.calls[0][1];
       expect(update.$set.brands).toEqual([
@@ -12560,15 +13469,19 @@ describe('AdminService', () => {
           makeQuery([{ _id: 'offer-1', brand_id: 'brand-canonical' }]),
         );
 
-      const result = await service.saveTopBrands({
-        brands: [
-          {
-            offerId: 'offer-1',
-            brandId: 'brand-forged-by-client',
-            cashback: 'forged',
-          },
-        ],
-      });
+      const result = await service.saveTopBrands(
+        {
+          brands: [
+            {
+              offerId: 'offer-1',
+              brandId: 'brand-forged-by-client',
+              cashback: 'forged',
+            },
+          ],
+        },
+        undefined,
+        HQ_ACCESS,
+      );
 
       const persisted = [
         {
@@ -12594,6 +13507,8 @@ describe('AdminService', () => {
             offerId: `offer-${index}`,
             cashback: '',
           })),
+          undefined,
+          HQ_ACCESS,
         ),
       ).rejects.toMatchObject({ status: 400 });
       expect(topBrandConfigModel.findOneAndUpdate).not.toHaveBeenCalled();
@@ -12605,7 +13520,11 @@ describe('AdminService', () => {
       );
 
       await expect(
-        service.saveTopBrands([{ offerId: 'offer-1', cashback: '' }]),
+        service.saveTopBrands(
+          [{ offerId: 'offer-1', cashback: '' }],
+          undefined,
+          HQ_ACCESS,
+        ),
       ).rejects.toMatchObject({ status: 400 });
       expect(topBrandConfigModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
@@ -12618,10 +13537,14 @@ describe('AdminService', () => {
       ];
       const brandsMobile = [{ offerId: 'm1', cashback: 'z' }];
 
-      const result = await service.saveTopBrands({
-        brandsDesktop,
-        brandsMobile,
-      });
+      const result = await service.saveTopBrands(
+        {
+          brandsDesktop,
+          brandsMobile,
+        },
+        undefined,
+        HQ_ACCESS,
+      );
 
       const persistedDesktop = [
         { offerId: 'd1', cashback: '' },
@@ -12657,25 +13580,29 @@ describe('AdminService', () => {
     });
 
     it('saveLandingRails > given rails > then upserts each by railId and drops removed rails', async () => {
-      const result = await service.saveLandingRails({
-        rails: [
-          {
-            railId: 'Trending',
-            title: 'Trending Brands',
-            link: '/brand',
-            position: 1,
-            brandsDesktop: [{ offerId: 'offer-1', cashback: 'forged' }],
-          },
-          {
-            railId: 'travel',
-            title: 'Travel Deals are Here!',
-            emoji: '✈️',
-            position: 0,
-            brandsDesktop: [{ offerId: 'offer-2', cashback: 'forged' }],
-            brandsMobile: [{ offerId: 'offer-2', cashback: 'forged' }],
-          },
-        ],
-      });
+      const result = await service.saveLandingRails(
+        {
+          rails: [
+            {
+              railId: 'Trending',
+              title: 'Trending Brands',
+              link: '/brand',
+              position: 1,
+              brandsDesktop: [{ offerId: 'offer-1', cashback: 'forged' }],
+            },
+            {
+              railId: 'travel',
+              title: 'Travel Deals are Here!',
+              emoji: '✈️',
+              position: 0,
+              brandsDesktop: [{ offerId: 'offer-2', cashback: 'forged' }],
+              brandsMobile: [{ offerId: 'offer-2', cashback: 'forged' }],
+            },
+          ],
+        },
+        undefined,
+        HQ_ACCESS,
+      );
 
       // replace-set: deleteMany keeps only the two railIds sent.
       expect(landingRailConfigModel.deleteMany).toHaveBeenCalledWith({
@@ -12708,6 +13635,7 @@ describe('AdminService', () => {
           ],
         },
         'VN',
+        HQ_ACCESS,
       );
 
       expect(landingRailConfigModel.deleteMany).toHaveBeenCalledWith({
@@ -12732,15 +13660,19 @@ describe('AdminService', () => {
       );
 
       await expect(
-        service.saveLandingRails({
-          rails: [
-            {
-              railId: 'trending',
-              title: 'Trending',
-              brandsDesktop: [{ offerId: 'offer-x', cashback: '' }],
-            },
-          ],
-        }),
+        service.saveLandingRails(
+          {
+            rails: [
+              {
+                railId: 'trending',
+                title: 'Trending',
+                brandsDesktop: [{ offerId: 'offer-x', cashback: '' }],
+              },
+            ],
+          },
+          undefined,
+          HQ_ACCESS,
+        ),
       ).rejects.toThrow(/Disabled or missing offers/);
       expect(landingRailConfigModel.updateOne).not.toHaveBeenCalled();
     });
@@ -12784,7 +13716,7 @@ describe('AdminService', () => {
         ]),
       );
 
-      const result = await service.getLandingRails();
+      const result = await service.getLandingRails(undefined, HQ_ACCESS);
 
       expect(result.rails.map((r) => r.railId)).toEqual(['travel', 'trending']);
       const travel = result.rails[0];
@@ -12834,7 +13766,7 @@ describe('AdminService', () => {
         ]),
       );
 
-      const result = await service.getLandingRails();
+      const result = await service.getLandingRails(undefined, HQ_ACCESS);
 
       expect(result.rails[0].brandsDesktop).toEqual([
         { offerId: String(ids[0]), cashback: '7%' },
@@ -12886,7 +13818,7 @@ describe('AdminService', () => {
         ]),
       );
 
-      const result = await service.getTopBrands();
+      const result = await service.getTopBrands(undefined, HQ_ACCESS);
 
       const expected = [
         { offerId: String(ids[0]), cashback: '7%' },
@@ -12933,7 +13865,7 @@ describe('AdminService', () => {
       topBrandConfigModel.findOne.mockReturnValue(makeQuery({ brands }));
       offerModel.find.mockReturnValue(makeQuery([offer1, offer2]));
 
-      const result = await service.getTopBrands();
+      const result = await service.getTopBrands(undefined, HQ_ACCESS);
 
       expect(offerModel.find).toHaveBeenCalledWith({
         _id: { $in: ['offer-2', 'missing-offer', 'offer-1'] },
@@ -13013,7 +13945,7 @@ describe('AdminService', () => {
         ]),
       );
 
-      const result = await service.getTopBrands();
+      const result = await service.getTopBrands(undefined, HQ_ACCESS);
 
       expect(brandModel.find).toHaveBeenCalledWith({ _id: { $in: [brandId] } });
       expect(result.items).toEqual([
@@ -13030,16 +13962,18 @@ describe('AdminService', () => {
     it('getTopBrands > given no saved config > then returns an empty editable config and skips offer lookup', async () => {
       topBrandConfigModel.findOne.mockReturnValue(makeQuery(null));
 
-      await expect(service.getTopBrands()).resolves.toEqual({
-        order: [],
-        orderDesktop: [],
-        orderMobile: [],
-        brands: [],
-        brandsDesktop: [],
-        brandsMobile: [],
-        items: [],
-        maxBrands: 30,
-      });
+      await expect(service.getTopBrands(undefined, HQ_ACCESS)).resolves.toEqual(
+        {
+          order: [],
+          orderDesktop: [],
+          orderMobile: [],
+          brands: [],
+          brandsDesktop: [],
+          brandsMobile: [],
+          items: [],
+          maxBrands: 30,
+        },
+      );
       expect(offerModel.find).not.toHaveBeenCalled();
     });
 
@@ -13055,7 +13989,7 @@ describe('AdminService', () => {
       );
       offerModel.find.mockReturnValue(makeQuery([offer1, offer2]));
 
-      const result = await service.getTopBrands();
+      const result = await service.getTopBrands(undefined, HQ_ACCESS);
 
       expect(result.orderDesktop).toEqual(['d1']);
       expect(result.orderMobile).toEqual(['m1']);
@@ -13075,7 +14009,7 @@ describe('AdminService', () => {
 
     it('approveOffer > given an invalid offer id > then it throws HttpException 400', async () => {
       await expect(
-        service.approveOffer('not-an-objectid', 'admin-1'),
+        service.approveOffer('not-an-objectid', 'admin-1', HQ_ACCESS),
       ).rejects.toMatchObject({ status: 400 });
       expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
     });
@@ -13085,7 +14019,7 @@ describe('AdminService', () => {
       offerModel.findById.mockReturnValue(makeQuery(null));
 
       await expect(
-        service.approveOffer(offerId, 'admin-1'),
+        service.approveOffer(offerId, 'admin-1', HQ_ACCESS),
       ).rejects.toMatchObject({ status: 404 });
       expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
     });
@@ -13105,7 +14039,7 @@ describe('AdminService', () => {
         makeQuery({ _id: offerId, status: 'approved' }),
       );
 
-      await service.approveOffer(offerId, 'admin-7');
+      await service.approveOffer(offerId, 'admin-7', HQ_ACCESS);
 
       const update = offerModel.findByIdAndUpdate.mock.calls[0][1];
       expect(update.$set).toMatchObject({
@@ -13149,7 +14083,7 @@ describe('AdminService', () => {
         );
 
         const failure = await service
-          .approveOffer(offerId, 'admin-1')
+          .approveOffer(offerId, 'admin-1', HQ_ACCESS)
           .catch((error: unknown) => error);
 
         expect(failure).toBeInstanceOf(ConflictException);
@@ -13175,7 +14109,7 @@ describe('AdminService', () => {
           makeQuery({ _id: offerId, status: 'approved' }),
         );
 
-        await service.approveOffer(offerId, 'admin-1');
+        await service.approveOffer(offerId, 'admin-1', HQ_ACCESS);
 
         expect(offerModel.findByIdAndUpdate).toHaveBeenCalled();
       });
@@ -13215,7 +14149,7 @@ describe('AdminService', () => {
         );
 
         const failure = await service
-          .approveOffer(offerId, 'admin-1')
+          .approveOffer(offerId, 'admin-1', HQ_ACCESS)
           .catch((error: unknown) => error);
 
         expect(failure).toBeInstanceOf(ConflictException);
@@ -13244,7 +14178,7 @@ describe('AdminService', () => {
           makeQuery({ _id: offerId, status: 'approved' }),
         );
 
-        await service.approveOffer(offerId, 'admin-1');
+        await service.approveOffer(offerId, 'admin-1', HQ_ACCESS);
 
         expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
         expect(offerModel.findByIdAndUpdate).toHaveBeenCalled();
@@ -13270,7 +14204,7 @@ describe('AdminService', () => {
           );
 
           const failure = await service
-            .approveOffer(offerId, 'admin-1')
+            .approveOffer(offerId, 'admin-1', HQ_ACCESS)
             .catch((error: unknown) => error);
 
           expect(failure).toBeInstanceOf(ConflictException);
@@ -13305,7 +14239,7 @@ describe('AdminService', () => {
             .fn()
             .mockReturnValue(makeQuery({ _id: offerId, status: 'approved' }));
 
-          await service.approveOffer(offerId, 'admin-3', undefined, {
+          await service.approveOffer(offerId, 'admin-3', HQ_ACCESS, {
             cashbackAllowed: answer,
           });
 
@@ -13355,7 +14289,7 @@ describe('AdminService', () => {
             .mockReturnValue(makeQuery({ _id: offerId, status: 'approved' }));
 
           const failure = await service
-            .approveOffer(offerId, 'admin-1', undefined, {
+            .approveOffer(offerId, 'admin-1', HQ_ACCESS, {
               cashbackAllowed: answer,
             })
             .catch((error: unknown) => error);
@@ -13392,7 +14326,7 @@ describe('AdminService', () => {
             makeQuery({ _id: offerId, status: 'approved' }),
           );
 
-          await service.approveOffer(offerId, 'admin-3', undefined, {
+          await service.approveOffer(offerId, 'admin-3', HQ_ACCESS, {
             cashbackAllowed: answer,
           });
 
@@ -13422,7 +14356,7 @@ describe('AdminService', () => {
           .mockReturnValue(makeQuery(null));
 
         const failure = await service
-          .approveOffer(offerId, 'admin-1', undefined, {
+          .approveOffer(offerId, 'admin-1', HQ_ACCESS, {
             cashbackAllowed: true,
           })
           .catch((error: unknown) => error);
@@ -13447,7 +14381,7 @@ describe('AdminService', () => {
           makeQuery({ _id: offerId, status: 'approved' }),
         );
 
-        await service.approveOffer(offerId, 'admin-3');
+        await service.approveOffer(offerId, 'admin-3', HQ_ACCESS);
 
         const update = offerModel.findByIdAndUpdate.mock.calls[0][1];
         expect(update.$set.status).toBe('approved');
@@ -13483,7 +14417,7 @@ describe('AdminService', () => {
         );
 
         await expect(
-          service.approveOffer(offerId, 'admin-1'),
+          service.approveOffer(offerId, 'admin-1', HQ_ACCESS),
         ).rejects.toMatchObject({
           status: 422,
           response: expect.objectContaining({
@@ -13504,7 +14438,7 @@ describe('AdminService', () => {
           makeQuery({ _id: offerId, status: 'approved' }),
         );
 
-        await service.approveOffer(offerId, 'admin-1');
+        await service.approveOffer(offerId, 'admin-1', HQ_ACCESS);
 
         expect(offerModel.findByIdAndUpdate).toHaveBeenCalledTimes(1);
         expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(
@@ -13521,7 +14455,7 @@ describe('AdminService', () => {
           makeQuery({ _id: offerId, status: 'approved' }),
         );
 
-        await service.approveOffer(offerId, 'admin-1');
+        await service.approveOffer(offerId, 'admin-1', HQ_ACCESS);
 
         expect(offerModel.findByIdAndUpdate).toHaveBeenCalledTimes(1);
         expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
@@ -13551,7 +14485,7 @@ describe('AdminService', () => {
         }),
       );
 
-      const check = await service.getOfferMemberRateCheck(offerId);
+      const check = await service.getOfferMemberRateCheck(offerId, HQ_ACCESS);
 
       expect(check).toEqual({
         fee_percent: 30,
@@ -13642,6 +14576,7 @@ describe('AdminService', () => {
 
           const check = await service.getOfferMemberRateCheck(
             new Types.ObjectId().toString(),
+            HQ_ACCESS,
           );
 
           expect(check.refuses_above).toBe(refuses);
@@ -13760,6 +14695,7 @@ describe('AdminService', () => {
 
           const check = await service.getOfferMemberRateCheck(
             new Types.ObjectId().toString(),
+            HQ_ACCESS,
           );
 
           expect(check.above_partner).toBe(expected.above);
@@ -13783,7 +14719,7 @@ describe('AdminService', () => {
         }),
       );
 
-      const check = await service.getOfferMemberRateCheck(offerId);
+      const check = await service.getOfferMemberRateCheck(offerId, HQ_ACCESS);
 
       expect(check).toMatchObject({
         fee_percent: 30,
@@ -13798,7 +14734,10 @@ describe('AdminService', () => {
       offerModel.findById.mockReturnValue(makeQuery(null));
 
       await expect(
-        service.getOfferMemberRateCheck(new Types.ObjectId().toString()),
+        service.getOfferMemberRateCheck(
+          new Types.ObjectId().toString(),
+          HQ_ACCESS,
+        ),
       ).rejects.toBeInstanceOf(NotFoundException);
     });
 
@@ -13824,7 +14763,7 @@ describe('AdminService', () => {
 
     it('rejectOffer > given an invalid offer id > then it throws HttpException 400', async () => {
       await expect(
-        service.rejectOffer('bad-id', 'admin-1', 'spam'),
+        service.rejectOffer('bad-id', 'admin-1', 'spam', HQ_ACCESS),
       ).rejects.toMatchObject({ status: 400 });
     });
 
@@ -13834,7 +14773,7 @@ describe('AdminService', () => {
       const offerId = new Types.ObjectId().toString();
 
       await expect(
-        service.rejectOffer(offerId, 'admin-1', '   '),
+        service.rejectOffer(offerId, 'admin-1', '   ', HQ_ACCESS),
       ).rejects.toMatchObject({ status: 400 });
       expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
     });
@@ -13844,7 +14783,7 @@ describe('AdminService', () => {
       offerModel.findById.mockReturnValue(makeQuery(null));
 
       await expect(
-        service.rejectOffer(offerId, 'admin-1', 'duplicate'),
+        service.rejectOffer(offerId, 'admin-1', 'duplicate', HQ_ACCESS),
       ).rejects.toMatchObject({ status: 404 });
       expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
     });
@@ -13858,7 +14797,12 @@ describe('AdminService', () => {
         makeQuery({ _id: offerId, status: 'rejected' }),
       );
 
-      await service.rejectOffer(offerId, 'admin-9', '  bad content  ');
+      await service.rejectOffer(
+        offerId,
+        'admin-9',
+        '  bad content  ',
+        HQ_ACCESS,
+      );
 
       const update = offerModel.findByIdAndUpdate.mock.calls[0][1];
       expect(update.$set).toMatchObject({
@@ -13892,7 +14836,11 @@ describe('AdminService', () => {
       conversionModel.find.mockReturnValue(findQuery);
       conversionModel.countDocuments.mockResolvedValue(1);
 
-      const result = await service.getCreatedConversions();
+      const result = await service.getCreatedConversions(
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
 
       const createdByAdmin = {
         $or: [
@@ -13922,7 +14870,7 @@ describe('AdminService', () => {
         }),
       });
 
-      const result = await service.getMyCashBackUser(mcbId);
+      const result = await service.getMyCashBackUser(mcbId, HQ_ACCESS);
 
       expect(userMyCashbackModel.findById).toHaveBeenCalledWith(mcbId);
       expect(userService.getBalanceMyCashback).not.toHaveBeenCalled();
@@ -13943,6 +14891,7 @@ describe('AdminService', () => {
 
       const result = await service.getMyCashBackUser(
         '60583a4d1325b29fd914af5b',
+        HQ_ACCESS,
       );
 
       expect(userService.getBalanceMyCashback).toHaveBeenCalledWith(
@@ -13965,7 +14914,7 @@ describe('AdminService', () => {
       );
 
       await expect(
-        service.getMyCashBackUser('60583a4d1325b29fd914af5b'),
+        service.getMyCashBackUser('60583a4d1325b29fd914af5b', HQ_ACCESS),
       ).resolves.toEqual([]);
     });
 
@@ -13982,6 +14931,7 @@ describe('AdminService', () => {
 
       const result = await service.getMyCashBackUser(
         '60583a4d1325b29fd914af5b',
+        HQ_ACCESS,
       );
 
       expect(select).toHaveBeenCalledWith('-withdrawalPassword');
@@ -14009,6 +14959,7 @@ describe('AdminService', () => {
 
       const [row] = (await service.getMyCashBackUser(
         '60583a4d1325b29fd914af5b',
+        HQ_ACCESS,
       )) as Record<string, unknown>[];
 
       expect(row).not.toHaveProperty('buyerToken');
@@ -14087,7 +15038,9 @@ describe('AdminService', () => {
     it('getMyCashBackUser > given a malformed id > then it returns [] without any lookup', async () => {
       userMyCashbackModel.findById = jest.fn();
 
-      await expect(service.getMyCashBackUser('abc')).resolves.toEqual([]);
+      await expect(
+        service.getMyCashBackUser('abc', HQ_ACCESS),
+      ).resolves.toEqual([]);
       expect(userMyCashbackModel.findById).not.toHaveBeenCalled();
       expect(userService.getBalanceMyCashback).not.toHaveBeenCalled();
     });
@@ -14144,7 +15097,7 @@ describe('AdminService', () => {
             ]),
           );
 
-        const result = await service.listMyCashbackUsers();
+        const result = await service.listMyCashbackUsers(undefined, HQ_ACCESS);
 
         // Scoped to the ids on THIS page, so cost does not grow with the total
         // number of links in the system.
@@ -14167,7 +15120,7 @@ describe('AdminService', () => {
         userMyCashbackModel.countDocuments.mockReturnValue(makeQuery(0));
         userModel.distinct = jest.fn().mockReturnValue(makeQuery([LINKED_ID]));
 
-        await service.listMyCashbackUsers({ status: 'linked' });
+        await service.listMyCashbackUsers({ status: 'linked' }, HQ_ACCESS);
 
         expect(userModel.distinct).toHaveBeenCalledWith(
           'mycashback_linked_ids',
@@ -14182,7 +15135,7 @@ describe('AdminService', () => {
         userMyCashbackModel.countDocuments.mockReturnValue(makeQuery(0));
         userModel.distinct = jest.fn().mockReturnValue(makeQuery([LINKED_ID]));
 
-        await service.listMyCashbackUsers({ status: 'unlinked' });
+        await service.listMyCashbackUsers({ status: 'unlinked' }, HQ_ACCESS);
 
         expect(userMyCashbackModel.find).toHaveBeenCalledWith({
           _id: { $nin: [new Types.ObjectId(LINKED_ID)] },
@@ -14199,7 +15152,7 @@ describe('AdminService', () => {
         userMyCashbackModel.countDocuments.mockReturnValue(makeQuery(0));
         userModel.distinct = jest.fn().mockReturnValue(makeQuery([]));
 
-        await service.listMyCashbackUsers({ status: 'linked' });
+        await service.listMyCashbackUsers({ status: 'linked' }, HQ_ACCESS);
 
         expect(userMyCashbackModel.find).toHaveBeenCalledWith({
           _id: { $in: [] },
@@ -14216,10 +15169,13 @@ describe('AdminService', () => {
         userMyCashbackModel.countDocuments.mockReturnValue(makeQuery(0));
         userModel.distinct = jest.fn().mockReturnValue(makeQuery([LINKED_ID]));
 
-        await service.listMyCashbackUsers({
-          status: 'unlinked',
-          banned: 'banned',
-        });
+        await service.listMyCashbackUsers(
+          {
+            status: 'unlinked',
+            banned: 'banned',
+          },
+          HQ_ACCESS,
+        );
 
         expect(userMyCashbackModel.find).toHaveBeenCalledWith({
           _id: { $nin: [new Types.ObjectId(LINKED_ID)] },
@@ -14236,10 +15192,13 @@ describe('AdminService', () => {
         userMyCashbackModel.find.mockReturnValue(makeQuery([]));
         userMyCashbackModel.countDocuments.mockReturnValue(makeQuery(0));
 
-        await service.listMyCashbackUsers({
-          status: 'active',
-          banned: 'banned',
-        });
+        await service.listMyCashbackUsers(
+          {
+            status: 'active',
+            banned: 'banned',
+          },
+          HQ_ACCESS,
+        );
 
         expect(userMyCashbackModel.find).toHaveBeenCalledWith({
           banned: true,
@@ -14254,7 +15213,7 @@ describe('AdminService', () => {
           .fn()
           .mockReturnValue(makeQuery([LINKED_ID, 'not-an-object-id', null]));
 
-        await service.listMyCashbackUsers({ status: 'linked' });
+        await service.listMyCashbackUsers({ status: 'linked' }, HQ_ACCESS);
 
         expect(userMyCashbackModel.find).toHaveBeenCalledWith({
           _id: { $in: [new Types.ObjectId(LINKED_ID)] },
@@ -14267,7 +15226,7 @@ describe('AdminService', () => {
       userMyCashbackModel.find.mockReturnValue(findQuery);
       userMyCashbackModel.countDocuments.mockReturnValue(makeQuery(1));
 
-      const result = await service.listMyCashbackUsers();
+      const result = await service.listMyCashbackUsers(undefined, HQ_ACCESS);
 
       expect(userMyCashbackModel.find).toHaveBeenCalledWith({});
       expect(findQuery.select).toHaveBeenCalledWith(
@@ -14291,13 +15250,16 @@ describe('AdminService', () => {
       userMyCashbackModel.find.mockReturnValue(findQuery);
       userMyCashbackModel.countDocuments.mockReturnValue(makeQuery(0));
 
-      await service.listMyCashbackUsers({
-        page: 2,
-        limit: 20,
-        search: 'a.*',
-        sort: 'name',
-        status: 'banned',
-      });
+      await service.listMyCashbackUsers(
+        {
+          page: 2,
+          limit: 20,
+          search: 'a.*',
+          sort: 'name',
+          status: 'banned',
+        },
+        HQ_ACCESS,
+      );
 
       expect(userMyCashbackModel.find).toHaveBeenCalledWith({
         banned: true,
@@ -14323,12 +15285,15 @@ describe('AdminService', () => {
       userMyCashbackModel.aggregate.mockReturnValue(aggregateQuery);
       userMyCashbackModel.countDocuments.mockReturnValue(makeQuery(1));
 
-      const result = await service.listMyCashbackUsers({
-        status: 'active',
-        sort: 'balance',
-        page: 2,
-        limit: 5,
-      });
+      const result = await service.listMyCashbackUsers(
+        {
+          status: 'active',
+          sort: 'balance',
+          page: 2,
+          limit: 5,
+        },
+        HQ_ACCESS,
+      );
 
       expect(userMyCashbackModel.find).not.toHaveBeenCalled();
       expect(userMyCashbackModel.aggregate).toHaveBeenCalledWith([
@@ -14371,7 +15336,7 @@ describe('AdminService', () => {
       const hex = '507f1f77bcf86cd799439011';
       const objectId = new Types.ObjectId(hex);
 
-      await service.listMyCashbackUsers({ search: hex });
+      await service.listMyCashbackUsers({ search: hex }, HQ_ACCESS);
 
       expect(userMyCashbackModel.find).toHaveBeenCalledWith({
         $or: expect.arrayContaining([
@@ -14386,7 +15351,7 @@ describe('AdminService', () => {
       userMyCashbackModel.find.mockReturnValue(findQuery);
       userMyCashbackModel.countDocuments.mockReturnValue(makeQuery(0));
 
-      await service.listMyCashbackUsers({ search: 'abcdefghijkl' });
+      await service.listMyCashbackUsers({ search: 'abcdefghijkl' }, HQ_ACCESS);
 
       const filter = userMyCashbackModel.find.mock.calls[0][0] as {
         $or: Array<Record<string, unknown>>;
@@ -14400,7 +15365,7 @@ describe('AdminService', () => {
       userMyCashbackModel.find.mockReturnValue(findQuery);
       userMyCashbackModel.countDocuments.mockReturnValue(makeQuery(0));
 
-      await service.listMyCashbackUsers({ sort: 'not-a-sort' });
+      await service.listMyCashbackUsers({ sort: 'not-a-sort' }, HQ_ACCESS);
 
       expect(findQuery.sort).toHaveBeenCalledWith({ createdAt: -1 });
     });
@@ -14410,7 +15375,7 @@ describe('AdminService', () => {
       userMyCashbackModel.find.mockReturnValue(findQuery);
       userMyCashbackModel.countDocuments.mockReturnValue(makeQuery(0));
 
-      const result = await service.listMyCashbackUsers();
+      const result = await service.listMyCashbackUsers(undefined, HQ_ACCESS);
 
       expect(result.pagination.totalPages).toBe(0);
     });
@@ -14534,7 +15499,7 @@ describe('AdminService', () => {
           makeQuery([{ parent_withdraw_id: pendingId, amount_total: 83.199 }]),
         );
 
-      const summary = await service.getWithdrawSummary();
+      const summary = await service.getWithdrawSummary(undefined, HQ_ACCESS);
 
       expect(summary.pending).toMatchObject({ count: 1, totalThb: 327.74 });
       expect(summary.transferred).toMatchObject({ count: 1, totalThb: 80 });
@@ -14583,7 +15548,7 @@ describe('AdminService', () => {
         )
         .mockReturnValueOnce(makeQuery([]));
 
-      const summary = await service.getWithdrawSummary();
+      const summary = await service.getWithdrawSummary(undefined, HQ_ACCESS);
 
       expect(summary.pending).toMatchObject({
         count: 1,
@@ -14653,7 +15618,7 @@ describe('AdminService', () => {
           ]),
         );
 
-      const summary = await service.getWithdrawSummary();
+      const summary = await service.getWithdrawSummary(undefined, HQ_ACCESS);
 
       expect(summary.pending).toMatchObject({ count: 1, totalThb: 530 });
       expect(summary.transferred).toMatchObject({ count: 1, totalThb: 490 });
@@ -14704,7 +15669,7 @@ describe('AdminService', () => {
           ]),
         );
 
-      const summary = await service.getWithdrawSummary();
+      const summary = await service.getWithdrawSummary(undefined, HQ_ACCESS);
 
       expect(summary.pending).toMatchObject({ count: 0, totalThb: 0 });
       expect(summary.transferred).toMatchObject({ count: 1, totalThb: 530 });

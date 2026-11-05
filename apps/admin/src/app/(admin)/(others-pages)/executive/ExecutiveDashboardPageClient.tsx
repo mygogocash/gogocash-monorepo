@@ -19,6 +19,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { bangkokDayKey } from "@gogocash/contracts";
 import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -128,8 +129,29 @@ function StatTile({
   );
 }
 
-function csvFilename(period: { from: string; to: string }): string {
-  return `executive-kpis-${period.from}-to-${period.to}.csv`;
+/**
+ * "16/09/2026": the Bangkok day an instant falls on, the day the API cut, on
+ * every viewer's clock (#5540). Unreadable input reads as `formatDate` has it.
+ */
+function bangkokDate(value: string): string {
+  return (
+    bangkokDayKey(new Date(value), { format: "DD/MM/YYYY" }) ??
+    formatDate(value)
+  );
+}
+
+/**
+ * "executive-kpis-16-09-2026-to-15-10-2026.csv": the window's first and last
+ * Bangkok days, never ISO instants (#5540). All starts at the server's
+ * 01/01/1970, which no one picked, so it is "all-time", as page 10 names it.
+ */
+function csvFilename(
+  range: DashboardInsightRangeValue,
+  period: { from: string; to: string },
+): string {
+  const dashed = (value: string) => bangkokDate(value).replace(/\//g, "-");
+  const from = range === "all" ? "all-time" : dashed(period.from);
+  return `executive-kpis-${from}-to-${dashed(period.to)}.csv`;
 }
 
 function ExecutiveDashboardContent({
@@ -224,8 +246,11 @@ function ExecutiveDashboardContent({
   );
 
   const handleExportKpis = useCallback(() => {
-    downloadCsv(csvFilename(insights.period), buildExecutiveKpiCsv(insights));
-  }, [insights]);
+    downloadCsv(
+      csvFilename(range, insights.period),
+      buildExecutiveKpiCsv(insights),
+    );
+  }, [insights, range]);
 
   const health = insights.conversionHealth;
   const queue = insights.withdrawQueue;
@@ -656,7 +681,8 @@ export default function ExecutiveDashboardPageClient() {
         </p>
         {data ? (
           <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-            Period {formatDate(data.period.from)} – {formatDate(data.period.to)}
+            Period {bangkokDate(data.period.from)} to{" "}
+            {bangkokDate(data.period.to)}
             {data.lastUpdated
               ? ` · Updated ${formatDateTime(data.lastUpdated, { seconds: false })}`
               : ""}

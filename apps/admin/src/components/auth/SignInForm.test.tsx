@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -230,7 +230,13 @@ describe("SignInForm", () => {
  * on this classic form, the one production serves (#5148). After sign-in the
  * browser goes to a same-site path only, from the credentials form and from
  * quick access. Control and blank characters are built from their code
- * points, never written literally.
+ * points, never written literally. A percent-encoded slash is part of the
+ * path to a browser, so `/%2Fevil.com` stays on this site and is kept as it
+ * is: that row fails if the form or the helper decodes the callback after
+ * checking it, which would turn it into `//evil.com`. A dot segment before
+ * `//` (`/.//evil.com`, `/..//evil.com`) is a same-site path too, kept as
+ * it came: those rows fail if the path is normalised after the check, which
+ * would also turn it into `//evil.com`.
  */
 const ch = (code: number) => String.fromCharCode(code);
 const MARKUP = '<img src=x onerror="alert(1)">';
@@ -244,7 +250,39 @@ const CALLBACKS: CallbackRow[] = [
   ["with a U+3000 space before //", "/dashboard", `${ch(0x3000)}//evil.com`],
   ["javascript:alert(1)", "/dashboard", "javascript:alert(1)"],
   ["holding markup", "/dashboard", MARKUP],
+  ["with a percent-encoded second slash", "/%2Fevil.com", "/%2Fevil.com"],
+  ["with a dot segment before //", "/.//evil.com", "/.//evil.com"],
+  ["with a dot-dot segment before //", "/..//evil.com", "/..//evil.com"],
   ["a same-site path with a query", SAME_SITE, SAME_SITE],
+];
+
+/**
+ * What NextAuth's signIn answers, held open until the test settles it, so a
+ * test can see the sign-in screen while the request is still in flight.
+ */
+type SignInAnswer = { ok?: boolean; error?: string } | undefined;
+type PendingSignIn = {
+  resolve: (answer: SignInAnswer) => void;
+  reject: (error: Error) => void;
+};
+function holdSignIn(): PendingSignIn {
+  let pending!: PendingSignIn;
+  authMock.signIn.mockReturnValue(
+    new Promise<SignInAnswer>((resolve, reject) => {
+      pending = { resolve, reject };
+    }),
+  );
+  return pending;
+}
+type RefusalRow = [label: string, settle: (pending: PendingSignIn) => void];
+const REFUSALS: RefusalRow[] = [
+  [
+    "refuses the password",
+    (p) => p.resolve({ ok: false, error: "CredentialsSignin" }),
+  ],
+  ["answers not ok with no error", (p) => p.resolve({ ok: false })],
+  ["gives no answer", (p) => p.resolve(undefined)],
+  ["throws", (p) => p.reject(new Error("network down"))],
 ];
 
 describe("SignInForm callbackUrl (#5148)", () => {
@@ -261,15 +299,21 @@ describe("SignInForm callbackUrl (#5148)", () => {
   });
 
   /**
-   * Swaps window.location so the redirect is recorded, not followed (the
-   * pattern in redesign/auth/SignInPage.test.tsx).
+   * Swaps window.location so a redirect is recorded, not followed (the
+   * pattern in redesign/auth/SignInPage.test.tsx). The href setter, assign
+   * and replace each get a spy, so a redirect by any of the three is seen.
+   * Each test installs it before render, so a redirect on page load is
+   * recorded too. The form has no router; next/navigation is mocked with
+   * useSearchParams only, so a useRouter call fails every render.
    */
   function recordRedirect() {
     const original = window.location;
     const hrefSet = vi.fn();
+    const assign = vi.fn();
+    const replace = vi.fn();
     Object.defineProperty(window, "location", {
       configurable: true,
-      value: { ...original, href: "" },
+      value: { ...original, href: "", assign, replace },
     });
     Object.defineProperty(window.location, "href", {
       configurable: true,
@@ -282,7 +326,7 @@ describe("SignInForm callbackUrl (#5148)", () => {
         value: original,
       });
     };
-    return hrefSet;
+    return { hrefSet, assign, replace };
   }
 
   it.each(CALLBACKS)(
@@ -291,32 +335,87 @@ describe("SignInForm callbackUrl (#5148)", () => {
       const user = userEvent.setup();
       authMock.signIn.mockResolvedValue({ ok: true });
       authMock.search = new URLSearchParams([["callbackUrl", raw]]);
+      const { hrefSet, assign, replace } = recordRedirect();
       render(<SignInForm />);
       await user.type(screen.getByLabelText(/^email/i), "admin@gogocash.co");
       await user.type(screen.getByLabelText(/^password/i), "secret");
-      const hrefSet = recordRedirect();
       await user.click(screen.getByRole("button", { name: /^sign in$/i }));
       await waitFor(() => expect(hrefSet).toHaveBeenCalledWith(expected));
       expect(hrefSet).toHaveBeenCalledTimes(1);
+      expect(assign).not.toHaveBeenCalled();
+      expect(replace).not.toHaveBeenCalled();
     },
   );
 
   it.each(CALLBACKS)(
     "quick access, callbackUrl %s > after sign-in the browser goes to %s",
     async (_label, expected, raw) => {
-      // Quick access is offered only with no API URL, in development.
+      // Quick access is offered only with no API URL, in development or a
+      // Firebase static build; these rows use development.
       vi.stubEnv("NEXT_PUBLIC_API_URL", undefined);
       vi.stubEnv("NODE_ENV", "development");
       const user = userEvent.setup();
       authMock.signIn.mockResolvedValue({ ok: true });
       authMock.search = new URLSearchParams([["callbackUrl", raw]]);
+      const { hrefSet, assign, replace } = recordRedirect();
       render(<SignInForm />);
-      const hrefSet = recordRedirect();
       await user.click(
         screen.getByRole("button", { name: /sign in with mock account/i }),
       );
       await waitFor(() => expect(hrefSet).toHaveBeenCalledWith(expected));
       expect(hrefSet).toHaveBeenCalledTimes(1);
+      expect(assign).not.toHaveBeenCalled();
+      expect(replace).not.toHaveBeenCalled();
+    },
+  );
+
+  /**
+   * "After sign-in" is part of the rule: a refused, empty or failed answer
+   * never moves the browser, and nothing moves it while the answer is still
+   * on its way. The callbackUrl is the default same-site `/quest`, so a
+   * redirect would be recorded.
+   */
+  it.each(REFUSALS)(
+    "sign-in %s > the browser stays on the sign-in page",
+    async (_label, settle) => {
+      const user = userEvent.setup();
+      const pending = holdSignIn();
+      const { hrefSet, assign, replace } = recordRedirect();
+      render(<SignInForm />);
+      await user.type(screen.getByLabelText(/^email/i), "admin@gogocash.co");
+      await user.type(screen.getByLabelText(/^password/i), "secret");
+      const submit = screen.getByRole("button", { name: /^sign in$/i });
+      await user.click(submit);
+      await waitFor(() => expect(submit).toBeDisabled());
+      await act(async () => settle(pending));
+      await waitFor(() => expect(submit).toBeEnabled());
+      expect(authMock.signIn).toHaveBeenCalledTimes(1);
+      expect(hrefSet).not.toHaveBeenCalled();
+      expect(assign).not.toHaveBeenCalled();
+      expect(replace).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(REFUSALS)(
+    "quick access, sign-in %s > the browser stays on the sign-in page",
+    async (_label, settle) => {
+      vi.stubEnv("NEXT_PUBLIC_API_URL", undefined);
+      vi.stubEnv("NODE_ENV", "development");
+      const user = userEvent.setup();
+      const pending = holdSignIn();
+      const { hrefSet, assign, replace } = recordRedirect();
+      render(<SignInForm />);
+      const quick = screen.getByRole("button", {
+        name: /sign in with mock account/i,
+      });
+      await user.click(quick);
+      await waitFor(() => expect(quick).toBeDisabled());
+      await act(async () => settle(pending));
+      await waitFor(() => expect(quick).toBeEnabled());
+      expect(authMock.signIn).toHaveBeenCalledTimes(1);
+      expect(hrefSet).not.toHaveBeenCalled();
+      expect(assign).not.toHaveBeenCalled();
+      expect(replace).not.toHaveBeenCalled();
     },
   );
 });

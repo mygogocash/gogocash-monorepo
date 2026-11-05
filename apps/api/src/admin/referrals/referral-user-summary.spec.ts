@@ -415,6 +415,20 @@ describe('one member referral summary', () => {
     expect(result.invited_by).toBeNull();
   });
 
+  // #5291: the friends page is read in the caller's own scope, never as head office.
+  it('reads the friends page in the admin own scope', async () => {
+    const userModel = userModelFor({
+      viewed: { _id: INVITER, market: 'TH', username: 'charlie_lee_3' },
+    });
+    const service = makeService(userModel);
+    const findAll = jest.spyOn(service, 'findAll');
+
+    await service.getUserSummary(INVITER, {}, TH_ACCESS);
+
+    expect(findAll).toHaveBeenCalledTimes(1);
+    expect(findAll.mock.calls[0][1]).toBe(TH_ACCESS);
+  });
+
   it('shows an inviter inside the admin own countries', async () => {
     const userModel = userModelFor({
       viewed: {

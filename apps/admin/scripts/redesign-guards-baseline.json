@@ -16,16 +16,6 @@
       "token": "new QueryClient({ defaultOptions: { queries: { retry: false } }, })"
     },
     {
-      "file": "src/redesign/dashboard/dashboardModel.ts",
-      "rule": "money-math-round",
-      "token": "Math.round(row.amount_total * 100)"
-    },
-    {
-      "file": "src/redesign/dashboard/dashboardModel.ts",
-      "rule": "money-to-fixed",
-      "token": "(satang / 100).toFixed(2)"
-    },
-    {
       "file": "src/redesign/gogopass/GoGoPassPage.test.tsx",
       "rule": "test-query-client",
       "token": "new QueryClient({ defaultOptions: { queries: { retry: false } }, })"

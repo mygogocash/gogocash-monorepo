@@ -66,14 +66,14 @@ export class TransactionQueryDto implements Pick<
 
   /**
    * #4195 BE-31: the drawn chips 7D, 30D and 90D. Only rows dated inside the
-   * window of the dashboard preset with the same name: now minus that many
-   * days of 24 hours, up to now, both included. Absent means all time.
-   * Another value is 400 in the IsIn words, which are
-   * `ADMIN_V2_TRANSACTION_RANGE_MESSAGE`.
+   * window of the dashboard preset with the same name: from 00:00 Bangkok on
+   * the first of that many Bangkok days, today included, up to now, both
+   * included (#5540). Absent means all time. Another value is 400 in the IsIn
+   * words, which are `ADMIN_V2_TRANSACTION_RANGE_MESSAGE`.
    */
   @ApiPropertyOptional({
     description:
-      'Only rows dated in the last 7, 30 or 90 days of 24 hours, up to now. Absent: all time.',
+      'Only rows dated in the last 7, 30 or 90 Bangkok days, today included: from 00:00 Bangkok on the first day up to now. Absent: all time.',
     enum: ADMIN_V2_TRANSACTION_RANGES,
   })
   @IsOptional()

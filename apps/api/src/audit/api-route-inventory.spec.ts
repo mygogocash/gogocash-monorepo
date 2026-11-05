@@ -3065,6 +3065,22 @@ describe('API route inventory', () => {
     });
   });
 
+  // #4922: the Markets switch (close new sign-ups, pause withdrawals) stays a
+  // Super Admin write behind the admin guards. The country check is in the
+  // service (each admin changes only its own countries; head office every
+  // one), not a guard, so no route, guard or count moves.
+  it('classifies the Markets switch as a Super Admin write, unchanged by its country check (#4922)', () => {
+    expect(
+      findRoute(inventory, 'PATCH', '/admin/market-availability'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      controller: 'AdminMarketAvailabilityController',
+      handler: 'update',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['superadmin'],
+    });
+  });
+
   // #5301 and #5326: the three settings that apply to every country stay
   // Super Admin writes behind the admin guards. The head-office-only check is
   // inside each handler (`requireGlobalSettingWrite`), not a guard, so no

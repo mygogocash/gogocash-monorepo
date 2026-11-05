@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { ADMIN_DOCK_SHORTCUTS } from "@/layout/AdminDockNav";
-import { navItems, type NavSubItem } from "@/layout/AppSidebarContent";
+import {
+  navItems,
+  othersItems,
+  type NavItem,
+  type NavSubItem,
+} from "@/layout/AppSidebarContent";
 import {
   ALL_PERMISSIONS,
   canWithDynamicPermissions,
@@ -84,13 +89,26 @@ const DIFFERS_ON_PURPOSE: Record<
   },
 };
 
-/** Every line the sidebar draws: top-level links and every sub-item. */
-const SIDEBAR_LINES: (MenuGate & { path: string })[] = navItems.flatMap(
-  (item) => [
-    ...(item.path ? [{ path: item.path, permission: item.permission }] : []),
-    ...(item.subItems ?? []),
-  ],
-);
+/**
+ * The sidebar's two groups, as `AppSidebarContent` draws them: "Menu"
+ * (`navItems`) and "Others" (`othersItems`). Others is empty today; a line
+ * added there is held to the same rule as the main menu.
+ */
+const SIDEBAR_GROUPS: Readonly<Record<string, readonly NavItem[]>> = {
+  Menu: navItems,
+  Others: othersItems,
+};
+
+/** Every line the sidebar draws: top-level links and every sub-item, in both groups. */
+const SIDEBAR_LINES: (MenuGate & { path: string; group: string })[] =
+  Object.entries(SIDEBAR_GROUPS).flatMap(([group, items]) =>
+    items.flatMap((item) => [
+      ...(item.path
+        ? [{ group, path: item.path, permission: item.permission }]
+        : []),
+      ...(item.subItems ?? []).map((sub) => ({ ...sub, group })),
+    ]),
+  );
 
 /** The view permission the route guard asks for a menu path. */
 function routeOf(path: string): Permission | null {
@@ -126,7 +144,7 @@ describe("menus and route guard ask the same permission (#5537)", () => {
         : gateWords(line) !== gateWords({ permission: route ?? undefined });
     }).map(
       (line) =>
-        `${line.path}: menu ${gateWords(line)}, route ${routeOf(line.path)}`,
+        `${line.group} ${line.path}: menu ${gateWords(line)}, route ${routeOf(line.path)}`,
     );
     expect(drift).toEqual([]);
   });
