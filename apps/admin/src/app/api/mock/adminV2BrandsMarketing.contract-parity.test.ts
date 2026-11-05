@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  ADMIN_V2_BRAND_JOIN_ERROR_CODES,
+  ADMIN_V2_BRAND_JOIN_STATUSES,
   ADMIN_V2_BRAND_MATCH_MAX_CANDIDATES,
   ADMIN_V2_BRAND_MATCH_PARTNERS,
   ADMIN_V2_BRAND_MATCH_REASONS,
@@ -123,6 +125,17 @@ const ROUTES: [string, string, unknown?][] = [
   ],
   ["GET", "admin/referral-funnel/journeys"],
   ["POST", "admin/brand-match", { partner: "involve", campaign_id: "7208" }],
+  [
+    "POST",
+    "admin/brand-join",
+    {
+      partner: "involve",
+      campaign_id: "7208",
+      picks: [{ country: "TH", brand_id: SHOPEE }],
+      request_id: "join-12345678",
+    },
+  ],
+  ["POST", "admin/brand-join/665f0c0ffee00000000e0001/undo"],
 ];
 
 beforeEach(() => __resetMockAdminV2BrandsMarketingForTest());
@@ -886,6 +899,132 @@ describe("Brand match mock matches the contract (#5486 slice B)", () => {
     expect([...reasons].sort()).toEqual(
       [...ADMIN_V2_BRAND_MATCH_REASONS].sort(),
     );
+  });
+});
+
+/**
+ * #5486 slice C: the join with Undo (boards 4C, 4F). The field lists,
+ * statuses and codes are pinned as literals; the codes are also read from
+ * the API's own source, so a code the API adds or drops fails here before
+ * the page branches on it. Every mock answer, a refusal included, is checked
+ * against the parsed contract.
+ */
+describe("Brand join mock matches the contract (#5486 slice C)", () => {
+  const JOIN = "admin/brand-join";
+  const BODY = {
+    partner: "involve",
+    campaign_id: "7208",
+    picks: ["TH", "SG", "MY"].map((country) => ({
+      country,
+      brand_id: SHOPEE,
+    })),
+    request_id: "join-parity-1",
+  };
+  const apiCodes = readFileSync(
+    resolve(REPO_ROOT, "apps/api/src/admin/brand-grouping/brand-join.codes.ts"),
+    "utf8",
+  );
+  const apiAllowlist = readFileSync(
+    resolve(REPO_ROOT, "apps/api/src/common/feature-error-codes.ts"),
+    "utf8",
+  );
+
+  it("pins the request, the pick, the join and the answer", () => {
+    expect(fields("AdminV2BrandJoinRequest")).toEqual({
+      required: ["campaign_id", "partner", "picks", "request_id"],
+      optional: [],
+    });
+    expect(fields("AdminV2BrandJoinPick")).toEqual({
+      required: ["brand_id", "country"],
+      optional: [],
+    });
+    expect(fields("AdminV2BrandJoin")).toEqual({
+      required: [
+        "brand_id",
+        "brand_name",
+        "campaign_id",
+        "countries",
+        "joined_at",
+        "partner",
+        "program_id",
+        "request_id",
+        "status",
+        "undo_id",
+        "undone_at",
+      ],
+      optional: [],
+    });
+    expect(fields("AdminV2BrandJoinResponse")).toEqual({
+      required: ["join", "replayed"],
+      optional: [],
+    });
+    // Literals, not the constants: a renamed or dropped value must fail here.
+    expect(ADMIN_V2_BRAND_JOIN_STATUSES).toEqual(["joined", "undone"]);
+    expect(ADMIN_V2_BRAND_JOIN_ERROR_CODES).toEqual([
+      "BRAND_JOIN_DIFFERENT_BRANDS",
+      "BRAND_JOIN_CAMPAIGN_NOT_FOUND",
+      "BRAND_JOIN_LINK_HELD",
+      "BRAND_JOIN_COUNTRY_NOT_IN_CAMPAIGN",
+      "BRAND_JOIN_COUNTRY_LEFT_OUT",
+      "BRAND_JOIN_BRAND_NOT_FOUND",
+      "BRAND_JOIN_BRAND_SWITCHED_OFF",
+      "BRAND_JOIN_CHANGED",
+      "BRAND_JOIN_REQUEST_REUSED",
+      "BRAND_JOIN_NOT_FOUND",
+      "BRAND_JOIN_UNDO_CHANGED",
+    ]);
+  });
+
+  it("the API sends exactly the contract's codes, each allowlisted by its error filter", () => {
+    const sent = [...apiCodes.matchAll(/=\s*'(BRAND_JOIN_[A-Z_]+)'/g)].map(
+      (m) => m[1],
+    );
+    expect(sent).toEqual([...ADMIN_V2_BRAND_JOIN_ERROR_CODES]);
+    for (const code of ADMIN_V2_BRAND_JOIN_ERROR_CODES) {
+      expect(apiAllowlist, code).toContain(`'${code}'`);
+    }
+  });
+
+  it("a join, its replay, its Undo and its refusals have the contract's shape", async () => {
+    const joined = await call("POST", JOIN, BODY);
+    expect(joined.status).toBe(200);
+    expectShape(joined.body, fields("AdminV2BrandJoinResponse"), "join");
+    const join = (joined.body as { join: Record<string, unknown> }).join;
+    expectShape(join, fields("AdminV2BrandJoin"), "join.join");
+    expect(ADMIN_V2_BRAND_JOIN_STATUSES).toContain(join.status);
+
+    const replay = await call("POST", JOIN, BODY);
+    expect(replay.body).toEqual({ join, replayed: true });
+
+    const undone = await call("POST", `${JOIN}/${String(join.undo_id)}/undo`);
+    expect(undone.status).toBe(200);
+    expectShape(undone.body, fields("AdminV2BrandJoinResponse"), "undo");
+    expectShape(
+      (undone.body as { join: unknown }).join,
+      fields("AdminV2BrandJoin"),
+      "undo.join",
+    );
+
+    const codes = new Set<string>();
+    for (const body of [
+      { ...BODY, request_id: "join-parity-2", campaign_id: "9999" },
+      { ...BODY, request_id: "join-parity-3", picks: BODY.picks.slice(1) },
+      { ...BODY, request_id: "join-parity-1", picks: BODY.picks.slice(0, 1) },
+    ]) {
+      const refused = await call("POST", JOIN, body);
+      const envelope = refused.body as Record<string, unknown>;
+      expect(Object.keys(envelope).sort()).toEqual(
+        ["code", "message", "path", "statusCode", "timestamp"].sort(),
+      );
+      expect(envelope.statusCode).toBe(refused.status);
+      expect(ADMIN_V2_BRAND_JOIN_ERROR_CODES).toContain(envelope.code);
+      codes.add(envelope.code as string);
+    }
+    expect([...codes].sort()).toEqual([
+      "BRAND_JOIN_CAMPAIGN_NOT_FOUND",
+      "BRAND_JOIN_COUNTRY_LEFT_OUT",
+      "BRAND_JOIN_REQUEST_REUSED",
+    ]);
   });
 });
 

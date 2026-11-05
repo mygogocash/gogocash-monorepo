@@ -18,6 +18,8 @@
  *   POST /admin/notification-campaigns/:id/send-back  key send-back (#4232)
  *   GET  /admin/referral-funnel/journeys      key invite-code-journeys (#4971)
  *   POST /admin/brand-match                   key brand-match (#5486 slice B)
+ *   POST /admin/brand-join                    key brand-join (#5486 slice C)
+ *   POST /admin/brand-join/:id/undo           key brand-join-undo (#5486 slice C)
  * The category routes read the categories mockApiCore.ts keeps
  * (`mockCategories` and `mockCreatedCategories` in `@/app/api/mock/data`), so
  * a category created in this session is listed and must be ordered. The
@@ -37,11 +39,14 @@
  *            permission words, the category order the country-team words,
  *            send-back the permission words, the invite code journeys the
  *            out-of-market words (an admin whose markets leave out Thailand);
- *   conflict brand-countries only: 409 with the API's lost-race words
+ *   conflict brand-countries: 409 with the API's lost-race words
  *            (ADMIN_V2_BRAND_COUNTRIES_CHANGED_MESSAGE), as if another save
  *            landed between the API's read and its write. It comes after the
  *            code check, and a save that changes nothing still answers 200.
- *            Every other key ignores it.
+ *            brand-join: 409 BRAND_JOIN_CHANGED after the body checks and a
+ *            replay; brand-join-undo: 409 BRAND_JOIN_UNDO_CHANGED (the link
+ *            moved) after the id checks and an undone join's replay. Every
+ *            other key ignores it.
  *
  * Invite code journeys (#4971, joined friends only): GG7N2K, and its
  * inviter's member id 665f0c0ffee00000000c0001 (a `referral_id` link), answer
@@ -71,6 +76,16 @@
  * match's campaign 7300 (Indonesia) stand for a program or a country outside
  * the admin's markets.
  *
+ * The brand join (#5486 slice C) is Super Admin only, like the API. It joins
+ * the brand match's fixture campaigns: one brand in every country of the
+ * campaign, an existing fixture brand that is on; 5031 and 6060 are held,
+ * and 7300 (Indonesia outside the admin's markets) answers the out-of-market
+ * 403. Joins are kept in memory until reset: a joined campaign answers the
+ * brand match `already_added` and a second join 409, and its Undo frees it.
+ * A deleted brand and a link that went live since the join are not
+ * modelled (draw them with `conflict`). The pipe's 400 for a picks value
+ * that is not an array is its first message only.
+ *
  * The brand switch keeps which fixture brands are switched off, in memory
  * until reset. Brand countries keep a per-brand list the same way. Send back
  * keeps one fixture campaign waiting for approval.
@@ -90,6 +105,19 @@ import {
   ADMIN_V2_BRAND_LIST_MAX_LIMIT,
   ADMIN_V2_BRAND_LIST_SORTS,
   ADMIN_V2_BRAND_LIST_WORLDWIDE,
+  ADMIN_V2_BRAND_JOIN_BAD_COUNTRY_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_BAD_ID_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_BAD_REQUEST_ID_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_BRAND_NOT_FOUND_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_CAMPAIGN_NOT_FOUND_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_CHANGED_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_DIFFERENT_BRANDS_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_DUPLICATE_COUNTRY_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_NOT_FOUND_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_PICKS_MAX,
+  ADMIN_V2_BRAND_JOIN_REQUEST_ID_PATTERN,
+  ADMIN_V2_BRAND_JOIN_REQUEST_REUSED_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_UNDO_MOVED_MESSAGE,
   ADMIN_V2_BRAND_MATCH_ALREADY_ADDED_MESSAGE,
   ADMIN_V2_BRAND_MATCH_BAD_CAMPAIGN_ID_MESSAGE,
   ADMIN_V2_BRAND_MATCH_BAD_WEBSITE_MESSAGE,
@@ -128,7 +156,14 @@ import {
   COMPILED_COUNTRY_CODES,
   PARTNER_TRACKING_HOSTS,
   SEEDED_COUNTRIES,
+  adminV2BrandJoinBrandSwitchedOffMessage,
+  adminV2BrandJoinCountryLeftOutMessage,
+  adminV2BrandJoinCountryNotInCampaignMessage,
   type AdminV2BrandCountriesResponse,
+  type AdminV2BrandJoin,
+  type AdminV2BrandJoinErrorCode,
+  type AdminV2BrandJoinPick,
+  type AdminV2BrandJoinResponse,
   type AdminV2BrandListCounts,
   type AdminV2BrandListProgram,
   type AdminV2BrandListResponse,
@@ -193,7 +228,9 @@ type RouteKey =
   | "shop-slug-check"
   | "send-back"
   | "invite-code-journeys"
-  | "brand-match";
+  | "brand-match"
+  | "brand-join"
+  | "brand-join-undo";
 type MockState = "empty" | "error" | "refused" | "conflict";
 const MOCK_STATES: readonly MockState[] = [
   "empty",
@@ -227,6 +264,8 @@ const REFUSED_MESSAGES: Record<RouteKey, string> = {
   "send-back": FORBIDDEN_MESSAGE,
   "invite-code-journeys": OUT_OF_MARKETS_MESSAGE,
   "brand-match": FORBIDDEN_MESSAGE,
+  "brand-join": OUT_OF_MARKETS_MESSAGE,
+  "brand-join-undo": OUT_OF_MARKETS_MESSAGE,
 };
 
 /**
@@ -811,6 +850,10 @@ let sendBackFixture: SendBackCampaign = {
 };
 
 export function __resetMockAdminV2BrandsMarketingForTest(): void {
+  brandJoins.clear();
+  joinRequests.clear();
+  joinedCampaigns.clear();
+  nextJoin = 1;
   categoryOrder = [];
   switchedOff.clear();
   brandCountries.clear();
@@ -843,9 +886,11 @@ function apiError(
   status: number,
   message: string | string[],
   path: string,
+  code?: AdminV2BrandJoinErrorCode,
 ): MockApiResult {
   const body: AdminV2BrandsMarketingErrorBody = {
     statusCode: status,
+    ...(code ? { code } : {}),
     message: Array.isArray(message) ? message.join(", ") : message,
     timestamp: new Date().toISOString(),
     path,
@@ -2444,7 +2489,10 @@ function brandMatch(
     };
     return ok(answer);
   }
-  if (campaign.held) {
+  if (
+    campaign.held ||
+    joinedCampaigns.has(joinCampaignKey(campaign.partner, campaign.campaign_id))
+  ) {
     const answer: AdminV2BrandMatchResponse = {
       status: "already_added",
       message: ADMIN_V2_BRAND_MATCH_ALREADY_ADDED_MESSAGE,
@@ -2508,6 +2556,294 @@ function brandMatch(
   return ok(answer);
 }
 
+/* #5486 slice C: one join with Undo (boards 4C, 4F) */
+
+const JOIN_BODY_KEYS = ["partner", "campaign_id", "picks", "request_id"];
+const JOIN_PICK_KEYS = ["country", "brand_id"];
+const JOIN_COUNTRY = /^[A-Z]{2}$/;
+const JOIN_MONGO_ID = /^[0-9a-f]{24}$/i;
+const JOIN_REQUEST_ID = new RegExp(ADMIN_V2_BRAND_JOIN_REQUEST_ID_PATTERN);
+/** A fixture campaign's program id: this prefix and its id in six digits. */
+const JOIN_PROGRAM_ID_PREFIX = "665f0c0ffee00000d0";
+const JOIN_UNDO_ID_PREFIX = "665f0c0ffee00000000e";
+
+type MockJoin = { join: AdminV2BrandJoin; hash: string; campaign: string };
+/** Joins made this session, by undo id. */
+const brandJoins = new Map<string, MockJoin>();
+/** request id → undo id. */
+const joinRequests = new Map<string, string>();
+/** Campaigns a join of this session holds → undo id. */
+const joinedCampaigns = new Map<string, string>();
+let nextJoin = 1;
+
+function joinCampaignKey(partner: string, campaignId: string): string {
+  return `${partner}:${Number(campaignId)}`;
+}
+
+/** The pipe's 400 messages for a join body, unknown keys first. */
+function brandJoinBodyMessages(fields: Record<string, unknown>): string[] {
+  const messages = Object.keys(fields)
+    .filter((key) => !JOIN_BODY_KEYS.includes(key))
+    .map((key) => `property ${key} should not exist`);
+  if (
+    typeof fields.partner !== "string" ||
+    !(ADMIN_V2_BRAND_MATCH_PARTNERS as readonly string[]).includes(
+      fields.partner,
+    )
+  ) {
+    messages.push(
+      `partner must be one of the following values: ${ADMIN_V2_BRAND_MATCH_PARTNERS.join(", ")}`,
+    );
+  }
+  if (
+    typeof fields.campaign_id !== "string" ||
+    !MATCH_CAMPAIGN_ID.test(fields.campaign_id)
+  ) {
+    messages.push(ADMIN_V2_BRAND_MATCH_BAD_CAMPAIGN_ID_MESSAGE);
+  }
+  const picks = fields.picks;
+  if (!Array.isArray(picks)) {
+    messages.push("picks must be an array");
+  } else {
+    if (picks.length === 0) {
+      messages.push("picks must contain at least 1 elements");
+    }
+    if (picks.length > ADMIN_V2_BRAND_JOIN_PICKS_MAX) {
+      messages.push(
+        `picks must contain no more than ${ADMIN_V2_BRAND_JOIN_PICKS_MAX} elements`,
+      );
+    }
+    const countries = picks.map((pick) =>
+      typeof pick === "object" && pick !== null
+        ? (pick as Record<string, unknown>).country
+        : pick,
+    );
+    if (new Set(countries).size !== countries.length) {
+      messages.push(ADMIN_V2_BRAND_JOIN_DUPLICATE_COUNTRY_MESSAGE);
+    }
+    picks.forEach((raw, index) => {
+      const pick = bodyObject(raw);
+      for (const key of Object.keys(pick)) {
+        if (!JOIN_PICK_KEYS.includes(key)) {
+          messages.push(`picks.${index}.property ${key} should not exist`);
+        }
+      }
+      if (
+        typeof pick.country !== "string" ||
+        !JOIN_COUNTRY.test(pick.country)
+      ) {
+        messages.push(
+          `picks.${index}.${ADMIN_V2_BRAND_JOIN_BAD_COUNTRY_MESSAGE}`,
+        );
+      }
+      if (
+        typeof pick.brand_id !== "string" ||
+        !JOIN_MONGO_ID.test(pick.brand_id)
+      ) {
+        messages.push(`picks.${index}.brand_id must be a mongodb id`);
+      }
+    });
+  }
+  if (
+    typeof fields.request_id !== "string" ||
+    !JOIN_REQUEST_ID.test(fields.request_id)
+  ) {
+    messages.push(ADMIN_V2_BRAND_JOIN_BAD_REQUEST_ID_MESSAGE);
+  }
+  return messages;
+}
+
+/**
+ * `POST /admin/brand-join` (#5486 slice C), in `BrandJoinService.join`'s
+ * order: the body, one brand, the request id, the campaign, the markets,
+ * a holder, the countries, the brand.
+ */
+function brandJoin(
+  body: unknown,
+  path: string,
+  state: MockState | null,
+): MockApiResult {
+  const fields = bodyObject(body);
+  const messages = brandJoinBodyMessages(fields);
+  if (messages.length > 0) return apiError(400, messages, path);
+  const picks = fields.picks as AdminV2BrandJoinPick[];
+  const partner = fields.partner as AdminV2BrandMatchPartner;
+  const campaignId = fields.campaign_id as string;
+  const requestId = fields.request_id as string;
+  const brandIds = new Set(picks.map((pick) => pick.brand_id.toLowerCase()));
+  if (brandIds.size !== 1) {
+    return apiError(
+      400,
+      ADMIN_V2_BRAND_JOIN_DIFFERENT_BRANDS_MESSAGE,
+      path,
+      "BRAND_JOIN_DIFFERENT_BRANDS",
+    );
+  }
+  const hash = JSON.stringify({
+    partner,
+    campaign_id: String(Number(campaignId)),
+    picks: picks
+      .map((pick) => `${pick.country}:${pick.brand_id.toLowerCase()}`)
+      .sort(),
+  });
+  const prior = joinRequests.get(requestId);
+  if (prior) {
+    const entry = brandJoins.get(prior)!;
+    if (entry.hash !== hash) {
+      return apiError(
+        409,
+        ADMIN_V2_BRAND_JOIN_REQUEST_REUSED_MESSAGE,
+        path,
+        "BRAND_JOIN_REQUEST_REUSED",
+      );
+    }
+    const answer: AdminV2BrandJoinResponse = {
+      join: { ...entry.join, countries: [...entry.join.countries] },
+      replayed: true,
+    };
+    return ok(answer);
+  }
+  if (state === "conflict") {
+    return apiError(
+      409,
+      ADMIN_V2_BRAND_JOIN_CHANGED_MESSAGE,
+      path,
+      "BRAND_JOIN_CHANGED",
+    );
+  }
+  const campaign = BRAND_MATCH_CAMPAIGNS.find(
+    (row) =>
+      row.partner === partner && Number(row.campaign_id) === Number(campaignId),
+  );
+  if (!campaign) {
+    return apiError(
+      404,
+      ADMIN_V2_BRAND_JOIN_CAMPAIGN_NOT_FOUND_MESSAGE,
+      path,
+      "BRAND_JOIN_CAMPAIGN_NOT_FOUND",
+    );
+  }
+  if (campaign.outside && campaign.outside.length > 0) {
+    return apiError(403, OUT_OF_MARKETS_MESSAGE, path);
+  }
+  const key = joinCampaignKey(partner, campaign.campaign_id);
+  if (campaign.held || joinedCampaigns.has(key)) {
+    return apiError(
+      409,
+      ADMIN_V2_BRAND_MATCH_ALREADY_ADDED_MESSAGE,
+      path,
+      "BRAND_JOIN_LINK_HELD",
+    );
+  }
+  const countries = [...campaign.countries];
+  for (const pick of picks) {
+    if (!countries.includes(pick.country)) {
+      return apiError(
+        400,
+        adminV2BrandJoinCountryNotInCampaignMessage(pick.country),
+        path,
+        "BRAND_JOIN_COUNTRY_NOT_IN_CAMPAIGN",
+      );
+    }
+  }
+  const picked = new Set(picks.map((pick) => pick.country));
+  const leftOut = countries.filter((country) => !picked.has(country));
+  if (leftOut.length > 0) {
+    return apiError(
+      400,
+      adminV2BrandJoinCountryLeftOutMessage(leftOut),
+      path,
+      "BRAND_JOIN_COUNTRY_LEFT_OUT",
+    );
+  }
+  const [brandId] = [...brandIds];
+  const brand = BRANDS.find((row) => row.id.toLowerCase() === brandId);
+  if (!brand) {
+    return apiError(
+      404,
+      ADMIN_V2_BRAND_JOIN_BRAND_NOT_FOUND_MESSAGE,
+      path,
+      "BRAND_JOIN_BRAND_NOT_FOUND",
+    );
+  }
+  if (switchedOff.has(brand.id)) {
+    return apiError(
+      409,
+      adminV2BrandJoinBrandSwitchedOffMessage(brand.name),
+      path,
+      "BRAND_JOIN_BRAND_SWITCHED_OFF",
+    );
+  }
+  const undoId = `${JOIN_UNDO_ID_PREFIX}${String(nextJoin++).padStart(4, "0")}`;
+  const join: AdminV2BrandJoin = {
+    undo_id: undoId,
+    request_id: requestId,
+    partner,
+    campaign_id: campaignId,
+    program_id: `${JOIN_PROGRAM_ID_PREFIX}${campaign.campaign_id.padStart(6, "0")}`,
+    brand_id: brand.id,
+    brand_name: brand.name,
+    countries,
+    status: "joined",
+    joined_at: new Date().toISOString(),
+    undone_at: null,
+  };
+  brandJoins.set(undoId, { join, hash, campaign: key });
+  joinRequests.set(requestId, undoId);
+  joinedCampaigns.set(key, undoId);
+  const answer: AdminV2BrandJoinResponse = {
+    join: { ...join, countries: [...countries] },
+    replayed: false,
+  };
+  return ok(answer);
+}
+
+/** `POST /admin/brand-join/:id/undo` (#5486 slice C), as `BrandJoinService.undo`. */
+function undoBrandJoin(
+  undoId: string,
+  path: string,
+  state: MockState | null,
+): MockApiResult {
+  if (!JOIN_MONGO_ID.test(undoId)) {
+    return apiError(400, ADMIN_V2_BRAND_JOIN_BAD_ID_MESSAGE, path);
+  }
+  const entry = brandJoins.get(undoId.toLowerCase());
+  if (!entry) {
+    return apiError(
+      404,
+      ADMIN_V2_BRAND_JOIN_NOT_FOUND_MESSAGE,
+      path,
+      "BRAND_JOIN_NOT_FOUND",
+    );
+  }
+  if (entry.join.status === "undone") {
+    const answer: AdminV2BrandJoinResponse = {
+      join: { ...entry.join, countries: [...entry.join.countries] },
+      replayed: true,
+    };
+    return ok(answer);
+  }
+  if (state === "conflict") {
+    return apiError(
+      409,
+      ADMIN_V2_BRAND_JOIN_UNDO_MOVED_MESSAGE,
+      path,
+      "BRAND_JOIN_UNDO_CHANGED",
+    );
+  }
+  entry.join = {
+    ...entry.join,
+    status: "undone",
+    undone_at: new Date().toISOString(),
+  };
+  joinedCampaigns.delete(entry.campaign);
+  const answer: AdminV2BrandJoinResponse = {
+    join: { ...entry.join, countries: [...entry.join.countries] },
+    replayed: false,
+  };
+  return ok(answer);
+}
+
 /** The mock key of a route this module owns, or null for every other route. */
 function routeKey(method: string, path: string[]): RouteKey | null {
   const joined = path.join("/");
@@ -2564,6 +2900,16 @@ function routeKey(method: string, path: string[]): RouteKey | null {
   if (method === "POST" && joined === "admin/brand-match") {
     return "brand-match";
   }
+  if (method === "POST" && joined === "admin/brand-join") return "brand-join";
+  if (
+    method === "POST" &&
+    path.length === 4 &&
+    path[0] === "admin" &&
+    path[1] === "brand-join" &&
+    path[3] === "undo"
+  ) {
+    return "brand-join-undo";
+  }
   return null;
 }
 
@@ -2595,6 +2941,13 @@ export function tryMockAdminV2BrandsMarketingRequest(
   if (key === "send-back" && !mayApproveNotifications(role)) {
     return apiError(403, FORBIDDEN_MESSAGE, path);
   }
+  // The join and its Undo: Super Admin, no permission (as brand grouping).
+  if (
+    (key === "brand-join" || key === "brand-join-undo") &&
+    !meetsApiRoleFloor(role, "superadmin")
+  ) {
+    return apiError(403, FORBIDDEN_MESSAGE, path);
+  }
   const state = stateFor(key);
   if (state === "error") return apiError(500, INTERNAL_MESSAGE, path);
   if (state === "refused") return apiError(403, REFUSED_MESSAGES[key], path);
@@ -2609,6 +2962,10 @@ export function tryMockAdminV2BrandsMarketingRequest(
     return findCampaign(input.body, path);
   }
   if (key === "brand-match") return brandMatch(input.body, path, state);
+  if (key === "brand-join") return brandJoin(input.body, path, state);
+  if (key === "brand-join-undo") {
+    return undoBrandJoin(input.path[2] ?? "", path, state);
+  }
   if (key === "search-clash") {
     if (state === "empty") {
       const answer: AdminV2SearchRuleClashCheckResponse = { clashes: [] };

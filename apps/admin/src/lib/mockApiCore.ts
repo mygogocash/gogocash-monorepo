@@ -6938,6 +6938,10 @@ function requiredWritePermission(
   if (p0 === "admin" && p1 === "find-campaign") return "brands:manage";
   // #5486 slice B: the brand match per country is Find's bar.
   if (p0 === "admin" && p1 === "brand-match") return "brands:manage";
+  // #5486 slice C: mockAdminV2BrandsMarketing checks the join and its Undo
+  // (Super Admin, no permission, as brand grouping). Skipping the fail-closed
+  // adminUsers:manage check keeps every other role on that module's envelope.
+  if (m === "POST" && p0 === "admin" && p1 === "brand-join") return null;
   // #4377: search clash dry-run and brand country list write.
   if (
     p0 === "admin" &&
