@@ -24,8 +24,9 @@ import type { RewardKind } from '../reward-record';
  * `not_given` or `failed`, or an admin cancels it while it is `scheduled`.
  *
  * `autoIndex: false`, the repo rule for a new collection: a deploy never
- * builds indexes. `ensureScheduledRewardIndexes` builds both before the first
- * payout is kept and before the worker's first claim. Kept for good: the
+ * builds indexes. `ensureScheduledRewardIndexes` builds them before the first
+ * payout is kept, before the worker's first claim and before a reward key
+ * release (#5484). Kept for good: the
  * audit trail of every later payout.
  */
 @Schema({
@@ -156,6 +157,15 @@ ScheduledRewardSchema.index(
 ScheduledRewardSchema.index(
   { status: 1, pay_at: 1, _id: 1 },
   { name: 'scheduled_reward_due' },
+);
+/**
+ * #5484 review: a reward key release proves no later payout holds the key for
+ * ANY member, a read on the key alone. Built with the two above by
+ * `ensureScheduledRewardIndexes`, which the release also calls first.
+ */
+ScheduledRewardSchema.index(
+  { idempotency_key: 1 },
+  { name: 'scheduled_reward_idempotency_key' },
 );
 
 const indexReady = new WeakMap<object, Promise<void>>();

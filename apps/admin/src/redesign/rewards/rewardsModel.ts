@@ -26,7 +26,10 @@ import type {
   RewardHistoryKind,
   RewardHistoryRow,
 } from "@/lib/api/adminModulesApi";
-import type { RewardGrantPayload } from "@/lib/rewardGrantCommand";
+import {
+  normalizeRewardGrantIntent,
+  type RewardGrantPayload,
+} from "@/lib/rewardGrantCommand";
 
 import { formatDateTimeLine } from "../format";
 import type {
@@ -175,12 +178,17 @@ export function draftProblem(draft: RewardDraft): string | null {
   return null;
 }
 
-/** What Review pinned. Give sends exactly this, never the live form. */
+/**
+ * What Review pinned. Give sends exactly this, never the live form. Review
+ * pins only a giveaway or a prize; `compensation` comes only from a reward
+ * the classic form left waiting, rebuilt by `pendingRewardOf` so its Retry
+ * replays the stored intent with the stored key (#5377 item 1).
+ */
 export type RewardReview = {
   id: number;
   memberId: string;
   memberName: string | null;
-  kind: "giveaway" | "prize";
+  kind: "giveaway" | "prize" | "compensation";
   reference: string;
   currency: RewardCurrency;
   amount: string;
@@ -207,9 +215,19 @@ export function rewardPayload(review: RewardReview): RewardGrantPayload {
   };
 }
 
+/**
+ * The stored intent a send of this review stages or must find (the
+ * `rewardGrantCommand.ts` normal form), so a waiting reward is matched by
+ * exactly what would be sent.
+ */
+export function rewardIntent(review: RewardReview): string {
+  return normalizeRewardGrantIntent(rewardPayload(review));
+}
+
 const KIND_WORD: Record<RewardReview["kind"], string> = {
   giveaway: "Giveaway",
   prize: "Prize",
+  compensation: "Compensation",
 };
 
 /** The card's Payout line: "Giveaway · Campaign LINE-1014". */
@@ -234,7 +252,9 @@ export type PendingReward = {
  * A pending command's stored intent (`rewardGrantCommand.ts`, versions 2
  * and 3), or null when it cannot be read. Only the member ID is kept, never
  * a name, an email or a phone. `review` rebuilds exactly that intent, so
- * Retry that exact reward reuses the stored key.
+ * Retry that exact reward reuses the stored key. A compensation is rebuilt
+ * too (#5377 item 1): the classic form stages it in the same shape, and
+ * this page only ever replays one, never stages a new one.
  */
 export function pendingRewardOf(intent: string): PendingReward | null {
   let parsed: unknown;
@@ -269,7 +289,7 @@ export function pendingRewardOf(intent: string): PendingReward | null {
   const reason = typeof rawReason === "string" ? rawReason : rewardType;
   const reference = typeof rawReference === "string" ? rawReference : "";
   const review: PendingReward["review"] =
-    (kind === "giveaway" || kind === "prize") &&
+    kind !== null &&
     reason === rewardType &&
     (currency === "THB" || currency === "USD") &&
     adminV2RewardAmountMinor(amount) !== null

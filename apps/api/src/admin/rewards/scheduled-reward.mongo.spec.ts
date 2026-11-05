@@ -22,6 +22,12 @@ import {
 } from '../wallets/schemas/wallet-adjustment.schema';
 import { commitWalletAdjustment } from '../wallets/wallet-adjustment-command';
 import { RewardListService } from './reward-list.service';
+import {
+  RewardKeyRefusal,
+  RewardKeyRefusalSchema,
+  RewardKeyRelease,
+  RewardKeyReleaseSchema,
+} from './schemas/reward-key.schema';
 import { RewardsService } from './rewards.service';
 import { ScheduledRewardCancelService } from './scheduled-reward-cancel.service';
 import { ScheduledRewardPayoutService } from './scheduled-reward-payout.service';
@@ -76,6 +82,7 @@ describeLocalMongo(
     let scheduledModel: AnyModel;
     let list: RewardListService;
     let payout: ScheduledRewardPayoutService;
+    let releaseModel: AnyModel;
     let keySeq = 0;
 
     const activity = () => new AdminActivityService(activityModel as never);
@@ -88,6 +95,7 @@ describeLocalMongo(
         conversionModel as never,
         connection as never,
         activity(),
+        releaseModel as never,
       );
 
     beforeAll(async () => {
@@ -123,6 +131,15 @@ describeLocalMongo(
         ScheduledReward.name,
         ScheduledRewardSchema,
       ) as AnyModel;
+      // #5484: the reward key store every grant reads.
+      const refusalModel = connection.model(
+        RewardKeyRefusal.name,
+        RewardKeyRefusalSchema,
+      ) as AnyModel;
+      releaseModel = connection.model(
+        RewardKeyRelease.name,
+        RewardKeyReleaseSchema,
+      ) as AnyModel;
       await Promise.allSettled(
         Object.values(connection.models).map((model) => model.init()),
       );
@@ -132,10 +149,14 @@ describeLocalMongo(
         'walletadjustments',
         'admin_activity_events',
         'scheduled_rewards',
+        'reward_key_refusals',
+        'reward_key_releases',
       ]) {
         await connection.createCollection(name);
       }
       await adjustmentModel.createIndexes();
+      await refusalModel.createIndexes();
+      await releaseModel.createIndexes();
       await connection.collection('conversions').createIndex(
         { reward_idempotency_key: 1 },
         {
@@ -153,6 +174,8 @@ describeLocalMongo(
         connection as never,
         activity(),
         scheduledModel as never,
+        refusalModel as never,
+        releaseModel as never,
       );
       payout = worker();
     });
@@ -269,6 +292,8 @@ describeLocalMongo(
         expect.arrayContaining([
           'uniq_scheduled_reward_user_key',
           'scheduled_reward_due',
+          // #5484 review: the reward key release reads later payouts by key.
+          'scheduled_reward_idempotency_key',
         ]),
       );
 
@@ -933,6 +958,7 @@ describeLocalMongo(
             await activity().appendRequired(input as never, session as never);
           },
         } as never,
+        releaseModel as never,
       );
 
       await expect(holding.payDue(due)).resolves.toEqual({
