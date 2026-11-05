@@ -36,7 +36,13 @@ const api = vi.hoisted(() => ({
     can: vi.fn((permission: string) => permission === "adminUsers:manage"),
     scope: { kind: "hq" } as AdminGeoScope,
     countrySet: "all" as AdminCountrySet,
+    isHq: true,
   },
+  /** The signed-in admin; no row is theirs unless a test says so. */
+  session: { id: "me", email: "me@gogocash.co" } as {
+    id?: string;
+    email?: string;
+  } | null,
 }));
 
 vi.mock("./adminUsersApi", () => ({
@@ -51,6 +57,13 @@ vi.mock("./adminUsersApi", () => ({
 
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => api.permissions,
+}));
+
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({
+    data: api.session ? { user: api.session } : null,
+    status: api.session ? "authenticated" : "unauthenticated",
+  }),
 }));
 
 vi.mock("next/link", () => ({
@@ -153,6 +166,8 @@ beforeEach(() => {
   api.permissions.apiRole = "superadmin";
   api.permissions.scope = { kind: "hq" };
   api.permissions.countrySet = "all";
+  api.permissions.isHq = true;
+  api.session = { id: "me", email: "me@gogocash.co" };
   api.listAdminUsers.mockResolvedValue({
     data: USERS,
     pagination: { page: 1, limit: 12, total: 3, totalPages: 1 },
@@ -204,7 +219,7 @@ describe("AdminUsersPage boards", () => {
     ).toBeTruthy();
   });
 
-  it("1B Invite an admin — role description and Accountant waiting", async () => {
+  it("1B Invite an admin — role description, and Accountant is a pick", async () => {
     const user = userEvent.setup();
     renderPage();
     await waitFor(() => {
@@ -217,8 +232,10 @@ describe("AdminUsersPage boards", () => {
     expect(within(panel).getByLabelText("Email")).toBeTruthy();
     expect(within(panel).getByLabelText("Role")).toBeTruthy();
     expect(within(panel).getByText(/Edits catalog and content/i)).toBeTruthy();
-    expect(within(panel).getByText("Accountant")).toBeTruthy();
-    expect(within(panel).getByText("Waiting on the server")).toBeTruthy();
+    expect(
+      within(panel).getByRole("option", { name: "Accountant" }),
+    ).toBeTruthy();
+    expect(within(panel).queryByText("Waiting on the server")).toBeNull();
     expect(
       within(panel).getByLabelText("Which countries they see"),
     ).toBeTruthy();
@@ -570,6 +587,7 @@ describe("AdminUsersPage writes and refusals (#5159)", () => {
     api.permissions.can.mockImplementation(() => false);
     api.permissions.scope = { kind: "region", regionIds: ["sea"] };
     api.permissions.countrySet = ["TH", "VN"];
+    api.permissions.isHq = false;
     const user = userEvent.setup();
     renderPage();
     const panel = await openInvitePanel(user);
@@ -607,23 +625,26 @@ describe("AdminUsersPage writes and refusals (#5159)", () => {
 
   it("T10 a refused role change from the row select shows the server's words on the page (409)", async () => {
     api.updateAdminUser.mockRejectedValue(
-      apiRefusal(409, "At least one superadmin account must remain active."),
+      apiRefusal(
+        409,
+        "The admin role changed while you were editing. Refresh and try again.",
+      ),
     );
     const user = userEvent.setup();
     renderPage();
     await waitFor(() => {
-      expect(screen.getByText("krit.s")).toBeTruthy();
+      expect(screen.getByText("mali.t")).toBeTruthy();
     });
     await user.selectOptions(
-      screen.getByLabelText("Role for krit.s"),
+      screen.getByLabelText("Role for mali.t"),
       "viewer",
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The role for krit.s was not changed. At least one superadmin account must remain active.",
+      "The role for mali.t was not changed. The admin role changed while you were editing. Refresh and try again.",
     );
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(api.updateAdminUser).toHaveBeenCalledWith("a1", { role: "viewer" });
-    expect(screen.getByLabelText("Role for krit.s")).toHaveValue("super_admin");
+    expect(api.updateAdminUser).toHaveBeenCalledWith("a2", { role: "viewer" });
+    expect(screen.getByLabelText("Role for mali.t")).toHaveValue("editor");
     // The next role change that goes through clears the refusal.
     api.updateAdminUser.mockResolvedValue({ ...USERS[1]!, role: "viewer" });
     await user.selectOptions(
@@ -636,25 +657,28 @@ describe("AdminUsersPage writes and refusals (#5159)", () => {
   });
 
   it("T11 a role change refused as outside the admin's markets shows the server's words on the page (403)", async () => {
+    // mali.t looked inside Thailand when the list loaded; another admin has
+    // moved them since, so the API refuses.
     api.permissions.scope = { kind: "country", countryCodes: ["TH"] };
     api.permissions.countrySet = ["TH"];
+    api.permissions.isHq = false;
     api.updateAdminUser.mockRejectedValue(
       apiRefusal(403, "This record is outside your assigned markets."),
     );
     const user = userEvent.setup();
     renderPage();
     await waitFor(() => {
-      expect(screen.getByText("new.invite")).toBeTruthy();
+      expect(screen.getByText("mali.t")).toBeTruthy();
     });
     await user.selectOptions(
-      screen.getByLabelText("Role for new.invite"),
-      "editor",
+      screen.getByLabelText("Role for mali.t"),
+      "viewer",
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The role for new.invite was not changed. This record is outside your assigned markets.",
+      "The role for mali.t was not changed. This record is outside your assigned markets.",
     );
-    expect(api.updateAdminUser).toHaveBeenCalledWith("a3", { role: "editor" });
-    expect(screen.getByLabelText("Role for new.invite")).toHaveValue("viewer");
+    expect(api.updateAdminUser).toHaveBeenCalledWith("a2", { role: "viewer" });
+    expect(screen.getByLabelText("Role for mali.t")).toHaveValue("editor");
   });
 
   it("T12 a refused promotion to Super Admin shows in its dialog only", async () => {
@@ -781,11 +805,13 @@ describe("AdminUsersPage Change countries sends the role held at save time (#515
     const user = userEvent.setup();
     renderPage();
     const panel = await openCountriesPanel(user, "krit.s");
-    // The panel does not cover the list, so the row select still works.
+    // The panel does not cover the list, so the row select still works. A
+    // Super Admin demotion asks first (#5159 L1).
     await user.selectOptions(
       screen.getByLabelText("Role for krit.s"),
       "viewer",
     );
+    await user.click(screen.getByRole("button", { name: "Change to Viewer" }));
     await waitFor(() => {
       expect(screen.getByLabelText("Role for krit.s")).toHaveValue("viewer");
     });
@@ -1007,15 +1033,12 @@ describe("AdminUsersPage a role change and a countries save never overlap (#5159
     const { store, hold } = serveHeld([...USERS, OPS_HEAD]);
     const user = userEvent.setup();
     renderPage();
-    const panel = await openCountriesPanel(user, "krit.s");
-    await user.selectOptions(
-      within(panel).getByLabelText("Which countries they see"),
-      "country",
-    );
+    const panel = await openCountriesPanel(user, "mali.t");
+    await user.click(within(panel).getByRole("checkbox", { name: "Vietnam" }));
     const save = within(panel).getByRole("button", { name: "Save countries" });
     const roleWrite = hold("patch");
     await user.selectOptions(
-      screen.getByLabelText("Role for krit.s"),
+      screen.getByLabelText("Role for mali.t"),
       "viewer",
     );
     await waitFor(() => {
@@ -1024,11 +1047,11 @@ describe("AdminUsersPage a role change and a countries save never overlap (#5159
     await waitFor(() => {
       expect(save).toBeDisabled();
     });
-    expect(screen.getByLabelText("Role for mali.t")).toBeDisabled();
+    expect(screen.getByLabelText("Role for krit.s")).toBeDisabled();
     // Pressing it now starts nothing: no read and no second write.
     await user.click(save);
     expect(api.listAdminUsers).not.toHaveBeenCalledWith(
-      expect.objectContaining({ search: "krit.s@gogocash.co" }),
+      expect.objectContaining({ search: "mali.t@gogocash.co" }),
     );
     expect(api.updateAdminUser).toHaveBeenCalledTimes(1);
     roleWrite.release();
@@ -1039,17 +1062,17 @@ describe("AdminUsersPage a role change and a countries save never overlap (#5159
     await waitFor(() => {
       expect(api.updateAdminUser).toHaveBeenCalledTimes(2);
     });
-    expect(api.updateAdminUser).toHaveBeenNthCalledWith(2, "a1", {
+    expect(api.updateAdminUser).toHaveBeenNthCalledWith(2, "a2", {
       role: "viewer",
-      scope: { kind: "country", countryCodes: ["TH"] },
+      scope: { kind: "country", countryCodes: ["TH", "VN"] },
     });
     await waitFor(() => {
-      expect(store.find((admin) => admin._id === "a1")!.scope).toEqual({
+      expect(store.find((admin) => admin._id === "a2")!.scope).toEqual({
         kind: "country",
-        countryCodes: ["TH"],
+        countryCodes: ["TH", "VN"],
       });
     });
-    expect(store.find((admin) => admin._id === "a1")!.role).toBe("viewer");
+    expect(store.find((admin) => admin._id === "a2")!.role).toBe("viewer");
   });
 
   it("T23 the role selects stay off while Save countries is in flight, then a role change goes through", async () => {
@@ -1104,6 +1127,7 @@ describe("AdminUsersPage a role change and a countries save never overlap (#5159
       screen.getByLabelText("Role for krit.s"),
       "viewer",
     );
+    await user.click(screen.getByRole("button", { name: "Change to Viewer" }));
     await waitFor(() => {
       expect(store.find((admin) => admin._id === "a1")!.role).toBe("viewer");
     });
@@ -1156,6 +1180,1002 @@ describe("AdminUsersPage Change countries when the save-time read stops short (#
     expect(await within(panel).findByRole("alert")).toHaveTextContent(
       "Too many admins match this admin's email to check their role. Nothing was saved.",
     );
+    expect(api.updateAdminUser).not.toHaveBeenCalled();
+  });
+});
+
+/** Rows a region or country Super Admin may or may not manage (#5159 L3). */
+const SCOPE_USERS: DataAdminUsers[] = [
+  {
+    _id: "a10",
+    username: "th.ph",
+    email: "th.ph@gogocash.co",
+    role: "editor",
+    status: "active",
+    scope: { kind: "country", countryCodes: ["TH", "PH"] },
+    createdAt: new Date("2026-10-15T08:00:00.000Z"),
+    updatedAt: new Date("2026-10-15T08:00:00.000Z"),
+    __v: 0,
+  },
+  {
+    _id: "a11",
+    username: "sea.lead",
+    email: "sea.lead@gogocash.co",
+    role: "approver",
+    status: "active",
+    scope: { kind: "region", regionIds: ["sea"] },
+    createdAt: new Date("2026-10-16T08:00:00.000Z"),
+    updatedAt: new Date("2026-10-16T08:00:00.000Z"),
+    __v: 0,
+  },
+];
+
+function listScopeUsers() {
+  const data = [...USERS, ...MORE_USERS, ...SCOPE_USERS];
+  api.listAdminUsers.mockResolvedValue({
+    data,
+    pagination: { page: 1, limit: 12, total: data.length, totalPages: 1 },
+  });
+}
+
+function signInAs(input: {
+  apiRole: string;
+  scope: AdminGeoScope;
+  countrySet: AdminCountrySet;
+  manage: boolean;
+}) {
+  api.permissions.apiRole = input.apiRole;
+  api.permissions.scope = input.scope;
+  api.permissions.countrySet = input.countrySet;
+  api.permissions.isHq = input.countrySet === "all";
+  api.permissions.can.mockImplementation(
+    (permission: string) => input.manage && permission === "adminUsers:manage",
+  );
+}
+
+const HQ: AdminGeoScope = { kind: "hq" };
+const SEA: AdminGeoScope = { kind: "region", regionIds: ["sea"] };
+const THAILAND: AdminGeoScope = { kind: "country", countryCodes: ["TH"] };
+
+async function moreMenuItems(user: UserEvent, name: string) {
+  await user.click(screen.getByRole("button", { name: `More for ${name}` }));
+  const menu = screen.getByRole("menu", { name: `Actions for ${name}` });
+  return within(menu)
+    .getAllByRole("menuitem")
+    .map((item) => item.textContent);
+}
+
+describe("AdminUsersPage shows Invite and row controls only where the API takes them (#5159 L3)", () => {
+  it.each([
+    ["an HQ Super Admin", "superadmin", HQ, "all", true, true],
+    ["an HQ Admin (API approver)", "approver", HQ, "all", false, true],
+    [
+      "a region lead (API approver)",
+      "approver",
+      SEA,
+      ["TH", "VN"],
+      false,
+      true,
+    ],
+    ["a region Super Admin", "superadmin", SEA, ["TH", "VN"], true, true],
+    ["a country Super Admin", "superadmin", THAILAND, ["TH"], true, false],
+    ["a country Admin", "approver", THAILAND, ["TH"], false, false],
+    [
+      "a region Editor (API support)",
+      "support",
+      SEA,
+      ["TH", "VN"],
+      false,
+      false,
+    ],
+    ["a region Viewer", "viewer", SEA, ["TH", "VN"], false, false],
+    ["an Accountant", "accountant", HQ, "all", false, false],
+    [
+      "a custom role holding adminUsers:manage",
+      "night_shift",
+      HQ,
+      "all",
+      true,
+      false,
+    ],
+  ] as const)(
+    "T25 %s (API role %s) sees Invite only where the API takes it",
+    async (_who, apiRole, scope, countrySet, manage, shown) => {
+      signInAs({
+        apiRole,
+        scope,
+        countrySet: countrySet === "all" ? "all" : [...countrySet],
+        manage,
+      });
+      renderPage();
+      await waitFor(() => {
+        expect(screen.getByText("mali.t")).toBeTruthy();
+      });
+      expect(
+        screen.queryAllByRole("button", { name: "Invite an admin" }),
+      ).toHaveLength(shown ? 1 : 0);
+    },
+  );
+
+  it("T26 a country Super Admin gets no Invite in the empty list either", async () => {
+    signInAs({
+      apiRole: "superadmin",
+      scope: THAILAND,
+      countrySet: ["TH"],
+      manage: true,
+    });
+    api.listAdminUsers.mockResolvedValue({
+      data: [],
+      pagination: { page: 1, limit: 12, total: 0, totalPages: 0 },
+    });
+    renderPage();
+    expect(await screen.findByText("No admins yet")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Invite an admin" }),
+    ).toBeNull();
+  });
+
+  it("T27 a region Super Admin gets row controls only on country admins whose countries are all in the region", async () => {
+    listScopeUsers();
+    signInAs({
+      apiRole: "superadmin",
+      scope: SEA,
+      countrySet: ["TH", "VN"],
+      manage: true,
+    });
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("sea.lead")).toBeTruthy();
+    });
+    for (const name of ["mali.t", "ap.lead"]) {
+      expect(screen.getByLabelText(`Role for ${name}`)).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: `More for ${name}` }),
+      ).toBeTruthy();
+    }
+    for (const name of [
+      "krit.s",
+      "new.invite",
+      "sup.ops",
+      "night.shift",
+      "th.ph",
+      "sea.lead",
+    ]) {
+      expect(screen.queryByLabelText(`Role for ${name}`)).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: `More for ${name}` }),
+      ).toBeNull();
+    }
+    // The role still shows as words on a row it cannot change.
+    expect(screen.getAllByText("Super Admin").length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("T28 a country Super Admin may change a role, reset a password or remove inside their country, but not change countries", async () => {
+    signInAs({
+      apiRole: "superadmin",
+      scope: THAILAND,
+      countrySet: ["TH"],
+      manage: true,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("mali.t")).toBeTruthy();
+    });
+    expect(screen.getByLabelText("Role for mali.t")).toBeTruthy();
+    expect(await moreMenuItems(user, "mali.t")).toEqual([
+      "Reset password",
+      "Remove",
+    ]);
+    expect(screen.queryByLabelText("Role for krit.s")).toBeNull();
+    expect(screen.queryByLabelText("Role for new.invite")).toBeNull();
+  });
+
+  it("T29 a region Super Admin may change countries for a country admin in the region", async () => {
+    signInAs({
+      apiRole: "superadmin",
+      scope: SEA,
+      countrySet: ["TH", "VN"],
+      manage: true,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("mali.t")).toBeTruthy();
+    });
+    expect(await moreMenuItems(user, "mali.t")).toEqual([
+      "Change countries",
+      "Reset password",
+      "Remove",
+    ]);
+  });
+
+  it("T30 an HQ Super Admin may change their own countries", async () => {
+    api.session = { id: "a1", email: "krit.s@gogocash.co" };
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("krit.s")).toBeTruthy();
+    });
+    expect(await moreMenuItems(user, "krit.s")).toEqual([
+      "Change countries",
+      "Reset password",
+      "Remove",
+    ]);
+  });
+
+  it("T31 a custom role holding adminUsers:manage gets no role select or More menu (PATCH and DELETE are Super Admin only)", async () => {
+    signInAs({
+      apiRole: "night_shift",
+      scope: HQ,
+      countrySet: "all",
+      manage: true,
+    });
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("mali.t")).toBeTruthy();
+    });
+    expect(screen.queryByLabelText("Role for mali.t")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "More for mali.t" }),
+    ).toBeNull();
+  });
+});
+
+describe("AdminUsersPage invite roles follow the API's grant rules (#5159 L2)", () => {
+  function inviteRoleValues(panel: HTMLElement) {
+    const select = within(panel).getByLabelText("Role") as HTMLSelectElement;
+    return Array.from(select.options).map((option) => option.value);
+  }
+
+  it("T32 a Super Admin can pick Accountant, and Send invite carries it", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openInvitePanel(user);
+    expect(inviteRoleValues(panel)).toEqual([
+      "super_admin",
+      "admin",
+      "accountant",
+      "editor",
+      "viewer",
+    ]);
+    expect(within(panel).queryByText("Waiting on the server")).toBeNull();
+    await user.type(
+      within(panel).getByLabelText("Email"),
+      "money.desk@gogocash.co",
+    );
+    await user.selectOptions(
+      within(panel).getByLabelText("Role"),
+      "accountant",
+    );
+    await user.click(
+      within(panel).getByRole("button", { name: "Send invite" }),
+    );
+    await waitFor(() => {
+      expect(api.inviteAdminUser).toHaveBeenCalledWith(
+        "money.desk@gogocash.co",
+        "accountant",
+        { kind: "hq" },
+      );
+    });
+    expect(api.inviteAdminUser).toHaveBeenCalledTimes(1);
+  });
+
+  it("T33 an Admin (API approver) is offered only Admin, Editor and Viewer", async () => {
+    signInAs({
+      apiRole: "approver",
+      scope: HQ,
+      countrySet: "all",
+      manage: false,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openInvitePanel(user);
+    expect(inviteRoleValues(panel)).toEqual(["admin", "editor", "viewer"]);
+  });
+
+  it("T34 a custom role in the catalog is never offered at invite (the invite takes built-in roles only)", async () => {
+    api.listAdminRoles.mockResolvedValue({
+      data: [
+        ...ROLES,
+        {
+          id: "night_shift",
+          label: "Night shift",
+          description: "Custom.",
+          system: false,
+          permissions: [],
+        },
+      ],
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openInvitePanel(user);
+    await waitFor(() => {
+      expect(inviteRoleValues(panel)).toContain("viewer");
+    });
+    expect(inviteRoleValues(panel)).not.toContain("night_shift");
+  });
+});
+
+describe("AdminUsersPage asks before a risky role change (#5159 L1)", () => {
+  it("T35 demoting a Super Admin asks first and sends nothing until confirmed", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("krit.s")).toBeTruthy();
+    });
+    await user.selectOptions(
+      screen.getByLabelText("Role for krit.s"),
+      "viewer",
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Change krit.s from Super Admin to Viewer?",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(api.updateAdminUser).not.toHaveBeenCalled();
+    await user.click(
+      within(dialog).getByRole("button", { name: "Change to Viewer" }),
+    );
+    await waitFor(() => {
+      expect(api.updateAdminUser).toHaveBeenCalledWith("a1", {
+        role: "viewer",
+      });
+    });
+    expect(api.updateAdminUser).toHaveBeenCalledTimes(1);
+  });
+
+  it("T36 Cancel on that ask sends nothing and the select shows the stored role", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("krit.s")).toBeTruthy();
+    });
+    await user.selectOptions(
+      screen.getByLabelText("Role for krit.s"),
+      "editor",
+    );
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.updateAdminUser).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Role for krit.s")).toHaveValue("super_admin");
+  });
+
+  it("T37 any change on your own row asks first", async () => {
+    // The list still shows the signed-in admin as an Editor, so this is not a
+    // Super Admin demotion: only the own-row rule asks.
+    api.session = { id: "a2", email: "mali.t@gogocash.co" };
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("mali.t")).toBeTruthy();
+    });
+    await user.selectOptions(
+      screen.getByLabelText("Role for mali.t"),
+      "viewer",
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Change your own role to Viewer?",
+    });
+    expect(api.updateAdminUser).not.toHaveBeenCalled();
+    await user.click(
+      within(dialog).getByRole("button", { name: "Change my role to Viewer" }),
+    );
+    await waitFor(() => {
+      expect(api.updateAdminUser).toHaveBeenCalledWith("a2", {
+        role: "viewer",
+      });
+    });
+  });
+
+  it("T38 your own row is found by email when the session carries no id", async () => {
+    api.session = { email: "Mali.T@gogocash.co" };
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("mali.t")).toBeTruthy();
+    });
+    await user.selectOptions(
+      screen.getByLabelText("Role for mali.t"),
+      "viewer",
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Change your own role to Viewer?" }),
+    ).toBeTruthy();
+    expect(api.updateAdminUser).not.toHaveBeenCalled();
+  });
+
+  it("T39 giving Accountant asks first and says what an Accountant does", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("mali.t")).toBeTruthy();
+    });
+    await user.selectOptions(
+      screen.getByLabelText("Role for mali.t"),
+      "accountant",
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Make mali.t an Accountant?",
+    });
+    expect(dialog).toHaveTextContent(
+      "Accountants approve withdrawals and money grants. Everywhere else they can only view.",
+    );
+    expect(api.updateAdminUser).not.toHaveBeenCalled();
+    await user.click(
+      within(dialog).getByRole("button", { name: "Make Accountant" }),
+    );
+    await waitFor(() => {
+      expect(api.updateAdminUser).toHaveBeenCalledWith("a2", {
+        role: "accountant",
+      });
+    });
+  });
+
+  it("T40 the last Super Admin refusal shows in that ask, once, in the server's words", async () => {
+    api.updateAdminUser.mockRejectedValue(
+      apiRefusal(409, "At least one superadmin account must remain active."),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("krit.s")).toBeTruthy();
+    });
+    await user.selectOptions(
+      screen.getByLabelText("Role for krit.s"),
+      "viewer",
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Change krit.s from Super Admin to Viewer?",
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Change to Viewer" }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "At least one superadmin account must remain active.",
+    );
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+});
+
+describe("AdminUsersPage says when a write may have gone through (#5159, checklist item 9)", () => {
+  const MAY_HAVE_CHANGED =
+    "The role for mali.t may have been changed: no clear answer came back. The list was read again: check it before you try again.";
+
+  it.each([
+    ["a 503", 503, "Service Unavailable"],
+    [
+      "no answer",
+      0,
+      "Couldn't reach the server. Check your connection and try again.",
+    ],
+  ] as const)(
+    "T41 a row-select role change with %s says it may have changed and reads the list again",
+    async (_what, status, message) => {
+      api.updateAdminUser.mockRejectedValue(apiRefusal(status, message));
+      const user = userEvent.setup();
+      renderPage();
+      await waitFor(() => {
+        expect(screen.getByText("mali.t")).toBeTruthy();
+      });
+      const reads = api.listAdminUsers.mock.calls.length;
+      await user.selectOptions(
+        screen.getByLabelText("Role for mali.t"),
+        "viewer",
+      );
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        MAY_HAVE_CHANGED,
+      );
+      expect(screen.getByRole("alert")).not.toHaveTextContent(
+        "was not changed",
+      );
+      await waitFor(() => {
+        expect(api.listAdminUsers.mock.calls.length).toBeGreaterThan(reads);
+      });
+    },
+  );
+
+  it("T42 a role change in an ask with no clear answer says so in the ask and reads the list again", async () => {
+    api.updateAdminUser.mockRejectedValue(apiRefusal(502, "Bad Gateway"));
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("mali.t")).toBeTruthy();
+    });
+    const reads = api.listAdminUsers.mock.calls.length;
+    await user.selectOptions(
+      screen.getByLabelText("Role for mali.t"),
+      "super_admin",
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Make mali.t a Super Admin?",
+    });
+    await user.click(screen.getByRole("button", { name: "Give Super Admin" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      MAY_HAVE_CHANGED,
+    );
+    await waitFor(() => {
+      expect(api.listAdminUsers.mock.calls.length).toBeGreaterThan(reads);
+    });
+  });
+
+  it("T43 Save countries with no clear answer says they may have been saved and reads the list again", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openCountriesPanel(user, "mali.t");
+    api.updateAdminUser.mockRejectedValue(apiRefusal(504, "Gateway Timeout"));
+    const reads = api.listAdminUsers.mock.calls.length;
+    await user.click(
+      within(panel).getByRole("button", { name: "Save countries" }),
+    );
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(
+      "The countries for mali.t may have been saved: no clear answer came back. The list was read again: check it before you try again.",
+    );
+    // One read before the save, then the read again after it.
+    await waitFor(() => {
+      expect(api.listAdminUsers.mock.calls.length).toBeGreaterThan(reads + 1);
+    });
+  });
+
+  it("T44 a failed read before Save countries says nothing was saved", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openCountriesPanel(user, "mali.t");
+    api.listAdminUsers.mockRejectedValue(
+      apiRefusal(503, "The server is busy. Try again in a minute."),
+    );
+    await user.click(
+      within(panel).getByRole("button", { name: "Save countries" }),
+    );
+    const alert = await within(panel).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not read this admin's current role, so nothing was saved. The server is busy. Try again in a minute.",
+    );
+    expect(alert).not.toHaveTextContent("may have been saved");
+    expect(api.updateAdminUser).not.toHaveBeenCalled();
+  });
+
+  it("T45 Send invite with no clear answer says the invite may have been sent", async () => {
+    api.inviteAdminUser.mockRejectedValue(
+      apiRefusal(500, "Internal server error"),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openInvitePanel(user);
+    await user.type(
+      within(panel).getByLabelText("Email"),
+      "new.person@gogocash.co",
+    );
+    await user.click(
+      within(panel).getByRole("button", { name: "Send invite" }),
+    );
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(
+      "The invite to new.person@gogocash.co may have been sent: no clear answer came back. Ask them whether it arrived before you send another.",
+    );
+  });
+
+  it("T46 Remove admin with no clear answer says the admin may have been removed and reads the list again", async () => {
+    api.deleteAdminUser.mockRejectedValue(
+      apiRefusal(0, "Couldn't reach the server."),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("mali.t")).toBeTruthy();
+    });
+    const reads = api.listAdminUsers.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "More for mali.t" }));
+    await user.click(screen.getByRole("menuitem", { name: "Remove" }));
+    const dialog = screen.getByRole("dialog", { name: "Remove mali.t?" });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Remove admin" }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "mali.t may have been removed: no clear answer came back. The list was read again: check it before you try again.",
+    );
+    await waitFor(() => {
+      expect(api.listAdminUsers.mock.calls.length).toBeGreaterThan(reads);
+    });
+  });
+
+  it("T47 a refused Remove shows the server's words as they came", async () => {
+    api.deleteAdminUser.mockRejectedValue(
+      apiRefusal(409, "At least one superadmin account must remain active."),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("krit.s")).toBeTruthy();
+    });
+    await user.click(screen.getByRole("button", { name: "More for krit.s" }));
+    await user.click(screen.getByRole("menuitem", { name: "Remove" }));
+    const dialog = screen.getByRole("dialog", { name: "Remove krit.s?" });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Remove admin" }),
+    );
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "At least one superadmin account must remain active.",
+    );
+    expect(alert).not.toHaveTextContent("may have been");
+  });
+
+  it("T48 Send reset email with no clear answer says the email may have been sent", async () => {
+    api.resetAdminPassword.mockRejectedValue(
+      apiRefusal(503, "Service Unavailable"),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("mali.t")).toBeTruthy();
+    });
+    await user.click(screen.getByRole("button", { name: "More for mali.t" }));
+    await user.click(screen.getByRole("menuitem", { name: "Reset password" }));
+    const dialog = screen.getByRole("dialog", {
+      name: "Reset password for mali.t?",
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Send reset email" }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "The reset email to mali.t@gogocash.co may have been sent: no clear answer came back. Ask them whether it arrived before you send another.",
+    );
+  });
+});
+
+/**
+ * Holds the list's re-read (any GET /admin with no search) open until
+ * released. The save-time search read still answers at once.
+ */
+function holdListReRead(rows: DataAdminUsers[] = USERS) {
+  let release!: () => void;
+  const gate = new Promise<void>((done) => {
+    release = done;
+  });
+  api.listAdminUsers.mockImplementation(
+    async (query: { search?: string; limit?: number } = {}) => {
+      if (!query.search) await gate;
+      return {
+        data: rows,
+        pagination: {
+          page: 1,
+          limit: query.limit ?? 12,
+          total: rows.length,
+          totalPages: 1,
+        },
+      };
+    },
+  );
+  return { release };
+}
+
+/** A promise held open until released, for a write still in flight. */
+function heldAnswer<T>(value: T) {
+  let release!: () => void;
+  const promise = new Promise<T>((done) => {
+    release = () => done(value);
+  });
+  return { promise, release };
+}
+
+describe("AdminUsersPage review round 1 (#5159 slice B)", () => {
+  it("T49 a revisit reads the list again, so a role changed elsewhere still asks first", async () => {
+    const client = makeTestQueryClient();
+    const first = render(
+      <QueryClientProvider client={client}>
+        <AdminUsersPage />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByLabelText("Role for mali.t")).toHaveValue("editor");
+    });
+    first.unmount();
+    // Another Super Admin makes mali.t a Super Admin while this admin is away.
+    const promoted = [
+      USERS[0]!,
+      { ...USERS[1]!, role: "super_admin" },
+      USERS[2]!,
+    ];
+    api.listAdminUsers.mockResolvedValue({
+      data: promoted,
+      pagination: { page: 1, limit: 12, total: 3, totalPages: 1 },
+    });
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={client}>
+        <AdminUsersPage />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByLabelText("Role for mali.t")).toHaveValue(
+        "super_admin",
+      );
+    });
+    await user.selectOptions(
+      screen.getByLabelText("Role for mali.t"),
+      "viewer",
+    );
+    expect(
+      screen.getByRole("dialog", {
+        name: "Change mali.t from Super Admin to Viewer?",
+      }),
+    ).toBeTruthy();
+    expect(api.updateAdminUser).not.toHaveBeenCalled();
+  });
+
+  it("T50 after a role change with no clear answer, every role select stays off until the list is read again", async () => {
+    api.updateAdminUser.mockRejectedValue(
+      apiRefusal(503, "Service Unavailable"),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("mali.t")).toBeTruthy();
+    });
+    const reRead = holdListReRead();
+    await user.selectOptions(
+      screen.getByLabelText("Role for mali.t"),
+      "viewer",
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "may have been changed",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByLabelText("Role for mali.t")).toBeDisabled();
+    expect(screen.getByLabelText("Role for krit.s")).toBeDisabled();
+    reRead.release();
+    await waitFor(() => {
+      expect(screen.getByLabelText("Role for mali.t")).toBeEnabled();
+    });
+  });
+
+  it("T51 after Save countries with no clear answer, the panel and the role selects stay off until the list is read again", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openCountriesPanel(user, "mali.t");
+    const reRead = holdListReRead();
+    api.updateAdminUser.mockRejectedValue(apiRefusal(504, "Gateway Timeout"));
+    await user.click(
+      within(panel).getByRole("button", { name: "Save countries" }),
+    );
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(
+      "may have been saved",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(
+      within(panel).getByRole("button", { name: "Saving…" }),
+    ).toBeDisabled();
+    expect(screen.getByLabelText("Role for krit.s")).toBeDisabled();
+    reRead.release();
+    await waitFor(() => {
+      expect(
+        within(panel).getByRole("button", { name: "Save countries" }),
+      ).toBeEnabled();
+    });
+  });
+
+  it("T52 after Remove admin with no clear answer, the dialog stays busy until the list is read again", async () => {
+    api.deleteAdminUser.mockRejectedValue(
+      apiRefusal(0, "Couldn't reach the server."),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("mali.t")).toBeTruthy();
+    });
+    await user.click(screen.getByRole("button", { name: "More for mali.t" }));
+    await user.click(screen.getByRole("menuitem", { name: "Remove" }));
+    const dialog = screen.getByRole("dialog", { name: "Remove mali.t?" });
+    const reRead = holdListReRead();
+    await user.click(
+      within(dialog).getByRole("button", { name: "Remove admin" }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "may have been removed",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(
+      within(dialog).getByRole("button", { name: "Remove admin" }),
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel" }),
+    ).toBeDisabled();
+    reRead.release();
+    await waitFor(() => {
+      expect(
+        within(dialog).getByRole("button", { name: "Remove admin" }),
+      ).toBeEnabled();
+    });
+  });
+
+  it("T53 a double click on Change to Viewer sends one role change", async () => {
+    const write = heldAnswer({ ...USERS[0]!, role: "viewer" });
+    api.updateAdminUser.mockImplementation(() => write.promise);
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("krit.s")).toBeTruthy();
+    });
+    await user.selectOptions(
+      screen.getByLabelText("Role for krit.s"),
+      "viewer",
+    );
+    await user.dblClick(
+      screen.getByRole("button", { name: "Change to Viewer" }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(api.updateAdminUser).toHaveBeenCalledTimes(1);
+    write.release();
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(api.updateAdminUser).toHaveBeenCalledTimes(1);
+  });
+
+  it("T54 a double click on Remove admin sends one delete", async () => {
+    const remove = heldAnswer({
+      acknowledged: true as const,
+      deletedCount: 1 as const,
+    });
+    api.deleteAdminUser.mockImplementation(() => remove.promise);
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("mali.t")).toBeTruthy();
+    });
+    await user.click(screen.getByRole("button", { name: "More for mali.t" }));
+    await user.click(screen.getByRole("menuitem", { name: "Remove" }));
+    await user.dblClick(screen.getByRole("button", { name: "Remove admin" }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(api.deleteAdminUser).toHaveBeenCalledTimes(1);
+    remove.release();
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(api.deleteAdminUser).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["an HQ Super Admin", "superadmin", HQ, "all", true, null],
+    [
+      "an HQ Admin (API approver)",
+      "approver",
+      HQ,
+      "all",
+      false,
+      "Only a Super Admin can change an admin's role or countries, reset a password or remove an admin.",
+    ],
+    [
+      "a region Viewer",
+      "viewer",
+      SEA,
+      ["TH", "VN"],
+      false,
+      "Only a Super Admin can change the admin team, and only an Admin or above outside a country team can invite.",
+    ],
+    [
+      "a country Super Admin",
+      "superadmin",
+      THAILAND,
+      ["TH"],
+      true,
+      "A country team cannot invite admins or change their countries, and can manage only admins whose countries are all inside its own.",
+    ],
+    [
+      "a region Super Admin",
+      "superadmin",
+      SEA,
+      ["TH", "VN"],
+      true,
+      "You can manage only admins whose countries are all inside yours, so the others show their role without controls.",
+    ],
+  ] as const)(
+    "T55 %s (API role %s) is told in one sentence why controls are missing",
+    async (_who, apiRole, scope, countrySet, manage, note) => {
+      signInAs({
+        apiRole,
+        scope,
+        countrySet: countrySet === "all" ? "all" : [...countrySet],
+        manage,
+      });
+      renderPage();
+      await waitFor(() => {
+        expect(screen.getByText("mali.t")).toBeTruthy();
+      });
+      if (note) {
+        expect(screen.getByText(note)).toBeTruthy();
+      } else {
+        expect(
+          screen.queryByText(/Only a Super Admin|can manage only admins/),
+        ).toBeNull();
+      }
+    },
+  );
+
+  it("T56 the Super Admin ask names the countries the admin keeps", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("mali.t")).toBeTruthy();
+    });
+    await user.selectOptions(
+      screen.getByLabelText("Role for mali.t"),
+      "super_admin",
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Make mali.t a Super Admin?" }),
+    ).toHaveTextContent(
+      "Their countries stay Thailand, so they will manage only the admins inside those countries.",
+    );
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("every country");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.selectOptions(
+      screen.getByLabelText("Role for new.invite"),
+      "super_admin",
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Make new.invite a Super Admin?" }),
+    ).toHaveTextContent(
+      "Their countries stay Everywhere, so they will manage every admin and role.",
+    );
+  });
+
+  it("T57 a head-office Super Admin narrowing their own countries is asked first", async () => {
+    api.session = { id: "a1", email: "krit.s@gogocash.co" };
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openCountriesPanel(user, "krit.s");
+    await user.selectOptions(
+      within(panel).getByLabelText("Which countries they see"),
+      "country",
+    );
+    const reads = api.listAdminUsers.mock.calls.length;
+    await user.click(
+      within(panel).getByRole("button", { name: "Save countries" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Change your own countries to Thailand?",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(api.updateAdminUser).not.toHaveBeenCalled();
+    expect(api.listAdminUsers.mock.calls.length).toBe(reads);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Change my countries" }),
+    );
+    await waitFor(() => {
+      expect(api.updateAdminUser).toHaveBeenCalledWith("a1", {
+        role: "super_admin",
+        scope: { kind: "country", countryCodes: ["TH"] },
+      });
+    });
+    expect(api.updateAdminUser).toHaveBeenCalledTimes(1);
+  });
+
+  it("T58 Cancel on the own-countries ask sends nothing and keeps the panel open", async () => {
+    api.session = { id: "a1", email: "krit.s@gogocash.co" };
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openCountriesPanel(user, "krit.s");
+    await user.selectOptions(
+      within(panel).getByLabelText("Which countries they see"),
+      "country",
+    );
+    await user.click(
+      within(panel).getByRole("button", { name: "Save countries" }),
+    );
+    const ask = screen.getByRole("dialog", {
+      name: "Change your own countries to Thailand?",
+    });
+    await user.click(within(ask).getByRole("button", { name: "Cancel" }));
+    expect(
+      screen.queryByRole("dialog", {
+        name: "Change your own countries to Thailand?",
+      }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("dialog", { name: "Change what krit.s sees" }),
+    ).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(api.updateAdminUser).not.toHaveBeenCalled();
   });
 });

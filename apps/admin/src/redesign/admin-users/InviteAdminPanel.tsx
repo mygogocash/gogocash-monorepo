@@ -6,8 +6,7 @@ import type { RoleDef } from "@/types/api";
 import Button from "../ui/Button";
 import DetailPanel, { DetailPanelSection } from "../ui/DetailPanel";
 import FormField from "../ui/FormField";
-import AdminScopeFields, { AccountantInviteWaiting } from "./AdminScopeFields";
-import { inviteRoleOptions } from "./adminUsersModel";
+import AdminScopeFields from "./AdminScopeFields";
 
 export type InviteDraft = {
   email: string;
@@ -20,6 +19,7 @@ export type InviteDraft = {
 type Props = {
   open: boolean;
   draft: InviteDraft;
+  /** The roles this admin may give (`inviteRoleOptions`), Accountant included for a Super Admin. */
   roles: readonly RoleDef[];
   regions: readonly AdminRegionRecord[];
   allowedKinds: readonly AdminGeoScopeKind[];
@@ -32,8 +32,8 @@ type Props = {
 };
 
 /**
- * Board 1B · Invite an admin. Accountant stays greyed ("Waiting on the
- * server") until #4262 admits it on POST /admin/invite.
+ * Board 1B · Invite an admin. POST /admin/invite takes Accountant from a Super
+ * Admin since #5093, so it is an ordinary pick when the page offers it.
  */
 export default function InviteAdminPanel({
   open,
@@ -48,8 +48,7 @@ export default function InviteAdminPanel({
   onClose,
   onSubmit,
 }: Props) {
-  const { selectable, accountant } = inviteRoleOptions(roles);
-  const selected = selectable.find((role) => role.id === draft.roleId);
+  const selected = roles.find((role) => role.id === draft.roleId);
 
   return (
     <DetailPanel
@@ -94,11 +93,11 @@ export default function InviteAdminPanel({
           id="invite-role"
           label="Role"
           value={draft.roleId}
-          disabled={busy || selectable.length === 0}
+          disabled={busy || roles.length === 0}
           options={
-            selectable.length === 0
+            roles.length === 0
               ? [{ value: "", label: "Loading roles…" }]
-              : selectable.map((role) => ({
+              : roles.map((role) => ({
                   value: role.id,
                   label: role.label,
                 }))
@@ -108,14 +107,6 @@ export default function InviteAdminPanel({
             onChange({ ...draft, roleId: event.target.value })
           }
         />
-        {accountant ? (
-          <div className="mt-3">
-            <AccountantInviteWaiting
-              label={accountant.label}
-              description={accountant.description}
-            />
-          </div>
-        ) : null}
       </DetailPanelSection>
 
       <DetailPanelSection title="Countries">

@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-05 — A row on the admin roster is not a row you may manage
+- Lesson: Gate admin-user row controls on the API's manage rule (`assertActorCanManageAdmin`), not on the row being listed: outside head office only a country-scoped admin whose countries all sit in the viewer's set, and never Change countries for a country team or on your own row.
+- Why: GET /admin shows a non-HQ viewer head-office admins and partly overlapping ones too, so "it is in my list" drew role selects and menus the API then refuses with 403.
+- Source: #5159 (slice B, L3)
+
 ### 2026-11-05 — A disabled control's reason goes in `aria-describedby`, and names the state it is in
 - Lesson: When a button or switch is disabled for a reason, point `aria-describedby` at a `sr-only` span holding that reason (the `SectionActions` pattern) and keep `title` for the pointer; render the span only while it is disabled. Pick the reason from the control's actual state, with a fallback, so a locked control never says nothing or the wrong thing.
 - Why: A `title` is not reliably read and a disabled control cannot take focus to show it. The program page's Live switch said why only in its title, and told a program answered No to "Answer Partner allows cashback" first.
@@ -213,6 +218,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-05 — A page's permission parity test reads the guards, not only the service
+- Lesson: When a page copies an API write rule, its parity test also pins the controller's `@Roles`, `@RequirePermission` and (absent) `@MoneyApproval`, RolesGuard's rank path, `ROLE_RANK` and `UI_ROLE_TO_API`, and the scope helpers, and compares the page's answer with the one worked out from them for every role and scope kind.
+- Why: The fee coupon test pinned only the service; a `@Roles('superadmin')` floor, an added `@MoneyApproval()`, `admin` mapped to support or a country team allowed each passed all 122 page tests.
+- Source: #5158 (review k5158-r1 L2)
 
 ### 2026-11-05 — A mocked `usePermissions` keeps `can` stable
 - Lesson: When a test mocks `usePermissions`, build `can` once inside the `vi.mock` factory and return that same function, as the real hook's `useCallback` does.
