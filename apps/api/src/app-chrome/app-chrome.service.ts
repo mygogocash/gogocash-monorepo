@@ -129,10 +129,20 @@ export class AppChromeService implements OnApplicationBootstrap {
    * the home market's overlay.
    */
   async getPublicChrome(market?: string): Promise<PublicAppChrome> {
-    const rows = await this.readRows();
-    const code = knownQueryMarket(market);
-    const resolved = resolveAppChrome(rows, code);
-    return { ...resolved, market: code };
+    return publicChromeOf(await this.readRows(), market);
+  }
+
+  /**
+   * #4921: the same public chrome, from one read bounded at `maxTimeMS`,
+   * for any market. A server check can start this read before it knows the
+   * caller's market and resolve it after. Like `getPublicChrome`, it does
+   * not catch: a failed or timed-out read throws.
+   */
+  async readPublicChrome(options: {
+    maxTimeMS: number;
+  }): Promise<(market?: string) => PublicAppChrome> {
+    const rows = await this.readRows(options.maxTimeMS);
+    return (market) => publicChromeOf(rows, market);
   }
 
   /** Resolved chrome plus recorded rows — the admin panel's view. */
@@ -242,9 +252,21 @@ export class AppChromeService implements OnApplicationBootstrap {
     return this.getView();
   }
 
-  private async readRows(): Promise<StoredRow[]> {
-    return (await this.entryModel.find().lean().exec()) as StoredRow[];
+  private async readRows(maxTimeMS?: number): Promise<StoredRow[]> {
+    const query = this.entryModel.find();
+    const bounded =
+      maxTimeMS === undefined ? query : query.maxTimeMS(maxTimeMS);
+    return (await bounded.lean().exec()) as StoredRow[];
   }
+}
+
+function publicChromeOf(
+  rows: readonly StoredRow[],
+  market: string | undefined,
+): PublicAppChrome {
+  const code = knownQueryMarket(market);
+  const resolved = resolveAppChrome(rows, code);
+  return { ...resolved, market: code };
 }
 
 function knownQueryMarket(market: string | undefined): string | null {

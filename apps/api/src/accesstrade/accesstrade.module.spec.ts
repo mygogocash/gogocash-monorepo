@@ -2,6 +2,7 @@ import { MODULE_METADATA } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
+import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
 import { AccesstradeModule } from './accesstrade.module';
@@ -18,6 +19,12 @@ describe('AccesstradeModule wiring (#4969)', () => {
 
   it('imports the activity log', () => {
     expect(imports()).toEqual(expect.arrayContaining([AdminActivityModule]));
+  });
+
+  // #5438: the held-currency alert. @Optional() in AccesstradeService, so a
+  // dropped import would leave the alert silent.
+  it('imports the ops alerts', () => {
+    expect(imports()).toEqual(expect.arrayContaining([OpsAlertModule]));
   });
 
   it('registers the FeeRate model', () => {

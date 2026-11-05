@@ -232,7 +232,7 @@ export async function manualFeeFlagBefore(
  * market; a worldwide program carries none and stays HQ only. No
  * `scope_kind`: a partner write has no admin scope of its own.
  */
-function flagMarketMetadata(
+export function flagMarketMetadata(
   before: Record<string, unknown>,
 ): Record<string, unknown> {
   const { scope_kind: _noAdminScope, ...market } = activityGeoMetadata(
