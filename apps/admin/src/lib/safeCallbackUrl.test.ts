@@ -48,6 +48,15 @@ describe("safeAppPathFromCallback rejects off-origin targets", () => {
     expect(safeAppPathFromCallback("/withdraw")).toBe("/withdraw");
   });
 
+  /**
+   * A browser reads `%2F` as part of a path, not as a slash, so
+   * `/%2Fevil.com` stays on this site. It is kept exactly as it came: decoded
+   * after the checks above it would be `//evil.com` (#5148).
+   */
+  it("keeps a percent-encoded slash as it came, never decoded", () => {
+    expect(safeAppPathFromCallback("/%2Fevil.com")).toBe("/%2Fevil.com");
+  });
+
   it.each([null, undefined, "", "   "])("returns null for %p", (raw) => {
     expect(safeAppPathFromCallback(raw)).toBeNull();
   });

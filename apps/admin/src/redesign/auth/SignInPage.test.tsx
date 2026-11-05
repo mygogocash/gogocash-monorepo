@@ -144,7 +144,11 @@ describe("SignInPage board states", () => {
  * Sign-in safety rules (#5109): after sign-in the browser goes to a same-site
  * path only, Keep me signed in decides rememberMe, and nothing from the
  * address becomes markup. Control and blank characters are built from their
- * code points, never written literally.
+ * code points, never written literally. A percent-encoded slash is part of
+ * the path to a browser, so `/%2Fevil.com` stays on this site and is kept as
+ * it is: that row fails if the page or the helper decodes the callback after
+ * checking it, which would turn it into `//evil.com`. The table is the same
+ * as the classic form's in components/auth/SignInForm.test.tsx (#5148).
  */
 const ch = (code: number) => String.fromCharCode(code);
 const MARKUP = '<img src=x onerror="alert(1)">';
@@ -158,7 +162,37 @@ const CALLBACKS: CallbackRow[] = [
   ["with a U+3000 space before //", "/dashboard", `${ch(0x3000)}//evil.com`],
   ["javascript:alert(1)", "/dashboard", "javascript:alert(1)"],
   ["holding markup", "/dashboard", MARKUP],
+  ["with a percent-encoded second slash", "/%2Fevil.com", "/%2Fevil.com"],
   ["a same-site path with a query", SAME_SITE, SAME_SITE],
+];
+
+/**
+ * What NextAuth's signIn answers, held open until the test settles it, so a
+ * test can see the page while the request is still in flight.
+ */
+type SignInAnswer = { ok?: boolean; error?: string } | undefined;
+type PendingSignIn = {
+  resolve: (answer: SignInAnswer) => void;
+  reject: (error: Error) => void;
+};
+function holdSignIn(): PendingSignIn {
+  let pending!: PendingSignIn;
+  authMock.signIn.mockReturnValue(
+    new Promise<SignInAnswer>((resolve, reject) => {
+      pending = { resolve, reject };
+    }),
+  );
+  return pending;
+}
+type RefusalRow = [label: string, settle: (pending: PendingSignIn) => void];
+const REFUSALS: RefusalRow[] = [
+  [
+    "refuses the password",
+    (p) => p.resolve({ ok: false, error: "CredentialsSignin" }),
+  ],
+  ["answers not ok with no error", (p) => p.resolve({ ok: false })],
+  ["gives no answer", (p) => p.resolve(undefined)],
+  ["throws", (p) => p.reject(new Error("network down"))],
 ];
 
 describe("SignInPage safety rules (#5109)", () => {
@@ -174,7 +208,8 @@ describe("SignInPage safety rules (#5109)", () => {
 
   /**
    * Swaps window.location so the redirect is recorded, not followed (the
-   * pattern in AccountSettingsPage.test.tsx).
+   * pattern in AccountSettingsPage.test.tsx). Each test installs it before
+   * render, so a redirect on page load is recorded too.
    */
   function recordRedirect() {
     const original = window.location;
@@ -203,15 +238,41 @@ describe("SignInPage safety rules (#5109)", () => {
       const user = userEvent.setup();
       authMock.signIn.mockResolvedValue({ ok: true });
       authMock.search = new URLSearchParams([["callbackUrl", raw]]);
+      const hrefSet = recordRedirect();
       await act(async () => {
         render(<SignInPage />);
       });
       await user.type(screen.getByLabelText(/^email$/i), "admin@gogocash.co");
       await user.type(screen.getByLabelText(/^password$/i), "secret-pass");
-      const hrefSet = recordRedirect();
       await user.click(screen.getByRole("button", { name: "Sign in" }));
       await waitFor(() => expect(hrefSet).toHaveBeenCalledWith(expected));
       expect(hrefSet).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  /**
+   * "After sign-in" is part of the rule: a refused, empty or failed answer
+   * never moves the browser, and nothing moves it while the answer is still
+   * on its way. A redirect would go to /dashboard and be recorded.
+   */
+  it.each(REFUSALS)(
+    "sign-in %s > the browser stays on the sign-in page",
+    async (_label, settle) => {
+      const user = userEvent.setup();
+      const pending = holdSignIn();
+      const hrefSet = recordRedirect();
+      await act(async () => {
+        render(<SignInPage />);
+      });
+      await user.type(screen.getByLabelText(/^email$/i), "admin@gogocash.co");
+      await user.type(screen.getByLabelText(/^password$/i), "secret-pass");
+      const submit = screen.getByRole("button", { name: "Sign in" });
+      await user.click(submit);
+      await waitFor(() => expect(submit).toBeDisabled());
+      await act(async () => settle(pending));
+      await waitFor(() => expect(submit).toBeEnabled());
+      expect(authMock.signIn).toHaveBeenCalledTimes(1);
+      expect(hrefSet).not.toHaveBeenCalled();
     },
   );
 
