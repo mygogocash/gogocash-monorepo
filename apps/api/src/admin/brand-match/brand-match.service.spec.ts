@@ -291,6 +291,7 @@ describe('BrandMatchService (#5486 slice B)', () => {
           programs_in_country: 2,
           partners_in_country: ['Involve Asia', 'AccessTrade'],
           switched_off: false,
+          joinable: true,
         },
         {
           brand_id: SHOPEE_MALL,
@@ -302,6 +303,7 @@ describe('BrandMatchService (#5486 slice B)', () => {
           programs_in_country: 1,
           partners_in_country: ['AccessTrade'],
           switched_off: false,
+          joinable: true,
         },
       ]);
     });
@@ -725,6 +727,52 @@ describe('BrandMatchService (#5486 slice B)', () => {
           programs_in_country: 0,
         }),
       ]);
+    });
+
+    /**
+     * #5549: the join refuses a country team a worldwide brand (grouping's
+     * rule), so the match lists it as not joinable and never Recommends it.
+     */
+    it('a Thailand team sees a worldwide Shopee as not joinable, never Recommended; head office and a region lead may join it', async () => {
+      const worldwide = { ...BRANDS[0], is_global: true };
+      const { service } = makeService({ brands: [worldwide] });
+      const team = await service.match(request(), countryTeam('TH'));
+      if (team.status !== 'matched') throw new Error(team.status);
+      expect(inYourMarkets(team.countries, 'TH')).toEqual([
+        expect.objectContaining({
+          brand_id: SHOPEE,
+          reason: 'same_name_and_website',
+          joinable: false,
+          recommended: false,
+        }),
+      ]);
+
+      const region: AdminGeoAccess = {
+        scope: { kind: 'region', regionIds: ['sea'] },
+        countrySet: ['TH', 'SG', 'MY'],
+      };
+      for (const access of [HQ_ACCESS, region]) {
+        const answer = await service.match(request(), access);
+        if (answer.status !== 'matched') throw new Error(answer.status);
+        expect(inYourMarkets(answer.countries, 'TH')).toEqual([
+          expect.objectContaining({
+            brand_id: SHOPEE,
+            joinable: true,
+            recommended: true,
+          }),
+        ]);
+      }
+    });
+
+    it('a Thailand team may join its own brand, so it is still Recommended', async () => {
+      const { service } = makeService();
+      const answer = await service.match(request(), countryTeam('TH'));
+      if (answer.status !== 'matched') throw new Error(answer.status);
+      expect(inYourMarkets(answer.countries, 'TH')[0]).toMatchObject({
+        brand_id: SHOPEE,
+        joinable: true,
+        recommended: true,
+      });
     });
 
     it('an assignment with no countries sees every country as outside, and reads no brand (fail closed)', async () => {
