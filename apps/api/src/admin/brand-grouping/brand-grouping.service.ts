@@ -50,8 +50,13 @@ import {
   type BrandGroupingUndoResult,
 } from './brand-grouping.schema';
 import { runInOneUnit, type Compensate } from './brand-grouping.unit';
+import {
+  holdInvolveDuplicates,
+  rowsSplitFromDuplicate,
+} from './involve-duplicate';
 
-const OFFER_FIELDS = `${BRAND_PAGE_OFFER_FIELDS} logo_asset banner_asset`;
+// #5549: `offer_id` tells Involve's duplicate rows of one campaign apart.
+const OFFER_FIELDS = `${BRAND_PAGE_OFFER_FIELDS} logo_asset banner_asset offer_id`;
 const BRAND_FIELDS = `${BRAND_PAGE_BRAND_FIELDS} brand_slug disabled`;
 /** Brand media fields grouping can write and Undo can put back. */
 const MEDIA_FIELDS = ['logo', 'banner'] as const;
@@ -402,6 +407,27 @@ export class BrandGroupingService {
                 ? { $set: { brand_id: link.before_brand_id } }
                 : { $unset: { brand_id: 1 } },
             ),
+          );
+        }
+
+        // #5549: a moved link's Involve duplicate row (the same campaign)
+        // must be in no brand or in this one, as the preview checked. The
+        // write holds it in this unit, so a join or Attach of the campaign
+        // racing this Apply conflicts and the campaign is never split.
+        const moved = links.map(
+          (link) =>
+            offerById.get(String(link.offer_id)) ?? { _id: link.offer_id },
+        );
+        if (
+          !(await holdInvolveDuplicates(
+            this.offerModel,
+            moved,
+            brandId,
+            session,
+          ))
+        ) {
+          throw new ConflictException(
+            'Another row of the same Involve campaign was put in another brand while you were grouping. Preview again.',
           );
         }
 
@@ -925,6 +951,13 @@ export class BrandGroupingService {
       }
     }
 
+    // #5549: a link whose Involve duplicate row is in another brand.
+    const splitLinkIds = await rowsSplitFromDuplicate(
+      this.offerModel,
+      offers,
+      targetId,
+    );
+
     const preview = planBrandGrouping({
       country,
       offers,
@@ -933,6 +966,7 @@ export class BrandGroupingService {
       currentBrands: new Map(others.map((b) => [idOf(b), b])),
       currentMembers,
       routedLinkIds,
+      splitLinkIds,
       logoOfferId: dto.logo_offer_id,
       coverOfferId: dto.cover_offer_id,
     });

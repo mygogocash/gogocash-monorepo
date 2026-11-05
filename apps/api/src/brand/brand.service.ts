@@ -91,6 +91,7 @@ import {
 } from './brand-presentation';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { BrandGrouping } from 'src/admin/brand-grouping/brand-grouping.schema';
+import { holdInvolveDuplicates } from 'src/admin/brand-grouping/involve-duplicate';
 import {
   AFFILIATE_COMMERCIAL_SYNC_FIELDS,
   buildManagedAffiliateRefreshPatch,
@@ -1559,6 +1560,22 @@ export class BrandService {
       assertMemberRateForGoLive(candidate);
       // #3130 slice D: and a rules record that allows cashback.
       await this.programmeRules.assertGoLiveAllowed(integrationId);
+    }
+    // #5549: Involve can store a campaign twice (the synced row and a
+    // legacy row with no source). The two are never in two brands: the
+    // duplicate must be in no brand or in this one. The write holds it in
+    // this unit, so a grouping or join of it racing this Attach conflicts.
+    if (
+      !(await holdInvolveDuplicates(
+        this.offerModel,
+        [candidate],
+        brandId,
+        session,
+      ))
+    ) {
+      throw new ConflictException(
+        'Another row of the same Involve campaign is in another Brand, so this one cannot be attached here.',
+      );
     }
     const updated = await this.offerModel.findOneAndUpdate(
       {
