@@ -265,3 +265,89 @@ describe('ProductAccessGate fails closed', () => {
     },
   );
 });
+
+describe('ProductAccessGate.admit names the country the caller was let in for (review L2)', () => {
+  it('given a signed-in member > then their stored market, as a member', async () => {
+    const { gate } = gateFor('everyone', { VN: { compare: 'live' } });
+    await expect(
+      gate.admit('compare', VN_MEMBER, {
+        allowGuestWhenEveryone: true,
+        guestCountry: 'TH',
+      }),
+    ).resolves.toEqual({ market: 'VN', signedIn: true });
+  });
+
+  it('given a member with no market > then Thailand, as a member', async () => {
+    const { gate } = gateFor('everyone', { TH: { spend: 'live' } });
+    await expect(gate.admit('spend', NO_MARKET_MEMBER)).resolves.toEqual({
+      market: 'TH',
+      signedIn: true,
+    });
+  });
+
+  it('given a visitor > then the request country in capitals, as a visitor', async () => {
+    const { gate } = productAccessGateOver({
+      modes: { compare: 'everyone' },
+      switches: { VN: { compare: 'live' } },
+    });
+    await expect(
+      gate.admit('compare', null, {
+        allowGuestWhenEveryone: true,
+        guestCountry: 'vn',
+      }),
+    ).resolves.toEqual({ market: 'VN', signedIn: false });
+  });
+
+  it('given a refusal > then null', async () => {
+    const { gate } = gateFor('everyone', { VN: { spend: 'hidden' } });
+    await expect(gate.admit('spend', VN_MEMBER)).resolves.toBeNull();
+  });
+});
+
+describe('ProductAccessGate reads (review L3)', () => {
+  it('bounds the member read and the switches read at 2 s each, one read apiece', async () => {
+    const { gate, bounds, userReads, switchReads } = gateFor('everyone', {
+      TH: { spend: 'live' },
+    });
+    await expect(gate.allows('spend', TH_MEMBER)).resolves.toBe(true);
+    expect(bounds).toEqual({ members: [2_000], switches: [2_000] });
+    expect(userReads).toEqual([TH_MEMBER]);
+    expect(switchReads()).toBe(1);
+  });
+
+  it('given product access refuses > then neither the member nor the switches is read', async () => {
+    const { gate, userReads, switchReads } = productAccessGateOver({
+      modes: { spend: 'off' },
+      members: MEMBERS,
+      switches: { TH: { spend: 'live' } },
+    });
+    await expect(gate.allows('spend', TH_MEMBER)).resolves.toBe(false);
+    expect(userReads).toEqual([]);
+    expect(switchReads()).toBe(0);
+  });
+
+  const timedOut = () =>
+    Object.assign(new Error('operation exceeded time limit'), {
+      name: 'MongoServerError',
+      code: 50,
+      codeName: 'MaxTimeMSExpired',
+    });
+
+  it.each([
+    ['the member read', { members: timedOut() }],
+    ['the switches read', { switches: timedOut() }],
+  ])(
+    'given %s times out > then the check throws, it never lets in',
+    async (_label, failing) => {
+      const { gate } = productAccessGateOver({
+        modes: { spend: 'everyone' },
+        members: MEMBERS,
+        switches: { TH: { spend: 'live' } },
+        failing,
+      });
+      await expect(gate.allows('spend', TH_MEMBER)).rejects.toMatchObject({
+        codeName: 'MaxTimeMSExpired',
+      });
+    },
+  );
+});

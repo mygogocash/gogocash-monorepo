@@ -50,6 +50,22 @@ function queryRejecting(error: Error) {
  */
 export function productAccessGateOver(seed: ProductAccessGateSeed) {
   const userReads: string[] = [];
+  let switchReads = 0;
+  /** The `maxTimeMS` each read was given, by read. */
+  const bounds: { members: number[]; switches: number[] } = {
+    members: [],
+    switches: [],
+  };
+  const bounded = (
+    query: Record<string, unknown>,
+    record: number[],
+  ): Record<string, unknown> => {
+    query.maxTimeMS = (ms: number) => {
+      record.push(ms);
+      return query;
+    };
+    return query;
+  };
   const accessModel = {
     findOne: ({ product }: { product: ProductAccessProduct }) =>
       queryReturning(
@@ -65,9 +81,14 @@ export function productAccessGateOver(seed: ProductAccessGateSeed) {
   const userModel = {
     findById: (id: string) => {
       userReads.push(id);
-      if (seed.failing?.members) return queryRejecting(seed.failing.members);
+      if (seed.failing?.members) {
+        return bounded(queryRejecting(seed.failing.members), bounds.members);
+      }
       const members = seed.members ?? {};
-      return queryReturning(id in members ? { _id: id, ...members[id] } : null);
+      return bounded(
+        queryReturning(id in members ? { _id: id, ...members[id] } : null),
+        bounds.members,
+      );
     },
   };
   const rows: AppChromeRowLike[] = Object.entries(seed.switches ?? {}).flatMap(
@@ -79,10 +100,15 @@ export function productAccessGateOver(seed: ProductAccessGateSeed) {
       })),
   );
   const entryModel = {
-    find: () =>
-      seed.failing?.switches
-        ? queryRejecting(seed.failing.switches)
-        : queryReturning(rows),
+    find: () => {
+      switchReads += 1;
+      return bounded(
+        seed.failing?.switches
+          ? queryRejecting(seed.failing.switches)
+          : queryReturning(rows),
+        bounds.switches,
+      );
+    },
   };
 
   const access = new ProductAccessService(
@@ -96,5 +122,10 @@ export function productAccessGateOver(seed: ProductAccessGateSeed) {
     {} as never,
   );
   const gate = new ProductAccessGate(access, appChrome, userModel as never);
-  return { gate, userReads };
+  return {
+    gate,
+    userReads,
+    bounds,
+    switchReads: () => switchReads,
+  };
 }

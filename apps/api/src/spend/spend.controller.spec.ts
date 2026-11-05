@@ -180,7 +180,7 @@ describe.each(['everyone', 'allowlist'] as const)(
     const TH_MEMBER = '507f1f77bcf86cd7994390b1';
     const VN_MEMBER = '507f1f77bcf86cd7994390b2';
 
-    function controllerOver() {
+    function controllerOver(failing?: { members?: Error; switches?: Error }) {
       const spend = {
         summary: jest.fn().mockResolvedValue({ month: '2026-11' }),
         listMonths: jest.fn(),
@@ -209,6 +209,7 @@ describe.each(['everyone', 'allowlist'] as const)(
           TH: { spend: 'live', compare: 'hidden' },
           VN: { spend: 'hidden', compare: 'live' },
         },
+        failing,
       });
       const controller = new SpendController(
         spend as unknown as SpendService,
@@ -270,6 +271,27 @@ describe.each(['everyone', 'allowlist'] as const)(
         await expect(
           ROUTES[route](controller, reqWithSub(VN_MEMBER)),
         ).rejects.toBeInstanceOf(NotFoundException);
+        for (const mock of mocks) {
+          for (const fn of Object.values(mock)) {
+            expect(fn).not.toHaveBeenCalled();
+          }
+        }
+      },
+    );
+
+    it.each(['members', 'switches'] as const)(
+      'given the %s read times out > then the summary fails and nothing is read or written (review L3)',
+      async (read) => {
+        const timedOut = Object.assign(
+          new Error('operation exceeded time limit'),
+          {
+            codeName: 'MaxTimeMSExpired',
+          },
+        );
+        const { controller, mocks } = controllerOver({ [read]: timedOut });
+        await expect(
+          controller.summary(reqWithSub(TH_MEMBER), '2026-11'),
+        ).rejects.toBe(timedOut);
         for (const mock of mocks) {
           for (const fn of Object.values(mock)) {
             expect(fn).not.toHaveBeenCalled();

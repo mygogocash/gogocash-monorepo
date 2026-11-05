@@ -44,12 +44,12 @@ export class CompareController {
     // #4921: who (product access) and where (the country's switch). A
     // signed-in member is judged by their stored market; `country` here
     // counts only for a visitor who is not signed in.
-    const allowed = await this.productAccess.allows(
+    const admitted = await this.productAccess.admit(
       'compare',
       typeof userId === 'string' ? userId : null,
       { allowGuestWhenEveryone: true, guestCountry: body.country },
     );
-    if (!allowed) {
+    if (!admitted) {
       throw new NotFoundException({
         code: 'COMPARE_DISABLED',
         message: 'Not found',
@@ -57,7 +57,10 @@ export class CompareController {
     }
     return this.compareService.rank({
       items: body.items,
-      country: body.country,
+      // #4921 review L2: a member is ranked for the market they were let in
+      // for, never for a country the request names (the retired /compare
+      // page sent the browse region). A visitor keeps the request country.
+      country: admitted.signedIn ? admitted.market : body.country,
       authenticated: typeof userId === 'string' && userId.length > 0,
     });
   }

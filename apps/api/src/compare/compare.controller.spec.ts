@@ -7,16 +7,16 @@ import { CompareService } from './compare.service';
 
 describe('CompareController', () => {
   const rank = jest.fn();
-  const allows = jest.fn();
+  const admit = jest.fn();
   const controller = new CompareController(
     { rank } as unknown as CompareService,
-    { allows } as unknown as ProductAccessGate,
+    { admit } as unknown as ProductAccessGate,
   );
 
   afterEach(() => {
     delete process.env.COMPARE_ENABLED;
     rank.mockReset();
-    allows.mockReset();
+    admit.mockReset();
   });
 
   it('returns 404 when COMPARE_ENABLED is not the literal 1', async () => {
@@ -24,12 +24,12 @@ describe('CompareController', () => {
       controller.rank({ items: [{ url: 'https://shopee.co.th/p/1' }] }, {}),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(rank).not.toHaveBeenCalled();
-    expect(allows).not.toHaveBeenCalled();
+    expect(admit).not.toHaveBeenCalled();
   });
 
   it('returns 404 when the API brake is on but product access is off', async () => {
     process.env.COMPARE_ENABLED = '1';
-    allows.mockResolvedValue(false);
+    admit.mockResolvedValue(null);
     await expect(
       controller.rank({ items: [{ url: 'https://shopee.co.th/p/1' }] }, {}),
     ).rejects.toBeInstanceOf(NotFoundException);
@@ -38,7 +38,7 @@ describe('CompareController', () => {
 
   it('ranks when the fail-closed brake is on and access allows the caller', async () => {
     process.env.COMPARE_ENABLED = '1';
-    allows.mockResolvedValue(true);
+    admit.mockResolvedValue({ market: 'TH', signedIn: true });
     rank.mockResolvedValue({ kit_id: 'paste', items: [] });
     await expect(
       controller.rank(
@@ -48,13 +48,13 @@ describe('CompareController', () => {
         },
       ),
     ).resolves.toEqual({ kit_id: 'paste', items: [] });
-    expect(allows).toHaveBeenCalledWith('compare', 'user-1', {
+    expect(admit).toHaveBeenCalledWith('compare', 'user-1', {
       allowGuestWhenEveryone: true,
       guestCountry: undefined,
     });
     expect(rank).toHaveBeenCalledWith({
       items: [{ url: 'https://shopee.co.th/p/1' }],
-      country: undefined,
+      country: 'TH',
       authenticated: true,
     });
   });
@@ -135,7 +135,25 @@ describe('CompareController country switch', () => {
         ).resolves.toEqual(ranked);
         expect(rank).toHaveBeenCalledWith({
           items,
-          country: undefined,
+          country: 'TH',
+          authenticated: true,
+        });
+      });
+
+      it('given a Vietnam member naming Thailand while Compare is off there > then they are ranked for Vietnam, not Thailand (review L2)', async () => {
+        const { controller, rank } = controllerOver(mode, {
+          TH: 'hidden',
+          VN: 'live',
+        });
+        await expect(
+          controller.rank(
+            { items, country: 'TH' },
+            { user: { sub: VN_MEMBER } },
+          ),
+        ).resolves.toEqual(ranked);
+        expect(rank).toHaveBeenCalledWith({
+          items,
+          country: 'VN',
           authenticated: true,
         });
       });
@@ -160,11 +178,12 @@ describe('CompareController country switch', () => {
         VN: 'live',
       });
       await expect(
-        controller.rank({ items, country: 'VN' }, {}),
+        controller.rank({ items, country: 'vn' }, {}),
       ).resolves.toEqual(ranked);
+      // A visitor keeps the country the request names.
       expect(rank).toHaveBeenCalledWith({
         items,
-        country: 'VN',
+        country: 'vn',
         authenticated: false,
       });
     });

@@ -68,7 +68,7 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ### 2026-11-05 — A member's country for a server check is `users.market`, not `users.country`
 - Lesson: To judge a signed-in member by country (a product switch, a market rule), read `users.market` and fold only a missing or null market into Thailand, as `marketScopeFilter` does; never read `users.country` or a country the request names.
-- Why: `country` is the dial-code country, so a traveller registered in one market with another country's phone was judged by the wrong country; the app reads the switch for the session's `market`, so the server must too.
+- Why: The two differ on real accounts: an email, Telegram or MiniPay sign-up has no dial code, so `country` is the default `TH` while `market` comes from the region picker (say `VN`); a phone sign-up with an unlaunched dial code keeps that `country` but lands in `market: TH`. The app reads the switch for the session's `market`, so reading `country` judges those members by another country's switch.
 - Source: #4921 (the closed draft #5039 read `country`)
 
 ### 2026-11-05 — A required parameter does not stop an explicit `undefined` in apps/api
