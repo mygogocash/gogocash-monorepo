@@ -136,11 +136,49 @@ describe("PlanDialog: fields (review round 2)", () => {
   });
 });
 
+describe("PlanDialog: the API's plan fields (#5286)", () => {
+  it("offers Active or Inactive, and no Draft or Archived", () => {
+    renderDialog();
+    expect(
+      screen.getAllByRole("radio").map((radio) => radio.getAttribute("value")),
+    ).toEqual(["active", "inactive"]);
+    expect(screen.getByRole("radio", { name: "Active" })).toHaveProperty(
+      "checked",
+      true,
+    );
+    expect(screen.queryByRole("radio", { name: "Draft" })).toBeNull();
+    expect(screen.queryByRole("radio", { name: "Archived" })).toBeNull();
+    expect(screen.queryByText(/draft|archived/i)).toBeNull();
+  });
+
+  it("asks for a description, capped at 200 characters, and says what is missing", () => {
+    renderDialog({
+      draft: { ...planDraftFrom(PLAN_MONTHLY), description: "" },
+      problems: { description: "Say in a few words what the plan gives." },
+    });
+    const description = screen.getByLabelText("Description");
+    expect(description.getAttribute("maxlength")).toBe("200");
+    expect(
+      screen.getByText("Say in a few words what the plan gives."),
+    ).toBeTruthy();
+  });
+
+  it("has no grace-days field or line", () => {
+    renderDialog();
+    expect(screen.queryByLabelText(/grace/i)).toBeNull();
+    expect(screen.queryByText(/grace/i)).toBeNull();
+  });
+});
+
 describe("PlanDialog: while saving (review r3 L5)", () => {
-  it("locks the plan name and the status while a save is on its way (D8, D9)", () => {
+  it("locks the plan name, the description and the status while a save is on its way (D8, D9)", () => {
     renderDialog({ busy: true });
     expect(screen.getByLabelText("Plan name")).toHaveProperty("disabled", true);
-    for (const name of ["Draft", "On", "Archived"]) {
+    expect(screen.getByLabelText("Description")).toHaveProperty(
+      "disabled",
+      true,
+    );
+    for (const name of ["Active", "Inactive"]) {
       expect(screen.getByRole("radio", { name })).toHaveProperty(
         "disabled",
         true,
@@ -154,7 +192,7 @@ describe("PlanDialog: while saving (review r3 L5)", () => {
       "disabled",
       false,
     );
-    for (const name of ["Draft", "On", "Archived"]) {
+    for (const name of ["Active", "Inactive"]) {
       expect(screen.getByRole("radio", { name })).toHaveProperty(
         "disabled",
         false,

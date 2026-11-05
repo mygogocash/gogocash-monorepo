@@ -154,25 +154,23 @@ export function subscriptionCard(
       nextBilling: "",
     };
   }
-  const cycle = planCycle(s.planName);
+  // The plan's own cycle when the read carries it; else the name's (#5286).
+  const cycle = s.billingCycle ?? planCycle(s.planName);
   return {
     title: CYCLE_LABEL[cycle],
     sub: "Subscription",
-    pill: statusPill(s.status),
+    pill: s.status ? statusPill(s.status) : null,
     frame: cycle === "annual" ? "violet" : "info",
+    // No auto-renew and no grace days: the API stores neither (#5286).
     rows: [
       { label: "Period", value: period(s.startDate, s.nextBillingDate) },
       { label: "Next billing", value: formatDate(s.nextBillingDate) },
-      autoRenew(s.autoRenew),
     ],
     rows2: [
       {
         label: "Trial",
         value: trialLineValue(plan?.trialDays, trialStatus),
       },
-      ...(plan
-        ? [{ label: "Grace period", value: `${plan.gracePeriodDays} days` }]
-        : []),
     ],
     admin,
     empty: null,
