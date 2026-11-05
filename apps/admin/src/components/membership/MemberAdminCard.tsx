@@ -12,8 +12,12 @@ export default function MemberAdminCard({
   onDelete,
 }: {
   tier: MembershipTier;
-  onEdit: (tier: MembershipTier) => void;
-  onDelete: (tier: MembershipTier) => void;
+  /**
+   * Edit and Delete show only with both. The page leaves them out for an
+   * admin who may not change tiers (#5547, house rule 7).
+   */
+  onEdit?: (tier: MembershipTier) => void;
+  onDelete?: (tier: MembershipTier) => void;
 }) {
   return (
     <div
@@ -62,10 +66,14 @@ export default function MemberAdminCard({
           </dd>
         </div>
       </dl>
-      <div className="mt-4 flex gap-2">
-        <SecondaryButton onClick={() => onEdit(tier)}>Edit</SecondaryButton>
-        <SecondaryButton onClick={() => onDelete(tier)}>Delete</SecondaryButton>
-      </div>
+      {onEdit && onDelete ? (
+        <div className="mt-4 flex gap-2">
+          <SecondaryButton onClick={() => onEdit(tier)}>Edit</SecondaryButton>
+          <SecondaryButton onClick={() => onDelete(tier)}>
+            Delete
+          </SecondaryButton>
+        </div>
+      ) : null}
     </div>
   );
 }
