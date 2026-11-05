@@ -2204,7 +2204,8 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     footerRows: (vars) => [...optionalRow('Batch ref', vars.reference)],
     closingLines: () => [
       'Until the caps are re-entered, a purchase that comes in the new currency is capped at the same number: in THB for a THB purchase, in USD for any other.',
-      'To accept the new currency, an admin re-enters the caps in it: clear both caps, let the next partner sync save the new currency, then type the caps again in the currency the program page shows.',
+      'To accept the new currency, an admin re-enters the caps in it: clear both caps, let a partner sync save the new currency, then type the caps again in the currency the program page shows.',
+      'While both caps are cleared, a new purchase on the program is capped only by the Fee Structure Max cap. Keep that window short: for an Involve program, a super admin runs the full Involve sync right after clearing the caps; AccessTrade and Optimise programs wait for the next catalogue run. Or wait for the one-step accept on the program page.',
     ],
     cta: () => ({ label: 'Open brands', href: adminUrl('/brands') }),
   },

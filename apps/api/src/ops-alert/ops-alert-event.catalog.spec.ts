@@ -2967,6 +2967,13 @@ describe('ops.affiliate.partner_currency_held (#5438)', () => {
     ]);
     expect(rendered.text).toContain('the sync kept it');
     expect(rendered.text).toContain('re-enters the caps');
+    // Review round 1, L1: clearing the caps opens a window the email names.
+    expect(rendered.text).toContain(
+      'While both caps are cleared, a new purchase on the program is capped only by the Fee Structure Max cap.',
+    );
+    expect(rendered.text).toContain(
+      'a super admin runs the full Involve sync right after clearing the caps',
+    );
     expect(rendered.text).toContain('Batch ref : abc123');
     expect(rendered.cta?.href).toMatch(/\/brands$/);
   });

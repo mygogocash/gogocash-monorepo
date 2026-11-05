@@ -137,10 +137,12 @@ function syncWrite(offerModel: { updateOne: jest.Mock }) {
     | undefined;
 }
 
-/** The compare-and-set writes, by the program's own id. */
+/** The compare-and-set writes: by the program's own id, filtered on its caps. */
 function guardedWrites(offerModel: { updateOne: jest.Mock }) {
   return offerModel.updateOne.mock.calls.filter(
-    ([filter]) => '_id' in (filter as Record<string, unknown>),
+    ([filter]) =>
+      '_id' in (filter as Record<string, unknown>) &&
+      'max_cap' in (filter as Record<string, unknown>),
   );
 }
 
@@ -268,11 +270,43 @@ describe('Involve catalogue sync and a capped program’s currency (#5438)', () 
         { $set: Record<string, unknown> } | undefined;
       expect(claimedWrite?.$set).toBeDefined();
       expect(claimedWrite?.$set).not.toHaveProperty('currency');
+      // Review round 1, L3: the either-id filter can match two rows, so the
+      // write takes the row the guard read.
+      expect(claimed?.[0]).toEqual(expect.objectContaining({ _id: STORED_ID }));
       expect(guardedWrites(offerModel)).toHaveLength(1);
       expect(entries(adminActivity, HELD)).toEqual([
         expect.objectContaining({ entity_id: STORED_ID }),
       ]);
+      // Review round 1, L4: the card's history claims no currency change.
+      for (const entry of entries(adminActivity, HISTORY)) {
+        expect(JSON.stringify(entry.metadata)).not.toContain('"currency"');
+      }
       expect(heldAlerts(opsAlerts)).toHaveLength(1);
+    });
+
+    it('on a relinked card inside the transaction, offers the partner currency on the same session', async () => {
+      const { service, offerModel, categoryIntegrity } = setup(
+        storedProgram({ max_cap: 500 }),
+        feedRow('VND'),
+        [{ _id: STORED_ID, offer_id: 120045, provider_offer_id: 5438 }],
+      );
+      const session = { id: 'integrity-session' };
+      categoryIntegrity.withNormalWrite.mockImplementation(
+        ({ enforced }: { enforced: () => unknown }) => enforced(),
+      );
+      categoryIntegrity.withIntegrityMutation.mockImplementation(
+        (writer: (session: unknown) => Promise<unknown>) => writer(session),
+      );
+
+      await service.findAll();
+
+      expect(guardedWrites(offerModel)).toEqual([
+        [
+          expect.objectContaining({ _id: STORED_ID }),
+          expect.anything(),
+          { session },
+        ],
+      ]);
     });
 
     it('keeps the currency for an upsize Max cap alone', async () => {
@@ -424,6 +458,30 @@ describe('Involve catalogue sync and a capped program’s currency (#5438)', () 
 
       expect(syncWrite(offerModel)?.$set).not.toHaveProperty('currency');
       expect(entries(adminActivity, HELD)).toHaveLength(1);
+      expect(heldAlerts(opsAlerts)).toHaveLength(1);
+    });
+
+    it('also reports from the delta sync’s transactional path', async () => {
+      const { service, adminActivity, opsAlerts, categoryIntegrity } = setup(
+        storedProgram({ max_cap: 500 }),
+        feedRow('VND'),
+      );
+      jest.spyOn(service, 'getOffersLastUpdatedRange').mockResolvedValue({
+        data: { data: [feedRow('VND')], nextPage: null },
+      } as never);
+      categoryIntegrity.withNormalWrite.mockImplementation(
+        ({ enforced }: { enforced: () => unknown }) => enforced(),
+      );
+      categoryIntegrity.withIntegrityMutation.mockImplementation(
+        (writer: (session: unknown) => Promise<unknown>) =>
+          writer({ id: 'delta-session' }),
+      );
+
+      await service.syncRecentlyUpdatedOffers();
+
+      expect(entries(adminActivity, HELD)).toEqual([
+        expect.objectContaining({ entity_id: STORED_ID }),
+      ]);
       expect(heldAlerts(opsAlerts)).toHaveLength(1);
     });
   });

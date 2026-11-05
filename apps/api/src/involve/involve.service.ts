@@ -4037,8 +4037,12 @@ export class InvolveService implements OnModuleInit {
           beforeClaimed,
           update.$set,
         );
+        // The write takes the row the guard read: the either-id filter can
+        // match two rows, and the guard decided for this one.
         await this.offerModel.updateOne(
-          claimedFilter,
+          beforeClaimed?._id == null
+            ? claimedFilter
+            : { ...claimedFilter, _id: beforeClaimed._id },
           { $set: claimedCurrency.$set },
           writeOptions,
         );

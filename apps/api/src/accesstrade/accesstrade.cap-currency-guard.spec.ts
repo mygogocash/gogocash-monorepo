@@ -194,6 +194,26 @@ describe('AccessTrade catalogue sync and a capped program’s currency (#5438)',
     expect(heldAlerts(opsAlerts)).toEqual([]);
   });
 
+  it('with the switch on, settles nothing when the upsert inserted the program again', async () => {
+    // Review round 1, L2: the program was deleted after the guard read it, so
+    // the upsert inserts it again with the partner currency ($setOnInsert).
+    process.env.PROGRAM_CAP_CURRENCY_GUARD_ENABLED = '1';
+    const { service, offerModel, adminActivity, opsAlerts } =
+      makeService(CAPPED_THB_PROGRAM);
+    offerModel.updateOne.mockImplementation(() =>
+      Promise.resolve({ upsertedId: 'reinserted', matchedCount: 0 }),
+    );
+
+    await service.syncOffers();
+
+    expect(syncWrite(offerModel)?.$setOnInsert).toEqual(
+      expect.objectContaining({ currency: 'JPY' }),
+    );
+    expect(offerModel.updateOne).toHaveBeenCalledTimes(1);
+    expect(held(adminActivity)).toEqual([]);
+    expect(heldAlerts(opsAlerts)).toEqual([]);
+  });
+
   it('with the switch on, guards nothing on a campaign it inserts', async () => {
     process.env.PROGRAM_CAP_CURRENCY_GUARD_ENABLED = '1';
     const { service, offerModel, adminActivity } = makeService(null);

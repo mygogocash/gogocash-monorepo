@@ -357,19 +357,24 @@ export class AccesstradeService {
         guardBefore,
         update.$set,
       );
-      await this.offerModel.updateOne(
+      const written = await this.offerModel.updateOne(
         filter,
         withCapCurrencyPlan(update, currency),
         { upsert: accesstradeProgrammeIntake(affiliated).insert },
       );
+      // A program the upsert inserted again (deleted since the guard read
+      // it) was born with the partner's currency (`$setOnInsert`): there is
+      // nothing to settle, and the row read is gone.
       const afterPatch = {
         ...currency.$set,
-        ...(await settleCapCurrency(
-          this.offerModel,
-          currency,
-          guardBefore,
-          heldCurrencies,
-        )),
+        ...(written?.upsertedId == null
+          ? await settleCapCurrency(
+              this.offerModel,
+              currency,
+              guardBefore,
+              heldCurrencies,
+            )
+          : {}),
       };
       // #4969: a new partner rate above a Manual rate is flagged for ops.
       await flagManualMemberRateAfterPartnerSync(this.adminActivity, {
