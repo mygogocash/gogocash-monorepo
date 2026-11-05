@@ -98,6 +98,7 @@ describe('mapAccesstradeCampaignToOffer', () => {
   // THB limit: a member cash plan passed against it, and a Cashback above
   // the percent limit read as "the partner pays fixed amounts". #5195 had
   // already ruled out reading AccessTrade per-click payouts as sale amounts.
+  // #5541 changes this for CPA_FIXED on a THB campaign only (tests below).
   it('keeps a number reward as AccessTrade sent it: Get best rate answers 5, and the limit is 3.50 at a 30% fee with no amount from a per-click reward', () => {
     const offer = mapAccesstradeCampaignToOffer(liveItem);
     const commissions = offer.commissions as Record<string, string>[];
@@ -211,6 +212,236 @@ describe('mapAccesstradeCampaignToOffer', () => {
     expect(result).not.toHaveProperty('commissions');
     expect(result).not.toHaveProperty('currency');
     expect(result).not.toHaveProperty('logo');
+  });
+});
+
+/**
+ * #5541 (founder, 4 Nov 2026, batch 4 item 16): a CPA_FIXED reward on a THB
+ * campaign is stored as a THB amount, so the member-rate limit checks a
+ * member cash plan against it. AccessTrade sends the reward with no currency
+ * (`{ type: 'CPA_FIXED', reward: 50 }`); the campaign's own `currency` says
+ * it is THB. Never CPC; CPA_SALES stays a percent; any other currency, or a
+ * campaign with none, keeps the reward as sent.
+ */
+describe('mapAccesstradeCampaignToOffer > CPA_FIXED on a THB campaign (#5541)', () => {
+  const fixedItem = {
+    id: 2201,
+    name: 'Fixed Cash TH',
+    url: 'https://atth.me/f',
+    currency: 'THB',
+    highestRewardSummaries: [
+      { type: 'CPA_SALES', reward: '5%' },
+      { type: 'CPA_FIXED', reward: 50 },
+      { type: 'CPC', reward: 100 },
+    ],
+  };
+
+  const rewardOf = (currency: unknown, type: string, reward: unknown) => {
+    const offer = mapAccesstradeCampaignToOffer({
+      id: 9,
+      ...(currency === undefined ? {} : { currency }),
+      highestRewardSummaries: [{ type, reward }],
+    });
+    return (offer.commissions as Record<string, string>[])[0]?.[type];
+  };
+
+  const cashPlan = (amount: number, currency = 'THB') => ({
+    name: 'Plan A',
+    pay_in: 'cash',
+    amount,
+    currency,
+  });
+
+  it('stores the CPA_FIXED reward as a THB amount and leaves CPA_SALES and CPC exactly as sent', () => {
+    const offer = mapAccesstradeCampaignToOffer(fixedItem);
+
+    expect(offer.commissions).toEqual([
+      { CPA_SALES: '5%' },
+      { CPA_FIXED: 'THB 50.00' },
+      { CPC: '100' },
+    ]);
+    expect(offer.commission_tracking).toBe('CPA_SALES');
+    expect(offer.currency).toBe('THB');
+  });
+
+  it.each([
+    ['a number', 'THB', 50, 'THB 50.00'],
+    ['a number in text', 'THB', '50', 'THB 50.00'],
+    ['a fraction', 'THB', 49.5, 'THB 49.50'],
+    ['two decimals in text', 'THB', '120.25', 'THB 120.25'],
+    ['a lower-case currency', 'thb', 50, 'THB 50.00'],
+    ['a padded currency', ' THB ', '50', 'THB 50.00'],
+  ])(
+    'reads %s on a THB campaign as THB (%s, %p gives %s)',
+    (_label, currency, reward, stored) => {
+      expect(rewardOf(currency, 'CPA_FIXED', reward)).toBe(stored);
+    },
+  );
+
+  it.each([
+    [33.339, 'THB 33.33'],
+    [12.345, 'THB 12.34'],
+    [49.999, 'THB 49.99'],
+    ['0.019', 'THB 0.01'],
+  ])(
+    'cuts the amount to 2 decimals and never rounds: %p is %s',
+    (reward, stored) => {
+      expect(rewardOf('THB', 'CPA_FIXED', reward)).toBe(stored);
+    },
+  );
+
+  it.each([
+    ['a USD campaign', 'USD', 'CPA_FIXED', 5, '5'],
+    ['a VND campaign', 'VND', 'CPA_FIXED', '20000', '20000'],
+    ['a campaign with no currency', undefined, 'CPA_FIXED', 50, '50'],
+    ['a campaign with a blank currency', '  ', 'CPA_FIXED', 50, '50'],
+    ['CPC on a THB campaign', 'THB', 'CPC', 100, '100'],
+    ['CPC as text on a THB campaign', 'THB', 'CPC', '2', '2'],
+    ['CPA_SALES with its sign', 'THB', 'CPA_SALES', '5%', '5%'],
+    ['CPA_SALES with no sign', 'THB', 'CPA_SALES', '5', '5'],
+    ['CPA_SALES as a range', 'THB', 'CPA_SALES', '3% - 5%', '3% - 5%'],
+    ['another type with a number', 'THB', 'CPL', 25.5, '25.5'],
+    ['a lower-case cpa_fixed', 'THB', 'cpa_fixed', 50, '50'],
+    ['a CPA_FIXED percent', 'THB', 'CPA_FIXED', '5%', '5%'],
+    ['a CPA_FIXED of 0', 'THB', 'CPA_FIXED', 0, '0'],
+    ['a CPA_FIXED that cuts to 0', 'THB', 'CPA_FIXED', '0.004', '0.004'],
+    ['a negative CPA_FIXED', 'THB', 'CPA_FIXED', -5, '-5'],
+    ['a CPA_FIXED with words', 'THB', 'CPA_FIXED', '50 THB', '50 THB'],
+    ['a CPA_FIXED already an amount', 'THB', 'CPA_FIXED', 'THB 50', 'THB 50'],
+    ['a CPA_FIXED with a comma', 'THB', 'CPA_FIXED', '1,000', '1,000'],
+    ['a CPA_FIXED in exponent form', 'THB', 'CPA_FIXED', 1e21, '1e+21'],
+  ])(
+    'keeps the reward as sent for %s',
+    (_label, currency, type, reward, stored) => {
+      expect(rewardOf(currency, type, reward)).toBe(stored);
+    },
+  );
+
+  it('the percent limit and Get best rate still read only the CPA_SALES percent: 5, and 3.50 at a 30% fee', () => {
+    const offer = mapAccesstradeCampaignToOffer(fixedItem);
+    const commissions = offer.commissions as Record<string, string>[];
+
+    expect(bestRatePercentFromPartnerRates(commissions, 'accesstrade')).toBe(5);
+    const limit = classifyMemberRates({ ...offer, source: 'accesstrade' }, 30);
+    expect(limit.percent_ceiling).toBe(3.5);
+    expect(limit.amount_ceilings).toEqual({ THB: 35 });
+  });
+
+  it('a member cash plan at the limit passes: THB 50 x (1 - 30%) is THB 35.00', () => {
+    const offer = mapAccesstradeCampaignToOffer(fixedItem);
+    const result = classifyMemberRates(
+      { ...offer, source: 'accesstrade', product_type: [cashPlan(35)] },
+      30,
+    );
+
+    expect(result.status).toBe('ok');
+    expect(result.findings).toEqual([]);
+  });
+
+  it('a member cash plan above the limit is flagged against the THB amount, never checked by hand', () => {
+    const offer = mapAccesstradeCampaignToOffer(fixedItem);
+    const result = classifyMemberRates(
+      { ...offer, source: 'accesstrade', product_type: [cashPlan(35.01)] },
+      30,
+    );
+
+    expect(result.status).toBe('over_ceiling');
+    expect(result.findings).toEqual([
+      {
+        field: 'product_type:Plan A',
+        member: 'THB 35.01',
+        ceiling: 'THB 35.00',
+        fix: 'Enter the member amount: at most THB 35.00.',
+      },
+    ]);
+  });
+
+  it('the limit follows the fee and is cut once: THB 49.99 at 30% is THB 34.99, and THB 50 at 50% is THB 25.00', () => {
+    const at = (reward: number, fee: number) =>
+      classifyMemberRates(
+        {
+          ...mapAccesstradeCampaignToOffer({
+            ...fixedItem,
+            highestRewardSummaries: [{ type: 'CPA_FIXED', reward }],
+          }),
+          source: 'accesstrade',
+        },
+        fee,
+      ).amount_ceilings;
+
+    expect(at(49.99, 30)).toEqual({ THB: memberCeiling(49.99, 30) });
+    expect(memberCeiling(49.99, 30)).toBe(34.99);
+    expect(at(50, 50)).toEqual({ THB: 25 });
+  });
+
+  it('an upsize cash plan is checked against the same THB amount', () => {
+    const offer = mapAccesstradeCampaignToOffer(fixedItem);
+    const result = classifyMemberRates(
+      {
+        ...offer,
+        source: 'accesstrade',
+        upsize_product_types: [cashPlan(40)],
+      },
+      30,
+    );
+
+    expect(result.status).toBe('over_ceiling');
+    expect(result.findings[0]).toMatchObject({
+      field: 'upsize_product_type:Plan A',
+      ceiling: 'THB 35.00',
+    });
+  });
+
+  it('a save that raises a cash plan above the limit is refused with the THB limit', () => {
+    const offer = mapAccesstradeCampaignToOffer(fixedItem);
+    const before = {
+      ...offer,
+      source: 'accesstrade',
+      product_type: [cashPlan(30)],
+    };
+    const after = { ...before, product_type: [cashPlan(36)] };
+
+    const refused = memberRateRefusals(before, after, 30);
+    expect(refused.refusals).toEqual([
+      {
+        field: 'product_type:Plan A',
+        member: 'THB 36.00',
+        ceiling: 'THB 35.00',
+      },
+    ]);
+    expect(memberRateRefusalMessage(refused)).toBe(
+      'Plan A THB 36.00 is above what the partner pays after our 30% fee. Set it to at most THB 35.00.',
+    );
+  });
+
+  it('a USD campaign with a fixed reward keeps a USD cash plan checked by hand (THB only)', () => {
+    const offer = mapAccesstradeCampaignToOffer({
+      ...fixedItem,
+      currency: 'USD',
+      highestRewardSummaries: [{ type: 'CPA_FIXED', reward: 5 }],
+    });
+    const result = classifyMemberRates(
+      { ...offer, source: 'accesstrade', product_type: [cashPlan(3, 'USD')] },
+      30,
+    );
+
+    expect(offer.commissions).toEqual([{ CPA_FIXED: '5' }]);
+    expect(result.status).toBe('not_checkable');
+    expect(result.amount_ceilings).toEqual({});
+  });
+
+  it('a THB campaign that pays per click only keeps a cash plan checked by hand (never CPC)', () => {
+    const offer = mapAccesstradeCampaignToOffer({
+      ...fixedItem,
+      highestRewardSummaries: [{ type: 'CPC', reward: 100 }],
+    });
+    const result = classifyMemberRates(
+      { ...offer, source: 'accesstrade', product_type: [cashPlan(60)] },
+      30,
+    );
+
+    expect(result.status).toBe('not_checkable');
+    expect(result.amount_ceilings).toEqual({});
   });
 });
 
