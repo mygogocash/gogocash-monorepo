@@ -656,14 +656,15 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     expect(API_SERVICE).not.toContain("currencyShare: currencyShareStages(");
     // #4965: the money waiting on member bank details, in a bounded read of
     // its own: every currency in the admin's countries, requests only, each
-    // with every live MyCashback half (whatever the half's status or market),
-    // self-voided rows left out, each row cut to whole satang before the sum.
+    // with every live MyCashback half whose money is still held (whatever
+    // the half's market; never a rejected or returned half), self-voided
+    // rows left out, each row cut to whole satang before the sum.
     const awaitingStages = functionText("awaitingPayoutDetailsPipeline");
     expect(awaitingStages).toContain(
       "status: AWAITING_PAYOUT_DETAILS,\n          parent_withdraw_id: null,\n          ...notSelfVoidedMongoFilter(),\n        },\n        countrySet,",
     );
     expect(awaitingStages).toContain(
-      "from: 'withdraws',\n        localField: '_id',\n        foreignField: 'parent_withdraw_id',\n        pipeline: [\n          { $match: notSelfVoidedMongoFilter() },\n          { $project: { _id: 0, amount_total: 1 } },\n        ],",
+      "from: 'withdraws',\n        localField: '_id',\n        foreignField: 'parent_withdraw_id',\n        pipeline: [\n          {\n            $match: {\n              ...notSelfVoidedMongoFilter(),\n              $expr: {\n                $in: [\n                  normalizedMongoString('$status', 'lower'),\n                  [...WITHDRAW_RESERVED_STATUSES],\n                ],\n              },\n            },\n          },\n          { $project: { _id: 0, amount_total: 1 } },\n        ],",
     );
     expect(awaitingStages).toContain(
       "_id: normalizedMongoString('$currency', 'upper'),\n        count: { $sum: 1 },",

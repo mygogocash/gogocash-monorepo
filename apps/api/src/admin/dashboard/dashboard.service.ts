@@ -20,7 +20,10 @@ import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stag
 import { UPSIZE_MAX_CAP_FIELDS } from 'src/withdraw/upsize-max-cap';
 import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import { notSelfVoidedMongoFilter } from 'src/withdraw/withdraw-dual-payout';
-import { AWAITING_PAYOUT_DETAILS } from 'src/withdraw/withdraw-status';
+import {
+  AWAITING_PAYOUT_DETAILS,
+  WITHDRAW_RESERVED_STATUSES,
+} from 'src/withdraw/withdraw-status';
 import { Quest } from 'src/point/schemas/quest.schema';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -932,11 +935,15 @@ type AwaitingPayoutDetailsMoney = {
  *   admin list reads it), so the count is requests, never rows (#5130
  *   review M1). Its money adds each live MyCashback half (a row whose
  *   `parent_withdraw_id` is the request and whose void is not set), whatever
- *   the half's own status or market, as the admin list folds it in
- *   (`liveCompanionMongoFilter` in `AdminService.getWithdrawAll`): a half
- *   stored with a padded status never moved with its request, and one
- *   written before #1890 has no market. A half whose request is not waiting
- *   adds nothing. The half is in the request's currency.
+ *   the half's market, as the admin list folds it in
+ *   (`liveCompanionMongoFilter` in `AdminService.getWithdrawAll`), while the
+ *   half's money is still held: its status, trimmed and lower case, is one
+ *   of `WITHDRAW_RESERVED_STATUSES` (a half stored with a padded status
+ *   never moved with its request). A half rejected or returned (the
+ *   released statuses), or with a status outside the withdrawal vocabulary
+ *   (a legacy `cancelled`), is back in the member's balance and adds
+ *   nothing; the list's amount cell still adds it. A half whose request is
+ *   not waiting adds nothing. The half is in the request's currency.
  * - A request whose own MyCashback void is set (#4809) no longer settles, so
  *   it holds no money and is no request (`notSelfVoidedMongoFilter`).
  * - The money is `amount_total` before the withdrawal fee, as the page added
@@ -969,7 +976,17 @@ function awaitingPayoutDetailsPipeline(
         localField: '_id',
         foreignField: 'parent_withdraw_id',
         pipeline: [
-          { $match: notSelfVoidedMongoFilter() },
+          {
+            $match: {
+              ...notSelfVoidedMongoFilter(),
+              $expr: {
+                $in: [
+                  normalizedMongoString('$status', 'lower'),
+                  [...WITHDRAW_RESERVED_STATUSES],
+                ],
+              },
+            },
+          },
           { $project: { _id: 0, amount_total: 1 } },
         ],
         as: 'halves',

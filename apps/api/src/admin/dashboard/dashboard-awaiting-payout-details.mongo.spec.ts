@@ -302,6 +302,38 @@ describeLocalMongo(
       expect(thai.awaitingPayoutDetailsByCurrency).toEqual([]);
     });
 
+    it('adds a half only while its money is still held: a half rejected or returned (any case or spacing), or with a status outside the held set, adds nothing; an approved or paid one still adds', async () => {
+      const halves: [string, number][] = [
+        ['rejected', 10],
+        ['Returned ', 20],
+        // Legacy, not in the withdrawal vocabulary: never held.
+        ['cancelled', 30],
+        ['approved', 40.009],
+        [' PAID ', 5],
+      ];
+      const rows: Row[] = [];
+      halves.forEach(([status, amount], i) => {
+        const request = new Types.ObjectId();
+        rows.push(withdrawal({ _id: request, amount_total: (i + 1) * 100 }));
+        rows.push(
+          withdrawal({
+            parent_withdraw_id: request,
+            status,
+            amount_total: amount,
+          }),
+        );
+      });
+      await seed(rows);
+
+      const result = await service.getInsights('30d', HQ_ACCESS);
+
+      // 100 + 200 + 300 + (400 + 40.00) + (500 + 5): the released halves
+      // (10, 20, 30) are back in the members' balances.
+      expect(result.awaitingPayoutDetailsByCurrency).toEqual([
+        { currency: 'THB', count: 5, total: 1545 },
+      ]);
+    });
+
     it('answers an empty list when nothing waits, whatever else is stored', async () => {
       await seed([withdrawal({ status: 'pending', amount_total: 10 })]);
 

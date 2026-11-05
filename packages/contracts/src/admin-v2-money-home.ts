@@ -609,14 +609,19 @@ export interface AdminV2DashboardPeriodMoney extends AdminV2DashboardCurrencyMon
  * - `count`: requests, at least 1. A request's MyCashback companion row
  *   (`parent_withdraw_id`) is part of its request, never one of its own.
  * - `total`: major units, BEFORE the withdrawal fee: the `amount_total` of
- *   each request plus that of each live MyCashback half (void not set),
- *   whatever the half's own status or market, as the admin list folds it
- *   in; each row cut to 2 decimals (never rounded) before the sum. The page
- *   added the same `amount_total` before #4965 (the GoGoCash half only).
- *   The admin list's rows show the transfer amount (GoGoCash plus
- *   MyCashback, less the fee), so this total is higher than the sum of
- *   those rows by the requests' fees. A request whose own MyCashback void
- *   is set (#4809) holds no money and is no request.
+ *   each request plus that of each live MyCashback half (void not set)
+ *   whose money is still held, whatever the half's market, as the admin
+ *   list folds it in; each row cut to 2 decimals (never rounded) before the
+ *   sum. A half's money is held while its status, trimmed and lower case,
+ *   is pending, awaiting_payout_details, approved, paid or completed; a half
+ *   rejected or returned, or with any other status, is back in the
+ *   member's balance and adds nothing. The page added the same
+ *   `amount_total` before #4965 (the GoGoCash half only). The admin list's
+ *   rows show the transfer amount (GoGoCash plus MyCashback, less the fee,
+ *   with any live half whatever its status), so this total differs from
+ *   the sum of those rows by the requests' fees and by any released half.
+ *   A request whose own MyCashback void is set (#4809) holds no money and
+ *   is no request.
  * Amounts in different currencies are never added together (D22, #4416);
  * every currency is cut to 2 decimals, USD included.
  */

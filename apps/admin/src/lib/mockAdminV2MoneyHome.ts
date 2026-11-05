@@ -1708,6 +1708,20 @@ type AwaitingWithdrawalSeed = {
 };
 
 const AWAITING_PAYOUT_DETAILS = "awaiting_payout_details";
+/** `WITHDRAW_RESERVED_STATUSES`: a half's money is held while its status is one. */
+const HELD_STATUSES: readonly string[] = [
+  "pending",
+  AWAITING_PAYOUT_DETAILS,
+  "approved",
+  "paid",
+  "completed",
+];
+
+/** A half's money is still held: its status, trimmed and lower case, is reserved. */
+function isHeld(seed: AwaitingWithdrawalSeed): boolean {
+  const status = (seed.status ?? AWAITING_PAYOUT_DETAILS).trim().toLowerCase();
+  return HELD_STATUSES.includes(status);
+}
 
 const DASHBOARD_AWAITING_WITHDRAWALS: readonly AwaitingWithdrawalSeed[] = [
   // A Thai request of 1,000.559 THB (cut 1,000.55) with its 200 THB half.
@@ -1741,6 +1755,25 @@ const DASHBOARD_AWAITING_WITHDRAWALS: readonly AwaitingWithdrawalSeed[] = [
     amount_total: 1.509,
     status: "pending ",
   },
+  // Halves whose money is back in the member's balance add nothing: one
+  // rejected under the Thai request, one returned (padded) under the
+  // Vietnamese one.
+  {
+    _id: "aw11",
+    parent: "aw01",
+    market: "TH",
+    currency: "THB",
+    amount_total: 60,
+    status: "rejected",
+  },
+  {
+    _id: "aw12",
+    parent: "aw04",
+    market: "VN",
+    currency: "USD",
+    amount_total: 3,
+    status: "Returned ",
+  },
   // A request whose own void is set: no money, no request.
   {
     _id: "aw07",
@@ -1770,8 +1803,9 @@ const DASHBOARD_AWAITING_WITHDRAWALS: readonly AwaitingWithdrawalSeed[] = [
  * `awaitingPayoutDetailsPipeline`: the requests waiting on member bank
  * details in the market, one line per stored code, most requests first,
  * then by the code. A request is its own row; its money adds every live
- * MyCashback half whatever the half's status or market; a voided row adds
- * nothing; each row is cut to whole satang or cents before the sum.
+ * MyCashback half whose money is still held (`isHeld`), whatever the half's
+ * market; a voided row adds nothing; each row is cut to whole satang or
+ * cents before the sum.
  */
 function awaitingPayoutDetails(
   market: string | undefined,
@@ -1790,7 +1824,7 @@ function awaitingPayoutDetails(
     line.count += 1;
     line.minors.push(cutMoneyToMinor(request.amount_total));
     for (const half of DASHBOARD_AWAITING_WITHDRAWALS) {
-      if (half.parent === request._id && half.voided !== true) {
+      if (half.parent === request._id && half.voided !== true && isHeld(half)) {
         line.minors.push(cutMoneyToMinor(half.amount_total));
       }
     }

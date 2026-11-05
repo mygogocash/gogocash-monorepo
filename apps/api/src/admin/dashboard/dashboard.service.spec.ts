@@ -3184,13 +3184,43 @@ describe('DashboardService response contract', () => {
           },
         },
         {
-          // Every live half, whatever its own status or market.
+          // Every live half whose money is held, whatever its market.
           $lookup: {
             from: 'withdraws',
             localField: '_id',
             foreignField: 'parent_withdraw_id',
             pipeline: [
-              { $match: { mycashback_voided_at: null } },
+              {
+                $match: {
+                  mycashback_voided_at: null,
+                  // Only while its money is held (round 1 delta L4).
+                  $expr: {
+                    $in: [
+                      {
+                        $toLower: {
+                          $trim: {
+                            input: {
+                              $convert: {
+                                input: '$status',
+                                to: 'string',
+                                onError: '',
+                                onNull: '',
+                              },
+                            },
+                          },
+                        },
+                      },
+                      [
+                        'pending',
+                        'awaiting_payout_details',
+                        'approved',
+                        'paid',
+                        'completed',
+                      ],
+                    ],
+                  },
+                },
+              },
               { $project: { _id: 0, amount_total: 1 } },
             ],
             as: 'halves',
@@ -3288,6 +3318,38 @@ describe('DashboardService response contract', () => {
       const [pipeline, options] = withdrawModel.aggregate.mock.calls[1];
       expect(pipeline).toEqual(expectedStages());
       expect(options).toEqual({ maxTimeMS: 3_000 });
+    });
+
+    it('adds a half only while its money is held: the reserved statuses, trimmed and lower case, never rejected or returned (round 1 delta L4)', async () => {
+      primeWithdrawReads([], []);
+
+      await service.getInsights('30d', HQ);
+
+      const lookup = withdrawModel.aggregate.mock.calls[1][0][1].$lookup;
+      const held = lookup.pipeline[0].$match.$expr.$in;
+      expect(held[0]).toEqual({
+        $toLower: {
+          $trim: {
+            input: {
+              $convert: {
+                input: '$status',
+                to: 'string',
+                onError: '',
+                onNull: '',
+              },
+            },
+          },
+        },
+      });
+      expect(held[1]).toEqual([
+        'pending',
+        'awaiting_payout_details',
+        'approved',
+        'paid',
+        'completed',
+      ]);
+      expect(held[1]).not.toContain('rejected');
+      expect(held[1]).not.toContain('returned');
     });
 
     it.each([
