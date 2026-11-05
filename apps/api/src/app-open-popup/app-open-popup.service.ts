@@ -298,7 +298,8 @@ export class AppOpenPopupService {
    * TH / omitted query stay Asia/Bangkok. Quest TZ is not this function.
    *
    * #5117: with a `platform`, only popups marked for it. Without one, every
-   * active popup, which is what builds released before the filter receive.
+   * active popup. The public route passes the query's platform, or else the
+   * one a native-app User-Agent names (`appOpenPopupPlatformFromUserAgent`).
    *
    * `now` is injectable so the boundary is testable without faking the clock.
    */

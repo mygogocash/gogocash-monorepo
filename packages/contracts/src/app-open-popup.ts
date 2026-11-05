@@ -300,9 +300,9 @@ export function getAppOpenPopupUiStatus(
 /**
  * The popups a client should show right now: customer-visible only, marked for
  * `platform` when one is given (#5117), ordered by `order` ascending, capped at
- * MAX_APP_OPEN_POPUPS. No platform means every platform, which is what builds
- * released before #5117 receive. The cap runs last, so a popup for another
- * platform never takes a slot.
+ * MAX_APP_OPEN_POPUPS. No platform means every platform: a browser, or a
+ * caller the public route cannot place by query or User-Agent. The cap runs
+ * last, so a popup for another platform never takes a slot.
  */
 export function selectActiveAppOpenPopups(
   popups: readonly AppOpenPopup[],

@@ -1,4 +1,10 @@
-import { BadRequestException, Controller, Get, Query } from '@nestjs/common';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  Headers,
+  Query,
+} from '@nestjs/common';
 import {
   ApiOkResponse,
   ApiOperation,
@@ -6,6 +12,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 
+import { appOpenPopupPlatformFromUserAgent } from './app-open-popup-user-agent';
 import { AppOpenPopupService } from './app-open-popup.service';
 import {
   APP_OPEN_POPUP_PLATFORMS,
@@ -16,7 +23,8 @@ import {
 
 /**
  * #5117 — the caller's platform. Absent means "not sent" (builds released
- * before the filter) and returns every platform's popups, as before.
+ * before the filter); the route then falls back to the User-Agent
+ * (`appOpenPopupPlatformFromUserAgent`).
  *
  * Anything else that is not exactly `web`, `ios` or `android` is a 400, not a
  * silent fallback: falling back to "every platform" would hand a web-only
@@ -78,16 +86,19 @@ export class AppOpenPopupController {
     required: false,
     enum: APP_OPEN_POPUP_PLATFORMS,
     description:
-      "The caller's platform; only popups marked for it are returned. Omit for every platform (builds released before the filter). Any other value is a 400.",
+      "The caller's platform; only popups marked for it are returned. When omitted, a native-app User-Agent (CFNetwork or Darwin/ is ios, okhttp is android) picks the platform; a browser (Mozilla/), any other User-Agent or none gets every platform. Any other value is a 400.",
   })
   listActive(
     @Query('country') country?: string,
     @Query('platform') platform?: unknown,
+    @Headers('user-agent') userAgent?: string,
   ): Promise<AppOpenPopupSetResponse> {
+    // Parse first, so an invalid platform is a 400 whatever the User-Agent.
+    const requested = parsePlatformQuery(platform);
     return this.service.getActive(
       undefined,
       country,
-      parsePlatformQuery(platform),
+      requested ?? appOpenPopupPlatformFromUserAgent(userAgent),
     );
   }
 }

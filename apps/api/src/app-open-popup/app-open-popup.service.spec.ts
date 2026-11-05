@@ -8,6 +8,7 @@ import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 
+import { AppOpenPopupController } from './app-open-popup.controller';
 import { AppOpenPopupService } from './app-open-popup.service';
 import {
   APP_OPEN_POPUP_SET_KEY,
@@ -438,7 +439,55 @@ describe('AppOpenPopupService', () => {
         ]);
       });
 
-      it('getActive > given no platform > then every active popup, as before #5117 (builds that cannot take an OTA)', async () => {
+      // Founder decision 6 Nov 2026: installed app builds send no platform, so
+      // the public route reads React Native's default User-Agent instead.
+      describe('public route with no platform query', () => {
+        const IOS_APP = 'GoGoCash/50 CFNetwork/1568 Darwin/25.0.0';
+        const ANDROID_APP = 'okhttp/4.12.0';
+        const SAFARI_IPHONE =
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+
+        async function listActive(platform?: string, userAgent?: string) {
+          stubRead(SET);
+          const controller = new AppOpenPopupController(await buildService());
+          const result = await controller.listActive(
+            undefined,
+            platform,
+            userAgent,
+          );
+          return result.popups.map((p) => p.id);
+        }
+
+        it("given the iOS app's User-Agent > then never the web-only popup", async () => {
+          await expect(listActive(undefined, IOS_APP)).resolves.toEqual([
+            'ios-only',
+            'legacy',
+          ]);
+        });
+
+        it("given the Android app's User-Agent > then never the web-only popup", async () => {
+          await expect(listActive(undefined, ANDROID_APP)).resolves.toEqual([
+            'legacy',
+          ]);
+        });
+
+        it('given a browser User-Agent > then every active popup, the web-only one included', async () => {
+          await expect(listActive(undefined, SAFARI_IPHONE)).resolves.toEqual([
+            'download-the-app',
+            'ios-only',
+            'legacy',
+          ]);
+        });
+
+        it('given an explicit platform > then it wins over the User-Agent', async () => {
+          await expect(listActive('web', IOS_APP)).resolves.toEqual([
+            'download-the-app',
+            'legacy',
+          ]);
+        });
+      });
+
+      it('getActive > given no platform > then every active popup, as before #5117 (a browser or an unnamed caller)', async () => {
         stubRead(SET);
         const service = await buildService();
         const result = await service.getActive(BKK_2026_07_26_2300);

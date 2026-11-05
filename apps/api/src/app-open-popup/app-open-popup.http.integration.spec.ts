@@ -118,14 +118,59 @@ describe('app-open-popup HTTP boundary', () => {
       expect(getActive).toHaveBeenCalledTimes(1);
     });
 
-    // #5117 acceptance: builds released before the platform filter send no
-    // platform and must keep receiving every active popup, as before.
-    it('given no platform query > then the service is asked for every platform', async () => {
+    // #5117: no platform query and no User-Agent that names a native app (a
+    // browser, a script) keeps every active popup, as before.
+    it('given no platform query and no app User-Agent > then the service is asked for every platform', async () => {
       getActive.mockResolvedValue({ popups: [] });
 
       await request(app.getHttpServer()).get('/app-open-popups').expect(200);
 
       expect(getActive).toHaveBeenCalledWith(undefined, undefined, undefined);
+    });
+
+    // Founder decision 6 Nov 2026: with no platform query, React Native's
+    // default User-Agent names the app; browsers keep every popup.
+    it.each([
+      ['the iOS app', 'GoGoCash/50 CFNetwork/1568 Darwin/25.0.0', 'ios'],
+      ['the Android app', 'okhttp/4.12.0', 'android'],
+      [
+        'Chrome on Android',
+        'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36',
+        undefined,
+      ],
+      ['curl', 'curl/8.7.1', undefined],
+    ])(
+      'given no platform query from %s > then the service gets the platform its User-Agent names',
+      async (_label, userAgent, platform) => {
+        getActive.mockResolvedValue({ popups: [] });
+
+        await request(app.getHttpServer())
+          .get('/app-open-popups?country=VN')
+          .set('User-Agent', userAgent)
+          .expect(200);
+
+        expect(getActive).toHaveBeenCalledWith(undefined, 'VN', platform);
+      },
+    );
+
+    it('given an explicit platform from the iOS app > then the query wins', async () => {
+      getActive.mockResolvedValue({ popups: [] });
+
+      await request(app.getHttpServer())
+        .get('/app-open-popups?platform=web')
+        .set('User-Agent', 'GoGoCash/50 CFNetwork/1568 Darwin/25.0.0')
+        .expect(200);
+
+      expect(getActive).toHaveBeenCalledWith(undefined, undefined, 'web');
+    });
+
+    it('given an invalid platform from the iOS app > then still 400, and no read', async () => {
+      await request(app.getHttpServer())
+        .get('/app-open-popups?platform=desktop')
+        .set('User-Agent', 'GoGoCash/50 CFNetwork/1568 Darwin/25.0.0')
+        .expect(400);
+
+      expect(getActive).not.toHaveBeenCalled();
     });
 
     it.each(['web', 'ios', 'android'])(
