@@ -33,8 +33,10 @@
  * other relation is `similar_name`.
  *
  * Recommended: per country, at most one, and only a `same_name_and_website`
- * candidate that is not switched off: already in the country first, then
- * the most programs there, then the lower id (the older brand).
+ * candidate that is not switched off and that the admin may join (#5549:
+ * `joinable`, false for a worldwide brand and a country team): already in
+ * the country first, then the most programs there, then the lower id (the
+ * older brand).
  */
 import {
   ADMIN_V2_BRAND_MATCH_MAX_CANDIDATES,
@@ -45,7 +47,10 @@ import {
 import { getDomainWithoutSuffix } from 'tldts';
 
 import { escapeRegexLiteral } from 'src/common/escape-regex';
-import { parsePartnerProgrammeName } from 'src/offer/offer-display-name';
+import {
+  PARTNER_PROGRAMME_TEXT_WORDS,
+  parsePartnerProgrammeName,
+} from 'src/offer/offer-display-name';
 
 export type NameRelation = 'same' | 'similar';
 
@@ -56,6 +61,19 @@ const MIN_PREFIX_LENGTH = 3;
 const NOT_WORD = '[^\\p{L}\\p{M}\\p{N}]';
 /** A word ends here: no letter, mark or digit follows. */
 const WORD_END = '(?![\\p{L}\\p{M}\\p{N}])';
+/**
+ * #5549: the partner's market and programme words a stored name may end
+ * with ("The Body Shop TH", "Shopee (Thailand) - CPS"), each a whole word.
+ * The rule removes them (`parsePartnerProgrammeName`), so such a brand is
+ * the same name and the same-name read must find it. ASCII words, read
+ * case-insensitively; a word's letters are disjoint from the break before
+ * it, so the repeat stays linear.
+ */
+const PROGRAMME_TEXT_WORD = [...PARTNER_PROGRAMME_TEXT_WORDS]
+  .sort((a, b) => b.length - a.length || a.localeCompare(b))
+  .map(escapeRegexLiteral)
+  .join('|');
+const PROGRAMME_TEXT_TAIL = `(?:${NOT_WORD}+(?:${PROGRAMME_TEXT_WORD})${WORD_END})*`;
 /** The read uses at most this many letters of a name, so a pattern stays small. */
 const MAX_READ_LETTERS = 32;
 
@@ -181,8 +199,9 @@ function storedLetters(
  * (letters, marks, everything else), so matching stays linear in the name.
  *
  * - `same`: the whole name, word by word, with only non-letters between
- *   words and after the last: the brands `nameRelation` calls the same.
- *   Read on its own, so no number of close names can push one out.
+ *   words and after the last, or the partner's market and programme words
+ *   after it ("The Body Shop TH", #5549): the brands `nameRelation` calls
+ *   the same. Read on its own, so no number of close names can push one out.
  * - `close`: the key's first word as a whole word ("Shopee" reads "Shopee
  *   Mall", not "Shopeeland"), or all the key's letters with anything but a
  *   letter between them and then a word end ("Shopee Food" reads
@@ -201,7 +220,9 @@ export function brandNameReadPatterns(
   const whole = storedLetters(keyWords, (wordBreak) =>
     wordBreak ? `${NOT_WORD}+` : '',
   );
-  const same = `${lead}${whole.pattern}${whole.cut ? '' : `${NOT_WORD}*$`}`;
+  const same = `${lead}${whole.pattern}${
+    whole.cut ? '' : `${PROGRAMME_TEXT_TAIL}${NOT_WORD}*$`
+  }`;
   const arm = (letters: { pattern: string; cut: boolean }) =>
     `${letters.pattern}${letters.cut ? '' : WORD_END}`;
   const first = arm(storedLetters([keyWords[0]], () => `${NOT_WORD}*`));
@@ -338,7 +359,9 @@ export function rankCountryCandidates(
   const best = inputs
     .filter(
       (input) =>
-        input.reason === 'same_name_and_website' && !input.switched_off,
+        input.reason === 'same_name_and_website' &&
+        !input.switched_off &&
+        input.joinable,
     )
     .sort((a, b) => byPresence(a, b) || byId(a, b))[0];
   return inputs

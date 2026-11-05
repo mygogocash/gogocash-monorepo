@@ -105,4 +105,9 @@ export const FEATURE_ERROR_CODES = [
   'BRAND_JOIN_REQUEST_REUSED',
   'BRAND_JOIN_NOT_FOUND',
   'BRAND_JOIN_UNDO_CHANGED',
+  // A brand grouping Undo that would put a link back into its old brand
+  // while the same Involve campaign's other row is in another brand (#5549,
+  // src/admin/brand-grouping/brand-grouping.service.ts). The message names
+  // both rows and brands by id and the two ways out.
+  'GROUPING_UNDO_SPLITS_CAMPAIGN',
 ] as const;

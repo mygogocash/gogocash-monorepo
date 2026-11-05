@@ -2430,7 +2430,10 @@ function rankMatchCandidates(
     b: AdminV2BrandMatchCandidate,
   ) => (a.brand_id < b.brand_id ? -1 : a.brand_id > b.brand_id ? 1 : 0);
   const best = candidates
-    .filter((c) => c.reason === "same_name_and_website" && !c.switched_off)
+    .filter(
+      (c) =>
+        c.reason === "same_name_and_website" && !c.switched_off && c.joinable,
+    )
     .sort((a, b) => presence(a, b) || byId(a, b))[0];
   const reasonRank = (reason: AdminV2BrandMatchReason) =>
     reason === "same_name_and_website" ? 0 : 1;
@@ -2541,6 +2544,9 @@ function brandMatch(
           programs_in_country: here.length,
           partners_in_country: matchPartnerLabels(here),
           switched_off: switchedOff.has(brand.id),
+          // #5549: every call reads as head office and no fixture brand is
+          // worldwide, so every fixture candidate may be joined.
+          joinable: true,
         };
       });
       return {

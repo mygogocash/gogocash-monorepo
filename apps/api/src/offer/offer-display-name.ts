@@ -64,7 +64,9 @@ const PROGRAMME_TAGS = new Set(['new', 'general', 'deeplinkable']);
  */
 const LIMITED_PROGRAMME_TAGS = new Set(['kol', 'non-deeplinkable', 'bonus']);
 
-const PAYOUT_MODEL = 'CP[SALICOM]';
+/** The payout models' last letters: CPS, CPA, CPL, CPI, CPC, CPO, CPM. */
+const PAYOUT_MODEL_LETTERS = 'SALICOM';
+const PAYOUT_MODEL = `CP[${PAYOUT_MODEL_LETTERS}]`;
 const DASH_PAYOUT_SUFFIX = new RegExp(
   `\\s*-\\s*${PAYOUT_MODEL}(?:\\s*\\+\\s*${PAYOUT_MODEL})*$`,
 );
@@ -76,6 +78,32 @@ const MARKET_CODE_SUFFIX = new RegExp(
   `\\s+(?:(Bonus)\\s+)?(${MARKET_CODES.join('|')})$`,
 );
 const MARKETLESS_WORD_SUFFIX = /\s+(Global|International)$/i;
+
+/**
+ * #5549: every word the programme text this module strips can be made of,
+ * lower case, each once: the payout models, the market codes, the country
+ * names' words, and the tags' words ("non-deeplinkable" is "non" and
+ * "deeplinkable"). The brand match reads a brand stored with any of them
+ * after its name ("The Body Shop TH") as a same-name candidate; the rule
+ * then decides. A superset of what is stripped, never less.
+ */
+export const PARTNER_PROGRAMME_TEXT_WORDS: readonly string[] = [
+  ...new Set(
+    [
+      ...[...PAYOUT_MODEL_LETTERS].map((letter) => `cp${letter}`),
+      ...MARKET_CODES,
+      ...Object.keys(COUNTRY_NAME_TO_CODE),
+      ...MARKETLESS_TAGS,
+      ...PROGRAMME_TAGS,
+      ...LIMITED_PROGRAMME_TAGS,
+    ].flatMap((text) =>
+      text
+        .toLowerCase()
+        .split(/[^a-z]+/)
+        .filter(Boolean),
+    ),
+  ),
+];
 
 export type ParsedPartnerProgrammeName = {
   /** The shop name with programme text removed. */

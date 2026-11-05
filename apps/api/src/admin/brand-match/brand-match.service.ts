@@ -24,6 +24,7 @@ import {
   type ProgrammeOffer,
 } from '../brand-pages/brand-page.util';
 import {
+  brandIsMutable,
   brandIsReadable,
   isHqCountrySet,
   offerIsReadable,
@@ -119,6 +120,8 @@ type MatchedBrand = {
   logo: string;
   reason: AdminV2BrandMatchReason;
   switchedOff: boolean;
+  /** #5549: the admin may join a link to it (the join's rule). */
+  joinable: boolean;
   programs: Array<LinkReach & { source: unknown }>;
 };
 
@@ -218,7 +221,7 @@ export class BrandMatchService {
     const key = brandNameKey(name);
     const brands =
       visible.length > 0 && key
-        ? await this.matchingBrands(key, websites, access.countrySet)
+        ? await this.matchingBrands(key, websites, access)
         : [];
 
     return {
@@ -281,8 +284,9 @@ export class BrandMatchService {
   private async matchingBrands(
     key: string,
     websites: readonly string[],
-    countrySet: AdminCountrySet,
+    access: AdminGeoAccess,
   ): Promise<MatchedBrand[]> {
+    const { countrySet } = access;
     const reads = brandMatchReads(key);
     if (reads.length === 0) return [];
     const results = await Promise.all(
@@ -335,15 +339,14 @@ export class BrandMatchService {
           isHqCountrySet(countrySet) ||
           offerIsReadable(tokensFromOffer(row as ProgrammeOffer), countrySet),
       );
-      const readable = brandIsReadable({
+      const scopeInput = {
         isGlobal: brand.is_global === true,
         defaultCountry: text(brand.default_country) || undefined,
         variantTokens: own.flatMap((row) =>
           tokensFromOffer(row as ProgrammeOffer),
         ),
-        countrySet,
-      });
-      if (!readable) continue;
+      };
+      if (!brandIsReadable({ ...scopeInput, countrySet })) continue;
       const reason = matchReason(
         relation,
         websites,
@@ -356,6 +359,11 @@ export class BrandMatchService {
         logo: text(brand.logo),
         reason,
         switchedOff: brand.disabled === true,
+        // #5549: the join's rule (grouping's, `assertBrandMutable`): a
+        // country team cannot join a worldwide brand. The programs the
+        // admin cannot read never intersect its markets, so leaving them
+        // out gives the join's answer.
+        joinable: brandIsMutable({ ...scopeInput, access }),
         programs: own.map((row) => ({ ...reachOf(row), source: row.source })),
       });
     }
@@ -375,6 +383,7 @@ export class BrandMatchService {
       programs_in_country: here.length,
       partners_in_country: partnerLabels(here.map((program) => program.source)),
       switched_off: brand.switchedOff,
+      joinable: brand.joinable,
     };
   }
 }

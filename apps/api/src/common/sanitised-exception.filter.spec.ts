@@ -192,6 +192,7 @@ const PINNED_FEATURE_ERROR_CODES = [
   'BRAND_JOIN_REQUEST_REUSED',
   'BRAND_JOIN_NOT_FOUND',
   'BRAND_JOIN_UNDO_CHANGED',
+  'GROUPING_UNDO_SPLITS_CAMPAIGN',
 ] as const;
 
 /** Non-spec TypeScript files under apps/api/src, found recursively. */

@@ -70,6 +70,21 @@ function input(patch: Partial<GroupingPlanInput> = {}): GroupingPlanInput {
 }
 
 describe('planBrandGrouping (#2875)', () => {
+  it('given a link whose Involve duplicate row is in another brand > then grouping it is blocked, and nothing would be written (#5549)', () => {
+    const plan = planBrandGrouping(
+      input({ splitLinkIds: new Set([String(KOL)]) }),
+    );
+
+    expect(plan.blockers).toEqual([
+      'Shopee TH (KOL) - CPS: another row of the same Involve campaign is in another brand. Choose that row too, or group this one into that brand.',
+    ]);
+    expect(plan.changes).toEqual({
+      link_offer_ids: [],
+      moves: [],
+      brand_media: {},
+    });
+  });
+
   it('given two loose Thai Shopee links and a new brand > then both join, and the first logo and cover become the brand’s', () => {
     const plan = planBrandGrouping(input());
 

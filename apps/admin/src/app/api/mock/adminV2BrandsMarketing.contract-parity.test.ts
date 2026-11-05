@@ -787,6 +787,7 @@ describe("Brand match mock matches the contract (#5486 slice B)", () => {
       required: [
         "brand_id",
         "country",
+        "joinable",
         "logo",
         "name",
         "partners_in_country",
@@ -884,6 +885,8 @@ describe("Brand match mock matches the contract (#5486 slice B)", () => {
           if (candidate.recommended === true) {
             expect(candidate.reason).toBe("same_name_and_website");
             expect(candidate.switched_off).toBe(false);
+            // #5549: never a brand the admin cannot join.
+            expect(candidate.joinable).toBe(true);
             // Recommended is listed first.
             expect(candidates[0]).toBe(candidate);
           }
