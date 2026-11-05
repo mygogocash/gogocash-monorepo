@@ -2,7 +2,9 @@
  * Suggested main link per brand and country (#2879, phase 1: suggest only).
  *
  * Pure and read-only: it never changes which link customers get. The admin
- * switches with "Make main link", which is saved and logged as before.
+ * switches with "Make main link", which is saved and logged as before. Where
+ * nobody has chosen, the system applies the same rule by itself
+ * (`autoPickMainLink`, #3883), behind MAIN_LINK_AUTO_PICK_ENABLED.
  *
  * Owner rule (26 Sep 2026): best = the partner's main rate; when two rates are
  * within 0.1 point, the shorter total approval (tracking + confirm days) wins.
@@ -36,6 +38,7 @@ import {
 } from 'src/offer/member-cashback-rate';
 
 import type { ProgrammeView } from './brand-page.util';
+import { countryName } from './program-order.util';
 
 /** Rates this close (in percentage points) are a close call. */
 export const CLOSE_CALL_POINTS = 0.1;
@@ -278,4 +281,114 @@ export function suggestMainLink(input: {
     rates_comparable: comparable,
     candidates: [...(winner ? [winner] : []), ...rest, ...excluded],
   };
+}
+
+/** The suggestion's winning reasons: the ones the system can pick on. */
+export type AutoPickReason = Exclude<
+  SuggestionReason,
+  'no_eligible_link' | 'rates_not_comparable'
+>;
+
+/** Why the system set no Primary in a country (#3883). */
+export type AutoPickSkip =
+  /** A saved order, or a pick stored for the country or on the All tab. */
+  | 'already_chosen'
+  /** Fewer than two live links: one is used without a choice. */
+  | 'not_a_choice'
+  /** Live links from more than one partner (Lazada TH): an admin chooses. */
+  | 'several_partners'
+  | 'no_eligible_link'
+  | 'rates_not_comparable';
+
+export type AutoPick =
+  | {
+      country: string;
+      offer_id: string;
+      reason: AutoPickReason;
+      candidate: SuggestionCandidate;
+      skipped: null;
+    }
+  | {
+      country: string;
+      offer_id: null;
+      reason: null;
+      candidate: null;
+      skipped: AutoPickSkip;
+    };
+
+/**
+ * #3883: the program the system makes the Primary of a country nobody has
+ * chosen one for, by the suggestion's own rule above (owner, 22 Oct 2026:
+ * "the pick rules are correct; the system should now apply them on its own").
+ *
+ * - A choice already made stays: an admin's pick, a pick on the All tab that
+ *   works here, or a saved order (D13, 25 Oct: an admin's pick stays until it
+ *   stops working, and the daily check only suggests). What happens once a
+ *   stored pick stops working is not this rule's call.
+ * - Live links from more than one partner: nothing, even when only one of
+ *   them could serve today, so the system never chooses a partner (founder,
+ *   30 Oct: Lazada TH keeps waiting and an admin is asked to choose).
+ * - Otherwise the suggestion's winner, or nothing when it names none.
+ */
+export function autoPickMainLink(input: {
+  country: string;
+  links: readonly ProgrammeView[];
+  healthOf: (offerId: string) => LinkHealth;
+  /** A saved order, or a stored pick that applies to this country. */
+  chosen: boolean;
+}): AutoPick {
+  const { country } = input;
+  const skip = (skipped: AutoPickSkip): AutoPick => ({
+    country,
+    offer_id: null,
+    reason: null,
+    candidate: null,
+    skipped,
+  });
+  if (input.chosen) return skip('already_chosen');
+  const live = input.links.filter((l) => l.state === 'live');
+  if (live.length < 2) return skip('not_a_choice');
+  if (new Set(live.map((l) => l.source)).size > 1) {
+    return skip('several_partners');
+  }
+  const suggestion = suggestMainLink({
+    country,
+    links: input.links,
+    currentMainId: null,
+    healthOf: input.healthOf,
+  });
+  const winner = suggestion.candidates[0];
+  if (!suggestion.suggested_offer_id || !winner) {
+    return skip(suggestion.reason as AutoPickSkip);
+  }
+  return {
+    country,
+    offer_id: suggestion.suggested_offer_id,
+    reason: suggestion.reason as AutoPickReason,
+    candidate: winner,
+    skipped: null,
+  };
+}
+
+/**
+ * The brand history line for the system's pick: "Made Shopee TH - CPS
+ * primary in Thailand, where none was chosen: it has the highest member rate
+ * (15%)". The history marks it as the system, with the date and time.
+ */
+export function autoPickSummary(pick: {
+  country: string;
+  reason: AutoPickReason;
+  candidate: Pick<
+    SuggestionCandidate,
+    'name' | 'member_rate' | 'total_approval_days'
+  >;
+}): string {
+  const { name, member_rate: rate, total_approval_days: days } = pick.candidate;
+  const why: Record<AutoPickReason, string> = {
+    highest_rate: `it has the highest member rate (${rate})`,
+    close_call_shorter_approval: `its member rate (${rate}) is within ${CLOSE_CALL_POINTS} point of the highest and its approval is the shortest (${days} days)`,
+    tie: `it ties with another program on member rate (${rate}) and approval (${days} days), so the name decided`,
+    only_eligible_link: 'it is the only program there that can serve members',
+  };
+  return `Made ${name} primary in ${countryName(pick.country)}, where none was chosen: ${why[pick.reason]}`;
 }

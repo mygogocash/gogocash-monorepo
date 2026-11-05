@@ -2,6 +2,8 @@ import { memberCashbackRate } from 'src/offer/member-cashback-rate';
 
 import type { ProgrammeView } from './brand-page.util';
 import {
+  autoPickMainLink,
+  autoPickSummary,
   CLOSE_CALL_POINTS,
   suggestMainLink,
   type LinkHealth,
@@ -529,5 +531,208 @@ describe('suggestMainLink', () => {
     expect(s.suggested_offer_id).toBe('inv');
     expect(s.reason).toBe('only_eligible_link');
     expect(s.rates_comparable).toBe(true);
+  });
+});
+
+/**
+ * #3883: the system sets the Primary by itself where nobody has chosen one,
+ * with the same rule as the suggestion. It never chooses between partners
+ * (founder, 30 Oct: Lazada TH waits for an admin) and never replaces a choice
+ * that is already made (D13: an admin's pick stays; the daily check only
+ * suggests).
+ */
+describe('autoPickMainLink (#3883)', () => {
+  function pick(
+    links: ProgrammeView[],
+    options: { health?: Record<string, LinkHealth>; chosen?: boolean } = {},
+  ) {
+    const stored = (id: string) =>
+      links.find((l) => l.offer_id === id)?.highest_rate ?? 0;
+    return autoPickMainLink({
+      country: 'TH',
+      links,
+      chosen: options.chosen ?? false,
+      healthOf: (id) => ({
+        commission_store: stored(id),
+        ...(options.health?.[id] ?? OK),
+      }),
+    });
+  }
+
+  it('given two live links from one partner and nothing chosen > then the best member rate is picked', () => {
+    const p = pick([
+      view({ offer_id: 'app', name: 'Shopee TH - App', highest_rate: 3.5 }),
+      view({ offer_id: 'cps', name: 'Shopee TH - CPS', highest_rate: 15 }),
+    ]);
+
+    expect(p).toMatchObject({
+      country: 'TH',
+      offer_id: 'cps',
+      reason: 'highest_rate',
+      skipped: null,
+    });
+    expect(p.candidate).toMatchObject({ offer_id: 'cps', member_rate: '15%' });
+  });
+
+  it(`given rates within ${CLOSE_CALL_POINTS} point > then the shorter approval is picked`, () => {
+    const p = pick([
+      view({ offer_id: 'slow', highest_rate: 2.05, total_approval_days: 105 }),
+      view({ offer_id: 'fast', highest_rate: 1.95, total_approval_days: 45 }),
+    ]);
+
+    expect(p).toMatchObject({
+      offer_id: 'fast',
+      reason: 'close_call_shorter_approval',
+    });
+  });
+
+  it('given a choice already made (a saved order or a stored pick) > then nothing is picked, even when another link pays more', () => {
+    const p = pick(
+      [
+        view({ offer_id: 'app', highest_rate: 3.5 }),
+        view({ offer_id: 'cps', highest_rate: 15 }),
+      ],
+      { chosen: true },
+    );
+
+    expect(p).toMatchObject({ offer_id: null, skipped: 'already_chosen' });
+  });
+
+  it('given live links from two partners (Lazada TH) > then nothing is picked, and an admin chooses', () => {
+    const p = pick([
+      view({ offer_id: 'inv', highest_rate: 8.5 }),
+      view({
+        offer_id: 'at',
+        partner: 'AccessTrade',
+        source: 'accesstrade',
+        highest_rate: 6,
+      }),
+    ]);
+
+    expect(p).toMatchObject({ offer_id: null, skipped: 'several_partners' });
+  });
+
+  it('given two partners live where only one link could serve today > then nothing is picked either: the system never chooses a partner', () => {
+    const p = pick(
+      [
+        view({ offer_id: 'inv', highest_rate: 8.5 }),
+        view({ offer_id: 'at', source: 'accesstrade', highest_rate: 6 }),
+      ],
+      { health: { at: { ...OK, cashback_allowed: null } } },
+    );
+
+    expect(p).toMatchObject({ offer_id: null, skipped: 'several_partners' });
+  });
+
+  it('given a switched-off link from another partner > then it does not count, and the live links of one partner are ranked', () => {
+    const p = pick([
+      view({ offer_id: 'cps', highest_rate: 15 }),
+      view({ offer_id: 'app', highest_rate: 3.5 }),
+      view({
+        offer_id: 'at',
+        source: 'accesstrade',
+        state: 'inactive',
+        highest_rate: 20,
+      }),
+    ]);
+
+    expect(p).toMatchObject({ offer_id: 'cps', reason: 'highest_rate' });
+  });
+
+  it('given one live link > then there is no choice to make: that link is used already', () => {
+    const p = pick([
+      view({ offer_id: 'cps', highest_rate: 15 }),
+      view({ offer_id: 'kol', highest_rate: 18, state: 'inactive' }),
+    ]);
+
+    expect(p).toMatchObject({ offer_id: null, skipped: 'not_a_choice' });
+  });
+
+  it('given two live links where only one could serve today > then that one is picked', () => {
+    const p = pick(
+      [
+        view({ offer_id: 'cps', highest_rate: 15 }),
+        view({ offer_id: 'app', highest_rate: 3.5 }),
+      ],
+      { health: { cps: { ...OK, cashback_allowed: null } } },
+    );
+
+    expect(p).toMatchObject({
+      offer_id: 'app',
+      reason: 'only_eligible_link',
+    });
+  });
+
+  it('given no live link that could serve today > then nothing is picked', () => {
+    const p = pick(
+      [
+        view({ offer_id: 'cps', highest_rate: 15 }),
+        view({ offer_id: 'app', highest_rate: 3.5 }),
+      ],
+      {
+        health: {
+          cps: { ...OK, cashback_allowed: null },
+          app: { ...OK, consecutive_mint_failures: 10 },
+        },
+      },
+    );
+
+    expect(p).toMatchObject({ offer_id: null, skipped: 'no_eligible_link' });
+  });
+
+  it('given one partner where one link pays a fixed amount > then nothing is picked, because the rates cannot be ranked', () => {
+    const p = pick(
+      [
+        view({ offer_id: 'pct', highest_rate: 3 }),
+        view({ offer_id: 'fixed', highest_rate: null }),
+      ],
+      {
+        health: {
+          fixed: {
+            ...OK,
+            commission_store: 0,
+            product_type: [
+              { name: 'Plan', pay_in: 'cash', amount: 6.37, currency: 'USD' },
+            ],
+          },
+        },
+      },
+    );
+
+    expect(p).toMatchObject({
+      offer_id: null,
+      skipped: 'rates_not_comparable',
+    });
+  });
+});
+
+describe('autoPickSummary (#3883)', () => {
+  const candidate = {
+    name: 'Shopee TH - CPS',
+    member_rate: '15%',
+    total_approval_days: 105,
+  };
+
+  it.each([
+    [
+      'highest_rate',
+      'Made Shopee TH - CPS primary in Thailand, where none was chosen: it has the highest member rate (15%)',
+    ],
+    [
+      'close_call_shorter_approval',
+      'Made Shopee TH - CPS primary in Thailand, where none was chosen: its member rate (15%) is within 0.1 point of the highest and its approval is the shortest (105 days)',
+    ],
+    [
+      'tie',
+      'Made Shopee TH - CPS primary in Thailand, where none was chosen: it ties with another program on member rate (15%) and approval (105 days), so the name decided',
+    ],
+    [
+      'only_eligible_link',
+      'Made Shopee TH - CPS primary in Thailand, where none was chosen: it is the only program there that can serve members',
+    ],
+  ] as const)('given %s > then the history line says why', (reason, line) => {
+    expect(
+      autoPickSummary({ country: 'TH', reason, candidate: candidate as never }),
+    ).toBe(line);
   });
 });

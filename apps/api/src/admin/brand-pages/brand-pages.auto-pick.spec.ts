@@ -1,0 +1,500 @@
+import { Types } from 'mongoose';
+
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
+import {
+  BrandPagesService,
+  MAIN_LINK_AUTO_PICK_ACTION,
+  MAIN_LINK_AUTO_PICK_SET_BY,
+} from './brand-pages.service';
+
+/**
+ * #3883: the system sets the Primary (the main link) of a country nobody has
+ * chosen one for, with the suggestion's rule: the best member rate, or within
+ * 0.1 point the shorter approval. It never chooses between partners (founder,
+ * 30 Oct: Lazada TH waits for an admin) and never replaces a choice already
+ * made (D13: an admin's pick stays; the daily check only suggests). The save
+ * is the one "Make main link" makes, Top Brands included, and the brand
+ * history says the system chose it and why.
+ */
+
+function lean<T>(value: T) {
+  return {
+    lean: jest.fn().mockResolvedValue(value),
+    select: jest.fn().mockReturnThis(),
+  };
+}
+
+const SHOPEE = new Types.ObjectId();
+const LAZADA = new Types.ObjectId();
+const CPS = new Types.ObjectId();
+const APP = new Types.ObjectId();
+const SG_CPS = new Types.ObjectId();
+const SG_APP = new Types.ObjectId();
+const LAZ_INV = new Types.ObjectId();
+const LAZ_AT = new Types.ObjectId();
+
+const TH = { countries_iso: ['TH'] };
+const SG = { countries_iso: ['SG'] };
+const TERMS = { validation_terms: 60, payment_terms: 45 };
+const ANSWERED = { cashback_allowed: true };
+
+type Row = Record<string, unknown> & { _id: Types.ObjectId };
+
+const OFFERS: Row[] = [
+  {
+    _id: CPS,
+    brand_id: SHOPEE,
+    offer_name: 'Shopee TH - CPS',
+    source: 'involve',
+    commission_store: 15,
+    ...ANSWERED,
+    ...TH,
+    ...TERMS,
+  },
+  {
+    _id: APP,
+    brand_id: SHOPEE,
+    offer_name: 'Shopee TH - App',
+    source: 'involve',
+    commission_store: 3.5,
+    ...ANSWERED,
+    ...TH,
+    ...TERMS,
+  },
+  {
+    _id: SG_CPS,
+    brand_id: SHOPEE,
+    offer_name: 'Shopee SG - CPS',
+    source: 'involve',
+    commission_store: 3.2,
+    ...ANSWERED,
+    ...SG,
+  },
+  {
+    _id: SG_APP,
+    brand_id: SHOPEE,
+    offer_name: 'Shopee SG - App',
+    source: 'involve',
+    commission_store: 4.1,
+    ...ANSWERED,
+    ...SG,
+  },
+  {
+    _id: LAZ_INV,
+    brand_id: LAZADA,
+    offer_name: 'Lazada TH - CPS',
+    source: 'involve',
+    commission_store: 8.5,
+    ...ANSWERED,
+    ...TH,
+  },
+  {
+    _id: LAZ_AT,
+    brand_id: LAZADA,
+    offer_name: 'Lazada TH - App',
+    source: 'accesstrade',
+    commission_store: 6,
+    ...ANSWERED,
+    ...TH,
+  },
+];
+
+const NOW = new Date('2026-11-06T22:30:00.000Z');
+
+describe('BrandPagesService auto-pick (#3883)', () => {
+  let offers: Row[];
+  let brands: Array<Record<string, unknown>>;
+  let offerModel: { find: jest.Mock };
+  let brandModel: {
+    find: jest.Mock;
+    findById: jest.Mock;
+    findOne: jest.Mock;
+    updateOne: jest.Mock;
+  };
+  let activity: { append: jest.Mock };
+  let adminService: { updateOffer: jest.Mock };
+  let service: BrandPagesService;
+
+  beforeEach(() => {
+    offers = OFFERS.map((o) => ({ ...o }));
+    brands = [
+      { _id: SHOPEE, brand_name: 'Shopee', brand_slug: 'shopee' },
+      { _id: LAZADA, brand_name: 'Lazada', brand_slug: 'lazada' },
+    ];
+    offerModel = {
+      find: jest.fn((filter: { brand_id?: Types.ObjectId }) =>
+        lean(
+          filter?.brand_id
+            ? offers.filter(
+                (o) => String(o.brand_id) === String(filter.brand_id),
+              )
+            : offers,
+        ),
+      ),
+    };
+    brandModel = {
+      find: jest.fn(() => lean(brands)),
+      findById: jest.fn((id: unknown) =>
+        lean(brands.find((b) => String(b._id) === String(id)) ?? null),
+      ),
+      findOne: jest.fn(() => lean(null)),
+      updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
+    };
+    activity = { append: jest.fn().mockResolvedValue(undefined) };
+    adminService = { updateOffer: jest.fn().mockResolvedValue({}) };
+    service = new BrandPagesService(
+      offerModel as never,
+      brandModel as never,
+      { find: jest.fn(() => lean([])) } as never,
+      {
+        findOne: jest.fn(() => ({
+          lean: () => ({ exec: jest.fn().mockResolvedValue({ system: 30 }) }),
+        })),
+      } as never,
+      adminService as never,
+      activity as never,
+      {
+        withNormalWrite: jest.fn(({ legacy }) => legacy()),
+        withIntegrityMutation: jest.fn((writer) => writer('session-1')),
+      } as never,
+    );
+  });
+
+  const brandOf = (id: Types.ObjectId) =>
+    brands.find((b) => String(b._id) === String(id))!;
+  const patchOffer = (id: Types.ObjectId, patch: Record<string, unknown>) => {
+    Object.assign(
+      offers.find((o) => String(o._id) === String(id))!,
+      patch,
+    );
+  };
+
+  /** One brand write: its filter and the main links it adds and clears. */
+  const writeAt = (index: number) => {
+    const [filter, pipeline, options] = brandModel.updateOne.mock.calls[index];
+    const set = pipeline[0].$set as Record<string, any>;
+    return {
+      filter,
+      options,
+      added: set.main_links.$concatArrays[1].$literal as Array<
+        Record<string, unknown>
+      >,
+      cleared: set.main_links.$concatArrays[0].$filter.cond.$not[0]
+        .$in[1] as string[],
+      setsOrders: 'program_orders' in set,
+    };
+  };
+
+  describe('given Shopee TH with two live programs from one partner and no Primary', () => {
+    it('then the best member rate becomes the Primary in one write, recorded as the system with the time', async () => {
+      const results = await service.autoPickMainLinks(String(SHOPEE), ['TH'], {
+        apply: true,
+        now: NOW,
+      });
+
+      expect(results).toEqual([
+        expect.objectContaining({
+          country: 'TH',
+          offer_id: String(CPS),
+          reason: 'highest_rate',
+          applied: true,
+        }),
+      ]);
+      expect(brandModel.updateOne).toHaveBeenCalledTimes(1);
+      const write = writeAt(0);
+      expect(write.options).toEqual({ updatePipeline: true });
+      expect(write.cleared).toEqual(['TH']);
+      expect(write.added).toEqual([
+        {
+          country: 'TH',
+          offer_id: CPS,
+          set_by: MAIN_LINK_AUTO_PICK_SET_BY,
+          set_at: NOW,
+        },
+      ]);
+      expect(MAIN_LINK_AUTO_PICK_SET_BY).toBe('the system');
+      // No order is saved: the country keeps today's rule, with its pick.
+      expect(write.setsOrders).toBe(false);
+    });
+
+    it('then the write holds only while nobody chose for TH meanwhile: no TH pick, no TH order, no brand-wide pick of a TH program', async () => {
+      await service.autoPickMainLinks(String(SHOPEE), ['TH'], {
+        apply: true,
+        now: NOW,
+      });
+
+      const { filter } = writeAt(0);
+      expect(filter).toEqual({
+        _id: SHOPEE,
+        'main_links.country': { $ne: 'TH' },
+        'program_orders.country': { $ne: 'TH' },
+        $nor: [
+          {
+            main_links: {
+              $elemMatch: {
+                country: 'ALL',
+                offer_id: { $in: expect.any(Array) },
+              },
+            },
+          },
+        ],
+      });
+      const ids = filter.$nor[0].main_links.$elemMatch.offer_id.$in.map(String);
+      expect(ids.sort()).toEqual([String(CPS), String(APP)].sort());
+    });
+
+    it('then the brand history says the system chose it, where and why', async () => {
+      await service.autoPickMainLinks(String(SHOPEE), ['TH'], {
+        apply: true,
+        now: NOW,
+      });
+
+      expect(activity.append).toHaveBeenCalledTimes(1);
+      expect(activity.append).toHaveBeenCalledWith({
+        actor_type: 'system',
+        actor_id: 'main-link-auto-pick',
+        actor_label: 'Main link auto-pick',
+        action: MAIN_LINK_AUTO_PICK_ACTION,
+        entity_type: 'brand',
+        entity_id: String(SHOPEE),
+        summary:
+          'Made Shopee TH - CPS primary in Thailand, where none was chosen: it has the highest member rate (15%)',
+        metadata: expect.objectContaining({
+          market: 'TH',
+          brand_id: String(SHOPEE),
+          subject_ids: [String(SHOPEE)],
+          country: 'TH',
+          offer_id: String(CPS),
+          reason: 'highest_rate',
+          member_rate: '15%',
+          candidates: [String(CPS), String(APP)],
+        }),
+      });
+      expect(MAIN_LINK_AUTO_PICK_ACTION).toBe('brand.main_link.auto_picked');
+    });
+
+    it('then the page shows it as the TH main link chosen by the system, and TH no longer waits for an admin', async () => {
+      const before = await service.get(String(SHOPEE), 'TH', HQ_ACCESS);
+      expect(before.countries_without_main).toEqual(['TH', 'SG']);
+
+      await service.autoPickMainLinks(String(SHOPEE), ['TH'], {
+        apply: true,
+        now: NOW,
+      });
+      // What the write stored.
+      brandOf(SHOPEE).main_links = writeAt(0).added;
+
+      const after = await service.get(String(SHOPEE), 'TH', HQ_ACCESS);
+      expect(after.main_link).toEqual({
+        offer_id: String(CPS),
+        set_by: 'the system',
+        set_at: NOW.toISOString(),
+        picked_on: 'country',
+      });
+      expect(after.countries_without_main).toEqual(['SG']);
+    });
+
+    it('given a dry run > then nothing is saved or logged, and the result names what it would pick', async () => {
+      const results = await service.autoPickMainLinks(String(SHOPEE), ['TH'], {
+        apply: false,
+        now: NOW,
+      });
+
+      expect(results).toEqual([
+        expect.objectContaining({
+          country: 'TH',
+          offer_id: String(CPS),
+          applied: false,
+        }),
+      ]);
+      expect(brandModel.updateOne).not.toHaveBeenCalled();
+      expect(adminService.updateOffer).not.toHaveBeenCalled();
+      expect(activity.append).not.toHaveBeenCalled();
+    });
+
+    it('given Top Brands on the program not picked > then Top Brands follows the new Primary, as Make main link does', async () => {
+      patchOffer(APP, { extra_store: true });
+
+      await service.autoPickMainLinks(String(SHOPEE), ['TH'], {
+        apply: true,
+        now: NOW,
+      });
+
+      expect(adminService.updateOffer.mock.calls).toEqual([
+        [String(APP), { extra_store: false }, HQ_ACCESS],
+        [String(CPS), { extra_store: true }, HQ_ACCESS],
+      ]);
+    });
+
+    it('given an admin chose meanwhile (the write matches nothing) > then nothing is logged and Top Brands is put back', async () => {
+      patchOffer(APP, { extra_store: true });
+      brandModel.updateOne.mockResolvedValueOnce({
+        matchedCount: 0,
+        modifiedCount: 0,
+      });
+
+      const results = await service.autoPickMainLinks(String(SHOPEE), ['TH'], {
+        apply: true,
+        now: NOW,
+      });
+
+      expect(results).toEqual([
+        expect.objectContaining({ offer_id: String(CPS), applied: false }),
+      ]);
+      expect(activity.append).not.toHaveBeenCalled();
+      expect(adminService.updateOffer.mock.calls).toEqual([
+        [String(APP), { extra_store: false }, HQ_ACCESS],
+        [String(CPS), { extra_store: true }, HQ_ACCESS],
+        // Put back, newest move first.
+        [String(CPS), { extra_store: false }, HQ_ACCESS],
+        [String(APP), { extra_store: true }, HQ_ACCESS],
+      ]);
+    });
+
+    it('given TH and SG both waiting > then each gets its own Primary, its own write and its own history line', async () => {
+      const results = await service.autoPickMainLinks(
+        String(SHOPEE),
+        ['TH', 'SG'],
+        { apply: true, now: NOW },
+      );
+
+      expect(results.map((r) => [r.country, r.offer_id, r.applied])).toEqual([
+        ['TH', String(CPS), true],
+        ['SG', String(SG_APP), true],
+      ]);
+      expect(brandModel.updateOne).toHaveBeenCalledTimes(2);
+      expect(writeAt(1).cleared).toEqual(['SG']);
+      expect(writeAt(1).added).toEqual([
+        expect.objectContaining({ country: 'SG', offer_id: SG_APP }),
+      ]);
+      expect(activity.append.mock.calls.map(([row]) => row.summary)).toEqual([
+        'Made Shopee TH - CPS primary in Thailand, where none was chosen: it has the highest member rate (15%)',
+        'Made Shopee SG - App primary in Singapore, where none was chosen: it has the highest member rate (4.1%)',
+      ]);
+    });
+  });
+
+  describe('given a choice already made', () => {
+    it("given an admin's Primary in TH and a better rate on another program > then nothing changes: the better one is only suggested (D13)", async () => {
+      brandOf(SHOPEE).main_links = [
+        { country: 'TH', offer_id: APP, set_by: 'ploy.k' },
+      ];
+
+      const results = await service.autoPickMainLinks(String(SHOPEE), ['TH'], {
+        apply: true,
+        now: NOW,
+      });
+
+      expect(results).toEqual([
+        expect.objectContaining({ offer_id: null, skipped: 'already_chosen' }),
+      ]);
+      expect(brandModel.updateOne).not.toHaveBeenCalled();
+      expect(activity.append).not.toHaveBeenCalled();
+      const page = await service.get(String(SHOPEE), 'TH', HQ_ACCESS);
+      expect(page.main_link?.offer_id).toBe(String(APP));
+      expect(page.link_suggestions[0].suggested_offer_id).toBe(String(CPS));
+    });
+
+    it('given an admin Primary that stopped working > then the system does not replace it (left for the admin)', async () => {
+      brandOf(SHOPEE).main_links = [
+        { country: 'TH', offer_id: APP, set_by: 'ploy.k' },
+      ];
+      patchOffer(APP, { disabled: true });
+      offers.push({
+        _id: new Types.ObjectId(),
+        brand_id: SHOPEE,
+        offer_name: 'Shopee TH - Mall',
+        source: 'involve',
+        commission_store: 9,
+        ...ANSWERED,
+        ...TH,
+      });
+
+      const results = await service.autoPickMainLinks(String(SHOPEE), ['TH'], {
+        apply: true,
+        now: NOW,
+      });
+
+      expect(results).toEqual([
+        expect.objectContaining({ offer_id: null, skipped: 'already_chosen' }),
+      ]);
+      expect(brandModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('given a saved program order for TH > then nothing changes', async () => {
+      brandOf(SHOPEE).program_orders = [
+        {
+          country: 'TH',
+          offer_ids: [APP, CPS],
+          set_by: 'nok.s',
+          set_at: new Date('2026-10-10T08:02:00.000Z'),
+        },
+      ];
+
+      const results = await service.autoPickMainLinks(String(SHOPEE), ['TH'], {
+        apply: true,
+        now: NOW,
+      });
+
+      expect(results).toEqual([
+        expect.objectContaining({ offer_id: null, skipped: 'already_chosen' }),
+      ]);
+      expect(brandModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('given a brand-wide pick on the All tab that works in TH > then nothing changes', async () => {
+      brandOf(SHOPEE).main_links = [
+        { country: 'ALL', offer_id: APP, set_by: 'ploy.k' },
+      ];
+
+      const results = await service.autoPickMainLinks(String(SHOPEE), ['TH'], {
+        apply: true,
+        now: NOW,
+      });
+
+      expect(results).toEqual([
+        expect.objectContaining({ offer_id: null, skipped: 'already_chosen' }),
+      ]);
+      expect(brandModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('given a brand-wide pick that works only in SG > then TH is still picked by the system', async () => {
+      brandOf(SHOPEE).main_links = [
+        { country: 'ALL', offer_id: SG_CPS, set_by: 'ploy.k' },
+      ];
+
+      const results = await service.autoPickMainLinks(String(SHOPEE), ['TH'], {
+        apply: true,
+        now: NOW,
+      });
+
+      expect(results).toEqual([
+        expect.objectContaining({ offer_id: String(CPS), applied: true }),
+      ]);
+    });
+  });
+
+  describe('given Lazada TH (Involve and AccessTrade) with no Primary', () => {
+    it('then the system sets nothing, and the brand page still says an admin must choose', async () => {
+      const results = await service.autoPickMainLinks(String(LAZADA), ['TH'], {
+        apply: true,
+        now: NOW,
+      });
+
+      expect(results).toEqual([
+        expect.objectContaining({
+          country: 'TH',
+          offer_id: null,
+          skipped: 'several_partners',
+          applied: false,
+        }),
+      ]);
+      expect(brandModel.updateOne).not.toHaveBeenCalled();
+      expect(adminService.updateOffer).not.toHaveBeenCalled();
+      expect(activity.append).not.toHaveBeenCalled();
+      const page = await service.get(String(LAZADA), 'TH', HQ_ACCESS);
+      expect(page.main_link).toBeNull();
+      expect(page.countries_without_main).toEqual(['TH']);
+    });
+  });
+});

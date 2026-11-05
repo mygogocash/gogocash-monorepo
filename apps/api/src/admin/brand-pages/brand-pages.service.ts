@@ -55,6 +55,7 @@ import {
   assertInScope,
   assertOfferWritable,
   brandMediaEditRights,
+  HQ_ACCESS,
   isHqCountrySet,
   tokensFromOffer,
   type AdminGeoAccess,
@@ -83,8 +84,11 @@ import {
   type ProgrammeView,
 } from './brand-page.util';
 import {
+  autoPickMainLink,
+  autoPickSummary,
   LINK_HEALTH_FIELDS,
   suggestMainLink,
+  type AutoPick,
   type LinkHealth,
   type LinkSuggestion,
 } from './link-suggestion.util';
@@ -102,6 +106,22 @@ import {
 } from './program-order.util';
 
 const BRAND_FIELDS = BRAND_PAGE_BRAND_FIELDS;
+
+/**
+ * #3883: who a main link the system picked is recorded as. The classic page
+ * reads "chosen by the system · <date>"; the redesign's history marks the
+ * line as the system with the date and time.
+ */
+export const MAIN_LINK_AUTO_PICK_SET_BY = 'the system';
+/** #3883: the system's line in the brand history. */
+export const MAIN_LINK_AUTO_PICK_ACTION = 'brand.main_link.auto_picked';
+const MAIN_LINK_AUTO_PICK_ACTOR = {
+  id: 'main-link-auto-pick',
+  label: 'Main link auto-pick',
+};
+
+/** One country's outcome; `applied` once the system's pick is saved. */
+export type AutoPickResult = AutoPick & { applied: boolean };
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
@@ -304,8 +324,10 @@ function storedMain(brand: PageBrand, country: string): BrandMainLink | null {
  * #4537: one country's order. A country with a saved order follows it: the
  * Primary first, and when it cannot serve, the next live program in the order
  * that can. Without one it keeps today's rule (`effectiveMainLinkId`), so a
- * country with two live links and no choice still waits for an admin (#3883),
- * and its first order is today's list order, the main link first.
+ * country with two live links and no choice waits for an admin, or for the
+ * daily auto-pick when the links are one partner's (#3883,
+ * `autoPickMainLinks`), and its first order is today's list order, the main
+ * link first.
  * `programmes` are the links that work in the country.
  */
 function programOrderIn(
@@ -1085,6 +1107,113 @@ export class BrandPagesService {
   }
 
   /**
+   * #3883: the system sets the Primary (the main link) of each of `countries`
+   * that nobody has chosen one for, by the suggestion's rule
+   * (`autoPickMainLink`): the best member rate, or within 0.1 point the
+   * shorter approval, among one partner's links that could serve today. It
+   * never chooses between partners and never replaces a pick or a saved
+   * order (D13). The save is the one Make main link makes for a country,
+   * Top Brands included, recorded as the system, and it holds only while
+   * nobody chose for the country meanwhile. Each saved pick writes one brand
+   * history line marked as the system, with why. `apply: false` (dry run)
+   * works out the same picks and saves nothing.
+   */
+  async autoPickMainLinks(
+    brandId: string,
+    countries: readonly string[],
+    options: { apply: boolean; now?: Date },
+  ): Promise<AutoPickResult[]> {
+    const results: AutoPickResult[] = [];
+    let ctx = await this.load(brandId, ALL_VIEW, HQ_ACCESS);
+    for (const country of countries) {
+      const links = serving(ctx.views, country);
+      const offerById = new Map(ctx.allOffers.map((o) => [idOf(o), o]));
+      const allPick = storedMain(ctx.brand, ALL_VIEW);
+      const chosen =
+        !!savedOrderFor(ctx.brand.program_orders, country) ||
+        !!storedMain(ctx.brand, country) ||
+        (!!allPick &&
+          links.some((l) => l.offer_id === String(allPick.offer_id)));
+      const pick = autoPickMainLink({
+        country,
+        links,
+        chosen,
+        healthOf: (id) => offerById.get(id) ?? {},
+      });
+      if (!pick.offer_id || !options.apply) {
+        results.push({ ...pick, applied: false });
+        continue;
+      }
+
+      const target = offerById.get(pick.offer_id)!;
+      const now = options.now ?? new Date();
+      const written = await this.savePrimary(
+        ctx,
+        {
+          affected: [country],
+          cleared: [country],
+          mainLinks: [
+            {
+              country,
+              offer_id: target._id,
+              set_by: MAIN_LINK_AUTO_PICK_SET_BY,
+              set_at: now,
+            },
+          ],
+          orders: [],
+          // Nobody chose for the country since it was read: no pick of its
+          // own, no saved order, no All-tab pick of a link that works here.
+          guard: {
+            'main_links.country': { $ne: country },
+            'program_orders.country': { $ne: country },
+            $nor: [
+              {
+                main_links: {
+                  $elemMatch: {
+                    country: ALL_VIEW,
+                    offer_id: {
+                      $in: links.map((l) => offerById.get(l.offer_id)!._id),
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        },
+        HQ_ACCESS,
+      );
+      results.push({ ...pick, applied: written });
+      if (!written) continue;
+
+      await this.activity.append({
+        actor_type: 'system',
+        actor_id: MAIN_LINK_AUTO_PICK_ACTOR.id,
+        actor_label: MAIN_LINK_AUTO_PICK_ACTOR.label,
+        action: MAIN_LINK_AUTO_PICK_ACTION,
+        entity_type: 'brand',
+        entity_id: String(ctx.brand._id),
+        summary: autoPickSummary(pick),
+        metadata: {
+          ...activityGeoMetadata([country], HQ_ACCESS),
+          brand_id: String(ctx.brand._id),
+          subject_ids: [String(ctx.brand._id)],
+          country,
+          offer_id: pick.offer_id,
+          reason: pick.reason,
+          member_rate: pick.candidate.member_rate,
+          total_approval_days: pick.candidate.total_approval_days,
+          candidates: links
+            .filter((l) => l.state === 'live')
+            .map((l) => l.offer_id),
+        },
+      });
+      // The next country reads the brand as this save left it.
+      ctx = await this.load(brandId, ALL_VIEW, HQ_ACCESS);
+    }
+    return results;
+  }
+
+  /**
    * #4537: the main-link save's history line in the drawing's words: "Made
    * Shopee TH - App primary in Thailand (was Shopee TH - CPS)". The All tab
    * names every country the pick applies to; "was" is said when those
@@ -1164,10 +1293,16 @@ export class BrandPagesService {
       mainLinks: BrandMainLink[];
       /** Saved orders replaced, one per country. */
       orders: BrandProgramOrder[];
+      /**
+       * #3883: more conditions on the brand for the write. When it then
+       * matches nothing, nothing is saved, Top Brands is put back, and the
+       * save answers false.
+       */
+      guard?: Record<string, unknown>;
     },
     access: AdminGeoAccess,
-  ): Promise<void> {
-    const { affected, cleared, mainLinks, orders } = change;
+  ): Promise<boolean> {
+    const { affected, cleared, mainLinks, orders, guard } = change;
     const orderCountries = orders.map((o) => o.country);
     const brandAfter: PageBrand = {
       ...ctx.brand,
@@ -1212,9 +1347,10 @@ export class BrandPagesService {
 
     // One write: drop the picks being replaced and add the new ones together,
     // so a failure can never leave the brand with no main link.
+    let written = true;
     try {
-      await this.brandModel.updateOne(
-        { _id: ctx.brand._id },
+      const result = await this.brandModel.updateOne(
+        { _id: ctx.brand._id, ...guard },
         [
           {
             $set: {
@@ -1238,11 +1374,16 @@ export class BrandPagesService {
         // Mongoose refuses an update pipeline without this.
         { updatePipeline: true },
       );
+      written = !guard || Number(result?.modifiedCount) > 0;
     } catch (error) {
       // The brand still has its old main links: put Top Brands back too.
       await this.undoTopBrands(topBrandsMoved, access);
       throw error;
     }
+    // The guard no longer held: the brand keeps its main links, and Top
+    // Brands goes back with them.
+    if (!written) await this.undoTopBrands(topBrandsMoved, access);
+    return written;
   }
 
   /**

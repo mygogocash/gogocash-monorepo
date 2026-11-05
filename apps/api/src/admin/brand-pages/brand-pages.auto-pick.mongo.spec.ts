@@ -1,0 +1,291 @@
+import mongoose, { Types } from 'mongoose';
+
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import {
+  AdminActivityEvent,
+  AdminActivityEventSchema,
+} from 'src/admin/activity/schemas/admin-activity-event.schema';
+import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
+import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import {
+  localMongoDatabaseUri,
+  optionalLocalMongoUri,
+} from 'src/test-support/local-mongo-uri';
+
+import {
+  BrandPagesService,
+  MAIN_LINK_AUTO_PICK_ACTION,
+} from './brand-pages.service';
+
+/**
+ * #3883 against a REAL Mongo: the unit spec fakes the store, so only this
+ * suite shows that the system's pick is stored on a brand that never had a
+ * main link, that its guard (no pick for the country, no saved order, no
+ * All-tab pick of a link that works there) matches what Mongo and Mongoose
+ * really do with an absent array, `$ne` on an array path, `$nor` and
+ * `$elemMatch` on ObjectIds, and that `modifiedCount` tells a lost race from a
+ * save. A colleague's save is made between the read and the system's write.
+ * Skipped unless QA_LOCAL_MONGO_URI (or MONGO_URI) is a loopback URI, as the
+ * other *.mongo.spec.ts suites; runs in its own database, dropped in afterAll.
+ */
+const baseMongoUri = optionalLocalMongoUri(
+  process.env.QA_LOCAL_MONGO_URI ?? process.env.MONGO_URI,
+);
+const suite = baseMongoUri ? describe : describe.skip;
+
+const NOW = new Date('2026-11-06T22:30:00.000Z');
+
+suite('Main-link auto-pick on a real Mongo (#3883)', () => {
+  jest.setTimeout(60_000);
+
+  const database = `main_link_auto_pick_${process.pid}_${Date.now()}`;
+  const mongoUri = baseMongoUri
+    ? localMongoDatabaseUri(baseMongoUri, database)
+    : '';
+  let connection: mongoose.Connection;
+  let brandModel: mongoose.Model<Brand>;
+  let offerModel: mongoose.Model<Offer>;
+  let activityModel: mongoose.Model<AdminActivityEvent>;
+  /** Runs once between the system's read and its write, then clears. */
+  let meanwhile: (() => Promise<unknown>) | null;
+  let service: BrandPagesService;
+
+  beforeAll(async () => {
+    connection = await mongoose
+      .createConnection(mongoUri, { autoIndex: false, autoCreate: false })
+      .asPromise();
+    brandModel = connection.model<Brand>(Brand.name, BrandSchema);
+    offerModel = connection.model<Offer>(Offer.name, OfferSchema);
+    activityModel = connection.model<AdminActivityEvent>(
+      AdminActivityEvent.name,
+      AdminActivityEventSchema,
+    );
+    // The real model, except that a colleague's save can land just before
+    // the system's write.
+    const racingBrandModel = {
+      find: (...args: unknown[]) =>
+        (brandModel.find as (...a: unknown[]) => unknown)(...args),
+      findById: (...args: unknown[]) =>
+        (brandModel.findById as (...a: unknown[]) => unknown)(...args),
+      findOne: (...args: unknown[]) =>
+        (brandModel.findOne as (...a: unknown[]) => unknown)(...args),
+      updateOne: async (...args: unknown[]) => {
+        const before = meanwhile;
+        meanwhile = null;
+        if (before) await before();
+        return (brandModel.updateOne as (...a: unknown[]) => unknown)(...args);
+      },
+    };
+    const lean = <T>(value: T) => ({ lean: async () => value });
+    service = new BrandPagesService(
+      offerModel as never,
+      racingBrandModel as never,
+      { find: () => lean([]) } as never,
+      {
+        findOne: () => ({
+          lean: () => ({ exec: async () => ({ system: 30 }) }),
+        }),
+      } as never,
+      { updateOffer: jest.fn() } as never,
+      new AdminActivityService(activityModel as never),
+      {} as never,
+    );
+  });
+
+  beforeEach(() => {
+    meanwhile = null;
+  });
+
+  afterAll(async () => {
+    await connection?.dropDatabase();
+    await connection?.close();
+  });
+
+  /** A brand with no main link and two live Involve programs in TH. */
+  async function seed() {
+    const brandId = new Types.ObjectId();
+    await brandModel.collection.insertOne({
+      _id: brandId,
+      brand_name: 'Shopee',
+      brand_slug: `shopee-${brandId.toHexString()}`,
+    });
+    const program = (over: Record<string, unknown>) => ({
+      _id: new Types.ObjectId(),
+      brand_id: brandId,
+      source: 'involve',
+      countries_iso: ['TH'],
+      disabled: false,
+      status: 'approved',
+      partner_availability: 'available',
+      cashback_allowed: true,
+      validation_terms: 60,
+      payment_terms: 45,
+      ...over,
+    });
+    const cps = program({
+      offer_name: 'Shopee TH - CPS',
+      commission_store: 15,
+    });
+    const app = program({
+      offer_name: 'Shopee TH - App',
+      commission_store: 3.5,
+    });
+    const sg = program({
+      offer_name: 'Shopee SG - CPS',
+      commission_store: 3.2,
+      countries_iso: ['SG'],
+    });
+    await offerModel.collection.insertMany([cps, app, sg]);
+    return { brandId, cps: cps._id, app: app._id, sg: sg._id };
+  }
+
+  const readBrand = (id: Types.ObjectId) =>
+    brandModel.collection.findOne({ _id: id });
+  const autoPickRows = (brandId: Types.ObjectId) =>
+    activityModel.collection
+      .find({
+        action: MAIN_LINK_AUTO_PICK_ACTION,
+        entity_id: String(brandId),
+      })
+      .toArray();
+
+  it('given a brand that never had a main link > then the pick is stored for TH as the system, and the history line is saved', async () => {
+    const { brandId, cps } = await seed();
+
+    const results = await service.autoPickMainLinks(String(brandId), ['TH'], {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(results).toEqual([
+      expect.objectContaining({ offer_id: String(cps), applied: true }),
+    ]);
+    const stored = await readBrand(brandId);
+    expect(stored?.main_links).toEqual([
+      { country: 'TH', offer_id: cps, set_by: 'the system', set_at: NOW },
+    ]);
+    const rows = await autoPickRows(brandId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      actor_type: 'system',
+      actor_label: 'Main link auto-pick',
+      summary:
+        'Made Shopee TH - CPS primary in Thailand, where none was chosen: it has the highest member rate (15%)',
+      metadata: expect.objectContaining({
+        brand_id: String(brandId),
+        country: 'TH',
+        offer_id: String(cps),
+      }),
+    });
+    const page = await service.get(String(brandId), 'TH', HQ_ACCESS);
+    expect(page.main_link).toMatchObject({
+      offer_id: String(cps),
+      set_by: 'the system',
+      picked_on: 'country',
+    });
+    expect(page.countries_without_main).toEqual([]);
+  });
+
+  it('given an admin picks TH between the read and the write > then the admin pick stays, alone, and no history line is written', async () => {
+    const { brandId, app } = await seed();
+    const adminPick = {
+      country: 'TH',
+      offer_id: app,
+      set_by: 'ploy.k',
+      set_at: new Date('2026-11-06T22:29:59.000Z'),
+    };
+    meanwhile = () =>
+      brandModel.collection.updateOne(
+        { _id: brandId },
+        { $set: { main_links: [adminPick] } },
+      );
+
+    const results = await service.autoPickMainLinks(String(brandId), ['TH'], {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(results).toEqual([expect.objectContaining({ applied: false })]);
+    expect((await readBrand(brandId))?.main_links).toEqual([adminPick]);
+    expect(await autoPickRows(brandId)).toHaveLength(0);
+  });
+
+  it('given an admin saves a TH order meanwhile > then the system writes nothing', async () => {
+    const { brandId, app, cps } = await seed();
+    meanwhile = () =>
+      brandModel.collection.updateOne(
+        { _id: brandId },
+        {
+          $set: {
+            program_orders: [
+              {
+                country: 'TH',
+                offer_ids: [app, cps],
+                set_by: 'nok.s',
+                set_at: NOW,
+              },
+            ],
+          },
+        },
+      );
+
+    const results = await service.autoPickMainLinks(String(brandId), ['TH'], {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(results).toEqual([expect.objectContaining({ applied: false })]);
+    expect((await readBrand(brandId))?.main_links).toBeUndefined();
+    expect(await autoPickRows(brandId)).toHaveLength(0);
+  });
+
+  it('given an admin picks a TH program on the All tab meanwhile > then the system writes nothing', async () => {
+    const { brandId, app } = await seed();
+    const allPick = {
+      country: 'ALL',
+      offer_id: app,
+      set_by: 'ploy.k',
+      set_at: NOW,
+    };
+    meanwhile = () =>
+      brandModel.collection.updateOne(
+        { _id: brandId },
+        { $set: { main_links: [allPick] } },
+      );
+
+    const results = await service.autoPickMainLinks(String(brandId), ['TH'], {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(results).toEqual([expect.objectContaining({ applied: false })]);
+    expect((await readBrand(brandId))?.main_links).toEqual([allPick]);
+  });
+
+  it('given an All-tab pick of an SG-only program meanwhile > then the TH pick is still saved beside it', async () => {
+    const { brandId, cps, sg } = await seed();
+    const allPick = {
+      country: 'ALL',
+      offer_id: sg,
+      set_by: 'ploy.k',
+      set_at: NOW,
+    };
+    meanwhile = () =>
+      brandModel.collection.updateOne(
+        { _id: brandId },
+        { $set: { main_links: [allPick] } },
+      );
+
+    const results = await service.autoPickMainLinks(String(brandId), ['TH'], {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(results).toEqual([expect.objectContaining({ applied: true })]);
+    expect((await readBrand(brandId))?.main_links).toEqual([
+      allPick,
+      { country: 'TH', offer_id: cps, set_by: 'the system', set_at: NOW },
+    ]);
+  });
+});
