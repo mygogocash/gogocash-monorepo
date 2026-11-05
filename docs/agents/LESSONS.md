@@ -135,6 +135,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## money
 
+### 2026-11-06 — A scan that replays old rows judges a cut-off at now
+- Lesson: When a sweep or backlog passes each row's own timestamp into a check against a deadline such as `arrival_grace_end_at`, compare the later of that timestamp and now (`questRefreshGraceInstant`), and pin it with a real-Mongo run of the sweep over a row older than the deadline.
+- Why: The quest point gap scan passed each row's `updatedAt`, so a September row first reached in November still read as inside September's grace and would have rebuilt a closed, rank-paid board row. The winners page pairs payouts by `rank:user_id`, so a reorder invites a second THB prize.
+- Source: #4940 (review round 1)
+
 ### 2026-11-05 — Count withdrawal requests, not rows
 - Lesson: To count or total withdrawals as requests in an aggregation, match the request rows only (`parent_withdraw_id: null`, plus `notSelfVoidedMongoFilter()`), then `$lookup` their live MyCashback halves by `parent_withdraw_id`, whatever their market, keeping a half only while its trimmed, lower-case status is still to be sent (pending or `awaiting_payout_details`, the ledger's `isUnsentReservedWithdrawStatus`), not merely reserved.
 - Why: A companion is its own row, so a plain `$sum: 1` counts one request twice; matching halves by the request's exact status or market drops a padded-status or pre-#1890 half; a rejected or returned half is back in the member's balance, and an approved or paid one has already left.

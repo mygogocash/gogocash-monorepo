@@ -20,14 +20,27 @@ describe('QuestProvisionalScoreService Point refresh', () => {
     };
   });
 
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   afterAll(() => {
     process.env = originalEnv;
   });
+
+  // Grace is judged at the later of the point's time and now, so each test
+  // pins the clock (the dates below are in 2026's past).
+  const pinClock = (at: Date) =>
+    jest.useFakeTimers({
+      now: at,
+      doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'],
+    });
 
   it('transactionally rebuilds an in-window referral projection', async () => {
     const pointId = new Types.ObjectId('68886cf00000000000000001');
     const userId = new Types.ObjectId('68886cf00000000000000002');
     const observedAt = new Date('2026-07-28T05:00:00.000Z');
+    pinClock(observedAt);
     const point = {
       _id: pointId,
       user_id: userId,
@@ -113,6 +126,7 @@ describe('QuestProvisionalScoreService Point refresh', () => {
     const pointId = new Types.ObjectId('68886cf00000000000000001');
     const userId = new Types.ObjectId('68886cf00000000000000002');
     const observedAt = new Date('2026-07-28T05:00:00.000Z');
+    pinClock(observedAt);
     const point = {
       _id: pointId,
       user_id: userId,
@@ -179,6 +193,82 @@ describe('QuestProvisionalScoreService Point refresh', () => {
     releasePoint(point);
     await expect(refreshed).resolves.toBe(1);
     expect(questModel.findById).toHaveBeenCalledTimes(1);
+    // Both reads are inside the transaction, not only the first.
+    expect(pointModel.findById).toHaveBeenNthCalledWith(2, pointId, null, {
+      session,
+    });
+    expect(questModel.findById).toHaveBeenCalledWith(quest._id, null, {
+      session,
+    });
+  });
+
+  it('refreshes nothing for a quest past its grace, though the point is older (#4940 review)', async () => {
+    // A September social point that the gap scan first reaches in November:
+    // its own time is inside September's grace, the clock is not.
+    const pointId = new Types.ObjectId('68886cf00000000000000001');
+    const userId = new Types.ObjectId('68886cf00000000000000002');
+    const pointAt = new Date('2026-09-20T05:00:00.000Z');
+    const graceEnd = new Date('2026-10-06T17:00:00.000Z');
+    const scanAt = new Date('2026-11-06T03:00:00.000Z');
+    pinClock(scanAt);
+    const point = {
+      _id: pointId,
+      user_id: userId,
+      point: 30,
+      type: 'add',
+      action: 'reward_quest_social:follow',
+      createdAt: pointAt,
+      updatedAt: pointAt,
+    };
+    const quest = {
+      _id: new Types.ObjectId(questId),
+      provisional_scoring: {
+        policy: TRACKED_PENDING_POLICY,
+        state: 'live' as const,
+        projection_version: 1,
+        window_start_at: new Date('2026-08-31T17:00:00.000Z'),
+        window_end_exclusive_at: new Date('2026-09-30T17:00:00.000Z'),
+        arrival_grace_end_at: graceEnd,
+        frozen_at: null,
+      },
+    };
+    // The quest read ignores its filter here, so the check inside the
+    // transaction is proved on its own.
+    const questFind = jest.fn().mockReturnValue(query([quest]));
+    const questModel = {
+      find: questFind,
+      findById: jest.fn().mockReturnValue(query(quest)),
+    };
+    const pointModel = { findById: jest.fn().mockReturnValue(query(point)) };
+    const session = {
+      withTransaction: jest.fn(async (operation) => operation()),
+      endSession: jest.fn().mockResolvedValue(undefined),
+    };
+    const service = new QuestProvisionalScoreService(
+      questModel as never,
+      {} as never,
+      pointModel as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { db: { startSession: jest.fn().mockResolvedValue(session) } } as never,
+      {} as never,
+      {} as never,
+    );
+    const rebuild = jest
+      .spyOn(service, 'rebuildUserProjectionInSession')
+      .mockResolvedValue({ score: 30 } as never);
+
+    await expect(
+      service.refreshPointDerivedProjection(pointId, pointAt),
+    ).resolves.toBe(0);
+    expect(questFind).toHaveBeenCalledWith(
+      expect.objectContaining({
+        'provisional_scoring.arrival_grace_end_at': { $gt: scanAt },
+      }),
+    );
+    expect(rebuild).not.toHaveBeenCalled();
   });
 
   it('does no Point or projection work while the consumer kill switch is off', async () => {

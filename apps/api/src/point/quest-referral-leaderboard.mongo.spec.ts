@@ -3,6 +3,10 @@ import mongoose, { Connection, Model, Types } from 'mongoose';
 import { resolveGoGoPassQuestBonusLedger } from 'src/customer-billing/gogopass-benefits';
 import { OfferSchema } from 'src/offer/schemas/offer.schema';
 import { QuestProvisionalScoreCoordinator } from 'src/quest-provisional-score/quest-provisional-score.coordinator';
+import {
+  QUEST_POINT_GAP_SCAN_LEASE_KEY,
+  QuestProvisionalScorePointRefresh,
+} from 'src/quest-provisional-score/quest-provisional-score.point-refresh';
 import { QuestProvisionalScoreReadService } from 'src/quest-provisional-score/quest-provisional-score.read.service';
 import { QuestProvisionalScoreService } from 'src/quest-provisional-score/quest-provisional-score.service';
 import { QuestConversionScoreStateSchema } from 'src/quest-provisional-score/schemas/quest-conversion-score-state.schema';
@@ -10,7 +14,10 @@ import {
   QuestProvisionalScoreJob,
   QuestProvisionalScoreJobSchema,
 } from 'src/quest-provisional-score/schemas/quest-provisional-score-job.schema';
-import { QuestProvisionalScoreLeaseSchema } from 'src/quest-provisional-score/schemas/quest-provisional-score-lease.schema';
+import {
+  QuestProvisionalScoreLease,
+  QuestProvisionalScoreLeaseSchema,
+} from 'src/quest-provisional-score/schemas/quest-provisional-score-lease.schema';
 import { QuestUserScoreProjectionSchema } from 'src/quest-provisional-score/schemas/quest-user-score-projection.schema';
 import { transitionQuestProgress } from 'src/quest-task-engine/quest-progress-state';
 import {
@@ -229,6 +236,7 @@ suite(
     let pointModel: Model<Point>;
     let questModel: Model<Quest>;
     let jobModel: Model<QuestProvisionalScoreJob>;
+    let leaseModel: Model<QuestProvisionalScoreLease>;
     let readService: QuestProvisionalScoreReadService;
     let scoreService: QuestProvisionalScoreService;
     let coordinator: QuestProvisionalScoreCoordinator;
@@ -293,7 +301,7 @@ suite(
         QuestProvisionalScoreJobSchema,
         'questprovisionalscorejobs',
       );
-      const leaseModel = connection.model(
+      leaseModel = connection.model(
         'Q4940Lease',
         QuestProvisionalScoreLeaseSchema,
         'questprovisionalscoreleases',
@@ -349,6 +357,7 @@ suite(
         'questconversionscorestates',
         'questuserscoreprojections',
         'questprovisionalscorejobs',
+        'questprovisionalscoreleases',
       ]) {
         await connection.collection(name).deleteMany({});
       }
@@ -648,6 +657,110 @@ suite(
             extra_point_received: 0,
           },
         ]);
+      });
+    });
+
+    describe('the point gap scan and a month past its grace (#4940 review)', () => {
+      it('leaves a closed month untouched, refreshes the open month, and moves its cursor on', async () => {
+        // September: closed, its grace over, but still allowlisted and live,
+        // as a month that was never frozen is.
+        const SEPTEMBER = new Types.ObjectId();
+        const septemberStart = new Date(now.getTime() - 70 * DAY_MS);
+        const septemberEnd = new Date(now.getTime() - 40 * DAY_MS);
+        await connection.collection('quests').insertOne({
+          _id: SEPTEMBER,
+          title: 'September GoGoQuest',
+          reward_model: 'legacy_v1',
+          status: 'close',
+          reward_status: false,
+          start_date: septemberStart,
+          end_date: septemberEnd,
+          tasks: [],
+          provisional_scoring: {
+            ...liveScoring,
+            window_start_at: septemberStart,
+            window_end_exclusive_at: septemberEnd,
+            arrival_grace_end_at: new Date(now.getTime() - 34 * DAY_MS),
+          },
+        });
+        scoreOnly(`${MONTHLY.toHexString()},${SEPTEMBER.toHexString()}`);
+        // Ann's September row as the board ranked and paid it.
+        const paidRow = {
+          quest_id: SEPTEMBER,
+          user_id: ann,
+          projection_version: 1,
+          conversion_points: 40,
+          merchant_bonus_points: 0,
+          threshold_bonus_points: 0,
+          referral_points: 0,
+          social_points: 0,
+          score: 40,
+        };
+        await connection
+          .collection('questuserscoreprojections')
+          .insertOne({ ...paidRow });
+        // A September social point the scan first reaches today, and one
+        // from this month. Raw inserts keep the timestamps given.
+        const septemberPointAt = new Date(now.getTime() - 50 * DAY_MS);
+        const todayPointAt = new Date(now.getTime() - 60 * 60 * 1000);
+        await connection.collection('points').insertMany([
+          {
+            user_id: ann,
+            conversion_id: 0,
+            point: 30,
+            type: 'add',
+            action: 'reward_quest_social:follow',
+            createdAt: septemberPointAt,
+            updatedAt: septemberPointAt,
+          },
+          {
+            user_id: ben,
+            conversion_id: 0,
+            point: 20,
+            type: 'add',
+            action: 'reward_quest_social:share',
+            createdAt: todayPointAt,
+            updatedAt: todayPointAt,
+          },
+        ]);
+        // The cursor sits behind both rows, as a scan held up since then would.
+        const stuckAt = new Date(now.getTime() - 60 * DAY_MS);
+        await connection.collection('questprovisionalscoreleases').insertOne({
+          lease_key: QUEST_POINT_GAP_SCAN_LEASE_KEY,
+          last_completed_at: stuckAt,
+          expires_at: stuckAt,
+          last_error_code: 'point_gap_scan_failed',
+        });
+
+        await new QuestProvisionalScorePointRefresh(
+          pointModel,
+          leaseModel as never,
+          scoreService,
+        ).scheduledPointGapScan();
+
+        const projections = connection.collection('questuserscoreprojections');
+        await expect(
+          projections.findOne(
+            { quest_id: SEPTEMBER, user_id: ann },
+            { projection: { _id: 0, projected_at: 0 } },
+          ),
+        ).resolves.toEqual(paidRow);
+        await expect(
+          projections.findOne({ quest_id: SEPTEMBER, user_id: { $ne: ann } }),
+        ).resolves.toBeNull();
+        await expect(
+          projections.findOne({ quest_id: MONTHLY, user_id: ben }),
+        ).resolves.toMatchObject({ social_points: 20, score: 20 });
+        const lease = await connection
+          .collection('questprovisionalscoreleases')
+          .findOne({ lease_key: QUEST_POINT_GAP_SCAN_LEASE_KEY });
+        expect(lease?.last_error_code).toBeUndefined();
+        expect(lease?.last_completed_id).toBeUndefined();
+        expect(lease?.point_scan_completed_at).toBeInstanceOf(Date);
+        // Past both rows: the next tick starts after them.
+        expect(lease?.last_completed_at.getTime()).toBeGreaterThan(
+          todayPointAt.getTime(),
+        );
       });
     });
 

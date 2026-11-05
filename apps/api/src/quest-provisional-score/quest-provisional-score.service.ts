@@ -49,6 +49,7 @@ import {
   questReferralPointSourceFilter,
   questRefreshAccepts,
   questRefreshCandidateFilter,
+  questRefreshGraceInstant,
   summarizeQuestPointSources,
 } from './quest-provisional-score.point-source';
 import {
@@ -712,12 +713,16 @@ export class QuestProvisionalScoreService {
     // A referral award carries its quest in its ledger key; everything else is
     // still placed by date. See questRefreshCandidateFilter.
     const awardQuestId = questReferralAwardQuestId(point.idempotency_key);
+    // Grace is judged at the later of the point's time and now, here and again
+    // in the transaction, so a quest past its grace is never refreshed.
     const quests = await this.questModel
       .find({
         ...questRefreshCandidateFilter(allowlist, sourceAt, awardQuestId),
         'provisional_scoring.policy': TRACKED_PENDING_POLICY,
         'provisional_scoring.state': { $in: ['shadow', 'live'] },
-        'provisional_scoring.arrival_grace_end_at': { $gt: acceptedAt },
+        'provisional_scoring.arrival_grace_end_at': {
+          $gt: questRefreshGraceInstant(acceptedAt, new Date()),
+        },
       })
       .select('_id provisional_scoring')
       .lean();
@@ -754,7 +759,7 @@ export class QuestProvisionalScoreService {
               ),
               String(freshQuest._id),
               freshSource,
-              acceptedAt,
+              questRefreshGraceInstant(acceptedAt, new Date()),
               config,
             )
           ) {
