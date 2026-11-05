@@ -31,6 +31,7 @@ const h = vi.hoisted(() => ({
   push: vi.fn(),
   apiRole: "superadmin" as string,
   canManage: true,
+  countrySet: "all" as "all" | string[],
   features: [] as unknown[],
   fee: { feePercent: 30, isFallback: false, isPending: false },
   findCampaign: vi.fn(),
@@ -57,7 +58,7 @@ vi.mock("@/hooks/usePermissions", () => ({
     can: (permission: string) =>
       permission === "brands:manage" ? h.canManage : false,
     canMutateGlobal: true,
-    countrySet: "all",
+    countrySet: h.countrySet,
     isHq: true,
   }),
 }));
@@ -223,6 +224,7 @@ beforeEach(() => {
   h.apiRole = "superadmin";
   h.canManage = true;
   h.features = [];
+  h.countrySet = "all";
   h.fee = { feePercent: 30, isFallback: false, isPending: false };
   h.getCountriesWithRegions.mockResolvedValue(REGIONS);
   h.findCampaign.mockResolvedValue(FOUND);
@@ -774,5 +776,209 @@ describe("Create brand: who can do what (decision 3 A)", () => {
       screen.getByRole("heading", { name: "1 · Tracking link" }),
     ).toBeTruthy();
     expect(screen.getByLabelText("Tracking link")).toBeEnabled();
+  });
+});
+
+describe("Create brand: fresh-review fixes", () => {
+  async function toCreateNewHere() {
+    renderPage();
+    const user = await getInfo();
+    await screen.findByRole("heading", { name: "2 · Brand group" });
+    await user.click(screen.getByRole("checkbox", { name: "Pick Create new" }));
+    await user.click(within(bar()).getByRole("button", { name: "Confirm" }));
+    await screen.findByRole("heading", { name: "3 · Brand" });
+    await screen.findByRole("button", { name: "Link to Shopee in Thailand" });
+    return user;
+  }
+
+  it("H1 and M4: once this page created the brand, Link, Change, the link and the brand fields are locked, and a retry creates nothing", async () => {
+    h.saveBrandCountries.mockRejectedValueOnce({ message: "Brand not found." });
+    const user = await toCreateNewHere();
+    pickLogo();
+    await user.click(
+      within(bar()).getByRole("button", { name: "Create brand" }),
+    );
+    expect(
+      await screen.findByText(/Saving the brand's countries did not finish/),
+    ).toBeTruthy();
+    // H1: no Link to another brand once ours exists.
+    expect(
+      screen.queryByRole("button", { name: "Link to Shopee in Thailand" }),
+    ).toBeNull();
+    // M4: no way back to a second Create new, and no edit that would be ignored.
+    expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
+    expect(screen.getByLabelText("Tracking link")).toBeDisabled();
+    expect(screen.queryByRole("textbox", { name: "Brand name" })).toBeNull();
+    expect(
+      screen.getByText(
+        /Shopee is created\. Its name, category, countries, logo and shop profile are saved/,
+      ),
+    ).toBeTruthy();
+    await user.click(
+      within(bar()).getByRole("button", { name: "Create brand" }),
+    );
+    await waitFor(() => expect(h.push).toHaveBeenCalledWith("/brands"));
+    expect(h.createCanonicalBrand).toHaveBeenCalledTimes(1);
+    expect(h.joinBrand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        picks: expect.arrayContaining([{ country: "TH", brand_id: "b-new" }]),
+      }),
+    );
+  });
+
+  it("H2: switching the fee keeps what the number means (Auto 5 is Manual 3.5)", async () => {
+    renderPage();
+    const user = await getInfo();
+    await screen.findByRole("heading", { name: "2 · Brand group" });
+    await user.click(within(bar()).getByRole("button", { name: "Confirm" }));
+    await user.selectOptions(screen.getByLabelText("GoGoCash fee"), "manual");
+    expect(screen.getByLabelText("Members get")).toHaveValue("3.5");
+    await user.click(
+      within(bar()).getByRole("button", { name: "Add to Shopee" }),
+    );
+    await waitFor(() => expect(h.patchOffer).toHaveBeenCalled());
+    const patch = h.patchOffer.mock.calls[0][1] as FormData;
+    expect(patch.get("commission_store")).toBe("3.5");
+    expect(patch.get("fee_mode")).toBe("manual");
+  });
+
+  it("M5: Impact attaches in the picked brand's country, never outside the admin's markets", async () => {
+    h.findCampaign.mockResolvedValue({
+      status: "not_supported",
+      message: ADMIN_V2_FIND_CAMPAIGN_NOT_SUPPORTED_MESSAGE,
+    });
+    h.listCanonicalBrands.mockResolvedValue({
+      data: [
+        {
+          _id: "b-klook",
+          brand_name: "Klook",
+          brand_slug: "klook",
+          default_country: "Singapore",
+        },
+      ],
+      page: 1,
+      limit: 8,
+      total: 1,
+      totalPages: 1,
+    });
+    h.attachAffiliateIntegration.mockImplementation(async () => {
+      h.calls.push("POST integrations");
+      return { _id: "p-impact" };
+    });
+    const go = async () => {
+      renderPage();
+      const user = userEvent.setup();
+      await user.selectOptions(screen.getByLabelText("Partner"), "impact");
+      await user.type(
+        screen.getByLabelText("Tracking link"),
+        "https://x.impact.com/c/1/2/3",
+      );
+      await user.click(screen.getByRole("button", { name: "Get info" }));
+      await user.type(
+        await screen.findByLabelText("Search other brands"),
+        "klook",
+      );
+      await user.click(
+        await screen.findByRole("checkbox", { name: "Pick Klook" }),
+      );
+      await user.click(within(bar()).getByRole("button", { name: "Confirm" }));
+      await user.type(screen.getByLabelText("Partner rate"), "5");
+      await user.click(screen.getByRole("radio", { name: "Yes" }));
+      await user.click(
+        within(bar()).getByRole("button", { name: "Add to Klook" }),
+      );
+      await waitFor(() =>
+        expect(h.attachAffiliateIntegration).toHaveBeenCalled(),
+      );
+      return h.attachAffiliateIntegration.mock.calls[0][1] as {
+        countries: string[];
+      };
+    };
+    expect((await go()).countries).toEqual(["Singapore"]);
+    cleanup();
+    vi.clearAllMocks();
+    h.countrySet = ["TH"];
+    h.listCanonicalBrands.mockResolvedValue({
+      data: [
+        {
+          _id: "b-klook",
+          brand_name: "Klook",
+          brand_slug: "klook",
+          default_country: "Singapore",
+        },
+      ],
+      page: 1,
+      limit: 8,
+      total: 1,
+      totalPages: 1,
+    });
+    h.attachAffiliateIntegration.mockResolvedValue({ _id: "p-impact" });
+    expect((await go()).countries).toEqual(["Thailand"]);
+  });
+
+  it("M6: a campaign with no countries cannot be added or created with its link, before anything is written", async () => {
+    h.matchBrands.mockResolvedValue({
+      ...MATCHED_4B,
+      from: { ...MATCHED_4B.from, countries: [] },
+      countries: [],
+    });
+    renderPage();
+    const user = await getInfo();
+    await screen.findByRole("heading", { name: "2 · Brand group" });
+    await user.click(screen.getByRole("checkbox", { name: "Pick Create new" }));
+    await user.click(within(bar()).getByRole("button", { name: "Confirm" }));
+    await screen.findByRole("heading", { name: "3 · Brand" });
+    await user.click(screen.getByRole("button", { name: "Countries" }));
+    await user.click(screen.getByRole("checkbox", { name: "Thailand" }));
+    pickLogo();
+    expect(
+      within(bar()).getByRole("button", { name: "Create brand" }),
+    ).toBeDisabled();
+    expect(
+      within(bar()).getByText(/The partner gave no countries for this link/),
+    ).toBeTruthy();
+    expect(h.createCanonicalBrand).not.toHaveBeenCalled();
+  });
+
+  it("L9: the bar announces its state, not every keystroke of the brand name", async () => {
+    await toCreateNewHere();
+    const live = bar().querySelector("[aria-live]");
+    expect(live?.textContent).not.toMatch(/Creates Shopee/);
+  });
+
+  it("L11: the campaign's max cap is shown in the currency the cap is counted in", async () => {
+    h.findCampaign.mockResolvedValue({
+      ...FOUND,
+      currency: "SGD",
+      max_cap: 500,
+    });
+    renderPage();
+    const user = await getInfo();
+    await screen.findByRole("heading", { name: "2 · Brand group" });
+    await user.click(within(bar()).getByRole("button", { name: "Confirm" }));
+    expect(screen.getByText("500.00 USD")).toBeTruthy();
+  });
+
+  it("L12: leaving the page while the writes run never navigates afterwards", async () => {
+    let finish: (value: unknown) => void = () => {};
+    const join = h.joinBrand.getMockImplementation()!;
+    h.joinBrand.mockImplementation(
+      (body: AdminV2BrandJoinRequest) =>
+        new Promise((resolve) => {
+          finish = () => resolve(join(body));
+        }),
+    );
+    const view = renderPage();
+    const user = await getInfo();
+    await screen.findByRole("heading", { name: "2 · Brand group" });
+    await user.click(within(bar()).getByRole("button", { name: "Confirm" }));
+    await user.click(
+      within(bar()).getByRole("button", { name: "Add to Shopee" }),
+    );
+    view.unmount();
+    finish(undefined);
+    await waitFor(() => expect(h.patchOffer).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.push).not.toHaveBeenCalled();
   });
 });

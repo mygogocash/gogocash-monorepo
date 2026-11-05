@@ -30,7 +30,10 @@ import { FEE_STRUCTURE_LOADING } from "@/lib/commissionFee";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { maxCapCurrency } from "@/lib/offerMaxCap";
 import { COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY } from "@/lib/query/offersQueries";
-import { LAUNCH_COUNTRY_LABEL } from "@/lib/rbac/geoScope";
+import {
+  filterCountryOptions,
+  LAUNCH_COUNTRY_LABEL,
+} from "@/lib/rbac/geoScope";
 import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import type { Offer } from "@/types/api";
 import type { ResCategoryList } from "@/types/category";
@@ -39,13 +42,15 @@ import { ErrorLine } from "../brands/parts";
 import { patchOffer } from "../brands/programPage/patchOffer";
 import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
+import FormField from "../ui/FormField";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import { findPartnerCampaign } from "../no-offer-brands/noOfferApi";
 import {
   attachBodyFromPaste,
-  defaultLinkCountry,
+  LINK_COUNTRIES,
   LINK_PARTNER_LABELS,
+  type LinkCountry,
   type LinkPartner,
 } from "../no-offer-brands/noOfferModel";
 import BrandGroupStep from "./BrandGroupStep";
@@ -83,6 +88,7 @@ import NewBrandSections, {
   type SlugState,
 } from "./NewBrandSections";
 import ProgramSections from "./ProgramSections";
+import { useStillMounted } from "./useStillMounted";
 
 export const CREATE_BRAND_SUBTITLE =
   "GoGoCash owns each brand's name, logo and cover. Partners only supply tracking links, rates and terms.";
@@ -169,6 +175,9 @@ export default function CreateBrandPage() {
   const [progress, setProgress] = useState<ChainProgress>({});
   const [busy, setBusy] = useState(false);
   const [writeError, setWriteError] = useState<string | null>(null);
+  const [impactCountry, setImpactCountry] = useState<LinkCountry | null>(null);
+  // Review L12: a write that lands after the admin left never navigates.
+  const stillMounted = useStillMounted();
 
   const regionsQuery = useQuery({
     queryKey: ["admin", "countries-with-regions"],
@@ -195,6 +204,13 @@ export default function CreateBrandPage() {
     answer?.status === "found" ? answer : null;
   const impact = answer?.status === "not_supported";
   const linkCountries = found?.match?.from.countries ?? [];
+  // Review L8: the link's countries outside the admin's markets.
+  const outsideCodes = (found?.match?.countries ?? [])
+    .filter((c) => !c.in_your_markets)
+    .map((c) => c.country);
+  // Review H1, M4: once this page created the brand, the link may only
+  // join that brand, and the brand's fields are saved: they are locked.
+  const created = Boolean(progress.created);
   const partnerLabel = LINK_PARTNER_LABELS[found?.partner ?? partner];
 
   /* ---------- Get info ---------- */
@@ -341,7 +357,36 @@ export default function CreateBrandPage() {
     step === "new" &&
     linkCountries.length > 0 &&
     linkCountries.every((code) => existingCodes.includes(code));
-  const linkedExisting = existing.filter((e) => linked.includes(e.country));
+  const linkedExisting = created
+    ? []
+    : existing.filter((e) => linked.includes(e.country));
+
+  /* ---------- Impact: the country the pasted link opens in (review M5) ---------- */
+
+  const impactOptions = filterCountryOptions(
+    LINK_COUNTRIES.map((value) => ({ value, label: value })),
+    countrySet ?? "all",
+  ).map((o) => o.value as LinkCountry);
+  const impactPreferred = (() => {
+    // The picked brand's country (4C), or the new brand's first (4E), when
+    // it is one the admin may write; else the admin's first market.
+    const raw =
+      step === "new"
+        ? countryChoice.codes[0] && nameOf(countryChoice.codes[0])
+        : choice.kind === "brands"
+          ? choice.picks[0]?.defaultCountry
+          : undefined;
+    const named = raw
+      ? LINK_COUNTRIES.find((c) => c.toLowerCase() === raw.trim().toLowerCase())
+      : undefined;
+    return named && impactOptions.includes(named)
+      ? named
+      : (impactOptions[0] ?? null);
+  })();
+  const attachCountry =
+    impactCountry && impactOptions.includes(impactCountry)
+      ? impactCountry
+      : impactPreferred;
 
   /* ---------- category, slug ---------- */
 
@@ -460,10 +505,7 @@ export default function CreateBrandPage() {
         body: attachBodyFromPaste({
           partner: "impact",
           trackingLink: found.link,
-          country: defaultLinkCountry(
-            countryChoice.codes[0] ? nameOf(countryChoice.codes[0]) : null,
-            countryChoice.codes,
-          ),
+          country: attachCountry ?? impactOptions[0],
         }),
       };
     }
@@ -478,6 +520,7 @@ export default function CreateBrandPage() {
       kept = next;
       setProgress(next);
     });
+    if (!stillMounted()) return;
     setBusy(false);
     if (!result.ok) {
       setWriteError(
@@ -554,6 +597,22 @@ export default function CreateBrandPage() {
   /* ---------- the bar ---------- */
 
   const programProblem = programDraftProblem(draft);
+  // Review M6, L8: what the join would refuse for this link, before
+  // anything is written (a link with no countries, or one reaching outside
+  // the admin's markets).
+  const linkProblem =
+    campaign && found?.match
+      ? joinRefusal(
+          linkCountries
+            .filter((code) => !outsideCodes.includes(code))
+            .map((country) => ({ country, brandId: "", name: "", logo: "" })),
+          linkCountries,
+          nameOf,
+          outsideCodes,
+        )
+      : impact && !attachCountry
+        ? "None of your markets can take a pasted Impact link."
+        : null;
   const feeProblem = fee.isPending ? FEE_STRUCTURE_LOADING : null;
   const brandProblem = (): string | null => {
     if (!brandName.trim()) return "Type the brand name to create";
@@ -602,6 +661,12 @@ export default function CreateBrandPage() {
       action: "Confirm",
       disabled: !picked,
       onAction: () => {
+        if (choice.kind === "new" && created) {
+          // Review M4: the brand this page made is kept, so a retry never
+          // makes a second one.
+          setStep("new");
+          return;
+        }
         setDraft(programDraftFrom(campaign));
         setProgress({});
         setWriteError(null);
@@ -618,7 +683,7 @@ export default function CreateBrandPage() {
   } else if (mode === "link" && step === "joined" && choice.kind === "brands") {
     const refusal = impact
       ? null
-      : joinRefusal(choice.picks, linkCountries, nameOf);
+      : joinRefusal(choice.picks, linkCountries, nameOf, outsideCodes);
     const problem = refusal ?? programProblem ?? feeProblem;
     const brand = joinedName(choice.picks);
     bar = {
@@ -634,12 +699,13 @@ export default function CreateBrandPage() {
       // Impact attaches to an existing brand with the pasted link.
       const target = choice.picks[0];
       bar = {
-        title: programProblem ?? feeProblem ?? "Ready to add",
-        line: `The link is added to ${target?.name ?? "the brand"} as pasted.`,
+        title: linkProblem ?? programProblem ?? feeProblem ?? "Ready to add",
+        line: `The link is added to ${target?.name ?? "the brand"} in ${attachCountry ?? "no country"}, as pasted.`,
         action: `Add to ${target?.name ?? "the brand"}`,
-        disabled: Boolean(programProblem ?? feeProblem) || !target,
+        disabled:
+          Boolean(linkProblem ?? programProblem ?? feeProblem) || !target,
         onAction: () => {
-          if (!target || !found) return;
+          if (!target || !found || !attachCountry) return;
           void run(
             {
               brandId: target.brandId,
@@ -648,7 +714,7 @@ export default function CreateBrandPage() {
                 body: attachBodyFromPaste({
                   partner: "impact",
                   trackingLink: found.link,
-                  country: defaultLinkCountry(null),
+                  country: attachCountry,
                 }),
               },
               program: programFor,
@@ -688,7 +754,7 @@ export default function CreateBrandPage() {
             ? `A link is in one brand. Undo the links to create a new brand, or untick the new countries to add the link to ${target.name}.`
             : nothingNew && linkedExisting.length < existing.length
               ? "Nothing new to create. Link each country above."
-              : (programProblem ?? feeProblem);
+              : (linkProblem ?? programProblem ?? feeProblem);
       bar = {
         title: nothingNew
           ? `${target.name} is already in every country`
@@ -710,6 +776,15 @@ export default function CreateBrandPage() {
             },
           ]),
       };
+    } else if (created) {
+      const problem = linkProblem ?? programProblem ?? feeProblem;
+      bar = {
+        title: problem ?? "Ready to finish",
+        line: `${brandName.trim()} is created. The link joins it${linkCountries.length ? ` in ${andList(linkCountries.map(nameOf))}` : ""}.`,
+        action: "Create brand",
+        disabled: Boolean(problem),
+        onAction: () => createBrand(true),
+      };
     } else if (nothingNew && existingBrand) {
       bar = {
         title: `${existingBrand.name} is already in every country`,
@@ -719,7 +794,8 @@ export default function CreateBrandPage() {
         onAction: () => {},
       };
     } else {
-      const problem = brandProblem() ?? programProblem ?? feeProblem;
+      const problem =
+        brandProblem() ?? linkProblem ?? programProblem ?? feeProblem;
       bar = {
         title: problem ?? "Ready to create",
         line: `Creates ${brandName.trim() || "the brand"}${countriesWords ? ` in ${countriesWords}` : ""}.${linkCountries.length ? ` The link joins it in ${andList(linkCountries.map(nameOf))}.` : ""}`,
@@ -874,10 +950,27 @@ export default function CreateBrandPage() {
         answer={answer}
         held={found?.held ?? null}
         error={findError}
-        disabled={busy}
+        disabled={busy || created}
       />
     );
-    const hits = existing.map((e) =>
+    const impactCountryField = impact ? (
+      <FormField
+        label="Country"
+        as="select"
+        value={attachCountry ?? ""}
+        disabled={busy || created}
+        options={
+          impactOptions.length
+            ? impactOptions.map((value) => ({ value, label: value }))
+            : [{ value: "", label: "None of your markets" }]
+        }
+        onChange={(event) =>
+          setImpactCountry(event.target.value as LinkCountry)
+        }
+        help="The country the pasted link opens in, as today's form asks."
+      />
+    ) : null;
+    const hits = (created ? [] : existing).map((e) =>
       linked.includes(e.country) ? (
         <HitBox
           key={e.country}
@@ -936,8 +1029,9 @@ export default function CreateBrandPage() {
             <JoinedGroup
               picks={choice.picks}
               nameOf={nameOf}
-              onChange={() => setStep("group")}
+              onChange={created ? undefined : () => setStep("group")}
             />
+            {impactCountryField}
             {campaignBlock(3)}
             {program(campaign ? 4 : 3)}
           </>
@@ -947,9 +1041,21 @@ export default function CreateBrandPage() {
             <NewGroup
               linkCountries={linkCountries}
               nameOf={nameOf}
-              onChange={() => setStep("group")}
+              onChange={created ? undefined : () => setStep("group")}
             />
-            {brandSections(3, hits.length ? hits : null, nothingNew)}
+            {impactCountryField}
+            {created ? (
+              <>
+                <Notice tone="rule">
+                  {brandName.trim()} is created. Its name, category, countries,
+                  logo and shop profile are saved: change them on the brand
+                  page. Press Create brand to finish adding the link.
+                </Notice>
+                <Greyed on>{brandSections(3, null, false)}</Greyed>
+              </>
+            ) : (
+              brandSections(3, hits.length ? hits : null, nothingNew)
+            )}
             <Greyed on={nothingNew}>
               {campaignBlock(6)}
               {program(campaign ? 7 : 6)}

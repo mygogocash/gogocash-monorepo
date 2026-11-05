@@ -2,6 +2,8 @@
 
 import type { AdminV2FindCampaignFound } from "@gogocash/contracts";
 
+import { maxCapCurrency } from "@/lib/offerMaxCap";
+
 import BrandLogo from "../brands/BrandLogo";
 import { SectionHead } from "../brands/parts";
 import { formatMoney } from "../format";
@@ -19,7 +21,8 @@ export function JoinedGroup({
 }: {
   picks: readonly BrandPick[];
   nameOf: (code: string) => string;
-  onChange: () => void;
+  /** Back to the brand group; left out once this page created a brand. */
+  onChange?: () => void;
 }) {
   const first = picks[0];
   const items: KeyValueItem[] = picks.map((p) => ({
@@ -33,9 +36,11 @@ export function JoinedGroup({
         title="2 · Brand group"
         description="The link joins these brands. Their logo, cover and shop page stay as they are."
         actions={
-          <Button variant="secondary" size="header" onClick={onChange}>
-            Change
-          </Button>
+          onChange ? (
+            <Button variant="secondary" size="header" onClick={onChange}>
+              Change
+            </Button>
+          ) : null
         }
       />
       <KeyValueList parts={[{ items }]} />
@@ -59,7 +64,8 @@ export function NewGroup({
 }: {
   linkCountries: readonly string[];
   nameOf: (code: string) => string;
-  onChange: () => void;
+  /** Back to the brand group; left out once this page created a brand. */
+  onChange?: () => void;
 }) {
   return (
     <section aria-labelledby="create-group" className="flex flex-col gap-3">
@@ -68,9 +74,11 @@ export function NewGroup({
         title="2 · Brand group"
         description="A new brand for this link. Fill in the brand below."
         actions={
-          <Button variant="secondary" size="header" onClick={onChange}>
-            Change
-          </Button>
+          onChange ? (
+            <Button variant="secondary" size="header" onClick={onChange}>
+              Change
+            </Button>
+          ) : null
         }
       />
       <KeyValueList
@@ -133,7 +141,7 @@ export function CampaignBlock({
       label: "Max cap",
       value:
         found.max_cap != null
-          ? formatMoney(found.max_cap, found.currency ?? "")
+          ? formatMoney(found.max_cap, maxCapCurrency(found.currency))
           : NOT_GIVEN,
     },
     { label: "Currency", value: found.currency || NOT_GIVEN },

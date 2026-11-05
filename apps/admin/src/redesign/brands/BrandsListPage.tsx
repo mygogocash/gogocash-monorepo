@@ -29,7 +29,6 @@ import {
 } from "./brandsDisplay";
 import CountryPicker from "./CountryPicker";
 import StateBox from "./StateBox";
-import CarriedToast from "../create-brand/CarriedToast";
 
 const PAGE_SIZES = [10, 25, 50] as const;
 type StatusFilter = "" | "live" | "inactive";
@@ -225,8 +224,6 @@ export default function BrandsListPage() {
           Your admin account has no country in its scope.
         </StateBox>
       )}
-      {/* #3513: Create brand's "created" toast, when it lands here. */}
-      <CarriedToast />
     </div>
   );
 }

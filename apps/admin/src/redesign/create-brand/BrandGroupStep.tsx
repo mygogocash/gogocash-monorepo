@@ -124,11 +124,23 @@ export default function BrandGroupStep({
     picks.some((p) => p.country === country && p.brandId === brandId);
   // A searched brand takes every country of the link (a link is in one
   // brand); Impact's link has no countries, so it takes the brand alone.
-  const pickEverywhere = (brandId: string, name: string) => {
+  const pickEverywhere = (
+    brandId: string,
+    name: string,
+    defaultCountry?: string,
+  ) => {
     const codes = linkCountries.length ? linkCountries : [""];
     const all = codes.every((code) => isPicked(code, brandId));
     onReplace(
-      all ? [] : codes.map((country) => ({ country, brandId, name, logo: "" })),
+      all
+        ? []
+        : codes.map((country) => ({
+            country,
+            brandId,
+            name,
+            logo: "",
+            defaultCountry,
+          })),
     );
   };
   const n = linkCountries.length;
@@ -238,7 +250,13 @@ export default function BrandGroupStep({
                     picks.length > 0 &&
                     picks.every((p) => p.brandId === brand._id)
                   }
-                  onToggle={() => pickEverywhere(brand._id, brand.brand_name)}
+                  onToggle={() =>
+                    pickEverywhere(
+                      brand._id,
+                      brand.brand_name,
+                      brand.default_country,
+                    )
+                  }
                   name={brand.brand_name}
                   logo=""
                   sub={n ? `In every country of the link` : "Takes the link"}

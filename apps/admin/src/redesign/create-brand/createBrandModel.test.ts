@@ -14,12 +14,15 @@ import {
   brandSlugFrom,
   groupBar,
   joinRefusal,
+  LINK_HAS_NO_COUNTRIES,
+  LINK_OUTSIDE_YOUR_MARKETS,
   newRequestId,
   partnerRatePrefill,
   programDraftFrom,
   programDraftProblem,
   programPatchBody,
   regionsInMarkets,
+  switchFeeMode,
   toggleBrandPick,
   toggleCountry,
   toggleCreateNew,
@@ -150,6 +153,18 @@ describe("joinRefusal (#5550: one link, one brand, every country)", () => {
       joinRefusal([pick("TH", "b1", "Shopee")], ["TH", "SG", "MY"], nameOf),
     ).toBe(adminV2BrandJoinCountryLeftOutMessage(["Singapore", "Malaysia"]));
   });
+  it("review M6: a link with no countries cannot join, said before anything is written", () => {
+    expect(joinRefusal([pick("TH", "b1", "Shopee")], [], nameOf)).toBe(
+      LINK_HAS_NO_COUNTRIES,
+    );
+  });
+
+  it("review L8: a country outside the admin's markets is named as such, not as a pick to make", () => {
+    expect(
+      joinRefusal([pick("TH", "b1", "Shopee")], ["TH", "VN"], nameOf, ["VN"]),
+    ).toBe(LINK_OUTSIDE_YOUR_MARKETS);
+  });
+
   it("one brand in every country is fine", () => {
     expect(
       joinRefusal(
@@ -304,7 +319,7 @@ describe("the program sections (4C, 4E)", () => {
     expect(body.get("tracking_period_mode")).toBe("auto");
   });
 
-  it("Manual sends the typed rate and the mode; a stored answer is not sent again", () => {
+  it("Manual sends the typed rate and the mode; a changed answer is sent (the API audits it)", () => {
     const stored = {
       _id: "p1",
       cashback_allowed: false,
@@ -317,6 +332,39 @@ describe("the program sections (4C, 4E)", () => {
     );
     expect(body.get("commission_store")).toBe("4.2");
     expect(body.get("fee_mode")).toBe("manual");
+    // Review M7: PATCH update-offer accepts and audits a changed answer.
+    expect(body.get("cashback_allowed")).toBe("true");
+  });
+
+  it("review M7: the same stored answer is not sent again", () => {
+    const stored = { _id: "p1", cashback_allowed: true } as unknown as Offer;
+    const body = programPatchBody(programDraftFrom(found), 30, stored);
     expect(body.get("cashback_allowed")).toBeNull();
+  });
+
+  it("review L10: a stored Rates choice is kept, not flipped to All product types", () => {
+    const stored = {
+      _id: "p1",
+      cashback_allowed: null,
+      all_product_types: false,
+    } as unknown as Offer;
+    const body = programPatchBody(programDraftFrom(found), 30, stored);
+    expect(body.has("all_product_types")).toBe(false);
+    const fresh = programPatchBody(programDraftFrom(found), 30, {
+      _id: "p2",
+    } as unknown as Offer);
+    expect(fresh.get("all_product_types")).toBe("true");
+  });
+});
+
+describe("switchFeeMode (review H2: the box keeps its number's meaning)", () => {
+  it("Auto 5 becomes Manual 3.5 at a 30% fee, and back to Auto 5", () => {
+    const auto = { ...programDraftFrom(null), rateText: "5" };
+    const manual = switchFeeMode(auto, "manual", 30);
+    expect(manual.feeMode).toBe("manual");
+    expect(manual.rateText).toBe("3.5");
+    const back = switchFeeMode(manual, "auto", 30);
+    expect(back.feeMode).toBe("auto");
+    expect(back.rateText).toBe("5");
   });
 });

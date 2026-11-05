@@ -27,6 +27,7 @@ import {
   termsBody,
   trackingPeriodBody,
 } from "../brands/programPage/fields";
+import { withFeeMode } from "../brands/programPage/CashbackSection";
 
 /** "Thailand", "Thailand and Singapore", "Thailand, Singapore and Malaysia". */
 export function andList(items: readonly string[]): string {
@@ -63,6 +64,8 @@ export type BrandPick = {
   brandId: string;
   name: string;
   logo: string;
+  /** A searched brand's default country (a name, "Singapore"), for Impact. */
+  defaultCountry?: string;
 };
 
 /** Brands picked per country, or Create new, which stands alone. */
@@ -120,21 +123,35 @@ export function groupBar(
   };
 }
 
+/** Review M6: a campaign with no stored countries has nothing to join. */
+export const LINK_HAS_NO_COUNTRIES =
+  "The partner gave no countries for this link, so it cannot join a brand. Check the campaign with the partner, then Get info again.";
+
+/** Review L8: the join refuses a link that reaches outside the admin's markets. */
+export const LINK_OUTSIDE_YOUR_MARKETS =
+  "This link also works in countries outside your markets, so you can't add it here. Ask head office to add it.";
+
 /**
  * What the join (#5550) would refuse, said before anything is written: a
  * link is in one brand (founder, 4 Nov 2026), so every pick names the same
- * brand and every country of the link has one. The API's own words.
+ * brand and every country of the link has one. The API's own words where it
+ * has them. `outside`: the link's countries outside the admin's markets.
  */
 export function joinRefusal(
   picks: readonly BrandPick[],
   linkCountries: readonly string[],
   countryName: (code: string) => string,
+  outside: readonly string[] = [],
 ): string | null {
+  if (linkCountries.length === 0) return LINK_HAS_NO_COUNTRIES;
   if (new Set(picks.map((p) => p.brandId)).size > 1) {
     return ADMIN_V2_BRAND_JOIN_DIFFERENT_BRANDS_MESSAGE;
   }
   const picked = new Set(picks.map((p) => p.country));
   const left = linkCountries.filter((code) => !picked.has(code));
+  if (left.some((code) => outside.includes(code))) {
+    return LINK_OUTSIDE_YOUR_MARKETS;
+  }
   return left.length > 0
     ? adminV2BrandJoinCountryLeftOutMessage(left.map(countryName))
     : null;
@@ -203,6 +220,10 @@ export type ProgramDraft = {
   feeMode: AdminV2ProgramFeeMode;
   /** Auto: the partner's rate. Manual: what members get. */
   rateText: string;
+  /** The partner rate the box last held in Auto (`withFeeMode`). */
+  autoText: string;
+  /** The member rate the box last held in Manual (`withFeeMode`). */
+  manualText: string;
   maxCap: string;
   flow: TrackingPeriodFlowType;
   trackingMode: "auto" | "manual";
@@ -234,9 +255,12 @@ export function programDraftFrom(
     "rate" | "tracking_days" | "confirm_days" | "cashback_rule" | "max_cap"
   > | null,
 ): ProgramDraft {
+  const rateText = found ? partnerRatePrefill(found.rate) : "";
   return {
     feeMode: "auto",
-    rateText: found ? partnerRatePrefill(found.rate) : "",
+    rateText,
+    autoText: rateText,
+    manualText: "",
     maxCap:
       found?.max_cap != null && found.max_cap > 0
         ? String(cutMoney2(found.max_cap))
@@ -256,6 +280,45 @@ export function programDraftFrom(
         : found?.cashback_rule === "prohibited"
           ? false
           : null,
+  };
+}
+
+/**
+ * Review H2: the draft after the admin switches the GoGoCash fee, through
+ * the program page's own rule (`withFeeMode`, #5466), so the box keeps its
+ * number's meaning: a partner rate of 5 in Auto reads "Members get 3.5" in
+ * Manual at a 30% fee, and back.
+ */
+export function switchFeeMode(
+  draft: ProgramDraft,
+  feeMode: AdminV2ProgramFeeMode,
+  feePercent: number,
+): ProgramDraft {
+  const cash: Parameters<typeof withFeeMode>[0] = {
+    fee: feePercent,
+    feeIsFallback: false,
+    allTypes: true,
+    feeMode: draft.feeMode,
+    openedFeeMode: draft.feeMode,
+    rateText: draft.rateText,
+    autoText: draft.autoText,
+    manualText: draft.manualText,
+    maxCap: draft.maxCap,
+    lines: [],
+    typedInManual: [],
+    insert: "type",
+    newName: "",
+    newDesc: "",
+    newPay: "cashback",
+    newVal: "",
+  };
+  const next = withFeeMode(cash, feeMode, null);
+  return {
+    ...draft,
+    feeMode: next.feeMode,
+    rateText: next.rateText,
+    autoText: next.autoText,
+    manualText: next.manualText,
   };
 }
 
@@ -298,10 +361,10 @@ function append(into: FormData, from: FormData): void {
 
 /**
  * The one `PATCH /admin/update-offer/:id` for every section, built on the
- * program as stored after the join, so its product types and competitor
- * rates are kept and a stored "Partner allows cashback" is not sent again
- * (the API refuses a different answer). Call only when
- * `programDraftProblem` is null.
+ * program as stored after the join, so its product types, competitor rates
+ * and Rates choice are kept, and "Partner allows cashback" is sent only when
+ * it differs from the stored answer (the API saves and audits a change).
+ * Call only when `programDraftProblem` is null.
  */
 export function programPatchBody(
   draft: ProgramDraft,
@@ -321,6 +384,11 @@ export function programPatchBody(
       feeMode: draft.feeMode !== storedMode ? draft.feeMode : undefined,
     }),
   );
+  // Review L10: these sections have no Rates choice, so a program that
+  // stored one keeps it.
+  if (typeof stored.all_product_types === "boolean") {
+    body.delete("all_product_types");
+  }
   const tracking = trackingPeriodBody(trackingDraftOf(draft));
   if ("body" in tracking) append(body, tracking.body);
   if (draft.termsMode === "custom" || draft.policyCategoryId) {
@@ -334,9 +402,12 @@ export function programPatchBody(
     });
     append(body, terms);
   }
+  // Review M7: PATCH update-offer accepts a changed answer and audits it
+  // (#3112), so the admin's answer is sent unless it is already the one
+  // stored.
   if (
-    typeof stored.cashback_allowed !== "boolean" &&
-    draft.cashbackAllowed !== null
+    draft.cashbackAllowed !== null &&
+    stored.cashback_allowed !== draft.cashbackAllowed
   ) {
     body.append("cashback_allowed", String(draft.cashbackAllowed));
   }

@@ -241,4 +241,27 @@ describe("runCreateChain: the 4E write order", () => {
     );
     expect(calls).toEqual(["POST /brand", "PUT /brand/b-new/countries"]);
   });
+
+  it("review H1: refuses to join a brand other than the one this page created", async () => {
+    const calls: string[] = [];
+    const d = deps(calls);
+    const result = await runCreateChain(
+      {
+        brandId: "b-shopee",
+        link: {
+          kind: "join",
+          partner: "involve",
+          campaignId: "7208",
+          countries: ["TH"],
+        },
+        program: () => new FormData(),
+      },
+      { brandId: "b-new", countriesSaved: false },
+      d,
+      () => {},
+    );
+    expect(result).toMatchObject({ ok: false, step: "link" });
+    expect(d.join).not.toHaveBeenCalled();
+    expect(d.patchProgram).not.toHaveBeenCalled();
+  });
 });

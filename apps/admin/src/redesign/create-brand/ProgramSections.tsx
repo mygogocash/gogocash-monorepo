@@ -10,7 +10,11 @@ import type { ResCategoryList } from "@/types/category";
 import { memberNet, parseRate } from "../brands/programPage/fields";
 import { SectionHead } from "../brands/parts";
 import FormField from "../ui/FormField";
-import { RATE_RULE, type ProgramDraft } from "./createBrandModel";
+import {
+  RATE_RULE,
+  switchFeeMode,
+  type ProgramDraft,
+} from "./createBrandModel";
 
 const FRAME =
   "rounded-ggc-xl border-ggc-accent flex flex-col gap-4 border px-4 py-4";
@@ -94,9 +98,13 @@ export default function ProgramSections({
               { value: "manual", label: "Manual" },
             ]}
             onChange={(event) =>
-              set({
-                feeMode: event.target.value === "manual" ? "manual" : "auto",
-              })
+              onChange(
+                switchFeeMode(
+                  draft,
+                  event.target.value === "manual" ? "manual" : "auto",
+                  feePercent,
+                ),
+              )
             }
             help={
               draft.feeMode === "manual"

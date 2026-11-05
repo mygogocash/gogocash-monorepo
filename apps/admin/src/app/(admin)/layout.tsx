@@ -11,6 +11,7 @@ import AdminDockNav from "@/layout/AdminDockNav";
 import AdminWebMcpRoot from "@/components/webmcp/AdminWebMcpRoot";
 import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import AdminFrame from "@/redesign/frame/AdminFrame";
+import CarriedToast from "@/redesign/create-brand/CarriedToast";
 import { ADMIN_DOCK_CONTENT_PAD_CLASS } from "@/lib/adminResponsive";
 import RememberLastPage from "@/components/RememberLastPage";
 import React, { Suspense, use } from "react";
@@ -35,6 +36,9 @@ export default function AdminLayout(props: AdminLayoutProps) {
       ) : (
         <LegacyAdminLayout {...props} />
       )}
+      {/* #3513: Create brand's toast (and a join's Undo) on whichever page
+          Create brand lands, classic or redesigned. */}
+      {isAdminDesignMixOn("create-brand") ? <CarriedToast /> : null}
     </>
   );
 }

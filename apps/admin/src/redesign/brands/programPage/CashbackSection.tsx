@@ -202,7 +202,7 @@ function cashDraft(
  * Every rate is worked out with the draft's own fee (#5512), the one the
  * box was shown with, so a stored rate comes back as itself.
  */
-function withFeeMode(
+export function withFeeMode(
   prev: CashDraft,
   feeMode: FeeMode,
   storedNet: number | null | undefined,

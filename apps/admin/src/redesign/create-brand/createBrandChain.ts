@@ -47,6 +47,8 @@ export type ChainPlan = {
 
 export type ChainProgress = {
   brandId?: string;
+  /** `brandId` is the brand this page created (POST /brand). */
+  created?: boolean;
   countriesSaved?: boolean;
   requestId?: string;
   programId?: string;
@@ -70,6 +72,10 @@ export type ChainDeps = {
 export type ChainResult =
   | { ok: true; progress: ChainProgress }
   | { ok: false; step: ChainStep; message: string; progress: ChainProgress };
+
+/** Review H1: the refusal when the plan names another brand. */
+const BRAND_ALREADY_MADE =
+  "This page already created a brand for this link, so the link can only join that brand. Press Create brand to finish it.";
 
 const STEP_WORDS: Record<ChainStep, string> = {
   brand: "Creating the brand",
@@ -107,15 +113,25 @@ export async function runCreateChain(
       step = "brand";
       if (!state.brandId) {
         const brand = await deps.createBrand(plan.create.form);
-        land({ ...state, brandId: brand._id });
+        land({ ...state, brandId: brand._id, created: true });
       }
       step = "countries";
       if (!state.countriesSaved) {
         await deps.saveCountries(state.brandId!, plan.create.countries);
         land({ ...state, countriesSaved: true });
       }
-    } else if (plan.brandId && !state.brandId) {
-      land({ ...state, brandId: plan.brandId });
+    } else if (plan.brandId) {
+      // Review H1: a brand this page already made (or joined) is the only
+      // one the link may join now; the toast and Undo would name another.
+      if (state.brandId && state.brandId !== plan.brandId) {
+        return {
+          ok: false,
+          step: "link",
+          message: BRAND_ALREADY_MADE,
+          progress: state,
+        };
+      }
+      if (!state.brandId) land({ ...state, brandId: plan.brandId });
     }
 
     if (plan.link && !state.programId) {
