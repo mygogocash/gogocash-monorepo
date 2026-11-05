@@ -177,8 +177,8 @@ function idClause(filter: Doc): string[] | undefined {
   return clause?.$in?.map(String);
 }
 
-const userIds = (rows: Doc[]) =>
-  rows.map((row) => String(row.user_id as Types.ObjectId)).sort();
+const userIds = (rows: readonly unknown[]) =>
+  rows.map((row) => String((row as Doc).user_id)).sort();
 
 describe('SubscriptionsService: the market scope starts from the subscriptions (#5514)', () => {
   it('no users read runs without an `_id` clause, and each one names only subscription holders', async () => {
@@ -212,13 +212,13 @@ describe('SubscriptionsService: the market scope starts from the subscriptions (
     const { service } = build();
 
     const th = await service.getSubscriptions({}, TH_ACCESS);
-    expect(userIds(th.data as Doc[])).toEqual(
+    expect(userIds(th.data)).toEqual(
       [TH_SUBSCRIBER, TH_SUBSCRIBER, TH_LEGACY].map(String).sort(),
     );
     expect(th.meta.total).toBe(3);
 
     const vn = await service.getSubscriptions({}, VN_ACCESS);
-    expect(userIds(vn.data as Doc[])).toEqual([String(VN_SUBSCRIBER)]);
+    expect(userIds(vn.data)).toEqual([String(VN_SUBSCRIBER)]);
   });
 
   it('a search keeps matching members only, within the admin’s markets', async () => {
@@ -228,12 +228,12 @@ describe('SubscriptionsService: the market scope starts from the subscriptions (
       { search: 'somchai' },
       HQ_ACCESS,
     );
-    expect(userIds(everywhere.data as Doc[])).toEqual(
+    expect(userIds(everywhere.data)).toEqual(
       [TH_SUBSCRIBER, TH_SUBSCRIBER, VN_SUBSCRIBER].map(String).sort(),
     );
 
     const vn = await service.getSubscriptions({ search: 'somchai' }, VN_ACCESS);
-    expect(userIds(vn.data as Doc[])).toEqual([String(VN_SUBSCRIBER)]);
+    expect(userIds(vn.data)).toEqual([String(VN_SUBSCRIBER)]);
   });
 
   it('a filter no subscription matches reads no user', async () => {
@@ -258,7 +258,7 @@ describe('SubscriptionsService: the list by one member (#5514 item 3)', () => {
       userId: String(TH_SUBSCRIBER),
     });
 
-    expect(userIds(page.data as Doc[])).toEqual(
+    expect(userIds(page.data)).toEqual(
       [TH_SUBSCRIBER, TH_SUBSCRIBER].map(String),
     );
     expect(page.meta.total).toBe(2);
@@ -287,7 +287,7 @@ describe('SubscriptionsService: the list by one member (#5514 item 3)', () => {
       { userId: String(TH_LEGACY), status: 'paused' },
       TH_ACCESS,
     );
-    expect(userIds(inside.data as Doc[])).toEqual([String(TH_LEGACY)]);
+    expect(userIds(inside.data)).toEqual([String(TH_LEGACY)]);
     for (const filter of usersRead) expect(idClause(filter)).toBeDefined();
   });
 
