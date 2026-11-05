@@ -1,7 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken, getConnectionToken } from '@nestjs/mongoose';
 import { ConflictException, NotFoundException } from '@nestjs/common';
-import { ADMIN_V2_REWARD_KEY_RELEASED_MESSAGE } from '@gogocash/contracts';
+import {
+  ADMIN_V2_REWARD_KEY_OTHER_MEMBER_MESSAGE,
+  ADMIN_V2_REWARD_KEY_RELEASED_MESSAGE,
+} from '@gogocash/contracts';
 import { fakeRewardKeyStore } from 'src/test-support/reward-key-store';
 import { WalletsService } from './wallets.service';
 import { walletAdjustmentEffectHash } from './wallet-adjustment-command';
@@ -15,6 +18,8 @@ import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { WalletAdjustment } from './schemas/wallet-adjustment.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
+import { Offer } from 'src/offer/schemas/offer.schema';
+import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
 import { Types } from 'mongoose';
 
 describe('WalletsService', () => {
@@ -26,6 +31,8 @@ describe('WalletsService', () => {
   let adminActivity: any;
   let withdrawService: any;
   let connection: any;
+  let offerModel: any;
+  let missionOrderModel: any;
   let keys: ReturnType<typeof fakeRewardKeyStore>;
 
   beforeEach(async () => {
@@ -49,8 +56,24 @@ describe('WalletsService', () => {
       find: jest.fn().mockReturnThis(),
       sort: jest.fn().mockReturnThis(),
       limit: jest.fn().mockReturnThis(),
+      session: jest.fn().mockReturnThis(),
       lean: jest.fn().mockReturnThis(),
       exec: jest.fn().mockResolvedValue([]),
+    };
+
+    // #3114: a compensation for an order reads its shop from the catalogue
+    // and the member's open claims on the order (none here).
+    offerModel = {
+      findOne: jest.fn().mockReturnThis(),
+      select: jest.fn().mockReturnThis(),
+      lean: jest
+        .fn()
+        .mockResolvedValue({ merchant_id: 1, offer_name: 'Lazada TH' }),
+    };
+    missionOrderModel = {
+      findOne: jest.fn().mockReturnThis(),
+      session: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockResolvedValue(null),
     };
 
     withdrawModel = {
@@ -113,6 +136,11 @@ describe('WalletsService', () => {
         {
           provide: getModelToken(RewardKeyRelease.name),
           useValue: keys.releaseModel,
+        },
+        { provide: getModelToken(Offer.name), useValue: offerModel },
+        {
+          provide: getModelToken(MissionOrder.name),
+          useValue: missionOrderModel,
         },
       ],
     }).compile();
@@ -323,6 +351,23 @@ describe('WalletsService', () => {
       currency: 'THB',
       reason: 'Order not tracked',
     };
+    const prize = {
+      type: 'credit',
+      amount: 50,
+      currency: 'THB',
+      reason: 'October quest, 2nd place',
+      reward_kind: 'prize',
+    };
+    const forOrder = {
+      type: 'credit',
+      amount: 50,
+      currency: 'THB',
+      reason: 'Order not tracked',
+      reward_kind: 'compensation',
+      order_partner: 'involve',
+      order_shop_offer_id: 4648,
+      order_number: 'LZ2410ABC123',
+    };
 
     function openWallet(): string {
       const validId = new Types.ObjectId().toHexString();
@@ -331,12 +376,19 @@ describe('WalletsService', () => {
         market: 'TH',
         wallet_frozen: false,
       });
+      // #3114's checks inside the write, for a compensation for an order: no
+      // earlier compensation for the order, no tracked order. Unused by any
+      // other credit.
+      walletAdjustmentModel.lean.mockResolvedValueOnce(null);
+      conversionModel.lean.mockResolvedValueOnce([]);
       return validId;
     }
 
     it.each([
       ['a compensation marked not for an order', marked],
       ['a credit with no reward fields', plain],
+      ['a prize', prize],
+      ['a compensation for an order', forOrder],
     ])(
       'given a released key > %s is refused 409 REWARD_KEY_RELEASED, read inside the write, and nothing is written',
       async (_label, body) => {
@@ -364,24 +416,69 @@ describe('WalletsService', () => {
       },
     );
 
-    it('given a key that was never released > the credit pays as before, after one in-session read of the release', async () => {
+    it('given a key recorded as refused for another member > the credit is refused 409 REWARD_KEY_HELD_FOR_ANOTHER_MEMBER, read inside the write, and nothing is written', async () => {
       const validId = openWallet();
-      keys.seedRelease('admin-reward:another-key', validId);
+      keys.seedRefusal(key, new Types.ObjectId().toHexString(), {
+        code: 'wallet_frozen',
+      });
       walletAdjustmentModel.exec.mockResolvedValueOnce(null);
 
-      await service.adjust(validId, marked as never, actor, key);
+      const outcome = await service
+        .adjust(validId, marked as never, actor, key)
+        .catch((error: unknown) => error);
 
-      expect(walletAdjustmentModel.create).toHaveBeenCalledTimes(1);
-      expect(walletAdjustmentModel.create.mock.calls[0][0][0]).toMatchObject({
-        type: 'credit',
-        amount: 50,
-        reward_kind: 'compensation',
-        reference: 'CS-2041',
-        not_for_order: true,
-        idempotency_key: key,
+      expect(outcome).toBeInstanceOf(ConflictException);
+      expect((outcome as ConflictException).getResponse()).toEqual({
+        code: 'REWARD_KEY_HELD_FOR_ANOTHER_MEMBER',
+        message: ADMIN_V2_REWARD_KEY_OTHER_MEMBER_MESSAGE,
       });
-      expect(keys.releaseReads).toEqual([{ key, inSession: true }]);
+      expect(walletAdjustmentModel.create).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+      expect(keys.refusalReads).toEqual([{ key, inSession: true }]);
+      expect(keys.refusalWrites).toHaveLength(0);
     });
+
+    it.each([
+      [
+        'a compensation marked not for an order',
+        marked,
+        {
+          reward_kind: 'compensation',
+          reference: 'CS-2041',
+          not_for_order: true,
+        },
+      ],
+      [
+        'a compensation for an order',
+        forOrder,
+        {
+          reward_kind: 'compensation',
+          compensation_order: expect.objectContaining({
+            partner: 'involve',
+            shop_offer_id: 4648,
+            order_number: 'LZ2410ABC123',
+          }),
+        },
+      ],
+    ])(
+      'given a key that was never released > %s pays as before, after one in-session read of the release',
+      async (_label, body, written) => {
+        const validId = openWallet();
+        keys.seedRelease('admin-reward:another-key', validId);
+        walletAdjustmentModel.exec.mockResolvedValueOnce(null);
+
+        await service.adjust(validId, body as never, actor, key);
+
+        expect(walletAdjustmentModel.create).toHaveBeenCalledTimes(1);
+        expect(walletAdjustmentModel.create.mock.calls[0][0][0]).toMatchObject({
+          type: 'credit',
+          amount: 50,
+          idempotency_key: key,
+          ...written,
+        });
+        expect(keys.releaseReads).toEqual([{ key, inSession: true }]);
+      },
+    );
 
     it('given a key that already paid > the retry replays the first answer, writes nothing new, and never reads the release', async () => {
       const validId = openWallet();
