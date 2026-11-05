@@ -93,6 +93,7 @@ vi.mock("@/redesign/brands/programPage/patchOffer", () => ({
 
 import CarriedToast, { carryToast } from "./CarriedToast";
 import CreateBrandPage, { CREATE_BRAND_SUBTITLE } from "./CreateBrandPage";
+import { WORLDWIDE_NOT_JOINABLE } from "./createBrandModel";
 
 const FOUND: AdminV2FindCampaignFound = {
   status: "found",
@@ -124,6 +125,7 @@ function candidate(
     programs_in_country: 3,
     partners_in_country: ["Involve Asia"],
     switched_off: false,
+    joinable: true,
     ...overrides,
   };
 }
@@ -1060,5 +1062,48 @@ describe("Create brand: fresh-review fixes", () => {
     h.fee = { feePercent: 30, isFallback: true, isPending: true };
     await user.click(within(bar()).getByRole("button", { name: "Confirm" }));
     expect(screen.getByLabelText("GoGoCash fee")).toBeDisabled();
+  });
+
+  it("#5549: a Thailand team cannot pick or Link a worldwide Shopee; it is shown greyed with the reason", async () => {
+    h.countrySet = ["TH"];
+    const worldwide = candidate("TH", {
+      brand_id: "b-world",
+      joinable: false,
+      recommended: false,
+    });
+    const onlyTh = (c: AdminV2BrandMatchCandidate[]): AdminV2BrandMatched => ({
+      status: "matched",
+      from: { name: "Shopee", websites: ["shopee.co.th"], countries: ["TH"] },
+      countries: [{ country: "TH", in_your_markets: true, candidates: c }],
+    });
+    h.matchBrands.mockImplementation(async () => onlyTh([worldwide]));
+    renderPage();
+    const user = await getInfo();
+    await screen.findByRole("heading", { name: "2 · Brand group" });
+    const tick = screen.getByRole("checkbox", {
+      name: "Pick Shopee in Thailand",
+    });
+    expect(tick).toBeDisabled();
+    expect(tick).not.toBeChecked();
+    expect(screen.getByText(WORLDWIDE_NOT_JOINABLE)).toBeTruthy();
+    expect(
+      within(bar()).getByRole("button", { name: "Confirm" }),
+    ).toBeDisabled();
+
+    await user.click(screen.getByRole("checkbox", { name: "Pick Create new" }));
+    await user.click(within(bar()).getByRole("button", { name: "Confirm" }));
+    await screen.findByRole("heading", { name: "3 · Brand" });
+    expect(
+      (await screen.findAllByText(new RegExp(WORLDWIDE_NOT_JOINABLE))).length,
+    ).toBe(2);
+    expect(
+      screen.queryByRole("button", { name: "Link to Shopee in Thailand" }),
+    ).toBeNull();
+    expect(
+      within(bar()).getByRole("button", { name: /Add to Shopee/ }),
+    ).toBeDisabled();
+    expect(
+      within(bar()).getByText(new RegExp(WORLDWIDE_NOT_JOINABLE)),
+    ).toBeTruthy();
   });
 });

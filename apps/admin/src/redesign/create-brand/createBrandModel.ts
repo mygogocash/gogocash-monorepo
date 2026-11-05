@@ -123,6 +123,13 @@ export function groupBar(
   };
 }
 
+/**
+ * #5549: a worldwide brand a country team may not join (`joinable: false`).
+ * Listed greyed with this reason, never picked, recommended or linked.
+ */
+export const WORLDWIDE_NOT_JOINABLE =
+  "A worldwide brand: only head office can add links to it.";
+
 /** Review M6: a campaign with no stored countries has nothing to join. */
 export const LINK_HAS_NO_COUNTRIES =
   "The partner gave no countries for this link, so it cannot join a brand. Check the campaign with the partner, then Get info again.";

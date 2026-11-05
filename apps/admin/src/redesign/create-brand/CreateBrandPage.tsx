@@ -80,6 +80,7 @@ import {
   type CountryChoice,
   type GroupChoice,
   type ProgramDraft,
+  WORLDWIDE_NOT_JOINABLE,
 } from "./createBrandModel";
 import HitBox from "./HitBox";
 import LinkFrame, { heldCountries, type HeldLink } from "./LinkFrame";
@@ -110,6 +111,8 @@ type Existing = {
   brandId: string;
   name: string;
   programs: number;
+  /** #5549: false for a worldwide brand when the admin is a country team. */
+  joinable: boolean;
 };
 
 const GREYED = "pointer-events-none opacity-40 select-none";
@@ -285,7 +288,7 @@ export default function CreateBrandPage() {
       for (const country of next.match?.countries ?? []) {
         if (!country.in_your_markets) continue;
         const best = country.candidates.find(
-          (c) => c.recommended && !c.switched_off,
+          (c) => c.recommended && !c.switched_off && c.joinable,
         );
         if (best) {
           picks.push({
@@ -337,6 +340,7 @@ export default function CreateBrandPage() {
           brandId: same.brand_id,
           name: same.name,
           programs: same.programs_in_country,
+          joinable: same.joinable,
         });
       }
     }
@@ -807,7 +811,9 @@ export default function CreateBrandPage() {
     } else if (nothingNew && existingBrand) {
       bar = {
         title: `${existingBrand.name} is already in every country`,
-        line: "Nothing new to create. Link each country above.",
+        line: existing.some((e) => !e.joinable)
+          ? `Nothing new to create. ${WORLDWIDE_NOT_JOINABLE}`
+          : "Nothing new to create. Link each country above.",
         action: `Add to ${existingBrand.name}`,
         disabled: true,
         onAction: () => {},
@@ -1020,6 +1026,11 @@ export default function CreateBrandPage() {
           }
         >
           This link joins {e.name} when you finish.
+        </HitBox>
+      ) : !e.joinable ? (
+        <HitBox key={e.country} title="We have already promoted this brand">
+          {e.name} is already in {nameOf(e.country)} · {e.programs}{" "}
+          {e.programs === 1 ? "program" : "programs"}. {WORLDWIDE_NOT_JOINABLE}
         </HitBox>
       ) : (
         <HitBox

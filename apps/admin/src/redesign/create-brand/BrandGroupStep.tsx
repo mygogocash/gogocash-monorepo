@@ -14,7 +14,12 @@ import { SectionHead } from "../brands/parts";
 import FormField from "../ui/FormField";
 import KeyValueList from "../ui/KeyValueList";
 import StatusPill from "../ui/StatusPill";
-import { andList, type BrandPick, type GroupChoice } from "./createBrandModel";
+import {
+  andList,
+  type BrandPick,
+  type GroupChoice,
+  WORLDWIDE_NOT_JOINABLE,
+} from "./createBrandModel";
 
 const REASON_WORDS: Record<AdminV2BrandMatchCandidate["reason"], string> = {
   same_name_and_website: "Same name and website",
@@ -207,7 +212,7 @@ export default function BrandGroupStep({
                   key={c.brand_id}
                   label={`Pick ${c.name} in ${nameOf(country.country)}`}
                   checked={isPicked(country.country, c.brand_id)}
-                  disabled={c.switched_off}
+                  disabled={c.switched_off || !c.joinable}
                   onToggle={() =>
                     onToggle({
                       country: country.country,
@@ -218,7 +223,13 @@ export default function BrandGroupStep({
                   }
                   name={c.name}
                   logo={c.logo}
-                  sub={c.switched_off ? "Switched off" : candidateSub(c)}
+                  sub={
+                    c.switched_off
+                      ? "Switched off"
+                      : !c.joinable
+                        ? WORLDWIDE_NOT_JOINABLE
+                        : candidateSub(c)
+                  }
                   why={REASON_WORDS[c.reason]}
                   recommended={c.recommended}
                 />
