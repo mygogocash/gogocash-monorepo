@@ -194,6 +194,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## testing
 
+### 2026-11-05 — A mocked `usePermissions` keeps `can` stable
+- Lesson: When a test mocks `usePermissions`, build `can` once inside the `vi.mock` factory and return that same function, as the real hook's `useCallback` does.
+- Why: The sidebar memoises its menu on `can`; a new `can` each render rebuilt it every render, and with an active page the submenu effect never settled, so the worker ran out of memory instead of failing.
+- Source: #5537
+
 ### 2026-11-01 — Tests should run the real code path
 - Lesson: Prefer the live helper or full fixture table (real sign-out, every callbackUrl row) over a mock that freezes one happy path; kill mutants that delete the production call.
 - Why: Mocked sign-out and a single `/quest` callback left the live BFF revoke/marker and open-redirect guard unpinned while tests stayed green.

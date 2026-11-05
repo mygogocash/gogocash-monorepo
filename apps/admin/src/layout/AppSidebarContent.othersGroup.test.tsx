@@ -1,0 +1,181 @@
+// @vitest-environment happy-dom
+/**
+ * #5537: the sidebar's "Others" group shows a line only to an admin its gate
+ * admits, exactly as the main menu does. `routePermissions.guard.test.ts`
+ * checks that each Others line asks its route's view permission; these tests
+ * check that the sidebar honours that permission when it draws the group.
+ *
+ * The group is empty today, so each test adds probe lines for its own run and
+ * removes them after. Each probe asks the permission its route asks.
+ */
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { permissionForRoute, type Permission } from "@/lib/rbac";
+
+const permissionState: {
+  can: (p: Permission) => boolean;
+  apiRole?: string;
+} = { can: (_p: Permission) => true };
+
+// `can` keeps one identity across renders, as the real hook's `useCallback`
+// does. A new function each render changes the sidebar's memoised menu every
+// render, and with an active page the submenu effect then never settles.
+vi.mock("@/hooks/usePermissions", () => {
+  const can = (p: Permission) => permissionState.can(p);
+  return {
+    usePermissions: () => ({
+      apiRole: permissionState.apiRole,
+      can,
+      canAny: () => true,
+      ready: true,
+      role: "admin",
+      rolesLoaded: true,
+    }),
+  };
+});
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/dashboard",
+}));
+
+vi.mock("@/context/SidebarContext", () => ({
+  useSidebar: () => ({
+    isExpanded: true,
+    isMobileOpen: false,
+    isHovered: false,
+    setIsHovered: vi.fn(),
+    toggleMobileSidebar: vi.fn(),
+  }),
+}));
+
+vi.mock("@tanstack/react-query", () => ({
+  useQueryClient: () => ({ prefetchQuery: vi.fn() }),
+}));
+
+vi.mock("@/lib/query/offersQueries", () => ({
+  DEFAULT_OFFERS_LIST_QUERY: {},
+  fetchOffersList: vi.fn(),
+  offersListQueryKey: () => ["offers"],
+}));
+
+import AppSidebarContent, {
+  othersItems,
+  type NavItem,
+} from "./AppSidebarContent";
+
+/** The route guard's permission for a probe path; the probes ask the same. */
+function routePermission(path: string): Permission {
+  const permission = permissionForRoute(path);
+  if (!permission) throw new Error(`${path} has no route permission`);
+  return permission;
+}
+
+/** A top-level Others link. Its route asks users:view. */
+const PROBE_LINK: NavItem = {
+  name: "Probe referral payouts",
+  icon: null,
+  path: "/referral-payouts",
+  permission: routePermission("/referral-payouts"),
+};
+
+/** An Others dropdown with two pages. Their routes ask conversion:view. */
+const PROBE_MENU: NavItem = {
+  name: "Probe conversions",
+  icon: null,
+  subItems: [
+    {
+      name: "Probe held conversions",
+      path: "/conversion/held",
+      permission: routePermission("/conversion/held"),
+    },
+    {
+      name: "Probe untagged conversions",
+      path: "/conversion/untagged",
+      permission: routePermission("/conversion/untagged"),
+    },
+  ],
+};
+
+const CUSTOM_ROLE = "ops_lead";
+
+function renderSidebar(activePath?: string) {
+  return render(
+    <AppSidebarContent isSubItemActive={(path) => path === activePath} />,
+  );
+}
+
+/** A custom role that holds exactly these permissions. */
+function holds(...grants: Permission[]) {
+  permissionState.apiRole = CUSTOM_ROLE;
+  permissionState.can = (p) => grants.includes(p);
+}
+
+beforeEach(() => {
+  permissionState.can = () => true;
+  permissionState.apiRole = undefined;
+  othersItems.push(PROBE_LINK, PROBE_MENU);
+});
+
+// vitest's globals are off here, so testing-library's auto-cleanup never
+// registers; without this each render stacks another sidebar.
+afterEach(() => {
+  cleanup();
+  othersItems.splice(0, othersItems.length);
+});
+
+describe("sidebar > the Others group asks each line's permission", () => {
+  it("draws every Others line for an admin who holds their permissions", () => {
+    holds("users:view", "conversion:view");
+    renderSidebar();
+
+    expect(screen.getByText("Others")).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Probe referral payouts" }),
+    ).toHaveAttribute("href", "/referral-payouts");
+    expect(
+      screen.getByRole("button", { name: "Probe conversions" }),
+    ).toBeTruthy();
+  });
+
+  it("hides an Others link from a custom role without its route's permission", () => {
+    holds("conversion:view");
+    renderSidebar();
+
+    expect(screen.queryByText("Probe referral payouts")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Probe conversions" }),
+    ).toBeTruthy();
+  });
+
+  it("hides an Others sub-item from a custom role without its route's permission", () => {
+    holds("users:view");
+    renderSidebar();
+
+    expect(screen.queryByText("Probe conversions")).toBeNull();
+    expect(screen.queryByText("Probe held conversions")).toBeNull();
+    expect(screen.queryByText("Probe untagged conversions")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Probe referral payouts" }),
+    ).toBeTruthy();
+  });
+
+  it("drops the Others heading when the role may open none of its lines", () => {
+    holds("dashboard:view");
+    renderSidebar();
+
+    expect(screen.queryByText("Others")).toBeNull();
+    expect(screen.queryByText("Probe referral payouts")).toBeNull();
+    expect(screen.queryByText("Probe conversions")).toBeNull();
+  });
+
+  it("opens the dropdown that holds the current page, counting only the lines it draws", () => {
+    // The link above it is hidden, so the dropdown is the group's first line.
+    holds("conversion:view");
+    renderSidebar("/conversion/untagged");
+
+    const entry = screen
+      .getByRole("button", { name: "Probe conversions" })
+      .closest("li") as HTMLElement;
+    expect(within(entry).getByRole("button")).toHaveClass("menu-item-active");
+  });
+});
