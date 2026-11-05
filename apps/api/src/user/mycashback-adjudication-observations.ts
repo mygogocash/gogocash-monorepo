@@ -74,6 +74,12 @@ export type MyCashbackObservation = {
   settledOwnerUserIds: string[];
   /** The settled groups themselves, as evidence for the operator. */
   settledGroups: SettledMyCashbackWithdrawGroup[];
+  /**
+   * #4786: the settled owners whose personal data the purge removed. The
+   * verdict never offers one as the pick, and still refuses everyone else
+   * on their settled history.
+   */
+  erasedUserIds: string[];
 };
 
 export async function observeMyCashbackAccount(
@@ -89,6 +95,7 @@ export async function observeMyCashbackAccount(
       contactClaimantUserIds: [],
       settledOwnerUserIds: [],
       settledGroups: [],
+      erasedUserIds: [],
     };
   }
 
@@ -126,6 +133,23 @@ export async function observeMyCashbackAccount(
     ...buildSettledMyCashbackWithdrawPipeline(),
   ])) as SettledMyCashbackWithdrawRow[];
   const settled = indexSettledMyCashbackWithdraws(settledRows);
+  const settledOwnerUserIds = [
+    ...(settled.usersByAccount.get(String(accountOid)) ?? new Set<string>()),
+  ].sort();
+  // One read by _id, only when money settled against the account.
+  const erased = settledOwnerUserIds.length
+    ? await models.users
+        .find({
+          _id: {
+            $in: settledOwnerUserIds
+              .filter((id) => MYCASHBACK_OBJECT_ID.test(id))
+              .map((id) => new Types.ObjectId(id)),
+          },
+          anonymized_at: { $ne: null },
+        })
+        .select({ _id: 1 })
+        .lean()
+    : [];
 
   return {
     account,
@@ -133,11 +157,10 @@ export async function observeMyCashbackAccount(
     contactClaimantUserIds: [
       ...new Set(claimants.map((row) => String(row._id))),
     ].sort(),
-    settledOwnerUserIds: [
-      ...(settled.usersByAccount.get(String(accountOid)) ?? new Set<string>()),
-    ].sort(),
+    settledOwnerUserIds,
     settledGroups: settled.groups.filter(
       (group) => group.mycashbackId === String(accountOid),
     ),
+    erasedUserIds: [...new Set(erased.map((row) => String(row._id)))].sort(),
   };
 }

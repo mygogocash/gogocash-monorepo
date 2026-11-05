@@ -6,6 +6,7 @@ import {
   IsArray,
   IsNumberString,
   IsIn,
+  IsMongoId,
   Min,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
@@ -38,6 +39,14 @@ export class SubscriptionQueryDto {
   @IsOptional()
   @IsString()
   planId?: string;
+
+  /** The member pages read one member's subscriptions by ID (#5514). */
+  @ApiPropertyOptional({
+    description: "Filter by the member's user ID (24 hex characters)",
+  })
+  @IsOptional()
+  @IsMongoId({ message: 'userId must be a 24-character user id' })
+  userId?: string;
 }
 
 export class CreateSubscriptionPlanDto {

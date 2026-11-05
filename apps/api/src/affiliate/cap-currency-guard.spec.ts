@@ -1,0 +1,394 @@
+import {
+  capCurrencyGuardMode,
+  capCurrencySwitchOf,
+  type HeldCapCurrency,
+  planCapCurrencyWrite,
+  programHasCap,
+  reportHeldCapCurrencies,
+  settleCapCurrency,
+  withCapCurrencyPlan,
+} from './cap-currency-guard';
+
+/** #5438 (founder decision C): the pure parts of the partner currency guard. */
+
+const PROGRAM_ID = '6720d0c0ffee000000005441';
+
+function program(extra: Record<string, unknown> = {}) {
+  return {
+    _id: PROGRAM_ID,
+    brand_id: '6720d0c0ffee00000000b441',
+    source: 'involve',
+    offer_id: 5441,
+    offer_name: 'Shop, Inc',
+    currency: 'THB',
+    max_cap: 500,
+    ...extra,
+  };
+}
+
+describe('capCurrencyGuardMode', () => {
+  it.each([
+    ['1', 'on'],
+    ['dry-run', 'dry-run'],
+    [undefined, 'off'],
+    ['', 'off'],
+    ['0', 'off'],
+    ['true', 'off'],
+    [' 1', 'off'],
+    ['1 ', 'off'],
+    ['DRY-RUN', 'off'],
+    ['dry_run', 'off'],
+  ])('reads %p as %p', (raw, mode) => {
+    expect(
+      capCurrencyGuardMode(
+        raw === undefined ? {} : { PROGRAM_CAP_CURRENCY_GUARD_ENABLED: raw },
+      ),
+    ).toBe(mode);
+  });
+});
+
+describe('programHasCap', () => {
+  it.each([
+    [{ max_cap: 0.01 }, true],
+    [{ upsize_max_cap: 1 }, true],
+    [{ max_cap: 0, upsize_max_cap: 300 }, true],
+    [{}, false],
+    [{ max_cap: 0 }, false],
+    [{ max_cap: null, upsize_max_cap: null }, false],
+    [{ max_cap: -5 }, false],
+    [{ max_cap: '500' }, false],
+    [{ max_cap: Number.NaN }, false],
+  ])('reads %p as %p, as the filter `$gt: 0` reads it', (row, capped) => {
+    expect(programHasCap(row)).toBe(capped);
+  });
+});
+
+describe('capCurrencySwitchOf', () => {
+  it.each([
+    [
+      'THB',
+      'VND',
+      { from: 'THB', to: 'VND', capCurrency: 'THB', partnerCapCurrency: 'USD' },
+    ],
+    [
+      '',
+      'USD',
+      { from: '', to: 'USD', capCurrency: 'THB', partnerCapCurrency: 'USD' },
+    ],
+    [
+      'USD',
+      'thb',
+      { from: 'USD', to: 'THB', capCurrency: 'USD', partnerCapCurrency: 'THB' },
+    ],
+    [
+      'VND',
+      null,
+      { from: 'VND', to: '', capCurrency: 'USD', partnerCapCurrency: 'THB' },
+    ],
+  ])('%p to %p switches the caps’ currency', (from, to, expected) => {
+    expect(capCurrencySwitchOf({ currency: from }, { currency: to })).toEqual({
+      ...expected,
+      partnerCurrency: to,
+    });
+  });
+
+  it.each([
+    ['THB', 'THB'],
+    ['THB', ' thb '],
+    ['', 'THB'],
+    [undefined, ''],
+    ['VND', 'USD'],
+    ['USD', 'SGD'],
+  ])('%p to %p is no switch', (from, to) => {
+    expect(
+      capCurrencySwitchOf({ currency: from }, { currency: to }),
+    ).toBeNull();
+  });
+
+  it('is no switch for a new program or a write without a currency', () => {
+    expect(capCurrencySwitchOf(null, { currency: 'VND' })).toBeNull();
+    expect(
+      capCurrencySwitchOf({ currency: 'THB' }, { commissions: [] }),
+    ).toBeNull();
+  });
+});
+
+describe('planCapCurrencyWrite', () => {
+  const $set = { currency: 'VND', commissions: [{ Commission: '5%' }] };
+
+  it('off: the write as given, even for a capped switch', () => {
+    const plan = planCapCurrencyWrite('off', program(), $set);
+    expect(plan.$set).toBe($set);
+    expect(plan.guarded).toBeNull();
+    expect(plan.wouldHold).toBeNull();
+  });
+
+  it('on: takes the switching currency out of the write and guards it, cap or not', () => {
+    for (const before of [program(), program({ max_cap: 0 })]) {
+      const plan = planCapCurrencyWrite('on', before, $set);
+      expect(plan.$set).toEqual({ commissions: [{ Commission: '5%' }] });
+      expect(plan.guarded).toEqual(
+        expect.objectContaining({
+          from: 'THB',
+          to: 'VND',
+          partnerCurrency: 'VND',
+        }),
+      );
+      expect(plan.wouldHold).toBeNull();
+    }
+  });
+
+  it('on: leaves a currency that does not switch class in the write', () => {
+    const plan = planCapCurrencyWrite('on', program(), { currency: 'thb' });
+    expect(plan.$set).toEqual({ currency: 'thb' });
+    expect(plan.guarded).toBeNull();
+  });
+
+  it('dry-run: the write as given, and the switch it would hold on a capped program only', () => {
+    const capped = planCapCurrencyWrite('dry-run', program(), $set);
+    expect(capped.$set).toBe($set);
+    expect(capped.guarded).toBeNull();
+    expect(capped.wouldHold).toEqual(expect.objectContaining({ to: 'VND' }));
+    const uncapped = planCapCurrencyWrite(
+      'dry-run',
+      program({ max_cap: 0 }),
+      $set,
+    );
+    expect(uncapped.wouldHold).toBeNull();
+  });
+
+  it('dry-run: counts the cap the same write saves', () => {
+    const plan = planCapCurrencyWrite('dry-run', program({ max_cap: 0 }), {
+      ...$set,
+      max_cap: 900,
+    });
+    expect(plan.wouldHold).not.toBeNull();
+  });
+});
+
+describe('withCapCurrencyPlan', () => {
+  const update = {
+    $set: { currency: 'VND', commissions: [] },
+    $setOnInsert: { status: 'pending_review' },
+  };
+
+  it('on: a stored program keeps its currency, and a program the upsert inserts is born with the partner’s', () => {
+    const plan = planCapCurrencyWrite('on', program(), update.$set);
+    expect(withCapCurrencyPlan(update, plan)).toEqual({
+      $set: { commissions: [] },
+      $setOnInsert: { status: 'pending_review', currency: 'VND' },
+    });
+  });
+
+  it('off, dry-run and no switch: the update as given', () => {
+    for (const plan of [
+      planCapCurrencyWrite('off', program(), update.$set),
+      planCapCurrencyWrite('dry-run', program(), update.$set),
+      planCapCurrencyWrite('on', program(), { currency: 'THB' }),
+    ]) {
+      expect(withCapCurrencyPlan(update, plan)).toBe(update);
+    }
+  });
+});
+
+describe('settleCapCurrency', () => {
+  function writer(matchedCount: number) {
+    return { updateOne: jest.fn().mockResolvedValue({ matchedCount }) };
+  }
+
+  it('writes a guarded currency only while the program has no cap, on the write session', async () => {
+    const offers = writer(1);
+    const held: HeldCapCurrency[] = [];
+    const plan = planCapCurrencyWrite('on', program({ max_cap: 0 }), {
+      currency: 'VND',
+    });
+    const session = { id: 'tx' } as never;
+
+    await expect(
+      settleCapCurrency(offers, plan, program({ max_cap: 0 }), held, session),
+    ).resolves.toEqual({ currency: 'VND' });
+
+    expect(offers.updateOne).toHaveBeenCalledWith(
+      {
+        _id: PROGRAM_ID,
+        max_cap: { $not: { $gt: 0 } },
+        upsize_max_cap: { $not: { $gt: 0 } },
+      },
+      { $set: { currency: 'VND' } },
+      { session },
+    );
+    expect(held).toEqual([]);
+  });
+
+  it('notes the program as held when the compare-and-set finds a cap', async () => {
+    const offers = writer(0);
+    const held: HeldCapCurrency[] = [];
+    const plan = planCapCurrencyWrite('on', program(), { currency: 'VND' });
+
+    await expect(
+      settleCapCurrency(offers, plan, program(), held),
+    ).resolves.toEqual({});
+
+    expect(held).toEqual([
+      expect.objectContaining({
+        mode: 'on',
+        program: expect.objectContaining({ currency: 'THB', max_cap: 500 }),
+        change: expect.objectContaining({ to: 'VND' }),
+      }),
+    ]);
+  });
+
+  it('dry-run: writes nothing more and notes what it would hold', async () => {
+    const offers = writer(1);
+    const held: HeldCapCurrency[] = [];
+    const plan = planCapCurrencyWrite('dry-run', program(), {
+      currency: 'VND',
+    });
+
+    await expect(
+      settleCapCurrency(offers, plan, program(), held),
+    ).resolves.toEqual({});
+
+    expect(offers.updateOne).not.toHaveBeenCalled();
+    expect(held).toEqual([expect.objectContaining({ mode: 'dry-run' })]);
+  });
+
+  it('does nothing for a new program or a write with no switch', async () => {
+    const offers = writer(1);
+    const held: HeldCapCurrency[] = [];
+    await settleCapCurrency(
+      offers,
+      planCapCurrencyWrite('on', null, { currency: 'VND' }),
+      null,
+      held,
+    );
+    await settleCapCurrency(
+      offers,
+      planCapCurrencyWrite('on', program(), { currency: 'THB' }),
+      program(),
+      held,
+    );
+    expect(offers.updateOne).not.toHaveBeenCalled();
+    expect(held).toEqual([]);
+  });
+});
+
+describe('reportHeldCapCurrencies', () => {
+  const actor = {
+    type: 'system' as const,
+    id: 'catalogue-sync:involve',
+    label: 'Involve catalogue sync',
+  };
+  const now = new Date('2026-11-05T01:00:00.000Z');
+
+  function held(mode: 'on' | 'dry-run', extra: Record<string, unknown> = {}) {
+    const before = program(extra);
+    const plan = planCapCurrencyWrite(mode, before, { currency: 'VND' });
+    return {
+      mode,
+      program: before,
+      change: (plan.guarded ?? plan.wouldHold)!,
+    } as HeldCapCurrency;
+  }
+
+  it('records nothing and sends nothing for a run that held nothing', async () => {
+    const activity = { append: jest.fn() };
+    const opsAlerts = { dispatch: jest.fn() };
+    await reportHeldCapCurrencies(activity, opsAlerts as never, {
+      source: 'involve',
+      actor,
+      held: [],
+      now,
+    });
+    expect(activity.append).not.toHaveBeenCalled();
+    expect(opsAlerts.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('sends one email per run, with no comma inside a program’s line', async () => {
+    const activity = { append: jest.fn().mockResolvedValue(undefined) };
+    const opsAlerts = { dispatch: jest.fn().mockResolvedValue({}) };
+    await reportHeldCapCurrencies(activity, opsAlerts as never, {
+      source: 'involve',
+      actor,
+      held: [held('on'), held('on', { _id: 'second', offer_name: 'Other' })],
+      now,
+    });
+    expect(activity.append).toHaveBeenCalledTimes(2);
+    expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+    const input = opsAlerts.dispatch.mock.calls[0][0];
+    expect(input.vars.items.split(', ')).toEqual([
+      'Shop  Inc: caps in THB while the partner sends VND',
+      'Other: caps in THB while the partner sends VND',
+    ]);
+    expect(input.vars.count).toBe('2');
+    expect(input.batchSize).toBe(2);
+    expect(input.occurrenceId).toBe(input.vars.reference);
+  });
+
+  it('one run on one day is one occurrence, whatever order the programs come in', async () => {
+    const opsAlerts = { dispatch: jest.fn().mockResolvedValue({}) };
+    const a = held('on');
+    const b = held('on', { _id: 'second' });
+    for (const list of [
+      [a, b],
+      [b, a],
+    ]) {
+      await reportHeldCapCurrencies(undefined, opsAlerts as never, {
+        source: 'involve',
+        actor,
+        held: list,
+        now,
+      });
+    }
+    const [first, second] = opsAlerts.dispatch.mock.calls.map(
+      ([input]) => input.occurrenceId,
+    );
+    expect(first).toBe(second);
+  });
+
+  it('a dry run is its own occurrence, so turning the guard on still alerts', async () => {
+    const opsAlerts = { dispatch: jest.fn().mockResolvedValue({}) };
+    for (const mode of ['dry-run', 'on'] as const) {
+      await reportHeldCapCurrencies(undefined, opsAlerts as never, {
+        source: 'involve',
+        actor,
+        held: [held(mode)],
+        now,
+      });
+    }
+    const [dry, on] = opsAlerts.dispatch.mock.calls.map(([input]) => input);
+    expect(dry.vars.reason).toBe('dry_run');
+    expect(on.vars.reason).toBe('held');
+    expect(dry.occurrenceId).not.toBe(on.occurrenceId);
+  });
+
+  it('never throws when a record or the email fails', async () => {
+    const activity = { append: jest.fn().mockRejectedValue(new Error('down')) };
+    const opsAlerts = {
+      dispatch: jest.fn().mockRejectedValue(new Error('down')),
+    };
+    await expect(
+      reportHeldCapCurrencies(activity, opsAlerts as never, {
+        source: 'involve',
+        actor,
+        held: [held('on')],
+        now,
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('names a blank currency in words, never as an empty code', async () => {
+    const activity = { append: jest.fn().mockResolvedValue(undefined) };
+    await reportHeldCapCurrencies(activity, undefined, {
+      source: 'involve',
+      actor,
+      held: [held('on', { currency: '' })],
+      now,
+    });
+    const entry = activity.append.mock.calls[0][0];
+    expect(entry.summary).toContain('kept Shop, Inc in no currency (THB)');
+    expect(entry.metadata).toEqual(
+      expect.objectContaining({ currency_kept: '', cap_currency: 'THB' }),
+    );
+  });
+});

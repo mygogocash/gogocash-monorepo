@@ -6,6 +6,7 @@ import { RolesGuard } from '../admin/roles.guard';
 import { AdminScopeModule } from '../admin/scope/admin-scope.module';
 import { AppChromeModule } from '../app-chrome/app-chrome.module';
 import { User } from '../user/schemas/user.schema';
+import { ProductAccessGate } from './product-access-gate';
 import { ProductAccessModule } from './product-access.module';
 import { ProductAccessSummaryService } from './product-access-summary.service';
 import { ProductAccessService } from './product-access.service';
@@ -67,7 +68,10 @@ describe('ProductAccessModule (#4361)', () => {
     );
   });
 
-  it('still exports only the access service (PIN)', () => {
-    expect(metadata(MODULE_METADATA.EXPORTS)).toEqual([ProductAccessService]);
+  it('exports the access service and the gate Spend and Compare call, nothing else (PIN, #4921)', () => {
+    expect(metadata(MODULE_METADATA.EXPORTS)).toEqual([
+      ProductAccessService,
+      ProductAccessGate,
+    ]);
   });
 });
