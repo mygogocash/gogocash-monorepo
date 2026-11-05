@@ -120,7 +120,7 @@ export class SubscriptionsService {
       .exec();
     const counts = new Map<string, number>();
     if (!isEmptyCountryAssignment(access.countrySet)) {
-      const scope = await this.membersInScope(access);
+      const scope = await this.membersInScope(access, { status: 'active' });
       const perPlan: { _id: unknown; count: number }[] =
         await this.subscriptionModel
           .aggregate([
@@ -143,23 +143,58 @@ export class SubscriptionsService {
 
   /**
    * The `user_id` clause that holds a subscription read to the admin's
-   * markets, or null for head office (every market). Callers return early
-   * for an empty assignment, which reads nothing.
+   * markets, or null for head office (every market). Only the holders of
+   * the subscriptions matching `subscriptions` are looked at. Callers return
+   * early for an empty assignment, which reads nothing.
    */
   private async membersInScope(
     access: AdminGeoAccess,
-  ): Promise<{ user_id: { $in: Types.ObjectId[] } } | null> {
+    subscriptions: Record<string, unknown> = {},
+  ): Promise<{ user_id: { $in: unknown[] } } | null> {
     if (isHqCountrySet(access.countrySet)) return null;
-    const members = await this.userModel
-      .find(mongoFilter(mergeMarketScope({}, access.countrySet)))
+    return {
+      user_id: { $in: await this.holdersWhere(subscriptions, {}, access) },
+    };
+  }
+
+  /**
+   * The ids of the members who hold a subscription matching `subscriptions`,
+   * match `members` and are in the admin's markets (#5514). It starts from
+   * the subscriptions: their distinct `user_id`s, then the users among them,
+   * a read on the `_id` index. Users have no `market` index, so a users read
+   * keyed on the market alone would scan the collection, and its answer
+   * would grow with the market.
+   */
+  private async holdersWhere(
+    subscriptions: Record<string, unknown>,
+    members: Record<string, unknown>,
+    access: AdminGeoAccess,
+  ): Promise<unknown[]> {
+    const holders: { _id: unknown }[] = await this.subscriptionModel
+      .aggregate([
+        ...(Object.keys(subscriptions).length > 0
+          ? [{ $match: mongoFilter(subscriptions) }]
+          : []),
+        { $group: { _id: '$user_id' } },
+      ])
+      .exec();
+    const holderIds = holders
+      .map((holder) => holder._id)
+      .filter((holderId) => holderId != null);
+    if (holderIds.length === 0) return [];
+    const inScope = await this.userModel
+      .find(
+        mongoFilter(
+          mergeMarketScope(
+            { ...members, _id: { $in: holderIds } },
+            access.countrySet,
+          ),
+        ),
+      )
       .select('_id')
       .lean()
       .exec();
-    return {
-      user_id: {
-        $in: members.map((u) => new Types.ObjectId(u._id?.toString())),
-      },
-    };
+    return inScope.map((user) => user._id);
   }
 
   async createPlan(data: CreateSubscriptionPlanDto, actor?: AdminActor) {
@@ -320,13 +355,8 @@ export class SubscriptionsService {
         const searchRegex = mongoCaseInsensitiveRegex(query.search);
         userMatch.$or = [{ email: searchRegex }, { username: searchRegex }];
       }
-      const matchingUsers = await this.userModel
-        .find(mongoFilter(mergeMarketScope(userMatch, access.countrySet)))
-        .select('_id')
-        .lean()
-        .exec();
       filter.user_id = {
-        $in: matchingUsers.map((u) => new Types.ObjectId(u._id?.toString())),
+        $in: await this.holdersWhere(filter, userMatch, access),
       };
     }
 
