@@ -261,6 +261,21 @@ describe("PopupsPage: platforms (#5117)", () => {
     ]);
   });
 
+  it("groups the platform checkboxes under a Shows on group, so screen readers announce it", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderPage();
+    await screen.findByText("Pop-up 1");
+    await user.click(screen.getByRole("button", { name: "Edit Pop-up 1" }));
+    const panel = await screen.findByRole("dialog", { name: "Pop-up 1" });
+
+    const group = within(panel).getByRole("group", { name: "Shows on" });
+    expect(
+      within(group)
+        .getAllByRole("checkbox")
+        .map((box) => box.closest("label")?.textContent),
+    ).toEqual(["Web", "iOS", "Android"]);
+  });
+
   it("blocks Save when a pop-up has no platform, and says which one", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderPage();

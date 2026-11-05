@@ -243,30 +243,35 @@ export default function PopupEditor({
           </DetailPanelSection>
 
           <DetailPanelSection title="Shows on">
-            {APP_OPEN_POPUP_PLATFORMS.map((platform) => (
-              <label
-                key={platform}
-                className="font-ggc text-ggc-body text-ggc-ink flex items-start gap-2"
-              >
-                <input
-                  type="checkbox"
-                  className={CHECKBOX}
-                  checked={draft.platforms.includes(platform)}
-                  disabled={!canEdit}
-                  onChange={(event) =>
-                    onChange({
-                      ...draft,
-                      platforms: togglePopupPlatform(
-                        draft.platforms,
-                        platform,
-                        event.target.checked,
-                      ),
-                    })
-                  }
-                />
-                <span>{APP_OPEN_POPUP_PLATFORM_LABELS[platform]}</span>
-              </label>
-            ))}
+            {/* The section title is the visible heading; the legend names the
+                checkbox group for screen readers, as the classic form does. */}
+            <fieldset className="m-0 flex min-w-0 flex-col gap-2.5 border-0 p-0">
+              <legend className="sr-only">Shows on</legend>
+              {APP_OPEN_POPUP_PLATFORMS.map((platform) => (
+                <label
+                  key={platform}
+                  className="font-ggc text-ggc-body text-ggc-ink flex items-start gap-2"
+                >
+                  <input
+                    type="checkbox"
+                    className={CHECKBOX}
+                    checked={draft.platforms.includes(platform)}
+                    disabled={!canEdit}
+                    onChange={(event) =>
+                      onChange({
+                        ...draft,
+                        platforms: togglePopupPlatform(
+                          draft.platforms,
+                          platform,
+                          event.target.checked,
+                        ),
+                      })
+                    }
+                  />
+                  <span>{APP_OPEN_POPUP_PLATFORM_LABELS[platform]}</span>
+                </label>
+              ))}
+            </fieldset>
             <p className="text-ggc-caption text-ggc-ink-muted m-0">
               Web covers every browser, including the LINE mini-app. If the
               picture or link mentions the App Store or Google Play, tick Web
