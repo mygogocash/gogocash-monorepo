@@ -125,7 +125,11 @@ function moneyWords(amount: unknown, currency = "THB"): string {
     : EMPTY_VALUE;
 }
 
-/** "66,518.00": the money format's number, the currency drawn as the unit. */
+/**
+ * "66,518.00": the money format's number alone. The stats' `total_revenue`
+ * adds up plan prices in any currency and billing cycle, so it is in no one
+ * currency (#5514).
+ */
 function amountFigure(amount: number): string {
   const text = moneyWords(amount, "THB");
   return text === EMPTY_VALUE ? EMPTY_VALUE : text.replace(/ THB$/, "");
@@ -148,8 +152,9 @@ export function subscriptionFrames(stats: SubscriptionStats): SummaryTotal[] {
     {
       label: "Value of active plans",
       value: amountFigure(stats.activePlanValue),
-      unit: "THB",
-      foot: "Each active plan at its price",
+      // Never THB: a VN plan's VND price is in the same sum (#5514).
+      unit: "in plan prices",
+      foot: "Each active plan's price added up, in any currency or cycle",
     },
   ];
 }

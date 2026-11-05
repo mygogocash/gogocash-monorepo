@@ -160,9 +160,17 @@ describe("SubscriptionPage: drawn states", () => {
     expect(screen.getByText("On a free trial: Not available")).toBeTruthy();
     expect(screen.getByText("210")).toBeTruthy();
     expect(screen.getByText("Since the plans started")).toBeTruthy();
-    expect(screen.getByText("Value of active plans")).toBeTruthy();
-    expect(screen.getByText("66,518.00")).toBeTruthy();
-    expect(screen.getByText("Each active plan at its price")).toBeTruthy();
+    // The server adds up plan prices in any currency and cycle (#5514): the
+    // frame says so and never labels the sum THB.
+    const value = screen.getByText("Value of active plans").parentElement!;
+    expect(within(value).getByText("66,518.00")).toBeTruthy();
+    expect(within(value).getByText("in plan prices")).toBeTruthy();
+    expect(
+      within(value).getByText(
+        "Each active plan's price added up, in any currency or cycle",
+      ),
+    ).toBeTruthy();
+    expect(value.textContent).not.toContain("THB");
 
     // Plans.
     const plans = screen.getByRole("region", { name: "Plans" });

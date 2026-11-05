@@ -127,11 +127,14 @@ describe("frames", () => {
       unit: "members",
       foot: "Since the plans started",
     });
+    // The server adds up plan prices across currencies and cycles (#5514):
+    // the frame says what it adds up and never labels the sum THB.
     expect(frames[2]).toMatchObject({
       value: "66,518.00",
-      unit: "THB",
-      foot: "Each active plan at its price",
+      unit: "in plan prices",
+      foot: "Each active plan's price added up, in any currency or cycle",
     });
+    expect(JSON.stringify(frames[2])).not.toContain("THB");
   });
 
   it("says member for one, and never guesses a free-trial count", () => {

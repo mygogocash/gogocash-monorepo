@@ -37,6 +37,7 @@ import SearchBar from "@/components/ui/button/SearchBar";
 import SupportButton from "@/components/ui/button/SupportButton";
 import toast from "react-hot-toast";
 import { useEffect, useState } from "react";
+import { cutMoney2 } from "@gogocash/contracts";
 
 /** Colored pill per stored subscription status (#5286). */
 const SUB_STATUS: Record<SubscriptionStatus, { label: string; badge: string }> =
@@ -270,8 +271,14 @@ export default function SubscriptionManagement() {
               value: statsQ.data.cancelledSubscriptions.toLocaleString(),
             },
             {
-              label: "Active plan value (THB)",
-              value: statsQ.data.activePlanValue.toLocaleString(),
+              // The server adds up plan prices in any currency and billing
+              // cycle, so the sum is never labelled THB (#5514). Cut to 2
+              // decimals, never rounded (#3106).
+              label: "Active plan prices added up (any currency, any cycle)",
+              value: cutMoney2(statsQ.data.activePlanValue).toLocaleString(
+                "en-US",
+                { minimumFractionDigits: 2, maximumFractionDigits: 2 },
+              ),
             },
           ].map((c) => (
             <div
