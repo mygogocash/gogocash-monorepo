@@ -6,7 +6,6 @@ import { useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
-import { apiClient } from "@/lib/api";
 import { getMissingOrderStats } from "@/lib/api/adminModulesApi";
 import { getDashboardInsights } from "@/lib/api/adminV2MoneyHomeApi";
 import { listHeldConversions } from "@/lib/api/moneyOperationsApi";
@@ -31,6 +30,7 @@ import PlatformNumbers, {
 import ShareTable from "./ShareTable";
 import { readDashboardAnswer } from "./dashboardAnswer";
 import {
+  bankDetailsFailure,
   buildDailyConversions,
   buildKpiFrames,
   buildShareRows,
@@ -75,13 +75,13 @@ function insightsQuery(
 }
 
 /**
- * Task withdrawal counts come from insights, and that block ignores `range`.
- * Pinning it keeps "Needs you today" still while the range toggle reloads the
- * numbers, and it is the same request as the default 30D view.
+ * Task withdrawal counts come from insights, and those blocks ignore `range`:
+ * the pending queue and (#4965) the requests waiting on member bank details
+ * with their money per currency, so the page downloads no withdrawal to add
+ * them up. Pinning it keeps "Needs you today" still while the range toggle
+ * reloads the numbers, and it is the same request as the default 30D view.
  */
 const TASK_INSIGHT_RANGE = "30d" as const;
-/** More waiting requests than this and their THB total is left out, not guessed. */
-const AWAITING_PAGE = 100;
 const VIEW_ALL_HREF = "/conversion";
 
 /**
@@ -126,17 +126,6 @@ export default function PlatformDashboard() {
     enabled: mayHeld,
     staleTime: STALE_MS,
   });
-  const awaiting = useQuery({
-    queryKey: [...QUERY_KEY, "withdraw-awaiting-details"],
-    queryFn: () =>
-      apiClient.getWithdraws({
-        status: "awaiting_payout_details",
-        limit: AWAITING_PAGE,
-      }),
-    enabled: mayWithdraw,
-    staleTime: STALE_MS,
-  });
-
   const sources = [
     {
       label: "withdrawals",
@@ -145,7 +134,6 @@ export default function PlatformDashboard() {
     },
     { label: "missing conversion claims", on: mayMissing, query: missingStats },
     { label: "held conversions", on: mayHeld, query: held },
-    { label: "bank details requests", on: mayWithdraw, query: awaiting },
   ] as const;
   const checking = sources.some((s) => s.on && s.query.isPending);
   const failures: TaskSourceFailure[] = sources
@@ -154,11 +142,19 @@ export default function PlatformDashboard() {
       label: s.label,
       message: getApiErrorMessage(s.query.error, "It did not answer."),
     }));
+  // A source whose last read failed shows its failure line and none of the
+  // rows an earlier read gave, so no old amount sits beside "Could not check".
+  const answered = <T,>(on: boolean, query: { data?: T; isError: boolean }) =>
+    on && !query.isError ? query.data : null;
+  const taskInsights = answered(mayWithdraw, everyCountry);
+  const bankDetails = taskInsights ? bankDetailsFailure(taskInsights) : null;
+  if (bankDetails) {
+    failures.push({ label: "bank details requests", message: bankDetails });
+  }
   const tasks = buildTasks({
-    insights: mayWithdraw ? everyCountry.data : null,
-    missingStats: mayMissing ? missingStats.data : null,
-    held: mayHeld ? held.data : null,
-    awaiting: mayWithdraw ? awaiting.data : null,
+    insights: taskInsights,
+    missingStats: answered(mayMissing, missingStats),
+    held: answered(mayHeld, held),
   });
 
   const data = view.data;

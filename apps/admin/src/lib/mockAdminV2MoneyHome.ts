@@ -37,6 +37,10 @@
  *            for `include=share`, as the API answers when it cannot work
  *            GoGoCash's share out (#4366), so the "Not available yet"
  *            state can be seen. Other keys answer success.
+ *   no-bank-details  dashboard insights only: the success answer with
+ *            `awaitingPayoutDetailsByCurrency: null`, as the API answers
+ *            when its read of the requests waiting on member bank details
+ *            fails or runs out of time (#4965). Other keys answer success.
  * "*" applies to every key; an exact key wins over "*". Unknown keys and
  * states are ignored. Example:
  *   NEXT_PUBLIC_ADMIN_V2_MOCK="transactions:empty,referral-unpaid:error" npm run dev
@@ -74,6 +78,7 @@ import {
   ADMIN_V2_DASHBOARD_RANGE_PRESETS,
   ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT,
   ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY,
+  ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES,
   ADMIN_V2_MONEY_OPERATIONS_HQ_ONLY_MESSAGE,
   ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
   ADMIN_V2_REFERRAL_UNPAID_DEFAULT_LIMIT,
@@ -93,6 +98,7 @@ import {
   cutMoneyToMinor,
   nextBangkokMidnight,
   parseIso2,
+  type AdminV2AwaitingPayoutDetailsMoney,
   type AdminV2DashboardCurrencyMoney,
   type AdminV2DashboardInsightsMoney,
   type AdminV2DashboardNetwork,
@@ -128,7 +134,7 @@ type MockApiInput = {
 };
 type MockApiResult = { status: number; body: unknown };
 
-type MockState = "empty" | "error" | "refused" | "no-share";
+type MockState = "empty" | "error" | "refused" | "no-share" | "no-bank-details";
 type RouteKey =
   | "stranded-accounts"
   | "referral-unpaid"
@@ -140,6 +146,7 @@ const MOCK_STATES: readonly MockState[] = [
   "error",
   "refused",
   "no-share",
+  "no-bank-details",
 ];
 const FORBIDDEN_MESSAGE =
   "You don't have permission for this action. Ask an administrator if you need access.";
@@ -1664,9 +1671,9 @@ function dashboardWindow(raw: string | null, now: number): DashboardWindow {
   };
 }
 
-/** `marketScopeFilter` for one market: TH also holds the conversions stored without one. */
+/** `marketScopeFilter` for one market: TH also holds the rows stored without one. */
 function inMarket(
-  seed: DashboardConversionSeed,
+  seed: { market?: string },
   market: string | undefined,
 ): boolean {
   if (market === undefined) return true;
@@ -1682,6 +1689,163 @@ function isCommercial(seed: DashboardConversionSeed): boolean {
     seed.quest_synthetic_reward !== true &&
     seed.offer_name !== "reward_conversion_quest"
   );
+}
+
+/**
+ * #4965: withdrawals waiting on member bank details, as `withdraws` rows. A
+ * MyCashback companion names its request in `parent`; `voided` is a set
+ * `mycashback_voided_at`. Status is `awaiting_payout_details` unless named.
+ */
+type AwaitingWithdrawalSeed = {
+  _id: string;
+  parent?: string;
+  /** As stored (upper case); absent counts as TH. */
+  market?: string;
+  /** As stored; absent is the UNKNOWN line. */
+  currency?: string;
+  amount_total: number;
+  voided?: true;
+  status?: string;
+};
+
+const AWAITING_PAYOUT_DETAILS = "awaiting_payout_details";
+/**
+ * A half's money is still to be sent: its status, trimmed and lower case, is
+ * one of the contract's unsent statuses, the list the API's look-up reads.
+ */
+function isUnsent(seed: AwaitingWithdrawalSeed): boolean {
+  const status = (seed.status ?? AWAITING_PAYOUT_DETAILS).trim().toLowerCase();
+  return (
+    ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES as readonly string[]
+  ).includes(status);
+}
+
+const DASHBOARD_AWAITING_WITHDRAWALS: readonly AwaitingWithdrawalSeed[] = [
+  // A Thai request of 1,000.559 THB (cut 1,000.55) with its 200 THB half.
+  { _id: "aw01", market: "TH", currency: "THB", amount_total: 1000.559 },
+  {
+    _id: "aw02",
+    parent: "aw01",
+    market: "TH",
+    currency: "THB",
+    amount_total: 200,
+  },
+  // A legacy Thai request: no market, a padded lower-case code, 450.12.
+  { _id: "aw03", currency: " thb ", amount_total: 450.129 },
+  // Its half, approved on its own: the money already left, so it adds nothing.
+  {
+    _id: "aw13",
+    parent: "aw03",
+    currency: "THB",
+    amount_total: 25,
+    status: "approved",
+  },
+  // A Vietnamese request of 12.349 USD whose MyCashback half was voided.
+  { _id: "aw04", market: "VN", currency: "USD", amount_total: 12.349 },
+  {
+    _id: "aw05",
+    parent: "aw04",
+    market: "VN",
+    currency: "USD",
+    amount_total: 5,
+    voided: true,
+  },
+  { _id: "aw06", market: "PH", currency: "USD", amount_total: 8.5 },
+  // Its half: written before #1890 (no market), its status padded, so it
+  // never moved with the request. It still adds 1.50.
+  {
+    _id: "aw10",
+    parent: "aw06",
+    currency: "USD",
+    amount_total: 1.509,
+    status: "pending ",
+  },
+  // Halves whose money is back in the member's balance add nothing: one
+  // rejected under the Thai request, one returned (padded) under the
+  // Vietnamese one.
+  {
+    _id: "aw11",
+    parent: "aw01",
+    market: "TH",
+    currency: "THB",
+    amount_total: 60,
+    status: "rejected",
+  },
+  {
+    _id: "aw12",
+    parent: "aw04",
+    market: "VN",
+    currency: "USD",
+    amount_total: 3,
+    status: "Returned ",
+  },
+  // A request whose own void is set: no money, no request.
+  {
+    _id: "aw07",
+    market: "TH",
+    currency: "THB",
+    amount_total: 77,
+    voided: true,
+  },
+  // A half still waiting while its request moved on: no request here.
+  {
+    _id: "aw08",
+    market: "TH",
+    currency: "THB",
+    amount_total: 300,
+    status: "pending",
+  },
+  {
+    _id: "aw09",
+    parent: "aw08",
+    market: "TH",
+    currency: "THB",
+    amount_total: 99,
+  },
+];
+
+/**
+ * `awaitingPayoutDetailsPipeline`: the requests waiting on member bank
+ * details in the market, one line per stored code, most requests first,
+ * then by the code. A request is its own row; its money adds every live
+ * MyCashback half whose money is still to be sent (`isUnsent`), whatever the half's
+ * market; a voided row adds nothing; each row is cut to whole satang or
+ * cents before the sum.
+ */
+function awaitingPayoutDetails(
+  market: string | undefined,
+): AdminV2AwaitingPayoutDetailsMoney[] {
+  const requests = DASHBOARD_AWAITING_WITHDRAWALS.filter(
+    (seed) =>
+      seed.parent === undefined &&
+      (seed.status ?? AWAITING_PAYOUT_DETAILS) === AWAITING_PAYOUT_DETAILS &&
+      seed.voided !== true &&
+      inMarket(seed, market),
+  );
+  const byCode = new Map<string, { count: number; minors: number[] }>();
+  for (const request of requests) {
+    const code = (request.currency ?? "").trim().toUpperCase();
+    const line = byCode.get(code) ?? { count: 0, minors: [] };
+    line.count += 1;
+    line.minors.push(cutMoneyToMinor(request.amount_total));
+    for (const half of DASHBOARD_AWAITING_WITHDRAWALS) {
+      if (
+        half.parent === request._id &&
+        half.voided !== true &&
+        isUnsent(half)
+      ) {
+        line.minors.push(cutMoneyToMinor(half.amount_total));
+      }
+    }
+    byCode.set(code, line);
+  }
+  return [...byCode.entries()]
+    .sort(([codeA, a], [codeB, b]) => b.count - a.count || byText(codeA, codeB))
+    .map(([code, line]) => ({
+      currency: currencyLabel(code),
+      count: line.count,
+      total: fromMinor(line.minors),
+    }));
 }
 
 /** The whole answer: the contract's money blocks over the admin's classic types. */
@@ -1769,6 +1933,13 @@ function dashboardInsights(
     priorCurrencyBreakdown: prior === null ? null : periodLines(prior, shareOn),
     topOffers: topOffers(current),
     networkBreakdown: networkBreakdown(current),
+    // #4965: every range reads the requests waiting now.
+    awaitingPayoutDetailsByCurrency:
+      state === "no-bank-details"
+        ? null
+        : state === "empty"
+          ? []
+          : awaitingPayoutDetails(market),
   };
   return ok(body);
 }

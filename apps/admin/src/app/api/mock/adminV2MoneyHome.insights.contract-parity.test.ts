@@ -13,6 +13,7 @@ import {
   ADMIN_V2_DASHBOARD_RANGE_PRESETS,
   ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT,
   ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY,
+  ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES,
   ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
 } from "@gogocash/contracts";
 import { handleMockApiRequest } from "@/lib/mockApiCore";
@@ -199,6 +200,15 @@ const lineKeys = () =>
     ),
     2,
   );
+/** A bank-details line's keys (`AwaitingPayoutDetailsMoney`, #4965). */
+const awaitingLineKeys = () =>
+  literalKeys(
+    serviceBlock(
+      /type AwaitingPayoutDetailsMoney = \{\n([\s\S]*?)\n\};/,
+      "the bank-details line",
+    ),
+    2,
+  );
 /** The optional keys a period line adds (`DashboardPeriodMoney`, #4366). */
 const periodLineKeys = () =>
   [
@@ -231,6 +241,7 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
       "payout",
     ]);
     expect(fields("AdminV2DashboardInsightsMoney").required).toEqual([
+      "awaitingPayoutDetailsByCurrency",
       "currency",
       "currencyBreakdown",
       "networkBreakdown",
@@ -238,6 +249,13 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
       "topOffers",
     ]);
     expect(lineKeys()).toEqual(["conversions", "currency", "gmv", "payout"]);
+    // #4965: literals, so a key renamed on both sides still fails here.
+    expect(fields("AdminV2AwaitingPayoutDetailsMoney").required).toEqual([
+      "count",
+      "currency",
+      "total",
+    ]);
+    expect(awaitingLineKeys()).toEqual(["count", "currency", "total"]);
     expect(fields("AdminV2DashboardPeriodMoney")).toEqual({
       required: ["conversions", "currency", "gmv", "payout"],
       optional: ["gogocashShare", "memberCashback"],
@@ -245,11 +263,12 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     expect(periodLineKeys()).toEqual(["gogocashShare", "memberCashback"]);
     expect(topOfferKeys()).toHaveLength(11);
     expect(networkKeys()).toHaveLength(8);
-    expect(answerKeys()).toHaveLength(27);
+    expect(answerKeys()).toHaveLength(28);
     expect(answerKeys()).toEqual(
       expect.arrayContaining([
         "lastUpdated",
         "priorCurrencyBreakdown",
+        "awaitingPayoutDetailsByCurrency",
         "growth_truth",
       ]),
     );
@@ -258,6 +277,7 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
   it("the contract types the API's money keys and rows exactly", () => {
     for (const name of [
       "AdminV2DashboardCurrencyMoney",
+      "AdminV2AwaitingPayoutDetailsMoney",
       "AdminV2DashboardTopOffer",
       "AdminV2DashboardNetwork",
       "AdminV2DashboardInsightsMoney",
@@ -269,6 +289,17 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     );
     expect(fields("AdminV2DashboardTopOffer").required).toEqual(topOfferKeys());
     expect(fields("AdminV2DashboardNetwork").required).toEqual(networkKeys());
+    // #4965: the bank-details line is the API's own type, and the answer
+    // carries null when its read fails.
+    expect(fields("AdminV2AwaitingPayoutDetailsMoney").required).toEqual(
+      awaitingLineKeys(),
+    );
+    expect(CONTRACT).toContain(
+      "awaitingPayoutDetailsByCurrency: AdminV2AwaitingPayoutDetailsMoney[] | null;",
+    );
+    expect(functionText("awaitingPayoutDetailsLines")).toContain(
+      "): AwaitingPayoutDetailsMoney[] | null {",
+    );
     expect(answerKeys()).toEqual(
       expect.arrayContaining(fields("AdminV2DashboardInsightsMoney").required),
     );
@@ -341,6 +372,17 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
           expect.arrayContaining(periodLineKeys()),
         );
       }
+      // #4965: one line per currency, the mock's two currencies included.
+      const awaiting = answer.awaitingPayoutDetailsByCurrency as unknown[];
+      expect(Array.isArray(awaiting), range).toBe(true);
+      expect(awaiting.length, range).toBeGreaterThan(1);
+      for (const line of awaiting) {
+        expectShape(
+          line,
+          "AdminV2AwaitingPayoutDetailsMoney",
+          `${range} bank details`,
+        );
+      }
       const rowLists: [string, unknown][] = [
         ["AdminV2DashboardTopOffer", answer.topOffers],
         ["AdminV2DashboardNetwork", answer.networkBreakdown],
@@ -395,6 +437,11 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     expect(ADMIN_V2_DASHBOARD_INCLUDE_MESSAGE).toBe("include must be share");
     expect(ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT).toBe(8);
     expect(ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY).toBe("UNKNOWN");
+    // #4965 L5: a MyCashback half adds only while still to be sent.
+    expect([...ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES]).toEqual([
+      "pending",
+      "awaiting_payout_details",
+    ]);
     expect(ADMIN_V2_OUT_OF_SCOPE_MESSAGE).toBe(
       "This record is outside your assigned markets.",
     );
@@ -613,6 +660,59 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     );
     expect(API_SERVICE).toContain("{ maxTimeMS: SHARE_READ_MAX_TIME_MS },");
     expect(API_SERVICE).not.toContain("currencyShare: currencyShareStages(");
+    // #4965: the money waiting on member bank details, in a bounded read of
+    // its own: every currency in the admin's countries, requests only, each
+    // with every live MyCashback half whose money is still to be sent
+    // (whatever the half's market; never a released or settled half),
+    // self-voided rows left out, each row cut to whole satang before the sum.
+    // The API and the mock read one list from the contract (L5), and the
+    // mock keeps no copy of it.
+    expect(
+      readFileSync(
+        resolve(REPO_ROOT, "apps/admin/src/lib/mockAdminV2MoneyHome.ts"),
+        "utf8",
+      ),
+    ).toContain(
+      "ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES as readonly string[]\n  ).includes(status);",
+    );
+    expect(
+      readFileSync(
+        resolve(REPO_ROOT, "apps/admin/src/lib/mockAdminV2MoneyHome.ts"),
+        "utf8",
+      ),
+    ).not.toContain("HELD_STATUSES");
+    const awaitingStages = functionText("awaitingPayoutDetailsPipeline");
+    expect(awaitingStages).toContain(
+      "status: AWAITING_PAYOUT_DETAILS,\n          parent_withdraw_id: null,\n          ...notSelfVoidedMongoFilter(),\n        },\n        countrySet,",
+    );
+    expect(awaitingStages).toContain(
+      "from: 'withdraws',\n        localField: '_id',\n        foreignField: 'parent_withdraw_id',\n        pipeline: [\n          {\n            $match: {\n              ...notSelfVoidedMongoFilter(),\n              $expr: {\n                $in: [\n                  normalizedMongoString('$status', 'lower'),\n                  [...ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES],\n                ],\n              },\n            },\n          },\n          { $project: { _id: 0, amount_total: 1 } },\n        ],",
+    );
+    expect(awaitingStages).toContain(
+      "_id: normalizedMongoString('$currency', 'upper'),\n        count: { $sum: 1 },",
+    );
+    expect(awaitingStages).toContain(
+      "cutMoneyToMinorExpression(numericMongoField('$amount_total')),",
+    );
+    expect(awaitingStages).toContain(
+      "in: cutMoneyToMinorExpression(\n                      numericMongoField('$$half.amount_total'),",
+    );
+    expect(awaitingStages).toContain("{ $sort: { count: -1, _id: 1 } },");
+    expect(awaitingStages).not.toContain("DASHBOARD_CURRENCY");
+    const awaitingLines = functionText("awaitingPayoutDetailsLines");
+    expect(awaitingLines).toContain("total: minor / 100,");
+    expect(awaitingLines).toContain(
+      "currency: normalizeBreakdownLabel(row._id, 'UNKNOWN').toUpperCase(),",
+    );
+    expect(API_SERVICE).toContain(
+      "{ maxTimeMS: AWAITING_PAYOUT_DETAILS_READ_MAX_TIME_MS },",
+    );
+    expect(constText("AWAITING_PAYOUT_DETAILS_READ_MAX_TIME_MS")).toBe(
+      "const AWAITING_PAYOUT_DETAILS_READ_MAX_TIME_MS = 3_000;",
+    );
+    expect(API_SERVICE).toContain(
+      "this.readAwaitingPayoutDetails(countrySet),",
+    );
     const names = functionText("networkName");
     expect(names).toContain("case 'involve':\n      return 'Involve Asia';");
     expect(names).toContain("case 'optimise':\n      return 'Optimise';");
@@ -646,6 +746,17 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
       timestamp: expect.any(String),
       path: `/${INSIGHTS}`,
     });
+    // #4965: as the API when its bank-details read fails or runs out of time.
+    vi.stubEnv(
+      "NEXT_PUBLIC_ADMIN_V2_MOCK",
+      "dashboard-insights:no-bank-details",
+    );
+    const noBankDetails = await call();
+    expect(noBankDetails.status).toBe(200);
+    expect(
+      (noBankDetails.body as { awaitingPayoutDetailsByCurrency: unknown })
+        .awaitingPayoutDetailsByCurrency,
+    ).toBeNull();
     vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "dashboard-insights:error");
     const failed = await call();
     expect(failed.status).toBe(500);
