@@ -879,6 +879,56 @@ describe("2D · After an accepted change the password form takes no second one (
     await waitFor(() => expect(document.activeElement).toBe(finish));
   });
 
+  it.each([
+    [
+      "the admin is typing in Display name",
+      () => {
+        const nameBox = screen.getByRole("textbox", { name: "Display name" });
+        nameBox.focus();
+        fireEvent.change(nameBox, { target: { value: "Kunanon" } });
+        return nameBox;
+      },
+      () => screen.getByRole("textbox", { name: "Display name" }),
+    ],
+    [
+      "focus has fallen to <body>",
+      () => {
+        (document.activeElement as HTMLElement | null)?.blur();
+        expect(document.activeElement).toBe(document.body);
+        return document.body;
+      },
+      () => screen.getByRole("button", { name: "Finish signing out" }),
+    ],
+  ])(
+    "given the sign-out fails while %s > then focus stays where the admin is working, else lands on Finish signing out",
+    async (_case, placeFocus, expectedFocus) => {
+      let failSignOut: (error: unknown) => void = () => {};
+      logoutBffAdminSession.mockImplementationOnce(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            failSignOut = reject;
+          }),
+      );
+      await openPage();
+      submitPasswords("old-secret", "new-secret1");
+      await waitFor(() =>
+        expect(logoutBffAdminSession).toHaveBeenCalledTimes(1),
+      );
+      placeFocus();
+
+      await act(async () => {
+        failSignOut(bffOffline());
+      });
+
+      await screen.findByRole("alert");
+      expect(
+        screen.getByRole("button", { name: "Finish signing out" }),
+      ).toBeEnabled();
+      await act(async () => {});
+      expect(document.activeElement).toBe(expectedFocus());
+    },
+  );
+
   it("given nothing changed yet > then the boxes take input and Update password names no reason", async () => {
     await openPage();
     for (const label of PASSWORD_BOXES) {

@@ -112,8 +112,10 @@ export default function AccountSettingsPage() {
   const [signingOut, setSigningOut] = useState(false);
   // Each unconfirmed sign-out moves focus to Finish signing out: Update
   // password and the busy Finish button are both off by then, so focus
-  // would otherwise fall to <body> (#5147).
+  // would otherwise fall to <body> (#5147). Only focus that is lost or still
+  // in the password part moves; an admin typing elsewhere keeps their place.
   const finishSignOutRef = useRef<HTMLButtonElement>(null);
+  const passwordSectionRef = useRef<HTMLElement>(null);
   const [signOutFailures, setSignOutFailures] = useState(0);
   // Set when the API accepts a change, and never cleared on this page: the
   // old password no longer works, so the boxes lock and the guard stays held
@@ -124,7 +126,12 @@ export default function AccountSettingsPage() {
   const lockedReason = signOutError ? SIGN_OUT_ALERT_ID : undefined;
 
   useEffect(() => {
-    if (signOutFailures > 0) finishSignOutRef.current?.focus();
+    if (signOutFailures === 0) return;
+    const active = document.activeElement;
+    const lost = active === null || active === document.body;
+    if (lost || passwordSectionRef.current?.contains(active)) {
+      finishSignOutRef.current?.focus();
+    }
   }, [signOutFailures]);
 
   useEffect(() => {
@@ -321,6 +328,7 @@ export default function AccountSettingsPage() {
       </section>
 
       <section
+        ref={passwordSectionRef}
         aria-labelledby="account-password-heading"
         className="rounded-ggc-xl border-ggc-line bg-ggc-surface flex flex-col gap-4 border px-5 py-5"
       >
