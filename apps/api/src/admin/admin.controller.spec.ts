@@ -689,6 +689,35 @@ describe('AdminController', () => {
       );
     });
 
+    // #5291: the queue is read in the scope resolved from that request, never
+    // as head office.
+    it('withdrawAll > given a country admin > then getWithdrawAll receives that scope', async () => {
+      adminScope.resolveFromRequest.mockResolvedValueOnce(TH_ACCESS);
+      const req = adminRequest();
+      await controller.withdrawAll(
+        20 as never,
+        2 as never,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        req,
+      );
+
+      expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
+      expect(adminService.getWithdrawAll).toHaveBeenCalledWith(
+        2,
+        20,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        TH_ACCESS,
+      );
+    });
+
     // The admin UI's Status/Method dropdowns send `status`/`method` query
     // params; without binding them here they are silently dropped and the
     // filter appears to do nothing (#25).

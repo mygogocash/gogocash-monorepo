@@ -66,6 +66,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-05 — A required parameter does not stop an explicit `undefined` in apps/api
+- Lesson: apps/api compiles with `strictNullChecks: false`, so dropping a default such as `access = HQ_ACCESS` only catches calls that leave the argument out; a call that passes `undefined` still compiles. Pair the required parameter with a run-time check (`requireAdminGeoAccess`) and search for `undefined` in that position.
+- Why: When `access` became required on 45 admin methods, tsc listed 393 calls and missed 43 spec calls that passed `undefined` to get the old head-office default.
+- Source: #5291 (item 4)
+
 ### 2026-11-01 — Email change ends other sessions and retires the old password
 - Lesson: After an email change, retire password sign-in on the old main login whatever `provider` says, bump sessions so other devices sign out, and return a fresh token pair so this device can stay signed in.
 - Why: A Google rewrite of `provider` left the old password live; other devices kept a valid session after the inbox moved.

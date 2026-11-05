@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 
 import { AdminService } from './admin.service';
+import { HQ_ACCESS } from './scope/admin-geo-scope';
 import { CONVERSION_MERCHANT_ORDER_CLAIMS_READY_FLAG } from 'src/quest-task-engine/merchant-order-claim';
 
 /**
@@ -121,7 +122,7 @@ describe('addManualConversion', () => {
     const { service, upsert, findOffer, findOne } = makeService();
     try {
       await expect(
-        service.addManualConversion(INPUT, ACTOR),
+        service.addManualConversion(INPUT, ACTOR, HQ_ACCESS),
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
       expect(upsert).not.toHaveBeenCalled();
       expect(findOffer).not.toHaveBeenCalled();
@@ -133,7 +134,7 @@ describe('addManualConversion', () => {
 
   it('FORCES pending — an approved row is instantly withdrawable', async () => {
     const { service, upsert } = makeService();
-    const result = await service.addManualConversion(INPUT, ACTOR);
+    const result = await service.addManualConversion(INPUT, ACTOR, HQ_ACCESS);
 
     // checkWithdraw computes balance as an aggregation over approved
     // conversions, so writing an approved row IS the credit. Approval stays a
@@ -144,7 +145,7 @@ describe('addManualConversion', () => {
 
   it('goes through the sanctioned admin adapter, never a raw model write', async () => {
     const { service, upsert } = makeService();
-    await service.addManualConversion(INPUT, ACTOR);
+    await service.addManualConversion(INPUT, ACTOR, HQ_ACCESS);
 
     // The admin adapter keeps the lifecycle journal, quest outbox, dedup
     // fences and money-authoritative analytics. createConversionReward's raw
@@ -159,7 +160,7 @@ describe('addManualConversion', () => {
   it('NAMESPACES a deterministic order identity so concurrent requests converge', async () => {
     const { service, upsert } = makeService();
     const payload =
-      (await service.addManualConversion(INPUT, ACTOR),
+      (await service.addManualConversion(INPUT, ACTOR, HQ_ACCESS),
       upsert.mock.calls[0][0]);
 
     // canonicalConversionAddress falls back to conversion_id when
@@ -179,10 +180,11 @@ describe('addManualConversion', () => {
     const second = makeService();
 
     await Promise.all([
-      first.service.addManualConversion(INPUT, ACTOR),
+      first.service.addManualConversion(INPUT, ACTOR, HQ_ACCESS),
       second.service.addManualConversion(
         { ...INPUT, order_id: '\u3000order-9\u3000' },
         ACTOR,
+        HQ_ACCESS,
       ),
     ]);
 
@@ -203,10 +205,11 @@ describe('addManualConversion', () => {
     const first = makeService();
     const second = makeService();
 
-    await first.service.addManualConversion(INPUT, ACTOR);
+    await first.service.addManualConversion(INPUT, ACTOR, HQ_ACCESS);
     await second.service.addManualConversion(
       { ...INPUT, payout: INPUT.payout + 1 },
       ACTOR,
+      HQ_ACCESS,
     );
 
     const firstPayload = first.upsert.mock.calls[0][0];
@@ -229,8 +232,8 @@ describe('addManualConversion', () => {
     });
 
     await Promise.all([
-      first.service.addManualConversion(INPUT, ACTOR),
-      second.service.addManualConversion(INPUT, ACTOR),
+      first.service.addManualConversion(INPUT, ACTOR, HQ_ACCESS),
+      second.service.addManualConversion(INPUT, ACTOR, HQ_ACCESS),
     ]);
 
     expect(first.upsert.mock.calls[0][0].provider_conversion_id).not.toBe(
@@ -250,7 +253,7 @@ describe('addManualConversion', () => {
     // conversion_ids and nothing else dedups them: the member is paid twice,
     // in cashback AND in legacy points.
     await expect(
-      service.addManualConversion(INPUT, ACTOR),
+      service.addManualConversion(INPUT, ACTOR, HQ_ACCESS),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(upsert).not.toHaveBeenCalled();
     expect(findOne).toHaveBeenCalledWith({
@@ -261,7 +264,7 @@ describe('addManualConversion', () => {
 
   it('takes offer_name and merchant_id from the CATALOGUE, not the operator', async () => {
     const { service, upsert, findOffer } = makeService();
-    await service.addManualConversion(INPUT, ACTOR);
+    await service.addManualConversion(INPUT, ACTOR, HQ_ACCESS);
 
     const payload = upsert.mock.calls[0][0];
     expect(payload.offer_name).toBe('Starbucks TH');
@@ -286,7 +289,7 @@ describe('addManualConversion', () => {
         filter.source === 'involve' ? null : legacyOffer,
     });
 
-    await service.addManualConversion(INPUT, ACTOR);
+    await service.addManualConversion(INPUT, ACTOR, HQ_ACCESS);
 
     expect(findOffer.mock.calls.map(([filter]) => filter)).toEqual([
       { source: 'involve', offer_id: INPUT.offer_id },
@@ -307,7 +310,7 @@ describe('addManualConversion', () => {
     const { service, findOffer } = makeService({ offer: null });
 
     await expect(
-      service.addManualConversion(INPUT, ACTOR),
+      service.addManualConversion(INPUT, ACTOR, HQ_ACCESS),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(findOffer).toHaveBeenCalledWith({
       source: 'involve',
@@ -318,13 +321,13 @@ describe('addManualConversion', () => {
   it('rejects an unknown member and an unknown offer before writing', async () => {
     const missingUser = makeService({ user: null });
     await expect(
-      missingUser.service.addManualConversion(INPUT, ACTOR),
+      missingUser.service.addManualConversion(INPUT, ACTOR, HQ_ACCESS),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(missingUser.upsert).not.toHaveBeenCalled();
 
     const missingOffer = makeService({ offer: null });
     await expect(
-      missingOffer.service.addManualConversion(INPUT, ACTOR),
+      missingOffer.service.addManualConversion(INPUT, ACTOR, HQ_ACCESS),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(missingOffer.upsert).not.toHaveBeenCalled();
   });
@@ -335,14 +338,14 @@ describe('addManualConversion', () => {
     });
 
     await expect(
-      service.addManualConversion(INPUT, ACTOR),
+      service.addManualConversion(INPUT, ACTOR, HQ_ACCESS),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(upsert).not.toHaveBeenCalled();
   });
 
   it('normalises currency and trims the order id', async () => {
     const { service, upsert } = makeService();
-    await service.addManualConversion(INPUT, ACTOR);
+    await service.addManualConversion(INPUT, ACTOR, HQ_ACCESS);
 
     const payload = upsert.mock.calls[0][0];
     expect(payload.currency).toBe('THB');
@@ -355,11 +358,15 @@ describe('addManualConversion', () => {
     });
 
     await expect(
-      usd.service.addManualConversion(INPUT, ACTOR),
+      usd.service.addManualConversion(INPUT, ACTOR, HQ_ACCESS),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(usd.upsert).not.toHaveBeenCalled();
 
-    await usd.service.addManualConversion({ ...INPUT, currency: 'USD' }, ACTOR);
+    await usd.service.addManualConversion(
+      { ...INPUT, currency: 'USD' },
+      ACTOR,
+      HQ_ACCESS,
+    );
     expect(usd.upsert.mock.calls[0][0].currency).toBe('USD');
   });
 
@@ -367,7 +374,11 @@ describe('addManualConversion', () => {
     for (const invalid of [Infinity, Number.NaN, 100_000_001, 0.0000001]) {
       const { service, upsert } = makeService();
       await expect(
-        service.addManualConversion({ ...INPUT, payout: invalid }, ACTOR),
+        service.addManualConversion(
+          { ...INPUT, payout: invalid },
+          ACTOR,
+          HQ_ACCESS,
+        ),
       ).rejects.toBeInstanceOf(BadRequestException);
       expect(upsert).not.toHaveBeenCalled();
     }
@@ -375,7 +386,7 @@ describe('addManualConversion', () => {
 
   it('stamps admin authorship in raw for the audit trail', async () => {
     const { service, upsert } = makeService();
-    await service.addManualConversion(INPUT, ACTOR);
+    await service.addManualConversion(INPUT, ACTOR, HQ_ACCESS);
 
     expect(upsert.mock.calls[0][0].raw).toMatchObject({
       source: 'admin_manual',
@@ -386,7 +397,7 @@ describe('addManualConversion', () => {
 
   it('appends a durable activity record naming the order', async () => {
     const { service, append, transactionSession } = makeService();
-    await service.addManualConversion(INPUT, ACTOR);
+    await service.addManualConversion(INPUT, ACTOR, HQ_ACCESS);
 
     expect(append).toHaveBeenCalledTimes(1);
     expect(append.mock.calls[0][0]).toMatchObject({
@@ -405,9 +416,9 @@ describe('addManualConversion', () => {
       },
     });
 
-    await expect(service.addManualConversion(INPUT, ACTOR)).rejects.toThrow(
-      'audit unavailable',
-    );
+    await expect(
+      service.addManualConversion(INPUT, ACTOR, HQ_ACCESS),
+    ).rejects.toThrow('audit unavailable');
   });
 
   it('does not append a second create event for a lifecycle duplicate', async () => {
@@ -417,7 +428,9 @@ describe('addManualConversion', () => {
       upsert: async (payload) => payload,
     });
 
-    await expect(service.addManualConversion(INPUT, ACTOR)).resolves.toEqual(
+    await expect(
+      service.addManualConversion(INPUT, ACTOR, HQ_ACCESS),
+    ).resolves.toEqual(
       expect.objectContaining({ conversion_status: 'pending' }),
     );
     expect(append).not.toHaveBeenCalled();
@@ -429,7 +442,7 @@ describe('addManualConversion', () => {
     const { service, append } = makeService({ upsert: async () => null });
 
     await expect(
-      service.addManualConversion(INPUT, ACTOR),
+      service.addManualConversion(INPUT, ACTOR, HQ_ACCESS),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
     expect(append).not.toHaveBeenCalled();
   });
@@ -443,7 +456,7 @@ describe('addManualConversion', () => {
     });
 
     await expect(
-      service.addManualConversion(INPUT, ACTOR),
+      service.addManualConversion(INPUT, ACTOR, HQ_ACCESS),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(append).not.toHaveBeenCalled();
   });
@@ -451,7 +464,11 @@ describe('addManualConversion', () => {
   it('refuses a blank order id', async () => {
     const { service } = makeService();
     await expect(
-      service.addManualConversion({ ...INPUT, order_id: '   ' }, ACTOR),
+      service.addManualConversion(
+        { ...INPUT, order_id: '   ' },
+        ACTOR,
+        HQ_ACCESS,
+      ),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 });

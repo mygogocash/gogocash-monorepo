@@ -28,9 +28,11 @@ import {
   offerIsReadable,
   offerIsWritable,
   parseAdminGeoScope,
+  requireAdminGeoAccess,
   requireInviteAdminGeoScope,
   resolveAccessFromUser,
   resolveCountrySet,
+  type AdminGeoAccess,
 } from './admin-geo-scope';
 
 const sea = [SEA_ADMIN_REGION];
@@ -303,6 +305,64 @@ describe('admin geo scope helpers', () => {
         }),
       ).toThrow(ForbiddenException);
     });
+  });
+
+  describe('requireAdminGeoAccess (#5291)', () => {
+    it.each([
+      ['head office', HQ_ACCESS],
+      [
+        'a region lead',
+        {
+          scope: { kind: 'region', regionIds: ['sea'] },
+          countrySet: ['TH', 'VN'],
+        },
+      ],
+      [
+        'a country admin',
+        {
+          scope: { kind: 'country', countryCodes: ['TH'] },
+          countrySet: ['TH'],
+        },
+      ],
+      [
+        'an assignment with no country',
+        { scope: { kind: 'country', countryCodes: [] }, countrySet: [] },
+      ],
+    ] as const)('admits %s', (_label, access) => {
+      expect(() =>
+        requireAdminGeoAccess(access as AdminGeoAccess),
+      ).not.toThrow();
+    });
+
+    it.each([
+      ['no scope', undefined],
+      ['null', null],
+      ['an empty object', {}],
+      ['a scope without its countries', { scope: HQ_SCOPE }],
+      ['countries without a scope', { countrySet: 'all' }],
+      [
+        'a scope kind that does not exist',
+        { scope: { kind: 'global' }, countrySet: 'all' },
+      ],
+      [
+        'a country code where the list belongs',
+        { scope: HQ_SCOPE, countrySet: 'TH' },
+      ],
+    ] as const)(
+      'refuses %s with the out-of-scope 403, never as head office',
+      (_label, access) => {
+        let caught: unknown;
+        try {
+          requireAdminGeoAccess(access as unknown as AdminGeoAccess);
+        } catch (error) {
+          caught = error;
+        }
+        expect(caught).toBeInstanceOf(ForbiddenException);
+        expect((caught as ForbiddenException).message).toBe(
+          ADMIN_GEO_OUT_OF_SCOPE,
+        );
+      },
+    );
   });
 
   describe('countrySetInClause', () => {

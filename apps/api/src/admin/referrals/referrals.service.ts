@@ -106,12 +106,12 @@ import {
 } from './referral-friend-earnings';
 import { buildReferralReceipt } from './referral-receipt';
 import {
-  HQ_ACCESS,
   assertInScope,
   isEmptyCountryAssignment,
   marketCodesOf,
   marketScopeFilter,
   mergeMarketScope,
+  requireAdminGeoAccess,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import {
@@ -565,9 +565,10 @@ export class ReferralsService {
    */
   async listUnpaid(
     query: { page?: string; limit?: string; reason?: string } = {},
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
     now: Date = new Date(),
   ): Promise<AdminV2ReferralUnpaidResponse> {
+    requireAdminGeoAccess(access);
     assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
     const reason = unpaidReasonOf(query.reason);
 
@@ -765,10 +766,8 @@ export class ReferralsService {
    * Recording is always on since #3101, so a zero means nobody opened an
    * invite link in the range, not that recording was switched off.
    */
-  async getFunnel(
-    query: { range?: string } = {},
-    access: AdminGeoAccess = HQ_ACCESS,
-  ) {
+  async getFunnel(query: { range?: string } = {}, access: AdminGeoAccess) {
+    requireAdminGeoAccess(access);
     const window = dashboardRange(query.range, new Date());
     if (isEmptyCountryAssignment(access.countrySet)) {
       return serializeReferralFunnel(
@@ -879,8 +878,9 @@ export class ReferralsService {
       joined_from?: string;
       joined_to?: string;
     },
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
   ) {
+    requireAdminGeoAccess(access);
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
     const skip = (page - 1) * limit;
@@ -1149,7 +1149,8 @@ export class ReferralsService {
    * cannot see their payouts either. The paying limit rides along so the panel
    * can print "5 of 10" without a second call to a superadmin-only endpoint.
    */
-  async getReceipt(friendId: string, access: AdminGeoAccess = HQ_ACCESS) {
+  async getReceipt(friendId: string, access: AdminGeoAccess) {
+    requireAdminGeoAccess(access);
     const friendObjectId = requireObjectId(friendId, 'friend id');
 
     const friend = await this.userModel.findById(friendObjectId).lean().exec();
@@ -1218,8 +1219,9 @@ export class ReferralsService {
    */
   async listReferralClaims(
     query: { status?: string; page?: string; limit?: string },
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
   ) {
+    requireAdminGeoAccess(access);
     assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
     if (!this.referralClaimModel) return { items: [], total: 0 };
 
@@ -1323,8 +1325,9 @@ export class ReferralsService {
       friendId?: string | null;
       reason?: string | null;
     },
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
   ) {
+    requireAdminGeoAccess(access);
     assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
     if (!this.referralClaimModel) {
       return { settled: false, status: 'not_found' as const };
@@ -1376,7 +1379,8 @@ export class ReferralsService {
    * up has no trail, so "no trail" is an ordinary state for a real member, not
    * a missing person.
    */
-  async getFriendJourney(friendId: string, access: AdminGeoAccess = HQ_ACCESS) {
+  async getFriendJourney(friendId: string, access: AdminGeoAccess) {
+    requireAdminGeoAccess(access);
     const friendObjectId = requireObjectId(friendId, 'friend id');
 
     const friend = await this.userModel
@@ -1431,9 +1435,10 @@ export class ReferralsService {
    */
   async getInviteCodeJourneys(
     query: { code?: string },
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
     now: Date = new Date(),
   ): Promise<InviteCodeJourneysSearch> {
+    requireAdminGeoAccess(access);
     const code = normalizeReferralLinkValue(query?.code);
     if (!code) throw new BadRequestException(ADMIN_V2_INVITE_CODE_BAD_MESSAGE);
     const since = inviteCodeJourneysSince(now);
@@ -1563,8 +1568,9 @@ export class ReferralsService {
       joined_from?: string;
       joined_to?: string;
     },
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
   ) {
+    requireAdminGeoAccess(access);
     const userObjectId = requireObjectId(userId, 'user id');
 
     const user = await this.userModel.findById(userObjectId).lean().exec();
@@ -1716,8 +1722,9 @@ export class ReferralsService {
    */
   async getInsights(
     query: { range?: string } = {},
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
   ): Promise<ReferralInsights> {
+    requireAdminGeoAccess(access);
     const window = dashboardRange(query.range, new Date());
     if (isEmptyCountryAssignment(access.countrySet)) {
       return emptyReferralInsights(window.range);
@@ -1917,8 +1924,9 @@ export class ReferralsService {
       to?: string;
       state?: string;
     },
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
   ) {
+    requireAdminGeoAccess(access);
     assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
     const frame = payoutFrameOf(query.state);
 
@@ -2087,9 +2095,10 @@ export class ReferralsService {
    */
   async referralPayoutsSummary(
     query: { search?: string; from?: string; to?: string } = {},
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
     now: Date = new Date(),
   ): Promise<AdminV2SummaryResponse<AdminV2ReferralPayoutsSummary>> {
+    requireAdminGeoAccess(access);
     assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
     const counts: AdminV2ReferralPayoutsCounts = { paid: 0, not_paid: 0 };
     let thbSatang = 0;

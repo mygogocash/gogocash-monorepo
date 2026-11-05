@@ -263,6 +263,24 @@ export function assertInScope(
   }
 }
 
+/**
+ * #5291: a service method that takes the admin's scope calls this first. A
+ * call that arrives without a scope, or with something that is not one, is
+ * refused with the out-of-scope 403 before anything is read or changed. It is
+ * never read as head office: a head-office caller passes `HQ_ACCESS` itself.
+ */
+export function requireAdminGeoAccess(
+  access: AdminGeoAccess | null | undefined,
+): asserts access is AdminGeoAccess {
+  const countrySet = access?.countrySet;
+  if (
+    !isAdminGeoScopeKind(access?.scope?.kind) ||
+    !(isHqCountrySet(countrySet) || Array.isArray(countrySet))
+  ) {
+    throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+  }
+}
+
 export function assertCanMutateGlobal(access: AdminGeoAccess): void {
   if (!canMutateGlobalBrand(access.scope.kind)) {
     throw new ForbiddenException(
