@@ -9,10 +9,14 @@
  * ceiling at all and a member cash plan on the programme was checked by
  * hand. The mapper now stores it as `THB 50.00`
  * (`accesstradeStoredReward` in src/accesstrade/accesstrade.mappers.ts), and
- * the next catalogue sync rewrites every campaign still in AccessTrade's
- * feed. This script gives the stored rows the same value with the same rule,
- * so a programme the feed no longer lists is checked too, and the dry run
- * counts what the change touches before anything is written.
+ * once deployed every sync and refresh that maps an AccessTrade campaign
+ * (the monthly and daily catalogue runs, an admin-started sync, the
+ * per-programme refresh) rewrites the rows it reaches, with no dry run. This
+ * script gives the other stored rows the same value with the same rule, so
+ * a programme the feed no longer lists is checked too. Its dry run counts
+ * only rows still unchanged: after any sync it undercounts, so for a count
+ * before anything changes run it right after the promote, before the next
+ * sync.
  *
  * What it changes, and nothing else: the CPA_FIXED values of `commissions`
  * on `source: 'accesstrade'` rows whose `currency` is THB, where the value is
@@ -20,6 +24,11 @@
  * other currency, a row with no currency, and a value in any other form stay
  * as they are, and are counted. Member rates, cash plans, payouts and the
  * `currency` field are never written.
+ *
+ * It reads the stored `currency`; the sync reads the feed's. A row an admin
+ * set to THB whose feed sends no currency is rewritten here and set back to
+ * the bare value by the next sync: back to a check by hand, never a looser
+ * limit.
  *
  * Run in the api container over `railway ssh`, on preview first. The dry run
  * is the DEFAULT, writes nothing and prints counts only:

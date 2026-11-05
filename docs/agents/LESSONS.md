@@ -121,7 +121,7 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 ## money
 
 ### 2026-11-05 — A partner reward with no unit gives the member-rate limit nothing to check
-- Lesson: Store a partner's fixed reward as `CCC n.nn` (cut with `cutMoney2`, never rounded) only for the reward types the founder named and only when the program's own `currency` gives the unit, and let the backfill call the mapper's rule so synced and stored rows cannot differ.
+- Lesson: Store a partner's fixed reward as `CCC n.nn` (cut with `cutMoney2`, never rounded) only for the reward types the founder named and only when the program's own `currency` gives the unit, and let the backfill call the mapper's rule. The two can still read different currencies (the sync the feed's, the backfill the stored row's), so make any gap fail toward a check by hand.
 - Why: Since #5498 a value without `%` on an AccessTrade or Impact row is neither a percent nor an amount, so a member cash plan there had no ceiling; writing a per-click (CPC) reward as an amount would turn a click into a cash limit.
 - Source: #5541 (R158)
 

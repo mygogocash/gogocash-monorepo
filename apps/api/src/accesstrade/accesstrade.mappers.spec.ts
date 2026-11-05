@@ -283,8 +283,30 @@ describe('mapAccesstradeCampaignToOffer > CPA_FIXED on a THB campaign (#5541)', 
     [12.345, 'THB 12.34'],
     [49.999, 'THB 49.99'],
     ['0.019', 'THB 0.01'],
+    [1.005, 'THB 1.00'],
   ])(
     'cuts the amount to 2 decimals and never rounds: %p is %s',
+    (reward, stored) => {
+      expect(rewardOf('THB', 'CPA_FIXED', reward)).toBe(stored);
+    },
+  );
+
+  // Review round 1 (L1): x 100 in binary lands just under the whole satang
+  // for these (4.35 x 100 is 434.99999999999994), so a cut through a float
+  // multiply would store a satang less. The shared cut works on the digits.
+  it.each([
+    [4.35, 'THB 4.35'],
+    [1.13, 'THB 1.13'],
+    [0.29, 'THB 0.29'],
+    [0.57, 'THB 0.57'],
+    [1.15, 'THB 1.15'],
+    [2.01, 'THB 2.01'],
+    [8.2, 'THB 8.20'],
+    ['16.08', 'THB 16.08'],
+    ['19.99', 'THB 19.99'],
+    [74835839.85, 'THB 74835839.85'],
+  ])(
+    'keeps every satang a binary multiply would lose: %p is %s',
     (reward, stored) => {
       expect(rewardOf('THB', 'CPA_FIXED', reward)).toBe(stored);
     },

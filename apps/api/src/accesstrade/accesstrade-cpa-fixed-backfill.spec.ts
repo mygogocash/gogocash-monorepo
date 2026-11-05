@@ -407,6 +407,47 @@ describe('AccessTrade CPA_FIXED backfill (#5541)', () => {
       ]);
     });
 
+    // Review round 1 (L2): a programme whose only member cash plan is an
+    // upsize plan is checked by the limit too, so it is counted.
+    it('with_member_cash_plan counts a cash plan in the product rows or in the upsize rows, and nothing else', async () => {
+      const rewritten = (id: string, extra: Partial<StoredRow>): StoredRow => ({
+        _id: id,
+        source: 'accesstrade',
+        offer_id: 4400,
+        currency: 'THB',
+        commissions: [{ CPA_FIXED: '50' }],
+        ...extra,
+      });
+      const memory = memoryOffers([
+        rewritten('p1', {
+          product_type: [{ name: 'Plan A', pay_in: 'cash', amount: 30 }],
+        }),
+        rewritten('u1', {
+          product_type: [{ name: 'All', commission_info: '3%' }],
+          upsize_product_types: [
+            { name: 'Plan B', pay_in: 'cash', amount: 30 },
+          ],
+        }),
+        rewritten('n1', {
+          product_type: [{ name: 'All', commission_info: '3%' }],
+          upsize_product_types: [{ name: 'All', commission_info: '4%' }],
+        }),
+        rewritten('n2', {}),
+      ]);
+
+      const report = await runCpaFixedBackfill({
+        offers: memory.offers,
+        apply: false,
+        log: () => {},
+      });
+
+      expect(report).toMatchObject({
+        scanned: 4,
+        would_rewrite: 4,
+        with_member_cash_plan: 2,
+      });
+    });
+
     it('a second apply changes nothing: the rewritten rows now count as already an amount', async () => {
       const memory = memoryOffers();
       await runCpaFixedBackfill({
