@@ -63,7 +63,44 @@ const HOLDERS = new Set(
   SUBSCRIPTIONS.map((row) => String(row.user_id as Types.ObjectId)),
 );
 
-const same = (a: unknown, b: unknown) => String(a) === String(b);
+/**
+ * Equality as MongoDB sees it on a Mixed path: an ObjectId never equals its
+ * own hex text, so a filter must name the form a row stores.
+ */
+const same = (a: unknown, b: unknown) =>
+  a instanceof Types.ObjectId || b instanceof Types.ObjectId
+    ? a instanceof Types.ObjectId && b instanceof Types.ObjectId && a.equals(b)
+    : a === b;
+
+/** A group key that keeps an ObjectId and its hex text apart. */
+const groupKey = (value: unknown) =>
+  value instanceof Types.ObjectId
+    ? `oid:${String(value)}`
+    : `raw:${String(value)}`;
+
+/**
+ * The users `_id` path is a real ObjectId path, so mongoose casts a filter's
+ * `$in` there: 24-hex text becomes an ObjectId and anything else throws a
+ * CastError (a 500 for the admin).
+ */
+function castUserIds(filter: Doc): Doc {
+  const clause = filter._id as { $in?: unknown[] } | undefined;
+  if (!clause?.$in) return filter;
+  return {
+    ...filter,
+    _id: {
+      $in: clause.$in.map((value) => {
+        if (value instanceof Types.ObjectId) return value;
+        if (typeof value === 'string' && /^[0-9a-f]{24}$/i.test(value)) {
+          return new Types.ObjectId(value);
+        }
+        throw new Error(
+          `CastError: Cast to ObjectId failed for value "${String(value)}"`,
+        );
+      }),
+    },
+  };
+}
 
 function fieldMatches(value: unknown, clause: unknown): boolean {
   if (
@@ -104,24 +141,41 @@ function matches(doc: Doc, filter: Doc): boolean {
   });
 }
 
-function runPipeline(pipeline: Doc[]): Doc[] {
-  let rows = SUBSCRIPTIONS.map((row) => ({ ...row }));
+function runPipeline(stored: Doc[], pipeline: Doc[]): Doc[] {
+  let rows = stored.map((row) => ({ ...row }));
   for (const stage of pipeline) {
     const [name] = Object.keys(stage);
     const spec = stage[name] as Doc;
     if (name === '$match') {
       rows = rows.filter((row) => matches(row, spec));
     } else if (name === '$group') {
-      // Only the keys matter to these tests: one row per distinct key.
-      const key = String(spec._id).slice(1);
-      const seen = new Map<string, Doc>();
+      // One row per distinct key (null groups everything), with `$sum`
+      // accumulators: 1 counts, a `$path` adds its numbers.
+      const { _id: keySpec, ...accumulators } = spec;
+      const groups = new Map<string, { key: unknown; rows: Doc[] }>();
       for (const row of rows) {
-        const value = row[key];
-        if (!seen.has(String(value))) seen.set(String(value), { _id: value });
+        const value =
+          typeof keySpec === 'string' ? row[keySpec.slice(1)] : null;
+        const slot = groups.get(groupKey(value)) ?? { key: value, rows: [] };
+        slot.rows.push(row);
+        groups.set(groupKey(value), slot);
       }
-      rows = [...seen.values()];
+      rows = [...groups.values()].map((group) => ({
+        _id: group.key,
+        ...Object.fromEntries(
+          Object.entries(accumulators).map(([field, acc]) => {
+            const sum = (acc as { $sum?: unknown }).$sum;
+            if (sum === 1) return [field, group.rows.length];
+            if (typeof sum === 'string' && sum.startsWith('$')) {
+              return [field, 0]; // The plan join is not modelled: no price.
+            }
+            throw new Error(`unmodelled accumulator ${JSON.stringify(acc)}`);
+          }),
+        ),
+      }));
     } else if (name === '$lookup' || name === '$unwind') {
-      // The value frame's plan join: no row is dropped or added here.
+      // The value frame's plan join is not modelled: no row is dropped or
+      // added here, and no price is read.
     } else {
       throw new Error(`unmodelled stage ${name}`);
     }
@@ -142,21 +196,28 @@ function query<T>(result: () => T) {
   return chain;
 }
 
-function build() {
+function build(extra: { users?: Doc[]; subscriptions?: Doc[] } = {}) {
+  const users = [...USERS, ...(extra.users ?? [])];
+  const subscriptions = [...SUBSCRIPTIONS, ...(extra.subscriptions ?? [])];
   const usersRead: Doc[] = [];
   const userModel = {
     find: jest.fn((filter: Doc) => {
       usersRead.push(filter);
-      return query(() => USERS.filter((user) => matches(user, filter)));
+      return query(() => {
+        const cast = castUserIds(filter);
+        return users.filter((user) => matches(user, cast));
+      });
     }),
   };
   const subscriptionModel = {
-    aggregate: jest.fn((pipeline: Doc[]) => query(() => runPipeline(pipeline))),
+    aggregate: jest.fn((pipeline: Doc[]) =>
+      query(() => runPipeline(subscriptions, pipeline)),
+    ),
     find: jest.fn((filter: Doc) =>
-      query(() => SUBSCRIPTIONS.filter((row) => matches(row, filter))),
+      query(() => subscriptions.filter((row) => matches(row, filter))),
     ),
     countDocuments: jest.fn((filter: Doc) =>
-      query(() => SUBSCRIPTIONS.filter((row) => matches(row, filter)).length),
+      query(() => subscriptions.filter((row) => matches(row, filter)).length),
     ),
   };
   const subscriptionPlanModel = {
@@ -301,4 +362,62 @@ describe('SubscriptionsService: the list by one member (#5514 item 3)', () => {
       );
     },
   );
+});
+
+describe('SubscriptionsService: a `user_id` stored in another form (Mixed path, #5514)', () => {
+  // `Subscription.user_id` is a Mixed path (audit/mixed-object-id-paths.ts):
+  // mongoose never casts it, so a row may hold the id as 24-hex text, or a
+  // value that is no id at all.
+  const TH_TEXT = id('a0', 6);
+  const textUser: Doc = {
+    _id: TH_TEXT,
+    market: 'TH',
+    email: 'mali@example.com',
+  };
+  const textRow: Doc = {
+    _id: id('c0', 5),
+    user_id: TH_TEXT.toHexString(),
+    plan_id: PLAN,
+    status: 'active',
+  };
+  const brokenRow: Doc = {
+    _id: id('c0', 6),
+    user_id: 'legacy-7',
+    plan_id: PLAN,
+    status: 'active',
+  };
+
+  it('a stored id that is no ObjectId never reaches the users read: no 500, and its row is left out as before', async () => {
+    const { service, usersRead } = build({ subscriptions: [brokenRow] });
+
+    await expect(service.getStats(TH_ACCESS)).resolves.toEqual({
+      by_status: { active: 1, paused: 1, cancelled: 1 },
+      total_revenue: 0,
+    });
+    const th = await service.getSubscriptions({}, TH_ACCESS);
+    expect(th.meta.total).toBe(3);
+    expect(userIds(th.data)).not.toContain('legacy-7');
+    const vnPlans = await service.getPlans(VN_ACCESS);
+    expect(vnPlans[0].subscriber_count).toBe(1);
+    for (const filter of usersRead) {
+      expect(idClause(filter)).not.toContain('legacy-7');
+    }
+  });
+
+  it('a stored hex-text id is found by userId, and counts in its member’s market', async () => {
+    const { service } = build({ users: [textUser], subscriptions: [textRow] });
+    const hex = TH_TEXT.toHexString();
+
+    const byId = await service.getSubscriptions({ userId: hex });
+    expect(userIds(byId.data)).toEqual([hex]);
+
+    const inTh = await service.getSubscriptions({ userId: hex }, TH_ACCESS);
+    expect(userIds(inTh.data)).toEqual([hex]);
+    const inVn = await service.getSubscriptions({ userId: hex }, VN_ACCESS);
+    expect(inVn.data).toEqual([]);
+
+    const th = await service.getSubscriptions({}, TH_ACCESS);
+    expect(th.meta.total).toBe(4);
+    expect(userIds(th.data)).toContain(hex);
+  });
 });

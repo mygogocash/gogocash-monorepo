@@ -36,6 +36,24 @@ import {
 
 const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
+/**
+ * `Subscription.user_id` is a Mixed path (audit/mixed-object-id-paths.ts):
+ * mongoose never casts it, so a row may hold the id as an ObjectId or as its
+ * 24-hex text, and a stray row may hold neither. This reads a stored value as
+ * an ObjectId, or null when it is no id (#5514).
+ */
+function storedUserId(value: unknown): Types.ObjectId | null {
+  if (value instanceof Types.ObjectId) return value;
+  return typeof value === 'string' && OBJECT_ID_HEX.test(value)
+    ? new Types.ObjectId(value)
+    : null;
+}
+
+/** Both forms a member's id may be stored in on the Mixed `user_id` path. */
+function storedForms(userId: Types.ObjectId): [Types.ObjectId, string] {
+  return [userId, userId.toHexString()];
+}
+
 const SUBSCRIPTION_PLAN_AUDIT_FIELDS = [
   'name',
   'description',
@@ -161,11 +179,13 @@ export class SubscriptionsService {
 
   /**
    * The ids of the members who hold a subscription matching `subscriptions`,
-   * match `members` and are in the admin's markets (#5514). It starts from
-   * the subscriptions: their distinct `user_id`s, then the users among them,
-   * a read on the `_id` index. Users have no `market` index, so a users read
-   * keyed on the market alone would scan the collection, and its answer
-   * would grow with the market.
+   * match `members` and are in the admin's markets (#5514), in both forms a
+   * `user_id` may be stored in. It starts from the subscriptions: their
+   * distinct `user_id`s, then the users among them, a read on the `_id`
+   * index. Users have no `market` index, so a users read keyed on the market
+   * alone would scan the collection, and its answer would grow with the
+   * market. A stored value that is no id never reaches the users read, where
+   * it would fail the cast; its row is left out, as before.
    */
   private async holdersWhere(
     subscriptions: Record<string, unknown>,
@@ -180,9 +200,12 @@ export class SubscriptionsService {
         { $group: { _id: '$user_id' } },
       ])
       .exec();
-    const holderIds = holders
-      .map((holder) => holder._id)
-      .filter((holderId) => holderId != null);
+    const byHex = new Map<string, Types.ObjectId>();
+    for (const holder of holders) {
+      const holderId = storedUserId(holder._id);
+      if (holderId) byHex.set(holderId.toHexString(), holderId);
+    }
+    const holderIds = [...byHex.values()];
     if (holderIds.length === 0) return [];
     const inScope = await this.userModel
       .find(
@@ -196,7 +219,9 @@ export class SubscriptionsService {
       .select('_id')
       .lean()
       .exec();
-    return inScope.map((user) => user._id);
+    return inScope.flatMap((user) =>
+      storedForms(new Types.ObjectId(String(user._id))),
+    );
   }
 
   async createPlan(data: CreateSubscriptionPlanDto, actor?: AdminActor) {
@@ -356,7 +381,7 @@ export class SubscriptionsService {
       if (!OBJECT_ID_HEX.test(query.userId)) {
         throw new BadRequestException('The user id you provided is not valid.');
       }
-      filter.user_id = new Types.ObjectId(query.userId);
+      filter.user_id = { $in: storedForms(new Types.ObjectId(query.userId)) };
     }
 
     const needsUserScope =
