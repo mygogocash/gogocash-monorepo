@@ -156,4 +156,29 @@ describe("InviteFunnelPanel headline numbers", () => {
     expect(headline("Friends gained")).toBe("431");
     expect(headline("Opened to account")).toBe("34%");
   });
+
+  it("given 1 account out of 3 opened > Opened to account rounds to the nearest whole percent, as the API does", async () => {
+    api.getReferralFunnel.mockResolvedValue(
+      funnel([step("link_opened", 3), step("signup_completed", 1)]),
+    );
+    renderPanel();
+    await settled();
+
+    // 33.3%: rounding gives 33, rounding up would give 34 (referral-funnel.ts
+    // percentOf is Math.round).
+    expect(headline("Opened to account")).toBe("33%");
+  });
+
+  it("given a funnel with no link_opened step > Opened to account is a dash, never a share of another step", async () => {
+    api.getReferralFunnel.mockResolvedValue(
+      funnel([step("inviter_shown", 900), step("signup_completed", 250)]),
+    );
+    renderPanel();
+    await settled();
+
+    // Nobody counted as opening the link, so the rate is not measured; the
+    // first row (Link worked, 900) is not the opened count.
+    expect(headline("Friends gained")).toBe("250");
+    expect(headline("Opened to account")).toBe("—");
+  });
 });
