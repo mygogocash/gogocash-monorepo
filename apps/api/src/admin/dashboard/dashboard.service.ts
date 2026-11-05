@@ -19,6 +19,9 @@ import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-off
 import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
 import { UPSIZE_MAX_CAP_FIELDS } from 'src/withdraw/upsize-max-cap';
 import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
+import { notSelfVoidedMongoFilter } from 'src/withdraw/withdraw-dual-payout';
+import { AWAITING_PAYOUT_DETAILS } from 'src/withdraw/withdraw-status';
+import { ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES } from '@gogocash/contracts';
 import { Quest } from 'src/point/schemas/quest.schema';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -901,6 +904,149 @@ function readFailure(error: unknown): string {
     : name;
 }
 
+/**
+ * #4965: how long the read of the money waiting on member bank details may
+ * run on the database. It is a read of its own beside the others, as the
+ * share read is: past the bound MongoDB stops it, and the answer carries
+ * `awaitingPayoutDetailsByCurrency: null` while every other block answers.
+ */
+const AWAITING_PAYOUT_DETAILS_READ_MAX_TIME_MS = 3_000;
+
+/**
+ * #4965: one currency's requests waiting on member bank details and their
+ * money (`AdminV2AwaitingPayoutDetailsMoney` in `@gogocash/contracts`).
+ */
+type AwaitingPayoutDetailsMoney = {
+  currency: string;
+  count: number;
+  total: number;
+};
+
+/**
+ * #4965: the requests waiting on member bank details and their money, one
+ * line per currency, in the admin's countries (`mergeMarketScope`, so TH
+ * also counts the requests stored without a market).
+ *
+ * - Every currency, not only the THB status buckets: amounts in different
+ *   currencies are never added together (D22, #4416).
+ * - A request is its own row (`parent_withdraw_id` null or missing, as the
+ *   admin list reads it), so the count is requests, never rows (#5130
+ *   review M1). Its money adds each live MyCashback half (a row whose
+ *   `parent_withdraw_id` is the request and whose void is not set), whatever
+ *   the half's market, as the admin list folds it in
+ *   (`liveCompanionMongoFilter` in `AdminService.getWithdrawAll`), while the
+ *   half's money is still to be sent: its status, trimmed and lower case,
+ *   is one of `ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES`, the ledger's
+ *   reserved-but-unsent pair (`isUnsentReservedWithdrawStatus`); a half
+ *   stored with a padded status never moved with its request. A half
+ *   rejected or returned is back in the member's balance, one approved,
+ *   paid or completed on its own has already left GoGoCash, and one with a
+ *   status outside the vocabulary (a legacy `cancelled`) is in neither:
+ *   none of them adds anything, though the list's amount cell still adds
+ *   it. A half whose request is not waiting adds nothing. The half is in
+ *   the request's currency.
+ * - A request whose own MyCashback void is set (#4809) no longer settles, so
+ *   it holds no money and is no request (`notSelfVoidedMongoFilter`).
+ * - The money is `amount_total` before the withdrawal fee, as the page added
+ *   it before #4965; the admin list's rows show the transfer amount, which
+ *   is less by each request's fee. Each row is cut to whole satang or cents
+ *   before the sum (#3106); the total is divided by 100 once, in
+ *   `awaitingPayoutDetailsLines`.
+ *
+ * Served by `status_1_createdAt_-1`, or `market_1_status_1_createdAt_-1` for a
+ * country admin, and the halves by `parent_withdraw_id_1_status_1`
+ * (`withdraw.schema.ts`): one indexed look-up per waiting request.
+ */
+function awaitingPayoutDetailsPipeline(
+  countrySet: AdminCountrySet,
+): PipelineStage[] {
+  return [
+    {
+      $match: mergeMarketScope(
+        {
+          status: AWAITING_PAYOUT_DETAILS,
+          parent_withdraw_id: null,
+          ...notSelfVoidedMongoFilter(),
+        },
+        countrySet,
+      ),
+    },
+    {
+      $lookup: {
+        from: 'withdraws',
+        localField: '_id',
+        foreignField: 'parent_withdraw_id',
+        pipeline: [
+          {
+            $match: {
+              ...notSelfVoidedMongoFilter(),
+              $expr: {
+                $in: [
+                  normalizedMongoString('$status', 'lower'),
+                  [...ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES],
+                ],
+              },
+            },
+          },
+          { $project: { _id: 0, amount_total: 1 } },
+        ],
+        as: 'halves',
+      },
+    },
+    {
+      $group: {
+        _id: normalizedMongoString('$currency', 'upper'),
+        count: { $sum: 1 },
+        minor: {
+          $sum: {
+            $add: [
+              cutMoneyToMinorExpression(numericMongoField('$amount_total')),
+              {
+                $sum: {
+                  $map: {
+                    input: '$halves',
+                    as: 'half',
+                    in: cutMoneyToMinorExpression(
+                      numericMongoField('$$half.amount_total'),
+                    ),
+                  },
+                },
+              },
+            ],
+          },
+        },
+      },
+    },
+    { $sort: { count: -1, _id: 1 } },
+  ];
+}
+
+/**
+ * #4965: the lines of the bank-details read, most requests first, then by
+ * the stored code; or null when a row is not a whole number of requests
+ * (at least one) and of satang or cents. Never a guessed line.
+ */
+function awaitingPayoutDetailsLines(
+  rows: unknown,
+): AwaitingPayoutDetailsMoney[] | null {
+  if (!Array.isArray(rows)) return null;
+  const lines: AwaitingPayoutDetailsMoney[] = [];
+  for (const raw of rows) {
+    const row = (raw ?? {}) as Record<string, unknown>;
+    const minor = wholeMinor(row.minor);
+    const count = row.count;
+    if (minor === null || !Number.isSafeInteger(count) || Number(count) < 1) {
+      return null;
+    }
+    lines.push({
+      currency: normalizeBreakdownLabel(row._id, 'UNKNOWN').toUpperCase(),
+      count: Number(count),
+      total: minor / 100,
+    });
+  }
+  return lines;
+}
+
 /** A period line, with GoGoCash's share when it can be worked out. */
 type DashboardPeriodMoney = DashboardCurrencyMoney & {
   memberCashback?: number;
@@ -1419,6 +1565,36 @@ export class DashboardService {
     return split;
   }
 
+  /**
+   * #4965: the money waiting on member bank details, per currency, or null.
+   * Never throws. Bounded by `AWAITING_PAYOUT_DETAILS_READ_MAX_TIME_MS`: on a
+   * timeout or any other failure the figure is left out (null, never 0 or an
+   * empty list) and the rest of the dashboard still answers.
+   */
+  private async readAwaitingPayoutDetails(
+    countrySet: AdminCountrySet,
+  ): Promise<AwaitingPayoutDetailsMoney[] | null> {
+    let rows: unknown;
+    try {
+      rows = await this.withdrawModel.aggregate(
+        awaitingPayoutDetailsPipeline(countrySet),
+        { maxTimeMS: AWAITING_PAYOUT_DETAILS_READ_MAX_TIME_MS },
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Bank-details money left out: its read failed (${readFailure(error)})`,
+      );
+      return null;
+    }
+    const lines = awaitingPayoutDetailsLines(rows);
+    if (!lines) {
+      this.logger.warn(
+        'Bank-details money left out: its read answered rows that are not whole requests and satang',
+      );
+    }
+    return lines;
+  }
+
   async getStats(access: AdminGeoAccess = HQ_ACCESS) {
     refuseEmptyCountryAssignment(access);
     const userFilter = marketScopeFilter(access.countrySet) ?? {};
@@ -1538,6 +1714,7 @@ export class DashboardService {
       pointFacetRows,
       priorNewUsersInPeriod,
       shareRows,
+      awaitingPayoutDetailsByCurrency,
     ] = await Promise.all([
       this.userModel.countDocuments(mergeMarketScope({}, countrySet)),
       this.myCashbackModel.countDocuments({}),
@@ -2224,6 +2401,10 @@ export class DashboardService {
       share
         ? this.readShare(window, countrySet)
         : Promise.resolve<CurrencyShareRows | null>(null),
+      // #4965: the requests waiting on member bank details and their money,
+      // every currency, in a bounded read of its own sent after the others.
+      // Like the withdrawal queue, it ignores `range`.
+      this.readAwaitingPayoutDetails(countrySet),
     ]);
 
     const facets = (conversionRows[0] ?? {}) as RawConversionFacets;
@@ -2719,6 +2900,7 @@ export class DashboardService {
       rewards,
       catalogHealth,
       withdrawQueue,
+      awaitingPayoutDetailsByCurrency,
       dataQuality,
       conversionsByStatus,
       payoutRatio,

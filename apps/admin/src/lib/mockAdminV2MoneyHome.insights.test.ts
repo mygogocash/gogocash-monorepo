@@ -930,3 +930,63 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
     );
   });
 });
+
+describe("#4965 waiting on member bank details", () => {
+  it("gives one line per currency, each request cut before the sum, a request and its MyCashback half counted once, never added across currencies", () => {
+    // THB: 1,000.55 + its 200 half (its rejected 60 half adds nothing), and
+    // a legacy 450.12 with no market (its approved 25 half already left).
+    // USD: 12.34 (its voided and returned halves add nothing), and 8.50 +
+    // its 1.50 half (no market, a padded pending status: still held).
+    expect(insights().awaitingPayoutDetailsByCurrency).toEqual([
+      { currency: "THB", count: 2, total: 1650.67 },
+      { currency: "USD", count: 2, total: 22.34 },
+    ]);
+  });
+
+  it("answers the same lines for every range: they are the requests waiting now", () => {
+    for (const range of ["7d", "90d", "all"]) {
+      expect(
+        insights({ range }).awaitingPayoutDetailsByCurrency,
+        range,
+      ).toEqual(insights().awaitingPayoutDetailsByCurrency);
+    }
+  });
+
+  it("narrows to one market; TH also counts the requests stored without a market", () => {
+    expect(insights({ market: "th" }).awaitingPayoutDetailsByCurrency).toEqual([
+      { currency: "THB", count: 2, total: 1650.67 },
+    ]);
+    expect(insights({ market: "VN" }).awaitingPayoutDetailsByCurrency).toEqual([
+      { currency: "USD", count: 1, total: 12.34 },
+    ]);
+    // The Philippine request's half has no market and still counts with it.
+    expect(insights({ market: "PH" }).awaitingPayoutDetailsByCurrency).toEqual([
+      { currency: "USD", count: 1, total: 10 },
+    ]);
+    expect(insights({ market: "LA" }).awaitingPayoutDetailsByCurrency).toEqual(
+      [],
+    );
+  });
+
+  it("answers no lines in the empty state, and null in the no-bank-details state, as the API when its read fails", () => {
+    setState("empty");
+    expect(insights().awaitingPayoutDetailsByCurrency).toEqual([]);
+    setState("no-bank-details");
+    const failed = insights();
+    expect(failed.awaitingPayoutDetailsByCurrency).toBeNull();
+    // Only that figure: the money blocks still answer.
+    expect(failed.currencyBreakdown.length).toBeGreaterThan(0);
+  });
+
+  it("answers success for every other key in the no-bank-details state", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:no-bank-details");
+    expect(insights().awaitingPayoutDetailsByCurrency).toBeNull();
+    for (const path of [
+      "admin/transactions",
+      "admin/referral-unpaid",
+      "admin/money-operations/mycashback/stranded",
+    ]) {
+      expect(call({}, "super_admin", "GET", path)?.status, path).toBe(200);
+    }
+  });
+});

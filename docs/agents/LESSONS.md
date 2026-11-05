@@ -125,6 +125,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## money
 
+### 2026-11-05 — Count withdrawal requests, not rows
+- Lesson: To count or total withdrawals as requests in an aggregation, match the request rows only (`parent_withdraw_id: null`, plus `notSelfVoidedMongoFilter()`), then `$lookup` their live MyCashback halves by `parent_withdraw_id`, whatever their market, keeping a half only while its trimmed, lower-case status is still to be sent (pending or `awaiting_payout_details`, the ledger's `isUnsentReservedWithdrawStatus`), not merely reserved.
+- Why: A companion is its own row, so a plain `$sum: 1` counts one request twice; matching halves by the request's exact status or market drops a padded-status or pre-#1890 half; a rejected or returned half is back in the member's balance, and an approved or paid one has already left.
+- Source: #4965 (answers #5130 review M1)
+
 ### 2026-11-04 — A new stored money field needs a real-Mongo pin
 - Lesson: When a money record gains a field (here `walletadjustments.not_for_order`), declare it with `@Prop` and pin it in a `*.mongo.spec.ts` that reads the stored row back. Unit fakes store whatever the writer passes, so they stay green when Mongoose strict mode drops an undeclared field on save.
 - Why: Mutation check on #4179: with the `@Prop` removed every unit spec passed and only the real-Mongo pin failed; the key still replayed, so the loss was silent.
