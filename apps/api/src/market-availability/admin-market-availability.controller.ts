@@ -23,6 +23,10 @@ import { UpdateMarketAvailabilityDto } from './dto/update-market-availability.dt
 import { MarketAvailabilityService } from './market-availability.service';
 import { MarketsSummaryService } from './markets-summary.service';
 
+/** The words `requireGlobalSettingWrite` uses when the scope cannot be read. */
+const MARKET_SWITCH_UNAVAILABLE =
+  'This setting cannot be changed right now. Nothing was saved.';
+
 /**
  * The admin surface for market launch state and per-market payout brakes.
  *
@@ -59,6 +63,22 @@ export class AdminMarketAvailabilityController {
     return this.adminScope.resolveFromRequest(req);
   }
 
+  /*
+   * #4922: the scope of a market switch. Each change names one country, so a
+   * country or region admin may change only their own (the service checks
+   * the country). The handler refuses a session with no admin identity
+   * first (401). Without the scope service the change is refused, and a
+   * scope read that fails stops it: nothing is read as head office.
+   */
+  private async requireMarketWriteAccess(
+    req: Request,
+  ): Promise<AdminGeoAccess> {
+    if (!this.adminScope) {
+      throw new ForbiddenException(MARKET_SWITCH_UNAVAILABLE);
+    }
+    return this.adminScope.resolveFromRequest(req);
+  }
+
   /** Resolved state plus recorded rows. Reveals no secret, so read tier. */
   @Get()
   @Roles('viewer')
@@ -91,10 +111,15 @@ export class AdminMarketAvailabilityController {
    * withdrawal request that market can file. The service refuses to close the
    * home market with 409 regardless of role — that invariant is not a
    * permission, so no role can spend it.
+   *
+   * #4922: rank is not scope. A Super Admin assigned to some countries
+   * changes only those; any other country is refused with 403
+   * (`ADMIN_GEO_OUT_OF_SCOPE`) before anything is read, saved or logged.
+   * Head office changes every country.
    */
   @Patch()
   @Roles('superadmin')
-  update(
+  async update(
     @Body(
       new ValidationPipe({
         transform: true,
@@ -105,6 +130,8 @@ export class AdminMarketAvailabilityController {
     dto: UpdateMarketAvailabilityDto,
     @Req() req: Request,
   ) {
-    return this.availabilityService.applyPatch(dto, requireAdminActor(req));
+    const actor = requireAdminActor(req);
+    const access = await this.requireMarketWriteAccess(req);
+    return this.availabilityService.applyPatch(dto, actor, access);
   }
 }
