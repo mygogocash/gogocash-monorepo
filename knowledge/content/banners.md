@@ -3,7 +3,7 @@ type: Entity
 title: Banners and popups
 description: Banners and CMS Modal popups (image) are stored on the API (Mongo); hardcoded post-login text intro retired.
 tags: [audience:internal, content]
-timestamp: 2026-11-05T00:00:00Z
+timestamp: 2026-11-06T00:00:00Z
 ---
 
 # Banners and popups
@@ -46,11 +46,24 @@ lone known string such as `"web"` reads as that one platform; any other value
 
 The public feed takes an optional **`platform`** query
 (`GET /app-open-popups?country=&platform=ios`) and returns only popups whose
-list includes it. Any other value is a 400. With no `platform` it returns every
-active popup, which is what app builds released before #5117 receive. Keep App
-Store, Google Play and download-the-app popups switched off until those builds
-are retired. The customer app sends its platform and also drops any popup not
-marked for it.
+list includes it. Any other value is a 400. The customer app sends its platform
+and also drops any popup not marked for it.
+
+**User-Agent fallback** (founder decision, 6 Nov 2026, replacing the issue's
+"no platform returns every popup" rule): app builds installed before #5117 send
+no `platform`, so when the query is absent the API reads the `User-Agent`
+(`appOpenPopupPlatformFromUserAgent` in `apps/api/src/app-open-popup`), first
+match wins:
+
+| User-Agent                                           | Treated as                    |
+| ---------------------------------------------------- | ----------------------------- |
+| contains `Mozilla/` (any browser, LINE, in-app)      | every active popup, as before |
+| contains `CFNetwork` or `Darwin/` (React Native iOS) | `ios`                         |
+| contains `okhttp` (React Native Android)             | `android`                     |
+| anything else, or none                               | every active popup, as before |
+
+An explicit valid `platform` always wins over the User-Agent. Nothing is logged
+per request.
 
 There is **no revision history** — each Save replaces the whole set (max 3).
 Edit on `/banner/modal-popups`; audit status on `/banner/popup-history`
