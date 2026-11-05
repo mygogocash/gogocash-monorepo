@@ -82,7 +82,13 @@ function matchesFilter(row: Row, filter: Row): boolean {
   });
 }
 
-function buildHarness(seed: { offers?: Row[] } = {}) {
+function buildHarness(
+  seed: {
+    offers?: Row[];
+    /** Extra fields on the member row the in-transaction lock returns. */
+    lockedUser?: Row;
+  } = {},
+) {
   const userObjectId = new Types.ObjectId(MEMBER);
   const adjustments: Row[] = [];
   const activityRows: Row[] = [];
@@ -111,7 +117,11 @@ function buildHarness(seed: { offers?: Row[] } = {}) {
     })),
     findOneAndUpdate: jest.fn(() => ({
       lean: () => ({
-        exec: async () => ({ _id: userObjectId, market: 'TH' }),
+        exec: async () => ({
+          _id: userObjectId,
+          market: 'TH',
+          ...seed.lockedUser,
+        }),
       }),
     })),
   };
@@ -1040,5 +1050,395 @@ describe('a compensation names its order (#3114)', () => {
         '{"amount":50,"currency":"THB","order_number":"LZ2410ABC123","order_partner":"involve","order_shop_offer_id":4648,"reason":"Order not tracked","reference":null,"reward_kind":"compensation","type":"credit"}',
       ),
     );
+  });
+});
+
+/**
+ * #4179, founder decision A (1 Nov 2026): a compensation for a problem with
+ * no order (a late payout, a double fee, an outage) is marked not for an
+ * order, and its `reference` then names the support ticket. It names no order
+ * field, so it never meets the order checks of #3114 and never holds a
+ * partner row. A compensation that names its order keeps every rule above.
+ */
+const TICKET = 'CS-2041';
+const NOT_FOR_ORDER = {
+  type: 'credit',
+  amount: 50,
+  currency: 'THB',
+  reward_kind: 'compensation',
+  reason: 'Payout was three days late',
+  reference: TICKET,
+  not_for_order: true,
+} as const;
+
+describe('a compensation not for an order names its ticket (#4179)', () => {
+  it('N1: credits it with the mark and the ticket, runs no order check, and writes one activity entry carrying both', async () => {
+    const h = buildHarness();
+
+    const record = await h.service.adjust(
+      h.userId,
+      { ...NOT_FOR_ORDER, reference: `  ${TICKET}  ` } as never,
+      ACTOR,
+      'n1',
+    );
+
+    expect(h.adjustments).toHaveLength(1);
+    expect(h.adjustments[0]).toMatchObject({
+      type: 'credit',
+      amount: 50,
+      currency: 'THB',
+      reward_kind: 'compensation',
+      reason: 'Payout was three days late',
+      reference: TICKET,
+      not_for_order: true,
+      admin_id: 'admin-7',
+    });
+    expect(h.adjustments[0]).not.toHaveProperty('compensation_order');
+    expect(record).toMatchObject({ not_for_order: true, reference: TICKET });
+    // No catalogue, partner-row, claim or earlier-compensation read ran.
+    expect(h.filters).toEqual({
+      offer: [],
+      conversion: [],
+      claim: [],
+      compensation: [],
+    });
+    expect(h.activityRows).toHaveLength(1);
+    expect(h.activityRows[0]).toMatchObject({
+      action: 'wallet.adjusted',
+      entity_type: 'user',
+      entity_id: MEMBER,
+      metadata: {
+        reward_kind: 'compensation',
+        reason: 'Payout was three days late',
+        reference: TICKET,
+        not_for_order: true,
+      },
+    });
+    // The entry carries no more about the member than its neighbours do.
+    expect(Object.keys(h.activityRows[0].metadata as Row).sort()).toEqual([
+      'adjustment_id',
+      'amount',
+      'currency',
+      'not_for_order',
+      'reason',
+      'reference',
+      'reward_kind',
+      'type',
+    ]);
+  });
+
+  it.each([
+    ['3 characters', '#12'],
+    ['100 characters', `CS-${'1'.repeat(97)}`],
+    ['Thai digits', 'LINE ๒๐๔๑'],
+    ['Thai text with tone marks', 'ตั๋ว ๒๐๔๑'],
+  ])('N2: accepts a ticket of %s', async (_label, ticket) => {
+    const h = buildHarness();
+    await h.service.adjust(
+      h.userId,
+      { ...NOT_FOR_ORDER, reference: ticket } as never,
+      ACTOR,
+      'n2',
+    );
+    expect(h.adjustments[0]).toMatchObject({ reference: ticket });
+  });
+
+  it.each([
+    ['no reference', undefined],
+    ['an empty reference', ''],
+    ['a blank reference', '    '],
+  ])(
+    'N3: refuses it with %s (400, nothing written)',
+    async (_label, reference) => {
+      const h = buildHarness();
+      const refusal = await refusalOf(
+        h.service.adjust(
+          h.userId,
+          { ...NOT_FOR_ORDER, reference } as never,
+          ACTOR,
+          'n3',
+        ),
+      );
+      expectRefusal(refusal, 400, 'COMPENSATION_TICKET_REQUIRED');
+      expect(refusal.getResponse()).toMatchObject({
+        message:
+          'A compensation not for an order must name its support ticket in the reference. Nothing was credited.',
+      });
+      expect(h.adjustments).toHaveLength(0);
+      expect(h.activityRows).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    ['no digit', 'n/a'],
+    ['2 characters', '#7'],
+    ['101 characters', `CS-${'1'.repeat(98)}`],
+    ['two lines', 'CS-2041\nmember was upset'],
+    ['a tab', 'CS\t2041'],
+    // #4179 review: invisible characters that hide or reorder what an
+    // auditor reads (Cf), private-use (Co) and unassigned (Cn) code points.
+    ['a zero-width space', 'CS-\u200B2041'],
+    ['a right-to-left override', 'CS-2041\u202E'],
+    ['a left-to-right isolate', '\u2066CS-2041'],
+    ['a soft hyphen', 'CS-20\u00AD41'],
+    ['a byte order mark inside', 'CS\uFEFF-2041'],
+    ['a private-use character', 'CS-2041\uE000'],
+    ['an unassigned code point', 'CS-2041\u0378'],
+  ])(
+    'N4: refuses a ticket with %s (400, nothing written)',
+    async (_label, reference) => {
+      const h = buildHarness();
+      const refusal = await refusalOf(
+        h.service.adjust(
+          h.userId,
+          { ...NOT_FOR_ORDER, reference } as never,
+          ACTOR,
+          'n4',
+        ),
+      );
+      expectRefusal(refusal, 400, 'COMPENSATION_TICKET_INVALID');
+      expect(refusal.getResponse()).toMatchObject({
+        message:
+          'The ticket reference must be 3 to 100 visible characters on one line, with at least one digit, for example CS-2041. Nothing was credited.',
+      });
+      expect(h.adjustments).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    ['the partner', { order_partner: 'involve' }],
+    ['the shop offer ID', { order_shop_offer_id: 4648 }],
+    ['the order number', { order_number: 'LZ2410ABC123' }],
+    [
+      'the whole order',
+      {
+        order_partner: 'involve',
+        order_shop_offer_id: 4648,
+        order_number: 'LZ2410ABC123',
+      },
+    ],
+  ])(
+    'N5: refuses the mark with %s, so it cannot skip the order checks (400, nothing written)',
+    async (_label, order) => {
+      const h = buildHarness();
+      const refusal = await refusalOf(
+        h.service.adjust(
+          h.userId,
+          { ...NOT_FOR_ORDER, ...order } as never,
+          ACTOR,
+          'n5',
+        ),
+      );
+      expectRefusal(refusal, 400, 'COMPENSATION_NOT_FOR_ORDER_WITH_ORDER');
+      expect(refusal.getResponse()).toMatchObject({
+        message:
+          'A compensation marked not for an order names no order: remove the partner, shop offer ID and order number, or remove the mark. Nothing was credited.',
+      });
+      expect(h.filters.offer).toEqual([]);
+      expect(h.adjustments).toHaveLength(0);
+      expect(h.activityRows).toHaveLength(0);
+    },
+  );
+
+  it.each([['prize'], ['giveaway']])(
+    'N6: refuses the mark on a %s (400, nothing written)',
+    async (kind) => {
+      const h = buildHarness();
+      const refusal = await refusalOf(
+        h.service.adjust(
+          h.userId,
+          { ...NOT_FOR_ORDER, reward_kind: kind } as never,
+          ACTOR,
+          'n6',
+        ),
+      );
+      expectRefusal(refusal, 400, 'COMPENSATION_NOT_FOR_ORDER_UNEXPECTED');
+      expect(h.adjustments).toHaveLength(0);
+    },
+  );
+
+  it('N6: refuses the mark on a debit (400, nothing written)', async () => {
+    const h = buildHarness();
+    await expect(
+      h.service.adjust(
+        h.userId,
+        { ...NOT_FOR_ORDER, type: 'debit' } as never,
+        ACTOR,
+        'n6-debit',
+      ),
+    ).rejects.toThrow(BadRequestException);
+    expect(h.adjustments).toHaveLength(0);
+  });
+
+  it.each([
+    ['the text "true"', 'true'],
+    ['the number 1', 1],
+  ])(
+    'N6: refuses the mark sent as %s, which the pipe refuses first (400)',
+    async (_label, mark) => {
+      const h = buildHarness();
+      const refusal = await refusalOf(
+        h.service.adjust(
+          h.userId,
+          { ...NOT_FOR_ORDER, not_for_order: mark } as never,
+          ACTOR,
+          'n6-mark',
+        ),
+      );
+      expectRefusal(refusal, 400, 'COMPENSATION_NOT_FOR_ORDER_INVALID');
+      expect(h.adjustments).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    ['without the mark', undefined],
+    ['with the mark false', false],
+  ])(
+    'N7: still refuses a compensation %s that names no order (400 COMPENSATION_ORDER_REQUIRED)',
+    async (_label, mark) => {
+      const h = buildHarness();
+      const refusal = await refusalOf(
+        h.service.adjust(
+          h.userId,
+          { ...NOT_FOR_ORDER, not_for_order: mark } as never,
+          ACTOR,
+          'n7',
+        ),
+      );
+      expectRefusal(refusal, 400, 'COMPENSATION_ORDER_REQUIRED');
+      expect(h.adjustments).toHaveLength(0);
+    },
+  );
+
+  it('N7: an order compensation is unchanged by the mark false: same checks, no mark stored, same hash', async () => {
+    const h = buildHarness();
+    await h.service.adjust(
+      h.userId,
+      { ...COMPENSATION, reference: undefined, not_for_order: false } as never,
+      ACTOR,
+      'n7-order',
+    );
+    expect(h.filters.compensation).toHaveLength(1);
+    expect(h.adjustments[0]).not.toHaveProperty('not_for_order');
+    expect(h.adjustments[0].idempotency_effect_hash).toBe(
+      sha256(
+        '{"amount":50,"currency":"THB","order_number":"LZ2410ABC123","order_partner":"involve","order_shop_offer_id":4648,"reason":"Order not tracked","reference":null,"reward_kind":"compensation","type":"credit"}',
+      ),
+    );
+  });
+
+  it('N8: the same key and body sent again returns the first record and writes nothing new', async () => {
+    const h = buildHarness();
+    const first = await h.service.adjust(
+      h.userId,
+      { ...NOT_FOR_ORDER } as never,
+      ACTOR,
+      'n8',
+    );
+    const second = await h.service.adjust(
+      h.userId,
+      { ...NOT_FOR_ORDER } as never,
+      ACTOR,
+      'n8',
+    );
+    expect(h.adjustments).toHaveLength(1);
+    expect(String(second._id)).toBe(String(first._id));
+    expect(h.activityRows).toHaveLength(1);
+  });
+
+  it('N9: the same key with another ticket is 409, and one record stays', async () => {
+    const h = buildHarness();
+    await h.service.adjust(
+      h.userId,
+      { ...NOT_FOR_ORDER } as never,
+      ACTOR,
+      'n9',
+    );
+
+    await expect(
+      h.service.adjust(
+        h.userId,
+        { ...NOT_FOR_ORDER, reference: 'CS-2042' } as never,
+        ACTOR,
+        'n9',
+      ),
+    ).rejects.toThrow(ConflictException);
+    expect(h.adjustments).toHaveLength(1);
+    expect(h.activityRows).toHaveLength(1);
+  });
+
+  it('N9: a key spent on a compensation written before #3114 (no order, no mark) is 409 when sent with the mark: the mark is in the hash', async () => {
+    const h = buildHarness();
+    h.adjustments.push({
+      _id: new Types.ObjectId(),
+      createdAt: new Date('2026-10-19T03:00:00.000Z'),
+      user_id: h.userObjectId,
+      type: 'credit',
+      amount: 50,
+      currency: 'THB',
+      reason: 'Payout was three days late',
+      reward_kind: 'compensation',
+      reference: TICKET,
+      admin_id: 'admin-7',
+      admin_name: 'Admin A',
+      idempotency_key: 'n9-legacy',
+      idempotency_effect_hash: sha256(
+        `{"amount":50,"currency":"THB","reason":"Payout was three days late","reference":"${TICKET}","reward_kind":"compensation","type":"credit"}`,
+      ),
+    });
+
+    await expect(
+      h.service.adjust(
+        h.userId,
+        { ...NOT_FOR_ORDER } as never,
+        ACTOR,
+        'n9-legacy',
+      ),
+    ).rejects.toThrow(ConflictException);
+    expect(h.adjustments).toHaveLength(1);
+    expect(h.activityRows).toHaveLength(0);
+  });
+
+  it('N10: hashes the mark with the amount, currency, reason, ticket, kind and type', async () => {
+    const h = buildHarness();
+    await h.service.adjust(
+      h.userId,
+      { ...NOT_FOR_ORDER } as never,
+      ACTOR,
+      'n10',
+    );
+    expect(h.adjustments[0].idempotency_effect_hash).toBe(
+      sha256(
+        `{"amount":50,"currency":"THB","not_for_order":true,"reason":"Payout was three days late","reference":"${TICKET}","reward_kind":"compensation","type":"credit"}`,
+      ),
+    );
+  });
+
+  it('N11: a frozen wallet takes none (403 MEMBER_WALLET_FROZEN, nothing written)', async () => {
+    const h = buildHarness({ lockedUser: { wallet_frozen: true } });
+    const refusal = await refusalOf(
+      h.service.adjust(h.userId, { ...NOT_FOR_ORDER } as never, ACTOR, 'n11'),
+    );
+    expectRefusal(refusal, 403, 'MEMBER_WALLET_FROZEN');
+    expect(h.adjustments).toHaveLength(0);
+    expect(h.activityRows).toHaveLength(0);
+  });
+
+  it('N12: it pays for no order, so a later compensation for an order is still checked and allowed', async () => {
+    const h = buildHarness();
+    await h.service.adjust(
+      h.userId,
+      { ...NOT_FOR_ORDER } as never,
+      ACTOR,
+      'n12-ticket',
+    );
+    await h.service.adjust(
+      h.userId,
+      { ...COMPENSATION } as never,
+      ACTOR,
+      'n12-order',
+    );
+    expect(h.adjustments).toHaveLength(2);
+    expect(h.filters.compensation).toHaveLength(1);
   });
 });

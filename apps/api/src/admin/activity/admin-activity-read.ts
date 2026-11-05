@@ -70,14 +70,18 @@ export const ADMIN_READ_ACTIONS = [
   // #5341 (3 Nov 2026): also a search whose returned rows are found by part
   // of a MyCashback phone sub or an account name; that entry names the
   // people of those rows (members and MyCashback accounts), never the search.
+  // #5536: a phone sub finds a row only for a search that is more than a
+  // piece of its `tmn.` prefix.
   'transaction.member_searched',
   // #5341: a Transactions export searched either way, one entry per file:
   // the member, or the people of the file's rows found that way, and the
   // number of rows, never a row.
   'transaction.member_exported',
   // #5423: one transaction opened whose stored row holds a MyCashback phone
-  // sub or a withdrawal's payout account. The entry names the row's member
-  // and the people the row names, never the phone, the name or the number.
+  // sub or a withdrawal's payout account. #5536: the entry names the record
+  // it opened as its entity (`entity_type` conversion or withdrawal) and the
+  // people the row names as its subjects, never the phone, the name or the
+  // number.
   'transaction.detail_viewed',
   // #3478 BE-25: one member's sign-ins on the member page (time, IP, and the
   // app build when sent). The entry holds the page numbers, never the IP

@@ -1,5 +1,6 @@
 "use client";
 
+import { conversionStatusWords } from "@/lib/conversionStatusWords";
 import { conversionDisplayName } from "@/lib/offerDisplay";
 import React, { useState, useEffect, useRef } from "react";
 import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
@@ -80,7 +81,7 @@ export default function ConversionTable() {
     { value: "approved", label: "Approved" },
     { value: "rejected", label: "Rejected" },
     { value: "paid", label: "Paid" },
-    { value: "yet to consume", label: "Yet to consumed" },
+    { value: "yet to consume", label: "Waiting for the stay" },
     { value: "invalid", label: "Invalid" },
   ];
 
@@ -430,7 +431,7 @@ export default function ConversionTable() {
                     <dt className="text-gray-500 dark:text-gray-400">Status</dt>
                     <dd className="font-medium text-gray-900 capitalize dark:text-gray-100">
                       {conversionStatusOverride(viewConversion)?.label ??
-                        viewConversion.conversion_status}
+                        conversionStatusWords(viewConversion.conversion_status)}
                     </dd>
                   </div>
                   <div className="flex justify-between gap-4">
@@ -724,7 +725,7 @@ export default function ConversionTable() {
                   <option value="pending">Pending</option>
                   <option value="rejected">Rejected</option>
                   <option value="paid">Paid</option>
-                  <option value="yet to consume">Yet to consumed</option>
+                  <option value="yet to consume">Waiting for the stay</option>
                   <option value="invalid">Invalid</option>
                 </select>
               </div>

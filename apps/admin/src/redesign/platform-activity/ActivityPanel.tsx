@@ -24,6 +24,7 @@ import {
   isTopBrandsSaved,
   isWithdrawalEvent,
   memberUserIdFromEvent,
+  openedRecordRows,
   topBrandsFromEvent,
 } from "./activityModel";
 
@@ -260,6 +261,34 @@ function BrandGroupBits({ event }: { event: AdminV2ActivityEvent }) {
 }
 
 /**
+ * #5536: an opened transaction's personal-data read names the record it
+ * opened and, as its subjects, the people that record names. Both are drawn,
+ * so a reader sees which conversion or withdrawal was read, and whose data
+ * it holds.
+ */
+function OpenedRecordBits({ event }: { event: AdminV2ActivityEvent }) {
+  const rows = openedRecordRows(event);
+  if (!rows) return null;
+  return (
+    <DetailPanelSection title="Record opened">
+      <KeyValueList
+        labelWidth={140}
+        parts={[
+          {
+            items: rows.map((row) => ({
+              label: row.label,
+              value: row.id,
+              mono: true,
+              copy: { text: row.id, label: row.copyLabel },
+            })),
+          },
+        ]}
+      />
+    </DetailPanelSection>
+  );
+}
+
+/**
  * Board 1B / 1G / 1H side panel (440px). Esc closes and focus returns via
  * DetailPanel.
  */
@@ -333,6 +362,7 @@ export default function ActivityPanel({ event, onClose, canViewSlip }: Props) {
           {isWithdrawalEvent(event) ? (
             <WithdrawalBits event={event} canViewSlip={canViewSlip} />
           ) : null}
+          <OpenedRecordBits event={event} />
 
           {memberUserIdFromEvent(event) && !isWithdrawalEvent(event) ? (
             <DetailPanelSection title="Member">

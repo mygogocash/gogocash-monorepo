@@ -46,22 +46,29 @@ export function formatPartnerRatesMinMax(
   return `Min ${min}% · Max ${max}%`;
 }
 
-/** Best partner % from commission data. */
-export function bestPercentFromPartnerRates(commissions: unknown[]): number {
-  let max = 0;
-  for (const c of commissions) {
-    if (c != null && typeof c === "object") {
-      // Involve Asia format: { "Commission": "2.80%", ... }
-      for (const val of Object.values(c as Record<string, unknown>)) {
-        const p = parseCommissionPercentString(val);
-        if (p != null && p > max) max = p;
-      }
-    } else {
-      const p = parseCommissionPercentString(c);
-      if (p != null && p > max) max = p;
-    }
+/**
+ * The partner's one percent (#5466): the value when every percent in the
+ * partner's terms is the same, otherwise null (tiers, a range such as
+ * "2% - 8%", or no percent at all). Amounts are not percents and are skipped.
+ */
+export function singlePartnerPercent(commissions: unknown[]): number | null {
+  const values = commissions.flatMap((row) =>
+    row != null && typeof row === "object" && !Array.isArray(row)
+      ? Object.values(row as Record<string, unknown>)
+      : [row],
+  );
+  const percents: number[] = [];
+  for (const value of values) {
+    if (value == null) continue;
+    const found = String(value).match(/[\d.]+\s*%/g) ?? [];
+    // A range names two percents in one value: not the partner's one rate.
+    if (found.length > 1) return null;
+    const percent = parseCommissionPercentString(found[0]);
+    if (percent != null) percents.push(percent);
   }
-  return max;
+  const first = percents[0];
+  if (first === undefined || !(first > 0)) return null;
+  return percents.every((percent) => percent === first) ? first : null;
 }
 
 type OfferCashbackFields = Partial<

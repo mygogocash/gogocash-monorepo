@@ -226,19 +226,12 @@ describe("MemberBenefitsPage as board 3A draws it (owner, 25 Oct 2026)", () => {
     const actions = within(card).getByLabelText("Actions") as HTMLSelectElement;
     expect([...actions.options].map((o) => o.text)).toEqual([
       "Choose…",
-      "Pause",
-      "Resume",
-      "Add days",
+      // #5469: the membership routes serve Cancel alone.
       "Cancel",
     ]);
+    // A value the card does not offer sends nothing.
     fireEvent.change(actions, { target: { value: "pause" } });
-    await waitFor(() =>
-      expect(api.putMembershipUserAction).toHaveBeenCalledWith(
-        "u1",
-        "pause",
-        undefined,
-      ),
-    );
+    expect(api.putMembershipUserAction).not.toHaveBeenCalled();
   });
 
   it("billing history > no invented rows: the empty line, no filters, the cards still show", async () => {
@@ -379,9 +372,13 @@ describe("Cancel asks in the kit ConfirmDialog, never the browser's own confirm 
     );
     expect(browserConfirm).not.toHaveBeenCalled();
     expect(api.putMembershipUserAction).not.toHaveBeenCalled();
+    // #5469: the membership cancel needs a reason, so the reason box comes first.
+    const reason = within(dialog).getByRole("textbox", { name: "Reason" });
+    expect(reason).toHaveFocus();
     expect(
-      within(dialog).getByRole("button", { name: "Cancel" }),
-    ).toHaveFocus();
+      within(dialog).getByRole("button", { name: "Cancel membership" }),
+    ).toBeDisabled();
+    fireEvent.change(reason, { target: { value: "Member asked by email" } });
 
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Cancel membership" }),
@@ -396,11 +393,9 @@ describe("Cancel asks in the kit ConfirmDialog, never the browser's own confirm 
     answer({});
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.putMembershipUserAction).toHaveBeenCalledTimes(1);
-    expect(api.putMembershipUserAction).toHaveBeenCalledWith(
-      "u1",
-      "cancel",
-      undefined,
-    );
+    expect(api.putMembershipUserAction).toHaveBeenCalledWith("u1", "cancel", {
+      reason: "Member asked by email",
+    });
     expect(toast.success).toHaveBeenCalledWith("Membership updated");
     expect(actions).toHaveFocus();
   });
@@ -459,6 +454,62 @@ describe("Cancel asks in the kit ConfirmDialog, never the browser's own confirm 
     ).toBe(dialog);
     expect(api.putSubscriptionAction).toHaveBeenCalledTimes(1);
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  // #5478 (review of PR #5460, round 2): both setRefusal(null) calls are pinned.
+  it("a refusal never carries into a fresh question: Cancel, then ask again, shows no alert", async () => {
+    api.putSubscriptionAction.mockRejectedValue({
+      data: { message: "Subscription is already cancelled" },
+    });
+    renderPage();
+    const card = await benefitCard("Monthly");
+    const actions = within(card).getByLabelText("Actions");
+    fireEvent.change(actions, { target: { value: "cancel" } });
+    const dialog = screen.getByRole("dialog", {
+      name: "Cancel this subscription?",
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Cancel subscription" }),
+    );
+    await within(dialog).findByRole("alert");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.change(actions, { target: { value: "cancel" } });
+    const again = screen.getByRole("dialog", {
+      name: "Cancel this subscription?",
+    });
+    expect(within(again).queryByRole("alert")).toBeNull();
+  });
+
+  it("the same refusal twice is a new alert each time, so a screen reader hears it again", async () => {
+    api.putSubscriptionAction.mockRejectedValue({
+      data: { message: "Subscription is already cancelled" },
+    });
+    renderPage();
+    const card = await benefitCard("Monthly");
+    fireEvent.change(within(card).getByLabelText("Actions"), {
+      target: { value: "cancel" },
+    });
+    const dialog = screen.getByRole("dialog", {
+      name: "Cancel this subscription?",
+    });
+    const send = () =>
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Cancel subscription" }),
+      );
+    send();
+    const first = await within(dialog).findByRole("alert");
+    send();
+    await waitFor(() =>
+      expect(api.putSubscriptionAction).toHaveBeenCalledTimes(2),
+    );
+    await waitFor(() =>
+      expect(within(dialog).getByRole("alert")).not.toBe(first),
+    );
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "Subscription is already cancelled",
+    );
   });
 });
 

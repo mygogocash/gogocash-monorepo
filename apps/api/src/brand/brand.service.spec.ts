@@ -2343,6 +2343,214 @@ describe('BrandService', () => {
       );
     });
 
+    /**
+     * #5549 review: before integrity v2 the duplicate hold is only a check.
+     * A grouping that puts the Involve campaign's other row in another brand
+     * between the check and the write is caught by a second look after it.
+     */
+    it('attachIntegration > legacy mode, the Involve duplicate row taken by another brand after the check > puts the row back as read and refuses before any route', async () => {
+      categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+        legacy(),
+      );
+      const brandId = new Types.ObjectId();
+      const otherBrand = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      const duplicateId = new Types.ObjectId();
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'Acme',
+          brand_slug: 'acme',
+          description: 'GoGo-authored description',
+          categories: ['Travel'],
+          route_mode: 'legacy',
+        }),
+      );
+      const candidate = {
+        _id: integrationId,
+        source: 'involve',
+        offer_id: 7208,
+        offer_name: 'Acme - CPS',
+        sync_mode: 'managed',
+        status: 'pending_review',
+        disabled: true,
+        partner_availability: 'available',
+        tracking_link: 'https://invl.me/cl007208',
+        cashback_allowed: true,
+        commission_store: 2.8,
+      };
+      offerModel.findOne.mockReturnValue(makeLeanQuery(candidate));
+      /** The duplicate: free at the check, in another brand after the write. */
+      let duplicateReads = 0;
+      offerModel.find.mockImplementation((filter: Record<string, unknown>) => {
+        if (!('offer_id' in filter)) return makeLeanQuery([]);
+        duplicateReads += 1;
+        const rows =
+          duplicateReads === 1
+            ? [{ _id: duplicateId }]
+            : [{ _id: duplicateId, offer_id: 7208, brand_id: otherBrand }];
+        const query = {
+          select: jest.fn(() => query),
+          session: jest.fn(() => query),
+          lean: jest.fn(() => query),
+          exec: jest.fn().mockResolvedValue(rows),
+        };
+        return query;
+      });
+      const updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      (offerModel as Record<string, unknown>).updateOne = updateOne;
+      const attachedAt = new Date('2026-11-05T06:00:00.123Z');
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        ...candidate,
+        brand_id: brandId,
+        status: 'approved',
+        disabled: false,
+        updatedAt: attachedAt,
+      });
+
+      await expect(
+        service.attachIntegration(
+          String(brandId),
+          {
+            source: 'involve',
+            sync_mode: 'managed',
+            integration_id: String(integrationId),
+            countries: ['Thailand'],
+          } as never,
+          { id: 'admin-1', label: 'Admin' },
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringContaining('the same Involve campaign'),
+      });
+
+      expect(duplicateReads).toBe(2);
+      // The put-back: guarded on the row as this Attach left it, every
+      // field it wrote back to its value as read (or removed).
+      const [filter, update] =
+        updateOne.mock.calls[updateOne.mock.calls.length - 1];
+      // Only the exact state Attach left (its updatedAt), so a concurrent
+      // edit (countries, a partner sync's link) is never reverted.
+      expect(filter).toEqual({
+        _id: integrationId,
+        brand_id: brandId,
+        status: 'approved',
+        disabled: false,
+        updatedAt: attachedAt,
+      });
+      expect(update.$set).toEqual(
+        expect.objectContaining({
+          offer_name: 'Acme - CPS',
+          status: 'pending_review',
+          disabled: true,
+          tracking_link: 'https://invl.me/cl007208',
+        }),
+      );
+      expect(update.$unset).toEqual(
+        expect.objectContaining({ brand_id: 1, offer_name_display: 1 }),
+      );
+      expect(brandRouteModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(adminActivity.append).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it('attachIntegration > legacy mode, the put-back finds the row changed by another writer > leaves it, logs the step by its ids and still refuses', async () => {
+      categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+        legacy(),
+      );
+      const brandId = new Types.ObjectId();
+      const otherBrand = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      const duplicateId = new Types.ObjectId();
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'Acme',
+          brand_slug: 'acme',
+          description: 'GoGo-authored description',
+          categories: ['Travel'],
+          route_mode: 'legacy',
+        }),
+      );
+      const candidate = {
+        _id: integrationId,
+        source: 'involve',
+        offer_id: 7208,
+        offer_name: 'Acme - CPS',
+        sync_mode: 'managed',
+        status: 'pending_review',
+        disabled: true,
+        partner_availability: 'available',
+        tracking_link: 'https://invl.me/cl007208',
+        cashback_allowed: true,
+        commission_store: 2.8,
+      };
+      offerModel.findOne.mockReturnValue(makeLeanQuery(candidate));
+      /** The duplicate: free at the check, in another brand after the write. */
+      let duplicateReads = 0;
+      offerModel.find.mockImplementation((filter: Record<string, unknown>) => {
+        if (!('offer_id' in filter)) return makeLeanQuery([]);
+        duplicateReads += 1;
+        const rows =
+          duplicateReads === 1
+            ? [{ _id: duplicateId }]
+            : [{ _id: duplicateId, offer_id: 7208, brand_id: otherBrand }];
+        const query = {
+          select: jest.fn(() => query),
+          session: jest.fn(() => query),
+          lean: jest.fn(() => query),
+          exec: jest.fn().mockResolvedValue(rows),
+        };
+        return query;
+      });
+      // The duplicate check's hold matches; the put-back then does not.
+      const updateOne = jest
+        .fn()
+        .mockResolvedValueOnce({ matchedCount: 1 })
+        .mockResolvedValueOnce({ matchedCount: 0 });
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      (offerModel as Record<string, unknown>).updateOne = updateOne;
+      const attachedAt = new Date('2026-11-05T06:00:00.123Z');
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        ...candidate,
+        brand_id: brandId,
+        status: 'approved',
+        disabled: false,
+        updatedAt: attachedAt,
+      });
+
+      await expect(
+        service.attachIntegration(
+          String(brandId),
+          {
+            source: 'involve',
+            sync_mode: 'managed',
+            integration_id: String(integrationId),
+            countries: ['Thailand'],
+          } as never,
+          { id: 'admin-1', label: 'Admin' },
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringContaining('the same Involve campaign'),
+      });
+
+      try {
+        expect(warn.mock.calls.map(([message]) => String(message))).toEqual([
+          `Attach put-back matched nothing at attach of offer ${String(integrationId)} to brand ${String(brandId)} (another writer changed it meanwhile); the row is left as that writer left it.`,
+        ]);
+        expect(brandRouteModel.findOneAndUpdate).not.toHaveBeenCalled();
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
     // #3808: attaching puts a managed programme live with the candidate's own
     // tracking link. A candidate that is not an AccessTrade programme but stores an
     // AccessTrade link cannot go live, so the attach is refused before the claim.
@@ -3871,7 +4079,8 @@ describe('BrandService', () => {
     });
 
     // #5176: a flat amount with no currency used to be stored as a bare "5",
-    // which the member-rate rule reads as a 5% partner rate.
+    // which the member-rate rule read as a 5% partner rate (#5491 review
+    // round 2: on an Impact row it is no percent now).
     it('previewBulkImpactAttach > given a flat 5 with no currency > then the row is invalid and nothing is proposed for it', async () => {
       const brandId = new Types.ObjectId();
       brandModel.find.mockReturnValue(

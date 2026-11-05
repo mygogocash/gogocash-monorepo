@@ -101,6 +101,7 @@ export default function TrackingPeriodSection({
             editing={edit.open}
             canEdit={edit.canEdit}
             blocked={edit.blocked}
+            blockedReason={edit.blockedReason}
             saving={saving}
             onEdit={edit.onEdit}
             onCancel={edit.onClose}

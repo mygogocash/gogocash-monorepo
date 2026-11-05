@@ -15,7 +15,9 @@
  * What this browser holds is read at mount, again on every `storage` event
  * (another tab), when the single reward drawn before a kept list gets its
  * answer, and when the kept list closes (the 2a money review, LOW-1 and
- * LOW-3).
+ * LOW-3). When that single reward stops waiting with nothing saved, its
+ * Retry was refused and not given: the kept list comes back with a focused
+ * notice that says so (the 2b-1 review, round 2; #5421).
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -38,9 +40,10 @@ import {
   LIST_SCHEDULE_RULES,
   SINGLE_FIRST,
   SINGLE_FIRST_LIST_KEPT,
+  SINGLE_REFUSED,
   giveMode,
   rewardListSwitch,
-  rewardScheduleOn,
+  rewardScheduleSwitch,
 } from "./rewardListModel";
 import { GIVE_RULES, NO_GIVE_WORDS, mayGiveReward } from "./rewardsModel";
 
@@ -56,7 +59,13 @@ function serverReadySnapshot(): boolean {
   return false;
 }
 
-type Held = { key: string; singlePending: boolean; listSaved: boolean };
+type Held = {
+  key: string;
+  singlePending: boolean;
+  /** Any single reward command saved: pending, or confirmed with its receipt. */
+  singleSaved: boolean;
+  listSaved: boolean;
+};
 
 /**
  * What this browser holds: a single reward with no clear answer, and a kept
@@ -65,14 +74,17 @@ type Held = { key: string; singlePending: boolean; listSaved: boolean };
  */
 function readHeld(key: string, ready: boolean): Held {
   if (!ready || typeof window === "undefined") {
-    return { key, singlePending: false, listSaved: false };
+    return { key, singlePending: false, singleSaved: false, listSaved: false };
   }
   let singlePending: boolean;
+  let singleSaved: boolean;
   try {
-    singlePending =
-      readDurableRewardGrantCommand(window.localStorage)?.status === "pending";
+    const single = readDurableRewardGrantCommand(window.localStorage);
+    singlePending = single?.status === "pending";
+    singleSaved = single !== null;
   } catch {
     singlePending = true;
+    singleSaved = true;
   }
   let listSaved: boolean;
   try {
@@ -80,7 +92,23 @@ function readHeld(key: string, ready: boolean): Held {
   } catch {
     listSaved = true;
   }
-  return { key, singlePending, listSaved };
+  return { key, singlePending, singleSaved, listSaved };
+}
+
+/**
+ * The single reward drawn before a kept list stopped waiting with nothing
+ * saved: a proven answer leaves its receipt saved, so this is a Retry that
+ * was refused and released, not given (the 2b-1 review, round 2).
+ */
+function singleRefusedBetween(before: Held, after: Held): boolean {
+  return (
+    before.key === after.key &&
+    before.singlePending &&
+    before.listSaved &&
+    !after.singlePending &&
+    !after.singleSaved &&
+    after.listSaved
+  );
 }
 
 export default function RewardsPage() {
@@ -100,15 +128,32 @@ export default function RewardsPage() {
   const [kind, setKind] = useState<GivenRewardsKindFilter>("");
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [listAfterSingle, setListAfterSingle] = useState(false);
+  // A count, so each refused single takes focus again.
+  const [singleRefused, setSingleRefused] = useState(0);
   const giveHeadingRef = useRef<HTMLHeadingElement>(null);
   const listAfterSingleRef = useRef<HTMLDivElement>(null);
+  const singleRefusedRef = useRef<HTMLDivElement>(null);
   const heldKey = `${clientReady}:${ownerId}`;
   const [held, setHeld] = useState<Held>(() => readHeld(heldKey, clientReady));
   if (held.key !== heldKey) {
     setHeld(readHeld(heldKey, clientReady));
   }
+  // Adjusted during render, as the held key is (lint forbids setState in an
+  // effect): a refused single while a list is kept says so, and takes back
+  // the "list after single" line an earlier proven single left.
+  const [heldSeen, setHeldSeen] = useState<Held>(held);
+  if (heldSeen !== held) {
+    setHeldSeen(held);
+    if (singleRefusedBetween(heldSeen, held)) {
+      setSingleRefused((count) => count + 1);
+      setListAfterSingle(false);
+    }
+  }
   const listSwitch = rewardListSwitch(featureStatus);
-  const scheduleOn = rewardScheduleOn(featureStatus.data);
+  // #5421 review round 2, L1: on, off, or unknown while the read is loading
+  // or failed; a later reward is held back unless it is on.
+  const schedule = rewardScheduleSwitch(featureStatus.data);
+  const scheduleOn = schedule === "on";
   const mode = giveMode({
     ready: clientReady,
     listSwitch,
@@ -139,6 +184,7 @@ export default function RewardsPage() {
         const next = readHeld(heldKey, true);
         return next.key === previous.key &&
           next.singlePending === previous.singlePending &&
+          next.singleSaved === previous.singleSaved &&
           next.listSaved === previous.listSaved
           ? previous
           : next;
@@ -150,6 +196,9 @@ export default function RewardsPage() {
   useEffect(() => {
     if (listAfterSingle) listAfterSingleRef.current?.focus();
   }, [listAfterSingle]);
+  useEffect(() => {
+    if (singleRefused) singleRefusedRef.current?.focus();
+  }, [singleRefused]);
 
   async function onGiven(recordId: string | null) {
     setHighlightId(recordId);
@@ -159,6 +208,7 @@ export default function RewardsPage() {
     // reward has its answer now, so the list is drawn without a reload.
     if (mode === "single" && held.listSaved) {
       setListAfterSingle(true);
+      setSingleRefused(0);
       setHeld(readHeld(heldKey, clientReady));
     }
   }
@@ -172,6 +222,7 @@ export default function RewardsPage() {
       listSaved: next.listSaved,
     });
     setListAfterSingle(false);
+    setSingleRefused(0);
     // The list goes away (its switch is off): focus stays in this section.
     if (nextMode !== "list") giveHeadingRef.current?.focus();
     setHeld(next);
@@ -220,12 +271,17 @@ export default function RewardsPage() {
                 {LIST_AFTER_SINGLE}
               </Notice>
             ) : null}
+            {singleRefused ? (
+              <Notice ref={singleRefusedRef} tabIndex={-1} tone="rule">
+                {SINGLE_REFUSED}
+              </Notice>
+            ) : null}
             <GiveList
               key={ownerId}
               ownerId={ownerId}
               adminName={adminName}
               listOn={listSwitch === "on"}
-              scheduleOn={scheduleOn}
+              schedule={schedule}
               onGiven={onGiven}
               onClosed={onListClosed}
             />

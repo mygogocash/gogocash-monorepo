@@ -1574,7 +1574,11 @@ describe('WithdrawService', () => {
         expect.objectContaining({
           $set: expect.objectContaining({
             authorization_state: 'expired_unverified',
+            flagged: true,
             flag_reason: 'signature_expired_chain_unconfirmed',
+            // #5305: the system's own flag says so, so an admin cannot
+            // remove it as their own.
+            flag_source: 'system',
           }),
         }),
         { session: expect.anything() },
@@ -1582,6 +1586,50 @@ describe('WithdrawService', () => {
       const update = mocks.withdrawModel.findOneAndUpdate.mock.calls[0][1];
       expect(update.$set.status).toBeUndefined();
       expect(update.$set.chain_record_state).toBeUndefined();
+    });
+
+    it('#5305: an expired authorization the chain recorded is flagged as the system flag it is', async () => {
+      jest
+        .mocked(mocks.service.reconcileExpiredSignatureReservations)
+        .mockRestore();
+      const expired = {
+        _id: new Types.ObjectId(),
+        authorization_expires_at: new Date(Date.now() - 30 * 60_000),
+        authorization_slot_active: true,
+        authorization_state: 'issued',
+        chain: '137',
+        conversion_id: [1],
+        method: 'on_chain_signature',
+        status: 'pending',
+      };
+      mocks.withdrawModel.find.mockReturnValue({
+        lean: jest.fn().mockResolvedValue([expired]),
+      });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
+      jest
+        .spyOn(mocks.service, 'getConversionIdsWithdrawedByUserId')
+        .mockResolvedValue(['1']);
+      mocks.withdrawModel.findOneAndUpdate.mockResolvedValue(expired);
+
+      await expect(
+        mocks.service.reconcileExpiredSignatureReservations(VALID_USER_ID),
+      ).rejects.toMatchObject({ status: 503 });
+
+      expect(mocks.withdrawModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ _id: expired._id }),
+        {
+          $set: {
+            authorization_state: 'executed_unclaimed',
+            chain_record_confirmed_at: expect.any(Date),
+            flagged: true,
+            flag_reason: 'signature_executed_unclaimed',
+            flag_source: 'system',
+          },
+        },
+        { session: expect.anything() },
+      );
     });
   });
 
@@ -7196,6 +7244,8 @@ describe('WithdrawService', () => {
             chain_record_state: 'failed',
             flagged: true,
             flag_reason: 'chain_record_failed_after_external_submission',
+            // #5305: the system's own flag.
+            flag_source: 'system',
           },
           $unset: {
             chain_record_lease_owner: 1,
@@ -7430,6 +7480,19 @@ describe('WithdrawService', () => {
       expect(onChain).not.toHaveBeenCalled();
       expect(mocks.withdrawModel.updateMany).not.toHaveBeenCalled();
       expect(result).toMatchObject({ reused: true, status: 'processing' });
+      // #5305: the hold it leaves is the system's own flag.
+      expect(mocks.withdrawModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ _id: 'w-slow-pending' }),
+        {
+          $set: {
+            flagged: true,
+            flag_reason: 'chain_record_receipt_pending',
+            flag_source: 'system',
+            chain_record_lease_until: expect.any(Date),
+          },
+        },
+        { returnDocument: 'after' },
+      );
     });
 
     it('create > given a replayed broadcast with a reverted receipt > then rejects without rebroadcasting', async () => {

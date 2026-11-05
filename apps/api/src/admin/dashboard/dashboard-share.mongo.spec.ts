@@ -35,7 +35,8 @@ const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FEE = { system: 30, max_cap: 1000 };
-const FINANCIAL = ['approved', 'pending', 'paid'];
+// Mirrors FINANCIAL_INCLUDED_STATUSES in dashboard.service.ts (#5503).
+const FINANCIAL = ['approved', 'pending', 'paid', 'yet to consume'];
 /** What the controller passes for `include=share`. */
 const SHARE = { share: true } as const;
 

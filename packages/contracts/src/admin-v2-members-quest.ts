@@ -252,14 +252,21 @@ export const ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE =
 /** OD1's 409 words; the page shows them as they are. */
 export const ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE =
   "The billing provider puts every GoGoPass purchase and renewal on this tier, so it cannot be deleted, even with no member on it.";
+/**
+ * #5535: the tier save's 409 words when a save would turn that tier Off. It
+ * carries the same code; the page shows the words as they are.
+ */
+export const ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE =
+  "The billing provider puts every GoGoPass purchase and renewal on this tier, so it cannot be turned off: every GoGoPass member would lose their benefits.";
 
 export interface AdminV2MembershipTierDeleteResponse {
   deleted: true;
 }
 
 /**
- * This route's error body: the shared envelope, plus `code` on OD1's 409
- * only. The members 409 carries no code.
+ * The tier delete's error body: the shared envelope, plus `code` on OD1's 409
+ * only. The members 409 carries no code. The tier save's 409 for turning that
+ * tier Off (#5535) has the same shape and code.
  */
 export interface AdminV2MembershipTierDeleteErrorBody {
   statusCode: number;

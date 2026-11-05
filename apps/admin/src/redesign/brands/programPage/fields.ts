@@ -1,3 +1,5 @@
+import type { AdminV2ProgramFeeMode } from "@gogocash/contracts";
+
 import { isPlausibleDeeplinkStoreId } from "@/data/deeplinkStores";
 import { applyPlatformFee, formatPercentAmount } from "@/lib/commissionFee";
 import { appendCashbackPatchFields } from "@/lib/offerCashbackSave";
@@ -62,7 +64,8 @@ export function parseClock(raw: string): string | null {
 /**
  * The number stored as the member rate. Auto takes the fee off the typed
  * partner rate. Manual stores the typed number, which is what members get.
- * The choice itself is not a stored field (same as today's form).
+ * The choice is the program's stored `fee_mode` (#4969, #5466), which the
+ * Cashback save sends only when the admin changed it (`cashbackBody`).
  */
 export function memberNet(
   mode: "auto" | "manual",
@@ -188,12 +191,18 @@ export function linkBody(input: {
   return body;
 }
 
+/**
+ * The Cashback save. `feeMode` (#5466) is the program's GoGoCash fee mode,
+ * passed only when the admin changed it: with no `fee_mode` key the API keeps
+ * the stored mode and records no change (#4969).
+ */
 export function cashbackBody(input: {
   commissionStore: number | null;
   maxCap: number | null;
   allProductTypes: boolean;
   productTypes: OfferProductTypeEntry[];
   competitorRates: OfferCompetitorRate[];
+  feeMode?: AdminV2ProgramFeeMode;
 }): FormData {
   const body = new FormData();
   appendCashbackPatchFields(body, {
@@ -203,6 +212,7 @@ export function cashbackBody(input: {
     product_types: input.productTypes,
     competitor_rates: input.competitorRates,
   });
+  if (input.feeMode !== undefined) body.append("fee_mode", input.feeMode);
   return body;
 }
 

@@ -22,9 +22,14 @@ import { BrandGroupingController } from './brand-grouping.controller';
 import { BrandGroupingModule } from './brand-grouping.module';
 import { BrandGrouping } from './brand-grouping.schema';
 import { BrandGroupingService } from './brand-grouping.service';
+import { BrandJoinController } from './brand-join.controller';
+import { BrandJoin } from './brand-join.schema';
+import { BrandJoinService } from './brand-join.service';
 
 const importsOf = (mod: unknown): unknown[] =>
   (Reflect.getMetadata(MODULE_METADATA.IMPORTS, mod) as unknown[]) ?? [];
+const controllersOf = (mod: unknown): unknown[] =>
+  (Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, mod) as unknown[]) ?? [];
 const providersOf = (mod: unknown): unknown[] =>
   (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, mod) as unknown[]) ?? [];
 const exportsOf = (mod: unknown): unknown[] =>
@@ -101,8 +106,22 @@ describe('BrandGroupingModule wiring (#2875)', () => {
       Brand.name,
       BrandRoute.name,
       BrandGrouping.name,
+      BrandJoin.name,
     ]) {
       expect(featureModelTokens()).toContain(getModelToken(name));
     }
+  });
+
+  it('mounts the brand join (#5486 slice C) with what its service injects', () => {
+    expect(controllersOf(BrandGroupingModule)).toEqual([
+      BrandGroupingController,
+      BrandJoinController,
+    ]);
+    expect(providersOf(BrandGroupingModule)).toContain(BrandJoinService);
+    expect(
+      Reflect.getMetadata(PARAMTYPES_METADATA, BrandJoinService) as unknown[],
+    ).toEqual(
+      expect.arrayContaining([CategoryIntegrityService, AdminActivityService]),
+    );
   });
 });

@@ -2,12 +2,16 @@
 
 import type { ReactNode } from "react";
 
+import type { SystemFeePercent } from "@/lib/commissionFee";
+
 import Button from "../ui/Button";
 import Dialog from "../ui/Dialog";
 import SideBySideCompare from "../ui/SideBySideCompare";
 import {
   formatCap,
+  formatPartnerRatePercent,
   formatRatePercent,
+  hasPartnerPercent,
   membersGetAfterFee,
   partnerRatesLine,
   valuesDiffer,
@@ -18,7 +22,8 @@ export type BestRateDialogProps = {
   open: boolean;
   program: CommissionProgramRow;
   best: BestRateResponse;
-  feePercent: number | null;
+  /** Fee Structure's fee, from `useSystemFeePercent()` (#5538). */
+  fee: SystemFeePercent;
   linkDraft: string;
   busy?: boolean;
   error?: string | null;
@@ -46,7 +51,7 @@ export default function BestRateDialog(props: BestRateDialogProps) {
 function OpenBestRateDialog({
   program,
   best,
-  feePercent,
+  fee,
   linkDraft,
   busy = false,
   error,
@@ -57,7 +62,10 @@ function OpenBestRateDialog({
   returnFocus,
 }: BestRateDialogProps) {
   const nowRate = formatRatePercent(program.adminCommission);
-  const partnerRate = formatRatePercent(best.bestRatePercent);
+  const partnerRate = formatPartnerRatePercent(best.bestRatePercent);
+  // #5491 review: with no partner percent the Rate row has nothing to
+  // compare, so it is neither a change nor the same.
+  const ratesCompared = hasPartnerPercent(best.bestRatePercent);
   const nowPartnerCap = formatCap(
     program.partnerMaxCap ?? null,
     program.currency,
@@ -103,10 +111,12 @@ function OpenBestRateDialog({
             right: (
               <CompareValue
                 value={partnerRate}
-                changed={valuesDiffer(nowRate, partnerRate)}
+                changed={ratesCompared && valuesDiffer(nowRate, partnerRate)}
               />
             ),
-            same: !valuesDiffer(nowRate, partnerRate),
+            same: ratesCompared
+              ? !valuesDiffer(nowRate, partnerRate)
+              : undefined,
           },
           {
             label: "Partner max cap",
@@ -146,7 +156,7 @@ function OpenBestRateDialog({
       />
 
       <p className="text-ggc-body text-ggc-ink m-0">
-        {membersGetAfterFee(best.bestRatePercent, feePercent)}
+        {membersGetAfterFee(best.bestRatePercent, fee)}
       </p>
 
       <label className="flex flex-col gap-1.5">

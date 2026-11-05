@@ -1,4 +1,5 @@
 "use client";
+import { memberPendingTHB } from "@/lib/memberPendingMoney";
 import Link from "next/link";
 import { fetcher, fetcherPost } from "@/lib/axios/client";
 import { formatDate, formatDateTime } from "@/lib/dateFormat";
@@ -2087,9 +2088,10 @@ const WithdrawDetail = () => {
                   </div>
                   <p className="mt-1 text-base font-semibold text-amber-800 dark:text-amber-300">
                     {formatCutAmount(
-                      withdrawDetail?.totalsByStatusAndCurrency?.find(
-                        (item) => item.status === "pending",
-                      )?.totalTHB,
+                      // #5503: pending plus yet to consume, the open money.
+                      memberPendingTHB(
+                        withdrawDetail?.totalsByStatusAndCurrency,
+                      ),
                       "0",
                     )}{" "}
                     THB

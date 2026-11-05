@@ -295,6 +295,12 @@ export type BulkAttachTrackingPreviewRow = {
   proposed_max_rate?: number;
   commission_note?: "flat – manual";
   fee_percent?: number;
+  /**
+   * #4969, #5466: with PROGRAM_MANUAL_FEE_ENABLED=1 on the API the program is
+   * Manual, so the import writes the partner rate only and keeps the member
+   * rate the admin typed (no `proposed_commission_store`).
+   */
+  member_rate_kept?: true;
 };
 
 export type BulkAttachTrackingPreviewResponse = {
@@ -341,6 +347,8 @@ export type BulkAttachTrackingCommitResponse = {
     commission_store?: number;
     commissions: Array<{ Commission: string }>;
     note?: "flat – manual";
+    /** #4969, #5466: a Manual program kept its typed member rate. */
+    member_rate_kept?: true;
   }>;
   skipped: BulkAttachTrackingPreviewRow[];
   errors: Array<{

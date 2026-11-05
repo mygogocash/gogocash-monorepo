@@ -25,7 +25,8 @@ describe('TransactionsService', () => {
     conversionModel = {
       find: jest.fn().mockReturnThis(),
       findById: jest.fn().mockReturnThis(),
-      findByIdAndUpdate: jest.fn().mockReturnThis(),
+      // #5305: the flag writes are guarded on the row's state.
+      findOneAndUpdate: jest.fn().mockReturnThis(),
       sort: jest.fn().mockReturnThis(),
       limit: jest.fn().mockReturnThis(),
       lean: jest.fn().mockReturnThis(),
@@ -38,7 +39,7 @@ describe('TransactionsService', () => {
     withdrawModel = {
       find: jest.fn().mockReturnThis(),
       findById: jest.fn().mockReturnThis(),
-      findByIdAndUpdate: jest.fn().mockReturnThis(),
+      findOneAndUpdate: jest.fn().mockReturnThis(),
       sort: jest.fn().mockReturnThis(),
       limit: jest.fn().mockReturnThis(),
       lean: jest.fn().mockReturnThis(),
@@ -235,7 +236,7 @@ describe('TransactionsService', () => {
       ACTOR,
     );
     expect(result.flagged).toBe(true);
-    expect(conversionModel.findByIdAndUpdate).toHaveBeenCalled();
+    expect(conversionModel.findOneAndUpdate).toHaveBeenCalled();
   });
 
   /**
@@ -265,7 +266,7 @@ describe('TransactionsService', () => {
         ACTOR,
       );
 
-      const update = conversionModel.findByIdAndUpdate.mock.calls[0][1];
+      const update = conversionModel.findOneAndUpdate.mock.calls[0][1];
       expect(update.$set.admin_flag_reason).toBe('reviewed, holding');
       expect(update.$set).not.toHaveProperty('flag_reason');
       // The whole update, not just $set: no operator may reach flag_reason.
@@ -317,7 +318,7 @@ describe('TransactionsService', () => {
         ACTOR,
       );
 
-      const update = withdrawModel.findByIdAndUpdate.mock.calls[0][1];
+      const update = withdrawModel.findOneAndUpdate.mock.calls[0][1];
       expect(update.$set.admin_flag_reason).toBe('cleared');
       expect(JSON.stringify(update)).not.toContain('"flag_reason"');
       expect(activityService.append).toHaveBeenCalledWith(

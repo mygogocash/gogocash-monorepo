@@ -4,9 +4,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useMemo, useRef, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
+import { useSystemFeePercent } from "@/hooks/useSystemFeePercent";
 import { getAffiliateCatalogCoverage } from "@/lib/api/adminModulesApi";
-import { apiClient } from "@/lib/api";
-import { DEFAULT_PLATFORM_FEE_PERCENT } from "@/lib/commissionFee";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isDirty } from "@/lib/isDirty";
 import { COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY } from "@/lib/query/offersQueries";
@@ -30,7 +29,9 @@ import {
 } from "./commissionApi";
 import {
   formatCap,
+  formatPartnerRatePercent,
   formatRatePercent,
+  hasPartnerPercent,
   partnerNetworkRows,
   partnerRatesLine,
   type PartnerNetworkRow,
@@ -38,7 +39,45 @@ import {
 
 const COVERAGE_QUERY_KEY = ["admin", "affiliate-catalog-coverage"] as const;
 const NETWORKS_QUERY_KEY = ["commission-management-networks"] as const;
-const FEE_QUERY_KEY = ["admin", "system-fee-percent"] as const;
+
+/**
+ * One partner's programs as the cache keeps them (#5477): the whole
+ * `{ data: rows }` body of `GET /admin/commission-management/brands`. The
+ * classic brand form and the classic Commission page keep that body under the
+ * same key, so this page keeps it too and draws its rows. A rows array under
+ * the key crashed this page after a brand page, and cost the brand page its
+ * saved app link after this page. One shape also means the link saved here is
+ * the one the brand page shows when the admin goes back to it.
+ */
+type ProgramsBody = { data: CommissionProgramRow[] };
+
+async function loadProgramsBody(networkId: string): Promise<ProgramsBody> {
+  return { data: await listCommissionPrograms(networkId) };
+}
+
+/** The rows of a kept body. Module-level, so `select` keeps one reference. */
+function programRows(body: ProgramsBody): CommissionProgramRow[] {
+  return body.data;
+}
+
+/**
+ * The kept body with the saved link on the saved program only, in the same
+ * `{ data: rows }` shape. The App link and the classic brand form then show
+ * the saved link before the reload lands, and also when the reload fails
+ * (#5477). The server keeps the link trimmed, as Save link sends it.
+ */
+function withSavedLink(
+  body: ProgramsBody | undefined,
+  save: LinkSave,
+): ProgramsBody | undefined {
+  if (!body || !Array.isArray(body.data)) return body;
+  return {
+    ...body,
+    data: body.data.map((row) =>
+      row.id === save.offerId ? { ...row, appDeeplink: save.deeplink } : row,
+    ),
+  };
+}
 
 /**
  * One program of one partner. A best-rate answer and an App link draft belong
@@ -127,17 +166,9 @@ export default function CommissionPage() {
     queryKey: NETWORKS_QUERY_KEY,
     queryFn: listCommissionNetworks,
   });
-  const feeQuery = useQuery({
-    queryKey: FEE_QUERY_KEY,
-    queryFn: async () => {
-      const fees = await apiClient.getFee();
-      const system = fees[0]?.system;
-      return typeof system === "number" && Number.isFinite(system)
-        ? system
-        : DEFAULT_PLATFORM_FEE_PERCENT;
-    },
-    staleTime: 60_000,
-  });
+  // #5538: through the shared hook, never a query of its own under its key:
+  // a bare number kept there was read as no fee by every other screen.
+  const fee = useSystemFeePercent();
 
   const networks = networksQuery.data ?? [];
   const [networkId, setNetworkId] = useState("");
@@ -148,8 +179,14 @@ export default function CommissionPage() {
       ...COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY,
       resolvedNetworkId,
     ],
-    queryFn: () => listCommissionPrograms(resolvedNetworkId),
+    queryFn: () => loadProgramsBody(resolvedNetworkId),
+    select: programRows,
     enabled: Boolean(resolvedNetworkId),
+    // The app client never reads a kept entry again on mount. A brand saved
+    // on its own route only marks this list invalidated while the page is
+    // closed, so the page reads it again on opening when it is invalidated or
+    // older than the stale time, and not when it is fresh (#5477).
+    refetchOnMount: true,
   });
 
   const programs = programsQuery.data ?? [];
@@ -242,6 +279,15 @@ export default function CommissionPage() {
     mutationFn: (save: LinkSave) =>
       saveProgramLink({ offerId: save.offerId, deeplink: save.deeplink }),
     onSuccess: (_data, save) => {
+      // The saved link is drawn at once, never the previous one under "Link
+      // saved"; the reload below then shows what the server kept.
+      queryClient.setQueryData<ProgramsBody>(
+        [
+          ...COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY,
+          save.affiliateNetworkId,
+        ],
+        (body) => withSavedLink(body, save),
+      );
       // Only the saved program's refusal, draft and pop-up end here: the
       // admin may have picked another program while it saved.
       setSaveError((shown) =>
@@ -478,7 +524,9 @@ export default function CommissionPage() {
                   : [
                       {
                         value: "",
-                        label: "No programs for this partner",
+                        label: programsQuery.isError
+                          ? "Could not load programs"
+                          : "No programs for this partner",
                         disabled: true,
                       },
                     ]
@@ -494,6 +542,22 @@ export default function CommissionPage() {
             }}
           />
         </div>
+
+        {/* A failed read is not a partner with no programs (#5477). After a
+            failed reload, the programs already listed stay above this. */}
+        {programsQuery.isError ? (
+          <StateBlock
+            variant="error"
+            what="programs"
+            reason={getApiErrorMessage(
+              programsQuery.error,
+              "the server did not answer.",
+            )}
+            onRetry={() => {
+              void programsQuery.refetch();
+            }}
+          />
+        ) : null}
 
         {canManage ? (
           <div>
@@ -591,7 +655,7 @@ export default function CommissionPage() {
           open={bestHere.open}
           program={selected}
           best={bestHere.answer}
-          feePercent={feeQuery.data ?? null}
+          fee={fee}
           linkDraft={linkDraft}
           busy={saveLink.isPending}
           error={saveErrorHere}
@@ -623,11 +687,20 @@ function FactsRow({
   best: BestRateResponse | null;
 }) {
   const currency = best?.currency || program.currency;
-  const rate = best
-    ? formatRatePercent(best.bestRatePercent)
-    : partnerRatesLine(program.partnerRates) !== "—"
-      ? partnerRatesLine(program.partnerRates)
-      : formatRatePercent(program.adminCommission);
+  // #5491 review: a 0 answer means no partner rate is a plain percent, not
+  // that the partner pays 0%, so the partner's own words stay.
+  const partnerWords =
+    partnerRatesLine(best?.partnerRates) !== "—"
+      ? partnerRatesLine(best?.partnerRates)
+      : partnerRatesLine(program.partnerRates);
+  const rate =
+    best && hasPartnerPercent(best.bestRatePercent)
+      ? formatPartnerRatePercent(best.bestRatePercent)
+      : partnerWords !== "—"
+        ? partnerWords
+        : best
+          ? "—"
+          : formatRatePercent(program.adminCommission);
   const partnerCap = formatCap(
     best ? (best.partnerMaxCap ?? null) : (program.partnerMaxCap ?? null),
     currency,

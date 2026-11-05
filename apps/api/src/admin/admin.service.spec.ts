@@ -7058,6 +7058,235 @@ describe('AdminService', () => {
       expect(persisted).not.toHaveProperty('fee_mode');
     });
 
+    /**
+     * The program as stored. Each read returns it as it is when the read is
+     * made, so a concurrent save can change what a later read sees. The
+     * write applies its `$set` to it (review round 1, M2): a before read
+     * placed after the write sees the saved row, finds no change and records
+     * no history row, so a test that expects the row fails.
+     */
+    function storedProgram(initial: Record<string, unknown>) {
+      const state = {
+        row: { ...initial },
+        reads: [] as ReturnType<typeof makeQuery>[],
+      };
+      offerModel.findById.mockImplementation(() => {
+        const query = makeQuery({ ...state.row });
+        state.reads.push(query);
+        return query;
+      });
+      offerModel.findByIdAndUpdate.mockImplementation(
+        (_id: unknown, mutation: { $set?: Record<string, unknown> }) => {
+          state.row = { ...state.row, ...(mutation.$set ?? {}) };
+          return makeQuery({ ...state.row });
+        },
+      );
+      return state;
+    }
+
+    /** The reads that took the programme history's before snapshot. */
+    function programmeBeforeReads(state: {
+      reads: ReturnType<typeof makeQuery>[];
+    }) {
+      return state.reads.filter((query) =>
+        query.select.mock.calls.some(([fields]) =>
+          String(fields).split(' ').includes('fee_mode'),
+        ),
+      );
+    }
+
+    function offerUpdatedRows(mock: jest.Mock) {
+      return mock.mock.calls.filter(
+        ([entry]) => (entry as { action?: string }).action === 'offer.updated',
+      );
+    }
+
+    // #5466 (review round 2 of #5445): on the integrity path (production)
+    // the history row takes its before from the write's own transaction and
+    // is appended inside it. A before read ahead of the write could log
+    // "auto → manual" for a save that changed nothing, and an append after
+    // the commit could fail and leave a saved change with no row.
+    describe('on the integrity path, the history row is part of the write (#5466)', () => {
+      const SESSION = { id: 'integrity-session' };
+
+      beforeEach(() => {
+        routeWritesThrough('enforced');
+      });
+
+      it('updateOffer > given a change of mode > appends the row with the write, in its transaction', async () => {
+        const committed = { done: false };
+        let committedWhenAppended: boolean | null = null;
+        categoryIntegrity.withIntegrityMutation.mockImplementation(
+          async (writer: (session: unknown) => Promise<unknown>) => {
+            const result = await writer(SESSION);
+            committed.done = true;
+            return result;
+          },
+        );
+        adminActivity.appendRequired.mockImplementation(async (entry) => {
+          if (entry.action === 'offer.updated') {
+            committedWhenAppended = committed.done;
+          }
+        });
+        const state = storedProgram(program);
+
+        await service.updateOffer(
+          offerId,
+          { fee_mode: 'manual' },
+          HQ_ACCESS,
+          ADMIN,
+        );
+
+        // The write went through, and the before was read in its
+        // transaction, ahead of it: read after it, the before is the saved
+        // Manual row and there is no row to append.
+        expect(state.row).toHaveProperty('fee_mode', 'manual');
+        const beforeReads = programmeBeforeReads(state);
+        expect(beforeReads).toHaveLength(1);
+        expect(beforeReads[0].session).toHaveBeenCalledWith(SESSION);
+        const rows = offerUpdatedRows(adminActivity.appendRequired);
+        expect(rows).toEqual([
+          [
+            expect.objectContaining({
+              actor_id: 'admin-7',
+              entity_id: offerId,
+              summary: 'Changed GoGoCash fee on Shopee TH - CPS: auto → manual',
+              metadata: expect.objectContaining({
+                changes: [{ field: 'fee_mode', from: 'auto', to: 'manual' }],
+              }),
+            }),
+            SESSION,
+          ],
+        ]);
+        expect(committedWhenAppended).toBe(false);
+        expect(offerUpdatedRows(adminActivity.append)).toEqual([]);
+      });
+
+      it('updateOffer > given a concurrent save set Manual before this one wrote > logs no change for this Manual save', async () => {
+        const state = storedProgram(program);
+        categoryIntegrity.withIntegrityMutation.mockImplementation(
+          async (writer: (session: unknown) => Promise<unknown>) => {
+            // Another admin's save commits first: the program is Manual by
+            // the time this save's transaction reads and writes it.
+            state.row = { ...state.row, fee_mode: 'manual' };
+            return writer(SESSION);
+          },
+        );
+
+        await service.updateOffer(
+          offerId,
+          { fee_mode: 'manual' },
+          HQ_ACCESS,
+          ADMIN,
+        );
+
+        expect(offerUpdatedRows(adminActivity.appendRequired)).toEqual([]);
+        expect(offerUpdatedRows(adminActivity.append)).toEqual([]);
+      });
+
+      it('updateOffer > given a row that cannot be saved > fails the save inside its transaction', async () => {
+        categoryIntegrity.withIntegrityMutation.mockImplementation(
+          async (writer: (session: unknown) => Promise<unknown>) =>
+            writer(SESSION),
+        );
+        adminActivity.appendRequired.mockRejectedValue(
+          new Error('activity write failed'),
+        );
+        storedProgram(program);
+
+        await expect(
+          service.updateOffer(
+            offerId,
+            { fee_mode: 'manual' },
+            HQ_ACCESS,
+            ADMIN,
+          ),
+        ).rejects.toThrow('activity write failed');
+        // The failure came from inside the transaction, before its commit.
+        expect(categoryIntegrity.withIntegrityMutation).toHaveBeenCalledTimes(
+          1,
+        );
+        expect(offerUpdatedRows(adminActivity.append)).toEqual([]);
+      });
+
+      it('updateOffer > given no admin identity > reads no before and appends no row', async () => {
+        categoryIntegrity.withIntegrityMutation.mockImplementation(
+          async (writer: (session: unknown) => Promise<unknown>) =>
+            writer(SESSION),
+        );
+        const state = storedProgram(program);
+
+        await service.updateOffer(offerId, { max_cap: 25 });
+
+        expect(state.row).toHaveProperty('max_cap', 25);
+        expect(programmeBeforeReads(state)).toEqual([]);
+        expect(offerUpdatedRows(adminActivity.appendRequired)).toEqual([]);
+        expect(offerUpdatedRows(adminActivity.append)).toEqual([]);
+      });
+    });
+
+    // Review round 1, M2 and L3: the legacy path (no integrity marker) has
+    // no transaction. Its before is read ahead of the write, and the row is
+    // appended after the write and its Top Brands syncs, as before #5466.
+    describe('on the legacy path, the history row follows the write (#5466)', () => {
+      beforeEach(() => {
+        routeWritesThrough('legacy');
+      });
+
+      it('updateOffer > given a change of mode > reads the before ahead of the write and records the change', async () => {
+        const state = storedProgram(program);
+
+        await service.updateOffer(
+          offerId,
+          { fee_mode: 'manual' },
+          HQ_ACCESS,
+          ADMIN,
+        );
+
+        expect(state.row).toHaveProperty('fee_mode', 'manual');
+        expect(programmeBeforeReads(state)).toHaveLength(1);
+        expect(offerUpdatedRows(adminActivity.append)).toEqual([
+          [
+            expect.objectContaining({
+              actor_id: 'admin-7',
+              entity_id: offerId,
+              summary: 'Changed GoGoCash fee on Shopee TH - CPS: auto → manual',
+              metadata: expect.objectContaining({
+                changes: [{ field: 'fee_mode', from: 'auto', to: 'manual' }],
+              }),
+            }),
+          ],
+        ]);
+        expect(offerUpdatedRows(adminActivity.appendRequired)).toEqual([]);
+      });
+
+      it('updateOffer > given the Live switch turned off and a history row that cannot be saved > still takes the program out of Top brands, and the error is the append error', async () => {
+        const state = storedProgram(program);
+        adminActivity.append.mockImplementation(async (entry) => {
+          if (entry.action === 'offer.updated') {
+            throw new Error('activity write failed');
+          }
+        });
+
+        await expect(
+          service.updateOffer(offerId, { disabled: true }, HQ_ACCESS, ADMIN),
+        ).rejects.toThrow(/^activity write failed$/);
+
+        // The write stands, so its Top Brands removal (#479) ran too.
+        expect(state.row).toHaveProperty('disabled', true);
+        expect(topBrandConfigModel.updateOne).toHaveBeenCalledWith(
+          {},
+          {
+            $pull: {
+              brands: { offerId },
+              brandsDesktop: { offerId },
+              brandsMobile: { offerId },
+            },
+          },
+        );
+      });
+    });
+
     // Review round 1, finding 1, end to end (the review's probe): the real
     // controller turns a section save into the request this service gets.
     // The Live toggle sends only `disabled`; on a Manual program the brand
@@ -8636,6 +8865,85 @@ describe('AdminService', () => {
             }),
           }),
         );
+      });
+
+      // #5512, item 3: the answer row names the program's brand, read from
+      // the row as saved, so the brand's activity lists the change.
+      it.each([
+        [
+          'the legacy path',
+          () =>
+            categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+              legacy(),
+            ),
+        ],
+        [
+          'the enforced path',
+          () =>
+            categoryIntegrity.withIntegrityMutation.mockImplementation(
+              (writer) => writer({ id: 'integrity-session' }),
+            ),
+        ],
+      ])(
+        'given a saved row with a brand on %s > then the answer row carries its brand_id and subject_ids',
+        async (_path, writePath) => {
+          writePath();
+          offerModel.findById.mockReturnValue(
+            makeQuery({
+              _id: offerId,
+              disabled: false,
+              cashback_allowed: true,
+            }),
+          );
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId, brand_id: 'brand-9' }),
+          );
+
+          await service.updateOffer(
+            offerId,
+            { cashback_allowed: false },
+            undefined,
+            actor,
+          );
+
+          expect(adminActivity.append).toHaveBeenCalledWith(
+            expect.objectContaining({
+              action: 'offer.cashback_allowed.updated',
+              metadata: expect.objectContaining({
+                brand_id: 'brand-9',
+                subject_ids: ['brand-9'],
+              }),
+            }),
+          );
+        },
+      );
+
+      it('given a saved row with no brand > then the answer row names none', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, disabled: false, cashback_allowed: true }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+
+        await service.updateOffer(
+          offerId,
+          { cashback_allowed: false },
+          undefined,
+          actor,
+        );
+
+        const row = adminActivity.append.mock.calls.find(
+          ([entry]) => entry.action === 'offer.cashback_allowed.updated',
+        )?.[0];
+        expect(row?.metadata).toEqual(
+          expect.objectContaining({ cashback_allowed: false }),
+        );
+        expect(row?.metadata).not.toHaveProperty('brand_id');
+        expect(row?.metadata).not.toHaveProperty('subject_ids');
       });
 
       it('given the same answer that is already stored > then nothing new is audited', async () => {

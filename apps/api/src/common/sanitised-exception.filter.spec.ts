@@ -180,6 +180,19 @@ const PINNED_FEATURE_ERROR_CODES = [
   'GLOBAL_SETTING_COUNTRY_SCOPED',
   'USER_NOT_FOUND',
   'MEMBERSHIP_TIER_REVENUECAT_MAPPED',
+  'BRAND_JOIN_DIFFERENT_BRANDS',
+  'BRAND_JOIN_CAMPAIGN_NOT_FOUND',
+  'BRAND_JOIN_LINK_HELD',
+  'BRAND_JOIN_COUNTRY_NOT_IN_CAMPAIGN',
+  'BRAND_JOIN_COUNTRY_LEFT_OUT',
+  'BRAND_JOIN_BRAND_NOT_FOUND',
+  'BRAND_JOIN_WORLDWIDE_BRAND_FOR_COUNTRY_TEAM',
+  'BRAND_JOIN_BRAND_SWITCHED_OFF',
+  'BRAND_JOIN_CHANGED',
+  'BRAND_JOIN_REQUEST_REUSED',
+  'BRAND_JOIN_NOT_FOUND',
+  'BRAND_JOIN_UNDO_CHANGED',
+  'GROUPING_UNDO_SPLITS_CAMPAIGN',
 ] as const;
 
 /** Non-spec TypeScript files under apps/api/src, found recursively. */
@@ -557,6 +570,31 @@ describe('SanitisedExceptionFilter', () => {
       statusCode: 409,
       code: PARTNER_REVERSAL_OPEN_CODE,
       message: PARTNER_REVERSAL_OPEN_MESSAGE,
+      timestamp: expect.any(String),
+      path,
+    });
+  });
+
+  // #5305: Remove flag on a flag the system set is refused with this code
+  // (behind SYSTEM_FLAG_REMOVAL_REFUSE_ENABLED). Only the code and the
+  // message pass; the system's reason never does.
+  it('given a Remove flag refused on a system flag > then the admin gets the code and the message, and nothing else', () => {
+    const path = '/admin/transactions/66f000000000000000000005/flag';
+    const message =
+      'The system flagged this withdrawal, so the flag cannot be removed here.';
+    const { status, body } = invoke(
+      new ConflictException({
+        code: 'TRANSACTION_SYSTEM_HOLD',
+        message,
+        flag_reason: 'chain_record_failed_after_external_submission',
+      }),
+      path,
+    );
+    expect(status).toBe(409);
+    expect(body).toEqual({
+      statusCode: 409,
+      code: 'TRANSACTION_SYSTEM_HOLD',
+      message,
       timestamp: expect.any(String),
       path,
     });

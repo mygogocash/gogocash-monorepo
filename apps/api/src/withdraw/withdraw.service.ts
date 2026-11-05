@@ -89,6 +89,7 @@ import {
 import { canonicalConversionStatus } from 'src/common/conversion-status';
 import { resolvePaidOnlyWithdrawFrom } from 'src/common/confirmed-conversion';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
+import { systemFlag } from 'src/common/transaction-flag-source';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
 import { resolveMemberRejectionFields } from 'src/common/conversion-rejection-reason';
 import { resolvePublicOfferLogo } from 'src/offer/offer-logo.util';
@@ -214,6 +215,11 @@ import {
   rewardRowFromConversion,
 } from 'src/admin/rewards/reward-record';
 import { assertRewardWithinCap } from 'src/admin/rewards/reward-cap';
+import {
+  compensationNotForOrderOffRefusal,
+  readCompensationNotForOrder,
+  sendsNotForOrderMark,
+} from 'src/admin/rewards/compensation-order';
 import {
   recordPayoutAfterWrite,
   recordPayoutSource,
@@ -1580,6 +1586,8 @@ export class WithdrawService {
           authorization_slot_active: true,
           authorization_expires_at: { $lte: cutoff },
         };
+        // #5305: each hold is the system's own flag (`systemFlag`), so the
+        // admin cannot remove it as their own.
         if (recordedCount === conversionIds.length) {
           unresolvedOutcome = true;
           await this.withdrawModel.findOneAndUpdate(
@@ -1588,8 +1596,7 @@ export class WithdrawService {
               $set: {
                 authorization_state: 'executed_unclaimed',
                 chain_record_confirmed_at: new Date(),
-                flagged: true,
-                flag_reason: 'signature_executed_unclaimed',
+                ...systemFlag('signature_executed_unclaimed'),
               },
             },
             { session },
@@ -1601,11 +1608,11 @@ export class WithdrawService {
             {
               $set: {
                 authorization_state: 'expired_unverified',
-                flagged: true,
-                flag_reason:
+                ...systemFlag(
                   recordedCount === 0
                     ? 'signature_expired_chain_unconfirmed'
                     : 'signature_partial_chain_state',
+                ),
               },
             },
             { session },
@@ -4382,8 +4389,8 @@ export class WithdrawService {
           {
             $set: {
               chain_record_state: 'failed',
-              flagged: true,
-              flag_reason: 'chain_record_failed_after_external_submission',
+              // #5305: the system's own flag.
+              ...systemFlag('chain_record_failed_after_external_submission'),
             },
             $unset: {
               chain_record_lease_until: 1,
@@ -4571,10 +4578,12 @@ export class WithdrawService {
         },
         {
           $set: {
-            flagged: true,
-            flag_reason: dt.chain_record_broadcast_hash
-              ? 'chain_record_receipt_pending'
-              : 'chain_record_broadcast_unknown',
+            // #5305: the system's own flag.
+            ...systemFlag(
+              dt.chain_record_broadcast_hash
+                ? 'chain_record_receipt_pending'
+                : 'chain_record_broadcast_unknown',
+            ),
             chain_record_lease_until: new Date(
               Date.now() + CHAIN_RECORD_LEASE_MS,
             ),
@@ -7430,6 +7439,23 @@ export class WithdrawService {
           }
         }
 
+        // #4179: the mark, after the replay and the spent-key checks. It is
+        // checked as the record path checks it (400 for a mark on another
+        // kind or a bad ticket), so it never becomes a conversion; a
+        // well-formed mark waits for the record switch, since a conversion
+        // keeps no kind, mark or ticket.
+        if (!questRank && sendsNotForOrderMark(payload?.not_for_order)) {
+          const sent = payload as unknown as Record<string, unknown>;
+          readCompensationNotForOrder({
+            reward_kind: sent.reward_kind,
+            not_for_order: sent.not_for_order,
+            reference: sent.reference,
+            order_partner: sent.order_partner,
+            order_shop_offer_id: sent.order_shop_offer_id,
+            order_number: sent.order_number,
+          });
+          throw compensationNotForOrderOffRefusal();
+        }
         // #3114: after the replay and the spent-key checks, before the write.
         if (!questRank && isCompensationRewardKind(payload?.reward_kind)) {
           throw new BadRequestException({
@@ -7599,6 +7625,18 @@ export class WithdrawService {
       reason: payload?.reason,
       reference: payload?.reference,
     });
+    // #4179: the mark's body checks, before the key is read. The route takes
+    // no order field (the pipe refuses one); read them anyway, so a mark with
+    // one is refused here too.
+    const sent = payload as unknown as Record<string, unknown> | undefined;
+    const notForOrder = readCompensationNotForOrder({
+      reward_kind: fields.reward_kind,
+      not_for_order: sent?.not_for_order,
+      reference: fields.reference,
+      order_partner: sent?.order_partner,
+      order_shop_offer_id: sent?.order_shop_offer_id,
+      order_number: sent?.order_number,
+    });
     const amount = requireRewardAmount(command.rewardAmount);
 
     const priorConversion = (await this.conversionModel
@@ -7624,6 +7662,7 @@ export class WithdrawService {
           reason: fields.reason,
           reward_kind: fields.reward_kind,
           ...(fields.reference ? { reference: fields.reference } : {}),
+          ...(notForOrder ? { not_for_order: true as const } : {}),
         },
         actor,
         idempotencyKey,
@@ -7642,7 +7681,8 @@ export class WithdrawService {
           }
           // #3114: the record path refuses a new compensation too, after the
           // racing check. A replay of a granted key never reaches this.
-          if (fields.reward_kind === 'compensation') {
+          // #4179: unless it is marked not for an order, with its ticket.
+          if (fields.reward_kind === 'compensation' && !notForOrder) {
             throw new BadRequestException({
               code: 'COMPENSATION_FROM_MEMBER_WALLET',
               message: COMPENSATION_FROM_MEMBER_WALLET_MESSAGE,
@@ -7666,6 +7706,8 @@ export class WithdrawService {
             reward_kind: fields.reward_kind,
             reason: fields.reason,
             reference: fields.reference ?? null,
+            // #4179: the reference above is then the support ticket.
+            ...(notForOrder ? { not_for_order: true } : {}),
             amount,
             currency: command.rewardCurrency,
           },

@@ -8,7 +8,9 @@ import {
   ADMIN_V2_REFERRAL_PAYOUT_STATE_MESSAGE,
   ADMIN_V2_REFERRAL_PAYOUT_STATES,
   ADMIN_V2_REFERRAL_UNPAID_REASONS,
+  ADMIN_V2_TRANSACTION_FLAG_SOURCES,
   ADMIN_V2_TRANSACTION_RANGES,
+  ADMIN_V2_TRANSACTION_SYSTEM_HOLD_CODE,
   ADMIN_V2_TRANSACTION_TYPES,
 } from "@gogocash/contracts";
 import { handleMockApiRequest } from "@/lib/mockApiCore";
@@ -95,6 +97,7 @@ describe("Admin v2 Money mock matches the contract (#4378)", () => {
     expect(fields("AdminV2ReferralUnpaidMeta").required).toContain("byReason");
     expect(fields("AdminV2TransactionRow").optional).toEqual([
       "admin_flag_reason",
+      "flag_source",
       "offer_name",
       "rejection_code",
     ]);
@@ -121,6 +124,11 @@ describe("Admin v2 Money mock matches the contract (#4378)", () => {
       "conversion",
       "withdrawal",
     ]);
+    // #5305: who set a row's flag.
+    expect([...ADMIN_V2_TRANSACTION_FLAG_SOURCES]).toEqual(["admin", "system"]);
+    expect(ADMIN_V2_TRANSACTION_SYSTEM_HOLD_CODE).toBe(
+      "TRANSACTION_SYSTEM_HOLD",
+    );
     expect([...ADMIN_V2_REFERRAL_PAYOUT_STATES]).toEqual(["paid", "not_paid"]);
   });
 
@@ -184,6 +192,18 @@ describe("Admin v2 Money mock matches the contract (#4378)", () => {
     // #4195 BE-31b: the admin's flag note, on the rows that have one.
     expect(data.some((row) => "admin_flag_reason" in row)).toBe(true);
     expect(data.some((row) => !("admin_flag_reason" in row))).toBe(true);
+    // #5305: who set the flag, on every flagged row and on no other; both
+    // sources are drawn.
+    for (const row of data) {
+      if (row.flagged === true) {
+        expect(ADMIN_V2_TRANSACTION_FLAG_SOURCES).toContain(row.flag_source);
+      } else {
+        expect(row).not.toHaveProperty("flag_source");
+      }
+    }
+    expect(new Set(data.map((row) => row.flag_source))).toEqual(
+      new Set([undefined, ...ADMIN_V2_TRANSACTION_FLAG_SOURCES]),
+    );
   });
 
   it("payout ledger (#4195 BE-30b): state keeps the frame's rows, and refuses any other value in the contract words", async () => {

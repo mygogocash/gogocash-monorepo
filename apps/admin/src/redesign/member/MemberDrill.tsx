@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 import Button from "../ui/Button";
 
@@ -77,6 +77,7 @@ export function DrillBlock({
   chip,
   aside,
   desc,
+  titleRef,
   children,
 }: {
   title?: string;
@@ -88,6 +89,11 @@ export function DrillBlock({
   /** At the row's right edge: a range toggle, the head's button. */
   aside?: ReactNode;
   desc?: string;
+  /**
+   * Makes the title a focus target (tabIndex -1), for a dialog's return focus
+   * when its opener has left the page (#5478).
+   */
+  titleRef?: Ref<HTMLHeadingElement>;
   children?: ReactNode;
 }) {
   return (
@@ -95,6 +101,8 @@ export function DrillBlock({
       {title ? (
         <div className="flex min-h-8 flex-wrap items-center gap-2">
           <h2
+            ref={titleRef}
+            tabIndex={titleRef ? -1 : undefined}
             className={`text-ggc-ink m-0 font-bold ${big ? "text-ggc-section-title" : "text-ggc-card-title"}`}
           >
             {title}

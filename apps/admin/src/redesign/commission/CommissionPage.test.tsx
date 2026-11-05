@@ -60,6 +60,8 @@ vi.mock("next/link", () => ({
 
 import CommissionPage from "./CommissionPage";
 
+import { useSystemFeePercent } from "@/hooks/useSystemFeePercent";
+
 import { COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY } from "@/lib/query/offersQueries";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
@@ -205,8 +207,8 @@ const SHOPEE_RATE_DROPPED =
 const SHOPEE_RATE_DROPPED_FOR_AGODA =
   "The program changed while the best rate for Shopee TH was loading, so that rate was not used. Get the best rate for Agoda to turn Save link on.";
 
-function renderPage() {
-  const client = makeTestQueryClient();
+/** The page on the app's query client: a new one, or one from an earlier visit. */
+function renderPage(client: QueryClient = makeTestQueryClient()) {
   const view = render(
     <QueryClientProvider client={client}>
       <CommissionPage />
@@ -306,6 +308,148 @@ describe("CommissionPage (#4224)", () => {
         name: "Save link",
       }),
     ).toBeTruthy();
+  });
+
+  // #5491: Get best rate answers the partner rate exactly as the member-rate
+  // limit reads it. The pop-up shows that rate and takes the fee off it once:
+  // 1.4286 x 0.7 = 1.00002 is 1%, the limit. A rate cut to 1.42% first would
+  // say 0.99%.
+  it("1B Best rate fetched: shows the partner's exact rate, and members get the fee taken off it once", async () => {
+    const user = userEvent.setup();
+    api.fetchBestRate.mockResolvedValue({
+      ...BEST,
+      bestRatePercent: 1.4286,
+      partnerRates: ["1.4286%", "Up to 12%"],
+    });
+    renderPage();
+    await screen.findByRole("button", { name: "Get best rate" });
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+
+    const dialog = await screen.findByRole("dialog");
+    const compare = within(dialog).getByRole("table", {
+      name: "Now against what the partner says",
+    });
+    expect(within(compare).getByText("1.4286%")).toBeTruthy();
+    expect(within(compare).queryByText("1.42%")).toBeNull();
+    expect(
+      within(dialog).getByText("Members get 1% after the fee"),
+    ).toBeTruthy();
+    // The facts row under the program shows the same rate.
+    const partnerRateFact = screen.getByText("Partner rate").parentElement!;
+    expect(within(partnerRateFact).getByText("1.4286%")).toBeTruthy();
+  });
+
+  // #5491 review: more than 4 decimals stays whole as well. Rounded to 2%,
+  // the partner rate would sit beside "Members get 1.39%", which no 2% gives.
+  it("1B Best rate fetched: a partner rate with more than 4 decimals is shown whole, beside what members get", async () => {
+    const user = userEvent.setup();
+    api.fetchBestRate.mockResolvedValue({
+      ...BEST,
+      bestRatePercent: 1.99995,
+      partnerRates: ["1.99995%"],
+    });
+    renderPage();
+    await screen.findByRole("button", { name: "Get best rate" });
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+
+    const dialog = await screen.findByRole("dialog");
+    const compare = within(dialog).getByRole("table", {
+      name: "Now against what the partner says",
+    });
+    expect(within(compare).getByText("1.99995%")).toBeTruthy();
+    expect(within(compare).queryByText("2%")).toBeNull();
+    expect(
+      within(dialog).getByText("Members get 1.39% after the fee"),
+    ).toBeTruthy();
+  });
+
+  // #5491 review: Get best rate answers 0 when no partner rate is a plain
+  // percent (#5125), for rows such as "Up to 12%" too. That is not "the
+  // partner pays 0%": the pop-up shows no partner rate, not marked as a
+  // change, and asks for a check by hand; the facts row keeps the partner's
+  // own words.
+  it("1B Best rate fetched: when no partner rate is a plain percent, nothing says 0% and the admin is told to check by hand", async () => {
+    const user = userEvent.setup();
+    api.listCommissionPrograms.mockResolvedValue([
+      { ...PROGRAM, partnerRates: ["Up to 12%"] },
+    ]);
+    api.fetchBestRate.mockResolvedValue({
+      ...BEST,
+      bestRatePercent: 0,
+      partnerRates: ["Up to 12%"],
+    });
+    renderPage();
+    await screen.findByRole("button", { name: "Get best rate" });
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+
+    const dialog = await screen.findByRole("dialog");
+    const compare = within(dialog).getByRole("table", {
+      name: "Now against what the partner says",
+    });
+    const rateRow = within(compare)
+      .getByRole("rowheader", { name: "Rate" })
+      .closest("tr")!;
+    const [, between, partnerSays] = Array.from(rateRow.querySelectorAll("td"));
+    expect(partnerSays.textContent).toBe("—");
+    expect(partnerSays.querySelector(".font-bold")).toBeNull();
+    expect(within(between).queryByText("Not the same")).toBeNull();
+    expect(within(between).queryByText("Same on both")).toBeNull();
+    expect(within(dialog).queryByText("0%")).toBeNull();
+    expect(within(dialog).queryByText(/Members get/)).toBeNull();
+    expect(
+      within(dialog).getByText(
+        "No partner rate is a plain percent. Check the partner terms by hand.",
+      ),
+    ).toBeTruthy();
+    const partnerRateFact = screen.getByText("Partner rate").parentElement!;
+    expect(within(partnerRateFact).getByText("Up to 12%")).toBeTruthy();
+    expect(within(partnerRateFact).queryByText("0%")).toBeNull();
+  });
+
+  // #5491 review round 2 (L5): Get best rate refreshes the partner's words.
+  // With a 0 answer, the facts row shows the words it answered with, not the
+  // older words the program list loaded.
+  it("1B Best rate fetched: with a 0 answer the facts row shows the partner's words from the answer, not the older ones on the list", async () => {
+    const user = userEvent.setup();
+    api.listCommissionPrograms.mockResolvedValue([
+      { ...PROGRAM, partnerRates: ["Up to 10%"] },
+    ]);
+    api.fetchBestRate.mockResolvedValue({
+      ...BEST,
+      bestRatePercent: 0,
+      partnerRates: ["Up to 12%"],
+    });
+    renderPage();
+    await screen.findByRole("button", { name: "Get best rate" });
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+    await screen.findByRole("dialog");
+
+    const partnerRateFact = screen.getByText("Partner rate").parentElement!;
+    expect(within(partnerRateFact).getByText("Up to 12%")).toBeTruthy();
+    expect(within(partnerRateFact).queryByText("Up to 10%")).toBeNull();
+  });
+
+  // #5491 review round 2 (L5): a 0 answer with no partner words at all shows
+  // no partner rate. The member rate (Cashback 3.5%) is never shown as the
+  // partner's rate.
+  it("1B Best rate fetched: with a 0 answer and no partner words the facts row shows no partner rate, never the member rate", async () => {
+    const user = userEvent.setup();
+    api.listCommissionPrograms.mockResolvedValue([
+      { ...PROGRAM, partnerRates: [], adminCommission: 3.5 },
+    ]);
+    api.fetchBestRate.mockResolvedValue({
+      ...BEST,
+      bestRatePercent: 0,
+      partnerRates: [],
+    });
+    renderPage();
+    await screen.findByRole("button", { name: "Get best rate" });
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+    await screen.findByRole("dialog");
+
+    const partnerRateFact = screen.getByText("Partner rate").parentElement!;
+    expect(within(partnerRateFact).getByText("—")).toBeTruthy();
+    expect(within(partnerRateFact).queryByText("3.5%")).toBeNull();
   });
 
   it("1C Link saved: toast after Save link", async () => {
@@ -1075,5 +1219,304 @@ describe("a program change while Get best rate waits (#5458)", () => {
       "role",
       "alert",
     );
+  });
+});
+
+describe("a save reloads the program list (#5477)", () => {
+  it("Save link reloads the program list, so the App link shows the link the server kept", async () => {
+    const user = userEvent.setup();
+    const typed = "https://gogocash.app/go/shopee-typed";
+    renderPage();
+    const appLink = await screen.findByLabelText("App link");
+    await waitFor(() => expect(appLink).toHaveValue(PROGRAM.appDeeplink));
+    await user.clear(appLink);
+    await user.type(appLink, typed);
+    api.listCommissionPrograms.mockResolvedValue([
+      { ...PROGRAM, appDeeplink: typed },
+    ]);
+    await user.click(screen.getByRole("button", { name: "Save link" }));
+
+    expect(await screen.findByText("Link saved")).toBeTruthy();
+    await waitFor(() =>
+      expect(api.listCommissionPrograms).toHaveBeenCalledTimes(2),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("App link")).toHaveValue(typed),
+    );
+    expect(screen.getByRole("button", { name: "Save link" })).toBeDisabled();
+  });
+
+  it("keeps the program list under the brands root, so a root invalidation while the page is open reloads it", async () => {
+    const { client } = renderPage();
+    await screen.findByRole("option", { name: "Shopee TH" });
+    api.listCommissionPrograms.mockResolvedValue([PROGRAM, PROGRAM_B]);
+    // Save link here, Create brand, the brand-first create form and the
+    // classic Commission page invalidate this root. Only Save link runs while
+    // this page is open: the others live on their own routes or in the classic
+    // bundle, so their call lands while the page is closed (the next test).
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY,
+      });
+    });
+
+    expect(
+      await screen.findByRole("option", { name: "Lazada TH" }),
+    ).toBeTruthy();
+    expect(api.listCommissionPrograms).toHaveBeenCalledTimes(2);
+  });
+
+  it("lists a brand saved on another screen while the page was closed, once the admin comes back", async () => {
+    const first = renderPage();
+    await screen.findByRole("option", { name: "Shopee TH" });
+    first.unmount();
+
+    // The admin creates Lazada TH on /brands/create-brand. The brand-first
+    // create form invalidates the brands root while this page is closed.
+    api.listCommissionPrograms.mockResolvedValue([PROGRAM, PROGRAM_B]);
+    await first.client.invalidateQueries({
+      queryKey: COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY,
+    });
+    expect(api.listCommissionPrograms).toHaveBeenCalledTimes(1);
+
+    // Back on Commission without a reload. The partner list is kept, so the
+    // program list opens straight on its invalidated entry: it is drawn from
+    // the cache at once, then read again.
+    renderPage(first.client);
+    expect(screen.getByRole("option", { name: "Shopee TH" })).toBeTruthy();
+    expect(
+      await screen.findByRole("option", { name: "Lazada TH" }),
+    ).toBeTruthy();
+    expect(api.listCommissionPrograms).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not read the program list again when the admin comes back within two minutes and nothing was saved", async () => {
+    const first = renderPage();
+    await screen.findByRole("option", { name: "Shopee TH" });
+    first.unmount();
+
+    renderPage(first.client);
+    expect(screen.getByRole("option", { name: "Shopee TH" })).toBeTruthy();
+    // Give a read on mount every chance to start.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(api.listCommissionPrograms).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws the saved link right after Save link, before the reload lands, and only on the saved program", async () => {
+    const user = userEvent.setup();
+    const typed = "https://gogocash.app/go/shopee-typed";
+    api.listCommissionPrograms.mockResolvedValue([PROGRAM, PROGRAM_B]);
+    renderPage();
+    const appLink = await screen.findByLabelText("App link");
+    await waitFor(() => expect(appLink).toHaveValue(PROGRAM.appDeeplink));
+    await user.clear(appLink);
+    await user.type(appLink, typed);
+    const reload = deferred<(typeof PROGRAM)[]>();
+    api.listCommissionPrograms.mockReturnValueOnce(reload.promise);
+    await user.click(screen.getByRole("button", { name: "Save link" }));
+
+    // The reload is still out: the App link already shows the saved link,
+    // not the previous one, and there is nothing left to save.
+    expect(await screen.findByText("Link saved")).toBeTruthy();
+    expect(api.listCommissionPrograms).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText("App link")).toHaveValue(typed);
+    expect(screen.getByRole("button", { name: "Save link" })).toBeDisabled();
+    // Lazada TH keeps its own link.
+    await user.selectOptions(screen.getByLabelText("Program"), "o2");
+    expect(screen.getByLabelText("App link")).toHaveValue(
+      PROGRAM_B.appDeeplink,
+    );
+
+    await act(async () => {
+      reload.resolve([{ ...PROGRAM, appDeeplink: typed }, PROGRAM_B]);
+    });
+    await user.selectOptions(screen.getByLabelText("Program"), "o1");
+    expect(screen.getByLabelText("App link")).toHaveValue(typed);
+  });
+
+  it("keeps the saved link when the reload after Save link fails, and says the list could not be reloaded", async () => {
+    const user = userEvent.setup();
+    const typed = "https://gogocash.app/go/shopee-typed";
+    renderPage();
+    const appLink = await screen.findByLabelText("App link");
+    await waitFor(() => expect(appLink).toHaveValue(PROGRAM.appDeeplink));
+    await user.clear(appLink);
+    await user.type(appLink, typed);
+    api.listCommissionPrograms.mockRejectedValueOnce(
+      new Error("The brands list timed out"),
+    );
+    await user.click(screen.getByRole("button", { name: "Save link" }));
+
+    expect(await screen.findByText("Link saved")).toBeTruthy();
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Could not load programs")).toBeTruthy();
+    expect(within(alert).getByText("The brands list timed out")).toBeTruthy();
+    expect(screen.getByLabelText("App link")).toHaveValue(typed);
+    expect(screen.getByRole("button", { name: "Save link" })).toBeDisabled();
+
+    api.listCommissionPrograms.mockResolvedValue([
+      { ...PROGRAM, appDeeplink: typed },
+    ]);
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(api.listCommissionPrograms).toHaveBeenCalledTimes(3);
+    expect(screen.getByLabelText("App link")).toHaveValue(typed);
+  });
+});
+
+describe("a program list that cannot be read (#5477)", () => {
+  it("says the programs could not be loaded, with the reason and Try again, instead of a partner with no programs", async () => {
+    const user = userEvent.setup();
+    api.listCommissionPrograms.mockRejectedValueOnce(
+      new Error("The brands list timed out"),
+    );
+    renderPage();
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Could not load programs")).toBeTruthy();
+    expect(within(alert).getByText("The brands list timed out")).toBeTruthy();
+    const program = screen.getByLabelText("Program");
+    expect(program).toHaveDisplayValue("Could not load programs");
+    expect(program).toBeDisabled();
+    expect(screen.queryByText("No programs for this partner")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Get best rate" }),
+    ).toBeDisabled();
+
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("option", { name: "Shopee TH" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(api.listCommissionPrograms).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText("App link")).toHaveValue(PROGRAM.appDeeplink);
+  });
+
+  it("still says a partner that sends no programs has none, with no error", async () => {
+    api.listCommissionPrograms.mockResolvedValue([]);
+    renderPage();
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Program")).toHaveDisplayValue(
+        "No programs for this partner",
+      ),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("Could not load programs")).toBeNull();
+  });
+});
+
+/** Another screen that reads Fee Structure through the shared hook. */
+function FeeReader() {
+  const fee = useSystemFeePercent();
+  return (
+    <p>
+      {fee.isPending
+        ? "Fee pending"
+        : `Fee ${fee.feePercent}% ${fee.isFallback ? "fallback" : "configured"}`}
+    </p>
+  );
+}
+
+/*
+ * #5538: the Commission page cached the fee as a bare number under the key
+ * where `useSystemFeePercent()` keeps Fee Structure's answer. After the
+ * program page the Commission page read that answer as no fee and said what
+ * members get at 30%; after the Commission page the program page read the
+ * number as no fee and worked its rates with the 30% fallback.
+ */
+describe("CommissionPage > what members get follows Fee Structure (#5538)", () => {
+  const TEN = { ...BEST, bestRatePercent: 10, partnerRates: ["10%"] };
+
+  async function openBestRate() {
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Get best rate" }),
+    );
+    return screen.findByRole("dialog");
+  }
+
+  it("given another screen read Fee Structure first > then the pop-up takes the configured fee off, not 30%", async () => {
+    api.getFee.mockResolvedValue([{ system: 5 }]);
+    api.fetchBestRate.mockResolvedValue(TEN);
+    const client = makeTestQueryClient();
+    const reader = render(
+      <QueryClientProvider client={client}>
+        <FeeReader />
+      </QueryClientProvider>,
+    );
+    await screen.findByText("Fee 5% configured");
+    reader.unmount();
+
+    renderPage(client);
+    const dialog = await openBestRate();
+    // 10 x 0.95, not 10 x 0.7.
+    expect(
+      await within(dialog).findByText("Members get 9.5% after the fee"),
+    ).toBeTruthy();
+    expect(within(dialog).queryByText(/Members get 7%/)).toBeNull();
+  });
+
+  it("given the Commission page read Fee Structure first > then another screen gets the configured fee", async () => {
+    api.getFee.mockResolvedValue([{ system: 5 }]);
+    api.fetchBestRate.mockResolvedValue(TEN);
+    const { client, unmount } = renderPage();
+    const dialog = await openBestRate();
+    await within(dialog).findByText("Members get 9.5% after the fee");
+    // The entry keeps Fee Structure's own answer, the shape every reader of
+    // the key expects, never a number the page worked out.
+    expect(client.getQueryData(["admin", "system-fee-percent"])).toEqual([
+      { system: 5 },
+    ]);
+    unmount();
+
+    render(
+      <QueryClientProvider client={client}>
+        <FeeReader />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Fee 5% configured")).toBeTruthy();
+  });
+
+  it("given Fee Structure has not answered > then the pop-up says what members get waits for it, with nothing worked through 30%", async () => {
+    api.getFee.mockImplementation(() => new Promise(() => {}));
+    api.fetchBestRate.mockResolvedValue(TEN);
+    renderPage();
+
+    const dialog = await openBestRate();
+    expect(
+      within(dialog).getByText(
+        "Loading the fee structure. What members get shows once it answers.",
+      ),
+    ).toBeTruthy();
+    expect(within(dialog).queryByText(/Members get/)).toBeNull();
+  });
+
+  it("given Fee Structure failed > then the pop-up names the 30% fallback it used", async () => {
+    api.getFee.mockRejectedValue(new Error("fee structure is down"));
+    api.fetchBestRate.mockResolvedValue(TEN);
+    renderPage();
+
+    const dialog = await openBestRate();
+    expect(
+      await within(dialog).findByText(
+        "Members get 7% after the fee. Fee structure has not loaded, so 30% is used.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("given no partner rate is a plain percent > then the pop-up says so whatever the fee", async () => {
+    api.getFee.mockImplementation(() => new Promise(() => {}));
+    api.fetchBestRate.mockResolvedValue({ ...BEST, bestRatePercent: 0 });
+    renderPage();
+
+    const dialog = await openBestRate();
+    expect(
+      within(dialog).getByText(
+        "No partner rate is a plain percent. Check the partner terms by hand.",
+      ),
+    ).toBeTruthy();
   });
 });
