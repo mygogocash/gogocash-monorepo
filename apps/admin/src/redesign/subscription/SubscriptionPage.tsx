@@ -20,9 +20,13 @@ import {
 } from "@/lib/api/adminModulesApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isSuperadminApiRole } from "@/lib/rbac/roles";
-import type { Subscription, SubscriptionPlan } from "@/types/adminModules";
+import type {
+  Subscription,
+  SubscriptionPlan,
+  SubscriptionPlanInput,
+} from "@/types/adminModules";
 
-import { EMPTY_VALUE, formatDateTimeParts } from "../format";
+import { formatDateTimeParts } from "../format";
 import { useDebouncedState } from "../member/useDebounced";
 import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
@@ -55,7 +59,6 @@ import {
   planFilterOptions,
   planNameWords,
   readRefused,
-  renewalWords,
   startedSubLine,
   subscribersLine,
   subscriptionFrames,
@@ -66,7 +69,7 @@ import {
 } from "./subscriptionModel";
 
 const SUBTITLE =
-  "Plans members pay for again and again, with their free trial and the grace days after a failed payment.";
+  "Plans members pay for again and again, with their free trial.";
 
 const NO_ANSWER = "The server did not answer. Try again in a moment.";
 
@@ -74,12 +77,12 @@ const SUBSCRIPTIONS_HEADING_ID = "subscription-list-heading";
 
 /** A new plan goes out whole; an edit sends only what changed. */
 type PlanSave =
-  | { kind: "add"; name: string; body: SubscriptionPlan }
+  | { kind: "add"; name: string; body: SubscriptionPlanInput }
   | {
       kind: "edit";
       name: string;
       id: string;
-      changes: Partial<SubscriptionPlan>;
+      changes: Partial<SubscriptionPlanInput>;
     };
 
 type Editor =
@@ -120,18 +123,18 @@ export default function SubscriptionPage() {
   const [searchInput, setSearchInput] = useState("");
   const [search, settleSearch] = useDebouncedState(searchInput.trim());
   const [status, setStatus] = useState<StatusFilter>("");
-  const [plan, setPlan] = useState("");
+  const [planId, setPlanId] = useState("");
   const [page, setPage] = useState(1);
   // Any new filter starts at page 1 (render-time adjust; no effect).
-  const filterKey = `${status}|${plan}|${search}`;
+  const filterKey = `${status}|${planId}|${search}`;
   const [pagedFor, setPagedFor] = useState(filterKey);
   if (pagedFor !== filterKey) {
     setPagedFor(filterKey);
     setPage(1);
   }
-  const filtered = search !== "" || status !== "" || plan !== "";
+  const filtered = search !== "" || status !== "" || planId !== "";
 
-  const query = subscriptionsQuery({ page, search, status, plan });
+  const query = subscriptionsQuery({ page, search, status, planId });
   const listQ = useQuery({
     queryKey: [...SUBSCRIPTION_QUERY_ROOT, "list", query],
     queryFn: () => getSubscriptions(query),
@@ -203,9 +206,7 @@ export default function SubscriptionPage() {
       // The server cancelled it: the panel says so now, even when the list
       // read again no longer holds the row (a Status filter) or fails.
       setOpenRow((open) =>
-        open?.id && open.id === row.id
-          ? { ...row, status: "cancelled", autoRenew: false }
-          : open,
+        open?.id && open.id === row.id ? { ...row, status: "cancelled" } : open,
       );
       setToast({
         title: "Subscription cancelled",
@@ -267,7 +268,7 @@ export default function SubscriptionPage() {
     setSearchInput("");
     settleSearch("");
     setStatus("");
-    setPlan("");
+    setPlanId("");
   }
 
   // A read again (after a save or a cancel) that failed while what was read
@@ -362,7 +363,7 @@ export default function SubscriptionPage() {
           <StateBlock
             variant="empty"
             title="No subscribers yet"
-            text="Add a plan and turn it On; subscribers show here from their first payment."
+            text="Add a plan and set it Active; subscribers show here from their first payment."
             action={
               mayEdit ? (
                 <Button variant="secondary" onClick={openAdd}>
@@ -389,9 +390,9 @@ export default function SubscriptionPage() {
                 filters={[
                   {
                     label: "Plan",
-                    value: plan,
+                    value: planId,
                     options: planFilterOptions(plans),
-                    onChange: setPlan,
+                    onChange: setPlanId,
                   },
                   {
                     label: "Status",
@@ -542,10 +543,9 @@ function SubscriptionsSection({ children }: { children: ReactNode }) {
 }
 
 /**
- * The list's empty words. The list is held to the admin's markets, but the
- * frames are not (the server's stats count every market, review r4 L2,
- * #5286): an admin held to some markets is never told no one subscribes
- * while the frames count every market.
+ * The list's empty words. The list, the frames and each plan's subscribers
+ * are all held to the admin's markets (#5286), so an admin held to some
+ * markets is told it is their markets that have none.
  */
 function noSubscribersWords(isHq: boolean): { title: string; text: string } {
   return isHq
@@ -555,7 +555,7 @@ function noSubscribersWords(isHq: boolean): { title: string; text: string } {
       }
     : {
         title: "No subscribers in your markets yet",
-        text: "The frames above count every market. Subscribers in your markets show here from their first payment.",
+        text: "Subscribers in your markets show here from their first payment.",
       };
 }
 
@@ -568,7 +568,12 @@ function subscriptionColumns(
       header: "Member",
       width: "minmax(0, 1.4fr)",
       // D3: the username over the user ID; the ID alone when there is none.
-      cell: (row) => <MemberCell name={row.userName} id={row.userId} />,
+      cell: (row) =>
+        row.userId.trim() ? (
+          <MemberCell name={row.userName} id={row.userId} />
+        ) : (
+          <TextCell>{memberWords(row)}</TextCell>
+        ),
     },
     {
       key: "plan",
@@ -596,17 +601,8 @@ function subscriptionColumns(
       key: "renewal",
       header: "Renewal",
       width: "130px",
-      cell: (row) => {
-        // The Nest API sends no auto-renew yet (#5286): never "off".
-        const words = renewalWords(row.autoRenew);
-        return words === null ? (
-          <StateBlock variant="waiting">
-            <TextCell>{EMPTY_VALUE}</TextCell>
-          </StateBlock>
-        ) : (
-          <TextCell>{words}</TextCell>
-        );
-      },
+      // The API stores no auto-renew (#5286): never "on" or "off".
+      cell: () => <TextCell>Not available</TextCell>,
     },
     {
       key: "view",

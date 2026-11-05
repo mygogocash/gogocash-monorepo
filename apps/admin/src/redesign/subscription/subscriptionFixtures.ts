@@ -1,48 +1,51 @@
 /**
  * Fixtures for the Subscription redesign tests (#4213), in the shapes the
- * typed client in `@/lib/api/adminModulesApi` returns.
+ * typed client in `@/lib/api/adminModulesApi` returns (#5286), plus the raw
+ * shapes the Nest API serves, for the tests that run the real client.
  */
 import type { Subscription, SubscriptionPlan } from "@/types/adminModules";
 
 const MEMBER_ID_NATTAYA = "64f2a1c9e3b07d5a1c2e9f40";
-const MEMBER_ID_PIMCHANOK = "6512be03a9d4c71e8f0b2a63";
-export const MEMBER_ID_SOMCHAI = "64a8d27f1b9c03e5d6a7f812";
+const MEMBER_ID_SOMCHAI = "64a8d27f1b9c03e5d6a7f812";
 const MEMBER_ID_PLOY = "6498f03c2d7e5a1b9c40e6d3";
 const MEMBER_ID_ANAN = "64b13e7a9f2c05d8e1b6a4c9";
 
 export const PLAN_MONTHLY: SubscriptionPlan = {
-  id: "plan_monthly",
+  id: "6720f0c2a1b2c3d4e5f60718",
   name: "Monthly plan",
-  billingCycle: "monthly",
+  description: "Cashback on every order, billed each month.",
   price: 79,
+  currency: "THB",
+  billingCycle: "monthly",
+  features: ["cashback"],
   trialDays: 7,
-  gracePeriodDays: 3,
-  features: { cashback: true },
   status: "active",
   subscriberCount: 612,
 };
 
 export const PLAN_YEARLY: SubscriptionPlan = {
-  id: "plan_annual",
+  id: "6720f0c2a1b2c3d4e5f60719",
   name: "Yearly plan",
-  billingCycle: "annual",
+  description: "Cashback on every order, billed once a year.",
   price: 790,
+  currency: "THB",
+  billingCycle: "annual",
+  features: ["cashback"],
   trialDays: 7,
-  gracePeriodDays: 7,
-  features: { cashback: true },
   status: "active",
   subscriberCount: 230,
 };
 
-export const PLAN_DRAFT: SubscriptionPlan = {
-  id: "plan_quarter",
+export const PLAN_INACTIVE: SubscriptionPlan = {
+  id: "6720f0c2a1b2c3d4e5f6071a",
   name: "Quarter plan",
-  billingCycle: "quarterly",
+  description: "Billed every three months.",
   price: 199.5,
+  currency: "THB",
+  billingCycle: "quarterly",
+  features: [],
   trialDays: 0,
-  gracePeriodDays: 1,
-  features: {},
-  status: "draft",
+  status: "inactive",
   subscriberCount: 0,
 };
 
@@ -66,15 +69,16 @@ function row(over: Partial<Subscription> & Pick<Subscription, "id">) {
   return {
     userId: MEMBER_ID_NATTAYA,
     userName: "nattaya.s",
-    email: "nattaya@example.com",
     planId: PLAN_MONTHLY.id,
     planName: PLAN_MONTHLY.name,
+    billingCycle: "monthly",
+    amount: 79,
+    currency: "THB",
     startDate: "2026-09-02T13:11:00.000Z",
     nextBillingDate: "2026-11-02",
-    amount: 79,
-    paymentMethod: "card",
+    pausedAt: null,
+    cancelledAt: null,
     status: "active",
-    autoRenew: true,
     ...over,
   } satisfies Subscription;
 }
@@ -83,59 +87,44 @@ export const SUB_ACTIVE = row({
   id: "sub_nattaya",
   planId: PLAN_YEARLY.id,
   planName: PLAN_YEARLY.name,
+  billingCycle: "annual",
+  amount: 790,
   startDate: "2026-03-02",
   nextBillingDate: "2027-03-02",
-  amount: 790,
 });
 
-export const SUB_TRIAL = row({
-  id: "sub_pimchanok",
-  userId: MEMBER_ID_PIMCHANOK,
-  userName: "pimchanok.l",
-  email: "pim@example.com",
-  startDate: "2026-10-20",
-  nextBillingDate: "2026-10-27",
-  status: "trialing",
-});
-
-export const SUB_FAILED = row({
+export const SUB_EXPIRED = row({
   id: "sub_somchai",
   userId: MEMBER_ID_SOMCHAI,
   userName: "somchai.j",
-  email: "somchai@example.com",
   startDate: "2026-09-14",
-  // The next cycle's payment, as on board 1C; the one that failed (24/10)
-  // is in the history (review r4 M1).
-  nextBillingDate: "2026-11-24",
-  status: "past_due",
+  nextBillingDate: "2026-10-14",
+  status: "expired",
 });
 
 export const SUB_CANCELLED = row({
   id: "sub_ploy",
   userId: MEMBER_ID_PLOY,
   userName: "ploy.k",
-  email: "ploy@example.com",
   startDate: "2026-08-01",
   nextBillingDate: "2026-11-01",
+  cancelledAt: "2026-10-20T04:30:00.000Z",
   status: "cancelled",
-  autoRenew: false,
 });
 
 export const SUB_PAUSED = row({
   id: "sub_anan",
   userId: MEMBER_ID_ANAN,
   userName: "",
-  email: "anan@example.com",
   startDate: "2026-07-20",
   nextBillingDate: "2026-09-20",
+  pausedAt: "2026-08-15T02:00:00.000Z",
   status: "paused",
-  autoRenew: false,
 });
 
 export const FIXTURE_SUBSCRIPTIONS: Subscription[] = [
   SUB_ACTIVE,
-  SUB_TRIAL,
-  SUB_FAILED,
+  SUB_EXPIRED,
   SUB_CANCELLED,
   SUB_PAUSED,
 ];
@@ -155,53 +144,65 @@ export function subscriptionsPage(
   };
 }
 
-/** `getSubscriptionDetail` for the failed payment row. */
-export const DETAIL_FAILED = {
-  ...SUB_FAILED,
-  billingHistory: [
-    { date: "2026-10-24", amount: 79, status: "failed" },
-    { date: "2026-09-24", amount: 79, status: "paid" },
-    { date: "2026-09-14", amount: 0, status: "trial" },
-  ],
-};
-
-export const DETAIL_ACTIVE = {
+/**
+ * `getSubscriptionDetail` with a payment history. The Nest API serves none
+ * yet (#5286), so the typed client never returns one; these keep the
+ * Payments part drawn for when a server sends them.
+ */
+export const DETAIL_PAID = {
   ...SUB_ACTIVE,
   billingHistory: [{ date: "2026-03-02", amount: 790, status: "paid" }],
 };
 
 /**
- * A plan and list rows exactly as the Nest API serves them today
- * (`apps/api/src/admin/subscriptions`): snake_case, `_id` and no `id`, no
- * status on a plan, and populated `user_id` / `plan_id` on a row. The typed
- * client does not describe these shapes yet; the page must still draw them.
+ * Plans, list rows and one subscription exactly as the Nest API serves them
+ * (`apps/api/src/admin/subscriptions`): snake_case lean documents with `_id`,
+ * the market-scoped `subscriber_count` on a plan, and `user_id` / `plan_id`
+ * populated on a row. The real-shape tests run these through the real typed
+ * client.
  */
 export const API_PLAN_PRO = {
-  _id: "6720f0c2a1b2c3d4e5f60718",
+  _id: "6720f0c2a1b2c3d4e5f60720",
   name: "Pro",
-  description: "",
+  description: "Every month",
   price: 79,
   currency: "THB",
   billing_cycle: "monthly",
   features: [],
   trial_days: 7,
   is_active: true,
-} as unknown as SubscriptionPlan;
+  subscriber_count: 2,
+  createdAt: "2026-10-01T00:00:00.000Z",
+  updatedAt: "2026-10-01T00:00:00.000Z",
+  __v: 0,
+};
 
 export const API_PLAN_PLUS = {
-  ...(API_PLAN_PRO as unknown as Record<string, unknown>),
-  _id: "6720f0c2a1b2c3d4e5f60719",
+  ...API_PLAN_PRO,
+  _id: "6720f0c2a1b2c3d4e5f60721",
   name: "Plus",
+  description: "Every year",
   price: 790,
   billing_cycle: "yearly",
-} as unknown as SubscriptionPlan;
+  is_active: false,
+  subscriber_count: 0,
+};
 
-function apiRow(id: string, status: string, username: string) {
+function apiRow(
+  id: string,
+  status: string,
+  username: string | undefined,
+  dates: { paused_at?: string; cancelled_at?: string } = {},
+) {
   return {
     _id: id,
-    user_id: { _id: `${id}u`, email: `${username}@example.com`, username },
+    user_id: {
+      _id: `e${id.slice(1)}`,
+      email: `${username ?? "member"}@example.com`,
+      ...(username === undefined ? {} : { username }),
+    },
     plan_id: {
-      _id: "6720f0c2a1b2c3d4e5f60718",
+      _id: API_PLAN_PRO._id,
       name: "Pro",
       price: 79,
       currency: "THB",
@@ -210,13 +211,25 @@ function apiRow(id: string, status: string, username: string) {
     status,
     current_period_start: "2026-10-01T00:00:00.000Z",
     current_period_end: "2026-11-01T00:00:00.000Z",
-    paused_at: null,
-    cancelled_at: null,
-  } as unknown as Subscription;
+    paused_at: dates.paused_at ?? null,
+    cancelled_at: dates.cancelled_at ?? null,
+    createdAt: "2026-10-01T00:00:00.000Z",
+    updatedAt: "2026-10-01T00:00:00.000Z",
+    __v: 0,
+  };
 }
 
-export const API_ROW_ACTIVE = apiRow("6720f0c2a1b2c3d4e5f60799", "active", "a");
-export const API_ROW_PAUSED = apiRow("6720f0c2a1b2c3d4e5f6079a", "paused", "b");
+export const API_ROW_ACTIVE = apiRow(
+  "6720f0c2a1b2c3d4e5f60799",
+  "active",
+  "mali.t",
+);
+export const API_ROW_PAUSED = apiRow(
+  "6720f0c2a1b2c3d4e5f6079a",
+  "paused",
+  undefined,
+  { paused_at: "2026-10-15T03:00:00.000Z" },
+);
 
 export const SERVER_FORBIDDEN_MESSAGE =
   "You don't have permission for this action. Ask an administrator if you need access.";
