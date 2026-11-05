@@ -134,8 +134,34 @@ describe("useMemberRecord > a token request reaches the hub in its own currency 
 });
 
 describe("useMemberRecord > the hub finds the member's subscription on the API (#5514)", () => {
-  it("given an active subscription > then the record carries it, read by the member's ID through the real client", async () => {
-    const MEMBER = "64f2a1c9e3b07d5a1c2e9f40";
+  const MEMBER = "64f2a1c9e3b07d5a1c2e9f40";
+
+  /** One list row exactly as the Nest API serves it, user and plan populated. */
+  const apiRow = (over: Record<string, unknown> = {}) => ({
+    _id: "6720f0c2a1b2c3d4e5f60799",
+    user_id: { _id: MEMBER, username: "somchai.p" },
+    plan_id: {
+      _id: "6720f0c2a1b2c3d4e5f60720",
+      name: "Pro",
+      price: 79,
+      currency: "THB",
+      billing_cycle: "monthly",
+    },
+    status: "active",
+    current_period_start: "2026-10-01T00:00:00.000Z",
+    current_period_end: "2026-11-01T00:00:00.000Z",
+    paused_at: null,
+    cancelled_at: null,
+    ...over,
+  });
+
+  /**
+   * The list-check read names the member, and the subscriptions list answers
+   * as the API does: `userId` finds the member's rows, and `search` matches
+   * only email and username, never an ID. Every other read fails, as with no
+   * API: the hub still loads.
+   */
+  function serve(rows: readonly Record<string, unknown>[]) {
     h.fetcherPost.mockImplementation(async (url: string) =>
       url.startsWith("/withdraw/list-check-admin/")
         ? {
@@ -148,44 +174,29 @@ describe("useMemberRecord > the hub finds the member's subscription on the API (
           }
         : {},
     );
-    // As the API answers: `userId` finds the member's rows, and `search`
-    // matches only email and username, never an ID.
     h.get.mockImplementation(
       async (url: string, config?: { params?: URLSearchParams }) => {
-        // Every other read fails, as with no API: the hub still loads.
         if (url !== "/admin/subscription/subscriptions") {
           throw new Error(`No API route for GET ${url}`);
         }
-        const rows =
-          config?.params?.get("userId") === MEMBER
-            ? [
-                {
-                  _id: "6720f0c2a1b2c3d4e5f60799",
-                  user_id: { _id: MEMBER, username: "somchai.p" },
-                  plan_id: {
-                    _id: "6720f0c2a1b2c3d4e5f60720",
-                    name: "Pro",
-                    price: 79,
-                    currency: "THB",
-                    billing_cycle: "monthly",
-                  },
-                  status: "active",
-                  current_period_start: "2026-10-01T00:00:00.000Z",
-                  current_period_end: "2026-11-01T00:00:00.000Z",
-                  paused_at: null,
-                  cancelled_at: null,
-                },
-              ]
-            : [];
-        return { data: { data: rows, meta: { total: rows.length } } };
+        const found = config?.params?.get("userId") === MEMBER ? rows : [];
+        return { data: { data: found, meta: { total: found.length } } };
       },
     );
+  }
+
+  function renderRecord(routeId: string, from: string | null) {
     const client = makeTestQueryClient();
-    const { result } = renderHook(() => useMemberRecord(MEMBER, null), {
+    return renderHook(() => useMemberRecord(routeId, from), {
       wrapper: ({ children }: { children: ReactNode }) => (
         <QueryClientProvider client={client}>{children}</QueryClientProvider>
       ),
     });
+  }
+
+  it("given an active subscription > then the record carries it, read by the member's ID through the real client", async () => {
+    serve([apiRow()]);
+    const { result } = renderRecord(MEMBER, null);
     await waitFor(() => {
       if (result.current.phase !== "ready") throw new Error("not ready");
       expect(result.current.source.subscription).toMatchObject({
@@ -195,5 +206,21 @@ describe("useMemberRecord > the hub finds the member's subscription on the API (
         status: "active",
       });
     });
+  });
+
+  it("given the MyCashback list's entry > then the subscriptions are read by the member's own ID, not the MyCashback ID", async () => {
+    serve([apiRow()]);
+    const { result } = renderRecord("mcb-7781", "mycashback");
+    await waitFor(() => {
+      if (result.current.phase !== "ready") throw new Error("not ready");
+      expect(result.current.source.subscription).toMatchObject({
+        userId: MEMBER,
+        status: "active",
+      });
+    });
+    const asked = h.get.mock.calls
+      .filter(([url]) => url === "/admin/subscription/subscriptions")
+      .map(([, config]) => (config as { params: URLSearchParams }).params);
+    expect(asked.map((params) => params.get("userId"))).toEqual([MEMBER]);
   });
 });

@@ -72,10 +72,13 @@ export function useMemberRecord(
     queryFn: () => getMembershipUsers({ page: 1, limit: 20, search: username }),
     enabled: Boolean(userId) && Boolean(username) && gogoPass,
   });
+  // By the member's own ID once the record names it: from the MyCashback
+  // list the route carries the MyCashback ID (#5514).
+  const memberId = detailQ.data?.user?._id?.trim() ?? "";
   const subscriptionQ = useQuery({
-    queryKey: ["admin", "subscription", "withdraw-detail", userId],
-    queryFn: () => getSubscriptions({ page: 1, limit: 20, userId }),
-    enabled: Boolean(userId) && gogoPass,
+    queryKey: ["admin", "subscription", "withdraw-detail", memberId],
+    queryFn: () => getSubscriptions({ page: 1, limit: 20, userId: memberId }),
+    enabled: Boolean(memberId) && gogoPass,
   });
   const walletQ = useQuery(walletDetailQuery(userId));
   const freezeLogQ = useQuery(freezeLogQuery(userId));
