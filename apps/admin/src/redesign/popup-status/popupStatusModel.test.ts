@@ -135,4 +135,35 @@ describe("buildPopupStatusSnapshot", () => {
     });
     expect(snap.notShowing[0]?.fixHref).toBe("/banner/modal-popups?market=VN");
   });
+
+  // #5117: the phone is the app-open preview, so a web-only pop-up never
+  // shows there, even when it is the first one switched on.
+  it("skips web-only pop-ups in the app open preview", () => {
+    const base = FIXTURE_POPUPS_1B[0]!;
+    const snap = buildPopupStatusSnapshot({
+      popups: [
+        { ...base, id: "web-only", order: 1, platforms: ["web"] },
+        { ...base, id: "android", order: 2, platforms: ["android"] },
+      ],
+      banners: [],
+      now: POPUP_STATUS_FIXTURE_NOW,
+      timezone: POPUP_STATUS_FIXTURE_TZ,
+      market: "TH",
+    });
+    expect(snap.todayPopup?.label).toBe("Pop-up 2");
+  });
+
+  it("leaves the app open preview empty when every active pop-up is web-only", () => {
+    const base = FIXTURE_POPUPS_1B[0]!;
+    const snap = buildPopupStatusSnapshot({
+      popups: [{ ...base, platforms: ["web"] }],
+      banners: [],
+      now: POPUP_STATUS_FIXTURE_NOW,
+      timezone: POPUP_STATUS_FIXTURE_TZ,
+      market: "TH",
+    });
+    expect(snap.todayPopup).toBeNull();
+    // It is still showing (on web), so it is not in the Not showing list.
+    expect(snap.notShowing).toHaveLength(0);
+  });
 });
