@@ -23,6 +23,9 @@ export const ADMIN_READ_ACTIONS = [
   // Customer Inbox (S14): which members' support threads staff opened.
   'support_inbox.thread_list_viewed',
   'support_inbox.thread_viewed',
+  // #4273 slice 2: one member's notes for admins (the entry names the member
+  // and the note count, never the words).
+  'support_inbox.member_notes_viewed',
   // #3132: one search box across orders, partner records, claims, members.
   'universal_search.viewed',
   // #3477: one member's activity timeline on the member page.

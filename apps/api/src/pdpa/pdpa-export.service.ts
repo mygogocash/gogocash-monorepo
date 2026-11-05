@@ -249,6 +249,7 @@ export class PdpaExportService {
       ['spendTxs', bundle.spendTxs.length],
       ['supportThreads', bundle.supportThreads.length],
       ['supportMessages', bundle.supportMessages.length],
+      ['supportNotes', bundle.supportNotes.length],
       ['commerceOrders', bundle.commerceOrders.length],
       ['playIntegrityChallenges', bundle.playIntegrityChallenges.length],
       ['playIntegrityVerdicts', bundle.playIntegrityVerdicts.length],

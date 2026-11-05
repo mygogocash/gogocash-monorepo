@@ -29,11 +29,20 @@ import {
 } from '../withdraw/schemas/conversion.schema';
 import { Withdraw, WithdrawSchema } from '../withdraw/schemas/withdraw.schema';
 
+import { AdminSupportInboxNotesController } from './admin-support-inbox-notes.controller';
 import { AdminSupportInboxController } from './admin-support-inbox.controller';
+import {
+  SupportMemberNote,
+  SupportMemberNoteSchema,
+} from './schemas/support-member-note.schema';
 import {
   SupportMessage,
   SupportMessageSchema,
 } from './schemas/support-message.schema';
+import {
+  SupportSavedReply,
+  SupportSavedReplySchema,
+} from './schemas/support-saved-reply.schema';
 import {
   SupportThread,
   SupportThreadSchema,
@@ -41,6 +50,7 @@ import {
 import { SupportChatContextService } from './support-chat-context.service';
 import { SupportChatController } from './support-chat.controller';
 import { SupportChatService } from './support-chat.service';
+import { SupportInboxNotesService } from './support-inbox-notes.service';
 import { SupportInboxService } from './support-inbox.service';
 import { SupportRetentionCron } from './support-retention.cron';
 import { SupportRetentionService } from './support-retention.service';
@@ -73,16 +83,24 @@ import { SupportWebhookController } from './support-webhook.controller';
       // items and read cursors (schemas only; no campaign module import).
       { name: CampaignInboxItem.name, schema: CampaignInboxItemSchema },
       { name: CampaignInboxCursor.name, schema: CampaignInboxCursorSchema },
+      // #4273 slice 2: notes for admins about a member, and saved replies.
+      { name: SupportMemberNote.name, schema: SupportMemberNoteSchema },
+      { name: SupportSavedReply.name, schema: SupportSavedReplySchema },
     ]),
   ],
   controllers: [
     SupportWebhookController,
+    // #4273 slice 2: before AdminSupportInboxController, so its static
+    // `members` and `saved-replies` paths win over that controller's
+    // `:threadId`.
+    AdminSupportInboxNotesController,
     AdminSupportInboxController,
     // Member routes at /support/chat (Firebase → Terms → rate limit).
     SupportChatController,
   ],
   providers: [
     SupportInboxService,
+    SupportInboxNotesService,
     SupportChatService,
     SupportChatContextService,
     SupportWakePushService,

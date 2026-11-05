@@ -133,6 +133,8 @@ export type PdpaDataBundle = {
   spendTxs: Record<string, unknown>[];
   supportThreads: Record<string, unknown>[];
   supportMessages: Record<string, unknown>[];
+  /** Notes for admins about the member: words and time, never the admin. */
+  supportNotes: Record<string, unknown>[];
   commerceOrders: Record<string, unknown>[];
   /** Nonces minted for money actions (never the nonce or its hash). */
   playIntegrityChallenges: Record<string, unknown>[];
@@ -287,7 +289,11 @@ export class PdpaGatherService {
       // "this member has no orders".
       this.commerceOrderModel.find({ user_id: userId }).lean(),
       this.supportInbox?.gatherForUser(userId) ??
-        Promise.resolve({ supportThreads: [], supportMessages: [] }),
+        Promise.resolve({
+          supportThreads: [],
+          supportMessages: [],
+          supportNotes: [],
+        }),
       this.playIntegrityData?.gatherForUser(userId) ??
         Promise.resolve({
           playIntegrityChallenges: [],
@@ -369,6 +375,7 @@ export class PdpaGatherService {
       ),
       supportThreads: supportBundle.supportThreads,
       supportMessages: supportBundle.supportMessages,
+      supportNotes: supportBundle.supportNotes,
       commerceOrders: commerceOrders.map((row) =>
         this.pickCommerceOrder(row as unknown as Record<string, unknown>),
       ),

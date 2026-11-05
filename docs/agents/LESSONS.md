@@ -71,6 +71,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-06 — Declare an ObjectId `@Prop` with the schema type
+- Lesson: In apps/api write `@Prop({ type: MongooseSchema.Types.ObjectId })` (`Schema as MongooseSchema` from mongoose), and pin it with `Schema.path(field).instance === 'ObjectId'`.
+- Why: Under @nestjs/mongoose, `@Prop({ type: Types.ObjectId })` builds a Mixed path that casts nothing, so a string id is stored as a string and an ObjectId query never finds it. `SupportThread.gogocash_user_id` reads as Mixed today.
+- Source: #4273 (slice 2)
+
 ### 2026-11-05 — A field taken out of an upsert's `$set` is seeded in `$setOnInsert`
 - Lesson: When a guard removes a field from a sync upsert's `$set` so that a later compare-and-set can decide it, put the same value in `$setOnInsert`. Decide the guarded write in the database (a filter on the row's own `_id`), not from the earlier read.
 - Why: A row deleted between the guard's read and the upsert is inserted again with no value for that field. On #5438 a re-inserted program would have had no currency and read as THB. The compare-and-set on `_id` also keeps the currency when an admin saves a cap after the read.

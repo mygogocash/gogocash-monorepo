@@ -19,6 +19,7 @@ import { RateLimitGuard, RATE_LIMIT_KEY } from 'src/auth/rate-limit.guard';
 import { MemberLookupController } from './member-lookup/member-lookup.controller';
 import { HQ_ACCESS } from './scope/admin-geo-scope';
 import { AdminSupportInboxController } from 'src/support-inbox/admin-support-inbox.controller';
+import { AdminSupportInboxNotesController } from 'src/support-inbox/admin-support-inbox-notes.controller';
 import { CreditScoresController } from './credit-scores/credit-scores.controller';
 import { MembershipController } from './membership/membership.controller';
 import { ReferralsController } from './referrals/referrals.controller';
@@ -2777,5 +2778,117 @@ describe('#5484 reward key release is Super Admin with money approval, not MCP',
     expect(() => run({ sub: 'owner-1', role: 'superadmin' })).toThrow(
       ForbiddenException,
     );
+  });
+});
+
+/**
+ * #4273 slice 2 (BE-08, page 12): notes for admins and saved replies carry
+ * exactly the guards of today's inbox routes: reads as the chat list
+ * (`viewer` + `inbox:view`), writes as the reply (`support` +
+ * `inbox:manage`), the inbox class guards, no admin MCP key and no rate
+ * limit. Checked with the REAL RolesGuard.
+ */
+describe('BE-08 inbox notes and saved replies carry the inbox guards (#4273)', () => {
+  const reads = ['listNotes', 'listSavedReplies'] as const;
+  const writes = [
+    'addNote',
+    'deleteNote',
+    'addSavedReply',
+    'updateSavedReply',
+    'deleteSavedReply',
+  ] as const;
+  const guard = new RolesGuard(new Reflector());
+  const handler = (controller: object, method: string) =>
+    (controller as { prototype: Record<string, object> }).prototype[method];
+  const run = (
+    controller: object,
+    method: string,
+    user: Record<string, unknown>,
+  ) => {
+    try {
+      return guard.canActivate({
+        switchToHttp: () => ({ getRequest: () => ({ user }) }),
+        getHandler: () => handler(controller, method),
+        getClass: () => controller,
+      } as unknown as ExecutionContext);
+    } catch (error) {
+      if (error instanceof ForbiddenException) return 'refused';
+      throw error;
+    }
+  };
+  const users: Array<Record<string, unknown>> = [
+    { sub: 'viewer-1', role: 'viewer' },
+    { sub: 'support-1', role: 'support' },
+    { sub: 'approver-1', role: 'approver' },
+    { sub: 'superadmin-1', role: 'superadmin' },
+    { sub: 'accountant-1', role: 'accountant' },
+    { sub: 'c-1', role: 'inbox_agent', permissions: ['inbox:manage'] },
+    { sub: 'c-2', role: 'inbox_reader', permissions: ['inbox:view'] },
+  ];
+
+  it('sits behind the inbox class guards', () => {
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, AdminSupportInboxNotesController),
+    ).toEqual([AuthAdminGuard, RolesGuard]);
+  });
+
+  it.each([
+    ...reads.map((method) => [method, 'list'] as const),
+    ...writes.map((method) => [method, 'send'] as const),
+  ])(
+    '%s declares what %s declares, and admits and refuses exactly whom it does',
+    (method, like) => {
+      expect(handler(AdminSupportInboxNotesController, method)).toBeDefined();
+      for (const key of [
+        ROLES_KEY,
+        PERMISSIONS_KEY,
+        GUARDS_METADATA,
+        ADMIN_MCP_READ_KEY,
+        ADMIN_MCP_WRITE_KEY,
+        RATE_LIMIT_KEY,
+        MONEY_APPROVAL_KEY,
+      ]) {
+        expect([
+          key,
+          Reflect.getMetadata(
+            key,
+            handler(AdminSupportInboxNotesController, method),
+          ),
+        ]).toEqual([
+          key,
+          Reflect.getMetadata(key, handler(AdminSupportInboxController, like)),
+        ]);
+      }
+      for (const user of users) {
+        expect([
+          user.sub,
+          run(AdminSupportInboxNotesController, method, user),
+        ]).toEqual([user.sub, run(AdminSupportInboxController, like, user)]);
+      }
+    },
+  );
+
+  it('a viewer and an inbox:view role read notes and replies but never change them', () => {
+    for (const user of [
+      { sub: 'viewer-1', role: 'viewer' },
+      { sub: 'c-2', role: 'inbox_reader', permissions: ['inbox:view'] },
+    ]) {
+      for (const method of reads) {
+        expect(run(AdminSupportInboxNotesController, method, user)).toBe(true);
+      }
+      for (const method of writes) {
+        expect(run(AdminSupportInboxNotesController, method, user)).toBe(
+          'refused',
+        );
+      }
+    }
+    for (const method of writes) {
+      expect(
+        run(AdminSupportInboxNotesController, method, {
+          sub: 'support-1',
+          role: 'support',
+        }),
+      ).toBe(true);
+    }
   });
 });

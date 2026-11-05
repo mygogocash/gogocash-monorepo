@@ -72,6 +72,7 @@ import {
   SUPPORT_THREAD_INDEXES,
   SupportIndexBootstrap,
 } from './support-inbox-indexes';
+import { SupportInboxNotesService } from './support-inbox-notes.service';
 import { readSupportHours } from './support-hours';
 import {
   isLineAutoAckDue,
@@ -566,7 +567,20 @@ export class SupportInboxService {
     // Optional so specs and callers that never reply in-app need not wire it.
     @Optional()
     private readonly wakePush?: SupportWakePushService,
+    // #4273 slice 2: notes for admins join the PDPA export and erasure. Not
+    // optional to Nest (the module provides it); a hand-built service
+    // without it fails both, never skipping the notes.
+    private readonly memberNotes?: SupportInboxNotesService,
   ) {}
+
+  private requireMemberNotes(): SupportInboxNotesService {
+    if (!this.memberNotes) {
+      throw new Error(
+        'Support member notes are not wired; the PDPA export and erasure need them.',
+      );
+    }
+    return this.memberNotes;
+  }
 
   private env(): SupportInboxEnv {
     return {
@@ -1625,15 +1639,20 @@ export class SupportInboxService {
    * outcome and attachment count. Allowlisted field by field: no staff ids or
    * names, no provider or LINE/Messenger user ids, no context record ids or
    * snapshots, no system variables. Image files join the export with S15.
+   * #4273 slice 2: plus the notes for admins about the member, with their
+   * words and time only, never the admin who wrote them.
    */
   async gatherForUser(userId: string): Promise<{
     supportThreads: Record<string, unknown>[];
     supportMessages: Record<string, unknown>[];
+    supportNotes: Record<string, unknown>[];
   }> {
+    const memberNotes = this.requireMemberNotes();
     if (!Types.ObjectId.isValid(userId)) {
-      return { supportThreads: [], supportMessages: [] };
+      return { supportThreads: [], supportMessages: [], supportNotes: [] };
     }
     const oid = new Types.ObjectId(userId);
+    const supportNotes = await memberNotes.gatherForUser(oid);
     const threads = (await this.threads
       .find(memberThreadFilter(oid))
       .lean()) as Array<ThreadRow & { createdAt?: Date }>;
@@ -1680,6 +1699,7 @@ export class SupportInboxService {
           : {}),
         createdAt: row.createdAt,
       })),
+      supportNotes,
     };
   }
 
@@ -1696,8 +1716,11 @@ export class SupportInboxService {
    * S15 (images) must delete the threads' `support_attachments` objects from
    * storage HERE, before the rows, and throw on failure, so a storage outage
    * never leaves files whose rows are gone.
+   *
+   * #4273 slice 2: then every note for admins about the member, chat or not.
    */
   async deleteForUser(userId: string): Promise<void> {
+    const memberNotes = this.requireMemberNotes();
     if (!Types.ObjectId.isValid(userId)) return;
     const oid = new Types.ObjectId(userId);
     const threads = await this.threads
@@ -1739,9 +1762,12 @@ export class SupportInboxService {
       provider_message_id: { $regex: `^in_app:${oid.toHexString()}:` },
     });
     messagesDeleted += own.deletedCount ?? 0;
-    if (threadsDeleted === 0 && messagesDeleted === 0) return;
+    const notesDeleted = await memberNotes.deleteForUser(oid);
+    if (threadsDeleted === 0 && messagesDeleted === 0 && notesDeleted === 0) {
+      return;
+    }
     this.logger.log(
-      `support.member_data_deleted threads=${threadsDeleted} messages=${messagesDeleted}`,
+      `support.member_data_deleted threads=${threadsDeleted} messages=${messagesDeleted} notes=${notesDeleted}`,
     );
   }
 
