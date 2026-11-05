@@ -8,6 +8,7 @@ import {
   parseGoLinkPreviewUrl,
   type GoLinkOpenGraphPreview,
 } from 'src/golink/golink-preview.util';
+import { isShopeeFoodUrl } from 'src/golink/golink-resolve.util';
 
 const FETCH_TIMEOUT_MS = 5_000;
 const MAX_BODY_BYTES = 512 * 1024;
@@ -200,6 +201,15 @@ export async function fetchGoLinkPreview(
         return EMPTY_PREVIEW;
       }
       visited.add(currentKey);
+
+      // #4951: a ShopeeFood hop ends the walk unrequested, and is reported as
+      // where the link went. GoGoLink refuses ShopeeFood, and the real spf
+      // link redirects on through allow-listed Shopee hosts (#2615), so
+      // walking further could end on a marketplace page the resolver would
+      // match and mint.
+      if (isShopeeFoodUrl(currentUrl)) {
+        return { ...EMPTY_PREVIEW, resolvedUrl: currentKey };
+      }
 
       const answers = await raceWithAbort(
         network.resolve(currentUrl.hostname),

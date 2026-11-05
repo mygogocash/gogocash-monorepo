@@ -71,6 +71,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-05 — A field taken out of an upsert's `$set` is seeded in `$setOnInsert`
+- Lesson: When a guard removes a field from a sync upsert's `$set` so that a later compare-and-set can decide it, put the same value in `$setOnInsert`. Decide the guarded write in the database (a filter on the row's own `_id`), not from the earlier read.
+- Why: A row deleted between the guard's read and the upsert is inserted again with no value for that field. On #5438 a re-inserted program would have had no currency and read as THB. The compare-and-set on `_id` also keeps the currency when an admin saves a cap after the read.
+- Source: #5438
+
 ### 2026-11-05 — A required parameter does not stop an explicit `undefined` in apps/api
 - Lesson: apps/api compiles with `strictNullChecks: false`, so dropping a default such as `access = HQ_ACCESS` only catches calls that leave the argument out; a call that passes `undefined` still compiles. Pair the required parameter with a run-time check (`requireAdminGeoAccess`) and search for `undefined` in that position.
 - Why: When `access` became required on 45 admin methods, tsc listed 393 calls and missed 43 spec calls that passed `undefined` to get the old head-office default.
@@ -102,6 +107,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4887
 
 ## app
+
+### 2026-11-05 — A new GoGoLink server reason goes into the app's parser in the same PR
+- Lesson: When you add a value to the API's `GOLINK_DECISION_REASONS` or statuses, add it to `SERVER_DECISION_REASONS` (or the status set) in `apps/app/src/api/golinkPreview.ts` with a `parseGoLinkServerDecision` test, and make the client fallback reach the same outcome.
+- Why: The parser returns null for a value it does not know, so the app drops the whole decision and runs its own resolver; no test fails, and installed builds keep doing that until they update.
+- Source: #4951
 
 ### 2026-11-01 — Analytics must drop sign-in codes and cookies
 - Lesson: PostHog/GA4 must scrub sign-in codes, tokens, oobCode, invite ids, and app cookies from every channel (initial URL, vitals, replay, heatmaps, ingest relay) — not only `before_send`.
