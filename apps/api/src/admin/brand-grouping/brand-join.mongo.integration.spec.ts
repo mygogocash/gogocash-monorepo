@@ -299,9 +299,20 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
    * offer id, made after the synced row (so the synced row is the one Find,
    * the brand match and the join read first).
    */
-  async function legacyDuplicate(of: { offer_id: number }) {
+  async function legacyDuplicate(
+    of: { offer_id: number },
+    order: 'newer' | 'older' = 'newer',
+  ) {
+    // An older row: an id made an hour earlier (time first, then unique).
+    const fresh = new Types.ObjectId().toHexString();
+    const older = (Math.floor(Date.now() / 1000) - 3_600)
+      .toString(16)
+      .padStart(8, '0');
     const row = {
-      _id: new Types.ObjectId(),
+      _id:
+        order === 'newer'
+          ? new Types.ObjectId()
+          : new Types.ObjectId(`${older}${fresh.slice(8)}`),
       offer_id: of.offer_id,
       offer_name: 'Shopee - CPS',
       countries: 'TH',
@@ -731,50 +742,57 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
     expect(String((await offer(duplicate._id))?.brand_id)).toBe(String(lazada));
   }, 30_000);
 
-  it('given a join of the synced row and a grouping of its duplicate into another brand at once > then exactly one wins and the campaign is never split (#5549)', async () => {
-    for (let race = 0; race < RACES; race += 1) {
-      gate = async () => undefined;
-      const shopee = await brand(`Shopee dup race ${race}`);
-      const lazada = await brand(`Lazada dup race ${race}`);
-      const row = await program();
-      const duplicate = await legacyDuplicate(row);
-      const move = {
-        country: 'TH',
-        offer_ids: [String(duplicate._id)],
-        brand_id: String(lazada),
-      };
-      const { plan_hash } = await groupings.preview(move, HQ_ACCESS);
+  it.each(['newer', 'older'] as const)(
+    'given a join of the campaign and a grouping of its other row into another brand at once, the legacy row %s > then exactly one wins and the campaign is never split (#5549)',
+    async (order) => {
+      for (let race = 0; race < RACES; race += 1) {
+        gate = async () => undefined;
+        const shopee = await brand(`Shopee dup race ${order} ${race}`);
+        const lazada = await brand(`Lazada dup race ${order} ${race}`);
+        const synced = await program();
+        const legacy = await legacyDuplicate(synced, order);
+        // The join takes the older row; the grouping moves the other one.
+        const [row, duplicate] =
+          order === 'newer' ? [synced, legacy] : [legacy, synced];
+        const move = {
+          country: 'TH',
+          offer_ids: [String(duplicate._id)],
+          brand_id: String(lazada),
+        };
+        const { plan_hash } = await groupings.preview(move, HQ_ACCESS);
 
-      gate = rendezvous(2, 1_500);
-      const [join, grouping] = await Promise.allSettled([
-        joins.join(joinBody(row, shopee), HQ_ACCESS, ACTOR),
-        groupings.apply(
-          {
-            ...move,
-            plan_hash,
-            request_id: `dup-${randomUUID().slice(0, 12)}`,
-          },
-          HQ_ACCESS,
-          ACTOR,
-        ),
-      ]);
+        gate = rendezvous(2, 1_500);
+        const [join, grouping] = await Promise.allSettled([
+          joins.join(joinBody(row, shopee), HQ_ACCESS, ACTOR),
+          groupings.apply(
+            {
+              ...move,
+              plan_hash,
+              request_id: `dup-${randomUUID().slice(0, 12)}`,
+            },
+            HQ_ACCESS,
+            ACTOR,
+          ),
+        ]);
 
-      expect(
-        [join, grouping].filter((r) => r.status === 'fulfilled'),
-      ).toHaveLength(1);
-      const held = [
-        (await offer(row._id))?.brand_id,
-        (await offer(duplicate._id))?.brand_id,
-      ].filter((id) => id !== undefined && id !== null);
-      expect(held).toHaveLength(1);
-      if (join.status === 'fulfilled') {
-        expect(String(held[0])).toBe(String(shopee));
-      } else {
-        expect(String(held[0])).toBe(String(lazada));
-        expect(await joinsOf(row._id)).toHaveLength(0);
+        expect(
+          [join, grouping].filter((r) => r.status === 'fulfilled'),
+        ).toHaveLength(1);
+        const held = [
+          (await offer(row._id))?.brand_id,
+          (await offer(duplicate._id))?.brand_id,
+        ].filter((id) => id !== undefined && id !== null);
+        expect(held).toHaveLength(1);
+        if (join.status === 'fulfilled') {
+          expect(String(held[0])).toBe(String(shopee));
+        } else {
+          expect(String(held[0])).toBe(String(lazada));
+          expect(await joinsOf(row._id)).toHaveLength(0);
+        }
       }
-    }
-  }, 60_000);
+    },
+    60_000,
+  );
 
   it('given the legacy duplicate row is in another brand > then the real Attach of the synced row is refused and writes nothing (#5549)', async () => {
     gate = async () => undefined;
@@ -803,33 +821,7 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
 
   /* ---------- #5549 item 3: join races and the legacy mode ---------- */
 
-  it('given a brand delete (switch-off) racing a join into that brand > then no live link is left in the switched-off brand (#5549)', async () => {
-    /** The admin brand delete's transaction: switch the brand and its links off. */
-    async function softDelete(brandId: Types.ObjectId) {
-      const session = await connection.startSession();
-      try {
-        await session.withTransaction(async () => {
-          await db()
-            .collection('brands')
-            .updateOne(
-              { _id: brandId },
-              { $set: { disabled: true } },
-              { session },
-            );
-          await db()
-            .collection('offers')
-            .updateMany(
-              { brand_id: brandId },
-              { $set: { disabled: true } },
-              { session },
-            );
-          await gate();
-        });
-      } finally {
-        await session.endSession();
-      }
-    }
-
+  it('given the real brand delete (BrandService.softDelete) racing a join into that brand > then exactly one wins: the join and a refused delete, or the delete and a refused join (#5549)', async () => {
     for (let race = 0; race < RACES; race += 1) {
       gate = rendezvous(2, 1_500);
       const shopee = await brand(`Shopee del ${race}`);
@@ -837,29 +829,35 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
       const row = await program(['TH'], { disabled: false });
 
       const [deleted, join] = await Promise.allSettled([
-        softDelete(shopee),
+        brands.softDelete(String(shopee), HQ_ACCESS, ACTOR),
         joins.join(joinBody(row, shopee), HQ_ACCESS, ACTOR),
       ]);
 
-      expect(deleted.status).toBe('fulfilled');
-      await expect(
-        db()
-          .collection('offers')
-          .countDocuments({ brand_id: shopee, disabled: { $ne: true } }),
-      ).resolves.toBe(0);
+      expect(
+        [deleted, join].filter((r) => r.status === 'fulfilled'),
+      ).toHaveLength(1);
+      const stored = await db().collection('brands').findOne({ _id: shopee });
       const now = await offer(row._id);
-      if (join.status === 'rejected') {
+      if (join.status === 'fulfilled') {
+        // The delete then saw a linked program and was refused (409).
+        expect((deleted as PromiseRejectedResult).reason).toMatchObject({
+          status: 409,
+        });
+        expect(stored?.disabled).toBe(false);
+        expect(String(now?.brand_id)).toBe(String(shopee));
+        expect(now?.disabled).toBe(false);
+      } else {
+        // The delete won. The join's write of the brand found it deleted
+        // (BRAND_JOIN_CHANGED); a join that read the brand only after the
+        // delete committed says so before writing (BRAND_JOIN_BRAND_NOT_FOUND).
         expect(['BRAND_JOIN_CHANGED', 'BRAND_JOIN_BRAND_NOT_FOUND']).toContain(
           codeOf(join.reason),
         );
+        expect(stored?.disabled).toBe(true);
         expect(now).not.toHaveProperty('brand_id');
         expect(now?.disabled).toBe(false);
         expect(await joinsOf(row._id)).toEqual([]);
         expect(await activityOf(row._id)).toEqual([]);
-      } else {
-        // The join committed first; the delete then switched it off.
-        expect(String(now?.brand_id)).toBe(String(shopee));
-        expect(now?.disabled).toBe(true);
       }
     }
   }, 60_000);
@@ -1172,4 +1170,119 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
       }
     }, 30_000);
   });
+  /* ---------- #5549 review: grouping Undo and legacy Attach ---------- */
+
+  it('given D grouped into Y, then moved into X, then P grouped into X > then undoing the move refuses, as it would put D back in Y with P in X (#5549)', async () => {
+    gate = async () => undefined;
+    const y = await brand('Brand Y undo');
+    const x = await brand('Brand X undo');
+    const p = await program();
+    const d = await legacyDuplicate(p);
+
+    await group([d._id], y);
+    const moved = await group([d._id], x);
+    await group([p._id], x);
+
+    await expect(
+      groupings.undo(moved.grouping._id, HQ_ACCESS, ACTOR),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining('the same Involve campaign'),
+    });
+    expect(String((await offer(d._id))?.brand_id)).toBe(String(x));
+    expect(String((await offer(p._id))?.brand_id)).toBe(String(x));
+    const record = await db()
+      .collection('brand_groupings')
+      .findOne({ _id: new Types.ObjectId(moved.grouping._id) });
+    expect(record?.status).toBe('applied');
+  }, 30_000);
+
+  it('given both rows moved together into X > then undoing that grouping puts both back in Y (#5549)', async () => {
+    gate = async () => undefined;
+    const y = await brand('Brand Y both undo');
+    const x = await brand('Brand X both undo');
+    const p = await program();
+    const d = await legacyDuplicate(p);
+    await group([p._id, d._id], y);
+    const moved = await group([p._id, d._id], x);
+
+    await groupings.undo(moved.grouping._id, HQ_ACCESS, ACTOR);
+
+    expect(String((await offer(p._id))?.brand_id)).toBe(String(y));
+    expect(String((await offer(d._id))?.brand_id)).toBe(String(y));
+  }, 30_000);
+
+  it("given legacy mode and a grouping that puts D in another brand between Attach's check and its write > then Attach puts P back and refuses (#5549)", async () => {
+    gate = async () => undefined;
+    const x = await brand('Brand X legacy attach');
+    const other = await brand('Brand other legacy attach');
+    const p = await program();
+    const d = await legacyDuplicate(p);
+    const before = await offer(p._id);
+    const offerModel = connection.model(Offer.name);
+    // The grouping lands between Attach's duplicate check and its write.
+    const raced = new Proxy(offerModel, {
+      get(target, prop, receiver) {
+        if (prop !== 'findOneAndUpdate') {
+          return Reflect.get(target, prop, receiver);
+        }
+        return async (...args: unknown[]) => {
+          await db()
+            .collection('offers')
+            .updateOne({ _id: d._id }, { $set: { brand_id: other } });
+          return (target.findOneAndUpdate as (...a: unknown[]) => unknown)(
+            ...args,
+          );
+        };
+      },
+    });
+    const unused = {} as never;
+    const legacyBrands = new BrandService(
+      connection.model(Brand.name) as never,
+      raced as never,
+      connection.model(BrandRoute.name) as never,
+      unused,
+      unused,
+      unused,
+      unused,
+      {
+        withNormalWrite: ({ legacy }: { legacy: () => Promise<unknown> }) =>
+          legacy(),
+      } as never,
+      unused,
+      unused,
+      {
+        append: async () => undefined,
+        appendRequired: async () => undefined,
+      } as never,
+      unused,
+      connection.model(BrandGrouping.name) as never,
+      { assertGoLiveAllowed: async () => undefined } as never,
+    );
+
+    await expect(
+      legacyBrands.attachIntegration(
+        String(x),
+        {
+          source: 'involve',
+          sync_mode: 'managed',
+          integration_id: String(p._id),
+          countries: ['TH'],
+        } as never,
+        ACTOR,
+      ),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining('the same Involve campaign'),
+    });
+
+    const { updatedAt, ...rest } = (await offer(p._id))!;
+    expect(updatedAt).toBeInstanceOf(Date);
+    const { updatedAt: _before, ...restBefore } = before!;
+    expect(rest).toEqual(restBefore);
+    await expect(
+      db().collection('brand_routes').countDocuments({ integration_id: p._id }),
+    ).resolves.toBe(0);
+    expect(String((await offer(d._id))?.brand_id)).toBe(String(other));
+  }, 30_000);
 });

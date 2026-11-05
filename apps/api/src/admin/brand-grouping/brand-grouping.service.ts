@@ -53,6 +53,7 @@ import { runInOneUnit, type Compensate } from './brand-grouping.unit';
 import {
   holdInvolveDuplicates,
   rowsSplitFromDuplicate,
+  type InvolveRow,
 } from './involve-duplicate';
 
 // #5549: `offer_id` tells Involve's duplicate rows of one campaign apart.
@@ -637,6 +638,47 @@ export class BrandGroupingService {
             skipped.push(String(link.offer_id));
           }
         }
+        // #5549 review: a link going back into the brand it came from must
+        // not split its Involve campaign: the campaign's other row must be
+        // in no brand or in that brand, as Apply and Attach require. The
+        // write holds it in this unit (a racing write conflicts; without a
+        // transaction it is checked after the links moved). Refused, not
+        // skipped: a partial Undo would leave this grouping's links in two
+        // places, and the admin can move the other row first, then Undo.
+        const goingBack = new Map<string, Types.ObjectId[]>();
+        for (const link of grouping.links) {
+          if (!link.before_brand_id) continue;
+          if (!reverted.includes(String(link.offer_id))) continue;
+          const key = String(link.before_brand_id);
+          goingBack.set(key, [...(goingBack.get(key) ?? []), link.offer_id]);
+        }
+        if (goingBack.size > 0) {
+          const rows = (await this.offerModel
+            .find(
+              { _id: { $in: [...goingBack.values()].flat() } },
+              'source offer_id',
+            )
+            .session(session ?? null)
+            .lean()) as unknown as InvolveRow[];
+          for (const [into, ids] of goingBack) {
+            const going = rows.filter((row) =>
+              ids.some((id) => String(id) === String(row._id)),
+            );
+            if (
+              !(await holdInvolveDuplicates(
+                this.offerModel,
+                going,
+                oid(into),
+                session,
+              ))
+            ) {
+              throw new ConflictException(
+                'Undoing this grouping would put a link back into its old brand while another row of the same Involve campaign is in another brand. Move that row first, then Undo.',
+              );
+            }
+          }
+        }
+
         const sourceGone = sourceDeleted.length;
         if (sourceGone) {
           const into = text(grouping.brand_after.brand_name) || 'the brand';
