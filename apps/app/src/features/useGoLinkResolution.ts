@@ -135,10 +135,18 @@ type GoLinkSettledStatus = Exclude<GoLinkResolutionState["status"], "loading">;
  *
  * `reason` is null when a client rule overrode the server, because the
  * server's reason then no longer describes the status shown.
+ *
+ * `shopeeFoodLink` (#4951): the pasted link or the walk's destination is a
+ * ShopeeFood link. A server match on it is turned into the ShopeeFood
+ * refusal, so an API from before that rule (a rollback) cannot make this app
+ * mint one.
  */
 export function settleGoLinkServerDecision(
   decision: GoLinkServerDecision,
-  { xtraShopsEnabled }: { xtraShopsEnabled: boolean },
+  {
+    xtraShopsEnabled,
+    shopeeFoodLink = false,
+  }: { xtraShopsEnabled: boolean; shopeeFoodLink?: boolean },
 ): {
   status: GoLinkSettledStatus;
   offer: GoLinkOfferLike | null;
@@ -148,6 +156,9 @@ export function settleGoLinkServerDecision(
     isXtra?: boolean;
   };
 } {
+  if (shopeeFoodLink && decision.status === "matched") {
+    return { status: "unmatched", offer: null, reason: "shopee_food_not_supported", analytics: {} };
+  }
   if (
     !xtraShopsEnabled &&
     ((decision.status === "matched" && decision.offer?.isXtra === true) ||
@@ -285,6 +296,9 @@ export function useGoLinkResolution(
           if (server) {
             const settled = settleGoLinkServerDecision(server.decision, {
               xtraShopsEnabled: isInvolveXtraShopsEnabled(),
+              shopeeFoodLink:
+                isShopeeFoodGoLinkUrl(targetHref) ||
+                isShopeeFoodGoLinkUrl(server.preview.resolvedUrl ?? ""),
             });
             brandToken = server.decision.brandToken;
             wasShortLink = server.decision.wasShortLink;

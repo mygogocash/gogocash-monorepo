@@ -266,25 +266,26 @@ export function buildGoLinkTrackingUrl(
   }
 }
 
-/** Path of a pasted value, with or without its scheme; "" when it does not parse. */
-function parsePathname(url: string): string {
+/** A pasted value as a URL, with or without its scheme; null when it does not parse. */
+function parseLooseUrl(url: string): URL | null {
   for (const candidate of [url.trim(), `https://${url.trim()}`]) {
     try {
-      return new URL(candidate).pathname;
+      return new URL(candidate);
     } catch {
       // try next candidate
     }
   }
-  return "";
+  return null;
 }
 
 /**
- * #4951: a ShopeeFood link: the `spf.shopee.co.th` share host, or a
- * `/now-food` page on a Shopee host. ShopeeFood is a separate affiliate
- * programme from the Shopee marketplace, so a Shopee marketplace link cannot
- * track its orders, and GoGoLink refuses these instead of minting one (#2615
- * step 2). Mirrors the API's `isShopeeFoodUrl`
- * (apps/api/src/golink/golink-resolve.util.ts).
+ * #4951: a ShopeeFood link: the `spf.shopee.co.th` share host, or, on a
+ * Shopee host, a `/now-food` page or a link tagged `utm_medium=affiliate_food`
+ * (the `mmp.shopee.co.th/mmp/v1/uls_click` hop an spf link redirects to,
+ * #2615). ShopeeFood is a separate affiliate programme from the Shopee
+ * marketplace, so a Shopee marketplace link cannot track its orders, and
+ * GoGoLink refuses these instead of minting one (#2615 step 2). Mirrors the
+ * API's `isShopeeFoodUrl` (apps/api/src/golink/golink-resolve.util.ts).
  */
 export function isShopeeFoodGoLinkUrl(url: string): boolean {
   const host = parseHost(url)?.replace(/\.$/, "");
@@ -294,7 +295,16 @@ export function isShopeeFoodGoLinkUrl(url: string): boolean {
   if (host === "spf.shopee.co.th") {
     return true;
   }
-  return goLinkBrandToken(host) === "shopee" && /^\/now-food(?:\/|$)/i.test(parsePathname(url));
+  const parsed = parseLooseUrl(url);
+  if (!parsed || goLinkBrandToken(host) !== "shopee") {
+    return false;
+  }
+  return (
+    /^\/now-food(?:\/|$)/i.test(parsed.pathname) ||
+    parsed.searchParams
+      .getAll("utm_medium")
+      .some((medium) => medium.trim().toLowerCase() === "affiliate_food")
+  );
 }
 
 /**
@@ -312,7 +322,7 @@ export function parseShopeeShopIdFromUrl(url: string): string | null {
   if (!host || goLinkBrandToken(host) !== "shopee") {
     return null;
   }
-  const pathname = parsePathname(url);
+  const pathname = parseLooseUrl(url)?.pathname ?? "";
   if (!pathname) {
     return null;
   }

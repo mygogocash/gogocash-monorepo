@@ -2,6 +2,10 @@ import { Logger } from '@nestjs/common';
 
 import { RAW_PARTNER_LINK_FIELDS } from 'src/offer/public-offer-fields';
 
+import {
+  fetchGoLinkPreview,
+  type GoLinkPreviewNetworkResponse,
+} from './golink-preview.service';
 import type { GoLinkOpenGraphPreview } from './golink-preview.util';
 import { GolinkResolveService } from './golink-resolve.service';
 
@@ -277,10 +281,21 @@ describe('GolinkResolveService.resolve', () => {
     // ShopeeFood is a separate programme from the Shopee marketplace: a Shopee
     // marketplace link cannot track a food order, so these are refused before
     // any catalog read and nothing is minted (#2615 step 2).
+    // The hop #2615 recorded after spf.shopee.co.th/2gB3DolGuT.
+    const MMP_FOOD =
+      'https://mmp.shopee.co.th/mmp/v1/uls_click?brandId=0&merchantId=12590197' +
+      '&storeId=10333767&mmp_pid=an_15310100007&shareChannel=copy_link' +
+      '&restaurantId=null&utm_medium=affiliate_food&utm_source=an_15310100007' +
+      '&utm_campaign=food_abc123';
+    const MMP_MARKETPLACE =
+      'https://mmp.shopee.co.th/mmp/v1/uls_click?mmp_pid=an_15310100007' +
+      '&utm_medium=affiliates&utm_source=an_15310100007';
+
     it.each([
       'https://spf.shopee.co.th/2gB3DolGuT',
       'https://shopee.co.th/now-food/shop/1234567',
       'https://www.shopee.co.th/now-food',
+      MMP_FOOD,
     ])('refuses %s as not supported, before any catalog read', async (url) => {
       const { service, filters, findShopCoverage } = build({
         tokenRows: [SHOPEE],
@@ -302,6 +317,7 @@ describe('GolinkResolveService.resolve', () => {
     it.each([
       'https://shopee.co.th/now-food/shop/1234567',
       'https://spf.shopee.co.th/2gB3DolGuT',
+      MMP_FOOD,
     ])(
       'refuses a Shopee short link whose destination is %s',
       async (destination) => {
@@ -365,6 +381,14 @@ describe('GolinkResolveService.resolve', () => {
         'catalog_match',
         true,
       ],
+      [MMP_MARKETPLACE, null, 'matched', 'catalog_match', false],
+      [
+        'https://s.shopee.co.th/abc',
+        MMP_MARKETPLACE,
+        'matched',
+        'catalog_match',
+        true,
+      ],
     ])(
       'still judges the Shopee marketplace link %s as before',
       async (url, resolvedUrl, status, reason, wasShortLink) => {
@@ -382,6 +406,102 @@ describe('GolinkResolveService.resolve', () => {
         });
       },
     );
+  });
+
+  describe('ShopeeFood through the real redirect walk (#4951)', () => {
+    // The preview walk itself (`fetchGoLinkPreview`) over a fake network, so
+    // the resolver judges what the walk really hands back. #2615: the real
+    // spf link redirects on to an allow-listed mmp.shopee.co.th hop, and the
+    // walk follows up to five redirects.
+    const SHORT = 'https://s.shopee.co.th/8KpFUUfV1s';
+    const SPF = 'https://spf.shopee.co.th/2gB3DolGuT';
+    const MMP_FOOD =
+      'https://mmp.shopee.co.th/mmp/v1/uls_click?storeId=10333767' +
+      '&utm_medium=affiliate_food&utm_source=an_15310100007&utm_campaign=food_abc123';
+    const MMP_MARKETPLACE =
+      'https://mmp.shopee.co.th/mmp/v1/uls_click?utm_medium=affiliates' +
+      '&utm_source=an_15310100007';
+    const SHOP_PAGE = 'https://shopee.co.th/opaanlp';
+
+    function hop(location?: string): GoLinkPreviewNetworkResponse {
+      return {
+        statusCode: location ? 302 : 200,
+        headers: { location },
+        body: (async function* () {
+          yield Buffer.from('<meta property="og:title" content="Page" />');
+        })(),
+        dispose: () => undefined,
+      };
+    }
+
+    /** A walk from `url` over these answers, in order. */
+    function walk(url: string, answers: GoLinkPreviewNetworkResponse[]) {
+      const queue = [...answers];
+      const requested: string[] = [];
+      const promise = fetchGoLinkPreview(url, {
+        resolve: async () => [{ address: '93.184.216.34', family: 4 }],
+        request: async (target) => {
+          requested.push(target.toString());
+          const next = queue.shift();
+          if (!next) throw new Error('Unexpected preview request');
+          return next;
+        },
+      });
+      return { promise, requested };
+    }
+
+    it.each([
+      [
+        'spf, then the food mmp hop, then a shop page',
+        [hop(SPF), hop(MMP_FOOD), hop(SHOP_PAGE), hop()],
+      ],
+      [
+        'spf, then the food mmp hop, which serves a page',
+        [hop(SPF), hop(MMP_FOOD), hop()],
+      ],
+      [
+        'the food mmp hop, then a shop page',
+        [hop(MMP_FOOD), hop(SHOP_PAGE), hop()],
+      ],
+    ])(
+      'refuses a short link that walks through %s, and fetches no food hop',
+      async (_label, answers) => {
+        const { service, findShopCoverage } = build({
+          tokenRows: [SHOPEE],
+          domainRows: [SHOPEE],
+        });
+        const { promise, requested } = walk(SHORT, answers);
+        await expect(
+          service.resolve(SHORT, { country: 'TH', preview: promise }),
+        ).resolves.toEqual({
+          status: 'unmatched',
+          reason: 'shopee_food_not_supported',
+          brand_token: 'shopee',
+          was_short_link: true,
+          offer: null,
+        });
+        // The walk stops at the first ShopeeFood hop without requesting it.
+        expect(requested).toEqual([SHORT]);
+        expect(findShopCoverage).not.toHaveBeenCalled();
+      },
+    );
+
+    it('still matches a short link that walks through an ordinary Shopee mmp hop', async () => {
+      const { service } = build({ tokenRows: [SHOPEE] });
+      const { promise, requested } = walk(SHORT, [
+        hop(MMP_MARKETPLACE),
+        hop(SHOP_PAGE),
+        hop(),
+      ]);
+      await expect(
+        service.resolve(SHORT, { country: 'TH', preview: promise }),
+      ).resolves.toMatchObject({
+        status: 'matched',
+        reason: 'catalog_match',
+        was_short_link: true,
+      });
+      expect(requested).toEqual([SHORT, MMP_MARKETPLACE, SHOP_PAGE]);
+    });
   });
 
   describe('Shopee TH product coverage', () => {

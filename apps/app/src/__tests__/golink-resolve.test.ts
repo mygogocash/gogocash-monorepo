@@ -154,7 +154,18 @@ describe("isShopeeFoodGoLinkUrl (#4951)", () => {
   // The same table as the API's `isShopeeFoodUrl` cases in
   // apps/api/src/golink/golink-resolve.util.spec.ts, so both resolvers refuse
   // the same links. ShopeeFood is a separate programme a Shopee marketplace
-  // link cannot track.
+  // link cannot track. The mmp link is the hop #2615 recorded after
+  // `spf.shopee.co.th/2gB3DolGuT` (its generated values replaced).
+  const MMP_FOOD =
+    "https://mmp.shopee.co.th/mmp/v1/uls_click?brandId=0&merchantId=12590197" +
+    "&storeId=10333767&mmp_pid=an_15310100007&mmp_r_os=android" +
+    "&mmp_conversion_app=0&shareChannel=copy_link&restaurantId=null" +
+    "&utm_medium=affiliate_food&utm_source=an_15310100007" +
+    "&utm_campaign=food_abc123&utm_term=def456&uls_trackid=ghi789";
+  const MMP_MARKETPLACE =
+    "https://mmp.shopee.co.th/mmp/v1/uls_click?mmp_pid=an_15310100007" +
+    "&utm_medium=affiliates&utm_source=an_15310100007&utm_campaign=-";
+
   it.each([
     "https://spf.shopee.co.th/2gB3DolGuT",
     "https://SPF.Shopee.co.th/share?id=1",
@@ -163,6 +174,8 @@ describe("isShopeeFoodGoLinkUrl (#4951)", () => {
     "https://www.shopee.co.th/now-food",
     "https://shopee.co.th/now-food/",
     "https://shopee.co.th/Now-Food/affiliate/landing-page?tab=buy",
+    MMP_FOOD,
+    "https://mmp.shopee.co.th/mmp/v1/uls_click?utm_medium=Affiliate_Food",
     // The paste box accepts a link without its scheme.
     "spf.shopee.co.th/2gB3DolGuT",
     "  shopee.co.th/now-food/shop/1234567  ",
@@ -185,6 +198,9 @@ describe("isShopeeFoodGoLinkUrl (#4951)", () => {
     "https://spf.shopee.co.th.evil.com/x",
     "https://shopee.co.th.evil.com/now-food",
     "https://lazada.co.th/now-food",
+    MMP_MARKETPLACE,
+    "https://mmp.shopee.co.th/mmp/v1/uls_click?utm_source=affiliate_food",
+    "https://lazada.co.th/?utm_medium=affiliate_food",
     "not a url",
     "",
   ])("leaves %j to the marketplace rules", (url) => {

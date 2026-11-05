@@ -93,12 +93,20 @@ The server makes the same decisions the client does:
   new outbound fetch.
 - A Shopee TH product is covered only by an Xtra row. It never falls back to
   the parent campaign.
-- A ShopeeFood link (`spf.shopee.co.th`, or a `/now-food` page on a Shopee
-  host, pasted or reached through a Shopee short link) settles as `unmatched`
-  with `shopee_food_not_supported` before any catalog read (#4951).
+- A ShopeeFood link settles as `unmatched` with `shopee_food_not_supported`
+  (#4951). It is an `spf.shopee.co.th` link, or, on a Shopee host, a
+  `/now-food` page or a link tagged `utm_medium=affiliate_food` (the
+  `mmp.shopee.co.th/mmp/v1/uls_click` hop an spf link redirects to, #2615).
+  A pasted one is refused before any catalog read. For a short link the
+  brand-token lookup has already started, so the refusal comes before the
+  merchant-domain and Xtra reads. The preview walk stops at the first
+  ShopeeFood hop without requesting it and reports that hop as `resolvedUrl`,
+  because the real spf link redirects on through allow-listed Shopee hosts.
   ShopeeFood is a separate affiliate programme, so a Shopee marketplace link
-  cannot track its orders (#2615). Nothing is minted. The client fallback
-  refuses the same links with the same reason, and `golink_paste_resolved`
+  cannot track its orders. Nothing is minted. The client fallback refuses the
+  same links with the same reason. With the server resolver on, the app also
+  turns a server `matched` on a ShopeeFood paste or destination into the
+  refusal, so an API rollback cannot mint one. `golink_paste_resolved`
   carries no `unmatched_reason` for it on either path.
 
 One thing is new: an admin-reviewed `merchant_domains` entry on the judged host
