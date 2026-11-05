@@ -199,6 +199,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## testing
 
+### 2026-11-05 — A page's permission parity test reads the guards, not only the service
+- Lesson: When a page copies an API write rule, its parity test also pins the controller's `@Roles`, `@RequirePermission` and (absent) `@MoneyApproval`, RolesGuard's rank path, `ROLE_RANK` and `UI_ROLE_TO_API`, and the scope helpers, and compares the page's answer with the one worked out from them for every role and scope kind.
+- Why: The fee coupon test pinned only the service; a `@Roles('superadmin')` floor, an added `@MoneyApproval()`, `admin` mapped to support or a country team allowed each passed all 122 page tests.
+- Source: #5158 (review k5158-r1 L2)
+
 ### 2026-11-05 — A mocked `usePermissions` keeps `can` stable
 - Lesson: When a test mocks `usePermissions`, build `can` once inside the `vi.mock` factory and return that same function, as the real hook's `useCallback` does.
 - Why: The sidebar memoises its menu on `can`; a new `can` each render rebuilt it every render, and with an active page the submenu effect never settled, so the worker ran out of memory instead of failing.
