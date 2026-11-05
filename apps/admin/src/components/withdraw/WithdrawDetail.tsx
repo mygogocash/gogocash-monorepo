@@ -82,6 +82,7 @@ import {
   createContactRow,
   ensureUserContactRows,
   emptyWithdrawUserEditDraft,
+  profileFieldForSave,
   usernameForSave,
   type WithdrawUserEditDraft,
 } from "@/lib/withdrawUserContactState";
@@ -1279,6 +1280,13 @@ const WithdrawDetail = () => {
   const usernameToSave = userEditSnapshot
     ? usernameForSave(userEditSnapshot.fullName, userDraft.fullName)
     : undefined;
+  // #5361: sent only when changed; the loaded birth date is a lossy copy.
+  const genderToSave = userEditSnapshot
+    ? profileFieldForSave(userEditSnapshot.gender, userDraft.gender)
+    : undefined;
+  const birthdateToSave = userEditSnapshot
+    ? profileFieldForSave(userEditSnapshot.birthdate, userDraft.birthdate)
+    : undefined;
   const saveableUserEditSnapshot = userEditSnapshot
     ? {
         ...currentUserEditSnapshot,
@@ -1308,8 +1316,10 @@ const WithdrawDetail = () => {
           ? { mobiles: userContactSavePlan.mobiles }
           : {}),
         ...(usernameToSave !== undefined ? { fullName: usernameToSave } : {}),
-        gender: userDraft.gender,
-        birthdate: userDraft.birthdate,
+        ...(genderToSave !== undefined ? { gender: genderToSave } : {}),
+        ...(birthdateToSave !== undefined
+          ? { birthdate: birthdateToSave }
+          : {}),
       });
       await fetchWithdrawDetail();
       setEditingUser(false);

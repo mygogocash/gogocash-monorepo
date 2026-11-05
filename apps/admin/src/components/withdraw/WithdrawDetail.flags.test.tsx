@@ -188,16 +188,21 @@ beforeEach(() => {
   mocks.searchParams = new URLSearchParams();
   USER.fullName = "Ada Lovelace";
   USER.username = "ada";
+  USER.gender = "female";
+  USER.birthdate = "1990-01-01";
   mocks.updateWithdrawUserProfile.mockClear();
-  // As the API does (#5314): a saved `fullName` becomes the username.
+  // As the API does (#5314): a saved `fullName` becomes the username, and a
+  // sent gender or birth date is written (#5361).
   mocks.updateWithdrawUserProfile.mockImplementation(async (body: unknown) => {
-    if (
-      typeof body === "object" &&
-      body !== null &&
-      "fullName" in body &&
-      typeof body.fullName === "string"
-    ) {
+    if (typeof body !== "object" || body === null) return;
+    if ("fullName" in body && typeof body.fullName === "string") {
       USER.username = body.fullName;
+    }
+    if ("gender" in body && typeof body.gender === "string") {
+      USER.gender = body.gender.trim();
+    }
+    if ("birthdate" in body && typeof body.birthdate === "string") {
+      USER.birthdate = body.birthdate.trim();
     }
   });
   mocks.toastSuccess.mockClear();
@@ -318,11 +323,12 @@ describe("WithdrawDetail > profile save with pending contact OTP", () => {
     expect(payload).toMatchObject({
       userId: "u-1",
       fullName: "ada.byron",
-      gender: "female",
-      birthdate: "1990-01-01",
       mobiles: ["+66810000000"],
     });
     expect(payload).not.toHaveProperty("emails");
+    // #5361: untouched, so not sent.
+    expect(payload).not.toHaveProperty("gender");
+    expect(payload).not.toHaveProperty("birthdate");
     expect(payload).not.toHaveProperty("wallet");
     expect(payload).not.toHaveProperty("gogopassActive");
     expect(mocks.toastSuccess).toHaveBeenCalledWith(
@@ -335,27 +341,27 @@ describe("WithdrawDetail > profile save with pending contact OTP", () => {
 // #5314: the API sends a member's `username`, never `fullName`, and stores a
 // saved `fullName` as the username. The box started from `fullName` (always
 // empty) and was always sent, so every save erased the username.
+async function saveAndReadBody(
+  user: ReturnType<typeof userEvent.setup>,
+): Promise<Record<string, unknown>> {
+  const save = screen.getByRole("button", { name: "Save changes" });
+  expect(save).toBeEnabled();
+  await user.click(save);
+  await waitFor(() =>
+    expect(mocks.updateWithdrawUserProfile).toHaveBeenCalledTimes(1),
+  );
+  return mocks.updateWithdrawUserProfile.mock.calls[0][0] as Record<
+    string,
+    unknown
+  >;
+}
+
 describe("WithdrawDetail > the username box (#5314)", () => {
   beforeEach(() => {
     // The member as the API sends it: a username, no full name.
     Reflect.deleteProperty(USER, "fullName");
     mocks.searchParams = new URLSearchParams("editUser=1");
   });
-
-  async function saveAndReadBody(
-    user: ReturnType<typeof userEvent.setup>,
-  ): Promise<Record<string, unknown>> {
-    const save = screen.getByRole("button", { name: "Save changes" });
-    expect(save).toBeEnabled();
-    await user.click(save);
-    await waitFor(() =>
-      expect(mocks.updateWithdrawUserProfile).toHaveBeenCalledTimes(1),
-    );
-    return mocks.updateWithdrawUserProfile.mock.calls[0][0] as Record<
-      string,
-      unknown
-    >;
-  }
 
   it("is labelled Username and starts from the member's username", async () => {
     renderDetail();
@@ -372,7 +378,7 @@ describe("WithdrawDetail > the username box (#5314)", () => {
     renderDetail();
     await user.selectOptions(await screen.findByLabelText("Gender"), "Male");
     const body = await saveAndReadBody(user);
-    expect(body).toMatchObject({ gender: "Male", birthdate: "1990-01-01" });
+    expect(body).toMatchObject({ gender: "Male" });
     expect(body).not.toHaveProperty("fullName");
   });
 
@@ -383,7 +389,7 @@ describe("WithdrawDetail > the username box (#5314)", () => {
       target: { value: "1990-01-02" },
     });
     const body = await saveAndReadBody(user);
-    expect(body).toMatchObject({ gender: "female", birthdate: "1990-01-02" });
+    expect(body).toMatchObject({ birthdate: "1990-01-02" });
     expect(body).not.toHaveProperty("fullName");
   });
 
@@ -407,5 +413,94 @@ describe("WithdrawDetail > the username box (#5314)", () => {
     const body = await saveAndReadBody(user);
     expect(body).not.toHaveProperty("fullName");
     expect(USER.username).toBe("ada");
+  });
+});
+
+// #5361: the editor opens the stored birth date as yyyy-mm-dd, a lossy copy
+// (a stored "12/05/1994" opens as a December date, one it cannot read opens
+// empty), and every save sent it and the gender back. A save sends either one
+// only when the admin changed it.
+describe("WithdrawDetail > gender and birth date only when changed (#5361)", () => {
+  beforeEach(() => {
+    mocks.searchParams = new URLSearchParams("editUser=1");
+  });
+
+  it("a username-only save > sends no gender and no birth date", async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    const username = await screen.findByLabelText("Username");
+    await user.clear(username);
+    await user.type(username, "ada.byron");
+    const body = await saveAndReadBody(user);
+    expect(body).toMatchObject({ fullName: "ada.byron" });
+    expect(body).not.toHaveProperty("gender");
+    expect(body).not.toHaveProperty("birthdate");
+  });
+
+  it("a contact-only save > sends no gender and no birth date", async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    await user.click(
+      await screen.findByRole("button", { name: "Remove email" }),
+    );
+    const body = await saveAndReadBody(user);
+    expect(body).toMatchObject({ emails: [] });
+    expect(body).not.toHaveProperty("gender");
+    expect(body).not.toHaveProperty("birthdate");
+  });
+
+  it("a gender-only save > sends no birth date", async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    await user.selectOptions(await screen.findByLabelText("Gender"), "Male");
+    const body = await saveAndReadBody(user);
+    expect(body).toMatchObject({ gender: "Male" });
+    expect(body).not.toHaveProperty("birthdate");
+  });
+
+  it("a birth-date-only save > sends no gender", async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    fireEvent.change(await screen.findByLabelText("Birth date"), {
+      target: { value: "1990-01-02" },
+    });
+    const body = await saveAndReadBody(user);
+    expect(body).toMatchObject({ birthdate: "1990-01-02" });
+    expect(body).not.toHaveProperty("gender");
+  });
+
+  it("a stored 12/05/1994 > survives a gender-only save", async () => {
+    USER.birthdate = "12/05/1994";
+    const user = userEvent.setup();
+    renderDetail();
+    await user.selectOptions(await screen.findByLabelText("Gender"), "Male");
+    const body = await saveAndReadBody(user);
+    expect(body).not.toHaveProperty("birthdate");
+    expect(USER.birthdate).toBe("12/05/1994");
+    expect(USER.gender).toBe("Male");
+  });
+
+  it("a stored birth date the editor cannot read > survives a username-only save", async () => {
+    USER.birthdate = "31/12/1994";
+    const user = userEvent.setup();
+    renderDetail();
+    const username = await screen.findByLabelText("Username");
+    await user.clear(username);
+    await user.type(username, "ada.byron");
+    const body = await saveAndReadBody(user);
+    expect(body).not.toHaveProperty("birthdate");
+    expect(USER.birthdate).toBe("31/12/1994");
+  });
+
+  it("a cleared birth date > is sent empty, with no gender", async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    fireEvent.change(await screen.findByLabelText("Birth date"), {
+      target: { value: "" },
+    });
+    const body = await saveAndReadBody(user);
+    expect(body).toMatchObject({ birthdate: "" });
+    expect(body).not.toHaveProperty("gender");
+    expect(USER.birthdate).toBe("");
   });
 });

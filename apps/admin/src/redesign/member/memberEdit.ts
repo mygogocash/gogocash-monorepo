@@ -15,6 +15,11 @@ export type ProfileEditStart = {
   birthText: string;
 };
 
+/**
+ * A lossy copy of a stored birth date that is not yyyy-mm-dd: "12/05/1994"
+ * reads as a December date, and one `Date` cannot read becomes empty. A save
+ * therefore sends the birth date only when the admin changed it (#5361).
+ */
 function storedIsoDate(raw: string | undefined): string {
   if (!raw) return "";
   if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);

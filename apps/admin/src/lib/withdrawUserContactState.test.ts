@@ -6,6 +6,7 @@ import {
   createContactRow,
   emptyWithdrawUserEditDraft,
   mergeContactValue,
+  profileFieldForSave,
   rowNeedsOtp,
   usernameForSave,
 } from "@/lib/withdrawUserContactState";
@@ -179,5 +180,23 @@ describe("usernameForSave (#5314)", () => {
   it("given a new username > then it is sent trimmed", () => {
     expect(usernameForSave("somchai.p", " somchai.j ")).toBe("somchai.j");
     expect(usernameForSave("", "somchai.j")).toBe("somchai.j");
+  });
+});
+
+describe("profileFieldForSave (#5361)", () => {
+  it("given the box still holds the value it opened with > then nothing is sent", () => {
+    expect(profileFieldForSave("Male", "Male")).toBeUndefined();
+    expect(profileFieldForSave("1994-12-04", "1994-12-04")).toBeUndefined();
+    expect(profileFieldForSave("", "")).toBeUndefined();
+  });
+
+  it("given a new value > then it is sent", () => {
+    expect(profileFieldForSave("Male", "Female")).toBe("Female");
+    expect(profileFieldForSave("", "1994-05-12")).toBe("1994-05-12");
+  });
+
+  it("given an emptied box > then the empty value is sent, which clears it", () => {
+    expect(profileFieldForSave("Male", "")).toBe("");
+    expect(profileFieldForSave("1994-05-12", "")).toBe("");
   });
 });

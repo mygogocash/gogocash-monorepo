@@ -11,6 +11,7 @@ import { isDirty } from "@/lib/isDirty";
 import {
   buildWithdrawUserContactSavePlan,
   ensureUserContactRows,
+  profileFieldForSave,
   usernameForSave,
   type WithdrawUserEditDraft,
 } from "@/lib/withdrawUserContactState";
@@ -101,6 +102,12 @@ export default function MemberProfileEditPage({
     start.initialMobiles,
   );
   const username = usernameForSave(start.draft.fullName, draft.fullName);
+  // #5361: sent only when changed; the starting birth date is a lossy copy.
+  const gender = profileFieldForSave(start.draft.gender, draft.gender);
+  const birthdateToSave =
+    birthdate === null
+      ? undefined
+      : profileFieldForSave(start.draft.birthdate, birthdate);
   const baseline = {
     emails: contactValues(start.draft.emailRows),
     mobiles: contactValues(start.draft.mobileRows),
@@ -131,8 +138,10 @@ export default function MemberProfileEditPage({
         ...(plan.emails !== undefined ? { emails: plan.emails } : {}),
         ...(plan.mobiles !== undefined ? { mobiles: plan.mobiles } : {}),
         ...(username !== undefined ? { fullName: username } : {}),
-        gender: draft.gender,
-        birthdate,
+        ...(gender !== undefined ? { gender } : {}),
+        ...(birthdateToSave !== undefined
+          ? { birthdate: birthdateToSave }
+          : {}),
       });
       void queryClient.invalidateQueries({
         queryKey: ["getWithdrawDetail", userId],

@@ -185,6 +185,21 @@ export function usernameForSave(
   return next && next !== startUsername.trim() ? next : undefined;
 }
 
+/**
+ * #5361: the gender or birth date a profile save sends. Undefined, so the save
+ * leaves the stored value as it is, while the field still holds the value the
+ * editor opened with. The editor's copy of a stored birth date is lossy (a
+ * stored "12/05/1994" opens as a December date, one it cannot read opens
+ * empty), so sending it back unchanged rewrote the member's data. An emptied
+ * field is a change and is sent: it clears the value, as the admin asked.
+ */
+export function profileFieldForSave(
+  start: string,
+  current: string,
+): string | undefined {
+  return current !== start ? current : undefined;
+}
+
 export function emptyWithdrawUserEditDraft(): WithdrawUserEditDraft {
   return {
     emailRows: [createContactRow("")],
