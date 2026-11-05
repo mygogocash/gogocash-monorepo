@@ -442,6 +442,37 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     );
   });
 
+  it("cuts 7d, 30d and 90d on whole Bangkok days, compared like for like, as the API does (#5540)", async () => {
+    // The API's lines, as literals: the mock's `dashboardWindow` and its
+    // transactions window follow them.
+    expect(API_RANGE).toContain(
+      "import { nextBangkokDayStart } from 'src/utils/bangkok-day';",
+    );
+    expect(API_RANGE).toContain(
+      "const from = new Date(nextBangkokDayStart(now).getTime() - span);",
+    );
+    expect(API_RANGE).toContain(
+      "      from: new Date(from.getTime() - span),\n      to: new Date(now.getTime() - span),",
+    );
+    // The share read leaves out the orders between the two windows.
+    expect(functionText("currencySharePipeline")).toContain(
+      "{ datetime_conversion: { $gte: window.current.from } },\n                { datetime_conversion: { $lte: window.prior.to } },",
+    );
+    // The mock names the same window: 30d at 00:01 on 15/10/2026 in Bangkok.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-10-14T17:01:00.000Z"));
+      const { status, body } = await call({ range: "30d" });
+      expect(status).toBe(200);
+      expect((body as { period: unknown }).period).toEqual({
+        from: "2026-09-15T17:00:00.000Z",
+        to: "2026-10-14T17:01:00.000Z",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("the API's money rules are the ones the mock follows", () => {
     // Each rule is read inside the block it belongs to, never anywhere in the
     // service: a copy of the same literal elsewhere cannot keep a changed rule

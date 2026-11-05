@@ -81,6 +81,12 @@ import {
   WalletAdjustmentSchema,
 } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import {
+  RewardKeyRefusal,
+  RewardKeyRefusalSchema,
+  RewardKeyRelease,
+  RewardKeyReleaseSchema,
+} from 'src/admin/rewards/schemas/reward-key.schema';
+import {
   QuestProvisionalScoreLease,
   QuestProvisionalScoreLeaseSchema,
 } from 'src/quest-provisional-score/schemas/quest-provisional-score-lease.schema';
@@ -160,6 +166,9 @@ import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
         schema: WithdrawFeeCouponRedemptionSchema,
       },
       { name: WalletAdjustment.name, schema: WalletAdjustmentSchema },
+      // #5484: the reward key store every reward grant reads and writes.
+      { name: RewardKeyRefusal.name, schema: RewardKeyRefusalSchema },
+      { name: RewardKeyRelease.name, schema: RewardKeyReleaseSchema },
       {
         name: QuestProvisionalScoreLease.name,
         schema: QuestProvisionalScoreLeaseSchema,

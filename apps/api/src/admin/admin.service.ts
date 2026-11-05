@@ -232,6 +232,7 @@ import {
   marketCodesOf,
   marketScopeFilter,
   mergeMarketScope,
+  requireAdminGeoAccess,
   tokensFromOffer,
   type AdminGeoAccess,
 } from './scope/admin-geo-scope';
@@ -898,9 +899,10 @@ export class AdminService {
   async findAll(
     page: number = 1,
     limit: number = 10,
-    search?: string,
-    access: AdminGeoAccess = HQ_ACCESS,
+    search: string | undefined,
+    access: AdminGeoAccess,
   ) {
+    requireAdminGeoAccess(access);
     const roster = adminRosterScopeFilter(access.countrySet, [
       SEA_ADMIN_REGION,
     ]);
@@ -971,8 +973,9 @@ export class AdminService {
     id: string,
     updateAdminDto: UpdateAdminDto,
     actor: AdminActor,
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
   ) {
+    requireAdminGeoAccess(access);
     const adminId = requireObjectId(id, 'admin id');
     const role = await this.requireAssignableAdminRole(
       updateAdminDto.role,
@@ -1075,8 +1078,9 @@ export class AdminService {
     updateRequestWithdrawDto: UpdateRequestWithdrawDto,
     file: Express.Multer.File,
     actor: AdminActor,
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
   ) {
+    requireAdminGeoAccess(access);
     const withdrawId = requireObjectId(
       updateRequestWithdrawDto.id,
       'withdraw id',
@@ -1940,11 +1944,8 @@ export class AdminService {
       );
   }
 
-  async remove(
-    id: string,
-    actor: AdminActor,
-    access: AdminGeoAccess = HQ_ACCESS,
-  ) {
+  async remove(id: string, actor: AdminActor, access: AdminGeoAccess) {
+    requireAdminGeoAccess(access);
     const adminId = requireObjectId(id, 'admin id');
     const actorId = requireTrimmedString(actor.id, 128, 'admin actor id');
     const actorLabel = requireTrimmedString(
@@ -2144,17 +2145,17 @@ export class AdminService {
   }
 
   async getWithdrawAll(
-    requestedPage?: number,
-    requestedLimit?: number,
-    search?: string,
-    status?: string,
-    method?: string,
+    requestedPage: number | undefined,
+    requestedLimit: number | undefined,
+    search: string | undefined,
+    status: string | undefined,
+    method: string | undefined,
     /**
      * #1890 — optional launch-market scope. Matches the DENORMALISED
      * `withdraws.market` stamped at row creation, not a $lookup into users:
      * the value is immutable per row and this is the hot operator list.
      */
-    market?: string,
+    market: string | undefined,
     /**
      * Statuses to leave OUT (comma-separated). Serves the withdraw screen's
      * "already handled" table, which is this list minus `pending` — a shape an
@@ -2164,11 +2165,12 @@ export class AdminService {
      * request, and must not be widened by a stale exclusion riding along in the
      * same query string.
      */
-    excludeStatus?: string,
-    access: AdminGeoAccess = HQ_ACCESS,
+    excludeStatus: string | undefined,
+    access: AdminGeoAccess,
     sort?: string,
   ) {
     // #5041: every caller gets at most 100 rows from a real page.
+    requireAdminGeoAccess(access);
     const { page, limit } = adminListPaging(requestedPage, requestedLimit);
     const clamped = clampRequestedMarket(market, access.countrySet);
     if (clamped.kind === 'empty') {
@@ -2322,10 +2324,8 @@ export class AdminService {
    * (Pending, Transferred, and By method: Bank · PromptPay · Crypto), with
    * non-THB amounts converted to THB and flagged with `approx: true`.
    */
-  async getWithdrawSummary(
-    market?: string,
-    access: AdminGeoAccess = HQ_ACCESS,
-  ) {
+  async getWithdrawSummary(market: string | undefined, access: AdminGeoAccess) {
+    requireAdminGeoAccess(access);
     const emptyMethodBuckets = () => [
       { key: 'bank' as const, count: 0, totalThb: 0, approx: false },
       { key: 'promptpay' as const, count: 0, totalThb: 0, approx: false },
@@ -2524,16 +2524,17 @@ export class AdminService {
   }
 
   async getConversionAll(
-    requestedPage?: number,
-    requestedLimit?: number,
-    search?: string,
-    key?: string,
-    status?: string,
+    requestedPage: number | undefined,
+    requestedLimit: number | undefined,
+    search: string | undefined,
+    key: string | undefined,
+    status: string | undefined,
     /** #1890 — optional launch-market scope; see `getWithdrawAll`. */
-    market?: string,
-    access: AdminGeoAccess = HQ_ACCESS,
+    market: string | undefined,
+    access: AdminGeoAccess,
   ) {
     // #5041: every caller gets at most 100 rows from a real page.
+    requireAdminGeoAccess(access);
     const { page, limit } = adminListPaging(requestedPage, requestedLimit);
     const clamped = clampRequestedMarket(market, access.countrySet);
     if (clamped.kind === 'empty') {
@@ -2704,6 +2705,7 @@ export class AdminService {
     access: AdminGeoAccess,
     now: Date = new Date(),
   ): Promise<AdminV2SummaryResponse<AdminV2ConversionListSummary>> {
+    requireAdminGeoAccess(access);
     const counts: AdminV2ConversionListCounts = {
       pending: 0,
       approved: 0,
@@ -2772,6 +2774,7 @@ export class AdminService {
     query: { search?: string; key?: string; status?: string; market?: string },
     access: AdminGeoAccess,
   ): Promise<{ csv: string; rowCount: number }> {
+    requireAdminGeoAccess(access);
     const market = query.market?.trim() ?? '';
     if (market !== '' && parseIso2(market) === undefined) {
       throw new BadRequestException(CONVERSION_EXPORT_MARKET_MESSAGE);
@@ -2868,10 +2871,8 @@ export class AdminService {
     ];
   }
 
-  async getConversionInWithdraw(
-    body: number[],
-    access: AdminGeoAccess = HQ_ACCESS,
-  ) {
+  async getConversionInWithdraw(body: number[], access: AdminGeoAccess) {
+    requireAdminGeoAccess(access);
     if (isEmptyCountryAssignment(access.countrySet)) {
       return [];
     }
@@ -2932,9 +2933,10 @@ export class AdminService {
   async updateFeeRate(
     updateFeeRateDto: UpdateFeeRateDto,
     id: string,
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
     actor?: AdminActor,
   ) {
+    requireAdminGeoAccess(access);
     assertCanMutateGlobal(access);
     const objectId = requireObjectId(id);
     const update = buildFeeRateUpdate(updateFeeRateDto);
@@ -3048,7 +3050,7 @@ export class AdminService {
   async updateOffer(
     id: string,
     updateData: AdminOfferUpdateData,
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
     /** #3112: who saves; required only when the save changes the cashback answer. */
     actor?: AdminActor,
   ) {
@@ -3056,6 +3058,7 @@ export class AdminService {
     // media upload, persistence) — admins can paste this field directly and
     // it is the fallback openURL target on every mint timeout, so a
     // javascript:/intent:/embedded-credential value must never persist.
+    requireAdminGeoAccess(access);
     if (
       typeof updateData.tracking_link === 'string' &&
       updateData.tracking_link.trim()
@@ -3585,8 +3588,9 @@ export class AdminService {
   /** #479 — Top brands may only reference active (non-disabled) offers. */
   private async assertTopBrandOffersEligible(
     offerIds: readonly string[],
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
   ): Promise<void> {
+    requireAdminGeoAccess(access);
     const unique = [
       ...new Set(
         offerIds
@@ -4328,9 +4332,10 @@ export class AdminService {
    */
   async createCategory(
     name: string,
-    actor?: AdminActor,
-    access: AdminGeoAccess = HQ_ACCESS,
+    actor: AdminActor | undefined,
+    access: AdminGeoAccess,
   ) {
+    requireAdminGeoAccess(access);
     assertCanMutateGlobal(access);
     const trimmed = typeof name === 'string' ? name.trim() : '';
     if (!trimmed) {
@@ -4355,9 +4360,10 @@ export class AdminService {
   async updateCategory(
     id: string,
     updateData: AdminCategoryUpdateData,
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
     actor?: AdminActor,
   ) {
+    requireAdminGeoAccess(access);
     assertCanMutateGlobal(access);
     // Only read the before snapshot when an actor will write an activity row,
     // so media-integrity recovery paths keep their existing findById order.
@@ -4575,9 +4581,10 @@ export class AdminService {
   async updateUser(
     id: string,
     mobile: string,
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
     actor?: AdminActor,
   ) {
+    requireAdminGeoAccess(access);
     const userId = requireObjectId(id);
     const user = await this.userModel.findById(userId).lean();
     if (!user) {
@@ -4608,7 +4615,8 @@ export class AdminService {
    * contract). Never surface `UnauthorizedException` — the admin axios client
    * treats any HTTP 401 as session expiry and redirects to `/signin`.
    */
-  async getMyCashBackUser(id: string, access: AdminGeoAccess = HQ_ACCESS) {
+  async getMyCashBackUser(id: string, access: AdminGeoAccess) {
+    requireAdminGeoAccess(access);
     const trimmed = String(id ?? '').trim();
     if (!/^[0-9a-f]{24}$/i.test(trimmed)) {
       return [];
@@ -4668,8 +4676,9 @@ export class AdminService {
       status?: string;
       banned?: string;
     } = {},
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
   ) {
+    requireAdminGeoAccess(access);
     const page = Math.min(
       MYCASHBACK_USERS_MAX_PAGE,
       Math.max(1, Number(params.page) || 1),
@@ -4885,9 +4894,10 @@ export class AdminService {
    */
   async myCashbackUsersSummary(
     query: { search?: string; status?: string; banned?: string } = {},
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
     now: Date = new Date(),
   ): Promise<AdminV2SummaryResponse<AdminV2MyCashbackUsersSummary>> {
+    requireAdminGeoAccess(access);
     const counts: AdminV2MyCashbackUsersCounts = {
       linked: 0,
       unlinked: 0,
@@ -4937,6 +4947,7 @@ export class AdminService {
     query: { search?: string; status?: string; banned?: string },
     access: AdminGeoAccess,
   ): Promise<string[]> {
+    requireAdminGeoAccess(access);
     const { search, bannedFilter } = this.myCashbackUsersFilterInput(query);
     if (!search || !isHqCountrySet(access.countrySet)) return [];
     const rows = await this.userMyCashbackModel
@@ -5334,10 +5345,11 @@ export class AdminService {
 
   async updateBannerHome(
     updateData: UpdateBannerHomeDto,
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
     market?: string,
     actor?: AdminActor,
   ) {
+    requireAdminGeoAccess(access);
     assertCanMutateGlobal(access);
     requireAdminCmsMarket(market, await this.registeredCmsCodes());
     return this.resolveHomeBannerWriteOptions(market).then(
@@ -5369,9 +5381,10 @@ export class AdminService {
 
   updateAllBrandBanner(
     updateData: UpdateBannerHomeDto,
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
     actor?: AdminActor,
   ) {
+    requireAdminGeoAccess(access);
     return this.updateSpecificPageBanner(
       'all-brands',
       updateData,
@@ -5384,10 +5397,11 @@ export class AdminService {
   async updateSpecificPageBanner(
     targetValue: string,
     updateData: UpdateSpecificPageBannerDto | UpdateBannerHomeDto,
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
     market?: string,
     actor?: AdminActor,
   ) {
+    requireAdminGeoAccess(access);
     assertCanMutateGlobal(access);
     const target = requireSpecificPageBannerTarget(targetValue);
     const { filter, identity } =
@@ -5534,6 +5548,7 @@ export class AdminService {
    * request writes nothing.
    */
   async updateConversionDataByConversionId(id: string, access: AdminGeoAccess) {
+    requireAdminGeoAccess(access);
     if (!isHqCountrySet(access.countrySet)) {
       const stored = await this.storedInvolveMarket(id);
       assertInScope(stored ? marketCodesOf(stored) : [], access.countrySet);
@@ -5573,7 +5588,8 @@ export class AdminService {
       .exec()) as { market?: unknown } | null;
   }
 
-  async getDeepLinkList(access: AdminGeoAccess = HQ_ACCESS) {
+  async getDeepLinkList(access: AdminGeoAccess) {
+    requireAdminGeoAccess(access);
     if (isEmptyCountryAssignment(access.countrySet)) return [];
     const memberScope = marketScopeFilter(access.countrySet);
     return this.deeplinkModel.aggregate([
@@ -5625,11 +5641,8 @@ export class AdminService {
   }
 
   /** Return conversions manually created by admins, including legacy quest rewards. */
-  async getCreatedConversions(
-    limit = 10,
-    page = 1,
-    access: AdminGeoAccess = HQ_ACCESS,
-  ) {
+  async getCreatedConversions(limit = 10, page = 1, access: AdminGeoAccess) {
+    requireAdminGeoAccess(access);
     const skip = (page - 1) * limit;
     if (isEmptyCountryAssignment(access.countrySet)) {
       return {
@@ -5677,7 +5690,8 @@ export class AdminService {
   }
 
   /** Saved homepage top-brand config for the admin editor. */
-  async getTopBrands(market?: string, access: AdminGeoAccess = HQ_ACCESS) {
+  async getTopBrands(market: string | undefined, access: AdminGeoAccess) {
+    requireAdminGeoAccess(access);
     const resolved = this.resolveMerchandisingMarket(market, access);
     if (resolved.kind === 'empty') {
       return {
@@ -5804,10 +5818,11 @@ export class AdminService {
       | SaveTopBrandsDto
       | null
       | undefined,
-    market?: string,
-    access: AdminGeoAccess = HQ_ACCESS,
+    market: string | undefined,
+    access: AdminGeoAccess,
     actor?: AdminActor,
   ) {
+    requireAdminGeoAccess(access);
     const body: Partial<SaveTopBrandsDto> = Array.isArray(input)
       ? { brands: input }
       : (input ?? {});
@@ -5978,7 +5993,8 @@ export class AdminService {
    * rail's device lists are returned with live-recomputed cashback, and a
    * shared `items` offer catalog lets the panel render brand names/logos.
    */
-  async getLandingRails(market?: string, access: AdminGeoAccess = HQ_ACCESS) {
+  async getLandingRails(market: string | undefined, access: AdminGeoAccess) {
+    requireAdminGeoAccess(access);
     const resolved = this.resolveMerchandisingMarket(market, access);
     if (resolved.kind === 'empty') {
       return {
@@ -6062,10 +6078,11 @@ export class AdminService {
    */
   async saveLandingRails(
     input: SaveLandingRailsDto | null | undefined,
-    market?: string,
-    access: AdminGeoAccess = HQ_ACCESS,
+    market: string | undefined,
+    access: AdminGeoAccess,
     actor?: AdminActor,
   ) {
+    requireAdminGeoAccess(access);
     const resolved = this.resolveMerchandisingMarket(market, access);
     if (resolved.kind === 'empty') {
       throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
@@ -6164,8 +6181,9 @@ export class AdminService {
   async patchOfferCountryMembership(
     id: string,
     input: { market: string; op: 'add' | 'remove' },
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
   ): Promise<{ countries_iso: string[] }> {
+    requireAdminGeoAccess(access);
     const market = parseIso2(input.market);
     if (!market) {
       throw new BadRequestException(
@@ -6215,9 +6233,10 @@ export class AdminService {
   async approveOffer(
     offerId: string,
     adminId: string,
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
     options: { cashbackAllowed?: boolean } = {},
   ) {
+    requireAdminGeoAccess(access);
     if (!Types.ObjectId.isValid(offerId)) {
       throw new HttpException('Invalid offer id', 400);
     }
@@ -6427,8 +6446,9 @@ export class AdminService {
    */
   async getOfferMemberRateCheck(
     offerId: string,
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
   ): Promise<MemberRateCheck & { refuses_above: boolean }> {
+    requireAdminGeoAccess(access);
     const offer = await this.offerModel
       .findById(requireObjectId(offerId))
       .select(
@@ -6482,7 +6502,8 @@ export class AdminService {
    * the join key and the offer's `_id` (the versions' `offer_ref`) need.
    * Read only.
    */
-  async getOfferTermsHistory(id: string, access: AdminGeoAccess = HQ_ACCESS) {
+  async getOfferTermsHistory(id: string, access: AdminGeoAccess) {
+    requireAdminGeoAccess(access);
     const offer = await this.offerModel
       .findById(requireObjectId(id))
       .select('source offer_id countries countries_iso')
@@ -6503,8 +6524,9 @@ export class AdminService {
     offerId: string,
     adminId: string,
     reason: string,
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
   ) {
+    requireAdminGeoAccess(access);
     if (!Types.ObjectId.isValid(offerId)) {
       throw new HttpException('Invalid offer id', 400);
     }
@@ -6648,7 +6670,7 @@ export class AdminService {
   async releaseQuarantinedConversion(
     input: { conversion_id: string; note?: string },
     actor: { id: string; label: string },
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
     /**
      * Extra audit fields from the Held-conversions screen (#2889): the
      * operation id and the before/after it previewed. Additive only — the
@@ -6656,6 +6678,7 @@ export class AdminService {
      */
     auditExtra?: Record<string, unknown>,
   ) {
+    requireAdminGeoAccess(access);
     const conversionId = String(input.conversion_id ?? '').trim();
     if (!conversionId) {
       throw new BadRequestException('conversion_id is required.');
@@ -6781,8 +6804,9 @@ export class AdminService {
       remark?: string;
     },
     actor: { id: string; label: string },
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
   ) {
+    requireAdminGeoAccess(access);
     if (!isConversionMerchantOrderClaimsReady()) {
       throw new ServiceUnavailableException(
         'Manual conversion intake is disabled until normalized merchant-order claims are audited and backfilled.',

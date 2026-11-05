@@ -148,11 +148,17 @@ const AFF_SUB_NAMES_A_MEMBER = /[0-9a-f]{24}/i;
  * `tmn.<phone>` (`usermycashbacks.buyerId`, prefix included; the reward
  * reconciler reads the same shape, `isMyCashbackConversion`), so part of it
  * is part of a phone number. Case and leading spaces are ignored, so no
- * spelling of the prefix escapes the personal-data check. A search that
- * matches only the prefix (`n`, `.`) counts too: the literal reading of the
- * decision, left to the owner on #5341 (review round 2).
+ * spelling of the prefix escapes the personal-data check. #5536: a search
+ * that is only a piece of the prefix finds no buyer by it
+ * (`findsBuyerByPhone`).
  */
 const MYCASHBACK_PHONE_SUB = /^\s*tmn\./i;
+
+/**
+ * #5536: the part of every MyCashback phone sub that is not the phone, as
+ * `MYCASHBACK_PHONE_SUB` reads it: in lower case, after any spaces.
+ */
+const MYCASHBACK_PHONE_PREFIX = 'tmn.';
 
 /** A row's id as `mapConversion` and `mapWithdrawal` write it: 24 hex. */
 const ROW_ID = /^[0-9a-f]{24}$/i;
@@ -199,19 +205,39 @@ function buyerKeyOf(sub: unknown): string {
 }
 
 /**
+ * #5536 (founder decision, 4 Nov 2026, batch 4 item 10): whether a search
+ * can find a MyCashback buyer by their phone sub. Only a search that is more
+ * than a piece of `tmn.`, read trimmed and in lower case: "n", "T", ".",
+ * "tmn.", "TMN." or a blank search matches the prefix every buyer's sub
+ * holds, so it would name every buyer on the page, and finds none. A search
+ * that reaches the phone ("tmn.0812", "0812") still does. The rest of a
+ * phone sub is the phone's digits, so in effect such a search holds a digit.
+ */
+function findsBuyerByPhone(search: string): boolean {
+  return !MYCASHBACK_PHONE_PREFIX.includes(search.trim().toLowerCase());
+}
+
+/**
  * #5341: the clauses that find a row by its person's own data, with the
  * search read as the list reads it (`buildConversionFilter`,
  * `buildWithdrawFilter`: as text, untrimmed, case ignored). On a conversion,
  * part of a MyCashback phone sub; on a withdrawal, part of the account name.
+ *
+ * #5536: null when the search can find no row of that kind that way, so no
+ * row of it is read: a conversion, for a search that is only a piece of the
+ * phone sub's prefix (`findsBuyerByPhone`). The list's page and the export
+ * (`personalDataMatchesOf`) and the list's count past its last page
+ * (`countsPersonalData`) all read these clauses, so they share the rule.
  */
 function ownDataClauses(
   kind: 'conversion' | 'withdrawal',
   search: string,
-): Record<string, unknown>[] {
+): Record<string, unknown>[] | null {
   const text = { $regex: escapeRegexLiteral(search), $options: 'i' };
-  return kind === 'conversion'
+  if (kind === 'withdrawal') return [{ account_name: text }];
+  return findsBuyerByPhone(search)
     ? [{ aff_sub1: text }, { aff_sub1: MYCASHBACK_PHONE_SUB }]
-    : [{ account_name: text }];
+    : null;
 }
 
 /** The lists a query reads: the one its type names, or both. */
@@ -281,9 +307,10 @@ function exportStatus(t: UnifiedTransaction): string {
  * #4195 BE-31: the two filters on Transactions, as typed in
  * `packages/contracts/src/admin-v2-money-home.ts`.
  * - `range`: only rows dated inside the window of the dashboard preset with
- *   the same name (`dashboardRange`): from now minus that many days of 24
- *   hours, up to now, both included. Absent means all time and adds no date
- *   clause, so no row is lost for want of a date.
+ *   the same name (`dashboardRange`): from 00:00 Bangkok on the first of that
+ *   many Bangkok days, today included, up to now, both included (#5540).
+ *   Absent means all time and adds no date clause, so no row is lost for
+ *   want of a date.
  * - `flagged`: "true" keeps the rows stored with `flagged: true`; absent
  *   keeps every row.
  */
@@ -484,7 +511,9 @@ export class TransactionsService {
    * rows by their own data, and not by a whole User ID, is a personal-data
    * read too. That is part of a MyCashback buyer's phone sub (`tmn.<phone>`,
    * `MYCASHBACK_PHONE_SUB`) on a conversion, or part of the account name on a
-   * withdrawal.
+   * withdrawal. #5536: on a conversion, only by a search that is more than a
+   * piece of `tmn.` (`ownDataClauses`); "n", "T" or "." reads no conversion
+   * again and names no buyer.
    *
    * Review round 1: this checks only `rows`, the rows the read returned (the
    * page, or the file), so the entry names the people whose rows the admin
@@ -514,29 +543,25 @@ export class TransactionsService {
     if (!search || memberIdOfSearch(search)) return null;
     const conversionIds = rowIdsOf(rows, 'conversion');
     const withdrawalIds = rowIdsOf(rows, 'withdrawal');
+    const conversionClauses = ownDataClauses('conversion', search);
+    const withdrawalClauses = ownDataClauses('withdrawal', search);
     const [conversions, withdrawals] = await Promise.all([
-      conversionIds.length > 0
+      conversionClauses && conversionIds.length > 0
         ? this.conversionModel
             .find(
               {
-                $and: [
-                  { _id: { $in: conversionIds } },
-                  ...ownDataClauses('conversion', search),
-                ],
+                $and: [{ _id: { $in: conversionIds } }, ...conversionClauses],
               },
               { user_id: 1, aff_sub1: 1 },
             )
             .lean()
             .exec()
         : [],
-      withdrawalIds.length > 0
+      withdrawalClauses && withdrawalIds.length > 0
         ? this.withdrawModel
             .find(
               {
-                $and: [
-                  { _id: { $in: withdrawalIds } },
-                  ...ownDataClauses('withdrawal', search),
-                ],
+                $and: [{ _id: { $in: withdrawalIds } }, ...withdrawalClauses],
               },
               { user_id: 1 },
             )
@@ -582,7 +607,8 @@ export class TransactionsService {
    * User ID (logged by its member, `memberIdOfSearch`), or an admin with no
    * country, who lists nothing. A read that fails fails the check. It takes
    * the list's query as sent; its page and size are not read, as the count
-   * is the whole list's.
+   * is the whole list's. #5536: a search that is only a piece of the `tmn.`
+   * prefix reads no conversion, as it finds no buyer (`ownDataClauses`).
    */
   async countsPersonalData(
     query: {
@@ -602,14 +628,16 @@ export class TransactionsService {
     const narrowing = transactionNarrowing(query, now);
     if (isEmptyCountryAssignment(access.countrySet)) return false;
     const lists = listsReadBy(query.type);
+    const conversionClauses = ownDataClauses('conversion', search);
+    const withdrawalClauses = ownDataClauses('withdrawal', search);
     const [conversions, withdrawals] = await Promise.all([
-      lists.conversion
+      lists.conversion && conversionClauses
         ? this.conversionModel
             .find(
               {
                 $and: [
                   this.listFilterOf('conversion', query, narrowing, access),
-                  ...ownDataClauses('conversion', search),
+                  ...conversionClauses,
                 ],
               },
               { _id: 1 },
@@ -618,13 +646,13 @@ export class TransactionsService {
             .lean()
             .exec()
         : [],
-      lists.withdrawal
+      lists.withdrawal && withdrawalClauses
         ? this.withdrawModel
             .find(
               {
                 $and: [
                   this.listFilterOf('withdrawal', query, narrowing, access),
-                  ...ownDataClauses('withdrawal', search),
+                  ...withdrawalClauses,
                 ],
               },
               { _id: 1 },
@@ -650,18 +678,18 @@ export class TransactionsService {
    *   stored account names no one, and still counts: the row holds the phone.
    * - A withdrawal that keeps any part of its member's payout account
    *   (`PAYOUT_ACCOUNT_FIELDS`): its member.
-   * `memberId` is the row's own member (`user_id`), when it names one. A
-   * lookup that fails fails the check.
+   * #5536: only the people; the entry names the opened record as its entity
+   * (`recordReadOf`). A lookup that fails fails the check.
    */
   async personalDataOfRecord(record: {
     type: 'conversion' | 'withdrawal';
     raw: unknown;
-  }): Promise<{ memberId: string | null; subjectIds: string[] } | null> {
+  }): Promise<{ subjectIds: string[] } | null> {
     const row = (record.raw ?? {}) as Record<string, unknown>;
-    const memberId = subjectIdsFrom([{ _id: row.user_id }])[0] ?? null;
     if (record.type === 'withdrawal') {
+      // Its member (`user_id`), as hex, when the row names one.
       return PAYOUT_ACCOUNT_FIELDS.some((field) => isFilledText(row[field]))
-        ? { memberId, subjectIds: memberId ? [memberId] : [] }
+        ? { subjectIds: subjectIdsFrom([{ _id: row.user_id }]) }
         : null;
     }
     const sub = row.aff_sub1;
@@ -671,10 +699,7 @@ export class TransactionsService {
     const buyers = await this.myCashbackPeopleOf([sub]);
     const people = [row.user_id, ...(buyers.get(buyerKeyOf(sub)) ?? [])];
     // Each once, as hex (`subjectIdsFrom`).
-    return {
-      memberId,
-      subjectIds: subjectIdsFrom(people.map((id) => ({ _id: id }))),
-    };
+    return { subjectIds: subjectIdsFrom(people.map((id) => ({ _id: id }))) };
   }
 
   /**

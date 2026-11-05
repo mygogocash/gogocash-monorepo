@@ -18,11 +18,16 @@ import { AdminScopeModule } from '../scope/admin-scope.module';
 import { BrandGroupingController } from './brand-grouping.controller';
 import { BrandGrouping, BrandGroupingSchema } from './brand-grouping.schema';
 import { BrandGroupingService } from './brand-grouping.service';
+import { BrandJoinController } from './brand-join.controller';
+import { BrandJoin, BrandJoinSchema } from './brand-join.schema';
+import { BrandJoinService } from './brand-join.service';
 
 /**
- * Admin tool to group links into a brand, with preview and undo (#2875).
- * Self-contained: its own controller, service and guards. Re-declaring Offer / Brand / BrandRoute here yields the same
- * connection-bound models the owning modules use.
+ * Admin tool to group links into a brand, with preview and undo (#2875),
+ * and Create brand's one join of a partner link with Undo (#5486 slice C),
+ * which shares grouping's write unit. Self-contained: its own controllers,
+ * services and guards. Re-declaring Offer / Brand / BrandRoute here yields
+ * the same connection-bound models the owning modules use.
  */
 @Module({
   imports: [
@@ -36,9 +41,15 @@ import { BrandGroupingService } from './brand-grouping.service';
       { name: Brand.name, schema: BrandSchema },
       { name: BrandRoute.name, schema: BrandRouteSchema },
       { name: BrandGrouping.name, schema: BrandGroupingSchema },
+      { name: BrandJoin.name, schema: BrandJoinSchema },
     ]),
   ],
-  controllers: [BrandGroupingController],
-  providers: [BrandGroupingService, AuthAdminGuard, RolesGuard],
+  controllers: [BrandGroupingController, BrandJoinController],
+  providers: [
+    BrandGroupingService,
+    BrandJoinService,
+    AuthAdminGuard,
+    RolesGuard,
+  ],
 })
 export class BrandGroupingModule {}

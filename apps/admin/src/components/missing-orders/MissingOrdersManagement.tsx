@@ -648,6 +648,8 @@ export default function MissingOrdersManagement() {
             </div>
             <DashboardInsightRangeControl
               value={range}
+              // The dates its list filter sends, not the dashboard's (#5540).
+              presetDates={presetRangeDates}
               onChange={(v) => {
                 setRange(v);
                 setPage(1);

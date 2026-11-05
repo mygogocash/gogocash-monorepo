@@ -115,7 +115,13 @@ change organisation issue types/settings for this convention.
 - **Who solves it:** `solve: claude` (repo/gh only), `solve: both` (Claude codes,
   human does an external step), `solve: human` (needs dashboard/credentials/live QA)
 - **Roadmap:** `phase-1` … `phase-4`
-- **Workflow/state:** `automerge`, `awaiting-founder-proof`
+- **Workflow/state:** `automerge`, `awaiting-founder-proof`, `waiting: promote`
+  - `waiting: promote`: the next step can only happen after the next
+    production promote (for example, a script production does not have yet).
+    Pair it with the project 17 Status **Waiting on promote**, and leave a
+    "Resume here" comment naming the check that proves the promote happened
+    (`git merge-base --is-ancestor <sha> origin/production`) and the steps
+    after it. Once the check passes, remove the label and move the card on.
 - **Claim lock:** `claimed:<agent-or-session>` — one per card. Add it before
   starting work; remove it when the PR merges or the claim is abandoned.
   Convention: [docs/agents/claim-lock.md](../../../docs/agents/claim-lock.md).

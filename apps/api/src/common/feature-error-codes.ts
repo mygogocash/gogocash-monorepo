@@ -70,6 +70,19 @@ export const FEATURE_ERROR_CODES = [
   // src/admin/rewards/scheduled-reward-cancel.service.ts).
   'REWARD_ALREADY_PAID',
   'REWARD_NOT_SCHEDULED',
+  // Releasing a refused reward key (#5484,
+  // src/admin/rewards/reward-key-release.service.ts): a blank reason, a key
+  // the server never refused, a key already released, the admin who asked
+  // for the reward, and a key that holds a reward (paid or a later payout);
+  // and a grant of a released key, or of a key recorded as refused for
+  // another member (src/admin/rewards/reward-key-release.ts).
+  'REWARD_KEY_RELEASE_REASON_REQUIRED',
+  'REWARD_KEY_NEVER_REFUSED',
+  'REWARD_KEY_ALREADY_RELEASED',
+  'REWARD_KEY_RELEASE_BY_ASKER',
+  'REWARD_KEY_PAID',
+  'REWARD_KEY_RELEASED',
+  'REWARD_KEY_HELD_FOR_ANOTHER_MEMBER',
   // Anyone but head office (a region lead or a country team) saving a setting
   // that applies to every country (#5301, #5326,
   // src/admin/scope/global-setting-write.ts): the referral offer card, a paid
@@ -89,4 +102,25 @@ export const FEATURE_ERROR_CODES = [
   // with no member on it (#4367 OD1, src/admin/membership/membership.service.ts):
   // the Membership page explains it and offers no "Turn tier off".
   'MEMBERSHIP_TIER_REVENUECAT_MAPPED',
+  // Create brand's one join with Undo (#5486 slice C,
+  // src/admin/brand-grouping/brand-join.codes.ts): the page branches on the
+  // refusal (picks, a link already held, a switched-off brand, a lost race,
+  // a reused request id) and shows the message as written.
+  'BRAND_JOIN_DIFFERENT_BRANDS',
+  'BRAND_JOIN_CAMPAIGN_NOT_FOUND',
+  'BRAND_JOIN_LINK_HELD',
+  'BRAND_JOIN_COUNTRY_NOT_IN_CAMPAIGN',
+  'BRAND_JOIN_COUNTRY_LEFT_OUT',
+  'BRAND_JOIN_BRAND_NOT_FOUND',
+  'BRAND_JOIN_WORLDWIDE_BRAND_FOR_COUNTRY_TEAM',
+  'BRAND_JOIN_BRAND_SWITCHED_OFF',
+  'BRAND_JOIN_CHANGED',
+  'BRAND_JOIN_REQUEST_REUSED',
+  'BRAND_JOIN_NOT_FOUND',
+  'BRAND_JOIN_UNDO_CHANGED',
+  // A brand grouping Undo that would put a link back into its old brand
+  // while the same Involve campaign's other row is in another brand (#5549,
+  // src/admin/brand-grouping/brand-grouping.service.ts). The message names
+  // both rows and brands by id and the two ways out.
+  'GROUPING_UNDO_SPLITS_CAMPAIGN',
 ] as const;

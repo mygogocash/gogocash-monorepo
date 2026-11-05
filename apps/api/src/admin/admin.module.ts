@@ -59,6 +59,7 @@ import { RewardListService } from './rewards/reward-list.service';
 import { ScheduledRewardPayoutService } from './rewards/scheduled-reward-payout.service';
 import { ScheduledRewardPayoutCron } from './rewards/scheduled-reward-payout.cron';
 import { ScheduledRewardCancelService } from './rewards/scheduled-reward-cancel.service';
+import { RewardKeyReleaseService } from './rewards/reward-key-release.service';
 
 // Phase 3A: Missing Orders
 import { MissingOrdersController } from './missing-orders/missing-orders.controller';
@@ -263,6 +264,12 @@ import {
   ScheduledRewardSchema,
 } from './rewards/schemas/scheduled-reward.schema';
 import {
+  RewardKeyRefusal,
+  RewardKeyRefusalSchema,
+  RewardKeyRelease,
+  RewardKeyReleaseSchema,
+} from './rewards/schemas/reward-key.schema';
+import {
   MissionOrder,
   MissionOrderSchema,
 } from 'src/offer/schemas/missing-order.schema';
@@ -414,6 +421,9 @@ import {
       { name: WalletAdjustment.name, schema: WalletAdjustmentSchema },
       // #3504 S2: later reward payouts (indexes built by createIndexes() at first use).
       { name: ScheduledReward.name, schema: ScheduledRewardSchema },
+      // #5484: the reward key store every reward grant reads and writes.
+      { name: RewardKeyRefusal.name, schema: RewardKeyRefusalSchema },
+      { name: RewardKeyRelease.name, schema: RewardKeyReleaseSchema },
       // Phase 3A
       { name: MissionOrder.name, schema: MissionOrderSchema },
       // Claim tracing reads the customer's GoGoTrack and manual-shop taps.
@@ -586,6 +596,8 @@ import {
     ScheduledRewardPayoutCron,
     // #3504 S2b: cancels a later payout before it pays (no switch).
     ScheduledRewardCancelService,
+    // #5484: a money approver releases a refused reward key that never paid.
+    RewardKeyReleaseService,
     MissingOrdersService,
     MissingOrderPartnerTracer,
     MissingOrderPartnerRecordSync,

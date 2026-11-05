@@ -133,6 +133,14 @@ import { assertMemberIdempotencyKeyAllowed } from './account-closure-payout';
 import { assertMiniPayEnabled } from 'src/common/minipay-gate';
 import { assertTwoPersonApproval } from 'src/admin/two-person-approval';
 import {
+  assertRewardKeyOpen,
+  recordRewardKeyRefusal,
+} from 'src/admin/rewards/reward-key-release';
+import {
+  RewardKeyRefusal,
+  RewardKeyRelease,
+} from 'src/admin/rewards/schemas/reward-key.schema';
+import {
   applyWithdrawFeeCouponDiscount,
   formatWithdrawableBalance,
   hasWithdrawCurrencyPrecision,
@@ -215,6 +223,11 @@ import {
   rewardRowFromConversion,
 } from 'src/admin/rewards/reward-record';
 import { assertRewardWithinCap } from 'src/admin/rewards/reward-cap';
+import {
+  compensationNotForOrderOffRefusal,
+  readCompensationNotForOrder,
+  sendsNotForOrderMark,
+} from 'src/admin/rewards/compensation-order';
 import {
   recordPayoutAfterWrite,
   recordPayoutSource,
@@ -589,6 +602,15 @@ export class WithdrawService {
     // Optional and last, so every existing construction still compiles; when
     // it is missing, a payout to another wallet is refused (fail closed).
     @Optional() private readonly reauthProofs?: ReauthProofService,
+    // #5484: the reward key store. Last and TS-optional so every hand-built
+    // construction still compiles, but not @Optional(): a module that does
+    // not register the schemas fails at boot. When the release model is
+    // missing anyway, every reward grant is refused (fail closed); a missing
+    // refusal model only skips the record, which never changes a refusal.
+    @InjectModel(RewardKeyRefusal.name)
+    private readonly rewardKeyRefusalModel?: Model<RewardKeyRefusal>,
+    @InjectModel(RewardKeyRelease.name)
+    private readonly rewardKeyReleaseModel?: Model<RewardKeyRelease>,
   ) {}
 
   /**
@@ -7307,6 +7329,14 @@ export class WithdrawService {
     return data;
   }
 
+  /**
+   * #5484 (founder answer 4 Nov 2026, option B): Create Reward's single give,
+   * which the quest rank prize also calls. When Create Reward is refused for
+   * a reason that is final for its key (`rewardKeyRefusalCode`), the refusal
+   * is recorded after its transaction ended, so a money approver can later
+   * release the key. Recording never throws and never changes the refusal
+   * the caller gets. A quest rank prize refusal is not recorded.
+   */
   async createConversionReward(
     payload: RequestCreateConversionReward,
     idempotencyKeyRaw: string | undefined,
@@ -7319,6 +7349,42 @@ export class WithdrawService {
       /** #4368: written on the activity event only, never in the effect hash. */
       reason: string;
     },
+  ) {
+    try {
+      return await this.writeConversionReward(
+        payload,
+        idempotencyKeyRaw,
+        actor,
+        access,
+        questRank,
+      );
+    } catch (error) {
+      if (!questRank) {
+        await recordRewardKeyRefusal(this.rewardKeyRefusalModel, {
+          error,
+          key: idempotencyKeyRaw,
+          user: payload?.user,
+          actor,
+          source: 'single',
+        });
+      }
+      throw error;
+    }
+  }
+
+  private async writeConversionReward(
+    payload: RequestCreateConversionReward,
+    idempotencyKeyRaw: string | undefined,
+    actor: AdminActor,
+    access: AdminGeoAccess,
+    questRank:
+      | {
+          questId: string;
+          rank: number;
+          payoutKey: string;
+          reason: string;
+        }
+      | undefined,
   ) {
     if (!isRewardConversionIdempotencyIndexReady()) {
       throw new ServiceUnavailableException({
@@ -7434,6 +7500,23 @@ export class WithdrawService {
           }
         }
 
+        // #4179: the mark, after the replay and the spent-key checks. It is
+        // checked as the record path checks it (400 for a mark on another
+        // kind or a bad ticket), so it never becomes a conversion; a
+        // well-formed mark waits for the record switch, since a conversion
+        // keeps no kind, mark or ticket.
+        if (!questRank && sendsNotForOrderMark(payload?.not_for_order)) {
+          const sent = payload as unknown as Record<string, unknown>;
+          readCompensationNotForOrder({
+            reward_kind: sent.reward_kind,
+            not_for_order: sent.not_for_order,
+            reference: sent.reference,
+            order_partner: sent.order_partner,
+            order_shop_offer_id: sent.order_shop_offer_id,
+            order_number: sent.order_number,
+          });
+          throw compensationNotForOrderOffRefusal();
+        }
         // #3114: after the replay and the spent-key checks, before the write.
         if (!questRank && isCompensationRewardKind(payload?.reward_kind)) {
           throw new BadRequestException({
@@ -7474,6 +7557,20 @@ export class WithdrawService {
           await refuseIfMerged(this.userModel, memberId, session);
           throw new HttpException({ message: 'User not found' }, 400);
         }
+        // #5484: a key a money approver released never pays, a quest rank
+        // prize included, nor a key recorded as refused for another member.
+        // Read after the member lock, the row the release also locks, so a
+        // release racing this grant conflicts with it; and before the closed
+        // and frozen checks, so the answer says why.
+        await assertRewardKeyOpen(
+          {
+            releases: this.rewardKeyReleaseModel,
+            refusals: this.rewardKeyRefusalModel,
+          },
+          idempotencyKey,
+          memberId,
+          session,
+        );
         // #3504 S0: a closed account (#5124's rule: anonymized, or a deletion
         // scheduled) takes no reward either, read from the same locked row and
         // checked before the frozen wallet. Quest rank prizes keep today's
@@ -7603,6 +7700,18 @@ export class WithdrawService {
       reason: payload?.reason,
       reference: payload?.reference,
     });
+    // #4179: the mark's body checks, before the key is read. The route takes
+    // no order field (the pipe refuses one); read them anyway, so a mark with
+    // one is refused here too.
+    const sent = payload as unknown as Record<string, unknown> | undefined;
+    const notForOrder = readCompensationNotForOrder({
+      reward_kind: fields.reward_kind,
+      not_for_order: sent?.not_for_order,
+      reference: fields.reference,
+      order_partner: sent?.order_partner,
+      order_shop_offer_id: sent?.order_shop_offer_id,
+      order_number: sent?.order_number,
+    });
     const amount = requireRewardAmount(command.rewardAmount);
 
     const priorConversion = (await this.conversionModel
@@ -7628,6 +7737,7 @@ export class WithdrawService {
           reason: fields.reason,
           reward_kind: fields.reward_kind,
           ...(fields.reference ? { reference: fields.reference } : {}),
+          ...(notForOrder ? { not_for_order: true as const } : {}),
         },
         actor,
         idempotencyKey,
@@ -7644,9 +7754,22 @@ export class WithdrawService {
                 'This reward was already given as a conversion. Nothing was credited a second time.',
             });
           }
+          // #5484: a released key never pays, nor a key recorded as refused
+          // for another member. beforeWrite runs after the writer's member
+          // lock, so a racing release meets this grant there.
+          await assertRewardKeyOpen(
+            {
+              releases: this.rewardKeyReleaseModel,
+              refusals: this.rewardKeyRefusalModel,
+            },
+            idempotencyKey,
+            userId,
+            session,
+          );
           // #3114: the record path refuses a new compensation too, after the
           // racing check. A replay of a granted key never reaches this.
-          if (fields.reward_kind === 'compensation') {
+          // #4179: unless it is marked not for an order, with its ticket.
+          if (fields.reward_kind === 'compensation' && !notForOrder) {
             throw new BadRequestException({
               code: 'COMPENSATION_FROM_MEMBER_WALLET',
               message: COMPENSATION_FROM_MEMBER_WALLET_MESSAGE,
@@ -7670,6 +7793,8 @@ export class WithdrawService {
             reward_kind: fields.reward_kind,
             reason: fields.reason,
             reference: fields.reference ?? null,
+            // #4179: the reference above is then the support ticket.
+            ...(notForOrder ? { not_for_order: true } : {}),
             amount,
             currency: command.rewardCurrency,
           },

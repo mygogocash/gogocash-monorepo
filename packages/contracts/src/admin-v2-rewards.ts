@@ -119,7 +119,8 @@
  * account that is anonymized or scheduled for deletion with 403
  * `MEMBER_ACCOUNT_CLOSED` (#5124's rule, decision (b)). A merged account
  * keeps #4336's 409 `MEMBER_ACCOUNT_MERGED` there; a list row answers it
- * `account_closed`.
+ * `account_closed`. Since #4179 it also gives a compensation marked not for
+ * an order, with its support ticket (`AdminV2RewardGrantRequest`).
  *
  * Field case is snake_case, as the rewards module. Erasable TypeScript only:
  * the API loads this file at Node runtime.
@@ -219,7 +220,8 @@ export type AdminV2RewardKind = (typeof ADMIN_V2_REWARD_KINDS)[number];
 
 /**
  * The kinds a list row takes. A compensation must name its order (#3114), so
- * a list refuses it as the single give does, until #4179 decides otherwise.
+ * a list refuses it. #4179 opened a compensation not for an order on the
+ * single give and on Add extra cashback only (see below).
  */
 export const ADMIN_V2_REWARD_LIST_KINDS = ["giveaway", "prize"] as const;
 export type AdminV2RewardListKind = (typeof ADMIN_V2_REWARD_LIST_KINDS)[number];
@@ -675,6 +677,197 @@ export function adminV2RewardListProblem(
   return null;
 }
 
+/* ---------- A compensation not for an order (#4179) ---------- */
+
+/**
+ * Founder decision A on #4179 (1 Nov 2026). A compensation either names the
+ * order it pays for (#3114: partner, shop offer ID and order number; Involve
+ * orders only; never paid twice for one order), unchanged, or is marked not
+ * for an order (`not_for_order: true`) for a problem that has none: a late
+ * payout, a double fee, an outage. Its `reference` must then name the
+ * support ticket. A marked compensation names no order field, so it never
+ * meets the order checks and never holds a partner row; a mark sent with any
+ * order field is refused, so the mark cannot skip those checks.
+ *
+ * The ticket, after trimming: 3 to 100 visible characters on one line, with
+ * at least one digit. Refused anywhere in it: control characters (line
+ * breaks and tabs included), invisible formatting characters (zero-width
+ * spaces and joiners, bidi overrides and isolates, the soft hyphen, a byte
+ * order mark), line and paragraph separators, private-use and unassigned
+ * code points, which could hide or reorder what an auditor reads. No fixed
+ * pattern: tickets come from LINE OA, Messenger, email and a helpdesk, so
+ * any one shape would refuse real tickets. The digit refuses placeholders
+ * such as "n/a", "none" or "-", which would hide the problem the ticket
+ * records. The text is stored and hashed as typed (trimmed, not
+ * NFKC-folded): with the hidden characters refused, what is left is what an
+ * auditor sees, and the admin's hash twin trims only.
+ *
+ * Where (both through the one reward record writer):
+ * - `POST /withdraw/create-conversion-reward` (`AdminV2RewardGrantRequest`):
+ *   Give a reward on page 4 and the classic Create Reward. Only while
+ *   `REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED=1`; with that switch off the
+ *   grant would be a conversion, which keeps no kind, mark or ticket, so the
+ *   mark is checked as with the switch on (400 for a mark on another kind or
+ *   a bad ticket) and a well-formed one is refused with 503
+ *   `COMPENSATION_NOT_FOR_ORDER_OFF`, both after the key's replay checks.
+ *   The pipe refuses an order field here, as today.
+ * - `POST /admin/wallets/:userId/adjust` (Add extra cashback on the member's
+ *   page), the same fields beside `type` and `amount`.
+ * A list row (`POST /admin/rewards/give`) still takes no compensation.
+ *
+ * Idempotency: the mark is part of the key's effect, beside amount,
+ * currency, reason, reference (the ticket), kind and type, so the same key
+ * sent with another ticket, without the mark, or for an order is a 409. The
+ * Platform activity entry of the grant records `not_for_order: true` and the
+ * ticket as `reference`, and nothing more about the member than its
+ * neighbours. The reason, amount, cap, currency, closed account, frozen
+ * wallet, roles and money approval are each route's as before.
+ *
+ * Refusals, each a 400 with `code` and `message` (codes are not on the API's
+ * allowlist yet, so a page reads `message`):
+ * `adminV2CompensationNotForOrderProblem` returns the first one.
+ */
+export const ADMIN_V2_COMPENSATION_TICKET_MIN_LENGTH = 3;
+export const ADMIN_V2_COMPENSATION_TICKET_MAX_LENGTH = 100;
+
+export const ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_MESSAGES = {
+  /** The mark is not a boolean (the pipe refuses it first). */
+  COMPENSATION_NOT_FOR_ORDER_INVALID:
+    "not_for_order must be true or false. Nothing was credited.",
+  /** The mark on a giveaway or a prize. */
+  COMPENSATION_NOT_FOR_ORDER_UNEXPECTED:
+    "Only a compensation can be marked not for an order. Nothing was credited.",
+  /** The mark with any of the three order fields. */
+  COMPENSATION_NOT_FOR_ORDER_WITH_ORDER:
+    "A compensation marked not for an order names no order: remove the partner, shop offer ID and order number, or remove the mark. Nothing was credited.",
+  /** The mark with no reference, or a blank one. */
+  COMPENSATION_TICKET_REQUIRED:
+    "A compensation not for an order must name its support ticket in the reference. Nothing was credited.",
+  /** The mark with a reference that is not a ticket (see the header). */
+  COMPENSATION_TICKET_INVALID:
+    "The ticket reference must be 3 to 100 visible characters on one line, with at least one digit, for example CS-2041. Nothing was credited.",
+} as const;
+export type AdminV2CompensationNotForOrderCode =
+  keyof typeof ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_MESSAGES;
+
+/** 503 on the single give while the reward record switch is off. */
+export const ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_CODE =
+  "COMPENSATION_NOT_FOR_ORDER_OFF";
+export const ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_MESSAGE =
+  "Giving a compensation not for an order is switched off. Nothing was credited.";
+
+/** A refusal's body, as the API throws it. */
+export interface AdminV2CompensationNotForOrderProblem {
+  code: AdminV2CompensationNotForOrderCode;
+  message: string;
+}
+
+/** The fields of a grant the check reads; anything else is ignored. */
+export interface AdminV2CompensationNotForOrderInput {
+  reward_kind?: unknown;
+  not_for_order?: unknown;
+  reference?: unknown;
+  order_partner?: unknown;
+  order_shop_offer_id?: unknown;
+  order_number?: unknown;
+}
+
+const TICKET_DIGIT = /\p{Nd}/u;
+/**
+ * Characters a ticket may not hold: control (Cc, tab and line feed
+ * included), invisible formatting (Cf: zero-width, bidi, soft hyphen, BOM),
+ * line and paragraph separators (Zl, Zp), private use (Co), unassigned (Cn).
+ */
+const TICKET_HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}]/u;
+
+function compensationProblem(
+  code: AdminV2CompensationNotForOrderCode,
+): AdminV2CompensationNotForOrderProblem {
+  return { code, message: ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_MESSAGES[code] };
+}
+
+/**
+ * The first problem with a marked compensation's ticket (`reference`), or
+ * null when it is a ticket. Trimmed first; empty is no ticket.
+ */
+export function adminV2CompensationTicketProblem(
+  reference: unknown,
+): AdminV2CompensationNotForOrderProblem | null {
+  const ticket = typeof reference === "string" ? reference.trim() : "";
+  if (!ticket) return compensationProblem("COMPENSATION_TICKET_REQUIRED");
+  if (
+    ticket.length < ADMIN_V2_COMPENSATION_TICKET_MIN_LENGTH ||
+    ticket.length > ADMIN_V2_COMPENSATION_TICKET_MAX_LENGTH ||
+    TICKET_HIDDEN.test(ticket) ||
+    !TICKET_DIGIT.test(ticket)
+  ) {
+    return compensationProblem("COMPENSATION_TICKET_INVALID");
+  }
+  return null;
+}
+
+/**
+ * The first problem with a grant's mark, or null. Not marked (`not_for_order`
+ * absent, null or false) is never a problem here: the grant keeps today's
+ * rules. Marked, in this order: the mark must be `true`, the kind
+ * compensation (trimmed, any case), no order field may be named (any value
+ * but undefined and null names one, as #3114 counts them), and `reference`
+ * must be a ticket.
+ */
+export function adminV2CompensationNotForOrderProblem(
+  input: AdminV2CompensationNotForOrderInput,
+): AdminV2CompensationNotForOrderProblem | null {
+  const mark = input.not_for_order;
+  if (mark === undefined || mark === null || mark === false) return null;
+  if (mark !== true) {
+    return compensationProblem("COMPENSATION_NOT_FOR_ORDER_INVALID");
+  }
+  const kind =
+    typeof input.reward_kind === "string"
+      ? input.reward_kind.trim().toLowerCase()
+      : "";
+  if (kind !== "compensation") {
+    return compensationProblem("COMPENSATION_NOT_FOR_ORDER_UNEXPECTED");
+  }
+  const namesOrder = [
+    input.order_partner,
+    input.order_shop_offer_id,
+    input.order_number,
+  ].some((value) => value !== undefined && value !== null);
+  if (namesOrder) {
+    return compensationProblem("COMPENSATION_NOT_FOR_ORDER_WITH_ORDER");
+  }
+  return adminV2CompensationTicketProblem(input.reference);
+}
+
+/* ---------- POST /withdraw/create-conversion-reward ---------- */
+
+/**
+ * The single give's body (Give a reward on page 4, the classic Create
+ * Reward), with an `Idempotency-Key` header and the actor header. Unknown
+ * fields are refused by the pipe. `reward_kind`, `reason` and `reference`
+ * are read only while `REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED=1` (with it
+ * off the grant is a conversion named by `reward_type`). A compensation is
+ * refused (400 `COMPENSATION_FROM_MEMBER_WALLET`) unless it is marked not
+ * for an order, with its ticket in `reference` (#4179, see above).
+ */
+export interface AdminV2RewardGrantRequest {
+  /** The reward's name; the page sends the reason. */
+  reward_type: string;
+  /** Major units, above 0, at most 2 decimals, at most the cap. */
+  reward_amount: number;
+  reward_currency: AdminV2RewardCurrency;
+  /** The member ID, 24 hex characters. */
+  user: string;
+  reward_kind?: AdminV2RewardKind;
+  /** Trimmed, 1 to 500 characters. */
+  reason?: string;
+  /** Trimmed, at most 200; the ticket when `not_for_order` is true. */
+  reference?: string;
+  /** #4179: true marks a compensation not for an order; false or absent does not. */
+  not_for_order?: boolean;
+}
+
 /* ---------- POST /admin/rewards/give ---------- */
 
 /**
@@ -1005,4 +1198,134 @@ export interface AdminV2RewardHistoryMeta {
 export interface AdminV2RewardHistoryResponse {
   data: AdminV2RewardHistoryRow[];
   meta: AdminV2RewardHistoryMeta;
+}
+
+/* ---------- Releasing a reward key (#5484) ---------- */
+
+/**
+ * `POST /admin/rewards/key-release` (#5484, founder answer 4 Nov 2026,
+ * option B): a money approver releases a reward key that the server refused
+ * and that never paid, so the browser holding it can drop the reward without
+ * clearing site data (which would reopen the double payment #5358 closed).
+ *
+ * Who: the give's guard, `@Roles('superadmin')` with `@MoneyApproval()`
+ * (the Accountant only while `WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1`), then the
+ * actor header (409 `ADMIN_ACTOR_PRECONDITION_FAILED`), then head office
+ * (403 `ADMIN_V2_REWARD_HQ_ONLY_MESSAGE`). Never the admin who asked for the
+ * reward: the server knows that admin from its own record of the refused
+ * send, never from the request.
+ *
+ * The server records a send it refused for a reason that does not depend on
+ * the key (`ADMIN_V2_REWARD_KEY_REFUSAL_CODES`): the key, the member, the
+ * admin from the session and the refusal, the first one only. A key it never
+ * refused cannot be released: send the reward again first. It either pays
+ * once, replays an earlier payment, or is refused and recorded.
+ *
+ * Checked in this order, each with its own words:
+ * 1. the key (400 `ADMIN_V2_REWARD_KEY_RELEASE_KEY_MESSAGE`, no code);
+ * 2. the reason, 1 to 200 characters after trimming (400
+ *    `REWARD_KEY_RELEASE_REASON_REQUIRED`);
+ * 3. a key the server never refused (404 `REWARD_KEY_NEVER_REFUSED`);
+ * 4. a key already released (409 `REWARD_KEY_ALREADY_RELEASED`);
+ * 5. the admin who asked for the reward (403 `REWARD_KEY_RELEASE_BY_ASKER`);
+ * 6. in one transaction, after locking the member row every grant locks: a
+ *    reward recorded under the key for ANY member (a member merge moves a
+ *    closed account's reward records to the kept account, #5484 review),
+ *    paid (409 `REWARD_KEY_PAID`, `ADMIN_V2_REWARD_KEY_PAID_MESSAGE`) or
+ *    kept as a later payout (409 `REWARD_KEY_PAID`,
+ *    `ADMIN_V2_REWARD_KEY_SCHEDULED_MESSAGE`). Otherwise the key is voided
+ *    for good and one `ADMIN_V2_REWARD_KEY_RELEASED_ACTION` event is
+ *    written, in the same transaction.
+ * A grant of a released key afterwards, on any route and for any member, is
+ * refused: the single give, the quest prize and a credit on Add extra
+ * cashback answer 409 `REWARD_KEY_RELEASED`, a list row and a later payout
+ * at its time answer `key_conflict`. A grant of a key the server recorded as
+ * refused for another member is refused too (409
+ * `REWARD_KEY_HELD_FOR_ANOTHER_MEMBER`, a list row's `key_conflict`): a
+ * release locks only its own member's row, so this is how a grant for
+ * another member meets it.
+ */
+export const ADMIN_V2_REWARD_KEY_RELEASE_PATH = "/admin/rewards/key-release";
+/** The release's reason, after trimming. */
+export const ADMIN_V2_REWARD_KEY_RELEASE_REASON_MAX_LENGTH = 200;
+/** The Platform activity action of a release. */
+export const ADMIN_V2_REWARD_KEY_RELEASED_ACTION = "reward.key_released";
+
+/**
+ * The refusals the server records against a key, the only ones a release
+ * accepts. Each is final for the key and was answered with nothing written:
+ * - `account_closed`: anonymized or scheduled for deletion (#5124), or, on a
+ *   list row, also merged (`adminV2RewardAccountClosed`);
+ * - `account_merged`: the single give's 409 `MEMBER_ACCOUNT_MERGED` (#4336);
+ * - `wallet_frozen`: the wallet is frozen (#5124);
+ * - `member_not_found`: no member has that id;
+ * - `over_cap`: the single give's 400 `REWARD_OVER_CAP` (#3504 S0);
+ * - `compensation`: the single give's 400 for a new compensation (#3114).
+ * A key conflict, a refusal before the key is read (the role, the actor
+ * header, head office, a switch, a malformed body) and a failure that may
+ * not be final (a lost lock, a timeout) are never recorded.
+ */
+export const ADMIN_V2_REWARD_KEY_REFUSAL_CODES = [
+  "account_closed",
+  "account_merged",
+  "wallet_frozen",
+  "member_not_found",
+  "over_cap",
+  "compensation",
+] as const;
+export type AdminV2RewardKeyRefusalCode =
+  (typeof ADMIN_V2_REWARD_KEY_REFUSAL_CODES)[number];
+
+/** The codes of the release's refusals, and of a grant of a released key. */
+export const ADMIN_V2_REWARD_KEY_RELEASE_ERROR_CODES = [
+  "REWARD_KEY_RELEASE_REASON_REQUIRED",
+  "REWARD_KEY_NEVER_REFUSED",
+  "REWARD_KEY_ALREADY_RELEASED",
+  "REWARD_KEY_RELEASE_BY_ASKER",
+  "REWARD_KEY_PAID",
+  "REWARD_KEY_RELEASED",
+  "REWARD_KEY_HELD_FOR_ANOTHER_MEMBER",
+] as const;
+export type AdminV2RewardKeyReleaseErrorCode =
+  (typeof ADMIN_V2_REWARD_KEY_RELEASE_ERROR_CODES)[number];
+
+export const ADMIN_V2_REWARD_KEY_RELEASE_KEY_MESSAGE =
+  "key must be 1 to 128 letters, digits or . _ : -.";
+export const ADMIN_V2_REWARD_KEY_RELEASE_REASON_MESSAGE =
+  "Give a reason for dropping this reward: 1 to 200 characters. Nothing was changed.";
+export const ADMIN_V2_REWARD_KEY_NEVER_REFUSED_MESSAGE =
+  "The server has no refused send of this reward, so it cannot be dropped. Send the reward again first: it either pays once or is refused, and a refused reward can then be dropped. Nothing was changed.";
+export const ADMIN_V2_REWARD_KEY_ALREADY_RELEASED_MESSAGE =
+  "This reward was already dropped. It can never pay. Nothing was changed.";
+export const ADMIN_V2_REWARD_KEY_RELEASE_BY_ASKER_MESSAGE =
+  "You asked for this reward, so you cannot drop it. Another admin with the Accountant role must drop it. Nothing was changed.";
+export const ADMIN_V2_REWARD_KEY_PAID_MESSAGE =
+  "This reward was already given under this key, so it cannot be dropped. Nothing was changed.";
+export const ADMIN_V2_REWARD_KEY_SCHEDULED_MESSAGE =
+  "This reward is kept as a later payout under this key, so it cannot be dropped. Cancel the payout instead. Nothing was changed.";
+/** A grant of a released key: the single give and the quest prize. */
+export const ADMIN_V2_REWARD_KEY_RELEASED_MESSAGE =
+  "This reward was dropped by a money approver, so its key can never pay. Nothing was credited.";
+/** A grant of a key the server recorded as refused for another member. */
+export const ADMIN_V2_REWARD_KEY_OTHER_MEMBER_MESSAGE =
+  "This reward's key was first sent for another member, so it cannot pay this one. Nothing was credited.";
+
+/** `POST /admin/rewards/key-release` body. */
+export interface AdminV2RewardKeyReleaseRequest {
+  /** The reward's key: the single give's Idempotency-Key or a list row's `key`. */
+  key: string;
+  /** Why it is dropped: 1 to 200 characters after trimming. */
+  reason: string;
+}
+
+/** 200: the key is voided for good. */
+export interface AdminV2RewardKeyReleaseResponse {
+  key: string;
+  /** The member the server's record names, 24 hex lowercase. */
+  user: string;
+  /** The refusal the server recorded for the key. */
+  refusal: AdminV2RewardKeyRefusalCode;
+  release_id: string;
+  /** UTC, with milliseconds. */
+  released_at: string;
 }

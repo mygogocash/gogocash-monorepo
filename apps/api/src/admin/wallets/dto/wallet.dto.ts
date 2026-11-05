@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -92,10 +93,13 @@ export class WalletAdjustDto {
   @IsIn([...REWARD_KINDS])
   reward_kind?: RewardKind;
 
-  /** #3483: what the reward refers to; required for compensation. */
+  /**
+   * #3483: what the reward refers to. #4179: required on a compensation
+   * marked not for an order, where it names the support ticket.
+   */
   @ApiPropertyOptional({
     description:
-      'Reference, for example partner and order number (required for compensation)',
+      'Reference, for example a campaign. Required on a compensation not for an order: its support ticket, 3 to 100 characters with a digit',
     maxLength: REWARD_REFERENCE_MAX,
   })
   @IsOptional()
@@ -137,6 +141,19 @@ export class WalletAdjustDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @MaxLength(64)
   order_number?: string;
+
+  /**
+   * #4179: true marks a compensation not for an order. It then names no
+   * order field and its reference is the support ticket. A real boolean only:
+   * no coercion, so the text "false" can never become a mark.
+   */
+  @ApiPropertyOptional({
+    description:
+      'Compensation only: true when it is not for an order; the reference then names the support ticket',
+  })
+  @IsOptional()
+  @IsBoolean()
+  not_for_order?: boolean;
 }
 
 /** Bounds for the freeze/unfreeze reason (#3479). 500 matches the adjust reason. */

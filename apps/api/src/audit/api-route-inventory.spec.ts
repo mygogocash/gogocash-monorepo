@@ -1050,12 +1050,26 @@ describe('API route inventory', () => {
       //   a Recommended pick, and the Create new duplicate check by the same
       //   rule; the admin's markets followed. Read only: no write, no
       //   activity entry, not MCP-allowlisted.
-      total: 711,
-      controllers: 120,
-      paths: 618,
+      // +1 controller / +2 paths / +2 total / +2 role_gated 2026-11-04
+      //   (#5486 slice C): BrandJoinController with POST /admin/brand-join
+      //   and POST /admin/brand-join/{id}/undo. `superadmin`, no catalog
+      //   permission, like brand grouping; the admin's markets followed.
+      //   Writes the program's brand_id only, with a Platform activity entry
+      //   in the same unit (appendRequired); member data is not read, so no
+      //   access-log entry. Not MCP-allowlisted.
+      // +1 path / +1 total / +1 role_gated 2026-11-04 (#5484): POST
+      //   /admin/rewards/key-release, a third handler on RewardGiveController
+      //   (controllers unchanged). `superadmin` with @MoneyApproval() like the
+      //   give; X-Expected-Admin-Id, head office and "never the admin who
+      //   asked for the reward" are checked in the handler and the service.
+      //   It voids a refused reward key that never paid and writes no money.
+      //   Not MCP-allowlisted.
+      total: 714,
+      controllers: 121,
+      paths: 621,
       public: 97,
       authenticated: 149,
-      role_gated: 452,
+      role_gated: 455,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1145,6 +1159,18 @@ describe('API route inventory', () => {
       controller: 'RewardGiveController',
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['superadmin'],
+    });
+  });
+
+  // #5484: releasing a refused reward key is the give's twin: a Super Admin
+  // money route with the class guards only, on the same controller; head
+  // office, the key, the reason, the asker and the proof are checked in the
+  // service.
+  it('classifies the reward key release exactly like the give (#5484)', () => {
+    expect(findRoute(inventory, 'POST', '/admin/rewards/key-release')).toEqual({
+      ...findRoute(inventory, 'POST', '/admin/rewards/give'),
+      path: '/admin/rewards/key-release',
+      handler: 'releaseKey',
     });
   });
 
@@ -1997,6 +2023,17 @@ describe('API route inventory', () => {
       classification: 'role-gated',
       roles: findRoute(inventory, 'POST', '/admin/find-campaign').roles,
     });
+    // #5486 slice C: the join and its Undo have brand grouping's bar.
+    for (const path of ['/admin/brand-join', '/admin/brand-join/{id}/undo']) {
+      expect(findRoute(inventory, 'POST', path)).toMatchObject({
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+        roles: ['superadmin'],
+      });
+      expect(findRoute(inventory, 'POST', path).roles).toEqual(
+        findRoute(inventory, 'POST', '/admin/brand-grouping').roles,
+      );
+    }
     // #4216: category order and search clash-check take brands:manage writes.
     expect(findRoute(inventory, 'PUT', '/admin/category-order')).toMatchObject({
       classification: 'role-gated',

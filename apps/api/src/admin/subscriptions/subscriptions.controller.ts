@@ -45,14 +45,16 @@ export class SubscriptionsController {
       : Promise.resolve(HQ_ACCESS);
   }
 
+  /** Held to the admin's markets, as the list is (#5286). */
   @Get('stats')
-  getStats() {
-    return this.subscriptionsService.getStats();
+  async getStats(@Req() req?: Request) {
+    return this.subscriptionsService.getStats(await this.resolveAccess(req));
   }
 
+  /** Each plan's `subscriber_count` counts the admin's markets only (#5286). */
   @Get('plans')
-  getPlans() {
-    return this.subscriptionsService.getPlans();
+  async getPlans(@Req() req?: Request) {
+    return this.subscriptionsService.getPlans(await this.resolveAccess(req));
   }
 
   @Post('plans')

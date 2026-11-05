@@ -66,6 +66,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-05 — A required parameter does not stop an explicit `undefined` in apps/api
+- Lesson: apps/api compiles with `strictNullChecks: false`, so dropping a default such as `access = HQ_ACCESS` only catches calls that leave the argument out; a call that passes `undefined` still compiles. Pair the required parameter with a run-time check (`requireAdminGeoAccess`) and search for `undefined` in that position.
+- Why: When `access` became required on 45 admin methods, tsc listed 393 calls and missed 43 spec calls that passed `undefined` to get the old head-office default.
+- Source: #5291 (item 4)
+
 ### 2026-11-01 — Email change ends other sessions and retires the old password
 - Lesson: After an email change, retire password sign-in on the old main login whatever `provider` says, bump sessions so other devices sign out, and return a fresh token pair so this device can stay signed in.
 - Why: A Google rewrite of `provider` left the old password live; other devices kept a valid session after the inbox moved.
@@ -119,6 +124,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #5487
 
 ## money
+
+### 2026-11-04 — A new stored money field needs a real-Mongo pin
+- Lesson: When a money record gains a field (here `walletadjustments.not_for_order`), declare it with `@Prop` and pin it in a `*.mongo.spec.ts` that reads the stored row back. Unit fakes store whatever the writer passes, so they stay green when Mongoose strict mode drops an undeclared field on save.
+- Why: Mutation check on #4179: with the `@Prop` removed every unit spec passed and only the real-Mongo pin failed; the key still replayed, so the loss was silent.
+- Source: #4179
 
 ### 2026-11-01 — Every value-giving admin action refuses a frozen wallet
 - Lesson: Create Reward, Add extra cashback (credits), and Give points now must refuse a frozen wallet inside the same write lock; do not add a new credit path that skips the check. Debits/take-backs may still commit.
@@ -188,6 +198,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-05 — A mocked `usePermissions` keeps `can` stable
+- Lesson: When a test mocks `usePermissions`, build `can` once inside the `vi.mock` factory and return that same function, as the real hook's `useCallback` does.
+- Why: The sidebar memoises its menu on `can`; a new `can` each render rebuilt it every render, and with an active page the submenu effect never settled, so the worker ran out of memory instead of failing.
+- Source: #5537
 
 ### 2026-11-01 — Tests should run the real code path
 - Lesson: Prefer the live helper or full fixture table (real sign-out, every callbackUrl row) over a mock that freezes one happy path; kill mutants that delete the production call.

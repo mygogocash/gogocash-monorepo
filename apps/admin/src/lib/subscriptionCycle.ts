@@ -1,6 +1,6 @@
-import type { SubscriptionPlan } from "@/types/adminModules";
+import type { SubscriptionBillingCycle } from "@/types/adminModules";
 
-export type BillingCycle = SubscriptionPlan["billingCycle"];
+export type BillingCycle = SubscriptionBillingCycle;
 
 /**
  * Derive the billing cycle from a plan name such as "Monthly Premium" or

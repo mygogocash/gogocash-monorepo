@@ -217,6 +217,10 @@ type User = ReturnType<typeof userEvent.setup>;
 
 const SCHEDULED_ID = "665f0c0ffee0e00000000001";
 const LATER_ID = "665f0c0ffee0e00000000002";
+const ACTOR_WORDS =
+  "The signed-in admin changed after this reward was reviewed. Review it again before submitting.";
+const SESSION_CHANGED =
+  "The signed-in admin changed, so the cancel dialog closed. Check this reward's state in Given rewards, and press Cancel again if it is still scheduled.";
 
 /** A later payout waiting to be paid, as `GET /admin/rewards?status=scheduled` sends it. */
 const PAYOUT = {
@@ -554,21 +558,29 @@ describe("GivenRewards: later payouts by status, and cancel (#4373 slice 2b)", (
   });
 
   it.each([
-    ["a 404", () => refusedCancel("Scheduled reward not found.", 404)],
-    ["a 403", () => refusedCancel("Minting stays HQ-only.", 403)],
+    [
+      "a 404",
+      () => refusedCancel("Scheduled reward not found.", 404),
+      "Scheduled reward not found.",
+    ],
+    [
+      "a 403",
+      () => refusedCancel("Minting stays HQ-only.", 403),
+      "Minting stays HQ-only.",
+    ],
     [
       "a 409 ADMIN_ACTOR_PRECONDITION_FAILED",
-      () =>
-        refusedCancel(
-          "The signed-in admin changed after this reward was reviewed. Review it again before submitting.",
-          409,
-          "ADMIN_ACTOR_PRECONDITION_FAILED",
-        ),
+      () => refusedCancel(ACTOR_WORDS, 409, "ADMIN_ACTOR_PRECONDITION_FAILED"),
+      ACTOR_WORDS,
     ],
-    ["no answer", () => new Error("Couldn't reach the server.")],
+    [
+      "no answer",
+      () => new Error("Couldn't reach the server."),
+      "Couldn't reach the server.",
+    ],
   ])(
     "%s keeps the dialog open with the words, never says cancelled, and reads the list again (2b-2 review, LOW-2)",
-    async (_name, error) => {
+    async (_name, error, words) => {
       api.getRewardHistory.mockImplementation(async () => listOf([PAYOUT]));
       writes.cancelScheduledReward.mockRejectedValue(error());
       renderList();
@@ -578,7 +590,8 @@ describe("GivenRewards: later payouts by status, and cancel (#4373 slice 2b)", (
       await user.click(
         within(dialog).getByRole("button", { name: "Cancel the payout" }),
       );
-      expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
+      // #5377 (INFO 2): the server's words, not only an alert.
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(words);
       expect(screen.getByRole("dialog")).toBeInTheDocument();
       expect(screen.queryByText(/^Cancelled by you:/)).toBeNull();
       await waitFor(() =>
@@ -587,7 +600,7 @@ describe("GivenRewards: later payouts by status, and cancel (#4373 slice 2b)", (
     },
   );
 
-  it("a session that changes to another admin while the dialog is open closes it, and nothing is sent (2b-2 review, LOW-3)", async () => {
+  it("a session that changes to another admin while the dialog is open closes it, so its send button is gone, and says why (2b-2 review, LOW-3)", async () => {
     api.getRewardHistory.mockImplementation(async () => listOf([PAYOUT]));
     const client = makeTestQueryClient();
     const view = render(
@@ -596,7 +609,10 @@ describe("GivenRewards: later payouts by status, and cancel (#4373 slice 2b)", (
       </QueryClientProvider>,
     );
     const user = userEvent.setup();
-    await cancelDialog(user);
+    const dialog = await cancelDialog(user);
+    const confirm = within(dialog).getByRole("button", {
+      name: "Cancel the payout",
+    });
     auth.id = "admin-2";
     // ConfirmDialog keeps the reason in its own state, so typing never
     // re-renders the page: re-render it with the same client, as a session
@@ -607,7 +623,133 @@ describe("GivenRewards: later payouts by status, and cancel (#4373 slice 2b)", (
       </QueryClientProvider>,
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // #5377 (INFO 2, money review): the button that would send is gone for
+    // the new admin; it is not pressed, since a closed ConfirmDialog renders
+    // nothing and a press on it could never fail.
+    expect(confirm).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Cancel the payout" }),
+    ).toBeNull();
+    // #5377 (INFO 1): the page says why the dialog went away.
+    expect(screen.getByRole("alert")).toHaveTextContent(SESSION_CHANGED);
     expect(writes.cancelScheduledReward).not.toHaveBeenCalled();
+  });
+
+  it("a session that changes while a cancel is in flight closes the dialog with the page's words, and a refusal that comes after shows the server's words (#5377 INFO 1)", async () => {
+    api.getRewardHistory.mockImplementation(async () => listOf([PAYOUT]));
+    let refuse: (error: unknown) => void = () => undefined;
+    writes.cancelScheduledReward.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuse = reject;
+        }),
+    );
+    const client = makeTestQueryClient();
+    const view = render(
+      <QueryClientProvider client={client}>
+        <GivenRewards />
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup();
+    const dialog = await cancelDialog(user);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Cancel the payout" }),
+    );
+    await waitFor(() =>
+      expect(writes.cancelScheduledReward).toHaveBeenCalledTimes(1),
+    );
+    auth.id = "admin-2";
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <GivenRewards />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const closed = screen.getByRole("alert");
+    expect(closed).toHaveTextContent(SESSION_CHANGED);
+    expect(document.activeElement).toBe(closed);
+
+    await act(async () => {
+      refuse(
+        refusedCancel(ACTOR_WORDS, 409, "ADMIN_ACTOR_PRECONDITION_FAILED"),
+      );
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(ACTOR_WORDS),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText(/^Cancelled by you:/)).toBeNull();
+    expect(writes.cancelScheduledReward).toHaveBeenCalledTimes(1);
+  });
+
+  it("a cancel that succeeds after the session changed says it was done, and the page's session words go (#5377 INFO 1)", async () => {
+    api.getRewardHistory.mockImplementation(async () => listOf([PAYOUT]));
+    let answer: (value: unknown) => void = () => undefined;
+    writes.cancelScheduledReward.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const client = makeTestQueryClient();
+    const view = render(
+      <QueryClientProvider client={client}>
+        <GivenRewards />
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup();
+    const dialog = await cancelDialog(user);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Cancel the payout" }),
+    );
+    await waitFor(() =>
+      expect(writes.cancelScheduledReward).toHaveBeenCalledTimes(1),
+    );
+    auth.id = "admin-2";
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <GivenRewards />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(SESSION_CHANGED);
+
+    await act(async () => {
+      answer({ ...PAYOUT, status: "cancelled" });
+    });
+    expect(await screen.findByText(/^Cancelled by you:/)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("Last 7 days is read from the clock when the list is read, so a Refresh after midnight keeps today's rewards (#5377 INFO 4)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(2026, 10, 4, 23, 59, 0));
+      const user = userEvent.setup();
+      renderList();
+      await screen.findByText("mina.k");
+      await user.selectOptions(screen.getByLabelText("Date"), "7d");
+      await waitFor(() =>
+        expect(api.getRewardHistory.mock.calls.at(-1)?.[0]).toMatchObject({
+          from: new Date(2026, 9, 29).toISOString(),
+          to: new Date(new Date(2026, 10, 5).getTime() - 1).toISOString(),
+        }),
+      );
+      const reads = api.getRewardHistory.mock.calls.length;
+
+      vi.setSystemTime(new Date(2026, 10, 5, 0, 1, 0));
+      await user.click(screen.getByRole("button", { name: "Refresh" }));
+      await waitFor(() =>
+        expect(api.getRewardHistory.mock.calls.length).toBeGreaterThan(reads),
+      );
+      const after = api.getRewardHistory.mock.calls.at(-1)?.[0];
+      expect(after).toMatchObject({
+        from: new Date(2026, 9, 30).toISOString(),
+        to: new Date(new Date(2026, 10, 6).getTime() - 1).toISOString(),
+      });
+      expect(Date.parse(after.to)).toBeGreaterThan(Date.now());
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("choosing Given after Scheduled keeps More filters open and the Status select focused (2b-2 review, LOW-4)", async () => {

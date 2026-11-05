@@ -26,6 +26,8 @@ import { WithdrawFeeCouponsController } from './withdraw-fee-coupons/withdraw-fe
 import { AdminMarketAvailabilityController } from 'src/market-availability/admin-market-availability.controller';
 import { FindCampaignController } from './find-campaign/find-campaign.controller';
 import { BrandMatchController } from './brand-match/brand-match.controller';
+import { BrandJoinController } from './brand-grouping/brand-join.controller';
+import { BrandGroupingController } from './brand-grouping/brand-grouping.controller';
 import { CategoryOrderController } from './category-order/category-order.controller';
 import { SearchController } from './search/search.controller';
 import { DiscoverController } from './discover/discover.controller';
@@ -156,6 +158,7 @@ describe('#3113 accountant-only money approval', () => {
       RewardGiveController,
       'cancel',
     ],
+    ['POST /admin/rewards/key-release', RewardGiveController, 'releaseKey'],
   ];
 
   /** Routes where only some bodies move money; the handler makes the call. */
@@ -1300,6 +1303,74 @@ describe('Brand match carries the Create brand guards (#5486 slice B)', () => {
       }),
     ).toThrow(ForbiddenException);
   });
+});
+
+/**
+ * #5486 slice C: the join and its Undo move a partner link into or out of a
+ * brand, so they carry brand grouping's bar: superadmin, no catalog
+ * permission. Checked with the REAL RolesGuard on the REAL route metadata.
+ */
+describe('Brand join carries the brand grouping guards (#5486 slice C)', () => {
+  const joinProto = BrandJoinController.prototype as unknown as Record<
+    string,
+    object
+  >;
+  const applyHandler = (
+    BrandGroupingController.prototype as unknown as Record<string, object>
+  ).apply;
+  const guard = new RolesGuard(new Reflector());
+  const run = (method: string, user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => joinProto[method],
+      getClass: () => BrandJoinController,
+    } as unknown as ExecutionContext);
+
+  it.each(['join', 'undo'])(
+    'POST %s declares superadmin and no permission, like POST /admin/brand-grouping',
+    (method) => {
+      expect(joinProto[method]).toBeDefined();
+      expect(Reflect.getMetadata(ROLES_KEY, joinProto[method])).toEqual(
+        Reflect.getMetadata(ROLES_KEY, applyHandler),
+      );
+      expect(Reflect.getMetadata(ROLES_KEY, joinProto[method])).toEqual([
+        'superadmin',
+      ]);
+      expect(
+        Reflect.getMetadata(PERMISSIONS_KEY, joinProto[method]),
+      ).toBeUndefined();
+      expect(Reflect.getMetadata('__guards__', BrandJoinController)).toEqual(
+        expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+      );
+    },
+  );
+
+  it.each(['join', 'undo'])('%s lets a Super Admin through', (method) => {
+    expect(run(method, { sub: 'super-1', role: 'superadmin' })).toBe(true);
+  });
+
+  it.each(['join', 'undo'])(
+    '%s refuses an approver, a support admin with brands:manage and a custom role',
+    (method) => {
+      expect(() => run(method, { sub: 'appr-1', role: 'approver' })).toThrow(
+        ForbiddenException,
+      );
+      expect(() =>
+        run(method, {
+          sub: 'support-1',
+          role: 'support',
+          permissions: ['brands:manage'],
+        }),
+      ).toThrow(ForbiddenException);
+      expect(() =>
+        run(method, {
+          sub: 'custom-1',
+          role: 'catalog_editor',
+          permissions: ['brands:manage'],
+        }),
+      ).toThrow(ForbiddenException);
+    },
+  );
 });
 
 /**
@@ -2549,5 +2620,60 @@ describe('BE-12 cancel of a later payout is Super Admin with money approval, not
     expect(() =>
       run({ sub: 'custom-1', role: 'ops_custom', permissions: ['users:view'] }),
     ).toThrow(ForbiddenException);
+  });
+});
+
+/**
+ * #5484: releasing a reward key the server refused. The give's guard: Super
+ * Admin with money approval (the Accountant only while
+ * WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1); the actor header, head office and
+ * "never the admin who asked" are checked in the handler and the service.
+ * Not MCP-readable or writable.
+ */
+describe('#5484 reward key release is Super Admin with money approval, not MCP', () => {
+  const handler = (
+    RewardGiveController.prototype as unknown as Record<string, object>
+  ).releaseKey;
+  const guard = new RolesGuard(new Reflector());
+  const run = (user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handler,
+      getClass: () => RewardGiveController,
+    } as unknown as ExecutionContext);
+  const FLAG = 'WITHDRAW_APPROVAL_ACCOUNTANT_ONLY';
+  const savedFlag = process.env[FLAG];
+  afterEach(() => {
+    if (savedFlag === undefined) delete process.env[FLAG];
+    else process.env[FLAG] = savedFlag;
+  });
+
+  it('declares superadmin and money approval on the handler, and no permission or MCP key', () => {
+    expect(handler).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['superadmin']);
+    expect(Reflect.getMetadata(MONEY_APPROVAL_KEY, handler)).toBe('route');
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(ADMIN_MCP_WRITE_KEY, handler)).toBeUndefined();
+  });
+
+  it('with the accountant-only flag unset, lets a Super Admin and the Accountant through and refuses every other role', () => {
+    delete process.env[FLAG];
+    expect(run({ sub: 'owner-1', role: 'superadmin' })).toBe(true);
+    expect(run({ sub: 'acct-1', role: 'accountant' })).toBe(true);
+    for (const role of ['viewer', 'support', 'approver']) {
+      expect(() => run({ sub: `${role}-1`, role })).toThrow(ForbiddenException);
+    }
+    expect(() =>
+      run({ sub: 'custom-1', role: 'ops_custom', permissions: ['users:view'] }),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('with the accountant-only flag on, only the Accountant passes', () => {
+    process.env[FLAG] = '1';
+    expect(run({ sub: 'acct-1', role: 'accountant' })).toBe(true);
+    expect(() => run({ sub: 'owner-1', role: 'superadmin' })).toThrow(
+      ForbiddenException,
+    );
   });
 });

@@ -432,12 +432,13 @@ export function linkRefusedWords(result: ApplyResult): string {
 /* ---------- Board 1A: the server search (#4195 BE-29) ---------- */
 
 /**
- * A search the page will not send: longer than the API takes, counted before
- * trimming as the API counts it. The words are the API's own. A blank search
- * is no search, not a problem.
+ * A search the page will not send: longer than the API takes. Pass the
+ * trimmed text the page sends; the API counts what it receives, before its
+ * own trim. The words are the API's own. A blank search is no search, not a
+ * problem.
  */
-export function searchProblem(raw: string): string | null {
-  return [...raw].length > ADMIN_V2_STRANDED_SEARCH_MAX_LENGTH
+export function searchProblem(sent: string): string | null {
+  return [...sent].length > ADMIN_V2_STRANDED_SEARCH_MAX_LENGTH
     ? ADMIN_V2_STRANDED_SEARCH_TOO_LONG_MESSAGE
     : null;
 }

@@ -190,6 +190,11 @@ async function readReferrals({ page = REFERRAL_PAGE, fail }: ReadOptions = {}) {
   const service = { findAll: replyWith(page, fail) };
   const controller = await controllerWith(ReferralsController, [
     { provide: ReferralsService, useValue: service },
+    // #5291: without the scope service the list is refused; this admin is head office.
+    {
+      provide: AdminScopeService,
+      useValue: { resolveFromRequest: jest.fn(async () => HQ_ACCESS) },
+    },
   ]);
   const result = await controller.findAll({} as never, ADMIN_REQ as never);
   return { service, result };

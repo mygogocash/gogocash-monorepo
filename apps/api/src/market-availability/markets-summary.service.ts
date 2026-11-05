@@ -31,7 +31,8 @@ import { MarketAvailabilityService } from './market-availability.service';
 
 /**
  * A sign-up counts when the account was made in the 7 x 24 h before `asOf`,
- * both edges included, like the dashboard's `7d` range (`dashboard-range.ts`).
+ * both edges included. Not the dashboard's `7d` preset, which counts whole
+ * Bangkok days since #5540 (`dashboard-range.ts`).
  */
 const SIGNUP_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 

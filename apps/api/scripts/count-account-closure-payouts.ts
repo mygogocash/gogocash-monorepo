@@ -61,6 +61,12 @@ import {
   WalletAdjustment,
   WalletAdjustmentSchema,
 } from '../src/admin/wallets/schemas/wallet-adjustment.schema';
+import {
+  RewardKeyRefusal,
+  RewardKeyRefusalSchema,
+  RewardKeyRelease,
+  RewardKeyReleaseSchema,
+} from '../src/admin/rewards/schemas/reward-key.schema';
 import { CountriesService } from '../src/countries/countries.service';
 import {
   CountryEntry,
@@ -473,6 +479,10 @@ export function closureCountModule(uri: string): DynamicModule {
         },
         { name: Membership.name, schema: MembershipSchema },
         { name: WalletAdjustment.name, schema: WalletAdjustmentSchema },
+        // #5484: WithdrawService injects the reward key store; the count
+        // never grants a reward, so neither is read or written here.
+        { name: RewardKeyRefusal.name, schema: RewardKeyRefusalSchema },
+        { name: RewardKeyRelease.name, schema: RewardKeyReleaseSchema },
         {
           name: MarketAvailabilityEntry.name,
           schema: MarketAvailabilityEntrySchema,

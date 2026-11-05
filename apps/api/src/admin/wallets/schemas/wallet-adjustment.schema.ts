@@ -139,7 +139,8 @@ export class WalletAdjustment {
 
   /**
    * #3483: what the reward refers to (partner and order number for a
-   * compensation). Absent when the grant has none.
+   * compensation; the support ticket for one not for an order, #4179).
+   * Absent when the grant has none.
    */
   @Prop({
     type: String,
@@ -157,6 +158,14 @@ export class WalletAdjustment {
    */
   @Prop({ type: CompensationOrderSchema, required: false })
   compensation_order?: CompensationOrder;
+
+  /**
+   * #4179: true on a compensation marked not for an order, whose `reference`
+   * is its support ticket; it never carries `compensation_order`. Absent on
+   * every other row. No index.
+   */
+  @Prop({ type: Boolean, required: false })
+  not_for_order?: boolean;
 
   /** #3107 D3-B: set only on a system take-back or restore line. No index. */
   @Prop({ type: PartnerReversalLineSchema, required: false })
@@ -202,4 +211,25 @@ WalletAdjustmentSchema.index(
       idempotency_key: { $exists: true, $type: 'string', $gt: '' },
     },
   },
+);
+
+/**
+ * #5484 review MEDIUM: a reward key release proves that no reward record
+ * holds the key for ANY member, because a member merge moves a closed
+ * account's records to the kept account (merge slice B2). That read is on
+ * the key alone, which the unique index above (member first) cannot serve.
+ *
+ * Not unique: a key is unique per member only. Not partial, so the planner
+ * uses it for any equality read on the key without restating a filter; rows
+ * without a key are indexed as null. A non-unique index cannot fail to build.
+ * Reaches production through Mongoose autoIndex on connect, as the two
+ * indexes above did: this schema does not opt out, and the connection keeps
+ * autoIndex at its default. The collection holds admin-written rows only
+ * (Add extra cashback, Create Reward records, take-backs), so the build is
+ * small; until it ends, the release's read scans the collection, which is
+ * slower but just as correct.
+ */
+WalletAdjustmentSchema.index(
+  { idempotency_key: 1 },
+  { name: 'wallet_adjustment_idempotency_key' },
 );

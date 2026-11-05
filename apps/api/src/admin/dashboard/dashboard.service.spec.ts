@@ -492,10 +492,11 @@ describe('DashboardService response contract', () => {
       leaderboardPreview: null,
     });
     const favoritePipeline = favoriteOfferModel.aggregate.mock.calls[0][0];
+    // #5540: 30d at 19:00 on 18/07 in Bangkok runs from 00:00 on 19/06.
     expect(favoritePipeline[0]).toEqual({
       $match: {
         createdAt: {
-          $gte: new Date('2026-06-18T12:00:00.000Z'),
+          $gte: new Date('2026-06-18T17:00:00.000Z'),
           $lte: new Date('2026-07-18T12:00:00.000Z'),
         },
       },
@@ -644,7 +645,7 @@ describe('DashboardService response contract', () => {
     // Asia/Bangkok calendar day to align with the conversion series.
     const pipeline = deeplinkModel.aggregate.mock.calls[0][0];
     expect(pipeline[0].$match.click_date.$elemMatch).toEqual({
-      $gte: new Date('2026-06-18T12:00:00.000Z'),
+      $gte: new Date('2026-06-18T17:00:00.000Z'),
       $lte: new Date('2026-07-18T12:00:00.000Z'),
     });
     expect(pipeline).toContainEqual({ $unwind: '$click_date' });
@@ -668,7 +669,8 @@ describe('DashboardService response contract', () => {
 
     const result = await service.getInsights('30d');
     const pipeline = conversionModel.aggregate.mock.calls[0][0];
-    const expectedPriorFrom = new Date('2026-05-19T12:00:00.000Z');
+    // #5540: the period before starts at 00:00 on 20/05 in Bangkok.
+    const expectedPriorFrom = new Date('2026-05-19T17:00:00.000Z');
 
     expect(pipeline[0]).toEqual({
       $match: {
@@ -688,8 +690,17 @@ describe('DashboardService response contract', () => {
     expect(facet.currentTotals[0]).toEqual({
       $match: {
         datetime_conversion: {
-          $gte: new Date('2026-06-18T12:00:00.000Z'),
+          $gte: new Date('2026-06-18T17:00:00.000Z'),
           $lte: new Date('2026-07-18T12:00:00.000Z'),
+        },
+      },
+    });
+    // Like for like: the same dates a period earlier, up to 19:00 on 18/06.
+    expect(facet.priorTotals[0]).toEqual({
+      $match: {
+        datetime_conversion: {
+          $gte: expectedPriorFrom,
+          $lte: new Date('2026-06-18T12:00:00.000Z'),
         },
       },
     });
@@ -987,11 +998,11 @@ describe('DashboardService response contract', () => {
     );
   });
 
-  it('new members > given a 7d range > then also counts the members who joined in the 7 days before', async () => {
+  it('new members > given a 7d range > then also counts the members who joined on the same dates a week before, up to the same minute', async () => {
     userModel.countDocuments.mockImplementation(
       (filter: { createdAt?: { $gte?: Date } }) =>
         Promise.resolve(
-          filter.createdAt?.$gte?.toISOString() === '2026-07-04T12:00:00.000Z'
+          filter.createdAt?.$gte?.toISOString() === '2026-07-04T17:00:00.000Z'
             ? 31
             : 0,
         ),
@@ -1001,10 +1012,11 @@ describe('DashboardService response contract', () => {
 
     const result = await service.getInsights('7d');
 
+    // #5540: 00:00 on 05/07 in Bangkok to 19:00 on 11/07.
     expect(userModel.countDocuments).toHaveBeenCalledWith({
       createdAt: {
-        $gte: new Date('2026-07-04T12:00:00.000Z'),
-        $lte: new Date('2026-07-11T11:59:59.999Z'),
+        $gte: new Date('2026-07-04T17:00:00.000Z'),
+        $lte: new Date('2026-07-11T12:00:00.000Z'),
       },
     });
     expect(result.kpis.priorNewUsersInPeriod).toBe(31);
@@ -1022,8 +1034,8 @@ describe('DashboardService response contract', () => {
 
     expect(userModel.countDocuments).toHaveBeenCalledWith({
       createdAt: {
-        $gte: new Date('2026-05-19T12:00:00.000Z'),
-        $lte: new Date('2026-06-18T11:59:59.999Z'),
+        $gte: new Date('2026-05-19T17:00:00.000Z'),
+        $lte: new Date('2026-06-18T12:00:00.000Z'),
       },
       market: { $in: ['VN'] },
     });
@@ -1221,12 +1233,13 @@ describe('DashboardService response contract', () => {
     const result = await service.getInsights('7d');
 
     expect(userModel.countDocuments).toHaveBeenNthCalledWith(1, {});
+    // #5540: members as of 19:00 on 11/07, the same minute a week before.
     expect(userModel.countDocuments).toHaveBeenNthCalledWith(2, {
-      createdAt: { $lte: new Date('2026-07-11T11:59:59.999Z') },
+      createdAt: { $lte: new Date('2026-07-11T12:00:00.000Z') },
     });
     expect(userModel.countDocuments).toHaveBeenNthCalledWith(3, {
       createdAt: {
-        $gte: new Date('2026-07-11T12:00:00.000Z'),
+        $gte: new Date('2026-07-11T17:00:00.000Z'),
         $lte: new Date('2026-07-18T12:00:00.000Z'),
       },
     });
@@ -1238,11 +1251,11 @@ describe('DashboardService response contract', () => {
     });
     expect(myCashbackModel.countDocuments).toHaveBeenNthCalledWith(1, {});
     expect(myCashbackModel.countDocuments).toHaveBeenNthCalledWith(2, {
-      createdAt: { $lte: new Date('2026-07-11T11:59:59.999Z') },
+      createdAt: { $lte: new Date('2026-07-11T12:00:00.000Z') },
     });
     expect(myCashbackModel.countDocuments).toHaveBeenNthCalledWith(3, {
       createdAt: {
-        $gte: new Date('2026-07-11T12:00:00.000Z'),
+        $gte: new Date('2026-07-11T17:00:00.000Z'),
         $lte: new Date('2026-07-18T12:00:00.000Z'),
       },
     });
@@ -1262,6 +1275,64 @@ describe('DashboardService response contract', () => {
         expect.stringContaining('27 GoGoCash user(s) are missing createdAt'),
       ]),
     );
+  });
+
+  it('insights > given 30d at 00:01 in Bangkok > then every read takes the 30 whole Bangkok days up to now, and the period before the same dates a period earlier up to 00:01 (#5540)', async () => {
+    // 00:01 on 15/10/2026 in Bangkok; UTC still reads 14/10.
+    jest.setSystemTime(new Date('2026-10-14T17:01:00.000Z'));
+    userModel.countDocuments.mockResolvedValue(0);
+    myCashbackModel.countDocuments.mockResolvedValue(0);
+    conversionModel.aggregate.mockResolvedValueOnce([{}]);
+    withdrawModel.aggregate.mockResolvedValueOnce([]);
+    withdrawModel.countDocuments.mockResolvedValueOnce(0);
+
+    const result = await service.getInsights('30d');
+
+    const window = {
+      $gte: new Date('2026-09-15T17:00:00.000Z'),
+      $lte: new Date('2026-10-14T17:01:00.000Z'),
+    };
+    const before = {
+      $gte: new Date('2026-08-16T17:00:00.000Z'),
+      $lte: new Date('2026-09-14T17:01:00.000Z'),
+    };
+    // 16/09 to 15/10: 30 Bangkok dates, never 15/09.
+    expect(result.period).toEqual({
+      from: '2026-09-15T17:00:00.000Z',
+      to: '2026-10-14T17:01:00.000Z',
+    });
+    const conversions = conversionModel.aggregate.mock.calls[0][0];
+    expect(conversions[0].$match.datetime_conversion).toEqual({
+      $gte: before.$gte,
+      $lte: window.$lte,
+    });
+    expect(conversions[2].$facet.currentTotals[0]).toEqual({
+      $match: { datetime_conversion: window },
+    });
+    expect(conversions[2].$facet.priorTotals[0]).toEqual({
+      $match: { datetime_conversion: before },
+    });
+    expect(userModel.countDocuments).toHaveBeenCalledWith({
+      createdAt: window,
+    });
+    expect(userModel.countDocuments).toHaveBeenCalledWith({
+      createdAt: before,
+    });
+    expect(userModel.countDocuments).toHaveBeenCalledWith({
+      createdAt: { $lte: before.$lte },
+    });
+    expect(myCashbackModel.countDocuments).toHaveBeenCalledWith({
+      createdAt: window,
+    });
+    expect(
+      deeplinkModel.aggregate.mock.calls[0][0][0].$match.click_date.$elemMatch,
+    ).toEqual(window);
+    expect(favoriteOfferModel.aggregate.mock.calls[0][0][0]).toEqual({
+      $match: { createdAt: window },
+    });
+    expect(pointModel.aggregate.mock.calls[0][0][0]).toEqual({
+      $match: { createdAt: window },
+    });
   });
 
   it('interprets custom dates as exact Asia/Bangkok calendar-day instants', async () => {
@@ -2368,6 +2439,8 @@ describe('DashboardService response contract', () => {
       expect((groupOf(stages)._id as Record<string, unknown>).period).toBe(
         'current',
       );
+      // No period before, so no gap to leave out (#5540).
+      expect(stages[1].$match).not.toHaveProperty('$or');
     });
 
     it("pipelines > the share read takes the commission's own orders: same scope, both windows, same statuses, same currency key", async () => {
@@ -2385,14 +2458,22 @@ describe('DashboardService response contract', () => {
       expect(stages[0].$match).toMatchObject({
         datetime_conversion: { $gte: prior.$gte, $lte: current.$lte },
       });
-      // Each order is in one window: the window before ends 1 ms before.
+      // #5540: the window before ends at this window's minute a period
+      // earlier, 19:00 on 18/06 in Bangkok, and this window starts at 00:00
+      // on 19/06. Each order is in one window, and the status match drops
+      // an order between the two, so it is in neither and is not priced.
+      expect(prior.$lte).toEqual(new Date('2026-06-18T12:00:00.000Z'));
+      expect(current.$gte).toEqual(new Date('2026-06-18T17:00:00.000Z'));
       const period = (groupOf(stages)._id as Record<string, unknown>).period;
       const at = (date: Date) => keyOf(period, { datetime_conversion: date });
       expect(at(current.$gte)).toBe('current');
       expect(at(current.$lte)).toBe('current');
       expect(at(prior.$lte)).toBe('prior');
       expect(at(prior.$gte)).toBe('prior');
-      expect(prior.$lte.getTime()).toBe(current.$gte.getTime() - 1);
+      expect((stages[1].$match as Record<string, unknown>).$or).toEqual([
+        { datetime_conversion: { $gte: new Date('2026-06-18T17:00:00.000Z') } },
+        { datetime_conversion: { $lte: new Date('2026-06-18T12:00:00.000Z') } },
+      ]);
       expect((groupOf(stages)._id as Record<string, unknown>).currency).toEqual(
         groupOf(facet.currencyBreakdown)._id,
       );
