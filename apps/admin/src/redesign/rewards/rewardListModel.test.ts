@@ -1219,6 +1219,7 @@ describe("rewardListModel: rewards that may still pay, and a clock behind the se
       listDoneWords([scheduled(false)], "admin.ad"),
       listDoneWords([scheduled(true)], "admin.ad"),
       listSummaryWords([scheduled(false), notSentYet]),
+      listSummaryWords([scheduled(true), notSentYet]),
     ];
     for (const [index, words] of waiting.entries()) {
       expect(words, `scheduled message ${index}`).toMatch(

@@ -2222,16 +2222,41 @@ describe("a blocked Give or Pay now leaves a reward an earlier send may have giv
       nowMs: PAST_DUE,
       request,
     });
+    // Give, with r1 retried and answered not given: the earlier send of its
+    // key may still pay it, and the keys cannot be saved (the round 3
+    // review, R3-L1).
+    const retried = memoryStorage();
+    const retriedKeys = await retriedNotGiven(retried, "wallet_frozen");
+    expect(saved(retried)?.rows).toMatchObject([
+      {
+        id: "r1",
+        key: "admin-reward:k1",
+        sent: true,
+        answer: { outcome: "not_given", code: "wallet_frozen" },
+      },
+    ]);
+    const retriedNotSaved = await send(
+      full(retried),
+      [draft("r2", MEMBER_B)],
+      request,
+      retriedKeys,
+    );
     expect(notSaved).toEqual({
       kind: "blocked",
       words: `This browser could not save the list's keys, so nothing was sent. Each reward that may have been given keeps its key. ${CHECK_EACH}`,
     });
+    expect(retriedNotSaved).toEqual(notSaved);
     expect(notPayable).toEqual({ kind: "blocked", words: NOT_PAYABLE_KEPT });
     expect(payNowNotSaved).toEqual({
       kind: "blocked",
       words: `This browser could not save Pay now, so nothing was sent, and the reward stays on its key. ${CHECK_IT}`,
     });
-    for (const result of [notSaved, notPayable, payNowNotSaved]) {
+    for (const result of [
+      notSaved,
+      retriedNotSaved,
+      notPayable,
+      payNowNotSaved,
+    ]) {
       const words = result.kind === "blocked" ? result.words : "";
       expect(words).toContain(
         "Given rewards under More filters, with Status set to All statuses",
@@ -2241,9 +2266,11 @@ describe("a blocked Give or Pay now leaves a reward an earlier send may have giv
       );
     }
     expect(request).not.toHaveBeenCalled();
-    expect(saved(storage)?.rows.map((row) => [row.id, row.key])).toEqual([
-      ["r1", "admin-reward:k1"],
-    ]);
+    for (const store of [storage, retried]) {
+      expect(saved(store)?.rows.map((row) => [row.id, row.key])).toEqual([
+        ["r1", "admin-reward:k1"],
+      ]);
+    }
   });
 
   it("a blocked message about rewards no earlier send gave says nothing of one: a list of new rewards, a reward never sent, or one done", async () => {
@@ -2310,6 +2337,37 @@ describe("a blocked Give or Pay now leaves a reward an earlier send may have giv
     expect(await send(full(givenAndReleased), [], request, createKey)).toEqual(
       plain,
     );
+    // A reward kept earlier (done: its key holds what the earlier send kept)
+    // beside a draft a refused Give saved, with a new draft. The saved draft
+    // keeps the list open, so the kept-earlier row is in it (the round 3
+    // review, R3-L1).
+    const keptEarlier = memoryStorage();
+    const keptKeys = await stuckLater(keptEarlier);
+    await send(
+      keptEarlier,
+      [draft("r2", MEMBER_B)],
+      () => Promise.reject(refused(409, "ADMIN_ACTOR_PRECONDITION_FAILED")),
+      keptKeys,
+    );
+    await payNow(keptEarlier, "r1", async (rows) =>
+      answer(rows, {
+        [MEMBER_A]: { outcome: "not_given", code: "key_conflict" },
+      }),
+    );
+    expect(
+      saved(keptEarlier)?.rows.map((row) => [
+        row.id,
+        row.key,
+        row.sent,
+        isRewardListRowKeptEarlier(row),
+      ]),
+    ).toEqual([
+      ["r1", "admin-reward:k1", true, true],
+      ["r2", "admin-reward:k2", false, false],
+    ]);
+    expect(
+      await send(full(keptEarlier), [draft("r3", MEMBER_C)], request, keptKeys),
+    ).toEqual(plain);
     expect(request).not.toHaveBeenCalled();
   });
 });
