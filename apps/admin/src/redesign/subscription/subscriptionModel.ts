@@ -47,8 +47,6 @@ export const FREE_TRIAL_NOT_AVAILABLE = "On a free trial: Not available";
 /** What `getSubscriptionStats` resolves to. */
 type SubscriptionStats = Awaited<ReturnType<typeof getSubscriptionStats>>;
 
-type Payment = { date: string; amount: number; status: string };
-
 export type SubscriptionPill =
   { status: StatusName } | { label: string; tone: StatusTone };
 
@@ -344,34 +342,6 @@ export function readRefused(error: unknown): boolean {
 
 /* ---------- One subscriber ---------- */
 
-const PAYMENT_WORDS: Record<string, string> = {
-  paid: "paid",
-  failed: "declined",
-  declined: "declined",
-  scheduled: "scheduled",
-  trial: "free trial",
-  trialing: "free trial",
-};
-
-/** "79.00 THB · declined", in the plan's currency. */
-export function paymentLine(payment: Payment, currency = "THB"): string {
-  const words = Object.hasOwn(PAYMENT_WORDS, payment.status)
-    ? PAYMENT_WORDS[payment.status]
-    : sentenceCase(payment.status).toLowerCase();
-  return `${moneyWords(payment.amount, currency)} · ${words}`;
-}
-
-/**
- * The payments in one subscription's read, or null when the read carries
- * none. The Nest API serves no payment history yet (#5286), so a read
- * without it is a part with no server yet, never "no payment".
- */
-export function paymentHistory(detail: unknown): Payment[] | null {
-  if (typeof detail !== "object" || detail === null) return null;
-  const history = (detail as { billingHistory?: unknown }).billingHistory;
-  return Array.isArray(history) ? (history as Payment[]) : null;
-}
-
 /**
  * The row the panel draws: the open row as the list reads it now, so a
  * change shows once the list is read again. A row the list no longer holds
@@ -440,15 +410,6 @@ export function nextPaymentItem(row: Subscription): {
   }
   if (row.status === "active") return { label: "Next payment", value: null };
   return { label: "Ends", value: dateWords(row.nextBillingDate) };
-}
-
-/** A subscription's currency: the plan list's, else the row's own (THB by default). */
-export function rowCurrency(
-  row: Pick<Subscription, "planId" | "currency">,
-  plans: readonly SubscriptionPlan[],
-): string {
-  const plan = planOf(row, plans);
-  return plan ? planCurrency(plan) : currencyCode(row.currency);
 }
 
 /** The pop-up's line under "Edit plan: …"; null when the count is unknown. */

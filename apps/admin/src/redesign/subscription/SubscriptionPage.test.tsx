@@ -25,7 +25,6 @@ import {
   API_PLAN_PRO,
   API_ROW_ACTIVE,
   API_ROW_PAUSED,
-  DETAIL_PAID,
   FIXTURE_PLANS,
   FIXTURE_STATS,
   FIXTURE_STATS_EMPTY,
@@ -34,8 +33,6 @@ import {
   PLAN_YEARLY,
   SERVER_FORBIDDEN_MESSAGE,
   SUB_ACTIVE,
-  SUB_CANCELLED,
-  SUB_EXPIRED,
   SUB_PAUSED,
   apiFailure,
   subscriptionsPage,
@@ -46,7 +43,6 @@ const api = vi.hoisted(() => ({
   getSubscriptionStats: vi.fn(),
   getSubscriptionPlans: vi.fn(),
   getSubscriptions: vi.fn(),
-  getSubscriptionDetail: vi.fn(),
   postSubscriptionPlan: vi.fn(),
   putSubscriptionPlan: vi.fn(),
   putSubscriptionAction: vi.fn(),
@@ -123,12 +119,6 @@ beforeEach(() => {
   api.getSubscriptionPlans.mockResolvedValue(FIXTURE_PLANS);
   api.getSubscriptions.mockResolvedValue(
     subscriptionsPage(FIXTURE_SUBSCRIPTIONS, 1052),
-  );
-  // Only the active row carries payments here; the Nest API serves none yet.
-  api.getSubscriptionDetail.mockImplementation(async (id: string) =>
-    id === SUB_ACTIVE.id
-      ? DETAIL_PAID
-      : (FIXTURE_SUBSCRIPTIONS.find((row) => row.id === id) ?? null),
   );
   api.postSubscriptionPlan.mockResolvedValue({ ...PLAN_MONTHLY, id: "new" });
   api.putSubscriptionPlan.mockResolvedValue(PLAN_MONTHLY);
@@ -516,12 +506,13 @@ describe("SubscriptionPage: drawn states", () => {
     // No Payment failed note: the API stores no such status (#5286).
     expect(within(panel).queryByText("Payment failed")).toBeNull();
     expect(within(panel).queryByText(/grace/i)).toBeNull();
-    expect(api.getSubscriptionDetail).toHaveBeenCalledWith(SUB_ACTIVE.id);
-
+    // The API serves no payment history (#5514): Payments waits on the
+    // server, and opening the panel makes no read of its own.
     expect(
-      within(panel).getByRole("heading", { name: "Payments" }),
+      within(paymentsPart(panel)).getByText("Waiting on the server"),
     ).toBeTruthy();
-    expect(await within(panel).findByText("790.00 THB · paid")).toBeTruthy();
+    expect(within(panel).queryByText(/· paid/)).toBeNull();
+    expect(http.get).not.toHaveBeenCalled();
 
     expect(
       within(panel).getByRole("button", { name: "Cancel subscription" }),
@@ -563,24 +554,6 @@ describe("SubscriptionPage: drawn states", () => {
     expect(
       within(panel).queryByRole("button", { name: "Cancel subscription" }),
     ).toBeNull();
-  });
-
-  it("1C a payments read that fails says so inside the panel", async () => {
-    api.getSubscriptionDetail.mockRejectedValue(
-      apiFailure(500, "Subscription store is down"),
-    );
-    const user = userEvent.setup();
-    renderPage();
-    await user.click(
-      await screen.findByRole("button", { name: "View nattaya.s" }),
-    );
-    const panel = screen.getByRole("dialog", { name: "nattaya.s" });
-    expect(
-      await within(panel).findByText("Could not load payments"),
-    ).toBeTruthy();
-    expect(within(panel).getByText("Subscription store is down")).toBeTruthy();
-    // The facts from the list still show.
-    expect(within(panel).getByText("Yearly plan · every year")).toBeTruthy();
   });
 
   it("1C Cancel subscription asks first, then sends the cancel action", async () => {
@@ -676,25 +649,6 @@ describe("SubscriptionPage: drawn states", () => {
         screen.getByRole("dialog", { name: "nattaya.s" }),
       ),
     );
-  });
-
-  it("1C a refused payments read offers no Try again (review L6)", async () => {
-    api.getSubscriptionDetail.mockRejectedValue(
-      apiFailure(403, SERVER_FORBIDDEN_MESSAGE),
-    );
-    const user = userEvent.setup();
-    renderPage();
-    await user.click(
-      await screen.findByRole("button", { name: "View nattaya.s" }),
-    );
-    const panel = screen.getByRole("dialog", { name: "nattaya.s" });
-    expect(
-      await within(panel).findByText(SERVER_FORBIDDEN_MESSAGE),
-    ).toBeTruthy();
-    expect(within(panel).getByText("Could not load payments")).toBeTruthy();
-    expect(
-      within(panel).queryByRole("button", { name: "Try again" }),
-    ).toBeNull();
   });
 
   it("1C a refused cancel shows the server's words in the question", async () => {
@@ -1045,16 +999,12 @@ describe("SubscriptionPage: the shapes the Nest API serves (review H1, #5286)", 
           },
         };
       }
-      if (url === `/admin/subscription/subscriptions/${API_ROW_PAUSED._id}`) {
-        return { data: API_ROW_PAUSED };
-      }
       throw new Error(`No API route for GET ${url}`);
     });
     http.put.mockResolvedValue({ data: API_PLAN_PRO });
     api.getSubscriptionStats.mockImplementation(real.getSubscriptionStats);
     api.getSubscriptionPlans.mockImplementation(real.getSubscriptionPlans);
     api.getSubscriptions.mockImplementation(real.getSubscriptions);
-    api.getSubscriptionDetail.mockImplementation(real.getSubscriptionDetail);
     api.putSubscriptionPlan.mockImplementation(real.putSubscriptionPlan);
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
@@ -1116,7 +1066,7 @@ describe("SubscriptionPage: the shapes the Nest API serves (review H1, #5286)", 
       await user.selectOptions(planFilter, "");
       await tableRows();
 
-      // One subscriber, read again through the client.
+      // One subscriber, from its list row: the panel reads nothing more.
       await user.click(
         screen.getByRole("button", { name: `View ${pausedId}` }),
       );
@@ -1127,10 +1077,11 @@ describe("SubscriptionPage: the shapes the Nest API serves (review H1, #5286)", 
       expect(
         within(panel).getByRole("link", { name: "Open member" }),
       ).toBeTruthy();
-      await waitFor(() =>
-        expect(http.get).toHaveBeenCalledWith(
-          `/admin/subscription/subscriptions/${API_ROW_PAUSED._id}`,
-        ),
+      expect(
+        within(paymentsPart(panel)).getByText("Waiting on the server"),
+      ).toBeTruthy();
+      expect(http.get).not.toHaveBeenCalledWith(
+        `/admin/subscription/subscriptions/${API_ROW_PAUSED._id}`,
       );
       await user.keyboard("{Escape}");
 
@@ -1304,10 +1255,8 @@ function paymentsPart(panel: HTMLElement): HTMLElement {
     .closest("section") as HTMLElement;
 }
 
-describe("SubscriptionPage: payments with no server (review r2 M2, L1)", () => {
-  it("a read with no payment history draws Payments as waiting, never as none", async () => {
-    // What the typed client returns today: the Nest API serves no history.
-    api.getSubscriptionDetail.mockResolvedValue({ ...SUB_ACTIVE });
+describe("SubscriptionPage: payments with no server (review r2 M2, L1, #5514)", () => {
+  it("draws Payments as waiting, never as none: the API serves no payment history", async () => {
     const user = userEvent.setup();
     renderPage();
     await user.click(
@@ -1322,22 +1271,7 @@ describe("SubscriptionPage: payments with no server (review r2 M2, L1)", () => {
     expect(within(panel).queryByText("No payment recorded.")).toBeNull();
   });
 
-  it("a read with an empty payment history says none yet", async () => {
-    api.getSubscriptionDetail.mockResolvedValue({
-      ...SUB_CANCELLED,
-      billingHistory: [],
-    });
-    const user = userEvent.setup();
-    renderPage();
-    await user.click(
-      await screen.findByRole("button", { name: "View ploy.k" }),
-    );
-    const panel = screen.getByRole("dialog", { name: "ploy.k" });
-    expect(await within(panel).findByText("No payment recorded.")).toBeTruthy();
-    expect(within(panel).queryByText("Waiting on the server")).toBeNull();
-  });
-
-  it("a row with no ID makes no read and offers no Cancel subscription", async () => {
+  it("a row with no ID offers no Cancel subscription", async () => {
     api.getSubscriptions.mockResolvedValue(
       subscriptionsPage(
         [
@@ -1360,7 +1294,6 @@ describe("SubscriptionPage: payments with no server (review r2 M2, L1)", () => {
       within(panel).queryByRole("button", { name: "Cancel subscription" }),
     ).toBeNull();
     expect(within(panel).queryByText("Could not load payments")).toBeNull();
-    expect(api.getSubscriptionDetail).not.toHaveBeenCalled();
     await user.keyboard("{Escape}");
 
     // The second row opens itself, not the first row with the same missing ID.
@@ -1436,10 +1369,6 @@ describe("SubscriptionPage: review round 2 lows", () => {
   it("a plan's amounts print in its own currency (L5)", async () => {
     const vnd = { ...PLAN_MONTHLY, price: 99000, currency: "VND" };
     api.getSubscriptionPlans.mockResolvedValue([vnd, PLAN_YEARLY]);
-    api.getSubscriptionDetail.mockResolvedValue({
-      ...SUB_EXPIRED,
-      billingHistory: [{ date: "2026-09-14", amount: 79, status: "paid" }],
-    });
     const user = userEvent.setup();
     renderPage();
     const plans = await screen.findByRole("region", { name: "Plans" });
@@ -1448,11 +1377,6 @@ describe("SubscriptionPage: review round 2 lows", () => {
         within(plans).getByRole("listitem", { name: "Monthly plan" }),
       ).getByText("99,000.00 VND a month"),
     ).toBeTruthy();
-
-    await user.click(screen.getByRole("button", { name: "View somchai.j" }));
-    const panel = screen.getByRole("dialog", { name: "somchai.j" });
-    expect(await within(panel).findByText("79.00 VND · paid")).toBeTruthy();
-    await user.keyboard("{Escape}");
 
     await user.click(screen.getByRole("button", { name: "Edit Monthly plan" }));
     const dialog = screen.getByRole("dialog", {
@@ -1604,12 +1528,11 @@ describe("SubscriptionPage: review round 3", () => {
       within(row).getByRole("button", { name: "View nattaya.s" }),
     );
     const panel = screen.getByRole("dialog", { name: "nattaya.s" });
-    expect(await within(panel).findByText("790.00 THB · paid")).toBeTruthy();
     expect(within(panel).queryByText("Ends")).toBeNull();
     expect(within(panel).getByText("Next payment")).toBeTruthy();
     expect(within(panel).queryByText(/02\/03\/2027/)).toBeNull();
-    // The one waiting part is the next payment; the payments are read.
-    expect(within(panel).getAllByText("Waiting on the server")).toHaveLength(1);
+    // Two parts wait on the server: the next payment and the payments.
+    expect(within(panel).getAllByText("Waiting on the server")).toHaveLength(2);
   });
 
   it("no grace line anywhere, list or panel (#5286)", async () => {
@@ -1659,33 +1582,18 @@ describe("SubscriptionPage: review round 3", () => {
     expect(screen.getByRole("dialog", { name: "nattaya.s" })).toBeTruthy();
   });
 
-  it("a list or payments refresh that fails after a cancel keeps what was read (L2)", async () => {
+  it("a list refresh that fails after a cancel keeps what was read (L2)", async () => {
     const user = userEvent.setup();
     renderPage();
     await tableRows();
     const confirm = await askToCancel(user);
-    expect(
-      await within(
-        screen.getByRole("dialog", { name: "nattaya.s" }),
-      ).findByText("790.00 THB · paid"),
-    ).toBeTruthy();
     api.getSubscriptions.mockRejectedValue(apiFailure(500, "List timed out"));
-    api.getSubscriptionDetail.mockRejectedValue(
-      apiFailure(500, "Payments timed out"),
-    );
     await user.click(
       within(confirm).getByRole("button", { name: "Cancel subscription" }),
     );
 
     expect(await screen.findByText(/List timed out/)).toBeTruthy();
     const panel = screen.getByRole("dialog", { name: "nattaya.s" });
-    expect(await within(panel).findByText(/Payments timed out/)).toBeTruthy();
-    expect(
-      within(panel)
-        .getByText("Could not refresh payments")
-        .closest('[role="status"]'),
-    ).not.toBeNull();
-    expect(within(panel).getByText("790.00 THB · paid")).toBeTruthy();
     expect(within(panel).queryByText("Could not load payments")).toBeNull();
     expect(screen.getByRole("table", { name: "Subscriptions" })).toBeTruthy();
     expect(screen.queryByText("Could not load subscriptions")).toBeNull();
