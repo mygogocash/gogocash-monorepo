@@ -595,6 +595,25 @@ describe("BE-31 transactions", () => {
     ]);
   });
 
+  it("keeps a 7D row to the end of the last Bangkok day its window holds it, and drops it at the next 00:00 (#5540)", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      // d01 is requested 5 days before noon on 30/10: noon on 25/10 in Bangkok.
+      vi.setSystemTime(new Date("2026-10-30T05:00:00.000Z"));
+      __resetMockAdminV2MoneyHomeForTest();
+      // 23:59:59.999 on 31/10: 7D is 25/10 to 31/10.
+      vi.setSystemTime(new Date("2026-10-31T16:59:59.999Z"));
+      expect(transactionIds({ range: "7d", type: "withdrawal" })).toEqual([
+        id("d01"),
+      ]);
+      // 00:00 on 01/11: 7D is 26/10 to 01/11.
+      vi.setSystemTime(new Date("2026-10-31T17:00:00.000Z"));
+      expect(transactionIds({ range: "7d", type: "withdrawal" })).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps flagged rows only for flagged=true", () => {
     expect(transactionIds({ flagged: "true" })).toEqual([
       id("c02"),

@@ -307,9 +307,10 @@ function exportStatus(t: UnifiedTransaction): string {
  * #4195 BE-31: the two filters on Transactions, as typed in
  * `packages/contracts/src/admin-v2-money-home.ts`.
  * - `range`: only rows dated inside the window of the dashboard preset with
- *   the same name (`dashboardRange`): from now minus that many days of 24
- *   hours, up to now, both included. Absent means all time and adds no date
- *   clause, so no row is lost for want of a date.
+ *   the same name (`dashboardRange`): from 00:00 Bangkok on the first of that
+ *   many Bangkok days, today included, up to now, both included (#5540).
+ *   Absent means all time and adds no date clause, so no row is lost for
+ *   want of a date.
  * - `flagged`: "true" keeps the rows stored with `flagged: true`; absent
  *   keeps every row.
  */

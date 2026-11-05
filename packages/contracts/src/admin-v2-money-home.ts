@@ -315,7 +315,8 @@ export type AdminV2TransactionType =
 /**
  * NEW: the drawn chips 7D, 30D and 90D. Each is the window of the dashboard
  * preset with the same name (`apps/api/src/admin/dashboard/dashboard-range.ts`):
- * from now minus that many days of 24 hours, up to now, both included.
+ * from 00:00 Bangkok on the first of that many Bangkok days, today included,
+ * up to now, both included (#5540).
  */
 export const ADMIN_V2_TRANSACTION_RANGES = ["7d", "30d", "90d"] as const;
 export type AdminV2TransactionRange =
@@ -475,9 +476,11 @@ export const ADMIN_V2_TRANSACTION_SYSTEM_HOLD_MESSAGES: Readonly<
 export const ADMIN_V2_DASHBOARD_INSIGHTS_PATH = "/admin/dashboard/insights";
 
 /**
- * The preset windows: the last 7, 30 or 90 days of 24 hours up to now, each
- * with a period before of the same length that ends 1 ms before the window
- * starts; or all time, with no period before.
+ * The preset windows (#5540): the last 7, 30 or 90 Bangkok days, today
+ * included, from 00:00 Bangkok on the first day up to now. Each has a period
+ * before that covers the same dates one period earlier, up to the same
+ * minute, so the two compare like for like; what happened between the two is
+ * in neither. Or all time, with no period before.
  */
 export const ADMIN_V2_DASHBOARD_RANGE_PRESETS = [
   "7d",

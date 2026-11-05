@@ -259,18 +259,30 @@ function daysIn(period: { from: string; to: string }): number | null {
 
 const PICK = "Pick a number to chart it.";
 
-/** "16/09 to 15/10/2026, against the 30 days before. Pick a number to chart it." */
+/**
+ * 7D, 30D and 90D: whole Bangkok days up to now, compared with the same dates
+ * one period earlier up to the same minute (#5540). Their length is not a
+ * whole number of days (29 and a half at noon on 30D), so the sentence names
+ * the dates, never "the 29 days before".
+ */
+const LIKE_FOR_LIKE: ReadonlySet<ExecPeriod> = new Set(["7D", "30D", "90D"]);
+
+/**
+ * "16/09 to 15/10/2026, against the same dates one period earlier. Pick a
+ * number to chart it." This month and Last month are whole days, against as
+ * many days before.
+ */
 export function scorecardSentence(
   period: ExecPeriod,
   answer: Pick<Answer, "period" | "kpis">,
 ): string {
   if (period === "All") return `All time, to ${day(answer.period.to)}. ${PICK}`;
   const days = daysIn(answer.period);
-  const before =
-    answer.kpis.prior && days
-      ? `, against the ${days === 1 ? "day" : `${days} days`} before`
-      : "";
-  return `${span(answer.period)}${before}. ${PICK}`;
+  if (!answer.kpis.prior || !days) return `${span(answer.period)}. ${PICK}`;
+  const before = LIKE_FOR_LIKE.has(period)
+    ? "the same dates one period earlier"
+    : `the ${days === 1 ? "day" : `${days} days`} before`;
+  return `${span(answer.period)}, against ${before}. ${PICK}`;
 }
 
 /* ------------------------------------------------------------------ */

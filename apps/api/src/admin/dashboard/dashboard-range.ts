@@ -12,6 +12,8 @@
  * behind it.
  */
 
+import { nextBangkokDayStart } from 'src/utils/bangkok-day';
+
 export const MS_DAY = 86_400_000;
 
 /** Every window below is cut on Bangkok days, not the server's. */
@@ -75,14 +77,21 @@ export function dashboardRange(
   }
   const days = range === '7d' ? 7 : range === '90d' ? 90 : 30;
   const span = days * MS_DAY;
-  const from = new Date(now.getTime() - span);
-  const priorTo = new Date(from.getTime() - 1);
+  // #5540 (founder, 4 Nov 2026, batch 4 item 1, answer B): a preset counts
+  // whole Bangkok days. It is the `days` Bangkok days that end with today,
+  // from 00:00 on the first up to now: "30d" on 15/10 at 12:00 runs from
+  // 00:00 on 16/09. Bangkok has no DST, so every Bangkok day is MS_DAY long.
+  const from = new Date(nextBangkokDayStart(now).getTime() - span);
+  // Like for like: the period before covers the same dates one period
+  // earlier, up to the same minute (17/08 00:00 to 15/09 12:00), so a
+  // morning's change is not read against whole days. What happened between
+  // its end and this window's start is in neither.
   return {
     range,
     current: { from, to: now },
     prior: {
-      from: new Date(priorTo.getTime() - span + 1),
-      to: priorTo,
+      from: new Date(from.getTime() - span),
+      to: new Date(now.getTime() - span),
     },
   };
 }
