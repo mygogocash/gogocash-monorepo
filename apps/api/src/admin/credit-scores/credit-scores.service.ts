@@ -49,6 +49,11 @@ import {
   type RevenueCatOptions,
 } from 'src/customer-billing/revenuecat.types';
 import {
+  NOT_ERASED,
+  assertMemberNotErased,
+  erasedMemberRefusal,
+} from 'src/user/erased-member-refusal';
+import {
   HQ_ACCESS,
   assertInScope,
   isEmptyCountryAssignment,
@@ -870,20 +875,30 @@ export class CreditScoresService {
       throw new NotFoundException(`User ${userId} not found`);
     }
     assertInScope(marketCodesOf(user), access.countrySet);
+    // #4786: the purge resets the score and tier, so none goes back on an
+    // erased member, and neither log row is written.
+    assertMemberNotErased(user);
 
     const config = await this.getConfig();
     const previousScore = user.credit_score ?? 0;
     const previousTier = user.credit_tier ?? 'none';
     const newTier = this.determineTier(newScore, config.tiers);
 
-    await this.userModel
-      .findByIdAndUpdate(userObjectId, {
-        $set: {
-          credit_score: newScore,
-          credit_tier: newTier,
+    // NOT_ERASED: a purge that commits after the read leaves this unmatched.
+    const write = await this.userModel
+      .updateOne(
+        { _id: userObjectId, ...NOT_ERASED },
+        {
+          $set: {
+            credit_score: newScore,
+            credit_tier: newTier,
+          },
         },
-      })
+      )
       .exec();
+    if (write.matchedCount !== 1) {
+      throw erasedMemberRefusal();
+    }
 
     const audit = await this.creditScoreAuditModel.create({
       user_id: userObjectId,

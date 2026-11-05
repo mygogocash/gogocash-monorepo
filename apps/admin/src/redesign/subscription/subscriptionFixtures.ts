@@ -145,16 +145,6 @@ export function subscriptionsPage(
 }
 
 /**
- * `getSubscriptionDetail` with a payment history. The Nest API serves none
- * yet (#5286), so the typed client never returns one; these keep the
- * Payments part drawn for when a server sends them.
- */
-export const DETAIL_PAID = {
-  ...SUB_ACTIVE,
-  billingHistory: [{ date: "2026-03-02", amount: 790, status: "paid" }],
-};
-
-/**
  * Plans, list rows and one subscription exactly as the Nest API serves them
  * (`apps/api/src/admin/subscriptions`): snake_case lean documents with `_id`,
  * the market-scoped `subscriber_count` on a plan, and `user_id` / `plan_id`
