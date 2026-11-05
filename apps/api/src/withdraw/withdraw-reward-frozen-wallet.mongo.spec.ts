@@ -451,5 +451,60 @@ describeLocalMongo(
         expect(await written(userId)).toEqual(expected);
       },
     );
+
+    // #4179: the real schema keeps the mark (a field it did not declare would
+    // be dropped on save), and the audit row carries the mark and the ticket.
+    it('switch on: a compensation not for an order keeps its mark and ticket on the record and the audit row, and its retry is the same one row', async () => {
+      process.env[REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV] = '1';
+      const userId = await member();
+      const body = {
+        reward_type: 'Payout was three days late',
+        reward_amount: 50,
+        reward_currency: 'THB',
+        user: userId.toHexString(),
+        reward_kind: 'compensation',
+        reason: 'Payout was three days late',
+        reference: 'CS-2041',
+        not_for_order: true,
+      } as never;
+
+      const first = (await service.createConversionReward(
+        body,
+        'no-order-4179',
+        ACTOR,
+      )) as Record<string, unknown>;
+      const second = (await service.createConversionReward(
+        body,
+        'no-order-4179',
+        ACTOR,
+      )) as Record<string, unknown>;
+
+      expect(String(second._id)).toBe(String(first._id));
+      expect(await written(userId)).toEqual({
+        conversions: 0,
+        adjustments: 1,
+        granted: 1,
+      });
+      const stored = await connection
+        .collection('walletadjustments')
+        .findOne({ user_id: userId });
+      expect(stored).toMatchObject({
+        reward_kind: 'compensation',
+        reference: 'CS-2041',
+        not_for_order: true,
+      });
+      expect(stored).not.toHaveProperty('compensation_order');
+      const audit = await connection
+        .collection('admin_activity_events')
+        .findOne({
+          action: 'conversion.reward_granted',
+          'metadata.user_id': userId.toHexString(),
+        });
+      expect(audit?.metadata).toMatchObject({
+        reward_kind: 'compensation',
+        reference: 'CS-2041',
+        not_for_order: true,
+      });
+    });
   },
 );

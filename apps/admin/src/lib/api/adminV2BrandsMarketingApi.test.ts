@@ -1,11 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ADMIN_V2_CATEGORY_ORDER_CHANGED_MESSAGE } from "@gogocash/contracts";
+import {
+  ADMIN_V2_CATEGORY_ORDER_CHANGED_MESSAGE,
+  type AdminV2BrandJoinRequest,
+} from "@gogocash/contracts";
 import {
   checkBrandShopSlug,
   checkSearchRuleClash,
   findCampaign,
   getBrandList,
+  joinBrand,
+  matchBrands,
+  undoBrandJoin,
   getBrandListSummary,
   getCountriesWithRegions,
   getInviteCodeJourneys,
@@ -93,6 +99,45 @@ describe("admin v2 Brands and Marketing client (#4377)", () => {
     } as const;
     await expect(findCampaign(body)).resolves.toEqual(response);
     expect(post).toHaveBeenCalledWith("/admin/find-campaign", body);
+  });
+
+  it("posts the brand match (#5486 slice B)", async () => {
+    const response = {
+      status: "matched",
+      from: { name: "Shopee", websites: [], countries: [] },
+      countries: [],
+    };
+    post.mockResolvedValue(reply(response));
+    const body = {
+      partner: "involve",
+      campaign_id: "7208",
+      name: "Shopee",
+    } as const;
+    await expect(matchBrands(body)).resolves.toEqual(response);
+    expect(post).toHaveBeenCalledWith("/admin/brand-match", body);
+  });
+
+  it("posts one join with its request id, and its Undo by the undo id (#5486 slice C)", async () => {
+    const response = {
+      join: { undo_id: "665f0c0ffee00000000e0001" },
+      replayed: false,
+    };
+    post.mockResolvedValue(reply(response));
+    const body: AdminV2BrandJoinRequest = {
+      partner: "involve",
+      campaign_id: "7208",
+      picks: [{ country: "TH", brand_id: "665f0c0ffee00000000b1001" }],
+      request_id: "join-12345678",
+    };
+    await expect(joinBrand(body)).resolves.toEqual(response);
+    expect(post).toHaveBeenCalledWith("/admin/brand-join", body);
+
+    await expect(undoBrandJoin("665f0c0ffee00000000e0001")).resolves.toEqual(
+      response,
+    );
+    expect(post).toHaveBeenLastCalledWith(
+      "/admin/brand-join/665f0c0ffee00000000e0001/undo",
+    );
   });
 
   it("posts the search clash check", async () => {

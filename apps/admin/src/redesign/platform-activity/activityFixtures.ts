@@ -162,6 +162,61 @@ export const FIXTURE_TIER_DELETED: AdminV2ActivityEvent = {
   changes: [],
 };
 
+/**
+ * #5536: opening a withdrawal with account details. The entry names the
+ * withdrawal as its entity, and its member as the one person it names.
+ */
+export const FIXTURE_TX_VIEWED_WITHDRAWAL: AdminV2ActivityEvent = {
+  _id: "act_tx_viewed_withdrawal",
+  occurred_at: DAY_B,
+  actor_type: "admin",
+  actor_id: "a1",
+  actor_label: "admin@gogocash.co",
+  action: "transaction.detail_viewed",
+  entity_type: "withdrawal",
+  entity_id: "665f0c0ffee0000000000d01",
+  summary: "Viewed a withdrawal with its account details",
+  metadata: {
+    result_count: 1,
+    query_kind: "empty",
+    query_len: 0,
+    subject_ids: ["665f0c0ffee0000000000003"],
+  },
+  access_kind: "read",
+  expire_at: "2027-10-27T09:30:00.000Z",
+  changes: [],
+};
+
+/**
+ * #5536: opening a MyCashback buyer's conversion a claim gave a member. The
+ * entry names the conversion as its entity, and as its people the claimant,
+ * the buyer's MyCashback account and the member who linked that account.
+ */
+export const FIXTURE_TX_VIEWED_CONVERSION: AdminV2ActivityEvent = {
+  _id: "act_tx_viewed_conversion",
+  occurred_at: DAY_B,
+  actor_type: "admin",
+  actor_id: "a1",
+  actor_label: "admin@gogocash.co",
+  action: "transaction.detail_viewed",
+  entity_type: "conversion",
+  entity_id: "665f0c0ffee0000000000c02",
+  summary: "Viewed a conversion with a MyCashback phone",
+  metadata: {
+    result_count: 1,
+    query_kind: "empty",
+    query_len: 0,
+    subject_ids: [
+      "665f0c0ffee0000000000003",
+      "665f0c0ffee0000000000a01",
+      "665f0c0ffee0000000000005",
+    ],
+  },
+  access_kind: "read",
+  expire_at: "2027-10-27T09:30:00.000Z",
+  changes: [],
+};
+
 export const FIXTURE_LIST: AdminV2ActivityEvent[] = [
   FIXTURE_FEE,
   FIXTURE_TOP_BRANDS,

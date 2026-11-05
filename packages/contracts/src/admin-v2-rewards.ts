@@ -119,7 +119,8 @@
  * account that is anonymized or scheduled for deletion with 403
  * `MEMBER_ACCOUNT_CLOSED` (#5124's rule, decision (b)). A merged account
  * keeps #4336's 409 `MEMBER_ACCOUNT_MERGED` there; a list row answers it
- * `account_closed`.
+ * `account_closed`. Since #4179 it also gives a compensation marked not for
+ * an order, with its support ticket (`AdminV2RewardGrantRequest`).
  *
  * Field case is snake_case, as the rewards module. Erasable TypeScript only:
  * the API loads this file at Node runtime.
@@ -219,7 +220,8 @@ export type AdminV2RewardKind = (typeof ADMIN_V2_REWARD_KINDS)[number];
 
 /**
  * The kinds a list row takes. A compensation must name its order (#3114), so
- * a list refuses it as the single give does, until #4179 decides otherwise.
+ * a list refuses it. #4179 opened a compensation not for an order on the
+ * single give and on Add extra cashback only (see below).
  */
 export const ADMIN_V2_REWARD_LIST_KINDS = ["giveaway", "prize"] as const;
 export type AdminV2RewardListKind = (typeof ADMIN_V2_REWARD_LIST_KINDS)[number];
@@ -673,6 +675,197 @@ export function adminV2RewardListProblem(
     }
   }
   return null;
+}
+
+/* ---------- A compensation not for an order (#4179) ---------- */
+
+/**
+ * Founder decision A on #4179 (1 Nov 2026). A compensation either names the
+ * order it pays for (#3114: partner, shop offer ID and order number; Involve
+ * orders only; never paid twice for one order), unchanged, or is marked not
+ * for an order (`not_for_order: true`) for a problem that has none: a late
+ * payout, a double fee, an outage. Its `reference` must then name the
+ * support ticket. A marked compensation names no order field, so it never
+ * meets the order checks and never holds a partner row; a mark sent with any
+ * order field is refused, so the mark cannot skip those checks.
+ *
+ * The ticket, after trimming: 3 to 100 visible characters on one line, with
+ * at least one digit. Refused anywhere in it: control characters (line
+ * breaks and tabs included), invisible formatting characters (zero-width
+ * spaces and joiners, bidi overrides and isolates, the soft hyphen, a byte
+ * order mark), line and paragraph separators, private-use and unassigned
+ * code points, which could hide or reorder what an auditor reads. No fixed
+ * pattern: tickets come from LINE OA, Messenger, email and a helpdesk, so
+ * any one shape would refuse real tickets. The digit refuses placeholders
+ * such as "n/a", "none" or "-", which would hide the problem the ticket
+ * records. The text is stored and hashed as typed (trimmed, not
+ * NFKC-folded): with the hidden characters refused, what is left is what an
+ * auditor sees, and the admin's hash twin trims only.
+ *
+ * Where (both through the one reward record writer):
+ * - `POST /withdraw/create-conversion-reward` (`AdminV2RewardGrantRequest`):
+ *   Give a reward on page 4 and the classic Create Reward. Only while
+ *   `REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED=1`; with that switch off the
+ *   grant would be a conversion, which keeps no kind, mark or ticket, so the
+ *   mark is checked as with the switch on (400 for a mark on another kind or
+ *   a bad ticket) and a well-formed one is refused with 503
+ *   `COMPENSATION_NOT_FOR_ORDER_OFF`, both after the key's replay checks.
+ *   The pipe refuses an order field here, as today.
+ * - `POST /admin/wallets/:userId/adjust` (Add extra cashback on the member's
+ *   page), the same fields beside `type` and `amount`.
+ * A list row (`POST /admin/rewards/give`) still takes no compensation.
+ *
+ * Idempotency: the mark is part of the key's effect, beside amount,
+ * currency, reason, reference (the ticket), kind and type, so the same key
+ * sent with another ticket, without the mark, or for an order is a 409. The
+ * Platform activity entry of the grant records `not_for_order: true` and the
+ * ticket as `reference`, and nothing more about the member than its
+ * neighbours. The reason, amount, cap, currency, closed account, frozen
+ * wallet, roles and money approval are each route's as before.
+ *
+ * Refusals, each a 400 with `code` and `message` (codes are not on the API's
+ * allowlist yet, so a page reads `message`):
+ * `adminV2CompensationNotForOrderProblem` returns the first one.
+ */
+export const ADMIN_V2_COMPENSATION_TICKET_MIN_LENGTH = 3;
+export const ADMIN_V2_COMPENSATION_TICKET_MAX_LENGTH = 100;
+
+export const ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_MESSAGES = {
+  /** The mark is not a boolean (the pipe refuses it first). */
+  COMPENSATION_NOT_FOR_ORDER_INVALID:
+    "not_for_order must be true or false. Nothing was credited.",
+  /** The mark on a giveaway or a prize. */
+  COMPENSATION_NOT_FOR_ORDER_UNEXPECTED:
+    "Only a compensation can be marked not for an order. Nothing was credited.",
+  /** The mark with any of the three order fields. */
+  COMPENSATION_NOT_FOR_ORDER_WITH_ORDER:
+    "A compensation marked not for an order names no order: remove the partner, shop offer ID and order number, or remove the mark. Nothing was credited.",
+  /** The mark with no reference, or a blank one. */
+  COMPENSATION_TICKET_REQUIRED:
+    "A compensation not for an order must name its support ticket in the reference. Nothing was credited.",
+  /** The mark with a reference that is not a ticket (see the header). */
+  COMPENSATION_TICKET_INVALID:
+    "The ticket reference must be 3 to 100 visible characters on one line, with at least one digit, for example CS-2041. Nothing was credited.",
+} as const;
+export type AdminV2CompensationNotForOrderCode =
+  keyof typeof ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_MESSAGES;
+
+/** 503 on the single give while the reward record switch is off. */
+export const ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_CODE =
+  "COMPENSATION_NOT_FOR_ORDER_OFF";
+export const ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_MESSAGE =
+  "Giving a compensation not for an order is switched off. Nothing was credited.";
+
+/** A refusal's body, as the API throws it. */
+export interface AdminV2CompensationNotForOrderProblem {
+  code: AdminV2CompensationNotForOrderCode;
+  message: string;
+}
+
+/** The fields of a grant the check reads; anything else is ignored. */
+export interface AdminV2CompensationNotForOrderInput {
+  reward_kind?: unknown;
+  not_for_order?: unknown;
+  reference?: unknown;
+  order_partner?: unknown;
+  order_shop_offer_id?: unknown;
+  order_number?: unknown;
+}
+
+const TICKET_DIGIT = /\p{Nd}/u;
+/**
+ * Characters a ticket may not hold: control (Cc, tab and line feed
+ * included), invisible formatting (Cf: zero-width, bidi, soft hyphen, BOM),
+ * line and paragraph separators (Zl, Zp), private use (Co), unassigned (Cn).
+ */
+const TICKET_HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}]/u;
+
+function compensationProblem(
+  code: AdminV2CompensationNotForOrderCode,
+): AdminV2CompensationNotForOrderProblem {
+  return { code, message: ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_MESSAGES[code] };
+}
+
+/**
+ * The first problem with a marked compensation's ticket (`reference`), or
+ * null when it is a ticket. Trimmed first; empty is no ticket.
+ */
+export function adminV2CompensationTicketProblem(
+  reference: unknown,
+): AdminV2CompensationNotForOrderProblem | null {
+  const ticket = typeof reference === "string" ? reference.trim() : "";
+  if (!ticket) return compensationProblem("COMPENSATION_TICKET_REQUIRED");
+  if (
+    ticket.length < ADMIN_V2_COMPENSATION_TICKET_MIN_LENGTH ||
+    ticket.length > ADMIN_V2_COMPENSATION_TICKET_MAX_LENGTH ||
+    TICKET_HIDDEN.test(ticket) ||
+    !TICKET_DIGIT.test(ticket)
+  ) {
+    return compensationProblem("COMPENSATION_TICKET_INVALID");
+  }
+  return null;
+}
+
+/**
+ * The first problem with a grant's mark, or null. Not marked (`not_for_order`
+ * absent, null or false) is never a problem here: the grant keeps today's
+ * rules. Marked, in this order: the mark must be `true`, the kind
+ * compensation (trimmed, any case), no order field may be named (any value
+ * but undefined and null names one, as #3114 counts them), and `reference`
+ * must be a ticket.
+ */
+export function adminV2CompensationNotForOrderProblem(
+  input: AdminV2CompensationNotForOrderInput,
+): AdminV2CompensationNotForOrderProblem | null {
+  const mark = input.not_for_order;
+  if (mark === undefined || mark === null || mark === false) return null;
+  if (mark !== true) {
+    return compensationProblem("COMPENSATION_NOT_FOR_ORDER_INVALID");
+  }
+  const kind =
+    typeof input.reward_kind === "string"
+      ? input.reward_kind.trim().toLowerCase()
+      : "";
+  if (kind !== "compensation") {
+    return compensationProblem("COMPENSATION_NOT_FOR_ORDER_UNEXPECTED");
+  }
+  const namesOrder = [
+    input.order_partner,
+    input.order_shop_offer_id,
+    input.order_number,
+  ].some((value) => value !== undefined && value !== null);
+  if (namesOrder) {
+    return compensationProblem("COMPENSATION_NOT_FOR_ORDER_WITH_ORDER");
+  }
+  return adminV2CompensationTicketProblem(input.reference);
+}
+
+/* ---------- POST /withdraw/create-conversion-reward ---------- */
+
+/**
+ * The single give's body (Give a reward on page 4, the classic Create
+ * Reward), with an `Idempotency-Key` header and the actor header. Unknown
+ * fields are refused by the pipe. `reward_kind`, `reason` and `reference`
+ * are read only while `REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED=1` (with it
+ * off the grant is a conversion named by `reward_type`). A compensation is
+ * refused (400 `COMPENSATION_FROM_MEMBER_WALLET`) unless it is marked not
+ * for an order, with its ticket in `reference` (#4179, see above).
+ */
+export interface AdminV2RewardGrantRequest {
+  /** The reward's name; the page sends the reason. */
+  reward_type: string;
+  /** Major units, above 0, at most 2 decimals, at most the cap. */
+  reward_amount: number;
+  reward_currency: AdminV2RewardCurrency;
+  /** The member ID, 24 hex characters. */
+  user: string;
+  reward_kind?: AdminV2RewardKind;
+  /** Trimmed, 1 to 500 characters. */
+  reason?: string;
+  /** Trimmed, at most 200; the ticket when `not_for_order` is true. */
+  reference?: string;
+  /** #4179: true marks a compensation not for an order; false or absent does not. */
+  not_for_order?: boolean;
 }
 
 /* ---------- POST /admin/rewards/give ---------- */

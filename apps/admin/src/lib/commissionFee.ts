@@ -12,6 +12,28 @@ import { cutMoney2 } from "@gogocash/contracts";
 
 export const DEFAULT_PLATFORM_FEE_PERCENT = 30;
 
+/**
+ * Fee Structure's fee as a screen holds it (`useSystemFeePercent()`):
+ * `isFallback` when the 30% default stands in for it, `isPending` until this
+ * screen's own read has answered (#5538).
+ */
+export type SystemFeePercent = {
+  feePercent: number;
+  isFallback: boolean;
+  isPending: boolean;
+};
+
+/** #5527, #5538: what a screen shows while Fee Structure has not answered. */
+export const FEE_STRUCTURE_LOADING = "Loading the fee structure.";
+
+/**
+ * #5512, #5527, #5538: what a screen says when the 30% fallback stands in for
+ * Fee Structure's fee.
+ */
+export function feeFallbackText(feePercent: number): string {
+  return `Fee structure has not loaded, so ${feePercent}% is used.`;
+}
+
 export const THIRTY_PERCENT_FEE_NET_FACTOR = 0.7;
 
 /** User-facing percent with at most 2 decimal digits (0.29, 5.6, 7), cut. */

@@ -86,6 +86,8 @@ import {
   FIXTURE_READ,
   FIXTURE_TIER_DELETED,
   FIXTURE_TOP_BRANDS,
+  FIXTURE_TX_VIEWED_CONVERSION,
+  FIXTURE_TX_VIEWED_WITHDRAWAL,
   FIXTURE_WAITING_CHANGES,
   FIXTURE_WITHDRAW,
   FIXTURE_WITHDRAW_ROW,
@@ -217,6 +219,53 @@ describe("PlatformActivityPage: drawn states", () => {
       expect.objectContaining({ include_reads: true }),
     );
   });
+
+  it.each([
+    [
+      "the withdrawal it opened and its member",
+      FIXTURE_TX_VIEWED_WITHDRAWAL,
+      [
+        ["Withdrawal ID", "Copy withdrawal ID 665f0c0ffee0000000000d01"],
+        ["Member User ID", "Copy member User ID 665f0c0ffee0000000000003"],
+      ],
+    ],
+    [
+      "the conversion it opened and the people it names",
+      FIXTURE_TX_VIEWED_CONVERSION,
+      [
+        ["Conversion ID", "Copy conversion ID 665f0c0ffee0000000000c02"],
+        ["Person 1", "Copy person 1 ID 665f0c0ffee0000000000003"],
+        ["Person 2", "Copy person 2 ID 665f0c0ffee0000000000a01"],
+        ["Person 3", "Copy person 3 ID 665f0c0ffee0000000000005"],
+      ],
+    ],
+  ] as const)(
+    "1F an opened transaction's read shows %s (#5536)",
+    async (_label, event, rows) => {
+      const user = userEvent.setup();
+      api.getPlatformActivity.mockResolvedValue(reply([event]));
+      renderPage();
+      await loaded();
+      await user.click(
+        screen.getByRole("button", { name: "Views of personal data" }),
+      );
+      await user.click(
+        await screen.findByRole("button", { name: `Open ${event.summary}` }),
+      );
+      const panel = await screen.findByRole("dialog");
+      expect(
+        within(panel).getByRole("heading", { name: "Record opened" }),
+      ).toBeTruthy();
+      for (const [label, copy] of rows) {
+        expect(within(panel).getByText(label)).toBeTruthy();
+        expect(within(panel).getByRole("button", { name: copy })).toBeTruthy();
+      }
+      // The member is one of the record's people, not a block of its own.
+      expect(
+        within(panel).queryByRole("heading", { name: "Member" }),
+      ).toBeNull();
+    },
+  );
 
   it("1G Brands linked to a group, opened", async () => {
     const user = userEvent.setup();

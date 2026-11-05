@@ -1,6 +1,6 @@
 "use client";
 
-import type { ChangeEvent } from "react";
+import { useEffect, useRef, type ChangeEvent } from "react";
 
 import { EMPTY_VALUE } from "../format";
 import Button from "../ui/Button";
@@ -75,6 +75,13 @@ export default function TierDialog({
   function set<K extends keyof TierDraft>(key: K, value: TierDraft[K]) {
     onDraftChange({ ...draft, [key]: value });
   }
+
+  // #5535: the server's words take focus when they appear, so a keyboard or
+  // screen reader user lands on why the save failed, never on the page body.
+  const serverErrorRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (serverError) serverErrorRef.current?.focus();
+  }, [serverError]);
 
   return (
     <Dialog
@@ -168,7 +175,12 @@ export default function TierDialog({
       </div>
       <Notice tone="rule">{PRICE_RULE}</Notice>
       {serverError ? (
-        <p role="alert" className="text-ggc-body text-ggc-danger-strong m-0">
+        <p
+          ref={serverErrorRef}
+          tabIndex={-1}
+          role="alert"
+          className="text-ggc-body text-ggc-danger-strong m-0"
+        >
           {serverError}
         </p>
       ) : null}

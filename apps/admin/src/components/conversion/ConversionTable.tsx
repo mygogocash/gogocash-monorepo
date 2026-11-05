@@ -1,5 +1,6 @@
 "use client";
 
+import { conversionStatusWords } from "@/lib/conversionStatusWords";
 import { conversionDisplayName } from "@/lib/offerDisplay";
 import React, { useState, useEffect, useRef } from "react";
 import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
@@ -430,7 +431,7 @@ export default function ConversionTable() {
                     <dt className="text-gray-500 dark:text-gray-400">Status</dt>
                     <dd className="font-medium text-gray-900 capitalize dark:text-gray-100">
                       {conversionStatusOverride(viewConversion)?.label ??
-                        viewConversion.conversion_status}
+                        conversionStatusWords(viewConversion.conversion_status)}
                     </dd>
                   </div>
                   <div className="flex justify-between gap-4">

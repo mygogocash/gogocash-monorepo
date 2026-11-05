@@ -16,7 +16,7 @@ const TURN_OFF_RULE =
 // and a migration of every RevenueCat membership row in the same cut
 // (knowledge/delivery/gogopass-entitlement-identifiers.md).
 const REVENUECAT_RULE =
-  "Delete opens only after an engineer sets GoGoPass to another tier on the server. Turning this tier Off is no way around it: nobody new can buy GoGoPass, and store renewals are not applied.";
+  "Delete opens only after an engineer sets GoGoPass to another tier on the server. Turning this tier Off is refused too: every GoGoPass member would lose their benefits.";
 
 /** Why the API refused: members on the tier, or RevenueCat maps it (OD1). */
 export type DeleteBlockedKind = "members" | "revenuecat";

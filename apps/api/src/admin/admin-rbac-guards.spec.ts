@@ -25,6 +25,9 @@ import { ReferralsController } from './referrals/referrals.controller';
 import { WithdrawFeeCouponsController } from './withdraw-fee-coupons/withdraw-fee-coupons.controller';
 import { AdminMarketAvailabilityController } from 'src/market-availability/admin-market-availability.controller';
 import { FindCampaignController } from './find-campaign/find-campaign.controller';
+import { BrandMatchController } from './brand-match/brand-match.controller';
+import { BrandJoinController } from './brand-grouping/brand-join.controller';
+import { BrandGroupingController } from './brand-grouping/brand-grouping.controller';
 import { CategoryOrderController } from './category-order/category-order.controller';
 import { SearchController } from './search/search.controller';
 import { DiscoverController } from './discover/discover.controller';
@@ -1235,6 +1238,139 @@ describe('BE-26 Find campaign carries Create brand guards (#3890)', () => {
       }),
     ).toThrow(ForbiddenException);
   });
+});
+
+/**
+ * #5486 slice B: the brand match per country and the Create new duplicate
+ * check carry Find's Create brand bar. Checked with the REAL RolesGuard on
+ * the REAL route metadata.
+ */
+describe('Brand match carries the Create brand guards (#5486 slice B)', () => {
+  const matchHandler = (
+    BrandMatchController.prototype as unknown as Record<string, object>
+  ).match;
+  const findHandler = (
+    FindCampaignController.prototype as unknown as Record<string, object>
+  ).find;
+  const guard = new RolesGuard(new Reflector());
+  const runMatch = (user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => matchHandler,
+      getClass: () => BrandMatchController,
+    } as unknown as ExecutionContext);
+
+  it('POST /admin/brand-match declares support + brands:manage like POST /admin/find-campaign', () => {
+    expect(matchHandler).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, matchHandler)).toEqual(
+      Reflect.getMetadata(ROLES_KEY, findHandler),
+    );
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, matchHandler)).toEqual(
+      Reflect.getMetadata(PERMISSIONS_KEY, findHandler),
+    );
+    expect(Reflect.getMetadata(ROLES_KEY, matchHandler)).toEqual(['support']);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, matchHandler)).toEqual([
+      'brands:manage',
+    ]);
+  });
+
+  it('lets support and up with brands:manage through', () => {
+    expect(
+      runMatch({
+        sub: 'support-1',
+        role: 'support',
+        permissions: ['brands:manage'],
+      }),
+    ).toBe(true);
+    expect(
+      runMatch({
+        sub: 'super-1',
+        role: 'superadmin',
+        permissions: ['brands:manage'],
+      }),
+    ).toBe(true);
+  });
+
+  it('refuses a viewer and a custom role without brands:manage', () => {
+    expect(() => runMatch({ sub: 'viewer-1', role: 'viewer' })).toThrow(
+      ForbiddenException,
+    );
+    expect(() =>
+      runMatch({
+        sub: 'custom-1',
+        role: 'inbox_reader',
+        permissions: ['inbox:view'],
+      }),
+    ).toThrow(ForbiddenException);
+  });
+});
+
+/**
+ * #5486 slice C: the join and its Undo move a partner link into or out of a
+ * brand, so they carry brand grouping's bar: superadmin, no catalog
+ * permission. Checked with the REAL RolesGuard on the REAL route metadata.
+ */
+describe('Brand join carries the brand grouping guards (#5486 slice C)', () => {
+  const joinProto = BrandJoinController.prototype as unknown as Record<
+    string,
+    object
+  >;
+  const applyHandler = (
+    BrandGroupingController.prototype as unknown as Record<string, object>
+  ).apply;
+  const guard = new RolesGuard(new Reflector());
+  const run = (method: string, user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => joinProto[method],
+      getClass: () => BrandJoinController,
+    } as unknown as ExecutionContext);
+
+  it.each(['join', 'undo'])(
+    'POST %s declares superadmin and no permission, like POST /admin/brand-grouping',
+    (method) => {
+      expect(joinProto[method]).toBeDefined();
+      expect(Reflect.getMetadata(ROLES_KEY, joinProto[method])).toEqual(
+        Reflect.getMetadata(ROLES_KEY, applyHandler),
+      );
+      expect(Reflect.getMetadata(ROLES_KEY, joinProto[method])).toEqual([
+        'superadmin',
+      ]);
+      expect(
+        Reflect.getMetadata(PERMISSIONS_KEY, joinProto[method]),
+      ).toBeUndefined();
+      expect(Reflect.getMetadata('__guards__', BrandJoinController)).toEqual(
+        expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+      );
+    },
+  );
+
+  it.each(['join', 'undo'])('%s lets a Super Admin through', (method) => {
+    expect(run(method, { sub: 'super-1', role: 'superadmin' })).toBe(true);
+  });
+
+  it.each(['join', 'undo'])(
+    '%s refuses an approver, a support admin with brands:manage and a custom role',
+    (method) => {
+      expect(() => run(method, { sub: 'appr-1', role: 'approver' })).toThrow(
+        ForbiddenException,
+      );
+      expect(() =>
+        run(method, {
+          sub: 'support-1',
+          role: 'support',
+          permissions: ['brands:manage'],
+        }),
+      ).toThrow(ForbiddenException);
+      expect(() =>
+        run(method, {
+          sub: 'custom-1',
+          role: 'catalog_editor',
+          permissions: ['brands:manage'],
+        }),
+      ).toThrow(ForbiddenException);
+    },
+  );
 });
 
 /**
