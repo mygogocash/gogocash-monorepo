@@ -194,6 +194,35 @@ describe("classic Subscription list (#5286)", () => {
   });
 });
 
+describe("classic Subscription frames (#5514)", () => {
+  it("the active plan prices are cut to 2 decimals, never rounded, and never labelled THB", async () => {
+    api.getSubscriptionStats.mockResolvedValue({
+      totalSubscriptions: 4,
+      activeSubscriptions: 3,
+      cancelledSubscriptions: 1,
+      activePlanValue: 1234.567,
+    });
+    renderPage();
+
+    // The server adds up plan prices in any currency and cycle.
+    const label = await screen.findByText(
+      "Plan price of each active subscription, added up (any currency, any cycle)",
+    );
+    const frame = label.parentElement!;
+    expect(within(frame).getByText("1,234.56")).toBeInTheDocument();
+    expect(frame.textContent).not.toContain("THB");
+    expect(screen.queryByText(/plan value \(THB\)/i)).not.toBeInTheDocument();
+  });
+
+  it("a whole sum still shows 2 decimals", async () => {
+    renderPage();
+    const label = await screen.findByText(
+      "Plan price of each active subscription, added up (any currency, any cycle)",
+    );
+    expect(within(label.parentElement!).getByText("79.00")).toBeInTheDocument();
+  });
+});
+
 describe("classic Subscription filters (#5286)", () => {
   it("the Status filter offers only the four stored statuses and sends status", async () => {
     const user = userEvent.setup();

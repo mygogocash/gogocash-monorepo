@@ -719,23 +719,29 @@ export async function deleteSubscriptionPlan(id: string) {
   return data;
 }
 
-/** The query DTO's fields only: the API refuses `plan` or `autoRenew`. */
+/**
+ * The query DTO's fields only: the API refuses `plan` or `autoRenew`. The
+ * search matches email and username only; one member's subscriptions are
+ * read by `userId`, a 24-hex user ID (#5514).
+ */
 export async function getSubscriptions({
   page,
   limit,
   search,
   status,
   planId,
+  userId,
 }: {
   page?: number;
   limit?: number;
   search?: string;
   status?: SubscriptionStatus;
   planId?: string;
+  userId?: string;
 }): Promise<Paginated<Subscription>> {
   const { data } = await client.get<unknown>(
     "/admin/subscription/subscriptions",
-    { params: qp({ page, limit, search, status, planId }) },
+    { params: qp({ page, limit, search, status, planId, userId }) },
   );
   const read = paginated<unknown>(data, { page, limit });
   return {

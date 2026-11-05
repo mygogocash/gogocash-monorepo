@@ -1521,18 +1521,20 @@ export function tryMockAdminFeaturesRequest(
     }
     if (m === "GET" && path[2] === "subscriptions" && !path[3]) {
       let rows = [...subscriptions];
+      // As on the API: the search reads email and username only, and one
+      // member's subscriptions are read by `userId` (#5514).
       if (search) {
         const s = search.toLowerCase();
         rows = rows.filter((r) => {
           const user = mockSubscriber(r.user_id, false);
           return (
             user?.username.toLowerCase().includes(s) ||
-            user?.email.toLowerCase().includes(s) ||
-            // Mock only: the member pages look a member up by ID.
-            r.user_id.includes(s)
+            user?.email.toLowerCase().includes(s)
           );
         });
       }
+      const userId = searchParams.get("userId");
+      if (userId) rows = rows.filter((r) => r.user_id === userId);
       const pst = searchParams.get("status");
       if (pst) rows = rows.filter((r) => r.status === pst);
       const planId = searchParams.get("planId");

@@ -2,7 +2,7 @@
 
 import { ADMIN_V2_OUT_OF_SCOPE_MESSAGE } from "@gogocash/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -87,6 +87,9 @@ export default function FeeCouponsPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [switchError, setSwitchError] = useState<string | null>(null);
+  const searchArea = useRef<HTMLDivElement>(null);
+  // The server trims the search; spaces alone list every coupon.
+  const searched = search.trim();
 
   const listQ = useQuery({
     queryKey: ["fee-coupons", "list", search],
@@ -224,6 +227,16 @@ export default function FeeCouponsPage() {
       codeSource: "generate",
     });
     setPanel({ kind: "add" });
+  };
+
+  // Clear search goes away once pressed: focus the search box, never the
+  // page body.
+  const clearSearch = () => {
+    setSearch("");
+    setPage(1);
+    searchArea.current
+      ?.querySelector<HTMLInputElement>('input[type="search"]')
+      ?.focus();
   };
 
   const columns: readonly DataTableColumn<FeeCoupon>[] = [
@@ -422,15 +435,17 @@ export default function FeeCouponsPage() {
         />
       )}
 
-      <FilterBar
-        searchLabel="Find a coupon"
-        searchPlaceholder="Name or code"
-        searchValue={search}
-        onSearchChange={(value) => {
-          setSearch(value);
-          setPage(1);
-        }}
-      />
+      <div ref={searchArea}>
+        <FilterBar
+          searchLabel="Find a coupon"
+          searchPlaceholder="Name or code"
+          searchValue={search}
+          onSearchChange={(value) => {
+            setSearch(value);
+            setPage(1);
+          }}
+        />
+      </div>
 
       {listQ.isLoading ? (
         <StateBlock
@@ -449,11 +464,32 @@ export default function FeeCouponsPage() {
         />
       ) : null}
 
-      {listQ.isSuccess && coupons.length === 0 ? (
+      {listQ.isSuccess && coupons.length === 0 && searched ? (
+        <StateBlock
+          variant="empty"
+          title="No fee coupon matches"
+          text={`Nothing for "${searched}" in name or code.`}
+          action={
+            <Button type="button" variant="secondary" onClick={clearSearch}>
+              Clear search
+            </Button>
+          }
+        />
+      ) : null}
+
+      {listQ.isSuccess && coupons.length === 0 && !searched ? (
         <StateBlock
           variant="empty"
           title="No fee coupons yet"
-          text="Add a fee coupon to cut or waive the withdrawal fee."
+          // Only an admin the API takes a write from is asked to add one,
+          // and only for the kinds the API takes from them.
+          text={
+            !mayWrite
+              ? "Fee coupons show here once one is added."
+              : access.mayManageElevated
+                ? "Add a fee coupon to cut or waive the withdrawal fee."
+                : "Add a fee coupon to take a percent off the withdrawal fee."
+          }
           action={
             mayWrite ? (
               <Button type="button" variant="primary" onClick={openAdd}>

@@ -1,14 +1,19 @@
 import { describe, expect, it } from "vitest";
 
 import type { DataAdminUsers, RoleDef } from "@/types/api";
-import { SEA_ADMIN_REGION } from "@/lib/rbac/geoScope";
+import { SEA_ADMIN_REGION, type AdminGeoScope } from "@/lib/rbac/geoScope";
 
 import {
   ACCOUNTANT_ROLE_ID,
+  adminRowActions,
   buildAdminUserRows,
   countriesSeenLabel,
+  hiddenControlsNote,
   inviteRoleOptions,
   isSuperAdminRole,
+  ownCountriesAsk,
+  refusalStatus,
+  roleChangeAsk,
   roleLabelFor,
   statusLabel,
 } from "./adminUsersModel";
@@ -72,10 +77,212 @@ describe("adminUsersModel", () => {
     ).toMatch(/Thailand/);
   });
 
-  it("keeps Accountant out of selectable invite roles", () => {
-    const { selectable, accountant } = inviteRoleOptions(ROLES);
-    expect(selectable.map((r) => r.id)).toEqual(["super_admin", "editor"]);
-    expect(accountant?.id).toBe(ACCOUNTANT_ROLE_ID);
+  it("offers at invite only the built-in roles this admin may give (#5159 L2)", () => {
+    const catalog: RoleDef[] = [
+      ...ROLES,
+      {
+        id: "admin",
+        label: "Admin",
+        description: "Ops",
+        system: true,
+        permissions: [],
+      },
+      {
+        id: "viewer",
+        label: "Viewer",
+        description: "Read",
+        system: true,
+        permissions: [],
+      },
+      {
+        id: "night_shift",
+        label: "Night shift",
+        description: "Custom",
+        system: false,
+        permissions: [],
+      },
+    ];
+    const ids = (apiRole: unknown) =>
+      inviteRoleOptions(catalog, apiRole).map((role) => role.id);
+    expect(ids("superadmin")).toEqual([
+      "super_admin",
+      "editor",
+      ACCOUNTANT_ROLE_ID,
+      "admin",
+      "viewer",
+    ]);
+    expect(ids("super_admin")).toContain(ACCOUNTANT_ROLE_ID);
+    expect(ids("approver")).toEqual(["editor", "admin", "viewer"]);
+    expect(ids("admin")).toEqual(["editor", "admin", "viewer"]);
+    expect(ids("support")).toEqual(["editor", "viewer"]);
+    expect(ids("viewer")).toEqual(["viewer"]);
+    // The Accountant, a custom role and a missing role give nothing (#3113).
+    expect(ids(ACCOUNTANT_ROLE_ID)).toEqual([]);
+    expect(ids("night_shift")).toEqual([]);
+    expect(ids(undefined)).toEqual([]);
+    expect(ids("")).toEqual([]);
+  });
+
+  it("gives row actions only where the API's manage rule takes them (#5159 L3)", () => {
+    const hq = { kind: "hq" as const };
+    const th = { kind: "country" as const, countryCodes: ["TH"] };
+    const region = { kind: "region" as const, regionIds: ["sea"] };
+    const head = {
+      canManage: true,
+      scope: hq,
+      countrySet: "all" as const,
+      ownId: "me",
+    };
+    const regionLead = { ...head, scope: region, countrySet: ["TH", "VN"] };
+    const countryTeam = { ...head, scope: th, countrySet: ["TH"] };
+    const row = (id: string, scope: DataAdminUsers["scope"]) =>
+      user({ _id: id, scope });
+    const ALL = {
+      changeRole: true,
+      changeCountries: true,
+      resetPassword: true,
+      remove: true,
+    };
+    const NONE = {
+      changeRole: false,
+      changeCountries: false,
+      resetPassword: false,
+      remove: false,
+    };
+    expect(adminRowActions(head, row("a", hq))).toEqual(ALL);
+    expect(adminRowActions(head, row("me", hq))).toEqual(ALL);
+    expect(
+      adminRowActions({ ...head, canManage: false }, row("a", th)),
+    ).toEqual(NONE);
+    expect(adminRowActions(regionLead, row("a", th))).toEqual(ALL);
+    expect(
+      adminRowActions(
+        regionLead,
+        row("a", { kind: "country", countryCodes: ["TH", "PH"] }),
+      ),
+    ).toEqual(NONE);
+    expect(
+      adminRowActions(
+        regionLead,
+        row("a", { kind: "country", countryCodes: [] }),
+      ),
+    ).toEqual(NONE);
+    expect(adminRowActions(regionLead, row("a", hq))).toEqual(NONE);
+    expect(adminRowActions(regionLead, row("a", undefined))).toEqual(NONE);
+    expect(adminRowActions(regionLead, row("a", region))).toEqual(NONE);
+    expect(adminRowActions(countryTeam, row("a", th))).toEqual({
+      ...ALL,
+      changeCountries: false,
+    });
+    // Outside head office no one changes their own scope.
+    expect(adminRowActions(regionLead, row("me", th))).toEqual({
+      ...ALL,
+      changeCountries: false,
+    });
+  });
+
+  it("asks first for a Super Admin change, your own row and an Accountant grant (#5159 L1)", () => {
+    const ask = (fromRoleId: string, toRoleId: string, ownRow = false) =>
+      roleChangeAsk({
+        name: "mali.t",
+        fromRoleId,
+        toRoleId,
+        toLabel: roleLabelFor(toRoleId, ROLES),
+        ownRow,
+        everywhere: false,
+        countriesLabel: "Thailand",
+      });
+    expect(ask("editor", "viewer")).toBeNull();
+    expect(ask("viewer", "editor")).toBeNull();
+    expect(ask("editor", "super_admin")?.title).toBe(
+      "Make mali.t a Super Admin?",
+    );
+    expect(ask("super_admin", "viewer")).toMatchObject({
+      title: "Change mali.t from Super Admin to Viewer?",
+      confirmLabel: "Change to Viewer",
+    });
+    expect(ask("editor", "viewer", true)).toMatchObject({
+      title: "Change your own role to Viewer?",
+      confirmLabel: "Change my role to Viewer",
+    });
+    expect(ask("editor", ACCOUNTANT_ROLE_ID)).toMatchObject({
+      title: "Make mali.t an Accountant?",
+      confirmLabel: "Make Accountant",
+    });
+    expect(ask("super_admin", ACCOUNTANT_ROLE_ID)?.consequence).toMatch(
+      /stop managing admins and roles.*Accountants approve withdrawals/,
+    );
+  });
+
+  it("words the Super Admin ask by the admin's countries, which a role change keeps (#5159 review L5)", () => {
+    const promote = (everywhere: boolean, countriesLabel: string) =>
+      roleChangeAsk({
+        name: "mali.t",
+        fromRoleId: "editor",
+        toRoleId: "super_admin",
+        toLabel: "Super Admin",
+        ownRow: false,
+        everywhere,
+        countriesLabel,
+      })?.consequence;
+    expect(promote(true, "Everywhere")).toBe(
+      "Their countries stay Everywhere, so they will manage every admin and role.",
+    );
+    expect(promote(false, "Thailand, Vietnam")).toBe(
+      "Their countries stay Thailand, Vietnam, so they will manage only the admins inside those countries.",
+    );
+    expect(ownCountriesAsk("Thailand")).toEqual({
+      title: "Change your own countries to Thailand?",
+      consequence:
+        "This is your own account. From your next request you see only Thailand, and only another head-office Super Admin can give you every country back.",
+      confirmLabel: "Change my countries",
+    });
+  });
+
+  it("says in one sentence why controls are missing (#5159 review L4)", () => {
+    const viewer = (
+      canManage: boolean,
+      scope: AdminGeoScope,
+      countrySet: "all" | string[],
+    ) => ({ canManage, scope, countrySet, ownId: "me" });
+    const hq = { kind: "hq" as const };
+    expect(hiddenControlsNote(viewer(true, hq, "all"), true)).toBeNull();
+    expect(hiddenControlsNote(viewer(false, hq, "all"), true)).toBe(
+      "Only a Super Admin can change an admin's role or countries, reset a password or remove an admin.",
+    );
+    expect(hiddenControlsNote(viewer(false, hq, "all"), false)).toBe(
+      "Only a Super Admin can change the admin team, and only an Admin or above outside a country team can invite.",
+    );
+    expect(
+      hiddenControlsNote(
+        viewer(true, { kind: "country", countryCodes: ["TH"] }, ["TH"]),
+        false,
+      ),
+    ).toBe(
+      "A country team cannot invite admins or change their countries, and can manage only admins whose countries are all inside its own.",
+    );
+    expect(
+      hiddenControlsNote(
+        viewer(true, { kind: "region", regionIds: ["sea"] }, ["TH", "VN"]),
+        true,
+      ),
+    ).toBe(
+      "You can manage only admins whose countries are all inside yours, so the others show their role without controls.",
+    );
+  });
+
+  it("reads only a 4xx as the server's refusal", () => {
+    const err = (status: unknown) => Object.assign(new Error("x"), { status });
+    expect(refusalStatus(err(400))).toBe(400);
+    expect(refusalStatus(err(403))).toBe(403);
+    expect(refusalStatus(err(409))).toBe(409);
+    expect(refusalStatus(err(499))).toBe(499);
+    expect(refusalStatus(err(500))).toBeNull();
+    expect(refusalStatus(err(503))).toBeNull();
+    expect(refusalStatus(err(0))).toBeNull();
+    expect(refusalStatus(err(undefined))).toBeNull();
+    expect(refusalStatus(new Error("no status"))).toBeNull();
+    expect(refusalStatus(null)).toBeNull();
   });
 
   it("recognises Super Admin role ids", () => {
