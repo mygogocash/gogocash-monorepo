@@ -131,10 +131,6 @@ function numberOrDefault(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
-function finiteOrNull(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
 const CREDIT_TIERS: readonly CreditTier[] = [
   "bronze",
   "silver",
