@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-05 — A row on the admin roster is not a row you may manage
+- Lesson: Gate admin-user row controls on the API's manage rule (`assertActorCanManageAdmin`), not on the row being listed: outside head office only a country-scoped admin whose countries all sit in the viewer's set, and never Change countries for a country team or on your own row.
+- Why: GET /admin shows a non-HQ viewer head-office admins and partly overlapping ones too, so "it is in my list" drew role selects and menus the API then refuses with 403.
+- Source: #5159 (slice B, L3)
+
 ### 2026-11-05 — A disabled control's reason goes in `aria-describedby`, and names the state it is in
 - Lesson: When a button or switch is disabled for a reason, point `aria-describedby` at a `sr-only` span holding that reason (the `SectionActions` pattern) and keep `title` for the pointer; render the span only while it is disabled. Pick the reason from the control's actual state, with a fallback, so a locked control never says nothing or the wrong thing.
 - Why: A `title` is not reliably read and a disabled control cannot take focus to show it. The program page's Live switch said why only in its title, and told a program answered No to "Answer Partner allows cashback" first.
