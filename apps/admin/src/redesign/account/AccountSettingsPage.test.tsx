@@ -846,6 +846,39 @@ describe("2D · After an accepted change the password form takes no second one (
     expect(signOut).not.toHaveBeenCalled();
   });
 
+  it("given an accepted change whose sign-out could not be confirmed > then focus lands on Finish signing out, never <body>, and comes back there after each failed retry", async () => {
+    logoutBffAdminSession
+      .mockRejectedValueOnce(bffOffline())
+      .mockRejectedValueOnce(bffOffline());
+    await openPage();
+    fireEvent.change(box("Current password"), {
+      target: { value: "old-secret" },
+    });
+    fireEvent.change(box("New password"), { target: { value: "new-secret1" } });
+    fireEvent.change(box("Confirm new password"), {
+      target: { value: "new-secret1" },
+    });
+    // A mouse or Space press leaves focus on Update password, which then
+    // turns off.
+    const updateButton = screen.getByRole("button", {
+      name: "Update password",
+    });
+    updateButton.focus();
+    fireEvent.submit(updateButton.closest("form")!);
+
+    await screen.findByRole("alert");
+    const finish = screen.getByRole("button", { name: "Finish signing out" });
+    await waitFor(() => expect(document.activeElement).toBe(finish));
+    expect(document.activeElement).not.toBe(document.body);
+
+    // Focus moves away, Finish signing out fails again: focus comes back.
+    box("Current password").focus();
+    fireEvent.click(finish);
+    await waitFor(() => expect(logoutBffAdminSession).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(finish).toBeEnabled());
+    await waitFor(() => expect(document.activeElement).toBe(finish));
+  });
+
   it("given nothing changed yet > then the boxes take input and Update password names no reason", async () => {
     await openPage();
     for (const label of PASSWORD_BOXES) {
@@ -858,7 +891,9 @@ describe("2D · After an accepted change the password form takes no second one (
 });
 
 describe("2A · Both forms post, and a profile answer for another admin is ignored (page 83, #5147)", () => {
-  it("given the page before its script runs > then both forms post, so a submit never puts a password or name in the address", async () => {
+  // Defence in depth: AuthGuard draws a placeholder until the page has
+  // loaded, so neither form exists before its script runs today.
+  it("given the two forms > then both post, so a native submit could never put a password or name in the address", async () => {
     await openPage();
     for (const button of ["Save display name", "Update password"]) {
       expect(
@@ -910,20 +945,41 @@ describe("2A · Both forms post, and a profile answer for another admin is ignor
     );
   });
 
-  it("given a profile answer whose email differs only in case and spaces > then it is this admin's and the box shows the API's name", async () => {
+  it.each([
+    ["in the answer", "analyst@gogocash.co", " Analyst@GoGoCash.co "],
+    ["in the session", " Analyst@GoGoCash.co ", "analyst@gogocash.co"],
+  ])(
+    "given emails that differ only in case and spaces %s > then it is this admin's and the box shows the API's name",
+    async (_where, sessionEmail, answerEmail) => {
+      sessionUser.email = sessionEmail;
+      const answerProfile = holdProfile();
+      await openPage();
+
+      await act(async () => {
+        answerProfile({
+          _id: "a4",
+          username: "Somchai Ops",
+          email: answerEmail,
+        });
+      });
+
+      expect(screen.getByRole("textbox", { name: "Display name" })).toHaveValue(
+        "Somchai Ops",
+      );
+    },
+  );
+
+  it("given an empty email on both the session and the answer > then they cannot be matched and the box keeps the session's name", async () => {
+    sessionUser.email = "";
     const answerProfile = holdProfile();
     await openPage();
 
     await act(async () => {
-      answerProfile({
-        _id: "a4",
-        username: "Somchai Ops",
-        email: " Analyst@GoGoCash.co ",
-      });
+      answerProfile({ _id: "a9", username: "Somchai Ops", email: "" });
     });
 
     expect(screen.getByRole("textbox", { name: "Display name" })).toHaveValue(
-      "Somchai Ops",
+      "analyst",
     );
   });
 });

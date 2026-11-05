@@ -110,6 +110,11 @@ export default function AccountSettingsPage() {
   // confirmed (#5110): the words shown above Finish signing out.
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
+  // Each unconfirmed sign-out moves focus to Finish signing out: Update
+  // password and the busy Finish button are both off by then, so focus
+  // would otherwise fall to <body> (#5147).
+  const finishSignOutRef = useRef<HTMLButtonElement>(null);
+  const [signOutFailures, setSignOutFailures] = useState(0);
   // Set when the API accepts a change, and never cleared on this page: the
   // old password no longer works, so the boxes lock and the guard stays held
   // until the admin signs in again (#5147).
@@ -117,6 +122,10 @@ export default function AccountSettingsPage() {
   // Only an accepted change sets signOutError, so the alert is the reason
   // the locked boxes and Update password point at.
   const lockedReason = signOutError ? SIGN_OUT_ALERT_ID : undefined;
+
+  useEffect(() => {
+    if (signOutFailures > 0) finishSignOutRef.current?.focus();
+  }, [signOutFailures]);
 
   useEffect(() => {
     let cancelled = false;
@@ -205,6 +214,7 @@ export default function AccountSettingsPage() {
       setSignOutError(
         `${PASSWORD_UPDATED} ${signOutWords(error)} ${PASSWORD_LOCKED}`,
       );
+      setSignOutFailures((count) => count + 1);
     } finally {
       setSigningOut(false);
     }
@@ -397,6 +407,7 @@ export default function AccountSettingsPage() {
             </p>
             <div>
               <Button
+                ref={finishSignOutRef}
                 disabled={signingOut}
                 aria-label="Finish signing out"
                 onClick={() => void finishSignOut()}
