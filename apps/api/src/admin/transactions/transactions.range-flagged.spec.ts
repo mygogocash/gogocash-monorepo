@@ -1602,13 +1602,25 @@ describe("Transactions search by a person's own data (#5341)", () => {
     String(row.aff_sub1).startsWith('tmn.'),
   );
   /**
+   * The people `BUYER_ROWS` name, in the page's order: each buyer's
+   * MyCashback account, and the member who linked it.
+   */
+  const EVERY_BUYER = [id('a22'), member(11), id('a21'), id('a25'), member(13)];
+  /**
    * #5536: searches that are only a piece of `tmn.`, the prefix every phone
-   * sub starts with. Each matches every buyer's sub.
+   * sub starts with, in either case: one character, two, three, or all of
+   * it. Each matches every buyer's sub.
    */
   const PREFIX_PIECES = [
     ['"n"', 'n'],
     ['"T"', 'T'],
     ['"."', '.'],
+    ['"tm"', 'tm'],
+    ['"mn"', 'mn'],
+    ['"n."', 'n.'],
+    ['"tmn"', 'tmn'],
+    ['"mn."', 'mn.'],
+    ['"MN."', 'MN.'],
     ['"tmn."', 'tmn.'],
     ['"TMN."', 'TMN.'],
   ] as const;
@@ -1983,10 +1995,18 @@ describe("Transactions search by a person's own data (#5341)", () => {
   });
 
   it('reads the search as text, not as a pattern', async () => {
-    // As a pattern ".0" would match any character before a 0; as text, only
-    // the dot of each phone sub's prefix and the phone's first digit.
+    // "Shopee 10.10" holds "0.1" as text, so the list finds this buyer's row
+    // by its shop name. Its sub holds "081", which "0.1" matches only as a
+    // pattern ("." as any character): read as text, it names no one.
+    const sale = [bought('c38', 1, 'tmn.0812345678', 'Shopee 10.10')];
+    expect(ids(await list({ search: '0.1' }, sale, []))).toEqual([id('c38')]);
+    await expect(
+      matchesOf({ search: '0.1' }, HQ_ACCESS, sale, []),
+    ).resolves.toBeNull();
+    // As text, ".0" is each phone sub's prefix dot and the phone's first
+    // digit, so it names every buyer.
     await expect(matchesOf({ search: '.0' })).resolves.toEqual({
-      subjectIds: [id('a22'), member(11), id('a21'), id('a25'), member(13)],
+      subjectIds: EVERY_BUYER,
     });
     await expect(matchesOf({ search: '(' })).resolves.toBeNull();
   });
@@ -2468,9 +2488,10 @@ describe("Transactions search by a person's own data (#5341)", () => {
    * `tmn.`, the prefix every phone sub starts with. A piece of it matches
    * every buyer's sub, so it would name every buyer on the page: it names
    * none, and no buyer's row is read again. A search that reaches the phone
-   * still names the buyers it finds. The one helper that holds the rule
-   * (`ownDataClauses`) checks the list's page, its count past the last page
-   * and the export.
+   * still names the buyers it finds, even one digit (R160: in effect, the
+   * search holds a digit), so "0" names every buyer whose phone holds a 0.
+   * The one helper that holds the rule (`ownDataClauses`) checks the list's
+   * page, its count past the last page and the export.
    */
   describe('a search that is only a piece of the tmn. prefix finds no buyer by their phone (#5536)', () => {
     it.each(PREFIX_PIECES)(
@@ -2495,19 +2516,22 @@ describe("Transactions search by a person's own data (#5341)", () => {
     );
 
     it.each([
-      ['the prefix and part of a phone', 'tmn.0812'],
-      ['part of a phone', '0812'],
-      ['the prefix in upper case and part of a phone', 'TMN.0812'],
+      ['"tmn.0812", the prefix and part of a phone,', 'tmn.0812', [id('a21')]],
+      ['"0812", part of a phone,', '0812', [id('a21')]],
+      ['"TMN.0812", the prefix in upper case,', 'TMN.0812', [id('a21')]],
+      ['"0", one digit every phone holds,', '0', EVERY_BUYER],
+      ['"8", one digit every phone holds,', '8', EVERY_BUYER],
+      ['"9", one digit one phone holds,', '9', [id('a22'), member(11)]],
     ])(
-      '%s reaches the phone, and still names the buyer it finds',
-      async (_label, search) => {
+      '%s reaches the phone, and still names the buyers it finds',
+      async (_label, search, subjectIds) => {
         await expect(
           matchesOf({ search }, HQ_ACCESS, BUYER_ROWS, []),
-        ).resolves.toEqual({ subjectIds: [id('a21')] });
+        ).resolves.toEqual({ subjectIds });
       },
     );
 
-    it('an empty or one-letter search never names every row: a page of 100 buyers names none of them', async () => {
+    it('a one-letter search, or ".", never names every row: a page of 100 buyers names none of them', async () => {
       // 100 buyers, each with an account a member linked: a page that named
       // them all would name 200 people.
       const sub = (n: number) => `tmn.08${String(n).padStart(8, '0')}`;
@@ -2528,7 +2552,8 @@ describe("Transactions search by a person's own data (#5341)", () => {
           mycashback_linked_ids: [new Types.ObjectId(hex(3000 + n))],
         })),
       );
-      for (const search of ['', 't', 'm', 'n', 'T', '.']) {
+      // An empty search is not checked at all ("is not checked", above).
+      for (const search of ['t', 'm', 'n', 'T', '.']) {
         const page = await service.findAll(
           { search, limit: '100' },
           HQ_ACCESS,
@@ -2601,6 +2626,23 @@ describe("Transactions search by a person's own data (#5341)", () => {
             HQ_ACCESS,
             NOW,
           ),
+        ).resolves.toBe(true);
+      },
+    );
+
+    it.each([
+      ['"0"', '0'],
+      ['"8"', '8'],
+    ])(
+      "past the last page, a one-digit search %s still counts the buyer's rows",
+      async (_label, search) => {
+        const { service } = over(REPEAT_BUYS, []);
+        const query = { search, type: 'conversion', page: '9' };
+        const page = await service.findAll(query, HQ_ACCESS, NOW);
+        expect(page.data).toEqual([]);
+        expect(page.meta.total).toBe(3);
+        await expect(
+          service.countsPersonalData(query, HQ_ACCESS, NOW),
         ).resolves.toBe(true);
       },
     );
@@ -2790,50 +2832,87 @@ describe("Transactions search by a person's own data (#5341)", () => {
     );
 
     it.each(PREFIX_PIECES)(
-      "#5536: a search of %s lists and exports the buyers' rows, and writes no entry",
+      "#5536: a search of %s lists the buyers' rows, and writes no entry",
       async (_label, search) => {
-        const reads = readsOver(BUYER_ROWS, []);
-        const answer = await reads.controller.findAll(
+        const { controller, entries } = readsOver(BUYER_ROWS, []);
+        const answer = await controller.findAll(
           { search } as never,
           ADMIN_REQ as never,
         );
         expect(ids(answer)).toEqual([id('c22'), id('c21'), id('c25')]);
-        expect(reads.entries()).toEqual([]);
+        expect(entries()).toEqual([]);
+      },
+    );
+
+    it.each(PREFIX_PIECES)(
+      "#5536: an export searched by %s holds the buyers' rows, and writes no entry",
+      async (_label, search) => {
         const { csv, entries } = await exported({ search }, BUYER_ROWS, []);
         expect(csvIds(csv)).toEqual([id('c22'), id('c21'), id('c25')]);
         expect(entries()).toEqual([]);
       },
     );
 
-    it.each([
-      ['the prefix and part of a phone', 'tmn.0812'],
-      ['part of a phone', '0812'],
-    ])(
-      "#5536: a search of %s still writes one entry naming the buyer's account, on the list and in the export",
-      async (_label, search) => {
-        const reads = readsOver(BUYER_ROWS, []);
-        const answer = await reads.controller.findAll(
+    /**
+     * #5536: searches that reach the phone, the rows they find, and the
+     * people those rows name. R160: one digit reaches the phone, and "0" is
+     * in every buyer's phone.
+     */
+    const REACHING: [string, string, string[], string[]][] = [
+      [
+        '"tmn.0812", the prefix and part of a phone,',
+        'tmn.0812',
+        [id('c21')],
+        [id('a21')],
+      ],
+      ['"0812", part of a phone,', '0812', [id('c21')], [id('a21')]],
+      [
+        '"0", one digit every phone holds,',
+        '0',
+        [id('c22'), id('c21'), id('c25')],
+        EVERY_BUYER,
+      ],
+      [
+        '"9", one digit one phone holds,',
+        '9',
+        [id('c22')],
+        [id('a22'), member(11)],
+      ],
+    ];
+
+    it.each(REACHING)(
+      '#5536: a search of %s writes one entry on the list, naming the buyers it finds',
+      async (_label, search, rows, subjectIds) => {
+        const { controller, entries } = readsOver(BUYER_ROWS, []);
+        const answer = await controller.findAll(
           { search } as never,
           ADMIN_REQ as never,
         );
-        expect(ids(answer)).toEqual([id('c21')]);
-        expect(reads.entries()).toEqual([
+        expect(ids(answer)).toEqual(rows);
+        expect(entries()).toEqual([
           {
             ...ADMIN,
             action: 'transaction.member_searched',
             entity_type: 'user',
             summary: OWN_DATA,
             metadata: {
-              result_count: 1,
+              result_count: rows.length,
               page: 1,
               limit: 20,
               query_kind: 'text',
               query_len: search.length,
-              subject_ids: [id('a21')],
+              subject_ids: subjectIds,
             },
           },
         ]);
-        const { entries } = await exported({ search }, BUYER_ROWS, []);
+      },
+    );
+
+    it.each(REACHING)(
+      '#5536: an export searched by %s writes one entry, naming the buyers in the file',
+      async (_label, search, rows, subjectIds) => {
+        const { csv, entries } = await exported({ search }, BUYER_ROWS, []);
+        expect(csvIds(csv)).toEqual(rows);
         expect(entries()).toEqual([
           {
             ...ADMIN,
@@ -2841,10 +2920,10 @@ describe("Transactions search by a person's own data (#5341)", () => {
             entity_type: 'user',
             summary: EXPORTED_OWN_DATA,
             metadata: {
-              result_count: 1,
+              result_count: rows.length,
               query_kind: 'text',
               query_len: search.length,
-              subject_ids: [id('a21')],
+              subject_ids: subjectIds,
             },
           },
         ]);

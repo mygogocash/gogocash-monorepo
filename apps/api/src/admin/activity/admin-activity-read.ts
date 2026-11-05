@@ -70,6 +70,8 @@ export const ADMIN_READ_ACTIONS = [
   // #5341 (3 Nov 2026): also a search whose returned rows are found by part
   // of a MyCashback phone sub or an account name; that entry names the
   // people of those rows (members and MyCashback accounts), never the search.
+  // #5536: a phone sub finds a row only for a search that is more than a
+  // piece of its `tmn.` prefix.
   'transaction.member_searched',
   // #5341: a Transactions export searched either way, one entry per file:
   // the member, or the people of the file's rows found that way, and the
