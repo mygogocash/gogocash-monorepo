@@ -44,6 +44,9 @@ describe('runInOneUnit (#2875, #5486 slice C)', () => {
     );
 
     expect(result).toBe('session-1');
+    // The media-writer inventory names runInOneUnit as grouping's fence
+    // (scripts/policy-media-writer-inventory.json): it must stay this call.
+    expect(enforced.withIntegrityMutation).toHaveBeenCalledTimes(1);
     expect(step).not.toHaveBeenCalled();
   });
 
