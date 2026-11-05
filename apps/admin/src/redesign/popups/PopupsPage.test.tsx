@@ -226,6 +226,60 @@ describe("PopupsPage: drawn states", () => {
   });
 });
 
+// #5117: a web-only popup reached the iOS app and App Review rejected it.
+describe("PopupsPage: platforms (#5117)", () => {
+  it("names each pop-up's platforms, ticks them in the panel, and saves the choice", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderPage();
+    await screen.findByText("Pop-up 1");
+    expect(screen.getAllByText("Shows on Web, iOS, Android")).toHaveLength(3);
+
+    await user.click(screen.getByRole("button", { name: "Edit Pop-up 1" }));
+    const panel = await screen.findByRole("dialog", { name: "Pop-up 1" });
+    const box = (name: string) => within(panel).getByRole("checkbox", { name });
+    expect(box("Web")).toBeChecked();
+    expect(box("iOS")).toBeChecked();
+    expect(box("Android")).toBeChecked();
+
+    await user.click(box("iOS"));
+    await user.click(box("Android"));
+    expect(await screen.findByText("Shows on Web")).toBeTruthy();
+    await user.click(
+      screen.getByRole("button", { name: "Save pop-ups for Thailand" }),
+    );
+
+    await waitFor(() =>
+      expect(api.saveAdminAppOpenPopups).toHaveBeenCalledTimes(1),
+    );
+    const [sent] = api.saveAdminAppOpenPopups.mock.calls[0] as [
+      { platforms: string[] }[],
+    ];
+    expect(sent.map((popup) => popup.platforms)).toEqual([
+      ["web"],
+      ["web", "ios", "android"],
+      ["web", "ios", "android"],
+    ]);
+  });
+
+  it("blocks Save when a pop-up has no platform, and says which one", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderPage();
+    await screen.findByText("Pop-up 1");
+    await user.click(screen.getByRole("button", { name: "Edit Pop-up 1" }));
+    const panel = await screen.findByRole("dialog", { name: "Pop-up 1" });
+    for (const name of ["Web", "iOS", "Android"]) {
+      await user.click(within(panel).getByRole("checkbox", { name }));
+    }
+    await user.click(
+      screen.getByRole("button", { name: "Save pop-ups for Thailand" }),
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/Pop-up 1: choose at least one platform/);
+    expect(api.saveAdminAppOpenPopups).not.toHaveBeenCalled();
+  });
+});
+
 describe("PopupsPage: permissions", () => {
   it("viewer (analyst@gogocash.co) loads with no Edit control", async () => {
     perms.manage = false;

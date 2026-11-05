@@ -40,6 +40,7 @@ import {
   defaultPopupDraft,
   popupRows,
   popupSnapshot,
+  popupsWithoutPlatform,
   serverPopupToDraft,
   type PopupDraft,
 } from "./popupModel";
@@ -65,6 +66,7 @@ function draftsFromSnapshot(
       endForever: input.endForever,
       endDate: input.endDate,
       enabled: input.enabled,
+      platforms: input.platforms,
     }),
   );
 }
@@ -156,6 +158,14 @@ export default function PopupsPage() {
 
   async function saveSet() {
     if (!canEdit || saving) return;
+    // #5117: the API refuses a pop-up with no platform; say which one first.
+    const noPlatform = popupsWithoutPlatform(drafts);
+    if (noPlatform.length > 0) {
+      setSaveError(
+        `Pop-up ${noPlatform.join(", ")}: choose at least one platform it shows on.`,
+      );
+      return;
+    }
     setSaving(true);
     setSaveError(null);
     try {
@@ -280,6 +290,9 @@ export default function PopupsPage() {
                       </p>
                       <p className="text-ggc-caption text-ggc-ink-muted m-0 truncate">
                         Opens {row.opensLabel} · {row.staysLabel}
+                      </p>
+                      <p className="text-ggc-caption text-ggc-ink-muted m-0">
+                        {`Shows on ${row.platformsLabel}`}
                       </p>
                       <StatusPill
                         label={row.status}

@@ -30,6 +30,7 @@ function popup(patch: Partial<AppOpenPopup> = {}): AppOpenPopup {
     endForever: true,
     endDate: "",
     enabled: true,
+    platforms: ["web", "ios", "android"],
     ...patch,
   };
 }
@@ -73,6 +74,25 @@ describe("AppOpenPopupStatusTable", () => {
     const rows = document.querySelectorAll("tbody tr");
     expect(rows[0].textContent).toContain("https://app.gogocash.co/quest");
     expect(rows[1].textContent).toContain("https://app.gogocash.co/brands");
+  });
+
+  it("given a web-only popup > then its row says it shows on Web only (#5117)", async () => {
+    fetchMock.mockResolvedValue([
+      popup({ id: "download", order: 1, platforms: ["web"] }),
+      popup({ id: "everywhere", order: 2 }),
+    ]);
+
+    render(<AppOpenPopupStatusTable />);
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("columnheader", { name: "Shows on" }),
+      ).toBeInTheDocument(),
+    );
+    const rows = document.querySelectorAll("tbody tr");
+    expect(rows[0].textContent).toContain("Web");
+    expect(rows[0].textContent).not.toContain("iOS");
+    expect(rows[1].textContent).toContain("Web, iOS, Android");
   });
 
   it("given a disabled popup > then labels it Disabled rather than Active", async () => {

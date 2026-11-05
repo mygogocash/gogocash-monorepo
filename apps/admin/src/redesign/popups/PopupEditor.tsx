@@ -6,8 +6,11 @@
 
 import { useState, type FormEvent } from "react";
 
+import { APP_OPEN_POPUP_PLATFORMS } from "@gogocash/contracts";
+
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { uploadAppOpenPopupMedia } from "@/lib/appOpenPopupApi";
+import { APP_OPEN_POPUP_PLATFORM_LABELS } from "@/lib/appOpenPopupUiStatus";
 import { MAX_ADMIN_UPLOAD_BYTES } from "@/lib/uploadLimits";
 
 import Button from "../ui/Button";
@@ -15,7 +18,11 @@ import ConfirmDialog from "../ui/ConfirmDialog";
 import DetailPanel, { DetailPanelSection } from "../ui/DetailPanel";
 import FormField from "../ui/FormField";
 import ImageUpload from "../ui/ImageUpload";
-import { POPUP_DURATION_OPTIONS, type PopupDraft } from "./popupModel";
+import {
+  POPUP_DURATION_OPTIONS,
+  togglePopupPlatform,
+  type PopupDraft,
+} from "./popupModel";
 
 export type PopupEditorProps = {
   open: boolean;
@@ -233,6 +240,39 @@ export default function PopupEditor({
                 }
               />
             ) : null}
+          </DetailPanelSection>
+
+          <DetailPanelSection title="Shows on">
+            {APP_OPEN_POPUP_PLATFORMS.map((platform) => (
+              <label
+                key={platform}
+                className="font-ggc text-ggc-body text-ggc-ink flex items-start gap-2"
+              >
+                <input
+                  type="checkbox"
+                  className={CHECKBOX}
+                  checked={draft.platforms.includes(platform)}
+                  disabled={!canEdit}
+                  onChange={(event) =>
+                    onChange({
+                      ...draft,
+                      platforms: togglePopupPlatform(
+                        draft.platforms,
+                        platform,
+                        event.target.checked,
+                      ),
+                    })
+                  }
+                />
+                <span>{APP_OPEN_POPUP_PLATFORM_LABELS[platform]}</span>
+              </label>
+            ))}
+            <p className="text-ggc-caption text-ggc-ink-muted m-0">
+              Web covers every browser, including the LINE mini-app. If the
+              picture or link mentions the App Store or Google Play, tick Web
+              only: Apple and Google reject apps that show another
+              platform&rsquo;s store.
+            </p>
           </DetailPanelSection>
 
           <DetailPanelSection title="On">

@@ -12,6 +12,7 @@ import { useSearchParams } from "next/navigation";
 import { RemoteOrBlobImage } from "@/components/common/RemoteOrBlobImage";
 import { fetchAdminAppOpenPopups } from "@/lib/appOpenPopupApi";
 import {
+  appOpenPopupPlatformsLabel,
   popupTimezoneForAdminMarket,
   popupTimezoneLabel,
   resolveAppOpenPopupUiStatus,
@@ -174,6 +175,9 @@ export default function AppOpenPopupLiveStrip() {
                   <p className="mt-0.5 text-xs text-gray-600 dark:text-gray-400">
                     {scheduleSummary(popup)}
                     {popup.link ? ` · ${popup.link}` : " · No redirect link"}
+                  </p>
+                  <p className="mt-0.5 text-xs text-gray-600 dark:text-gray-400">
+                    Shows on {appOpenPopupPlatformsLabel(popup.platforms)}
                   </p>
                   {status === "Needs image" ? (
                     <p className="mt-0.5 text-xs text-rose-700 dark:text-rose-300">

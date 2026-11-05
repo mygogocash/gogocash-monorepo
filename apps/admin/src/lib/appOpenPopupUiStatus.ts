@@ -7,8 +7,10 @@ import {
   APP_OPEN_POPUP_TIMEZONE,
   countryTimezone,
   getAppOpenPopupUiStatus,
+  normalizeAppOpenPopupPlatforms,
   popupUtcOffsetMinutes,
   type AppOpenPopup,
+  type AppOpenPopupPlatform,
   type AppOpenPopupUiStatus,
 } from "@gogocash/contracts";
 import { STATUS_BADGE_BASE } from "@/lib/statusBadge";
@@ -63,4 +65,26 @@ export function summarizeAppOpenPopupStatuses(
     },
     { active: 0, needsImage: 0, scheduled: 0 },
   );
+}
+
+/** #5117 — operator words for each popup platform. */
+export const APP_OPEN_POPUP_PLATFORM_LABELS: Record<
+  AppOpenPopupPlatform,
+  string
+> = {
+  web: "Web",
+  ios: "iOS",
+  android: "Android",
+};
+
+/**
+ * Where a popup shows, for lists. A popup saved before #5117 has no list and
+ * reads as every platform, the same rule the public feed applies.
+ */
+export function appOpenPopupPlatformsLabel(platforms: unknown): string {
+  const list = normalizeAppOpenPopupPlatforms(platforms);
+  if (list.length === 0) return "No platform";
+  return list
+    .map((platform) => APP_OPEN_POPUP_PLATFORM_LABELS[platform])
+    .join(", ");
 }

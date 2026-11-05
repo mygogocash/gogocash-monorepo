@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { AppOpenPopup } from "@gogocash/contracts";
 
 import {
+  APP_OPEN_POPUP_PLATFORM_LABELS,
+  appOpenPopupPlatformsLabel,
   popupTimezoneForAdminMarket,
   popupTimezoneLabel,
   resolveAppOpenPopupUiStatus,
@@ -20,6 +22,7 @@ function popup(patch: Partial<AppOpenPopup> = {}): AppOpenPopup {
     endForever: true,
     endDate: "",
     enabled: true,
+    platforms: ["web", "ios", "android"],
     ...patch,
   };
 }
@@ -70,5 +73,27 @@ describe("summarizeAppOpenPopupStatuses", () => {
       NOW,
     );
     expect(summary).toEqual({ active: 1, needsImage: 1, scheduled: 1 });
+  });
+});
+
+describe("appOpenPopupPlatformsLabel (#5117)", () => {
+  it("names each platform in the fixed order", () => {
+    expect(APP_OPEN_POPUP_PLATFORM_LABELS).toEqual({
+      web: "Web",
+      ios: "iOS",
+      android: "Android",
+    });
+    expect(appOpenPopupPlatformsLabel(["android", "web"])).toBe("Web, Android");
+    expect(appOpenPopupPlatformsLabel(["web", "ios", "android"])).toBe(
+      "Web, iOS, Android",
+    );
+  });
+
+  it("given a popup saved before platforms existed > then every platform", () => {
+    expect(appOpenPopupPlatformsLabel(undefined)).toBe("Web, iOS, Android");
+  });
+
+  it("given no known platform > then says it shows nowhere", () => {
+    expect(appOpenPopupPlatformsLabel([])).toBe("No platform");
   });
 });
