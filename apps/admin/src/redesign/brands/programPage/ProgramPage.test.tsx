@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   apiRole: "viewer" as string,
   perms: new Set<string>(),
   rules: null as unknown,
+  rulesRead: "done" as "done" | "pending" | "error",
 }));
 
 vi.mock("@/lib/axios/client", () => ({
@@ -38,10 +39,10 @@ vi.mock("@/lib/api", () => ({
 }));
 vi.mock("@/lib/api/programmeRulesApi", () => ({
   useProgrammeRules: () => ({
-    data: mocks.rules,
-    isPending: false,
-    isError: false,
-    error: null,
+    data: mocks.rulesRead === "done" ? mocks.rules : undefined,
+    isPending: mocks.rulesRead === "pending",
+    isError: mocks.rulesRead === "error",
+    error: mocks.rulesRead === "error" ? new Error("Network Error") : null,
   }),
   useRecordProgrammeRules: () => ({
     mutateAsync: vi.fn(),
@@ -236,6 +237,7 @@ describe("ProgramPage", () => {
     mocks.apiRole = "viewer";
     mocks.perms = new Set();
     mocks.rules = null;
+    mocks.rulesRead = "done";
     mocks.fetcher.mockResolvedValue(offer());
     mocks.getBrandPage.mockResolvedValue({
       brand: { _id: "brand-1", name: "Shopee TH" },
@@ -554,6 +556,9 @@ describe("ProgramPage", () => {
       "Answer \u201cPartner allows cashback\u201d before switching this on.";
     const ANSWERED_NO =
       "\u201cPartner allows cashback\u201d is No on this program, so it cannot be switched on. Change it in Program rules.";
+    // Program rules has no Edit until they load, so it is not named then.
+    const ANSWERED_NO_NO_RULES =
+      "\u201cPartner allows cashback\u201d is No on this program, so it cannot be switched on.";
     const RULES_UNREADABLE = "Program rules block switching this on.";
 
     beforeEach(() => {
@@ -583,7 +588,28 @@ describe("ProgramPage", () => {
         state: "answered No, rules not available",
         cashbackAllowed: false,
         rules: null,
-        reason: ANSWERED_NO,
+        reason: ANSWERED_NO_NO_RULES,
+      },
+      {
+        state: "answered No, rules still loading",
+        cashbackAllowed: false,
+        rules: null,
+        rulesRead: "pending" as const,
+        reason: ANSWERED_NO_NO_RULES,
+      },
+      {
+        state: "answered No, rules read failed",
+        cashbackAllowed: false,
+        rules: null,
+        rulesRead: "error" as const,
+        reason: ANSWERED_NO_NO_RULES,
+      },
+      {
+        state: "cashback not answered, rules read failed",
+        cashbackAllowed: null,
+        rules: null,
+        rulesRead: "error" as const,
+        reason: ANSWER_FIRST,
       },
       {
         state: "the partner's rules prohibit cashback",
@@ -642,8 +668,9 @@ describe("ProgramPage", () => {
       },
     ])(
       "given an Off program and $state > then the locked switch announces why",
-      async ({ cashbackAllowed, rules, reason }) => {
+      async ({ cashbackAllowed, rules, rulesRead, reason }) => {
         mocks.rules = rules;
+        mocks.rulesRead = rulesRead ?? "done";
         mocks.fetcher.mockResolvedValue(
           offer({ disabled: true, cashback_allowed: cashbackAllowed }),
         );

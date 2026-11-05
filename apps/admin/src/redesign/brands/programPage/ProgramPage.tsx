@@ -60,6 +60,12 @@ type SectionKey =
  * answer carries no reason to show, so a locked switch always says why.
  */
 const PROGRAM_RULES_SWITCH_ON_REASON = "Program rules block switching this on.";
+/**
+ * #5526: where this page changes a No (the Program rules save also stores the
+ * answer). Said only once the rules have loaded, since that section has no
+ * Edit while they are loading, failed or unusable.
+ */
+const CHANGE_IN_PROGRAM_RULES = "Change it in Program rules.";
 
 function headerStatus(offer: Offer): StatusName {
   if (offer.status === "pending_review") return "Waiting for review";
@@ -210,7 +216,9 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
     (answered === null
       ? CASHBACK_ALLOWED_SWITCH_ON_REASON
       : answered === false
-        ? CASHBACK_NOT_ALLOWED_SWITCH_ON_REASON
+        ? rules.data
+          ? `${CASHBACK_NOT_ALLOWED_SWITCH_ON_REASON} ${CHANGE_IN_PROGRAM_RULES}`
+          : CASHBACK_NOT_ALLOWED_SWITCH_ON_REASON
         : PROGRAM_RULES_SWITCH_ON_REASON);
   const showLive =
     canEdit && offer.status !== "pending_review" && offer.status !== "rejected";
