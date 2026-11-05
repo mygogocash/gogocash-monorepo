@@ -51,10 +51,17 @@ import {
 } from './brand-grouping.schema';
 import { runInOneUnit, type Compensate } from './brand-grouping.unit';
 import {
+  duplicateHeldElsewhere,
   holdInvolveDuplicates,
   rowsSplitFromDuplicate,
   type InvolveRow,
 } from './involve-duplicate';
+
+/**
+ * #5549 review: an Undo refused because it would split an Involve campaign
+ * across two brands. Allowlisted in `FEATURE_ERROR_CODES`.
+ */
+export const GROUPING_UNDO_SPLITS_CAMPAIGN = 'GROUPING_UNDO_SPLITS_CAMPAIGN';
 
 // #5549: `offer_id` tells Involve's duplicate rows of one campaign apart.
 const OFFER_FIELDS = `${BRAND_PAGE_OFFER_FIELDS} logo_asset banner_asset offer_id`;
@@ -672,9 +679,25 @@ export class BrandGroupingService {
                 session,
               ))
             ) {
-              throw new ConflictException(
-                'Undoing this grouping would put a link back into its old brand while another row of the same Involve campaign is in another brand. Move that row first, then Undo.',
+              // Ids only. Moving the other row alone into the old brand is
+              // itself refused (it would split the campaign the other way),
+              // so the words give the two ways that work.
+              const held = await duplicateHeldElsewhere(
+                this.offerModel,
+                going,
+                oid(into),
+                session,
               );
+              const link = held?.row ?? 'a link';
+              const other = held
+                ? `link ${held.duplicate} of the same Involve campaign is in brand ${held.brand}`
+                : 'another link of the same Involve campaign is in another brand';
+              throw new ConflictException({
+                code: GROUPING_UNDO_SPLITS_CAMPAIGN,
+                message:
+                  `Undoing this grouping would put ${held ? `link ${link}` : link} back into brand ${into}, while ${other}. ` +
+                  `Undo the later grouping that moved that link, or group both links into brand ${into} together.`,
+              });
             }
           }
         }

@@ -129,3 +129,45 @@ export async function holdInvolveDuplicates(
   }
   return true;
 }
+
+/**
+ * #5549 review: which of `rows` would be split from its duplicate in
+ * `brandId`, and where that duplicate is, as ids for a refusal's words
+ * (ObjectIds only). Null when none is.
+ */
+export async function duplicateHeldElsewhere(
+  offerModel: Model<Offer>,
+  rows: readonly InvolveRow[],
+  brandId: Types.ObjectId,
+  session?: ClientSession,
+): Promise<{ row: string; duplicate: string; brand: string } | null> {
+  const filter = involveDuplicateFilter(rows);
+  if (!filter) return null;
+  const duplicates = (await offerModel
+    .find(filter)
+    .select('offer_id brand_id')
+    .session(session ?? null)
+    .lean()
+    .exec()) as unknown as Array<{
+    _id: unknown;
+    offer_id?: unknown;
+    brand_id?: unknown;
+  }>;
+  for (const duplicate of duplicates) {
+    if (duplicate.brand_id === undefined || duplicate.brand_id === null) {
+      continue;
+    }
+    if (String(duplicate.brand_id) === String(brandId)) continue;
+    const row = rows.find(
+      (candidate) =>
+        involveCampaignId(candidate) === Number(duplicate.offer_id),
+    );
+    if (!row) continue;
+    return {
+      row: String(row._id),
+      duplicate: String(duplicate._id),
+      brand: String(duplicate.brand_id),
+    };
+  }
+  return null;
+}

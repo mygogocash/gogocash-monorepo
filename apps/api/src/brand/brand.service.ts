@@ -1659,18 +1659,27 @@ export class BrandService {
           if (value === undefined || value === null) $unset[field] = 1;
           else $set[field] = value;
         }
-        await this.offerModel.updateOne(
+        // Only the exact state this Attach left (its `updatedAt`), so a
+        // concurrent edit (countries, a partner sync's link) is never
+        // reverted; a put-back that finds the row changed leaves it, logged.
+        const back = await this.offerModel.updateOne(
           {
             _id: integrationId,
             brand_id: brandId,
             status: 'approved',
             disabled: false,
+            updatedAt: (updated as { updatedAt?: unknown }).updatedAt,
           },
           {
             ...(Object.keys($set).length ? { $set } : {}),
             ...(Object.keys($unset).length ? { $unset } : {}),
           },
         );
+        if (back.matchedCount !== 1) {
+          new Logger('BrandService').warn(
+            `Attach put-back matched nothing at attach of offer ${String(integrationId)} to brand ${String(brandId)} (another writer changed it meanwhile); the row is left as that writer left it.`,
+          );
+        }
         throw new ConflictException(
           'Another row of the same Involve campaign is in another Brand, so this one cannot be attached here.',
         );

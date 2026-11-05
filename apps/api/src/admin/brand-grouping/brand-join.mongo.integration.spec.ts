@@ -1172,30 +1172,65 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
   });
   /* ---------- #5549 review: grouping Undo and legacy Attach ---------- */
 
-  it('given D grouped into Y, then moved into X, then P grouped into X > then undoing the move refuses, as it would put D back in Y with P in X (#5549)', async () => {
-    gate = async () => undefined;
-    const y = await brand('Brand Y undo');
-    const x = await brand('Brand X undo');
-    const p = await program();
-    const d = await legacyDuplicate(p);
+  it.each(['in a transaction', 'before integrity v2 (compensated)'] as const)(
+    'given D grouped into Y, then moved into X, then P grouped into X > then undoing the move refuses %s, naming the rows and brands and the ways out (#5549)',
+    async (mode) => {
+      gate = async () => undefined;
+      const y = await brand(`Brand Y undo ${mode}`);
+      const x = await brand(`Brand X undo ${mode}`);
+      const p = await program();
+      const d = await legacyDuplicate(p);
 
-    await group([d._id], y);
-    const moved = await group([d._id], x);
-    await group([p._id], x);
+      await group([d._id], y);
+      const moved = await group([d._id], x);
+      await group([p._id], x);
 
-    await expect(
-      groupings.undo(moved.grouping._id, HQ_ACCESS, ACTOR),
-    ).rejects.toMatchObject({
-      status: 409,
-      message: expect.stringContaining('the same Involve campaign'),
-    });
-    expect(String((await offer(d._id))?.brand_id)).toBe(String(x));
-    expect(String((await offer(p._id))?.brand_id)).toBe(String(x));
-    const record = await db()
-      .collection('brand_groupings')
-      .findOne({ _id: new Types.ObjectId(moved.grouping._id) });
-    expect(record?.status).toBe('applied');
-  }, 30_000);
+      const service =
+        mode === 'in a transaction'
+          ? groupings
+          : new BrandGroupingService(
+              connection.model(Offer.name) as never,
+              connection.model(Brand.name) as never,
+              connection.model(BrandGrouping.name) as never,
+              connection.model(BrandRoute.name) as never,
+              {
+                withNormalWrite: ({
+                  legacy,
+                }: {
+                  legacy: () => Promise<unknown>;
+                }) => legacy(),
+              } as never,
+              {
+                touchAttachInSession: async () => ({ tracked: false }),
+              } as never,
+              { appendRequired: async () => undefined } as never,
+            );
+      const refused = await service
+        .undo(moved.grouping._id, HQ_ACCESS, ACTOR)
+        .catch((error: unknown) => error);
+
+      expect(refused).toMatchObject({
+        status: 409,
+        response: {
+          code: 'GROUPING_UNDO_SPLITS_CAMPAIGN',
+          message:
+            `Undoing this grouping would put link ${String(d._id)} back into brand ${String(y)}, ` +
+            `while link ${String(p._id)} of the same Involve campaign is in brand ${String(x)}. ` +
+            `Undo the later grouping that moved that link, or group both links into brand ${String(y)} together.`,
+        },
+      });
+      expect(codeOf(refused)).toBe('GROUPING_UNDO_SPLITS_CAMPAIGN');
+      // Nothing undone: D is back in X (compensated before integrity v2).
+      expect(String((await offer(d._id))?.brand_id)).toBe(String(x));
+      expect(String((await offer(p._id))?.brand_id)).toBe(String(x));
+      const record = await db()
+        .collection('brand_groupings')
+        .findOne({ _id: new Types.ObjectId(moved.grouping._id) });
+      expect(record?.status).toBe('applied');
+      expect(record?.undo_result ?? null).toBeNull();
+    },
+    30_000,
+  );
 
   it('given both rows moved together into X > then undoing that grouping puts both back in Y (#5549)', async () => {
     gate = async () => undefined;
