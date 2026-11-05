@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import type { DataAdminUsers, RoleDef } from "@/types/api";
-import { SEA_ADMIN_REGION } from "@/lib/rbac/geoScope";
+import { SEA_ADMIN_REGION, type AdminGeoScope } from "@/lib/rbac/geoScope";
 
 import {
   ACCOUNTANT_ROLE_ID,
   adminRowActions,
   buildAdminUserRows,
   countriesSeenLabel,
+  hiddenControlsNote,
   inviteRoleOptions,
   isSuperAdminRole,
+  ownCountriesAsk,
   refusalStatus,
   roleChangeAsk,
   roleLabelFor,
@@ -187,6 +189,8 @@ describe("adminUsersModel", () => {
         toRoleId,
         toLabel: roleLabelFor(toRoleId, ROLES),
         ownRow,
+        everywhere: false,
+        countriesLabel: "Thailand",
       });
     expect(ask("editor", "viewer")).toBeNull();
     expect(ask("viewer", "editor")).toBeNull();
@@ -207,6 +211,63 @@ describe("adminUsersModel", () => {
     });
     expect(ask("super_admin", ACCOUNTANT_ROLE_ID)?.consequence).toMatch(
       /stop managing admins and roles.*Accountants approve withdrawals/,
+    );
+  });
+
+  it("words the Super Admin ask by the admin's countries, which a role change keeps (#5159 review L5)", () => {
+    const promote = (everywhere: boolean, countriesLabel: string) =>
+      roleChangeAsk({
+        name: "mali.t",
+        fromRoleId: "editor",
+        toRoleId: "super_admin",
+        toLabel: "Super Admin",
+        ownRow: false,
+        everywhere,
+        countriesLabel,
+      })?.consequence;
+    expect(promote(true, "Everywhere")).toBe(
+      "Their countries stay Everywhere, so they will manage every admin and role.",
+    );
+    expect(promote(false, "Thailand, Vietnam")).toBe(
+      "Their countries stay Thailand, Vietnam, so they will manage only the admins inside those countries.",
+    );
+    expect(ownCountriesAsk("Thailand")).toEqual({
+      title: "Change your own countries to Thailand?",
+      consequence:
+        "This is your own account. From your next request you see only Thailand, and only another head-office Super Admin can give you every country back.",
+      confirmLabel: "Change my countries",
+    });
+  });
+
+  it("says in one sentence why controls are missing (#5159 review L4)", () => {
+    const viewer = (
+      canManage: boolean,
+      scope: AdminGeoScope,
+      countrySet: "all" | string[],
+    ) => ({ canManage, scope, countrySet, ownId: "me" });
+    const hq = { kind: "hq" as const };
+    expect(hiddenControlsNote(viewer(true, hq, "all"), true)).toBeNull();
+    expect(hiddenControlsNote(viewer(false, hq, "all"), true)).toBe(
+      "Only a Super Admin can change an admin's role or countries, reset a password or remove an admin.",
+    );
+    expect(hiddenControlsNote(viewer(false, hq, "all"), false)).toBe(
+      "Only a Super Admin can change the admin team, and only an Admin or above outside a country team can invite.",
+    );
+    expect(
+      hiddenControlsNote(
+        viewer(true, { kind: "country", countryCodes: ["TH"] }, ["TH"]),
+        false,
+      ),
+    ).toBe(
+      "A country team cannot invite admins or change their countries, and can manage only admins whose countries are all inside its own.",
+    );
+    expect(
+      hiddenControlsNote(
+        viewer(true, { kind: "region", regionIds: ["sea"] }, ["TH", "VN"]),
+        true,
+      ),
+    ).toBe(
+      "You can manage only admins whose countries are all inside yours, so the others show their role without controls.",
     );
   });
 

@@ -8,6 +8,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import {
   inviteScopeFromKind,
+  isHqCountrySet,
   parseAdminGeoScope,
   SEA_ADMIN_REGION,
   type AdminGeoScopeKind,
@@ -42,10 +43,13 @@ import {
   adminRowActions,
   buildAdminUserRows,
   CHECK_THE_LIST,
+  countriesSeenLabel,
+  hiddenControlsNote,
   inviteRoleOptions,
   isOwnAdminRow,
   noClearAnswer,
   NothingWrittenError,
+  ownCountriesAsk,
   refusalStatus,
   roleChangeAsk,
   roleLabelFor,
@@ -61,7 +65,7 @@ const ROLES_KEY = ["admin", "roles"] as const;
 const REGIONS_KEY = ["admin", "regions"] as const;
 
 type MoreTarget = { id: string; name: string; email: string };
-type ConfirmKind = "role" | "reset" | "remove" | null;
+type ConfirmKind = "role" | "own-countries" | "reset" | "remove" | null;
 type RoleChange = {
   userId: string;
   userName: string;
@@ -135,6 +139,7 @@ export default function AdminUsersPage() {
     : ["country"];
   const inviteAllowedCountryCodes =
     !isHq && countrySet !== "all" ? [...countrySet] : undefined;
+  const controlsNote = hiddenControlsNote(viewer, canInvite);
 
   const [search, setSearch] = useState("");
   const [searchDebounced, setSearchDebounced] = useState("");
@@ -207,6 +212,9 @@ export default function AdminUsersPage() {
     queryFn: listAdminRegions,
     staleTime: 60_000,
   });
+  // Read again on every visit: the asks (a Super Admin demotion, your own
+  // row) and the no-op check are built from these rows, and another admin
+  // may have changed a role since this list was cached (checklist item 2).
   const usersQuery = useQuery({
     queryKey: [...USERS_KEY, searchDebounced, page],
     queryFn: () =>
@@ -215,6 +223,8 @@ export default function AdminUsersPage() {
         page,
         search: searchDebounced || undefined,
       }),
+    refetchOnMount: "always",
+    staleTime: 0,
   });
 
   const roles: RoleDef[] = rolesQuery.data?.data ?? [];
@@ -457,6 +467,8 @@ export default function AdminUsersPage() {
       toRoleId: nextRole,
       toLabel: roleLabelFor(nextRole, roles),
       ownRow: isOwnAdminRow(viewer, row.raw),
+      everywhere: parseAdminGeoScope(row.raw.scope).kind === "hq",
+      countriesLabel: row.countriesLabel,
     });
     if (ask) {
       setConfirmUser(row.raw);
@@ -472,6 +484,36 @@ export default function AdminUsersPage() {
       role: nextRole,
       from: "select",
     });
+  };
+
+  // A head-office Super Admin may narrow their own countries, but cannot
+  // widen them back afterwards, so that save asks first (#5159 review L5).
+  const submitCountries = () => {
+    if (
+      countriesUser &&
+      countriesDraft &&
+      isHqCountrySet(countrySet) &&
+      isOwnAdminRow(viewer, countriesUser) &&
+      countriesDraft.scopeKind !== "hq"
+    ) {
+      setConfirmUser(countriesUser);
+      setRoleAsk(
+        ownCountriesAsk(
+          countriesSeenLabel(
+            inviteScopeFromKind({
+              kind: countriesDraft.scopeKind,
+              regionIds: countriesDraft.regionIds,
+              countryCodes: countriesDraft.countryCodes,
+            }),
+            regions,
+          ),
+        ),
+      );
+      setConfirmError(null);
+      setConfirmKind("own-countries");
+      return;
+    }
+    countriesMutation.mutate({ user: countriesUser, draft: countriesDraft });
   };
 
   const openCountries = (user: DataAdminUsers) => {
@@ -653,7 +695,7 @@ export default function AdminUsersPage() {
     removeMutation.isPending;
 
   const confirmTitle =
-    confirmKind === "role"
+    confirmKind === "role" || confirmKind === "own-countries"
       ? (roleAsk?.title ?? "")
       : confirmKind === "reset"
         ? `Reset password for ${adminNameOf(confirmUser)}?`
@@ -662,7 +704,7 @@ export default function AdminUsersPage() {
           : "";
 
   const confirmConsequence =
-    confirmKind === "role"
+    confirmKind === "role" || confirmKind === "own-countries"
       ? (roleAsk?.consequence ?? "")
       : confirmKind === "reset"
         ? `We send a reset email to ${confirmUser?.email ?? "their address"}. The link lets them set a new password.`
@@ -671,7 +713,7 @@ export default function AdminUsersPage() {
           : "";
 
   const confirmLabel =
-    confirmKind === "role"
+    confirmKind === "role" || confirmKind === "own-countries"
       ? (roleAsk?.confirmLabel ?? "Change role")
       : confirmKind === "reset"
         ? "Send reset email"
@@ -782,6 +824,12 @@ export default function AdminUsersPage() {
         height={36}
       />
 
+      {controlsNote ? (
+        <p className="text-ggc-caption text-ggc-ink-muted m-0">
+          {controlsNote}
+        </p>
+      ) : null}
+
       {roleError ? (
         <p role="alert" className="text-ggc-body text-ggc-danger m-0">
           {roleError}
@@ -828,12 +876,7 @@ export default function AdminUsersPage() {
               setCountriesDraft(null);
             }
           }}
-          onSubmit={() =>
-            countriesMutation.mutate({
-              user: countriesUser,
-              draft: countriesDraft,
-            })
-          }
+          onSubmit={submitCountries}
         />
       </DetailPanelDock>
 
@@ -855,6 +898,18 @@ export default function AdminUsersPage() {
         }}
         onConfirm={() => {
           if (!confirmUser) return;
+          if (confirmKind === "own-countries") {
+            // The panel shows the save from here: "Saving…", then its
+            // outcome. Focus goes back to Save countries.
+            setConfirmKind(null);
+            setConfirmUser(null);
+            setRoleAsk(null);
+            countriesMutation.mutate({
+              user: countriesUser,
+              draft: countriesDraft,
+            });
+            return;
+          }
           if (confirmKind === "role" && pendingRoleId) {
             roleMutation.mutate({
               userId: confirmUser._id,

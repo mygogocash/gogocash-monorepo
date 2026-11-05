@@ -258,7 +258,10 @@ const ACCOUNTANT_WORDS =
 /**
  * Giving Super Admin, taking it away, any change on your own row, and giving
  * Accountant ask first. Any other change goes on the select's change event.
- * `fromRoleId` is the UI tier the row shows (`fromApiRole`).
+ * `fromRoleId` is the UI tier the row shows (`fromApiRole`). A role change
+ * keeps the admin's countries, so the Super Admin ask names them:
+ * `countriesLabel` is the row's (`countriesSeenLabel`) and `everywhere` is
+ * true for a head-office admin.
  */
 export function roleChangeAsk(input: {
   name: string;
@@ -266,6 +269,8 @@ export function roleChangeAsk(input: {
   toRoleId: string;
   toLabel: string;
   ownRow: boolean;
+  everywhere: boolean;
+  countriesLabel: string;
 }): RoleChangeAsk | null {
   const { name, fromRoleId, toRoleId, toLabel, ownRow } = input;
   const fromSuper = isSuperAdminRole(fromRoleId);
@@ -274,8 +279,9 @@ export function roleChangeAsk(input: {
   if (toSuper && !fromSuper) {
     return {
       title: `Make ${name} a Super Admin?`,
-      consequence:
-        "They will manage other admins, roles and every country. This cannot be undone from here without changing the role again.",
+      consequence: input.everywhere
+        ? "Their countries stay Everywhere, so they will manage every admin and role."
+        : `Their countries stay ${input.countriesLabel}, so they will manage only the admins inside those countries.`,
       confirmLabel: "Give Super Admin",
     };
   }
@@ -302,6 +308,40 @@ export function roleChangeAsk(input: {
     };
   }
   return null;
+}
+
+/**
+ * The ask before a head-office Super Admin narrows their own countries. The
+ * API allows it, but outside head office no one changes their own scope and a
+ * region lead assigns country scopes only, so only another head-office Super
+ * Admin can undo it.
+ */
+export function ownCountriesAsk(countriesLabel: string): RoleChangeAsk {
+  return {
+    title: `Change your own countries to ${countriesLabel}?`,
+    consequence: `This is your own account. From your next request you see only ${countriesLabel}, and only another head-office Super Admin can give you every country back.`,
+    confirmLabel: "Change my countries",
+  };
+}
+
+/**
+ * One sentence saying why controls are missing (page checklist item 7), or
+ * null when the viewer has them all.
+ */
+export function hiddenControlsNote(
+  viewer: AdminUsersViewer,
+  canInvite: boolean,
+): string | null {
+  if (!viewer.canManage) {
+    return canInvite
+      ? "Only a Super Admin can change an admin's role or countries, reset a password or remove an admin."
+      : "Only a Super Admin can change the admin team, and only an Admin or above outside a country team can invite.";
+  }
+  if (isHqCountrySet(viewer.countrySet)) return null;
+  if (viewer.scope.kind === "country") {
+    return "A country team cannot invite admins or change their countries, and can manage only admins whose countries are all inside its own.";
+  }
+  return "You can manage only admins whose countries are all inside yours, so the others show their role without controls.";
 }
 
 /**
