@@ -18,6 +18,7 @@ import {
   ADMIN_V2_GOGOPASS_WAIVERS_PER_MONTH,
   ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
   ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE,
   ADMIN_V2_MEMBER_DELETION_CHANGED_MESSAGE,
   ADMIN_V2_MEMBER_DELETION_GRACE_DAYS,
   ADMIN_V2_MEMBER_DELETION_STATUSES,
@@ -389,6 +390,45 @@ describe("Admin v2 Phase 5 mock matches the contract (#4379)", () => {
     expect(
       (await call("DELETE", "admin/membership/tiers/tier_nope")).status,
     ).toBe(404);
+  });
+
+  it("tier save: turning Off the tier RevenueCat maps is the API's coded 409, after the 404 and before the write (#5535)", async () => {
+    // Bound to `updateTier` itself: the same words elsewhere prove nothing.
+    const block = captureOnce(
+      API_MEMBERSHIP,
+      /\n {2}async updateTier\([\s\S]*?\n {2}\}\n/,
+    )[0];
+    const notFound = captureOnce(
+      block,
+      /if \(!before\) \{\s*throw new NotFoundException\(`Tier \$\{id\} not found`\);\s*\}/,
+    ).index!;
+    const mapped = captureOnce(
+      block,
+      /if \(\s*data\.is_active === false &&\s*tierId\.toHexString\(\) === this\.revenueCatOptions\.tierId\s*\) \{\s*throw new ConflictException\(\{\s*code: MEMBERSHIP_TIER_REVENUECAT_MAPPED,\s*message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE,\s*\}\);\s*\}/,
+    ).index!;
+    const written = captureOnce(block, /\.findByIdAndUpdate\(/).index!;
+    expect(notFound).toBeLessThan(mapped);
+    expect(mapped).toBeLessThan(written);
+    expect(API_MEMBERSHIP).toMatch(
+      /import \{[^}]*\bADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE\b[^}]*\} from '@gogocash\/contracts';/,
+    );
+
+    // The mock's GoGoPass Plus stands for the tier RevenueCat maps.
+    const blocked = await call("PUT", "admin/membership/tiers/tier_plus", {
+      is_active: false,
+    });
+    expect(blocked.status).toBe(409);
+    expectShape(
+      blocked.body,
+      fields(CONTRACT, "AdminV2MembershipTierDeleteErrorBody"),
+      "tier save refusal",
+    );
+    expect(blocked.body).toMatchObject({
+      statusCode: 409,
+      code: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
+      message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE,
+      path: "/admin/membership/tiers/tier_plus",
+    });
   });
 
   it("points grant: the API's limits, words and answer", async () => {

@@ -17,6 +17,14 @@ export const CASHBACK_ALLOWED_APPROVE_REASON =
 export const CASHBACK_ALLOWED_SWITCH_ON_REASON =
   "Answer “Partner allows cashback” before switching this on.";
 
+/**
+ * #5526: why the redesign program page's Live switch stays off for a
+ * programme answered No. That page switches a programme on only on a Yes, so
+ * "answer first" would be wrong here.
+ */
+export const CASHBACK_NOT_ALLOWED_SWITCH_ON_REASON =
+  "“Partner allows cashback” is No on this program, so it cannot be switched on.";
+
 /** Why Create Brand refuses a discovered campaign until it is answered. */
 export const CASHBACK_ALLOWED_ATTACH_REASON =
   "Answer “Partner allows cashback” before attaching this campaign.";

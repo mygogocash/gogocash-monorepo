@@ -321,14 +321,15 @@ export const navItems: NavItem[] = [
         pro: false,
         permission: "fee:view",
       },
-      // Same permission as the percentage it describes: this page decides the
-      // sentence a member reads about their own payout, so it belongs behind
-      // the fee gate rather than beside general content editing.
+      // Filed beside the percentage it describes: this page decides the
+      // sentence a member reads about their own payout. It asks users:view, as
+      // its route does, like the other referral pages (#5537, founder decision
+      // 4 Nov 2026).
       {
         name: "Referral programme",
         path: "/referral-programme",
         pro: false,
-        permission: "fee:view",
+        permission: "users:view",
       },
     ],
   },
@@ -413,11 +414,12 @@ export const navItems: NavItem[] = [
       {
         // Money the referral programme paid out. Filed with the other money
         // rows rather than under the referral screens, because the people who
-        // open it are support and finance (#2605).
+        // open it are support and finance (#2605). It asks users:view, as its
+        // route does, like the other referral pages (#5537).
         name: "Referral payouts",
         path: "/referral-payouts",
         pro: false,
-        permission: "conversion:view",
+        permission: "users:view",
       },
     ],
   },

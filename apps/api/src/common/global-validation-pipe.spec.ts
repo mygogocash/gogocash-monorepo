@@ -182,6 +182,40 @@ describe('global ValidationPipe wiring (#46 whitelist)', () => {
       })
       .expect(201));
 
+  it('accepts a compensation body marked not for an order, with its ticket (#4179)', () =>
+    request(app.getHttpServer())
+      .post('/pipe-test/wallet-adjust')
+      .send({
+        type: 'credit',
+        amount: 50,
+        currency: 'THB',
+        reason: 'Payout was three days late',
+        reward_kind: 'compensation',
+        reference: 'CS-2041',
+        not_for_order: true,
+      })
+      .expect(201)
+      .expect(({ body }) => {
+        expect(body.dto).toMatchObject({ not_for_order: true });
+      }));
+
+  it.each(['true', 'false', 1])(
+    'rejects the not-for-an-order mark sent as %j: only a boolean (#4179)',
+    (mark) =>
+      expectStatus(
+        request(app.getHttpServer()).post('/pipe-test/wallet-adjust').send({
+          type: 'credit',
+          amount: 50,
+          currency: 'THB',
+          reason: 'Payout was three days late',
+          reward_kind: 'compensation',
+          reference: 'CS-2041',
+          not_for_order: mark,
+        }),
+        400,
+      ),
+  );
+
   it.each([
     {
       type: 'credit',

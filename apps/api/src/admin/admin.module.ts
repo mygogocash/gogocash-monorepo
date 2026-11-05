@@ -118,6 +118,8 @@ import { BrandPagesService } from './brand-pages/brand-pages.service';
 import { ProgramTakeoverService } from './brand-pages/program-takeover';
 import { FindCampaignController } from './find-campaign/find-campaign.controller';
 import { FindCampaignService } from './find-campaign/find-campaign.service';
+import { BrandMatchController } from './brand-match/brand-match.controller';
+import { BrandMatchService } from './brand-match/brand-match.service';
 import { CategoryOrderController } from './category-order/category-order.controller';
 import { CategoryOrderService } from './category-order/category-order.service';
 import {
@@ -549,6 +551,8 @@ import {
     TrackingLivenessController,
     BrandPagesController,
     FindCampaignController,
+    // #5486 slice B: brand match per country for Create brand (read only).
+    BrandMatchController,
     // #4216: category display order (own controller so it does not collide
     // with #3982 edits on AdminController).
     CategoryOrderController,
@@ -561,6 +565,7 @@ import {
     // #4537: writes the system's line when a takeover happens.
     ProgramTakeoverService,
     FindCampaignService,
+    BrandMatchService,
     CategoryOrderService,
     ShopLinksService,
     ShopLinksXtraImportService,

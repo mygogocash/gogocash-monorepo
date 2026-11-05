@@ -2,7 +2,10 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api";
-import { DEFAULT_PLATFORM_FEE_PERCENT } from "@/lib/commissionFee";
+import {
+  DEFAULT_PLATFORM_FEE_PERCENT,
+  type SystemFeePercent,
+} from "@/lib/commissionFee";
 import type { ResponseFee } from "@/types/api";
 
 const SYSTEM_FEE_PERCENT_QUERY_KEY = ["admin", "system-fee-percent"] as const;
@@ -32,18 +35,41 @@ export function resolveSystemFeePercent(
 
 /**
  * Platform fee % configured under Fee Structure, shared via react-query so all
- * commission entry surfaces (offer editor, create-brand form) use one cache
- * entry. Returns the 30% fallback (`isFallback: true`) while loading or when
- * the fetch fails.
+ * commission entry surfaces (offer editor, create-brand form, the redesign
+ * program, pending review and Commission pages) use one cache entry. Every
+ * reader of the key goes through this hook, so the entry always holds the raw
+ * `ResponseFee[]` answer (#5538: the Commission page once kept a bare number
+ * there, and each screen then read the other's entry as no fee).
+ *
+ * Returns the 30% fallback (`isFallback: true`) while no answer has come yet
+ * or when Fee Structure has never answered. `isPending` is true until Fee
+ * Structure has answered this screen's own read, so a screen can wait for the
+ * real fee instead of working on the fallback (#5512: the redesign program
+ * page's Cashback Edit) or on a fee cached before it changed (#5538).
+ *
+ * When a read again fails after an earlier answer, the fee stays the one read
+ * last, never the fallback (#5538 review): the classic editor reconciles its
+ * rates whenever the fee changes, and a switch to 30% would have recomputed a
+ * partner rate the admin had just typed and saved it at 30%.
  */
-export function useSystemFeePercent(): {
-  feePercent: number;
-  isFallback: boolean;
-} {
-  const { data, isError } = useQuery<ResponseFee[]>({
+export function useSystemFeePercent(): SystemFeePercent {
+  const { data, isPending, isFetchedAfterMount } = useQuery<ResponseFee[]>({
     queryKey: SYSTEM_FEE_PERCENT_QUERY_KEY,
     queryFn: () => apiClient.getFee(),
+    // Mount always reads again (below); this only spares a reconnect within
+    // a minute of a read.
     staleTime: 60_000,
+    // #5538: `makeQueryClient()` never refetches on mount and keeps an entry
+    // for 30 minutes, and Fee Structure's save cannot refetch a key nobody is
+    // reading. Without this a fee changed in Fee Structure stayed the old one
+    // on the next screen, and the program page's Cashback draft saved rates
+    // with it.
+    refetchOnMount: "always",
   });
-  return resolveSystemFeePercent(isError ? undefined : data);
+  return {
+    // A failed read keeps the answer cached before it (React Query keeps
+    // `data` on a failed refetch); with no answer at all it is undefined.
+    ...resolveSystemFeePercent(data),
+    isPending: isPending || !isFetchedAfterMount,
+  };
 }

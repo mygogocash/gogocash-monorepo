@@ -8867,6 +8867,85 @@ describe('AdminService', () => {
         );
       });
 
+      // #5512, item 3: the answer row names the program's brand, read from
+      // the row as saved, so the brand's activity lists the change.
+      it.each([
+        [
+          'the legacy path',
+          () =>
+            categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+              legacy(),
+            ),
+        ],
+        [
+          'the enforced path',
+          () =>
+            categoryIntegrity.withIntegrityMutation.mockImplementation(
+              (writer) => writer({ id: 'integrity-session' }),
+            ),
+        ],
+      ])(
+        'given a saved row with a brand on %s > then the answer row carries its brand_id and subject_ids',
+        async (_path, writePath) => {
+          writePath();
+          offerModel.findById.mockReturnValue(
+            makeQuery({
+              _id: offerId,
+              disabled: false,
+              cashback_allowed: true,
+            }),
+          );
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId, brand_id: 'brand-9' }),
+          );
+
+          await service.updateOffer(
+            offerId,
+            { cashback_allowed: false },
+            undefined,
+            actor,
+          );
+
+          expect(adminActivity.append).toHaveBeenCalledWith(
+            expect.objectContaining({
+              action: 'offer.cashback_allowed.updated',
+              metadata: expect.objectContaining({
+                brand_id: 'brand-9',
+                subject_ids: ['brand-9'],
+              }),
+            }),
+          );
+        },
+      );
+
+      it('given a saved row with no brand > then the answer row names none', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, disabled: false, cashback_allowed: true }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+
+        await service.updateOffer(
+          offerId,
+          { cashback_allowed: false },
+          undefined,
+          actor,
+        );
+
+        const row = adminActivity.append.mock.calls.find(
+          ([entry]) => entry.action === 'offer.cashback_allowed.updated',
+        )?.[0];
+        expect(row?.metadata).toEqual(
+          expect.objectContaining({ cashback_allowed: false }),
+        );
+        expect(row?.metadata).not.toHaveProperty('brand_id');
+        expect(row?.metadata).not.toHaveProperty('subject_ids');
+      });
+
       it('given the same answer that is already stored > then nothing new is audited', async () => {
         categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
           legacy(),

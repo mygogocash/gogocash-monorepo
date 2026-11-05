@@ -1,3 +1,10 @@
+import { bestRatePercentFromPartnerRates } from 'src/admin/commission-management/commission-partner.util';
+import {
+  memberRateRefusalMessage,
+  memberRateRefusals,
+} from 'src/offer/member-rate-refusal';
+import { classifyMemberRates, memberCeiling } from 'src/offer/member-rate-rule';
+
 import {
   mapAccesstradeCampaignStatus,
   mapAccesstradeCampaignToOffer,
@@ -59,25 +66,113 @@ describe('mapAccesstradeCampaignToOffer', () => {
 
   // Live gurkha affiliated/unaffiliated items carry highestRewardSummaries,
   // not defaultRewards. Without this arm, Plan B rows land with no rates.
+  const liveItem = {
+    id: 1115,
+    name: 'DMM Point Shop',
+    url: 'https://atth.me/x',
+    currency: 'THB',
+    highestRewardSummaries: [
+      { type: 'CPA_SALES', reward: '5%' },
+      { type: 'CPC', reward: 100 },
+    ],
+  };
+
   it('maps highestRewardSummaries when defaultRewards is absent', () => {
-    expect(
-      mapAccesstradeCampaignToOffer({
-        id: 1115,
-        name: 'DMM Point Shop',
-        url: 'https://atth.me/x',
-        currency: 'THB',
-        highestRewardSummaries: [
-          { type: 'CPA_SALES', reward: '5%' },
-          { type: 'CPC', reward: 100 },
-        ],
-      }),
-    ).toMatchObject({
+    expect(mapAccesstradeCampaignToOffer(liveItem)).toMatchObject({
       offer_id: 1115,
       tracking_link: 'https://atth.me/x',
       commissions: [{ CPA_SALES: '5%' }, { CPC: '100' }],
       commission_tracking: 'CPA_SALES',
       currency: 'THB',
     });
+  });
+
+  // #5491 review (H1): AccessTrade sends a percent reward with its sign and a
+  // fixed reward as a plain number. Read as a percent, the fixed reward put
+  // Get best rate at 100 and Auto at 70% at a 30% fee where the partner pays
+  // 5%, and the member-rate limit agreed. The reading takes no value without
+  // % on an AccessTrade row as a percent (member-rate-rule.ts).
+  //
+  // #5491 review round 2 (L3): the mapper keeps the reward as AccessTrade
+  // sends it. Written as an amount (`THB 100`), a per-click reward became a
+  // THB limit: a member cash plan passed against it, and a Cashback above
+  // the percent limit read as "the partner pays fixed amounts". #5195 had
+  // already ruled out reading AccessTrade per-click payouts as sale amounts.
+  it('keeps a number reward as AccessTrade sent it: Get best rate answers 5, and the limit is 3.50 at a 30% fee with no amount from a per-click reward', () => {
+    const offer = mapAccesstradeCampaignToOffer(liveItem);
+    const commissions = offer.commissions as Record<string, string>[];
+
+    expect(commissions).toEqual([{ CPA_SALES: '5%' }, { CPC: '100' }]);
+    expect(bestRatePercentFromPartnerRates(commissions, 'accesstrade')).toBe(5);
+    expect(memberCeiling(5, 30)).toBe(3.5);
+    const limit = classifyMemberRates({ ...offer, source: 'accesstrade' }, 30);
+    expect(limit.percent_ceiling).toBe(3.5);
+    expect(limit.amount_ceilings).toEqual({});
+  });
+
+  it('a Cashback above the limit on that programme is over the percent limit, and the refusal names the percent limit only, never fixed amounts (#5491 review round 2)', () => {
+    const offer = mapAccesstradeCampaignToOffer(liveItem);
+    const after = { ...offer, source: 'accesstrade', commission_store: 4 };
+
+    expect(classifyMemberRates(after, 30).status).toBe('over_ceiling');
+    const refused = memberRateRefusals(
+      { source: 'accesstrade', commission_store: 3 },
+      after,
+      30,
+    );
+    expect(refused.fixed_amounts).toBe(false);
+    expect(memberRateRefusalMessage(refused)).toBe(
+      'Cashback 4% is above what the partner pays after our 30% fee. Set it to at most 3.5%.',
+    );
+  });
+
+  it('a member cash plan on that programme is checked by hand, never passed against a per-click reward (#5491 review round 2)', () => {
+    const offer = mapAccesstradeCampaignToOffer(liveItem);
+    const result = classifyMemberRates(
+      {
+        ...offer,
+        source: 'accesstrade',
+        product_type: [
+          { name: 'Plan A', pay_in: 'cash', amount: 60, currency: 'THB' },
+        ],
+      },
+      30,
+    );
+
+    expect(result.status).toBe('not_checkable');
+    expect(result.findings).toEqual([
+      {
+        field: 'product_type:Plan A',
+        member: 'THB 60.00',
+        ceiling: null,
+        fix: 'The partner pays no THB amount: check the partner terms by hand.',
+      },
+    ]);
+  });
+
+  it('keeps every reward as AccessTrade wrote it, with or without a currency on the item (#5491 review round 2)', () => {
+    expect(
+      mapAccesstradeCampaignToOffer({
+        id: 7,
+        currency: 'thb',
+        highestRewardSummaries: [
+          { type: 'CPL', reward: '25.5' },
+          { type: 'CPC', reward: '2 THB' },
+          { type: 'CPA_SALES', reward: '3% - 5%' },
+        ],
+      }).commissions,
+    ).toEqual([{ CPL: '25.5' }, { CPC: '2 THB' }, { CPA_SALES: '3% - 5%' }]);
+    const offer = mapAccesstradeCampaignToOffer({
+      id: 8,
+      highestRewardSummaries: [{ type: 'CPC', reward: 100 }],
+    });
+    expect(offer.commissions).toEqual([{ CPC: '100' }]);
+    expect(
+      bestRatePercentFromPartnerRates(
+        offer.commissions as Record<string, string>[],
+        'accesstrade',
+      ),
+    ).toBe(0);
   });
 
   it('never maps provider media or structured media assets into GoGoCash-owned fields', () => {

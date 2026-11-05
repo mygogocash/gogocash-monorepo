@@ -71,24 +71,6 @@ export function singlePartnerPercent(commissions: unknown[]): number | null {
   return percents.every((percent) => percent === first) ? first : null;
 }
 
-/** Best partner % from commission data. */
-export function bestPercentFromPartnerRates(commissions: unknown[]): number {
-  let max = 0;
-  for (const c of commissions) {
-    if (c != null && typeof c === "object") {
-      // Involve Asia format: { "Commission": "2.80%", ... }
-      for (const val of Object.values(c as Record<string, unknown>)) {
-        const p = parseCommissionPercentString(val);
-        if (p != null && p > max) max = p;
-      }
-    } else {
-      const p = parseCommissionPercentString(c);
-      if (p != null && p > max) max = p;
-    }
-  }
-  return max;
-}
-
 type OfferCashbackFields = Partial<
   Pick<Offer, "commission_store" | "product_type">
 >;

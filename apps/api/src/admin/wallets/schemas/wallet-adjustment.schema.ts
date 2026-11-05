@@ -139,7 +139,8 @@ export class WalletAdjustment {
 
   /**
    * #3483: what the reward refers to (partner and order number for a
-   * compensation). Absent when the grant has none.
+   * compensation; the support ticket for one not for an order, #4179).
+   * Absent when the grant has none.
    */
   @Prop({
     type: String,
@@ -157,6 +158,14 @@ export class WalletAdjustment {
    */
   @Prop({ type: CompensationOrderSchema, required: false })
   compensation_order?: CompensationOrder;
+
+  /**
+   * #4179: true on a compensation marked not for an order, whose `reference`
+   * is its support ticket; it never carries `compensation_order`. Absent on
+   * every other row. No index.
+   */
+  @Prop({ type: Boolean, required: false })
+  not_for_order?: boolean;
 
   /** #3107 D3-B: set only on a system take-back or restore line. No index. */
   @Prop({ type: PartnerReversalLineSchema, required: false })
