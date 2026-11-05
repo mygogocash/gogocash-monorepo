@@ -791,14 +791,18 @@ export type AdminV2BrandMatchResponse =
  *   link does not work in. 400 `BRAND_JOIN_COUNTRY_LEFT_OUT`: a country the
  *   link works in has no pick.
  * - 404 `BRAND_JOIN_BRAND_NOT_FOUND`: no such brand.
- * - 403 (no code): the admin may not change the brand (as brand grouping).
+ * - 403 `BRAND_JOIN_WORLDWIDE_BRAND_FOR_COUNTRY_TEAM`, its own words: a
+ *   country team picked a worldwide brand, which only head office and
+ *   region leads change (as brand grouping).
+ * - 403 (no code): the admin may not change the brand otherwise (as brand
+ *   grouping).
  * - 404 `BRAND_JOIN_BRAND_NOT_FOUND`, its own words: the brand was deleted
  *   (switched off with no switch-off record, #3981).
  * - 409 `BRAND_JOIN_BRAND_SWITCHED_OFF`: the brand is switched off; switch
  *   it on first (as brand grouping and Attach).
  * - 409 `BRAND_JOIN_CHANGED`: the link was joined, grouped, approved or
- *   switched, or the brand was deleted or switched off, between the checks
- *   and the write. Nothing was joined; of two joins of one link at once,
+ *   switched, or its countries or worldwide flag changed, or the brand was
+ *   deleted or switched off, between the checks and the write. Nothing was joined; of two joins of one link at once,
  *   exactly one wins.
  */
 export const ADMIN_V2_BRAND_JOIN_PATH = "/admin/brand-join";
@@ -833,6 +837,7 @@ export const ADMIN_V2_BRAND_JOIN_ERROR_CODES = [
   "BRAND_JOIN_COUNTRY_NOT_IN_CAMPAIGN",
   "BRAND_JOIN_COUNTRY_LEFT_OUT",
   "BRAND_JOIN_BRAND_NOT_FOUND",
+  "BRAND_JOIN_WORLDWIDE_BRAND_FOR_COUNTRY_TEAM",
   "BRAND_JOIN_BRAND_SWITCHED_OFF",
   "BRAND_JOIN_CHANGED",
   "BRAND_JOIN_REQUEST_REUSED",
@@ -858,6 +863,13 @@ export const ADMIN_V2_BRAND_JOIN_CAMPAIGN_NOT_FOUND_MESSAGE =
   "This partner campaign was not found. Find the link again.";
 export const ADMIN_V2_BRAND_JOIN_BRAND_NOT_FOUND_MESSAGE =
   "That brand was not found.";
+/**
+ * 403 `BRAND_JOIN_WORLDWIDE_BRAND_FOR_COUNTRY_TEAM`. The brand match lists
+ * worldwide brands to a country team (and may mark one Recommended), but only
+ * head office and region leads change a worldwide brand.
+ */
+export const ADMIN_V2_BRAND_JOIN_WORLDWIDE_BRAND_FOR_COUNTRY_TEAM_MESSAGE =
+  "A country team can't add a link to a worldwide brand. Ask head office, or pick a brand in your country.";
 export const ADMIN_V2_BRAND_JOIN_BRAND_DELETED_MESSAGE =
   "That brand was deleted, so the link cannot join it.";
 export const ADMIN_V2_BRAND_JOIN_CHANGED_MESSAGE =

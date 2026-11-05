@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -18,6 +19,7 @@ import {
   ADMIN_V2_BRAND_JOIN_REQUEST_REUSED_MESSAGE,
   ADMIN_V2_BRAND_JOIN_UNDO_MOVED_MESSAGE,
   ADMIN_V2_BRAND_JOIN_UNDO_STATE_CHANGED_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_WORLDWIDE_BRAND_FOR_COUNTRY_TEAM_MESSAGE,
   ADMIN_V2_BRAND_MATCH_ALREADY_ADDED_MESSAGE,
   adminV2BrandJoinBrandChangedMessage,
   adminV2BrandJoinBrandSwitchedOffMessage,
@@ -48,6 +50,7 @@ import {
   assertBrandMutable,
   assertInScope,
   assertOfferWritable,
+  canMutateGlobalBrand,
   isHqCountrySet,
   tokensFromOffer,
   type AdminGeoAccess,
@@ -65,6 +68,7 @@ import {
   BRAND_JOIN_NOT_FOUND,
   BRAND_JOIN_REQUEST_REUSED,
   BRAND_JOIN_UNDO_CHANGED,
+  BRAND_JOIN_WORLDWIDE_BRAND_FOR_COUNTRY_TEAM,
 } from './brand-join.codes';
 import { BrandJoin, type BrandJoinProgramBefore } from './brand-join.schema';
 
@@ -251,6 +255,14 @@ export class BrandJoinService {
         message: ADMIN_V2_BRAND_JOIN_BRAND_NOT_FOUND_MESSAGE,
       });
     }
+    // The brand match lists worldwide brands to a country team, but only
+    // head office and region leads change one: say so, with a code.
+    if (brand.is_global === true && !canMutateGlobalBrand(access.scope.kind)) {
+      throw new ForbiddenException({
+        code: BRAND_JOIN_WORLDWIDE_BRAND_FOR_COUNTRY_TEAM,
+        message: ADMIN_V2_BRAND_JOIN_WORLDWIDE_BRAND_FOR_COUNTRY_TEAM_MESSAGE,
+      });
+    }
     await this.assertBrandMutableBy(brand, access);
     if (isDeletedBrand(brand)) {
       throw new NotFoundException({
@@ -296,14 +308,19 @@ export class BrandJoinService {
         async (session, compensate) => {
           const options = session ? { session } : undefined;
           // The only field of ours the join writes. It matches only while
-          // the program is in no brand and as it was read, so a racing join,
-          // Attach, grouping or go-live makes this one fail, never both win.
+          // the program is in no brand and as it was read (status, switch,
+          // countries and worldwide flag), so a racing join, Attach, grouping
+          // or go-live makes this one fail, never both win, and a country
+          // added meanwhile is never joined unpicked or unchecked.
           const res = await this.offerModel.updateOne(
             {
               _id: program._id,
               brand_id: null,
               status: before.status,
               disabled: before.disabled,
+              countries_iso: program.countries_iso ?? null,
+              countries: program.countries ?? null,
+              is_global: program.is_global ?? null,
             } as Record<string, unknown>,
             { $set: { brand_id: brand._id } },
             options,
@@ -314,16 +331,25 @@ export class BrandJoinService {
               message: ADMIN_V2_BRAND_JOIN_CHANGED_MESSAGE,
             });
           }
+          // Put back only the program as the join left it, so a later
+          // failure never takes the brand off a program approved or switched
+          // meanwhile.
           compensate(() =>
             this.offerModel.updateOne(
-              { _id: program._id, brand_id: brand._id },
+              {
+                _id: program._id,
+                brand_id: brand._id,
+                status: before.status,
+                disabled: before.disabled,
+              } as Record<string, unknown>,
               { $unset: { brand_id: 1 } },
             ),
           );
-          // Involve's legacy row of the same campaign (no source) changes no
-          // field of ours, but a write that matches only while it is in no
-          // brand makes a racing grouping of it conflict, so the campaign
-          // never ends up in two brands.
+          // Involve's legacy row of the same campaign (no source): no field of
+          // ours changes, but a write that matches only while it is in no
+          // brand makes a grouping of it that races this join conflict, so
+          // this join does not split the campaign. Grouping alone can still
+          // group a legacy duplicate on its own; that is a separate issue.
           for (const sibling of siblings) {
             const held = await this.offerModel.updateOne(
               { _id: sibling._id, brand_id: null },
@@ -481,7 +507,12 @@ export class BrandJoinService {
           }
           compensate(() =>
             this.offerModel.updateOne(
-              { _id: record.program_id, brand_id: null },
+              {
+                _id: record.program_id,
+                brand_id: null,
+                status: before?.status ?? null,
+                disabled: before?.disabled ?? null,
+              } as Record<string, unknown>,
               { $set: { brand_id: record.brand_id } },
             ),
           );

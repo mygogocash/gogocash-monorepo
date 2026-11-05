@@ -61,6 +61,15 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
   let connection: Connection;
   let joins: BrandJoinService;
   let groupings: BrandGroupingService;
+  /**
+   * A join whose campaign read is followed, before its write, by another
+   * writer's change to the row (`afterCampaignRead`), as a save or a route
+   * edit landing between the two.
+   */
+  let racedJoins: BrandJoinService;
+  let afterCampaignRead: (
+    rows: Array<{ _id: Types.ObjectId }>,
+  ) => Promise<void>;
   let gate: () => Promise<void>;
   let failActivity: boolean;
 
@@ -131,6 +140,32 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
       integrity as never,
       activity as never,
     );
+    const racedOfferModel = new Proxy(offerModel, {
+      get(target, prop, receiver) {
+        if (prop !== 'find') return Reflect.get(target, prop, receiver);
+        return (filter: Record<string, unknown>) => {
+          const query = target.find(filter);
+          if (!('offer_id' in filter)) return query;
+          const exec = query.exec.bind(query);
+          query.exec = (async () => {
+            const rows = (await exec()) as unknown as Array<{
+              _id: Types.ObjectId;
+            }>;
+            await afterCampaignRead(rows);
+            return rows;
+          }) as never;
+          return query;
+        };
+      },
+    });
+    racedJoins = new BrandJoinService(
+      racedOfferModel as never,
+      brandModel as never,
+      joinModel as never,
+      routeModel as never,
+      integrity as never,
+      activity as never,
+    );
     groupings = new BrandGroupingService(
       offerModel as never,
       brandModel as never,
@@ -150,6 +185,7 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
   beforeEach(() => {
     gate = rendezvous(2, 1_500);
     failActivity = false;
+    afterCampaignRead = async () => undefined;
   });
 
   const db = () => connection.db!;
@@ -446,6 +482,37 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
     // The link is free again, so it can join (with a new request id).
     await expect(
       joins.join(joinBody(row, shopee, ['TH', 'SG']), HQ_ACCESS, ACTOR),
+    ).resolves.toMatchObject({ replayed: false });
+  }, 30_000);
+
+  it('given a country added to the link between the read and the write > then nothing is joined (the write compares the countries as read)', async () => {
+    gate = async () => undefined;
+    const shopee = await brand('Shopee vn');
+    const row = await program(['TH']);
+    afterCampaignRead = async () => {
+      await db()
+        .collection('offers')
+        .updateOne(
+          { _id: row._id },
+          { $set: { countries: 'TH, VN', countries_iso: ['TH', 'VN'] } },
+        );
+    };
+
+    const refused = await racedJoins
+      .join(joinBody(row, shopee), HQ_ACCESS, ACTOR)
+      .catch((error: unknown) => error);
+
+    expect(codeOf(refused)).toBe('BRAND_JOIN_CHANGED');
+    const now = await offer(row._id);
+    expect(now).not.toHaveProperty('brand_id');
+    expect(now?.countries_iso).toEqual(['TH', 'VN']);
+    expect(await joinsOf(row._id)).toEqual([]);
+    expect(await activityOf(row._id)).toEqual([]);
+
+    // The same countries written again (no change) still join.
+    afterCampaignRead = async () => undefined;
+    await expect(
+      racedJoins.join(joinBody(row, shopee, ['TH', 'VN']), HQ_ACCESS, ACTOR),
     ).resolves.toMatchObject({ replayed: false });
   }, 30_000);
 

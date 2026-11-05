@@ -18,6 +18,7 @@ import {
   ADMIN_V2_BRAND_JOIN_REQUEST_REUSED_MESSAGE,
   ADMIN_V2_BRAND_JOIN_UNDO_MOVED_MESSAGE,
   ADMIN_V2_BRAND_JOIN_UNDO_STATE_CHANGED_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_WORLDWIDE_BRAND_FOR_COUNTRY_TEAM_MESSAGE,
   ADMIN_V2_BRAND_MATCH_ALREADY_ADDED_MESSAGE,
   adminV2BrandJoinBrandChangedMessage,
   adminV2BrandJoinBrandSwitchedOffMessage,
@@ -225,6 +226,9 @@ describe('BrandJoinService (#5486 slice C)', () => {
         brand_id: null,
         status: 'pending_review',
         disabled: true,
+        countries_iso: ['TH', 'SG', 'MY'],
+        countries: null,
+        is_global: null,
       });
       expect(update).toEqual({ $set: { brand_id: SHOPEE } });
       expect(options).toEqual({ session: 'session-1' });
@@ -510,7 +514,7 @@ describe('BrandJoinService (#5486 slice C)', () => {
       });
     });
 
-    it('given a brand the admin may not change > then it is refused without naming it', async () => {
+    it('given a brand the admin may not change (not worldwide) > then it is refused without naming it, with no code', async () => {
       campaignRows = [campaignRow({ countries_iso: ['TH'] })];
       brandModel.findById.mockReturnValue(q(shopee({ default_country: 'SG' })));
       members = [{ countries_iso: ['SG'] }];
@@ -518,18 +522,66 @@ describe('BrandJoinService (#5486 slice C)', () => {
         service.join({ ...DTO, picks: picksFor(SHOPEE, 'TH') }, TH_ONLY, ACTOR),
       );
       expect(r.status).toBe(403);
+      expect(r.code).toBeUndefined();
       expect(r.message).toBe(ADMIN_GEO_OUT_OF_SCOPE);
       nothingWritten();
     });
 
-    it('given a worldwide brand and a country team > then it is refused, as brand grouping refuses it', async () => {
+    it('given a worldwide brand and a country team > then it is refused with its own code and words, as brand grouping refuses it', async () => {
       campaignRows = [campaignRow({ countries_iso: ['TH'] })];
       brandModel.findById.mockReturnValue(q(shopee({ is_global: true })));
       const r = await refusal(
         service.join({ ...DTO, picks: picksFor(SHOPEE, 'TH') }, TH_ONLY, ACTOR),
       );
-      expect(r.status).toBe(403);
+      expect(r.error).toBeInstanceOf(ForbiddenException);
+      expect(r.code).toBe('BRAND_JOIN_WORLDWIDE_BRAND_FOR_COUNTRY_TEAM');
+      expect(r.message).toBe(
+        ADMIN_V2_BRAND_JOIN_WORLDWIDE_BRAND_FOR_COUNTRY_TEAM_MESSAGE,
+      );
       nothingWritten();
+    });
+
+    it('given a worldwide brand and a region lead > then it joins (only country teams are refused)', async () => {
+      campaignRows = [campaignRow({ countries_iso: ['TH'] })];
+      brandModel.findById.mockReturnValue(q(shopee({ is_global: true })));
+      const result = await service.join(
+        { ...DTO, picks: picksFor(SHOPEE, 'TH') },
+        SEA_REGION,
+        ACTOR,
+      );
+      expect(result.join.countries).toEqual(['TH']);
+    });
+
+    it('given the link as read > then the write also compares its countries and worldwide flag, so a country added meanwhile refuses the join', async () => {
+      campaignRows = [
+        campaignRow({
+          countries: 'Thailand, Singapore, Malaysia',
+          countries_iso: ['TH', 'SG', 'MY'],
+          is_global: false,
+        }),
+      ];
+      await service.join(DTO, HQ_ACCESS, ACTOR);
+      expect(offerModel.updateOne.mock.calls[0][0]).toEqual({
+        _id: PROGRAM,
+        brand_id: null,
+        status: 'pending_review',
+        disabled: true,
+        countries_iso: ['TH', 'SG', 'MY'],
+        countries: 'Thailand, Singapore, Malaysia',
+        is_global: false,
+      });
+
+      // A writer added VN between the read and the write: the filter no
+      // longer matches, and the join says the link changed.
+      offerModel.updateOne.mockClear();
+      offerModel.updateOne.mockResolvedValueOnce({ matchedCount: 0 });
+      joinModel.create.mockClear();
+      const r = await refusal(
+        service.join({ ...DTO, request_id: 'join-87654321' }, HQ_ACCESS, ACTOR),
+      );
+      expect(r.code).toBe('BRAND_JOIN_CHANGED');
+      expect(r.message).toBe(ADMIN_V2_BRAND_JOIN_CHANGED_MESSAGE);
+      expect(joinModel.create).not.toHaveBeenCalled();
     });
 
     it('given a link one of our brands already holds > then it is refused in the brand match words and no brand is read', async () => {
@@ -739,8 +791,15 @@ describe('BrandJoinService (#5486 slice C)', () => {
 
       expect(categoryIntegrity.withIntegrityMutation).not.toHaveBeenCalled();
       expect(offerModel.updateOne.mock.calls[0][2]).toBeUndefined();
+      // The put-back matches only the program as the join left it, so it
+      // never takes the brand off a program approved or switched meanwhile.
       expect(offerModel.updateOne).toHaveBeenLastCalledWith(
-        { _id: PROGRAM, brand_id: SHOPEE },
+        {
+          _id: PROGRAM,
+          brand_id: SHOPEE,
+          status: 'pending_review',
+          disabled: true,
+        },
         { $unset: { brand_id: 1 } },
       );
       expect(joinModel.deleteOne).toHaveBeenCalledWith({ _id: JOIN });
@@ -947,7 +1006,12 @@ describe('BrandJoinService (#5486 slice C)', () => {
         service.undo(String(JOIN), HQ_ACCESS, ACTOR),
       ).rejects.toThrow('audit down');
       expect(offerModel.updateOne).toHaveBeenLastCalledWith(
-        { _id: PROGRAM, brand_id: null },
+        {
+          _id: PROGRAM,
+          brand_id: null,
+          status: 'pending_review',
+          disabled: true,
+        },
         { $set: { brand_id: SHOPEE } },
       );
       expect(joinModel.updateOne).toHaveBeenCalledWith(

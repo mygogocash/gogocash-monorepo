@@ -83,7 +83,9 @@
  * 403. Joins are kept in memory until reset: a joined campaign answers the
  * brand match `already_added` and a second join 409, and its Undo frees it.
  * A deleted brand and a link that went live since the join are not
- * modelled (draw them with `conflict`). The pipe's 400 for a picks value
+ * modelled (draw them with `conflict`), nor the country team's refusal of a
+ * worldwide brand (BRAND_JOIN_WORLDWIDE_BRAND_FOR_COUNTRY_TEAM): every call
+ * reads as head office and no fixture brand is worldwide. The pipe's 400 for a picks value
  * that is not an array is its first message only.
  *
  * The brand switch keeps which fixture brands are switched off, in memory
