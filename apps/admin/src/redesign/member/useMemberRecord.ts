@@ -13,8 +13,9 @@ import { getMemberActivity } from "@/lib/api/memberActivityApi";
 import { appLinks } from "@/lib/appLinks";
 import { fetcher, fetcherPost } from "@/lib/axios/client";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { memberSubscriptionOf } from "@/lib/memberSubscription";
 import { withdrawWalletLabel } from "@/lib/withdrawRowDisplay";
-import type { Subscription, UserMembership } from "@/types/adminModules";
+import type { UserMembership } from "@/types/adminModules";
 import type { MyCashbackResponse } from "@/types/user";
 import type {
   ResDataWithdrawsListByUser,
@@ -72,10 +73,16 @@ export function useMemberRecord(
     queryFn: () => getMembershipUsers({ page: 1, limit: 20, search: username }),
     enabled: Boolean(userId) && Boolean(username) && gogoPass,
   });
+  // By the member's own ID (#5514). Every list but MyCashback opens the
+  // member by that ID, so the read starts at once, beside the record; from
+  // the MyCashback list the route carries the MyCashback ID, so the read
+  // waits for the record to name the member.
+  const memberId =
+    from === "mycashback" ? (detailQ.data?.user?._id?.trim() ?? "") : userId;
   const subscriptionQ = useQuery({
-    queryKey: ["admin", "subscription", "withdraw-detail", userId],
-    queryFn: () => getSubscriptions({ page: 1, limit: 20, search: userId }),
-    enabled: Boolean(userId) && gogoPass,
+    queryKey: ["admin", "subscription", "withdraw-detail", memberId],
+    queryFn: () => getSubscriptions({ page: 1, limit: 20, userId: memberId }),
+    enabled: Boolean(memberId) && gogoPass,
   });
   const walletQ = useQuery(walletDetailQuery(userId));
   const freezeLogQ = useQuery(freezeLogQuery(userId));
@@ -151,10 +158,7 @@ export function useMemberRecord(
       (membershipQ.data?.data ?? []).find(
         (row: UserMembership) => row.userId === ownerId,
       ) ?? null,
-    subscription:
-      (subscriptionQ.data?.data ?? []).find(
-        (row: Subscription) => row.userId === ownerId,
-      ) ?? null,
+    subscription: memberSubscriptionOf(subscriptionQ.data?.data, ownerId),
     wallet: walletRead(
       walletQ.isPending,
       walletQ.data?.wallet.status,

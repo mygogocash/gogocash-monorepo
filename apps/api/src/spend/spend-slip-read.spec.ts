@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 
-import { ProductAccessService } from 'src/product-access/product-access.service';
+import type { ProductAccessGate } from 'src/product-access/product-access-gate';
 import { SpendController } from './spend.controller';
 import { SpendImportService } from './spend-import.service';
 import { SpendService } from './spend.service';
@@ -146,8 +146,8 @@ function makeController(
     } as unknown as SpendImportService,
     { status: jest.fn(), startConnect: jest.fn() } as never,
     {
-      canUse: jest.fn().mockResolvedValue(allowed),
-    } as unknown as ProductAccessService,
+      allows: jest.fn().mockResolvedValue(allowed),
+    } as unknown as ProductAccessGate,
   );
 }
 
