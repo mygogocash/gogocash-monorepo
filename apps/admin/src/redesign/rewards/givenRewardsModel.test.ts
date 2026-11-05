@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { RewardHistoryRow } from "@/lib/api/adminModulesApi";
 
@@ -37,6 +37,33 @@ describe("givenRewardsModel", () => {
       to: new Date(2026, 9, 31, 23, 59, 59, 999).toISOString(),
     });
   });
+
+  // #5377 (INFO 3): where the clocks go back at midnight, 23:59:59.999 comes
+  // twice and a local date names the first one, an hour before the day ends.
+  // The day ends just before the next day starts. Expected instants are the
+  // tz database's, written out, not computed the way the code computes them.
+  it.each([
+    // Saturday 4 April 2026: Santiago goes from -03 to -04 at midnight.
+    [
+      "America/Santiago",
+      "2026-04-04T15:00:00.000Z",
+      "2026-04-05T03:59:59.999Z",
+    ],
+    // Thursday 29 October 2026: Cairo goes from +03 to +02 at midnight.
+    ["Africa/Cairo", "2026-10-29T10:00:00.000Z", "2026-10-29T21:59:59.999Z"],
+  ])(
+    "in %s, the last day of Last 7 and 30 days runs to its true end on the day the clocks go back at midnight",
+    (zone, nowIso, endOfDay) => {
+      vi.stubEnv("TZ", zone);
+      try {
+        const now = new Date(nowIso);
+        expect(dateFilterBounds("7d", now).to).toBe(endOfDay);
+        expect(dateFilterBounds("30d", now).to).toBe(endOfDay);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it("trims and caps the search box at 100 characters", () => {
     expect(normalizeRewardSearch("  Shopee #A1  ")).toBe("Shopee #A1");

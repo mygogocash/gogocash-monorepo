@@ -23,10 +23,13 @@ import {
   getStuckReservations,
   getWalletAdjustments,
   getWalletDetail,
+  getSubscriptionDetail,
   getSubscriptionPlans,
   getSubscriptionStats,
   getSubscriptions,
   getTrackingLinks,
+  postSubscriptionPlan,
+  putSubscriptionPlan,
   postMissingOrderNote,
   authProviderAvailabilityQueryKey,
   getAuthProviderAvailability,
@@ -102,10 +105,367 @@ describe("adminModulesApi", () => {
     ]);
   });
 
+  it("getMembershipTiers > given a mock row with the API's fields written next to its own (#5547) > then the API's fields win", async () => {
+    // The admin mock keeps its camelCase fixture and merges a tier write's
+    // snake_case fields next to it, as the redesign's read expects.
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        data: [
+          {
+            id: "tier_basic",
+            name: "Basic",
+            monthlyPrice: 0,
+            cashbackRate: 5,
+            isActive: true,
+            price: 59.5,
+            cashback_bonus_percent: 7.25,
+            is_active: false,
+            benefits: ["Base cashback"],
+            memberCount: 420,
+          },
+        ],
+      },
+    });
+
+    await expect(getMembershipTiers()).resolves.toEqual([
+      expect.objectContaining({
+        id: "tier_basic",
+        monthlyPrice: 59.5,
+        cashbackRate: 7.25,
+        isActive: false,
+        benefits: [{ icon: "check", label: "Base cashback" }],
+      }),
+    ]);
+  });
+
+  it("getMembershipTiers > keeps the stored price and percent for the tier pop-up: the number as stored, or null when there is none (#5547)", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: [
+        {
+          _id: "6942b79d7b9f8214ada6eed1",
+          name: "Basic",
+          price: 49.5,
+          cashback_bonus_percent: 7,
+          is_active: true,
+        },
+        {
+          _id: "6942b79d7b9f8214ada6eed2",
+          name: "Gold",
+          price: null,
+          cashback_bonus_percent: "7.5",
+          is_active: true,
+        },
+      ],
+    });
+
+    const [basic, gold] = await getMembershipTiers();
+    expect(basic).toMatchObject({
+      monthlyPrice: 49.5,
+      storedPrice: 49.5,
+      cashbackRate: 7,
+      storedCashbackRate: 7,
+    });
+    // The other screens keep 0; the pop-up asks for a value instead.
+    expect(gold).toMatchObject({
+      monthlyPrice: 0,
+      storedPrice: null,
+      cashbackRate: 0,
+      storedCashbackRate: null,
+    });
+  });
+
   it("getSubscriptionPlans__given_missing_response_data__then_returns_empty_array", async () => {
     mockClient.get.mockResolvedValueOnce({ data: {} });
 
     await expect(getSubscriptionPlans()).resolves.toEqual([]);
+  });
+
+  it("maps the API's plan read (snake_case, _id, is_active, subscriber_count) to what the pages read (#5286)", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: [
+        {
+          _id: "6720f0c2a1b2c3d4e5f60718",
+          name: "Pro",
+          description: "Every month",
+          price: 79,
+          currency: "USD",
+          billing_cycle: "monthly",
+          features: ["cashback", 7, "quests"],
+          trial_days: 7,
+          is_active: true,
+          subscriber_count: 612,
+          createdAt: "2026-10-01T00:00:00.000Z",
+          updatedAt: "2026-10-02T00:00:00.000Z",
+          __v: 0,
+        },
+        {
+          _id: "6720f0c2a1b2c3d4e5f60719",
+          name: "Plus",
+          description: "Every year",
+          price: 790,
+          billing_cycle: "yearly",
+          features: [],
+          trial_days: 0,
+          is_active: false,
+          subscriber_count: 0,
+        },
+        // A plan read by an API that sends no count, cycle or price: each
+        // stays unknown (null), never 0 or a guessed cycle.
+        {
+          _id: "6720f0c2a1b2c3d4e5f6071a",
+          name: "Odd",
+          billing_cycle: "weekly",
+        },
+        "not a plan",
+      ],
+    });
+
+    await expect(getSubscriptionPlans()).resolves.toEqual([
+      {
+        id: "6720f0c2a1b2c3d4e5f60718",
+        name: "Pro",
+        description: "Every month",
+        price: 79,
+        currency: "USD",
+        billingCycle: "monthly",
+        features: ["cashback", "quests"],
+        trialDays: 7,
+        status: "active",
+        subscriberCount: 612,
+      },
+      {
+        id: "6720f0c2a1b2c3d4e5f60719",
+        name: "Plus",
+        description: "Every year",
+        price: 790,
+        // The server's default currency.
+        currency: "THB",
+        billingCycle: "annual",
+        features: [],
+        trialDays: 0,
+        status: "inactive",
+        subscriberCount: 0,
+      },
+      {
+        id: "6720f0c2a1b2c3d4e5f6071a",
+        name: "Odd",
+        description: "",
+        price: null,
+        currency: "THB",
+        billingCycle: null,
+        features: [],
+        trialDays: 0,
+        // is_active defaults to true on the server.
+        status: "active",
+        subscriberCount: null,
+      },
+    ]);
+  });
+
+  it("reads a currency code in any case or spacing, and anything else as THB (#5286)", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: [
+        { _id: "6720f0c2a1b2c3d4e5f60718", name: "A", currency: " usd " },
+        { _id: "6720f0c2a1b2c3d4e5f60719", name: "B", currency: "Vnd" },
+        { _id: "6720f0c2a1b2c3d4e5f6071a", name: "C", currency: "dollars" },
+        { _id: "6720f0c2a1b2c3d4e5f6071b", name: "D", currency: 840 },
+      ],
+    });
+
+    const plans = await getSubscriptionPlans();
+
+    expect(plans.map((plan) => plan.currency)).toEqual([
+      "USD",
+      "VND",
+      "THB",
+      "THB",
+    ]);
+  });
+
+  it("maps a list row's populated user_id and plan_id, period dates, paused_at and cancelled_at (#5286)", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        data: [
+          {
+            _id: "6720f0c2a1b2c3d4e5f60799",
+            user_id: {
+              _id: "64a8d27f1b9c03e5d6a7f812",
+              email: "somchai@example.com",
+              username: "somchai.j",
+            },
+            plan_id: {
+              _id: "6720f0c2a1b2c3d4e5f60719",
+              name: "Plus",
+              price: 790,
+              currency: "THB",
+              billing_cycle: "yearly",
+            },
+            status: "paused",
+            current_period_start: "2026-10-01T00:00:00.000Z",
+            current_period_end: "2027-10-01T00:00:00.000Z",
+            paused_at: "2026-10-15T03:00:00.000Z",
+            cancelled_at: null,
+            createdAt: "2026-10-01T00:00:00.000Z",
+          },
+          {
+            // A member with no username, a plan that was deleted (populate
+            // gives null), and a status the admin does not know.
+            _id: "6720f0c2a1b2c3d4e5f6079a",
+            user_id: {
+              _id: "64b13e7a9f2c05d8e1b6a4c9",
+              email: "anan@example.com",
+            },
+            plan_id: null,
+            status: "on_hold",
+            current_period_start: "2026-09-01T00:00:00.000Z",
+            current_period_end: "2026-10-01T00:00:00.000Z",
+            paused_at: null,
+            cancelled_at: "2026-09-20T00:00:00.000Z",
+          },
+        ],
+        meta: { total: 12, page: 2, limit: 10, totalPages: 2 },
+      },
+    });
+
+    const page = await getSubscriptions({ page: 2, limit: 10 });
+
+    expect(page).toEqual({
+      data: [
+        {
+          id: "6720f0c2a1b2c3d4e5f60799",
+          userId: "64a8d27f1b9c03e5d6a7f812",
+          userName: "somchai.j",
+          planId: "6720f0c2a1b2c3d4e5f60719",
+          planName: "Plus",
+          billingCycle: "annual",
+          amount: 790,
+          currency: "THB",
+          startDate: "2026-10-01T00:00:00.000Z",
+          nextBillingDate: "2027-10-01T00:00:00.000Z",
+          pausedAt: "2026-10-15T03:00:00.000Z",
+          cancelledAt: null,
+          status: "paused",
+        },
+        {
+          id: "6720f0c2a1b2c3d4e5f6079a",
+          userId: "64b13e7a9f2c05d8e1b6a4c9",
+          userName: "",
+          planId: "",
+          planName: "",
+          billingCycle: null,
+          amount: null,
+          currency: "THB",
+          startDate: "2026-09-01T00:00:00.000Z",
+          nextBillingDate: "2026-10-01T00:00:00.000Z",
+          pausedAt: null,
+          cancelledAt: "2026-09-20T00:00:00.000Z",
+          status: null,
+        },
+      ],
+      page: 2,
+      limit: 10,
+      total: 12,
+      totalPages: 2,
+    });
+    // D3: the member is never named by the email, so the read keeps none.
+    expect(JSON.stringify(page)).not.toContain("@example.com");
+  });
+
+  it("maps one subscription as the list maps its rows (#5286)", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        _id: "6720f0c2a1b2c3d4e5f60799",
+        user_id: {
+          _id: "64a8d27f1b9c03e5d6a7f812",
+          email: "somchai@example.com",
+          username: "somchai.j",
+          market: "TH",
+        },
+        plan_id: {
+          _id: "6720f0c2a1b2c3d4e5f60718",
+          name: "Pro",
+          description: "Every month",
+          price: 79,
+          currency: "THB",
+          billing_cycle: "monthly",
+          features: [],
+        },
+        status: "active",
+        current_period_start: "2026-10-01T00:00:00.000Z",
+        current_period_end: "2026-11-01T00:00:00.000Z",
+        paused_at: null,
+        cancelled_at: null,
+      },
+    });
+
+    await expect(
+      getSubscriptionDetail("6720f0c2a1b2c3d4e5f60799"),
+    ).resolves.toEqual({
+      id: "6720f0c2a1b2c3d4e5f60799",
+      userId: "64a8d27f1b9c03e5d6a7f812",
+      userName: "somchai.j",
+      planId: "6720f0c2a1b2c3d4e5f60718",
+      planName: "Pro",
+      billingCycle: "monthly",
+      amount: 79,
+      currency: "THB",
+      startDate: "2026-10-01T00:00:00.000Z",
+      nextBillingDate: "2026-11-01T00:00:00.000Z",
+      pausedAt: null,
+      cancelledAt: null,
+      status: "active",
+    });
+    expect(mockClient.get).toHaveBeenCalledWith(
+      "/admin/subscription/subscriptions/6720f0c2a1b2c3d4e5f60799",
+    );
+  });
+
+  it("a plan add and edit read the saved plan back in the pages' shape (#5286)", async () => {
+    const saved = {
+      _id: "6720f0c2a1b2c3d4e5f60718",
+      name: "Pro",
+      description: "Every month",
+      price: 79,
+      currency: "THB",
+      billing_cycle: "monthly",
+      features: [],
+      trial_days: 7,
+      is_active: true,
+    };
+    mockClient.post.mockResolvedValueOnce({ data: saved });
+    mockClient.put.mockResolvedValueOnce({ data: saved });
+    const plan = {
+      id: "6720f0c2a1b2c3d4e5f60718",
+      name: "Pro",
+      description: "Every month",
+      price: 79,
+      currency: "THB",
+      billingCycle: "monthly",
+      features: [],
+      trialDays: 7,
+      status: "active",
+      // The save's answer is the stored plan, which carries no count.
+      subscriberCount: null,
+    };
+
+    await expect(
+      postSubscriptionPlan({
+        name: "Pro",
+        description: "Every month",
+        price: 79,
+        billingCycle: "monthly",
+      }),
+    ).resolves.toEqual(plan);
+    await expect(
+      putSubscriptionPlan("6720f0c2a1b2c3d4e5f60718", { price: 79 }),
+    ).resolves.toEqual(plan);
+    expect(mockClient.post.mock.calls[0][1]).toEqual({
+      name: "Pro",
+      description: "Every month",
+      price: 79,
+      billing_cycle: "monthly",
+    });
+    expect(mockClient.put.mock.calls[0][1]).toEqual({ price: 79 });
   });
 
   it("normalizes the real subscription stats contract into operational counts", async () => {

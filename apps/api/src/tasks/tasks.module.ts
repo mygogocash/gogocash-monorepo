@@ -75,6 +75,12 @@ import {
   WalletAdjustmentSchema,
 } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import {
+  RewardKeyRefusal,
+  RewardKeyRefusalSchema,
+  RewardKeyRelease,
+  RewardKeyReleaseSchema,
+} from 'src/admin/rewards/schemas/reward-key.schema';
+import {
   LegacyRewardManifestRecord,
   LegacyRewardManifestSchema,
 } from './schemas/legacy-reward-manifest.schema';
@@ -151,6 +157,9 @@ import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-c
       },
       { name: Membership.name, schema: MembershipSchema },
       { name: WalletAdjustment.name, schema: WalletAdjustmentSchema },
+      // #5484: the reward key store every reward grant reads and writes.
+      { name: RewardKeyRefusal.name, schema: RewardKeyRefusalSchema },
+      { name: RewardKeyRelease.name, schema: RewardKeyReleaseSchema },
       {
         name: LegacyRewardManifestRecord.name,
         schema: LegacyRewardManifestSchema,

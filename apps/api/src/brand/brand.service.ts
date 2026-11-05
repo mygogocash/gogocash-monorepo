@@ -92,6 +92,10 @@ import {
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { BrandGrouping } from 'src/admin/brand-grouping/brand-grouping.schema';
 import {
+  holdInvolveDuplicates,
+  rowsSplitFromDuplicate,
+} from 'src/admin/brand-grouping/involve-duplicate';
+import {
   AFFILIATE_COMMERCIAL_SYNC_FIELDS,
   buildManagedAffiliateRefreshPatch,
   type ManagedAffiliateSource,
@@ -1560,6 +1564,52 @@ export class BrandService {
       // #3130 slice D: and a rules record that allows cashback.
       await this.programmeRules.assertGoLiveAllowed(integrationId);
     }
+    // #5549: Involve can store a campaign twice (the synced row and a
+    // legacy row with no source). The two are never in two brands: the
+    // duplicate must be in no brand or in this one. In a transaction the
+    // write holds it, so a grouping or join of it racing this Attach
+    // conflicts. Without one (before integrity v2) it is only a check, so
+    // the duplicate is checked again after this Attach's write, below.
+    if (
+      !(await holdInvolveDuplicates(
+        this.offerModel,
+        [candidate],
+        brandId,
+        session,
+      ))
+    ) {
+      throw new ConflictException(
+        'Another row of the same Involve campaign is in another Brand, so this one cannot be attached here.',
+      );
+    }
+    const attachSet: Record<string, unknown> = {
+      brand_id: brandId,
+      sync_mode: 'managed',
+      provider_external_id: providerExternalId,
+      offer_name: brand.brand_name,
+      offer_name_display: brand.brand_name,
+      description: brand.description ?? '',
+      categories: (brand.categories ?? []).join(', '),
+      ...(brand.logo ? { logo: brand.logo } : {}),
+      ...(brand.logo_circle ? { logo_circle: brand.logo_circle } : {}),
+      ...(brand.banner ? { banner: brand.banner } : {}),
+      lookup_value: lookupStemFromBrand({
+        brandName: brand.brand_name,
+        brandSlug: brand.brand_slug,
+      }),
+      tracking_link: trackingLink,
+      preview_url: previewUrl,
+      directory_page: trackingLink,
+      status: 'approved',
+      disabled: false,
+      is_global: Boolean(brand.is_global),
+      default_country: brand.default_country,
+      countries: countries.join(', '),
+      countries_iso: countriesToIso2Tokens(countries.join(', ')),
+      ...(cashbackAllowed !== undefined
+        ? { cashback_allowed: cashbackAllowed }
+        : {}),
+    };
     const updated = await this.offerModel.findOneAndUpdate(
       {
         _id: integrationId,
@@ -1575,36 +1625,7 @@ export class BrandService {
         // matches a missing field), so an answer stored meanwhile wins.
         ...(cashbackAllowed !== undefined ? { cashback_allowed: null } : {}),
       },
-      {
-        $set: {
-          brand_id: brandId,
-          sync_mode: 'managed',
-          provider_external_id: providerExternalId,
-          offer_name: brand.brand_name,
-          offer_name_display: brand.brand_name,
-          description: brand.description ?? '',
-          categories: (brand.categories ?? []).join(', '),
-          ...(brand.logo ? { logo: brand.logo } : {}),
-          ...(brand.logo_circle ? { logo_circle: brand.logo_circle } : {}),
-          ...(brand.banner ? { banner: brand.banner } : {}),
-          lookup_value: lookupStemFromBrand({
-            brandName: brand.brand_name,
-            brandSlug: brand.brand_slug,
-          }),
-          tracking_link: trackingLink,
-          preview_url: previewUrl,
-          directory_page: trackingLink,
-          status: 'approved',
-          disabled: false,
-          is_global: Boolean(brand.is_global),
-          default_country: brand.default_country,
-          countries: countries.join(', '),
-          countries_iso: countriesToIso2Tokens(countries.join(', ')),
-          ...(cashbackAllowed !== undefined
-            ? { cashback_allowed: cashbackAllowed }
-            : {}),
-        },
-      },
+      { $set: attachSet },
       {
         returnDocument: 'after',
         runValidators: true,
@@ -1615,6 +1636,54 @@ export class BrandService {
       throw new ConflictException(
         'The affiliate integration changed ownership, availability or its "Partner allows cashback" answer while it was being attached.',
       );
+    }
+    if (!session) {
+      // #5549 review: without a transaction a grouping or join may have put
+      // the duplicate in another brand between the check above and this
+      // write (each of them checks after its own write, so one of the two
+      // always sees the other). Look again; if so, put this row back as it
+      // was read, only while it is still as this Attach left it, and
+      // refuse before any route is written.
+      const split = await rowsSplitFromDuplicate(
+        this.offerModel,
+        [candidate],
+        brandId,
+      );
+      if (split.size > 0) {
+        const $set: Record<string, unknown> = {};
+        const $unset: Record<string, 1> = {};
+        for (const field of Object.keys(attachSet)) {
+          const value = (candidate as unknown as Record<string, unknown>)[
+            field
+          ];
+          if (value === undefined || value === null) $unset[field] = 1;
+          else $set[field] = value;
+        }
+        // Only the exact state this Attach left (its `updatedAt`), so a
+        // concurrent edit (countries, a partner sync's link) is never
+        // reverted; a put-back that finds the row changed leaves it, logged.
+        const back = await this.offerModel.updateOne(
+          {
+            _id: integrationId,
+            brand_id: brandId,
+            status: 'approved',
+            disabled: false,
+            updatedAt: (updated as { updatedAt?: unknown }).updatedAt,
+          },
+          {
+            ...(Object.keys($set).length ? { $set } : {}),
+            ...(Object.keys($unset).length ? { $unset } : {}),
+          },
+        );
+        if (back.matchedCount !== 1) {
+          new Logger('BrandService').warn(
+            `Attach put-back matched nothing at attach of offer ${String(integrationId)} to brand ${String(brandId)} (another writer changed it meanwhile); the row is left as that writer left it.`,
+          );
+        }
+        throw new ConflictException(
+          'Another row of the same Involve campaign is in another Brand, so this one cannot be attached here.',
+        );
+      }
     }
     await this.writeRoutesInSession(
       brandId,

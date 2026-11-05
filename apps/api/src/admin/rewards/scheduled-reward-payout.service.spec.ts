@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { Types } from 'mongoose';
 
+import { fakeRewardKeyStore } from 'src/test-support/reward-key-store';
 import { ScheduledRewardPayoutService } from './scheduled-reward-payout.service';
 
 /**
@@ -288,6 +289,7 @@ function harness() {
       return session;
     }),
   };
+  const keys = fakeRewardKeyStore();
   const service = new ScheduledRewardPayoutService(
     scheduledRewardModel as never,
     userModel as never,
@@ -295,6 +297,7 @@ function harness() {
     conversionModel as never,
     connection as never,
     adminActivity as never,
+    keys.releaseModel as never,
   );
   const member = (fields: Row = {}): string => {
     const id = new Types.ObjectId().toHexString();
@@ -340,6 +343,7 @@ function harness() {
     userModel,
     walletAdjustmentModel,
     scheduledRewardModel,
+    keys,
   };
 }
 
@@ -1148,5 +1152,53 @@ describe('payDue: the S2a review carryover (#3504 S2b C0)', () => {
         inTransaction: true,
       },
     ]);
+  });
+});
+
+/**
+ * #5484 review LOW-3: the contract says a released key never pays on any
+ * route. The payout run reads the release inside the credit's transaction,
+ * after the member lock, and a released key ends not_given key_conflict.
+ */
+describe('payDue: a released reward key (#5484)', () => {
+  it('a payout whose key a money approver released > not_given key_conflict, no money, read under the member lock', async () => {
+    const h = harness();
+    const user = h.member();
+    const due = h.payout(user, { idempotency_key: 'released-key' });
+    h.keys.seedRelease('released-key', user);
+    const read = jest.spyOn(h.keys.releaseModel, 'findOne');
+
+    await expect(h.service.payDue(NOW)).resolves.toEqual({
+      ...NOTHING,
+      not_given: 1,
+    });
+
+    expect(stateOf(h, due)).toMatchObject({
+      status: 'not_given',
+      not_given_code: 'key_conflict',
+    });
+    expect(h.walletAdjustmentModel.create).not.toHaveBeenCalled();
+    expect(actions(h, 'conversion.reward_granted')).toEqual([]);
+    expect(h.keys.releaseReads).toEqual([
+      { key: 'released-key', inSession: true },
+    ]);
+    expect(read.mock.invocationCallOrder[0]).toBeGreaterThan(
+      h.userModel.findOneAndUpdate.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('a payout whose key is not released pays as before, after one in-session read of the release', async () => {
+    const h = harness();
+    const user = h.member();
+    h.keys.seedRelease('another-key', user);
+    h.payout(user, { idempotency_key: 'open-key' });
+
+    await expect(h.service.payDue(NOW)).resolves.toEqual({
+      ...NOTHING,
+      paid: 1,
+    });
+
+    expect(h.adjustments).toHaveLength(1);
+    expect(h.keys.releaseReads).toEqual([{ key: 'open-key', inSession: true }]);
   });
 });

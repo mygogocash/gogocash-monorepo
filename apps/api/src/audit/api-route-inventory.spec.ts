@@ -1057,12 +1057,19 @@ describe('API route inventory', () => {
       //   Writes the program's brand_id only, with a Platform activity entry
       //   in the same unit (appendRequired); member data is not read, so no
       //   access-log entry. Not MCP-allowlisted.
-      total: 713,
+      // +1 path / +1 total / +1 role_gated 2026-11-04 (#5484): POST
+      //   /admin/rewards/key-release, a third handler on RewardGiveController
+      //   (controllers unchanged). `superadmin` with @MoneyApproval() like the
+      //   give; X-Expected-Admin-Id, head office and "never the admin who
+      //   asked for the reward" are checked in the handler and the service.
+      //   It voids a refused reward key that never paid and writes no money.
+      //   Not MCP-allowlisted.
+      total: 714,
       controllers: 121,
-      paths: 620,
+      paths: 621,
       public: 97,
       authenticated: 149,
-      role_gated: 454,
+      role_gated: 455,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1152,6 +1159,18 @@ describe('API route inventory', () => {
       controller: 'RewardGiveController',
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['superadmin'],
+    });
+  });
+
+  // #5484: releasing a refused reward key is the give's twin: a Super Admin
+  // money route with the class guards only, on the same controller; head
+  // office, the key, the reason, the asker and the proof are checked in the
+  // service.
+  it('classifies the reward key release exactly like the give (#5484)', () => {
+    expect(findRoute(inventory, 'POST', '/admin/rewards/key-release')).toEqual({
+      ...findRoute(inventory, 'POST', '/admin/rewards/give'),
+      path: '/admin/rewards/key-release',
+      handler: 'releaseKey',
     });
   });
 

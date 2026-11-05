@@ -71,6 +71,12 @@ export const SCHEDULED_INTRO =
 /** A cancel's 200 that does not show this payout cancelled. */
 export const CANCEL_UNPROVEN =
   "The server's answer did not confirm the cancel. Given rewards was read again: check this reward's state there.";
+/**
+ * #5377: the session changed to another admin, which closes the cancel
+ * dialog. It claims nothing: a cancel may already be on its way.
+ */
+export const CANCEL_SESSION_CHANGED =
+  "The signed-in admin changed, so the cancel dialog closed. Check this reward's state in Given rewards, and press Cancel again if it is still scheduled.";
 
 const KIND_LABEL: Record<RewardHistoryKind, string> = {
   prize: "Prize",
@@ -108,9 +114,16 @@ function startOfLocalDay(
   return new Date(year, monthIndex, day, 0, 0, 0, 0).toISOString();
 }
 
-/** The last millisecond of a local calendar day, as the instant the API compares. */
+/**
+ * The last millisecond of a local calendar day, as the instant the API
+ * compares: the next day's start minus 1 ms. Where the clocks go back at
+ * midnight (Santiago, Cairo), 23:59:59.999 comes twice and a local date
+ * names the first, an hour early (#5377).
+ */
 function endOfLocalDay(year: number, monthIndex: number, day: number): string {
-  return new Date(year, monthIndex, day, 23, 59, 59, 999).toISOString();
+  return new Date(
+    new Date(year, monthIndex, day + 1, 0, 0, 0, 0).getTime() - 1,
+  ).toISOString();
 }
 
 /**

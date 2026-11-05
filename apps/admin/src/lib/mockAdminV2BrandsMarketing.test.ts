@@ -1143,6 +1143,7 @@ describe("Brand match per country (#5486 slice B)", () => {
     reason: "same_name_and_website",
     recommended: true,
     switched_off: false,
+    joinable: true,
   };
 
   function match(body: unknown, role = "super_admin"): MockApiResult {
