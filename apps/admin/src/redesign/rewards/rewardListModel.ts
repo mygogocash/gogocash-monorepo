@@ -29,8 +29,10 @@
  * says where Given rewards shows it and ends with the guard (M2); the summary
  * says the same for a reward kept earlier, in words true for a key an earlier
  * send already holds (M1). A reward scheduled to pay later, now or by an
- * earlier send, says where Given rewards shows it before it pays, and the
- * guard, in words of its own.
+ * earlier send, says where Given rewards shows its state now, and the guard,
+ * in a sentence of its own that never says it pays: an earlier send's
+ * payout is answered as scheduled even once it was cancelled, not given or
+ * failed (round 3, N1).
  */
 import {
   ADMIN_V2_REWARD_LIST_MAX_ROWS,
@@ -177,16 +179,18 @@ const SUMMARY_MAY_STILL_PAY = `For each reward an earlier send may have given, $
 const SUMMARY_KEPT_EARLIER = `Each reward kept earlier is held by an earlier send of its key and may be paid already or still scheduled, waiting to pay: ${FIND_IT}. ${DO_NOT_GIVE_AGAIN}`;
 /**
  * #5532 round 2 (AC1): a reward scheduled to pay later, by this send or an
- * earlier one, is a payout still waiting, and Given rewards' default list
- * shows paid rewards only. The words say where it shows before it pays, and
- * the guard: true whether it still waits, has paid, or was cancelled since.
- * Never the earlier-send sentence: its key is not sent again.
+ * earlier one. Given rewards' default list shows paid rewards only, so the
+ * words say where it shows. Round 3 (the round-2 review, N1): the server
+ * answers an earlier send's later payout as scheduled even once it paid, was
+ * cancelled, was not given or failed (`AdminV2RewardRowResult`), and a card
+ * can be read after a cancel, so this sentence never says it pays: it points
+ * at its state now, and the guard lets a Cancelled, Not given or Failed
+ * payout be given by hand, since it never pays by itself. Never the
+ * earlier-send sentence: its key is not sent again.
  */
-const SCHEDULED_GUARD =
-  "It shows in Given rewards under More filters, with Status set to All statuses, even before it pays. Do not give it again by hand.";
+const SCHEDULED_GUARD = `To see its state now, ${FIND_IT}. ${DO_NOT_GIVE_AGAIN}`;
 /** The same, after a list's done words or its summary. */
-const SCHEDULED_GUARD_EACH =
-  "Each scheduled reward shows in Given rewards under More filters, with Status set to All statuses, even before it pays. Do not give it again by hand.";
+const SCHEDULED_GUARD_EACH = `To see each scheduled reward's state now, ${FIND_IT}. ${DO_NOT_GIVE_AGAIN}`;
 /** A retry answered not given may have paid, so it stays (the #5410 review, LOW-2). */
 const EARLIER_SEND = ` An earlier send had no clear answer, so it stays in the list: give the list again to send it with the same key. To see whether the earlier send gave it, ${FIND_IT}. ${MAY_STILL_PAY}`;
 const NO_ANSWER_YET = "No clear answer yet, so it may have been given.";
@@ -535,8 +539,9 @@ function keptEarlierWords(count: number): string {
  * given or scheduled earlier, never again; one kept earlier (#5421) is said
  * to be held by an earlier send, not paid now, after "Logged as given",
  * which names only the rewards given or scheduled. A reward scheduled now or
- * by an earlier send is a payout still waiting, so the words say where Given
- * rewards shows it before it pays, and the guard (#5532 round 2).
+ * by an earlier send may still wait to pay, or may since have paid or
+ * stopped, so the words say where Given rewards shows its state now, and the
+ * guard (#5532 round 2; round 3, N1).
  */
 export function listDoneWords(
   rows: readonly RewardListRow[],

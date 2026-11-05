@@ -86,11 +86,16 @@ const SUMMARY_MAY_STILL_PAY = `For each reward an earlier send may have given, $
  * kept earlier is in the list.
  */
 const SUMMARY_KEPT_EARLIER = `Each reward kept earlier is held by an earlier send of its key and may be paid already or still scheduled, waiting to pay: ${FIND_IT}. ${DO_NOT_GIVE_AGAIN}`;
-/** #5532 round 2 (AC1): a scheduled reward, a payout still waiting. */
+/**
+ * #5532 round 3 (the round-2 review, N1): a scheduled reward. An earlier
+ * send's later payout is answered as scheduled even once it paid, was
+ * cancelled, was not given or failed, so this sentence points at its state
+ * now and ends with the guard; it never says that it pays.
+ */
 const SCHEDULED_GUARD =
-  "It shows in Given rewards under More filters, with Status set to All statuses, even before it pays. Do not give it again by hand.";
+  "To see its state now, look for it in Given rewards under More filters, with Status set to All statuses. Unless it shows Cancelled, Not given or Failed there, do not give it again by hand.";
 const SCHEDULED_GUARD_EACH =
-  "Each scheduled reward shows in Given rewards under More filters, with Status set to All statuses, even before it pays. Do not give it again by hand.";
+  "To see each scheduled reward's state now, look for it in Given rewards under More filters, with Status set to All statuses. Unless it shows Cancelled, Not given or Failed there, do not give it again by hand.";
 /** A refused Give's words for one reward an earlier send may have given. */
 const unsureOne = (name: string) =>
   `This press gave nothing, but the reward for ${name} may have been given by an earlier send that had no clear answer. To see whether it was given, ${FIND_IT}. ${MAY_STILL_PAY}`;
@@ -1152,7 +1157,7 @@ describe("rewardListModel: rewards that may still pay, and a clock behind the se
     );
   });
 
-  it("every message about a reward that may still pay says where Given rewards shows a payout still waiting and ends with the guard: round 2's lists, the refused Give, the summary, a reward kept earlier and a scheduled reward (round 2, M2 and AC1)", () => {
+  it("every message about a reward that may still pay or is scheduled says where Given rewards shows it and ends with the conditional guard: round 2's lists, the refused Give, the summary, a reward kept earlier and a scheduled reward (round 2, M2 and AC1; round 3, N1)", () => {
     const keptEarlier = laterRow({
       id: "row-kept",
       payNow: true,
@@ -1195,8 +1200,9 @@ describe("rewardListModel: rewards that may still pay, and a clock behind the se
         /Unless (it|one) shows Cancelled, Not given or Failed there, do not give it again by hand\.$/,
       );
     }
-    // A reward scheduled to pay later, now or by an earlier send: a payout
-    // still waiting, on its card, in done and in the summary (AC1).
+    // A reward scheduled to pay later, now or by an earlier send, on its
+    // card, in done and in the summary (AC1). Its payout may since have
+    // paid, been cancelled, been not given or failed (round 3, N1).
     const scheduled = (replayed: boolean) =>
       laterRow({
         id: replayed ? "row-replayed" : "row-scheduled",
@@ -1215,11 +1221,16 @@ describe("rewardListModel: rewards that may still pay, and a clock behind the se
       listSummaryWords([scheduled(false), notSentYet]),
     ];
     for (const [index, words] of waiting.entries()) {
-      expect(words, `scheduled message ${index}`).toContain(
-        "Given rewards under More filters, with Status set to All statuses",
-      );
       expect(words, `scheduled message ${index}`).toMatch(
-        /even before it pays\. Do not give it again by hand\.$/,
+        /To see (its|each scheduled reward's) state now, look for it in Given rewards under More filters, with Status set to All statuses\. Unless it shows Cancelled, Not given or Failed there, do not give it again by hand\.$/,
+      );
+    }
+    // Round 2's scheduled words are gone from every message: their promise
+    // ("even before it pays") and their outright ban ("Do not give it again
+    // by hand.").
+    for (const [index, words] of [...every, ...waiting].entries()) {
+      expect(words, `message ${index}`).not.toMatch(
+        /before it pays|Do not give/,
       );
     }
   });

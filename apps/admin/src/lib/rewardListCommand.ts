@@ -135,8 +135,10 @@ const NOT_PAYABLE =
  * #5532 round 2: a blocked Give, or a Pay now it cannot send, leaves a reward
  * an earlier send may have given on its key, so the words say where Given
  * rewards shows it; with no such reward they say only what was not sent.
+ * Round 3 (N2): the key is named only for a reward that may have been
+ * given, since one sent before and released holds no key.
  */
-const NOT_SAVED_KEPT = `${NOT_SAVED} Each reward sent before keeps its key. ${CHECK_EACH}`;
+const NOT_SAVED_KEPT = `${NOT_SAVED} Each reward that may have been given keeps its key. ${CHECK_EACH}`;
 const NOT_PAYABLE_KEPT = `${NOT_PAYABLE} The reward stays on its key. ${CHECK_IT}`;
 /** Only a reward Pay now can send gets this far: one an earlier send may have given. */
 const PAY_NOW_NOT_SAVED = `This browser could not save Pay now, so nothing was sent, and the reward stays on its key. ${CHECK_IT}`;
@@ -823,7 +825,8 @@ export function sendRewardList(
     if (problem) return { kind: "blocked", words: problem.message };
     const inFlight: RewardListCommand = { ownerId, rows: staged };
     if (!save(input.storage, inFlight)) {
-      // #5532 round 2: a reward sent before may still pay by its key.
+      // #5532 round 2: the kept key is named only while the list holds a
+      // reward an earlier send may have given (round 3, N2).
       return {
         kind: "blocked",
         words: base.some(isRewardListRowUnresolved)

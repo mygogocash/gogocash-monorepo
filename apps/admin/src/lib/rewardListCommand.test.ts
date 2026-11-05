@@ -2224,7 +2224,7 @@ describe("a blocked Give or Pay now leaves a reward an earlier send may have giv
     });
     expect(notSaved).toEqual({
       kind: "blocked",
-      words: `This browser could not save the list's keys, so nothing was sent. Each reward sent before keeps its key. ${CHECK_EACH}`,
+      words: `This browser could not save the list's keys, so nothing was sent. Each reward that may have been given keeps its key. ${CHECK_EACH}`,
     });
     expect(notPayable).toEqual({ kind: "blocked", words: NOT_PAYABLE_KEPT });
     expect(payNowNotSaved).toEqual({
@@ -2263,6 +2263,53 @@ describe("a blocked Give or Pay now leaves a reward an earlier send may have giv
       kind: "blocked",
       words: NOT_PAYABLE,
     });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("a list whose rewards no send may have given says only what was not sent when this browser cannot save the keys, though some hold a key: a draft a refused Give saved, a first send answered failed, or a given reward beside a released one (round 3, N2)", async () => {
+    const request = vi.fn(async (rows: AdminV2RewardGiveRow[]) => answer(rows));
+    const plain = {
+      kind: "blocked",
+      words:
+        "This browser could not save the list's keys, so nothing was sent.",
+    };
+    // A draft a refused Give saved keeps the key it was refused with.
+    const refusedDraft = memoryStorage();
+    await send(refusedDraft, [draft("r1", MEMBER_A)], () =>
+      Promise.reject(refused(409, "ADMIN_ACTOR_PRECONDITION_FAILED")),
+    );
+    // A first send answered failed kept nothing, and keeps its key.
+    const firstFailed = memoryStorage();
+    await send(firstFailed, [draft("r1", MEMBER_A)], async (rows) =>
+      answer(rows, { [MEMBER_A]: { outcome: "not_given", code: "failed" } }),
+    );
+    for (const storage of [refusedDraft, firstFailed]) {
+      expect(saved(storage)?.rows.map((row) => [row.key, row.sent])).toEqual([
+        ["admin-reward:k1", false],
+      ]);
+      expect(await send(full(storage), [], request)).toEqual(plain);
+    }
+    // A given reward, sent and keyed, beside one released with no key.
+    const givenAndReleased = memoryStorage();
+    const createKey = keys();
+    await send(
+      givenAndReleased,
+      [draft("r1", MEMBER_A), draft("r2", MEMBER_B)],
+      async (rows) =>
+        answer(rows, {
+          [MEMBER_B]: { outcome: "not_given", code: "wallet_frozen" },
+        }),
+      createKey,
+    );
+    expect(
+      saved(givenAndReleased)?.rows.map((row) => [row.key, row.sent]),
+    ).toEqual([
+      ["admin-reward:k1", true],
+      [null, false],
+    ]);
+    expect(await send(full(givenAndReleased), [], request, createKey)).toEqual(
+      plain,
+    );
     expect(request).not.toHaveBeenCalled();
   });
 });

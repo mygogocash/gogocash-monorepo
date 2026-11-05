@@ -256,9 +256,12 @@ const SUMMARY_MAY_STILL_PAY = `For each reward an earlier send may have given, $
  * kept earlier is in the list.
  */
 const SUMMARY_KEPT_EARLIER = `Each reward kept earlier is held by an earlier send of its key and may be paid already or still scheduled, waiting to pay: ${FIND_IT}. ${DO_NOT_GIVE_AGAIN}`;
-/** #5532 round 2 (AC1): done words for a scheduled reward, a payout still waiting. */
+/**
+ * #5532 round 3 (the round-2 review, N1): done words for a scheduled reward,
+ * whose payout may since have paid, been cancelled, been not given or failed.
+ */
 const SCHEDULED_GUARD_EACH =
-  "Each scheduled reward shows in Given rewards under More filters, with Status set to All statuses, even before it pays. Do not give it again by hand.";
+  "To see each scheduled reward's state now, look for it in Given rewards under More filters, with Status set to All statuses. Unless it shows Cancelled, Not given or Failed there, do not give it again by hand.";
 
 type KeptRow = {
   id: string;
