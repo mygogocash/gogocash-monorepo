@@ -55,6 +55,16 @@ const HELD_ONLY =
   "Every reward left in this list pays later and is held back until this page reads that paying later is on, so nothing was sent. Each keeps its key.";
 const NOT_PAYABLE =
   "Pay now instead is only for a later reward sent with no clear answer whose paid time passed more than 5 minutes ago. Nothing was sent.";
+/**
+ * #5532 round 2 (its fresh review, M2): where Given rewards shows a reward an
+ * earlier send may have given, and the guard.
+ */
+const CHECK_IT =
+  "To see whether an earlier send gave it, look for it in Given rewards under More filters, with Status set to All statuses. If it is not there, it has not been given yet, but the key this browser keeps can still pay it. Unless it shows Cancelled, Not given or Failed there, do not give it again by hand.";
+const CHECK_EACH =
+  "To see whether an earlier send gave one, look for it in Given rewards under More filters, with Status set to All statuses. If one is not there, it has not been given yet, but the key this browser keeps can still pay it. Unless one shows Cancelled, Not given or Failed there, do not give it again by hand.";
+/** NOT_PAYABLE for a reward an earlier send may have given: it stays on its key. */
+const NOT_PAYABLE_KEPT = `${NOT_PAYABLE} The reward stays on its key. ${CHECK_IT}`;
 const NOT_VERIFIED =
   "The saved reward list could not be verified. Reconcile it before giving another reward.";
 /** A later reward's paid time: 20 Nov 2026, 10:00 in Bangkok, 03:00 UTC. */
@@ -1375,11 +1385,14 @@ describe("Pay now instead (#5421)", () => {
     });
   });
 
-  it.each<[string, (storage: MemoryStorage) => Promise<unknown>, number]>([
+  it.each<
+    [string, (storage: MemoryStorage) => Promise<unknown>, number, string]
+  >([
     [
       "a reward that pays now",
       (storage) => send(storage, [draft("r1", MEMBER_A)], lost),
       PAST_DUE,
+      NOT_PAYABLE_KEPT,
     ],
     [
       "a later reward never sent",
@@ -1388,16 +1401,19 @@ describe("Pay now instead (#5421)", () => {
           Promise.reject(refused(503, "REWARD_SCHEDULE_DISABLED")),
         ),
       PAST_DUE,
+      NOT_PAYABLE,
     ],
     [
       "a later reward whose paid time passed only 5 minutes ago",
       (storage) => stuckLater(storage),
       LATER_MS + 5 * 60_000,
+      NOT_PAYABLE_KEPT,
     ],
     [
       "a later reward whose paid time has not come",
       (storage) => stuckLater(storage),
       LATER_MS - 1,
+      NOT_PAYABLE_KEPT,
     ],
     [
       "a later reward the server kept",
@@ -1415,15 +1431,16 @@ describe("Pay now instead (#5421)", () => {
             }),
         ),
       PAST_DUE,
+      NOT_PAYABLE,
     ],
-  ])("Pay now is never sent for %s", async (_name, setUp, nowMs) => {
+  ])("Pay now is never sent for %s", async (_name, setUp, nowMs, words) => {
     const storage = memoryStorage();
     await setUp(storage);
     const before = storage.getItem(LIST_KEY);
     const request = vi.fn(async (rows: AdminV2RewardGiveRow[]) => answer(rows));
     expect(await payNow(storage, "r1", request, nowMs)).toEqual({
       kind: "blocked",
-      words: NOT_PAYABLE,
+      words,
     });
     expect(request).not.toHaveBeenCalled();
     expect(storage.getItem(LIST_KEY)).toBe(before);
@@ -1613,7 +1630,7 @@ describe("Pay now instead (#5421)", () => {
       }),
     ).toEqual({
       kind: "blocked",
-      words: "This browser could not save Pay now, so nothing was sent.",
+      words: `This browser could not save Pay now, so nothing was sent, and the reward stays on its key. ${CHECK_IT}`,
     });
     expect(request).not.toHaveBeenCalled();
     expect(saved(storage)?.rows[0]?.payNow).toBe(false);
@@ -2093,7 +2110,7 @@ describe("the server's refusal shows a paid time passed, whatever this browser's
     // This browser's clock alone still refuses, and sends nothing.
     expect(await payNow(storage, "r1", request, behind)).toEqual({
       kind: "blocked",
-      words: NOT_PAYABLE,
+      words: NOT_PAYABLE_KEPT,
     });
     expect(request).not.toHaveBeenCalled();
     const result = await payRewardListRowNow({
@@ -2155,6 +2172,97 @@ describe("the server's refusal shows a paid time passed, whatever this browser's
         request,
       }),
     ).toEqual({ kind: "blocked", words: NOT_PAYABLE });
+    expect(request).not.toHaveBeenCalled();
+  });
+});
+
+describe("a blocked Give or Pay now leaves a reward an earlier send may have given on its key, and says where Given rewards shows it (#5532 round 2, M2)", () => {
+  beforeEach(() => {
+    Object.defineProperty(window.navigator, "locks", {
+      configurable: true,
+      value: {
+        request: (
+          _name: string,
+          _options: unknown,
+          task: () => Promise<unknown>,
+        ) => task(),
+      },
+    });
+  });
+
+  /** The same storage, except that nothing can be saved. */
+  function full(storage: MemoryStorage) {
+    return {
+      ...storage,
+      setItem: () => {
+        throw new Error("QuotaExceededError");
+      },
+    };
+  }
+
+  it("every blocked message about a reward that may still pay says where Given rewards shows it and ends with the guard", async () => {
+    const storage = memoryStorage();
+    const createKey = await stuckLater(storage);
+    const request = vi.fn(async (rows: AdminV2RewardGiveRow[]) => answer(rows));
+    // Give, with r1 sent before with no clear answer: the keys cannot be saved.
+    const notSaved = await send(
+      full(storage),
+      [draft("r2", MEMBER_B)],
+      request,
+      createKey,
+    );
+    // Pay now before r1's paid time.
+    const notPayable = await payNow(storage, "r1", request, LATER_MS - 1);
+    // Pay now this browser cannot save.
+    const payNowNotSaved = await payRewardListRowNow({
+      storage: full(storage),
+      ownerId: OWNER,
+      shown: rewardListFingerprint(saved(storage)),
+      rowId: "r1",
+      nowMs: PAST_DUE,
+      request,
+    });
+    expect(notSaved).toEqual({
+      kind: "blocked",
+      words: `This browser could not save the list's keys, so nothing was sent. Each reward sent before keeps its key. ${CHECK_EACH}`,
+    });
+    expect(notPayable).toEqual({ kind: "blocked", words: NOT_PAYABLE_KEPT });
+    expect(payNowNotSaved).toEqual({
+      kind: "blocked",
+      words: `This browser could not save Pay now, so nothing was sent, and the reward stays on its key. ${CHECK_IT}`,
+    });
+    for (const result of [notSaved, notPayable, payNowNotSaved]) {
+      const words = result.kind === "blocked" ? result.words : "";
+      expect(words).toContain(
+        "Given rewards under More filters, with Status set to All statuses",
+      );
+      expect(words).toMatch(
+        /Unless (it|one) shows Cancelled, Not given or Failed there, do not give it again by hand\.$/,
+      );
+    }
+    expect(request).not.toHaveBeenCalled();
+    expect(saved(storage)?.rows.map((row) => [row.id, row.key])).toEqual([
+      ["r1", "admin-reward:k1"],
+    ]);
+  });
+
+  it("a blocked message about rewards no earlier send gave says nothing of one: a list of new rewards, a reward never sent, or one done", async () => {
+    const request = vi.fn(async (rows: AdminV2RewardGiveRow[]) => answer(rows));
+    expect(
+      await send(full(memoryStorage()), [draft("r1", MEMBER_A)], request),
+    ).toEqual({
+      kind: "blocked",
+      words:
+        "This browser could not save the list's keys, so nothing was sent.",
+    });
+    const neverSent = memoryStorage();
+    await send(neverSent, [draft("r1", MEMBER_A, { pay_at: LATER })], () =>
+      Promise.reject(refused(503, "REWARD_SCHEDULE_DISABLED")),
+    );
+    expect(await payNow(neverSent, "r1", request)).toEqual({
+      kind: "blocked",
+      words: NOT_PAYABLE,
+    });
     expect(request).not.toHaveBeenCalled();
   });
 });
