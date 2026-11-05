@@ -51,10 +51,11 @@ const PERSON_READS = {
  * #5303, #5341: the one personal-data read entry a Transactions list read or
  * export writes, or null when its search finds no person. A whole User ID
  * names its member as the entity. A search whose returned rows are found by
- * part of a MyCashback phone sub or an account name names the people of
- * those rows as subjects (`personalDataMatchesOf`), and no one as the
- * entity; past the last page, where its count finds such a row, it names no
- * one (`countsPersonalData`, review round 2). Either way the entry keeps the
+ * part of a MyCashback phone sub (#5536: by a search that is more than a
+ * piece of its `tmn.` prefix) or an account name names the people of those
+ * rows as subjects (`personalDataMatchesOf`), and no one as the entity; past
+ * the last page, where its count finds such a row, it names no one
+ * (`countsPersonalData`, review round 2). Either way the entry keeps the
  * count the read answered (and on the list its page and size) and the kind
  * and length of the search: never the search, a phone number, a name or a
  * row.
@@ -105,21 +106,23 @@ const RECORD_READ_SUMMARY = {
 
 /**
  * #5423: the one personal-data read entry opening a transaction writes, when
- * its stored row holds a person's own data (`personalDataOfRecord`). The
- * shape is #5341's: the row's member as the entity when the row names one,
- * and every person the row names as the subjects, with a count of one row
- * and no search. Never a field of the row: no phone, sub, account name,
- * account number, bank or wallet.
+ * its stored row holds a person's own data (`personalDataOfRecord`): every
+ * person the row names as the subjects, with a count of one row and no
+ * search. #5536 (founder decision, 4 Nov 2026, batch 4 item 14): its entity
+ * is the record it opened, the conversion or the withdrawal, by the id it is
+ * stored under, as the flag events name a row. So an entry whose row names
+ * no one still says which record was read. Never a field of the row: no
+ * phone, sub, account name, account number, bank or wallet.
  */
 function recordReadOf(
-  type: keyof typeof RECORD_READ_SUMMARY,
-  people: { memberId: string | null; subjectIds: string[] },
+  record: { _id: string; type: keyof typeof RECORD_READ_SUMMARY },
+  people: { subjectIds: string[] },
 ): Parameters<typeof recordAdminRead>[2] {
   return {
     action: 'transaction.detail_viewed',
-    entity_type: 'user',
-    entity_id: people.memberId ?? undefined,
-    summary: RECORD_READ_SUMMARY[type],
+    entity_type: record.type,
+    entity_id: record._id,
+    summary: RECORD_READ_SUMMARY[record.type],
     // Each person as a row id, for `subject_ids`; no row goes in the entry.
     result: {
       data: people.subjectIds.map((id) => ({ _id: id })),
@@ -201,6 +204,8 @@ export class TransactionsController {
    * that way, and no one else, never the search. Review round 2: so is such
    * a search past the last page, when its count finds a row that way; that
    * entry names no one. Other searches and plain list reads write none.
+   * #5536: a search that is only a piece of the `tmn.` prefix every phone
+   * sub starts with ("n", "T", ".") finds no buyer that way.
    */
   @Roles('viewer')
   @Get()
@@ -298,7 +303,7 @@ export class TransactionsController {
       await recordAdminRead(
         this.adminActivity,
         req,
-        recordReadOf(record.type, people),
+        recordReadOf(record, people),
       );
     }
     return record;

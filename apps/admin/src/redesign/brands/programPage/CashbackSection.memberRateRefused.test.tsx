@@ -83,6 +83,7 @@ describe("CashbackSection > a save the API refuses above the partner limit (#493
         offer={offer()}
         feePercent={30}
         feeIsFallback={false}
+        feePending={false}
         edit={{
           canEdit: true,
           open: true,

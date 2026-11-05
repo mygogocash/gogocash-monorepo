@@ -4,6 +4,7 @@ import {
   manualFeeFlagBefore,
   manualFeeFlagPercent,
   manualMemberRateAfterPartnerSync,
+  mayFlagManualMemberRate,
   programFeeModePatch,
 } from './program-fee-mode';
 
@@ -178,6 +179,35 @@ describe('manualMemberRateAfterPartnerSync (#4969)', () => {
     ).toBeNull();
   });
 
+  // #5466 (review round 2 of #5445): the rule's other "above the limit"
+  // status. A partner that pays a fixed amount beside a percent, with the
+  // typed headline rate above the percent's limit, reads as a fixed amount
+  // shown as a percent. It is still above the limit, so it is flagged; the
+  // mutant `above_partner` -> `status === 'over_ceiling'` lets it through.
+  it('flags a typed rate above the limit when the partner also pays a fixed amount (fixed_amount_shown_as_percent)', () => {
+    // 4% x 0.7 = 2.80 does not hold the typed 3.00; THB 50 is the amount.
+    const check = manualMemberRateAfterPartnerSync({
+      before: manualProgram(),
+      afterPatch: {
+        commissions: [{ Commission: '4%' }, { Commission: 'THB 50' }],
+      },
+      feePercent: 30,
+    });
+
+    expect(check).not.toBeNull();
+    expect(check?.status).toBe('fixed_amount_shown_as_percent');
+    expect(check?.above_partner).toBe(true);
+    expect(check?.percent_ceiling).toBe(2.8);
+    expect(check?.amount_ceilings).toEqual({ THB: 35 });
+    expect(check?.findings).toEqual([
+      expect.objectContaining({
+        field: 'commission_store',
+        member: '3%',
+        ceiling: '2.8%',
+      }),
+    ]);
+  });
+
   it("uses Fee Structure's fee for the limit", () => {
     // At a 20% fee members may get 4% x 0.8 = 3.20, which holds 3.00.
     expect(
@@ -206,6 +236,53 @@ describe('manualMemberRateAfterPartnerSync (#4969)', () => {
         ceiling: '2.8%',
       }),
     ]);
+  });
+});
+
+// #5466: a writer inside a transaction keeps only the writes that can flag
+// until its commit (the Involve catalogue sync), so a whole-catalogue run
+// holds the Manual programs alone.
+describe('mayFlagManualMemberRate (#5466)', () => {
+  const OLD = process.env.PROGRAM_MANUAL_FEE_ENABLED;
+  afterEach(() => {
+    if (OLD === undefined) delete process.env.PROGRAM_MANUAL_FEE_ENABLED;
+    else process.env.PROGRAM_MANUAL_FEE_ENABLED = OLD;
+  });
+
+  it('is true for a Manual program with a fee while the switch is on', () => {
+    process.env.PROGRAM_MANUAL_FEE_ENABLED = '1';
+
+    expect(
+      mayFlagManualMemberRate({ before: manualProgram(), feePercent: 30 }),
+    ).toBe(true);
+  });
+
+  it.each([
+    ['an Auto program', { before: manualProgram({ fee_mode: 'auto' }) }],
+    [
+      'a program that never saved a mode',
+      { before: manualProgram({ fee_mode: undefined }) },
+    ],
+    ['no stored program', { before: null }],
+    ['no fee read', { before: manualProgram(), feePercent: undefined }],
+  ])('is false for %s', (_label, over) => {
+    process.env.PROGRAM_MANUAL_FEE_ENABLED = '1';
+
+    expect(
+      mayFlagManualMemberRate({
+        before: manualProgram(),
+        feePercent: 30,
+        ...over,
+      }),
+    ).toBe(false);
+  });
+
+  it('is false while the switch is off, even for a Manual program', () => {
+    delete process.env.PROGRAM_MANUAL_FEE_ENABLED;
+
+    expect(
+      mayFlagManualMemberRate({ before: manualProgram(), feePercent: 30 }),
+    ).toBe(false);
   });
 });
 

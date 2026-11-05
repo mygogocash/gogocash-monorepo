@@ -391,18 +391,21 @@ function tabOrder(a: string, b: string): number {
   return a.localeCompare(b);
 }
 
+/** Where a link works: what `brandCountries` and `serving` read. */
+export type LinkReach = Pick<ProgrammeView, 'countries' | 'is_worldwide'>;
+
 /** A worldwide link works in every market, so it brings every market tab. */
-export function brandCountries(views: readonly ProgrammeView[]): string[] {
+export function brandCountries(views: readonly LinkReach[]): string[] {
   const set = new Set(views.flatMap((v) => v.countries));
   if (views.some((v) => v.is_worldwide)) MARKET_TABS.forEach((c) => set.add(c));
   return [...set].sort(tabOrder);
 }
 
 /** The links that work in one country: its own and every worldwide link. */
-export function serving(
-  views: readonly ProgrammeView[],
+export function serving<T extends LinkReach>(
+  views: readonly T[],
   country: string,
-): ProgrammeView[] {
+): T[] {
   return views.filter((v) => v.is_worldwide || v.countries.includes(country));
 }
 

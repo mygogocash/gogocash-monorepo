@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   FIXTURE_FEE,
   FIXTURE_TOP_BRANDS,
+  FIXTURE_TX_VIEWED_CONVERSION,
+  FIXTURE_TX_VIEWED_WITHDRAWAL,
   FIXTURE_WAITING_CHANGES,
   FIXTURE_WITHDRAW,
 } from "./activityFixtures";
@@ -16,6 +18,8 @@ import {
   changesStatus,
   groupByDay,
   isApprovedWithdrawal,
+  memberUserIdFromEvent,
+  openedRecordRows,
   topBrandsFromEvent,
 } from "./activityModel";
 
@@ -93,5 +97,75 @@ describe("activityModel", () => {
     expect(changesStatus(FIXTURE_WAITING_CHANGES)).toBe("waiting");
     expect(changesStatus(FIXTURE_FEE)).toBe("ready");
     expect(changesStatus({ ...FIXTURE_FEE, changes: [] })).toBe("empty");
+  });
+
+  it("names what an opened transaction's read opened: the record, then whose data it is (#5536)", () => {
+    expect(openedRecordRows(FIXTURE_TX_VIEWED_WITHDRAWAL)).toEqual([
+      {
+        label: "Withdrawal ID",
+        id: "665f0c0ffee0000000000d01",
+        copyLabel: "Copy withdrawal ID 665f0c0ffee0000000000d01",
+      },
+      {
+        label: "Member User ID",
+        id: "665f0c0ffee0000000000003",
+        copyLabel: "Copy member User ID 665f0c0ffee0000000000003",
+      },
+    ]);
+    // A buyer's conversion: the member a claim gave it, its MyCashback
+    // account and the member who linked that account, which the entry does
+    // not tell apart.
+    expect(openedRecordRows(FIXTURE_TX_VIEWED_CONVERSION)).toEqual([
+      {
+        label: "Conversion ID",
+        id: "665f0c0ffee0000000000c02",
+        copyLabel: "Copy conversion ID 665f0c0ffee0000000000c02",
+      },
+      {
+        label: "Person 1",
+        id: "665f0c0ffee0000000000003",
+        copyLabel: "Copy person 1 ID 665f0c0ffee0000000000003",
+      },
+      {
+        label: "Person 2",
+        id: "665f0c0ffee0000000000a01",
+        copyLabel: "Copy person 2 ID 665f0c0ffee0000000000a01",
+      },
+      {
+        label: "Person 3",
+        id: "665f0c0ffee0000000000005",
+        copyLabel: "Copy person 3 ID 665f0c0ffee0000000000005",
+      },
+    ]);
+    // A record that names no one still says which record was read.
+    expect(
+      openedRecordRows({
+        ...FIXTURE_TX_VIEWED_CONVERSION,
+        metadata: { ...FIXTURE_TX_VIEWED_CONVERSION.metadata, subject_ids: [] },
+      }),
+    ).toEqual([
+      {
+        label: "Conversion ID",
+        id: "665f0c0ffee0000000000c02",
+        copyLabel: "Copy conversion ID 665f0c0ffee0000000000c02",
+      },
+    ]);
+    // An entry written before #5536 names the member as its entity: the
+    // Member block shows it, and this block does not.
+    const before = {
+      ...FIXTURE_TX_VIEWED_WITHDRAWAL,
+      entity_type: "user",
+      entity_id: "665f0c0ffee0000000000003",
+    };
+    expect(openedRecordRows(before)).toBeNull();
+    expect(memberUserIdFromEvent(before)).toBe("665f0c0ffee0000000000003");
+    // No other entry has the block, a flag on the same record included.
+    expect(openedRecordRows(FIXTURE_WITHDRAW)).toBeNull();
+    expect(
+      openedRecordRows({
+        ...FIXTURE_TX_VIEWED_WITHDRAWAL,
+        action: "transaction.flag",
+      }),
+    ).toBeNull();
   });
 });

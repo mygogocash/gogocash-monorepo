@@ -9,6 +9,7 @@
  * shown in words: the member's missing claims (#3481). Score history and the
  * invite QR stay off this view (#3480, #3482).
  */
+import { memberPendingTHB } from "@/lib/memberPendingMoney";
 import { cutMoney2, type AdminV2MemberSignIn } from "@gogocash/contracts";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
 
@@ -637,11 +638,9 @@ function mcbSub(source: MemberSource): string {
   return "MyCashback wallet unavailable";
 }
 
+/** Pending plus yet to consume (#5503), as the dashboard counts open money. */
 function pendingTotal(source: MemberSource): number {
-  const amount = source.totals?.find(
-    (row) => row.status === "pending",
-  )?.totalTHB;
-  return typeof amount === "number" && Number.isFinite(amount) ? amount : 0;
+  return memberPendingTHB(source.totals);
 }
 
 /**

@@ -79,6 +79,12 @@ export function mapAccesstradeCampaignToOffer(
   for (const raw of rewardRows) {
     const reward = raw && typeof raw === 'object' ? raw : {};
     const type = asString((reward as Record<string, unknown>).type);
+    // #5491 review: kept as AccessTrade sends it. A percent comes with its
+    // sign (`'5%'`) and a fixed reward as a plain number (`{ type: 'CPC',
+    // reward: 100 }`), which the member-rate limit and Get best rate never
+    // read as a percent on an AccessTrade row (member-rate-rule.ts). Written
+    // as an amount (`'THB 100'`), a per-click reward would become a THB limit
+    // for members' cash plans (review round 2).
     const value = asString((reward as Record<string, unknown>).reward);
     if (type && value) commissions.push({ [type]: value });
   }
