@@ -797,29 +797,222 @@ describe('MembershipQueryDto under the global validation pipe (#2887)', () => {
   });
 });
 
-describe('MembershipService tier activity', () => {
-  it('createTier > with actor > appends membership_tier.created', async () => {
-    const append = jest.fn().mockResolvedValue(undefined);
-    const create = jest.fn().mockResolvedValue({
-      _id: new Types.ObjectId(),
-      toObject: () => ({ name: 'Gold', price: 99, currency: 'THB' }),
-    });
-    const service = new MembershipService(
+describe('MembershipService tier create and edit, with their event (#3960)', () => {
+  /*
+   * #3960 (1 Nov ready check, item 2): a tier is a money setting (its price
+   * and cashback bonus), so its save and its Platform activity event share one
+   * transaction, as the delete's do (#4367): a lost event aborts the save, and
+   * a save that fails records nothing.
+   */
+  const tierId = new Types.ObjectId('65f0c0ffee1234567890abcd');
+  const actor = { id: '65f0c0ffee1234567890abce', label: 'ops' };
+  let session: ReturnType<typeof transactionSession>;
+  let appendRequired: jest.Mock;
+  let append: jest.Mock;
+
+  beforeEach(() => {
+    session = transactionSession();
+    appendRequired = jest.fn().mockResolvedValue(undefined);
+    append = jest.fn().mockResolvedValue(undefined);
+  });
+
+  function serviceOver(membershipTierModel: Record<string, unknown>) {
+    return new MembershipService(
       {} as never,
-      { create } as never,
+      {
+        db: { startSession: jest.fn().mockResolvedValue(session) },
+        ...membershipTierModel,
+      } as never,
       {} as never,
-      { append } as never,
+      { append, appendRequired } as never,
       createRevenueCatOptions({}),
     );
-    await service.createTier(
-      { name: 'Gold', price: 99, currency: 'THB' } as never,
-      { id: 'admin-1', label: 'Ops' },
-    );
-    expect(append).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'membership_tier.created',
-        entity_type: 'membership_tier',
+  }
+
+  describe('createTier', () => {
+    const created = {
+      _id: tierId,
+      toObject: () => ({
+        _id: tierId,
+        name: 'Gold',
+        price: 99,
+        currency: 'THB',
       }),
-    );
+    };
+
+    it('creates the tier and records membership_tier.created in one transaction', async () => {
+      const create = jest.fn().mockResolvedValue([created]);
+      const service = serviceOver({ create });
+
+      await expect(
+        service.createTier(
+          { name: 'Gold', price: 99, currency: 'THB' } as never,
+          actor,
+        ),
+      ).resolves.toEqual({
+        _id: tierId,
+        name: 'Gold',
+        price: 99,
+        currency: 'THB',
+      });
+
+      expect(create).toHaveBeenCalledWith(
+        [{ name: 'Gold', price: 99, currency: 'THB' }],
+        { session },
+      );
+      expect(appendRequired).toHaveBeenCalledTimes(1);
+      expect(appendRequired).toHaveBeenCalledWith(
+        {
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: 'ops',
+          action: 'membership_tier.created',
+          entity_type: 'membership_tier',
+          entity_id: tierId.toHexString(),
+          summary: 'name null → Gold; price null → 99; currency null → THB',
+          metadata: {
+            changes: [
+              { field: 'name', from: null, to: 'Gold' },
+              { field: 'price', from: null, to: 99 },
+              { field: 'currency', from: null, to: 'THB' },
+            ],
+          },
+        },
+        session,
+      );
+      expect(append).not.toHaveBeenCalled();
+      expect(session.withTransaction).toHaveBeenCalledTimes(1);
+      expect(session.endSession).toHaveBeenCalledTimes(1);
+    });
+
+    it('fails the save when its event cannot be written, and still ends the session', async () => {
+      const lost = new Error('activity insert failed');
+      appendRequired.mockRejectedValue(lost);
+      const create = jest.fn().mockResolvedValue([created]);
+      const service = serviceOver({ create });
+
+      await expect(
+        service.createTier(
+          { name: 'Gold', price: 99, currency: 'THB' } as never,
+          actor,
+        ),
+      ).rejects.toBe(lost);
+
+      // The create ran in the session the failed event aborts.
+      expect(create).toHaveBeenCalledWith(expect.any(Array), { session });
+      expect(session.endSession).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('updateTier', () => {
+    const stored = {
+      _id: tierId,
+      name: 'Plus',
+      price: 199,
+      currency: 'THB',
+      is_active: true,
+    };
+
+    function tierModelWith(before: unknown, after: unknown) {
+      const read = query(before);
+      const write = query(after);
+      return {
+        read,
+        write,
+        model: {
+          findById: jest.fn().mockReturnValue(read),
+          findByIdAndUpdate: jest.fn().mockReturnValue(write),
+        },
+      };
+    }
+
+    it('reads, saves and records membership_tier.updated in one transaction', async () => {
+      const tiers = tierModelWith(stored, { ...stored, price: 249 });
+      const service = serviceOver(tiers.model);
+
+      await expect(
+        service.updateTier(tierId.toHexString(), { price: 249 }, actor),
+      ).resolves.toEqual({ ...stored, price: 249 });
+
+      expect(tiers.model.findById).toHaveBeenCalledWith(tierId);
+      expect(tiers.read.session).toHaveBeenCalledWith(session);
+      expect(tiers.model.findByIdAndUpdate).toHaveBeenCalledWith(
+        tierId,
+        { $set: { price: 249 } },
+        { returnDocument: 'after', session },
+      );
+      expect(appendRequired).toHaveBeenCalledTimes(1);
+      expect(appendRequired).toHaveBeenCalledWith(
+        {
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: 'ops',
+          action: 'membership_tier.updated',
+          entity_type: 'membership_tier',
+          entity_id: tierId.toHexString(),
+          summary: 'price 199 → 249',
+          metadata: { changes: [{ field: 'price', from: 199, to: 249 }] },
+        },
+        session,
+      );
+      expect(append).not.toHaveBeenCalled();
+      expect(session.withTransaction).toHaveBeenCalledTimes(1);
+      expect(session.endSession).toHaveBeenCalledTimes(1);
+    });
+
+    it('records nothing for a save that changes nothing', async () => {
+      const tiers = tierModelWith(stored, stored);
+      const service = serviceOver(tiers.model);
+
+      await expect(
+        service.updateTier(tierId.toHexString(), { price: 199 }, actor),
+      ).resolves.toEqual(stored);
+
+      expect(tiers.model.findByIdAndUpdate).toHaveBeenCalledTimes(1);
+      expect(appendRequired).not.toHaveBeenCalled();
+      expect(append).not.toHaveBeenCalled();
+    });
+
+    it('fails the save when its event cannot be written, and still ends the session', async () => {
+      const lost = new Error('activity insert failed');
+      appendRequired.mockRejectedValue(lost);
+      const tiers = tierModelWith(stored, { ...stored, price: 249 });
+      const service = serviceOver(tiers.model);
+
+      await expect(
+        service.updateTier(tierId.toHexString(), { price: 249 }, actor),
+      ).rejects.toBe(lost);
+
+      expect(tiers.model.findByIdAndUpdate).toHaveBeenCalledWith(
+        tierId,
+        { $set: { price: 249 } },
+        { returnDocument: 'after', session },
+      );
+      expect(session.endSession).toHaveBeenCalledTimes(1);
+    });
+
+    it('answers 404 with no write and no event when the tier does not exist', async () => {
+      const tiers = tierModelWith(null, null);
+      const service = serviceOver(tiers.model);
+
+      await expect(
+        service.updateTier(tierId.toHexString(), { price: 249 }, actor),
+      ).rejects.toBeInstanceOf(NotFoundException);
+
+      expect(tiers.model.findByIdAndUpdate).not.toHaveBeenCalled();
+      expect(appendRequired).not.toHaveBeenCalled();
+      expect(session.endSession).toHaveBeenCalledTimes(1);
+    });
+
+    it('answers 404 and records nothing when the tier is gone by the time it saves', async () => {
+      const tiers = tierModelWith(stored, null);
+      const service = serviceOver(tiers.model);
+
+      await expect(
+        service.updateTier(tierId.toHexString(), { price: 249 }, actor),
+      ).rejects.toBeInstanceOf(NotFoundException);
+
+      expect(appendRequired).not.toHaveBeenCalled();
+    });
   });
 });
