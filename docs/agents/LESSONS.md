@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-05 — Read a funnel step by its name, never by its place in the list
+- Lesson: When a screen takes one count out of an API list that can grow (funnel steps, statuses), find the row by the name the API pins (`signup_completed`, `link_opened`), never `steps[0]` or `steps[steps.length - 1]`, and keep the mock's list as long as the API's.
+- Why: #2761 added three steps after the account, so the classic Invite funnel's "Friends gained" silently counted first approved purchases in production; the classic mock still ended at `signup_completed`, so it looked right locally.
+- Source: #5362 (the API made the same fix in `referral-funnel.ts` JOINED_STEP)
+
 ### 2026-11-05 — A disabled control's reason goes in `aria-describedby`, and names the state it is in
 - Lesson: When a button or switch is disabled for a reason, point `aria-describedby` at a `sr-only` span holding that reason (the `SectionActions` pattern) and keep `title` for the pointer; render the span only while it is disabled. Pick the reason from the control's actual state, with a fallback, so a locked control never says nothing or the wrong thing.
 - Why: A `title` is not reliably read and a disabled control cannot take focus to show it. The program page's Live switch said why only in its title, and told a program answered No to "Answer Partner allows cashback" first.
