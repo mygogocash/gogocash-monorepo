@@ -167,6 +167,33 @@ describe('OfferService geo scope', () => {
     expect(couponModel.find).not.toHaveBeenCalled();
   });
 
+  // #5645 review, L2: an admin with no country lists no coupon.
+  it('returns an empty coupon page for an admin with no country', async () => {
+    const offerModel = {
+      distinct: jest.fn().mockResolvedValue([]),
+    };
+    const couponModel = {
+      find: jest.fn(),
+      countDocuments: jest.fn(),
+    };
+    const service = makeOfferService({ offerModel, couponModel });
+
+    await expect(
+      service.getCoupon(1, 25, '', {
+        scope: { kind: 'region', regionIds: ['gone'] },
+        countrySet: [],
+      }),
+    ).resolves.toEqual({
+      page: 1,
+      limit: 25,
+      total: 0,
+      totalPages: 0,
+      data: [],
+    });
+    expect(couponModel.find).not.toHaveBeenCalled();
+    expect(couponModel.countDocuments).not.toHaveBeenCalled();
+  });
+
   it('blocks a Thailand token from writing a Vietnam coupon', async () => {
     const service = makeOfferService({
       offerModel: {

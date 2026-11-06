@@ -542,11 +542,19 @@ export function assertOfferWritable(
  * set their own `$or` (search boxes, name regexes) must combine both under
  * `$and` — assigning over it drops the whole geo restriction, which on an admin
  * list is a scope escape, not a slow query.
+ *
+ * `null` means no filter, and only head office gets it. An assignment with no
+ * country gets a clause that matches no offer (#5645): a caller that forgets
+ * its own empty-set check reads nothing, never every offer.
  */
 export function countrySetInClause(
   countrySet: AdminCountrySet,
-): ReturnType<typeof globalOrCountryIsoClause> | null {
-  if (isHqCountrySet(countrySet) || countrySet.length === 0) return null;
+):
+  | ReturnType<typeof globalOrCountryIsoClause>
+  | { _id: { $in: never[] } }
+  | null {
+  if (isHqCountrySet(countrySet)) return null;
+  if (countrySet.length === 0) return { _id: { $in: [] } };
   return globalOrCountryIsoClause([...countrySet, 'INTERNATIONAL', 'GLOBAL']);
 }
 

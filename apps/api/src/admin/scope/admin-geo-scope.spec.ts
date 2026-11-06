@@ -463,6 +463,15 @@ describe('admin geo scope helpers', () => {
       expect(countrySetInClause('all')).toBeNull();
     });
 
+    /*
+     * #5645 review, L2: `null` is head office's "no filter". Every caller
+     * checks for an empty set before it asks today; one that does not reads
+     * no offer, never every offer.
+     */
+    it('matches no offer for an assignment with no country, never null', () => {
+      expect(countrySetInClause([])).toEqual({ _id: { $in: [] } });
+    });
+
     it('includes International/Global so country teams can still view those offers', () => {
       // #2186 — same dual-read `$or` as the public browse clause, so an offer
       // promoted to `is_global: true` does not vanish from a country team's
