@@ -156,24 +156,49 @@ export const AXE_NOT_JUDGED: Readonly<Record<string, string>> = {
     'the root layout\'s <html lang="en">, which a test DOM does not render',
 };
 
-/** One axe rule a page breaks, with each element that breaks it. */
-export type AxeViolation = { rule: string; nodes: string[] };
+/**
+ * One axe rule a page breaks, with each element that breaks it.
+ * `needsReview` marks a contract rule axe could not settle ("incomplete").
+ */
+export type AxeViolation = {
+  rule: string;
+  nodes: string[];
+  needsReview?: true;
+};
+
+function nodeLines(result: axe.Result): string[] {
+  return result.nodes.map((node) => node.html.replace(/\s+/g, " "));
+}
 
 /**
  * Runs axe-core's default rules over the whole document, less
  * `AXE_NOT_JUDGED`. An empty list means axe found nothing.
+ *
+ * A contract rule has no exceptions, so an element axe cannot settle under
+ * one (an `incomplete` result, such as an `aria-label` on a div with no role)
+ * counts as a breach too, marked `needsReview`. Unsettled results under any
+ * other rule are left to the Playwright pass, as axe leaves them to a person.
  */
 export async function axeViolations(
   document: Document,
 ): Promise<AxeViolation[]> {
   const results = await axe.run(document, {
-    resultTypes: ["violations"],
+    resultTypes: ["violations", "incomplete"],
     rules: Object.fromEntries(
       Object.keys(AXE_NOT_JUDGED).map((rule) => [rule, { enabled: false }]),
     ),
   });
-  return results.violations.map((violation) => ({
-    rule: violation.id,
-    nodes: violation.nodes.map((node) => node.html.replace(/\s+/g, " ")),
-  }));
+  return [
+    ...results.violations.map((violation) => ({
+      rule: violation.id,
+      nodes: nodeLines(violation),
+    })),
+    ...results.incomplete
+      .filter((result) => AXE_CONTRACT_RULES.has(result.id))
+      .map((result) => ({
+        rule: result.id,
+        nodes: nodeLines(result),
+        needsReview: true as const,
+      })),
+  ];
 }

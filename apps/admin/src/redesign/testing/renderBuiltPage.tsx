@@ -8,7 +8,7 @@ import { vi } from "vitest";
 import { getQueryClient } from "@/lib/query/queryClient";
 
 import { routeParams, type BuiltPage } from "./builtPages";
-import { sweepAddress } from "./sweepMocks";
+import { sweepAddress, sweepMockAnswers } from "./sweepMocks";
 
 /**
  * Renders one built redesign page the way the admin serves it in mock mode
@@ -19,9 +19,11 @@ import { sweepAddress } from "./sweepMocks";
  *
  * Data comes from the admin's own mock API in-process, through the
  * static-export path the Firebase review build uses (`isStaticHostingClient`):
- * the axios client, `ApiClient` and `fetch` all answer from
- * `handleMockApiRequest`, so a swept page draws the same rows `npm run dev`
- * shows with no API URL. Nothing here leaves the process.
+ * the axios client, `ApiClient` and `fetch` all answer through
+ * `answerMockApiInProcess`, as the signed-in Super Admin, so a swept page
+ * draws the same rows `npm run dev` shows with no API URL. Each answer lands
+ * in `sweepMockAnswers` for the sweep to check that the page loaded. Nothing
+ * here leaves the process.
  */
 
 const APP_DIR = join(__dirname, "../../app");
@@ -99,10 +101,14 @@ async function settle(): Promise<void> {
   }
 }
 
-/** Renders `page` into `document.body` and waits for it to settle. */
+/**
+ * Renders `page` into `document.body` and waits for it to settle. The mock
+ * API's answers while it drew are in `sweepMockAnswers` afterwards.
+ */
 export async function renderBuiltPage(page: BuiltPage): Promise<void> {
   await useStaticMockApi();
   getQueryClient().clear();
+  sweepMockAnswers.length = 0;
 
   const [pathname, search = ""] = page.address.split("?");
   const params = routeParams(page.file, page.address);

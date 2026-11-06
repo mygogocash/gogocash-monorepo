@@ -172,6 +172,11 @@ describe("FlashSalePage: drawn states", () => {
       within(panel).getAllByText(/real value and a real countdown/i).length,
     ).toBeGreaterThan(0);
     expect(within(panel).getByRole("button", { name: "Save" })).toBeTruthy();
+    // A name on a div with no role is never read out (axe
+    // aria-prohibited-attr, #5728 review L2): the preview is a named group.
+    expect(
+      within(panel).getByRole("group", { name: "Member strip preview" }),
+    ).toHaveTextContent(/real value and a real countdown/i);
   });
 
   it("1C Edit while live", async () => {

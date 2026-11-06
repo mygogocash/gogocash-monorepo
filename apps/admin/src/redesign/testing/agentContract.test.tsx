@@ -164,6 +164,35 @@ describe("axeViolations", () => {
     ]);
   });
 
+  // axe marks some breaches "incomplete" (needs review) rather than failed. A
+  // contract rule has no exceptions, so one it cannot settle is a breach too:
+  // an aria-label on a div with no role is never read out, to an agent or a
+  // screen reader (#5728 review, L2).
+  it("given a contract rule axe cannot settle (aria-label on a role-less div) > then a breach to review", async () => {
+    page(
+      CLEAN.replace(
+        "</main>",
+        '<div id="planted" aria-label="0 brands"><span>0 brands</span></div></main>',
+      ),
+    );
+    expect(await axeViolations(document)).toEqual([
+      {
+        rule: "aria-prohibited-attr",
+        nodes: [expect.stringContaining('id="planted"')],
+        needsReview: true,
+      },
+    ]);
+  });
+
+  it("given an unsettled rule outside the contract (video captions) > then not a breach", async () => {
+    page(CLEAN.replace("</main>", '<video src="clip.mp4"></video></main>'));
+    const results = await axe.run(document, { resultTypes: ["incomplete"] });
+    expect(results.incomplete.map((result) => result.id)).toContain(
+      "video-caption",
+    );
+    expect(await axeViolations(document)).toEqual([]);
+  });
+
   it("every contract rule and every rule it switches off is a real axe rule", () => {
     const known = new Set(axe.getRules().map((rule) => rule.ruleId));
     const unknown = [

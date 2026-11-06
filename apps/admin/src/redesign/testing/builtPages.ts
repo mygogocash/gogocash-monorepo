@@ -8,8 +8,10 @@
  * Keys are route files under `src/app`. Each lists the addresses to render:
  * one per page the file can draw, so a route that holds several redesigned
  * tabs (`/brands`, `/conversion`, `/notifications`) lists each tab. Dynamic
- * segments take ids the admin mock serves (`src/app/api/mock/data.ts`), so
- * the page draws its loaded state, not "not found".
+ * segments take ids the admin mock serves (`src/app/api/mock/data.ts`). The
+ * sweep fails a page whose reads the mock refuses or fails, unless the read
+ * is listed in its shrinking `KNOWN_UNSERVED` with the cause, so a page is
+ * judged on its loaded state, not on "not found" or "Could not load".
  */
 export const BUILT_PAGE_ADDRESSES: Readonly<Record<string, readonly string[]>> =
   {
