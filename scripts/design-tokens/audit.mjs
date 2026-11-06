@@ -26,11 +26,13 @@
  *               arbitrary value (`bg-[#abc]`, not the link `[#2465](…)`), a
  *               CSS colour declaration in CSS or in a string with a `;` or a
  *               `{` (`color: #eef;`, not the selector `#add {` or the prose
- *               "a color: see #123"), or the value of a colour property,
- *               variable or parameter (`fill="#cab"`, `colors={["#abc"]}`,
- *               `const accent = "#abc"`, `color: on && "#abc"`, a template
- *               given to `border`); elsewhere `#2465` is an issue number and
- *               `#add` a word or a link.
+ *               "a color: see #123"), or a colour's value that reads as a
+ *               style value, not prose (see isColourValue: `fill="#cab"`,
+ *               `colors={["#abc"]}`, `const accent = "#abc"`,
+ *               `pickThemed(colors, "#eef", …)`, `tintFor = () => "#fed"`,
+ *               `palette = { primary: "#abc" }`, a template given to
+ *               `border`); elsewhere `#2465` is an issue number and `#add` a
+ *               word or a link.
  *   fontSize    a number or length given to `fontSize`, `font-size:` in a
  *               string or CSS, and the Tailwind arbitrary class `text-[13px]`.
  *   lineHeight  the same for `lineHeight`, `line-height:` and `leading-[18px]`.
@@ -63,17 +65,20 @@
  *   node scripts/design-tokens/audit.mjs [--app app|admin] --check <file>
  * The report prints Markdown; `--json -` prints only the JSON report. A
  * baseline holds the `uncovered` findings of the apps scanned, one per line,
- * so keep one baseline file per `--app`. `ceilings` in policy.json caps each
- * app's baseline total: `--write-baseline` refuses to write over it and
- * `--check` fails over it, so growing a baseline takes a one-number policy
- * change a reviewer sees; under it, both print the number to lower it to.
- * Rewriting a baseline that grows also warns on stderr. `--root <dir>` scans
- * another checkout (the tests use fixtures).
+ * so keep one baseline file per `--app`. `ceilings` in policy.json holds each
+ * app's baseline total: `--write-baseline` refuses to write over it, and
+ * `--check` fails over it and under it, so growing a baseline takes a
+ * one-number policy change a reviewer sees, and a fix lowers the ceiling in
+ * the same change (`--write-baseline` prints the number). A new finding is
+ * called a move only when a stale entry of its category and value comes from
+ * a file that no longer exists. Rewriting a baseline that grows also warns on
+ * stderr. `--root <dir>` scans another checkout with that checkout's own
+ * policy.json (the tests use fixtures).
  *
  * Exit codes: 0 report printed, check clean or baseline written; 1 `--check`
- * found new or stale entries or a baseline over its ceiling, or
+ * found new or stale entries or a baseline over or under its ceiling, or
  * `--write-baseline` would go over a ceiling; 2 bad arguments, policy or
- * baseline.
+ * baseline, or no ceiling for a scanned app.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -89,9 +94,9 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../..");
-const POLICY_PATH = path.join(__dirname, "policy.json");
+/** The policy's place in a checkout; `--root` reads that checkout's own. */
 const POLICY_REL = path
-  .relative(REPO_ROOT, POLICY_PATH)
+  .relative(REPO_ROOT, path.join(__dirname, "policy.json"))
   .split(path.sep)
   .join("/");
 
@@ -133,13 +138,30 @@ const AMBIGUOUS_HEX = /^#(?!(.)\1+$)(?:\d{3,4}|[a-f]{3,4})$/i;
 /** A CSS property that takes a colour, followed by its value so far. */
 const CSS_COLOUR_VALUE =
   /(?<![\w-])(?:[a-z-]*color|background|border(?:-[a-z]+)*|outline|fill|stroke|(?:box|text)-shadow|column-rule|text-decoration)\s*:[^;{}]*$/i;
+/** The words that make a name a colour's, matched on whole words (see wordsOf). */
+const COLOUR_WORDS =
+  "colou?rs?|accents?|tints?|fill|stroke|background|gradients?|outline|shadow|palettes?|border(?: (?:top|right|bottom|left|block|inline))?(?: (?:start|end))?";
 /**
- * A JS or JSX property, variable or parameter whose string value is a colour,
- * compared lower-case without dashes: `color`, `colors`, `stopColor`,
- * `accent`, `cardBorder`, `boxShadow`, `fill`. Never `href`, `title` or `note`.
+ * A property, attribute, variable, parameter or helper whose value is a colour
+ * ends in a colour word: `color`, `stopColor`, `stop-color`, `BRAND_COLOR`,
+ * `cardBorder`, `iconFill`, `palette`. Never `autofill`, `strokeWidth`, `href`
+ * or `title`.
  */
-const COLOUR_PROPERTY =
-  /^\w*(?:colou?rs?|accents?|tints?|fill|stroke|background|gradient|outline|shadow|border(?:top|right|bottom|left|block|inline)?(?:start|end)?)$/;
+const COLOUR_NAME = new RegExp(`(?:^| )(?:${COLOUR_WORDS})$`);
+/** A function whose result is a colour has a colour word anywhere: `tintFor`, `colorForStatus`. */
+const COLOUR_FUNCTION = new RegExp(`(?:^| )(?:${COLOUR_WORDS})(?: |$)`);
+/** Helpers that take colours but carry no colour word in their name. */
+const COLOUR_HELPERS = new Set([
+  "pickThemed",
+  "withAlpha",
+  "alpha",
+  "hexToRgba",
+  "toRgba",
+  "toSvgStop",
+]);
+/** What may sit beside the colours in a style value: `1px solid #abc`. */
+const CSS_VALUE_WORD =
+  /^(?:px|rem|em|pt|deg|solid|dashed|dotted|double|groove|ridge|inset|outset|none|transparent|currentcolor|inherit|initial|unset|to|top|right|bottom|left|center|at|circle|ellipse|closest-side|closest-corner|farthest-side|farthest-corner|important)$/i;
 const COLOR_FN =
   /(?<![A-Za-z0-9-])(?:rgba?|hsla?)\(\s*-?[\d.]+(?:%|deg)?[\s,_][^()]*\)/gi;
 const NONZERO_LENGTH =
@@ -292,12 +314,61 @@ function nameText(name) {
     : null;
 }
 
+/** `cardBorderTop` reads "card border top", `BRAND_COLOR` "brand color", `stop-color` "stop color". */
+function wordsOf(name) {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")
+    .replace(/[\s_-]+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function isColourName(name) {
+  return name !== null && COLOUR_NAME.test(wordsOf(name));
+}
+
+/** `x`, `s.borderColor` or `s["fill"]`: the name an assignment writes to. */
+function assignedName(target) {
+  if (ts.isIdentifier(target)) return target.text;
+  if (ts.isPropertyAccessExpression(target)) return target.name.text;
+  if (ts.isElementAccessExpression(target)) {
+    return nameText(target.argumentExpression);
+  }
+  return null;
+}
+
+/** The name a function is known by: its own, or the variable or property holding it. */
+function functionName(fn) {
+  if (fn.name) return nameText(fn.name);
+  let child = fn;
+  let parent = fn.parent;
+  while (
+    ts.isParenthesizedExpression(parent) ||
+    ts.isAsExpression(parent) ||
+    ts.isSatisfiesExpression(parent)
+  ) {
+    child = parent;
+    parent = parent.parent;
+  }
+  return (ts.isVariableDeclaration(parent) ||
+    ts.isPropertyAssignment(parent)) &&
+    parent.initializer === child
+    ? nameText(parent.name)
+    : null;
+}
+
 /**
- * The name of the property, JSX attribute, variable or parameter whose value
- * `node` is, through parentheses, casts, conditionals, fallbacks, `&&` and
- * array items (`colors={["#abc"]}`); null otherwise.
+ * Whether `node` is a colour's value, through parentheses, casts,
+ * conditionals, fallbacks, `&&` and array items: the value of a colour-named
+ * property, JSX attribute, variable, parameter, destructured default or
+ * assignment (`fill="#cab"`, `colors={["#abc"]}`, `accent = "#abc"`); any
+ * entry of an object kept under a colour name (`palette = { primary: "#abc" }`);
+ * an argument of a colour helper (`pickThemed(colors, "#eef", …)`,
+ * `brandMarkFill("#abc")`); or the result of a function with a colour word in
+ * its name (`tintFor = () => "#fed"`).
  */
-function ownerName(node) {
+function isColourValue(node) {
   let child = node;
   for (let parent = node.parent; parent; parent = parent.parent) {
     if (
@@ -316,30 +387,67 @@ function ownerName(node) {
       continue;
     }
     if (ts.isPropertyAssignment(parent) && parent.initializer === child) {
-      return nameText(parent.name);
+      // `colors = { light: { surface: "#eef" } }`: the object's name decides.
+      return (
+        isColourName(nameText(parent.name)) || isColourValue(parent.parent)
+      );
     }
-    if (ts.isJsxAttribute(parent) && ts.isIdentifier(parent.name)) {
-      return parent.name.text;
+    if (ts.isJsxAttribute(parent)) {
+      return ts.isIdentifier(parent.name) && isColourName(parent.name.text);
     }
     if (
       (ts.isVariableDeclaration(parent) || ts.isParameter(parent)) &&
       parent.initializer === child
     ) {
-      return nameText(parent.name);
+      return isColourName(nameText(parent.name));
     }
     // `{ tint: dotTint = "#abc" }` reads the property `tint`.
     if (ts.isBindingElement(parent) && parent.initializer === child) {
-      return nameText(parent.propertyName ?? parent.name);
+      return isColourName(nameText(parent.propertyName ?? parent.name));
     }
-    return null;
+    if (
+      ts.isBinaryExpression(parent) &&
+      parent.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      parent.right === child
+    ) {
+      return isColourName(assignedName(parent.left));
+    }
+    if (ts.isCallExpression(parent) && parent.expression !== child) {
+      const callee = ts.isPropertyAccessExpression(parent.expression)
+        ? parent.expression.name.text
+        : ts.isIdentifier(parent.expression)
+          ? parent.expression.text
+          : null;
+      return COLOUR_HELPERS.has(callee) || isColourName(callee);
+    }
+    // `return "#fed"`, or an arrow function's body.
+    let fn = null;
+    if (ts.isReturnStatement(parent)) {
+      fn = ts.findAncestor(parent, ts.isFunctionLike);
+    } else if (ts.isArrowFunction(parent) && parent.body === child) {
+      fn = parent;
+    }
+    const name = fn ? functionName(fn) : null;
+    return name !== null && COLOUR_FUNCTION.test(wordsOf(name));
   }
-  return null;
+  return false;
 }
 
-function isColourProperty(name) {
-  return (
-    name !== null && COLOUR_PROPERTY.test(name.replace(/-/g, "").toLowerCase())
-  );
+/**
+ * A style value, not prose: with its colours, lengths, CSS functions and
+ * custom properties taken out, only CSS keywords are left. `1px solid #abc`
+ * and `linear-gradient(90deg, #abc 0%, var(--x, #fed))` read as values;
+ * "Gradient #123 failed" and "Pick #123" do not.
+ */
+function readsAsStyleValue(text) {
+  return text
+    .replace(HEX, " ")
+    .replace(COLOR_FN, " ")
+    .replace(/--[\w-]+/g, " ")
+    .replace(/[a-z-]+\(/gi, " ")
+    .replace(/-?(?:\d*\.\d+|\d+\.?)(?:%|[a-z]+)?/gi, " ")
+    .split(/[\s(),/!]+/)
+    .every((word) => word === "" || CSS_VALUE_WORD.test(word));
 }
 
 /**
@@ -380,9 +488,10 @@ function compilePolicy(policy) {
       values: new Set(rule.values.map(normaliseValue)),
     };
   });
-  // The most findings each app's baseline may hold, so a rewrite cannot grow
-  // it without a one-number policy change a reviewer sees.
-  const ceilings = policy.ceilings ?? {};
+  // Each app's baseline total, exactly: a rewrite cannot grow it without a
+  // one-number policy change a reviewer sees, and `--check` fails until a
+  // fix lowers it.
+  const ceilings = policy.ceilings === undefined ? {} : policy.ceilings;
   if (
     typeof ceilings !== "object" ||
     ceilings === null ||
@@ -567,7 +676,11 @@ function rawFindings(source, file) {
       ts.isTemplateTail(node)
     ) {
       const start = node.getStart(sf);
-      const text = source.slice(start, node.end);
+      // A template part's text stops before the `${` that opens the next
+      // interpolation, so that brace never reads as a CSS block.
+      const opensInterpolation =
+        ts.isTemplateHead(node) || ts.isTemplateMiddle(node);
+      const text = source.slice(start, node.end - (opensInterpolation ? 2 : 0));
       // A template's parts are judged as one string: whose value it is, and
       // whether it reads as CSS.
       const whole = ts.isTemplateHead(node)
@@ -576,11 +689,12 @@ function rawFindings(source, file) {
           ? node.parent.parent
           : node;
       const content = ts.isTemplateExpression(whole)
-        ? whole.head.text +
-          whole.templateSpans.map((span) => span.literal.text).join("")
+        ? [whole.head, ...whole.templateSpans.map((s) => s.literal)]
+            .map((part) => part.text)
+            .join(" ")
         : whole.text;
       addColors(text, start, {
-        styleValue: isColourProperty(ownerName(whole)),
+        styleValue: isColourValue(whole) && readsAsStyleValue(content),
         cssLike: /[;{]/.test(content),
       });
       addCssDeclarations(text, start);
@@ -990,10 +1104,13 @@ function main(argv) {
     return usage("--check and --write-baseline cannot be combined");
   }
 
+  const repoRoot = opts.root ? path.resolve(opts.root) : REPO_ROOT;
   let policy;
   let ceilings;
   try {
-    policy = JSON.parse(fs.readFileSync(POLICY_PATH, "utf8"));
+    policy = JSON.parse(
+      fs.readFileSync(path.join(repoRoot, POLICY_REL), "utf8"),
+    );
     ({ ceilings } = compilePolicy(policy));
   } catch (err) {
     console.error(`audit: cannot use ${POLICY_REL}: ${err.message}`);
@@ -1028,7 +1145,6 @@ function main(argv) {
     }
   }
 
-  const repoRoot = opts.root ? path.resolve(opts.root) : REPO_ROOT;
   const roots = apps.map((name) => APPS[name].root);
   /** Each scanned app's total in a list of baseline entries, with its ceiling. */
   const totalsOf = (entries) =>
@@ -1039,15 +1155,6 @@ function main(argv) {
         .filter((e) => e.file.startsWith(`${APPS[name].root}/`))
         .reduce((s, e) => s + (e.count ?? 1), 0),
     }));
-  const lowerHints = (totals) => {
-    for (const { name, ceiling, total } of totals) {
-      if (total < ceiling) {
-        console.log(
-          `audit: the ${name} baseline is under its ceiling: lower ceilings.${name} in ${POLICY_REL} from ${ceiling} to ${total} to keep the gain.`,
-        );
-      }
-    }
-  };
   const results = [];
   for (const name of apps) {
     const { root, scan } = APPS[name];
@@ -1112,20 +1219,34 @@ function main(argv) {
           "A baseline only shrinks: a reviewer must agree to every new entry.",
       );
     }
-    lowerHints(totals);
+    for (const { name, ceiling, total: appTotal } of totals) {
+      if (appTotal < ceiling) {
+        console.log(
+          `audit: lower ceilings.${name} in ${POLICY_REL} from ${ceiling} to ${appTotal} in this change; --check fails until the ceiling equals the baseline.`,
+        );
+      }
+    }
     return 0;
   }
 
   if (baseline) {
     const { added, stale } = compareToBaseline(all, baseline, roots);
-    // The same value leaving one file and arriving in another is a move or a
-    // rename; only then is rewriting the baseline the fix.
-    const moved = added.filter((f) =>
-      stale.some(
-        (s) =>
-          s.file !== f.file && s.category === f.category && s.value === f.value,
-      ),
-    );
+    // A move or a rename takes a finding out of a file that no longer exists
+    // and into another; only then is rewriting the baseline the fix. Each
+    // stale count covers one new finding of its category and value, so a fix
+    // in one file plus a new copy in another is new drift (#5662 round 2, M1).
+    const gone = new Map();
+    for (const s of stale) {
+      if (fs.existsSync(path.join(repoRoot, s.file))) continue;
+      const key = `${s.category}\u0000${s.value}`;
+      gone.set(key, (gone.get(key) ?? 0) + s.remaining);
+    }
+    const moved = added.filter((f) => {
+      const key = `${f.category}\u0000${f.value}`;
+      const left = gone.get(key) ?? 0;
+      gone.set(key, left - 1);
+      return left > 0;
+    });
     if (added.length > 0) {
       console.error(
         "\nHard-coded design values that no check covered before:\n",
@@ -1139,9 +1260,10 @@ function main(argv) {
       );
       if (moved.length > 0) {
         console.error(
-          `${moved.length} of them match a stale entry with the same value in another ` +
-            "file, which looks like a move or a rename. If it is one, rewrite the " +
-            "baseline with `npm run design-tokens:baseline` and commit it with the move.\n",
+          `${moved.length} of them match a stale entry with the same category and value ` +
+            "from a file that no longer exists, which looks like a move or a rename. If " +
+            "it is one, rewrite the baseline with `npm run design-tokens:baseline` and " +
+            "commit it with the move.\n",
         );
       }
     }
@@ -1154,7 +1276,8 @@ function main(argv) {
       }
       console.error(
         `\n${stale.length} stale baseline entr(y/ies). Rewrite the baseline with ` +
-          "`npm run design-tokens:baseline` and commit the smaller file" +
+          "`npm run design-tokens:baseline`, lower the ceiling in policy.json to the " +
+          "total it prints, and commit both" +
           (added.length > moved.length
             ? ", but fix the new finding(s) above first: a rewrite now would record them.\n"
             : ".\n"),
@@ -1169,12 +1292,21 @@ function main(argv) {
           "them. Raise a ceiling only in a change a reviewer agrees to.\n",
       );
     }
-    if (added.length > 0 || stale.length > 0 || over.length > 0) return 1;
+    // A ceiling above the baseline is room a later rewrite would fill with new
+    // findings and a green check, so the ceiling must come down with the fix.
+    const under = totals.filter((t) => t.total < t.ceiling);
+    for (const { name, ceiling, total } of under) {
+      console.error(
+        `\nThe ${name} baseline holds ${total} finding(s), under its ceiling of ${ceiling}: ` +
+          `lower ceilings.${name} in ${POLICY_REL} from ${ceiling} to ${total} in this change, ` +
+          "so the gap cannot take in new findings.\n",
+      );
+    }
+    if (added.length + stale.length + over.length + under.length > 0) return 1;
     const carried = totals.reduce((s, t) => s + t.total, 0);
     console.log(
       `audit: ${results.length} file(s) checked, no new drift; ${carried} known finding(s) still to migrate.`,
     );
-    lowerHints(totals);
     return 0;
   }
 

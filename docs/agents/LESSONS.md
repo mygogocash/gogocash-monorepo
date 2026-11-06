@@ -323,9 +323,9 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 ## CI
 
 ### 2026-11-06 — Run a whole-tree test suite after the parallel run, not inside it
-- Lesson: When a `node --test` file scans whole trees in child processes, chain it after the shared run (`node --test <others> && node --test <heavy>`) and test the CLI on fixture repos, not the real tree; a ratchet that a rewrite command can grow needs a ceiling only a reviewed change can raise.
-- Why: Adding the token audit's suite to the delivery job's parallel run starved `mongo-r2-backup.test.mjs`, whose child has a 3 s budget, on the 4-vCPU runner, and the CI gate went red on a PR that never touched backups.
-- Source: #3357 (PR #5662 review round 1 H1, M1)
+- Lesson: When a `node --test` file scans whole trees in child processes, chain it after the shared run (`node --test <others> && node --test <heavy>`) and test the CLI on fixture repos, not the real tree; a ratchet that a rewrite command can grow needs a ceiling only a reviewed change can raise, and the check must fail under that ceiling as well as over it, or the first fix leaves a gap the next rewrite fills with new findings and a green check.
+- Why: Adding the token audit's suite to the delivery job's parallel run starved `mongo-r2-backup.test.mjs`, whose child has a 3 s budget, on the 4-vCPU runner, and the CI gate went red on a PR that never touched backups. In round 2 a baseline fixed from 3 to 1 under a ceiling of 194 took 5 new literals through `--write-baseline` with exit 0.
+- Source: #3357 (PR #5662 review rounds 1 and 2: H1, M1)
 
 ### 2026-11-06 — A check that must agree with another check imports its reading code
 - Lesson: When one source scan must see a file exactly as another gate does, move the gate's reading functions into a module with no side effects and import them in both; pin the agreement by running both on one fixture, not by comparing function text.

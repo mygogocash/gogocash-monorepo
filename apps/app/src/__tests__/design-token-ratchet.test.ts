@@ -17,8 +17,8 @@ import { describe, expect, it } from "vitest";
  * scripts/design-tokens/policy.json. After fixing drift, run
  * `npm run design-tokens:baseline` at the repository root, commit the
  * smaller baseline and lower the app's ceiling in policy.json as the command
- * prints. A baseline over its ceiling fails here too. Reference:
- * docs/frontend/token-drift-audit.md.
+ * prints. A baseline over or under its ceiling fails here too, so the ceiling
+ * always equals the baseline. Reference: docs/frontend/token-drift-audit.md.
  */
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
