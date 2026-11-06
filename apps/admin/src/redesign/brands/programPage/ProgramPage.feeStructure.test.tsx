@@ -27,6 +27,8 @@ const mocks = vi.hoisted(() => ({
   patch: vi.fn(),
   getBrandPage: vi.fn(),
   getFee: vi.fn(),
+  /** #5525: the signed-in admin's role; a Super Admin unless a test says. */
+  apiRole: "superadmin",
 }));
 
 vi.mock("@/lib/axios/client", () => ({
@@ -58,7 +60,7 @@ vi.mock("@/lib/api/activityApi", () => ({
 }));
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
-    apiRole: "superadmin",
+    apiRole: mocks.apiRole,
     countrySet: "all",
     isHq: true,
     can: () => true,
@@ -230,20 +232,110 @@ describe("ProgramPage > Cashback waits for Fee Structure (#5512)", () => {
     expect(body.get("commission_store")).toBe("2.94");
   });
 
-  // Unchanged: when Fee Structure cannot be read, Cashback opens on the 30%
-  // fallback and says so, as before. The fee does not change under the draft.
-  it("given Fee Structure failed > then Cashback opens on the 30% fallback and says so", async () => {
+  // #5525 (#5512 review round 3, Low 4): a draft opened on the 30% fallback
+  // after a failed read held the stored rates to the fallback limit, and when
+  // the real fee is not 30% its advice steered the admin to a lower rate or
+  // to Manual. Cashback now stays off, says the read failed and offers Try
+  // again, which reads Fee Structure again.
+  it("given Fee Structure failed > then Cashback's Edit and Plan an upsize event stay off and say so, and Try again reads it again and opens the draft on the real fee", async () => {
+    mocks.getFee
+      .mockRejectedValueOnce(new Error("fee structure is down"))
+      .mockResolvedValueOnce([{ system: 5 } as ResponseFee]);
+    renderPage();
+    const edit = await screen.findByRole("button", { name: "Edit cashback" });
+
+    expect(
+      await within(cashbackSection()).findByRole("alert"),
+    ).toHaveTextContent("Fee structure did not load.");
+    expect(edit).toHaveProperty("disabled", true);
+    expect(announcedReason(edit)).toBe("Fee structure did not load.");
+    const upsize = screen.getByRole("button", { name: "Plan an upsize event" });
+    expect(upsize).toHaveProperty("disabled", true);
+    expect(announcedReason(upsize)).toBe("Fee structure did not load.");
+    expect(
+      screen.getByRole("button", { name: "Edit partner and tracking link" }),
+    ).toHaveProperty("disabled", false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    // Try again goes away while the fee is read again: focus stays on the
+    // Cashback section, never on the page. A browser focuses a section only
+    // with a tabindex (happy-dom focuses anything), so that is pinned too.
+    expect(cashbackSection()).toHaveAttribute("tabindex", "-1");
+    expect(document.activeElement).toBe(cashbackSection());
+    await waitFor(() => expect(edit).toHaveProperty("disabled", false));
+    expect(mocks.getFee).toHaveBeenCalledTimes(2);
+    expect(within(cashbackSection()).queryByRole("alert")).toBeNull();
+    // The answer is said in a status region, not only shown by Edit.
+    const loaded = await screen.findByText("Fee structure loaded.");
+    expect(loaded.closest('[role="status"]')).not.toBeNull();
+    fireEvent.click(edit);
+    expect(
+      screen.getByRole("option", { name: "Auto · 5%" }),
+    ).toBeInTheDocument();
+    // 2.94 worked back at the real 5%, not at the 30% fallback (4.2).
+    expect(screen.getByLabelText("Partner rate")).toHaveProperty(
+      "value",
+      "3.1",
+    );
+  });
+
+  it("given Fee Structure failed again after Try again > then Cashback still says so and offers Try again", async () => {
     mocks.getFee.mockRejectedValue(new Error("fee structure is down"));
+    renderPage();
+    await screen.findByRole("button", { name: "Edit cashback" });
+    await within(cashbackSection()).findByRole("alert");
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(mocks.getFee).toHaveBeenCalledTimes(2));
+    expect(
+      await within(cashbackSection()).findByRole("alert"),
+    ).toHaveTextContent("Fee structure did not load.");
+    expect(
+      screen.getByRole("button", { name: "Edit cashback" }),
+    ).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByText("Fee structure loaded.")).toBeNull();
+  });
+
+  // #5525 review, L4: Try again is part of Edit, which only a Super Admin has.
+  it("given an admin who is not a Super Admin and Fee Structure failed > then no Try again and no line, and the read view says it did not load", async () => {
+    mocks.apiRole = "approver";
+    try {
+      mocks.getFee.mockRejectedValue(new Error("fee structure is down"));
+      renderPage();
+
+      await waitFor(() =>
+        expect(shownInCashback("GoGoCash fee")).toBe(
+          "Auto · Fee structure did not load, so 30% is used.",
+        ),
+      );
+      expect(
+        screen.queryByRole("button", { name: "Edit cashback" }),
+      ).toBeNull();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      expect(within(cashbackSection()).queryByRole("alert")).toBeNull();
+    } finally {
+      mocks.apiRole = "superadmin";
+    }
+  });
+
+  // An answer with no usable fee is not a failed read: the API's own limit
+  // uses the 30% fallback then too, so Cashback opens on it and says so.
+  it("given a Fee Structure answer with no usable fee > then Cashback opens on the 30% fallback and says so", async () => {
+    mocks.getFee.mockResolvedValue([{ system: 140 } as ResponseFee]);
     renderPage();
 
     const edit = await screen.findByRole("button", { name: "Edit cashback" });
     await waitFor(() => expect(edit).toHaveProperty("disabled", false));
+    expect(within(cashbackSection()).queryByRole("alert")).toBeNull();
     fireEvent.click(edit);
     expect(
       screen.getByRole("option", { name: "Auto · 30%" }),
     ).toBeInTheDocument();
+    // #5525 review, L5: it did load; it has no usable fee.
     expect(screen.getByLabelText("GoGoCash fee")).toHaveAccessibleDescription(
-      "Fee structure has not loaded, so 30% is used.",
+      "Fee structure has no usable fee, so 30% is used.",
     );
   });
 });
@@ -315,9 +407,10 @@ describe("ProgramPage > the Cashback read view waits for Fee Structure (#5527)",
     renderPage();
     await screen.findByRole("button", { name: "Edit cashback" });
 
+    // #5525 review, L5: in words true for a failed read.
     await waitFor(() =>
       expect(shownInCashback("GoGoCash fee")).toBe(
-        "Auto · Fee structure has not loaded, so 30% is used.",
+        "Auto · Fee structure did not load, so 30% is used.",
       ),
     );
     expect(shownInCashback("Default rate")).toBe(
@@ -331,9 +424,10 @@ describe("ProgramPage > the Cashback read view waits for Fee Structure (#5527)",
     renderPage();
     await screen.findByRole("button", { name: "Edit cashback" });
 
+    // #5525 review, L5: Fee Structure answered; it has no usable fee.
     await waitFor(() =>
       expect(shownInCashback("GoGoCash fee")).toBe(
-        "Auto · Fee structure has not loaded, so 30% is used.",
+        "Auto · Fee structure has no usable fee, so 30% is used.",
       ),
     );
     expect(shownInCashback("Default rate")).toBe(
@@ -363,9 +457,10 @@ describe("ProgramPage > the Cashback read view waits for Fee Structure (#5527)",
     mocks.getFee.mockRejectedValue(new Error("fee structure is down"));
     renderPage();
 
-    const edit = await screen.findByRole("button", { name: "Edit cashback" });
-    // Fee Structure has answered (with a failure) once Edit is on again.
-    await waitFor(() => expect(edit).toHaveProperty("disabled", false));
+    await screen.findByRole("button", { name: "Edit cashback" });
+    // Fee Structure has answered (with a failure) once the section says so
+    // (#5525: Edit stays off then).
+    await within(cashbackSection()).findByRole("alert");
     expect(shownInCashback("GoGoCash fee")).toBe("Manual");
     expect(shownInCashback("Default rate")).toBe("2.94%");
     expect(cashbackSection().textContent).not.toContain("30%");
@@ -422,5 +517,77 @@ describe("ProgramPage > the fee is read again on every visit (#5538)", () => {
       "value",
       "3.1",
     );
+  });
+});
+
+/*
+ * #5525, item 5 (#5512 review round 3, Low 2): the draft's fee was pinned
+ * only at 30%, so taking the 30% fallback off a partner rate typed in Auto,
+ * in the preview or in a product type added in Auto, left every test green.
+ * At Fee Structure's 5%, a partner rate of 4 gives members 3.8, not 2.8.
+ */
+describe("ProgramPage > the draft takes Fee Structure's fee off what is typed in Auto (#5525)", () => {
+  beforeEach(() => {
+    mocks.fetcher.mockResolvedValue(
+      offer({ commissions: [{ Commission: "4%" }] }),
+    );
+    mocks.getBrandPage.mockResolvedValue({
+      brand: { _id: "brand-1", name: "Agoda" },
+      view: "TH",
+      media: { logo: "" },
+      programmes: [{ offer_id: OFFER_ID, is_main: true }],
+      link_total: 1,
+    });
+    mocks.patch.mockResolvedValue({ data: {} });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("given Fee Structure at 5% and a partner rate of 4 typed in Auto > then the preview says members get 3.8% and the save sends 3.8", async () => {
+    const fee = feeStructureOnItsWay();
+    renderPage();
+    await screen.findByRole("button", { name: "Edit cashback" });
+
+    await openCashbackOnceTheFeeLands(fee);
+    fireEvent.change(screen.getByLabelText("Partner rate"), {
+      target: { value: "4" },
+    });
+    expect(screen.getByText("Members get 3.8%.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    const body = await savedBody();
+    expect(body.get("commission_store")).toBe("3.8");
+  });
+
+  it("given Fee Structure at 5% and a product type added in Auto with a partner rate of 4 > then it is saved at 3.8", async () => {
+    const fee = feeStructureOnItsWay();
+    renderPage();
+    await screen.findByRole("button", { name: "Edit cashback" });
+
+    await openCashbackOnceTheFeeLands(fee);
+    fireEvent.change(screen.getByLabelText("Rates"), {
+      target: { value: "types" },
+    });
+    fireEvent.change(screen.getByLabelText("Product type name"), {
+      target: { value: "Hotels" },
+    });
+    fireEvent.change(screen.getByLabelText("Partner rate"), {
+      target: { value: "4" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    const body = await savedBody();
+    const rows = JSON.parse(String(body.get("product_types"))) as Array<{
+      name: string;
+      commission_info: string;
+    }>;
+    expect(rows.map((row) => [row.name, row.commission_info])).toEqual([
+      ["Hotels", "3.8"],
+    ]);
+    expect(body.get("commission_store")).toBe("3.8");
   });
 });

@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-05 — Read a funnel step by its name, never by its place in the list
+- Lesson: When a screen takes one count out of an API list that can grow (funnel steps, statuses), find the row by the name the API pins (`signup_completed`, `link_opened`), never `steps[0]` or `steps[steps.length - 1]`, and keep the mock's list as long as the API's.
+- Why: #2761 added three steps after the account, so the classic Invite funnel's "Friends gained" silently counted first approved purchases in production; the classic mock still ended at `signup_completed`, so it looked right locally.
+- Source: #5362 (the API made the same fix in `referral-funnel.ts` JOINED_STEP)
+
 ### 2026-11-05 — A row on the admin roster is not a row you may manage
 - Lesson: Gate admin-user row controls on the API's manage rule (`assertActorCanManageAdmin`), not on the row being listed: outside head office only a country-scoped admin whose countries all sit in the viewer's set, and never Change countries for a country team or on your own row.
 - Why: GET /admin shows a non-HQ viewer head-office admins and partly overlapping ones too, so "it is in my list" drew role selects and menus the API then refuses with 403.

@@ -4,12 +4,15 @@ import { serializeOfferProductTypes } from "@/lib/productTypeDraft";
 
 export type CashbackPatchFields = Pick<
   OfferRequestForm,
-  | "commission_store"
-  | "max_cap"
-  | "all_product_types"
-  | "product_types"
-  | "competitor_rates"
->;
+  "commission_store" | "max_cap" | "all_product_types" | "product_types"
+> & {
+  /**
+   * #5525: sent only when given. A save that does not edit the competitor
+   * rates leaves them out, and the API keeps the stored ones, so it never
+   * writes back rates read before another admin saved them.
+   */
+  competitor_rates?: OfferRequestForm["competitor_rates"];
+};
 
 /** Multipart fields for PATCH /admin/update-offer cashback economics. */
 export function appendCashbackPatchFields(
@@ -30,8 +33,10 @@ export function appendCashbackPatchFields(
     "product_types",
     JSON.stringify(serializeOfferProductTypes(fields.product_types ?? [])),
   );
-  fd.append(
-    "competitor_rates",
-    serializeCompetitorRates(fields.competitor_rates),
-  );
+  if (fields.competitor_rates !== undefined) {
+    fd.append(
+      "competitor_rates",
+      serializeCompetitorRates(fields.competitor_rates),
+    );
+  }
 }
