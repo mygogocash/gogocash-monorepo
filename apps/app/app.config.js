@@ -511,6 +511,15 @@ const mobileExpoConfig = ({ config }) => ({
     name: "GoGoCash — Earn Cashback on Every Spend",
     shortName: appIdentity.displayName,
   },
+  // Web only (#4148): split the first JavaScript download per route instead of
+  // one `__common` file every page loads first. Expo applies it only to client
+  // web exports, so native bundles and EAS updates are unchanged. Needs expo
+  // >= 58.0.8, @expo/cli >= 58.1.7 and @expo/metro-config >= 58.0.12; below
+  // those Expo ignores it or the page renders blank.
+  // scripts/check-web-chunks.mjs fails the web export if Expo falls back.
+  experiments: {
+    chunking: { mode: "granular" },
+  },
   plugins: [
     "expo-document-picker",
     /*

@@ -198,6 +198,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: #5665 said the ATT answer event would reach 1.0.8+ iPhones by OTA, but main was 1.0.13 (#5161) while both stores served 1.0.12, so the event would have sent nothing in the window #4954 planned to measure.
 - Source: #4009 (#5665 review round 2, M1)
 
+### 2026-11-06 — Granular web chunks cut only what the root layout does not import
+- Lesson: With `experiments.chunking.mode: "granular"` and the single-page web export, `index.html` links only the runtime and `entry`; every route then fetches its own `__shared-*` chunks. Measure the JavaScript a route downloads before it shows (resource timing up to "ready"), not the `<script>` tags, and look at what the root layout and providers import: that code is still downloaded by every route.
+- Why: The script tags drop from 1,562 KB to 238 KB with Brotli, but home still downloads 1,355 KB before it shows (1,586 KB before), because Sentry, contracts, Firebase, PostHog, Reanimated and the icon set load from the root.
+- Source: #4148
+
 ### 2026-11-06 — A header the API reads goes on the plain sign-in fetches too
 - Lesson: `MobileApiClient` headers never reach the sign-in requests (`auth/firebaseLogin`, `lineLogin`, `telegramLogin`, `telegramMiniApp`, `minipaySiwe` are plain fetches), so spread a new header into each one; and keep what they import free of sign-in modules (`api/clientBuildHeader.ts` reads MiniPay from `auth/miniPayRuntime.ts`, never `minipaySiwe`).
 - Why: The member sign-in log stored null platform and app version on every row because only the client sent `X-GoGoCash-Client`; reading MiniPay through `minipaySiwe` would have made a `firebaseLogin` require cycle.
@@ -326,6 +331,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4859
 
 ## CI
+
+### 2026-11-06 — A guard script's run test compares real paths, and a test runs its command line
+- Lesson: In a Node script that is both imported by tests and run by a build, write the run test as `realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url))` in a try/catch (see `scripts/check-hidden-code.mjs`), never ``import.meta.url === `file://${process.argv[1]}` ``; and add a test that spawns `node <script>` and checks its exit code, including from a symlinked folder.
+- Why: `import.meta.url` is a percent-encoded URL of the real path, so from a checkout path with a space, Thai, `%` or `#`, or through a symlink, the script did nothing and exited 0; tests that import the function stayed green with the run test replaced by `if (false)`.
+- Source: #4148 review (same class as #5307)
 
 ### 2026-11-06 — Give `risk-tier.mjs --files` one argument per path
 - Lesson: Feed `scripts/risk-tier.mjs --files` from `git diff -z --name-only --no-renames origin/main...HEAD | xargs -0 -n 100`, never from an unquoted shell variable such as `--files $FILES`.

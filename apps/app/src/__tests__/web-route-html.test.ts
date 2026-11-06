@@ -1,9 +1,10 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { finalizeWebRoutes } from "../../scripts/finalize-web-routes.mjs";
 import {
@@ -346,6 +347,75 @@ describe("web route html", () => {
         /must run after/,
       );
       fs.rmSync(outputDir, { recursive: true, force: true });
+    });
+  });
+
+  /*
+   * export:web runs `node scripts/finalize-web-routes.mjs`. Its run guard used
+   * to compare import.meta.url (a percent-encoded URL of the real path) with
+   * `file://${process.argv[1]}` (the path as typed), so from a checkout path
+   * with a space, a Thai folder name, `%` or `#`, or through a symlink, it
+   * wrote no route shells and exited 0 (#4148 review).
+   */
+  describe("given the command line, as export:web runs it", () => {
+    const scriptsDir = path.join(mobileRoot, "scripts");
+    const dirs: string[] = [];
+    afterEach(() => {
+      for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    function tempDir(prefix: string) {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+      dirs.push(dir);
+      return dir;
+    }
+
+    function exported() {
+      const outputDir = tempDir("gogocash-route-html-cli-");
+      fs.writeFileSync(path.join(outputDir, "index.html"), exportedShell());
+      return outputDir;
+    }
+
+    function run(script: string, outputDir: string) {
+      return spawnSync(process.execPath, [script, "--output-dir", outputDir], {
+        encoding: "utf8",
+        env: { ...process.env, EXPO_PUBLIC_FRONTEND_URL: SITE_URL },
+      });
+    }
+
+    function awkwardCopy() {
+      const scripts = path.join(tempDir("gogocash-route-html-copy-"), "my apps #1 100% ไทย", "scripts");
+      fs.mkdirSync(scripts, { recursive: true });
+      for (const name of ["finalize-web-routes.mjs", "webPublicContent.mjs", "webRouteHtml.mjs"]) {
+        fs.copyFileSync(path.join(scriptsDir, name), path.join(scripts, name));
+      }
+      return path.join(scripts, "finalize-web-routes.mjs");
+    }
+
+    function symlinkedScript() {
+      const root = tempDir("gogocash-route-html-link-");
+      fs.symlinkSync(scriptsDir, path.join(root, "linked scripts"));
+      return path.join(root, "linked scripts", "finalize-web-routes.mjs");
+    }
+
+    it.each([
+      ["the repo path", () => path.join(scriptsDir, "finalize-web-routes.mjs")],
+      ["a path with a space, '#', '%' and Thai", awkwardCopy],
+      ["a symlinked folder", symlinkedScript],
+    ])("given %s > then it writes the route shells", (_label, script) => {
+      const outputDir = exported();
+      const result = run(script(), outputDir);
+
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toMatch(/^finalize-web-routes: wrote \d+ route shells/m);
+      const shops = fs.readFileSync(path.join(outputDir, "shops.html"), "utf8");
+      expect(shops).toContain('<link rel="canonical" href="https://gogocash.co/shops" />');
+    });
+
+    it("given no export > then it exits non-zero instead of skipping", () => {
+      const result = run(symlinkedScript(), tempDir("gogocash-route-html-cli-empty-"));
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toMatch(/must run after/);
     });
   });
 });

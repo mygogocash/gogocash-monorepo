@@ -199,10 +199,10 @@ COPY apps/app ./apps/app
 COPY scripts/check-hidden-code.mjs ./scripts/check-hidden-code.mjs
 RUN node scripts/check-hidden-code.mjs --dir apps/app --dir packages
 # `npm run X -- --flag` appends to the END of the script string, and export:web
-# ends in the route-stamping step, so a trailing `-- --source-maps` would reach
-# finalize-web-routes.mjs (which ignores unknown argv) instead of expo, and the
-# map_count assertion below would fail the bake. Pass the intent as an env var,
-# the same way WEB_EXPORT_DIR is passed.
+# ends in the chunk check (check-web-chunks.mjs, after the route-stamping step),
+# so a trailing `-- --source-maps` would reach that script (which ignores
+# unknown argv) instead of expo, and the map_count assertion below would fail
+# the bake. Pass the intent as an env var, the same way WEB_EXPORT_DIR is passed.
 RUN WEB_EXPORT_SOURCE_MAPS=1 npm run export:web -w @gogocash/mobile
 
 # BuildKit intentionally excludes secret values from cache keys. Depot deploy
