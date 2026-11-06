@@ -1772,6 +1772,18 @@ export class SupportInboxService {
   }
 
   /**
+   * #4273 review round 1, M1: the account-deletion purge's second,
+   * best-effort pass after its anonymizing write. A note written while the
+   * purge ran can land after `deleteForUser`; the account is not revisited,
+   * and the notes routes refuse it from then on. Deletes the notes only.
+   */
+  async deleteNotesForUser(userId: string): Promise<number> {
+    const memberNotes = this.requireMemberNotes();
+    if (!Types.ObjectId.isValid(userId)) return 0;
+    return memberNotes.deleteForUser(new Types.ObjectId(userId));
+  }
+
+  /**
    * S14 (T3): the thread if the admin's markets cover it. Unlinked LINE /
    * Messenger threads are HQ-only; an empty country assignment covers
    * nothing. Out of scope answers exactly like a missing thread.

@@ -774,6 +774,24 @@ describe('SupportInboxService PDPA export and erasure (S14, T5)', () => {
     expect(JSON.stringify(log.mock.calls)).not.toContain(String(member._id));
   });
 
+  // Review round 1, M1: the purge's second, best-effort pass after the
+  // anonymizing write deletes only the notes.
+  it('deleteNotesForUser deletes every note about the member and nothing else', async () => {
+    const fake = makeFakes();
+    const { member, other } = seedMember(fake);
+    fake.seedNote({ user_id: member._id, text: 'late note' });
+    fake.seedNote({ user_id: other._id, text: 'someone else' });
+
+    await expect(
+      fake.inbox.deleteNotesForUser(String(member._id)),
+    ).resolves.toBe(1);
+    await expect(fake.inbox.deleteNotesForUser('not-an-id')).resolves.toBe(0);
+
+    expect(fake.notes.map((row) => row.text)).toEqual(['someone else']);
+    expect(fake.threads).toHaveLength(3);
+    expect(fake.messages).toHaveLength(6);
+  });
+
   it('erasure fails, for the purge to retry, when the notes cannot be deleted', async () => {
     const fake = makeFakes();
     const { member } = seedMember(fake);
@@ -797,6 +815,9 @@ describe('SupportInboxService PDPA export and erasure (S14, T5)', () => {
     );
     await expect(unwired.gatherForUser(String(member._id))).rejects.toThrow();
     await expect(unwired.deleteForUser(String(member._id))).rejects.toThrow();
+    await expect(
+      unwired.deleteNotesForUser(String(member._id)),
+    ).rejects.toThrow();
     expect(fake.threads).toHaveLength(3);
   });
 

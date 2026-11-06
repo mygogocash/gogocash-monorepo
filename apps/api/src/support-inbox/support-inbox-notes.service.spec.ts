@@ -436,8 +436,33 @@ describe('SupportInboxNotesService: notes for admins (#4273 slice 2)', () => {
       await world.service.listMemberNotes(world.th, TH_ONLY);
       expect(world.userModel.findOne).toHaveBeenCalledWith({
         _id: new Types.ObjectId(world.th),
+        anonymized_at: null,
         market: { $in: ['TH', null] },
       });
+    });
+
+    // Review round 1, M1: the nightly purge deletes a member's notes, then
+    // anonymizes the account and keeps its users row and market, and never
+    // comes back to it. A note written after that would never be erased.
+    it('an erased (anonymized) member answers 404 User not found on read, write and delete, for head office too', async () => {
+      const world = makeWorld();
+      const erased = String(world.users[0]?._id);
+      world.users[0]!.anonymized_at = new Date('2026-11-06T00:00:00.000Z');
+      const note = world.seedNote(erased);
+      for (const access of [HQ_ACCESS, TH_ONLY]) {
+        await expect(
+          world.service.listMemberNotes(erased, access),
+        ).rejects.toMatchObject(memberNotFound);
+        await expect(
+          world.service.addMemberNote(erased, 'Too late', ADMIN, access),
+        ).rejects.toMatchObject(memberNotFound);
+        await expect(
+          world.service.deleteMemberNote(erased, String(note._id), access),
+        ).rejects.toMatchObject(memberNotFound);
+      }
+      expect(world.noteModel.create).not.toHaveBeenCalled();
+      expect(world.noteModel.find).not.toHaveBeenCalled();
+      expect(world.notes).toHaveLength(1);
     });
 
     it('a TH-only admin reads a TH member and a member with no market (home market)', async () => {
@@ -575,7 +600,8 @@ describe('SupportInboxNotesService: saved replies (#4273 slice 2)', () => {
     const world = makeWorld();
     await world.service.listSavedReplies();
     const read = world.replyModel.queries[world.replyModel.queries.length - 1];
-    expect(read?.limitN).toBe(ADMIN_V2_INBOX_SAVED_REPLIES_MAX);
+    // Twice the cap: a reply kept after a failed back-out still lists.
+    expect(read?.limitN).toBe(2 * ADMIN_V2_INBOX_SAVED_REPLIES_MAX);
     expect(read?.maxTime).toBe(5_000);
     expect(read?.sortSpec).toEqual({ _id: 1 });
   });
@@ -645,6 +671,46 @@ describe('SupportInboxNotesService: saved replies (#4273 slice 2)', () => {
     expect(world.replies).toHaveLength(ADMIN_V2_INBOX_SAVED_REPLIES_MAX);
     expect(world.replies.map((row) => row.title)).toContain('The other add');
     expect(world.replies.map((row) => row.title)).not.toContain('Late');
+  });
+
+  // Review round 1, L4: the row is stored and cannot be taken back out, so
+  // the add is answered as made (and the controller records its event),
+  // never as a 409 that leaves an unrecorded 101st reply behind.
+  it('answers the add as made, and logs it without the words, when the back-out itself fails', async () => {
+    const world = makeWorld();
+    for (let i = 0; i < ADMIN_V2_INBOX_SAVED_REPLIES_MAX - 1; i += 1) {
+      world.seedReply({ title: `Reply ${i}` });
+    }
+    const create = world.replyModel.create.getMockImplementation()!;
+    world.replyModel.create.mockImplementationOnce(async (doc: Row) => {
+      world.seedReply({ title: 'The other add' });
+      return create(doc);
+    });
+    world.replyModel.deleteOne.mockRejectedValueOnce(new Error('mongo blip'));
+    const logger = (
+      world.service as unknown as {
+        logger: { error: (message: string) => void };
+      }
+    ).logger;
+    const errors = jest
+      .spyOn(logger, 'error')
+      .mockImplementation(() => undefined);
+
+    const reply = await world.service.addSavedReply(
+      { title: 'Late', body: 'secret words' },
+      ADMIN,
+    );
+
+    expect(reply).toMatchObject({ title: 'Late', body: 'secret words' });
+    expect(world.replies).toHaveLength(ADMIN_V2_INBOX_SAVED_REPLIES_MAX + 1);
+    expect(errors).toHaveBeenCalledWith(
+      'support.saved_reply_cap_backout_failed',
+    );
+    expect(JSON.stringify(errors.mock.calls)).not.toMatch(/secret|Late/);
+    const listed = await world.service.listSavedReplies();
+    expect(listed.items.map((row: { title: string }) => row.title)).toContain(
+      'Late',
+    );
   });
 
   it('counts with a time cap', async () => {

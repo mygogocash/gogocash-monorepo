@@ -49,6 +49,11 @@ export type SupportInboxNoteActor = { id: string; label: string };
 const SUPPORT_MEMBER_NOTES_LIST_MAX = 200;
 /** Every admin read here fails instead of running unbounded. */
 const SUPPORT_NOTES_READ_MAX_TIME_MS = 5_000;
+/**
+ * The saved-replies list reads up to twice the cap, so a reply kept after a
+ * failed back-out (see `addSavedReply`) still lists.
+ */
+const SUPPORT_SAVED_REPLIES_LIST_BOUND = 2 * ADMIN_V2_INBOX_SAVED_REPLIES_MAX;
 /** Ids are 24 hex characters, checked here rather than left to the bson version. */
 const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
@@ -191,7 +196,7 @@ export class SupportInboxNotesService {
     const rows = await this.savedReplies
       .find({})
       .sort({ _id: 1 })
-      .limit(ADMIN_V2_INBOX_SAVED_REPLIES_MAX)
+      .limit(SUPPORT_SAVED_REPLIES_LIST_BOUND)
       .maxTimeMS(SUPPORT_NOTES_READ_MAX_TIME_MS)
       .lean<SavedReplyRow[]>();
     return {
@@ -207,7 +212,10 @@ export class SupportInboxNotesService {
    * `POST saved-replies`. The 101st answers 409. Two adds at 99 can both
    * pass the first count; the one that finds more than the cap after its own
    * insert takes its row back out and answers 409 too, so the cap holds
-   * (both may back out at once; the admin then adds again).
+   * (both may back out at once; the admin then adds again). If taking it
+   * back out fails, the row is stored, so the add is answered as made and
+   * the controller records it (review round 1, L4): never a 409 that leaves
+   * an unrecorded reply behind.
    */
   async addSavedReply(
     input: AdminV2InboxSavedReplyRequest,
@@ -223,7 +231,12 @@ export class SupportInboxNotesService {
       updated_by_label: actor.label,
     })) as unknown as SavedReplyRow;
     if ((await this.countSavedReplies()) > ADMIN_V2_INBOX_SAVED_REPLIES_MAX) {
-      await this.savedReplies.deleteOne({ _id: row._id });
+      try {
+        await this.savedReplies.deleteOne({ _id: row._id });
+      } catch {
+        this.logger.error('support.saved_reply_cap_backout_failed');
+        return this.serializeSavedReply(row);
+      }
       throw savedRepliesFull();
     }
     return this.serializeSavedReply(row);
@@ -294,6 +307,11 @@ export class SupportInboxNotesService {
    * `requireThreadInScope` reads members): head office reads every member;
    * a member with no market counts as the home market's; an empty country
    * assignment covers nobody.
+   *
+   * An erased member is nobody (review round 1, M1): the nightly purge
+   * deletes the notes, then anonymizes the account and keeps its row and
+   * market, and never comes back to it, so a note written after that would
+   * never be erased. `anonymized_at: null` also matches a row without it.
    */
   private async requireMemberInScope(
     userId: string,
@@ -303,7 +321,11 @@ export class SupportInboxNotesService {
     const id = objectIdOf(userId);
     if (!id) throw memberNotFound();
     const member = await this.users
-      .findOne({ _id: id, ...(marketScopeFilter(access.countrySet) ?? {}) })
+      .findOne({
+        _id: id,
+        anonymized_at: null,
+        ...(marketScopeFilter(access.countrySet) ?? {}),
+      })
       .select({ _id: 1 })
       .lean();
     if (!member) throw memberNotFound();
