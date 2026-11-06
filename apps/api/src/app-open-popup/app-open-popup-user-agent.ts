@@ -32,7 +32,10 @@ import type { AppOpenPopupPlatform } from './app-open-popup.contract';
  * An explicit `platform` query always wins; the caller applies this only when
  * the query is absent. Pure and silent: nothing is logged per request.
  */
-const ANDROID_APP_USER_AGENT = /^GoGoCash\/[\w.-]+$/;
+// The version part allows every header-token character the sanitiser keeps
+// (RFC 7231 tchar), so a version name with build metadata such as
+// `1.0.14+52` still reads as the app.
+const ANDROID_APP_USER_AGENT = /^GoGoCash\/[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
 
 export function appOpenPopupPlatformFromUserAgent(
   userAgent: unknown,

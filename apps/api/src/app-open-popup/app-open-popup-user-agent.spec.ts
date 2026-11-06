@@ -15,6 +15,12 @@ describe('appOpenPopupPlatformFromUserAgent (#5117)', () => {
     // React Native 0.88 on Android sends `<app label>/<versionName>`.
     ['the Android app 1.0.12', 'android', 'GoGoCash/1.0.12', 'android'],
     ['the Android app 1.0.11', 'android', 'GoGoCash/1.0.11', 'android'],
+    [
+      'the Android app with build metadata',
+      'android',
+      'GoGoCash/1.0.14+52',
+      'android',
+    ],
     // Older React Native on Android sent OkHttp's own default.
     ['an older Android build', 'android', 'okhttp/4.12.0', 'android'],
     // Near-misses: only the whole string `GoGoCash/<version>` is the app.
