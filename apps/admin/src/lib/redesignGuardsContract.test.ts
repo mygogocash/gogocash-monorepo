@@ -114,6 +114,19 @@ describe("check-redesign-guards", () => {
       "Bangkok on one branch only",
       'VIEWER-ZONE-DATE  ::  row.createdAt.toLocaleTimeString("en-GB", { timeZone: isBangkok',
     ],
+    ["a raw duration", "RAW-MOTION  ::  duration-200"],
+    ["a raw curve", "RAW-MOTION  ::  ease-out"],
+    [
+      "a raw duration behind a variant",
+      "RAW-MOTION  ::  hover:duration-[250ms]",
+    ],
+    ["a raw curve behind a variant", "RAW-MOTION  ::  motion-safe:ease-in-out"],
+    ["an arbitrary curve", "RAW-MOTION  ::  ease-[cubic-bezier(0.4,0,0.2,1)]"],
+    ["a duration from a variable", "RAW-MOTION  ::  duration-(--panel-speed)"],
+    [
+      "an arbitrary transition property",
+      "RAW-MOTION  ::  [transition-duration:300ms]",
+    ],
   ])("given %s > then it exits 1 and names it", (_label, expected) => {
     const result = runGateOnce(fixture("offenders.tsx"));
 
@@ -131,6 +144,12 @@ describe("check-redesign-guards", () => {
       "TEST-QUERY-CLIENT  ::  new RQ.QueryClient()",
     );
     expect(result.stderr).toContain("makeTestQueryClient()");
+  });
+
+  it("given raw motion > then it points at the kit's motion utilities", () => {
+    expect(runGateOnce(fixture("offenders.tsx")).stderr).toContain(
+      "use duration-ggc-* and ease-ggc-*",
+    );
   });
 
   it("given a failure > then it says how to suppress a correct exception", () => {
@@ -598,6 +617,72 @@ describe("scanSource", () => {
         problem: "covers no money-to-fixed finding on line 4",
       }),
     ]);
+  });
+
+  /**
+   * Raw motion (#5709 M1): a duration or a curve that is not the kit's token
+   * skips the reduced-motion rule every `duration-ggc-*` and `ease-ggc-*`
+   * utility carries. Caught wherever a class string can be: a JSX attribute, a
+   * template literal, a call's string argument, behind any variant.
+   */
+  it("given raw durations and curves > then each class is a raw-motion finding, named as written", () => {
+    const source = [
+      "export const A = ({ open }) => (",
+      '  <div className="transition-transform duration-200 ease-out">',
+      '    <span className={`md:duration-[250ms] ${open ? "ease-(--curve)" : "group-hover:ease-linear!"}`} />',
+      '    <i className={cn("duration-75", "[transition:opacity_1s]", "!ease-in")} />',
+      '    <b className="[transition-timing-function:ease] data-[open]:duration-initial" />',
+      "  </div>",
+      ");",
+    ].join("\n");
+    const scan = scanSource(source, "src/redesign/x/Row.tsx");
+    expect(scan.findings.map((f) => [f.rule, f.token, f.line])).toEqual([
+      ["raw-motion", "duration-200", 2],
+      ["raw-motion", "ease-out", 2],
+      ["raw-motion", "md:duration-[250ms]", 3],
+      ["raw-motion", "ease-(--curve)", 3],
+      ["raw-motion", "group-hover:ease-linear!", 3],
+      ["raw-motion", "duration-75", 4],
+      ["raw-motion", "[transition:opacity_1s]", 4],
+      ["raw-motion", "!ease-in", 4],
+      ["raw-motion", "[transition-timing-function:ease]", 5],
+      ["raw-motion", "data-[open]:duration-initial", 5],
+    ]);
+  });
+
+  it("given the kit's motion utilities and words that only look like motion > then nothing", () => {
+    expect(
+      rules(
+        [
+          'const a = "transition-ggc duration-ggc-medium ease-ggc-enter hover:ease-ggc-spring";',
+          'const b = "motion-reduce:transition-none transition-colors transition-transform";',
+          'const copy = "A duration-free plan, with ease-of-use and release-out notes";',
+          "const gap = row.duration - 200;",
+          "const easeOut = 1; const durationMs = 200;",
+        ].join("\n"),
+        "src/redesign/x/Row.tsx",
+      ),
+    ).toEqual([]);
+  });
+
+  it("given a test file > then raw-motion stays quiet: a test may name the class it checks", () => {
+    expect(
+      rules(
+        'expect(el.className).not.toContain("duration-200");',
+        "src/redesign/x/Row.test.tsx",
+      ),
+    ).toEqual([]);
+  });
+
+  it("given a guard-ok for raw-motion with a reason > then it covers one raw class on its line", () => {
+    const source = [
+      "// guard-ok: raw-motion the partner's embedded widget keeps its timing",
+      'const c = "duration-150";',
+      'const d = "duration-150";',
+    ].join("\n");
+    const scan = scanSource(source, "src/redesign/x/Row.tsx");
+    expect(scan.findings.map((f) => f.line)).toEqual([3]);
+    expect(scan).toMatchObject({ suppressed: 1, badSuppressions: [] });
   });
 
   /** One hatch, one finding (#5318 round 3 L8). */

@@ -4,8 +4,10 @@
  * own QueryClient, or a redesign page formats a date in the viewer's time
  * zone. These were the review findings that kept coming back on the admin
  * redesign v2 pages (#5307): every page failed its first fresh review, and
- * these three classes alone sent PRs back for another round. The rules live in
- * `redesign-guards.mjs`; this file is the whole-tree gate over `src/redesign`.
+ * these three classes alone sent PRs back for another round. Since #5709 it
+ * also refuses a raw `duration-*` or `ease-*` class, which skips the kit's
+ * reduced-motion rule. The rules live in `redesign-guards.mjs`; this file is
+ * the whole-tree gate over `src/redesign`.
  *
  * A sibling of `check-control-system.mjs`: the same walk, fingerprint baseline
  * and output shape, so a reviewer reads one house style.
@@ -198,7 +200,8 @@ if (unknown.length > 0) {
   const fileCount = new Set(unknown.map((f) => f.file)).size;
   console.error(
     `\n${unknown.length} finding(s) in ${fileCount} file(s).\n` +
-      "Money is cut, never rounded (#3106); code uses the app's query client; dates are Bangkok's.\n" +
+      "Money is cut, never rounded (#3106); code uses the app's query client; dates are Bangkok's;\n" +
+      "motion uses the kit's duration-ggc-* and ease-ggc-* utilities, which respect reduced motion (#5709).\n" +
       "A permanently correct exception takes `// guard-ok: <rule> <reason>` on its line or the line above.\n",
   );
 }

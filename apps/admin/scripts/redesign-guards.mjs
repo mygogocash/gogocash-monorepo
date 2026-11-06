@@ -41,6 +41,15 @@
  * `@gogocash/contracts`, and `bangkokToday` (`src/lib/programmeRules.ts`) and
  * `bangkokYearMonth` (`src/lib/scoreHistoryRange.ts`) in the admin.
  *
+ * MOTION (non-test files; #5709 M1). `raw-motion`: a Tailwind class that sets
+ * a duration or a curve of its own (`duration-200`, `ease-out`,
+ * `hover:duration-[250ms]`, `ease-(--x)`, `[transition-duration:300ms]`),
+ * behind any variant. The kit's `duration-ggc-*` and `ease-ggc-*` utilities
+ * (globals.css) carry the reduced-motion rule; a raw class skips it, so the
+ * page keeps moving for an admin who asked it not to. A test may still name a
+ * raw class it checks for. Known false negatives, accepted: a duration in an
+ * inline `style`, and a class name built from pieces at runtime.
+ *
  * SUPPRESSION. `// guard-ok: <rule> <reason>` in a real comment (never in a
  * string) covers one finding of its rule on one line: the line it shares with
  * code, else (alone on its line, or alone in JSX braces as
@@ -64,6 +73,7 @@ export const RULES = [
   "money-fraction-digits",
   "test-query-client",
   "viewer-zone-date",
+  "raw-motion",
 ];
 
 const USE = {
@@ -77,7 +87,31 @@ const USE = {
     "makeTestQueryClient() or renderWithAppQueryClient() from src/redesign/testing/appQueryClient.tsx",
   "viewer-zone-date":
     "timeZone: BANGKOK_TIMEZONE in the options, or bangkokDayKey / bangkokMidnight from @gogocash/contracts",
+  "raw-motion":
+    "duration-ggc-* and ease-ggc-* (with transition-ggc) from globals.css: the kit's motion tokens, reduced motion built in",
 };
+
+/**
+ * A Tailwind class that sets a duration or a curve of its own, as written:
+ * any variants first (`hover:`, `md:`, `data-[open]:`, `[&>*]:`,
+ * `group-hover/row:`), the important mark at either end, then a value
+ * Tailwind reads as motion: a number of milliseconds, `initial`, a stock
+ * curve, an arbitrary `[...]` or a `(--var)`; or the arbitrary properties
+ * `[transition:…]`, `[transition-duration:…]` and
+ * `[transition-timing-function:…]`. The kit's `duration-ggc-*` and
+ * `ease-ggc-*` match none of these values, and neither does copy such as
+ * "ease-of-use" or "duration-free".
+ */
+const RAW_MOTION = new RegExp(
+  [
+    String.raw`(?<![\w$@/.:\[\]!-])`,
+    String.raw`((?:(?:[\w@/.-]*\[[^\]\s]*\]|[\w@/.-]+):)*!?`,
+    String.raw`(?:(?:duration|ease)-(?:\d+(?:\.\d+)?|initial|linear|in-out|in|out|\[[^\]\s]+\]|\(--[\w-]+\))`,
+    String.raw`|\[transition(?:-duration|-timing-function)?:[^\]\s]+\])!?)`,
+    String.raw`(?![\w\[\]-])`,
+  ].join(""),
+  "g",
+);
 
 /** Name words that make an identifier money: `max_cap`, `totalFees`, `target_thb_minor`. */
 const MONEY_WORDS = new Set([
@@ -525,6 +559,10 @@ export function scanSource(source, relFile) {
         "viewer-zone-date",
         `${receiver}${m[0].trim()}${args.slice(1)}`,
       );
+    }
+
+    for (const m of code.matchAll(RAW_MOTION)) {
+      add(m.index, "raw-motion", m[1]);
     }
   }
 

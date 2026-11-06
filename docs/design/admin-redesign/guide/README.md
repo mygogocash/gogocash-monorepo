@@ -71,7 +71,7 @@ Numbers in frames use `stat-large` and `stat`. Use tabular figures wherever digi
 - Valid, checked fields get the same treatment in `accent`.
 - Focus is a 2px solid `focus` outline with a 2px offset on every interactive element.
 
-**Motion.** None beyond the side panel and the dialog opening. Respect reduced motion.
+**Motion.** Subtle and fast, from one set of tokens (#5709): 120, 200, 280 and 360 ms, an enter curve, an exit curve and a gentle spring. Animate transform and opacity only, never layout, and never hold back focus or a money answer. Reduced motion swaps movement for a short fade everywhere. See the Motion card.
 
 ## The money rules the UI must show
 

@@ -80,3 +80,15 @@ export function bangkokDates(row: Row) {
     new Intl.DateTimeFormat("en-GB", { timeZone: "UTC" }).format(row.createdAt),
   ];
 }
+
+/** The kit's motion utilities, and copy that only looks like motion. */
+export function KitMotion({ open }: { open: boolean }) {
+  return (
+    <div
+      className={`transition-ggc duration-ggc-medium ${open ? "ease-ggc-enter" : "ease-ggc-exit"} motion-reduce:transition-none`}
+    >
+      <span className="ease-ggc-spring duration-ggc-micro transition-colors" />
+      <p>A duration-free plan, with ease-of-use notes.</p>
+    </div>
+  );
+}

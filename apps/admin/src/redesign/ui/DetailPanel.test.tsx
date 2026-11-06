@@ -159,6 +159,11 @@ describe("DetailPanel", () => {
     expect(dialog.className).toContain("starting:translate-x-full");
     expect(dialog.className).toContain("transition-transform");
     expect(dialog.className).toContain("motion-reduce:transition-none");
+    // The kit's motion tokens (#5709): 200 ms on the enter curve.
+    const classes = dialog.className.split(/\s+/);
+    expect(classes).toEqual(
+      expect.arrayContaining(["duration-ggc-small", "ease-ggc-enter"]),
+    );
   });
 
   it("opening moves focus into the panel; closing returns it to the opener", async () => {
