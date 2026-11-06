@@ -16,9 +16,11 @@ function query<T>(result: T) {
     exec: jest.fn().mockResolvedValue(result),
     lean: jest.fn(),
     select: jest.fn(),
+    session: jest.fn(),
   };
   chain.lean.mockReturnValue(chain);
   chain.select.mockReturnValue(chain);
+  chain.session.mockReturnValue(chain);
   return chain;
 }
 
@@ -1338,7 +1340,13 @@ describe('the tier RevenueCat maps after a refused Off (#5535)', () => {
       name: 'GoGoPass Plus',
       is_active: isActive,
     };
+    // #3960: the admin save reads and writes in its own transaction.
+    const session = {
+      withTransaction: jest.fn(async (work: () => Promise<unknown>) => work()),
+      endSession: jest.fn().mockResolvedValue(undefined),
+    };
     const model = {
+      db: { startSession: jest.fn().mockResolvedValue(session) },
       findById: jest.fn(() => query({ ...row })),
       findByIdAndUpdate: jest.fn(
         (_id: unknown, update: { $set: Record<string, unknown> }) => {
@@ -1357,12 +1365,15 @@ describe('the tier RevenueCat maps after a refused Off (#5535)', () => {
       {} as never,
       tier.model as never,
       {} as never,
-      { append: jest.fn() } as never,
+      { append: jest.fn(), appendRequired: jest.fn() } as never,
       options,
     );
 
     const refused = await admin
-      .updateTier(tierId.toHexString(), { is_active: false } as never)
+      .updateTier(tierId.toHexString(), { is_active: false } as never, {
+        id: '65f0c0ffee1234567890abd1',
+        label: 'ops',
+      })
       .catch((caught: unknown) => caught);
 
     expect(refused).toBeInstanceOf(ConflictException);
