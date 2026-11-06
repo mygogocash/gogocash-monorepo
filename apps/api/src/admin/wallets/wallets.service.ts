@@ -790,14 +790,27 @@ export class WalletsService {
     let resolved: Record<string, unknown> | undefined;
     try {
       await session.withTransaction(async () => {
-        const scopedRequest = (await this.conversionModel
-          .findOne({
-            conversion_id: conversionId,
-            offer_name: EXTRA_CASHBACK_OFFER_NAME,
-          })
+        // #5602: `conversion_id` is not unique, so the market is judged on the
+        // pending row this decision changes, read with the update's filter.
+        // With no pending row nothing is written, and the first cashback row
+        // with that id decides, so a replay outside the admin's markets is
+        // still refused instead of told that row's status.
+        const scopedRequest = ((await this.conversionModel
+          .findOne(pendingRequestFilter)
           .session(session)
           .lean()
-          .exec()) as unknown as { user_id?: unknown; market?: unknown } | null;
+          .exec()) ??
+          (await this.conversionModel
+            .findOne({
+              conversion_id: conversionId,
+              offer_name: EXTRA_CASHBACK_OFFER_NAME,
+            })
+            .session(session)
+            .lean()
+            .exec())) as unknown as {
+          user_id?: unknown;
+          market?: unknown;
+        } | null;
         if (scopedRequest) {
           const owner = scopedRequest.user_id
             ? ((await this.userModel

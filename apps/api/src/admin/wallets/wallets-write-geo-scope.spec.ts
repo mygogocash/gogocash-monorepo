@@ -104,3 +104,176 @@ describe('WalletsService leftover money-path write geo', () => {
     expect(findOneAndUpdate).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * #5602: `conversion_id` is not unique, so two "Extra cashback" rows can share
+ * one: an earlier resolved request and the pending one being decided. The
+ * market check must judge the pending row the approve or reject changes, not
+ * whichever row with that id is read first.
+ *
+ * The fake collection applies each filter to the rows in order, the way an
+ * unsorted Mongo read returns the first match, and applies the update's
+ * `$set` to the row it matches.
+ */
+describe('WalletsService extra-cashback resolve scope reads the row it changes (#5602)', () => {
+  const TH_MEMBER = '507f1f77bcf86cd799439012';
+  const VN_MEMBER = '507f1f77bcf86cd799439013';
+  const MEMBER_MARKET: Record<string, string> = {
+    [TH_MEMBER]: 'TH',
+    [VN_MEMBER]: 'VN',
+  };
+  type Row = Record<string, unknown>;
+
+  function cashbackRow(userId: string, status: string): Row {
+    return {
+      _id: `${userId}-${status}`,
+      conversion_id: 4242,
+      offer_name: EXTRA_CASHBACK_OFFER_NAME,
+      conversion_status: status,
+      payout: 50,
+      currency: 'THB',
+      user_id: userId,
+    };
+  }
+
+  function serviceOverRows(rows: Row[]) {
+    const first = (filter: Row) =>
+      rows.find((row) =>
+        Object.entries(filter).every(([key, value]) => row[key] === value),
+      ) ?? null;
+    const read = (filter: Row) => ({
+      session: () => leanExec(first(filter)),
+      select: () => ({ session: () => leanExec(first(filter)) }),
+    });
+    const findOneAndUpdate = jest.fn((filter: Row, update: { $set: Row }) => {
+      const row = first(filter);
+      if (row) Object.assign(row, update.$set);
+      return leanExec(row ? { ...row } : null);
+    });
+    const lockMember = jest.fn((filter: { _id: unknown }) =>
+      leanExec({ _id: filter._id }),
+    );
+    const appendRequired = jest.fn(async () => undefined);
+
+    const service = Object.create(WalletsService.prototype) as WalletsService;
+    const stub = service as unknown as Record<string, unknown>;
+    stub['conversionModel'] = {
+      findOne: jest.fn(read),
+      findOneAndUpdate,
+      countDocuments: jest.fn((filter: Row) => ({
+        session: () => ({
+          exec: async () =>
+            rows.filter((row) =>
+              Object.entries(filter).every(
+                ([key, value]) => row[key] === value,
+              ),
+            ).length,
+        }),
+      })),
+    };
+    stub['userModel'] = {
+      findById: jest.fn((id: unknown) => ({
+        session: () => leanExec({ market: MEMBER_MARKET[String(id)] }),
+      })),
+      findOneAndUpdate: lockMember,
+    };
+    stub['adminActivity'] = { appendRequired };
+    stub['connection'] = {
+      startSession: async () => ({
+        withTransaction: async (body: () => Promise<void>) => body(),
+        endSession: async () => undefined,
+      }),
+    };
+    return { service, findOneAndUpdate, lockMember, appendRequired };
+  }
+
+  const RESOLVED_STATUS = { approve: 'approved', reject: 'rejected' } as const;
+
+  it.each(['approve', 'reject'] as const)(
+    'refuses to %s an out-of-market pending row although an in-market row shares its id',
+    async (action) => {
+      const inMarket = cashbackRow(TH_MEMBER, 'rejected');
+      const outOfMarket = cashbackRow(VN_MEMBER, 'pending');
+      const rows = [inMarket, outOfMarket];
+      const snapshot = rows.map((row) => ({ ...row }));
+      const { service, findOneAndUpdate, lockMember, appendRequired } =
+        serviceOverRows(rows);
+
+      const refusal = await service
+        .resolveCashbackRequest('4242', { action }, ACTOR, TH_ACCESS)
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+
+      expect(refusal).toBeInstanceOf(ForbiddenException);
+      expect((refusal as ForbiddenException).getStatus()).toBe(403);
+      expect((refusal as ForbiddenException).message).toBe(
+        ADMIN_GEO_OUT_OF_SCOPE,
+      );
+      expect(findOneAndUpdate).not.toHaveBeenCalled();
+      expect(lockMember).not.toHaveBeenCalled();
+      expect(appendRequired).not.toHaveBeenCalled();
+      expect(rows).toEqual(snapshot);
+    },
+  );
+
+  it.each(['approve', 'reject'] as const)(
+    'lets a country admin %s an in-market pending row although an out-of-market row shares its id',
+    async (action) => {
+      const outOfMarket = cashbackRow(VN_MEMBER, 'approved');
+      const inMarket = cashbackRow(TH_MEMBER, 'pending');
+      const { service, appendRequired } = serviceOverRows([
+        outOfMarket,
+        inMarket,
+      ]);
+
+      const result = await service.resolveCashbackRequest(
+        '4242',
+        { action },
+        ACTOR,
+        TH_ACCESS,
+      );
+
+      expect(result.user_id).toBe(TH_MEMBER);
+      expect(result.conversion_status).toBe(RESOLVED_STATUS[action]);
+      expect(inMarket.conversion_status).toBe(RESOLVED_STATUS[action]);
+      expect(outOfMarket.conversion_status).toBe('approved');
+      expect(appendRequired).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(['approve', 'reject'] as const)(
+    'lets head office %s the pending row in any market',
+    async (action) => {
+      const thRow = cashbackRow(TH_MEMBER, 'rejected');
+      const vnPending = cashbackRow(VN_MEMBER, 'pending');
+      const { service } = serviceOverRows([thRow, vnPending]);
+
+      const result = await service.resolveCashbackRequest(
+        '4242',
+        { action },
+        ACTOR,
+      );
+
+      expect(result.user_id).toBe(VN_MEMBER);
+      expect(vnPending.conversion_status).toBe(RESOLVED_STATUS[action]);
+      expect(thRow.conversion_status).toBe('rejected');
+    },
+  );
+
+  it('still refuses a country admin a replay of an out-of-market request, without naming its status', async () => {
+    const rows = [cashbackRow(VN_MEMBER, 'approved')];
+    const { service, findOneAndUpdate } = serviceOverRows(rows);
+
+    await expect(
+      service.resolveCashbackRequest(
+        '4242',
+        { action: 'approve' },
+        ACTOR,
+        TH_ACCESS,
+      ),
+    ).rejects.toThrow(ADMIN_GEO_OUT_OF_SCOPE);
+    expect(findOneAndUpdate).not.toHaveBeenCalled();
+  });
+});
