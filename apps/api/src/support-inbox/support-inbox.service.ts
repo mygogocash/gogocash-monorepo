@@ -1043,22 +1043,26 @@ export class SupportInboxService {
    * `channel`, `all` applies none), through the list's own filter and market
    * scope, so a count equals the rows its item opens. One bounded `$count`
    * per item; an empty country assignment counts nothing without reading.
-   * #4273: the list's `search` applies to every count, All included, capped
-   * like the list's (503 past the cap); a searched count is one pass
-   * (`summarizeThreadSearch`).
    * Counts only: no member and no message text leave the aggregate.
+   *
+   * #4273 slice 3 (review round 1, L3): these counts never take a search. A
+   * searched count is an existence check that must be logged, so it has one
+   * way in, `summarizeThreadSearch`, which also names the members for the
+   * read row; a search passed here is refused before anything is read, so
+   * no other caller (an MCP twin, an export) can count without that row.
    * The page should refresh these counts on a view change, not on the list's
    * 15 s poll: each call runs five counts, and for a country or region admin
    * each one joins users once per linked thread.
    */
   async summarizeThreads(
-    query: ThreadListFilters = {},
+    query: Omit<ThreadListFilters, 'search'> = {},
     access: AdminGeoAccess = HQ_ACCESS,
     now: Date = new Date(),
   ): Promise<AdminV2SummaryResponse<AdminV2CustomerInboxSummary>> {
-    if (query.search) {
-      const searched = { ...query, search: query.search };
-      return (await this.summarizeThreadSearch(searched, access, now)).response;
+    if ((query as ThreadListFilters).search !== undefined) {
+      throw new Error(
+        'summarizeThreads takes no search: a searched count goes through summarizeThreadSearch, whose members the caller must log.',
+      );
     }
     const counts = noInboxCounts();
     if (!isEmptyCountryAssignment(access.countrySet)) {

@@ -771,7 +771,7 @@ export interface AdminV2InboxListQuery {
   cursor?: string;
   limit?: number;
   /**
-   * NEW. 1 to 100 characters after trimming (else 400
+   * NEW. 1 to 100 characters after trimming, with no NUL byte (else 400
    * `ADMIN_V2_INBOX_SEARCH_MESSAGE`), matched without case against the
    * member's name, the User ID, the LINE or Messenger ID and the last
    * message's words; applied before paging and inside the admin's markets.

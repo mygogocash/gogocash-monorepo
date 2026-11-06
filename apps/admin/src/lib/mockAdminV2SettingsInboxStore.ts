@@ -1825,9 +1825,12 @@ function inboxList(
 ): MockApiResult {
   const search = searchParams.get("search");
   const trimmed = search === null ? null : search.trim();
+  // As the API's query pipe: a NUL byte is refused too (#4273 slice 3).
   if (
     trimmed !== null &&
-    (trimmed.length < 1 || trimmed.length > ADMIN_V2_INBOX_SEARCH_MAX_LENGTH)
+    (trimmed.length < 1 ||
+      trimmed.length > ADMIN_V2_INBOX_SEARCH_MAX_LENGTH ||
+      trimmed.includes("\u0000"))
   ) {
     return apiError(400, ADMIN_V2_INBOX_SEARCH_MESSAGE, path);
   }

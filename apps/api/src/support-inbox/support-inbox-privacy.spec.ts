@@ -1694,8 +1694,11 @@ describe('SupportInboxService chat state for the v2 inbox (#4273)', () => {
       const rows = async (frame: SupportThreadListQuery) =>
         (await listed(w.fake, { ...frame, search: 'cashback' })).length;
       const { counts } = (
-        await w.fake.inbox.summarizeThreads({ search: 'cashback' })
-      ).summary;
+        await w.fake.inbox.summarizeThreadSearch(
+          { search: 'cashback' },
+          HQ_ACCESS,
+        )
+      ).response.summary;
       expect(counts).toEqual({
         all: await rows({}),
         waiting: await rows({ unanswered: true }),
@@ -1712,8 +1715,12 @@ describe('SupportInboxService chat state for the v2 inbox (#4273)', () => {
       });
       // Inside the admin's markets, like the list.
       expect(
-        (await w.fake.inbox.summarizeThreads({ search: 'cashback' }, TH_ONLY))
-          .summary.counts,
+        (
+          await w.fake.inbox.summarizeThreadSearch(
+            { search: 'cashback' },
+            TH_ONLY,
+          )
+        ).response.summary.counts,
       ).toMatchObject({ all: 1, in_app: 1 });
     });
 
@@ -1725,7 +1732,7 @@ describe('SupportInboxService chat state for the v2 inbox (#4273)', () => {
           Object.assign(new Error('time limit'), { code: 50 }),
         );
       const error = await w.fake.inbox
-        .summarizeThreads({ search: 'ploy' })
+        .summarizeThreadSearch({ search: 'ploy' }, HQ_ACCESS)
         .catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(ServiceUnavailableException);
       expect((error as ServiceUnavailableException).message).toBe(
@@ -1764,7 +1771,7 @@ describe('SupportInboxService chat state for the v2 inbox (#4273)', () => {
         );
       });
 
-      it('answers the same counts as the list rows each item opens, and summarizeThreads answers them too', async () => {
+      it('answers the same counts as the list rows each item opens', async () => {
         const w = seedSearchWorld();
         const rows = async (frame: SupportThreadListQuery) =>
           (await listed(w.fake, { ...frame, search: 'cashback' })).length;
@@ -1780,13 +1787,48 @@ describe('SupportInboxService chat state for the v2 inbox (#4273)', () => {
           line_oa: await rows({ status: 'open', channel: 'line_oa' }),
           messenger: await rows({ status: 'open', channel: 'messenger' }),
         });
+      });
+
+      // Review round 1, L3: a searched count has one way in, the one that
+      // names the members for the read row, so no other caller (an MCP twin,
+      // an export) can get an existence check that is not logged.
+      it('summarizeThreads refuses a search and reads nothing: searched counts go through summarizeThreadSearch', async () => {
+        const w = seedSearchWorld();
+        const aggregate = jest.spyOn(w.fake.models.threadModel, 'aggregate');
+        for (const search of ['cashback', '']) {
+          await expect(
+            w.fake.inbox.summarizeThreads(
+              { search, status: 'open' } as never,
+              HQ_ACCESS,
+              T(30),
+            ),
+          ).rejects.toThrow('summarizeThreadSearch');
+        }
+        expect(aggregate).not.toHaveBeenCalled();
+        // Without one it counts as before.
         await expect(
-          w.fake.inbox.summarizeThreads(
-            { search: 'cashback', status: 'open' },
-            HQ_ACCESS,
-            T(30),
-          ),
-        ).resolves.toEqual(read.response);
+          w.fake.inbox.summarizeThreads({ status: 'open' }, HQ_ACCESS, T(30)),
+        ).resolves.toMatchObject({ summary: { counts: { all: 4 } } });
+      });
+
+      // Review round 1, L2 (mutant R1): the members named are those of every
+      // chat the search matched, not only the open view's, so a count that
+      // confirms a chat in another menu item still names its member.
+      it("names the members of every chat the search matched, not only the open view's: a LINE ID searched in the In-app view names the LINE chat's member", async () => {
+        const w = seedSearchWorld();
+        const read = await w.fake.inbox.summarizeThreadSearch(
+          { search: 'u-LINE-abc', channel: 'in_app' },
+          TH_ONLY,
+          T(30),
+        );
+        expect(read.response.summary.counts).toEqual({
+          all: 1,
+          waiting: 0,
+          in_app: 0,
+          line_oa: 1,
+          messenger: 0,
+        });
+        expect(read.matchedMemberIds).toEqual([String(w.somchai._id)]);
       });
 
       it("counts and names only members inside the admin's markets, and no member for an unlinked chat", async () => {

@@ -7,7 +7,10 @@ import {
 import { Reflector } from '@nestjs/core';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
-import { ADMIN_V2_SUMMARY_PATHS } from '@gogocash/contracts';
+import {
+  ADMIN_V2_INBOX_SEARCH_MESSAGE,
+  ADMIN_V2_SUMMARY_PATHS,
+} from '@gogocash/contracts';
 import request from 'supertest';
 
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
@@ -187,6 +190,18 @@ describe('GET /admin/customer-inbox/summary over HTTP (#4361)', () => {
       .expect(400);
     expect(inbox.summarizeThreads).not.toHaveBeenCalled();
     expect(inbox.summarizeThreadSearch).not.toHaveBeenCalled();
+    expect(activity.appendRead).not.toHaveBeenCalled();
+  });
+
+  it('refuses a NUL byte in the search with 400 and the contract words, before anything is counted or logged (review round 1, L7)', async () => {
+    const res = await request(app.getHttpServer())
+      .get(ADMIN_V2_SUMMARY_PATHS.customerInbox)
+      .query({ search: 'ab\u0000cd' })
+      .expect(400);
+    // No exception filter here: the pipe's own body lists each message.
+    expect(res.body.message).toEqual([ADMIN_V2_INBOX_SEARCH_MESSAGE]);
+    expect(inbox.summarizeThreadSearch).not.toHaveBeenCalled();
+    expect(inbox.summarizeThreads).not.toHaveBeenCalled();
     expect(activity.appendRead).not.toHaveBeenCalled();
   });
 

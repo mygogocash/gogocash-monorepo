@@ -51,8 +51,11 @@ import {
   ADMIN_V2_ACTIVITY_DEFAULT_LIMIT,
   ADMIN_V2_ACTIVITY_MAX_LIMIT,
   ADMIN_V2_FEATURE_KEYS,
+  ADMIN_V2_INBOX_SEARCH_MAX_LENGTH,
+  ADMIN_V2_INBOX_SEARCH_MESSAGE,
   ADMIN_V2_MEMBER_LOOKUP_INVALID_MESSAGE,
   ADMIN_V2_MEMBER_LOOKUP_MAX_QUERY_LENGTH,
+  ADMIN_V2_SUMMARY_PATHS,
   adminV2MemberName,
 } from "@gogocash/contracts";
 import type {
@@ -198,6 +201,32 @@ function inboxReply(
     ? { all: 0, waiting: 0, in_app: 0, line_oa: 0, messenger: 0 }
     : { all: 42, waiting: 7, in_app: 12, line_oa: 21, messenger: 9 };
   return { summary: block(counts, NONE, NONE) };
+}
+
+/**
+ * #4273 slice 3 (review round 1, L6): the counts take the list's search, so
+ * the mock refuses it as the API's query pipe does: trimmed, then 1 to 100
+ * characters with no NUL byte, else 400 with the contract words. The counts
+ * themselves stay the fixed ones (the mock does not search).
+ */
+function inboxSearchProblem(query: URLSearchParams): MockApiResult | null {
+  const search = query.get("search");
+  if (search === null) return null;
+  const trimmed = search.trim();
+  if (
+    trimmed.length >= 1 &&
+    trimmed.length <= ADMIN_V2_INBOX_SEARCH_MAX_LENGTH &&
+    !trimmed.includes("\u0000")
+  ) {
+    return null;
+  }
+  return fail(
+    400,
+    validationError(
+      ADMIN_V2_INBOX_SEARCH_MESSAGE,
+      ADMIN_V2_SUMMARY_PATHS.customerInbox,
+    ),
+  );
 }
 
 function referralPayoutsReply(
@@ -1014,7 +1043,10 @@ export function tryMockAdminV2SharedRequest(
   const query = input.searchParams;
   switch (key) {
     case "inbox-summary":
-      return respond(key, (empty) => ok(inboxReply(empty)));
+      return respond(
+        key,
+        (empty) => inboxSearchProblem(query) ?? ok(inboxReply(empty)),
+      );
     case "referral-payouts-summary":
       return respond(key, (empty) => ok(referralPayoutsReply(empty)));
     case "conversions-summary":

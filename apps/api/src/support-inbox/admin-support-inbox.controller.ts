@@ -70,7 +70,9 @@ const queryPipe = new ValidationPipe({
  * them is a 404, and unlinked LINE/Messenger threads are HQ-only), and every
  * read that shows members is written to the admin access log with them as
  * `subject_ids` (coalesced while the inbox polls; see SupportReadAuditWindow).
- * The side-menu counts show none and write none.
+ * The side-menu counts show no member: without a search they write no row,
+ * and a searched count, an existence check, writes one row naming the
+ * members whose chats it matched (#4273 slice 3).
  */
 @ApiTags('Admin Customer Inbox')
 @Controller('admin/customer-inbox')

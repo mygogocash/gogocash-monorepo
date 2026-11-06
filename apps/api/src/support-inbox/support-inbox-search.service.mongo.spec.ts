@@ -233,9 +233,14 @@ describeLocalMongo(
       expect(read.matchedMemberIds).toEqual(
         [String(ploy), String(minh), String(legacy)].sort().reverse(),
       );
+      // Review round 1, L3: the counts alone never take a search.
       await expect(
-        service.summarizeThreads({ search: 'cashback' }, HQ_ACCESS, NOW),
-      ).resolves.toEqual(read.response);
+        service.summarizeThreads(
+          { search: 'cashback' } as never,
+          HQ_ACCESS,
+          NOW,
+        ),
+      ).rejects.toThrow('summarizeThreadSearch');
     });
 
     it("keeps a country admin's counts and names inside their markets", async () => {
@@ -273,6 +278,26 @@ describeLocalMongo(
         line_oa: 1,
       });
       expect(line.matchedMemberIds).toEqual([String(somchai)]);
+    });
+
+    // Review round 1, L2 (mutant R1): the members named are those of every
+    // chat the search matched, not only the open view's. In the In-app view a
+    // LINE ID still confirms the LINE chat (All and LINE count it), so the
+    // read row must still name that chat's member.
+    it("names the members of every chat the search matched in any view: a LINE ID searched in the In-app view names the LINE chat's member", async () => {
+      const read = await service.summarizeThreadSearch(
+        { search: 'U-line-abc', channel: 'in_app' },
+        TH_ONLY,
+        NOW,
+      );
+      expect(read.response.summary.counts).toEqual({
+        all: 1,
+        waiting: 0,
+        in_app: 0,
+        line_oa: 1,
+        messenger: 0,
+      });
+      expect(read.matchedMemberIds).toEqual([String(somchai)]);
     });
 
     it('counts an unlinked chat for head office only, and names nobody for it', async () => {

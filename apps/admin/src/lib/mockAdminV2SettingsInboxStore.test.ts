@@ -1325,8 +1325,10 @@ describe("Admin v2 Phase 6 mock: the Customer inbox (#4380, #4273)", () => {
     expect(page({ search: "krit", limit: "1" }).next_cursor).toBeNull();
   });
 
-  it("I4 search: 1 to 100 characters after trimming", () => {
-    for (const search of ["", "   ", "x".repeat(101)]) {
+  it("I4 search: 1 to 100 characters after trimming, with no NUL byte", () => {
+    // A NUL byte answers 400 as the API's query pipe does (#4273 slice 3,
+    // review round 1, L7), not a 500 from the database.
+    for (const search of ["", "   ", "x".repeat(101), "ab\u0000cd"]) {
       expectRefusal(
         call("GET", INBOX, { ...PAGED, search }),
         400,

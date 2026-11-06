@@ -901,6 +901,37 @@ describe('AdminSupportInboxController (S4)', () => {
           expect(JSON.stringify(row).toLowerCase()).not.toContain('ploy');
         });
 
+        // Review round 1, L2 (mutant R21): a search that matched nothing is
+        // still an existence check (it says the member has no chat here).
+        it('logs a searched view that matched nothing too: one row with result_count 0 and no member', async () => {
+          const { controller, inbox, activity } = makeController();
+          inbox.summarizeThreadSearch.mockResolvedValueOnce({
+            response: {
+              summary: {
+                counts: {
+                  all: 0,
+                  waiting: 0,
+                  in_app: 0,
+                  line_oa: 0,
+                  messenger: 0,
+                },
+              },
+            },
+            matchedMemberIds: [],
+          });
+          await controller.summary({ search: 'nobody-here' }, req as never);
+          expect(activity.appendRead).toHaveBeenCalledTimes(1);
+          expect(activity.appendRead.mock.calls[0]?.[0]).toMatchObject({
+            action: 'support_inbox.summary_viewed',
+            metadata: {
+              result_count: 0,
+              query_kind: 'text',
+              query_len: 'nobody-here'.length,
+              subject_ids: [],
+            },
+          });
+        });
+
         it('logs every searched view, the same search again included (the counts are not polled)', async () => {
           const { controller, activity } = makeController();
           await controller.summary({ search: 'ploy' }, req as never);
