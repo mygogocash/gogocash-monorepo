@@ -2,8 +2,11 @@ import {
   ADMIN_V2_MEMBER_MERGE_BOTH_PASS_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_ENTITLEMENT_ID,
   ADMIN_V2_MEMBER_MERGE_FACTS,
+  ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE,
   ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_PREVIEW_ACTION,
+  ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE,
+  ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_MESSAGE,
   adminV2MemberMergeFrozenMessage,
   type AdminV2MemberMergeAccount,
   type AdminV2MemberMergeGoGoPass,
@@ -29,7 +32,9 @@ import {
   pictureTypeOf,
   __resetSessionMergeIdsForTest,
   forgetSessionMergeId,
+  markMergeAnswered,
   markMergeSent,
+  mergeReplayWithheld,
   sessionMergeId,
   toMergeRequest,
   unansweredMergeKept,
@@ -699,5 +704,80 @@ describe("mergeDoneView > board 10D, what the 201 says moved", () => {
     expect(view.lines.find((row) => row.label === "GoGoPass")?.value).toBe(
       "No GoGoPass moved.",
     );
+  });
+});
+
+describe("mergeReplayWithheld > the replay's coded 403: the merge went through (review L1 on #5671)", () => {
+  const coded = (status: number, code: unknown) => ({
+    status,
+    data: {
+      statusCode: status,
+      code,
+      message: ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_MESSAGE,
+    },
+  });
+
+  it("true for a 403 that carries the replay code, as the admin client rejects it", () => {
+    expect(
+      mergeReplayWithheld(
+        coded(403, ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE),
+      ),
+    ).toBe(true);
+  });
+
+  it("true for a raw axios error that carries it on response", () => {
+    expect(
+      mergeReplayWithheld({
+        message: "Request failed with status code 403",
+        response: coded(403, ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE),
+      }),
+    ).toBe(true);
+  });
+
+  it.each([
+    [
+      "a plain 403 (a new merge outside the markets)",
+      {
+        status: 403,
+        data: {
+          statusCode: 403,
+          message: "This record is outside your assigned markets.",
+        },
+      },
+    ],
+    [
+      "the head-office-only 403",
+      coded(403, ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE),
+    ],
+    [
+      "the code on another status",
+      coded(409, ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE),
+    ],
+    ["a 403 with no body", { status: 403 }],
+    ["a network error", new Error("Couldn't reach the server.")],
+    ["nothing", null],
+  ])("false for %s", (_label, error) => {
+    expect(mergeReplayWithheld(error)).toBe(false);
+  });
+});
+
+describe("markMergeAnswered > the pair is answered and its id stays (review L1 on #5671)", () => {
+  afterEach(() => {
+    __resetSessionMergeIdsForTest();
+    vi.restoreAllMocks();
+  });
+
+  it("drops the no-answer mark for that side only, and keeps its mergeId", () => {
+    vi.spyOn(crypto, "randomUUID").mockReturnValueOnce(
+      "aaaaaaaa-0000-4000-8000-000000000001",
+    );
+    const id = sessionMergeId("u1", "u4");
+    markMergeSent("u1", "u4");
+    // The other side's answer says nothing about this one.
+    markMergeAnswered("u4", "u1");
+    expect(unansweredMergeKept("u1", "u4")).toBe("u1");
+    markMergeAnswered("u1", "u4");
+    expect(unansweredMergeKept("u1", "u4")).toBeNull();
+    expect(sessionMergeId("u1", "u4")).toBe(id);
   });
 });

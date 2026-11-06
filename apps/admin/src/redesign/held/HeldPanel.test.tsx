@@ -299,6 +299,32 @@ describe("Held conversions side panel, the Review panel's facts (#5185)", () => 
     expect(within(panel).queryByText("Waiting on the server")).toBeNull();
   });
 
+  it("a member the server named but whose click proof it could not read (a failed read, #5185 follow-up): Member shows the member, each proof line says it could not be read, and no note sits under them", () => {
+    for (const source of [null, "optimise"]) {
+      render(
+        <HeldPanel
+          row={reviewed({ source, click_proof: null })}
+          onClose={vi.fn()}
+        />,
+      );
+      const panel = screen.getByRole("dialog");
+      expect(factLine(panel, "Member")).toBe(`Membernok_sirin${MEMBER_ID}`);
+      for (const label of [
+        "Clicks on this shop",
+        "Other clicks",
+        "First link",
+      ]) {
+        expect(factLine(panel, label)).toBe(
+          `${label}Could not be read this time`,
+        );
+      }
+      expect(within(panel).queryByText("No member on the row")).toBeNull();
+      expect(within(panel).queryByText("Waiting on the server")).toBeNull();
+      expect(screen.queryByText(COUNTS_NOTE)).toBeNull();
+      cleanup();
+    }
+  });
+
   it("Ordered is the partner's order date; an Involve time, or one stored with no network, says it came with no time zone", () => {
     for (const source of [null, "involve"]) {
       render(<HeldPanel row={reviewed({ source })} onClose={vi.fn()} />);
@@ -356,12 +382,12 @@ describe("Held conversions side panel, the Review panel's facts (#5185)", () => 
     expect(screen.queryByText(COUNTS_NOTE)).toBeNull();
   });
 
-  it("on an Involve row, or one stored with no network, the counts say they run up to the order time above, and the late-time caveat sits right under them (M1)", () => {
+  it("on an Involve row, or one stored with no network, the counts say they run up to the order time above or Held since, whichever is earlier, and the late-time caveat sits right under them (M1, #5185 follow-up)", () => {
     for (const source of [null, "involve"]) {
       render(<HeldPanel row={reviewed({ source })} onClose={vi.fn()} />);
       const panel = screen.getByRole("dialog");
       expect(factLine(panel, "Clicks on this shop")).toBe(
-        "Clicks on this shop1 in the 30 days up to the order time above",
+        "Clicks on this shop1 in the 30 days up to the order time above (or Held since, if earlier)",
       );
       expect(factLine(panel, "Other clicks")).toBe(
         "Other clicks0 on other shops in the same 30 days",
@@ -446,7 +472,7 @@ describe("Held conversions side panel, the Review panel's facts (#5185)", () => 
     const panel = screen.getByRole("dialog");
     expect(factLine(panel, "Member")).toBe("MemberMember ID not readable");
     expect(factLine(panel, "Clicks on this shop")).toBe(
-      "Clicks on this shop1 in the 30 days up to the order time above",
+      "Clicks on this shop1 in the 30 days up to the order time above (or Held since, if earlier)",
     );
   });
 

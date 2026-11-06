@@ -50,6 +50,16 @@ These rows are the label published in App Store Connect on 1 Nov 2026.
   shown back to the member. Other User Content is the claim's free-text note.
 - Google Mobile Ads also declares Third-Party Advertising on Performance Data
   and Other Diagnostic Data, so those rows carry it.
+- Google Mobile Ads evidence: Google's iOS disclosure for the SDK,
+  https://developers.google.com/admob/ios/privacy/data-disclosure, lists crash
+  logs, performance data, the device ID, advertising data, coarse location and
+  other product interactions such as taps and video views. The page covers
+  only the latest SDK: read for 13.12.0 on 2026-11-06, while the IPA ships
+  13.1.0 (`react-native-google-mobile-ads` 16.3.4,
+  `sdkVersions.ios.googleMobileAds`). Re-read the page, and the SDK's privacy
+  manifest in the IPA, when the SDK is bumped
+  (`ios-app-privacy-declarations.test.ts` fails until this line names the new
+  version).
 - Not declared, on purpose (founder's call, 1 Nov 2026, #5116):
   - **Developer's Advertising or Marketing**, which Google Mobile Ads declares
     on six types: GoGoCash runs no house or cross-promotion ads through AdMob,
@@ -112,6 +122,15 @@ From 1.0.12 (50), ATT is requested once on first launch, after the first
 screen is up (founder's call after the 1 Nov 2026 rejection, #5116). If it is
 still undetermined when a member taps Watch, it is asked again then, before
 the ads SDK starts.
+From 1.0.13, the first Watch tap in each app session also records the answer
+(#4009): one `rewarded_ad_tracking_answer` product event with the status before
+and after that ask (equal when the member had already answered), under
+analytics consent like other product events. It is sent at most once per app
+session, even when the ads SDK fails to start and a later tap retries it. It
+measures the opt-in rate among members with analytics consent only, and changes
+no label above. 1.0.12 and older binaries never send it: `runtimeVersion`
+follows `appVersion`, and the event's code is in runtime 1.0.13 (#5161) and
+later only, so no OTA brings it to them.
 Denied ATT still loads non-personalised ads. Rewarded ads were turned on on
 24 Oct 2026: the JS flag `EXPO_PUBLIC_ENABLE_REWARDED_ADS` is `"1"` on the
 store profiles (closed test, beta, production and the profiles extending

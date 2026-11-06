@@ -419,16 +419,19 @@ export default function ProgramsSection({
       />
       {needsPick.length ? (
         <Notice tone="rule">
-          No Primary in {joinNames(needsPick.map(countryLabel))} yet. Pick one
-          of the live programs with Make primary.
+          No Primary in {joinNames(needsPick.map(countryLabel))} yet.{" "}
+          {/* #4356: the pick is Super Admin only on the API. */}
+          {canEdit
+            ? "Pick one of the live programs with Make primary."
+            : "Only a Super Admin can pick one."}
         </Notice>
       ) : null}
       {unsaved ? (
         <div className="flex flex-col items-start gap-2">
           <Notice tone="rule">
             This order in {where} is not saved yet, so it is not used: when the
-            Primary stops working, the 2nd does not take over. Save it to use
-            it.
+            Primary stops working, the 2nd does not take over.{" "}
+            {canEdit ? "Save it to use it." : "Only a Super Admin can save it."}
           </Notice>
           {canEdit && onSaveOrder ? (
             <Button

@@ -23,6 +23,8 @@ import {
   ADMIN_V2_MEMBER_MERGE_NOT_FOUND_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE,
+  ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_RESULT_READ_ACTION,
   ADMIN_V2_MEMBER_MERGE_RUNNING_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_SAME_ACCOUNT_MESSAGE,
@@ -201,6 +203,30 @@ async function settle<T>(promise: Promise<T>): Promise<T | Error> {
   } catch (error) {
     return error as Error;
   }
+}
+
+/**
+ * The replay's coded 403 (#4336, review L1 on #5671): the merge under this id
+ * went through, only its result is withheld, so the page keeps the id.
+ */
+const REPLAY_WITHHELD = {
+  code: ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE,
+  message: ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_MESSAGE,
+};
+
+/** Every other 403 here: the plain out-of-scope refusal, with no code. */
+function expectPlainOutOfScope(failure: unknown): void {
+  expect(failure).toBeInstanceOf(ForbiddenException);
+  expect((failure as ForbiddenException).getResponse()).toEqual(
+    new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE).getResponse(),
+  );
+}
+
+function expectReplayWithheld(failure: unknown): void {
+  expect(failure).toBeInstanceOf(ForbiddenException);
+  expect((failure as ForbiddenException).getResponse()).toEqual(
+    REPLAY_WITHHELD,
+  );
 }
 
 const SAVED_SWITCH = process.env.MEMBER_MERGE_ENABLED;
@@ -565,8 +591,9 @@ describe('member merge write frame (#4336 slice B1)', () => {
       await runMemberMerge(s.deps, input());
       const before = state(s);
       const opsBefore = s.ops.length;
-      await expect(runMemberMerge(s.deps, withoutScope())).rejects.toThrow(
-        new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE),
+      // Refused before the lookup, so it carries no replay code (rule 1).
+      expectPlainOutOfScope(
+        await settle(runMemberMerge(s.deps, withoutScope())),
       );
       expect(s.ops.length).toBe(opsBefore);
       expect(state(s)).toEqual(before);
@@ -655,17 +682,19 @@ describe('member merge write frame (#4336 slice B1)', () => {
       }
     });
 
-    it("403 to an admin outside both accounts' markets: no answer, no read, no after-commit pass", async () => {
+    it("coded 403 to an admin outside both accounts' markets: no answer, no read, no after-commit pass", async () => {
       const runs: string[] = [];
       const movers = counted(runs);
       await runMemberMerge({ ...s.deps, movers }, input(pair));
       const before = state(s);
-      await expect(
-        runMemberMerge(
-          { ...s.deps, movers },
-          input({ ...pair, access: vietnam }),
+      expectReplayWithheld(
+        await settle(
+          runMemberMerge(
+            { ...s.deps, movers },
+            input({ ...pair, access: vietnam }),
+          ),
         ),
-      ).rejects.toThrow(new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE));
+      );
       expect(s.reads).toEqual([]);
       expect(state(s)).toEqual(before);
       expect(runs).toEqual(['merge-1']);
@@ -675,14 +704,16 @@ describe('member merge write frame (#4336 slice B1)', () => {
       ['kept', IDS.alice],
       ['closed', IDS.nok],
     ])(
-      '403 when only the %s account is now outside the admin markets',
+      'coded 403 when only the %s account is now outside the admin markets',
       async (_label, id) => {
         await runMemberMerge(s.deps, input(pair));
         s.users.commitUpdate({ _id: id }, { market: 'VN' });
         const before = state(s);
-        await expect(
-          runMemberMerge(s.deps, input({ ...pair, access: thailand })),
-        ).rejects.toThrow(new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE));
+        expectReplayWithheld(
+          await settle(
+            runMemberMerge(s.deps, input({ ...pair, access: thailand })),
+          ),
+        );
         expect(s.reads).toEqual([]);
         expect(state(s)).toEqual(before);
       },
@@ -691,9 +722,9 @@ describe('member merge write frame (#4336 slice B1)', () => {
     it('an account stored with no market is outside a country admin, as on a new merge', async () => {
       // Ben is a pre-#1890 account with no market.
       await runMemberMerge(s.deps, input());
-      await expect(
-        runMemberMerge(s.deps, input({ access: thailand })),
-      ).rejects.toThrow(new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE));
+      expectReplayWithheld(
+        await settle(runMemberMerge(s.deps, input({ access: thailand }))),
+      );
       expect(s.reads).toEqual([]);
     });
 
@@ -711,9 +742,11 @@ describe('member merge write frame (#4336 slice B1)', () => {
         keptUserId: gone.toHexString(),
         closedUserId: NOK,
       };
-      await expect(
-        runMemberMerge(s.deps, input({ ...gonePair, access: thailand })),
-      ).rejects.toThrow(new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE));
+      expectReplayWithheld(
+        await settle(
+          runMemberMerge(s.deps, input({ ...gonePair, access: thailand })),
+        ),
+      );
       expect(s.reads).toEqual([]);
       expect(await runMemberMerge(s.deps, input(gonePair))).toEqual({
         mergeId: 'merge-gone',
@@ -790,9 +823,13 @@ describe('member merge write frame (#4336 slice B1)', () => {
           });
         });
       commitBetween(s);
-      await expect(
-        runMemberMerge(s.deps, input({ ...pair, access: vietnam })),
-      ).rejects.toThrow(new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE));
+      // The merge under this id went through (another request's commit), so
+      // this is the replay's coded 403, not "nothing moved".
+      expectReplayWithheld(
+        await settle(
+          runMemberMerge(s.deps, input({ ...pair, access: vietnam })),
+        ),
+      );
       expect(s.reads).toEqual([]);
       expect(user(s, IDS.nok).merged_into_user_id).toBeUndefined();
 
@@ -807,6 +844,75 @@ describe('member merge write frame (#4336 slice B1)', () => {
           entity_id: ALICE,
         }),
       ]);
+    });
+
+    /**
+     * #4336, review L2 on #5671: a region admin's replay is checked like a
+     * country admin's (mutant A4 skipped it for `kind: 'region'` and passed
+     * every test). Alice and Nok are stored in Thailand.
+     */
+    describe('a region-scoped Super Admin', () => {
+      const region = (countrySet: string[]): AdminGeoAccess => ({
+        scope: { kind: 'region', regionIds: ['sea'] },
+        countrySet,
+      });
+
+      it('whose markets hold both accounts gets the replay, with one read row', async () => {
+        const runs: string[] = [];
+        const movers = counted(runs);
+        const first = await runMemberMerge({ ...s.deps, movers }, input(pair));
+        const again = await runMemberMerge(
+          { ...s.deps, movers },
+          input({ ...pair, access: region(['TH', 'VN']) }),
+        );
+        expect(again).toEqual({ ...first, duplicate: true });
+        expect(s.reads).toEqual([
+          expect.objectContaining({
+            action: ADMIN_V2_MEMBER_MERGE_RESULT_READ_ACTION,
+            entity_id: ALICE,
+            metadata: expect.objectContaining({ subject_ids: [ALICE, NOK] }),
+          }),
+        ]);
+        expect(runs).toEqual(['merge-1', 'merge-1']);
+      });
+
+      it.each([
+        ['a region whose markets leave Thailand out', ['VN', 'MY']],
+        ['a region that resolves to no market (#5645)', []],
+      ])(
+        '%s gets the coded 403: no answer, no read, no after-commit pass',
+        async (_label, countrySet) => {
+          const runs: string[] = [];
+          const movers = counted(runs);
+          await runMemberMerge({ ...s.deps, movers }, input(pair));
+          const before = state(s);
+          expectReplayWithheld(
+            await settle(
+              runMemberMerge(
+                { ...s.deps, movers },
+                input({ ...pair, access: region(countrySet) }),
+              ),
+            ),
+          );
+          expect(s.reads).toEqual([]);
+          expect(state(s)).toEqual(before);
+          expect(runs).toEqual(['merge-1']);
+        },
+      );
+
+      it('whose markets hold only the kept account gets the coded 403', async () => {
+        await runMemberMerge(s.deps, input(pair));
+        s.users.commitUpdate({ _id: IDS.nok }, { market: 'PH' });
+        expectReplayWithheld(
+          await settle(
+            runMemberMerge(
+              s.deps,
+              input({ ...pair, access: region(['TH', 'VN']) }),
+            ),
+          ),
+        );
+        expect(s.reads).toEqual([]);
+      });
     });
   });
 
@@ -1500,9 +1606,10 @@ describe('member merge write frame (#4336 slice B1)', () => {
         countrySet: ['VN'],
       };
       const before = state(s);
-      await expect(
-        runMemberMerge(s.deps, input({ access: vietnam })),
-      ).rejects.toThrow(ForbiddenException);
+      // A new merge, not a replay: the plain 403, never the replay's code.
+      expectPlainOutOfScope(
+        await settle(runMemberMerge(s.deps, input({ access: vietnam }))),
+      );
       expect(state(s)).toEqual(before);
     });
 
@@ -1514,16 +1621,18 @@ describe('member merge write frame (#4336 slice B1)', () => {
         countrySet: ['VN'],
       };
       const before = state(s);
-      await expect(
-        runMemberMerge(
-          s.deps,
-          input({
-            keptUserId: IDS.linh.toHexString(),
-            closedUserId: ALICE,
-            access: vietnam,
-          }),
+      expectPlainOutOfScope(
+        await settle(
+          runMemberMerge(
+            s.deps,
+            input({
+              keptUserId: IDS.linh.toHexString(),
+              closedUserId: ALICE,
+              access: vietnam,
+            }),
+          ),
         ),
-      ).rejects.toThrow(ForbiddenException);
+      );
       expect(state(s)).toEqual(before);
     });
 

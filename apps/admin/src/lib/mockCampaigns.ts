@@ -13,8 +13,9 @@
  *          a role below Admin in RolesGuard's words, and the writer and the
  *          last editor in the service's words (every mock sign-in is admin
  *          a1); Send checks the switch (503 CAMPAIGN_SENDING_DISABLED), the
- *          version on the sender's screen (#5265), the approval and the
- *          confirmed count.
+ *          version on the sender's screen (#5265), In-app, the Promotional
+ *          lock (409 PROMO_UPDATES_LOCKED), the approval and the confirmed
+ *          count.
  *          Every campaign that can still send needs a second admin (D5,
  *          #4232); the sent and the cancelled push-only ones left draft
  *          before D5, so they answer the earlier rule, as the API does.
@@ -67,6 +68,8 @@ const SENDING_OFF_MESSAGE =
   "Campaign sending is switched off on this environment, so this send did not start.";
 const INBOX_OFF_MESSAGE =
   "In-app updates are switched off on this environment.";
+const PROMO_LOCKED_MESSAGE =
+  "Promotional updates are locked until the legal review is complete.";
 const APPROVAL_REQUIRED_MESSAGE =
   "A second admin must approve this campaign before it is sent.";
 const SELF_APPROVAL_MESSAGE =
@@ -505,6 +508,12 @@ function send(
   }
   if ((campaign.channels ?? []).includes("inbox")) {
     return envelope(503, INBOX_OFF_MESSAGE, path, "CAMPAIGN_INBOX_DISABLED");
+  }
+  // The list reports Promotional locked, so the send refuses a promotional
+  // campaign whatever its channels, after In-app and before the approval, as
+  // the API's sendGate does (#5265).
+  if (campaign.category === "promotional") {
+    return envelope(409, PROMO_LOCKED_MESSAGE, path, "PROMO_UPDATES_LOCKED");
   }
   if (campaign.approval_required === true && !campaign.approved_by) {
     return envelope(409, APPROVAL_REQUIRED_MESSAGE, path, "APPROVAL_REQUIRED");

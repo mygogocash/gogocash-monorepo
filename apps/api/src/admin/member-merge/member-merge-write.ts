@@ -19,6 +19,7 @@ import {
   ADMIN_V2_MEMBER_MERGE_NOT_FOUND_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_RESULT_READ_ACTION,
   ADMIN_V2_MEMBER_MERGE_RETRY_AFTER_SECONDS,
   ADMIN_V2_MEMBER_MERGE_RUNNING_MESSAGE,
@@ -93,9 +94,10 @@ import type { MemberMerge } from './schemas/member-merge.schema';
  * 3. The `mergeId` lookup, before any refusal on the accounts' state: a
  *    finished merge of the same kept and closed accounts replays 201
  *    `duplicate: true`, once both stored accounts are inside the admin's
- *    markets (else 403) and the replay is logged as a personal-data read
- *    (#5601 follow-up 22); another pair or side is 409; a committed
- *    `running` record is 503.
+ *    markets (else 403 `MEMBER_MERGE_REPLAY_OUT_OF_SCOPE`: the merge went
+ *    through, so the page keeps the id; review L1 on #5671) and the replay
+ *    is logged as a personal-data read (#5601 follow-up 22); another pair or
+ *    side is 409; a committed `running` record is 503.
  * 4. One transaction:
  *    a. claim: insert the record first, on the unique `merge_id` index. A
  *       second request with the same id while this runs gets a WriteConflict
@@ -152,6 +154,31 @@ function assertMyCashbackMoveAllowed(
     code: MYCASHBACK_HQ_ONLY_CODE,
     message: ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_MESSAGE,
   });
+}
+
+/** The API's literal of `ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE`. */
+const REPLAY_OUT_OF_SCOPE_CODE = 'MEMBER_MERGE_REPLAY_OUT_OF_SCOPE';
+
+/**
+ * #4336, review L1 on #5671: a replay of a finished `mergeId` whose stored
+ * accounts are not both inside the admin's markets any more. The merge went
+ * through, so this 403 carries a code: the page keeps the id instead of
+ * reading it as "nothing moved". Only the replay answers it; a new merge
+ * outside the markets keeps the plain out-of-scope 403.
+ */
+function assertReplayInScope(
+  row: { market?: unknown } | undefined,
+  access: AdminGeoAccess,
+): void {
+  try {
+    assertInScope(marketCodesOf(row ?? {}), access.countrySet);
+  } catch (error) {
+    if (!(error instanceof ForbiddenException)) throw error;
+    throw new ForbiddenException({
+      code: REPLAY_OUT_OF_SCOPE_CODE,
+      message: ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_MESSAGE,
+    });
+  }
 }
 
 /** A 503 the route answers with `Retry-After`; the same request may pass later. */
@@ -417,10 +444,11 @@ async function lookUp(
  * lookup before every refusal on the accounts' state, so a paid-for merge
  * always replays; but only to an admin whose markets hold both stored
  * accounts as they are stored now (a row with no market, or no row, is
- * outside a country admin, as on a new merge), and each replay is logged as
- * a personal-data read naming both members before it is answered. A refusal
- * here logs nothing and the after-commit pass does not run; if the read
- * cannot be logged, the replay fails (a 5xx: the page keeps the id). A
+ * outside a country or region admin, as on a new merge), and each replay is
+ * logged as a personal-data read naming both members before it is answered.
+ * A refusal here is the coded 403 (`assertReplayInScope`), logs nothing, and
+ * the after-commit pass does not run; if the read cannot be logged, the
+ * replay fails (a 5xx: the page keeps the id). A
  * still-running id never reaches this: it stays a 503 (rule 2).
  */
 async function releaseReplay(
@@ -436,7 +464,7 @@ async function releaseReplay(
     .exec()) as unknown as { _id: unknown; market?: unknown }[];
   for (const id of [keptId, closedId]) {
     const row = rows.find((one) => String(one._id) === id.toHexString());
-    assertInScope(marketCodesOf(row ?? {}), input.access.countrySet);
+    assertReplayInScope(row, input.access);
   }
   await deps.adminActivity.appendRead({
     actor_id: input.actor.id,

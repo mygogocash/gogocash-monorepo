@@ -209,4 +209,32 @@ describe("mark paid", () => {
       /^Couldn't mark this withdrawal as paid/,
     );
   });
+
+  // The kit's refusal check (#5363): a 403 in either shape the admin client
+  // rejects with keeps the server's words, and one with none never says to
+  // try again, since trying again cannot change it.
+  it("a 403 with its status on `response` keeps the server's words; one with no words reads the plain no-permission line, never a retry line", () => {
+    expect(
+      markPaidErrorMessage({
+        response: {
+          status: 403,
+          data: { statusCode: 403, message: "Ask for the Accountant role." },
+        },
+      }),
+    ).toBe("Ask for the Accountant role.");
+    for (const refused of [{ status: 403 }, { status: 403, message: "  " }]) {
+      expect(markPaidErrorMessage(refused)).toBe(
+        "You don't have permission to do that. Ask an administrator if you need access.",
+      );
+    }
+    for (const failed of [
+      { status: 0, message: "Couldn't reach the server." },
+      { status: 409, message: "Already paid." },
+      new Error("Network Error"),
+    ]) {
+      expect(markPaidErrorMessage(failed)).toMatch(
+        /^Couldn't mark this withdrawal as paid/,
+      );
+    }
+  });
 });

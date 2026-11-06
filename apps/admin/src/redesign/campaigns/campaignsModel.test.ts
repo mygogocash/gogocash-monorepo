@@ -20,14 +20,14 @@ import {
   draftProblems,
   filterCampaigns,
   inAppHoldsSend,
-  isRefusal,
+  isWriteRefused,
   isWaitingForSecondAdmin,
   mayApprove,
   maskEmail,
   maySend,
   promoHoldsSend,
   readableCopies,
-  refusalWords,
+  writeRefusalWords,
   savedLine,
   scheduleDialog,
   sendDialog,
@@ -468,7 +468,7 @@ describe("campaignsModel (#4239)", () => {
       "CAMPAIGN_INDEXES_NOT_READY",
     ]) {
       expect(
-        isRefusal({
+        isWriteRefused({
           status: 503,
           data: { statusCode: 503, code, message: "Nothing was sent." },
         }),
@@ -494,7 +494,7 @@ describe("campaignsModel (#4239)", () => {
     const answer = (status: number, data: unknown) => ({ status, data });
     // The server's answer: nothing was written, and its words say why.
     expect(
-      isRefusal(
+      isWriteRefused(
         answer(503, {
           statusCode: 503,
           code: "CAMPAIGN_INBOX_DISABLED",
@@ -503,7 +503,7 @@ describe("campaignsModel (#4239)", () => {
       ),
     ).toBe(true);
     expect(
-      isRefusal(
+      isWriteRefused(
         answer(409, {
           statusCode: 409,
           code: "CAMPAIGN_CHANGED",
@@ -512,23 +512,23 @@ describe("campaignsModel (#4239)", () => {
       ),
     ).toBe(true);
     expect(
-      isRefusal(
+      isWriteRefused(
         answer(400, {
           statusCode: 400,
           message: "property expected_updated_at should not exist",
         }),
       ),
     ).toBe(true);
-    expect(isRefusal(answer(499, {}))).toBe(true);
-    expect(isRefusal({ response: { status: 403, data: {} } })).toBe(true);
+    expect(isWriteRefused(answer(499, {}))).toBe(true);
+    expect(isWriteRefused({ response: { status: 403, data: {} } })).toBe(true);
     // No clear answer: the write may have landed.
     expect(
-      isRefusal(
+      isWriteRefused(
         answer(500, { statusCode: 500, message: "Internal server error" }),
       ),
     ).toBe(false);
     expect(
-      isRefusal(
+      isWriteRefused(
         answer(503, {
           statusCode: 503,
           message: "Campaign indexes are not ready; the send was not started.",
@@ -536,19 +536,21 @@ describe("campaignsModel (#4239)", () => {
       ),
     ).toBe(false);
     expect(
-      isRefusal(answer(503, { statusCode: 503, code: "NOT_A_CAMPAIGN_CODE" })),
+      isWriteRefused(
+        answer(503, { statusCode: 503, code: "NOT_A_CAMPAIGN_CODE" }),
+      ),
     ).toBe(false);
     expect(
-      isRefusal(answer(502, "<html><body>502 Bad Gateway</body></html>")),
+      isWriteRefused(answer(502, "<html><body>502 Bad Gateway</body></html>")),
     ).toBe(false);
     expect(
-      isRefusal(
+      isWriteRefused(
         new Error(
           "Couldn't reach the server. Check your connection and try again.",
         ),
       ),
     ).toBe(false);
-    expect(isRefusal(undefined)).toBe(false);
+    expect(isWriteRefused(undefined)).toBe(false);
   });
 });
 
@@ -585,10 +587,10 @@ describe("campaignsModel: the Promotional lock, an older API and an unclear save
   });
 
   it("words an older API's 400 for the send's version in plain words, and keeps the server's words for any other refusal", () => {
-    expect(refusalWords("send", OLDER_API)).toBe(OLDER_API_WORDS);
+    expect(writeRefusalWords("send", OLDER_API)).toBe(OLDER_API_WORDS);
     // Among other field errors, as Nest joins them.
     expect(
-      refusalWords(
+      writeRefusalWords(
         "send",
         answer(400, {
           statusCode: 400,
@@ -601,7 +603,7 @@ describe("campaignsModel: the Promotional lock, an older API and an unclear save
     ).toBe(OLDER_API_WORDS);
     // Any other 400 keeps its words.
     expect(
-      refusalWords(
+      writeRefusalWords(
         "send",
         answer(400, {
           statusCode: 400,
@@ -611,7 +613,7 @@ describe("campaignsModel: the Promotional lock, an older API and an unclear save
     ).toBe("expected_recipient_count must be an integer number");
     // The same words on another status are not the pipe's refusal.
     expect(
-      refusalWords(
+      writeRefusalWords(
         "send",
         answer(409, {
           statusCode: 409,
@@ -621,14 +623,14 @@ describe("campaignsModel: the Promotional lock, an older API and an unclear save
     ).toBe("property expected_updated_at should not exist");
     // Approve has carried the version since 18 Oct (c1c92403c), so every API
     // takes it there; a cancel sends no body. Their words stay as they came.
-    expect(refusalWords("approve", OLDER_API)).toBe(
+    expect(writeRefusalWords("approve", OLDER_API)).toBe(
       "property expected_updated_at should not exist",
     );
-    expect(refusalWords("cancel", OLDER_API)).toBe(
+    expect(writeRefusalWords("cancel", OLDER_API)).toBe(
       "property expected_updated_at should not exist",
     );
     expect(
-      refusalWords(
+      writeRefusalWords(
         "send",
         answer(409, {
           statusCode: 409,

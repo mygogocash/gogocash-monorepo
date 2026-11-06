@@ -25,7 +25,8 @@ test("Railway web image strips maps without BuildKit secret mounts", () => {
   assert.match(dockerfile, /npm run export:web -w @gogocash\/mobile/);
   // Railway exports WITHOUT maps. The switch is the env var export:web reads,
   // not a trailing `-- --source-maps`, which npm would append to the LAST
-  // command of the chain (the route-stamping step) rather than to expo.
+  // command of the chain (the chunk check, check-web-chunks.mjs) rather than
+  // to expo.
   assert.doesNotMatch(dockerfile, /WEB_EXPORT_SOURCE_MAPS/);
   assert.doesNotMatch(dockerfile, /^RUN[^\n]*--source-maps/m);
   // Railway Metal rejects RUN --mount=type=secret at parse time.

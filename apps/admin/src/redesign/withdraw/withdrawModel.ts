@@ -18,10 +18,13 @@ import {
   formatWithdrawTransferCopyAmount,
   resolveWithdrawAmountBreakdown,
 } from "@/components/withdraw/withdrawAmountBreakdown";
-import { isPayoutDetailsExpired } from "@/lib/withdrawRowDisplay";
+import {
+  isPayoutDetailsExpired,
+  payoutDetailsClock,
+} from "@/lib/withdrawRowDisplay";
 import type { DataWithdrawsList } from "@/types/api";
 
-import { EMPTY_VALUE, formatDateTimeParts } from "../format";
+import { EMPTY_VALUE } from "../format";
 import type { StatusName, StatusTone } from "../ui/statusTones";
 
 export type WithdrawPill =
@@ -390,49 +393,65 @@ export function manualPayoutTuple(
   return { chain: "CELO", currency, amount, recipient };
 }
 
-/**
- * Days a member has to fix their payout details before the request expires,
- * as the panel board draws it (2F, 2L) and #3473 asks the server to enforce.
- */
-const EXPIRY_DAYS = 15;
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** "13/10/2026 20:10": the panel board's date and time, no dot between. */
-function boardDateTime(value: Date): string {
-  const { date, time } = formatDateTimeParts(value);
-  return time ? `${date} ${time}` : date;
-}
-
 export type PayoutExpiry = {
-  /** "Expires in 14 days" */
-  title: string;
-  /** When the member was asked, and when the request expires. */
-  askedAt: string;
-  expiresAt: string;
+  /**
+   * "Expires in 14 days", "Expires in 1 day", "Expires today", then "Deadline
+   * passed" until the job ends the request. Null while no deadline is stored.
+   */
+  countdown: string | null;
+  /** The last day the member can update on, a Bangkok day: "29/10/2026". */
+  lastDay: string | null;
+  /** When the member was asked, in the viewer's time: "13/10/2026 20:10". */
+  askedAt: string | null;
 };
 
+type PayoutDates = Pick<
+  DataWithdrawsList,
+  "payout_correction_requested_at" | "payout_correction_expires_at"
+>;
+
 /**
- * The countdown on an Awaiting details request: 15 days from the ask, in
- * whole days left (never below 0). `null` when the ask has no date.
+ * The payout-details deadline on an Awaiting details request or an Expired
+ * record (#3473, #4356), read the way the classic page reads it
+ * (`payoutDetailsClock`): the last day is the Bangkok day of the deadline the
+ * daily expiry job stored, minus 1 ms, which is the day the member's notice
+ * states, and the countdown counts Bangkok days to it. Never the ask plus 15
+ * days: the job stamps the deadline at its first run after the ask and
+ * restarts it when a notice did not go out, so a computed day is usually a
+ * day early. With no stored deadline there is no countdown and no date.
+ *
+ * Callers pick the statuses: a member's fix and an admin's decision leave both
+ * dates on the row. `null` when the row has neither date.
  */
 export function payoutExpiry(
-  row: Pick<DataWithdrawsList, "payout_correction_requested_at">,
+  row: PayoutDates,
   now: Date = new Date(),
 ): PayoutExpiry | null {
-  const asked = row.payout_correction_requested_at
-    ? new Date(row.payout_correction_requested_at)
-    : null;
-  if (!asked || Number.isNaN(asked.getTime())) return null;
-  const expires = new Date(asked.getTime() + EXPIRY_DAYS * DAY_MS);
-  const days = Math.max(
-    0,
-    Math.floor((expires.getTime() - now.getTime()) / DAY_MS),
-  );
+  const clock = payoutDetailsClock(row, now);
+  if (!clock) return null;
   return {
-    title: `Expires in ${days} ${days === 1 ? "day" : "days"}`,
-    askedAt: boardDateTime(asked),
-    expiresAt: boardDateTime(expires),
+    countdown: clock.deadline?.countdown ?? null,
+    lastDay: clock.deadline?.lastDay ?? null,
+    askedAt: clock.asked,
   };
+}
+
+/**
+ * The caption lines under an Awaiting details pill in the list (#3473,
+ * #4356): the countdown to the stored deadline, then the day the member was
+ * asked. Only a request still waiting on the member shows them.
+ */
+export function awaitingStatusLines(
+  row: PayoutDates & Pick<DataWithdrawsList, "status" | "rejection_code">,
+  now: Date = new Date(),
+): string[] {
+  if (withdrawDisplayStatus(row) !== "awaiting_payout_details") return [];
+  const clock = payoutDetailsClock(row, now);
+  if (!clock) return [];
+  return [
+    clock.deadline?.countdown ?? null,
+    clock.askedDay ? `Asked ${clock.askedDay}` : null,
+  ].filter((line): line is string => line !== null);
 }
 
 /** Only a pending manual payout is marked paid; every other row has no such action. */

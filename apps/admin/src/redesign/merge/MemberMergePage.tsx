@@ -47,6 +47,7 @@ import MemberLookupField from "../ui/MemberLookupField";
 import { memberWords } from "../ui/memberWords";
 import Notice from "../ui/Notice";
 import ProofPhoto from "../ui/ProofPhoto";
+import { useRefusalFocus } from "../ui/RefusalLine";
 import SideBySideCompare, { type CompareRow } from "../ui/SideBySideCompare";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
@@ -55,6 +56,7 @@ import TickConfirm from "../ui/TickConfirm";
 import {
   forgetSessionMergeId,
   isSameMember,
+  markMergeAnswered,
   markMergeSent,
   memberMergeEndpointsReady,
   mergeAfter,
@@ -65,6 +67,7 @@ import {
   mergeFactLabels,
   mergePair,
   mergeReasonCheck,
+  mergeReplayWithheld,
   pictureTypeOf,
   sessionMergeId,
   toMergeRequest,
@@ -206,6 +209,15 @@ export default function MemberMergePage({
       const status = statusOf(error);
       // Nothing is known yet: keep the id, so a repeat is idempotent.
       if (retryable(status)) return;
+      // The replay's coded 403 (review L1 on #5671): this id already merged
+      // the pair; only its result is withheld. Not "nothing moved": the id
+      // stays, so a send of this pair and side replays it, and the pair is
+      // answered, so it no longer holds the other side back.
+      if (mergeReplayWithheld(error)) {
+        markMergeAnswered(body.keptUserId, body.closedUserId);
+        setRefusals((count) => count + 1);
+        return;
+      }
       // A refusal is definite (nothing moved): the next press gets a new id.
       forgetSessionMergeId(body.keptUserId, body.closedUserId);
       setRefusals((count) => count + 1);
@@ -470,6 +482,12 @@ function PreviewSheet({
     // One read per press: Try again is the admin's call, never a silent retry.
     retry: false,
   });
+  // A write's Try again that meets a refusal (the replay's coded 403
+  // included, review L1 on #5671) loses its button: focus moves to the
+  // refusal's words instead of falling to the page body (checklist rule 8).
+  const { ref: refusalRef, retried } = useRefusalFocus(
+    writer.error !== null && !writer.failed,
+  );
 
   const preview = query.data;
   // Only a sheet with nothing to show is replaced by loading or an error. A
@@ -671,14 +689,23 @@ function PreviewSheet({
                   <Button
                     variant="secondary"
                     disabled={writer.sending}
-                    onClick={writer.tryAgain}
+                    onClick={() => {
+                      retried();
+                      writer.tryAgain();
+                    }}
                   >
                     Try again
                   </Button>
                 </div>
               ) : (
-                // A refusal (400, 403, 404, 409, 413) in the server's words.
-                <p role="alert" className={RED_BOX}>
+                // A refusal (400, 403, 404, 409, 413) in the server's words,
+                // and the replay's coded 403, whose merge went through.
+                <p
+                  ref={refusalRef}
+                  tabIndex={-1}
+                  role="alert"
+                  className={RED_BOX}
+                >
                   {getApiErrorMessage(writer.error)}
                 </p>
               )

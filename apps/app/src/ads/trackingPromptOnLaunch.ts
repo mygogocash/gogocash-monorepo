@@ -118,25 +118,32 @@ export function toTrackingPromptStatus(status: string): TrackingPromptStatus {
 }
 
 /**
- * The real dependencies. The native module is imported inside each function,
- * never at the top of this file, as requestOsGrant.ts does.
+ * Reads the tracking status without asking. The native module is imported
+ * here, never at the top of this file, as requestOsGrant.ts does; it throws on
+ * a binary or Expo Go without the module.
  */
+export async function readTrackingStatus(): Promise<TrackingPromptStatus> {
+  const Tracking = await import("expo-tracking-transparency");
+  return toTrackingPromptStatus(
+    (await Tracking.getTrackingPermissionsAsync()).status,
+  );
+}
+
+/** Asks iOS to show the tracking prompt and returns the status after it. */
+export async function requestTrackingPrompt(): Promise<TrackingPromptStatus> {
+  const Tracking = await import("expo-tracking-transparency");
+  return toTrackingPromptStatus(
+    (await Tracking.requestTrackingPermissionsAsync()).status,
+  );
+}
+
+/** The real dependencies. */
 export function defaultTrackingPromptDeps(): TrackingPromptOnLaunchDeps {
   return {
     platformOS: Platform.OS,
     adsEnabled: isRewardedAdsEnabled(),
-    getStatus: async () => {
-      const Tracking = await import("expo-tracking-transparency");
-      return toTrackingPromptStatus(
-        (await Tracking.getTrackingPermissionsAsync()).status,
-      );
-    },
-    requestPrompt: async () => {
-      const Tracking = await import("expo-tracking-transparency");
-      return toTrackingPromptStatus(
-        (await Tracking.requestTrackingPermissionsAsync()).status,
-      );
-    },
+    getStatus: readTrackingStatus,
+    requestPrompt: requestTrackingPrompt,
     currentAppState: () => AppState.currentState,
     onAppStateChange: (listener) => {
       const subscription = AppState.addEventListener("change", listener);

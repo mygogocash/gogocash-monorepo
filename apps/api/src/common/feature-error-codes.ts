@@ -53,6 +53,11 @@ export const FEATURE_ERROR_CODES = [
   // A member merge that would move MyCashback links, asked by an admin who is
   // not head office (#4336, founder 6 Nov 2026; member-merge-write.ts).
   'MEMBER_MERGE_MYCASHBACK_HQ_ONLY',
+  // A replay of a finished member merge whose accounts are no longer both in
+  // the admin's markets: the merge went through, so the merge page keeps its
+  // mergeId instead of reading "nothing moved" (#4336, review L1 on #5671;
+  // member-merge-write.ts).
+  'MEMBER_MERGE_REPLAY_OUT_OF_SCOPE',
   // Admin save that raises a member rate above the partner limit (#4939,
   // member-rate-refusal.ts): FormOffer and the v2 Cashback section show the
   // message, which carries the numbers.

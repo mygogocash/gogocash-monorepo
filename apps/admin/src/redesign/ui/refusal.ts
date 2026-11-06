@@ -28,7 +28,21 @@ export function isRefusal(error: unknown): boolean {
  * (an empty body or an HTML page from the proxy), the app's plain
  * no-permission line. Never "The server did not answer.": it did, and it said
  * no (#5363).
+ *
+ * A raw axios error's own message is axios's English ("Request failed with
+ * status code 403"), not the server's, so when the error carries a
+ * `response` only that response's body is read. The admin client's answer
+ * (`data` on top) and `apiClient`'s error (the server's words as its
+ * message) are read as they come.
  */
 export function refusalWords(error: unknown): string {
-  return getApiErrorMessage(error, friendlyStatusMessage(403));
+  const fallback = friendlyStatusMessage(403);
+  const response =
+    typeof error === "object" && error !== null
+      ? (error as { response?: unknown }).response
+      : undefined;
+  if (typeof response === "object" && response !== null) {
+    return getApiErrorMessage({ response }, fallback);
+  }
+  return getApiErrorMessage(error, fallback);
 }
