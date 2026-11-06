@@ -15,10 +15,12 @@ import {
   APP_OPEN_POPUP_DURATIONS,
   APP_OPEN_POPUP_TIMEZONE,
   MAX_APP_OPEN_POPUPS,
+  normalizeAppOpenPopupPlatforms,
   selectActiveAppOpenPopups,
   type AppOpenPopup,
   type AppOpenPopupDuration,
   type AppOpenPopupMediaUploadResponse,
+  type AppOpenPopupPlatform,
   type AppOpenPopupSetResponse,
 } from './app-open-popup.contract';
 import {
@@ -60,6 +62,7 @@ type StoredPopupRow = {
   end_forever?: unknown;
   end_date?: unknown;
   enabled?: unknown;
+  platforms?: unknown;
 };
 
 function asTrimmedString(value: unknown): string {
@@ -92,6 +95,8 @@ function toContract(row: StoredPopupRow, index: number): AppOpenPopup {
     endForever: row.end_forever !== false,
     endDate: asTrimmedString(row.end_date),
     enabled: row.enabled !== false,
+    // Rows saved before #5117 have no field and read as every platform.
+    platforms: normalizeAppOpenPopupPlatforms(row.platforms),
   };
 }
 
@@ -114,6 +119,7 @@ function toStored(item: AppOpenPopupItemDto, index: number) {
     // operator has already switched off.
     end_date: endForever ? '' : asTrimmedString(item.endDate),
     enabled: item.enabled,
+    platforms: normalizeAppOpenPopupPlatforms(item.platforms),
   };
 }
 
@@ -291,15 +297,22 @@ export class AppOpenPopupService {
    * Public view: only popups inside the country's timezone window.
    * TH / omitted query stay Asia/Bangkok. Quest TZ is not this function.
    *
+   * #5117: with a `platform`, only popups marked for it. Without one, every
+   * active popup. The public route passes the query's platform, or else the
+   * one a native-app User-Agent names (`appOpenPopupPlatformFromUserAgent`).
+   *
    * `now` is injectable so the boundary is testable without faking the clock.
    */
   async getActive(
     now: Date = new Date(),
     country?: string,
+    platform?: AppOpenPopupPlatform,
   ): Promise<AppOpenPopupSetResponse> {
     const popups = await this.readSetForPublic(country);
     const timezone = await this.timezoneForPublicCountry(country);
-    return { popups: selectActiveAppOpenPopups(popups ?? [], now, timezone) };
+    return {
+      popups: selectActiveAppOpenPopups(popups ?? [], now, timezone, platform),
+    };
   }
 
   private async timezoneForPublicCountry(country?: string): Promise<string> {

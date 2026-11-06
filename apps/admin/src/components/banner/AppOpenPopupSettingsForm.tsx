@@ -21,6 +21,7 @@ import {
   uploadAppOpenPopupMedia,
 } from "@/lib/appOpenPopupApi";
 import {
+  APP_OPEN_POPUP_PLATFORM_LABELS,
   popupTimezoneForAdminMarket,
   popupTimezoneLabel,
   resolveAppOpenPopupUiStatus,
@@ -31,12 +32,15 @@ import DatePicker from "@/components/form/date-picker";
 import { parseMarketFilter } from "@/lib/marketFilter";
 import {
   APP_OPEN_POPUP_DURATIONS,
+  APP_OPEN_POPUP_PLATFORMS,
   MAX_APP_OPEN_POPUPS,
   calendarDayIn,
   hasAppOpenPopupArtwork,
+  normalizeAppOpenPopupPlatforms,
   type AppOpenPopup,
   type AppOpenPopupDuration,
   type AppOpenPopupInput,
+  type AppOpenPopupPlatform,
 } from "@gogocash/contracts";
 
 /** Which artwork slot a file input feeds. */
@@ -62,6 +66,8 @@ interface AppOpenPopupFormItem {
   endForever: boolean;
   endDate: string;
   enabled: boolean;
+  /** #5117 — where the popup shows; kept in APP_OPEN_POPUP_PLATFORMS order. */
+  platforms: AppOpenPopupPlatform[];
 }
 
 const DURATION_LABELS: Record<AppOpenPopupDuration, string> = {
@@ -86,6 +92,8 @@ function serverToItem(popup: AppOpenPopup): AppOpenPopupFormItem {
     endForever: popup.endForever,
     endDate: popup.endForever ? "" : popup.endDate,
     enabled: popup.enabled,
+    // A popup saved before #5117 has no list and reads as every platform.
+    platforms: normalizeAppOpenPopupPlatforms(popup.platforms),
   };
 }
 
@@ -101,6 +109,7 @@ function defaultItem(): AppOpenPopupFormItem {
     endForever: true,
     endDate: "",
     enabled: true,
+    platforms: [...APP_OPEN_POPUP_PLATFORMS],
   };
 }
 
@@ -119,6 +128,7 @@ function toInput(item: AppOpenPopupFormItem): AppOpenPopupInput {
     endForever: item.endForever,
     endDate: item.endForever ? "" : item.endDate.trim(),
     enabled: item.enabled,
+    platforms: item.platforms,
   };
 }
 
@@ -138,7 +148,27 @@ function formItemAsPopup(
     endForever: item.endForever,
     endDate: item.endDate,
     enabled: item.enabled,
+    platforms: item.platforms,
   };
+}
+
+/** The tick list for one platform checkbox, kept in the fixed order. */
+function togglePlatform(
+  platforms: readonly AppOpenPopupPlatform[],
+  platform: AppOpenPopupPlatform,
+  on: boolean,
+): AppOpenPopupPlatform[] {
+  return APP_OPEN_POPUP_PLATFORMS.filter((candidate) =>
+    candidate === platform ? on : platforms.includes(candidate),
+  );
+}
+
+/** 1-based positions of popups with no platform ticked (the API refuses them). */
+function noPlatformIndexes(items: readonly AppOpenPopupFormItem[]): number[] {
+  return items
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => item.platforms.length === 0)
+    .map(({ index }) => index + 1);
 }
 
 function enabledWithoutArtworkIndexes(
@@ -310,6 +340,13 @@ export default function AppOpenPopupSettingsForm({
       const list = blocked.join(", ");
       toast.error(
         `Popup ${list}: upload desktop or mobile artwork before enabling, or uncheck Enabled.`,
+      );
+      return;
+    }
+    const noPlatform = noPlatformIndexes(items);
+    if (noPlatform.length > 0) {
+      toast.error(
+        `Popup ${noPlatform.join(", ")}: choose at least one platform it shows on.`,
       );
       return;
     }
@@ -642,6 +679,40 @@ export default function AppOpenPopupSettingsForm({
                     empty to make the popup non-clickable.
                   </p>
                 </div>
+
+                <fieldset>
+                  <legend className="text-head-sm-desc mb-1 block font-medium text-gray-600 dark:text-gray-400">
+                    Shows on
+                  </legend>
+                  <div className="flex flex-wrap gap-2">
+                    {APP_OPEN_POPUP_PLATFORMS.map((platform) => (
+                      <label
+                        key={platform}
+                        className="text-head-sm-desc flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-gray-800 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-300"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={item.platforms.includes(platform)}
+                          onChange={(e) =>
+                            updateItem(item.key, {
+                              platforms: togglePlatform(
+                                item.platforms,
+                                platform,
+                                e.target.checked,
+                              ),
+                            })
+                          }
+                          className="text-brand-500 h-3.5 w-3.5 rounded border-gray-300 dark:border-gray-600 dark:bg-white/[0.03]"
+                        />
+                        {APP_OPEN_POPUP_PLATFORM_LABELS[platform]}
+                      </label>
+                    ))}
+                  </div>
+                  <p className="text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400">
+                    The iOS and Android apps show only popups marked for them.
+                    Browsers, including LINE, show popups marked Web.
+                  </p>
+                </fieldset>
 
                 <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
                   <input

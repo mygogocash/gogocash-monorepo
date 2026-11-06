@@ -1,3 +1,5 @@
+import { cutMoney2 } from '@gogocash/contracts';
+
 import { networkConversionId } from 'src/affiliate/network-conversion-id';
 import { stripCredentialFields } from 'src/common/strip-credential-fields';
 import type { OfferStatus } from 'src/offer/schemas/offer.schema';
@@ -39,6 +41,78 @@ export function mapAccesstradeCampaignStatus(status: unknown): OfferStatus {
     default:
       return 'pending_review';
   }
+}
+
+/** #5541: the one AccessTrade reward type stored as a cash amount. */
+const FIXED_CASH_REWARD_TYPE = 'CPA_FIXED';
+
+/** A reward written as a plain number: digits and an optional fraction. */
+const PLAIN_AMOUNT = /^\d+(?:\.\d+)?$/;
+
+/** True when a campaign's `currency` names THB (any case, padded or not). */
+export function isAccesstradeThbCampaign(currency: unknown): boolean {
+  return asString(currency)?.toUpperCase() === 'THB';
+}
+
+/**
+ * One AccessTrade reward value as GoGoCash stores it.
+ *
+ * #5541 (founder, 4 Nov 2026, batch 4 item 16): a CPA_FIXED reward on a THB
+ * campaign is stored as a THB amount (`{ type: 'CPA_FIXED', reward: 50 }` is
+ * `THB 50.00`), so the member-rate limit (member-rate-rule.ts) checks a
+ * member cash plan against partner x (1 - fee) in THB instead of leaving it
+ * to a check by hand. AccessTrade sends the reward with no currency; the
+ * campaign's own `currency` says it is THB. The amount is cut to 2 decimals
+ * with the shared money rule, never rounded, as the Impact catalogue refresh
+ * writes its amounts.
+ *
+ * Every other value is kept as sent: CPC (a per-click reward never becomes
+ * member cash), CPA_SALES (a percent) and every other type; any campaign that
+ * is not THB or names no currency; and a CPA_FIXED value that is not a plain
+ * number above 0 once cut (a percent, words, `0`).
+ */
+function accesstradeStoredReward(
+  type: string,
+  reward: string,
+  campaignCurrency: unknown,
+): string {
+  if (type !== FIXED_CASH_REWARD_TYPE) return reward;
+  if (!isAccesstradeThbCampaign(campaignCurrency)) return reward;
+  if (!PLAIN_AMOUNT.test(reward)) return reward;
+  const amount = cutMoney2(Number(reward));
+  if (!(amount > 0)) return reward;
+  return `THB ${amount.toFixed(2)}`;
+}
+
+/**
+ * The same rule over a programme's stored partner rows (`commissions`), for
+ * the backfill. Each CPA_FIXED value the rule changes is replaced; every
+ * other row and value is kept as it is. `changed` counts the values replaced.
+ */
+export function accesstradeCommissionsWithFixedAmounts(
+  commissions: unknown,
+  campaignCurrency: unknown,
+): { commissions: unknown[]; changed: number } {
+  if (!Array.isArray(commissions)) return { commissions: [], changed: 0 };
+  let changed = 0;
+  const next = commissions.map((entry: unknown) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      return entry;
+    }
+    const row = entry as Record<string, unknown>;
+    const sent = row[FIXED_CASH_REWARD_TYPE];
+    const value = asString(sent);
+    if (value === undefined) return entry;
+    const stored = accesstradeStoredReward(
+      FIXED_CASH_REWARD_TYPE,
+      value,
+      campaignCurrency,
+    );
+    if (stored === value) return entry;
+    changed += 1;
+    return { ...row, [FIXED_CASH_REWARD_TYPE]: stored };
+  });
+  return { commissions: next, changed };
 }
 
 export function mapAccesstradeCampaignToOffer(
@@ -84,9 +158,14 @@ export function mapAccesstradeCampaignToOffer(
     // reward: 100 }`), which the member-rate limit and Get best rate never
     // read as a percent on an AccessTrade row (member-rate-rule.ts). Written
     // as an amount (`'THB 100'`), a per-click reward would become a THB limit
-    // for members' cash plans (review round 2).
+    // for members' cash plans (review round 2). #5541: the one exception is
+    // CPA_FIXED on a THB campaign (`accesstradeStoredReward`).
     const value = asString((reward as Record<string, unknown>).reward);
-    if (type && value) commissions.push({ [type]: value });
+    if (type && value) {
+      commissions.push({
+        [type]: accesstradeStoredReward(type, value, item.currency),
+      });
+    }
   }
   if (commissions.length > 0) {
     offer.commissions = commissions;

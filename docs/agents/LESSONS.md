@@ -165,6 +165,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## money
 
+### 2026-11-05 — A partner reward with no unit gives the member-rate limit nothing to check
+- Lesson: Store a partner's fixed reward as `CCC n.nn` (cut with `cutMoney2`, never rounded) only for the reward types the founder named and only when the program's own `currency` gives the unit, and let the backfill call the mapper's rule. The two can still read different currencies (the sync the feed's, the backfill the stored row's), so make any gap fail toward a check by hand.
+- Why: Since #5498 a value without `%` on an AccessTrade or Impact row is neither a percent nor an amount, so a member cash plan there had no ceiling; writing a per-click (CPC) reward as an amount would turn a click into a cash limit.
+- Source: #5541 (R158)
+
 ### 2026-11-06 — A scan that replays old rows judges a cut-off at now
 - Lesson: When a sweep or backlog passes each row's own timestamp into a check against a deadline such as `arrival_grace_end_at`, compare the later of that timestamp and now (`questRefreshGraceInstant`), and pin it with a real-Mongo run of the sweep over a row older than the deadline.
 - Why: The quest point gap scan passed each row's `updatedAt`, so a September row first reached in November still read as inside September's grace and would have rebuilt a closed, rank-paid board row. The winners page pairs payouts by `rank:user_id`, so a reorder invites a second THB prize.
