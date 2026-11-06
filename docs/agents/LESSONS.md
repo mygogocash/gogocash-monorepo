@@ -193,6 +193,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## app
 
+### 2026-11-06 — Granular web chunks cut only what the root layout does not import
+- Lesson: With `experiments.chunking.mode: "granular"` and the single-page web export, `index.html` links only the runtime and `entry`; every route then fetches its own `__shared-*` chunks. Measure the JavaScript a route downloads before it shows (resource timing up to "ready"), not the `<script>` tags, and look at what the root layout and providers import: that code is still downloaded by every route.
+- Why: The script tags drop from 1,562 KB to 238 KB with Brotli, but home still downloads 1,355 KB before it shows (1,586 KB before), because Sentry, contracts, Firebase, PostHog, Reanimated and the icon set load from the root.
+- Source: #4148
+
 ### 2026-11-06 — A header the API reads goes on the plain sign-in fetches too
 - Lesson: `MobileApiClient` headers never reach the sign-in requests (`auth/firebaseLogin`, `lineLogin`, `telegramLogin`, `telegramMiniApp`, `minipaySiwe` are plain fetches), so spread a new header into each one; and keep what they import free of sign-in modules (`api/clientBuildHeader.ts` reads MiniPay from `auth/miniPayRuntime.ts`, never `minipaySiwe`).
 - Why: The member sign-in log stored null platform and app version on every row because only the client sent `X-GoGoCash-Client`; reading MiniPay through `minipaySiwe` would have made a `firebaseLogin` require cycle.
@@ -229,6 +234,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #5487
 
 ## money
+
+### 2026-11-06 — A run's finish write is guarded on `status: 'running'`
+- Lesson: When a stale run can be ended (`abandoned`) while it may still be live, write its finish with `{ idempotency_key, status: 'running' }` and keep a late result beside it (`late_outcome`), never over the terminal status; end stale runs once in the shared runner (`runApply`), not in each caller.
+- Why: A month refresh still going at 91 minutes was told "failed earlier" by its own request id, then its late finish turned `abandoned` into `completed`; three callers had copies of the stale end and three siblings had none, so their cut runs said "still running" for ever.
+- Source: #5211 (review round 1, L2 and L4)
 
 ### 2026-11-06 — A writer that reads a row and writes it back leaves out the fields it does not own
 - Lesson: When a field becomes editable (a Keep's note change), grep every writer that reads the row and hands it back whole (`{ ...stored, ... }` into `lifecycleService.ingest`) and `delete` that field from its payload; only its owner writes it. Pin each such writer on real Mongo with the edit landing between its read and its write.
@@ -317,6 +327,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## CI
 
+### 2026-11-06 — A guard script's run test compares real paths, and a test runs its command line
+- Lesson: In a Node script that is both imported by tests and run by a build, write the run test as `realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url))` in a try/catch (see `scripts/check-hidden-code.mjs`), never ``import.meta.url === `file://${process.argv[1]}` ``; and add a test that spawns `node <script>` and checks its exit code, including from a symlinked folder.
+- Why: `import.meta.url` is a percent-encoded URL of the real path, so from a checkout path with a space, Thai, `%` or `#`, or through a symlink, the script did nothing and exited 0; tests that import the function stayed green with the run test replaced by `if (false)`.
+- Source: #4148 review (same class as #5307)
+
 ### 2026-11-06 — Give `risk-tier.mjs --files` one argument per path
 - Lesson: Feed `scripts/risk-tier.mjs --files` from `git diff -z --name-only --no-renames origin/main...HEAD | xargs -0 -n 100`, never from an unquoted shell variable such as `--files $FILES`.
 - Why: zsh does not split an unquoted variable, so the script got all eight paths as one name with newlines in it, matched no rule and printed `Risk tier: low` and `founder-lock: ok` for a medium-tier API change.
@@ -353,6 +368,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-06 — Run the API's jest with `--no-watchman` in a worktree
+- Lesson: In a worktree under `.claude/worktrees/`, run `npm test -- --no-watchman <specs>` in apps/api, as `npm run test:mongo` does.
+- Why: Watchman watches the whole primary checkout, every worktree included; its recrawl kept a two-spec run silent for over 20 minutes, while the same run with `--no-watchman` finished in minutes.
+- Source: #5211 (follow-up, month Apply start entry)
 
 ### 2026-11-06 — A "nothing found" source scan must also prove it finds something
 - Lesson: Next to the "no file breaks the rule" assertion, assert that the same scan finds the allowed file's own hits (and reaches every code folder), and run the scanner on a throwaway folder that breaks the rule in every import form.

@@ -113,6 +113,8 @@ const AREA_BY_PREFIX: { prefix: string; area: ActivityArea }[] = [
   { prefix: "wallet.", area: "Money" },
   { prefix: "referral", area: "Money" },
   { prefix: "mycashback.", area: "Money" },
+  // #5211: page 22's month Apply and IDs box, and partner refresh.
+  { prefix: "conversion.partner_refresh", area: "Money" },
   { prefix: "member.", area: "Members" },
   { prefix: "user.", area: "Members" },
   { prefix: "usermycashback.", area: "Members" },
@@ -163,6 +165,14 @@ export const ACTIVITY_ACTION_FILTERS: ReadonlyArray<{
   { area: "Money", action: "fee.rate_updated", label: "Fee rate changed" },
   { area: "Money", action: "wallet.frozen", label: "Wallet frozen" },
   { area: "Money", action: "wallet.unfrozen", label: "Wallet unfrozen" },
+  // #5211: each run writes a start entry and a finish entry. No row label in
+  // ACTION_LABELS, so a row and its panel keep the entry's own summary (the
+  // month or the IDs, and the outcome).
+  {
+    area: "Money",
+    action: "conversion.partner_refresh",
+    label: "Refresh from partner",
+  },
   {
     area: "Members",
     action: "member.activity_viewed",
