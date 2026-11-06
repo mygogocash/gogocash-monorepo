@@ -21,6 +21,34 @@ function chainResult<T>(value: T) {
   return query;
 }
 
+/**
+ * The exact reconcile the service must send (#5604). CI skips the real-Mongo
+ * spec, so this is what catches a change to its arithmetic in CI: the floor
+ * (`$max` with the stored count), the conversion of a stored count that is
+ * not a BSON number, and the row count.
+ */
+function reconcileStage(trackedRedemptions: number) {
+  return [
+    {
+      $set: {
+        quantity_used: {
+          $max: [
+            {
+              $convert: {
+                input: '$quantity_used',
+                to: 'double',
+                onError: 0,
+                onNull: 0,
+              },
+            },
+            trackedRedemptions,
+          ],
+        },
+      },
+    },
+  ];
+}
+
 describe('CouponInsightsService', () => {
   const couponModel = {
     exists: jest.fn(),
@@ -124,11 +152,7 @@ describe('CouponInsightsService', () => {
     );
     expect(couponModel.updateOne).toHaveBeenCalledWith(
       { _id: expect.any(Types.ObjectId) },
-      expect.arrayContaining([
-        expect.objectContaining({
-          $set: expect.objectContaining({ quantity_used: expect.anything() }),
-        }),
-      ]),
+      reconcileStage(3),
       // Mongoose 9 throws on an array update without it (#5604).
       { updatePipeline: true },
     );
@@ -158,7 +182,7 @@ describe('CouponInsightsService', () => {
     expect(couponModel.updateOne).toHaveBeenCalledTimes(1);
     expect(couponModel.updateOne).toHaveBeenCalledWith(
       { _id: expect.any(Types.ObjectId) },
-      expect.any(Array),
+      reconcileStage(3),
       { updatePipeline: true },
     );
   });
@@ -179,7 +203,7 @@ describe('CouponInsightsService', () => {
     expect(couponModel.updateOne).toHaveBeenCalledTimes(1);
     expect(couponModel.updateOne).toHaveBeenCalledWith(
       { _id: expect.any(Types.ObjectId) },
-      expect.any(Array),
+      reconcileStage(1),
       { updatePipeline: true },
     );
   });

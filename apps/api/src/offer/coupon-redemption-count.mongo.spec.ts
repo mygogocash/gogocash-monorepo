@@ -75,6 +75,23 @@ suite('Record a coupon use on a real Mongo (#5604)', () => {
     return coupon._id.toHexString();
   }
 
+  /**
+   * A coupon whose stored count is not a BSON number (legacy data, a raw
+   * import). Written through the driver, because Mongoose would cast it.
+   */
+  async function seedCouponWithRawCount(stored: unknown): Promise<string> {
+    const _id = new Types.ObjectId();
+    await couponModel.collection.insertOne({
+      _id,
+      end_date: '2026-12-31',
+      name: 'Save ten',
+      quantity: 10,
+      quantity_used: stored,
+      start_date: '2026-11-01',
+    });
+    return _id.toHexString();
+  }
+
   /** The row a call made while #5604 was live left behind: saved, uncounted. */
   async function seedUncountedRow(
     couponId: string,
@@ -204,5 +221,44 @@ suite('Record a coupon use on a real Mongo (#5604)', () => {
 
     await expect(quantityUsed(couponId)).resolves.toBe(1);
     await expect(quantityUsed(otherCouponId)).resolves.toBe(0);
+  });
+
+  // `$max` compares by BSON type, and a string sorts above every number, so
+  // without a conversion a stored "3" would win against any count and the
+  // counter would never move while customers read it as 3 (#5604 review L1).
+  it('a count stored as the string "3" is read as 3, so the fifth use ends at 5', async () => {
+    const couponId = await seedCouponWithRawCount('3');
+    for (const reference of ['old-1', 'old-2', 'old-3', 'old-4']) {
+      await seedUncountedRow(couponId, reference);
+    }
+
+    await expect(recordAndRead(couponId, 'merchant-order-5')).resolves.toEqual({
+      answer: { value: { recorded: true } },
+      quantityUsed: 5,
+      redemptionRows: 5,
+    });
+  });
+
+  it('a string count above the recorded uses is kept, and stored as a number', async () => {
+    const couponId = await seedCouponWithRawCount('7');
+
+    await service.recordRedemption(
+      couponId,
+      { referenceId: 'merchant-order-1' },
+      ACTOR,
+    );
+
+    await expect(quantityUsed(couponId)).resolves.toBe(7);
+  });
+
+  it('a stored count that is not a number at all counts from zero instead of failing', async () => {
+    const couponId = await seedCouponWithRawCount('n/a');
+    await seedUncountedRow(couponId, 'old-1');
+
+    await expect(recordAndRead(couponId, 'merchant-order-2')).resolves.toEqual({
+      answer: { value: { recorded: true } },
+      quantityUsed: 2,
+      redemptionRows: 2,
+    });
   });
 });

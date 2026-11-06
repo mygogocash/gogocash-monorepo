@@ -151,7 +151,21 @@ export class CouponInsightsService {
         {
           $set: {
             quantity_used: {
-              $max: [{ $ifNull: ['$quantity_used', 0] }, trackedRedemptions],
+              $max: [
+                // `$max` compares by BSON type and a string sorts above every
+                // number, so a count stored as "3" would win forever while
+                // the readers parse it as 3. Read it as a number first, as
+                // they do; a missing, null or unreadable count is 0.
+                {
+                  $convert: {
+                    input: '$quantity_used',
+                    to: 'double',
+                    onError: 0,
+                    onNull: 0,
+                  },
+                },
+                trackedRedemptions,
+              ],
             },
           },
         },
