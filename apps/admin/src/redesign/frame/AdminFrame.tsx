@@ -156,7 +156,7 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
             type="button"
             aria-label="Close menu"
             onClick={dismissDrawer}
-            className="bg-ggc-ink/40 absolute inset-0 h-full w-full"
+            className="bg-ggc-scrim/40 absolute inset-0 h-full w-full"
           />
           <div
             role="dialog"

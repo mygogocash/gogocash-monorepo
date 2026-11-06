@@ -360,8 +360,8 @@ export default function MemberScoring({ userId }: { userId: string }) {
                         {factor.meta}
                       </span>
                     </div>
-                    {/* design-ok: #EEF1EF and #00AA80 are the board's bar track and fill. */}
-                    <div className="rounded-ggc-pill h-2 overflow-hidden bg-[#EEF1EF]">
+                    {/* design-ok: #EEF1EF and #00AA80 are the board's bar track and fill; in dark the track is the subtle ground, as on Withdraw's Expired pill (#5705). */}
+                    <div className="rounded-ggc-pill dark:bg-ggc-subtle h-2 overflow-hidden bg-[#EEF1EF]">
                       <div
                         className="rounded-ggc-pill h-full bg-[#00AA80]"
                         style={{ width: factor.pct }}
