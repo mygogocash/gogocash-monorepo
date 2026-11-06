@@ -478,7 +478,7 @@ describe("FormOffer > the edit card's Max cap is a switch with its currency (#28
     expect(lastPatchBody()?.get("commission_store")).toBe("1.47");
   });
 
-  it("given a cap of 500 typed in THB on a program a dry-run moved to USD > then the card reads 500 THB, and Edit types a new cap in USD and says to clear both caps first (#5438 slice 3, review round 3, L3)", async () => {
+  it("given a cap of 500 typed in THB on a program a dry-run moved to USD > then the card reads 500 THB, and Edit types a new cap in USD, saying to clear both caps first only while the currency guard is on (#5438 slice 3, review round 3, L3; round 4, Low 3)", async () => {
     renderSavedBrand({ max_cap: 500, currency: "USD", cap_currency: "THB" });
 
     expect(cashback().getByText("500 THB")).toBeInTheDocument();
@@ -489,7 +489,7 @@ describe("FormOffer > the edit card's Max cap is a switch with its currency (#28
     );
     expect(
       cashback().getByText(
-        "The saved caps were typed in THB. Clear both caps and save, then type them again in USD.",
+        "The saved caps were typed in THB. Type them again in USD; while the currency guard is on, clear both caps and save first.",
       ),
     ).toBeInTheDocument();
   });
@@ -499,5 +499,17 @@ describe("FormOffer > the edit card's Max cap is a switch with its currency (#28
 
     await edit();
     expect(cashback().queryByText(/The saved caps were typed in/)).toBeNull();
+  });
+
+  it("given caps typed in USD on a program a dry-run moved back to THB > then the line names those two currencies (round 4, Low 3)", async () => {
+    renderSavedBrand({ max_cap: 15, currency: "THB", cap_currency: "USD" });
+
+    expect(cashback().getByText("15 USD")).toBeInTheDocument();
+    await edit();
+    expect(
+      cashback().getByText(
+        "The saved caps were typed in USD. Type them again in THB; while the currency guard is on, clear both caps and save first.",
+      ),
+    ).toBeInTheDocument();
   });
 });

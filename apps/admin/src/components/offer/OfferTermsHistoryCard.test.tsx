@@ -266,5 +266,36 @@ describe("OfferTermsHistoryCard (#3106)", () => {
 
     expect(await screen.findByText("Max cap: 300.00 → 500.00")).toBeTruthy();
     expect(screen.getByText("Max cap: 500.00 THB → 15.00 USD")).toBeTruthy();
+    // Review round 4, Low 1: one line says why an amount has no code.
+    expect(
+      screen.getAllByText(
+        "Amounts with no currency were saved before the currency was recorded.",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("given every listed amount carries its currency > then no line about amounts with no currency shows (#5438, review round 4, Low 1)", async () => {
+    mocks.getOfferTermsHistory.mockResolvedValue({
+      data: [
+        version(),
+        {
+          ...version(),
+          id: "v-1",
+          // An Off side with no currency prints no amount, so it needs no line.
+          before: { max_cap: 0, member_rate: 3, cap_currency: null },
+          after: { max_cap: 0, member_rate: 5, cap_currency: null },
+        },
+      ],
+      total: 2,
+    });
+    render(card(BASE, newClient()));
+
+    expect(await screen.findByText("Max cap: Off → 10.12 THB")).toBeTruthy();
+    expect(screen.getByText("Member rate: 3% → 5%")).toBeTruthy();
+    expect(
+      screen.queryByText(
+        "Amounts with no currency were saved before the currency was recorded.",
+      ),
+    ).toBeNull();
   });
 });

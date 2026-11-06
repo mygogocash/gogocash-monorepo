@@ -241,13 +241,14 @@ function CapCurrencyRule() {
 }
 
 /**
- * #5438 (review round 3, L3): a program a partner sync moved while its caps
- * keep the currency they were typed in. A new cap is typed in the program's
- * cap currency now, so the API takes it only once both caps are cleared
- * (while the guard is `1`; off and dry-run save it and drop the record).
+ * #5438 (review round 3, L3; round 4, Low 3): a program a partner sync moved
+ * while its caps keep the currency they were typed in. A new cap is typed in
+ * the program's cap currency now. With the switch off or in dry-run the API
+ * takes it in one save; while the guard is `1` both caps must be cleared and
+ * saved first, so the line holds in every state.
  */
 function capsTypedInAnotherCurrency(saved: string, now: string): string {
-  return `The saved caps were typed in ${saved}. Clear both caps and save, then type them again in ${now}.`;
+  return `The saved caps were typed in ${saved}. Type them again in ${now}; while the currency guard is on, clear both caps and save first.`;
 }
 
 /**

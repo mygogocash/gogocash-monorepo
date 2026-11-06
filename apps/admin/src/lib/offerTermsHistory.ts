@@ -75,6 +75,33 @@ export function offerTermsVersionsShown(
     .filter((shown) => shown.lines.length > 0);
 }
 
+/**
+ * #5438, review round 4, Low 1: the line under a card whose list prints a
+ * Max cap amount with no code, so the admin knows why.
+ */
+export const OFFER_TERMS_UNRECORDED_CURRENCY_NOTE =
+  "Amounts with no currency were saved before the currency was recorded.";
+
+function isCapAmount(value: number | null): boolean {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+/**
+ * Whether a listed Max cap line prints an amount with no recorded currency.
+ * Off prints no amount, so an Off side never counts.
+ */
+export function offerTermsShowsUnrecordedCurrency(
+  shown: readonly { version: OfferTermsHistoryEntry; lines: string[] }[],
+): boolean {
+  return shown.some(
+    ({ version, lines }) =>
+      lines.some((line) => line.startsWith("Max cap: ")) &&
+      [version.before, version.after].some(
+        (side) => !side.cap_currency && isCapAmount(side.max_cap),
+      ),
+  );
+}
+
 /** Who saved the version. */
 export function offerTermsSavedBy(entry: OfferTermsHistoryEntry): string {
   const who = entry.actor.label || entry.actor.id;

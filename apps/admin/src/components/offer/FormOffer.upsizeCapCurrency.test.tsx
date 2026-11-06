@@ -350,14 +350,14 @@ describe("FormOffer > the upsize Max cap is in the currency the payout counts it
     expect(mocks.fetchOffers).not.toHaveBeenCalled();
   });
 
-  it("given a USD program whose saved upsize Max cap of 300 was typed in THB > then the saved event reads 300.00 THB, and Edit types a new one in USD and says to clear both caps first (#5438 slice 3, review round 3, L3)", async () => {
+  it("given a USD program whose saved upsize Max cap of 300 was typed in THB > then the saved event reads 300.00 THB, and Edit types a new one in USD, saying to clear both caps first only while the currency guard is on (#5438 slice 3, review round 3, L3; round 4, Low 3)", async () => {
     renderProgram("USD", { upsize_max_cap: 300 }, "THB");
 
     expect(upsize().getByText("Max cap: 300.00 THB")).toBeInTheDocument();
     await edit();
     expect(
       upsize().getByText(
-        `${HELP} USD. Enter the value already reduced by 30% from the affiliate partner cap. The saved caps were typed in THB. Clear both caps and save, then type them again in USD.`,
+        `${HELP} USD. Enter the value already reduced by 30% from the affiliate partner cap. The saved caps were typed in THB. Type them again in USD; while the currency guard is on, clear both caps and save first.`,
       ),
     ).toBeInTheDocument();
     expect(

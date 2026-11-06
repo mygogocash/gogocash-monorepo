@@ -6,6 +6,7 @@ import {
   offerTermsChangeLines,
   offerTermsHistoryQueryKey,
   offerTermsSavedBy,
+  offerTermsShowsUnrecordedCurrency,
   offerTermsVersionsShown,
 } from "./offerTermsHistory";
 
@@ -295,6 +296,44 @@ describe("offerTermsVersionsShown (#3106)", () => {
       { version: raised, lines: ["Max cap: Off → 10.00 THB"] },
       { version: lowered, lines: ["Member rate: 7% → 5%"] },
     ]);
+  });
+});
+
+describe("offerTermsShowsUnrecordedCurrency (#5438, review round 4, Low 1)", () => {
+  const shownOf = (before: OfferTerms, after: OfferTerms) =>
+    offerTermsVersionsShown([entry(before, after)]);
+
+  it("given a listed Max cap amount with no recorded currency > then it is true", () => {
+    expect(
+      offerTermsShowsUnrecordedCurrency(
+        shownOf(
+          { max_cap: 300, member_rate: 3, cap_currency: null },
+          { max_cap: 15, member_rate: 3, cap_currency: "USD" },
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    [
+      "every amount carries its currency",
+      { max_cap: 300, member_rate: 3, cap_currency: "THB" as const },
+      { max_cap: 500, member_rate: 3, cap_currency: "THB" as const },
+    ],
+    [
+      "the side with no currency is Off",
+      { max_cap: 0, member_rate: 3, cap_currency: null },
+      { max_cap: 15, member_rate: 3, cap_currency: "USD" as const },
+    ],
+    [
+      "only the member rate line is listed",
+      { max_cap: 300, member_rate: 3, cap_currency: null },
+      { max_cap: 300, member_rate: 5, cap_currency: null },
+    ],
+  ])("given %s > then it is false", (_label, before, after) => {
+    expect(offerTermsShowsUnrecordedCurrency(shownOf(before, after))).toBe(
+      false,
+    );
   });
 });
 

@@ -11,8 +11,10 @@ import { apiClient } from "@/lib/api";
 import { formatDateTime } from "@/lib/dateFormat";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import {
+  OFFER_TERMS_UNRECORDED_CURRENCY_NOTE,
   offerTermsHistoryQueryKey,
   offerTermsSavedBy,
+  offerTermsShowsUnrecordedCurrency,
   offerTermsVersionsShown,
 } from "@/lib/offerTermsHistory";
 
@@ -79,26 +81,33 @@ export default function OfferTermsHistoryCard({
     );
   } else {
     body = (
-      <ol className="mt-4 flex flex-col gap-2.5">
-        {shown.map(({ version, lines }) => (
-          <li key={version.id}>
-            <p className="text-head-sm-desc mt-0.5 text-gray-600 dark:text-gray-400">
-              {formatDateTime(version.effective_from, { seconds: false })}
-            </p>
-            {lines.map((line) => (
-              <p
-                key={line}
-                className="text-head-sm mt-0.5 text-gray-900 dark:text-white"
-              >
-                {line}
+      <>
+        <ol className="mt-4 flex flex-col gap-2.5">
+          {shown.map(({ version, lines }) => (
+            <li key={version.id}>
+              <p className="text-head-sm-desc mt-0.5 text-gray-600 dark:text-gray-400">
+                {formatDateTime(version.effective_from, { seconds: false })}
               </p>
-            ))}
-            <p className="text-head-sm-desc mt-0.5 text-gray-600 dark:text-gray-400">
-              {offerTermsSavedBy(version)}
-            </p>
-          </li>
-        ))}
-      </ol>
+              {lines.map((line) => (
+                <p
+                  key={line}
+                  className="text-head-sm mt-0.5 text-gray-900 dark:text-white"
+                >
+                  {line}
+                </p>
+              ))}
+              <p className="text-head-sm-desc mt-0.5 text-gray-600 dark:text-gray-400">
+                {offerTermsSavedBy(version)}
+              </p>
+            </li>
+          ))}
+        </ol>
+        {offerTermsShowsUnrecordedCurrency(shown) ? (
+          <p className="text-head-sm-desc mt-2 text-gray-600 dark:text-gray-400">
+            {OFFER_TERMS_UNRECORDED_CURRENCY_NOTE}
+          </p>
+        ) : null}
+      </>
     );
   }
 
