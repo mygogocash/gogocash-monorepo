@@ -23,7 +23,7 @@ function makeService(
   over: {
     updated?: unknown;
     existing?: unknown;
-    /** The pending row the approve reads; defaults to `updated`. */
+    /** The pending row the approve reads; defaults to `updated`, still pending. */
     pending?: unknown;
     /** The member row the approve locks; `null` when the lock matches nothing. */
     owner?: Record<string, unknown> | null;
@@ -60,6 +60,15 @@ function makeService(
   );
   const updatedRow = () =>
     over.updated === undefined ? defaultUpdated : over.updated;
+  // The approve's read of the pending row: the row before its update, so
+  // still pending. A replay (`updated: null`) finds no pending row.
+  const pendingRow = () => {
+    if (over.pending !== undefined) return over.pending;
+    const row = updatedRow();
+    return row === null
+      ? null
+      : { ...(row as Record<string, unknown>), conversion_status: 'pending' };
+  };
   const findOne = jest.fn((filter: Record<string, unknown>) => ({
     select: () => ({
       session: () => ({
@@ -70,9 +79,7 @@ function makeService(
     session: () => ({
       lean: () => ({
         exec: async () =>
-          filter.conversion_status === 'pending' && over.pending !== undefined
-            ? over.pending
-            : updatedRow(),
+          filter.conversion_status === 'pending' ? pendingRow() : updatedRow(),
       }),
     }),
     lean: () => ({
@@ -562,6 +569,44 @@ describe('resolveCashbackRequest: the member state on approve (#5559)', () => {
     expect(refusal.getResponse()).toMatchObject({
       conversion_status: 'approved',
     });
+    expect(append).not.toHaveBeenCalled();
+  });
+
+  it('a member row that does not exist > approve answers 404 with the wallet adjustment words and writes nothing', async () => {
+    // The lock matched nothing and the member holds no merge pointer.
+    const { service, findOwner, findOneAndUpdate, append } = makeService({
+      owner: null,
+      ownerRow: null,
+    });
+
+    const refusal = await refusalOf(
+      service.resolveCashbackRequest('4242', { action: 'approve' }, ACTOR),
+    );
+
+    expect(refusal).toBeInstanceOf(NotFoundException);
+    expect(refusal.message).toBe(`User ${OWNER_ID} not found`);
+    expect(findOwner).toHaveBeenCalledTimes(1);
+    expect(findOneAndUpdate).not.toHaveBeenCalled();
+    expect(append).not.toHaveBeenCalled();
+  });
+
+  it('a pending row that names no member > approve answers 404 and writes nothing', async () => {
+    const { service, lockOwner, findOneAndUpdate, append } = makeService({
+      pending: {
+        conversion_id: 4242,
+        conversion_status: 'pending',
+        offer_name: EXTRA_CASHBACK_OFFER_NAME,
+        aff_sub1: 'user_id:guest',
+      },
+    });
+
+    const refusal = await refusalOf(
+      service.resolveCashbackRequest('4242', { action: 'approve' }, ACTOR),
+    );
+
+    expect(refusal).toBeInstanceOf(NotFoundException);
+    expect(lockOwner).not.toHaveBeenCalled();
+    expect(findOneAndUpdate).not.toHaveBeenCalled();
     expect(append).not.toHaveBeenCalled();
   });
 

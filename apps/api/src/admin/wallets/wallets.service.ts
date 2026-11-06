@@ -896,9 +896,10 @@ export class WalletsService {
    *
    * The members are the ones `buildApprovedUserConversionsFilter` counts an
    * approved row for: its `user_id`, and the member a legacy `aff_sub1`
-   * names. A member row that does not exist takes no credit and is not
-   * refused, as before. A row that is no longer pending is left to the
-   * update, so a replayed approve still answers "already resolved".
+   * names. A row that names no member, or a member row that does not exist,
+   * gets the 404 a wallet adjustment gives a missing member
+   * (`commitWalletAdjustment`). A row that is no longer pending is left to
+   * the update, so a replayed approve still answers "already resolved".
    */
   private async assertCashbackRequestOwnersOpen(
     pendingRequestFilter: Record<string, unknown>,
@@ -911,7 +912,9 @@ export class WalletsService {
       .exec()) as unknown as { user_id?: unknown; aff_sub1?: unknown } | null;
     if (!pending) return;
 
-    for (const memberId of cashbackRequestOwnerIds(pending)) {
+    const memberIds = cashbackRequestOwnerIds(pending);
+    if (memberIds.length === 0) throw new NotFoundException('User not found');
+    for (const memberId of memberIds) {
       const member = await this.userModel
         .findOneAndUpdate(
           { _id: memberId, ...NOT_MERGED },
@@ -926,7 +929,7 @@ export class WalletsService {
         .exec();
       if (!member) {
         await refuseIfMerged(this.userModel, memberId, session);
-        continue;
+        throw new NotFoundException(`User ${memberId.toHexString()} not found`);
       }
       if (isAccountClosed(member)) throw closedAccountCreditRefusal();
       if (isAccountDisabled(member)) throw disabledAccountCreditRefusal();
