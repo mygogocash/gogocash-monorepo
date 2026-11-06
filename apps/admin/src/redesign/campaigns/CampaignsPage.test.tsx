@@ -1598,11 +1598,11 @@ describe("CampaignsPage: Send carries the version on screen (#5265 item 6)", () 
     expect(sendNowButton).toBeDisabled();
     expect(
       within(panel).getByText(
-        "The server sent no save time for this campaign, so it cannot be sent here.",
+        "The server sent no save time for this campaign, so it cannot be sent yet. Save it to give it one; a second admin then approves it again.",
       ),
     ).toBeInTheDocument();
     expect(sendNowButton).toHaveAccessibleDescription(
-      "The server sent no save time for this campaign, so it cannot be sent here.",
+      "The server sent no save time for this campaign, so it cannot be sent yet. Save it to give it one; a second admin then approves it again.",
     );
   });
 
@@ -1610,15 +1610,15 @@ describe("CampaignsPage: Send carries the version on screen (#5265 item 6)", () 
     [
       "sending switched off",
       "CAMPAIGN_SENDING_DISABLED",
-      "Campaign sending is switched off on this environment, so nothing was sent.",
+      "Campaign sending is switched off on this environment, so this send did not start.",
     ],
     [
       "the indexes not ready",
       "CAMPAIGN_INDEXES_NOT_READY",
-      "Campaign indexes are not ready, so nothing was sent.",
+      "Campaign indexes are not ready, so this send did not start.",
     ],
   ])(
-    "a Send refused with %s says in the server's words that nothing was sent, with focus, never may have started sending (#5265)",
+    "a Send refused with %s says in the server's words that this send did not start, with focus, never may have started sending (#5265)",
     async (_name, code, words) => {
       const user = userEvent.setup();
       h.send.mockRejectedValueOnce(refusal(503, words, code));
@@ -1725,6 +1725,23 @@ describe("CampaignsPage: Send now waits for In-app (#5265)", () => {
     expect(
       within(panel).getByRole("button", { name: "Send now" }),
     ).not.toHaveAccessibleDescription(IN_APP_OFF);
+  });
+
+  it("Send now's description names every reason it is off for: sending switched off and In-app off (#5265 review, L2)", async () => {
+    const user = userEvent.setup();
+    h.list.mockResolvedValue(
+      listOf(WITH_IN_APP, { sending: false, inbox: false }),
+    );
+    renderPage();
+    const panel = await openCampaign(user, "Bank holiday notice");
+    await count(user, panel);
+    const sendNowButton = within(panel).getByRole("button", {
+      name: "Send now",
+    });
+    expect(sendNowButton).toBeDisabled();
+    expect(sendNowButton).toHaveAccessibleDescription(
+      `Sending is switched off on this environment. ${IN_APP_OFF}`,
+    );
   });
 
   it("a campaign without In-app still sends while In-app is off", async () => {

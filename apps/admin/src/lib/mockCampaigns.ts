@@ -64,7 +64,7 @@ const FORBIDDEN_MESSAGE =
 /** notification-campaign.service.ts. */
 const NOT_FOUND_MESSAGE = "Campaign not found";
 const SENDING_OFF_MESSAGE =
-  "Campaign sending is switched off on this environment, so nothing was sent.";
+  "Campaign sending is switched off on this environment, so this send did not start.";
 const INBOX_OFF_MESSAGE =
   "In-app updates are switched off on this environment.";
 const APPROVAL_REQUIRED_MESSAGE =
@@ -460,6 +460,18 @@ function save(
   return { status: 200, body: { campaign: edited } };
 }
 
+/**
+ * The API compares a version as an instant (`getTime()`), so the mocks do
+ * too: the same time written with an offset or without milliseconds matches,
+ * and a string that is not a time never does (NaN equals nothing).
+ */
+export function sameCampaignVersion(
+  shown: string,
+  stored: string | undefined,
+): boolean {
+  return Date.parse(shown) === Date.parse(stored ?? "");
+}
+
 function send(
   state: CampaignsState,
   rows: NotificationCampaign[],
@@ -467,6 +479,12 @@ function send(
   body: unknown,
 ): MockApiResult {
   const path = `${LIST}/${id}/send`;
+  const campaign = rows.find((row) => row.id === id);
+  if (!campaign) return envelope(404, NOT_FOUND_MESSAGE, path);
+  if (!EDITABLE.includes(campaign.status)) {
+    return envelope(409, `This campaign is already ${campaign.status}.`, path);
+  }
+  // The switch after the status, as the API checks it (#5265).
   if (state === "off") {
     return envelope(
       503,
@@ -475,16 +493,14 @@ function send(
       "CAMPAIGN_SENDING_DISABLED",
     );
   }
-  const campaign = rows.find((row) => row.id === id);
-  if (!campaign) return envelope(404, NOT_FOUND_MESSAGE, path);
-  if (!EDITABLE.includes(campaign.status)) {
-    return envelope(409, `This campaign is already ${campaign.status}.`, path);
-  }
   // The version on the sender's screen, checked before the gates, as the
   // API does (#5265).
   const shown = (body as { expected_updated_at?: unknown } | undefined)
     ?.expected_updated_at;
-  if (typeof shown === "string" && shown !== campaign.updated_at) {
+  if (
+    typeof shown === "string" &&
+    !sameCampaignVersion(shown, campaign.updated_at)
+  ) {
     return envelope(409, SEND_CHANGED_MESSAGE, path, "CAMPAIGN_CHANGED");
   }
   if ((campaign.channels ?? []).includes("inbox")) {
@@ -561,7 +577,10 @@ function approve(
   }
   const shown = (body as { expected_updated_at?: unknown } | undefined)
     ?.expected_updated_at;
-  if (typeof shown === "string" && shown !== campaign.updated_at) {
+  if (
+    typeof shown === "string" &&
+    !sameCampaignVersion(shown, campaign.updated_at)
+  ) {
     return envelope(409, CHANGED_MESSAGE, path, "CAMPAIGN_CHANGED");
   }
   const now = new Date().toISOString();

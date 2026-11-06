@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -1316,10 +1317,39 @@ describe("NotificationCampaignComposer — Send carries the version on screen (#
   /** The API's words for a send whose campaign changed since the screen read it. */
   const CHANGED =
     "This campaign changed while you were reviewing it. Reload it and try again.";
+  /** The composer's words once it has re-opened the newer save. */
+  const REOPENED =
+    "This campaign changed since you opened it. It has been reloaded; check it and try again.";
+  const NO_VERSION =
+    "The server sent no save time for this campaign, so it cannot be sent yet. Save it to give it one; a second admin then approves it again.";
+  const V1: Row = { ...DRAFT, updated_at: "2026-09-27T02:00:00.000Z" };
+  /** Another admin's newer save of the same campaign. */
+  const V2: Row = {
+    ...V1,
+    copy: { en: { title: "Hi", body: "Newer body" } },
+    updated_at: "2026-09-27T02:05:00.000Z",
+  };
+  const changed = {
+    status: 409,
+    data: { statusCode: 409, code: "CAMPAIGN_CHANGED", message: CHANGED },
+  };
+
+  /** A send that stays in flight until the test answers it. */
+  function sendInFlight() {
+    let refuse!: (error: unknown) => void;
+    api.sendNotificationCampaign.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        refuse = reject;
+      }),
+    );
+    return (error: unknown) =>
+      act(async () => {
+        refuse(error);
+      });
+  }
 
   it("sends the version the editor opened, as page 50 does", async () => {
-    const v1: Row = { ...DRAFT, updated_at: "2026-09-27T02:00:00.000Z" };
-    const user = await openCampaign(v1);
+    const user = await openCampaign(V1);
     await reachConfirmation(user);
     await user.click(screen.getByRole("button", { name: "Yes, send now" }));
     await waitFor(() =>
@@ -1333,7 +1363,7 @@ describe("NotificationCampaignComposer — Send carries the version on screen (#
     );
   });
 
-  it("will not send a campaign the server sent without a save time, and says why", async () => {
+  it("will not send a campaign the server sent without a save time, and says how to give it one", async () => {
     const { updated_at: _dropped, ...noVersion } = DRAFT;
     void _dropped;
     const user = await openCampaign(noVersion);
@@ -1342,51 +1372,85 @@ describe("NotificationCampaignComposer — Send carries the version on screen (#
     );
     await screen.findByText(/1420 member\(s\) match/);
     expect(screen.queryByRole("button", { name: /^Send to/ })).toBeNull();
-    expect(
-      screen.getByText(
-        "The server sent no save time for this campaign, so it cannot be sent here.",
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText(NO_VERSION)).toBeTruthy();
     expect(api.sendNotificationCampaign).not.toHaveBeenCalled();
   });
 
-  it("shows the server's words when the send is refused for a changed campaign, and re-opens the newer save", async () => {
-    const v1: Row = { ...DRAFT, updated_at: "2026-09-27T02:00:00.000Z" };
-    const v2: Row = {
-      ...v1,
-      copy: { en: { title: "Hi", body: "Newer body" } },
-      updated_at: "2026-09-27T02:05:00.000Z",
-    };
+  it("re-opens the newer save after a refusal for a changed campaign, and says it was reloaded instead of asking for a reload", async () => {
     api.fetchAdminNotificationCampaigns
-      .mockResolvedValueOnce(listOf([v1]))
-      .mockResolvedValue(listOf([v2]));
-    api.sendNotificationCampaign.mockRejectedValueOnce({
-      status: 409,
-      data: { statusCode: 409, code: "CAMPAIGN_CHANGED", message: CHANGED },
-    });
+      .mockResolvedValueOnce(listOf([V1]))
+      .mockResolvedValue(listOf([V2]));
+    api.sendNotificationCampaign.mockRejectedValueOnce(changed);
     const user = await selectDraft();
     await reachConfirmation(user);
     await user.click(screen.getByRole("button", { name: "Yes, send now" }));
     expect(await screen.findByDisplayValue("Newer body")).toBeTruthy();
     await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).toBe(CHANGED),
+      expect(screen.getByRole("alert").textContent).toBe(REOPENED),
     );
+    // The toast, before the reload, carries the server's words.
     expect(toast.error).toHaveBeenCalledWith(CHANGED);
     expect(screen.queryByRole("button", { name: "Yes, send now" })).toBeNull();
     expect(api.sendNotificationCampaign).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps edits typed while a refused send was in flight: the newer save is marked, not opened over them, and the server's words stay", async () => {
+    api.fetchAdminNotificationCampaigns
+      .mockResolvedValueOnce(listOf([V1]))
+      .mockResolvedValue(listOf([V2]));
+    const refuse = sendInFlight();
+    const user = await selectDraft();
+    await reachConfirmation(user);
+    await user.click(screen.getByRole("button", { name: "Yes, send now" }));
+    await user.type(screen.getByLabelText("Internal name"), " (edited)");
+    await refuse(changed);
+    expect(
+      await screen.findByText(/newer version of this campaign was saved/i),
+    ).toBeTruthy();
+    expect(screen.getByDisplayValue("Songkran (edited)")).toBeTruthy();
+    expect(screen.getByDisplayValue("There")).toBeTruthy();
+    expect(screen.queryByDisplayValue("Newer body")).toBeNull();
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe(CHANGED),
+    );
+  });
+
+  it("keeps another campaign opened while a refused send was in flight, and shows nothing about the refused one under it", async () => {
+    const other: Row = {
+      ...DRAFT,
+      id: "c2",
+      name: "Payday",
+      copy: { en: { title: "Payday", body: "Ready" } },
+    };
+    api.fetchAdminNotificationCampaigns
+      .mockResolvedValueOnce(listOf([V1, other]))
+      .mockResolvedValue(listOf([V2, other]));
+    const refuse = sendInFlight();
+    const user = await selectDraft();
+    await reachConfirmation(user);
+    await user.click(screen.getByRole("button", { name: "Yes, send now" }));
+    await user.click(screen.getByRole("button", { name: "Payday" }));
+    await refuse(changed);
+    await waitFor(() =>
+      expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(2),
+    );
+    await screen.findByRole("button", { name: "Songkran" });
+    expect(screen.getByText('Edit "Payday"')).toBeTruthy();
+    expect(screen.getByDisplayValue("Ready")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it.each([
     [
       "CAMPAIGN_SENDING_DISABLED",
-      "Campaign sending was switched off on this environment, so nothing was sent. Engineering turns it back on; see Feature status for the current state.",
+      "Campaign sending was switched off on this environment, so this send did not start. Engineering turns it back on; see Feature status for the current state.",
     ],
     [
       "CAMPAIGN_INDEXES_NOT_READY",
-      "The campaign indexes are not ready on this environment, so nothing was sent. Ask engineering to check them before you send again.",
+      "The campaign indexes are not ready on this environment, so this send did not start. Ask engineering to check them before you send again.",
     ],
   ])(
-    "says plainly that nothing was sent on the send's coded 503 %s",
+    "says plainly that this send did not start on the send's coded 503 %s",
     async (code, words) => {
       api.sendNotificationCampaign.mockRejectedValueOnce({
         status: 503,
@@ -1399,7 +1463,10 @@ describe("NotificationCampaignComposer — Send carries the version on screen (#
     },
   );
 
-  it("turns Send off with the switched-off reason after a CAMPAIGN_SENDING_DISABLED refusal", async () => {
+  it("turns Send off with the switched-off reason after a CAMPAIGN_SENDING_DISABLED refusal, even when the list cannot be read again", async () => {
+    api.fetchAdminNotificationCampaigns
+      .mockResolvedValueOnce(listOf([DRAFT]))
+      .mockRejectedValue(new Error("offline"));
     api.sendNotificationCampaign.mockRejectedValueOnce({
       status: 503,
       data: {
@@ -1411,9 +1478,89 @@ describe("NotificationCampaignComposer — Send carries the version on screen (#
     const user = await selectDraft();
     await reachConfirmation(user);
     await user.click(screen.getByRole("button", { name: "Yes, send now" }));
-    await screen.findByRole("alert");
+    await screen.findByRole("button", { name: "Retry loading campaigns" });
     expect(screen.queryByRole("button", { name: "Yes, send now" })).toBeNull();
     expect(screen.getByText(/^Sending campaigns is switched off/)).toBeTruthy();
     expect(api.sendNotificationCampaign).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads the list again after a CAMPAIGN_SENDING_DISABLED refusal, so the campaign shows its real state (#5265 review, L1)", async () => {
+    api.fetchAdminNotificationCampaigns
+      .mockResolvedValueOnce(listOf([V1]))
+      .mockResolvedValue(
+        listOf(
+          [
+            {
+              ...V1,
+              status: "cancelled",
+              updated_at: "2026-09-27T02:06:00.000Z",
+            },
+          ],
+          { sending_enabled: false },
+        ),
+      );
+    api.sendNotificationCampaign.mockRejectedValueOnce({
+      status: 503,
+      data: {
+        statusCode: 503,
+        code: "CAMPAIGN_SENDING_DISABLED",
+        message: "x",
+      },
+    });
+    const user = await selectDraft();
+    await reachConfirmation(user);
+    await user.click(screen.getByRole("button", { name: "Yes, send now" }));
+    expect(
+      await screen.findByText(
+        /This campaign is cancelled\s+and cannot be sent again\./,
+      ),
+    ).toBeTruthy();
+    expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps Send on after an index refusal: the sending switch is not off, so nothing says it is", async () => {
+    api.sendNotificationCampaign.mockRejectedValueOnce({
+      status: 503,
+      data: {
+        statusCode: 503,
+        code: "CAMPAIGN_INDEXES_NOT_READY",
+        message: "x",
+      },
+    });
+    const user = await selectDraft();
+    await reachConfirmation(user);
+    await user.click(screen.getByRole("button", { name: "Yes, send now" }));
+    await screen.findByRole("alert");
+    expect(screen.queryByText(/^Sending campaigns is switched off/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Yes, send now" })).toBeTruthy();
+    expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(1);
+  });
+
+  it("says in plain words that an older API refused the version, so this send did not start (#5265 review, L3)", async () => {
+    api.sendNotificationCampaign.mockRejectedValueOnce({
+      status: 400,
+      data: {
+        statusCode: 400,
+        message: "property expected_updated_at should not exist",
+      },
+    });
+    const user = await selectDraft();
+    await reachConfirmation(user);
+    await user.click(screen.getByRole("button", { name: "Yes, send now" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "The server is older than this page, so this send did not start. Try again after the update.",
+    );
+  });
+
+  it("keeps the server's words for any other 400 on send", async () => {
+    const words = "expected_recipient_count must not be less than 0";
+    api.sendNotificationCampaign.mockRejectedValueOnce({
+      status: 400,
+      data: { statusCode: 400, message: words },
+    });
+    const user = await selectDraft();
+    await reachConfirmation(user);
+    await user.click(screen.getByRole("button", { name: "Yes, send now" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(words);
   });
 });

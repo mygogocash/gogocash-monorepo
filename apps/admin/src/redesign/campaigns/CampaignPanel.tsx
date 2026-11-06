@@ -417,7 +417,8 @@ function CampaignBody({
           {shown.updated_at ? null : (
             <p id={`${reasonId}-version`} className={MUTED}>
               The server sent no save time for this campaign, so it cannot be
-              sent here.
+              sent yet. Save it to give it one; a second admin then approves it
+              again.
             </p>
           )}
           {inAppOff ? (

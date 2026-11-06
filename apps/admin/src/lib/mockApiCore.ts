@@ -117,6 +117,7 @@ import { tryMockReferralProgramRequest } from "@/lib/mockReferralProgram";
 import { tryMockInviteFunnelRequest } from "@/lib/mockInviteFunnel";
 import {
   SEND_CHANGED_MESSAGE as CAMPAIGN_SEND_CHANGED_MESSAGE,
+  sameCampaignVersion,
   tryMockCampaignsRequest,
 } from "@/lib/mockCampaigns";
 import { tryMockContestedRequest } from "@/lib/mockContested";
@@ -7412,7 +7413,10 @@ function tryMockNotificationCampaignsRequest(
     // count, as the API does (#5265). Without one, the count alone.
     const shown = (body as { expected_updated_at?: unknown } | undefined)
       ?.expected_updated_at;
-    if (typeof shown === "string" && shown !== row.updated_at) {
+    if (
+      typeof shown === "string" &&
+      !sameCampaignVersion(shown, row.updated_at)
+    ) {
       return jsonErr(409, {
         statusCode: 409,
         code: "CAMPAIGN_CHANGED",

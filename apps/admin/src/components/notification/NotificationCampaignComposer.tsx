@@ -39,6 +39,7 @@ import CampaignRetractPanel from "./CampaignRetractPanel";
 import {
   EMPTY_DRAFT,
   audienceOf,
+  CAMPAIGN_REOPENED_COPY,
   channelsLabel,
   describeCampaignError,
   describeSendError,
@@ -183,6 +184,13 @@ function CampaignComposer({
   const [actionError, setActionError] = useState<ActionError | null>(null);
   const listRequestRef = useRef(0);
   const previewRequestRef = useRef(0);
+  /**
+   * Bumped by every select and edit, so a reload that lands after the admin
+   * opened another campaign or typed keeps what is on screen (#5265).
+   */
+  const editorChangeRef = useRef(0);
+  /** The campaign open in the editor now, for an answer that lands later. */
+  const openIdRef = useRef("");
 
   const selected = useMemo(
     () => campaigns.find((campaign) => campaign.id === selectedId),
@@ -262,6 +270,7 @@ function CampaignComposer({
    * is worse than no count, because it would still satisfy the confirmation.
    */
   const edit = (patch: Partial<Draft>) => {
+    ++editorChangeRef.current;
     setDraft((current) => ({ ...current, ...patch }));
     ++previewRequestRef.current;
     setPreview(null);
@@ -271,6 +280,8 @@ function CampaignComposer({
 
   const select = (campaign: NotificationCampaign | null) => {
     const nextDraft = campaign ? draftFrom(campaign) : EMPTY_DRAFT;
+    ++editorChangeRef.current;
+    openIdRef.current = campaign?.id ?? "";
     setSelectedId(campaign?.id ?? "");
     setDraft(nextDraft);
     setSavedDraft(campaign ? nextDraft : null);
@@ -282,11 +293,22 @@ function CampaignComposer({
     setActionError(null);
   };
 
-  /** Reload, then re-open the campaign so the draft shows its saved content. */
-  const reloadAndReselect = async (id: string) => {
+  /**
+   * Reload, then re-open the campaign so the draft shows its saved content,
+   * but only when nothing changed in the editor since the press (`seen`).
+   * Another campaign opened meanwhile, or edits typed while the request ran,
+   * stay on screen; the reloaded list then marks the open campaign as behind
+   * (the stale notice) instead (#5265). True when it re-opened.
+   */
+  const reloadAndReselect = async (
+    id: string,
+    seen: number,
+  ): Promise<boolean> => {
     const next = await reload();
     const fresh = next?.find((campaign) => campaign.id === id);
-    if (fresh) select(fresh);
+    if (!fresh || editorChangeRef.current !== seen) return false;
+    select(fresh);
+    return true;
   };
 
   const clearDryRun = () => {
@@ -326,7 +348,11 @@ function CampaignComposer({
     described: ReturnType<typeof describeCampaignError>,
     campaignId: string,
     where: ActionError["where"],
+    seen: number,
   ) => {
+    // The admin opened another campaign meanwhile: the toast said it, and
+    // the box would sit under the wrong campaign.
+    if (openIdRef.current !== campaignId) setActionError(null);
     if (described.code === "PROMO_UPDATES_LOCKED") {
       setSwitches((current) => ({ ...current, promoUpdatesEnabled: false }));
     }
@@ -335,16 +361,27 @@ function CampaignComposer({
     }
     if (described.code === "CAMPAIGN_SENDING_DISABLED") {
       setSwitches((current) => ({ ...current, sendingEnabled: false }));
+      // The list shows each campaign's real state and the switch as read now.
+      void reload();
     }
     if (described.status === 409) clearDryRun();
     if (
       described.code === "CAMPAIGN_CHANGED" ||
       described.code === "APPROVAL_REQUIRED"
     ) {
-      // Re-opening the campaign clears the error box, so set it again after.
-      void reloadAndReselect(campaignId).then(() =>
-        setActionError({ where, message: described.message }),
-      );
+      // Re-opening the campaign clears the error box, so set it again after,
+      // while the campaign is still open. Once the newer save is on screen,
+      // the words say so rather than asking for a reload that happened.
+      void reloadAndReselect(campaignId, seen).then((reopened) => {
+        if (openIdRef.current !== campaignId) return;
+        setActionError({
+          where,
+          message:
+            reopened && described.code === "CAMPAIGN_CHANGED"
+              ? CAMPAIGN_REOPENED_COPY
+              : described.message,
+        });
+      });
     }
   };
 
@@ -389,8 +426,9 @@ function CampaignComposer({
       select(saved);
     });
 
-  const onSchedule = () =>
-    run(
+  const onSchedule = () => {
+    const seen = editorChangeRef.current;
+    return run(
       "editor",
       async () => {
         if (!selected || dirty || stale || !preview || !draft.scheduledAt) {
@@ -407,12 +445,14 @@ function CampaignComposer({
         select(saved);
       },
       (described) => {
-        if (selected) onRefused(described, selected.id, "editor");
+        if (selected) onRefused(described, selected.id, "editor", seen);
       },
     );
+  };
 
-  const onSend = () =>
-    run(
+  const onSend = () => {
+    const seen = editorChangeRef.current;
+    return run(
       "send",
       async () => {
         // The version on screen travels with the count, as on page 50
@@ -432,10 +472,11 @@ function CampaignComposer({
         await reload();
       },
       (described) => {
-        if (selected) onRefused(described, selected.id, "send");
+        if (selected) onRefused(described, selected.id, "send", seen);
       },
       describeSendError,
     );
+  };
 
   const onCancel = () =>
     run("send", async () => {
@@ -446,8 +487,9 @@ function CampaignComposer({
       await reload();
     });
 
-  const onApprove = () =>
-    run(
+  const onApprove = () => {
+    const seen = editorChangeRef.current;
+    return run(
       "send",
       async () => {
         if (!selected || dirty || stale) return;
@@ -483,9 +525,10 @@ function CampaignComposer({
       },
       (described) => {
         setConfirmation(null);
-        if (selected) onRefused(described, selected.id, "send");
+        if (selected) onRefused(described, selected.id, "send", seen);
       },
     );
+  };
 
   const onRetract = () =>
     run(
@@ -520,7 +563,7 @@ function CampaignComposer({
           : needsApproval(selected) && !selected.approved_by
             ? "A second admin must approve this campaign before it can be sent."
             : !shownVersion
-              ? "The server sent no save time for this campaign, so it cannot be sent here."
+              ? "The server sent no save time for this campaign, so it cannot be sent yet. Save it to give it one; a second admin then approves it again."
               : null
     : null;
   const inboxConfirmCopy =
@@ -822,7 +865,10 @@ function CampaignComposer({
               size="sm"
               variant="outline"
               disabled={busy}
-              onClick={() => void reloadAndReselect(selected.id)}
+              onClick={() =>
+                // Asked for: re-open the latest save over the editor now.
+                void reloadAndReselect(selected.id, editorChangeRef.current)
+              }
             >
               Reload the latest version
             </Button>

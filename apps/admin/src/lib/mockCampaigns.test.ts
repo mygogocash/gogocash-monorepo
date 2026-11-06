@@ -338,6 +338,55 @@ describe("mockCampaigns (#4239)", () => {
     );
   });
 
+  it("send answers a campaign that is no longer sendable by its status before the switch, as the API does (#5265 review, L1)", () => {
+    mockState("off");
+    const sent = tryMockCampaignsRequest(
+      request("POST", [...LIST, "cmp-0005-eeeeeeee", "send"], "editor", {
+        expected_recipient_count: 1420,
+      }),
+    );
+    expect(sent?.status).toBe(409);
+    expect((sent?.body as Envelope | undefined)?.code).toBeUndefined();
+    expect((sent?.body as Envelope | undefined)?.message).toBe(
+      "This campaign is already sent.",
+    );
+  });
+
+  it("send and approve compare the version as a time, as the API does (#5265 review, L6)", () => {
+    mockState("board");
+    // The other admin wrote cmp-0003, so the signed-in admin may approve it.
+    const row = listOf("board")?.campaigns.find(
+      (c) => c.id === "cmp-0003-cccccccc",
+    );
+    const stored = row?.updated_at as string;
+    const sameInstant = (iso: string) =>
+      new Date(Date.parse(iso) + 7 * 3_600_000)
+        .toISOString()
+        .replace("Z", "+07:00");
+    const approveAt = (shown: string) =>
+      tryMockCampaignsRequest(
+        request("POST", [...LIST, "cmp-0003-cccccccc", "approve"], "admin", {
+          expected_updated_at: shown,
+        }),
+      );
+    expect(approveAt("not a time")?.status).toBe(409);
+    const approved = approveAt(sameInstant(stored));
+    expect(approved?.status).toBe(200);
+    const version = (approved?.body as CampaignBody | undefined)?.campaign
+      .updated_at as string;
+    const sendAt = (shown: string) =>
+      tryMockCampaignsRequest(
+        request("POST", [...LIST, "cmp-0003-cccccccc", "send"], "editor", {
+          expected_recipient_count: 1420,
+          expected_updated_at: shown,
+        }),
+      );
+    expect((sendAt("not a time")?.body as Envelope | undefined)?.code).toBe(
+      "CAMPAIGN_CHANGED",
+    );
+    expect(sendAt(sameInstant(version))?.status).toBe(200);
+  });
+
   it("send checks the version before its In-app and approval gates, as the API does (#5265)", () => {
     mockState("board");
     const send = (id: string, shown?: string) =>
@@ -550,6 +599,18 @@ describe("the classic Notifications mock: Send checks the version (#5265)", () =
     expect(["sending", "sent"]).toContain(
       (sent.body as CampaignBody).campaign.status,
     );
+  });
+
+  it("takes the same time written with an offset as the version on screen, as the API does (#5265 review, L6)", async () => {
+    const { id, updated_at } = await newCampaign();
+    const offset = new Date(Date.parse(updated_at) + 7 * 3_600_000)
+      .toISOString()
+      .replace("Z", "+07:00");
+    const sent = await classic("POST", [...LIST, id, "send"], {
+      expected_recipient_count: await count(),
+      expected_updated_at: offset,
+    });
+    expect(sent.status).toBe(200);
   });
 
   it("without a version keeps the count check alone, as the API does", async () => {
