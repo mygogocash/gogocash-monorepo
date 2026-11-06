@@ -435,6 +435,18 @@ describe("fee coupon write rule, as the API applies it (#5158)", () => {
       "if (!canMutateGlobalBrand(access.scope.kind)) {",
       "throw new ForbiddenException(message);",
       "}",
+      // #5645: a scope whose countries resolve to none is refused too.
+      "if (isEmptyCountryAssignment(access.countrySet)) {",
+      "throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);",
+      "}",
+    ]);
+    expect(
+      code(
+        moduleFunction(GEO_SCOPE, "export function isEmptyCountryAssignment("),
+      ),
+    ).toEqual([
+      "export function isEmptyCountryAssignment(countrySet: AdminCountrySet): boolean {",
+      "return !isHqCountrySet(countrySet) && countrySet.length === 0;",
     ]);
     expect(
       code(moduleFunction(GEO_SCOPE, "export function isHqCountrySet(")),
@@ -496,9 +508,11 @@ describe("fee coupon write rule, as the API applies it (#5158)", () => {
       ];
     const taken: string[] = [];
     for (const [kind, countrySet] of scopes) {
-      // assertCanMutateGlobal, then assertInScope([FEE_COUPON_MARKET], ...).
+      // assertCanMutateGlobal (a global kind, holding some country), then
+      // assertInScope([FEE_COUPON_MARKET], ...).
       const api =
         globalKinds.includes(kind) &&
+        (countrySet === "all" || countrySet.length > 0) &&
         (countrySet === "all" || countrySet.includes(market));
       const label = `${kind} ${JSON.stringify(countrySet)}`;
       for (const apiRole of ["superadmin", "approver"]) {

@@ -310,6 +310,10 @@ export function requireAdminGeoAccess(
  * A worldwide record is changed by head office and a region only, never a
  * country team. `message` names the record in the refusal (a subscription
  * plan, #5633); without it the words are the brand settings', as before.
+ *
+ * #5645: a region whose slugs resolve to no countries (a region deleted or
+ * renamed while the admin's scope still names it) holds no market. It reads
+ * nothing, so it changes nothing either: refused with the out-of-scope 403.
  */
 export function assertCanMutateGlobal(
   access: AdminGeoAccess,
@@ -317,6 +321,9 @@ export function assertCanMutateGlobal(
 ): void {
   if (!canMutateGlobalBrand(access.scope.kind)) {
     throw new ForbiddenException(message);
+  }
+  if (isEmptyCountryAssignment(access.countrySet)) {
+    throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
   }
 }
 
@@ -411,6 +418,9 @@ export function brandIsMutable(input: {
   access: AdminGeoAccess;
 }): boolean {
   if (isHqCountrySet(input.access.countrySet)) return true;
+  // #5645: an assignment with no country changes no brand. Its worldwide
+  // links would otherwise count as one of its markets.
+  if (isEmptyCountryAssignment(input.access.countrySet)) return false;
   if (input.isGlobal && !canMutateGlobalBrand(input.access.scope.kind)) {
     return false;
   }
@@ -467,6 +477,9 @@ export function offerIsWritable(
   access: AdminGeoAccess,
 ): boolean {
   if (isHqCountrySet(access.countrySet)) return true;
+  // #5645: an assignment with no country changes no offer, worldwide ones
+  // included.
+  if (isEmptyCountryAssignment(access.countrySet)) return false;
   const normalized = (tokens ?? []).map((token) => toIso2Server(token));
   if (normalized.includes('INTERNATIONAL') || normalized.includes('GLOBAL')) {
     return canMutateGlobalBrand(access.scope.kind);
