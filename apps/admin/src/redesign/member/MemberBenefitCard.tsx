@@ -22,12 +22,13 @@ const ACTION_WORDS: Record<Action, string> = {
 };
 const EVERY_ACTION: readonly Action[] = ["pause", "resume", "extend", "cancel"];
 
-// design-ok: #A3195B, #2457C5 and #5B3FA8 are the board's 2px plan frames
-// (plus, info and violet inks); no border token carries them.
+// The board's 2px plan frames are the plus, info and violet inks (#A3195B,
+// #2457C5 and #5B3FA8, the tokens' light values), so the tokens draw them:
+// light is the same, and dark gets its own ink instead of 2.3:1 (#5705).
 const FRAME: Record<BenefitCardModel["frame"], string> = {
-  plus: "border-2 border-[#A3195B]",
-  info: "border-2 border-[#2457C5]",
-  violet: "border-2 border-[#5B3FA8]",
+  plus: "border-2 border-ggc-plus",
+  info: "border-2 border-ggc-info",
+  violet: "border-2 border-ggc-violet",
   line: "border border-ggc-line",
 };
 

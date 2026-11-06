@@ -365,7 +365,7 @@ function OpenDialog({
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) event.preventDefault();
       }}
-      className="bg-ggc-ink/55 fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="bg-ggc-scrim/55 fixed inset-0 z-50 flex items-center justify-center p-4"
     >
       <div
         ref={dialogRef}
