@@ -136,6 +136,13 @@ describe('AdminSupportInboxNotesController (#4273 slice 2)', () => {
     const noteId = '65f0000000000000000000c1';
     const replyId = '65f0000000000000000000d1';
     const req = { user: { sub: 'admin-1', username: 'agent' } };
+    // The same admin identity under other market scopes (see `scope` below).
+    const hqReq = { user: { sub: 'admin-1', username: 'agent' } };
+    const regionReq = { user: { sub: 'admin-1', username: 'agent' } };
+    const SEA_REGION: AdminGeoAccess = {
+      scope: { kind: 'region', regionIds: ['sea'] },
+      countrySet: ['TH', 'VN'],
+    };
     const TH_ONLY: AdminGeoAccess = {
       scope: { kind: 'country', countryCodes: ['TH'] },
       countrySet: ['TH'],
@@ -191,7 +198,11 @@ describe('AdminSupportInboxNotesController (#4273 slice 2)', () => {
       // head office, so a handler that drops the request is caught.
       const scope = {
         resolveFromRequest: jest.fn(async (asked: unknown) =>
-          asked === req ? TH_ONLY : HQ_ACCESS,
+          asked === req
+            ? TH_ONLY
+            : asked === regionReq
+              ? SEA_REGION
+              : HQ_ACCESS,
         ),
       };
       const controller = new AdminSupportInboxNotesController(
@@ -285,6 +296,25 @@ describe('AdminSupportInboxNotesController (#4273 slice 2)', () => {
         });
       });
 
+      // Founder decision 4A: through a closed (merged) account the notes
+      // shown are the kept account's (and the closed one's older ones); the
+      // entry names every account whose notes were shown.
+      it('names the account asked for and every account whose notes were shown', async () => {
+        const { controller, notes, activity, note } = makeController();
+        const kept = '65f0000000000000000000a9';
+        notes.listMemberNotes.mockResolvedValueOnce({
+          items: [
+            { ...note, userId: kept },
+            { ...note, id: '65f0000000000000000000c2' },
+          ],
+        });
+        await controller.listNotes(member, req as never);
+        expect(activity.appendRead.mock.calls[0]?.[0]).toMatchObject({
+          entity_id: member,
+          metadata: { result_count: 2, subject_ids: [member, kept] },
+        });
+      });
+
       it('a refused read (outside the markets, or unknown) logs nothing', async () => {
         const { controller, notes, activity } = makeController();
         notes.listMemberNotes.mockRejectedValueOnce(
@@ -374,6 +404,48 @@ describe('AdminSupportInboxNotesController (#4273 slice 2)', () => {
         expect(activity.append).not.toHaveBeenCalled();
       });
 
+      it('a country or region admin reads and uses the replies', async () => {
+        const { controller, reply } = makeController();
+        for (const asked of [req, regionReq]) {
+          await expect(
+            controller.listSavedReplies(asked as never),
+          ).resolves.toEqual({ items: [reply] });
+        }
+      });
+
+      // Founder decision 3B (6 Nov 2026): saved replies are shared by every
+      // country, so head office alone adds, changes and deletes them, with
+      // the global settings' refusal (#5321, #5326).
+      it.each([
+        ['a country admin', 'country'],
+        ['a region lead', 'region'],
+      ])(
+        '%s gets 403 GLOBAL_SETTING_COUNTRY_SCOPED on add, change and delete, and nothing is saved or recorded',
+        async (_who, kind) => {
+          const { controller, notes, activity, scope } = makeController();
+          const asked = kind === 'country' ? req : regionReq;
+          const input = { title: 'T', body: 'B' };
+          for (const run of [
+            () => controller.addSavedReply(input, asked as never),
+            () => controller.updateSavedReply(replyId, input, asked as never),
+            () => controller.deleteSavedReply(replyId, asked as never),
+          ]) {
+            const refused = await run().catch((error: unknown) => error);
+            expect(refused).toBeInstanceOf(ForbiddenException);
+            expect((refused as ForbiddenException).getResponse()).toEqual({
+              code: 'GLOBAL_SETTING_COUNTRY_SCOPED',
+              message:
+                'This setting applies to every country, so only head office can change it. Nothing was saved.',
+            });
+          }
+          expect(scope.resolveFromRequest).toHaveBeenCalledWith(asked);
+          expect(notes.addSavedReply).not.toHaveBeenCalled();
+          expect(notes.updateSavedReply).not.toHaveBeenCalled();
+          expect(notes.deleteSavedReply).not.toHaveBeenCalled();
+          expect(activity.append).not.toHaveBeenCalled();
+        },
+      );
+
       it('the list refuses without an admin identity', async () => {
         const { controller, notes } = makeController();
         await expect(
@@ -386,13 +458,13 @@ describe('AdminSupportInboxNotesController (#4273 slice 2)', () => {
         const { controller, notes, activity, reply } = makeController();
         const input = { title: 'Secret title', body: 'Secret reply words' };
         await expect(
-          controller.addSavedReply(input, req as never),
+          controller.addSavedReply(input, hqReq as never),
         ).resolves.toEqual(reply);
         await expect(
-          controller.updateSavedReply(replyId, input, req as never),
+          controller.updateSavedReply(replyId, input, hqReq as never),
         ).resolves.toEqual(reply);
         await expect(
-          controller.deleteSavedReply(replyId.toUpperCase(), req as never),
+          controller.deleteSavedReply(replyId.toUpperCase(), hqReq as never),
         ).resolves.toEqual({ ok: true });
 
         const actor = { id: 'admin-1', label: 'agent' };
@@ -450,8 +522,8 @@ describe('AdminSupportInboxNotesController (#4273 slice 2)', () => {
           { title: 'T', body: 'B' },
           { extra: 'never' },
         );
-        await controller.addSavedReply(body, req as never);
-        await controller.updateSavedReply(replyId, body, req as never);
+        await controller.addSavedReply(body, hqReq as never);
+        await controller.updateSavedReply(replyId, body, hqReq as never);
         expect(notes.addSavedReply.mock.calls[0]?.[0]).toEqual({
           title: 'T',
           body: 'B',
@@ -469,13 +541,13 @@ describe('AdminSupportInboxNotesController (#4273 slice 2)', () => {
         notes.deleteSavedReply.mockRejectedValueOnce(new Error('404'));
         const input = { title: 'T', body: 'B' };
         await expect(
-          controller.addSavedReply(input, req as never),
+          controller.addSavedReply(input, hqReq as never),
         ).rejects.toThrow('409');
         await expect(
-          controller.updateSavedReply(replyId, input, req as never),
+          controller.updateSavedReply(replyId, input, hqReq as never),
         ).rejects.toThrow('404');
         await expect(
-          controller.deleteSavedReply(replyId, req as never),
+          controller.deleteSavedReply(replyId, hqReq as never),
         ).rejects.toThrow('404');
         expect(activity.append).not.toHaveBeenCalled();
       });

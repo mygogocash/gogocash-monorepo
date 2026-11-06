@@ -28,6 +28,7 @@ import { Roles } from '../admin/roles.decorator';
 import { RolesGuard } from '../admin/roles.guard';
 import type { AdminGeoAccess } from '../admin/scope/admin-geo-scope';
 import { AdminScopeService } from '../admin/scope/admin-scope.service';
+import { requireGlobalSettingWrite } from '../admin/scope/global-setting-write';
 
 import {
   AddSupportMemberNoteDto,
@@ -56,6 +57,12 @@ const writePipe = new ValidationPipe({
  * activity event with ids and lengths only, never a note's or a reply's
  * words. Saved replies hold no member data, so their list writes no
  * access-log row.
+ *
+ * Founder decision 3B (6 Nov 2026): saved replies are shared by every
+ * country, so only head office adds, changes and deletes them; a country
+ * admin or a region lead gets the global settings' 403
+ * `GLOBAL_SETTING_COUNTRY_SCOPED` (#5321, #5326) and can still read and use
+ * them.
  */
 @ApiTags('Admin Customer Inbox')
 @Controller('admin/customer-inbox')
@@ -87,6 +94,11 @@ export class AdminSupportInboxNotesController {
       await this.access(req),
     );
     const member = userId.toLowerCase();
+    // The account asked for, and every account whose notes were shown (a
+    // closed account's notes follow its kept account, founder decision 4A).
+    const subjects = [
+      ...new Set([member, ...result.items.map((note) => note.userId)]),
+    ];
     await this.activity.appendRead({
       actor_id: actor.id,
       actor_label: actor.label,
@@ -94,7 +106,7 @@ export class AdminSupportInboxNotesController {
       entity_type: 'user',
       entity_id: member,
       summary: "Viewed a member's notes for admins in the customer inbox",
-      metadata: { result_count: result.items.length, subject_ids: [member] },
+      metadata: { result_count: result.items.length, subject_ids: subjects },
     });
     return result;
   }
@@ -169,6 +181,7 @@ export class AdminSupportInboxNotesController {
     @Req() req: Request,
   ): Promise<AdminV2InboxSavedReply> {
     const actor = requireAdminActor(req);
+    await requireGlobalSettingWrite(this.adminScope, req);
     const reply = await this.notes.addSavedReply(
       { title: body.title, body: body.body },
       { id: actor.id, label: actor.label },
@@ -193,6 +206,7 @@ export class AdminSupportInboxNotesController {
     @Req() req: Request,
   ): Promise<AdminV2InboxSavedReply> {
     const actor = requireAdminActor(req);
+    await requireGlobalSettingWrite(this.adminScope, req);
     const reply = await this.notes.updateSavedReply(
       id,
       { title: body.title, body: body.body },
@@ -217,6 +231,7 @@ export class AdminSupportInboxNotesController {
     @Req() req: Request,
   ): Promise<AdminV2InboxOkResponse> {
     const actor = requireAdminActor(req);
+    await requireGlobalSettingWrite(this.adminScope, req);
     await this.notes.deleteSavedReply(id);
     await this.recordSavedReply(actor, id.toLowerCase(), {
       action: 'support_inbox.saved_reply_deleted',

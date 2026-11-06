@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import mongoose, { Types } from 'mongoose';
 
+import { MEMBER_MERGE_COLLECTION_INVENTORY } from '../admin/member-merge/member-merge-collection-inventory';
 import { HQ_ACCESS, type AdminGeoAccess } from '../admin/scope/admin-geo-scope';
 
 import { SupportMemberNoteSchema } from './schemas/support-member-note.schema';
@@ -163,6 +164,14 @@ function fakeModel(store: Row[]) {
           return row ? { ...row } : null;
         }, queries),
     ),
+    // The merge-link loader reads `findById(id, projection, { lean })`.
+    findById: jest.fn(
+      (id: unknown, _projection?: unknown, _options?: unknown) =>
+        new FakeQuery(() => {
+          const row = store.find((item) => same(item._id, id));
+          return row ? { ...row } : null;
+        }, queries),
+    ),
     countDocuments: jest.fn(
       (filter: Row = {}) =>
         new FakeQuery(
@@ -268,6 +277,8 @@ function makeWorld() {
     legacy,
   };
 }
+
+const world0 = () => makeWorld();
 
 const memberNotFound = {
   status: 404,
@@ -539,27 +550,123 @@ describe('SupportInboxNotesService: notes for admins (#4273 slice 2)', () => {
     });
   });
 
-  describe('PDPA export and erasure', () => {
-    it('exports the member’s notes oldest first with the words and the time only', async () => {
+  // Founder decision 4A (6 Nov 2026): notes on a closed (merged) account
+  // follow the kept account, as sign-ins and orders do since #4336.
+  describe('a closed (merged) account follows the kept account (#4336)', () => {
+    function mergedWorld(keptOver: Row = {}, closedOver: Row = {}) {
       const world = makeWorld();
-      world.seedNote(world.th, {
-        text: 'Second',
-        createdAt: new Date('2026-10-02T02:00:00.000Z'),
-      });
-      world.seedNote(world.th, {
-        text: 'First',
+      const kept = new Types.ObjectId();
+      const closed = new Types.ObjectId();
+      world.users.push(
+        { _id: kept, market: 'TH', merged_account_ids: [closed], ...keptOver },
+        { _id: closed, market: 'TH', merged_into_user_id: kept, ...closedOver },
+      );
+      return { world, kept: String(kept), closed: String(closed) };
+    }
+
+    it('a note written to the closed account is stored on, and answered for, the kept account', async () => {
+      const { world, kept, closed } = mergedWorld();
+      const note = await world.service.addMemberNote(
+        closed,
+        'Asked twice',
+        ADMIN,
+        HQ_ACCESS,
+      );
+      expect(note.userId).toBe(kept);
+      expect(String(world.notes[0]?.user_id)).toBe(kept);
+    });
+
+    it('either account reads the kept account’s notes and the closed account’s older ones, newest first', async () => {
+      const { world, kept, closed } = mergedWorld();
+      world.seedNote(closed, {
+        text: 'Before the merge',
         createdAt: new Date('2026-10-01T02:00:00.000Z'),
       });
-      world.seedNote(world.vn, { text: 'Not theirs' });
+      world.seedNote(kept, {
+        text: 'After the merge',
+        createdAt: new Date('2026-10-05T02:00:00.000Z'),
+      });
+      world.seedNote(world.th, { text: 'Someone else' });
+      for (const asked of [kept, closed]) {
+        const answer = await world.service.listMemberNotes(asked, TH_ONLY);
+        expect(answer.items.map((row: { text: string }) => row.text)).toEqual([
+          'After the merge',
+          'Before the merge',
+        ]);
+      }
+    });
 
-      const rows = await world.service.gatherForUser(
-        new Types.ObjectId(world.th),
+    it('a note on either account is deleted through either one', async () => {
+      const { world, kept, closed } = mergedWorld();
+      const older = world.seedNote(closed);
+      const newer = world.seedNote(kept);
+      await world.service.deleteMemberNote(kept, String(older._id), HQ_ACCESS);
+      await world.service.deleteMemberNote(
+        closed,
+        String(newer._id),
+        HQ_ACCESS,
       );
+      expect(world.notes).toHaveLength(0);
+    });
 
-      expect(rows).toEqual([
-        { text: 'First', createdAt: new Date('2026-10-01T02:00:00.000Z') },
-        { text: 'Second', createdAt: new Date('2026-10-02T02:00:00.000Z') },
+    it('the kept account decides the market and the erasure: out of scope or erased, the closed account answers 404 too', async () => {
+      const vnKept = mergedWorld({ market: 'VN' });
+      await expect(
+        vnKept.world.service.addMemberNote(vnKept.closed, 'Hi', ADMIN, TH_ONLY),
+      ).rejects.toMatchObject(memberNotFound);
+      const erasedKept = mergedWorld({ anonymized_at: new Date() });
+      await expect(
+        erasedKept.world.service.listMemberNotes(erasedKept.closed, HQ_ACCESS),
+      ).rejects.toMatchObject(memberNotFound);
+      expect(vnKept.world.notes).toHaveLength(0);
+    });
+
+    it('a merge link that cannot be followed is refused with 404, never read as not merged', async () => {
+      const world = makeWorld();
+      const closed = new Types.ObjectId();
+      // Points at an account that does not exist.
+      world.users.push({
+        _id: closed,
+        market: 'TH',
+        merged_into_user_id: new Types.ObjectId(),
+      });
+      await expect(
+        world.service.addMemberNote(String(closed), 'Hi', ADMIN, HQ_ACCESS),
+      ).rejects.toMatchObject(memberNotFound);
+      expect(world.notes).toHaveLength(0);
+    });
+
+    it('is recorded as forwarded in the merge inventory', () => {
+      expect(
+        MEMBER_MERGE_COLLECTION_INVENTORY.find(
+          (row) =>
+            row.field ===
+            'support-inbox/schemas/support-member-note.schema.ts::SupportMemberNote.user_id',
+        ),
+      ).toMatchObject({ disposition: 'forward', slice: 'C' });
+    });
+
+    it('a closed account erased on its own is not read with the kept account', async () => {
+      const { world, kept, closed } = mergedWorld(
+        {},
+        { anonymized_at: new Date() },
+      );
+      world.seedNote(closed, { text: 'Left by its own erasure' });
+      world.seedNote(kept, { text: 'Kept' });
+      const answer = await world.service.listMemberNotes(kept, HQ_ACCESS);
+      expect(answer.items.map((row: { text: string }) => row.text)).toEqual([
+        'Kept',
       ]);
+    });
+  });
+
+  describe('PDPA erasure', () => {
+    // Founder decision 1A (6 Nov 2026): notes are left out of the member's
+    // self-serve export and given on request through the rights process.
+    it('offers no export of notes: they are given on request, not in the self-serve bundle', () => {
+      expect(
+        (world0().service as unknown as Record<string, unknown>).gatherForUser,
+      ).toBeUndefined();
     });
 
     it('erases every note about the member and no other member’s', async () => {

@@ -43,7 +43,6 @@ function makeService(options?: {
   trackingTaps?: { gatherForUser: jest.Mock };
   goGoPassBilling?: { gatherForUser: jest.Mock };
   memberSignIns?: { gatherForUser: jest.Mock };
-  supportInbox?: { gatherForUser: jest.Mock };
 }) {
   const user = {
     _id: new Types.ObjectId(USER_ID),
@@ -311,7 +310,7 @@ function makeService(options?: {
     spendCategoryModel as never,
     spendTxModel as never,
     commerceOrderModel as never,
-    options?.supportInbox as never,
+    undefined,
     options?.playIntegrity as never,
     options?.savedItems as never,
     options?.campaignInbox as never,
@@ -1120,45 +1119,5 @@ describe('PdpaGatherService > sign-ins', () => {
     const bundle = await service.gatherForUser(USER_ID);
 
     expect(bundle.signIns).toEqual([]);
-  });
-});
-
-/**
- * #4273 slice 2: notes for admins about the member (words and time, never
- * the admin) join the export from the inbox's own allowlisted gather.
- */
-describe('PdpaGatherService > customer inbox notes', () => {
-  it('gatherForUser > given notes about the member > then the bundle carries them', async () => {
-    const note = { text: 'Asked about an order', createdAt: new Date() };
-    const supportInbox = {
-      gatherForUser: jest.fn().mockResolvedValue({
-        supportThreads: [],
-        supportMessages: [],
-        supportNotes: [note],
-      }),
-    };
-    const { service } = makeService({ supportInbox });
-
-    const bundle = await service.gatherForUser(USER_ID);
-
-    expect(supportInbox.gatherForUser).toHaveBeenCalledWith(USER_ID);
-    expect(bundle.supportNotes).toEqual([note]);
-  });
-
-  it('gatherForUser > given the inbox is not wired > then an empty section', async () => {
-    const { service } = makeService();
-
-    const bundle = await service.gatherForUser(USER_ID);
-
-    expect(bundle.supportNotes).toEqual([]);
-  });
-
-  it('gatherForUser > given the inbox gather fails > then the export fails, never a bundle without the notes', async () => {
-    const supportInbox = {
-      gatherForUser: jest.fn().mockRejectedValue(new Error('notes down')),
-    };
-    const { service } = makeService({ supportInbox });
-
-    await expect(service.gatherForUser(USER_ID)).rejects.toThrow('notes down');
   });
 });

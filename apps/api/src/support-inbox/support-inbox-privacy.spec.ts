@@ -547,6 +547,8 @@ describe('SupportInboxService staff mute (S14, T7)', () => {
   });
 });
 
+const ADMIN_ACTOR = { id: 'admin-1', label: 'agent' };
+
 describe('SupportInboxService PDPA export and erasure (S14, T5)', () => {
   function seedMember(fake: ReturnType<typeof makeFakes>) {
     const member = fake.seedUser({ market: 'TH' });
@@ -718,36 +720,30 @@ describe('SupportInboxService PDPA export and erasure (S14, T5)', () => {
     await expect(fake.inbox.gatherForUser('not-an-id')).resolves.toEqual({
       supportThreads: [],
       supportMessages: [],
-      supportNotes: [],
     });
   });
 
-  // #4273 slice 2: notes for admins about the member join the export with
-  // their words and time, never the admin who wrote them.
-  it("exports the member's notes for admins, words and time only, and nobody else's", async () => {
+  // #4273 slice 2, founder decision 1A (6 Nov 2026): notes for admins are
+  // left out of the member's self-serve export, as R43 left staff notes out
+  // of the withdrawal export; they are given on request through the rights
+  // process. They are still erased with the member (below).
+  it('never exports notes for admins: the bundle holds the chats only', async () => {
     const fake = makeFakes();
-    const { member, other } = seedMember(fake);
+    const { member } = seedMember(fake);
     fake.seedNote({
       user_id: member._id,
       text: 'Asked about a missing order',
       author_id: 'admin-secret-id',
       author_label: 'Staff Name',
-      createdAt: new Date('2026-09-21T00:00:00Z'),
     });
-    fake.seedNote({ user_id: other._id, text: 'someone else' });
 
     const bundle = await fake.inbox.gatherForUser(String(member._id));
 
-    expect(bundle.supportNotes).toEqual([
-      {
-        text: 'Asked about a missing order',
-        createdAt: new Date('2026-09-21T00:00:00Z'),
-      },
+    expect(Object.keys(bundle).sort()).toEqual([
+      'supportMessages',
+      'supportThreads',
     ]);
-    const json = JSON.stringify(bundle.supportNotes);
-    for (const secret of ['admin-secret-id', 'Staff Name', 'someone else']) {
-      expect(json).not.toContain(secret);
-    }
+    expect(JSON.stringify(bundle)).not.toContain('Asked about a missing order');
   });
 
   it('erasure deletes every note about the member, even with no chat, and no other note', async () => {
@@ -792,6 +788,39 @@ describe('SupportInboxService PDPA export and erasure (S14, T5)', () => {
     expect(fake.messages).toHaveLength(6);
   });
 
+  // Founder decision 4A: a note written through a closed (merged) account is
+  // stored on the kept account, so erasing the kept account erases it; the
+  // closed account's own older notes go with its own purge, which the kept
+  // account's deletion schedules (#4336).
+  it('erasing the kept account erases a note written through its closed account; the closed account erases its own', async () => {
+    const fake = makeFakes();
+    const kept = fake.seedUser({ market: 'TH' });
+    const closed = fake.seedUser({
+      market: 'TH',
+      merged_into_user_id: kept._id,
+    });
+    kept.merged_account_ids = [closed._id];
+    const notes = new SupportInboxNotesService(
+      fake.models.noteModel as never,
+      fakeModel([], {}) as never,
+      fake.models.userModel as never,
+    );
+    await notes.addMemberNote(
+      String(closed._id),
+      'Via closed',
+      ADMIN_ACTOR,
+      HQ_ACCESS,
+    );
+    fake.seedNote({ user_id: closed._id, text: 'Closed, before the merge' });
+
+    await fake.inbox.deleteForUser(String(kept._id));
+    expect(fake.notes.map((row) => row.text)).toEqual([
+      'Closed, before the merge',
+    ]);
+    await fake.inbox.deleteForUser(String(closed._id));
+    expect(fake.notes).toHaveLength(0);
+  });
+
   it('erasure fails, for the purge to retry, when the notes cannot be deleted', async () => {
     const fake = makeFakes();
     const { member } = seedMember(fake);
@@ -803,7 +832,7 @@ describe('SupportInboxService PDPA export and erasure (S14, T5)', () => {
     );
   });
 
-  it('export and erasure fail closed when the notes are not wired, never skipping them', async () => {
+  it('erasure fails closed when the notes are not wired, never skipping them; the export needs no notes', async () => {
     const fake = makeFakes();
     const { member } = seedMember(fake);
     const unwired = new SupportInboxService(
@@ -813,7 +842,9 @@ describe('SupportInboxService PDPA export and erasure (S14, T5)', () => {
       fakeModel([], {}) as never,
       fakeModel([], {}) as never,
     );
-    await expect(unwired.gatherForUser(String(member._id))).rejects.toThrow();
+    await expect(
+      unwired.gatherForUser(String(member._id)),
+    ).resolves.toMatchObject({ supportThreads: expect.any(Array) });
     await expect(unwired.deleteForUser(String(member._id))).rejects.toThrow();
     await expect(
       unwired.deleteNotesForUser(String(member._id)),

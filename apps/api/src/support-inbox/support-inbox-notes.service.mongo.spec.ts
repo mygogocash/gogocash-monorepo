@@ -72,6 +72,9 @@ describeLocalMongo(
     const vn = new Types.ObjectId();
     const legacy = new Types.ObjectId();
     const erased = new Types.ObjectId();
+    // Founder decision 4A: a closed account merged into a kept one (#4336).
+    const kept = new Types.ObjectId();
+    const closed = new Types.ObjectId();
 
     beforeAll(async () => {
       connection = await mongoose
@@ -102,6 +105,18 @@ describeLocalMongo(
         { _id: legacy },
         // Erased by the purge: the row and its market stay.
         { _id: erased, market: 'TH', anonymized_at: new Date() },
+        {
+          _id: kept,
+          market: 'TH',
+          anonymized_at: null,
+          merged_account_ids: [closed],
+        },
+        {
+          _id: closed,
+          market: 'TH',
+          anonymized_at: null,
+          merged_into_user_id: kept,
+        },
       ]);
       service = new SupportInboxNotesService(
         noteModel as never,
@@ -201,6 +216,35 @@ describeLocalMongo(
       expect(await noteModel.countDocuments({ user_id: erased })).toBe(1);
       // The purge's own pass still reaches it.
       await expect(service.deleteForUser(erased)).resolves.toBe(1);
+    });
+
+    it('a closed (merged) account follows the kept account: writes land on it, reads show both', async () => {
+      await noteModel.collection.insertOne({
+        user_id: closed,
+        text: 'Before the merge',
+        author_id: 'admin-2',
+        author_label: 'lead@gogocash.co',
+        createdAt: new Date('2026-10-01T00:00:00.000Z'),
+        updatedAt: new Date('2026-10-01T00:00:00.000Z'),
+      });
+      const note = await service.addMemberNote(
+        String(closed),
+        'After the merge',
+        ADMIN,
+        TH_ONLY,
+      );
+      expect(note.userId).toBe(String(kept));
+      expect(await noteModel.countDocuments({ user_id: kept })).toBe(1);
+      for (const asked of [kept, closed]) {
+        const answer = await service.listMemberNotes(String(asked), TH_ONLY);
+        expect(answer.items.map((row) => row.text)).toEqual([
+          'After the merge',
+          'Before the merge',
+        ]);
+      }
+      await expect(
+        service.listMemberNotes(String(closed), VN_ONLY),
+      ).rejects.toMatchObject(memberNotFound);
     });
 
     it('two saved replies added at once at 99 never leave more than 100', async () => {

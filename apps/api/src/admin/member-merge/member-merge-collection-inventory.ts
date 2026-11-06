@@ -107,7 +107,7 @@ spend/schemas/spend-import-job.schema.ts::SpendImportJob.user_id | keep | Spend 
 spend/schemas/spend-tx.schema.ts::SpendTx.user_id | keep | Spend tracker data, not cashback.
 spend/schemas/spend-wallet.schema.ts::SpendWallet.user_id | keep | Spend tracker data, not the cashback wallet.
 sponsor/schemas/attribution-event.schema.ts::AttributionEvent.user_ref | keep | Sponsor billing analytics as recorded.
-support-inbox/schemas/support-member-note.schema.ts::SupportMemberNote.user_id | keep | Notes for admins about the account as written, like its support chats.
+support-inbox/schemas/support-member-note.schema.ts::SupportMemberNote.user_id | forward:C | Founder decision 4A (6 Nov 2026, #4273): a note addressed to the closed account lands on the kept account, and the kept account reads the closed one's older notes; the rows stay.
 support-inbox/schemas/support-thread.schema.ts::SupportThread.channel_user_id | keep | A chat channel's own user id, not a member id.
 support-inbox/schemas/support-thread.schema.ts::SupportThread.gogocash_user_id | keep | Support history as it happened.
 tasks/schemas/legacy-reward-manifest.schema.ts::LegacyRewardManifestRecipientRecord.user_id | keep | A one-off legacy reward manifest, already paid.

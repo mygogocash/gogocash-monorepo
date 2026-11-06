@@ -1073,7 +1073,9 @@ describe('API route inventory', () => {
       //   list, writes `support` + inbox:manage like send. The notes routes
       //   are market-scoped (404 outside the admin's markets) and a notes
       //   read writes an access-log row (support_inbox.member_notes_viewed);
-      //   saved replies are shared by the team and hold no member data.
+      //   saved replies are shared by the team and hold no member data, and
+      //   their writes are head office only in the handler (founder 3B, 6
+      //   Nov 2026: 403 GLOBAL_SETTING_COUNTRY_SCOPED), so no guard moves.
       //   Activity events keep ids and lengths only. Not MCP-allowlisted.
       total: 721,
       controllers: 122,

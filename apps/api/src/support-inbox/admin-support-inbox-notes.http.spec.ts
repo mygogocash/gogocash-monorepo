@@ -24,7 +24,7 @@ import request from 'supertest';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
-import type { AdminGeoAccess } from '../admin/scope/admin-geo-scope';
+import { HQ_ACCESS, type AdminGeoAccess } from '../admin/scope/admin-geo-scope';
 import { AdminScopeService } from '../admin/scope/admin-scope.service';
 import { SanitisedExceptionFilter } from '../common/sanitised-exception.filter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from '../common/validation-pipe.options';
@@ -49,6 +49,16 @@ const TH_ONLY: AdminGeoAccess = {
   scope: { kind: 'country', countryCodes: ['TH'] },
   countrySet: ['TH'],
 };
+const SEA_REGION: AdminGeoAccess = {
+  scope: { kind: 'region', regionIds: ['sea'] },
+  countrySet: ['TH', 'VN'],
+};
+const ACCESS_BY_ADMIN: Record<string, AdminGeoAccess> = {
+  hq: HQ_ACCESS,
+  sea: SEA_REGION,
+  th: TH_ONLY,
+};
+const AS_HQ = { 'x-test-admin': 'hq' };
 const MEMBER_ID = '65f0000000000000000000a1';
 const NOTE_ID = '65f0000000000000000000c1';
 const REPLY_ID = '65f0000000000000000000d1';
@@ -120,7 +130,13 @@ describe('Customer inbox notes and saved replies over HTTP (#4273 slice 2)', () 
     append: jest.fn(async (_input: unknown) => undefined),
     appendRead: jest.fn(async (_input: unknown) => undefined),
   };
-  const scope = { resolveFromRequest: jest.fn(async () => TH_ONLY) };
+  // A Thai country admin unless the request says otherwise (`x-test-admin`).
+  const scope = {
+    resolveFromRequest: jest.fn(
+      async (req: { headers: Record<string, string | undefined> }) =>
+        ACCESS_BY_ADMIN[req.headers['x-test-admin'] ?? ''] ?? TH_ONLY,
+    ),
+  };
 
   beforeAll(async () => {
     const allow = {
@@ -176,6 +192,7 @@ describe('Customer inbox notes and saved replies over HTTP (#4273 slice 2)', () 
     it('DELETE saved-replies/block deletes a saved reply, never unblocks a chat', async () => {
       await request(server())
         .delete(adminV2InboxSavedReplyPath('block'))
+        .set(AS_HQ)
         .expect(200, { ok: true });
       expect(notes.deleteSavedReply).toHaveBeenCalledWith('block');
       expect(inbox.unblockThread).not.toHaveBeenCalled();
@@ -279,6 +296,7 @@ describe('Customer inbox notes and saved replies over HTTP (#4273 slice 2)', () 
     it('POST trims both and answers 201 with the reply', async () => {
       const res = await request(server())
         .post(ADMIN_V2_INBOX_SAVED_REPLIES_PATH)
+        .set(AS_HQ)
         .send({ title: '  Hi  ', body: '  Hello  ' })
         .expect(201);
       expect(res.body).toEqual({ ...reply, title: 'Hi', body: 'Hello' });
@@ -291,6 +309,7 @@ describe('Customer inbox notes and saved replies over HTTP (#4273 slice 2)', () 
     it('POST takes a 60-character title and 5000-character words after trimming', async () => {
       await request(server())
         .post(ADMIN_V2_INBOX_SAVED_REPLIES_PATH)
+        .set(AS_HQ)
         .send({ title: ` ${'t'.repeat(60)} `, body: ` ${'b'.repeat(5000)} ` })
         .expect(201);
     });
@@ -298,6 +317,7 @@ describe('Customer inbox notes and saved replies over HTTP (#4273 slice 2)', () 
     it('PUT answers 200 with the changed reply', async () => {
       const res = await request(server())
         .put(adminV2InboxSavedReplyPath(REPLY_ID))
+        .set(AS_HQ)
         .send({ title: 'New', body: ' Words ' })
         .expect(200);
       expect(res.body).toEqual({ ...reply, title: 'New', body: 'Words' });
@@ -324,8 +344,14 @@ describe('Customer inbox notes and saved replies over HTTP (#4273 slice 2)', () 
       'POST and PUT refuse %s with 400 and the contract words, once',
       async (_label, body) => {
         for (const send of [
-          () => request(server()).post(ADMIN_V2_INBOX_SAVED_REPLIES_PATH),
-          () => request(server()).put(adminV2InboxSavedReplyPath(REPLY_ID)),
+          () =>
+            request(server())
+              .post(ADMIN_V2_INBOX_SAVED_REPLIES_PATH)
+              .set(AS_HQ),
+          () =>
+            request(server())
+              .put(adminV2InboxSavedReplyPath(REPLY_ID))
+              .set(AS_HQ),
         ]) {
           const res = await send().send(body).expect(400);
           expect(res.body.message).toBe(ADMIN_V2_INBOX_SAVED_REPLY_MESSAGE);
@@ -341,6 +367,7 @@ describe('Customer inbox notes and saved replies over HTTP (#4273 slice 2)', () 
       );
       const res = await request(server())
         .post(ADMIN_V2_INBOX_SAVED_REPLIES_PATH)
+        .set(AS_HQ)
         .send({ title: 'Hi', body: 'Hello' })
         .expect(409);
       expect(res.body).toMatchObject({
@@ -356,6 +383,7 @@ describe('Customer inbox notes and saved replies over HTTP (#4273 slice 2)', () 
       );
       const res = await request(server())
         .put(adminV2InboxSavedReplyPath(REPLY_ID))
+        .set(AS_HQ)
         .send({ title: 'Hi', body: 'Hello' })
         .expect(404);
       expect(res.body.message).toBe(
@@ -363,9 +391,41 @@ describe('Customer inbox notes and saved replies over HTTP (#4273 slice 2)', () 
       );
     });
 
+    // Founder decision 3B (6 Nov 2026): head office alone changes them.
+    it.each([['th'], ['sea']])(
+      'a %s admin reads the replies but every change answers 403 GLOBAL_SETTING_COUNTRY_SCOPED in the envelope, saving nothing',
+      async (admin) => {
+        await request(server())
+          .get(ADMIN_V2_INBOX_SAVED_REPLIES_PATH)
+          .set({ 'x-test-admin': admin })
+          .expect(200, { items: [reply] });
+        for (const send of [
+          () => request(server()).post(ADMIN_V2_INBOX_SAVED_REPLIES_PATH),
+          () => request(server()).put(adminV2InboxSavedReplyPath(REPLY_ID)),
+          () => request(server()).delete(adminV2InboxSavedReplyPath(REPLY_ID)),
+        ]) {
+          const res = await send()
+            .set({ 'x-test-admin': admin })
+            .send({ title: 'Hi', body: 'Hello' })
+            .expect(403);
+          expect(res.body).toMatchObject({
+            statusCode: 403,
+            code: 'GLOBAL_SETTING_COUNTRY_SCOPED',
+            message:
+              'This setting applies to every country, so only head office can change it. Nothing was saved.',
+          });
+        }
+        expect(notes.addSavedReply).not.toHaveBeenCalled();
+        expect(notes.updateSavedReply).not.toHaveBeenCalled();
+        expect(notes.deleteSavedReply).not.toHaveBeenCalled();
+        expect(activity.append).not.toHaveBeenCalled();
+      },
+    );
+
     it('DELETE answers 200 { ok: true }', async () => {
       await request(server())
         .delete(adminV2InboxSavedReplyPath(REPLY_ID))
+        .set(AS_HQ)
         .expect(200, { ok: true });
       expect(notes.deleteSavedReply).toHaveBeenCalledWith(REPLY_ID);
     });

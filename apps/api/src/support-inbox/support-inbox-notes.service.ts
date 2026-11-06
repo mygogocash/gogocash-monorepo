@@ -24,6 +24,15 @@ import {
   requireAdminGeoAccess,
   type AdminGeoAccess,
 } from '../admin/scope/admin-geo-scope';
+import {
+  closedAccountsOf,
+  MERGED_LIST_PROJECTION,
+  MergedAccountUnresolvedError,
+  rawMergeLinkLoader,
+  resolveMergedUserId,
+  storedObjectId,
+  type MergedListRow,
+} from '../user/merged-account';
 import { User } from '../user/schemas/user.schema';
 
 import {
@@ -110,10 +119,16 @@ function isoOf(value: Date | undefined): string {
  * answers exactly like an unknown one, 404 "User not found.", before any note
  * is read, written or deleted. Any `inbox:manage` holder may delete a note,
  * not only its author (the contract's default). The words are never logged;
- * the controller records ids and lengths only.
+ * the controller records ids and lengths only. Founder decisions of 6 Nov
+ * 2026: notes are kept while the account exists and deleted with the member
+ * (2A), they are left out of the member's self-serve export and given on
+ * request through the rights process (1A), and a closed (merged) account
+ * follows the kept account (4A).
  *
  * Saved replies are staff words shared by the whole team, with no market and
- * no member data. There are at most `ADMIN_V2_INBOX_SAVED_REPLIES_MAX`.
+ * no member data. There are at most `ADMIN_V2_INBOX_SAVED_REPLIES_MAX`. Every
+ * admin with `inbox:view` reads them; head office alone changes them (3B,
+ * checked by the controller).
  */
 @Injectable()
 export class SupportInboxNotesService {
@@ -149,7 +164,7 @@ export class SupportInboxNotesService {
     const member = await this.requireMemberInScope(userId, access);
     await this.indexBootstrap.ensure();
     const rows = await this.notes
-      .find({ user_id: member })
+      .find({ user_id: { $in: member.accounts } })
       .sort({ createdAt: -1, _id: -1 })
       .limit(SUPPORT_MEMBER_NOTES_LIST_MAX)
       .maxTimeMS(SUPPORT_NOTES_READ_MAX_TIME_MS)
@@ -167,7 +182,7 @@ export class SupportInboxNotesService {
     const member = await this.requireMemberInScope(userId, access);
     await this.indexBootstrap.ensure();
     const row = await this.notes.create({
-      user_id: member,
+      user_id: member.kept,
       text,
       author_id: actor.id,
       author_label: actor.label,
@@ -187,7 +202,10 @@ export class SupportInboxNotesService {
     const member = await this.requireMemberInScope(userId, access);
     const id = objectIdOf(noteId);
     if (!id) throw noteNotFound();
-    const removed = await this.notes.deleteOne({ _id: id, user_id: member });
+    const removed = await this.notes.deleteOne({
+      _id: id,
+      user_id: { $in: member.accounts },
+    });
     if ((removed.deletedCount ?? 0) === 0) throw noteNotFound();
   }
 
@@ -277,23 +295,6 @@ export class SupportInboxNotesService {
   }
 
   /**
-   * PDPA export, through `SupportInboxService.gatherForUser`: the member's
-   * notes oldest first, with their words and time only, never the admin.
-   */
-  async gatherForUser(
-    userId: Types.ObjectId,
-  ): Promise<Record<string, unknown>[]> {
-    const rows = await this.notes
-      .find({ user_id: userId })
-      .sort({ createdAt: 1, _id: 1 })
-      .lean<NoteRow[]>();
-    return rows.map((row) => ({
-      text: row.text,
-      createdAt: row.createdAt ?? null,
-    }));
-  }
-
-  /**
    * PDPA erasure, through `SupportInboxService.deleteForUser`: every note
    * about the member. Throws on failure, so the purge retries the member.
    */
@@ -312,24 +313,56 @@ export class SupportInboxNotesService {
    * deletes the notes, then anonymizes the account and keeps its row and
    * market, and never comes back to it, so a note written after that would
    * never be erased. `anonymized_at: null` also matches a row without it.
+   *
+   * A closed (merged) account follows the kept account (founder decision 4A,
+   * 6 Nov 2026), as sign-ins and orders do since #4336: the merge pointer is
+   * followed first, through the raw loader, and the KEPT account is the one
+   * checked against the markets and erasure. A note is written to the kept
+   * account; reads and deletes reach the kept account's notes and those of
+   * its live closed accounts (`closedAccountsOf`), which keep the notes
+   * written before the merge. A pointer that cannot be followed is refused,
+   * never read as "not merged".
    */
   private async requireMemberInScope(
     userId: string,
     access: AdminGeoAccess,
-  ): Promise<Types.ObjectId> {
+  ): Promise<{ kept: Types.ObjectId; accounts: Types.ObjectId[] }> {
     requireAdminGeoAccess(access);
-    const id = objectIdOf(userId);
-    if (!id) throw memberNotFound();
-    const member = await this.users
+    const asked = objectIdOf(userId);
+    if (!asked) throw memberNotFound();
+    let kept: Types.ObjectId;
+    try {
+      kept = await resolveMergedUserId(asked, rawMergeLinkLoader(this.users));
+    } catch (error) {
+      if (!(error instanceof MergedAccountUnresolvedError)) throw error;
+      this.logger.warn(
+        `support.member_notes_merge_unresolved reason=${error.reason}`,
+      );
+      throw memberNotFound();
+    }
+    const member = (await this.users
       .findOne({
-        _id: id,
+        _id: kept,
         anonymized_at: null,
         ...(marketScopeFilter(access.countrySet) ?? {}),
       })
-      .select({ _id: 1 })
-      .lean();
+      .select({ _id: 1, merged_account_ids: 1 })
+      .lean()) as { _id: unknown; merged_account_ids?: unknown } | null;
     if (!member) throw memberNotFound();
-    return id;
+    const closed = await closedAccountsOf(
+      { _id: kept, merged_account_ids: member.merged_account_ids },
+      // By `_id` only, at most MERGE_CHAIN_MAX_HOPS levels (#4336 MR2-1).
+      async (ids) =>
+        (await this.users.find({ _id: { $in: ids } }, MERGED_LIST_PROJECTION, {
+          lean: true,
+        })) as unknown as MergedListRow[],
+    );
+    const accounts = [kept];
+    for (const row of closed) {
+      const id = storedObjectId(row._id);
+      if (id) accounts.push(id);
+    }
+    return { kept, accounts };
   }
 
   private async countSavedReplies(): Promise<number> {
