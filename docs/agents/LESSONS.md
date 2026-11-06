@@ -364,6 +364,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## testing
 
+### 2026-11-06 — Render screenshot baselines under the page policy the target enforces
+- Lesson: Serve local screenshot renders with the same `Content-Security-Policy` the deployed server sends (`nginx.conf.template`, `location /`), and keep fixture images on a host its `img-src` allows, such as the build's own API.
+- Why: The browser refuses an image from a host `img-src` does not list before any request is made, so `page.route` never answers it; the local server sent no policy, so the baselines showed grey placeholders that preview never draws, and home and the brand page failed every preview run (146,864 and 127,745 pixels).
+- Source: #3358 (review round 2, H1)
+
 ### 2026-11-06 — A spec that needs its own target gets its own Playwright project
 - Lesson: When a customer-app spec needs something the local harness does not serve (a web export with `env-manifest.json`, Linux baselines), give it its own projects with `testMatch` and add it to the `backend-*` projects' `testIgnore`; adding it to the preview lane's spec list is not enough.
 - Why: `scripts/e2e-run-tests.sh` runs every spec the `backend-*` projects match, so the screenshot spec failed every test there (a JSON `SyntaxError` on the dev server, and `-darwin.png` files written next to the baselines on a Mac).

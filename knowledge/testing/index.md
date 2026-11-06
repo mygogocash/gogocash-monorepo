@@ -48,6 +48,10 @@ Playwright projects, `visual-desktop` and `visual-mobile`; the `backend-*`
 projects skip it, so the local harness never runs it (its dev server has no
 `env-manifest.json`). It runs in the preview lane above and through
 `visual-screens.sh` below; the pull request checks never build the app for it.
+The lane runs it only when preview serves the run's own commit (a preview
+push that rebuilt the app): the baselines are that commit's, so the daily run
+on `main` and pushes that redeploy nothing skip it and say so in the run
+summary.
 Do not run the `visual-*` projects straight on a Mac: the renders differ from
 the Linux baselines, and Playwright writes `-darwin.png` files next to them.
 
@@ -55,8 +59,13 @@ The deployed bundle is real; everything else is held still by the spec:
 
 - **Data.** Every call to the build's API (named by the served
   `env-manifest.json`) gets fixed fixtures or a 503. No call reaches the preview
-  API. Images from other hosts get one grey placeholder; analytics and ads are
-  refused.
+  API. Images get one grey placeholder; analytics and ads are refused.
+- **Page policy.** Preview enforces the `Content-Security-Policy` in
+  `nginx.conf.template` (`location /`), and `visual-screens.sh` serves the same
+  policy, with the local API wherever the preview API is allowed. The browser
+  refuses an image from a host `img-src` does not list before any request is
+  made, so the spec never gets to answer it. The fixture logos therefore live
+  on the build's API, and the contract refuses any other host in the spec.
 - **Fonts.** The Google Fonts stylesheet is answered with the
   `@expo-google-fonts` files pinned in `package-lock.json`, and React Native
   Web's system stack (`-apple-system … Arial`, which Thai text uses in the new
@@ -75,18 +84,23 @@ The deployed bundle is real; everything else is held still by the spec:
 Baselines are the `-linux.png` files in `visual-screens.spec.ts-snapshots/`,
 one per page and project. `scripts/ci-workflows.test.mjs` pins the committed
 set and the options above, and refuses whatever turns a changed picture into a
-pass: `--update-snapshots`, `--ignore-snapshots` or a test filter in the lane,
-screenshot settings in `playwright.config.ts`, a per-call override, and a
-skipped or expected-to-fail test.
+pass: `--update-snapshots`, `--ignore-snapshots`, a test filter (`--grep`,
+`--shard`, `--test-list` and the like) or `--config` in the lane, a flag or a
+pre/post hook on the app's `test:e2e` script, screenshot settings in
+`playwright.config.ts`, a per-call override or a change to `SCREENSHOT`, a
+caught comparison, and a skipped, `.only` or expected-to-fail test. It also
+refuses any network call from the spec other than the `env-manifest.json` read.
 
 **Architecture.** The committed baselines are linux/arm64 renders (Docker on an
 Apple-silicon Mac runs the image native to the host); the preview lane renders
 on x86_64 Depot runners. Playwright keys baselines by platform, not CPU, and
-the two have not been compared yet: the first lane run is that check. If it
-fails every page with small scattered differences and nothing visible in the
-diff images, that is the architecture, not a design change. Then record the
-architecture in the snapshot names (`snapshotPathTemplate` on the `visual-*`
-projects) and commit the lane's `-actual.png` files as the x86_64 baselines.
+the two have not been compared yet: the first lane run that compares
+screenshots is that check. The local renders use preview's page policy, so a
+difference there is not a blocked image. If it fails every page with small
+scattered differences and nothing visible in the diff images, that is the
+architecture, not a design change. Then record the architecture in the
+snapshot names (`snapshotPathTemplate` on the `visual-*` projects) and commit
+the lane's `-actual.png` files as the x86_64 baselines.
 
 **After an intended design change**, refresh them in the same PR:
 
@@ -100,7 +114,8 @@ apps/app/scripts/visual-screens.sh update   # rewrite the pictures that changed
 
 Review the new pictures before committing them. When the preview lane goes red
 on this spec, its `e2e-preview-report-<sha>` artifact holds the expected,
-actual and diff images; an `-actual.png` from there is also a valid baseline.
+actual and diff images. An `-actual.png` from there is also a valid baseline,
+because the lane compares only when preview serves that run's commit.
 
 ## Concepts
 

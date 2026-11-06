@@ -16,8 +16,11 @@ import { expect, test, type Page, type Route } from "@playwright/test";
  * - Data: this spec answers every request to the build's own API (read from
  *   the served env-manifest.json) with the fixed fixtures below, or with a 503
  *   for anything not listed. No request reaches the shared preview API, so no
- *   preview record is read or written. Images from any other host get one grey
- *   placeholder; every other third-party request (analytics, ads) is refused.
+ *   preview record is read or written. Images get one grey placeholder; every
+ *   other third-party request (analytics, ads) is refused.
+ * - Page policy: preview enforces the Content-Security-Policy in
+ *   nginx.conf.template, and visual-screens.sh serves the same policy locally,
+ *   so the baselines load exactly what preview loads (see FIXTURE_IMAGE_PATH).
  * - Fonts: the Google Fonts stylesheet is answered with the same faces taken
  *   from the @expo-google-fonts packages pinned in package-lock.json, and the
  *   system font stack is answered with Anuphan (see SYSTEM_STACK_NAMES).
@@ -95,7 +98,16 @@ const PINNED_FONT_CSS = [
 /** The brand whose page is checked. Fictional, so it can never match a live shop. */
 const BRAND_ID = "visual-check-brand-1";
 
-const FIXTURE_IMAGE = "https://images.visual-check.invalid/logo.png";
+/**
+ * Where the fixture brands' logos live: on the build's own API, which answerApi
+ * answers with the grey placeholder. The page policy allows that API in img-src
+ * (preview's API on preview, the local one in visual-screens.sh). The browser
+ * refuses an image from a host img-src does not list before any request is
+ * made, so page.route never sees it and the tile draws the brand's initials
+ * instead; that is how a made-up logo host failed home and the brand page on
+ * every preview run (#3358 review round 2, H1).
+ */
+const FIXTURE_IMAGE_PATH = "/visual-check/logo.png";
 
 const FIXTURE_BRANDS = [
   { id: BRAND_ID, name: "Lumen Market", category: "Fashion", rate: 8 },
@@ -106,65 +118,72 @@ const FIXTURE_BRANDS = [
   { id: "visual-check-brand-6", name: "Stride Sports", category: "Sports", rate: 4 },
 ] as const;
 
-const offerRecord = (brand: (typeof FIXTURE_BRANDS)[number], index: number) => ({
+type FixtureBrand = (typeof FIXTURE_BRANDS)[number];
+
+const offerRecord = (brand: FixtureBrand, index: number, logo: string) => ({
   _id: brand.id,
   offer_id: 990001 + index,
   offer_name: brand.name,
   offer_name_display: brand.name,
   categories: brand.category,
   commission_store: brand.rate,
-  logo: FIXTURE_IMAGE,
+  logo,
   countries: "TH",
   is_global: true,
   status: "approved",
   disabled: false,
 });
 
-const topBrand = (brand: (typeof FIXTURE_BRANDS)[number], index: number) => ({
+const topBrand = (brand: FixtureBrand, index: number, logo: string) => ({
   _id: brand.id,
   offer_id: 990001 + index,
   brand: brand.name,
-  logo: FIXTURE_IMAGE,
+  logo,
   cashback: `${brand.rate}%`,
   countries: "TH",
   is_global: true,
 });
 
+type ApiFixtures = ReadonlyArray<readonly [RegExp, unknown]>;
+
 /** GET paths on the build's API, answered with fixed data. Everything else gets a 503. */
-const API_FIXTURES: ReadonlyArray<readonly [RegExp, unknown]> = [
-  // No home banner: a placeholder banner would fill the whole first screen.
-  [/^\/offer\/banner-home$/, null],
-  [/^\/offer\/top-brands$/, { data: FIXTURE_BRANDS.map(topBrand) }],
-  [/^\/offer\/landing-rails$/, { data: [] }],
-  [
-    /^\/offer$/,
-    {
-      page: 1,
-      limit: 20,
-      total: FIXTURE_BRANDS.length,
-      totalPages: 1,
-      data: FIXTURE_BRANDS.map(offerRecord),
-    },
-  ],
-  [
-    new RegExp(`^/offer/${BRAND_ID}$`),
-    {
-      ...offerRecord(FIXTURE_BRANDS[0], 0),
-      merchant_id: 880001,
-      currency: "THB",
-      max_cap: null,
-      all_product_types: true,
-      custom_terms: "Cashback is tracked on completed orders paid in full.",
-      tracking_period: { tracking_days: 7, confirm_days: 60, flow_type: "three_step" },
-    },
-  ],
-  // Narrow sign-in to the phone form, so the picture does not depend on which
-  // provider keys the build carries.
-  [
-    /^\/auth\/provider-availability$/,
-    { web: { apple: false, google: false, facebook: false, line: false, telegram: false } },
-  ],
-];
+function apiFixtures(apiOrigin: string): ApiFixtures {
+  const logo = `${apiOrigin}${FIXTURE_IMAGE_PATH}`;
+  return [
+    // No home banner: a placeholder banner would fill the whole first screen.
+    [/^\/offer\/banner-home$/, null],
+    [/^\/offer\/top-brands$/, { data: FIXTURE_BRANDS.map((brand, index) => topBrand(brand, index, logo)) }],
+    [/^\/offer\/landing-rails$/, { data: [] }],
+    [
+      /^\/offer$/,
+      {
+        page: 1,
+        limit: 20,
+        total: FIXTURE_BRANDS.length,
+        totalPages: 1,
+        data: FIXTURE_BRANDS.map((brand, index) => offerRecord(brand, index, logo)),
+      },
+    ],
+    [
+      new RegExp(`^/offer/${BRAND_ID}$`),
+      {
+        ...offerRecord(FIXTURE_BRANDS[0], 0, logo),
+        merchant_id: 880001,
+        currency: "THB",
+        max_cap: null,
+        all_product_types: true,
+        custom_terms: "Cashback is tracked on completed orders paid in full.",
+        tracking_period: { tracking_days: 7, confirm_days: 60, flow_type: "three_step" },
+      },
+    ],
+    // Narrow sign-in to the phone form, so the picture does not depend on which
+    // provider keys the build carries.
+    [
+      /^\/auth\/provider-availability$/,
+      { web: { apple: false, google: false, facebook: false, line: false, telegram: false } },
+    ],
+  ];
+}
 
 async function resolveApiOrigin(baseURL: string): Promise<string> {
   const fromEnv = process.env.VISUAL_CHECK_API_URL;
@@ -182,7 +201,7 @@ async function resolveApiOrigin(baseURL: string): Promise<string> {
   return new URL(manifest.apiUrl).origin;
 }
 
-async function answerApi(route: Route, pageOrigin: string): Promise<void> {
+async function answerApi(route: Route, pageOrigin: string, fixtures: ApiFixtures): Promise<void> {
   const request = route.request();
   const cors = {
     "access-control-allow-origin": pageOrigin,
@@ -201,7 +220,7 @@ async function answerApi(route: Route, pageOrigin: string): Promise<void> {
   const { pathname } = new URL(request.url());
   const fixture =
     request.method() === "GET"
-      ? API_FIXTURES.find(([pattern]) => pattern.test(pathname))
+      ? fixtures.find(([pattern]) => pattern.test(pathname))
       : undefined;
   if (fixture) {
     await route.fulfill({ status: 200, headers: cors, json: fixture[1] });
@@ -217,12 +236,13 @@ async function answerApi(route: Route, pageOrigin: string): Promise<void> {
 async function holdPageStill(page: Page, baseURL: string): Promise<void> {
   const pageOrigin = new URL(baseURL).origin;
   const apiOrigin = await resolveApiOrigin(baseURL);
+  const fixtures = apiFixtures(apiOrigin);
 
   await page.route("**/*", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (url.origin === apiOrigin) {
-      await answerApi(route, pageOrigin);
+      await answerApi(route, pageOrigin, fixtures);
       return;
     }
     if (url.origin === pageOrigin && !SAME_ORIGIN_PROXIES.some((prefix) => url.pathname.startsWith(prefix))) {
