@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model, Types } from 'mongoose';
@@ -13,12 +14,12 @@ import {
 } from 'src/common/mongo-query';
 import { User } from 'src/user/schemas/user.schema';
 import {
+  ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
-  assertInScope,
   isEmptyCountryAssignment,
   isHqCountrySet,
-  marketCodesOf,
   mergeMarketScope,
+  requireAdminGeoAccess,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import { SubscriptionPlan } from './schemas/subscription-plan.schema';
@@ -205,7 +206,19 @@ export class SubscriptionsService {
       const holderId = storedUserId(holder._id);
       if (holderId) byHex.set(holderId.toHexString(), holderId);
     }
-    const holderIds = [...byHex.values()];
+    return this.membersIn([...byHex.values()], members, access);
+  }
+
+  /**
+   * Of `holderIds`, the members who match `members` and are in the admin's
+   * markets, in both forms a `user_id` may be stored in. A member with no
+   * market stored is read as the home market (`mergeMarketScope`).
+   */
+  private async membersIn(
+    holderIds: Types.ObjectId[],
+    members: Record<string, unknown>,
+    access: AdminGeoAccess,
+  ): Promise<unknown[]> {
     if (holderIds.length === 0) return [];
     const inScope = await this.userModel
       .find(
@@ -481,28 +494,52 @@ export class SubscriptionsService {
       throw new NotFoundException(`Subscription ${id} not found`);
     }
 
-    const populatedUser = subscription.user_id as
-      { market?: unknown } | Types.ObjectId | null;
-    if (
-      populatedUser &&
-      typeof populatedUser === 'object' &&
-      'market' in populatedUser
-    ) {
-      assertInScope(marketCodesOf(populatedUser), access.countrySet);
-    } else if (subscription.user_id) {
-      const user = await this.userModel
-        .findById(subscription.user_id)
-        .lean()
-        .exec();
-      if (user) {
-        assertInScope(marketCodesOf(user), access.countrySet);
-      }
-    }
+    // The populated member (null once the member is gone) carries its id.
+    const member = subscription.user_id as unknown;
+    await this.assertHolderInScope(
+      member && typeof member === 'object' && '_id' in member
+        ? member._id
+        : member,
+      access,
+    );
 
     return subscription;
   }
 
-  async performAction(id: string, action: string, days?: number) {
+  /**
+   * #5570: the detail and every action hold to the admin's markets as the
+   * list does. The member is read by the stored `user_id`, in either form,
+   * and a member with no market stored is read as the home market. A member
+   * who no longer exists, or a stored value that is no id, is outside every
+   * country admin's markets. Refused with the out-of-scope 403 the other
+   * scoped admin routes answer. Head office reads no member.
+   */
+  private async assertHolderInScope(
+    storedUser: unknown,
+    access: AdminGeoAccess,
+  ): Promise<void> {
+    if (isHqCountrySet(access.countrySet)) return;
+    const holderId = storedUserId(storedUser);
+    const inScope = holderId
+      ? await this.membersIn([holderId], {}, access)
+      : [];
+    if (inScope.length === 0) {
+      throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+    }
+  }
+
+  /**
+   * #5570: held to the admin's markets. The member is checked before the
+   * subscription's status and before anything is written, so a refusal
+   * changes nothing and says nothing about the subscription.
+   */
+  async performAction(
+    id: string,
+    action: string,
+    access: AdminGeoAccess,
+    days?: number,
+  ) {
+    requireAdminGeoAccess(access);
     const subscriptionId = requireObjectId(id, 'subscription id');
     const normalizedAction = requireOneOf(
       action,
@@ -516,6 +553,7 @@ export class SubscriptionsService {
     if (!subscription) {
       throw new NotFoundException(`Subscription ${id} not found`);
     }
+    await this.assertHolderInScope(subscription.user_id, access);
 
     switch (normalizedAction) {
       case 'cancel': {

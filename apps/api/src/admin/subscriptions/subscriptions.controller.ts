@@ -99,12 +99,19 @@ export class SubscriptionsController {
     );
   }
 
+  /** Held to the admin's markets, as the list and the detail are (#5570). */
   @Put('subscriptions/:id/:action')
-  performAction(
+  async performAction(
     @Param('id') id: string,
     @Param('action') action: string,
     @Body() dto: SubscriptionActionDto,
+    @Req() req?: Request,
   ) {
-    return this.subscriptionsService.performAction(id, action, dto.days);
+    return this.subscriptionsService.performAction(
+      id,
+      action,
+      await this.resolveAccess(req),
+      dto.days,
+    );
   }
 }
