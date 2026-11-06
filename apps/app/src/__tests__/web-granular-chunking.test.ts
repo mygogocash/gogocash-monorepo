@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -105,12 +105,26 @@ describe("check-web-chunks > given an export", () => {
       .map((name) => `<script src="/_expo/static/js/web/${name}" defer></script>`)
       .join("")}</head><body><div id="root"></div></body></html>`;
 
+  // expo >= 58.0.8 puts its per-file chunk loader in the entry; it keys the
+  // chunks that finished loading under this global. expo 58.0.7's loader has
+  // no such key and requests a route's chunks as one comma-joined URL.
+  const perFileLoader =
+    "/* entry */ const u=`${s.__METRO_GLOBAL_PREFIX__??''}__expo_chunk_completion__`;";
+
   const granular = {
     "index.html": shell("__expo-metro-runtime-a1.js", "entry-b2.js"),
     "shops.html": shell("__expo-metro-runtime-a1.js", "entry-b2.js"),
     "_expo/static/js/web/__expo-metro-runtime-a1.js": "/* runtime */",
-    "_expo/static/js/web/entry-b2.js": "/* entry */",
+    "_expo/static/js/web/entry-b2.js": perFileLoader,
     "_expo/static/js/web/__shared-c3-d4.js": "/* shared by home and shops */",
+    "_expo/static/js/web/shops-e5.js": "/* route */",
+  };
+
+  const legacy = {
+    "index.html": shell("__expo-metro-runtime-a1.js", "__common-f6.js", "entry-b2.js"),
+    "_expo/static/js/web/__expo-metro-runtime-a1.js": "/* runtime */",
+    "_expo/static/js/web/__common-f6.js": "/* everything */",
+    "_expo/static/js/web/entry-b2.js": perFileLoader,
     "_expo/static/js/web/shops-e5.js": "/* route */",
   };
 
@@ -126,14 +140,24 @@ describe("check-web-chunks > given an export", () => {
   });
 
   it("given the legacy __common chunk in index.html > then it fails and names the fix", () => {
-    const root = exportDir({
-      "index.html": shell("__expo-metro-runtime-a1.js", "__common-f6.js", "entry-b2.js"),
-      "_expo/static/js/web/__expo-metro-runtime-a1.js": "/* runtime */",
-      "_expo/static/js/web/__common-f6.js": "/* everything */",
-      "_expo/static/js/web/entry-b2.js": "/* entry */",
-      "_expo/static/js/web/shops-e5.js": "/* route */",
-    });
+    const root = exportDir(legacy);
     expect(() => checkWebChunks(root)).toThrow(/index\.html loads .*__common-f6\.js.*granular/);
+  });
+
+  it("given the legacy fallback > then the error names all three causes, not only the config key", () => {
+    // @expo/cli forces legacy on either React Server flag, and
+    // @expo/metro-config falls back when a web worker's code uses import().
+    let message = "";
+    try {
+      checkWebChunks(exportDir(legacy));
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toMatch(/experiments\.chunking\.mode "granular"/);
+    expect(message).toMatch(/expo .*58\.0\.8/);
+    expect(message).toMatch(/reactServerComponentRoutes/);
+    expect(message).toMatch(/reactServerFunctions/);
+    expect(message).toMatch(/web worker/);
   });
 
   it("given only a route shell still links __common > then it fails on that page", () => {
@@ -163,6 +187,104 @@ describe("check-web-chunks > given an export", () => {
 
   it("given no export > then it fails loudly", () => {
     expect(() => checkWebChunks(exportDir({}))).toThrow(/expo export/);
+  });
+
+  it("given index.html loads no per-file chunk loader > then it fails: chunk URLs would be comma-joined", () => {
+    // expo 58.0.7's loader turned a route's chunk list into one "a.js,b.js"
+    // URL, which 404s, and the page rendered blank.
+    const root = exportDir({
+      ...granular,
+      "_expo/static/js/web/entry-b2.js": "/* entry with a string-only loader */",
+    });
+    expect(() => checkWebChunks(root)).toThrow(/__expo_chunk_completion__.*comma-joined/s);
+  });
+
+  it("given the loader sits only in a chunk index.html does not load > then it still fails", () => {
+    const root = exportDir({
+      ...granular,
+      "_expo/static/js/web/entry-b2.js": "/* entry */",
+      "_expo/static/js/web/shops-e5.js": perFileLoader,
+    });
+    expect(() => checkWebChunks(root)).toThrow(/__expo_chunk_completion__/);
+  });
+
+  describe("given the command line, as export:web runs it", () => {
+    const realScript = path.join(mobileRoot, "scripts", "check-web-chunks.mjs");
+
+    function run(script: string, args: string[], cwd = mobileRoot) {
+      return spawnSync(process.execPath, [script, ...args], { cwd, encoding: "utf8" });
+    }
+
+    /*
+     * The run guard used to compare import.meta.url (a percent-encoded URL of
+     * the real path) with `file://${process.argv[1]}` (the path as typed). From
+     * a checkout path with a space, a Thai folder name, `%` or `#`, or through
+     * a symlink, the two differ, the check did nothing, and export:web went on
+     * with exit 0 (#4148 review).
+     */
+    function awkwardCopy() {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), "web-chunks-cli-"));
+      dirs.push(root);
+      const scripts = path.join(root, "my apps #1 100% ไทย", "scripts");
+      fs.mkdirSync(scripts, { recursive: true });
+      fs.copyFileSync(realScript, path.join(scripts, "check-web-chunks.mjs"));
+      return path.join(scripts, "check-web-chunks.mjs");
+    }
+
+    function symlinkedScript() {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), "web-chunks-link-"));
+      dirs.push(root);
+      fs.symlinkSync(path.dirname(realScript), path.join(root, "linked scripts"));
+      return path.join(root, "linked scripts", "check-web-chunks.mjs");
+    }
+
+    it("given a legacy export > then it exits non-zero and prints why", () => {
+      const result = run(realScript, ["--output-dir", exportDir(legacy)]);
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toMatch(/index\.html loads .*__common-f6\.js/);
+    });
+
+    it("given a granular export > then it exits 0 and prints the summary", () => {
+      const result = run(realScript, ["--output-dir", exportDir(granular)]);
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toMatch(/^check-web-chunks: 1 shared route chunks; /m);
+    });
+
+    it("given a relative --output-dir > then it resolves it from apps/app, not from the shell's folder", () => {
+      // test:full passes WEB_EXPORT_DIR; a relative value is apps/app-based.
+      const outputDir = exportDir(granular);
+      const relative = path.relative(mobileRoot, outputDir);
+      // Deeper than apps/app, so the `..` steps cannot climb to / from both
+      // folders and land on the same path.
+      const depth = mobileRoot.split(path.sep).length + 2;
+      const cwd = path.join(exportDir({}), ...Array.from({ length: depth }, (_, i) => `d${i}`));
+      fs.mkdirSync(cwd, { recursive: true });
+
+      expect(path.resolve(cwd, relative)).not.toBe(outputDir);
+      const result = run(realScript, ["--output-dir", relative], cwd);
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toMatch(/1 shared route chunks/);
+    });
+
+    it("given a path with a space, '#', '%' and Thai > then it still fails a legacy export", () => {
+      const result = run(awkwardCopy(), ["--output-dir", exportDir(legacy)]);
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toMatch(/__common-f6\.js/);
+    });
+
+    it("given the script reached through a symlink > then it still fails a legacy export", () => {
+      const result = run(symlinkedScript(), ["--output-dir", exportDir(legacy)]);
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toMatch(/__common-f6\.js/);
+    });
+
+    it("given either awkward path and a granular export > then it runs and passes", () => {
+      for (const script of [awkwardCopy(), symlinkedScript()]) {
+        const result = run(script, ["--output-dir", exportDir(granular)]);
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout, script).toMatch(/^check-web-chunks: /m);
+      }
+    });
   });
 });
 

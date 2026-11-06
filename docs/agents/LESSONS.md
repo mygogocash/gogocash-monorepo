@@ -307,6 +307,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## CI
 
+### 2026-11-06 — A guard script's run test compares real paths, and a test runs its command line
+- Lesson: In a Node script that is both imported by tests and run by a build, write the run test as `realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url))` in a try/catch (see `scripts/check-hidden-code.mjs`), never ``import.meta.url === `file://${process.argv[1]}` ``; and add a test that spawns `node <script>` and checks its exit code, including from a symlinked folder.
+- Why: `import.meta.url` is a percent-encoded URL of the real path, so from a checkout path with a space, Thai, `%` or `#`, or through a symlink, the script did nothing and exited 0; tests that import the function stayed green with the run test replaced by `if (false)`.
+- Source: #4148 review (same class as #5307)
+
 ### 2026-11-06 — Give `risk-tier.mjs --files` one argument per path
 - Lesson: Feed `scripts/risk-tier.mjs --files` from `git diff -z --name-only --no-renames origin/main...HEAD | xargs -0 -n 100`, never from an unquoted shell variable such as `--files $FILES`.
 - Why: zsh does not split an unquoted variable, so the script got all eight paths as one name with newlines in it, matched no rule and printed `Risk tier: low` and `founder-lock: ok` for a medium-tier API change.

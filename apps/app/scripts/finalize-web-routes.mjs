@@ -74,9 +74,25 @@ export function finalizeWebRoutes({
   return written;
 }
 
+/**
+ * True when node runs this file, by whatever path. The old test compared
+ * import.meta.url (a percent-encoded URL of the real path) with
+ * `file://${process.argv[1]}` (the path as typed), so from a checkout path
+ * with a space, a non-ASCII folder name, `%` or `#`, or through a symlink,
+ * export:web wrote no route shells and went on with exit 0 (#4148 review;
+ * same fix as #5307).
+ */
+function isEntryPoint() {
+  try {
+    return fs.realpathSync(process.argv[1] ?? "") === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
 // Mirrors generate-web-metadata.mjs: the apex is the canonical crawl host and
 // staging/preview override with EXPO_PUBLIC_FRONTEND_URL.
-if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
+if (isEntryPoint()) {
   const siteUrl = process.env.EXPO_PUBLIC_FRONTEND_URL || "https://gogocash.co";
   const outputDir = resolveOutputDir(process.argv.slice(2));
   const written = finalizeWebRoutes({ outputDir, siteUrl });
