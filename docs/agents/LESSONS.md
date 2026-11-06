@@ -136,6 +136,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-07 — A new index on a schema that builds its own indexes goes in the consumer's ready fence
+- Lesson: When a new reader needs an index on a collection whose schema has autoIndex on (`notificationdeliveries`, `opsalertdeliveries`), do not add `.index()` to that schema; export the key and options, build them with `collection.createIndex` in the new reader's once-per-process fence, answer 503 until it succeeds, and pin the plan with `explain` in a `*.mongo.spec.ts`.
+- Why: A schema `.index()` there is built by every deploy of every module that registers the model, which is what the repo rule "a deploy never builds an index" forbids; the fence builds it only when the feature is switched on.
+- Source: #5724 (slice 3.1, Resend webhook)
+
 ### 2026-11-07 — A per-row catch on a list also needs one catch per shared read and one log line per call
 - Lesson: When a list makes a per-row field fail soft, find every other optional read that call makes (a single batched read such as the usernames counts too) and catch it the same way. Once a read to the same dependency has failed, start no new read of it in that call: rows already read keep their answer, later rows get the null, and the call logs one line with the first row's id and how many rows it emptied.
 - Why: #5696 caught the shop reads per row, but the one username read still failed page 17's whole list, and with the `deeplinks` or `offers` read down each of up to 500 rows retried its own shop and logged its own warning.

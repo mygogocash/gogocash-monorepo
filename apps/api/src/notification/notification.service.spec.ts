@@ -117,6 +117,11 @@ describe('NotificationService.dispatch', () => {
     expect(payload.subject).toContain('25.00 USDT');
     expect(payload.text).toContain('25.00 USDT');
     expect(payload.html).toContain('25.00 USDT');
+    // #5724 slice 3.1: the send is tagged with its event and category.
+    expect(payload.tags).toEqual({
+      event: 'withdrawal.paid',
+      category: 'money',
+    });
     // The claim is written before the provider call, keyed on the occurrence.
     const emailClaims = claimsFor(h.deliveryModel.create, 'email');
     expect(emailClaims).toHaveLength(1);
