@@ -270,6 +270,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: Clients free a key on an uncoded 4xx. The member merge's replay 403 (an account's market or the admin's scope changed after a merge whose answer was lost) made the page drop the mergeId and read a committed merge as "nothing moved".
 - Source: #4336 (review L1 on #5671)
 
+### 2026-11-06 — A run with no stored outcome says "unknown", and a refused request ends nothing
+- Lesson: A request id whose run was ended as stale (`abandoned`) answers the outcome its late finish stored (`late_outcome`), or, with none, words that say it may already have been applied; it says "failed" only for a stored failure. In a shared runner, refuse first, then end: a used request id is checked against its operation, target and admin before its own stale run is ended, and a new request id takes a stale lock over only after its preview passes.
+- Why: After #5663, held Release/Keep, MyCashback and claim attach told their own request id "This attempt failed earlier" for a run cut after its write committed, or one whose late finish completed; and a request refused for its preview, or a reused request id, still ended another admin's stale run.
+- Source: #5211 (follow-ups L1 and L2 to #5663's round 2 review)
+
 ### 2026-11-06 — A run's finish write is guarded on `status: 'running'`
 - Lesson: When a stale run can be ended (`abandoned`) while it may still be live, write its finish with `{ idempotency_key, status: 'running' }` and keep a late result beside it (`late_outcome`), never over the terminal status; end stale runs once in the shared runner (`runApply`), not in each caller.
 - Why: A month refresh still going at 91 minutes was told "failed earlier" by its own request id, then its late finish turned `abandoned` into `completed`; three callers had copies of the stale end and three siblings had none, so their cut runs said "still running" for ever.
@@ -403,6 +408,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-06 — Pin a Bangkok-day read with a viewer zone east of Bangkok
+- Lesson: A stored deadline at Bangkok midnight (17:00Z) minus 1 ms reads the same day in Bangkok, UTC and Los Angeles, so the three-zone loop never catches a day printed in the viewer's zone. Add a test that stubs `vi.stubEnv("TZ", "Asia/Tokyo")`, asserts the pin took (`new Date(stored).getDate()` is the next day), and expects the Bangkok day.
+- Why: The Withdraw piece printed the payout-details deadline in the viewer's zone, and every existing test, run in Bangkok, UTC and LA, stayed green; only a viewer at UTC+8 or beyond sees the day after the one the member was told.
+- Source: #4356
 
 ### 2026-11-06 — Run the API's jest with `--no-watchman` in a worktree
 - Lesson: In a worktree under `.claude/worktrees/`, run `npm test -- --no-watchman <specs>` in apps/api, as `npm run test:mongo` does.

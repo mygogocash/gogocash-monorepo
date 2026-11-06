@@ -152,6 +152,60 @@ describe("WithdrawPage: overview", () => {
     expect(within(row).queryByText("Rejected")).toBeNull();
   });
 
+  describe("data > an awaiting request's Status cell counts down to the stored deadline (#3473, #4356)", () => {
+    // The job stamps an ask at 20:10 on 13/10 at its 06:10 run on 14/10:
+    // last day 29/10, stored as midnight starting 30/10 in Bangkok (17:00Z).
+    const stamped = {
+      ...awaitingBank,
+      payout_correction_requested_at: "2026-10-13T13:10:00.000Z",
+      payout_correction_expires_at: "2026-10-29T17:00:00.000Z",
+    };
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-10-14T10:00:00+07:00"));
+    });
+    afterEach(() => vi.useRealTimers());
+
+    const statusCell = async () => {
+      const table = await screen.findByRole("table", { name: "All requests" });
+      const row = within(table).getAllByRole("row")[1];
+      return within(row)
+        .getByText("Awaiting details")
+        .closest("span.flex-col") as HTMLElement | null;
+    };
+
+    it("with a stored deadline > the countdown in Bangkok days, then the day the member was asked", async () => {
+      h.getWithdraws.mockResolvedValue(page([stamped], 1));
+      renderPage();
+      const cell = await statusCell();
+      expect(cell?.textContent).toBe(
+        "Awaiting detailsExpires in 15 daysAsked 13/10/2026",
+      );
+    });
+
+    it("with no stored deadline > the ask day alone, never a countdown from the ask", async () => {
+      h.getWithdraws.mockResolvedValue(
+        page([{ ...stamped, payout_correction_expires_at: null }], 1),
+      );
+      renderPage();
+      const cell = await statusCell();
+      expect(cell?.textContent).toBe("Awaiting detailsAsked 13/10/2026");
+    });
+
+    it("a request the member fixed keeps both dates on the row, and its cell shows neither", async () => {
+      h.getWithdraws.mockResolvedValue(
+        page([{ ...stamped, status: "pending" }], 1),
+      );
+      renderPage();
+      const table = await screen.findByRole("table", { name: "All requests" });
+      const row = within(table).getAllByRole("row")[1];
+      expect(within(row).getByText("Pending")).toBeTruthy();
+      expect(
+        within(row).queryByText(/Expires|Deadline passed|Asked/),
+      ).toBeNull();
+    });
+  });
+
   it("data > All requests: member, pay to, transfer with its legs, and the guide's pill", async () => {
     renderPage();
     const table = await screen.findByRole("table", { name: "All requests" });

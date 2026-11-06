@@ -589,10 +589,15 @@ describe('claim-attach money operation (#3103)', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(ctx.operations.docs[0]).toMatchObject({ status: 'running' });
 
+    // #5211 follow-up L1: the attach may have committed before the cut, so
+    // the words do not say it failed.
     await expect(
       ctx.service.claimAttach(body, ADMIN, HQ_ACCESS),
     ).rejects.toMatchObject({
-      response: { code: 'OPERATION_FAILED_EARLIER' },
+      response: {
+        code: 'OPERATION_FAILED_EARLIER',
+        message: expect.stringContaining('may already have been applied'),
+      },
     });
     expect(ctx.operations.docs[0]).toMatchObject({
       status: 'abandoned',
