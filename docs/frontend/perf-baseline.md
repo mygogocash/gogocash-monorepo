@@ -428,13 +428,17 @@ Today's values for the metrics a budget can track:
 
 The customer web numbers can be predicted from the build files alone, with no browser: the `index.html` scripts plus the files that hold the page's route file and its layouts, found through the source maps. On this commit the prediction matched what Chrome loaded on `/`, `/shop/[id]` and `/login`; the differences are listed under the first-load table. The admin numbers come straight from `.next/diagnostics/route-bundle-stats.json`, which every Turbopack build writes.
 
+The budgets are in [`perf-budgets.json`](../../perf-budgets.json), and `scripts/perf-budgets.mjs` checks them in `.depot/workflows/perf-budgets.yml` (#3359). Each budget keeps its row of the table above as `baselineBytes`, the same metric on `main` on 6 Nov 2026 (`2f0a3a4f7`) as `measuredBytes`, and a budget of the larger of the two plus 5%, rounded up to the next 5 KB. By 6 Nov the customer web had grown 1.2% since this baseline and the admin 1.8% (shared files) to 7.3% (median page). The check runs after every merge on the preview lane and on a pull request only when it changes `package-lock.json`, the budgets or the check itself. A budget goes up only in a pull request that says why, and comes down in the pull request that wins the bytes.
+
+To run the check on your machine, build with the commands and variables above (the customer web with `WEB_EXPORT_SOURCE_MAPS=1`), then run `node scripts/perf-budgets.mjs --web-dist <export folder> --admin-dir apps/admin`. It prints the table and exits 1 when a number is over its budget. The customer web per-page numbers use the same prediction as above: on 6 Nov each page's first load minus the `index.html` scripts came within 0.4 KB (Brotli) of the gap in this baseline, and the admin page totals equal Next.js's own `firstLoadUncompressedJsBytes` to the byte.
+
 ### For #3343, epic metrics
 
 The metric "customer web bundle and admin per-route first-load JS" starts from the tables above. The admin's MUI and chart-library work, first planned as #3355 and #3356, now belongs to the admin redesign (#4393); the MUI, Data Grid and chart columns above are its starting point. #4392 plans to retire the classic admin frame and the design flag after the production switch.
 
 ### Measuring again
 
-Build with the commands above on the commit to compare, then size the same files the same way. Raw sizes come straight from the files; gzip and Brotli use the settings in [Compression](#compression-as-production-serves-it). The small Node scripts used to size and group the files for this page were not added to the repository; #3359 adds the check it needs to CI. In the admin analyzer data, a file counts at start when the page's "bootstrap" or "render_dependent" chunk groups hold it, and later when only an "async" group does.
+Build with the commands above on the commit to compare, then size the same files the same way. Raw sizes come straight from the files; gzip and Brotli use the settings in [Compression](#compression-as-production-serves-it). The small Node scripts used to size and group the files for this page were not added to the repository; `scripts/perf-budgets.mjs` (#3359) sizes the budget metrics the same way. In the admin analyzer data, a file counts at start when the page's "bootstrap" or "render_dependent" chunk groups hold it, and later when only an "async" group does.
 
 ## Related
 

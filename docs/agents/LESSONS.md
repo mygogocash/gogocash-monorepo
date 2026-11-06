@@ -292,6 +292,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## CI
 
+### 2026-11-06 — Read Metro web source maps through their sections
+- Lesson: To find which customer web chunk holds a file, read `sources` inside each `sections[].map` of the `.js.map` (Metro writes indexed maps), and size bundles only after removing the `//# sourceMappingURL` and `//# debugId` lines a source-map export adds.
+- Why: A top-level `sources` lookup finds nothing in a Metro map, so every route looked absent; sizing with the comment lines left in overcounts every file against a production build.
+- Source: #3359 (`scripts/perf-budgets.mjs`)
+
 ### 2026-11-06 — Give `risk-tier.mjs --files` one argument per path
 - Lesson: Feed `scripts/risk-tier.mjs --files` from `git diff -z --name-only --no-renames origin/main...HEAD | xargs -0 -n 100`, never from an unquoted shell variable such as `--files $FILES`.
 - Why: zsh does not split an unquoted variable, so the script got all eight paths as one name with newlines in it, matched no rule and printed `Risk tier: low` and `founder-lock: ok` for a medium-tier API change.

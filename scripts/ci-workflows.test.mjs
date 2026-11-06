@@ -162,6 +162,7 @@ const PRODUCTION_SMOKE = '.depot/workflows/production-smoke.yml';
 const STAGING_SMOKE = '.depot/workflows/staging-smoke.yml';
 const BRANCH_SCAN = '.depot/workflows/branch-hidden-code-scan.yml';
 const E2E_PREVIEW = '.depot/workflows/e2e-preview.yml';
+const PERF_BUDGETS = '.depot/workflows/perf-budgets.yml';
 const DEPOT_JSON = 'depot.json';
 const DOCKER_BAKE = 'docker-bake.hcl';
 const GH_WORKFLOWS_DIR = '.github/workflows';
@@ -189,6 +190,7 @@ const ACTIVE_DEPOT = [
   STAGING_SMOKE,
   BRANCH_SCAN,
   E2E_PREVIEW,
+  PERF_BUDGETS,
 ];
 
 test('all native Depot workflow files exist', () => {
@@ -1302,6 +1304,7 @@ test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
     PRODUCTION_SMOKE,
     STAGING_SMOKE,
     E2E_PREVIEW,
+    PERF_BUDGETS,
   ]) {
     const body = stripComments(read(file));
     assert.match(body, depotRunner, `${file} must use a depot-ubuntu-24.04* runner`);
@@ -1934,6 +1937,141 @@ test('E2E preview waits on the release marker exactly when Images rebuilds the p
   assert.match(wait, /node scripts\/check-hidden-code\.mjs/, 'the wait job must scan for hidden code');
   assert.doesNotMatch(wait, /npm (ci|run|exec)|setup-node-monorepo/, 'the scan job must stay install-free');
   assert.match(jobBlock(w, 'e2e'), /^\s{4}needs:\s*wait\s*$/m, 'nothing installs before the scan passes');
+});
+
+// Performance budgets (#3359). The founder's decision A (1 Nov 2026): measure
+// after merge on the preview lane, and build on a pull request only when it
+// adds or upgrades a package. ci.yml stays lean; the builds live here.
+const PERF_BUDGET_PR_PATHS = [
+  'package-lock.json',
+  'perf-budgets.json',
+  'scripts/perf-budgets.mjs',
+  '.depot/workflows/perf-budgets.yml',
+];
+
+// The list under a line that is only `key:` (a paths block or a filter).
+const listUnder = (block, key) => {
+  const start = block.search(new RegExp(`^\\s*${escapeRegExp(key)}:\\s*$`, 'm'));
+  assert.notEqual(start, -1, `missing ${key}`);
+  const items = [];
+  for (const line of block.slice(start).split('\n').slice(1)) {
+    const match = /^\s+-\s+["']([^"']+)["']\s*$/.exec(line);
+    if (!match) break;
+    items.push(match[1]);
+  }
+  return items;
+};
+const jobEnv = (block) => {
+  const env = {};
+  const start = block.search(/^ {4}env:\s*$/m);
+  assert.notEqual(start, -1, 'the job must declare its build env');
+  for (const line of block.slice(start).split('\n').slice(1)) {
+    // stripComments leaves a blank line where a comment was.
+    if (line.trim() === '') continue;
+    const match = /^ {6}([A-Z0-9_]+):\s*(?:"(.*)"|\$\{\{.*\}\})\s*$/.exec(line);
+    if (!match) break;
+    env[match[1]] = match[2] ?? 'expression';
+  }
+  return env;
+};
+const bakeArgs = (target) => {
+  const bake = stripComments(read(DOCKER_BAKE));
+  const start = bake.indexOf(`target "${target}" {`);
+  assert.notEqual(start, -1, `docker-bake.hcl must define ${target}`);
+  const block = bake.slice(start, bake.indexOf('\n}\n', start));
+  const args = block.slice(block.indexOf('args = {'));
+  return Object.fromEntries(
+    [...args.matchAll(/^\s+([A-Z0-9_]+)\s*=\s*"([^"]*)"\s*$/gm)].map((m) => [m[1], m[2]]),
+  );
+};
+
+test('Perf budgets builds only on preview pushes and on pull requests that change a package (#3359)', () => {
+  const w = stripComments(read(PERF_BUDGETS));
+  const on = w.slice(w.indexOf('\non:'), w.indexOf('\nconcurrency:'));
+  const pr = on.slice(on.indexOf('pull_request:'), on.indexOf('\n  push:'));
+  assert.match(pr, /branches:\s*\[main\]/, 'pull requests into main only');
+  assert.deepEqual(
+    listUnder(pr, 'paths'),
+    PERF_BUDGET_PR_PATHS,
+    'a pull request builds only for a package change or a change to the budgets or this check',
+  );
+  const push = on.slice(on.indexOf('\n  push:'), on.indexOf('\n  workflow_dispatch:'));
+  assert.match(push, /push:\s*\n\s+branches:\s*\[preview\]\s*$/, 'after merge, on the preview lane only');
+  assert.match(on, /\n {2}workflow_dispatch:/, 'a manual run measures both apps');
+  assert.match(w, /^permissions:\s*\n\s+contents:\s*read\s*$/m, 'read-only token');
+  assert.doesNotMatch(w, /secrets\./, 'no secret reaches a build of pull request code');
+  assert.match(w, /cancel-in-progress:\s*true/, 'a newer push supersedes an older measurement');
+});
+
+test('Perf budgets scans for hidden code before anything installs or builds', () => {
+  const w = stripComments(read(PERF_BUDGETS));
+  const changes = jobBlock(w, 'changes');
+  assert.match(changes, /node scripts\/check-hidden-code\.mjs/, 'the first job must scan for hidden code');
+  assert.doesNotMatch(changes, /npm (ci|run|exec)|setup-node-monorepo/, 'the scan job must stay install-free');
+  for (const job of ['web', 'admin']) {
+    assert.match(jobBlock(w, job), /^\s{4}needs:\s*changes\s*$/m, `${job} must wait for the scan`);
+  }
+  // A preview push measures only the app it changed; each filter covers that
+  // app, the shared packages, the lockfile and the check itself.
+  const shared = ['packages/**', 'package.json', ...PERF_BUDGET_PR_PATHS];
+  const web = listUnder(changes, 'web');
+  const admin = listUnder(changes, 'admin');
+  assert.deepEqual([...web].sort(), ['apps/app/**', ...shared].sort());
+  assert.deepEqual([...admin].sort(), ['apps/admin/**', ...shared].sort());
+  assert.match(changes, /base:\s*\$\{\{\s*github\.ref\s*\}\}/, 'compare the lane to its own pre-push commit');
+  assert.match(changes, /fetch-depth:\s*0/, 'the pre-push commit must be in the clone');
+});
+
+test('Perf budgets builds each app with the production flags and fails over budget', () => {
+  const w = stripComments(read(PERF_BUDGETS));
+  const web = jobBlock(w, 'web');
+  assert.match(web, /npm run export:web -w @gogocash\/mobile/);
+  assert.match(web, /node scripts\/perf-budgets\.mjs --web-dist apps\/app\/dist --summary "\$GITHUB_STEP_SUMMARY"/);
+  const webEnv = jobEnv(web);
+  assert.equal(webEnv.WEB_EXPORT_SOURCE_MAPS, '1', 'per-route numbers need the source maps');
+  assert.equal(webEnv.EXPO_PUBLIC_WEB_BUILD_HOSTED, '1', 'the hosted-build guard runs, as in the image');
+  const webArgs = Object.entries(bakeArgs('app-web-production')).filter(([key]) => key.startsWith('EXPO_PUBLIC_'));
+  assert.ok(webArgs.length > 20, 'docker-bake.hcl app-web-production args must be readable');
+  for (const [key, value] of webArgs) {
+    if (value.startsWith('${')) {
+      assert.match(webEnv[key] ?? '', /perf[-_]budget/, `${key} is a secret of the image build; it gets a placeholder here`);
+    } else {
+      assert.equal(webEnv[key], value, `${key} must match docker-bake.hcl app-web-production`);
+    }
+  }
+
+  const admin = jobBlock(w, 'admin');
+  assert.match(admin, /npm run build:standalone -w gogocash-admin/);
+  assert.match(admin, /node scripts\/perf-budgets\.mjs --admin-dir apps\/admin --summary "\$GITHUB_STEP_SUMMARY"/);
+  const adminEnv = jobEnv(admin);
+  const adminArgs = Object.entries(bakeArgs('admin-production'));
+  assert.ok(adminArgs.length >= 4, 'docker-bake.hcl admin-production args must be readable');
+  for (const [key, value] of adminArgs) {
+    if (value.startsWith('${')) {
+      assert.ok(adminEnv[key], `${key} must be set, as the image build sets it`);
+    } else {
+      assert.equal(adminEnv[key], value, `${key} must match docker-bake.hcl admin-production`);
+    }
+  }
+  assert.equal(adminEnv.NEXT_PUBLIC_ADMIN_DESIGN_MIX, '', 'measured with the redesign switch as production has it');
+
+  assert.doesNotMatch(w, /continue-on-error/, 'over budget must fail the job');
+  assert.match(
+    JSON.parse(read('package.json')).scripts['test:delivery-scripts'],
+    /scripts\/perf-budgets\.test\.mjs/,
+    'the size check runs its own tests in CI',
+  );
+});
+
+test('Perf budgets is not a release gate, and ci.yml keeps the builds out', () => {
+  const w = stripComments(read(PERF_BUDGETS));
+  const checkNames = [/^name:\s*(.+)$/m.exec(w)[1], ...[...w.matchAll(/^ {4}name:\s*(.+)$/gm)].map((m) => m[1])];
+  for (const name of checkNames) {
+    for (const gate of ['CI gate', 'Release readiness', 'Pre-deploy verify', 'Images']) {
+      assert.ok(!name.includes(gate), `check name "${name}" collides with release gate "${gate}"`);
+    }
+  }
+  assert.doesNotMatch(stripComments(read(CI)), /perf-budgets/, 'ci.yml stays lean; the builds live in perf-budgets.yml');
 });
 
 test('restore drill is scheduled and accepts an exact manual archive key', () => {

@@ -56,6 +56,7 @@ TIMED_OUT, STARTUP_FAILURE, STALE are not.
 | `devsecops.yml` | PR + deploy branches | Gitleaks/Semgrep/Trivy + release-readiness aggregate. |
 | `images.yml` | push `preview`/`production` | Bake → Trivy exact digest → GHCR lane tags + preview app repin. |
 | `pre-deploy-verify.yml` | push `preview`/`production` | Railway identity + acceptance smoke. |
+| `perf-budgets.yml` | push `preview`; PR that changes `package-lock.json` or the budgets | Builds customer web + admin, fails a size over `perf-budgets.json` (#3359). Not a release gate. |
 | `promote.yml` | `main` push / dispatch | Auto preview; human production. |
 | `posthog-control-plane.yml` | manual | Plan/apply analytics. Personal keys never go to Railway. |
 | `e2e-preview.yml` | push `preview` / daily / manual | **Advisory** Playwright against `preview.gogocash.co`. A red or warning run never blocks merge or promotion. |

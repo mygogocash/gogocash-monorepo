@@ -1,0 +1,119 @@
+{
+  "$comment": "Performance budgets for the customer web and the admin (#3359). Checked by scripts/perf-budgets.mjs in .depot/workflows/perf-budgets.yml. Bytes; 1 KB = 1,000 bytes. A budget goes up only in a pull request that says why, and goes down in the pull request that wins the bytes.",
+  "baseline": {
+    "issue": "#3346",
+    "commit": "2f54bbfb3cef020094535621c4498cac39bb41d7",
+    "doc": "docs/frontend/perf-baseline.md"
+  },
+  "measured": {
+    "commit": "2f0a3a4f789be2b2eea25837a1c0802d52f649b0",
+    "date": "2026-11-06",
+    "note": "measuredBytes: the same metric on main when these budgets were set, built with the flags in .depot/workflows/perf-budgets.yml."
+  },
+  "budgetRule": "budgetBytes = the larger of baselineBytes and measuredBytes, plus 5%, rounded up to the next 5 KB.",
+  "budgets": [
+    {
+      "id": "web-index-scripts",
+      "app": "web",
+      "metric": "index-scripts",
+      "encoding": "brotli",
+      "label": "Customer web, index.html scripts",
+      "baselineRow": "Customer web, index.html scripts, Brotli",
+      "baselineBytes": 1581000,
+      "measuredBytes": 1599459,
+      "budgetBytes": 1680000
+    },
+    {
+      "id": "web-home",
+      "app": "web",
+      "metric": "route",
+      "route": "app/(tabs)/index.tsx",
+      "encoding": "brotli",
+      "label": "Customer web, Home first load",
+      "baselineRow": "Customer web, Home first load, Brotli",
+      "baselineBytes": 1655000,
+      "measuredBytes": 1673793,
+      "budgetBytes": 1760000
+    },
+    {
+      "id": "web-brand",
+      "app": "web",
+      "metric": "route",
+      "route": "app/shop/[id].tsx",
+      "encoding": "brotli",
+      "label": "Customer web, brand page first load",
+      "baselineRow": "Customer web, brand page first load, Brotli",
+      "baselineBytes": 1644000,
+      "measuredBytes": 1662922,
+      "budgetBytes": 1750000
+    },
+    {
+      "id": "web-wallet",
+      "app": "web",
+      "metric": "route",
+      "route": "app/(tabs)/wallet.tsx",
+      "encoding": "brotli",
+      "label": "Customer web, wallet first load, signed in",
+      "baselineRow": "Customer web, wallet first load for a signed-in visit (prediction), Brotli",
+      "baselineBytes": 1615000,
+      "measuredBytes": 1633933,
+      "budgetBytes": 1720000
+    },
+    {
+      "id": "web-signin",
+      "app": "web",
+      "metric": "route",
+      "route": "app/login.tsx",
+      "encoding": "brotli",
+      "label": "Customer web, sign-in first load",
+      "baselineRow": "Customer web, sign-in first load, Brotli",
+      "baselineBytes": 1605000,
+      "measuredBytes": 1623607,
+      "budgetBytes": 1705000
+    },
+    {
+      "id": "web-all-js",
+      "app": "web",
+      "metric": "all-js",
+      "encoding": "raw",
+      "label": "Customer web, all JavaScript in the export",
+      "baselineRow": "Customer web, all JavaScript in the export, raw",
+      "baselineBytes": 12229000,
+      "measuredBytes": 12371964,
+      "budgetBytes": 12995000
+    },
+    {
+      "id": "admin-shared",
+      "app": "admin",
+      "metric": "shared",
+      "encoding": "gzip",
+      "label": "Admin, files shared by every page",
+      "baselineRow": "Admin, files shared by every page, gzip",
+      "baselineBytes": 290000,
+      "measuredBytes": 295090,
+      "budgetBytes": 310000
+    },
+    {
+      "id": "admin-median-page",
+      "app": "admin",
+      "metric": "median-page",
+      "encoding": "gzip",
+      "label": "Admin, median page first load",
+      "baselineRow": "Admin, median page first load, gzip",
+      "baselineBytes": 312000,
+      "measuredBytes": 334853,
+      "budgetBytes": 355000
+    },
+    {
+      "id": "admin-heaviest-page",
+      "app": "admin",
+      "metric": "heaviest-page",
+      "encoding": "gzip",
+      "label": "Admin, heaviest page first load",
+      "baselineRow": "Admin, heaviest page first load (/withdraw/[id]), gzip",
+      "baselineBytes": 471000,
+      "measuredBytes": 504563,
+      "budgetBytes": 530000
+    }
+  ]
+}
