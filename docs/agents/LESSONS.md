@@ -29,6 +29,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: Page 47's green answer line and its "panel closed" line were a `role="status"` drawn with their words; when focus stayed where the admin moved it, a screen reader could read nothing. The first fix put `aria-live="off"` on the line, and in Chromium any `aria-live`, "off" included, makes the line a live region of its own, which fires no event at all: the line was silent in Chrome and Edge.
 - Source: #5226 (follow-up to #5642; review round 1 H1, L2)
 
+### 2026-11-06 — A switched-off option locks only ticking it, never unticking it
+- Lesson: When the API has a channel or option switched off, lock only a new tick: a record saved with it ticked must be able to untick it and tick it back, and the hint says so. Never turn a box off as it is pressed, or focus falls to the page body.
+- Why: Page 50's Edit panel locked a ticked In-app box while In-app was off, so an In-app campaign could be neither sent (the API refuses it) nor changed to push only there; the first fix locked the box once unticked, and Chrome dropped focus to `<body>`.
+- Source: #5265 (follow-up to #5643)
+
 ### 2026-11-06 — A refused pick never falls through to the decision that pays
 - Lesson: When the server turns the admin's chosen card off (a refusal, then a fresh preview), choose nothing and make the admin pick again; never fall through to another card, and start the reason empty whenever the chosen decision changes.
 - Why: Page 17's "else Keep, else Release" moved a refused Keep onto Release with the Keep's reason still typed, so one tick and one press would have released the conversion with that reason in Platform activity.
