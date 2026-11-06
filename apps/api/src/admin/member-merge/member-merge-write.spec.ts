@@ -939,6 +939,47 @@ describe('member merge write frame (#4336 slice B1)', () => {
         ).toBe(1);
       });
 
+      it('a failing record write after the commit logs the merge id and the error name only (privacy review round 2, L-R5)', async () => {
+        const errors = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const moved = new Types.ObjectId().toHexString();
+        const movers: MemberMergeMover[] = [
+          {
+            fields: MEMBER_MERGE_MOVE_FIELDS,
+            move: async () => ({}),
+            afterCommit: async () => ({
+              found: 1,
+              moved: { conversions: [moved] },
+            }),
+          },
+        ];
+        // The record store fails only for the late append, after the commit.
+        const memberMergeModel = {
+          ...(s.deps.memberMergeModel as unknown as Record<string, unknown>),
+          collection: {
+            findOne: async () => {
+              throw new Error(`store down for ${IDS.ben.toHexString()}`);
+            },
+          },
+        } as unknown as MemberMergeWriteDeps['memberMergeModel'];
+        try {
+          const answer = await runMemberMerge(
+            { ...s.deps, memberMergeModel, movers },
+            input(),
+          );
+          expect(answer.duplicate).toBe(false);
+          expect(errors.mock.calls.map((call) => call[0])).toEqual([
+            'member merge merge-1: the after-commit record failed (Error)',
+          ]);
+          for (const call of errors.mock.calls) {
+            expect(JSON.stringify(call)).not.toMatch(/store down|[0-9a-f]{24}/);
+          }
+        } finally {
+          errors.mockRestore();
+        }
+      });
+
       it('a failing afterCommit logs the merge id and the error name only (privacy review L-P5)', async () => {
         const errors = jest
           .spyOn(Logger.prototype, 'error')

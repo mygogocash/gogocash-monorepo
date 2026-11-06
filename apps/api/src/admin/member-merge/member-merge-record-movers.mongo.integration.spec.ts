@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import mongoose, { type Connection, type Model, Types } from 'mongoose';
 
-import { cutMoneyToMinor } from '@gogocash/contracts';
+import {
+  ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE,
+  ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_MESSAGE,
+  cutMoneyToMinor,
+} from '@gogocash/contracts';
 
 import { buildMissionOrderDedupeKey } from 'src/offer/mission-order.contract';
 import {
@@ -1097,6 +1101,48 @@ describeWithMongo(
       ).toBe(1);
     }, 30_000);
 
+    /**
+     * Founder decision, 6 Nov 2026 (privacy review L-P1), on a real database
+     * (privacy review round 2, L-R1): the rule reads the closed account's
+     * links from the row the lock returns, so it holds only while the lock
+     * projects them. The unit fake ignores projections; this does not.
+     */
+    describe('a merge that moves MyCashback links needs head office (real Mongo)', () => {
+      const thailand = {
+        scope: { kind: 'country' as const, countryCodes: ['TH'] },
+        countrySet: ['TH'],
+      };
+
+      it('a country-scoped Super Admin gets the coded 403, and nothing is kept', async () => {
+        const before = await snapshot();
+        const failure = await settle(
+          runMemberMerge(deps(), input({ access: thailand })),
+        );
+        expect(failure).toBeInstanceOf(ForbiddenException);
+        expect((failure as ForbiddenException).getResponse()).toEqual({
+          code: ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE,
+          message: ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_MESSAGE,
+        });
+        expect(await snapshot()).toEqual(before);
+      }, 30_000);
+
+      it('the same admin merges once the closed account has no links to move', async () => {
+        await models.users.collection.updateOne(
+          { _id: CLOSED },
+          { $set: { mycashback_linked_ids: [] } },
+        );
+        const answer = await runMemberMerge(
+          deps(),
+          input({ mergeId: 'm-scoped', access: thailand }),
+        );
+        expect(answer.duplicate).toBe(false);
+        // The kept account's own link never needed head office.
+        expect((await raw(models.users, KEPT))?.mycashback_linked_ids).toEqual([
+          MCB_KEPT,
+        ]);
+      }, 30_000);
+    });
+
     it('a replay or a sweep moves nothing once the closed account no longer points at the kept account (privacy review L-P3)', async () => {
       await runMemberMerge(deps(), input({ mergeId: 'm-unlinked' }));
       const straggler = conversionRow('unlinked', { user_id: CLOSED }, 2);
@@ -1131,6 +1177,48 @@ describeWithMongo(
       expect(await lateEntries()).toBe(0);
       const record = await models.merges.collection.findOne({
         merge_id: 'm-unlinked',
+      });
+      expect(record?.late_sweep_due).toBe(true);
+      expect(record?.moved_ids?.conversions).not.toContain(
+        String(straggler._id),
+      );
+    }, 30_000);
+
+    it('a replay or a sweep moves nothing once the closed account was re-pointed at a third account (privacy review round 2, L-R2)', async () => {
+      await runMemberMerge(deps(), input({ mergeId: 'm-repointed' }));
+      const straggler = conversionRow('repointed', { user_id: CLOSED }, 2);
+      await models.conversions.collection.insertOne(straggler);
+      // A repair moved the closed account into THIRD: its chain now ends on
+      // THIRD, not on the kept account the record names.
+      await models.users.collection.updateOne(
+        { _id: CLOSED },
+        { $set: { merged_into_user_id: THIRD } },
+      );
+      const lateEntries = () =>
+        models.activity.collection.countDocuments({
+          action: 'member.accounts_merged_late_rows',
+        });
+
+      await runMemberMerge(deps(), input({ mergeId: 'm-repointed' }));
+      expect((await raw(models.conversions, straggler._id))?.user_id).toEqual(
+        CLOSED,
+      );
+
+      const result = await runMemberMergeLateSweep(
+        {
+          memberMergeModel: models.merges,
+          models: { users: models.users, conversions: models.conversions },
+          adminActivity: new AdminActivityService(models.activity),
+        },
+        new Date(NOW.getTime() + MEMBER_MERGE_LATE_SWEEP_SETTLE_MS + 60_000),
+      );
+      expect(result.failures).toHaveLength(1);
+      expect((await raw(models.conversions, straggler._id))?.user_id).toEqual(
+        CLOSED,
+      );
+      expect(await lateEntries()).toBe(0);
+      const record = await models.merges.collection.findOne({
+        merge_id: 'm-repointed',
       });
       expect(record?.late_sweep_due).toBe(true);
       expect(record?.moved_ids?.conversions).not.toContain(
