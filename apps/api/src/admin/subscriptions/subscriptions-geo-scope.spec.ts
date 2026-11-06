@@ -1,6 +1,11 @@
 import { Types } from 'mongoose';
 
-import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import {
+  HQ_ACCESS,
+  SEA_ADMIN_REGION,
+  type AdminGeoAccess,
+} from '../scope/admin-geo-scope';
+import { AdminScopeService } from '../scope/admin-scope.service';
 import { SubscriptionsController } from './subscriptions.controller';
 import { SubscriptionsService } from './subscriptions.service';
 
@@ -396,5 +401,67 @@ describe('SubscriptionsController: stats and plans take the admin’s scope (#52
 
     expect(getStats).toHaveBeenCalledWith(HQ_ACCESS);
     expect(getPlans).toHaveBeenCalledWith(HQ_ACCESS);
+  });
+});
+
+/*
+ * #5645: a region slug deleted or renamed while an admin's scope still names
+ * it resolves to no countries. Read through the real scope service, that
+ * admin's stats count nothing and read no subscription, not every market as
+ * head office would; a region that resolves to countries counts its own.
+ */
+describe('SubscriptionsController reads by a region with no countries (#5645)', () => {
+  const RETIRED = { slug: 'retired', label: 'Retired', countryCodes: [] };
+  const MEKONG = { slug: 'mekong', label: 'Mekong', countryCodes: ['VN'] };
+
+  function controllerFor() {
+    const built = build();
+    const regionModel = {
+      find: jest.fn(() => ({
+        sort: () => ({
+          lean: () => ({
+            exec: async () => [SEA_ADMIN_REGION, RETIRED, MEKONG],
+          }),
+        }),
+      })),
+    };
+    const controller = new SubscriptionsController(
+      built.service,
+      new AdminScopeService(regionModel as never, {} as never),
+    );
+    return { ...built, controller };
+  }
+
+  const regionLead = (regionIds: string[]) =>
+    ({ user: { scope: { kind: 'region', regionIds } } }) as never;
+
+  it.each([
+    ['an empty region', ['retired']],
+    ['an unknown region slug', ['gone']],
+  ])(
+    '%s sees zeros and every plan at 0, reading no subscription',
+    async (_who, regionIds) => {
+      const { controller, subscriptionModel, userModel } = controllerFor();
+
+      await expect(controller.getStats(regionLead(regionIds))).resolves.toEqual(
+        { by_status: {}, total_revenue: 0 },
+      );
+      const plans = (await controller.getPlans(regionLead(regionIds))) as Doc[];
+
+      expect(countsByName(plans)).toEqual({ Pro: 0, Spare: 0, Plus: 0 });
+      expect(subscriptionModel.aggregate).not.toHaveBeenCalled();
+      expect(userModel.find).not.toHaveBeenCalled();
+    },
+  );
+
+  it('a region that resolves to countries counts its own markets only', async () => {
+    const { controller } = controllerFor();
+
+    await expect(controller.getStats(regionLead(['mekong']))).resolves.toEqual({
+      by_status: { active: 2, paused: 1, expired: 1 },
+      total_revenue: 158,
+    });
+    const plans = (await controller.getPlans(regionLead(['mekong']))) as Doc[];
+    expect(countsByName(plans)).toEqual({ Pro: 2, Spare: 0, Plus: 0 });
   });
 });

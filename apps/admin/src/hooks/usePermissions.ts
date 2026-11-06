@@ -3,6 +3,7 @@ import { useSession } from "next-auth/react";
 import { useRolesQuery } from "@/hooks/useRoles";
 import {
   canChangeGlobalSetting,
+  canFetchForCountrySet,
   canMutateGlobalBrand,
   canWithDynamicPermissions,
   HQ_ACCESS,
@@ -50,7 +51,14 @@ export function usePermissions() {
     scope: access.scope,
     countrySet: access.countrySet,
     isHq: isHqCountrySet(access.countrySet),
-    canMutateGlobal: canMutateGlobalBrand(access.scope.kind),
+    /**
+     * Head office or a region lead, holding some country (#5645): a region
+     * that resolves to none holds no market, and the API's
+     * `assertCanMutateGlobal` refuses it.
+     */
+    canMutateGlobal:
+      canMutateGlobalBrand(access.scope.kind) &&
+      canFetchForCountrySet(access.countrySet),
     /** Head office only: the settings that apply to every country (#5326). */
     canChangeGlobalSetting: canChangeGlobalSetting(access.scope.kind),
     /** True once the session is known and the role list has settled (success or error). */

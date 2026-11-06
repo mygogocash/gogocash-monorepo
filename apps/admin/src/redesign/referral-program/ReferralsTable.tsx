@@ -6,18 +6,17 @@ import { downloadCsv, toCsv } from "@/lib/csvExport";
 import type { Referral } from "@/types/adminModules";
 
 import { EMPTY_VALUE, formatMoney } from "../format";
-import { refusalWords } from "../referral-payouts/referralPayoutsModel";
 import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import FilterBar from "../ui/FilterBar";
 import MemberCell from "../ui/MemberCell";
 import { memberWords } from "../ui/memberWords";
+import { isRefusal, refusalWords } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import {
   CURRENCY,
   REFERRAL_CSV_COLUMNS,
-  isRefusal,
   serverWords,
 } from "./referralProgramModel";
 import { useReferralList } from "./useReferralProgramData";

@@ -23,6 +23,7 @@ import ConfirmDialog from "../ui/ConfirmDialog";
 import FormField from "../ui/FormField";
 import IdCopy from "../ui/IdCopy";
 import MemberLookupField from "../ui/MemberLookupField";
+import { isRefusal } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import type { ToastMessage } from "../ui/Toast";
 import { linkInboxThread } from "./inboxApi";
@@ -30,7 +31,6 @@ import {
   CHANNEL_LABELS,
   countryWords,
   initials,
-  isRefusal,
   isUnlinked,
   lastConversionWords,
   linkedHowWords,

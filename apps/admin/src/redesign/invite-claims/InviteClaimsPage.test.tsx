@@ -1780,6 +1780,46 @@ describe("Invite claims (#4236)", () => {
     },
   );
 
+  it("permission: a refused list is one grey line, as page 46 draws it, never the danger colour of Could not load (#5363)", async () => {
+    h.perms.apiRole = "partner_ops";
+    h.getReferralClaims.mockRejectedValue(serverError(403, FORBIDDEN));
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(FORBIDDEN);
+    expect(alert).toHaveClass("text-ggc-ink-muted");
+    expect(alert).not.toHaveClass("text-ggc-danger");
+    // A refusal on the first read takes no focus: nothing was pressed.
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("permission: a Try again that comes back refused moves focus to the server's words, never the page body, as on page 46 (#5363)", async () => {
+    let refuse = false;
+    h.getReferralClaims.mockImplementation(async (params: Params) => {
+      if (params.limit !== "1") {
+        throw refuse
+          ? serverError(403, FORBIDDEN)
+          : serverError(500, "Internal server error");
+      }
+      return pageOf(WAITING, params);
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const failed = await screen.findByRole("alert");
+    expect(
+      within(failed).getByText("Could not load invite claims"),
+    ).toBeInTheDocument();
+    // The next read comes back 403: the refusal takes Try again's place.
+    refuse = true;
+    await user.click(within(failed).getByRole("button", { name: "Try again" }));
+    const refusal = await screen.findByText(FORBIDDEN);
+    expect(refusal).toHaveAttribute("role", "alert");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    // A browser focuses a line only when it carries tabindex (happy-dom
+    // focuses any element, so the attribute is pinned too).
+    expect(refusal).toHaveAttribute("tabindex", "-1");
+    expect(document.activeElement).toBe(refusal);
+  });
+
   it("1G: a failed list read with no words says the server did not answer, with Try again", async () => {
     h.getReferralClaims.mockRejectedValue({
       status: 502,

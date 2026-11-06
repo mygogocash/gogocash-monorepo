@@ -2,18 +2,13 @@
 
 import type { Referral, ReferralReceipt } from "@/types/adminModules";
 
-import { refusalWords } from "../referral-payouts/referralPayoutsModel";
 import { ButtonLink } from "../ui/Button";
 import DetailPanel from "../ui/DetailPanel";
 import KeyValueList from "../ui/KeyValueList";
 import { memberWords } from "../ui/memberWords";
+import { isRefusal, refusalWords } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
-import {
-  bonusFacts,
-  isRefusal,
-  referralFacts,
-  serverWords,
-} from "./referralProgramModel";
+import { bonusFacts, referralFacts, serverWords } from "./referralProgramModel";
 import { useReferralReceipt } from "./useReferralProgramData";
 
 type Props = { row: Referral | null; onClose: () => void };

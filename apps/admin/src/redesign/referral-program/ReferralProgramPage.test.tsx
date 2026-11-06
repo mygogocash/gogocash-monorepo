@@ -3683,3 +3683,288 @@ describe("Referral program: late lines, the kept editor, focus and read-out (#52
     expect(within(rules).getByText(STARTED)).toBeInTheDocument();
   });
 });
+
+describe("Referral program: the bonus period and focus during a re-read, and the editor's read problem (#5281 follow-ups)", () => {
+  const PROGRAMME_KEY = ["admin", "referral-program", "programme"];
+  const SHARE = "Share of the friend's cashback (%)";
+  /** RulesEditor.tsx READ_PROBLEM_LINE. */
+  const READ_PROBLEM_LINE =
+    "The boxes keep the rules as you opened them. Payouts and the start date show again when a read answers.";
+
+  /** Renders the page, waits for the rules and opens the editor. */
+  async function openEditor() {
+    const view = renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const rules = await rulesCard();
+    await user.click(
+      await within(rules).findByRole("button", {
+        name: "Edit how inviters earn",
+      }),
+    );
+    return { ...view, user, rules };
+  }
+
+  /** A read again of the programme (as after a save) fails with `error`. */
+  async function failRead(client: QueryClient, error: unknown) {
+    h.get.mockRejectedValueOnce(error);
+    await act(async () => {
+      await client.refetchQueries({ queryKey: PROGRAMME_KEY });
+    });
+  }
+
+  /** The next programme read waits until the test answers or refuses it. */
+  function heldRead() {
+    let land: (value: unknown) => void = () => {};
+    let refuse: (reason: unknown) => void = () => {};
+    h.get.mockReturnValueOnce(
+      new Promise((resolve, reject) => {
+        land = resolve;
+        refuse = reject;
+      }),
+    );
+    return {
+      land: (value: unknown) => land(value),
+      refuse: (reason: unknown) => refuse(reason),
+    };
+  }
+
+  /** Each element comes after the one before it in the page. */
+  function expectInOrder(drawn: HTMLElement[]) {
+    for (let i = 1; i < drawn.length; i += 1) {
+      expect(
+        drawn[i - 1].compareDocumentPosition(drawn[i]) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    }
+  }
+
+  it("while a read runs with the editor open, the bonus period card shows the read running, never the last good period as current, and then shows the read's answer", async () => {
+    h.get.mockResolvedValue(programme(NOVEMBER));
+    const { client, rules } = await openEditor();
+    const period = screen.getByRole("region", { name: "Special bonus period" });
+    expect(
+      await within(period).findByText("500.00 THB on each bonus"),
+    ).toBeInTheDocument();
+
+    const read = heldRead();
+    act(() => {
+      void client.refetchQueries({ queryKey: PROGRAMME_KEY });
+    });
+    await waitFor(() =>
+      expect(within(period).queryByText("500.00 THB on each bonus")).toBeNull(),
+    );
+    expect(
+      within(period).getByText("Loading the special bonus period"),
+    ).toBeInTheDocument();
+    // The editor stays open on its own copy meanwhile.
+    expect(
+      within(rules).getByRole("textbox", { name: SHARE }),
+    ).toBeInTheDocument();
+
+    read.land(programme({ ...NOVEMBER, bonus_period_max_cap: 300 }));
+    expect(
+      await within(period).findByText("300.00 THB on each bonus"),
+    ).toBeInTheDocument();
+    expect(
+      within(rules).getByRole("textbox", { name: SHARE }),
+    ).toBeInTheDocument();
+  });
+
+  it("a read that fails (500) while the editor is open: Could not load, its Try again and the line about the boxes sit above the boxes", async () => {
+    const { client, rules } = await openEditor();
+    await failRead(client, apiError(500, SERVER_ERROR));
+
+    const failed = await within(rules).findByText(
+      "Could not load how inviters earn",
+    );
+    expectInOrder([
+      failed,
+      within(rules).getByRole("button", { name: "Try again" }),
+      within(rules).getByText(READ_PROBLEM_LINE),
+      within(rules).getByRole("textbox", { name: SHARE }),
+    ]);
+  });
+
+  it("a read refused (403) while the editor is open: the server's words and the line about the boxes sit above the boxes, with no Try again, and Payouts and the start date are not shown from before", async () => {
+    const { client, rules } = await openEditor();
+    await failRead(client, apiError(403, OUT_OF_SCOPE));
+
+    const words = await within(rules).findByText(OUT_OF_SCOPE);
+    expect(
+      within(rules).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    expect(
+      within(rules).queryByText("Could not load how inviters earn"),
+    ).toBeNull();
+    expectInOrder([
+      words,
+      within(rules).getByText(READ_PROBLEM_LINE),
+      within(rules).getByRole("textbox", { name: SHARE }),
+    ]);
+    expect(within(rules).queryByText("Running")).toBeNull();
+    expect(within(rules).queryByText(STARTED)).toBeNull();
+  });
+
+  it("Try again in the open editor: once the read brings the rules back, focus is on the How inviters earn heading, never the page body, and the boxes keep what was typed", async () => {
+    const { client, user, rules } = await openEditor();
+    const share = within(rules).getByRole("textbox", { name: SHARE });
+    await user.clear(share);
+    await user.type(share, "15");
+    await failRead(client, apiError(500, SERVER_ERROR));
+    const tryAgain = await within(rules).findByRole("button", {
+      name: "Try again",
+    });
+
+    const read = heldRead();
+    await user.click(tryAgain);
+    // While the read runs, Try again stays where it is, with focus.
+    expect(tryAgain).toHaveFocus();
+
+    read.land(programme({ referral_bonus_paused: true }));
+    expect(await within(rules).findByText("Paused")).toBeInTheDocument();
+    expect(
+      within(rules).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    const heading = within(rules).getByRole("heading", {
+      name: "How inviters earn",
+    });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(document.activeElement).not.toBe(document.body);
+    expect(within(rules).getByRole("textbox", { name: SHARE })).toHaveValue(
+      "15",
+    );
+  });
+
+  it("Try again in the open editor that comes back refused (403): focus is on the server's words, and there is no Try again to press", async () => {
+    const { client, user, rules } = await openEditor();
+    await failRead(client, apiError(500, SERVER_ERROR));
+
+    const read = heldRead();
+    await user.click(
+      await within(rules).findByRole("button", { name: "Try again" }),
+    );
+    read.refuse(apiError(403, OUT_OF_SCOPE));
+
+    const words = await within(rules).findByText(OUT_OF_SCOPE);
+    expect(
+      within(rules).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    await waitFor(() => expect(words).toHaveFocus());
+    // happy-dom focuses a plain p too; a browser needs the tabindex, or focus falls to the body.
+    expect(words).toHaveAttribute("tabindex", "-1");
+    expect(
+      within(rules).getByRole("textbox", { name: SHARE }),
+    ).toBeInTheDocument();
+  });
+
+  it("Try again whose read fails again (5xx) keeps focus on Try again, which stays", async () => {
+    const { client, user, rules } = await openEditor();
+    await failRead(client, apiError(500, SERVER_ERROR));
+    const tryAgain = await within(rules).findByRole("button", {
+      name: "Try again",
+    });
+
+    const read = heldRead();
+    await user.click(tryAgain);
+    read.refuse(apiError(502, "Bad gateway"));
+    expect(await within(rules).findByText("Bad gateway")).toBeInTheDocument();
+    expect(tryAgain).toBeInTheDocument();
+    expect(tryAgain).toHaveFocus();
+  });
+
+  it("a Try again whose read answers after the admin moved to a box leaves focus in that box", async () => {
+    const { client, user, rules } = await openEditor();
+    await failRead(client, apiError(500, SERVER_ERROR));
+
+    const read = heldRead();
+    await user.click(
+      await within(rules).findByRole("button", { name: "Try again" }),
+    );
+    const share = within(rules).getByRole("textbox", { name: SHARE });
+    await user.click(share);
+    read.land(programme());
+    await waitFor(() =>
+      expect(
+        within(rules).queryByRole("button", { name: "Try again" }),
+      ).toBeNull(),
+    );
+    expect(share).toHaveFocus();
+  });
+
+  it("a read nobody asked for takes no focus: the page's first read leaves focus where it was", async () => {
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    const rules = await rulesCard();
+    expect(
+      await within(rules).findByRole("button", {
+        name: "Edit how inviters earn",
+      }),
+    ).toBeInTheDocument();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("Try again on How inviters earn with the editor closed: once the read answers, focus is on the card's heading", async () => {
+    const view = renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const rules = await rulesCard();
+    await within(rules).findByRole("button", {
+      name: "Edit how inviters earn",
+    });
+    await failRead(view.client, apiError(500, SERVER_ERROR));
+
+    const read = heldRead();
+    await user.click(
+      await within(rules).findByRole("button", { name: "Try again" }),
+    );
+    read.land(programme());
+    expect(await within(rules).findByText("Running")).toBeInTheDocument();
+    const heading = within(rules).getByRole("heading", {
+      name: "How inviters earn",
+    });
+    await waitFor(() => expect(heading).toHaveFocus());
+  });
+
+  it("Try again on Special bonus period after the first read failed: once the read answers, focus is on that card's heading, never the page body", async () => {
+    h.get.mockRejectedValueOnce(apiError(500, SERVER_ERROR));
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const period = await screen.findByRole("region", {
+      name: "Special bonus period",
+    });
+
+    const read = heldRead();
+    await user.click(
+      await within(period).findByRole("button", { name: "Try again" }),
+    );
+    read.land(programme(NOVEMBER));
+    expect(
+      await within(period).findByText("500.00 THB on each bonus"),
+    ).toBeInTheDocument();
+    const heading = within(period).getByRole("heading", {
+      name: "Special bonus period",
+    });
+    await waitFor(() => expect(heading).toHaveFocus());
+    // happy-dom focuses a plain h2 too; a browser needs the tabindex, or focus falls to the body.
+    expect(heading).toHaveAttribute("tabindex", "-1");
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("Try again on Special bonus period that comes back refused (403): focus is on that card's words", async () => {
+    const view = renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const rules = await rulesCard();
+    await within(rules).findByRole("button", {
+      name: "Edit how inviters earn",
+    });
+    await failRead(view.client, apiError(500, SERVER_ERROR));
+    const period = screen.getByRole("region", { name: "Special bonus period" });
+
+    const read = heldRead();
+    await user.click(
+      await within(period).findByRole("button", { name: "Try again" }),
+    );
+    read.refuse(apiError(403, OUT_OF_SCOPE));
+    const words = await within(period).findByText(OUT_OF_SCOPE);
+    await waitFor(() => expect(words).toHaveFocus());
+    expect(words).toHaveAttribute("tabindex", "-1");
+  });
+});
