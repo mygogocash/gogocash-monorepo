@@ -558,11 +558,6 @@ function statusOf(error: unknown): number | undefined {
   return typeof status === "number" ? status : undefined;
 }
 
-/** A 403: trying again cannot change the server's answer. */
-export function isRefusal(error: unknown): boolean {
-  return statusOf(error) === 403;
-}
-
 /**
  * A 403 or a 404 on a chat: the server no longer shows it to this admin (the
  * permission went, or the chat left their markets). Its messages and member

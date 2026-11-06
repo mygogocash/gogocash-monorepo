@@ -69,15 +69,24 @@
  * `mergeId` is the idempotency key (#4336 slice B1, from the #5160 round-3
  * review). The page frees an id on a refusal and keeps it after a timeout or
  * a 5xx, so the API keeps these rules:
- * 1. The `mergeId` lookup runs before any refusal check (404, 403 scope,
- *    409 block), so a retry of a merge that went through is always the 201
- *    replay, never `already_merged`.
+ * 1. The `mergeId` lookup runs before any refusal check on the two
+ *    accounts as they are now (404, 409 block), so a retry of a merge that
+ *    went through is always the 201 replay, never `already_merged`. The
+ *    admin's markets still apply to that replay (rule 4).
  * 2. A repeat of a `mergeId` whose merge is still running answers 503 with
  *    `Retry-After`, never a 4xx, so the page keeps the id.
  * 3. A refusal leaves no record under its `mergeId`: the id is not reserved,
  *    and the same id may be sent again later.
  * 4. A finished `mergeId` for the same kept and closed accounts answers 201
  *    with `duplicate: true` and the first result, and moves nothing again.
+ *    That result names both members and holds the reason and the picture
+ *    names, so before it answers, the API checks both stored accounts
+ *    against the admin's markets (403 "This record is outside your assigned
+ *    markets.", as a new merge gets, with nothing answered or logged) and
+ *    logs the replay as a personal-data read
+ *    (`ADMIN_V2_MEMBER_MERGE_RESULT_READ_ACTION`, naming both members, never
+ *    their data). If that read cannot be logged, the replay fails with a
+ *    5xx and the page keeps the id (#4336, the #5601 privacy review).
  * 5. The same `mergeId` for another pair, or the same pair with the sides
  *    swapped, is 409 `ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE`.
  * The id is claimed atomically: the merge record is inserted first, inside
@@ -226,6 +235,14 @@ export const ADMIN_V2_MEMBER_MERGE_PATH = "/admin/member-merges";
 export const ADMIN_V2_MEMBER_MERGE_PREVIEW_ACTION =
   "member.merge_preview_viewed";
 export const ADMIN_V2_MEMBER_MERGE_ACTIVITY_ACTION = "member.accounts_merged";
+/**
+ * The personal-data read a replay of a finished `mergeId` writes (rule 4):
+ * the stored result shows both members' names, the reason and the picture
+ * names again. A new merge writes `ADMIN_V2_MEMBER_MERGE_ACTIVITY_ACTION`
+ * instead.
+ */
+export const ADMIN_V2_MEMBER_MERGE_RESULT_READ_ACTION =
+  "member.merge_result_viewed";
 
 /** The page's "Can't merge: <name>'s wallet is frozen." */
 export function adminV2MemberMergeFrozenMessage(name: string): string {

@@ -13,15 +13,12 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { canDrawInviteQr, downloadInviteQrPng } from "@/lib/inviteQr";
 
 import { formatMoney } from "../format";
-import {
-  isRefusal,
-  refusalWords,
-} from "../referral-payouts/referralPayoutsModel";
 import Button, { IconButton } from "../ui/Button";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import Dialog from "../ui/Dialog";
 import { CopyButton } from "../ui/IdCopy";
 import MemberCell from "../ui/MemberCell";
+import { isRefusal, refusalWords } from "../ui/refusal";
 import StatusPill from "../ui/StatusPill";
 
 import { DrillBlock, DrillHeader, LoadError } from "./MemberDrill";

@@ -338,15 +338,6 @@ export function planNameWords(row: Pick<Subscription, "planName">): string {
   return trimmedText(row.planName) || "Unknown plan";
 }
 
-/** A read the server refused (403): trying again cannot change the answer. */
-export function readRefused(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    (error as { status?: unknown }).status === 403
-  );
-}
-
 /* ---------- One subscriber ---------- */
 
 /**

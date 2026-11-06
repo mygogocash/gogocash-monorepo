@@ -21,18 +21,17 @@ import DetailPanel, { DetailPanelSection } from "../ui/DetailPanel";
 import IdCopy from "../ui/IdCopy";
 import KeyValueList, { type KeyValueItem } from "../ui/KeyValueList";
 import { memberWords } from "../ui/memberWords";
+import { isRefusal, refusalWords } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import {
   QUERY_ROOT,
   THB,
-  isRefusal,
   lineNote,
   money,
   panelMoney,
   percentList,
   rateWords,
   reasonWords,
-  refusalWords,
   slotsNote,
   slotsWords,
 } from "./referralPayoutsModel";

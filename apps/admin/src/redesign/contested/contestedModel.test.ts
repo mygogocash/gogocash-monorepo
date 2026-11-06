@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Permission } from "@/lib/rbac";
 
 import { EMPTY_VALUE } from "../format";
+import { isRefusal } from "../ui/refusal";
 import {
   A01,
   A02,
@@ -22,7 +23,6 @@ import {
   countLine,
   cutToSatang,
   hasServerAnswer,
-  isRefusal,
   isSearchNotApplied,
   largestBalanceFirst,
   linkBody,

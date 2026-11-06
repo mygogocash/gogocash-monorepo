@@ -19,6 +19,7 @@ import {
   ADMIN_V2_MEMBER_MERGE_NOT_FOUND_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_RESULT_READ_ACTION,
   ADMIN_V2_MEMBER_MERGE_RETRY_AFTER_SECONDS,
   ADMIN_V2_MEMBER_MERGE_RUNNING_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_SAME_ACCOUNT_MESSAGE,
@@ -37,12 +38,13 @@ import type { User } from 'src/user/schemas/user.schema';
 import type { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { isUnsentReservedWithdrawStatus } from 'src/withdraw/withdraw-status';
 import type { AdminActor } from '../activity/admin-activity.actor';
+import { buildReadMetadata } from '../activity/admin-activity-read';
 import type { AdminActivityService } from '../activity/admin-activity.service';
 import type { Membership } from '../membership/schemas/membership.schema';
 import {
-  HQ_ACCESS,
   assertInScope,
   marketCodesOf,
+  requireAdminGeoAccess,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import {
@@ -84,11 +86,16 @@ import type { MemberMerge } from './schemas/member-merge.schema';
  *
  * Order (the contract's `mergeId` rules 1 to 5):
  * 1. Not complete (a `move` field of the inventory has no mover): 501.
- *    Switch off: 403. Ids not 24 hex, or the same twice: 400.
+ *    Switch off: 403. No admin scope, or one whose halves disagree: 403
+ *    (#5601 follow-ups 21 and 35; never read as head office). Ids not 24
+ *    hex, or the same twice: 400.
  * 2. The `member_merges` index exists (created once), else 503.
- * 3. The `mergeId` lookup, before any refusal: a finished merge of the same
- *    kept and closed accounts replays 201 `duplicate: true`; another pair or
- *    side is 409; a committed `running` record is 503.
+ * 3. The `mergeId` lookup, before any refusal on the accounts' state: a
+ *    finished merge of the same kept and closed accounts replays 201
+ *    `duplicate: true`, once both stored accounts are inside the admin's
+ *    markets (else 403) and the replay is logged as a personal-data read
+ *    (#5601 follow-up 22); another pair or side is 409; a committed
+ *    `running` record is 503.
  * 4. One transaction:
  *    a. claim: insert the record first, on the unique `merge_id` index. A
  *       second request with the same id while this runs gets a WriteConflict
@@ -161,7 +168,8 @@ export type MemberMergeWriteDeps = {
   memberMergeModel: Model<MemberMerge>;
   withdrawModel: Model<Withdraw>;
   membershipModel: Model<Membership>;
-  adminActivity: Pick<AdminActivityService, 'appendRequired'>;
+  /** `appendRequired` for the merge entry, `appendRead` for a replay. */
+  adminActivity: Pick<AdminActivityService, 'appendRequired' | 'appendRead'>;
   /**
    * The movers to run; `MEMBER_MERGE_MOVERS` when absent. Only a spec may
    * pass others: outside Jest (`NODE_ENV=test`) any mover not in
@@ -183,7 +191,14 @@ export type MemberMergeWriteInput = {
   /** Already stored by the route (slice B2); names and types only. */
   pictures: AdminV2MemberMergeStoredPicture[];
   actor: AdminActor;
-  access?: AdminGeoAccess;
+  /**
+   * The admin's scope, resolved by the route from the request. Required, with
+   * no default (#5601 follow-ups 21 and 35): a call without one, or with one
+   * whose halves disagree, is refused 403 before anything is read, and is
+   * never read as head office. A route that has no `AdminScopeService`
+   * refuses before it calls this.
+   */
+  access: AdminGeoAccess;
   now?: Date;
   env?: NodeJS.ProcessEnv;
 };
@@ -246,6 +261,7 @@ export async function runMemberMerge(
   if (!isMemberMergeEnabled()) {
     throw new ForbiddenException(ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE);
   }
+  requireAdminGeoAccess(input.access);
   const keptId = hexId(input.keptUserId);
   const closedId = hexId(input.closedUserId);
   if (keptId.equals(closedId)) {
@@ -253,7 +269,7 @@ export async function runMemberMerge(
   }
 
   await ensureIndexReady(deps.memberMergeModel);
-  const replay = await lookUp(deps, input.mergeId, keptId, closedId);
+  const replay = await lookUp(deps, input, keptId, closedId);
   if (replay) {
     await afterCommit(deps, movers, input.mergeId, keptId, closedId, 'replay');
     return replay;
@@ -264,7 +280,7 @@ export async function runMemberMerge(
   } catch (error) {
     if (!(error instanceof MergeIdTaken)) throw error;
     // Committed between the lookup and the claim: answer it as rule 4 or 5.
-    const settled = await lookUp(deps, input.mergeId, keptId, closedId);
+    const settled = await lookUp(deps, input, keptId, closedId);
     if (!settled) {
       throw new MemberMergeRetryLaterException(
         ADMIN_V2_MEMBER_MERGE_RUNNING_MESSAGE,
@@ -364,15 +380,19 @@ async function ensureIndexReady(model: Model<MemberMerge>): Promise<void> {
   }
 }
 
-/** Rules 2, 4 and 5 for a committed record under this id; null when there is none. */
+/**
+ * Rules 2, 4 and 5 for a committed record under this id; null when there is
+ * none. Every replay goes through here, the one after a claim that lost to a
+ * commit included.
+ */
 async function lookUp(
   deps: MemberMergeWriteDeps,
-  mergeId: string,
+  input: Pick<MemberMergeWriteInput, 'mergeId' | 'actor' | 'access'>,
   keptId: Types.ObjectId,
   closedId: Types.ObjectId,
 ): Promise<AdminV2MemberMergeResponse | null> {
   const record = (await deps.memberMergeModel
-    .findOne({ merge_id: mergeId })
+    .findOne({ merge_id: input.mergeId })
     .lean()
     .exec()) as unknown as MemberMerge | null;
   if (!record) return null;
@@ -387,7 +407,51 @@ async function lookUp(
       ADMIN_V2_MEMBER_MERGE_RUNNING_MESSAGE,
     );
   }
+  await releaseReplay(deps, input, keptId, closedId);
   return { ...record.result, duplicate: true };
+}
+
+/**
+ * #5601 follow-up 22 (privacy review 2): the stored result names both
+ * members and holds the reason and the picture names. Rule 1 keeps the
+ * lookup before every refusal on the accounts' state, so a paid-for merge
+ * always replays; but only to an admin whose markets hold both stored
+ * accounts as they are stored now (a row with no market, or no row, is
+ * outside a country admin, as on a new merge), and each replay is logged as
+ * a personal-data read naming both members before it is answered. A refusal
+ * here logs nothing and the after-commit pass does not run; if the read
+ * cannot be logged, the replay fails (a 5xx: the page keeps the id). A
+ * still-running id never reaches this: it stays a 503 (rule 2).
+ */
+async function releaseReplay(
+  deps: MemberMergeWriteDeps,
+  input: Pick<MemberMergeWriteInput, 'actor' | 'access'>,
+  keptId: Types.ObjectId,
+  closedId: Types.ObjectId,
+): Promise<void> {
+  const rows = (await deps.userModel
+    .find({ _id: { $in: [keptId, closedId] } })
+    .select({ _id: 1, market: 1 })
+    .lean()
+    .exec()) as unknown as { _id: unknown; market?: unknown }[];
+  for (const id of [keptId, closedId]) {
+    const row = rows.find((one) => String(one._id) === id.toHexString());
+    assertInScope(marketCodesOf(row ?? {}), input.access.countrySet);
+  }
+  await deps.adminActivity.appendRead({
+    actor_id: input.actor.id,
+    actor_label: input.actor.label,
+    action: ADMIN_V2_MEMBER_MERGE_RESULT_READ_ACTION,
+    entity_type: 'user',
+    entity_id: keptId.toHexString(),
+    summary: 'Replayed a finished account merge',
+    // `buildReadMetadata` reads `_id`: both members, never their data.
+    metadata: buildReadMetadata({
+      result: {
+        data: [{ _id: keptId.toHexString() }, { _id: closedId.toHexString() }],
+      },
+    }),
+  });
 }
 
 async function mergeInTransaction(
@@ -398,7 +462,7 @@ async function mergeInTransaction(
   closedId: Types.ObjectId,
 ): Promise<AdminV2MemberMergeResponse> {
   const now = input.now ?? new Date();
-  const access = input.access ?? HQ_ACCESS;
+  const access = input.access;
   const session = await deps.connection.startSession();
   let response: AdminV2MemberMergeResponse | undefined;
   try {

@@ -27,6 +27,7 @@ import MemberCell from "../ui/MemberCell";
 import { memberWords } from "../ui/memberWords";
 import Notice from "../ui/Notice";
 import RangeToggle, { FILED_RANGES, type FiledRange } from "../ui/RangeToggle";
+import { isRefusal, refusalWords } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames from "../ui/SummaryFrames";
 import BonusPanel, { type OpenBonus } from "./BonusPanel";
@@ -45,7 +46,6 @@ import {
   exportFileName,
   exportedWords,
   isPayoutView,
-  isRefusal,
   money,
   owedCsvRows,
   owedLine,
@@ -54,7 +54,6 @@ import {
   periodOf,
   reasonParam,
   reasonWords,
-  refusalWords,
   ruleLine,
   type PayoutView,
 } from "./referralPayoutsModel";

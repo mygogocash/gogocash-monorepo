@@ -12,13 +12,13 @@ import { meetsApiRoleFloor } from "@/lib/rbac";
 import { useDebouncedState } from "../member/useDebounced";
 import PageHeader from "../PageHeader";
 import Notice from "../ui/Notice";
+import { isRefusal } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import Toast, { type ToastMessage } from "../ui/Toast";
 import ChatList, { type ListPause } from "./ChatList";
 import ChatView from "./ChatView";
 import {
   INBOX_VIEWS,
-  isRefusal,
   isSearchProblem,
   isSearchTimeout,
   parseView,

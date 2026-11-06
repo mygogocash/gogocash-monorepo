@@ -11,7 +11,6 @@ import {
   otherPageLines,
   parseReferralOffer,
   previewWords,
-  readRefused,
   recordAfterSave,
   saveBody,
   saveProblems,
@@ -731,22 +730,6 @@ describe("cardNotice", () => {
     expect(notice(undefined, true)).toBe(
       "The read does not carry the inviter's share. Members see this card only while the share is above 0% and at most 100%.",
     );
-  });
-});
-
-describe("readRefused", () => {
-  it("is true for the server's 403 only: trying again cannot change it", () => {
-    expect(readRefused({ status: 403, message: "No." })).toBe(true);
-    expect(readRefused(Object.assign(new Error("No."), { status: 403 }))).toBe(
-      true,
-    );
-    expect(readRefused({ status: 503 })).toBe(false);
-    // Any other refusal of the read may pass on a retry.
-    expect(readRefused({ status: 400 })).toBe(false);
-    expect(readRefused({ status: 404 })).toBe(false);
-    expect(readRefused({ status: 429 })).toBe(false);
-    expect(readRefused(new Error("offline"))).toBe(false);
-    expect(readRefused(null)).toBe(false);
   });
 });
 

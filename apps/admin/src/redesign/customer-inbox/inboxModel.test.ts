@@ -15,7 +15,6 @@ import {
   chatName,
   durationWords,
   headerFacts,
-  isRefusal,
   isSearchProblem,
   isSearchTimeout,
   isUnlinked,
@@ -35,6 +34,7 @@ import {
   viewHref,
   writeOutcome,
 } from "./inboxModel";
+import { isRefusal } from "../ui/refusal";
 
 const NOW = Date.parse("2026-10-26T05:00:00.000Z"); // 12:00 in Bangkok
 const MINUTE = 60_000;
