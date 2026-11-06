@@ -98,28 +98,55 @@ type Left = {
 };
 
 /**
- * An answer's line takes focus only from the page body, or from its own
- * claim's Review or View button: closing the claim's panel hands focus back
- * there, and a settled answer can take that row off the list. Focus the admin
- * moved anywhere else, such as another claim's row, stays there (#5226).
+ * Marks the page's own answer lines, the ones it moves focus to. Focus on one
+ * is where the page put it, not where the admin moved it, and the next answer
+ * may replace that line in the same update (#5226 review round 2).
+ */
+const ANSWER_LINE = { "data-answer-line": "" } as const;
+
+/**
+ * An answer's line takes focus only from the page body, from one of the
+ * page's own answer lines, or from its own claim's Review or View button:
+ * closing the claim's panel hands focus back there, and a settled answer can
+ * take that row off the list. Focus the admin moved anywhere else, such as
+ * another claim's row, stays there (#5226).
+ *
+ * Read as the answer lands, before the update that shows it: focus on a line
+ * that update replaces must count as free, or it falls to the page body.
  */
 function focusIsFree(claimId: string): boolean {
   const active = document.activeElement;
   if (active === null || active === document.body) return true;
-  return active instanceof HTMLElement && active.dataset.claimId === claimId;
+  if (!(active instanceof HTMLElement)) return false;
+  if (active.dataset.answerLine !== undefined) return true;
+  return active.dataset.claimId === claimId;
 }
 
 /**
- * Whether focus leaves with a panel a list read closes: it is in the panel or
- * nowhere. The claim's own button left the list with it, so focus has no
- * opener to go back to, and the line about the close takes it. Focus the
- * admin moved anywhere else stays there. Read only as the read closes the
- * panel, which never happens on the server: no panel is open there.
+ * The claim of the list row that holds `active`, read from the row's Review
+ * or View button, or null when `active` is in no claim's row.
  */
-function focusLeavesWithPanel(): boolean {
+function rowClaimId(active: Element): string | null {
+  const row = active.closest('[role="row"]');
+  const button = row?.querySelector<HTMLElement>("[data-claim-id]");
+  return button?.dataset.claimId ?? null;
+}
+
+/**
+ * Whether focus leaves with a panel a list read closes: it is in the panel,
+ * nowhere, or in a row the same read takes off the list, the closed claim's
+ * own row included. The claim's own button left the list with it, so focus
+ * has no opener to go back to, and the line about the close takes it. Focus
+ * the admin moved anywhere the read keeps stays there. Read only as the read
+ * closes the panel, before the update that removes those rows, which never
+ * happens on the server: no panel is open there.
+ */
+function focusLeavesWithPanel(rows: readonly ReferralClaim[]): boolean {
   const active = document.activeElement;
   if (active === null || active === document.body) return true;
-  return active.closest('[role="dialog"]') !== null;
+  if (active.closest('[role="dialog"]') !== null) return true;
+  const rowId = rowClaimId(active);
+  return rowId !== null && !rows.some((row) => row.id === rowId);
 }
 
 /**
@@ -256,7 +283,7 @@ export default function InviteClaimsPage() {
       : undefined;
   if (selected && listQ.data && !listQ.isPlaceholderData && !listed) {
     setSelected(null);
-    const focus = focusLeavesWithPanel();
+    const focus = focusLeavesWithPanel(listQ.data.items);
     setLeft((previous) => ({
       text: leftListWords(inviterWord(selected)),
       focus,
@@ -313,7 +340,7 @@ export default function InviteClaimsPage() {
     // Decided now, so a line that takes focus never goes into the polite
     // region: its own panel closes and hands focus back to the claim's
     // button, which the line takes; with no panel open, only when focus is
-    // still free.
+    // still free, which it is on an earlier answer's line this one replaces.
     const focus = own || (openId.current === null && focusIsFree(claim.id));
     // Away from its panel, the line names the claim's inviter.
     const named = (text: string) =>
@@ -444,7 +471,9 @@ export default function InviteClaimsPage() {
         subtitle={SUBTITLE}
         sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
       />
-      {said?.refused ? <AlertLine ref={alertRef} text={said.text} /> : null}
+      {said?.refused ? (
+        <AlertLine ref={alertRef} text={said.text} answerLine />
+      ) : null}
       {/* A settled line that takes focus is read by that focus alone, so it
           stays out of the polite region below, which would read it a second
           time. It has no role of its own either. Its slot is always on the
@@ -459,6 +488,7 @@ export default function InviteClaimsPage() {
             tabIndex={-1}
             tone="confirmation"
             live={false}
+            {...ANSWER_LINE}
           >
             {focusDone.text}
           </Notice>
@@ -516,6 +546,7 @@ export default function InviteClaimsPage() {
             key={id}
             ref={id === unsureFocus?.id ? unsureRef : undefined}
             text={`Claim from ${hold.name}: ${DECISION_UNKNOWN_AWAY}`}
+            answerLine
           />
         ))}
       {/* The line about a read that closed the open panel, when it takes
@@ -528,6 +559,7 @@ export default function InviteClaimsPage() {
             ref={leftRef}
             tabIndex={-1}
             className="text-ggc-body text-ggc-ink-muted m-0"
+            {...ANSWER_LINE}
           >
             {focusLeft.text}
           </p>

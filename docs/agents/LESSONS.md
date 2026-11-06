@@ -25,9 +25,9 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 ## admin
 
 ### 2026-11-06 — A line that may not take focus goes into a status region already on the page
-- Lesson: When a status line can appear without taking focus, keep its `role="status"` region on the page from mount (screen-reader-only while empty, never `display:none` or `hidden`), put the line inside with no role and no `aria-live` (`<Notice live={false}>`, never `aria-live="off"`), and key it by answer so the same words twice are read twice. A line that takes focus goes outside the region (decide focus when the answer lands), so it is read once. Keep refusals as alerts outside it. Pin it with `line.closest("[role],[aria-live]")` being the region.
+- Lesson: When a status line can appear without taking focus, keep its `role="status"` region on the page from mount (screen-reader-only while empty, never `display:none` or `hidden`), put the line inside with no role and no `aria-live` (`<Notice live={false}>`, never `aria-live="off"`), and key it by answer so the same words twice are read twice. A line that takes focus goes outside the region (decide focus when the answer lands), so it is read once. Deciding before the commit, count focus on anything that same update removes as free (the page's earlier line, a row the read drops), or focus falls to the page body. Keep refusals as alerts outside it. Pin it with `line.closest("[role],[aria-live]")` being the region.
 - Why: Page 47's green answer line and its "panel closed" line were a `role="status"` drawn with their words; when focus stayed where the admin moved it, a screen reader could read nothing. The first fix put `aria-live="off"` on the line, and in Chromium any `aria-live`, "off" included, makes the line a live region of its own, which fires no event at all: the line was silent in Chrome and Edge.
-- Source: #5226 (follow-up to #5642; review round 1 H1, L2)
+- Source: #5226 (follow-up to #5642; review round 1 H1, L2; round 2 M1)
 
 ### 2026-11-06 — A switched-off option locks only ticking it, never unticking it
 - Lesson: When the API has a channel or option switched off, lock only a new tick: a record saved with it ticked must be able to untick it and tick it back, and the hint says so. Never turn a box off as it is pressed, or focus falls to the page body.

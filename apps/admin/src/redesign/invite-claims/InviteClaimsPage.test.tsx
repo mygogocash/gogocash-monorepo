@@ -1380,6 +1380,234 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     expect(left).not.toHaveFocus();
   });
 
+  /** Holds every decision's answer, by claim, until the test gives it. */
+  function holdEveryAnswer() {
+    const answers = new Map<
+      string,
+      { answer: (value: unknown) => void; fail: (error: unknown) => void }
+    >();
+    h.decideReferralClaim.mockImplementation(
+      (claimId: string) =>
+        new Promise((resolve, reject) => {
+          answers.set(claimId, { answer: resolve, fail: reject });
+        }),
+    );
+    return answers;
+  }
+
+  /**
+   * Approves niran.k, then somchai.j, pressing Escape after each, so focus is
+   * back on somchai.j's Review button; both answers held.
+   */
+  async function approveBothAndEscape(
+    user: ReturnType<typeof userEvent.setup>,
+  ) {
+    const answers = holdEveryAnswer();
+    for (const name of ["niran.k", "somchai.j"]) {
+      const dialog = await openClaim(user, `Review claim from ${name}`);
+      await user.click(within(dialog).getByRole("button", { name: "Approve" }));
+      await user.keyboard("{Escape}");
+    }
+    await waitFor(() => expect(h.decideReferralClaim).toHaveBeenCalledTimes(2));
+    const niran = answers.get(NEWEST.id);
+    const somchai = answers.get(OLDEST.id);
+    if (!niran || !somchai) throw new Error("a decision was not sent");
+    return { niran, somchai };
+  }
+
+  const NIRAN_SETTLED_LINE =
+    "Claim from niran.k: Approved. The inviter earns from this friend's next approved purchase.";
+
+  /**
+   * Approves somchai.j, then niran.k, each answer held; niran.k's own panel
+   * answers first, so its line takes focus. Returns somchai.j's answer and
+   * failure, and niran.k's focused line (#5226 review round 2).
+   */
+  async function secondAnswerAfterFocusedLine(
+    user: ReturnType<typeof userEvent.setup>,
+  ) {
+    const answers = holdEveryAnswer();
+    let dialog = await openClaim(user, "Review claim from somchai.j");
+    await user.click(within(dialog).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(h.decideReferralClaim).toHaveBeenCalledTimes(1));
+    await user.keyboard("{Escape}");
+    dialog = await openClaim(user, "Review claim from niran.k");
+    await user.click(within(dialog).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(h.decideReferralClaim).toHaveBeenCalledTimes(2));
+    answers.get(NEWEST.id)?.answer({ settled: true, status: "approved" });
+    const first = await screen.findByText(APPROVED_WORDS);
+    await waitFor(() => expect(first).toHaveFocus());
+    const somchai = answers.get(OLDEST.id);
+    if (!somchai) throw new Error("somchai.j's decision was not sent");
+    return { ...somchai, first };
+  }
+
+  it("a second approval, answered while focus is on the first answer's line, takes focus on its own line, never leaving it on the page body", async () => {
+    serve({ pending: WAITING });
+    const user = userEvent.setup();
+    renderOnAppClient();
+    const somchai = await secondAnswerAfterFocusedLine(user);
+    // The page put focus on the first line, not the admin, and this answer
+    // replaces that line: its own line takes focus, read by that alone.
+    somchai.answer({ settled: true, status: "approved" });
+    const line = await screen.findByText(SETTLED_LINE);
+    await waitFor(() => expect(line).toHaveFocus());
+    expectReadByFocusOnly(line);
+    expect(somchai.first).not.toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(
+      screen.getByRole("status", { name: ANSWERS_REGION }),
+    ).toBeEmptyDOMElement();
+  });
+
+  it("a refusal, answered while focus is on another answer's line, takes focus on its words, never leaving it on the page body", async () => {
+    serve({ pending: WAITING });
+    const user = userEvent.setup();
+    renderOnAppClient();
+    const somchai = await secondAnswerAfterFocusedLine(user);
+    somchai.answer({ settled: false, status: "already_referred" });
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(REFUSED_LINE);
+    await waitFor(() => expect(alert).toHaveFocus());
+    expect(somchai.first).not.toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("no clear answer, while focus is on another answer's line, takes focus on its warning", async () => {
+    serve({ pending: WAITING });
+    const user = userEvent.setup();
+    renderOnAppClient();
+    const somchai = await secondAnswerAfterFocusedLine(user);
+    somchai.fail(EDGE_502);
+    const warning = await screen.findByText(UNKNOWN_LINE);
+    // The page put focus on the first line, so the newest answer's line takes
+    // it, as a settled or refused one does.
+    await waitFor(() => expect(warning).toHaveFocus());
+    expect(somchai.first).toBeInTheDocument();
+  });
+
+  it("an approval, answered while focus is on a refusal's words on the page, takes focus on its own line, never leaving it on the page body", async () => {
+    serve({ pending: WAITING });
+    const user = userEvent.setup();
+    renderOnAppClient();
+    const { niran, somchai } = await approveBothAndEscape(user);
+    somchai.answer({ settled: false, status: "already_referred" });
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(REFUSED_LINE);
+    await waitFor(() => expect(alert).toHaveFocus());
+    // This answer replaces the refusal's words, where the page put focus.
+    niran.answer({ settled: true, status: "approved" });
+    const line = await screen.findByText(NIRAN_SETTLED_LINE);
+    await waitFor(() => expect(line).toHaveFocus());
+    expectReadByFocusOnly(line);
+    expect(alert).not.toBeInTheDocument();
+  });
+
+  it("an approval, answered while focus is on no clear answer's warning, takes focus on its own line", async () => {
+    serve({ pending: WAITING });
+    const user = userEvent.setup();
+    renderOnAppClient();
+    const { niran, somchai } = await approveBothAndEscape(user);
+    somchai.fail(EDGE_502);
+    const warning = await screen.findByText(UNKNOWN_LINE);
+    await waitFor(() => expect(warning).toHaveFocus());
+    niran.answer({ settled: true, status: "approved" });
+    const line = await screen.findByText(NIRAN_SETTLED_LINE);
+    await waitFor(() => expect(line).toHaveFocus());
+    expectReadByFocusOnly(line);
+    expect(warning).toBeInTheDocument();
+  });
+
+  it("an approval, answered while focus is on the line about a read that closed the open panel, takes focus on its own line", async () => {
+    const reads = heldReads([...WAITING]);
+    const answers = holdEveryAnswer();
+    const user = userEvent.setup();
+    const { client } = renderOnAppClient();
+    const first = await openClaim(user, "Review claim from niran.k");
+    await user.click(within(first).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(h.decideReferralClaim).toHaveBeenCalledTimes(1));
+    await user.keyboard("{Escape}");
+    await openClaim(user, "Review claim from somchai.j");
+    reads.rows = reads.rows.filter((row) => row.id !== OLDEST.id);
+    void client.invalidateQueries({ queryKey: CLAIMS_QUERY_ROOT });
+    const left = await screen.findByText(LEFT_LINE);
+    await waitFor(() => expect(left).toHaveFocus());
+    answers.get(NEWEST.id)?.answer({ settled: true, status: "approved" });
+    const line = await screen.findByText(NIRAN_SETTLED_LINE);
+    await waitFor(() => expect(line).toHaveFocus());
+    expectReadByFocusOnly(line);
+  });
+
+  it("a read that closes the open panel while focus is on that claim's own row gives focus to the line, never the page body", async () => {
+    const reads = heldReads([...WAITING]);
+    const user = userEvent.setup();
+    const { client } = renderOnAppClient();
+    await openClaim(user, "Review claim from somchai.j");
+    // The admin moves back to the claim's own row while its panel stays open.
+    const own = screen.getByRole("button", {
+      name: "Review claim from somchai.j",
+    });
+    act(() => own.focus());
+    reads.rows = reads.rows.filter((row) => row.id !== OLDEST.id);
+    void client.invalidateQueries({ queryKey: CLAIMS_QUERY_ROOT });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // The read took the row, and the button with it: the line takes focus.
+    const line = await screen.findByText(LEFT_LINE);
+    await waitFor(() => expect(line).toHaveFocus());
+    expectReadByFocusOnly(line);
+    expect(own).not.toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(
+      screen.getByRole("status", { name: LEFT_REGION }),
+    ).toBeEmptyDOMElement();
+  });
+
+  it.each([
+    ["its Review button", "Review claim from niran.k"],
+    ["the friend's Copy user ID button in its row", "Copy user ID of ploy.s"],
+  ])(
+    "a read that closes the open panel and drops another row, with focus on %s, gives focus to the line, never the page body",
+    async (_where, name) => {
+      const reads = heldReads([...WAITING]);
+      const user = userEvent.setup();
+      const { client } = renderOnAppClient();
+      await openClaim(user, "Review claim from somchai.j");
+      const other = screen.getByRole("button", { name });
+      act(() => other.focus());
+      expect(other).toHaveFocus();
+      // The read drops the open claim and the row holding focus.
+      reads.rows = reads.rows.filter(
+        (row) => row.id !== OLDEST.id && row.id !== NEWEST.id,
+      );
+      void client.invalidateQueries({ queryKey: CLAIMS_QUERY_ROOT });
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const line = await screen.findByText(LEFT_LINE);
+      await waitFor(() => expect(line).toHaveFocus());
+      expectReadByFocusOnly(line);
+      expect(other).not.toBeInTheDocument();
+      expect(document.activeElement).not.toBe(document.body);
+    },
+  );
+
+  it("a read that closes the open panel while focus is on the page body gives focus to the line, outside the region", async () => {
+    const reads = heldReads([...WAITING]);
+    const user = userEvent.setup();
+    const { client } = renderOnAppClient();
+    await openClaim(user, "Review claim from somchai.j");
+    // The admin clicked blank page space: focus is on the page body.
+    act(() => (document.activeElement as HTMLElement).blur());
+    expect(document.activeElement).toBe(document.body);
+    reads.rows = reads.rows.filter((row) => row.id !== OLDEST.id);
+    void client.invalidateQueries({ queryKey: CLAIMS_QUERY_ROOT });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const line = await screen.findByText(LEFT_LINE);
+    await waitFor(() => expect(line).toHaveFocus());
+    expectReadByFocusOnly(line);
+    const region = screen.getByRole("status", { name: LEFT_REGION });
+    expect(region).toBeEmptyDOMElement();
+    expect(region).toHaveClass("sr-only");
+  });
+
   it("a settled answer that takes no focus is said in a status region already on the page, empty until then, and the line inside is not a region of its own", async () => {
     serve({ pending: WAITING });
     const user = userEvent.setup();
