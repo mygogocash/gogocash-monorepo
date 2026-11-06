@@ -201,7 +201,8 @@ if (unknown.length > 0) {
   console.error(
     `\n${unknown.length} finding(s) in ${fileCount} file(s).\n` +
       "Money is cut, never rounded (#3106); code uses the app's query client; dates are Bangkok's;\n" +
-      "motion uses the kit's duration-ggc-* and ease-ggc-* utilities, which respect reduced motion (#5709).\n" +
+      "motion uses the kit's duration-ggc-* and ease-ggc-* utilities, and only transition-ggc stops movement under reduced motion:\n" +
+      "Tailwind's transition, transition-all and transition-transform also need motion-reduce:transition-none (#5709).\n" +
       "A permanently correct exception takes `// guard-ok: <rule> <reason>` on its line or the line above.\n",
   );
 }

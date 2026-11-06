@@ -127,6 +127,16 @@ describe("check-redesign-guards", () => {
       "an arbitrary transition property",
       "RAW-MOTION  ::  [transition-duration:300ms]",
     ],
+    ["a raw duration on every child", "RAW-MOTION  ::  *:duration-200"],
+    ["a raw curve on every descendant", "RAW-MOTION  ::  **:ease-out"],
+    [
+      "a raw duration behind a nested-bracket variant",
+      "RAW-MOTION  ::  has-[[data-open]]:duration-300",
+    ],
+    [
+      "a raw curve behind a named group with a nested bracket",
+      "RAW-MOTION  ::  group-has-[[aria-expanded=true]]:ease-in",
+    ],
   ])("given %s > then it exits 1 and names it", (_label, expected) => {
     const result = runGateOnce(fixture("offenders.tsx"));
 
@@ -150,6 +160,21 @@ describe("check-redesign-guards", () => {
     expect(runGateOnce(fixture("offenders.tsx")).stderr).toContain(
       "use duration-ggc-* and ease-ggc-*",
     );
+  });
+
+  /**
+   * #5709 review round 1, L1: the kit's durations and curves shorten and
+   * straighten motion under reduced motion, but only `transition-ggc` stops
+   * movement. Tailwind's `transition-transform` on a kit duration still
+   * slides, so the gate must not say the duration utilities alone are enough.
+   */
+  it("given a failure > then it says only transition-ggc stops movement, and what Tailwind's transitions need", () => {
+    const { stderr } = runGateOnce(fixture("offenders.tsx"));
+    expect(stderr).not.toContain("which respect reduced motion");
+    expect(stderr).toContain(
+      "only transition-ggc stops movement under reduced motion",
+    );
+    expect(stderr).toContain("motion-reduce:transition-none");
   });
 
   it("given a failure > then it says how to suppress a correct exception", () => {
@@ -650,6 +675,28 @@ describe("scanSource", () => {
     ]);
   });
 
+  /**
+   * #5709 review round 1, L2: Tailwind v4's `*:` (children) and `**:`
+   * (descendants) variants, and a bracket variant that holds a bracket of its
+   * own (`has-[[data-open]]:`), are variants too.
+   */
+  it("given raw motion behind *:, **: and nested-bracket variants > then each is a raw-motion finding, named as written", () => {
+    const source = [
+      "export const B = () => (",
+      '  <ul className="*:duration-200 **:ease-out">',
+      '    <li className="has-[[data-open]]:duration-300 group-has-[[aria-expanded=true]]:ease-in" />',
+      "  </ul>",
+      ");",
+    ].join("\n");
+    const scan = scanSource(source, "src/redesign/x/List.tsx");
+    expect(scan.findings.map((f) => [f.rule, f.token, f.line])).toEqual([
+      ["raw-motion", "*:duration-200", 2],
+      ["raw-motion", "**:ease-out", 2],
+      ["raw-motion", "has-[[data-open]]:duration-300", 3],
+      ["raw-motion", "group-has-[[aria-expanded=true]]:ease-in", 3],
+    ]);
+  });
+
   it("given the kit's motion utilities and words that only look like motion > then nothing", () => {
     expect(
       rules(
@@ -657,6 +704,9 @@ describe("scanSource", () => {
           'const a = "transition-ggc duration-ggc-medium ease-ggc-enter hover:ease-ggc-spring";',
           'const b = "motion-reduce:transition-none transition-colors transition-transform";',
           'const copy = "A duration-free plan, with ease-of-use and release-out notes";',
+          // The trailing boundary (#5709 review round 1, L3): copy that runs on
+          // past a raw value is not that value.
+          'const more = "Members ease-into a duration-3x plan; ease-outline, duration-200ms-ish";',
           "const gap = row.duration - 200;",
           "const easeOut = 1; const durationMs = 200;",
         ].join("\n"),

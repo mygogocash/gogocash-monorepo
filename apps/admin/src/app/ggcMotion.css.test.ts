@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import postcss, {
   type AcceptedPlugin,
@@ -18,9 +18,12 @@ import { beforeAll, describe, expect, it } from "vitest";
  * The rule the card sets: `prefers-reduced-motion: reduce` swaps movement for
  * a short fade, everywhere, and a test pins it. So the stylesheet is compiled
  * the way the app builds it and every motion utility must carry its own
- * reduced-motion rule, after its base rule, in which nothing moves: durations
- * fall to the micro duration, curves to linear, and `transition-ggc` stops
- * transitioning transform, translate, scale and rotate.
+ * reduced-motion rule, after its base rule: durations fall to the micro
+ * duration, curves to linear, and `transition-ggc` stops transitioning
+ * transform, translate, scale and rotate. Only `transition-ggc` stops
+ * movement (#5709 review round 1, L1): Tailwind's own moving transitions keep
+ * transform, so the redesign scan below asks each of them for
+ * `motion-reduce:transition-none`.
  */
 
 type Named = { name: string; value: string; usage: string };
@@ -59,6 +62,23 @@ const UTILITIES = [...DURATION_UTILITIES, ...CURVE_UTILITIES, "transition-ggc"];
 
 /** Movement: what reduced motion must never transition. */
 const MOVEMENT = ["transform", "translate", "scale", "rotate"];
+
+/**
+ * Paint-heavy properties: a shadow or a filter repaints on every frame, which
+ * the card's 60 fps budget cannot afford (#5709 review round 1, L4).
+ */
+const PAINT_HEAVY = ["box-shadow", "filter", "backdrop-filter", "text-shadow"];
+
+/**
+ * Tailwind's own property utilities that keep transform in their list, so an
+ * element on them still slides under reduced motion, on any duration
+ * (#5709 review round 1, L1).
+ */
+const TAILWIND_MOVING = [
+  "transition",
+  "transition-all",
+  "transition-transform",
+];
 
 /**
  * Layout properties: the card's rule is transform and opacity, never layout,
@@ -165,7 +185,7 @@ describe("the motion utilities, as compiled CSS", () => {
   let root: Root;
 
   beforeAll(async () => {
-    const source = `${readFileSync(globalsPath, "utf8")}\n@source inline("${UTILITIES.join(" ")}");\n`;
+    const source = `${readFileSync(globalsPath, "utf8")}\n@source inline("${[...UTILITIES, ...TAILWIND_MOVING].join(" ")}");\n`;
     // The plugin ships a looser type than postcss's own `AcceptedPlugin`;
     // this is the same object Next feeds postcss at build time. Optimised as
     // in a production build (unminified, so it reads): Lightning CSS turns
@@ -328,10 +348,93 @@ describe("the motion utilities, as compiled CSS", () => {
     const props = list(value(rule, "transition-property"));
     expect(props).toContain("opacity");
     expect(props.filter((p) => MOVEMENT.includes(p))).toEqual([]);
+    // The reduced list is a property list of its own: layout stays out of it
+    // too (#5709 review round 1, L3).
+    expect(props.filter((p) => LAYOUT.test(p))).toEqual([]);
     expect(value(rule, "transition-duration")).toBe(
       "var(--duration-ggc-micro)",
     );
     expect(value(rule, "transition-timing-function")).toBe("linear");
+  });
+
+  it("given .transition-ggc, with or without reduced motion > then it never transitions a shadow or a filter, which repaint every frame", () => {
+    const { base, reduced } = rulesFor("transition-ggc");
+    for (const rule of [...base, ...reduced]) {
+      const props = list(value(rule, "transition-property"));
+      expect(props.filter((p) => PAINT_HEAVY.includes(p))).toEqual([]);
+    }
+  });
+
+  /**
+   * The fact the guide states (#5709 review round 1, L1): the kit's durations
+   * and curves shorten and straighten motion, but they do not choose what
+   * transitions. Tailwind's own transitions keep transform in their list and
+   * have no reduced-motion rule, so only `transition-ggc` stops movement.
+   */
+  it.each(TAILWIND_MOVING)(
+    "given reduced motion and Tailwind's .%s > then transform is still transitioned: only transition-ggc stops movement",
+    (className) => {
+      const { base, reduced } = rulesFor(className);
+      expect(base, `.${className} base rules`).toHaveLength(1);
+      // `transition-all` lists `all`, which transform is part of.
+      const props = list(value(base[0], "transition-property"));
+      expect(
+        props.filter((p) => p === "transform" || p === "all"),
+      ).toHaveLength(1);
+      expect(reduced, `.${className} reduced-motion rules`).toEqual([]);
+    },
+  );
+});
+
+/**
+ * Under src/redesign, an element moved by Tailwind's `transition-transform` or
+ * `transition-all` turns it off under reduced motion on the same line
+ * (`motion-reduce:transition-none`), as the side panel and both switch thumbs
+ * do (#5709 review round 1, L1). A bare `transition` is also an English word,
+ * so this scan leaves it to review; the redesign uses none today.
+ */
+describe("Tailwind's moving transitions under src/redesign", () => {
+  const redesignDir = resolve(adminRoot, "src/redesign");
+  const MOVING_CLASS =
+    /(?<![\w$@/.:[\]!-])(?:[^\s"'`{}]*:)?!?transition-(?:all|transform)!?(?![\w[\]-])/g;
+  const TURNED_OFF = /(?<![\w-])motion-reduce:transition-none(?![\w-])/;
+
+  const sources = () =>
+    (
+      readdirSync(redesignDir, {
+        recursive: true,
+        encoding: "utf8",
+      }) as string[]
+    )
+      .filter((p) => /\.tsx?$/.test(p) && !/\.test\.tsx?$/.test(p))
+      .map((p) => ({
+        path: p,
+        text: readFileSync(resolve(redesignDir, p), "utf8"),
+      }));
+
+  it("given every page and kit file > then each moving transition is off under reduced motion", () => {
+    const moving: string[] = [];
+    const unreduced: string[] = [];
+    for (const { path, text } of sources()) {
+      text.split("\n").forEach((line, i) => {
+        // Behind `motion-safe:` it runs only when no reduction is asked for.
+        const classes = [...line.matchAll(MOVING_CLASS)].filter(
+          (m) => !m[0].includes("motion-safe:"),
+        );
+        if (classes.length === 0) return;
+        moving.push(`${path}:${i + 1}`);
+        if (!TURNED_OFF.test(line)) unreduced.push(`${path}:${i + 1}`);
+      });
+    }
+    // The scan finds what it is for: the side panel and the two switch thumbs.
+    expect(moving).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^ui\/DetailPanel\.tsx:/),
+        expect.stringMatching(/^sign-in-options\/ProviderSwitch\.tsx:/),
+        expect.stringMatching(/^sponsors\/SponsorsPanels\.tsx:/),
+      ]),
+    );
+    expect(unreduced).toEqual([]);
   });
 });
 
@@ -362,5 +465,43 @@ describe("the Motion guide card", () => {
   it("given reduced motion > then the readme and the preview both say what happens", () => {
     expect(readme()).toMatch(/reduced motion/i);
     expect(preview()).toMatch(/reduced motion/i);
+  });
+
+  /**
+   * #5709 review round 1, L1: "every utility swaps movement for a short fade"
+   * held only with `transition-ggc`. Each place that states the rule says
+   * that only `transition-ggc` stops movement, and that Tailwind's own moving
+   * transitions need `motion-reduce:transition-none`.
+   */
+  it("given reduced motion > then the readme says only transition-ggc stops movement, and what Tailwind's transitions need", () => {
+    const section = readme()
+      .split(/^## Reduced motion$/m)[1]
+      ?.split(/^## /m)[0];
+    expect(section, "the readme's Reduced motion section").toBeDefined();
+    expect(section).not.toMatch(/every utility swaps movement/i);
+    expect(section).toMatch(/only `transition-ggc` stops movement/i);
+    for (const className of TAILWIND_MOVING) {
+      expect(section).toContain(`\`${className}\``);
+    }
+    expect(section).toContain("`motion-reduce:transition-none`");
+  });
+
+  it("given reduced motion > then the preview, the guide and the tokens say movement stops only with transition-ggc", () => {
+    expect(preview()).not.toMatch(/the kit's utilities fade/i);
+    expect(preview()).toMatch(/only transition-ggc stops movement/i);
+    const guide = readFileSync(
+      resolve(repoRoot, "docs/design/admin-redesign/guide/README.md"),
+      "utf8",
+    );
+    const motionParagraph = guide
+      .split("\n")
+      .find((line) => line.startsWith("**Motion.**"));
+    expect(motionParagraph).toBeDefined();
+    expect(motionParagraph).not.toMatch(/short fade everywhere/i);
+    expect(motionParagraph).toMatch(/only `transition-ggc` stops movement/i);
+    expect(motionParagraph).toContain("`motion-reduce:transition-none`");
+    expect(readTokens(canvasTokensPath).motion?.note).toMatch(
+      /only transition-ggc stops movement/,
+    );
   });
 });

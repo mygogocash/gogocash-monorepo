@@ -39,6 +39,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: A token under `--ease-*` makes Tailwind generate a second `ease-ggc-*` rule with no reduced-motion block, which can land after the kit's media rule and win, so the page keeps moving for an admin who asked it not to (the M3 mutant in #5709).
 - Source: #5709
 
+### 2026-11-07 — A reduced-motion duration does not stop movement; the property list does
+- Lesson: Under `prefers-reduced-motion`, a duration or curve utility can only shorten or straighten motion. Movement stops only when the transition-property list drops transform (`transition-ggc`'s reduced rule) or the element has `motion-reduce:transition-none`. Say so in the docs, and probe the compiled CSS with Tailwind's own `transition-transform` beside the kit's duration before you claim "every utility" handles it.
+- Why: The Motion card said every kit utility swaps movement for a fade, but `transition-transform duration-ggc-medium` still slid for 120 ms in Chromium, and two switch thumbs already moved that way.
+- Source: #5709 (#5716 review round 1, L1)
+
 ### 2026-11-06 — A failed re-read with cached data says so; key focus on what is drawn, not on the data object
 - Lesson: When a query has cached data and its re-read fails (`isError` with `data` still set), draw a line that says the numbers could not be refreshed and when the server counted them (`asOf`), with Try again; on a 403 drop the cached data and show the refusal. Give a count query that must match a list read again on a tab switch `staleTime: 0`, not only `refetchOnMount: "always"` (a key change is not a mount). Run "focus after Try again" effects on a boolean of what is drawn (`counts !== undefined && stale === null`), never on `[data.counts]`.
 - Why: The Brands list kept the cached counts with no sign a re-read had failed or been refused, and served cached counts on a TH → SG → TH round trip while the list was read again. The query client shares equal data (`structuralSharing`), so a refetch that returns the same counts keeps the same object and an effect keyed on it never runs: focus fell to `<body>`.

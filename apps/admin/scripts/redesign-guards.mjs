@@ -45,10 +45,16 @@
  * a duration or a curve of its own (`duration-200`, `ease-out`,
  * `hover:duration-[250ms]`, `ease-(--x)`, `[transition-duration:300ms]`),
  * behind any variant. The kit's `duration-ggc-*` and `ease-ggc-*` utilities
- * (globals.css) carry the reduced-motion rule; a raw class skips it, so the
- * page keeps moving for an admin who asked it not to. A test may still name a
- * raw class it checks for. Known false negatives, accepted: a duration in an
- * inline `style`, and a class name built from pieces at runtime.
+ * (globals.css) carry the reduced-motion rule (the micro duration, a linear
+ * curve); a raw class skips it, so motion keeps its full length and curve for
+ * an admin who asked for less. Those utilities do not choose what moves: only
+ * `transition-ggc` stops movement under reduced motion. Tailwind's
+ * `transition`, `transition-all` and `transition-transform` still slide, so
+ * they need `motion-reduce:transition-none`; this rule does not check that
+ * (`src/app/ggcMotion.css.test.ts` scans the redesign for it). A test may
+ * still name a raw class it checks for. Known false negatives, accepted: a
+ * duration in an inline `style`, and a class name built from pieces at
+ * runtime.
  *
  * SUPPRESSION. `// guard-ok: <rule> <reason>` in a real comment (never in a
  * string) covers one finding of its rule on one line: the line it shares with
@@ -88,24 +94,26 @@ const USE = {
   "viewer-zone-date":
     "timeZone: BANGKOK_TIMEZONE in the options, or bangkokDayKey / bangkokMidnight from @gogocash/contracts",
   "raw-motion":
-    "duration-ggc-* and ease-ggc-* (with transition-ggc) from globals.css: the kit's motion tokens, reduced motion built in",
+    "duration-ggc-* and ease-ggc-* (with transition-ggc, the property list that stops movement under reduced motion) from globals.css",
 };
 
 /**
  * A Tailwind class that sets a duration or a curve of its own, as written:
  * any variants first (`hover:`, `md:`, `data-[open]:`, `[&>*]:`,
- * `group-hover/row:`), the important mark at either end, then a value
- * Tailwind reads as motion: a number of milliseconds, `initial`, a stock
+ * `group-hover/row:`, `*:` and `**:`, and a bracket holding one bracket of
+ * its own, `has-[[data-open]]:`), the important mark at either end, then a
+ * value Tailwind reads as motion: a number of milliseconds, `initial`, a stock
  * curve, an arbitrary `[...]` or a `(--var)`; or the arbitrary properties
  * `[transition:…]`, `[transition-duration:…]` and
  * `[transition-timing-function:…]`. The kit's `duration-ggc-*` and
  * `ease-ggc-*` match none of these values, and neither does copy such as
- * "ease-of-use" or "duration-free".
+ * "ease-of-use", "duration-free", "ease-into" or "duration-3x": the value
+ * must end the class.
  */
 const RAW_MOTION = new RegExp(
   [
-    String.raw`(?<![\w$@/.:\[\]!-])`,
-    String.raw`((?:(?:[\w@/.-]*\[[^\]\s]*\]|[\w@/.-]+):)*!?`,
+    String.raw`(?<![\w$@/.:\[\]!*-])`,
+    String.raw`((?:(?:\*{1,2}|[\w@/.-]*\[(?:[^\[\]\s]|\[[^\[\]\s]*\])*\][\w@/.-]*|[\w@/.-]+):)*!?`,
     String.raw`(?:(?:duration|ease)-(?:\d+(?:\.\d+)?|initial|linear|in-out|in|out|\[[^\]\s]+\]|\(--[\w-]+\))`,
     String.raw`|\[transition(?:-duration|-timing-function)?:[^\]\s]+\])!?)`,
     String.raw`(?![\w\[\]-])`,

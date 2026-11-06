@@ -367,10 +367,14 @@
 
 /* The kit's motion utilities (#5709 M1), one per motion token, plus
    `transition-ggc`, the property list for anything that moves. Each carries
-   its own reduced-motion rule, so `prefers-reduced-motion: reduce` swaps
-   movement for a short fade wherever a page uses them: every duration becomes
-   the micro one, every curve linear, and `transition-ggc` stops transitioning
-   movement, which then jumps to its end while opacity and colour still fade.
+   its own reduced-motion rule for `prefers-reduced-motion: reduce`: every
+   duration becomes the micro one, every curve linear, and `transition-ggc`
+   stops transitioning movement, which then jumps to its end while opacity and
+   colour still fade. Only `transition-ggc` stops movement: Tailwind's
+   `transition`, `transition-all` and `transition-transform` keep transform in
+   their list, so an element on them still slides (for 120 ms on a linear
+   curve with a kit duration and curve) unless it also has
+   `motion-reduce:transition-none`.
    Pages under src/redesign/ take their motion from here only; the redesign
    guards (scripts/redesign-guards.mjs, `raw-motion`) refuse a raw `duration-*`
    or `ease-*`. The Motion guide card shows each one:
@@ -425,21 +429,21 @@
   }
 }
 
-/* Transform and opacity, plus colour and shadow, never layout. display,
+/* Transform and opacity, plus colour for a press or a hover; never layout,
+   and never a shadow or a filter, which repaint on every frame. display,
    content-visibility and overlay are discrete: listed so a dialog can leave
    the top layer with `transition-discrete`, and they never animate alone. */
 @utility transition-ggc {
   transition-property:
     transform, translate, scale, rotate, opacity, color, background-color,
-    border-color, outline-color, text-decoration-color, fill, stroke,
-    box-shadow, display, content-visibility, overlay;
+    border-color, outline-color, text-decoration-color, fill, stroke, display,
+    content-visibility, overlay;
   transition-timing-function: var(--tw-ease, var(--easing-ggc-enter));
   transition-duration: var(--tw-duration, var(--duration-ggc-small));
   @media (prefers-reduced-motion: reduce) {
     transition-property:
       opacity, color, background-color, border-color, outline-color,
-      text-decoration-color, fill, stroke, box-shadow, display,
-      content-visibility, overlay;
+      text-decoration-color, fill, stroke, display, content-visibility, overlay;
     transition-timing-function: linear;
     transition-duration: var(--duration-ggc-micro);
   }

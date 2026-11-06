@@ -90,6 +90,9 @@ export function RawMotion({ open }: { open: boolean }) {
       />
       <span className="duration-(--panel-speed) ease-[cubic-bezier(0.4,0,0.2,1)]" />
       <span className="[transition-duration:300ms]" />
+      <ul className="*:duration-200 **:ease-out">
+        <li className="group-has-[[aria-expanded=true]]:ease-in has-[[data-open]]:duration-300" />
+      </ul>
     </div>
   );
 }
