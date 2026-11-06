@@ -25,9 +25,9 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 ## admin
 
 ### 2026-11-07 — A fixed phone dock covers every sticky-bottom bar unless they read its height
-- Lesson: Anything fixed to the window's bottom in the redesign frame publishes its height as a CSS variable (`--admin-dock-height`, unset while hidden), and every `sticky bottom-*` bar and viewport-tall panel adds it (`bottom-[calc(var(--admin-dock-height,0px)+1rem)]`). Pin the class strings with a source guard (`frame/dockClearance.guard.test.ts`), since happy-dom computes no layout.
-- Why: `sticky bottom-4` is measured from the viewport, not the page column, so a frame-level bottom padding does not move it; UnsavedBar, Create brand's bar and the Sign-in options bar would sit under a 64px dock with Save hidden.
-- Source: card #5707 (Dock slice)
+- Lesson: Anything fixed to the window's bottom in the redesign frame publishes its height as a CSS variable (`--admin-dock-height`) on the frame and on `<html>`, and every `sticky bottom-*` bar, `fixed bottom-*` toast and viewport-tall panel adds it (`bottom-[calc(var(--admin-dock-height,0px)+1rem)]`). Keep the variable while the dock hides for the keyboard. Pin the class strings with a source guard over both `sticky` and `fixed` (`frame/dockClearance.guard.test.ts`), since happy-dom computes no layout.
+- Why: `sticky bottom-4` is measured from the viewport, not the page column, so a frame-level bottom padding does not move it; UnsavedBar, Create brand's bar and the Sign-in options bar would sit under a 64px dock with Save hidden. A toast portalled to the body sits outside the frame and cannot read a variable set only on the frame (review L1), and dropping the frame's bottom space while typing shrinks the page under the caret (review L4).
+- Source: card #5707 (Dock slice, review round 1 L1, L4)
 
 ### 2026-11-07 — Clearing and setting the same error in one press is no change: flush the clear
 - Lesson: When a check run at the press (not a server answer) can find the same problem twice, `setError(null)` then `setError(words)` in one handler batch into no change, so the alert stays the same node and is not read out again. Draw the clear first with `flushSync(() => setError(null))` from `react-dom`, then set the words, and pin it with "the second alert is a new node".

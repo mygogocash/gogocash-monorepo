@@ -778,6 +778,98 @@ describe("admin frame > the phone dock (#5707)", () => {
     expect(screen.queryByRole("dialog", { name: "Money" })).toBeNull();
   });
 
+  it("given a link in a sheet followed from the keyboard > then focus moves to the page, not back to the dock button, and the page takes no tab stop once focus leaves it (review L2)", async () => {
+    const user = userEvent.setup();
+    const { container } = renderFrame();
+    const money = dock().getByRole("button", { name: "Money" });
+    money.focus();
+    await user.keyboard("{Enter}");
+    const sheet = screen.getByRole("dialog", { name: "Money" });
+    within(sheet).getByRole("link", { name: "Transactions" }).focus();
+    await user.keyboard("{Enter}");
+
+    expect(screen.queryByRole("dialog", { name: "Money" })).toBeNull();
+    const main = container.querySelector("main");
+    expect(document.activeElement).toBe(main);
+    expect(document.activeElement).not.toBe(money);
+    expect(classesOf(main)).toContain("outline-none");
+    // Focusable for that one move only: a press on the page later never
+    // lands on the whole panel.
+    act(() => money.focus());
+    expect(main?.hasAttribute("tabindex")).toBe(false);
+  });
+
+  it("given a sheet closed by Escape after a link was followed in an earlier one > then focus goes back to the dock button as usual", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    const money = dock().getByRole("button", { name: "Money" });
+    await user.click(money);
+    await user.click(
+      within(screen.getByRole("dialog", { name: "Money" })).getByRole("link", {
+        name: "Transactions",
+      }),
+    );
+    money.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("dialog", { name: "Money" })).toBeTruthy();
+    await user.keyboard("{Escape}");
+    expect(document.activeElement).toBe(money);
+  });
+
+  it("given one section's sheet > then its title is the only heading: no section heading repeats it (review L3, mutant D)", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    await user.click(dock().getByRole("button", { name: "Money" }));
+    const sheet = screen.getByRole("dialog", { name: "Money" });
+    expect(within(sheet).queryAllByRole("heading", { level: 3 })).toEqual([]);
+    expect(
+      within(sheet)
+        .getAllByRole("heading")
+        .map((heading) => heading.textContent),
+    ).toEqual(["Money"]);
+  });
+
+  it("given a sheet open and the address changing with no link pressed (browser Back, a swipe) > then the sheet closes (review L3, mutant A)", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderFrame();
+    const money = dock().getByRole("button", { name: "Money" });
+    await user.click(money);
+    expect(screen.getByRole("dialog", { name: "Money" })).toBeTruthy();
+
+    nav.pathname = "/transactions";
+    rerender(
+      <AdminFrame>
+        <p>Page body</p>
+      </AdminFrame>,
+    );
+    expect(screen.queryByRole("dialog", { name: "Money" })).toBeNull();
+    expect(money.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("given a page that names its place while its address carries another page's query > then the dock marks the named place's section, not the query's (review L3, mutant F)", () => {
+    // A brand's own page under Brands, opened with Commission's query.
+    nav.pathname = "/brands/b1";
+    nav.search = "tab=commission";
+    function BrandPage() {
+      useFramePagePlace("/brands");
+      return <p>Brand</p>;
+    }
+    render(
+      <AdminFrame>
+        <BrandPage />
+      </AdminFrame>,
+    );
+    const current = dock()
+      .getAllByRole("button")
+      .filter((button) => button.getAttribute("aria-current") === "page");
+    expect(current.map((button) => button.textContent)).toEqual(["Brands"]);
+    expect(
+      tabletRail()
+        .getByRole("button", { name: "Brands" })
+        .getAttribute("aria-current"),
+    ).toBe("page");
+  });
+
   it("given the sheet's Close or a press on its scrim > then it closes and focus returns to the dock button", async () => {
     const user = userEvent.setup();
     renderFrame();
@@ -824,6 +916,21 @@ describe("admin frame > the phone dock (#5707)", () => {
     );
   });
 
+  it("given the frame > then the window's root publishes the dock's height too, so a toast drawn at the body (Create brand's Undo, Markets' Cancel) clears the dock; it goes when the frame goes (review L1)", () => {
+    const space =
+      "max-md:[--admin-dock-height:calc(4rem+env(safe-area-inset-bottom,0px))]";
+    const root = document.documentElement;
+    expect(root.classList.contains(space)).toBe(false);
+    const { unmount } = renderFrame();
+    expect(root.classList.contains(space)).toBe(true);
+    // The theme's own class on the root is left alone.
+    root.classList.add("dark");
+    unmount();
+    expect(root.classList.contains(space)).toBe(false);
+    expect(root.classList.contains("dark")).toBe(true);
+    root.classList.remove("dark");
+  });
+
   describe("the on-screen keyboard", () => {
     let viewport: FakeViewport;
     beforeEach(() => {
@@ -837,7 +944,9 @@ describe("admin frame > the phone dock (#5707)", () => {
       Reflect.deleteProperty(window, "visualViewport");
     });
 
-    it("given the keyboard open over a field > then the dock hides and gives its space back; it comes back when the keyboard goes", () => {
+    it("given the keyboard open over a field > then the dock hides but its space stays, so the page never changes height under the caret; the dock comes back when the keyboard goes (review L4)", () => {
+      const space =
+        "max-md:[--admin-dock-height:calc(4rem+env(safe-area-inset-bottom,0px))]";
       const { container } = renderFrame();
       const root = container.firstElementChild;
       const nav = screen.getByTestId("frame-dock");
@@ -852,15 +961,15 @@ describe("admin frame > the phone dock (#5707)", () => {
       expect(screen.getAllByRole("navigation", { name: "Sections" })).toEqual([
         screen.getByTestId("frame-rail"),
       ]);
-      expect(
-        classesOf(root).some((name) => name.includes("--admin-dock-height:")),
-      ).toBe(false);
+      // The frame's foot and the window's root keep the dock's space.
+      expect(classesOf(root)).toEqual(
+        expect.arrayContaining([space, "pb-[var(--admin-dock-height,0px)]"]),
+      );
+      expect(document.documentElement.classList.contains(space)).toBe(true);
 
       act(() => viewport.resizeTo(800));
       expect(nav.hidden).toBe(false);
-      expect(classesOf(root)).toContain(
-        "max-md:[--admin-dock-height:calc(4rem+env(safe-area-inset-bottom,0px))]",
-      );
+      expect(classesOf(root)).toContain(space);
     });
 
     it("given a field focused with no keyboard (a desktop window under 768px) > then the dock stays", () => {

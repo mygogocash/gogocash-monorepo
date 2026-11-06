@@ -20,11 +20,12 @@ Not for:
 - `subtitle`: one line under the title. It describes the dialog, unless `describedBy` names another part.
 - `describedBy`: the id of the part that says what the dialog is about, when that is not the subtitle (ConfirmDialog's consequence, KeyShownOnce's warning).
 - `width`: 520 (the default), 560, 600, 640 or 760.
-- `placement`: `"center"` (the default) or `"sheet"`, the frame's section sheet (#5707). A sheet is a bottom sheet the window's width below 768px, at most 85% of the window tall, with the home bar's safe area under it; from 768px it is a 320px side sheet the window's height at the start edge. Its close icon is a 44px touch target, a press on its scrim closes it (never while busy), and `width` does not apply. Only the frame's dock and tablet rail use it.
+- `placement`: `"center"` (the default) or `"sheet"`, the frame's section sheet (#5707). A sheet is a bottom sheet the window's width below 768px, at most 85% of the window tall, with the home bar's safe area under it; from 768px it is a 320px side sheet the window's height at the start edge. Its close icon is a 44px touch target, a press that starts and ends on its scrim closes it (never while busy; a drag from inside that is let go on the scrim does not), and `width` does not apply. Only the frame's dock and tablet rail use it.
 - `closeLabel`: draws a close icon in the head with this name and tooltip, "Close". Leave it out when a footer button closes the dialog.
 - `busy`: an action is running. Escape and the close icon do nothing, and focus rests on the dialog; Tab keeps it there, even past a control you leave on (a copy button). Turn your own controls off too.
 - `onClose`: Escape and the close icon, never while busy. Close the dialog by unmounting it.
 - `returnFocus`: where focus goes on close when the opener has left the page or is off, for example the page's heading, or a button that turns off while the dialog's data loads (Commission's Get best rate).
+- `closeFocus`: asked on close, before the opener. A part it names that is on the page and takes focus gets focus instead of the opener; with null, the opener and `returnFocus` as usual. The frame's sheet names the page (`main`) when a link in it was followed, since the page changes under it (#5707).
 - `initialFocus`: the part that takes focus on open when it is not the body's first control (Terms' text box, under its language switch). With none, or one that cannot take focus, the first control does.
 - `children`: the body. `footer`: the buttons.
 - Mount it while it is open: `{open ? <Dialog ... /> : null}`. Everything inside starts fresh on each opening.
@@ -41,7 +42,7 @@ Not for:
 
 - Open: focus on the part `initialFocus` names, else the body's first control, else the footer's first, else the dialog itself. The close icon is never the first stop.
 - Busy: the controls are off and focus rests on the dialog. Tab and Shift+Tab keep it there, so nothing in it can be pressed by keyboard until the action ends.
-- Closed: focus back on the opener, or on `returnFocus` when the opener has gone or is off, or when nothing had focus as the dialog opened (one shown when a reply lands). The opener is read as the dialog first draws, so a field inside that takes focus as it mounts does not replace it. A dialog drawn anew while it is open (a new `key`, as Markets does when a read changes the question) keeps the opener of the one it replaces.
+- Closed: focus on the part `closeFocus` names, if any, else back on the opener, or on `returnFocus` when the opener has gone or is off, or when nothing had focus as the dialog opened (one shown when a reply lands). The opener is read as the dialog first draws, so a field inside that takes focus as it mounts does not replace it. A dialog drawn anew while it is open (a new `key`, as Markets does when a read changes the question) keeps the opener of the one it replaces.
 
 ## Keyboard and screen readers
 

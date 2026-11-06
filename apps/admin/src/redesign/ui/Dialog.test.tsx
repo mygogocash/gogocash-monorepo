@@ -293,8 +293,37 @@ describe("redesign Dialog", () => {
           <p>Saving the tier</p>
         </Dialog>,
       );
-      fireEvent.click(theDialog().parentElement as HTMLElement);
+      const scrim = theDialog().parentElement as HTMLElement;
+      fireEvent.mouseDown(scrim);
+      fireEvent.mouseUp(scrim);
+      fireEvent.click(scrim);
       expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("given a press that starts inside a sheet and is let go on its scrim (a drag to select a page's name), or the other way round > then it stays open; only a press that starts and ends on the scrim closes it (review L6)", () => {
+      const onClose = vi.fn();
+      render(
+        <Dialog title={TITLE} placement="sheet" onClose={onClose}>
+          <a href="/transactions">Transactions</a>
+        </Dialog>,
+      );
+      const scrim = theDialog().parentElement as HTMLElement;
+      const link = screen.getByRole("link", { name: "Transactions" });
+      // The browser fires click on the nearest common ancestor: the scrim.
+      fireEvent.mouseDown(link);
+      fireEvent.mouseUp(scrim);
+      fireEvent.click(scrim);
+      expect(onClose).not.toHaveBeenCalled();
+
+      fireEvent.mouseDown(scrim);
+      fireEvent.mouseUp(link);
+      fireEvent.click(scrim);
+      expect(onClose).not.toHaveBeenCalled();
+
+      fireEvent.mouseDown(scrim);
+      fireEvent.mouseUp(scrim);
+      fireEvent.click(scrim);
+      expect(onClose).toHaveBeenCalledTimes(1);
     });
 
     it("given the centred dialog (no placement) > then a press on its scrim never closes it and its look is unchanged", async () => {
@@ -1127,6 +1156,35 @@ describe("redesign Dialog", () => {
       expect(opener).toHaveFocus();
       expect(returnFocus).not.toHaveBeenCalled();
     });
+
+    it("given closeFocus naming a part > then closing puts focus there instead of the opener (the frame's sheet after a link in it is followed, #5707 review L2)", async () => {
+      const returnFocus = vi.fn(() => null);
+      const { user, opener } = await openPage({
+        closeFocus: () => searchBox(),
+        returnFocus,
+      });
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(queryDialog()).toBeNull();
+      expect(searchBox()).toHaveFocus();
+      expect(opener).not.toHaveFocus();
+      expect(returnFocus).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["names nothing", () => null],
+      [
+        "names a part that has left the page",
+        () => document.createElement("button"),
+      ],
+    ])(
+      "given closeFocus that %s > then closing puts focus back on the opener as usual",
+      async (_case, closeFocus) => {
+        const { user, opener } = await openPage({ closeFocus });
+        await user.click(screen.getByRole("button", { name: "Cancel" }));
+        expect(queryDialog()).toBeNull();
+        expect(opener).toHaveFocus();
+      },
+    );
 
     it.each([
       ["a field", false],

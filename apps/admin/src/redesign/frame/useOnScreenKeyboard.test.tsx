@@ -31,6 +31,7 @@ function Probe() {
       <input aria-label="Read only" readOnly />
       <input aria-label="Agree" type="checkbox" />
       <textarea aria-label="Note" />
+      <textarea aria-label="Read-only note" readOnly />
       <div
         aria-label="Rich text"
         contentEditable
@@ -122,11 +123,38 @@ describe("useOnScreenKeyboard", () => {
 
   it("given a read-only field, a tick box or a picker > then no keyboard, whatever the viewport does", () => {
     render(<Probe />);
-    for (const name of ["Read only", "Agree", "Market"]) {
+    for (const name of ["Read only", "Read-only note", "Agree", "Market"]) {
       focusOn(name);
       act(() => viewport?.shrinkTo(460));
       expect(state()).toBe("closed");
       act(() => viewport?.shrinkTo(800));
+    }
+  });
+
+  it("given the keyboard closed with Android's Back and the phone turned, the field still focused > then not a keyboard: each width keeps its own tallest (review L3, mutant B)", () => {
+    const original = Object.getOwnPropertyDescriptor(window, "innerWidth");
+    const widthIs = (value: number) =>
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value,
+      });
+    try {
+      widthIs(390);
+      render(<Probe />);
+      focusOn("Reason");
+      // Portrait, keyboard down: 800px tall.
+      act(() => viewport?.shrinkTo(800));
+      expect(state()).toBe("closed");
+      // Turned to landscape: wider and 390px tall, no keyboard.
+      widthIs(844);
+      act(() => viewport?.shrinkTo(390));
+      expect(state()).toBe("closed");
+      // A keyboard in landscape still counts against landscape's tallest.
+      act(() => viewport?.shrinkTo(200));
+      expect(state()).toBe("open");
+    } finally {
+      if (original) Object.defineProperty(window, "innerWidth", original);
+      else Reflect.deleteProperty(window, "innerWidth");
     }
   });
 

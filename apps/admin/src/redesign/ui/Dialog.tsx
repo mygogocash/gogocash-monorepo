@@ -28,8 +28,9 @@ export type DialogProps = {
   /**
    * "sheet" is the frame's section sheet (#5707): below 768px a bottom sheet
    * the window's width, clear of the home bar, with a 44px close icon; from
-   * 768px a full-height side sheet at the start edge. A press on its scrim
-   * closes it, never while busy. Default "center", the centred dialog.
+   * 768px a full-height side sheet at the start edge. A press that starts and
+   * ends on its scrim closes it, never while busy. Default "center", the
+   * centred dialog.
    */
   placement?: "center" | "sheet";
   /** Draws a close icon in the head with this name and tooltip ("Close"). Leave it out when a footer button closes the dialog. */
@@ -40,6 +41,13 @@ export type DialogProps = {
   onClose: () => void;
   /** Where focus goes on close when the opener has left the page or cannot take focus, or nothing had focus as the dialog opened. */
   returnFocus?: () => HTMLElement | null;
+  /**
+   * Asked on close, before the opener: a part it names that is on the page and
+   * takes focus gets focus instead of the opener. The frame's sheet names the
+   * page when a link in it was followed, since the page changes under it
+   * (#5707). With null, the opener and then `returnFocus` as usual.
+   */
+  closeFocus?: () => HTMLElement | null;
   /** The part that takes focus on open instead of the body's first control: Terms' text box under its language switch. With none, or one that cannot take focus, the first control does. */
   initialFocus?: () => HTMLElement | null;
   /** The body, its parts 12px apart. */
@@ -203,8 +211,9 @@ function controlsIn(dialog: HTMLElement): HTMLElement[] {
  * the page sees it, so a side panel behind stays open, but never while busy.
  * While busy, focus rests on the dialog and Tab keeps it there. A focus move
  * behind it (Cmd/Ctrl+K to the search box, a script) comes back to the control
- * that had it (#5309). On close, focus goes back to the opener, or to `returnFocus`
- * when the opener has gone. A dialog drawn anew while open (a new key) keeps
+ * that had it (#5309). On close, focus goes to the part `closeFocus` names,
+ * else back to the opener, or to `returnFocus` when the opener has gone. A
+ * dialog drawn anew while open (a new key) keeps
  * the opener of the one it replaces. With a dialog open over another, only the
  * top one does these things. It is drawn at the body, so a transformed page
  * column cannot pull the scrim down. Mount it while it is open: everything
@@ -230,6 +239,7 @@ function OpenDialog({
   busy = false,
   onClose,
   returnFocus,
+  closeFocus,
   initialFocus,
   children,
   footer,
@@ -239,10 +249,20 @@ function OpenDialog({
   const dialogRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
   // The latest props, for the listeners that are set up once on open.
-  const latest = useRef({ busy, onClose, returnFocus, initialFocus });
-  useLayoutEffect(() => {
-    latest.current = { busy, onClose, returnFocus, initialFocus };
+  const latest = useRef({
+    busy,
+    onClose,
+    returnFocus,
+    closeFocus,
+    initialFocus,
   });
+  useLayoutEffect(() => {
+    latest.current = { busy, onClose, returnFocus, closeFocus, initialFocus };
+  });
+  // A sheet's scrim closes it only on a press that starts and ends there: a
+  // drag from a page's name inside that is let go beside it ends in a click
+  // on the scrim too, their nearest common ancestor (#5707 review L6).
+  const pressOnScrim = useRef(false);
   // What had focus when the dialog opened, read on its first render: by the
   // time the effect below runs, a field with autoFocus, or a part that
   // focuses itself as it mounts, has already taken focus inside.
@@ -364,6 +384,13 @@ function OpenDialog({
       document.removeEventListener("keydown", onKeyDown, true);
       const index = openDialogs.indexOf(dialog);
       if (index !== -1) openDialogs.splice(index, 1);
+      // The part the page names for this close, when it takes focus (a part
+      // that has left the page does not).
+      const instead = latest.current.closeFocus?.();
+      if (instead) {
+        instead.focus();
+        if (document.activeElement === instead) return;
+      }
       // Back to the opener; when it has gone or is off, the page's fallback.
       if (opener?.isConnected) opener.focus();
       if (document.activeElement !== opener) {
@@ -385,15 +412,18 @@ function OpenDialog({
       // A press on the dimmed page would move focus to the page body, from
       // where Tab reaches the page behind. Keep focus where it is.
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) event.preventDefault();
+        pressOnScrim.current = event.target === event.currentTarget;
+        if (pressOnScrim.current) event.preventDefault();
+      }}
+      onMouseUp={(event) => {
+        if (event.target !== event.currentTarget) pressOnScrim.current = false;
       }}
       // A sheet is a menu, so a press beside it puts it away (#5707).
       onClick={(event) => {
-        if (
-          placement === "sheet" &&
-          event.target === event.currentTarget &&
-          !latest.current.busy
-        ) {
+        const onScrim =
+          pressOnScrim.current && event.target === event.currentTarget;
+        pressOnScrim.current = false;
+        if (placement === "sheet" && onScrim && !latest.current.busy) {
           latest.current.onClose();
         }
       }}

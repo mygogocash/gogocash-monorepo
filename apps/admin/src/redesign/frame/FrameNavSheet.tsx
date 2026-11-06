@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRef } from "react";
 
 import Dialog from "../ui/Dialog";
 import { FrameIcon } from "./frameIcons";
@@ -22,6 +23,8 @@ type Props = {
   onClose: () => void;
   /** The button that opened the sheet, for a tap that never focused it. */
   returnFocus: () => HTMLElement | null;
+  /** The page, which takes focus when a link here is followed. */
+  pageFocus: () => HTMLElement | null;
 };
 
 /**
@@ -29,7 +32,8 @@ type Props = {
  * sheet: a bottom sheet on a phone, a side sheet from 768px. Under More each
  * section has its own heading. Focus moves to the first page, Tab stays in the
  * sheet, and Escape, Close or a press beside it put it away with focus back on
- * the button that opened it. Following a link puts it away too.
+ * the button that opened it. Following a link puts it away too, with focus on
+ * the page the link opens, not on the button (review L2).
  */
 export default function FrameNavSheet({
   title,
@@ -37,8 +41,11 @@ export default function FrameNavSheet({
   currentPath,
   onClose,
   returnFocus,
+  pageFocus,
 }: Props) {
   const headed = sections.length > 1;
+  // Set by a link as it is followed; the Dialog reads it as it closes.
+  const followed = useRef(false);
   return (
     <Dialog
       title={title}
@@ -46,6 +53,7 @@ export default function FrameNavSheet({
       closeLabel="Close"
       onClose={onClose}
       returnFocus={returnFocus}
+      closeFocus={() => (followed.current ? pageFocus() : null)}
     >
       <nav aria-label={`${title} pages`} className="flex flex-col gap-5">
         {sections.map((section) => (
@@ -68,7 +76,10 @@ export default function FrameNavSheet({
                     <Link
                       key={item.path}
                       href={item.path}
-                      onClick={onClose}
+                      onClick={() => {
+                        followed.current = true;
+                        onClose();
+                      }}
                       aria-current={current ? "page" : undefined}
                       className={`${LINK} ${current ? LINK_ON : LINK_OFF}`}
                     >

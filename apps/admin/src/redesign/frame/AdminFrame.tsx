@@ -37,11 +37,28 @@ import { useOnScreenKeyboard } from "./useOnScreenKeyboard";
 
 /**
  * The dock's height (64px) plus the home bar, published below 768px as
- * `--admin-dock-height` for the frame's bottom space, sticky bars and the side
- * panel (#5707). Unset while the keyboard hides the dock.
+ * `--admin-dock-height` for the frame's bottom space, sticky bars, the side
+ * panel and toasts fixed to the window's bottom (#5707). It stays while the
+ * keyboard hides the dock: dropping it would shrink the page under the caret
+ * (review L4). One class, so the window's root can carry it too (review L1).
  */
 const DOCK_SPACE =
   "max-md:[--admin-dock-height:calc(4rem+env(safe-area-inset-bottom,0px))]";
+
+/**
+ * The page takes focus when a link in a sheet is followed (review L2): `main`
+ * holds every page, so focus stays put while the next page draws. It is
+ * focusable for that one move only, so a later press on the page never lands
+ * on the whole panel.
+ */
+function focusablePage(main: HTMLElement | null): HTMLElement | null {
+  if (!main) return null;
+  main.tabIndex = -1;
+  main.addEventListener("blur", () => main.removeAttribute("tabindex"), {
+    once: true,
+  });
+  return main;
+}
 
 /**
  * The October 2026 admin frame (redesign Page 1, #3508; board `Main.dc.html`,
@@ -89,7 +106,16 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
   );
   const closeSheet = useCallback(() => setSheet(null), []);
   const sheetOpener = useCallback(() => sheetOpenerRef.current, []);
+  const mainRef = useRef<HTMLElement>(null);
+  const pageFocus = useCallback(() => focusablePage(mainRef.current), []);
   const keyboardOpen = useOnScreenKeyboard();
+  // Toasts and lines drawn at the body sit outside the frame, so the window's
+  // root carries the dock's space too (review L1).
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.add(DOCK_SPACE);
+    return () => root.classList.remove(DOCK_SPACE);
+  }, []);
   // Pages outside the menu take only the rail's width (#4354).
   const outsideMenu =
     resolveFrameLocation(sections, pagePlace ?? pathname, "") === null;
@@ -152,11 +178,11 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
 
   return (
     // The boards set equal-width digits on the whole page, not per number.
-    // Below 768px the frame keeps the dock's space free at its foot.
+    // Below 768px the frame keeps the dock's space free at its foot, also
+    // while the keyboard hides the dock, so the page never changes height
+    // under the caret.
     <div
-      className={`bg-ggc-page font-ggc text-ggc-body text-ggc-ink flex min-h-dvh pb-[var(--admin-dock-height,0px)] tabular-nums ${
-        keyboardOpen ? "" : DOCK_SPACE
-      }`}
+      className={`bg-ggc-page font-ggc text-ggc-body text-ggc-ink flex min-h-dvh pb-[var(--admin-dock-height,0px)] tabular-nums ${DOCK_SPACE}`}
     >
       {/* The boards share the width 1 to 999 between the menu (304px) and the
           page (560px), so the menu takes a sliver of any spare width, exactly
@@ -191,7 +217,10 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
         </WithSearch>
       </nav>
 
-      <main className="rounded-ggc-2xl border-ggc-line bg-ggc-surface m-2 flex min-w-0 flex-[999_1_560px] flex-col overflow-clip border">
+      <main
+        ref={mainRef}
+        className="rounded-ggc-2xl border-ggc-line bg-ggc-surface m-2 flex min-w-0 flex-[999_1_560px] flex-col overflow-clip border outline-none"
+      >
         <FrameTopBar
           showSearch={showSearch}
           breadcrumb={
@@ -255,6 +284,7 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
                   currentPath={location?.item.path ?? null}
                   onClose={closeSheet}
                   returnFocus={sheetOpener}
+                  pageFocus={pageFocus}
                 />
               ) : null}
             </>
