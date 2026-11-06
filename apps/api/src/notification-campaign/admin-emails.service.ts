@@ -1,8 +1,10 @@
 import type {
   AdminEmailCatalogResponse,
+  AdminEmailCatalogWords,
   AdminEmailMemberListResponse,
   AdminOpsRoutingResponse,
   NotificationCampaignEmailRow,
+  UserLocale,
 } from '@gogocash/contracts';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -16,9 +18,11 @@ import {
 } from 'src/admin/scope/admin-geo-scope';
 import { UserAdmin } from 'src/admin/user-admin/schemas/user-admin.schema';
 import { CountriesService } from 'src/countries/countries.service';
+import { SYSTEM_EMAILS } from 'src/email/system-email.catalog';
 import { renderNotificationCopy } from 'src/notification/notification-copy.catalog';
 import {
   NOTIFICATION_EVENT_CATALOG,
+  NOTIFICATION_EVENT_SENT_BY_CODE,
   type NotificationEventKey,
   type NotificationEventVars,
 } from 'src/notification/notification-event.catalog';
@@ -153,34 +157,39 @@ export class AdminEmailsService {
     };
   }
 
+  /**
+   * #5723 (slice 2.1): every email the API sends, once. The 17 member events
+   * say whether code sends them (`sent_by_code`) and carry English, Thai and
+   * Vietnamese sample words; `system_emails` lists the rest; ops alerts are
+   * a count, since Alert routing lists them. Built fresh on each call.
+   */
   catalog(): AdminEmailCatalogResponse {
     return {
       events: Object.values(NOTIFICATION_EVENT_CATALOG).map((event) => {
         const key = event.key as NotificationEventKey;
-        const en = renderNotificationCopy(key, CATALOG_SAMPLE_VARS, 'en');
-        const th = renderNotificationCopy(key, CATALOG_SAMPLE_VARS, 'th');
         return {
           key: event.key,
           label: event.label,
           category: event.category,
           channels: [...event.channels],
           always_send: event.alwaysSend,
+          sent_by_code: NOTIFICATION_EVENT_SENT_BY_CODE[key],
           words: {
-            en: {
-              locale: en.locale,
-              subject: en.subject,
-              lines: [...en.lines],
-              push: { title: en.push.title, body: en.push.body },
-            },
-            th: {
-              locale: th.locale,
-              subject: th.subject,
-              lines: [...th.lines],
-              push: { title: th.push.title, body: th.push.body },
-            },
+            en: catalogWords(key, 'en'),
+            th: catalogWords(key, 'th'),
+            vi: catalogWords(key, 'vi'),
           },
         };
       }),
+      system_emails: SYSTEM_EMAILS.map((email) => ({
+        key: email.key,
+        label: email.label,
+        audience: email.audience,
+        when: email.when,
+        languages: [...email.languages],
+        sent_by_code: email.sentFrom.length > 0,
+      })),
+      ops_alert_count: OPS_ALERT_EVENT_KEYS.length,
     };
   }
 
@@ -224,6 +233,20 @@ export class AdminEmailsService {
       admin_emails: adminEmails,
     };
   }
+}
+
+/** One language's sample words for an event, from the member copy catalog. */
+function catalogWords(
+  key: NotificationEventKey,
+  locale: UserLocale,
+): AdminEmailCatalogWords {
+  const rendered = renderNotificationCopy(key, CATALOG_SAMPLE_VARS, locale);
+  return {
+    locale: rendered.locale,
+    subject: rendered.subject,
+    lines: [...rendered.lines],
+    push: { title: rendered.push.title, body: rendered.push.body },
+  };
 }
 
 function toEmailRow(row: MemberRow): NotificationCampaignEmailRow {

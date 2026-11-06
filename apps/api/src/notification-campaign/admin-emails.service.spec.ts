@@ -1,4 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
+import { OPS_ALERT_EVENT_KEYS } from 'src/ops-alert/ops-alert-event.catalog';
 import { AdminEmailsService } from './admin-emails.service';
 
 describe('AdminEmailsService', () => {
@@ -178,6 +179,108 @@ describe('AdminEmailsService', () => {
     );
     expect(paid?.words.en.subject).toMatch(/1,290\.00/);
     expect(paid?.words.th.locale).toBe('th');
+  });
+
+  // #5723 (slice 2.1): the catalog tells the truth about what is sent.
+  describe('catalog truth (#5723)', () => {
+    it('marks cashback.confirmed as not sent by code and every other event as sent', () => {
+      const { service } = build();
+      const events = service.catalog().events;
+      expect(events).toHaveLength(17);
+      const notSent = events
+        .filter((event) => event.sent_by_code === false)
+        .map((event) => event.key);
+      expect(notSent).toEqual(['cashback.confirmed']);
+      for (const event of events) {
+        expect(typeof event.sent_by_code).toBe('boolean');
+      }
+    });
+
+    it('attaches Vietnamese sample words on every event, written in Vietnamese', () => {
+      const { service } = build();
+      for (const event of service.catalog().events) {
+        expect(event.words.vi).toMatchObject({
+          locale: 'vi',
+          subject: expect.any(String),
+          lines: expect.any(Array),
+          push: { title: expect.any(String), body: expect.any(String) },
+        });
+        expect(event.words.vi.subject.trim().length).toBeGreaterThan(0);
+        expect(event.words.vi.subject).not.toBe(event.words.en.subject);
+      }
+      const paid = service
+        .catalog()
+        .events.find((event) => event.key === 'withdrawal.paid');
+      expect(paid?.words.vi.subject).toMatch(/1,290\.00/);
+    });
+
+    it('lists the system emails once each, in order, with audience and languages', () => {
+      const { service } = build();
+      const system = service.catalog().system_emails;
+      expect(
+        system.map((email) => [email.key, email.audience, email.languages]),
+      ).toEqual([
+        ['otp.email_verification', 'member', ['en']],
+        ['otp.mycashback_claim', 'member', ['en']],
+        ['otp.contact_change', 'member', ['en']],
+        ['otp.mycashback_link', 'member', ['en']],
+        ['campaign.email', 'member', ['en', 'th', 'vi']],
+        ['pdpa.data_export', 'member', ['en', 'th']],
+        ['beta.invite', 'member', ['en', 'th']],
+        ['admin.invite', 'admin', ['en']],
+        ['admin.password_reset', 'admin', ['en']],
+      ]);
+      for (const email of system) {
+        expect(email.label.trim().length).toBeGreaterThan(0);
+        expect(email.when.trim().length).toBeGreaterThan(0);
+        expect(email.sent_by_code).toBe(true);
+      }
+    });
+
+    it('serves only the documented fields: the source file of a sender never reaches the admin', () => {
+      const { service } = build();
+      for (const email of service.catalog().system_emails) {
+        expect(Object.keys(email).sort()).toEqual(
+          [
+            'audience',
+            'key',
+            'label',
+            'languages',
+            'sent_by_code',
+            'when',
+          ].sort(),
+        );
+      }
+    });
+
+    it('counts the ops alert kinds for the Alert routing link', () => {
+      const { service } = build();
+      expect(service.catalog().ops_alert_count).toBe(
+        OPS_ALERT_EVENT_KEYS.length,
+      );
+      expect(service.catalog().ops_alert_count).toBeGreaterThan(0);
+    });
+
+    it('lists every email once: no key is both an event and a system email', () => {
+      const { service } = build();
+      const catalog = service.catalog();
+      const keys = [
+        ...catalog.events.map((event) => event.key),
+        ...catalog.system_emails.map((email) => email.key),
+      ];
+      expect(new Set(keys).size).toBe(keys.length);
+      expect(keys).toHaveLength(17 + 9);
+    });
+
+    it('returns a fresh copy each time, so a caller cannot change the catalog', () => {
+      const { service } = build();
+      const first = service.catalog();
+      first.system_emails[0].languages.push('vi');
+      first.system_emails.pop();
+      const second = service.catalog();
+      expect(second.system_emails).toHaveLength(9);
+      expect(second.system_emails[0].languages).toEqual(['en']);
+    });
   });
 
   it('reports mailbox configuration without returning the address', async () => {

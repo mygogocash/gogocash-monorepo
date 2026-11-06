@@ -2,11 +2,19 @@ import { describe, expect, it } from "vitest";
 import type { AdminV2EmailCatalogEvent } from "@gogocash/contracts";
 
 import {
+  ALERT_ROUTING_PATH,
+  audienceWord,
   channelLine,
   groupEvents,
+  languagesLine,
+  notSentYet,
+  opsAlertsLine,
   sendRule,
-  thaiNotWritten,
+  sentByServerLine,
+  systemEmailsOf,
+  WORD_LANGUAGES,
   wordsMissing,
+  wordsNotWritten,
 } from "./catalogModel";
 
 function event(
@@ -16,6 +24,7 @@ function event(
   return {
     channels: ["email", "line"],
     always_send: false,
+    sent_by_code: true,
     words: {
       en: {
         locale: "en",
@@ -28,6 +37,12 @@ function event(
         subject: "สวัสดี",
         lines: ["เนื้อหา"],
         push: { title: "สวัสดี", body: "เนื้อหา" },
+      },
+      vi: {
+        locale: "vi",
+        subject: "Xin chào",
+        lines: ["Nội dung"],
+        push: { title: "Xin chào", body: "Nội dung" },
       },
     },
     ...partial,
@@ -59,35 +74,106 @@ describe("catalogModel (#4271)", () => {
     expect(sendRule(false)).toBe("Members can turn it off");
   });
 
-  it("detects missing words and Thai still in English", () => {
+  it("detects missing words and a language still in English", () => {
     expect(
       wordsMissing({} as { words: AdminV2EmailCatalogEvent["words"] }),
     ).toBe(true);
+    const english = {
+      locale: "en" as const,
+      subject: "Hi",
+      lines: ["x"],
+      push: { title: "Hi", body: "x" },
+    };
+    expect(wordsNotWritten({ en: english, th: english }, "th")).toBe(true);
     expect(
-      thaiNotWritten({
-        en: {
-          locale: "en",
-          subject: "Hi",
-          lines: ["x"],
-          push: { title: "Hi", body: "x" },
+      wordsNotWritten(
+        {
+          th: {
+            locale: "th",
+            subject: "สวัสดี",
+            lines: ["x"],
+            push: { title: "สวัสดี", body: "x" },
+          },
         },
-        th: {
-          locale: "en",
-          subject: "Hi",
-          lines: ["x"],
-          push: { title: "Hi", body: "x" },
-        },
-      }),
-    ).toBe(true);
-    expect(
-      thaiNotWritten({
-        th: {
-          locale: "th",
-          subject: "สวัสดี",
-          lines: ["x"],
-          push: { title: "สวัสดี", body: "x" },
-        },
-      }),
+        "th",
+      ),
     ).toBe(false);
+    // #5723: Vietnamese the same way; absent or English is "not written".
+    expect(wordsNotWritten({ en: english }, "vi")).toBe(true);
+    expect(wordsNotWritten({ en: english, vi: english }, "vi")).toBe(true);
+    expect(
+      wordsNotWritten(
+        {
+          vi: {
+            locale: "vi",
+            subject: "Xin chào",
+            lines: ["x"],
+            push: { title: "Xin chào", body: "x" },
+          },
+        },
+        "vi",
+      ),
+    ).toBe(false);
+    expect(wordsMissing({ words: { vi: english } } as never)).toBe(false);
+  });
+
+  it("names the three word languages in order (#5723)", () => {
+    expect(WORD_LANGUAGES.map((language) => language.heading)).toEqual([
+      "English",
+      "Thai",
+      "Vietnamese",
+    ]);
+  });
+});
+
+describe("catalog truth (#5723)", () => {
+  it("is Not sent yet only when the server says false; a missing field claims nothing", () => {
+    const base = event({ key: "a", label: "A", category: "money" });
+    expect(notSentYet({ ...base, sent_by_code: false })).toBe(true);
+    expect(notSentYet({ ...base, sent_by_code: true })).toBe(false);
+    const { sent_by_code: _gone, ...older } = base;
+    expect(notSentYet(older as Partial<AdminV2EmailCatalogEvent>)).toBe(false);
+    expect(sentByServerLine(true)).toBe("Yes");
+    expect(sentByServerLine(false)).toBe(
+      "Not sent yet. Nothing in the server sends it.",
+    );
+    expect(sentByServerLine(undefined)).toBeNull();
+  });
+
+  it("says who gets a system email and in which languages", () => {
+    expect(audienceWord("member")).toBe("Members");
+    expect(audienceWord("admin")).toBe("Admins");
+    expect(audienceWord("partner")).toBe("partner");
+    expect(languagesLine(["en"])).toBe("English");
+    expect(languagesLine(["en", "th"])).toBe("English and Thai");
+    expect(languagesLine(["en", "th", "vi"])).toBe(
+      "English, Thai and Vietnamese",
+    );
+    expect(languagesLine(["en", "lo"])).toBe("English and lo");
+    expect(languagesLine([])).toBe("No language listed");
+  });
+
+  it("reads the system emails only when the server sent a list", () => {
+    const row = {
+      key: "admin.invite",
+      label: "Admin invite",
+      audience: "admin" as const,
+      when: "An approver invites someone.",
+      languages: ["en" as const],
+      sent_by_code: true,
+    };
+    expect(systemEmailsOf({ system_emails: [row] })).toEqual([row]);
+    expect(systemEmailsOf({})).toEqual([]);
+    expect(systemEmailsOf({ system_emails: null } as never)).toEqual([]);
+    expect(systemEmailsOf(undefined)).toEqual([]);
+  });
+
+  it("counts the ops alert kinds only when the server sent a count", () => {
+    expect(opsAlertsLine(37)).toBe("37 kinds of ops alert email go to admins.");
+    expect(opsAlertsLine(1)).toBe("1 kind of ops alert email goes to admins.");
+    expect(opsAlertsLine(undefined)).toBe("Ops alert emails go to admins.");
+    expect(opsAlertsLine(0)).toBe("Ops alert emails go to admins.");
+    expect(opsAlertsLine("37" as never)).toBe("Ops alert emails go to admins.");
+    expect(ALERT_ROUTING_PATH).toBe("/notifications?tab=ops");
   });
 });

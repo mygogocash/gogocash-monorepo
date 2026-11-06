@@ -147,6 +147,7 @@ import {
   type AdminV2EmailCatalogResponse,
   type AdminV2EmailCategory,
   type AdminV2EmailChannel,
+  type AdminV2EmailSystemEmail,
   type AdminV2EmailWords,
   type AdminV2InboxAlertsResponse,
   type AdminV2InboxAttachment,
@@ -1460,6 +1461,8 @@ function message(
   alwaysSend: boolean,
   en: string,
   th: string,
+  vi: string,
+  sentByCode = true,
 ): AdminV2EmailCatalogEvent {
   return {
     key,
@@ -1467,9 +1470,92 @@ function message(
     category,
     channels: [...channels],
     always_send: alwaysSend,
-    words: { en: words("en", en), th: words("th", th) },
+    sent_by_code: sentByCode,
+    words: { en: words("en", en), th: words("th", th), vi: words("vi", vi) },
   };
 }
+
+/**
+ * The API's `email/system-email.catalog.ts` rows in its order (#5723), as the
+ * catalog serves them; the parity test pins the two together.
+ */
+const SYSTEM_EMAILS: AdminV2EmailSystemEmail[] = [
+  {
+    key: "otp.email_verification",
+    label: "Email verification code",
+    audience: "member",
+    when: "A member asks for a code to verify an email address, as LINE sign-up does.",
+    languages: ["en"],
+    sent_by_code: true,
+  },
+  {
+    key: "otp.mycashback_claim",
+    label: "MyCashback claim code",
+    audience: "member",
+    when: "A member asks for a code to claim their MyCashback balance by email.",
+    languages: ["en"],
+    sent_by_code: true,
+  },
+  {
+    key: "otp.contact_change",
+    label: "Contact change code",
+    audience: "member",
+    when: "An approver starts a change to a member's email, and the member gets a code to confirm it.",
+    languages: ["en"],
+    sent_by_code: true,
+  },
+  {
+    key: "otp.mycashback_link",
+    label: "MyCashback link code",
+    audience: "member",
+    when: "An operator links a MyCashback balance to a member's account, and the member gets a code to give that operator.",
+    languages: ["en"],
+    sent_by_code: true,
+  },
+  {
+    key: "campaign.email",
+    label: "Campaign email",
+    audience: "member",
+    when: "An admin sends a campaign with email on; it reaches members who verified their email and turned email on.",
+    languages: ["en", "th", "vi"],
+    sent_by_code: true,
+  },
+  {
+    key: "pdpa.data_export",
+    label: "Personal data export",
+    audience: "member",
+    when: "A member asks for a copy of their data; the email carries the file or a link to it.",
+    languages: ["en", "th"],
+    sent_by_code: true,
+  },
+  {
+    key: "beta.invite",
+    label: "Closed beta invite",
+    audience: "member",
+    when: "A Super Admin invites testers to the closed beta on Google Play.",
+    languages: ["en", "th"],
+    sent_by_code: true,
+  },
+  {
+    key: "admin.invite",
+    label: "Admin invite",
+    audience: "admin",
+    when: "An approver or a higher role invites someone to GoGoCash Admin.",
+    languages: ["en"],
+    sent_by_code: true,
+  },
+  {
+    key: "admin.password_reset",
+    label: "Admin password reset",
+    audience: "admin",
+    when: "An admin asks to reset their GoGoCash Admin password from the sign-in page.",
+    languages: ["en"],
+    sent_by_code: true,
+  },
+];
+
+/** The API's `OPS_ALERT_EVENT_KEYS.length`; the parity test pins it. */
+const OPS_ALERT_COUNT = 37;
 
 /** The API catalog's 17 messages in its order, with a 1,290.00 THB sample. */
 const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
@@ -1481,6 +1567,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "We tracked 1,290.00 THB cashback on your purchase",
     "เราบันทึกเงินคืน 1,290.00 THB จากการซื้อของคุณแล้ว",
+    "Đã ghi nhận 1,290.00 THB hoàn tiền cho đơn hàng của bạn",
   ),
   message(
     "cashback.confirmed",
@@ -1490,6 +1577,8 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "Your 1,290.00 THB cashback is confirmed",
     "เงินคืน 1,290.00 THB ของคุณได้รับการยืนยันแล้ว",
+    "Khoản hoàn tiền 1,290.00 THB của bạn đã được xác nhận",
+    false,
   ),
   message(
     "withdrawal.requested",
@@ -1499,6 +1588,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "We received your 1,290.00 THB withdrawal request",
     "เราได้รับคำขอถอนเงิน 1,290.00 THB ของคุณแล้ว",
+    "Chúng tôi đã nhận yêu cầu rút 1,290.00 THB của bạn",
   ),
   message(
     "withdrawal.approved",
@@ -1508,6 +1598,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "Your 1,290.00 THB withdrawal is approved",
     "อนุมัติการถอนเงิน 1,290.00 THB ของคุณแล้ว",
+    "Yêu cầu rút 1,290.00 THB của bạn đã được duyệt",
   ),
   message(
     "withdrawal.paid",
@@ -1517,6 +1608,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "We paid out your 1,290.00 THB withdrawal",
     "เราโอนเงินที่ถอน 1,290.00 THB ให้คุณแล้ว",
+    "Chúng tôi đã chi trả khoản rút 1,290.00 THB của bạn",
   ),
   message(
     "withdrawal.rejected",
@@ -1526,6 +1618,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "Your 1,290.00 THB withdrawal could not be completed",
     "ไม่สามารถดำเนินการถอนเงิน 1,290.00 THB ของคุณได้",
+    "Không thể hoàn tất yêu cầu rút 1,290.00 THB của bạn",
   ),
   message(
     "withdrawal.returned",
@@ -1535,6 +1628,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "Your 1,290.00 THB withdrawal came back from your bank",
     "ยอดถอน 1,290.00 THB ของคุณถูกธนาคารตีกลับ",
+    "Khoản rút 1,290.00 THB đã bị ngân hàng hoàn lại",
   ),
   message(
     "withdrawal.payout_details_requested",
@@ -1544,6 +1638,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     true,
     "Update your bank details to keep your withdrawal",
     "อัปเดตข้อมูลบัญชีธนาคารสำหรับคำขอถอนเงินของคุณ",
+    "Cập nhật thông tin ngân hàng chậm nhất vào ngày 6 thg 8, 2026",
   ),
   message(
     "withdrawal.payout_details_reminder",
@@ -1553,6 +1648,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     true,
     "Reminder: update your bank details for your withdrawal",
     "เตือนความจำ: อัปเดตข้อมูลบัญชีธนาคารสำหรับคำขอถอนเงินของคุณ",
+    "Nhắc nhở: cập nhật thông tin ngân hàng chậm nhất vào ngày 6 thg 8, 2026",
   ),
   message(
     "withdrawal.payout_details_expired",
@@ -1562,6 +1658,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     true,
     "Your 1,290.00 THB withdrawal has ended",
     "คำขอถอนเงิน 1,290.00 THB ของคุณสิ้นสุดลงแล้ว",
+    "Khoản rút 1,290.00 THB của bạn đã kết thúc",
   ),
   message(
     "quest.points_earned",
@@ -1571,6 +1668,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "You earned 120 points",
     "คุณได้รับ 120 คะแนน",
+    "Bạn đã nhận 120 điểm",
   ),
   message(
     "referral.friend_joined",
@@ -1580,6 +1678,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "Your friend joined GoGoCash",
     "เพื่อนของคุณเข้าร่วม GoGoCash แล้ว",
+    "Bạn bè của bạn đã tham gia GoGoCash",
   ),
   message(
     "referral.bonus_credited",
@@ -1589,6 +1688,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "Your referral earned you 1,290.00 THB cashback",
     "การแนะนำเพื่อนทำให้คุณได้รับเงินคืน 1,290.00 THB",
+    "Giới thiệu bạn bè mang về cho bạn 1,290.00 THB hoàn tiền",
   ),
   message(
     "referral.bonus_taken_back",
@@ -1598,6 +1698,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "Your 1,290.00 THB Referral bonus was taken back",
     "โบนัสแนะนำเพื่อน 1,290.00 THB ของคุณถูกเรียกคืน",
+    "Thưởng giới thiệu 1,290.00 THB của bạn đã bị thu hồi",
   ),
   message(
     "referral.bonus_restored",
@@ -1607,6 +1708,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "Your 1,290.00 THB Referral bonus was given back",
     "โบนัสแนะนำเพื่อน 1,290.00 THB ของคุณได้รับคืนแล้ว",
+    "Thưởng giới thiệu 1,290.00 THB của bạn đã được trả lại",
   ),
   message(
     "security.email_changed",
@@ -1616,6 +1718,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     true,
     "Your GoGoCash account email was changed",
     "อีเมลของบัญชี GoGoCash ของคุณถูกเปลี่ยนแปลง",
+    "Email tài khoản GoGoCash của bạn đã được thay đổi",
   ),
   message(
     "security.new_sign_in",
@@ -1625,6 +1728,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     true,
     "New sign-in to your GoGoCash account",
     "มีการเข้าสู่ระบบบัญชี GoGoCash ของคุณ",
+    "Có phiên đăng nhập mới vào tài khoản GoGoCash của bạn",
   ),
 ];
 
@@ -2389,6 +2493,9 @@ export function tryMockAdminV2SettingsInboxStoreRequest(
     case "email-catalog": {
       const answer: AdminV2EmailCatalogResponse = {
         events: empty ? [] : copy(EMAIL_EVENTS),
+        // `empty` is a catalog with no emails at all, page 79's empty state.
+        system_emails: empty ? [] : copy(SYSTEM_EMAILS),
+        ops_alert_count: OPS_ALERT_COUNT,
       };
       return ok(answer);
     }

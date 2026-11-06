@@ -1125,10 +1125,42 @@ describe("Admin v2 Phase 6 mock: behaviour (#4380)", () => {
     expect((words.en!.push as Body).title).toBe(words.en!.subject);
   });
 
+  it("email catalog (#5723): Vietnamese words, only cashback.confirmed unsent, nine system emails and the ops count", () => {
+    const body = answer(call("GET", "admin/emails/catalog")).body as {
+      events: Body[];
+      system_emails: Body[];
+      ops_alert_count: number;
+    };
+    const paid = body.events.find((event) => event.key === "withdrawal.paid")!;
+    expect((paid.words as Record<string, Body>).vi).toMatchObject({
+      locale: "vi",
+      subject: "Chúng tôi đã chi trả khoản rút 1,290.00 THB của bạn",
+    });
+    expect(
+      body.events
+        .filter((event) => event.sent_by_code !== true)
+        .map((event) => event.key),
+    ).toEqual(["cashback.confirmed"]);
+    expect(body.system_emails.map((email) => email.key)).toEqual([
+      "otp.email_verification",
+      "otp.mycashback_claim",
+      "otp.contact_change",
+      "otp.mycashback_link",
+      "campaign.email",
+      "pdpa.data_export",
+      "beta.invite",
+      "admin.invite",
+      "admin.password_reset",
+    ]);
+    expect(body.ops_alert_count).toBe(37);
+  });
+
   it("email catalog: the empty, error and refused states", () => {
     setState("email-catalog", "empty");
     expect(answer(call("GET", "admin/emails/catalog")).body).toEqual({
       events: [],
+      system_emails: [],
+      ops_alert_count: 37,
     });
     setState("email-catalog", "error");
     expect(answer(call("GET", "admin/emails/catalog")).status).toBe(500);

@@ -1,22 +1,125 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import type { AdminV2EmailCatalogEvent } from "@gogocash/contracts";
+import { useState, type ReactNode } from "react";
+import type {
+  AdminV2EmailCatalogEvent,
+  AdminV2EmailSystemEmail,
+} from "@gogocash/contracts";
 
 import { getEmailCatalog } from "@/lib/api/adminV2SettingsInboxStoreApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import PageHeader from "../PageHeader";
+import { ButtonLink } from "../ui/Button";
 import DetailPanelDock from "../ui/DetailPanelDock";
+import RefusalLine, { useRefusalFocus } from "../ui/RefusalLine";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
-import { channelLine, groupEvents } from "./catalogModel";
+import { isRefusal } from "../ui/refusal";
+import {
+  ALERT_ROUTING_PATH,
+  audienceWord,
+  channelLine,
+  groupEvents,
+  languagesLine,
+  notSentYet,
+  opsAlertsLine,
+  systemEmailsOf,
+} from "./catalogModel";
 import MessagePanel from "./MessagePanel";
 
+/** The row pills: "Always sent" and, from the server's flag, "Not sent yet". */
+function RowPills({
+  alwaysSend,
+  unsent,
+}: {
+  alwaysSend: boolean;
+  unsent: boolean;
+}) {
+  if (!alwaysSend && !unsent) return null;
+  return (
+    <div className="flex shrink-0 flex-wrap gap-1.5">
+      {unsent ? <StatusPill label="Not sent yet" tone="warning" /> : null}
+      {alwaysSend ? <StatusPill label="Always sent" tone="neutral" /> : null}
+    </div>
+  );
+}
+
+const ROW =
+  "flex w-full flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4";
+
 /**
- * Page 79, Transactional emails (#4271): every message GoGoCash sends members
- * by itself, how it is sent, and whether members can turn it off. Read only.
+ * #5723: every email the server sends that is not a message above, then one
+ * line for the ops alerts, which Alert routing lists. Rows are read only.
+ */
+function SystemEmails({
+  emails,
+  opsAlertCount,
+}: {
+  emails: readonly AdminV2EmailSystemEmail[];
+  opsAlertCount: number | undefined;
+}) {
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="text-ggc-section-title text-ggc-ink m-0 font-bold">
+        System emails
+      </h2>
+      <p className="text-ggc-body text-ggc-ink-muted m-0">
+        Codes, invites and other emails the server sends by itself. Their words
+        are set in the server.
+      </p>
+      <ul className="rounded-ggc-xl border-ggc-line m-0 list-none border p-0">
+        {emails.map((email, index) => (
+          <li
+            key={email.key}
+            className={index > 0 ? "border-ggc-line border-t" : ""}
+          >
+            <div className={ROW}>
+              <div className="min-w-0">
+                <p className="text-ggc-body text-ggc-ink m-0 font-medium">
+                  {email.label}
+                </p>
+                <p className="text-ggc-body text-ggc-ink-muted m-0 mt-0.5">
+                  {email.when}
+                </p>
+                <p className="text-ggc-body text-ggc-ink-muted m-0 mt-0.5">
+                  {`${audienceWord(email.audience)} · ${languagesLine(email.languages ?? [])}`}
+                </p>
+              </div>
+              <RowPills alwaysSend={false} unsent={notSentYet(email)} />
+            </div>
+          </li>
+        ))}
+        <li className={emails.length > 0 ? "border-ggc-line border-t" : ""}>
+          <div className={ROW}>
+            <div className="min-w-0">
+              <p className="text-ggc-body text-ggc-ink m-0 font-medium">
+                Ops alerts
+              </p>
+              <p className="text-ggc-body text-ggc-ink-muted m-0 mt-0.5">
+                {`${opsAlertsLine(opsAlertCount)} Who gets each one is set on Alert routing.`}
+              </p>
+            </div>
+            <ButtonLink
+              href={ALERT_ROUTING_PATH}
+              variant="text"
+              trailingIcon="chevronRight"
+            >
+              Open Alert routing
+            </ButtonLink>
+          </div>
+        </li>
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * Page 79, Transactional emails (#4271): every message GoGoCash sends by
+ * itself, how it is sent, and whether members can turn it off. Read only.
+ * #5723 marks a message no code sends as "Not sent yet" and lists the system
+ * emails and the ops alerts, so every email the server sends appears once.
  * Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=transactional-emails on
  * `/notifications?tab=catalog`.
  */
@@ -26,14 +129,19 @@ export default function TransactionalEmailsPage() {
     queryFn: getEmailCatalog,
   });
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const refused = catalog.isError && isRefusal(catalog.error);
+  // A Try again that comes back refused takes the button away with it, so
+  // focus goes to the refusal's words, never the page body (rule 8).
+  const { ref: refusalRef, retried } = useRefusalFocus(refused);
 
   const events = catalog.data?.events ?? [];
+  const systemEmails = systemEmailsOf(catalog.data);
   const selected =
     events.find((event) => event.key === selectedKey) ??
     (null as AdminV2EmailCatalogEvent | null);
   const groups = groupEvents(events);
 
-  let body;
+  let body: ReactNode;
   if (catalog.isPending) {
     body = (
       <StateBlock
@@ -43,16 +151,23 @@ export default function TransactionalEmailsPage() {
         label="Loading transactional emails"
       />
     );
+  } else if (refused) {
+    // A 403: the server's words and no Try again, since trying again cannot
+    // change a refusal (rule 11).
+    body = <RefusalLine ref={refusalRef} error={catalog.error} />;
   } else if (catalog.isError) {
     body = (
       <StateBlock
         variant="error"
         what="transactional emails"
         reason={getApiErrorMessage(catalog.error, "the server did not answer.")}
-        onRetry={() => void catalog.refetch()}
+        onRetry={() => {
+          retried();
+          void catalog.refetch();
+        }}
       />
     );
-  } else if (events.length === 0) {
+  } else if (events.length === 0 && systemEmails.length === 0) {
     body = (
       <StateBlock
         variant="empty"
@@ -88,15 +203,20 @@ export default function TransactionalEmailsPage() {
                         {channelLine(event.channels)}
                       </p>
                     </div>
-                    {event.always_send ? (
-                      <StatusPill label="Always sent" tone="neutral" />
-                    ) : null}
+                    <RowPills
+                      alwaysSend={event.always_send}
+                      unsent={notSentYet(event)}
+                    />
                   </button>
                 </li>
               ))}
             </ul>
           </section>
         ))}
+        <SystemEmails
+          emails={systemEmails}
+          opsAlertCount={catalog.data?.ops_alert_count}
+        />
       </div>
     );
   }
@@ -106,7 +226,7 @@ export default function TransactionalEmailsPage() {
       <PageHeader
         title="Transactional emails"
         icon="chat"
-        subtitle="Every message GoGoCash sends members by itself, how it is sent, and whether members can turn it off. Words and sending are set in the server."
+        subtitle="Every message and email GoGoCash sends by itself, how it is sent, and whether members can turn it off. Words and sending are set in the server."
       />
       {body}
       <DetailPanelDock>

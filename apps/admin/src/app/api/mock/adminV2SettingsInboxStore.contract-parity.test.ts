@@ -7,6 +7,8 @@ import {
   ADMIN_V2_COMMERCE_ORDER_STATUSES,
   ADMIN_V2_COMMERCE_PAYMENT_STATUSES,
   ADMIN_V2_CUSTOM_ROLE_PERMISSIONS,
+  ADMIN_V2_EMAIL_SYSTEM_AUDIENCES,
+  ADMIN_V2_EMAIL_WORD_LOCALES,
   ADMIN_V2_INBOX_MEMBER_NOT_FOUND_MESSAGE,
   ADMIN_V2_INBOX_NOTE_NOT_FOUND_MESSAGE,
   ADMIN_V2_INBOX_PHOTO_NOT_FOUND_MESSAGE,
@@ -48,6 +50,10 @@ const API_PRODUCT_SCHEMA = read(
 const API_LEGAL_LOCALES = read("apps/api/src/legal-documents/legal-locales.ts");
 const API_EVENT_CATALOG = read(
   "apps/api/src/notification/notification-event.catalog.ts",
+);
+const API_SYSTEM_EMAILS = read("apps/api/src/email/system-email.catalog.ts");
+const API_OPS_ALERT_CATALOG = read(
+  "apps/api/src/ops-alert/ops-alert-event.catalog.ts",
 );
 const API_USER_ADMIN_SCHEMA = read(
   "apps/api/src/admin/user-admin/schemas/user-admin.schema.ts",
@@ -419,8 +425,10 @@ describe("Admin v2 Phase 6 mock matches the contract (#4380)", () => {
     for (const event of events) {
       expectShape(event, fields(CONTRACT, "AdminV2EmailCatalogEvent"), "event");
       const words = event.words as Record<string, Obj>;
-      expect(Object.keys(words).sort()).toEqual(["en", "th"]);
-      for (const locale of ["en", "th"]) {
+      expect(Object.keys(words).sort()).toEqual(
+        [...ADMIN_V2_EMAIL_WORD_LOCALES].sort(),
+      );
+      for (const locale of ADMIN_V2_EMAIL_WORD_LOCALES) {
         expectShape(
           words[locale],
           fields(CONTRACT, "AdminV2EmailWords"),
@@ -456,6 +464,64 @@ describe("Admin v2 Phase 6 mock matches the contract (#4380)", () => {
       expect(event.always_send, key).toBe(alwaysSend === "true");
       expect(event.label, key).toBe(label);
     }
+  });
+
+  it("message catalog (#5723): sent_by_code, system emails and the ops count match the API source", async () => {
+    const res = await call("GET", "admin/emails/catalog");
+    const body = res.body as {
+      events: Obj[];
+      system_emails: Obj[];
+      ops_alert_count: number;
+    };
+
+    // `sent_by_code` per event, from NOTIFICATION_EVENT_SENT_BY_CODE.
+    const sentMap = API_EVENT_CATALOG.match(
+      /export const NOTIFICATION_EVENT_SENT_BY_CODE: [\s\S]*?= \{([\s\S]*?)\n\};/,
+    );
+    expect(sentMap, "NOTIFICATION_EVENT_SENT_BY_CODE").toBeTruthy();
+    const sentByKey = Object.fromEntries(
+      [...sentMap![1]!.matchAll(/^\s*'([a-z_.]+)': (true|false),/gm)].map(
+        (m) => [m[1]!, m[2] === "true"],
+      ),
+    );
+    expect(Object.keys(sentByKey)).toHaveLength(body.events.length);
+    for (const event of body.events) {
+      const key = String(event.key);
+      expect(event.sent_by_code, key).toBe(sentByKey[key]);
+    }
+
+    // System emails, from email/system-email.catalog.ts, in order.
+    const rows = [
+      ...API_SYSTEM_EMAILS.matchAll(
+        /\{\s*key: '([^']+)',\s*label: '([^']+)',\s*audience: '(\w+)',\s*when:\s*(?:'([^']*)'|"([^"]*)"),\s*languages: \[([^\]]*)\],\s*sentFrom: \[([^\]]*)\],?\s*\}/g,
+      ),
+    ].map((m) => ({
+      key: m[1]!,
+      label: m[2]!,
+      audience: m[3]!,
+      when: m[4] ?? m[5]!,
+      languages: [...m[6]!.matchAll(/'([a-z]+)'/g)].map((l) => l[1]!),
+      sent_by_code: m[7]!.trim().length > 0,
+    }));
+    expect(rows.length, "rows parsed from the API source").toBe(9);
+    expect(body.system_emails).toEqual(rows);
+    for (const email of body.system_emails) {
+      expectShape(
+        email,
+        fields(CONTRACT, "AdminV2EmailSystemEmail"),
+        String(email.key),
+      );
+      expect(ADMIN_V2_EMAIL_SYSTEM_AUDIENCES).toContain(email.audience);
+    }
+
+    // Ops alerts, from OPS_ALERT_EVENT_KEYS.
+    const opsKeys = API_OPS_ALERT_CATALOG.match(
+      /export const OPS_ALERT_EVENT_KEYS = \[([\s\S]*?)\] as const;/,
+    );
+    expect(opsKeys, "OPS_ALERT_EVENT_KEYS").toBeTruthy();
+    expect(body.ops_alert_count).toBe(
+      [...opsKeys![1]!.matchAll(/'[a-z_.]+'/g)].length,
+    );
   });
 
   it("reserved role ids cover the API's own role vocabulary", () => {

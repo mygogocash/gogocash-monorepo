@@ -270,6 +270,37 @@ export const NOTIFICATION_EVENT_CATALOG: Readonly<
   Record<NotificationEventKey, NotificationEventDefinition>
 > = definitions;
 
+/**
+ * #5723: whether code in the API sends each event today. The admin's
+ * Transactional emails page reads `false` as "Not sent yet", so an event with
+ * words but no sender is never shown as if members got it.
+ * `notification-event-wiring.spec.ts` checks every value against the source:
+ * wire an unsent event, or remove the last sender of a sent one, and change
+ * this map in the same commit.
+ */
+export const NOTIFICATION_EVENT_SENT_BY_CODE: Readonly<
+  Record<NotificationEventKey, boolean>
+> = {
+  'cashback.tracked': true,
+  // #4158 removed the sender; #3107 sends it again once the partner has paid.
+  'cashback.confirmed': false,
+  'withdrawal.requested': true,
+  'withdrawal.approved': true,
+  'withdrawal.paid': true,
+  'withdrawal.rejected': true,
+  'withdrawal.returned': true,
+  'withdrawal.payout_details_requested': true,
+  'withdrawal.payout_details_reminder': true,
+  'withdrawal.payout_details_expired': true,
+  'quest.points_earned': true,
+  'referral.friend_joined': true,
+  'referral.bonus_credited': true,
+  'referral.bonus_taken_back': true,
+  'referral.bonus_restored': true,
+  'security.email_changed': true,
+  'security.new_sign_in': true,
+};
+
 export function isNotificationEventKey(
   value: string,
 ): value is NotificationEventKey {
