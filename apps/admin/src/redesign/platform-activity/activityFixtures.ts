@@ -163,6 +163,30 @@ export const FIXTURE_TIER_DELETED: AdminV2ActivityEvent = {
 };
 
 /**
+ * #5211: the start entry page 22's month Apply writes before it reads Involve
+ * (`AdminMoneyOperationsService.applyInvolveRefresh`). Its finish entry, the
+ * IDs box's two entries and partner refresh's share the action.
+ */
+export const FIXTURE_PARTNER_REFRESH: AdminV2ActivityEvent = {
+  _id: "act_partner_refresh",
+  occurred_at: DAY_B,
+  actor_type: "admin",
+  actor_id: "a1",
+  actor_label: "admin@gogocash.co",
+  action: "conversion.partner_refresh",
+  entity_type: "conversion_cohort",
+  entity_id: "2026-09",
+  summary: "Refreshing Involve conversions for 2026-09",
+  metadata: {
+    idempotency_key: "idem-key-00000001",
+    reason: "Involve fixed the September approvals (ticket IA-88213)",
+    cohort: "2026-09",
+  },
+  access_kind: "write",
+  changes: [],
+};
+
+/**
  * #5536: opening a withdrawal with account details. The entry names the
  * withdrawal as its entity, and its member as the one person it names.
  */
