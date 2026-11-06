@@ -8,6 +8,7 @@ import {
   STATUS_TONE_CLASSES,
   STATUS_TONES,
   type StatusName,
+  type StatusTone,
 } from "./statusTones";
 
 afterEach(() => {
@@ -112,32 +113,29 @@ describe("redesign status tones", () => {
     expect(Object.keys(STATUS_TONES)).not.toContain("Cashback not allowed");
   });
 
-  it("maps every #4350 status word to one tone", () => {
-    const words = {
-      Showing: "neutral",
-      "Starts later": "info",
-      Ended: "neutral",
-      "Needs a picture": "warning",
-      "Switched off": "neutral",
-      Live: "positive",
-      Draft: "neutral",
-      Archived: "neutral",
-      Running: "positive",
-      "Not final": "warning",
-      Locked: "danger",
-      "Prizes sent": "positive",
-      "Free trial": "info",
-      "Payment failed": "danger",
-      "Waiting for approval": "warning",
-      "Waiting for payment": "info",
-      Waiting: "info",
-      Following: "info",
-      Muted: "neutral",
-      Blocked: "danger",
-    } as const;
-    for (const [word, tone] of Object.entries(words)) {
-      expect(STATUS_TONES[word as StatusName], word).toBe(tone);
-    }
+  // #4350 (D4, "as recommended"): every new word on the card, one test each,
+  // with its one tone. The tones are the ones merged with the words in #4874;
+  // where a board draws a word in another pair, status-language.md says so.
+  it.each(Object.entries(CARD_4350_WORDS))(
+    "%s is a registered pill on the %s pair, drawn in its words",
+    (word, tone) => {
+      const status = word as StatusName;
+      expect(Object.keys(STATUS_TONES)).toContain(word);
+      expect(STATUS_TONES[status]).toBe(tone);
+      render(<StatusPill status={status} />);
+      const pill = screen.getByText(word);
+      expect(pill.className).toContain(STATUS_TONE_CLASSES[tone]);
+    },
+  );
+
+  it("names each #4350 word once, and keeps every word that was there before", () => {
+    const names = Object.keys(STATUS_TONES);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names).toEqual(expect.arrayContaining(Object.keys(CARD_4350_WORDS)));
+    expect(names).toEqual(expect.arrayContaining(PAGES_1_TO_6_WORDS));
+    // The card's 20 words; Live was already a Brands (Page 6) pill.
+    expect(Object.keys(CARD_4350_WORDS)).toHaveLength(20);
+    expect(names).toHaveLength(PAGES_1_TO_6_WORDS.length + 19);
   });
 
   it("personRoleLabel puts the role word before the name (D4)", () => {
@@ -159,3 +157,75 @@ describe("redesign status tones", () => {
     }
   });
 });
+
+/**
+ * The status words card #4350 lists (its Scope), each with its one tone.
+ * Every row is a test of its own above.
+ */
+const CARD_4350_WORDS: Record<string, StatusTone> = {
+  Showing: "neutral",
+  "Starts later": "info",
+  Ended: "neutral",
+  "Needs a picture": "warning",
+  "Switched off": "neutral",
+  Live: "positive",
+  Draft: "neutral",
+  Archived: "neutral",
+  Running: "positive",
+  "Not final": "warning",
+  Locked: "danger",
+  "Prizes sent": "positive",
+  "Free trial": "info",
+  "Payment failed": "danger",
+  "Waiting for approval": "warning",
+  "Waiting for payment": "info",
+  Waiting: "info",
+  Following: "info",
+  Muted: "neutral",
+  Blocked: "danger",
+};
+
+/** The pills of the approved Pages 1 to 6, from before #4350. */
+const PAGES_1_TO_6_WORDS = [
+  "New",
+  "Tracking",
+  "Submitted",
+  "Approved",
+  "Paid",
+  "Rejected",
+  "Pending",
+  "Needs review",
+  "Awaiting details",
+  "Expired",
+  "Returned",
+  "Verified",
+  "Unverified",
+  "Prize",
+  "Giveaway",
+  "Compensation",
+  "Scheduled",
+  "Now",
+  "Freeze",
+  "GoGoPass Plus",
+  "Gold tier",
+  "Frozen",
+  "Unfrozen",
+  "Affiliate",
+  "Missing claim",
+  "GoGoQuest",
+  "Referral",
+  "Done",
+  "Default",
+  "Active",
+  "Can withdraw",
+  "Monthly",
+  "From the last tap",
+  "Undone",
+  "Live",
+  "Inactive",
+  "Waiting for review",
+  "Paused",
+  "Not chosen yet",
+  "Main link",
+  "Top brand",
+];
