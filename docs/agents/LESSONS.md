@@ -195,6 +195,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## money
 
+### 2026-11-06 — An edit to an admin decision compares what the admin saw, then sets a version
+- Lesson: When a second admin action may change a stored decision (a Keep's note), refuse it when the stored value differs from the one in the admin's preview, and write it with a compare-and-set on a version field, so of two edits at once one lands and the other is refused; give each edit its own audit entry and leave the first decision's time and actor alone.
+- Why: The run lock alone serialises two edits but lets the second overwrite a note its admin never saw; a content-only check misses an A to B to A change. Pin both on real Mongo with two edits at once.
+- Source: #5218 (round 3, founder option B)
+
 ### 2026-11-06 — An admin decision on a partner-written row lives in its own field, never in `raw`
 - Lesson: Store a decision an admin makes on a conversion (a Keep, a release receipt) in a top-level field that `INTERNAL_ATTRIBUTION_FIELDS` strips from every partner payload, and pin on real Mongo that a postback replay keeps it; a copy in `raw` is forensic only.
 - Why: Every Involve postback replaces `raw` and copies its query there, so the Keep's `raw.hold_kept_*` stamp vanished on the next replay (a second Keep opened again) and a query could plant one.

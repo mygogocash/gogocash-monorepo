@@ -156,7 +156,9 @@ import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
 import {
   HOLD_KEEP_FIELD,
   NOT_KEPT_FILTER,
+  type HoldKeepNoteChange,
   type HoldKeepRecord,
+  type LegacyHoldKeep,
 } from './hold-keep-record';
 import { PROVIDER_SHOP_FIELDS, stampProviderShop } from './involve-shopee-shop';
 import {
@@ -4369,6 +4371,80 @@ export class ConversionIngestService {
           'raw.hold_kept_note': keep.note,
         },
       } as never,
+      session ? { session } : {},
+    );
+    return result.matchedCount === 1;
+  }
+
+  /**
+   * Change the note of a Keep on a row already kept (#5218 round 3, founder
+   * option B, 6 Nov 2026). Sets only `hold_keep.note_change` (the new note,
+   * who and when) and `hold_keep.version`; the first Keep's `at`, `by` and
+   * `note`, the status, the money and `raw` stay as they are. Conditional on
+   * the row still being an open reviewable hold (no release receipt), so a
+   * note change never lands on a released row, and on the version the caller
+   * read (compare and set), so of two changes at once only one matches. A row
+   * kept before #5218 has no record: its first Keep (`legacy`, from the stamp)
+   * is copied into a new record with the change, on a row that still has no
+   * record. Returns whether it matched.
+   */
+  async recordQuarantineKeepNote(
+    conversionId: string,
+    change: {
+      by: string;
+      note: string;
+      now: Date;
+      /** The `hold_keep.version` read with the row (0 before any change). */
+      version: number;
+      legacy: LegacyHoldKeep | null;
+    },
+    session?: ClientSession,
+  ): Promise<boolean> {
+    const noteChange: HoldKeepNoteChange = {
+      note: change.note,
+      by: change.by,
+      at: change.now,
+    };
+    const openHold = {
+      conversion_id: conversionId,
+      conversion_status: QUARANTINE_STATUS,
+      flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
+      [HOLD_RELEASE_FIELD]: { $exists: false },
+    };
+    const write = change.legacy
+      ? {
+          filter: {
+            ...openHold,
+            [HOLD_KEEP_FIELD]: { $exists: false },
+            'raw.hold_kept_at': { $exists: true },
+          },
+          update: {
+            $set: {
+              [HOLD_KEEP_FIELD]: {
+                ...change.legacy,
+                note_change: noteChange,
+                version: 1,
+              },
+            },
+          },
+        }
+      : {
+          filter: {
+            ...openHold,
+            [HOLD_KEEP_FIELD]: { $type: 'object' },
+            [`${HOLD_KEEP_FIELD}.version`]:
+              change.version === 0 ? { $exists: false } : change.version,
+          },
+          update: {
+            $set: {
+              [`${HOLD_KEEP_FIELD}.note_change`]: noteChange,
+              [`${HOLD_KEEP_FIELD}.version`]: change.version + 1,
+            },
+          },
+        };
+    const result = await this.conversionModel.updateOne(
+      write.filter as never,
+      write.update as never,
       session ? { session } : {},
     );
     return result.matchedCount === 1;

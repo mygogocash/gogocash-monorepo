@@ -66,7 +66,9 @@ function refusalLabel(refusal: HeldReleaseRefusal | null): string {
 
 /** A refused Keep's code (#5218): the server refuses a second Keep. */
 const KEEP_REFUSAL_LABEL: Record<string, string> = {
-  already_kept: "Already kept on hold",
+  // #5218 round 3 (founder option B): a second Keep changes only the note.
+  already_kept: "The note is the same as the one already saved",
+  note_changed: "The note changed after you opened it. Open it again",
   not_an_open_hold: "No longer an open hold",
 };
 
@@ -110,7 +112,12 @@ export default function HeldConversionsPanel() {
     try {
       const next = await previewHeldConversion(conversionId);
       setPreview(next);
-      setDecision(next.summary.keep.possible ? "keep" : null);
+      // #5218 round 3: on a kept row Keep is Update note, never preselected.
+      setDecision(
+        next.summary.keep.possible && next.summary.keep.note_only !== true
+          ? "keep"
+          : null,
+      );
     } catch (error) {
       setPreviewError(
         getApiErrorMessage(error, "Couldn't preview this conversion."),
@@ -119,6 +126,9 @@ export default function HeldConversionsPanel() {
   }
 
   const summary = preview?.summary;
+  // #5218 round 3 (founder option B): on a kept row Keep changes the note only.
+  const noteOnly = summary?.keep.note_only === true;
+  const currentNote = summary?.keep.current_note?.trim() ?? "";
   const releaseLabel = summary?.release.restores_to
     ? `Release → ${STATUS_LABEL[summary.release.restores_to] ?? summary.release.restores_to}`
     : "Release";
@@ -278,9 +288,17 @@ export default function HeldConversionsPanel() {
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-gray-600">Keep</dt>
+                  <dt className="text-gray-600">
+                    {noteOnly ? "Update note" : "Keep"}
+                  </dt>
                   <dd>{summary.keep.effect}</dd>
                 </div>
+                {noteOnly ? (
+                  <div>
+                    <dt className="text-gray-600">Current note</dt>
+                    <dd>{currentNote || "None on file"}</dd>
+                  </div>
+                ) : null}
               </dl>
               <fieldset className="text-head-md-desc flex gap-4">
                 <legend className="sr-only">Decision</legend>
@@ -292,7 +310,7 @@ export default function HeldConversionsPanel() {
                     onChange={() => setDecision("keep")}
                     disabled={!summary.keep.possible}
                   />
-                  Keep on hold
+                  {noteOnly ? "Update note" : "Keep on hold"}
                 </label>
                 <label className="flex items-center gap-2">
                   <input
@@ -306,21 +324,28 @@ export default function HeldConversionsPanel() {
                 </label>
               </fieldset>
               <ConfirmMoneyOperation
+                // A change of decision starts a new confirm: an empty reason,
+                // a fresh tick and a new request id (#5218 round 3).
+                key={decision ?? "none"}
                 previewToken={preview?.preview_token}
                 tone={decision === "release" ? "danger" : "neutral"}
                 confirmLabel={
                   decision === "release"
                     ? releaseLabel
                     : decision === "keep"
-                      ? "Keep on hold"
+                      ? noteOnly
+                        ? "Update note"
+                        : "Keep on hold"
                       : "Choose a decision"
                 }
                 effect={
                   decision === "release"
                     ? `Releases this conversion to ${summary.release.restores_to ?? "its original status"}. An approved conversion is withdrawable by the member at once.`
                     : decision === "keep"
-                      ? "Records that you reviewed this conversion and keep it held. No money moves."
-                      : "Choose Keep on hold or Release above."
+                      ? noteOnly
+                        ? summary.keep.effect
+                        : "Records that you reviewed this conversion and keep it held. No money moves."
+                      : "Choose a decision above."
                 }
                 disabled={
                   decision === null ||
@@ -331,9 +356,19 @@ export default function HeldConversionsPanel() {
                 disabledReason={
                   decision === "release"
                     ? `Release is not possible: ${refusalLabel(summary.release.refusal)}.`
-                    : summary.keep.refusal === "already_kept"
-                      ? "This conversion is already kept on hold."
-                      : "This conversion is no longer an open hold."
+                    : decision === null && summary.keep.possible
+                      ? "Choose a decision above."
+                      : summary.keep.refusal === "already_kept"
+                        ? "This conversion is already kept on hold."
+                        : "This conversion is no longer an open hold."
+                }
+                reasonProblem={
+                  decision === "keep" && noteOnly
+                    ? (typed) =>
+                        typed === currentNote
+                          ? "Type a note that differs from the current one."
+                          : null
+                    : undefined
                 }
                 onConfirm={(fields) =>
                   decision
@@ -349,7 +384,9 @@ export default function HeldConversionsPanel() {
                     toast.success(
                       decision === "release"
                         ? "Released. The change is in the activity log."
-                        : "Kept on hold. The decision is in the activity log.",
+                        : result.note_updated === true
+                          ? "Note updated. The hold and the money did not change. The change is in the activity log."
+                          : "Kept on hold. The decision is in the activity log.",
                     );
                   } else {
                     const refusal = String(

@@ -2,8 +2,18 @@
  * Keep record for a held conversion (#2889, #5218).
  *
  * Keep on the Held screen records that an admin reviewed a hold and keeps it
- * held. It moves no money and no status. A second Keep is refused, so the
- * first one stands: who kept it, when and why (#5218).
+ * held. It moves no money and no status. The first Keep stands: who kept it
+ * and when never change (#5218).
+ *
+ * A SECOND KEEP CHANGES ONLY THE NOTE (founder option B, 6 Nov 2026). On a
+ * kept row a Keep whose note differs from the current one records a note
+ * change: the new note, who and when (`note_change`, the latest one) and a
+ * `version` that counts the changes, which the write compares and sets so two
+ * changes at once never both land. The first Keep's `at`, `by` and `note`
+ * stay as they were; every change also writes its own Platform activity entry
+ * (`conversion.quarantine_keep_note`, with the note before and after), which
+ * holds the full history. The same note again is refused. A note change moves
+ * no money and no status, and never releases.
  *
  * WHERE THE DECISION LIVES. `hold_keep` is a top-level field, written only by
  * `ConversionIngestService.recordQuarantineKeep`. `INTERNAL_ATTRIBUTION_FIELDS`
@@ -30,10 +40,31 @@ export const LEGACY_KEEP_STAMP_FIELDS = [
   'hold_kept_note',
 ] as const;
 
-export type HoldKeepRecord = { at: Date; by: string; note: string };
+/** The latest note change on a kept row (#5218 round 3). */
+export type HoldKeepNoteChange = { note: string; by: string; at: Date };
 
-/** Who kept a row, when and why, as the held list shows it. */
-export type HoldKeepView = { at: unknown; by: unknown; note: unknown };
+export type HoldKeepRecord = {
+  at: Date;
+  by: string;
+  note: string;
+  note_change?: HoldKeepNoteChange;
+  /** How many note changes landed; absent before the first. */
+  version?: number;
+};
+
+/**
+ * Who kept a row and when, as the held list shows it, with the note it is
+ * kept on now and, after a note change, who changed it and when.
+ */
+export type HoldKeepView = {
+  at: unknown;
+  by: unknown;
+  note: unknown;
+  note_updated: { by: unknown; at: unknown } | null;
+};
+
+/** The first Keep as a row with only the stamp carries it (before #5218). */
+export type LegacyHoldKeep = { at: unknown; by: unknown; note: unknown };
 
 /**
  * The clauses a Keep's write adds to its filter: the row carries neither the
@@ -65,22 +96,66 @@ export function isHoldKept(row: unknown): boolean {
 
 /**
  * The Keep as the held list shows it, or null when `isHoldKept` is false. The
- * record wins over the stamp; a part it does not carry is null.
+ * record wins over the stamp; a part it does not carry is null. `note` is the
+ * note the row is kept on now: the latest note change, else the first Keep's.
  */
 export function holdKeepOf(row: unknown): HoldKeepView | null {
   if (!isHoldKept(row)) return null;
   const stored = objectOf(row) ?? {};
   if (stored[HOLD_KEEP_FIELD] !== undefined) {
     const record = objectOf(stored[HOLD_KEEP_FIELD]) ?? {};
+    const change = objectOf(record.note_change);
     return {
       at: record.at ?? null,
       by: record.by ?? null,
-      note: record.note ?? null,
+      note: change ? (change.note ?? null) : (record.note ?? null),
+      note_updated: change
+        ? { by: change.by ?? null, at: change.at ?? null }
+        : null,
     };
   }
   const raw = objectOf(stored.raw) ?? {};
   return {
     at: raw.hold_kept_at ?? null,
+    by: raw.hold_kept_by ?? null,
+    note: raw.hold_kept_note ?? null,
+    note_updated: null,
+  };
+}
+
+/**
+ * The note a kept row is kept on now, as text, or null when it has none
+ * (#5218 round 3): what a second Keep's note is compared with, after trimming.
+ */
+export function currentKeepNote(row: unknown): string | null {
+  const note = holdKeepOf(row)?.note;
+  return typeof note === 'string' ? note : null;
+}
+
+/**
+ * The record's note-change count, which a note change compares and sets: 0
+ * before the first change, and for a row with only the stamp.
+ */
+export function keepNoteVersion(row: unknown): number {
+  const record = objectOf(objectOf(row)?.[HOLD_KEEP_FIELD]);
+  const version = record?.version;
+  return typeof version === 'number' && Number.isSafeInteger(version)
+    ? version
+    : 0;
+}
+
+/**
+ * The first Keep from the stamp, for a kept row with no record yet (kept
+ * before #5218); null when the row has a record. A note change on such a row
+ * copies it into the record unchanged.
+ */
+export function legacyHoldKeepOf(row: unknown): LegacyHoldKeep | null {
+  const stored = objectOf(row);
+  if (!stored || stored[HOLD_KEEP_FIELD] !== undefined) return null;
+  const raw = objectOf(stored.raw);
+  if (!raw || raw.hold_kept_at === undefined) return null;
+  return {
+    at: raw.hold_kept_at,
     by: raw.hold_kept_by ?? null,
     note: raw.hold_kept_note ?? null,
   };

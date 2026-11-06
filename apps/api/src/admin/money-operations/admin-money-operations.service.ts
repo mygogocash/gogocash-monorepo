@@ -31,7 +31,13 @@ import {
   ConversionIngestService,
   type ClaimAttachChange,
 } from 'src/involve/conversion-ingest.service';
-import { holdKeepOf, isHoldKept } from 'src/involve/hold-keep-record';
+import {
+  currentKeepNote,
+  holdKeepOf,
+  isHoldKept,
+  keepNoteVersion,
+  legacyHoldKeepOf,
+} from 'src/involve/hold-keep-record';
 import { holdReleaseOf } from 'src/involve/hold-release-receipt';
 import { normalizeConversionStatus } from 'src/involve/involve-postback.mapper';
 import {
@@ -189,10 +195,38 @@ type HeldReleaseRefusal =
 
 /**
  * Why Keep cannot record a decision on a held row (#5218): the row is no
- * longer an open reviewable hold, or it is already kept. Keep moves no money,
- * so a second Keep is refused rather than overwriting who kept it and why.
+ * longer an open reviewable hold. On a kept row a Keep changes only the note
+ * (founder option B, #5218 round 3); the decide refuses the same note again
+ * as `already_kept`, and a note changed since the preview as `note_changed`.
  */
-type HeldKeepRefusal = 'not_an_open_hold' | 'already_kept';
+type HeldKeepRefusal = 'not_an_open_hold';
+
+/** What a first Keep does, in the preview's words. */
+const HELD_KEEP_EFFECT =
+  'Stays held and unpaid. A later reviewed release is still possible.';
+
+/** What a second Keep does on a kept row (#5218 round 3, option B). */
+const HELD_KEEP_NOTE_EFFECT =
+  'Changes the note only. The hold, its status and the money stay as they are.';
+
+/** The Keep part of a stored preview's summary, as the admin saw it. */
+function previewedKeepOf(preview: { summary?: unknown }): {
+  noteOnly: boolean;
+  note: string | null;
+} {
+  const summary =
+    preview.summary && typeof preview.summary === 'object'
+      ? (preview.summary as Record<string, unknown>)
+      : {};
+  const keep =
+    summary.keep && typeof summary.keep === 'object'
+      ? (summary.keep as Record<string, unknown>)
+      : {};
+  return {
+    noteOnly: keep.note_only === true,
+    note: typeof keep.current_note === 'string' ? keep.current_note : null,
+  };
+}
 
 /** #5185: board 1B counts the clicks "in the 30 days before the order". */
 const CLICK_PROOF_WINDOW_DAYS = 30;
@@ -834,15 +868,20 @@ export class AdminMoneyOperationsService {
         : null,
     );
     const keepRefusal = this.heldKeepRefusal(row);
+    const kept = isHoldKept(row);
+    // #5218 round 3 (founder option B): on a kept open hold Keep is offered
+    // only as a note change, with the note the row is kept on now.
+    const noteOnly = keepRefusal === null && kept;
     const summary = {
       ...view,
       release: view.release,
       keep: {
         possible: keepRefusal === null,
-        effect:
-          'Stays held and unpaid. A later reviewed release is still possible.',
+        effect: noteOnly ? HELD_KEEP_NOTE_EFFECT : HELD_KEEP_EFFECT,
         // #5218: why not, when not, as `release.refusal` does.
         refusal: keepRefusal,
+        note_only: noteOnly,
+        current_note: kept ? currentKeepNote(row) : null,
       },
     };
     return this.savePreview(
@@ -964,10 +1003,8 @@ export class AdminMoneyOperationsService {
           return { status: 'refused', result, before };
         }
 
-        // KEEP: records the decision; moves no money and no status.
-        // #5218: a row already kept takes no second Keep, so its audit row
-        // and who kept it, when and why stay the first Keep's. Refused before
-        // the transaction, so nothing is written, as for a closed hold.
+        // KEEP: records the decision; moves no money and no status. A closed
+        // hold is refused before the transaction, so nothing is written.
         const keepRefusal = this.heldKeepRefusal(row);
         if (keepRefusal) {
           return {
@@ -975,6 +1012,17 @@ export class AdminMoneyOperationsService {
             result: { kept: false, reason: keepRefusal },
             before,
           };
+        }
+        // #5218 round 3 (founder option B): on a kept row, a note change.
+        if (isHoldKept(row)) {
+          return this.changeKeepNote(
+            row,
+            conversionId,
+            input,
+            actor,
+            preview,
+            before,
+          );
         }
         const after = { ...before, hold_kept_by: actor.label || actor.id };
         const kept = await this.inTransaction(async (session) => {
@@ -2525,20 +2573,105 @@ export class AdminMoneyOperationsService {
   }
 
   /**
-   * Null when Keep would record a decision on this row; otherwise why not
-   * (#5218), in this order: a hold that is no longer open says so first, even
-   * when it was kept. Kept is `isHoldKept` (hold-keep-record.ts): the Keep
-   * record, which no partner write touches, or the stamp a Keep left in `raw`
-   * before #5218, of any value. The Keep's own write (`NOT_KEPT_FILTER`) and
-   * the list's `kept` (`holdKeepOf`) read the same test, so the list, the
-   * preview, the decide and the write agree.
+   * Null when Keep would act on this row; otherwise why not (#5218): a hold
+   * that is no longer open, even when it was kept. On a kept open hold a Keep
+   * changes only the note (`changeKeepNote`, founder option B). Kept is
+   * `isHoldKept` (hold-keep-record.ts): the Keep record, which no partner
+   * write touches, or the stamp a Keep left in `raw` before #5218, of any
+   * value. The first Keep's own write (`NOT_KEPT_FILTER`) and the list's
+   * `kept` (`holdKeepOf`) read the same test.
    */
   private heldKeepRefusal(
     row: Record<string, unknown>,
   ): HeldKeepRefusal | null {
     if (!isOpenHeldRow(row)) return 'not_an_open_hold';
-    if (isHoldKept(row)) return 'already_kept';
     return null;
+  }
+
+  /**
+   * A Keep on a row already kept (#5218 round 3, founder option B, 6 Nov
+   * 2026): it changes only the note. In order: the same note as the current
+   * one, after trimming, is refused as `already_kept` and writes nothing; a
+   * note that changed since the admin's preview (or a row kept since it) is
+   * refused as `note_changed`, so no change lands on a note the admin did not
+   * see; otherwise `recordQuarantineKeepNote` sets the change on the version
+   * it read, with its own audit entry in the same transaction. A miss there
+   * (another change landed first, or the hold closed) is `note_changed` too.
+   * Nothing else moves: the first Keep, the status, the money and `raw`.
+   */
+  private async changeKeepNote(
+    row: Record<string, unknown>,
+    conversionId: string,
+    input: ConfirmFields,
+    actor: AdminActor,
+    preview: { summary?: unknown },
+    before: Record<string, unknown>,
+  ): Promise<ApplyOutcome> {
+    const current = currentKeepNote(row) ?? '';
+    const note = String(input.reason ?? '').trim();
+    if (note === current.trim()) {
+      return {
+        status: 'refused',
+        result: { kept: false, reason: 'already_kept' },
+        before,
+      };
+    }
+    const seen = previewedKeepOf(preview);
+    if (!seen.noteOnly || (seen.note ?? '').trim() !== current.trim()) {
+      return {
+        status: 'refused',
+        result: { kept: false, reason: 'note_changed' },
+        before,
+      };
+    }
+    const by = actor.label || actor.id;
+    const version = keepNoteVersion(row);
+    const legacy = legacyHoldKeepOf(row);
+    const noteBefore = { ...before, keep_note: current };
+    const noteAfter = { ...before, keep_note: note, keep_note_by: by };
+    const changed = await this.inTransaction(async (session) => {
+      const matched = await this.conversionIngest.recordQuarantineKeepNote(
+        conversionId,
+        { by, note, now: new Date(), version, legacy },
+        session,
+      );
+      if (!matched) return false;
+      await this.adminActivity.appendRequired(
+        {
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'conversion.quarantine_keep_note',
+          entity_type: 'conversion',
+          entity_id: conversionId,
+          summary: `Changed the note on held conversion ${conversionId}; it stays on hold`,
+          metadata: {
+            idempotency_key: input.idempotency_key,
+            reason: note,
+            before_note: current,
+            after_note: note,
+            version: version + 1,
+            before: noteBefore,
+            after: noteAfter,
+          },
+        },
+        session,
+      );
+      return true;
+    });
+    if (!changed) {
+      return {
+        status: 'refused',
+        result: { kept: false, reason: 'note_changed' },
+        before,
+      };
+    }
+    return {
+      status: 'completed',
+      result: { kept: true, note_updated: true, conversion_id: conversionId },
+      before: noteBefore,
+      after: noteAfter,
+    };
   }
 
   /**

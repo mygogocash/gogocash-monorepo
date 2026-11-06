@@ -212,6 +212,35 @@ describe("Held conversions side panel, board 1B facts (#4202)", () => {
     );
   });
 
+  it("a kept row whose note was changed shows the note it is kept on now, and who changed it and when; the first Keep stays (#5218 round 3)", () => {
+    render(
+      <HeldPanel
+        row={heldRow({
+          ...board("90455"),
+          kept: {
+            at: "2026-10-30T04:10:00.000Z",
+            by: "ploy.k",
+            note: "Partner called back, the export arrives Monday",
+            note_updated: { by: "somchai.a", at: "2026-11-05T05:00:00.000Z" },
+          },
+        })}
+        onClose={vi.fn()}
+      />,
+    );
+    const panel = screen.getByRole("dialog");
+    expect(factLine(panel, "Kept by")).toContain("ploy.k");
+    expect(factLine(panel, "Kept on")).toContain(
+      formatDateTimeLine("2026-10-30T04:10:00.000Z"),
+    );
+    expect(factLine(panel, "Note")).toContain(
+      "Partner called back, the export arrives Monday",
+    );
+    expect(factLine(panel, "Note changed")).toBe(
+      `Note changedsomchai.a · ${formatDateTimeLine("2026-11-05T05:00:00.000Z")}`,
+    );
+    expect(within(panel).queryByText("Their reason")).toBeNull();
+  });
+
   it("draws nothing while closed", () => {
     render(<HeldPanel row={null} onClose={vi.fn()} />);
     expect(screen.queryByRole("dialog")).toBeNull();

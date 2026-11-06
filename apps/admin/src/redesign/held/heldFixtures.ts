@@ -9,9 +9,8 @@ import {
   HELD_BOARD_ROW_OVERRIDES,
   HELD_BOARD_SUMMARY,
   HELD_EMPTY_SUMMARY,
-  HELD_KEEP_EFFECT,
   HELD_ROW_DEFAULTS,
-  keepRefusal,
+  keepPreview,
 } from "@/lib/mockHeldConversions";
 
 /**
@@ -56,7 +55,8 @@ export const emptyList: HeldConversionList = {
 /**
  * POST /admin/money-operations/held-conversions/preview's answer for a row
  * (#4202 slice 2): the row as the server sees it now, plus what Keep would
- * do; Keep is off for a closed hold and for a row already kept (#5218).
+ * do; Keep is off for a closed hold, and on a row already kept it changes
+ * only the note (#5218 round 3, founder option B).
  * `token` null leaves the token out: an answer the page must not act on.
  */
 export function heldPreview(
@@ -69,11 +69,7 @@ export function heldPreview(
     expires_at: expiresAt,
     summary: {
       ...row,
-      keep: {
-        possible: keepRefusal(row) === null,
-        effect: HELD_KEEP_EFFECT,
-        refusal: keepRefusal(row),
-      },
+      keep: keepPreview(row),
     },
   };
 }

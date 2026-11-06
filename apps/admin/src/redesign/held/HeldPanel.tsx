@@ -27,7 +27,7 @@ import {
   shopName,
 } from "./heldModel";
 import HeldDecision, { useHeldPreview } from "./HeldDecision";
-import type { HeldDecisionKind } from "./heldModel";
+import type { UnknownDecision } from "./heldModel";
 
 type Props = {
   /** The row open in the panel; null keeps the panel closed. */
@@ -53,7 +53,7 @@ type Props = {
     id: string,
     words: string,
     inPanel: boolean,
-    decision: HeldDecisionKind,
+    sent: UnknownDecision,
   ) => void;
   /** A decider's preview of row `id` loaded (#5218 r2). */
   onPreviewed?: (id: string, summary: HeldConversionPreview) => void;
@@ -144,7 +144,7 @@ function DecidingFacts({
     id: string,
     words: string,
     inPanel: boolean,
-    decision: HeldDecisionKind,
+    sent: UnknownDecision,
   ) => void;
   onPreviewed: (id: string, summary: HeldConversionPreview) => void;
   onListChanged: () => void;
@@ -158,8 +158,8 @@ function DecidingFacts({
         row={row}
         onDecided={(message) => onDecided(id, message)}
         onProblem={(words, inPanel) => onProblem(id, words, inPanel)}
-        onUnknown={(words, inPanel, decision) =>
-          onUnknown(id, words, inPanel, decision)
+        onUnknown={(words, inPanel, sent) =>
+          onUnknown(id, words, inPanel, sent)
         }
         onPreviewed={(summary) => onPreviewed(id, summary)}
         onListChanged={onListChanged}
@@ -263,7 +263,20 @@ function HeldFacts({ row }: { row: HeldConversionRow }) {
               items: [
                 keptValue("Kept by", row.kept.by),
                 { label: "Kept on", value: formatDateTimeLine(row.kept.at) },
-                keptValue("Their reason", row.kept.note),
+                // #5218 round 3: the note the row is kept on now, and who
+                // changed it last, once a second Keep changed it.
+                keptValue(
+                  row.kept.note_updated ? "Note" : "Their reason",
+                  row.kept.note,
+                ),
+                ...(row.kept.note_updated
+                  ? [
+                      {
+                        label: "Note changed",
+                        value: `${row.kept.note_updated.by?.trim() || "an admin"} · ${formatDateTimeLine(row.kept.note_updated.at)}`,
+                      },
+                    ]
+                  : []),
               ],
             },
           ]}

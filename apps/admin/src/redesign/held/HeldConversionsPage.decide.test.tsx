@@ -58,7 +58,7 @@ import {
   heldPreview,
   heldRow,
 } from "./heldFixtures";
-import { HELD_KEEP_EFFECT } from "@/lib/mockHeldConversions";
+import { HELD_KEEP_NOTE_EFFECT } from "@/lib/mockHeldConversions";
 
 import { DECISION_UNKNOWN, DECISION_UNKNOWN_CLOSED } from "./heldModel";
 
@@ -136,16 +136,18 @@ async function decideIn(
 }
 
 /** The preview of a row the server says is already kept (#5218): Keep is off. */
-function keptPreview(row: HeldConversionRow) {
+function keptPreview(row: HeldConversionRow, note: string | null = REASON) {
   const preview = heldPreview(row);
   return {
     ...preview,
     summary: {
       ...preview.summary,
       keep: {
-        possible: false,
-        effect: HELD_KEEP_EFFECT,
-        refusal: "already_kept" as const,
+        possible: true,
+        effect: HELD_KEEP_NOTE_EFFECT,
+        refusal: null,
+        note_only: true,
+        current_note: note,
       },
     },
   };
@@ -897,7 +899,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
     expect(done.closest('[tabindex="-1"]')).toHaveFocus();
   });
 
-  it("after no answer to a Keep, opening the row again on a preview that says it is already kept settles the line, and nothing is chosen (#5218 r2, L2)", async () => {
+  it("after no answer to a Keep, opening the row again on a preview that shows it kept with the note sent settles the line, and nothing is chosen (#5218 r2 L2, round 3)", async () => {
     answerBoard();
     const row = board("90452");
     let kept = false;
@@ -924,9 +926,8 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
     await user.click(review);
     const again = screen.getByRole("dialog", { name: AGODA });
     const keep = await within(again).findByRole("radio", {
-      name: "Keep on hold",
+      name: "Update note",
     });
-    expect(keep).toHaveAccessibleDescription("It is already kept on hold.");
     expect(keep).not.toBeChecked();
     expect(
       within(again).getByRole("radio", { name: "Release" }),
@@ -1126,5 +1127,84 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
     await user.keyboard("{Escape}");
     expect(screen.getByText(`Conversion 90452. ${STALE}`)).toBeInTheDocument();
     expect(screen.queryByText(MAYBE_90452)).toBeNull();
+  });
+  it("after no answer to a note change, a preview that shows another note keeps the line (#5218 round 3)", async () => {
+    answerBoard();
+    const row = board("90455");
+    h.previewHeldConversion.mockImplementation(() =>
+      Promise.resolve(
+        keptPreview(row, "Asked the partner for the order export"),
+      ),
+    );
+    h.decideHeldConversion.mockRejectedValueOnce({ status: 502, data: "" });
+    const user = userEvent.setup();
+    renderPage();
+    const review = screen.getByRole("button", {
+      name: "Review held conversion 90455",
+    });
+    await user.click(review);
+    const panel = screen.getByRole("dialog", { name: "Lazada TH · 64.00 THB" });
+    await user.click(
+      await within(panel).findByRole("radio", { name: "Update note" }),
+    );
+    await user.type(
+      within(panel).getByRole("textbox", { name: "Note" }),
+      "Partner called back, the export arrives on Monday",
+    );
+    await user.click(within(panel).getByRole("checkbox", { name: TICK }));
+    await user.click(
+      within(panel).getByRole("button", { name: "Update note" }),
+    );
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(
+      DECISION_UNKNOWN,
+    );
+    await user.keyboard("{Escape}");
+    const line = `Conversion 90455. ${DECISION_UNKNOWN_CLOSED}`;
+    expect(screen.getByText(line)).toBeInTheDocument();
+    await user.click(review);
+    await within(
+      screen.getByRole("dialog", { name: "Lazada TH · 64.00 THB" }),
+    ).findByRole("radio", { name: "Update note" });
+    expect(screen.getByText(line)).toBeInTheDocument();
+  });
+
+  it("a note change on a kept row: the page says the note was updated, never that it was kept again, and the panel closes (#5218 round 3)", async () => {
+    const refetch = answerBoard();
+    h.previewHeldConversion.mockResolvedValue(
+      keptPreview(board("90455"), "Asked the partner for the order export"),
+    );
+    h.decideHeldConversion.mockResolvedValue({
+      kept: true,
+      note_updated: true,
+      conversion_id: "90455",
+      operation_status: "completed",
+      idempotency_key: "server-echo-0000023",
+      replayed: false,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90455" }),
+    );
+    const panel = screen.getByRole("dialog", { name: "Lazada TH · 64.00 THB" });
+    await user.click(
+      await within(panel).findByRole("radio", { name: "Update note" }),
+    );
+    await user.type(
+      within(panel).getByRole("textbox", { name: "Note" }),
+      "Partner called back, the export arrives on Monday",
+    );
+    await user.click(within(panel).getByRole("checkbox", { name: TICK }));
+    await user.click(
+      within(panel).getByRole("button", { name: "Update note" }),
+    );
+    expect(
+      await screen.findByText(
+        "You updated the note on conversion 90455. It stays on hold, and nothing else changed. Saved in Platform activity.",
+      ),
+    ).toHaveAttribute("role", "status");
+    expect(screen.queryByText(/You kept conversion 90455/)).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(refetch).toHaveBeenCalledTimes(1);
   });
 });

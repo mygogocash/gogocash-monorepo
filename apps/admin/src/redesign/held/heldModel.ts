@@ -444,6 +444,8 @@ type DecisionOption = {
   label: string;
   help: string;
   disabled: boolean;
+  /** The Keep card on a kept row: it changes only the note (#5218 round 3). */
+  noteOnly: boolean;
 };
 
 /**
@@ -485,16 +487,52 @@ export function decisionOptions(
         ? `Gives back the status the partner reported: ${partnerStatusWords(summary.release.restores_to)}. ${release.sub}.`
         : `Cannot release. ${release.sub}.`,
       disabled: !summary.release.possible,
+      noteOnly: false,
     },
-    {
-      key: "keep",
-      label: "Keep on hold",
-      help: summary.keep.possible
-        ? summary.keep.effect
-        : keepOffWords(summary.keep.refusal),
-      disabled: !summary.keep.possible,
-    },
+    keepOption(summary),
   ];
+}
+
+/**
+ * The Keep card (#5218): on a row already kept, Update note, which changes
+ * only the note and shows the current one (founder option B, round 3).
+ */
+function keepOption(summary: HeldConversionPreview): DecisionOption {
+  if (summary.keep.possible && summary.keep.note_only === true) {
+    const note = summary.keep.current_note?.trim() || "none on file";
+    return {
+      key: "keep",
+      label: "Update note",
+      help: `${summary.keep.effect} Current note: ${note}.`,
+      disabled: false,
+      noteOnly: true,
+    };
+  }
+  return {
+    key: "keep",
+    label: "Keep on hold",
+    help: summary.keep.possible
+      ? summary.keep.effect
+      : keepOffWords(summary.keep.refusal),
+    disabled: !summary.keep.possible,
+    noteOnly: false,
+  };
+}
+
+/**
+ * True when `typed` is the note the kept row already has, after trimming
+ * (#5218 round 3): Update note stays off, as the server would refuse it.
+ */
+export function sameKeepNote(
+  summary: HeldConversionPreview,
+  typed: string,
+): boolean {
+  const current = summary.keep.current_note;
+  return (
+    summary.keep.note_only === true &&
+    typeof current === "string" &&
+    current.trim() === typed.trim()
+  );
 }
 
 /** The line in place of the form when the server allows neither card (#5218). */
@@ -506,10 +544,11 @@ export function nothingToDecideWords(summary: HeldConversionPreview): string {
 
 /**
  * The decision the panel shows as chosen (#5218 r2, M1): the admin's own pick
- * while the server allows it; with no pick, Keep while the server allows it,
- * since it moves no money; otherwise none. A pick the server has since turned
- * off (a Keep refused as already kept) is dropped, never swapped for the
- * other card, and Release, which pays, is only ever the admin's own pick.
+ * while the server allows it; with no pick, a first Keep while the server
+ * allows it, since it moves no money; otherwise none. A pick the server has
+ * since turned off is dropped, never swapped for the other card, and Release,
+ * which pays, is only ever the admin's own pick. Update note on a kept row is
+ * never chosen for the admin either (#5218 round 3).
  */
 export function chosenDecision(
   picked: HeldDecisionKind | null,
@@ -519,24 +558,34 @@ export function chosenDecision(
     .filter((option) => !option.disabled)
     .map((option) => option.key);
   if (picked) return open.includes(picked) ? picked : null;
-  return open.includes("keep") ? "keep" : null;
+  const keep = options.find((option) => option.key === "keep");
+  return keep && !keep.disabled && !keep.noteOnly ? "keep" : null;
 }
 
 /** In place of the reason and the tick while a card is open but none is chosen (#5218 r2). */
 export const PICK_A_DECISION = "Pick a decision above to go on.";
 
+/** A decision that got no clear answer: which one, and the note it sent (#5218). */
+export type UnknownDecision = { decision: HeldDecisionKind; note: string };
+
 /**
  * Whether a fresh preview settles a decision that got no clear answer
  * (#5218 r2, L2): nothing is open any more, or the unknown decision was a
- * Keep and the row is now kept. A Release is not settled by "kept": the row
- * may be kept from before and the Release still open.
+ * Keep (a first Keep or a note change) and the row is now kept on the note it
+ * sent (#5218 round 3). A Release is not settled by "kept": the row may be
+ * kept from before and the Release still open; and a kept row on another note
+ * does not settle a Keep, which may still be the one that lands.
  */
 export function unknownSettledBy(
-  decision: HeldDecisionKind,
+  sent: UnknownDecision,
   summary: HeldConversionPreview,
 ): boolean {
   if (decisionOptions(summary).every((option) => option.disabled)) return true;
-  return decision === "keep" && summary.keep.refusal === "already_kept";
+  return (
+    sent.decision === "keep" &&
+    summary.keep.note_only === true &&
+    sameKeepNote(summary, sent.note)
+  );
 }
 
 /** The final button names the decision. */
@@ -544,16 +593,21 @@ export function decisionButtonLabel(
   choice: HeldDecisionKind,
   summary: HeldConversionPreview,
 ): string {
-  return choice === "release"
-    ? `Release to ${partnerStatusWords(summary.release.restores_to)}`
-    : "Keep on hold";
+  if (choice === "release") {
+    return `Release to ${partnerStatusWords(summary.release.restores_to)}`;
+  }
+  return summary.keep.note_only === true ? "Update note" : "Keep on hold";
 }
 
 /** The decide's 200 refusal codes beyond the release refusals above. */
 const DECIDE_REFUSAL_WORDS: Record<string, string> = {
   not_an_open_hold: "It is no longer an open hold",
-  // #5218: the server refuses a second Keep; the first one stands.
-  already_kept: "It is already kept on hold, so nothing changed",
+  // #5218 round 3 (founder option B): a second Keep changes only the note;
+  // the same note again is refused, and so is one changed since the preview.
+  already_kept:
+    "The note is the same as the one already saved, so nothing changed",
+  note_changed:
+    "Someone changed the note after you opened it, so yours was not saved. Read the new note and try again",
   lifecycle_quarantined:
     "Another check held the order again, and the release is recorded as refused",
   lifecycle_rejected:
@@ -581,7 +635,10 @@ export function decisionDoneWords(
   result: Record<string, unknown>,
 ): string {
   if (choice === "keep") {
-    return `You kept conversion ${id} on hold. Saved in Platform activity.`;
+    // #5218 round 3: a note change says so; it never says "kept" again.
+    return result.note_updated === true
+      ? `You updated the note on conversion ${id}. It stays on hold, and nothing else changed. Saved in Platform activity.`
+      : `You kept conversion ${id} on hold. Saved in Platform activity.`;
   }
   const status =
     typeof result.restored_status === "string" ? result.restored_status : null;

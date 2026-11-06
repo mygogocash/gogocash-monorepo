@@ -33,7 +33,9 @@ import {
   hasServerAnswer,
   nothingToDecideWords,
   PICK_A_DECISION,
+  sameKeepNote,
   type HeldDecisionKind,
+  type UnknownDecision,
 } from "./heldModel";
 
 /** The API's reason rule (MoneyOperationConfirmDto): 10 to 500 characters, trimmed. */
@@ -82,13 +84,9 @@ type Props = {
   /**
    * No clear answer came (#5218): the decision may have been saved. The page
    * keeps these words for this row until it is settled; `inPanel` says this
-   * panel shows its own line, `decision` which decision it was.
+   * panel shows its own line, `sent` which decision it was and its note.
    */
-  onUnknown?: (
-    words: string,
-    inPanel: boolean,
-    decision: HeldDecisionKind,
-  ) => void;
+  onUnknown?: (words: string, inPanel: boolean, sent: UnknownDecision) => void;
   /**
    * A preview of this row loaded (#5218 r2): the page settles a "may have
    * been saved" line it makes moot (`unknownSettledBy`).
@@ -166,7 +164,10 @@ export default function HeldDecision({
   function noAnswer(body: DecideBody) {
     setUnanswered(body);
     setProblem(DECISION_UNKNOWN);
-    onUnknown(DECISION_UNKNOWN_CLOSED, mounted.current, body.decision);
+    onUnknown(DECISION_UNKNOWN_CLOSED, mounted.current, {
+      decision: body.decision,
+      note: body.reason,
+    });
     if (!mounted.current) previewAgain();
     setRound((count) => count + 1);
   }
@@ -241,8 +242,19 @@ export default function HeldDecision({
   }
 
   const summary = preview.data?.summary;
+  // #5218 round 3: when the Keep card turns into Update note (the row was
+  // kept since), the admin's earlier pick no longer means what they chose.
+  const noteMode = summary?.keep.note_only === true;
+  const [pickedFor, setPickedFor] = useState(noteMode);
+  if (summary && noteMode !== pickedFor) {
+    setPickedFor(noteMode);
+    setPicked(null);
+  }
   const options = summary ? decisionOptions(summary) : [];
-  const choice = chosenDecision(picked, options);
+  const choice = chosenDecision(
+    summary && noteMode !== pickedFor ? null : picked,
+    options,
+  );
   // The reason is typed for one decision (#5218 r2, M1): when the chosen
   // decision changes, by the admin's pick or because the server turned the
   // pick off, the reason starts empty, so a Keep's reason never goes out
@@ -352,6 +364,10 @@ function DecisionForm({
   onSubmit: (choice: HeldDecisionKind, token: string | null) => void;
 }) {
   const open = options.some((option) => !option.disabled);
+  // #5218 round 3: the chosen card is Update note on a kept row.
+  const noteOnly =
+    choice === "keep" &&
+    options.some((option) => option.key === "keep" && option.noteOnly);
   return (
     <>
       <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
@@ -394,8 +410,12 @@ function DecisionForm({
         <>
           <FormField
             as="textarea"
-            label="Reason"
-            help="At least 10 characters. Saved in Platform activity."
+            label={noteOnly ? "Note" : "Reason"}
+            help={
+              noteOnly
+                ? "At least 10 characters, and different from the current note. Saved in Platform activity."
+                : "At least 10 characters. Saved in Platform activity."
+            }
             value={reason}
             maxLength={REASON_MAX}
             disabled={busy || locked}
@@ -409,7 +429,12 @@ function DecisionForm({
             actionLabel={decisionButtonLabel(choice, summary)}
             onAction={() => onSubmit(choice, token)}
             resetKey={`${resetKey}:${choice}`}
-            disabled={busy || !token || reason.trim().length < REASON_MIN}
+            disabled={
+              busy ||
+              !token ||
+              reason.trim().length < REASON_MIN ||
+              sameKeepNote(summary, reason)
+            }
           />
         </>
       ) : (

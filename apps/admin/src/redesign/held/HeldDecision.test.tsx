@@ -24,7 +24,7 @@ vi.mock("@/lib/api/moneyOperationsApi", async (importOriginal) => ({
   decideHeldConversion: api.decideHeldConversion,
 }));
 
-import { HELD_KEEP_EFFECT } from "@/lib/mockHeldConversions";
+import { HELD_KEEP_NOTE_EFFECT } from "@/lib/mockHeldConversions";
 
 import HeldDecision from "./HeldDecision";
 import { BOARD_ROWS, heldPreview, heldRow } from "./heldFixtures";
@@ -68,17 +68,22 @@ function renderDecision(row: HeldConversionRow) {
   return { onDecided, onProblem, onUnknown, onListChanged };
 }
 
-/** The preview of a row the server says is already kept (#5218): Keep is off. */
-function keptPreview(row: HeldConversionRow) {
+/** The note on board row 90455, which is kept. */
+const KEPT_NOTE = "Asked the partner for the order export";
+
+/** A kept row's preview since founder option B (#5218 round 3): Keep changes only the note. */
+function keptPreview(row: HeldConversionRow, note = KEPT_NOTE) {
   const preview = heldPreview(row);
   return {
     ...preview,
     summary: {
       ...preview.summary,
       keep: {
-        possible: false,
-        effect: HELD_KEEP_EFFECT,
-        refusal: "already_kept" as const,
+        possible: true,
+        effect: HELD_KEEP_NOTE_EFFECT,
+        refusal: null,
+        note_only: true,
+        current_note: note,
       },
     },
   };
@@ -437,11 +442,10 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(DECISION_UNKNOWN);
     expect(alert).not.toHaveTextContent("Nothing was written");
-    expect(onUnknown).toHaveBeenCalledWith(
-      DECISION_UNKNOWN_CLOSED,
-      true,
-      "keep",
-    );
+    expect(onUnknown).toHaveBeenCalledWith(DECISION_UNKNOWN_CLOSED, true, {
+      decision: "keep",
+      note: REASON,
+    });
     expect(onProblem).not.toHaveBeenCalled();
     expect(onListChanged).not.toHaveBeenCalled();
     expect(api.previewHeldConversion).toHaveBeenCalledTimes(1);
@@ -487,11 +491,10 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
       expect(alert).toHaveTextContent(DECISION_UNKNOWN);
       expect(alert).not.toHaveTextContent("Not done");
       expect(onProblem).not.toHaveBeenCalled();
-      expect(onUnknown).toHaveBeenCalledWith(
-        DECISION_UNKNOWN_CLOSED,
-        true,
-        "keep",
-      );
+      expect(onUnknown).toHaveBeenCalledWith(DECISION_UNKNOWN_CLOSED, true, {
+        decision: "keep",
+        note: REASON,
+      });
       expect(onListChanged).not.toHaveBeenCalled();
       expect(api.previewHeldConversion).toHaveBeenCalledTimes(1);
       expect(screen.getByRole("radio", { name: "Release" })).toBeDisabled();
@@ -504,17 +507,20 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
     },
   );
 
-  it("a row already kept: Keep is off with the server's reason, and nothing is chosen until the admin picks Release (#5218 r2, M1)", async () => {
+  it("a row already kept: Keep becomes Update note with the current note, and nothing is chosen until the admin picks (#5218 round 3, option B)", async () => {
     api.previewHeldConversion.mockResolvedValue(keptPreview(board("90455")));
     const user = userEvent.setup();
     renderDecision(board("90455"));
-    const keep = await screen.findByRole("radio", { name: "Keep on hold" });
-    expect(keep).toBeDisabled();
-    expect(keep).not.toBeChecked();
-    expect(keep).toHaveAccessibleDescription("It is already kept on hold.");
+    const update = await screen.findByRole("radio", { name: "Update note" });
+    expect(update).toBeEnabled();
+    expect(update).not.toBeChecked();
+    expect(update).toHaveAccessibleDescription(
+      `${HELD_KEEP_NOTE_EFFECT} Current note: ${KEPT_NOTE}.`,
+    );
     const release = screen.getByRole("radio", { name: "Release" });
     expect(release).toBeEnabled();
     expect(release).not.toBeChecked();
+    expect(screen.queryByRole("radio", { name: "Keep on hold" })).toBeNull();
     expect(screen.getByText(PICK_A_DECISION)).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Reason" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Release to/ })).toBeNull();
@@ -525,7 +531,47 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
     ).toBeDisabled();
   });
 
-  it("a Keep the server refuses as already kept never turns into a Release: nothing is chosen, the Keep reason is gone, and Release needs its own pick and reason (#5218 r2, M1)", async () => {
+  it("Update note goes on only for a note that differs from the current one, sends a keep, and says the note was updated (#5218 round 3, option B)", async () => {
+    api.previewHeldConversion.mockResolvedValue(keptPreview(board("90455")));
+    api.decideHeldConversion.mockResolvedValue({
+      kept: true,
+      note_updated: true,
+      conversion_id: "90455",
+      operation_status: "completed",
+      idempotency_key: "server-echo-0000022",
+      replayed: false,
+    });
+    const user = userEvent.setup();
+    const { onDecided } = renderDecision(board("90455"));
+    await user.click(await screen.findByRole("radio", { name: "Update note" }));
+    const note = screen.getByRole("textbox", { name: "Note" });
+    expect(note).toHaveValue("");
+    expect(note).toHaveAccessibleDescription(
+      "At least 10 characters, and different from the current note. Saved in Platform activity.",
+    );
+    await user.type(note, `  ${KEPT_NOTE} `);
+    expect(screen.getByRole("checkbox", { name: TICK })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Update note" })).toBeDisabled();
+    await user.clear(note);
+    const newNote = "Partner called back, the export arrives on Monday";
+    await user.type(note, newNote);
+    await user.click(screen.getByRole("checkbox", { name: TICK }));
+    await user.click(screen.getByRole("button", { name: "Update note" }));
+    await waitFor(() =>
+      expect(onDecided).toHaveBeenCalledWith(
+        "You updated the note on conversion 90455. It stays on hold, and nothing else changed. Saved in Platform activity.",
+      ),
+    );
+    expect(sentBodies()).toEqual([
+      expect.objectContaining({
+        conversion_id: "90455",
+        decision: "keep",
+        reason: newNote,
+      }),
+    ]);
+  });
+
+  it("a Keep refused because the row was kept meanwhile never turns into a Release or a note change: nothing is chosen and the reason is gone (#5218 r2 M1, round 3)", async () => {
     api.previewHeldConversion
       .mockResolvedValueOnce(
         heldPreview(board("90452"), "tok-90452-first-0000"),
@@ -534,7 +580,7 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
     api.decideHeldConversion
       .mockResolvedValueOnce({
         kept: false,
-        reason: "already_kept",
+        reason: "note_changed",
         operation_status: "refused",
         idempotency_key: "server-echo-0000019",
         replayed: false,
@@ -550,25 +596,30 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
     const keepReason = "Still waiting for the partner export, keep it held";
     const user = userEvent.setup();
     const { onDecided } = renderDecision(board("90452"));
+    // The admin's own pick: Keep, chosen by hand (it starts preselected, so
+    // pick Release first to make the Keep click a real choice).
+    await user.click(await screen.findByRole("radio", { name: "Release" }));
+    await user.click(screen.getByRole("radio", { name: "Keep on hold" }));
+    expect(screen.getByRole("radio", { name: "Keep on hold" })).toBeChecked();
     await user.type(
-      await screen.findByRole("textbox", { name: "Reason" }),
+      screen.getByRole("textbox", { name: "Reason" }),
       keepReason,
     );
     await user.click(screen.getByRole("checkbox", { name: TICK }));
     await user.click(screen.getByRole("button", { name: "Keep on hold" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Not done: It is already kept on hold, so nothing changed.",
+      "Not done: Someone changed the note after you opened it",
     );
     await waitFor(() =>
       expect(api.previewHeldConversion).toHaveBeenCalledTimes(2),
     );
-    const keep = await screen.findByRole("radio", { name: "Keep on hold" });
-    expect(keep).toBeDisabled();
-    expect(keep).toHaveAccessibleDescription("It is already kept on hold.");
+    // Even the admin's own Keep pick is dropped: the card now means a note change.
+    const update = await screen.findByRole("radio", { name: "Update note" });
+    expect(update).not.toBeChecked();
     const release = screen.getByRole("radio", { name: "Release" });
     expect(release).not.toBeChecked();
-    expect(keep).not.toBeChecked();
     expect(screen.queryByRole("textbox", { name: "Reason" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Note" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Release to/ })).toBeNull();
     // Only an explicit pick and a new reason send a Release.
     await user.click(release);
@@ -601,7 +652,7 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
     expect(screen.getByRole("textbox", { name: "Reason" })).toHaveValue("");
   });
 
-  it("a row already kept that cannot be released: nothing to decide, and it says the row is kept, not closed (#5218)", async () => {
+  it("a row already kept that cannot be released: only Update note is open, and nothing is chosen (#5218 round 3, option B)", async () => {
     api.previewHeldConversion.mockResolvedValue(
       keptPreview(
         heldRow({
@@ -616,16 +667,15 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
       ),
     );
     renderDecision(board("90455"));
-    expect(
-      await screen.findByText(
-        "Nothing to decide: it is already kept on hold, and Release is off.",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("textbox", { name: "Reason" })).toBeNull();
+    const update = await screen.findByRole("radio", { name: "Update note" });
+    expect(update).toBeEnabled();
+    expect(update).not.toBeChecked();
+    expect(screen.getByRole("radio", { name: "Release" })).toBeDisabled();
+    expect(screen.getByText(PICK_A_DECISION)).toBeInTheDocument();
   });
 
-  it("a Keep the server refuses because another admin kept the row first says so (#5218)", async () => {
-    api.previewHeldConversion.mockResolvedValue(heldPreview(board("90452")));
+  it("a note the server finds the same as the saved one says so (#5218 round 3, option B)", async () => {
+    api.previewHeldConversion.mockResolvedValue(keptPreview(board("90455")));
     api.decideHeldConversion.mockResolvedValue({
       kept: false,
       reason: "already_kept",
@@ -634,14 +684,16 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
       replayed: false,
     });
     const user = userEvent.setup();
-    const { onProblem } = renderDecision(board("90452"));
+    const { onProblem } = renderDecision(board("90455"));
+    await user.click(await screen.findByRole("radio", { name: "Update note" }));
     await user.type(
-      await screen.findByRole("textbox", { name: "Reason" }),
-      REASON,
+      screen.getByRole("textbox", { name: "Note" }),
+      "A note that differs from the one on file",
     );
     await user.click(screen.getByRole("checkbox", { name: TICK }));
-    await user.click(screen.getByRole("button", { name: "Keep on hold" }));
-    const words = "Not done: It is already kept on hold, so nothing changed.";
+    await user.click(screen.getByRole("button", { name: "Update note" }));
+    const words =
+      "Not done: The note is the same as the one already saved, so nothing changed.";
     expect(await screen.findByRole("alert")).toHaveTextContent(words);
     expect(onProblem).toHaveBeenCalledWith(words, true);
   });

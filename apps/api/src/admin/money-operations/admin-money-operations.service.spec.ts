@@ -388,6 +388,7 @@ function build(
   );
   const conversionIngest = {
     recordQuarantineKeep: jest.fn(async () => true),
+    recordQuarantineKeepNote: jest.fn(async () => true),
     issuedMintIds: jest.fn(shopRule.issuedMintIds),
     earliestIssuedMintAt: jest.fn(shopRule.earliestIssuedMintAt),
   };
@@ -1314,6 +1315,269 @@ describe('AdminMoneyOperationsService — held conversions', () => {
     );
   });
 
+  describe('a note change on a row already kept (#5218 round 3, founder option B)', () => {
+    const KEPT_AT = new Date('2026-11-05T02:00:00.000Z');
+    const FIRST_NOTE = 'Asked the partner for the order export';
+    const NEW_NOTE = 'Partner confirmed the order, still waiting on the export';
+    const keptRow = (extra: Record<string, unknown> = {}) =>
+      heldRow({
+        hold_keep: { at: KEPT_AT, by: 'ops@gogocash.co', note: FIRST_NOTE },
+        ...extra,
+      });
+
+    const noteChangeOf = (ctx: ReturnType<typeof build>) =>
+      (
+        ctx.conversionIngest.recordQuarantineKeepNote.mock
+          .calls[0] as unknown as unknown[]
+      )[1];
+
+    async function keepWith(
+      ctx: ReturnType<typeof build>,
+      reason: string,
+      after?: () => void,
+    ) {
+      const preview = await ctx.service.previewHeldConversion(
+        '4242',
+        ADMIN,
+        HQ_ACCESS,
+      );
+      after?.();
+      return ctx.service.decideHeldConversion(
+        {
+          conversion_id: '4242',
+          decision: 'keep',
+          reason,
+          confirm: true,
+          preview_token: preview.preview_token,
+          idempotency_key: key(),
+        },
+        ADMIN,
+        HQ_ACCESS,
+      );
+    }
+
+    it('previews Keep on a kept row as a note change, with the current note, and Release as before', async () => {
+      const ctx = build({ conversion: keptRow() });
+      const preview = await ctx.service.previewHeldConversion(
+        '4242',
+        ADMIN,
+        HQ_ACCESS,
+      );
+      expect(preview.summary).toMatchObject({
+        open_hold: true,
+        release: { possible: true, restores_to: 'approved' },
+        keep: {
+          possible: true,
+          effect:
+            'Changes the note only. The hold, its status and the money stay as they are.',
+          refusal: null,
+          note_only: true,
+          current_note: FIRST_NOTE,
+        },
+      });
+    });
+
+    it('a different note records a note change: the write is the note change, with one audit entry, and nothing else moves', async () => {
+      const ctx = build({ conversion: keptRow() });
+      await expect(keepWith(ctx, NEW_NOTE)).resolves.toMatchObject({
+        kept: true,
+        note_updated: true,
+        conversion_id: '4242',
+        operation_status: 'completed',
+      });
+      expect(ctx.conversionIngest.recordQuarantineKeep).not.toHaveBeenCalled();
+      expect(
+        ctx.adminService.releaseQuarantinedConversion,
+      ).not.toHaveBeenCalled();
+      const [id, change, session] = ctx.conversionIngest
+        .recordQuarantineKeepNote.mock.calls[0] as unknown as [
+        string,
+        Record<string, unknown>,
+        unknown,
+      ];
+      expect(id).toBe('4242');
+      expect(change).toEqual({
+        by: ADMIN.label,
+        note: NEW_NOTE,
+        now: expect.any(Date),
+        version: 0,
+        legacy: null,
+      });
+      expect(session).toBeDefined();
+      expect(ctx.adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+      expect(ctx.adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'conversion.quarantine_keep_note',
+          entity_id: '4242',
+          metadata: expect.objectContaining({
+            reason: NEW_NOTE,
+            before_note: FIRST_NOTE,
+            after_note: NEW_NOTE,
+          }),
+        }),
+        session,
+      );
+      expect(ctx.adminActivity.append).not.toHaveBeenCalled();
+    });
+
+    it('the same note after trimming is still refused as already_kept, and writes nothing', async () => {
+      const ctx = build({ conversion: keptRow() });
+      await expect(keepWith(ctx, `   ${FIRST_NOTE}  `)).resolves.toMatchObject({
+        kept: false,
+        reason: 'already_kept',
+        operation_status: 'refused',
+      });
+      expect(
+        ctx.conversionIngest.recordQuarantineKeepNote,
+      ).not.toHaveBeenCalled();
+      expect(ctx.adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it('the same note as the latest note change is refused too; the next change carries its version', async () => {
+      const changedAt = new Date('2026-11-06T02:00:00.000Z');
+      const row = keptRow({
+        hold_keep: {
+          at: KEPT_AT,
+          by: 'ops@gogocash.co',
+          note: FIRST_NOTE,
+          note_change: {
+            note: NEW_NOTE,
+            by: 'other@gogocash.co',
+            at: changedAt,
+          },
+          version: 3,
+        },
+      });
+      const same = build({ conversion: row });
+      await expect(keepWith(same, NEW_NOTE)).resolves.toMatchObject({
+        reason: 'already_kept',
+        operation_status: 'refused',
+      });
+      const ctx = build({ conversion: row });
+      await keepWith(ctx, 'A third note, after the partner called back');
+      expect(noteChangeOf(ctx)).toMatchObject({ version: 3, legacy: null });
+    });
+
+    it('a note changed by someone else after the preview is refused as note_changed, and writes nothing', async () => {
+      const ctx = build({ conversion: keptRow() });
+      await expect(
+        keepWith(ctx, NEW_NOTE, () =>
+          ctx.setConversion(
+            keptRow({
+              hold_keep: {
+                at: KEPT_AT,
+                by: 'ops@gogocash.co',
+                note: FIRST_NOTE,
+                note_change: {
+                  note: 'Someone else changed it meanwhile',
+                  by: 'other@gogocash.co',
+                  at: new Date(),
+                },
+                version: 1,
+              },
+            }),
+          ),
+        ),
+      ).resolves.toMatchObject({
+        kept: false,
+        reason: 'note_changed',
+        operation_status: 'refused',
+      });
+      expect(
+        ctx.conversionIngest.recordQuarantineKeepNote,
+      ).not.toHaveBeenCalled();
+      expect(ctx.adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it('a note change whose compare-and-set misses is refused as note_changed, with no audit entry', async () => {
+      const ctx = build({ conversion: keptRow() });
+      ctx.conversionIngest.recordQuarantineKeepNote.mockResolvedValueOnce(
+        false,
+      );
+      await expect(keepWith(ctx, NEW_NOTE)).resolves.toMatchObject({
+        kept: false,
+        reason: 'note_changed',
+        operation_status: 'refused',
+      });
+      expect(ctx.adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it('a row kept before #5218 (stamp only) changes its note by copying the first Keep into the record, unchanged', async () => {
+      const ctx = build({
+        conversion: heldRow({
+          raw: {
+            original_conversion_status: 'approved',
+            hold_kept_at: '2026-10-01T03:00:00.000Z',
+            hold_kept_by: 'old@gogocash.co',
+            hold_kept_note: FIRST_NOTE,
+          },
+        }),
+      });
+      await expect(keepWith(ctx, NEW_NOTE)).resolves.toMatchObject({
+        note_updated: true,
+        operation_status: 'completed',
+      });
+      expect(noteChangeOf(ctx)).toMatchObject({
+        version: 0,
+        legacy: {
+          at: '2026-10-01T03:00:00.000Z',
+          by: 'old@gogocash.co',
+          note: FIRST_NOTE,
+        },
+      });
+    });
+
+    it('the list shows the current note and who changed it, and keeps the first Keep', async () => {
+      const changedAt = new Date('2026-11-06T02:00:00.000Z');
+      const ctx = build({
+        conversion: keptRow({
+          hold_keep: {
+            at: KEPT_AT,
+            by: 'ops@gogocash.co',
+            note: FIRST_NOTE,
+            note_change: {
+              note: NEW_NOTE,
+              by: 'other@gogocash.co',
+              at: changedAt,
+            },
+            version: 1,
+          },
+        }),
+      });
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+      expect(list.rows[0].kept).toEqual({
+        at: KEPT_AT,
+        by: 'ops@gogocash.co',
+        note: NEW_NOTE,
+        note_updated: { by: 'other@gogocash.co', at: changedAt },
+      });
+    });
+
+    it('Release on a kept row with a changed note releases exactly as before', async () => {
+      const ctx = build({
+        conversion: keptRow({
+          hold_keep: {
+            at: KEPT_AT,
+            by: 'ops@gogocash.co',
+            note: FIRST_NOTE,
+            note_change: { note: NEW_NOTE, by: 'x', at: new Date() },
+            version: 1,
+          },
+        }),
+      });
+      await expect(releaseHeld(ctx)).resolves.toMatchObject({
+        released: true,
+        operation_status: 'completed',
+      });
+      expect(
+        ctx.adminService.releaseQuarantinedConversion,
+      ).toHaveBeenCalledTimes(1);
+      expect(
+        ctx.conversionIngest.recordQuarantineKeepNote,
+      ).not.toHaveBeenCalled();
+    });
+  });
+
   describe('a second Keep on a row already kept (#5218)', () => {
     const KEPT_RAW = {
       original_conversion_status: 'approved',
@@ -1322,7 +1586,33 @@ describe('AdminMoneyOperationsService — held conversions', () => {
       hold_kept_note: 'Asked the partner for the order export',
     };
 
-    it('previews Keep as off, with the reason, while Release stays as before', async () => {
+    /** Preview, then decide a Keep with `reason`, as one admin would. */
+    async function keepOnce(ctx: ReturnType<typeof build>, reason: string) {
+      const preview = await ctx.service.previewHeldConversion(
+        '4242',
+        ADMIN,
+        HQ_ACCESS,
+      );
+      return ctx.service.decideHeldConversion(
+        {
+          conversion_id: '4242',
+          decision: 'keep',
+          reason,
+          confirm: true,
+          preview_token: preview.preview_token,
+          idempotency_key: key(),
+        },
+        ADMIN,
+        HQ_ACCESS,
+      );
+    }
+    const noteChangeCall = (ctx: ReturnType<typeof build>) =>
+      (
+        ctx.conversionIngest.recordQuarantineKeepNote.mock
+          .calls[0] as unknown as unknown[]
+      )[1];
+
+    it("previews Keep on a row kept before #5218 (stamp only) as a note change, with the stamp's note, while Release stays as before (founder option B)", async () => {
       const ctx = build({ conversion: heldRow({ raw: KEPT_RAW }) });
       const preview = await ctx.service.previewHeldConversion(
         '4242',
@@ -1332,11 +1622,16 @@ describe('AdminMoneyOperationsService — held conversions', () => {
       expect(preview.summary).toMatchObject({
         open_hold: true,
         release: { possible: true, restores_to: 'approved' },
-        keep: { possible: false, refusal: 'already_kept' },
+        keep: {
+          possible: true,
+          refusal: null,
+          note_only: true,
+          current_note: KEPT_RAW.hold_kept_note,
+        },
       });
     });
 
-    it('previews Keep on an open hold not kept yet, and on a closed hold, with their refusals', async () => {
+    it('previews Keep on an open hold not kept yet as a first Keep, and on a closed hold as refused', async () => {
       const open = build();
       const openPreview = await open.service.previewHeldConversion(
         '4242',
@@ -1348,6 +1643,8 @@ describe('AdminMoneyOperationsService — held conversions', () => {
         effect:
           'Stays held and unpaid. A later reviewed release is still possible.',
         refusal: null,
+        note_only: false,
+        current_note: null,
       });
       const closed = build({
         conversion: heldRow({ conversion_status: 'approved' }),
@@ -1360,18 +1657,24 @@ describe('AdminMoneyOperationsService — held conversions', () => {
       expect(closedPreview.summary.keep).toMatchObject({
         possible: false,
         refusal: 'not_an_open_hold',
+        note_only: false,
       });
     });
 
-    it('refuses it as already_kept: no keep write, no audit row, the operation recorded as refused', async () => {
+    it('refuses the same note again as already_kept: no keep write, no note change, no audit row, the operation recorded as refused', async () => {
       const ctx = build({ conversion: heldRow({ raw: KEPT_RAW }) });
-      await expect(releaseHeld(ctx, 'keep')).resolves.toMatchObject({
+      await expect(
+        keepOnce(ctx, KEPT_RAW.hold_kept_note),
+      ).resolves.toMatchObject({
         kept: false,
         reason: 'already_kept',
         operation_status: 'refused',
         replayed: false,
       });
       expect(ctx.conversionIngest.recordQuarantineKeep).not.toHaveBeenCalled();
+      expect(
+        ctx.conversionIngest.recordQuarantineKeepNote,
+      ).not.toHaveBeenCalled();
       expect(ctx.adminActivity.appendRequired).not.toHaveBeenCalled();
       expect(ctx.adminActivity.append).not.toHaveBeenCalled();
       expect(
@@ -1385,7 +1688,7 @@ describe('AdminMoneyOperationsService — held conversions', () => {
       });
     });
 
-    it('reads the Keep record, a field no partner write touches: Keep is off, the decide refuses, and the list shows who kept it, with no stamp in raw (#5218 r2, L4)', async () => {
+    it('reads the Keep record, a field no partner write touches: the list shows who kept it, the preview offers a note change, and the same note is refused, with no stamp in raw (#5218 r2, L4)', async () => {
       const at = new Date('2026-11-05T02:00:00.000Z');
       const ctx = build({
         conversion: heldRow({
@@ -1398,6 +1701,7 @@ describe('AdminMoneyOperationsService — held conversions', () => {
         at,
         by: 'ops@gogocash.co',
         note: REASON,
+        note_updated: null,
       });
       const preview = await ctx.service.previewHeldConversion(
         '4242',
@@ -1405,8 +1709,9 @@ describe('AdminMoneyOperationsService — held conversions', () => {
         HQ_ACCESS,
       );
       expect(preview.summary.keep).toMatchObject({
-        possible: false,
-        refusal: 'already_kept',
+        possible: true,
+        note_only: true,
+        current_note: REASON,
       });
       await expect(releaseHeld(ctx, 'keep')).resolves.toMatchObject({
         kept: false,
@@ -1414,6 +1719,9 @@ describe('AdminMoneyOperationsService — held conversions', () => {
         operation_status: 'refused',
       });
       expect(ctx.conversionIngest.recordQuarantineKeep).not.toHaveBeenCalled();
+      expect(
+        ctx.conversionIngest.recordQuarantineKeepNote,
+      ).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -1428,28 +1736,32 @@ describe('AdminMoneyOperationsService — held conversions', () => {
         },
       ],
     ])(
-      'a Keep record stored as null still counts as kept (%s), in the list, the preview and the decide alike (#5218 r2 delta, Low 2)',
+      'a Keep record stored as null still counts as kept (%s): the list, the preview and the decide treat the row as kept, so a Keep is a note change, never a first Keep (#5218 r2 delta, Low 2)',
       async (_label, raw) => {
         const ctx = build({ conversion: heldRow({ raw, hold_keep: null }) });
         const list = await ctx.service.listHeldConversions(HQ_ACCESS);
-        expect(list.rows[0].kept).toEqual({ at: null, by: null, note: null });
+        expect(list.rows[0].kept).toEqual({
+          at: null,
+          by: null,
+          note: null,
+          note_updated: null,
+        });
         const preview = await ctx.service.previewHeldConversion(
           '4242',
           ADMIN,
           HQ_ACCESS,
         );
         expect(preview.summary.keep).toMatchObject({
-          possible: false,
-          refusal: 'already_kept',
+          possible: true,
+          note_only: true,
+          current_note: null,
         });
-        await expect(releaseHeld(ctx, 'keep')).resolves.toMatchObject({
-          kept: false,
-          reason: 'already_kept',
-          operation_status: 'refused',
-        });
+        await keepOnce(ctx, REASON);
         expect(
           ctx.conversionIngest.recordQuarantineKeep,
         ).not.toHaveBeenCalled();
+        // The record exists (as null), so the stamp is never copied over it.
+        expect(noteChangeCall(ctx)).toMatchObject({ legacy: null });
       },
     );
 
@@ -1468,19 +1780,27 @@ describe('AdminMoneyOperationsService — held conversions', () => {
           }),
         });
         const list = await ctx.service.listHeldConversions(HQ_ACCESS);
-        expect(list.rows[0].kept).toEqual({ at: stamp, by: null, note: null });
+        expect(list.rows[0].kept).toEqual({
+          at: stamp,
+          by: null,
+          note: null,
+          note_updated: null,
+        });
         const preview = await ctx.service.previewHeldConversion(
           '4242',
           ADMIN,
           HQ_ACCESS,
         );
         expect(preview.summary.keep).toMatchObject({
-          possible: false,
-          refusal: 'already_kept',
+          possible: true,
+          note_only: true,
         });
-        await expect(releaseHeld(ctx, 'keep')).resolves.toMatchObject({
-          reason: 'already_kept',
-          operation_status: 'refused',
+        await keepOnce(ctx, REASON);
+        expect(
+          ctx.conversionIngest.recordQuarantineKeep,
+        ).not.toHaveBeenCalled();
+        expect(noteChangeCall(ctx)).toMatchObject({
+          legacy: { at: stamp, by: null, note: null },
         });
       },
     );

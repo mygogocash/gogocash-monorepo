@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import type { Permission } from "@/lib/rbac";
 import { ROLE_PERMISSIONS } from "@/lib/rbac/permissions";
 
-import { HELD_KEEP_EFFECT } from "@/lib/mockHeldConversions";
+import {
+  HELD_KEEP_EFFECT,
+  HELD_KEEP_NOTE_EFFECT,
+} from "@/lib/mockHeldConversions";
 
 import { heldPreview, heldRow } from "./heldFixtures";
 import {
@@ -16,6 +19,8 @@ import {
   decisionRefusalWords,
   hasServerAnswer,
   nothingToDecideWords,
+  sameKeepNote,
+  unknownSettledBy,
 } from "./heldModel";
 
 /** A preview summary whose Keep the server refuses for `refusal` (#5218). */
@@ -27,6 +32,26 @@ function keepRefused(
   return {
     ...summary,
     keep: { possible: false, effect: HELD_KEEP_EFFECT, refusal },
+  };
+}
+
+const CURRENT_NOTE = "Asked the partner for the order export";
+
+/** A kept, open row: the server offers Keep only as a note change (#5218 round 3, option B). */
+function noteOnly(
+  release: Parameters<typeof heldRow>[0] = {},
+  currentNote: string | null = CURRENT_NOTE,
+) {
+  const summary = heldPreview(heldRow(release)).summary;
+  return {
+    ...summary,
+    keep: {
+      possible: true,
+      effect: HELD_KEEP_NOTE_EFFECT,
+      refusal: null,
+      note_only: true,
+      current_note: currentNote,
+    },
   };
 }
 
@@ -65,12 +90,14 @@ describe("heldModel decision rules (#4202 slice 2)", () => {
         label: "Release",
         help: "Gives back the status the partner reported: Approved. The member can withdraw it at once.",
         disabled: false,
+        noteOnly: false,
       },
       {
         key: "keep",
         label: "Keep on hold",
         help: "Stays held and unpaid. A later reviewed release is still possible.",
         disabled: false,
+        noteOnly: false,
       },
     ]);
     const rejected = decisionOptions(
@@ -90,6 +117,7 @@ describe("heldModel decision rules (#4202 slice 2)", () => {
       label: "Release",
       help: "Cannot release. The partner rejected it.",
       disabled: true,
+      noteOnly: false,
     });
     expect(rejected[1].disabled).toBe(false);
     const waiting = decisionOptions(
@@ -166,13 +194,14 @@ describe("heldModel decision rules (#4202 slice 2)", () => {
     expect(chosenDecision("keep", closed)).toBeNull();
   });
 
-  it("a row already kept: Keep is off and says so, and nothing is chosen until the admin picks Release (#5218 r2, M1)", () => {
+  it("an API from before option B that turns Keep off on a kept row: Keep is off and says so, and nothing is chosen until the admin picks Release (#5218 r2, M1)", () => {
     const kept = decisionOptions(keepRefused("already_kept"));
     expect(kept[1]).toEqual({
       key: "keep",
       label: "Keep on hold",
       help: "It is already kept on hold.",
       disabled: true,
+      noteOnly: false,
     });
     expect(kept[0].disabled).toBe(false);
     expect(chosenDecision(null, kept)).toBeNull();
@@ -239,9 +268,6 @@ describe("heldModel decision rules (#4202 slice 2)", () => {
     );
     expect(decisionRefusalWords("lifecycle_quarantined")).toBe(
       "Another check held the order again, and the release is recorded as refused",
-    );
-    expect(decisionRefusalWords("already_kept")).toBe(
-      "It is already kept on hold, so nothing changed",
     );
     expect(decisionRefusalWords("something_new")).toBe("something_new");
     expect(decisionRefusalWords(undefined)).toBe("The server gave no reason");
@@ -358,4 +384,108 @@ describe("heldModel decision rules (#4202 slice 2)", () => {
       expect(decisionOutcome(result)).toBe(outcome);
     },
   );
+  describe("a second Keep changes only the note (#5218 round 3, founder option B)", () => {
+    it("on a kept row the Keep card is Update note, on, and it shows the current note", () => {
+      const options = decisionOptions(noteOnly());
+      expect(options[1]).toEqual({
+        key: "keep",
+        label: "Update note",
+        help: `${HELD_KEEP_NOTE_EFFECT} Current note: ${CURRENT_NOTE}.`,
+        disabled: false,
+        noteOnly: true,
+      });
+      expect(options[0]).toMatchObject({ key: "release", noteOnly: false });
+      expect(decisionButtonLabel("keep", noteOnly())).toBe("Update note");
+      const none = decisionOptions(noteOnly({}, null));
+      expect(none[1].help).toBe(
+        `${HELD_KEEP_NOTE_EFFECT} Current note: none on file.`,
+      );
+    });
+
+    it("nothing is chosen on a kept row until the admin picks a card", () => {
+      const options = decisionOptions(noteOnly());
+      expect(chosenDecision(null, options)).toBeNull();
+      expect(chosenDecision("keep", options)).toBe("keep");
+      expect(chosenDecision("release", options)).toBe("release");
+    });
+
+    it("a note that matches the current one after trimming is not a change", () => {
+      expect(sameKeepNote(noteOnly(), `  ${CURRENT_NOTE} `)).toBe(true);
+      expect(sameKeepNote(noteOnly(), "Partner called back today")).toBe(false);
+      // Only on a kept row: a first Keep has no note to match.
+      expect(sameKeepNote(heldPreview(heldRow()).summary, CURRENT_NOTE)).toBe(
+        false,
+      );
+      expect(sameKeepNote(noteOnly({}, null), "Anything at all here")).toBe(
+        false,
+      );
+    });
+
+    it("the outcome says the note was updated, never that the purchase was kept again", () => {
+      const words = decisionDoneWords("90455", "keep", {
+        kept: true,
+        note_updated: true,
+      });
+      expect(words).toBe(
+        "You updated the note on conversion 90455. It stays on hold, and nothing else changed. Saved in Platform activity.",
+      );
+      expect(words).not.toMatch(/kept conversion/);
+      expect(decisionDoneWords("90455", "keep", { kept: true })).toBe(
+        "You kept conversion 90455 on hold. Saved in Platform activity.",
+      );
+    });
+
+    it("the two note refusals read as words", () => {
+      expect(decisionRefusalWords("already_kept")).toBe(
+        "The note is the same as the one already saved, so nothing changed",
+      );
+      expect(decisionRefusalWords("note_changed")).toBe(
+        "Someone changed the note after you opened it, so yours was not saved. Read the new note and try again",
+      );
+    });
+
+    it("an unknown Keep or note change settles only on a preview that shows the note it sent; an unknown Release only when nothing is open", () => {
+      const sent = "Partner called back today";
+      expect(
+        unknownSettledBy({ decision: "keep", note: sent }, noteOnly({}, sent)),
+      ).toBe(true);
+      expect(
+        unknownSettledBy(
+          { decision: "keep", note: `  ${sent} ` },
+          noteOnly({}, sent),
+        ),
+      ).toBe(true);
+      expect(
+        unknownSettledBy({ decision: "keep", note: sent }, noteOnly()),
+      ).toBe(false);
+      expect(
+        unknownSettledBy(
+          { decision: "keep", note: sent },
+          heldPreview(heldRow()).summary,
+        ),
+      ).toBe(false);
+      expect(
+        unknownSettledBy(
+          { decision: "release", note: sent },
+          noteOnly({}, sent),
+        ),
+      ).toBe(false);
+      const closed = heldPreview(
+        heldRow({
+          open_hold: false,
+          release: {
+            possible: false,
+            restores_to: null,
+            refusal: "already_released",
+          },
+        }),
+      ).summary;
+      expect(
+        unknownSettledBy({ decision: "release", note: sent }, closed),
+      ).toBe(true);
+      expect(unknownSettledBy({ decision: "keep", note: sent }, closed)).toBe(
+        true,
+      );
+    });
+  });
 });

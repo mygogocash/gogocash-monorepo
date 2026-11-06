@@ -69,6 +69,8 @@ const SECOND = { id: 'admin-2', label: 'other@gogocash.co' };
 const REASON = 'Asked the partner for the order export';
 const OTHER_REASON = 'Still waiting for the partner to confirm';
 const CONVERSION_ID = 7001;
+const NOTE_ONE = 'Partner confirmed the order, export still pending';
+const NOTE_TWO = 'Partner sent the export, checking it against the click';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Involve's postback time: local wall clock, no zone. */
@@ -87,6 +89,9 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
   let activityModel: AnyModel;
   let ingest: ConversionIngestService;
   let service: AdminMoneyOperationsService;
+  let release: (conversionId: string, by: string) => Promise<unknown> = () => {
+    throw new Error('Release must not run in a Keep test');
+  };
 
   const key = () => randomBytes(18).toString('base64url');
   // A member with no tracking link: a postback for them is held as
@@ -261,11 +266,13 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
       unused as never,
       unused as never,
       connection,
-      // Release is not under test here: any call to it fails the test.
+      // Release runs only where a test sets `release` (the race with a note
+      // change); anywhere else a call fails the test.
       {
-        releaseQuarantinedConversion: () => {
-          throw new Error('Release must not run in a Keep test');
-        },
+        releaseQuarantinedConversion: (
+          body: { conversion_id: string },
+          actor: { label: string },
+        ) => release(body.conversion_id, actor.label),
       } as never,
       ingest,
       unused as never,
@@ -308,7 +315,7 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
     });
   });
 
-  it('a second Keep by another admin, on a fresh preview, is refused: the first Keep stands, one audit row, and nothing about the money changes', async () => {
+  it('a second Keep with the same note, by another admin on a fresh preview, is refused: the first Keep stands, one audit row, and nothing about the money changes (founder option B)', async () => {
     await expect(keep(FIRST, REASON)).resolves.toMatchObject({
       kept: true,
       operation_status: 'completed',
@@ -320,7 +327,7 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
     });
     expect(await keepAudits()).toBe(1);
 
-    // The fresh preview already says Keep is off, and why.
+    // The fresh preview offers Keep only as a note change, with the note.
     const preview = await service.previewHeldConversion(
       String(CONVERSION_ID),
       SECOND,
@@ -329,11 +336,11 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
     expect(preview.summary).toMatchObject({
       open_hold: true,
       release: { possible: true },
-      keep: { possible: false, refusal: 'already_kept' },
+      keep: { possible: true, note_only: true, current_note: REASON },
     });
 
     await expect(
-      keep(SECOND, OTHER_REASON, { token: preview.preview_token }),
+      keep(SECOND, `  ${REASON} `, { token: preview.preview_token }),
     ).resolves.toMatchObject({
       kept: false,
       reason: 'already_kept',
@@ -361,7 +368,7 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
     ]);
   });
 
-  it('a second Keep on a preview taken before the first Keep, still unexpired, is refused too', async () => {
+  it('a note change on a preview taken before the first Keep, still unexpired, is refused as note_changed: that preview never showed the note', async () => {
     const early = await service.previewHeldConversion(
       String(CONVERSION_ID),
       FIRST,
@@ -375,7 +382,7 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
       keep(FIRST, OTHER_REASON, { token: early.preview_token }),
     ).resolves.toMatchObject({
       kept: false,
-      reason: 'already_kept',
+      reason: 'note_changed',
       operation_status: 'refused',
     });
     expect(await stored()).toEqual(afterFirst);
@@ -426,7 +433,7 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
       hold_kept_note: REASON,
     });
   });
-  it('a postback replay after a Keep replaces raw but keeps the Keep record: Keep stays off, the list still names who kept it, and a second Keep is refused (#5218 r2, L4)', async () => {
+  it('a postback replay after a Keep replaces raw but keeps the Keep record: the list still names who kept it, and a second Keep with the same note is refused (#5218 r2, L4)', async () => {
     await postback(7101);
     expect(await stored(7101)).toMatchObject({
       conversion_status: 'quarantined',
@@ -457,7 +464,7 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
       by: FIRST.label,
       note: REASON,
     });
-    await expect(keepOn(7101, SECOND, OTHER_REASON)).resolves.toMatchObject({
+    await expect(keepOn(7101, SECOND, REASON)).resolves.toMatchObject({
       kept: false,
       reason: 'already_kept',
       operation_status: 'refused',
@@ -527,6 +534,307 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
     await expect(keepOn(7102, FIRST, REASON)).resolves.toMatchObject({
       kept: true,
       operation_status: 'completed',
+    });
+  });
+  describe('a note change on a kept row (#5218 round 3, founder option B)', () => {
+    const keepNoteAudits = (conversionId: number) =>
+      connection.collection('admin_activity_events').countDocuments({
+        action: 'conversion.quarantine_keep_note',
+        entity_id: String(conversionId),
+      });
+    const decideKeep = async (
+      conversionId: number,
+      actor: { id: string; label: string },
+      reason: string,
+      token: string,
+    ) =>
+      service.decideHeldConversion(
+        {
+          conversion_id: String(conversionId),
+          decision: 'keep',
+          reason,
+          confirm: true,
+          preview_token: token,
+          idempotency_key: key(),
+        },
+        actor,
+        HQ_ACCESS,
+      );
+    const previewAs = async (
+      conversionId: number,
+      actor: { id: string; label: string },
+    ) =>
+      (
+        await service.previewHeldConversion(
+          String(conversionId),
+          actor,
+          HQ_ACCESS,
+        )
+      ).preview_token;
+
+    afterEach(() => {
+      release = () => {
+        throw new Error('Release must not run in a Keep test');
+      };
+    });
+
+    it('records the new note, who and when, with its own audit entry; the first Keep, the hold, its status and the money stay as they were', async () => {
+      await postback(7201);
+      await keepOn(7201, FIRST, REASON);
+      const kept = await stored(7201);
+      await expect(keepOn(7201, SECOND, NOTE_ONE)).resolves.toMatchObject({
+        kept: true,
+        note_updated: true,
+        operation_status: 'completed',
+      });
+      const changed = await stored(7201);
+      expect(changed?.hold_keep).toEqual({
+        ...kept?.hold_keep,
+        note_change: { note: NOTE_ONE, by: SECOND.label, at: expect.any(Date) },
+        version: 1,
+      });
+      // Nothing else on the row moved: status, reason, payout, raw.
+      const rest = (row: Record<string, unknown> | null) =>
+        Object.fromEntries(
+          Object.entries(row ?? {}).filter(
+            ([field]) => field !== 'hold_keep' && field !== 'updatedAt',
+          ),
+        );
+      expect(rest(changed)).toEqual(rest(kept));
+      expect(
+        await connection.collection('admin_activity_events').countDocuments({
+          action: 'conversion.quarantine_keep',
+          entity_id: '7201',
+        }),
+      ).toBe(1);
+      expect(await keepNoteAudits(7201)).toBe(1);
+      const entry = await connection
+        .collection('admin_activity_events')
+        .findOne({ action: 'conversion.quarantine_keep_note' });
+      expect(entry?.metadata).toMatchObject({
+        before_note: REASON,
+        after_note: NOTE_ONE,
+      });
+      expect(await listedKept(7201)).toMatchObject({
+        by: FIRST.label,
+        note: NOTE_ONE,
+        note_updated: { by: SECOND.label },
+      });
+      // A second change carries on from the first, and the same note again
+      // writes nothing.
+      await expect(keepOn(7201, FIRST, NOTE_TWO)).resolves.toMatchObject({
+        note_updated: true,
+      });
+      await expect(keepOn(7201, SECOND, NOTE_TWO)).resolves.toMatchObject({
+        reason: 'already_kept',
+        operation_status: 'refused',
+      });
+      expect((await stored(7201))?.hold_keep).toMatchObject({
+        at: kept?.hold_keep?.at,
+        by: FIRST.label,
+        note: REASON,
+        note_change: { note: NOTE_TWO, by: FIRST.label },
+        version: 2,
+      });
+      expect(await keepNoteAudits(7201)).toBe(2);
+    });
+
+    it('two note changes at once: exactly one lands, the other is refused, and no change is lost silently (10 rounds)', async () => {
+      for (let round = 0; round < 10; round += 1) {
+        const id = 7300 + round;
+        await postback(id);
+        await keepOn(id, FIRST, REASON);
+        const [one, two] = await Promise.all([
+          previewAs(id, FIRST),
+          previewAs(id, SECOND),
+        ]);
+        const results = await Promise.allSettled([
+          decideKeep(id, FIRST, NOTE_ONE, one),
+          decideKeep(id, SECOND, NOTE_TWO, two),
+        ]);
+        const completed = results.filter(
+          (r) =>
+            r.status === 'fulfilled' &&
+            (r.value as Record<string, unknown>).operation_status ===
+              'completed',
+        );
+        expect(completed).toHaveLength(1);
+        const loser = results.find((r) => !completed.includes(r));
+        if (loser?.status === 'fulfilled') {
+          expect(loser.value).toMatchObject({
+            operation_status: 'refused',
+            reason: 'note_changed',
+          });
+        } else {
+          expect(loser?.reason).toMatchObject({
+            response: { code: 'OPERATION_IN_PROGRESS' },
+          });
+        }
+        const winner =
+          results.indexOf(completed[0]) === 0 ? NOTE_ONE : NOTE_TWO;
+        const row = await stored(id);
+        expect(row?.hold_keep).toMatchObject({
+          note: REASON,
+          note_change: { note: winner },
+          version: 1,
+        });
+        expect(await keepNoteAudits(id)).toBe(1);
+      }
+    });
+
+    it("the note change's own compare-and-set: two writes on the same version, at once, and only one matches", async () => {
+      await postback(7202);
+      await keepOn(7202, FIRST, REASON);
+      const change = (by: string, note: string) =>
+        ingest.recordQuarantineKeepNote('7202', {
+          by,
+          note,
+          now: new Date(),
+          version: 0,
+          legacy: null,
+        });
+      const results = await Promise.all([
+        change(FIRST.label, NOTE_ONE),
+        change(SECOND.label, NOTE_TWO),
+      ]);
+      expect(results.filter(Boolean)).toHaveLength(1);
+      expect((await stored(7202))?.hold_keep).toMatchObject({ version: 1 });
+    });
+
+    it('a note change racing a Release (10 rounds): the conversion is released at most once, a note change never releases it, and the first Keep stays', async () => {
+      release = (conversionId, by) =>
+        ingest.releaseQuarantinedAttribution(conversionId, {
+          reviewedBy: by,
+        });
+      for (let round = 0; round < 10; round += 1) {
+        const id = 7400 + round;
+        await postback(id);
+        await keepOn(id, FIRST, REASON);
+        const kept = await stored(id);
+        const [noteToken, releaseToken] = await Promise.all([
+          previewAs(id, FIRST),
+          previewAs(id, SECOND),
+        ]);
+        const releaseCall = () =>
+          service.decideHeldConversion(
+            {
+              conversion_id: String(id),
+              decision: 'release',
+              reason: 'Matched the order in the partner export',
+              confirm: true,
+              preview_token: releaseToken,
+              idempotency_key: key(),
+            },
+            SECOND,
+            HQ_ACCESS,
+          );
+        const noteCall = () => decideKeep(id, FIRST, NOTE_ONE, noteToken);
+        // Each round starts the other one first.
+        const [released, noted] =
+          round % 2 === 0
+            ? await Promise.allSettled([releaseCall(), noteCall()])
+            : await Promise.allSettled([noteCall(), releaseCall()]).then(
+                ([note, rel]) => [rel, note] as const,
+              );
+        const row = await stored(id);
+        // The first Keep is untouched whatever won.
+        expect(row?.hold_keep).toMatchObject({
+          at: kept?.hold_keep?.at,
+          by: FIRST.label,
+          note: REASON,
+        });
+        const releaseDone =
+          released.status === 'fulfilled' &&
+          (released.value as Record<string, unknown>).released === true;
+        if (releaseDone) {
+          expect(row?.conversion_status).not.toBe('quarantined');
+          expect(row?.hold_release).toBeDefined();
+        } else {
+          // A note change alone never unlocks or pays.
+          expect(row?.conversion_status).toBe('quarantined');
+          expect(row?.hold_release).toBeUndefined();
+        }
+        if (
+          noted.status === 'fulfilled' &&
+          (noted.value as Record<string, unknown>).note_updated === true
+        ) {
+          expect(row?.hold_keep?.note_change?.note).toBe(NOTE_ONE);
+        } else {
+          expect(row?.hold_keep?.note_change).toBeUndefined();
+        }
+        expect(
+          await connection.collection('admin_activity_events').countDocuments({
+            action: 'conversion.quarantine_keep_note',
+            entity_id: String(id),
+          }),
+        ).toBe(row?.hold_keep?.note_change ? 1 : 0);
+      }
+    });
+
+    it('a postback replay after a note change keeps the note change, and a Release after it releases once', async () => {
+      release = (conversionId, by) =>
+        ingest.releaseQuarantinedAttribution(conversionId, {
+          reviewedBy: by,
+        });
+      await postback(7203);
+      await keepOn(7203, FIRST, REASON);
+      await keepOn(7203, SECOND, NOTE_ONE);
+      const changed = await stored(7203);
+      await postback(7203);
+      const replayed = await stored(7203);
+      expect(replayed?.raw?.hold_kept_at).toBeUndefined();
+      expect(replayed?.hold_keep).toEqual(changed?.hold_keep);
+      expect(await listedKept(7203)).toMatchObject({ note: NOTE_ONE });
+      const token = await previewAs(7203, SECOND);
+      await expect(
+        service.decideHeldConversion(
+          {
+            conversion_id: '7203',
+            decision: 'release',
+            reason: 'Matched the order in the partner export',
+            confirm: true,
+            preview_token: token,
+            idempotency_key: key(),
+          },
+          SECOND,
+          HQ_ACCESS,
+        ),
+      ).resolves.toMatchObject({
+        released: true,
+        operation_status: 'completed',
+      });
+      const after = await stored(7203);
+      expect(after?.hold_release).toBeDefined();
+      expect(after?.hold_keep).toEqual(changed?.hold_keep);
+      // The kept, released row takes no further note change.
+      await expect(keepOn(7203, FIRST, NOTE_TWO)).resolves.toMatchObject({
+        reason: 'not_an_open_hold',
+        operation_status: 'refused',
+      });
+    });
+
+    it('a row kept before #5218 (stamp only) changes its note: the first Keep is copied into the record unchanged', async () => {
+      await postback(7204);
+      await connection.collection('conversions').updateOne(
+        { conversion_id: 7204 },
+        {
+          $set: {
+            'raw.hold_kept_at': '2026-10-01T03:00:00.000Z',
+            'raw.hold_kept_by': 'old@gogocash.co',
+            'raw.hold_kept_note': REASON,
+          },
+        },
+      );
+      await expect(keepOn(7204, SECOND, NOTE_ONE)).resolves.toMatchObject({
+        note_updated: true,
+      });
+      expect((await stored(7204))?.hold_keep).toEqual({
+        at: '2026-10-01T03:00:00.000Z',
+        by: 'old@gogocash.co',
+        note: REASON,
+        note_change: { note: NOTE_ONE, by: SECOND.label, at: expect.any(Date) },
+        version: 1,
+      });
     });
   });
 });

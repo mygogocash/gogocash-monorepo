@@ -479,9 +479,11 @@ export class Conversion {
 
   /**
    * #5218: the Keep record for a held conversion: when an admin kept it on
-   * hold, who (their label) and their reason. Written only by
-   * `recordQuarantineKeep`, once: a second Keep is refused. Keep moves no
-   * money and no status. Partner payloads never carry it, because ingest
+   * hold, who (their label) and their reason. Written by `recordQuarantineKeep`
+   * once; after that only `recordQuarantineKeepNote` writes it, and only
+   * `note_change` (the latest note, who and when) and `version` (the count of
+   * note changes, compared and set), founder option B (#5218 round 3). Keep
+   * and a note change move no money and no status. Partner payloads never carry it, because ingest
    * strips it first (`INTERNAL_ATTRIBUTION_FIELDS`), so a postback replay,
    * which replaces `raw`, keeps it. A row kept before #5218 has only the
    * stamp in `raw.hold_kept_*`, which still counts (hold-keep-record.ts).
@@ -489,7 +491,13 @@ export class Conversion {
    * dropped silently. No index.
    */
   @Prop({ type: Object, required: false })
-  hold_keep?: { at: Date; by: string; note: string };
+  hold_keep?: {
+    at: Date;
+    by: string;
+    note: string;
+    note_change?: { note: string; by: string; at: Date };
+    version?: number;
+  };
 
   /**
    * #3118 item 5: when the ingest first held this order because its programme

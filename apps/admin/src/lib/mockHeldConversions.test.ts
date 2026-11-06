@@ -163,19 +163,25 @@ describe("mockHeldConversions preview and decide (#4202 slice 2)", () => {
       effect:
         "Stays held and unpaid. A later reviewed release is still possible.",
       refusal: null,
+      note_only: false,
+      current_note: null,
     });
   });
 
-  it("previews a row already kept as the API does since #5218: Keep is off with already_kept, Release as before", () => {
+  it("previews a row already kept as the API does since founder option B (#5218 round 3): Keep changes the note only, with the current note; Release as before", () => {
     const body = post("preview", { conversion_id: "90455" })?.body as {
       summary: {
         release: { possible: boolean };
-        keep: { possible: boolean; refusal: unknown };
+        keep: Record<string, unknown>;
       };
     };
-    expect(body.summary.keep).toMatchObject({
-      possible: false,
-      refusal: "already_kept",
+    expect(body.summary.keep).toEqual({
+      possible: true,
+      effect:
+        "Changes the note only. The hold, its status and the money stay as they are.",
+      refusal: null,
+      note_only: true,
+      current_note: "Asked the partner for the order export",
     });
     expect(body.summary.release.possible).toBe(true);
   });
@@ -239,8 +245,27 @@ describe("mockHeldConversions preview and decide (#4202 slice 2)", () => {
         replayed: false,
       },
     });
-    // #5218: the API refuses a second Keep on a row already kept.
+    // #5218 round 3 (option B): on a kept row a different note is a note
+    // change, and the same note after trimming is refused.
     expect(post("decide", decideBody("90455", "keep"))).toEqual({
+      status: 200,
+      body: {
+        kept: true,
+        note_updated: true,
+        conversion_id: "90455",
+        operation_status: "completed",
+        idempotency_key: KEY,
+        replayed: false,
+      },
+    });
+    expect(
+      post(
+        "decide",
+        decideBody("90455", "keep", {
+          reason: "  Asked the partner for the order export ",
+        }),
+      ),
+    ).toEqual({
       status: 200,
       body: {
         kept: false,

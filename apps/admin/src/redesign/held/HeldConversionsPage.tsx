@@ -38,7 +38,7 @@ import {
   shopName,
   sortBiggestPayoutFirst,
   unknownSettledBy,
-  type HeldDecisionKind,
+  type UnknownDecision,
 } from "./heldModel";
 import { useHeldConversions } from "./useHeldConversions";
 
@@ -80,7 +80,7 @@ export default function HeldConversionsPage() {
    * until it is settled, so opening another row never erases the only "may
    * have been saved" line: a decide on its row is answered, a preview of the
    * row makes it moot (`unknownSettledBy`: nothing is open, or a Keep's row is
-   * now kept), or a re-read no longer lists the row. `inPanel` is true while
+   * now kept on the note it sent), or a re-read no longer lists the row. `inPanel` is true while
    * the panel that sent it is open and says it itself.
    */
   const [unsettled, setUnsettled] = useState<
@@ -88,7 +88,8 @@ export default function HeldConversionsPage() {
       id: string;
       words: string;
       inPanel: boolean;
-      decision: HeldDecisionKind;
+      /** The decision and the note sent (#5218 round 3). */
+      sent: UnknownDecision;
     }[]
   >([]);
   const outcomeRef = useRef<HTMLDivElement>(null);
@@ -338,10 +339,10 @@ export default function HeldConversionsPage() {
             settle(id);
             setOutcome({ id, tone: "problem", words, inPanel });
           }}
-          onUnknown={(id, words, inPanel, decision) => {
+          onUnknown={(id, words, inPanel, sent) => {
             setUnsettled((lines) => [
               ...lines.filter((line) => line.id !== id),
-              { id, words, inPanel, decision },
+              { id, words, inPanel, sent },
             ]);
             // An older outcome for this row no longer holds.
             setOutcome((now) => (now?.id === id ? null : now));
@@ -350,7 +351,7 @@ export default function HeldConversionsPage() {
             setUnsettled((lines) =>
               lines.some(
                 (line) =>
-                  line.id === id && unknownSettledBy(line.decision, summary),
+                  line.id === id && unknownSettledBy(line.sent, summary),
               )
                 ? lines.filter((line) => line.id !== id)
                 : lines,

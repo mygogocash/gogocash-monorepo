@@ -21,6 +21,12 @@ type Props = {
   tone?: "danger" | "neutral";
   disabled?: boolean;
   disabledReason?: string;
+  /**
+   * Optional: why the typed reason cannot be sent, or null when it can. The
+   * button stays off while it returns words, which show under the box
+   * (#5218 round 3: a kept row's new note must differ from the current one).
+   */
+  reasonProblem?: (trimmed: string) => string | null;
   onConfirm: (fields: ConfirmFields) => Promise<ApplyResult>;
   onDone: (result: ApplyResult) => void;
 };
@@ -49,6 +55,7 @@ export default function ConfirmMoneyOperation({
   tone = "danger",
   disabled = false,
   disabledReason,
+  reasonProblem,
   onConfirm,
   onDone,
 }: Props) {
@@ -69,11 +76,13 @@ export default function ConfirmMoneyOperation({
   }
 
   const trimmed = reason.trim();
+  const problem = trimmed ? (reasonProblem?.(trimmed) ?? null) : null;
   const ready =
     Boolean(previewToken) &&
     !disabled &&
     reviewed &&
     trimmed.length >= MIN_REASON_LENGTH &&
+    problem === null &&
     !busy;
 
   async function submit(event: FormEvent) {
@@ -142,6 +151,11 @@ export default function ConfirmMoneyOperation({
         {trimmed.length > 0 && trimmed.length < MIN_REASON_LENGTH ? (
           <p className="text-head-sm-desc mt-1 text-gray-600">
             At least {MIN_REASON_LENGTH} characters.
+          </p>
+        ) : null}
+        {problem ? (
+          <p className="text-head-sm-desc mt-1 text-gray-600" role="note">
+            {problem}
           </p>
         ) : null}
       </div>

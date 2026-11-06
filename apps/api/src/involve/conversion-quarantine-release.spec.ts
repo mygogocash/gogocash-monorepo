@@ -648,6 +648,136 @@ describe('recordQuarantineKeep', () => {
 });
 
 /**
+ * #5218 round 3 (founder option B): a second Keep on a kept row changes only
+ * its note, behind a compare-and-set on the record's version.
+ */
+describe('recordQuarantineKeepNote', () => {
+  function build(matchedCount: number) {
+    const conversionModel = {
+      updateOne: jest.fn().mockResolvedValue({ matchedCount }),
+    };
+    const service = new ConversionIngestService(
+      conversionModel as never,
+      { findOne: jest.fn() } as never,
+      { exists: jest.fn() } as never,
+      { findById: jest.fn() } as never,
+      undefined,
+    );
+    return { service, conversionModel };
+  }
+  const OPEN_HOLD = {
+    conversion_id: '4242',
+    conversion_status: 'quarantined',
+    flag_reason: {
+      $in: [
+        'unmatched_attribution',
+        'predates_mint',
+        'unconfirmed_first_approval',
+      ],
+    },
+    hold_release: { $exists: false },
+  };
+  const now = new Date('2026-11-06T03:00:00.000Z');
+
+  it('sets only the note change and the next version, on the version it read', async () => {
+    const { service, conversionModel } = build(1);
+    const session = { id: 'session' };
+    await expect(
+      service.recordQuarantineKeepNote(
+        '4242',
+        {
+          by: 'ops',
+          note: 'A new note for the hold',
+          now,
+          version: 2,
+          legacy: null,
+        },
+        session as never,
+      ),
+    ).resolves.toBe(true);
+    const [filter, update, options] = conversionModel.updateOne.mock.calls[0];
+    expect(filter).toEqual({
+      ...OPEN_HOLD,
+      hold_keep: { $type: 'object' },
+      'hold_keep.version': 2,
+    });
+    expect(update).toEqual({
+      $set: {
+        'hold_keep.note_change': {
+          note: 'A new note for the hold',
+          by: 'ops',
+          at: now,
+        },
+        'hold_keep.version': 3,
+      },
+    });
+    expect(options).toEqual({ session });
+  });
+
+  it('a record with no note change yet is version 0: it has no version field', async () => {
+    const { service, conversionModel } = build(1);
+    await service.recordQuarantineKeepNote('4242', {
+      by: 'ops',
+      note: 'A new note for the hold',
+      now,
+      version: 0,
+      legacy: null,
+    });
+    const [filter, update] = conversionModel.updateOne.mock.calls[0];
+    expect(filter).toEqual({
+      ...OPEN_HOLD,
+      hold_keep: { $type: 'object' },
+      'hold_keep.version': { $exists: false },
+    });
+    expect(update.$set['hold_keep.version']).toBe(1);
+  });
+
+  it('a row with only the stamp gets the record, the first Keep copied unchanged, on a row still without one', async () => {
+    const { service, conversionModel } = build(1);
+    const legacy = {
+      at: '2026-10-01T03:00:00.000Z',
+      by: 'old',
+      note: 'Kept before the record existed',
+    };
+    await service.recordQuarantineKeepNote('4242', {
+      by: 'ops',
+      note: 'A new note for the hold',
+      now,
+      version: 0,
+      legacy,
+    });
+    const [filter, update] = conversionModel.updateOne.mock.calls[0];
+    expect(filter).toEqual({
+      ...OPEN_HOLD,
+      hold_keep: { $exists: false },
+      'raw.hold_kept_at': { $exists: true },
+    });
+    expect(update).toEqual({
+      $set: {
+        hold_keep: {
+          ...legacy,
+          note_change: { note: 'A new note for the hold', by: 'ops', at: now },
+          version: 1,
+        },
+      },
+    });
+  });
+
+  it('reports false when the version moved or the hold closed', async () => {
+    const { service } = build(0);
+    await expect(
+      service.recordQuarantineKeepNote('4242', {
+        by: 'ops',
+        note: 'A new note for the hold',
+        now,
+        version: 0,
+        legacy: null,
+      }),
+    ).resolves.toBe(false);
+  });
+});
+
+/**
  * #3108: Involve re-reads against a stored release. The lifecycle is mocked, as
  * in the claim-attach re-read tests; the real-lifecycle proof is in
  * conversion-hold-release.lifecycle.spec.ts. Most cases are guards that hold
