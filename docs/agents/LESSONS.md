@@ -24,6 +24,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — Clearing and setting the same error in one press is no change: flush the clear
+- Lesson: When a check run at the press (not a server answer) can find the same problem twice, `setError(null)` then `setError(words)` in one handler batch into no change, so the alert stays the same node and is not read out again. Draw the clear first with `flushSync(() => setError(null))` from `react-dom`, then set the words, and pin it with "the second alert is a new node".
+- Why: Page 50's question kept "Pick a send time after now." as one node on a second Confirm; the clear-on-start fix of #5683 only works when the words come back in a later render (a server answer).
+- Source: #5265 (#5683 review L4)
+
+### 2026-11-07 — After a write with no clear answer, keep writes off until the list answers, and re-open what landed
+- Lesson: Gate every write control on `busy || loading` (the list read again), not `busy` alone, so a second press cannot repeat a write that may have landed. When the list read again holds exactly what the press sent (same content and send time) in a newer version, re-open it as a confirmed save does and say what the list shows; only edits typed or another record opened since the press stay on screen.
+- Why: The classic composer turned Save back on while it re-read the list after an unclear save (a second press created a duplicate draft), and a save that had landed raised "a newer version was saved" beside "may have been saved".
+- Source: #5265 (#5683 review L1, L2)
+
 ### 2026-11-06 — A failed re-read with cached data says so; key focus on what is drawn, not on the data object
 - Lesson: When a query has cached data and its re-read fails (`isError` with `data` still set), draw a line that says the numbers could not be refreshed and when the server counted them (`asOf`), with Try again; on a 403 drop the cached data and show the refusal. Give a count query that must match a list read again on a tab switch `staleTime: 0`, not only `refetchOnMount: "always"` (a key change is not a mount). Run "focus after Try again" effects on a boolean of what is drawn (`counts !== undefined && stale === null`), never on `[data.counts]`.
 - Why: The Brands list kept the cached counts with no sign a re-read had failed or been refused, and served cached counts on a TH → SG → TH round trip while the list was read again. The query client shares equal data (`structuralSharing`), so a refetch that returns the same counts keeps the same object and an effect keyed on it never runs: focus fell to `<body>`.
