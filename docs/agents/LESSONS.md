@@ -76,6 +76,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-06 — An edit that can move a record checks the parent it has now
+- Lesson: When an admin edit takes the record's parent from the body (a coupon's `offer_id`), run the country check on the parent the stored record has now, read in the save's transaction, as well as on the parent the body names.
+- Why: `updateCoupon` checked only `body.offer_id`, so a Thailand admin moved, rewrote and switched off a Vietnam coupon by sending its id with a Thai offer. Create and delete were safe because each touches only one offer.
+- Source: #5603
+
 ### 2026-11-06 — A Mongoose pipeline update passes `updatePipeline: true`
 - Lesson: An `updateOne`, `updateMany`, `findOneAndUpdate` or `findByIdAndUpdate` on a Mongoose model whose update is an array passes `{ updatePipeline: true }`; a unit fake of that call throws without it, as `bot-fx-outage.service.spec.ts` does, and a real-Mongo spec proves the write. Raw driver calls (`collection.updateOne`) need no option.
 - Why: Mongoose 9 throws "Cannot pass an array to query updates unless the `updatePipeline` option is set." before the query runs. Fakes that ignored the options let "Record a use" answer 500 after saving its row and every admin refresh answer 503 (fixed in a separate PR), with green unit tests.

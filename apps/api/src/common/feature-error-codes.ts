@@ -40,8 +40,9 @@ export const FEATURE_ERROR_CODES = [
   'PAYOUT_WALLET_PROOF_REQUIRED',
   'PAYOUT_WALLET_COOLDOWN',
   // Admin credits refused on a frozen wallet (Create Reward, Add extra
-  // cashback, Give points now) or a closed account (Give points now, #5124;
-  // Create Reward, #3504 S0), or a disabled account (Give points now), #5325
+  // cashback, Give points now), a closed account (Give points now, #5124;
+  // Create Reward, #3504 S0; Add extra cashback, #5376) or a disabled account
+  // (Give points now, #5325; Add extra cashback, #5376)
   // (src/admin/wallets/frozen-wallet-refusal.ts).
   'MEMBER_WALLET_FROZEN',
   'MEMBER_ACCOUNT_CLOSED',
@@ -126,4 +127,8 @@ export const FEATURE_ERROR_CODES = [
   // src/admin/brand-grouping/brand-grouping.service.ts). The message names
   // both rows and brands by id and the two ways out.
   'GROUPING_UNDO_SPLITS_CAMPAIGN',
+  // Approving an "Extra cashback" request whose user_id and aff_sub1 name
+  // different members, which would credit both (#5559,
+  // src/admin/wallets/wallets.service.ts). The admin shows the message.
+  'CASHBACK_REQUEST_OWNER_CONFLICT',
 ] as const;

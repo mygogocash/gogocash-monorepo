@@ -540,4 +540,157 @@ describe('WalletsService', () => {
       expect(keys.releaseReads).toEqual([]);
     });
   });
+
+  // #5376 (founder, 3 Nov 2026): every admin credit refuses a closed, a
+  // disabled and a frozen account. "Add extra cashback" refused only a frozen
+  // wallet; it now refuses all three, in the order closed, disabled, frozen,
+  // read from the member row it locks. A debit (a take-back) still goes
+  // through, and a plain credit without a reward type is refused too.
+  describe('Add extra cashback on a closed or disabled account (#5376)', () => {
+    const actor = { id: 'admin1', label: 'Admin' };
+    const credit = {
+      amount: 50,
+      currency: 'THB',
+      reason: 'Order not tracked',
+      type: 'credit',
+      reward_kind: 'prize',
+    };
+    const CLOSED = {
+      status: 403,
+      response: {
+        code: 'MEMBER_ACCOUNT_CLOSED',
+        message:
+          "This member's account is closed or is being deleted. Nothing was credited.",
+      },
+    };
+    const DISABLED = {
+      status: 403,
+      response: {
+        code: 'MEMBER_ACCOUNT_DISABLED',
+        message:
+          "This member's account is disabled, so they cannot sign in. Nothing was credited.",
+      },
+    };
+
+    function memberRow(fields: Record<string, unknown>) {
+      const validId = new Types.ObjectId().toHexString();
+      userModel.exec.mockResolvedValue({
+        _id: validId,
+        market: 'TH',
+        ...fields,
+      });
+      walletAdjustmentModel.exec.mockResolvedValueOnce(null);
+      return validId;
+    }
+
+    it.each<[string, Record<string, unknown>]>([
+      ['anonymized', { anonymized_at: new Date('2026-10-30T00:00:00.000Z') }],
+      [
+        'scheduled for deletion',
+        { deletion_scheduled_for: new Date('2026-11-30T00:00:00.000Z') },
+      ],
+    ])(
+      'given an account %s > the credit is refused 403 MEMBER_ACCOUNT_CLOSED, and nothing is written',
+      async (_label, closed) => {
+        const validId = memberRow(closed);
+
+        await expect(
+          service.adjust(validId, credit as never, actor, 'idem-closed'),
+        ).rejects.toMatchObject(CLOSED);
+        expect(walletAdjustmentModel.create).not.toHaveBeenCalled();
+        expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+      },
+    );
+
+    it('given a disabled account > the credit is refused 403 MEMBER_ACCOUNT_DISABLED, and nothing is written', async () => {
+      const validId = memberRow({ disabled: true });
+
+      await expect(
+        service.adjust(validId, credit as never, actor, 'idem-disabled'),
+      ).rejects.toMatchObject(DISABLED);
+      expect(walletAdjustmentModel.create).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it('given a plain credit without a reward type to a disabled account > refused too', async () => {
+      const validId = memberRow({ disabled: true });
+
+      await expect(
+        service.adjust(
+          validId,
+          { amount: 25, currency: 'THB', reason: 'Goodwill', type: 'credit' },
+          actor,
+          'idem-disabled-plain',
+        ),
+      ).rejects.toMatchObject(DISABLED);
+      expect(walletAdjustmentModel.create).not.toHaveBeenCalled();
+    });
+
+    it('given an anonymized, disabled and frozen account > the closed refusal, checked first', async () => {
+      const validId = memberRow({
+        anonymized_at: new Date('2026-10-30T00:00:00.000Z'),
+        disabled: true,
+        wallet_frozen: true,
+      });
+
+      await expect(
+        service.adjust(validId, credit as never, actor, 'idem-all-three'),
+      ).rejects.toMatchObject(CLOSED);
+    });
+
+    it('given a disabled account with a frozen wallet > the disabled refusal, checked before frozen', async () => {
+      const validId = memberRow({ disabled: true, wallet_frozen: true });
+
+      await expect(
+        service.adjust(validId, credit as never, actor, 'idem-disabled-frozen'),
+      ).rejects.toMatchObject(DISABLED);
+    });
+
+    it('given an account disabled after the scope read and before the write > the credit is still refused', async () => {
+      const validId = new Types.ObjectId().toHexString();
+      userModel.exec
+        // The scope read, before the transaction.
+        .mockResolvedValueOnce({ _id: validId, market: 'TH' })
+        // The lock inside the transaction sees the change.
+        .mockResolvedValueOnce({ _id: validId, market: 'TH', disabled: true });
+      walletAdjustmentModel.exec.mockResolvedValueOnce(null);
+
+      await expect(
+        service.adjust(validId, credit as never, actor, 'idem-disabled-race'),
+      ).rejects.toMatchObject(DISABLED);
+      expect(walletAdjustmentModel.create).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, Record<string, unknown>]>([
+      ['closed', { anonymized_at: new Date('2026-10-30T00:00:00.000Z') }],
+      ['disabled', { disabled: true }],
+    ])(
+      'given a %s account > a debit (a take-back) is still written',
+      async (_label, fields) => {
+        const validId = memberRow(fields);
+
+        await service.adjust(
+          validId,
+          { amount: 30, currency: 'THB', reason: 'Take back', type: 'debit' },
+          actor,
+          'idem-debit-closed',
+        );
+
+        expect(walletAdjustmentModel.create).toHaveBeenCalledTimes(1);
+        expect(adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('control: given disabled false and no closing dates > the credit is written as before', async () => {
+      const validId = memberRow({
+        disabled: false,
+        anonymized_at: null,
+        deletion_scheduled_for: null,
+      });
+
+      await service.adjust(validId, credit as never, actor, 'idem-open');
+
+      expect(walletAdjustmentModel.create).toHaveBeenCalledTimes(1);
+    });
+  });
 });
