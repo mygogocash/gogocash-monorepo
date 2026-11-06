@@ -1,6 +1,6 @@
 # Admin redesign
 
-The October 2026 admin redesign, designed tab by tab with the founder. Tabs 1 to 7 were approved on 23 October 2026; tab 8 is still being designed. This folder holds the design source so the team can build the pages. It is design only: nothing here is used by the admin or the app.
+The October 2026 admin redesign, designed tab by tab with the founder. Tabs 1 to 7 were approved on 23 October 2026; tab 8 is still being designed. This folder holds the design source the team builds the pages from. The admin's redesign kit (`apps/admin/src/redesign/ui/`) follows its guide and tokens, and each redesigned page ships behind its `NEXT_PUBLIC_ADMIN_DESIGN_MIX` piece. The app uses nothing here.
 
 ## Links
 
