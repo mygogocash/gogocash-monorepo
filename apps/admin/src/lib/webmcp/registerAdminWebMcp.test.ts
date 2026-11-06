@@ -54,6 +54,7 @@ describe("registerAdminWebMcpTools", () => {
       modelContext: context,
       client: client(async () => ({})),
       signal: controller.signal,
+      tools: ADMIN_WEB_READ_TOOLS,
     });
 
     expect(registered).toEqual([...ADMIN_WEB_READ_TOOLS]);
@@ -83,6 +84,7 @@ describe("registerAdminWebMcpTools", () => {
       modelContext: context,
       client: api,
       signal: new AbortController().signal,
+      tools: ADMIN_WEB_READ_TOOLS,
     });
 
     const result = await tools
@@ -101,6 +103,7 @@ describe("registerAdminWebMcpTools", () => {
       modelContext: context,
       client: api,
       signal: new AbortController().signal,
+      tools: ADMIN_WEB_READ_TOOLS,
     });
     const call = new AbortController();
 
@@ -117,6 +120,7 @@ describe("registerAdminWebMcpTools", () => {
         throw new AdminMcpApiError(403, "Forbidden: internal detail");
       }),
       signal: new AbortController().signal,
+      tools: ADMIN_WEB_READ_TOOLS,
     });
 
     await expect(
@@ -131,11 +135,57 @@ describe("registerAdminWebMcpTools", () => {
       modelContext: context,
       client: client(async () => ({})),
       signal: new AbortController().signal,
+      tools: ADMIN_WEB_READ_TOOLS,
     });
 
     expect(registered).not.toContain("list_offers");
     expect(tools.has("list_offers")).toBe(false);
     expect(tools.has("get_offer")).toBe(true);
+  });
+
+  it("registers only the tools the operator's role may call", async () => {
+    const { context, tools } = fakeModelContext();
+    const controller = new AbortController();
+
+    const registered = await registerAdminWebMcpTools({
+      modelContext: context,
+      client: client(async () => ({})),
+      signal: controller.signal,
+      tools: ["list_offers", "admin_whoami"],
+    });
+
+    // Catalog order, whatever order the allowed list came in.
+    expect(registered).toEqual(["admin_whoami", "list_offers"]);
+    expect([...tools.keys()]).toEqual(["admin_whoami", "list_offers"]);
+    expect(context.registerTool).toHaveBeenCalledTimes(2);
+  });
+
+  it("registers nothing for a role that may call no tool", async () => {
+    const { context } = fakeModelContext();
+
+    const registered = await registerAdminWebMcpTools({
+      modelContext: context,
+      client: client(async () => ({})),
+      signal: new AbortController().signal,
+      tools: [],
+    });
+
+    expect(registered).toEqual([]);
+    expect(context.registerTool).not.toHaveBeenCalled();
+  });
+
+  it("never registers a name outside the read catalog, even when allowed", async () => {
+    const { context, tools } = fakeModelContext();
+
+    const registered = await registerAdminWebMcpTools({
+      modelContext: context,
+      client: client(async () => ({})),
+      signal: new AbortController().signal,
+      tools: ["approve_offer", "ping", "admin_whoami"],
+    });
+
+    expect(registered).toEqual(["admin_whoami"]);
+    expect([...tools.keys()]).toEqual(["admin_whoami"]);
   });
 
   it("registers nothing once the signal is already aborted", async () => {
@@ -147,6 +197,7 @@ describe("registerAdminWebMcpTools", () => {
       modelContext: context,
       client: client(async () => ({})),
       signal: controller.signal,
+      tools: ADMIN_WEB_READ_TOOLS,
     });
 
     expect(registered).toEqual([]);
