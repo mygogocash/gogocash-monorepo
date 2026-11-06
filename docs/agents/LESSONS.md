@@ -76,6 +76,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-06 — Declare an ObjectId `@Prop` with the schema type
+- Lesson: In apps/api write `@Prop({ type: MongooseSchema.Types.ObjectId })` (`Schema as MongooseSchema` from mongoose), and pin it with `Schema.path(field).instance === 'ObjectId'`.
+- Why: Under @nestjs/mongoose, `@Prop({ type: Types.ObjectId })` builds a Mixed path that casts nothing, so a string id is stored as a string and an ObjectId query never finds it. `SupportThread.gogocash_user_id` reads as Mixed today.
+- Source: #4273 (slice 2)
+
 ### 2026-11-05 — Never open a Mongo transaction with two operations at once
 - Lesson: Inside `withTransaction`, send the first operation on its own (no `Promise.all` of session reads first), and prove a transaction path on a real replica set with `npm run test:mongo`, not only with a session fake.
 - Why: The first operation starts the transaction and two at once both try to, so a replica set refuses one ("Only servers in a sharded cluster can start a new transaction at the active transaction number"); the quest board's referral and social refresh failed on every call while its mocked unit test passed.
