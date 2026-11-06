@@ -15,9 +15,11 @@ const { isMiniPayRuntimeMock } = vi.hoisted(() => ({
   isMiniPayRuntimeMock: vi.fn(() => false),
 }));
 
-vi.mock("@mobile/auth/minipaySiwe", async (importOriginal) => {
+// clientBuildHeader reads the MiniPay check from its own module (#5364), not
+// from minipaySiwe, so the mock goes there.
+vi.mock("@mobile/auth/miniPayRuntime", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("@mobile/auth/minipaySiwe")>();
+    await importOriginal<typeof import("@mobile/auth/miniPayRuntime")>();
   return { ...actual, isMiniPayRuntime: isMiniPayRuntimeMock };
 });
 

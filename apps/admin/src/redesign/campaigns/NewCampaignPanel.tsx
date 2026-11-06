@@ -1,7 +1,7 @@
 "use client";
 
 import type { NotificationCampaign } from "@gogocash/contracts";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { marketDisplayName } from "@/lib/marketFilter";
 
@@ -19,11 +19,13 @@ import {
   draftAudience,
   draftOf,
   draftProblems,
+  isRefusal,
   membersLine,
   savedLine,
   scheduleDialog,
   sendAtIso,
   serverWords,
+  unconfirmedSaveLine,
   type CampaignDraft,
   type ChannelKey,
 } from "./campaignsModel";
@@ -81,7 +83,16 @@ export default function NewCampaignPanel({
   // the question off until the server answers.
   const submitting = useRef(false);
   const [saving, setSaving] = useState(false);
+  const errorRef = useRef<HTMLParagraphElement>(null);
 
+  // A failed save in the panel turns its buttons off while the list is read
+  // again, so focus goes to the words, never the page body (rule 8).
+  useEffect(() => {
+    if (saveError && !asking) errorRef.current?.focus();
+  }, [saveError, asking]);
+
+  // The campaign being edited was saved with In-app (#5265).
+  const savedInApp = (campaign?.channels ?? []).includes("inbox");
   const audience = draftAudience(draft);
   const key = audienceKey(audience, market);
   const fresh = counted !== null && counted.key === key ? counted.value : null;
@@ -127,6 +138,7 @@ export default function NewCampaignPanel({
     }
     submitting.current = true;
     setSaving(true);
+    const name = draft.name.trim();
     writes.save.mutate(
       {
         id: campaign?.id ?? null,
@@ -137,7 +149,18 @@ export default function NewCampaignPanel({
       },
       {
         onSuccess: (saved) => onDone(savedLine(saved, mode)),
-        onError: (error) => setSaveError(serverWords(error)),
+        onError: (error) => {
+          // A refusal saved nothing: the server's words, in the question
+          // when one is open. With no clear answer the save may have landed
+          // (#5265): the question closes, so the list beside the panel can be
+          // checked, and the panel says so.
+          if (isRefusal(error)) {
+            setSaveError(serverWords(error));
+            return;
+          }
+          setAsking(false);
+          setSaveError(unconfirmedSaveLine(name, campaign === null));
+        },
         onSettled: () => {
           submitting.current = false;
           setSaving(false);
@@ -196,7 +219,14 @@ export default function NewCampaignPanel({
           </legend>
           <div className="flex flex-col gap-1.5">
             {CHANNELS.map((channel) => {
-              const locked = channel.key === "inbox" && !inboxEnabled;
+              // In-app cannot be newly ticked while the API has it off. A
+              // campaign saved with In-app can untick it, to send by push or
+              // email only, and tick it back, so the box never turns off
+              // under the pointer (focus would fall to the page body); a box
+              // ticked here before the switch went off can still be unticked
+              // (#5265).
+              const offInApp = channel.key === "inbox" && !inboxEnabled;
+              const locked = offInApp && !savedInApp && !draft.channels.inbox;
               return (
                 <label
                   key={channel.key}
@@ -207,7 +237,7 @@ export default function NewCampaignPanel({
                     className="accent-ggc-accent mt-px size-4.5 shrink-0 cursor-pointer disabled:cursor-not-allowed"
                     checked={draft.channels[channel.key]}
                     disabled={locked || writing}
-                    aria-describedby={locked ? lockId : undefined}
+                    aria-describedby={offInApp ? lockId : undefined}
                     onChange={(event) =>
                       patch({
                         channels: {
@@ -226,7 +256,11 @@ export default function NewCampaignPanel({
                 id={lockId}
                 className="text-ggc-caption text-ggc-ink-muted m-0"
               >
-                Locked until the legal review
+                {savedInApp
+                  ? "Locked until the legal review. This campaign was saved with In-app: you can untick it to send by push or email only."
+                  : draft.channels.inbox
+                    ? "Locked until the legal review: you can untick In-app, but not tick it again."
+                    : "Locked until the legal review"}
               </p>
             )}
           </div>
@@ -324,7 +358,12 @@ export default function NewCampaignPanel({
           </div>
         ) : null}
         {saveError && !asking ? (
-          <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+          <p
+            ref={errorRef}
+            role="alert"
+            tabIndex={-1}
+            className="text-ggc-body text-ggc-danger m-0"
+          >
             {saveError}
           </p>
         ) : null}
