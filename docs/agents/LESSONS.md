@@ -101,6 +101,21 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-06 — A typed amount the app shows before sending is read the app's way, or refused
+- Lesson: When the app shows the member a figure from the text they typed (a "Check before sending" sheet, a receipt), the server accepts only the shapes that the app's own reading maps to the same number, refuses every other shape, and a spec walks every short string to check each saved value against a copy of the app's expression. Builds already on phones keep their reading until they update, so the server is the side that must match.
+- Why: Round 2 of #5660 found the server reading "1.250" as 1250, "12,50" as 12.5 and "฿1,250" as 1250, while the phone's sheet and receipt (`Number(amount.replace(/,/g, "")) || 0`) showed 1.25, 1,250.00 and 0.00: the member approved one figure and the claim stored another.
+- Source: #5497 (PR #5660 review round 2)
+
+### 2026-11-06 — Read a client's date and amount by the format the app sends, never `new Date(raw)`
+- Lesson: Parse a typed or picked value by the exact format the client sends (the app's date field sends DD-MM-YYYY, the amount as typed), check the calendar day, name the field in each refusal, and pin a test with that exact string.
+- Why: `new Date('30-10-2026')` is Invalid Date and `new Date('01-10-2026')` is 10 January, so every missing-order claim was refused for weeks with one message that named no field.
+- Source: #5497
+
+### 2026-11-06 — Cap a typed field's length before any pattern reads it, and allowlist the text around a number
+- Lesson: Give every free-text field a `@MaxLength` in the DTO and the same cap in the reader before any regex runs (a note too), never use an unanchored `[^x]+$` alternation with `/g`, never strip a currency mark and store the number as your own currency ("$25", "150.000 ₫"), and refuse a third decimal instead of cutting it.
+- Why: Round 1 of #5660 found the amount's edge regex quadratic on a 1 MiB multipart field (5 s at 100 KB), "$25" and "150.000 ₫" saved as THB, and "1234.567" stored uncut.
+- Source: #5497 (PR #5660 review round 1)
+
 ### 2026-11-06 — A keyed write that replays a stored answer is a read: scope it and log it
 - Lesson: When a repeat of an idempotency key answers the stored result before any refusal (names, a reason, file names), check the stored record's members against the caller's markets and write a personal-data read row before answering; keep a still-running repeat on its 503, and take the admin's scope with no default (`requireAdminGeoAccess`), never `HQ_ACCESS`.
 - Why: The member merge replayed a finished `mergeId` to any Super Admin who sent the pair, outside their markets and unlogged, and its `access ?? HQ_ACCESS` would have let a caller that forgot the scope pass the head-office-only MyCashback rule.
