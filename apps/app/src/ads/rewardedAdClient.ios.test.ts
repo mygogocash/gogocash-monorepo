@@ -110,6 +110,30 @@ describe("iOS rewarded-ad client", () => {
       code: "no_fill",
     });
   });
+
+  it("given the ads SDK fails to start and a later Watch tap retries it > then the tracking step runs once, not once per tap (#4009)", async () => {
+    const { client, initialize, requestTracking } = setupAdapter();
+    initialize.mockRejectedValueOnce(new Error("initialize failed"));
+
+    await expect(client.configure(CONFIG)).rejects.toThrow("initialize failed");
+    await client.configure(CONFIG);
+
+    expect(initialize).toHaveBeenCalledTimes(2);
+    expect(requestTracking).toHaveBeenCalledTimes(1);
+  });
+
+  it("given the tracking step itself rejects > then a later Watch tap runs it again, so a failure is not remembered for the session", async () => {
+    const { client, initialize, requestTracking } = setupAdapter();
+    requestTracking.mockRejectedValueOnce(new Error("tracking step failed"));
+
+    await expect(client.configure(CONFIG)).rejects.toThrow(
+      "tracking step failed",
+    );
+    await client.configure(CONFIG);
+
+    expect(requestTracking).toHaveBeenCalledTimes(2);
+    expect(initialize).toHaveBeenCalledTimes(1);
+  });
 });
 
 /**
@@ -227,12 +251,14 @@ describe("iOS rewarded-ad client > default tracking ask (#4009)", () => {
         show: vi.fn(async () => "earned" as const),
       })),
     };
+    const loadSdk = vi.fn(async () => adapter);
     vi.mocked(trackClientEvent).mockImplementation((event) => {
       order.push(event);
     });
     return {
-      client: createRewardedAdPlatformClient(async () => adapter),
+      client: createRewardedAdPlatformClient(loadSdk),
       initialize,
+      loadSdk,
       order,
     };
   }
@@ -282,5 +308,39 @@ describe("iOS rewarded-ad client > default tracking ask (#4009)", () => {
     expect(tracking.getTrackingPermissionsAsync).toHaveBeenCalledTimes(1);
     expect(trackClientEvent).toHaveBeenCalledTimes(1);
     expect(initialize).toHaveBeenCalledTimes(1);
+  });
+
+  it("given the ads SDK fails to start once and the next Watch tap retries it > then the answer is still sent once in the session", async () => {
+    tracking.getTrackingPermissionsAsync.mockResolvedValue({ status: "denied" });
+    const { client, initialize } = setupDefaultClient();
+    initialize.mockRejectedValueOnce(new Error("initialize failed"));
+
+    await expect(client.configure(CONFIG)).rejects.toThrow("initialize failed");
+    await client.configure(CONFIG);
+
+    expect(initialize).toHaveBeenCalledTimes(2);
+    expect(tracking.getTrackingPermissionsAsync).toHaveBeenCalledTimes(1);
+    expect(trackClientEvent).toHaveBeenCalledTimes(1);
+    expect(trackClientEvent).toHaveBeenCalledWith("rewarded_ad_tracking_answer", {
+      status_before: "denied",
+      status_after: "denied",
+    });
+  });
+
+  it("given the binary has no ads module > then three Watch taps send one answer, not three", async () => {
+    tracking.getTrackingPermissionsAsync.mockResolvedValue({ status: "granted" });
+    const { client, loadSdk } = setupDefaultClient();
+    loadSdk.mockRejectedValue(
+      new Error("Cannot find native module RNGoogleMobileAdsModule"),
+    );
+
+    for (let tap = 0; tap < 3; tap += 1) {
+      await expect(client.configure(CONFIG)).rejects.toThrow(
+        "RNGoogleMobileAdsModule",
+      );
+    }
+
+    expect(loadSdk).toHaveBeenCalledTimes(3);
+    expect(trackClientEvent).toHaveBeenCalledTimes(1);
   });
 });

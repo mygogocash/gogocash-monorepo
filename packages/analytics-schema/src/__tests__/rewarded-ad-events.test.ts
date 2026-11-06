@@ -129,6 +129,15 @@ describe("Rewarded-ad tracking answer analytics (#4009)", () => {
     expect(EVENT_METADATA.rewarded_ad_tracking_answer.description).toBeTruthy();
   });
 
+  it("tells whoever reads the opt-in rate that it is sent at most once per session and only under analytics consent", () => {
+    // The founder's personalised-ads decision (#4954) reads the share of
+    // status_after = granted. Members who refuse product analytics never send
+    // the event, so the rate covers only members who granted that consent.
+    const { description } = EVENT_METADATA.rewarded_ad_tracking_answer;
+    expect(description).toMatch(/at most once per app session/);
+    expect(description).toMatch(/product analytics consent/);
+  });
+
   it("keeps exactly the two statuses and drops ids, tokens, the advertising id and undeclared keys", () => {
     const projected = projectEventPayload(
       "rewarded_ad_tracking_answer",

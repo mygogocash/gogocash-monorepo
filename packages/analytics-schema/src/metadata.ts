@@ -1430,7 +1430,7 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     pii: "none",
     owner: "gamification",
     description:
-      "iOS tracking (ATT) status before and after the Watch-time ask, sent once per app session when a Watch tap starts the ads SDK",
+      "iOS tracking (ATT) status before and after the Watch-time ask, sent at most once per app session, on the first Watch tap that starts the ads SDK. Gated on product analytics consent like other product events, so an opt-in rate read from it covers only members who granted that consent",
   },
 };
 

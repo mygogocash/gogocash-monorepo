@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -125,6 +126,34 @@ const AD_SDK_SHARED_TYPES = [
   "Diagnostics",
 ] as const;
 
+/** Google's purposes for those types, as the Play Console words them (#4009). */
+const AD_SDK_PURPOSES = [
+  /Advertising or marketing/,
+  /\bAnalytics\b/,
+  /Fraud prevention, security, and compliance/,
+] as const;
+
+/**
+ * The Android Google Mobile Ads SDK version in the AAB: the native dependency
+ * `react-native-google-mobile-ads` pins in its package.json.
+ */
+function bundledAndroidAdsSdkVersion(): string {
+  const requireFromApp = createRequire(path.join(mobileRoot, "package.json"));
+  const adsPackage = JSON.parse(
+    fs.readFileSync(
+      requireFromApp.resolve("react-native-google-mobile-ads/package.json"),
+      "utf8",
+    ),
+  ) as { sdkVersions?: { android?: { googleMobileAds?: string } } };
+  const version = adsPackage.sdkVersions?.android?.googleMobileAds;
+  if (!version) {
+    throw new Error(
+      "react-native-google-mobile-ads/package.json has no sdkVersions.android.googleMobileAds",
+    );
+  }
+  return version;
+}
+
 describe("Play Data safety kit > collecting dependencies", () => {
   it("given the drift table > then every dependency it names is still a real runtime dependency", () => {
     // Keeps the table honest: a renamed or removed package would otherwise
@@ -158,22 +187,86 @@ describe("Play Data safety kit > collecting dependencies", () => {
     expect(dataSafety).toMatch(/recipient \*\*Google\*\*/);
   });
 
-  it.each(["Approximate location", "App interactions", "Diagnostics"])(
-    "given AdMob is in the binary > then the %s row carries Advertising and Fraud prevention and says it is shared with Google (#4009)",
+  it.each(AD_SDK_SHARED_TYPES)(
+    "given AdMob is in the binary > then the %s row carries Advertising, Analytics and Fraud prevention and says it is shared with Google (#4009)",
     (type) => {
       // Google's Play disclosure for the Mobile Ads SDK: the IP address, user
-      // product interactions and diagnostics are collected and shared for
-      // advertising, analytics and fraud prevention.
+      // product interactions, diagnostics and device identifiers are collected
+      // and shared for advertising, analytics and fraud prevention. The purpose
+      // names are the Play Console's own labels, so the founder can tick them.
       const row = findRow(new RegExp(`^${type}$`));
       const [collected = "", purpose = "", notes = ""] = row.cells;
       expect(collected).toMatch(/^Yes\b/);
-      expect(purpose, `${type} purposes`).toMatch(/Advertising or marketing/);
-      expect(purpose, `${type} purposes`).toMatch(
-        /Fraud prevention, security, and compliance/,
-      );
+      for (const playPurpose of AD_SDK_PURPOSES) {
+        expect(purpose, `${type} purposes`).toMatch(playPurpose);
+      }
       expect(notes, `${type} notes`).toMatch(/shared with Google/i);
     },
   );
+
+  it("given AdMob is in the binary > then the Advertising ID declaration ticks the same three purposes as the Device or other IDs row (#4009)", () => {
+    // The founder pastes the Advertising ID declaration from DECLARATIONS.md.
+    // Play compares it with the Data safety answer for the same identifier.
+    const declarations = fs.readFileSync(
+      path.join(mobileRoot, "store/play/DECLARATIONS.md"),
+      "utf8",
+    );
+    const start = declarations.indexOf("### Advertising ID");
+    expect(
+      start,
+      "DECLARATIONS.md has an Advertising ID section",
+    ).toBeGreaterThanOrEqual(0);
+    const rest = declarations.slice(start + 1);
+    const ends = [
+      rest.indexOf("\n## "),
+      rest.indexOf("\n### "),
+      rest.indexOf("\n---"),
+    ].filter((index) => index >= 0);
+    // Markdown wraps lines anywhere, so compare with whitespace collapsed.
+    const section = declarations
+      .slice(start, ends.length > 0 ? start + 1 + Math.min(...ends) : undefined)
+      .replace(/\s+/g, " ");
+    for (const playPurpose of AD_SDK_PURPOSES) {
+      expect(section, "Advertising ID purposes").toMatch(playPurpose);
+    }
+    expect(section).toMatch(
+      /shared with Google\*\* for advertising, analytics and fraud prevention/,
+    );
+    expect(section).not.toMatch(/shared with Google\*\* for advertising \(/);
+  });
+
+  it("given AdMob is in the binary > then the launch runbook's Data safety summary names all four types shared with Google (#4009)", () => {
+    const launchRunbook = fs.readFileSync(
+      path.join(mobileRoot, "../../docs/PLAYSTORE_LAUNCH.md"),
+      "utf8",
+    );
+    const start = launchRunbook.indexOf(
+      "Summary (re-derive from the exact AAB before submit):",
+    );
+    expect(
+      start,
+      "PLAYSTORE_LAUNCH.md has the Data safety summary",
+    ).toBeGreaterThanOrEqual(0);
+    // The summary is one bullet list: from its first item to the blank line.
+    const listStart = launchRunbook.indexOf("\n- ", start);
+    const listEnd = launchRunbook.indexOf("\n\n", listStart);
+    const summary = launchRunbook.slice(
+      listStart,
+      listEnd < 0 ? undefined : listEnd,
+    );
+    const sharedLine = summary
+      .split("\n- ")
+      .map((item) => item.replace(/\s+/g, " "))
+      .find((item) => /shared with Google/i.test(item));
+    expect(
+      sharedLine,
+      "a summary item for the ad SDK's shared types",
+    ).toBeDefined();
+    for (const type of AD_SDK_SHARED_TYPES) {
+      expect(sharedLine).toContain(type);
+    }
+    expect(sharedLine).toMatch(/advertising, analytics and fraud prevention/);
+  });
 
   it("given AdMob is in the binary > then the Data sharing section names Google as the recipient of each ad SDK type, with all three purposes (#4009)", () => {
     const sharing = kitSection("## Data sharing");
@@ -210,6 +303,19 @@ describe("Play Data safety kit > collecting dependencies", () => {
     expect(sources).toContain(
       "https://developers.google.com/admob/android/privacy/play-data-disclosure",
     );
+  });
+
+  it("given AdMob is in the binary > then the evidence row names the SDK version the AAB ships, so a bump forces a re-read of Google's disclosure (#4009)", () => {
+    // Google's page covers only the latest SDK, which can be newer than the one
+    // in the AAB. The row records both; bumping the dependency fails here until
+    // someone re-reads the disclosure for the version that ships.
+    const evidence = kitSection("## Evidence — where each answer comes from");
+    const row = kitRows(evidence).find((candidate) =>
+      /shared with Google/i.test(candidate.label),
+    );
+    const shipped = bundledAndroidAdsSdkVersion();
+    expect(row?.cells.join(" ")).toContain(`the AAB ships ${shipped}`);
+    expect(row?.cells.join(" ")).toMatch(/read for \d+\.\d+\.\d+/);
   });
 
   it("given AdMob is in the binary > then no paste-ready store text says the app serves no ads, and the Advertising ID declaration is Yes", () => {

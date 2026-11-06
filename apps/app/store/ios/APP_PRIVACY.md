@@ -115,8 +115,9 @@ the ads SDK starts.
 The first Watch tap in each app session also records the answer (#4009): one
 `rewarded_ad_tracking_answer` product event with the status before and after
 that ask (equal when the member had already answered), under analytics consent
-like other product events. It measures the opt-in rate only and changes no
-label above.
+like other product events. It is sent at most once per app session, even when
+the ads SDK fails to start and a later tap retries it. It measures the opt-in
+rate among members with analytics consent only, and changes no label above.
 Denied ATT still loads non-personalised ads. Rewarded ads were turned on on
 24 Oct 2026: the JS flag `EXPO_PUBLIC_ENABLE_REWARDED_ADS` is `"1"` on the
 store profiles (closed test, beta, production and the profiles extending

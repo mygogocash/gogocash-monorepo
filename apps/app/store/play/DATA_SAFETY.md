@@ -20,6 +20,8 @@ Diagnostics, Device or other IDs, and Data sharing) were re-derived on
 the Console answers saved on 24 Oct 2026, they add **Fraud prevention,
 security, and compliance** to those three types, and **Analytics** and
 **Fraud prevention** to the share with Google: re-save the form from them.
+The Device or other IDs purposes are unchanged; they now use the Console's
+own labels, so each one can be ticked as written.
 
 Rows marked **DECISION PENDING** depend on an open founder decision (listed at
 the end). Paste the answer shown; it describes what the binary does today.
@@ -118,7 +120,7 @@ process data for us (Expo, PostHog, Google/Firebase, the API host) are not
 
 | Type | Collected | Purpose | Notes |
 | --- | --- | --- | --- |
-| Device or other IDs | Yes | App functionality, Analytics, Fraud prevention / security, Advertising | Over-the-air update client ID (Expo); analytics installation IDs (PostHog under consent, EAS Observe sampling); Firebase auth device checks; Play Integrity device attestation (see below); Android advertising ID and app set ID, read by the Google Mobile Ads SDK for non-personalised rewarded ads and **shared with Google** (AdMob) |
+| Device or other IDs | Yes | App functionality, Analytics, Advertising or marketing, Fraud prevention, security, and compliance | Over-the-air update client ID (Expo); analytics installation IDs (PostHog under consent, EAS Observe sampling); Firebase auth device checks; Play Integrity device attestation (see below); Android advertising ID and app set ID, read by the Google Mobile Ads SDK for non-personalised rewarded ads and **shared with Google** (AdMob) |
 
 ### App info and performance
 
@@ -251,7 +253,7 @@ row says No.
 | Purchase history **Yes** | `apps/app/src/account/missingOrderResource.ts` · `apps/api/src/spend/spend-import.service.ts` · `apps/api/src/spend/spend.controller.ts` (`slips/read`) | Claims send order ID, amount and date; GoGoSpend stores parsed transactions |
 | Photos / Files and docs **Yes**, not ephemeral | `apps/app/src/spend/pickSpendImportFile.ts` · `apps/app/src/spend/spendResource.ts` · `apps/api/src/spend/spend-import.service.ts` (`$unset: { payload: 1 }`) | Camera, library and document picker feed `/spend/slips/read` (read, not saved) and `/spend/imports` (held until parsed, then removed) |
 | Approximate location **Yes** | `apps/app/src/analytics/createPostHogClient.native.ts` | The client is built without `disableGeoip`, so PostHog adds IP-derived location |
-| Approximate location, App interactions, Diagnostics and Device or other IDs **shared with Google** for advertising, analytics and fraud prevention | `apps/app/package.json` (`react-native-google-mobile-ads`) · `apps/app/eas.json` (`EXPO_PUBLIC_ENABLE_REWARDED_ADS` is `"1"` on the store profiles) · `apps/app/src/ads/rewardedAdGoogleAdapter.ts` · Google's Play disclosure for the SDK: https://developers.google.com/admob/android/privacy/play-data-disclosure | The ad SDK is in every store AAB whatever the flag says, and starts on the first Watch tap. Google's disclosure lists the IP address (general location), product interactions (app launch, taps, video views), app and SDK diagnostics, and device identifiers (advertising ID, app set ID), collected and shared for advertising, analytics and fraud prevention, encrypted in transit |
+| Approximate location, App interactions, Diagnostics and Device or other IDs **shared with Google** for advertising, analytics and fraud prevention | `apps/app/package.json` (`react-native-google-mobile-ads`) · `apps/app/eas.json` (`EXPO_PUBLIC_ENABLE_REWARDED_ADS` is `"1"` on the store profiles) · `apps/app/src/ads/rewardedAdGoogleAdapter.ts` · Google's Play disclosure for the SDK: https://developers.google.com/admob/android/privacy/play-data-disclosure | The ad SDK is in every store AAB whatever the flag says, and starts on the first Watch tap. Google's disclosure lists the IP address (general location), product interactions (app launch, taps, video views), app and SDK diagnostics, and device identifiers (advertising ID, app set ID), collected and shared for advertising, analytics and fraud prevention, encrypted in transit. The page covers only the latest SDK: read for 25.5.0 on 2026-11-06, while the AAB ships 25.0.0 (`react-native-google-mobile-ads` 16.3.4, `sdkVersions.android.googleMobileAds`). Re-read the page when the SDK is bumped (`data-safety-kit-drift.test.ts` fails until this row names the new version) |
 | In-app search history **Yes**, ephemeral | `apps/app/src/account/searchResource.ts` · `apps/app/src/search/searchHistory.ts` | The query goes to the offer search endpoint; history is kept in on-device storage |
 | Crash logs / Diagnostics / performance **Yes** | `apps/app/app/_layout.tsx` (`Observe.configure`, `ObserveRoot.wrap`) · `apps/app/src/observability/client.ts` · `apps/app/eas.json` (`SENTRY_DISABLE_AUTO_UPLOAD=true`) · `apps/app/src/__tests__/store-launch-config-contract.test.ts` | EAS Observe runs in every release build; PostHog exceptions follow consent; the Sentry DSN is absent and its reappearance fails the suite |
 | App interactions **after consent** (PostHog) | `apps/app/src/analytics/createPostHogClient.native.ts` | The client is not constructed unless `analyticsConsentGranted === true`; denial yields the no-op client |
