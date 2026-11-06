@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-06 — Destructure a ref a hook hands back before passing it to JSX
+- Lesson: When a hook returns a ref in an object (`useRefusalFocus` in `redesign/ui/RefusalLine.tsx`), destructure it (`const { ref: refusalRef } = useRefusalFocus(refused)`) and pass `ref={refusalRef}`; never `ref={result.ref}`.
+- Why: `lint:react-contract` (`react-hooks/refs`) reads `result.ref` in render as a ref access and fails `lint:ci`, though typecheck and every test pass.
+- Source: #5363
+
 ### 2026-11-06 — A refused pick never falls through to the decision that pays
 - Lesson: When the server turns the admin's chosen card off (a refusal, then a fresh preview), choose nothing and make the admin pick again; never fall through to another card, and start the reason empty whenever the chosen decision changes.
 - Why: Page 17's "else Keep, else Release" moved a refused Keep onto Release with the Keep's reason still typed, so one tick and one press would have released the conversion with that reason in Platform activity.

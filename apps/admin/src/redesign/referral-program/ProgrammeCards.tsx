@@ -2,15 +2,14 @@
 
 import { useId, useState, type ReactNode, type Ref } from "react";
 
-import { refusalWords } from "../referral-payouts/referralPayoutsModel";
 import Button from "../ui/Button";
 import KeyValueList, { type KeyValueItem } from "../ui/KeyValueList";
+import { isRefusal, refusalWords } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import RulesEditor, { PayoutsValue } from "./RulesEditor";
 import {
   draftFrom,
   hasPeriod,
-  isRefusal,
   periodLines,
   periodStatus,
   ruleLines,

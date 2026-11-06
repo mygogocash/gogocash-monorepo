@@ -10,12 +10,13 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type { ReferralClaim } from "@/types/adminModules";
 
 import PageHeader from "../PageHeader";
-import { refusalWords } from "../referral-payouts/referralPayoutsModel";
 import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import Notice from "../ui/Notice";
+import { isRefusal } from "../ui/refusal";
+import RefusalLine, { useRefusalFocus } from "../ui/RefusalLine";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import SummaryFrames from "../ui/SummaryFrames";
@@ -39,7 +40,6 @@ import {
   EMPTY_TAB,
   LIST_LINE,
   REJECTED_DONE,
-  answerStatus,
   canDecideClaims,
   claimAge,
   claimFrames,
@@ -194,6 +194,10 @@ export default function InviteClaimsPage() {
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[4] === tab ? previous : undefined,
   });
+  const listRefused = listQ.isError && isRefusal(listQ.error);
+  // A Try again that comes back refused takes the button away, so focus goes
+  // to the refusal's words, never the page body, as on page 46 (#5363).
+  const { ref: refusalRef, retried } = useRefusalFocus(listRefused);
 
   // Ages count from the latest list read, so a claim that passes 3 days turns
   // amber on the next read. Paging shows the last rows until the next page
@@ -330,23 +334,24 @@ export default function InviteClaimsPage() {
   const keptRefused = missed.filter((line) => line.refused);
 
   let body;
-  if (listQ.isError) {
-    body =
-      // A 403: the server's words, or the plain no-permission line when it
-      // carries none, with no Try again, which cannot change a refusal (rule
-      // 11, as #5363 does on pages 12, 13 and 46).
-      answerStatus(listQ.error) === 403 ? (
-        <AlertLine text={refusalWords(listQ.error)} />
-      ) : (
-        <StateBlock
-          variant="error"
-          what="invite claims"
-          reason={getApiErrorMessage(listQ.error, "The server did not answer.")}
-          onRetry={() =>
-            void queryClient.invalidateQueries({ queryKey: CLAIMS_QUERY_ROOT })
-          }
-        />
-      );
+  if (listRefused) {
+    // A 403: the server's words, or the plain no-permission line when it
+    // carries none, with no Try again, which cannot change a refusal (rule
+    // 11). One grey line, as page 46 draws it, never the danger colour of
+    // Could not load (#5363).
+    body = <RefusalLine ref={refusalRef} error={listQ.error} />;
+  } else if (listQ.isError) {
+    body = (
+      <StateBlock
+        variant="error"
+        what="invite claims"
+        reason={getApiErrorMessage(listQ.error, "The server did not answer.")}
+        onRetry={() => {
+          retried();
+          void queryClient.invalidateQueries({ queryKey: CLAIMS_QUERY_ROOT });
+        }}
+      />
+    );
   } else if (
     !listQ.data ||
     // A page with no rows while it or the next page is read, as after a

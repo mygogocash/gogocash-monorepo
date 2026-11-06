@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -11,15 +11,13 @@ import type {
 } from "@/types/adminModules";
 
 import PageHeader from "../PageHeader";
-import {
-  isRefusal,
-  refusalWords,
-} from "../referral-payouts/referralPayoutsModel";
 import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import IdCopy from "../ui/IdCopy";
 import RangeToggle from "../ui/RangeToggle";
+import { isRefusal } from "../ui/refusal";
+import RefusalLine, { useRefusalFocus } from "../ui/RefusalLine";
 import StateBlock from "../ui/StateBlock";
 import JourneyPanel from "./JourneyPanel";
 import {
@@ -269,37 +267,18 @@ export default function InviteFunnelPage() {
   const funnelQ = useInviteFunnel(FUNNEL_RANGE_PARAM[range]);
   const days = range.replace("D", "");
   const refused = funnelQ.isError && isRefusal(funnelQ.error);
-  // Try again was pressed and has not met a refusal since.
-  const retried = useRef(false);
-  const refusalRef = useRef<HTMLParagraphElement>(null);
-
   // A Try again that comes back refused takes the button away with it, so
   // focus goes to the refusal's words, never the page body (rule 8). Focus
   // the admin has moved since stays where it is, and a refusal on the first
   // read takes none: nothing was pressed (#5363).
-  useEffect(() => {
-    if (!refused || !retried.current) return;
-    retried.current = false;
-    const active = document.activeElement;
-    if (active === null || active === document.body) {
-      refusalRef.current?.focus();
-    }
-  }, [refused]);
+  const { ref: refusalRef, retried } = useRefusalFocus(refused);
 
   let content: ReactNode;
   if (refused) {
     // A 403: the server's words, announced as Could not load was, and no Try
-    // again, since trying again cannot change a refusal (#5363).
-    content = (
-      <p
-        ref={refusalRef}
-        role="alert"
-        tabIndex={-1}
-        className="text-ggc-body text-ggc-ink-muted m-0"
-      >
-        {refusalWords(funnelQ.error)}
-      </p>
-    );
+    // again, since trying again cannot change a refusal. Drawn as page 47
+    // draws its refused list (#5363).
+    content = <RefusalLine ref={refusalRef} error={funnelQ.error} />;
   } else if (funnelQ.isError) {
     content = (
       <StateBlock
@@ -307,7 +286,7 @@ export default function InviteFunnelPage() {
         what="the invite funnel"
         reason={getApiErrorMessage(funnelQ.error)}
         onRetry={() => {
-          retried.current = true;
+          retried();
           void funnelQ.refetch();
         }}
       />

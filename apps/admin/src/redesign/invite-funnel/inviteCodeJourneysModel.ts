@@ -6,13 +6,11 @@ import {
 } from "@gogocash/contracts";
 
 import { REFERRAL_STEP_LABELS } from "@/components/referral/referralFunnelLabels";
-import {
-  friendlyStatusMessage,
-  getApiErrorMessage,
-} from "@/lib/getApiErrorMessage";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
 import type { KeyValueItem } from "../ui/KeyValueList";
+import { isRefusal, refusalWords } from "../ui/refusal";
 import { deviceLabel, formatCount } from "./inviteFunnelModel";
 
 /**
@@ -240,11 +238,8 @@ export function searchFailure(error: unknown): SearchFailure {
       words: getApiErrorMessage(error, ADMIN_V2_INVITE_CODE_BAD_MESSAGE),
     };
   }
-  if (status === 403) {
-    return {
-      kind: "refused",
-      words: getApiErrorMessage(error, friendlyStatusMessage(403)),
-    };
+  if (isRefusal(error)) {
+    return { kind: "refused", words: refusalWords(error) };
   }
   return { kind: "failed", words: getApiErrorMessage(error) };
 }
