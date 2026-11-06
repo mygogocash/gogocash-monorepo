@@ -4,6 +4,7 @@ import type { ReferralClaim } from "@/types/adminModules";
 
 import {
   AMBER_AFTER_MS,
+  answerLine,
   answerStatus,
   canDecideClaims,
   claimAge,
@@ -16,7 +17,7 @@ import {
   isRefusal,
   leftListWords,
   namedBy,
-  refusalWords,
+  decisionRefusalWords,
 } from "./inviteClaimsModel";
 
 const NOW = Date.parse("2026-11-02T03:00:00.000Z");
@@ -114,31 +115,31 @@ describe("inviteClaimsModel (#4236)", () => {
   });
 
   it("words every refusal the server answers as a status", () => {
-    expect(refusalWords("already_referred", false)).toBe(
+    expect(decisionRefusalWords("already_referred", false)).toBe(
       "Not approved. This friend gained an inviter while the claim waited. Nothing was changed.",
     );
-    expect(refusalWords("already_referred", true)).toBe(
+    expect(decisionRefusalWords("already_referred", true)).toBe(
       "Not approved. The account you found already has an inviter. Nothing was changed.",
     );
-    expect(refusalWords("no_account", true)).toBe(
+    expect(decisionRefusalWords("no_account", true)).toBe(
       "Not approved. There is no account with that User ID. Nothing was changed.",
     );
-    expect(refusalWords("self_referral", true)).toBe(
+    expect(decisionRefusalWords("self_referral", true)).toBe(
       "Not approved. That account is the inviter's own. Nothing was changed.",
     );
-    expect(refusalWords("referral_cycle", false)).toBe(
+    expect(decisionRefusalWords("referral_cycle", false)).toBe(
       "Not approved. This friend invited the inviter, directly or further up, so it would make a referral loop. Nothing was changed.",
     );
-    expect(refusalWords("not_found", false)).toBe(
+    expect(decisionRefusalWords("not_found", false)).toBe(
       "That claim no longer exists. Nothing was changed.",
     );
-    expect(refusalWords("not_pending", false)).toBe(
+    expect(decisionRefusalWords("not_pending", false)).toBe(
       "Somebody else already settled this claim. Nothing was changed.",
     );
-    expect(refusalWords("something_new", false)).toBe(
+    expect(decisionRefusalWords("something_new", false)).toBe(
       "The claim was not settled. Nothing was changed.",
     );
-    expect(refusalWords("constructor", false)).toBe(
+    expect(decisionRefusalWords("constructor", false)).toBe(
       "The claim was not settled. Nothing was changed.",
     );
   });
@@ -312,5 +313,30 @@ describe("inviteClaimsModel: a decision's answer (#5226)", () => {
     expect(leftListWords("somchai.j")).toBe(
       "Claim from somchai.j is no longer on this page of the list, so its panel closed.",
     );
+  });
+
+  it("a page line for an answer names the inviter: what was settled, or a refusal's or failure's words, and nothing for no clear answer", () => {
+    expect(
+      answerLine("somchai.j", { kind: "settled", outcome: "approved" }),
+    ).toEqual({
+      text: "Claim from somchai.j: Approved. The inviter earns from this friend's next approved purchase.",
+      refused: false,
+    });
+    expect(
+      answerLine("somchai.j", { kind: "settled", outcome: "rejected" }),
+    ).toEqual({
+      text: "Claim from somchai.j: Rejected. The inviter reads Not found in the app.",
+      refused: false,
+    });
+    expect(
+      answerLine("somchai.j", {
+        kind: "words",
+        text: "Not saved. reason must not be empty",
+      }),
+    ).toEqual({
+      text: "Claim from somchai.j: Not saved. reason must not be empty",
+      refused: true,
+    });
+    expect(answerLine("somchai.j", { kind: "unknown" })).toBeNull();
   });
 });

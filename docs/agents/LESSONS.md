@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-06 — A write's answer must reach the page showing now, not the mount that sent it
+- Lesson: `useMutation` option callbacks still run after the page unmounts, but they call the props and state setters of the mount that sent the write. When the answer must reach the page, hand it to a store kept per query client that the showing page registers with, and keep its line for the next visit while no page shows (`tellAnswer` and `useAnswers` in `redesign/invite-claims/claimHolds.ts`).
+- Why: Page 47 moved a decision's reaction out of `mutate()` so a closed panel still heard it, yet an answer that landed after the admin left the page, or after it mounted again, went to the old mount's setters and its words were lost.
+- Source: #5226 (follow-up to #5390)
+
 ### 2026-11-05 — Read a funnel step by its name, never by its place in the list
 - Lesson: When a screen takes one count out of an API list that can grow (funnel steps, statuses), find the row by the name the API pins (`signup_completed`, `link_opened`), never `steps[0]` or `steps[steps.length - 1]`, and keep the mock's list as long as the API's.
 - Why: #2761 added three steps after the account, so the classic Invite funnel's "Friends gained" silently counted first approved purchases in production; the classic mock still ended at `signup_completed`, so it looked right locally.

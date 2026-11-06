@@ -1,4 +1,8 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -8,6 +12,7 @@ import {
   STATUS_TONE_CLASSES,
   STATUS_TONES,
   type StatusName,
+  type StatusTone,
 } from "./statusTones";
 
 afterEach(() => {
@@ -112,32 +117,39 @@ describe("redesign status tones", () => {
     expect(Object.keys(STATUS_TONES)).not.toContain("Cashback not allowed");
   });
 
-  it("maps every #4350 status word to one tone", () => {
-    const words = {
-      Showing: "neutral",
-      "Starts later": "info",
-      Ended: "neutral",
-      "Needs a picture": "warning",
-      "Switched off": "neutral",
-      Live: "positive",
-      Draft: "neutral",
-      Archived: "neutral",
-      Running: "positive",
-      "Not final": "warning",
-      Locked: "danger",
-      "Prizes sent": "positive",
-      "Free trial": "info",
-      "Payment failed": "danger",
-      "Waiting for approval": "warning",
-      "Waiting for payment": "info",
-      Waiting: "info",
-      Following: "info",
-      Muted: "neutral",
-      Blocked: "danger",
-    } as const;
-    for (const [word, tone] of Object.entries(words)) {
-      expect(STATUS_TONES[word as StatusName], word).toBe(tone);
-    }
+  // #4350 (D4, "as recommended"): every new word on the card, one test each,
+  // with its one tone. The tones are the ones merged with the words in #4874;
+  // where a board draws a word in another pair, status-language.md says so.
+  it.each(Object.entries(CARD_4350_WORDS))(
+    "%s is a registered pill on the %s pair, drawn in its words",
+    (word, tone) => {
+      const status = word as StatusName;
+      expect(Object.keys(STATUS_TONES)).toContain(word);
+      expect(STATUS_TONES[status]).toBe(tone);
+      render(<StatusPill status={status} />);
+      const pill = screen.getByText(word);
+      // The exact class set: the pill's own classes and this tone's pair,
+      // nothing from another tone (the review pair's border included).
+      expect(classTokens(pill)).toEqual(
+        [...PILL_TOKENS, ...STATUS_TONE_CLASSES[tone].split(" ")].sort(),
+      );
+    },
+  );
+
+  it("names each #4350 word once, and keeps every word that was there before", () => {
+    const names = Object.keys(STATUS_TONES);
+    // A word named twice compiles under vitest (the last tone wins), so
+    // read the source: each word is written once, and none is lost.
+    const written = statusToneKeysInSource();
+    expect(
+      written.filter((key, index) => written.indexOf(key) !== index),
+    ).toEqual([]);
+    expect(written).toEqual(names);
+    expect(names).toEqual(expect.arrayContaining(Object.keys(CARD_4350_WORDS)));
+    expect(names).toEqual(expect.arrayContaining(PAGES_1_TO_6_WORDS));
+    // The card's 20 words; Live was already a Brands (Page 6) pill.
+    expect(Object.keys(CARD_4350_WORDS)).toHaveLength(20);
+    expect(names).toHaveLength(PAGES_1_TO_6_WORDS.length + 19);
   });
 
   it("personRoleLabel puts the role word before the name (D4)", () => {
@@ -159,3 +171,109 @@ describe("redesign status tones", () => {
     }
   });
 });
+
+/**
+ * The status words card #4350 lists (its Scope), each with its one tone.
+ * Every row is a test of its own above.
+ */
+const CARD_4350_WORDS: Record<string, StatusTone> = {
+  Showing: "neutral",
+  "Starts later": "info",
+  Ended: "neutral",
+  "Needs a picture": "warning",
+  "Switched off": "neutral",
+  Live: "positive",
+  Draft: "neutral",
+  Archived: "neutral",
+  Running: "positive",
+  "Not final": "warning",
+  Locked: "danger",
+  "Prizes sent": "positive",
+  "Free trial": "info",
+  "Payment failed": "danger",
+  "Waiting for approval": "warning",
+  "Waiting for payment": "info",
+  Waiting: "info",
+  Following: "info",
+  Muted: "neutral",
+  Blocked: "danger",
+};
+
+/** The pills of the approved Pages 1 to 6, from before #4350. */
+const PAGES_1_TO_6_WORDS = [
+  "New",
+  "Tracking",
+  "Submitted",
+  "Approved",
+  "Paid",
+  "Rejected",
+  "Pending",
+  "Needs review",
+  "Awaiting details",
+  "Expired",
+  "Returned",
+  "Verified",
+  "Unverified",
+  "Prize",
+  "Giveaway",
+  "Compensation",
+  "Scheduled",
+  "Now",
+  "Freeze",
+  "GoGoPass Plus",
+  "Gold tier",
+  "Frozen",
+  "Unfrozen",
+  "Affiliate",
+  "Missing claim",
+  "GoGoQuest",
+  "Referral",
+  "Done",
+  "Default",
+  "Active",
+  "Can withdraw",
+  "Monthly",
+  "From the last tap",
+  "Undone",
+  "Live",
+  "Inactive",
+  "Waiting for review",
+  "Paused",
+  "Not chosen yet",
+  "Main link",
+  "Top brand",
+];
+
+/** A pill's own classes (no dot, not slim), before its tone's pair. */
+const PILL_TOKENS = [
+  "inline-flex",
+  "w-fit",
+  "items-center",
+  "whitespace-nowrap",
+  "rounded-ggc-pill",
+  "text-ggc-caption",
+  "font-medium",
+  "px-2",
+  "py-0.5",
+];
+
+function classTokens(element: HTMLElement): string[] {
+  return element.className.split(/\s+/).filter(Boolean).sort();
+}
+
+/** The words as `statusTones.ts` writes them in STATUS_TONES, in order. */
+function statusToneKeysInSource(): string[] {
+  const source = readFileSync(
+    resolve(dirname(fileURLToPath(import.meta.url)), "statusTones.ts"),
+    "utf8",
+  );
+  const start = source.indexOf("export const STATUS_TONES = {");
+  const end = source.indexOf("} as const satisfies", start);
+  expect(start).toBeGreaterThan(-1);
+  expect(end).toBeGreaterThan(start);
+  return [
+    ...source
+      .slice(start, end)
+      .matchAll(/^\s+(?:"([^"]+)"|([A-Za-z][\w]*)):\s*"/gm),
+  ].map((match) => match[1] ?? match[2]);
+}

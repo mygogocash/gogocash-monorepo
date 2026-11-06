@@ -19,6 +19,8 @@ Do not use it for:
 - `pill`: the state in words, in sentence case, for example "Needs review".
 - `bg` and `fg`: one token pair from `status-language.md`, for example `info-soft` and `info`.
 - `sub` (optional): one caption line under the pill. Submitted shows the submit date. Approved shows "Not paid yet". Rejected shows the partner's reason. Awaiting details shows "Expires in N days", for example "Expires in 14 days".
+- In the kit, `status` takes a word `statusTones.ts` registers (`STATUS_TONES`), and the word brings its one tone. Each word has exactly one tone. A word it does not register, such as a partner source or a person ("Admin · krit.s", from `personRoleLabel`), takes `label` and `tone` instead.
+- The words the v2 pages add (#4350): Showing, Starts later, Ended, Needs a picture, Switched off, Live, Draft, Archived, Running, Not final, Locked, Prizes sent, Free trial, Payment failed, Waiting for approval, Waiting for payment, Waiting, Following, Muted and Blocked. Their pairs, and where a board draws one differently, are in `status-language.md` under "Kit words for the v2 pages".
 
 ## Anatomy and sizes
 
@@ -38,6 +40,7 @@ Do not use it for:
 
 - Do name the state in words. Colour supports the words and never replaces them.
 - Do use only the pairs in `status-language.md`. Add a new pair there before using it.
+- Do pass `status` for a registered word, so it keeps its one tone on every page.
 - Do keep the sub line to one fact, in `caption`.
 - Don't use the state colours (`info`, `accent-strong`, `warning`, `danger`) for categories. Giveaway is the one reward type the boards draw in a state colour: `accent-strong` on `accent-soft`, as listed in `status-language.md`. Page 3 also draws the GoGoQuest conversion type in `info`, which is an open question in #3507 (`issue-drafts/handoff/ds.md`).
 - Don't turn a tracking note into a pill.
@@ -49,3 +52,4 @@ Do not use it for:
 - `project/Main.dc.html` LOOK.review (the Needs review colours and 1px `notice-line` border, Page 1).
 - `project/Option2.dc.html` (the 6px dot before the pill label, Page 2).
 - `design-system/project/status-language.md` (every pair, sub line and meaning, including Withdraw and Rewards and compensation).
+- `apps/admin/src/redesign/ui/statusTones.ts` (every registered word and its tone; the #3961 picks for the #3507 questions, kept by D4 (a), #4348).
