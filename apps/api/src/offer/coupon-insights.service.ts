@@ -137,20 +137,41 @@ export class CouponInsightsService {
 
     // Keep the operational coupon counter at least as high as the auditable
     // event count. `$max` preserves any legacy quantity_used baseline that
-    // predates coupon_activities instead of silently reducing it.
+    // predates coupon_activities instead of silently reducing it. This runs
+    // on a retry too (`recorded: false`), so a row saved by an earlier call
+    // that failed before this step is counted exactly once, by its count.
     const trackedRedemptions = await this.activityModel.countDocuments({
       coupon_id: couponId,
       event_type: 'redemption',
     });
-    await this.couponModel.updateOne({ _id: couponId }, [
-      {
-        $set: {
-          quantity_used: {
-            $max: [{ $ifNull: ['$quantity_used', 0] }, trackedRedemptions],
+    // Mongoose 9 refuses an array update unless updatePipeline is set (#5604).
+    await this.couponModel.updateOne(
+      { _id: couponId },
+      [
+        {
+          $set: {
+            quantity_used: {
+              $max: [
+                // `$max` compares by BSON type and a string sorts above every
+                // number, so a count stored as "3" would win forever while
+                // the readers parse it as 3. Read it as a number first, as
+                // they do; a missing, null or unreadable count is 0.
+                {
+                  $convert: {
+                    input: '$quantity_used',
+                    to: 'double',
+                    onError: 0,
+                    onNull: 0,
+                  },
+                },
+                trackedRedemptions,
+              ],
+            },
           },
         },
-      },
-    ]);
+      ],
+      { updatePipeline: true },
+    );
 
     return { recorded };
   }
