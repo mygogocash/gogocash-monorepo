@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 /**
  * The RangeToggle card as a radiogroup: one selected window, one tab stop, and
- * the arrow keys, Home and End to move and select.
+ * the arrow keys, Home and End to move and select. Up to six windows, wrapped
+ * to a second row on a narrow screen, never scrolled sideways.
  */
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -177,4 +178,112 @@ describe("RangeToggle", () => {
     expect(option.className).toContain("focus-visible:outline-2");
     expect(option.className).toContain("min-w-11");
   });
+
+  it("wraps its options to a second row on a narrow screen and never scrolls sideways", () => {
+    // Founder, 4 Nov 2026 (#4350): sideways scrolling risks the WCAG 2.2
+    // Reflow rule, and page 10's six periods (389px) were clipped at 320px.
+    render(<Windows options={PAGE_10_PERIODS} />);
+
+    const group = screen.getByRole("radiogroup", { name: "Period" });
+    // Sized to its options while they fit; never wider than its column,
+    // where the options that do not fit move to a second row.
+    expect(group).toHaveClass("inline-flex", "flex-wrap", "max-w-full");
+    expect(group.className).not.toMatch(/overflow-|flex-nowrap|shrink-0/);
+    // An option moves whole: its words never break inside its 30px box.
+    for (const option of within(group).getAllByRole("radio")) {
+      expect(option).toHaveClass("h-[30px]", "whitespace-nowrap");
+    }
+  });
+
+  it.each([
+    ["five, as page 15 draws them", PAGE_15_PERIODS],
+    ["six, as page 10 draws them", PAGE_10_PERIODS],
+  ])(
+    "takes %s: one named group, one tab stop, and the keys reach every window",
+    async (_count, options) => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      render(
+        <>
+          <Windows options={options} onChange={onChange} />
+          <button type="button">After</button>
+        </>,
+      );
+
+      const group = screen.getByRole("radiogroup", { name: "Period" });
+      expect(
+        within(group)
+          .getAllByRole("radio")
+          .map((radio) => radio.textContent),
+      ).toEqual([...options]);
+
+      const first = options[0];
+      const last = options[options.length - 1];
+      await user.tab();
+      expect(screen.getByRole("radio", { name: first })).toHaveFocus();
+
+      await user.keyboard("{End}");
+      const lastRadio = screen.getByRole("radio", { name: last });
+      expect(lastRadio).toHaveFocus();
+      expect(lastRadio).toHaveAttribute("aria-checked", "true");
+      expect(lastRadio).toHaveClass(
+        "bg-ggc-surface",
+        "font-bold",
+        "shadow-ggc-selected",
+      );
+      expect(onChange).toHaveBeenLastCalledWith(last);
+
+      // From the last window, wherever its row is, the next key goes back
+      // to the first.
+      await user.keyboard("{ArrowRight}");
+      expect(screen.getByRole("radio", { name: first })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+      await user.keyboard("{ArrowUp}");
+      expect(lastRadio).toHaveAttribute("aria-checked", "true");
+
+      await user.tab();
+      expect(screen.getByRole("button", { name: "After" })).toHaveFocus();
+    },
+  );
 });
+
+/** Page 10 (Executive overview, #4274) draws six periods. */
+const PAGE_10_PERIODS = [
+  "7D",
+  "30D",
+  "90D",
+  "All",
+  "This month",
+  "Last month",
+] as const;
+/** Page 15 draws five. */
+const PAGE_15_PERIODS = [
+  "7D",
+  "30D",
+  "90D",
+  "This month",
+  "Last month",
+] as const;
+
+function Windows({
+  options,
+  onChange,
+}: {
+  options: readonly string[];
+  onChange?: (value: string) => void;
+}) {
+  const [value, setValue] = useState(options[0]);
+  return (
+    <RangeToggle
+      options={options}
+      value={value}
+      onChange={(next) => {
+        setValue(next);
+        onChange?.(next);
+      }}
+      label="Period"
+    />
+  );
+}
