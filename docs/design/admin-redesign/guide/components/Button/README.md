@@ -59,7 +59,7 @@ Buttons name the result of an action in five looks: primary, secondary, danger, 
 - `parts/blocks_d.html` "+ Add" text button (line 548), with its labels in `parts/C.html` ("+ Add email", line 418): the 700-weight accent text button.
 - `parts/C.html` "View all" button (lines 73 to 76): the accent text button with its chevron.
 - `parts/A.html` "Delete personal data" (line 97): the danger text button.
-- `parts/blocks.html` `isBtn` table buttons (the `isBtn` block): the table-row size, drawn there at 32px and 36px since D1.
+- `parts/blocks.html` `isBtn` table buttons (the `isBtn` block): the table-row size, drawn there at 32px; 36px in the kit since D1.
 - `parts/common.js` `Bt()` and `parts/C.html` `form()` (line 251): the primary, secondary and danger looks.
 - `parts/A.html` "Edit member" (line 41), `parts/B.html` (line 72) and `parts/C.html` (lines 41 and 191): the 36px header actions.
 - `parts/M.html` Close claim (line 50) and `parts/A.html` More actions (lines 42 to 44): the icon-only buttons.

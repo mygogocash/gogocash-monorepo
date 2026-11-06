@@ -82,12 +82,17 @@ describe("redesign Button", () => {
     ] as const) {
       for (const size of ["md", "header", "sm"] as const) {
         const classes = buttonClasses(variant, size).split(/\s+/);
-        expect(classes).toContain("rounded-ggc-md");
+        // The only corner class, breakpoint variants included: a later
+        // `rounded-none` or `sm:rounded-none` would square the button.
+        expect(classes.filter((c) => /(^|:)rounded-/.test(c))).toEqual([
+          "rounded-ggc-md",
+        ]);
         expect(classes).toContain("h-9");
       }
     }
     for (const variant of ["text", "textStrong", "textDanger"] as const) {
-      expect(buttonClasses(variant)).not.toMatch(/\brounded-/);
+      const classes = buttonClasses(variant).split(/\s+/);
+      expect(classes.filter((c) => /(^|:)rounded-/.test(c))).toEqual([]);
     }
   });
 

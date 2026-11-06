@@ -138,9 +138,13 @@ describe("DetailPanel", () => {
         </DetailPanel>,
       );
 
+      // Every class that sets a width, breakpoint variants included
+      // (`sm:w-…`, `lg:min-w-…`): only 440px, capped at the column.
       const classes = screen.getByRole("dialog").className.split(/\s+/);
-      expect(classes.filter((c) => c.startsWith("w-"))).toEqual(["w-[440px]"]);
-      expect(classes).toContain("max-w-full");
+      expect(classes.filter((c) => /(^|:)(min-|max-)?w-/.test(c))).toEqual([
+        "w-[440px]",
+        "max-w-full",
+      ]);
     },
   );
 
