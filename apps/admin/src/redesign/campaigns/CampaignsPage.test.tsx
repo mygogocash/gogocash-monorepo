@@ -2129,6 +2129,39 @@ describe("CampaignsPage: a save with no clear answer says it may have been saved
     expect(within(ask).getByRole("alert").textContent).toBe(words);
   });
 
+  it("a problem found as the question is confirmed shows afresh on every press, so a repeated one is read out again (#5265, L4)", async () => {
+    const user = userEvent.setup();
+    const late = "Pick a send time after now.";
+    renderPage();
+    const panel = await openNewCampaign(user);
+    await fillRequired(user, panel);
+    // 12:30 in Bangkok: half an hour after NOW, so the question opens.
+    fireEvent.change(within(panel).getByLabelText("Send at (optional)"), {
+      target: { value: "2026-11-15T12:30" },
+    });
+    await user.click(
+      within(panel).getByRole("button", { name: "Count who gets it" }),
+    );
+    await within(panel).findByText("1,420 members get it.");
+    await user.click(
+      within(panel).getByRole("button", { name: "Send for approval" }),
+    );
+    const ask = screen.getByRole("dialog", { name: "Schedule Payday push?" });
+    const confirm = within(ask).getByRole("button", {
+      name: "Send for approval",
+    });
+    // The question stays open past the send time: 13:00 in Bangkok.
+    vi.setSystemTime(new Date("2026-11-15T06:00:00.000Z"));
+    await user.click(confirm);
+    const first = await within(ask).findByRole("alert");
+    expect(first.textContent).toBe(late);
+    await user.click(confirm);
+    // A new alert is read out; the same node with the same words is not.
+    await waitFor(() => expect(within(ask).getByRole("alert")).not.toBe(first));
+    expect(within(ask).getByRole("alert").textContent).toBe(late);
+    expect(h.create).not.toHaveBeenCalled();
+  });
+
   it("a refused save keeps the server's words: in the panel, with focus, for Save draft, and in the question for a dated save", async () => {
     const user = userEvent.setup();
     const words = "A name and the English title and body are required.";

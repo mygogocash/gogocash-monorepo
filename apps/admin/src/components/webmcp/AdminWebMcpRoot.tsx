@@ -2,12 +2,14 @@
 
 import { useEffect } from "react";
 
+import { usePermissions } from "@/hooks/usePermissions";
 import {
   resolveAdminApiBaseURL,
   resolveAdminRuntimeApiUrl,
 } from "@/lib/backendProxy";
 import { isAdminWebMcpEnabled } from "@/lib/webmcp/flag";
 import type { ModelContextLike } from "@/lib/webmcp/registerAdminWebMcp";
+import { webMcpToolsForRole } from "@/lib/webmcp/toolRoleFloors";
 
 /**
  * Offers the admin read tools to the browser's WebMCP agent
@@ -15,19 +17,28 @@ import type { ModelContextLike } from "@/lib/webmcp/registerAdminWebMcp";
  * an operator is signed in; unmounting (sign-out, leaving the panel) aborts
  * the shared signal and the browser unregisters every tool.
  *
+ * Only the tools the operator's API role may call are offered (#5706), so a
+ * viewer never sees a tool above viewer. When the session's role changes
+ * (another account signed in from a second tab), the signal is aborted and
+ * the new role's tools are registered under a fresh one.
+ *
  * The tool code (and the Admin MCP catalog it reuses) is loaded only when the
- * flag is on and the browser supports WebMCP.
+ * flag is on, the browser supports WebMCP and the role may call some tool.
  */
 export default function AdminWebMcpRoot() {
   const enabled = isAdminWebMcpEnabled();
+  const { apiRole } = usePermissions();
+  const roleKey = typeof apiRole === "string" ? apiRole : "";
+  const toolKey = webMcpToolsForRole(apiRole).join(",");
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || toolKey === "") return;
     const modelContext = (
       document as Document & { modelContext?: ModelContextLike }
     ).modelContext;
     if (typeof modelContext?.registerTool !== "function") return;
 
+    const tools = toolKey.split(",");
     const controller = new AbortController();
     void (async () => {
       const [{ registerAdminWebMcpTools }, { createBffAdminMcpClient }] =
@@ -48,11 +59,14 @@ export default function AdminWebMcpRoot() {
         modelContext,
         client: createBffAdminMcpClient({ baseUrl }),
         signal: controller.signal,
+        tools,
       });
     })();
 
     return () => controller.abort();
-  }, [enabled]);
+    // `roleKey` is a dependency on purpose: a new role re-registers even when
+    // its tool list is the same, so nothing offered to the last role stays.
+  }, [enabled, roleKey, toolKey]);
 
   return null;
 }
