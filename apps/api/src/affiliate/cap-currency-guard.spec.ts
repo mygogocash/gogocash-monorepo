@@ -299,6 +299,28 @@ describe('settleCapCurrency', () => {
     expect(held).toEqual([expect.objectContaining({ mode: 'dry-run' })]);
   });
 
+  it('a program a dry-run already moved is reported once, when its caps currency is first recorded, not on every run (review round 2, N4)', async () => {
+    const moved = program({ currency: 'USD', cap_currency: 'THB' });
+    for (const mode of ['dry-run', 'on'] as const) {
+      const plan = planCapCurrencyWrite(mode, moved, { currency: 'USD' });
+      const change = (plan.guarded ?? plan.wouldHold)!;
+      expect(change).toMatchObject({ from: 'USD', to: 'USD' });
+      // The record exists already: no new change.
+      const again: HeldCapCurrency[] = [];
+      await settleCapCurrency(writer(0), plan, moved, again);
+      expect(again).toEqual([]);
+    }
+    // The run that first records its caps currency reports it.
+    const first: HeldCapCurrency[] = [];
+    await settleCapCurrency(
+      writer(1),
+      planCapCurrencyWrite('dry-run', moved, { currency: 'USD' }),
+      moved,
+      first,
+    );
+    expect(first).toHaveLength(1);
+  });
+
   it('does nothing for a new program or a write with no switch', async () => {
     const offers = writer(1);
     const held: HeldCapCurrency[] = [];
@@ -542,6 +564,21 @@ describe('capCurrencyMismatchFor (#5438 slice 2)', () => {
         ),
       ).resolves.toBeNull();
       expect(read.reader.findOne).not.toHaveBeenCalled();
+    });
+
+    it('reads a purchase time sent as text, as the Involve pull sends it (review round 2, N6, V4)', async () => {
+      await expect(
+        capCurrencyMismatchFor(
+          accepted(),
+          'involve',
+          {
+            offer_id: 2001,
+            currency: 'USD',
+            datetime_conversion: '2026-11-04 10:00:00',
+          },
+          history({ before: { max_cap: 500, cap_currency: 'THB' } }),
+        ),
+      ).resolves.toEqual({ capCurrency: 'THB', purchaseCapCurrency: 'USD' });
     });
 
     it('keeps the upsize Max cap live, in the caps currency now', async () => {

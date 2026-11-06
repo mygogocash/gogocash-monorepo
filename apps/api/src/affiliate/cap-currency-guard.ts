@@ -253,8 +253,15 @@ export async function settleCapCurrency(
     // records the currency its caps were typed in. The purchase hold, and
     // its dry-run log, then judge a purchase by the caps, not by the
     // currency the partner moved the program to.
-    await recordCapCurrency(offers, before, plan.wouldHold, options);
-    held.push({ mode: 'dry-run', program, change: plan.wouldHold });
+    const first = await recordCapCurrency(
+      offers,
+      before,
+      plan.wouldHold,
+      options,
+    );
+    if (isNewChange(plan.wouldHold, first)) {
+      held.push({ mode: 'dry-run', program, change: plan.wouldHold });
+    }
     return {};
   }
   if (!plan.guarded) return {};
@@ -270,8 +277,10 @@ export async function settleCapCurrency(
   if ((written?.matchedCount ?? 0) > 0) {
     return { currency: plan.guarded.partnerCurrency };
   }
-  await recordCapCurrency(offers, before, plan.guarded, options);
-  held.push({ mode: 'on', program, change: plan.guarded });
+  const first = await recordCapCurrency(offers, before, plan.guarded, options);
+  if (isNewChange(plan.guarded, first)) {
+    held.push({ mode: 'on', program, change: plan.guarded });
+  }
   return {};
 }
 
@@ -289,12 +298,24 @@ async function recordCapCurrency(
   before: Record<string, unknown>,
   change: CapCurrencySwitch,
   options: Record<string, unknown>,
-): Promise<void> {
-  await offers.updateOne(
+): Promise<boolean> {
+  const written = await offers.updateOne(
     { _id: before._id, [CAP_CURRENCY_FIELD]: { $in: [null] } },
     { $set: { [CAP_CURRENCY_FIELD]: change.capCurrency } },
     options,
   );
+  return (written?.matchedCount ?? 0) > 0;
+}
+
+/**
+ * Review round 2, N4: a program a dry-run (or an off sync) already moved to
+ * the partner's currency, while its caps keep the old one, is still a switch
+ * on every later run. It is reported once, when its caps' currency is first
+ * recorded, not on every run: the partner sending the program's own
+ * currency again is no new change.
+ */
+function isNewChange(change: CapCurrencySwitch, firstRecord: boolean): boolean {
+  return change.from !== change.to || firstRecord;
 }
 
 /**

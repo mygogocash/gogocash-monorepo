@@ -144,6 +144,17 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
       (await offerModel.findOne({ offer_id: 5458 }).lean())?.cap_currency,
     ).toBe('THB');
 
+    // Review round 2, N4: the next run, the partner still on VND, is no new
+    // change: nothing is reported.
+    const repeat: HeldCapCurrency[] = [];
+    await settleCapCurrency(
+      offerModel,
+      planCapCurrencyWrite('dry-run', again, { currency: 'VND' }),
+      again,
+      repeat,
+    );
+    expect(repeat).toEqual([]);
+
     // And back to THB: no switch any more.
     expect(
       planCapCurrencyWrite('on', again, { currency: 'THB' }).guarded,

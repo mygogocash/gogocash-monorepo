@@ -206,10 +206,13 @@ import {
   ADMIN_V2_CONVERSION_EXPORT_TOO_LARGE_MESSAGE,
   type ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE,
   parseIso2,
-  adminV2MaxCapCurrency,
-  adminV2ProgramCapCurrency,
   checkAdminV2UpsizeMaxCapCurrency,
 } from '@gogocash/contracts';
+import { capCurrencyGuardMode } from 'src/affiliate/cap-currency-guard';
+import {
+  capCurrencySavePatch,
+  type StoredCaps,
+} from 'src/offer/program-cap-currency-save';
 import {
   CONVERSION_EXPORT_MARKET_MESSAGE,
   CONVERSION_EXPORT_PROJECTION,
@@ -394,11 +397,6 @@ type AdminOfferUpdateData = {
    * (it is derived from the program currency on read).
    */
   upsize_max_cap_currency?: string | null;
-  /**
-   * #5438 slice 2: set by `withCheckedCapCurrency`, never by the client:
-   * null clears a recorded caps' currency when the save leaves no cap.
-   */
-  cap_currency?: null;
   upsize_all_product_types?: boolean;
   /** Present only when the admin PATCH included upsize_product_types. */
   upsize_product_types?:
@@ -3131,6 +3129,8 @@ export class AdminService {
     // before any upload, sync or write, and never stored.
     updateData = await this.withCheckedUpsizeMaxCapCurrency(id, updateData);
     // #5438 slice 2: a program whose caps keep a currency it no longer has.
+    // Refused here only while the guard is 1 (review round 2, N1); off and
+    // dry-run make no extra read (N3), and the write clears the record.
     updateData = await this.withCheckedCapCurrency(id, updateData);
     // #3808: only an AccessTrade row can take an AccessTrade link. Refused here,
     // before checkCashbackAnswerForSave and the Top Brands sync in
@@ -3259,64 +3259,33 @@ export class AdminService {
   }
 
   /**
-   * #5438 slice 2 (review round 1, M1): a program whose caps were typed in
-   * another currency than the one it has now. A partner sync records that
-   * currency (`cap_currency`, cap-currency-guard.ts) when it keeps or moves a
-   * capped program's currency, so the purchase hold reads the caps in it.
-   * Every admin page shows a cap in the program's current currency, so a cap
-   * typed there now is in that currency, and the caps cannot be part one,
-   * part the other:
-   * - a save that sets a cap above 0 to a new value is refused (400, nothing
-   *   written): the admin clears both caps and saves, then types them again
-   *   in the currency the page shows;
-   * - a save that leaves no cap above 0 clears the record, so the caps typed
-   *   next are in the program's currency;
-   * - a save that changes no cap, or a program with nothing recorded (or a
-   *   record equal to its currency), goes ahead as before.
-   * Reads the program only when the save sends a cap.
+   * #5438 slice 2: the early half of the caps' currency rule
+   * (`program-cap-currency-save.ts`). Only while the guard is `1` does a
+   * save that sets a new cap on a program whose caps keep another currency
+   * get refused, and only then is the program read here (review round 2, N1
+   * and N3). The write applies the rest of the rule to the row it loads, so
+   * off and dry-run clear the record in the same write and make no extra
+   * read.
    */
   private async withCheckedCapCurrency(
     id: string,
     updateData: AdminOfferUpdateData,
   ): Promise<AdminOfferUpdateData> {
-    const { cap_currency: _client, ...rest } = updateData;
+    const { cap_currency: _client, ...rest } =
+      updateData as AdminOfferUpdateData & { cap_currency?: unknown };
     if (rest.max_cap === undefined && rest.upsize_max_cap === undefined) {
       return rest;
     }
+    if (capCurrencyGuardMode() !== 'on') return rest;
     const stored = (await this.offerModel
       .findById(requireObjectId(id))
       .select('currency cap_currency max_cap upsize_max_cap')
       .lean()
-      .exec()) as {
-      currency?: unknown;
-      cap_currency?: unknown;
-      max_cap?: unknown;
-      upsize_max_cap?: unknown;
-    } | null;
-    if (!stored) return rest;
-    const capCurrency = adminV2ProgramCapCurrency(stored);
-    const programCurrency = adminV2MaxCapCurrency(stored.currency);
-    if (capCurrency === programCurrency) return rest;
-    const positive = (value: unknown) =>
-      typeof value === 'number' && Number.isFinite(value) && value > 0;
-    const changes = (sent: unknown, before: unknown) =>
-      sent !== undefined && positive(sent) && sent !== before;
-    if (
-      changes(rest.max_cap, stored.max_cap) ||
-      changes(rest.upsize_max_cap, stored.upsize_max_cap)
-    ) {
-      throw new BadRequestException(
-        `This program is now in ${programCurrency}, but its caps were typed in ${capCurrency}. Clear both caps and save, then type them again in ${programCurrency}.`,
-      );
-    }
-    const maxAfter = rest.max_cap !== undefined ? rest.max_cap : stored.max_cap;
-    const upsizeAfter =
-      rest.upsize_max_cap !== undefined
-        ? rest.upsize_max_cap
-        : stored.upsize_max_cap;
-    return positive(maxAfter) || positive(upsizeAfter)
-      ? rest
-      : { ...rest, cap_currency: null };
+      .exec()) as StoredCaps | null;
+    // Throws the 400 before any upload, Top Brands sync or write. The write
+    // decides again on the row it loads (`capCurrencySavePatch`).
+    capCurrencySavePatch(stored, rest, 'on');
+    return rest;
   }
 
   /**
@@ -4005,9 +3974,7 @@ export class AdminService {
             : {}),
           max_cap: updateData.max_cap ?? offer.max_cap ?? 0,
           // #5438 slice 2: clears a recorded caps' currency.
-          ...(updateData.cap_currency !== undefined
-            ? { cap_currency: updateData.cap_currency }
-            : {}),
+          ...capCurrencySavePatch(offer, updateData, capCurrencyGuardMode()),
           extra_store: Boolean(updateData.extra_store ?? offer.extra_store),
           is_platform: Boolean(updateData.is_platform ?? offer.is_platform),
           ...linkFields,
@@ -4170,9 +4137,7 @@ export class AdminService {
           : {}),
         max_cap: updateData.max_cap ?? offer.max_cap ?? 0,
         // Mirrors updateOfferLegacy (#5438 slice 2).
-        ...(updateData.cap_currency !== undefined
-          ? { cap_currency: updateData.cap_currency }
-          : {}),
+        ...capCurrencySavePatch(offer, updateData, capCurrencyGuardMode()),
         extra_store: Boolean(updateData.extra_store ?? offer.extra_store),
         is_platform: Boolean(updateData.is_platform ?? offer.is_platform),
         ...linkFields,

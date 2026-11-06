@@ -1784,6 +1784,10 @@ describe('BrandService', () => {
         brand_id: brandId,
         source: 'manual',
       });
+      // #5438 slice 2: a cap save reads the program for the caps currency rule.
+      offerModel.findOne.mockImplementation(() =>
+        projectedOfferRead({ _id: integrationId, source: 'manual' }),
+      );
 
       await service.updateIntegration(
         String(brandId),
@@ -1850,6 +1854,74 @@ describe('BrandService', () => {
         ...after,
       });
     }
+
+    describe('the caps currency rule (#5438 slice 2, review round 2, N5)', () => {
+      const GUARD = 'PROGRAM_CAP_CURRENCY_GUARD_ENABLED';
+      let previous: string | undefined;
+      beforeEach(() => {
+        previous = process.env[GUARD];
+      });
+      afterEach(() => {
+        if (previous === undefined) delete process.env[GUARD];
+        else process.env[GUARD] = previous;
+      });
+      const moved = {
+        source: 'involve',
+        offer_id: 42,
+        max_cap: 500,
+        commission_store: 3,
+        currency: 'USD',
+        cap_currency: 'THB',
+      };
+
+      it('with the guard at 1, a new cap on a program whose caps keep another currency is refused, and nothing is written', async () => {
+        process.env[GUARD] = '1';
+        const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+        arrangeSave(moved, moved);
+
+        await expect(
+          serviceWithHistory(termsVersion).updateIntegration(
+            String(brandId),
+            String(integrationId),
+            { max_cap: 15 } as never,
+            admin,
+          ),
+        ).rejects.toThrow(
+          'This program is now in USD, but its caps were typed in THB. Clear both caps and save, then type them again in USD.',
+        );
+        expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(termsVersion.create).not.toHaveBeenCalled();
+      });
+
+      it.each([undefined, 'dry-run'])(
+        'with the guard %p, saves the cap, clears the record in the same write, and the version records each side in its currency',
+        async (value) => {
+          if (value === undefined) delete process.env[GUARD];
+          else process.env[GUARD] = value;
+          const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+          arrangeSave(moved, { ...moved, max_cap: 15, cap_currency: null });
+
+          await serviceWithHistory(termsVersion).updateIntegration(
+            String(brandId),
+            String(integrationId),
+            { max_cap: 15 } as never,
+            admin,
+          );
+
+          expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+            { _id: integrationId, brand_id: brandId },
+            { $set: { max_cap: 15, cap_currency: null } },
+            { returnDocument: 'after', runValidators: true },
+          );
+          expect(termsVersion.create).toHaveBeenCalledWith([
+            expect.objectContaining({
+              before: { max_cap: 500, member_rate: 3, cap_currency: 'THB' },
+              after: { max_cap: 15, member_rate: 3, cap_currency: 'USD' },
+            }),
+          ]);
+        },
+      );
+    });
 
     it('given the Max cap switched on > then one brand-terms version records the change and who saved it', async () => {
       const termsVersion = { create: jest.fn().mockResolvedValue([]) };
