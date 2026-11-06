@@ -199,6 +199,7 @@ import {
   trackedOrderIdentity,
 } from './missing-order-tracked-order';
 import { MISSING_ORDER_CLAIM_MAX_AGE_DAYS } from './missing-order-claim-window';
+import { readMissingOrderClaimFields } from './missing-order-claim-fields';
 import {
   assertMissingOrderEvidenceAcceptable,
   buildMissingOrderEvidenceRejection,
@@ -3627,40 +3628,18 @@ export class OfferService implements OnApplicationBootstrap {
     }
     const userObjectId = requireObjectId(user_id, 'user id');
     const offerObjectId = requireObjectId(payload.offer_id, 'offer id');
-    const orderId = payload.orderId.trim();
-    const amount = Number(payload.amount);
-    const purchaseDate = new Date(payload.purchaseDate);
-    if (
-      !orderId ||
-      !Number.isFinite(amount) ||
-      amount <= 0 ||
-      Number.isNaN(purchaseDate.getTime())
-    ) {
-      throw new BadRequestException(
-        'Order ID, purchase date, and amount must be valid.',
-      );
-    }
     /*
-     * #1433 — the claim window, enforced here and not only in the picker.
-     *
-     * The client caps its date picker at the same span, but a client-only cap
-     * is cosmetic: this endpoint accepts whatever it is sent. Beyond the window
-     * the partner-network conversion data a claim would be checked against no
-     * longer exists, so accepting one only promises the member an answer nobody
-     * can produce. Future dates are refused for the same reason the picker will
-     * not offer them — a purchase that has not happened is a typo or a probe,
-     * not a missing order. #3115: the window closes on day 85, five days
-     * before the partner's own 90-day limit, so the team can still send it.
+     * #5497 — the order ID, amount and purchase date exactly as the apps send
+     * them (DD-MM-YYYY, the amount as typed), and a 400 that names each field
+     * to fix. The claim window (#1433, #3115: filing closes on day 85) is
+     * checked there too, in whole Bangkok days for a calendar date. The
+     * client caps its picker at the same span, but a client-only cap is
+     * cosmetic: this endpoint accepts whatever it is sent.
      */
-    const claimAgeMs = Date.now() - purchaseDate.getTime();
-    if (
-      claimAgeMs < 0 ||
-      claimAgeMs > MISSING_ORDER_CLAIM_MAX_AGE_DAYS * 24 * 60 * 60 * 1000
-    ) {
-      throw new BadRequestException(
-        `Purchase date must be within the last ${MISSING_ORDER_CLAIM_MAX_AGE_DAYS} days.`,
-      );
-    }
+    const { orderId, amount, purchaseDate } = readMissingOrderClaimFields(
+      payload,
+      new Date(),
+    );
     /*
      * #1861 — the evidence fence, now a rollout flag instead of a hard wall.
      *
@@ -3865,8 +3844,12 @@ export class OfferService implements OnApplicationBootstrap {
     });
     const saved = await missingOrder.save();
     if (this.analytics) {
-      const daysSincePurchase = Math.floor(
-        (Date.now() - purchaseDate.getTime()) / (24 * 60 * 60 * 1000),
+      // #5497: today's date before 07:00 in Bangkok is still ahead of UTC.
+      const daysSincePurchase = Math.max(
+        0,
+        Math.floor(
+          (Date.now() - purchaseDate.getTime()) / (24 * 60 * 60 * 1000),
+        ),
       );
       this.analytics
         .capture(

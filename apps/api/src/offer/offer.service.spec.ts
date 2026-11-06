@@ -6819,6 +6819,197 @@ describe('OfferService', () => {
     });
 
     /**
+     * #5497 — no claim saved from 10 Oct to 4 Nov 2026. The app's date field
+     * (web and native) sends the purchase date as DD-MM-YYYY, and the amount
+     * as the member typed it. `new Date('30-10-2026')` is Invalid Date, and
+     * `new Date('01-10-2026')` is 10 January, so every claim was refused
+     * ("must be valid", or "within the last 85 days" for the swapped month).
+     * The clock is the production refusal of 30 Oct 2026, 02:24Z (09:24 in
+     * Bangkok).
+     */
+    describe('#5497 the claim exactly as the store apps and the web send it', () => {
+      const refusedAt = new Date('2026-10-30T02:24:00.000Z');
+
+      beforeEach(() => {
+        jest.useFakeTimers({
+          now: refusedAt,
+          doNotFake: ['nextTick', 'setImmediate'],
+        });
+      });
+
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      async function refusalOf(
+        overrides: Partial<typeof payload>,
+      ): Promise<string> {
+        const error = await service
+          .saveMissingOrder(userId, { ...payload, ...overrides }, [])
+          .then(
+            () => null,
+            (caught: unknown) => caught,
+          );
+        expect(error).toBeInstanceOf(BadRequestException);
+        return (error as BadRequestException).message;
+      }
+
+      it('#5497 > given a DD-MM-YYYY date and a plain amount > then the claim saves on that calendar day', async () => {
+        const { save, getCaptured } = wireMissionOrderCtor();
+
+        await service.saveMissingOrder(
+          userId,
+          { ...payload, purchaseDate: '28-10-2026', amount: '1250' },
+          [],
+        );
+
+        expect(save).toHaveBeenCalledTimes(1);
+        expect(getCaptured().purchase_date).toEqual(
+          new Date('2026-10-28T00:00:00.000Z'),
+        );
+        expect(getCaptured().order_amount).toBe(1250);
+      });
+
+      it('#5497 > given a day of 12 or less (01-10-2026) > then it is 1 October, never 10 January', async () => {
+        const { save, getCaptured } = wireMissionOrderCtor();
+
+        await service.saveMissingOrder(
+          userId,
+          { ...payload, purchaseDate: '01-10-2026' },
+          [],
+        );
+
+        expect(save).toHaveBeenCalledTimes(1);
+        expect(getCaptured().purchase_date).toEqual(
+          new Date('2026-10-01T00:00:00.000Z'),
+        );
+      });
+
+      it.each([
+        ['1,250.50', 1250.5],
+        ['1,250', 1250],
+        ['฿1,250', 1250],
+        ['1250 บาท', 1250],
+        ['THB 1 250', 1250],
+        ['12,50', 12.5],
+        ['1.250,50', 1250.5],
+        [' 399.00 ', 399],
+      ])(
+        '#5497 > given the amount typed as %p > then the claim saves %p',
+        async (typed, expected) => {
+          const { save, getCaptured } = wireMissionOrderCtor();
+
+          await service.saveMissingOrder(
+            userId,
+            { ...payload, purchaseDate: '28-10-2026', amount: typed },
+            [],
+          );
+
+          expect(save).toHaveBeenCalledTimes(1);
+          expect(getCaptured().order_amount).toBe(expected);
+        },
+      );
+
+      it.each(['06-08-2026', '2026-08-06'])(
+        "#5497 > given the earliest day the app's picker offers (%p, day 85 in Bangkok) > then it is accepted",
+        async (earliest) => {
+          const { save } = wireMissionOrderCtor();
+
+          await service.saveMissingOrder(
+            userId,
+            { ...payload, purchaseDate: earliest },
+            [],
+          );
+
+          expect(save).toHaveBeenCalledTimes(1);
+        },
+      );
+
+      it('#5497 > given the day before the window (day 86) > then the refusal names the purchase date', async () => {
+        const { save } = wireMissionOrderCtor();
+
+        await expect(refusalOf({ purchaseDate: '05-08-2026' })).resolves.toBe(
+          'Purchase date must be within the last 85 days.',
+        );
+        expect(save).not.toHaveBeenCalled();
+      });
+
+      it("#5497 > given today's date picked before 07:00 in Bangkok > then it is not refused as a future date", async () => {
+        // 4 Nov 18:00Z is 5 Nov 01:00 in Bangkok: the picker offers 5 Nov.
+        jest.setSystemTime(new Date('2026-11-04T18:00:00.000Z'));
+        const { save, getCaptured } = wireMissionOrderCtor();
+
+        await service.saveMissingOrder(
+          userId,
+          { ...payload, purchaseDate: '2026-11-05' },
+          [],
+        );
+
+        expect(save).toHaveBeenCalledTimes(1);
+        expect(getCaptured().purchase_date).toEqual(
+          new Date('2026-11-05T00:00:00.000Z'),
+        );
+        // The UTC midnight is 6 hours ahead: the event says 0 days, never -1.
+        expect(analytics.capture).toHaveBeenCalledWith(
+          'missing_conversion_reported',
+          expect.anything(),
+          expect.objectContaining({ days_since_purchase: 0 }),
+        );
+      });
+
+      it('#5497 > given a day after today everywhere > then the refusal says it is in the future', async () => {
+        await expect(refusalOf({ purchaseDate: '01-11-2026' })).resolves.toBe(
+          'Purchase date cannot be in the future.',
+        );
+      });
+
+      it.each(['31-02-2026', '2026-13-01', 'yesterday', '10/30/2026'])(
+        '#5497 > given a purchase date that is not a real day-month-year date (%p) > then the refusal names the purchase date',
+        async (purchaseDate) => {
+          await expect(refusalOf({ purchaseDate })).resolves.toBe(
+            'Purchase date must be a real date, such as 30-10-2026 (day-month-year).',
+          );
+        },
+      );
+
+      it.each(['abc', '1,2,3', '12.5.2026', '1e3'])(
+        '#5497 > given an amount that is not a number (%p) > then the refusal names the amount',
+        async (amount) => {
+          await expect(
+            refusalOf({ purchaseDate: '28-10-2026', amount }),
+          ).resolves.toBe('Amount must be a number, such as 1250 or 1,250.50.');
+        },
+      );
+
+      it.each(['0', '0.00', '-5'])(
+        '#5497 > given an amount of %p > then the refusal says it must be more than 0',
+        async (amount) => {
+          await expect(
+            refusalOf({ purchaseDate: '28-10-2026', amount }),
+          ).resolves.toBe('Amount must be more than 0.');
+        },
+      );
+
+      it('#5497 > given a blank order ID > then the refusal names the order ID only', async () => {
+        await expect(
+          refusalOf({ purchaseDate: '28-10-2026', orderId: '   ' }),
+        ).resolves.toBe('Order ID is required.');
+      });
+
+      it('#5497 > given two wrong fields > then the refusal names both, and nothing is read or stored', async () => {
+        const { save } = wireMissionOrderCtor();
+
+        await expect(
+          refusalOf({ amount: 'abc', purchaseDate: '30.10.26' }),
+        ).resolves.toBe(
+          'Amount must be a number, such as 1250 or 1,250.50. Purchase date must be a real date, such as 30-10-2026 (day-month-year).',
+        );
+        expect(offerModel.findById).not.toHaveBeenCalled();
+        expect(save).not.toHaveBeenCalled();
+      });
+    });
+
+    /**
      * #3094 — block repeat claims. A claim for an order the member already
      * has as a conversion (any status), or already claimed under another
      * programme of the shop, is refused with a coded 409 before anything is

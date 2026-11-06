@@ -53,7 +53,12 @@ export class SaveMissingOrderDto {
   @IsNotEmpty({ message: 'Order ID is required.' })
   orderId: string;
 
-  @ApiProperty()
+  /** #5497: read by readMissingOrderClaimFields (missing-order-claim-fields.ts). */
+  @ApiProperty({
+    description:
+      'The purchase day as DD-MM-YYYY (what the apps send) or YYYY-MM-DD.',
+    example: '30-10-2026',
+  })
   @IsString()
   @IsNotEmpty({ message: 'Purchase date is required.' })
   purchaseDate: string;
@@ -62,7 +67,11 @@ export class SaveMissingOrderDto {
   @IsString()
   note: string;
 
-  @ApiProperty()
+  @ApiProperty({
+    description:
+      'The amount in baht as the member typed it; thousands separators and a currency mark are accepted.',
+    example: '1,250.50',
+  })
   @IsString()
   @IsNotEmpty({ message: 'Amount is required.' })
   amount: string;

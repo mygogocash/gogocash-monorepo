@@ -91,6 +91,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-06 — Read a client's date and amount by the format the app sends, never `new Date(raw)`
+- Lesson: Parse a typed or picked value by the exact format the client sends (the app's date field sends DD-MM-YYYY, the amount as typed), check the calendar day, name the field in each refusal, and pin a test with that exact string.
+- Why: `new Date('30-10-2026')` is Invalid Date and `new Date('01-10-2026')` is 10 January, so every missing-order claim was refused for weeks with one message that named no field.
+- Source: #5497
+
 ### 2026-11-06 — A refusal the admin must read as "nothing was sent" carries a contract code, 503s included
 - Lesson: When an admin page reads an uncoded 5xx as "may have landed" (page 50's `isRefusal`), give every definite refusal on that route a contract code that the error filter passes, kill-switch 503s included (`CAMPAIGN_SENDING_DISABLED`, `CAMPAIGN_INDEXES_NOT_READY`), thrown before any write, with words that say nothing happened; keep the uncoded 5xx for the outcomes nobody knows.
 - Why: The campaign send's switch and index 503s wrote nothing but reached page 50 uncoded, so an admin was told the campaign "may have started sending" when nothing was sent.
