@@ -8,6 +8,7 @@
 import {
   act,
   cleanup,
+  createEvent,
   fireEvent,
   render,
   screen,
@@ -15,6 +16,11 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const sessionUser = vi.hoisted(() => ({
+  name: "analyst",
+  email: "analyst@gogocash.co" as string | undefined,
+  role: "viewer",
+}));
 const update = vi.hoisted(() => vi.fn());
 const signOut = vi.hoisted(() => vi.fn());
 const getProfile = vi.hoisted(() => vi.fn());
@@ -32,13 +38,7 @@ const theme = vi.hoisted(() => ({
 vi.mock("next-auth/react", () => ({
   useSession: () => ({
     status: "authenticated",
-    data: {
-      user: {
-        name: "analyst",
-        email: "analyst@gogocash.co",
-        role: "viewer",
-      },
-    },
+    data: { user: sessionUser },
     update,
   }),
   signOut,
@@ -68,6 +68,9 @@ vi.mock("@/context/ThemeContext", () => ({
 import AccountSettingsPage from "./AccountSettingsPage";
 
 const SIGN_IN_AFTER_CHANGE = "/signin?passwordChanged=1";
+// Why the boxes take no second change after an accepted one (#5147).
+const PASSWORD_LOCKED =
+  "The password boxes stay locked until you sign in with your new password.";
 const PASSWORD_BOXES = [
   "Current password",
   "New password",
@@ -133,6 +136,7 @@ function holdProfile() {
 
 beforeEach(() => {
   transport.direct = false;
+  sessionUser.email = "analyst@gogocash.co";
   getProfile.mockResolvedValue({
     _id: "a4",
     username: "analyst",
@@ -453,7 +457,7 @@ describe("2D · Signed out after a password change (page 83, #4335, #5110)", () 
     ["offline", bffOffline, BFF_OFFLINE],
     ["a 503", bffUnconfirmed, BFF_UNCONFIRMED],
   ])(
-    "given the change is accepted but the BFF sign-out cannot be confirmed (%s) > then Password updated, then the sign-out's words, no box marked invalid, this browser's session kept, and Finish signing out",
+    "given the change is accepted but the BFF sign-out cannot be confirmed (%s) > then Password updated, then the sign-out's words and why the boxes are locked, no box marked invalid, this browser's session kept, and Finish signing out",
     async (_case, failure, words) => {
       logoutBffAdminSession.mockRejectedValueOnce(failure());
       await openPage();
@@ -461,7 +465,7 @@ describe("2D · Signed out after a password change (page 83, #4335, #5110)", () 
 
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).toBe(
-        `Password updated. Please sign in again. ${words}`,
+        `Password updated. Please sign in again. ${words} ${PASSWORD_LOCKED}`,
       );
       expect(changePassword).toHaveBeenCalledTimes(1);
       expect(logoutBffAdminSession).toHaveBeenCalledTimes(1);
@@ -487,7 +491,7 @@ describe("2D · Signed out after a password change (page 83, #4335, #5110)", () 
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toBe(
-      "Password updated. Please sign in again. Couldn't finish signing out. Check your connection and try again.",
+      `Password updated. Please sign in again. Couldn't finish signing out. Check your connection and try again. ${PASSWORD_LOCKED}`,
     );
     expect(screen.queryByText(/Failed to fetch/)).toBeNull();
     expect(logoutBffAdminSession).toHaveBeenCalledTimes(1);
@@ -630,12 +634,15 @@ describe("2B to 2D · One save and one password change at a time (page 83, #5147
 
     // Both submits run before React re-renders, as two requestSubmit() calls
     // in one task would, so both see the page as not busy.
+    const dropped = createEvent.submit(form);
     await act(async () => {
       fireEvent.submit(form);
-      fireEvent.submit(form);
+      fireEvent(form, dropped);
     });
 
     expect(updateProfile).toHaveBeenCalledTimes(1);
+    // The dropped submit still stops the browser posting the form (#5147).
+    expect(dropped.defaultPrevented).toBe(true);
     await act(async () => {
       accept({ _id: "a4", username: "Kunanon", email: "analyst@gogocash.co" });
     });
@@ -702,12 +709,15 @@ describe("2B to 2D · One save and one password change at a time (page 83, #5147
       .closest("form")!;
 
     // As above: both submits see the page as not busy.
+    const dropped = createEvent.submit(form);
     await act(async () => {
       fireEvent.submit(form);
-      fireEvent.submit(form);
+      fireEvent(form, dropped);
     });
 
     expect(changePassword).toHaveBeenCalledTimes(1);
+    // The dropped submit still stops the browser posting the passwords.
+    expect(dropped.defaultPrevented).toBe(true);
     await act(async () => {
       accept({ message: "Password updated. Please sign in again." });
     });
@@ -733,5 +743,293 @@ describe("2B to 2D · One save and one password change at a time (page 83, #5147
       [{ currentPassword: "wrong-secret", password: "new-secret1" }],
       [{ currentPassword: "old-secret", password: "new-secret1" }],
     ]);
+  });
+});
+
+describe("2B to 2D · A refusal on this page sends nothing and keeps the form usable (page 83, #5147)", () => {
+  it("given a name under 2 characters > then the page says so, sends nothing, and the next submit saves the corrected name", async () => {
+    await openPage();
+    const nameBox = screen.getByRole("textbox", { name: "Display name" });
+    const form = screen
+      .getByRole("button", { name: "Save display name" })
+      .closest("form")!;
+
+    fireEvent.change(nameBox, { target: { value: "K" } });
+    fireEvent.submit(form);
+    expect(
+      await screen.findByText("Display name must be at least 2 characters."),
+    ).toBeInTheDocument();
+    expect(updateProfile).not.toHaveBeenCalled();
+
+    fireEvent.change(nameBox, { target: { value: "Kunanon" } });
+    fireEvent.submit(form);
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Display name saved.",
+    );
+    expect(updateProfile.mock.calls).toEqual([[{ username: "Kunanon" }]]);
+  });
+
+  it("given a new password the page refuses > then the next submit sends the corrected change", async () => {
+    await openPage();
+    submitPasswords("old-secret", "short");
+    expect(
+      await screen.findByText("New password must be at least 8 characters."),
+    ).toBeInTheDocument();
+    expect(changePassword).not.toHaveBeenCalled();
+
+    submitPasswords("old-secret", "new-secret1");
+
+    await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+    expect(changePassword.mock.calls).toEqual([
+      [{ currentPassword: "old-secret", password: "new-secret1" }],
+    ]);
+  });
+});
+
+describe("2D · After an accepted change the password form takes no second one (page 83, #5147)", () => {
+  it("given an accepted change whose sign-out could not be confirmed > then the boxes are locked, Update password stays off and names why, and a further submit sends nothing", async () => {
+    logoutBffAdminSession
+      .mockRejectedValueOnce(bffOffline())
+      .mockRejectedValueOnce(bffOffline());
+    await openPage();
+    submitPasswords("old-secret", "new-secret1");
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(
+      `Password updated. Please sign in again. ${BFF_OFFLINE} ${PASSWORD_LOCKED}`,
+    );
+    for (const label of PASSWORD_BOXES) {
+      expect(box(label)).toHaveAttribute("readonly");
+      expect(box(label)).toHaveAccessibleDescription(alert.textContent!);
+    }
+    const update = screen.getByRole("button", { name: "Update password" });
+    expect(update).toBeDisabled();
+    expect(update).toHaveAccessibleDescription(alert.textContent!);
+
+    // A script (or a form that ignores readonly) fills the boxes and submits.
+    const form = update.closest("form")!;
+    fireEvent.change(box("Current password"), {
+      target: { value: "old-secret" },
+    });
+    fireEvent.change(box("New password"), {
+      target: { value: "newer-secret" },
+    });
+    fireEvent.change(box("Confirm new password"), {
+      target: { value: "newer-secret" },
+    });
+    expect(
+      screen.getByRole("button", { name: "Update password" }),
+    ).toBeDisabled();
+    const resend = createEvent.submit(form);
+    await act(async () => {
+      fireEvent(form, resend);
+    });
+    expect(resend.defaultPrevented).toBe(true);
+    expect(changePassword).toHaveBeenCalledTimes(1);
+
+    // Finish signing out fails again: the form stays locked.
+    fireEvent.click(screen.getByRole("button", { name: "Finish signing out" }));
+    await waitFor(() => expect(logoutBffAdminSession).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Finish signing out" }),
+      ).toBeEnabled(),
+    );
+    for (const label of PASSWORD_BOXES) {
+      expect(box(label)).toHaveAttribute("readonly");
+    }
+    await act(async () => {
+      fireEvent.submit(form);
+    });
+    expect(changePassword).toHaveBeenCalledTimes(1);
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("given an accepted change whose sign-out could not be confirmed > then focus lands on Finish signing out, never <body>, and comes back there after each failed retry", async () => {
+    logoutBffAdminSession
+      .mockRejectedValueOnce(bffOffline())
+      .mockRejectedValueOnce(bffOffline());
+    await openPage();
+    fireEvent.change(box("Current password"), {
+      target: { value: "old-secret" },
+    });
+    fireEvent.change(box("New password"), { target: { value: "new-secret1" } });
+    fireEvent.change(box("Confirm new password"), {
+      target: { value: "new-secret1" },
+    });
+    // A mouse or Space press leaves focus on Update password, which then
+    // turns off.
+    const updateButton = screen.getByRole("button", {
+      name: "Update password",
+    });
+    updateButton.focus();
+    fireEvent.submit(updateButton.closest("form")!);
+
+    await screen.findByRole("alert");
+    const finish = screen.getByRole("button", { name: "Finish signing out" });
+    await waitFor(() => expect(document.activeElement).toBe(finish));
+    expect(document.activeElement).not.toBe(document.body);
+
+    // Focus moves away, Finish signing out fails again: focus comes back.
+    box("Current password").focus();
+    fireEvent.click(finish);
+    await waitFor(() => expect(logoutBffAdminSession).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(finish).toBeEnabled());
+    await waitFor(() => expect(document.activeElement).toBe(finish));
+  });
+
+  it.each([
+    [
+      "the admin is typing in Display name",
+      () => {
+        const nameBox = screen.getByRole("textbox", { name: "Display name" });
+        nameBox.focus();
+        fireEvent.change(nameBox, { target: { value: "Kunanon" } });
+        return nameBox;
+      },
+      () => screen.getByRole("textbox", { name: "Display name" }),
+    ],
+    [
+      "focus has fallen to <body>",
+      () => {
+        (document.activeElement as HTMLElement | null)?.blur();
+        expect(document.activeElement).toBe(document.body);
+        return document.body;
+      },
+      () => screen.getByRole("button", { name: "Finish signing out" }),
+    ],
+  ])(
+    "given the sign-out fails while %s > then focus stays where the admin is working, else lands on Finish signing out",
+    async (_case, placeFocus, expectedFocus) => {
+      let failSignOut: (error: unknown) => void = () => {};
+      logoutBffAdminSession.mockImplementationOnce(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            failSignOut = reject;
+          }),
+      );
+      await openPage();
+      submitPasswords("old-secret", "new-secret1");
+      await waitFor(() =>
+        expect(logoutBffAdminSession).toHaveBeenCalledTimes(1),
+      );
+      placeFocus();
+
+      await act(async () => {
+        failSignOut(bffOffline());
+      });
+
+      await screen.findByRole("alert");
+      expect(
+        screen.getByRole("button", { name: "Finish signing out" }),
+      ).toBeEnabled();
+      await act(async () => {});
+      expect(document.activeElement).toBe(expectedFocus());
+    },
+  );
+
+  it("given nothing changed yet > then the boxes take input and Update password names no reason", async () => {
+    await openPage();
+    for (const label of PASSWORD_BOXES) {
+      expect(box(label)).not.toHaveAttribute("readonly");
+      expect(box(label)).not.toHaveAttribute("aria-describedby");
+    }
+    const update = screen.getByRole("button", { name: "Update password" });
+    expect(update).not.toHaveAttribute("aria-describedby");
+  });
+});
+
+describe("2A · Both forms post, and a profile answer for another admin is ignored (page 83, #5147)", () => {
+  // Defence in depth: AuthGuard draws a placeholder until the page has
+  // loaded, so neither form exists before its script runs today.
+  it("given the two forms > then both post, so a native submit could never put a password or name in the address", async () => {
+    await openPage();
+    for (const button of ["Save display name", "Update password"]) {
+      expect(
+        screen.getByRole("button", { name: button }).closest("form"),
+      ).toHaveAttribute("method", "post");
+    }
+  });
+
+  it.each([
+    ["names another admin", "somchai@gogocash.co"],
+    ["has no email", undefined],
+  ])(
+    "given a profile answer that %s > then the box keeps the session's name and Save stays off",
+    async (_case, email) => {
+      const answerProfile = holdProfile();
+      await openPage();
+      const nameBox = screen.getByRole("textbox", { name: "Display name" });
+
+      await act(async () => {
+        answerProfile({
+          _id: "a9",
+          username: "Somchai Ops",
+          email: email as string,
+        });
+      });
+
+      expect(nameBox).toHaveValue("analyst");
+      expect(
+        screen.getByRole("button", { name: "Save display name" }),
+      ).toBeDisabled();
+    },
+  );
+
+  it("given a session with no email > then a profile answer cannot be matched and the box keeps the session's name", async () => {
+    sessionUser.email = undefined;
+    const answerProfile = holdProfile();
+    await openPage();
+
+    await act(async () => {
+      answerProfile({
+        _id: "a4",
+        username: "Somchai Ops",
+        email: "analyst@gogocash.co",
+      });
+    });
+
+    expect(screen.getByRole("textbox", { name: "Display name" })).toHaveValue(
+      "analyst",
+    );
+  });
+
+  it.each([
+    ["in the answer", "analyst@gogocash.co", " Analyst@GoGoCash.co "],
+    ["in the session", " Analyst@GoGoCash.co ", "analyst@gogocash.co"],
+  ])(
+    "given emails that differ only in case and spaces %s > then it is this admin's and the box shows the API's name",
+    async (_where, sessionEmail, answerEmail) => {
+      sessionUser.email = sessionEmail;
+      const answerProfile = holdProfile();
+      await openPage();
+
+      await act(async () => {
+        answerProfile({
+          _id: "a4",
+          username: "Somchai Ops",
+          email: answerEmail,
+        });
+      });
+
+      expect(screen.getByRole("textbox", { name: "Display name" })).toHaveValue(
+        "Somchai Ops",
+      );
+    },
+  );
+
+  it("given an empty email on both the session and the answer > then they cannot be matched and the box keeps the session's name", async () => {
+    sessionUser.email = "";
+    const answerProfile = holdProfile();
+    await openPage();
+
+    await act(async () => {
+      answerProfile({ _id: "a9", username: "Somchai Ops", email: "" });
+    });
+
+    expect(screen.getByRole("textbox", { name: "Display name" })).toHaveValue(
+      "analyst",
+    );
   });
 });

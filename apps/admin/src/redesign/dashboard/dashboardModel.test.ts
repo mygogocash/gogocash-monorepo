@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { DashboardKpiBlock } from "@/types/api";
 
 import {
+  bankDetailsFailure,
   buildDailyConversions,
   buildKpiFrames,
   buildLineChart,
@@ -19,6 +20,29 @@ import {
   toInsightRange,
   type DashboardMoney,
 } from "./dashboardModel";
+
+/**
+ * Runs `run` on a machine set to `zone`, then puts the zone back. The API cuts
+ * every window on Bangkok days, so what the page says of them must not move
+ * with the viewer's clock: these zones are a day either side of it.
+ */
+const VIEWER_ZONES = [
+  "UTC",
+  "Asia/Bangkok",
+  "America/Los_Angeles",
+  "Pacific/Kiritimati",
+] as const;
+
+function inZone<T>(zone: string, run: () => T): T {
+  const saved = process.env.TZ;
+  process.env.TZ = zone;
+  try {
+    return run();
+  } finally {
+    if (saved === undefined) delete process.env.TZ;
+    else process.env.TZ = saved;
+  }
+}
 
 /** The money of a view whose every conversion is THB. */
 const THB_ONLY: DashboardMoney = {
@@ -400,10 +424,10 @@ describe("buildTasks", () => {
             pendingOver48hCount: 0,
             rejectedSharePct: null,
           },
+          awaitingPayoutDetailsByCurrency: [],
         },
         missingStats: { byStatus: { submitted: 3 } },
         held: { rows: [], total: 0, truncated: false, payout_by_currency: {} },
-        awaiting: { data: [], pagination: { total: 0 } },
       }),
     ).toEqual([]);
   });
@@ -421,36 +445,93 @@ describe("buildTasks", () => {
     expect(task.amount).toBe("10.50 THB · 2.00 USD");
   });
 
-  it("totals the bank-details requests only when every one is THB and on the page", () => {
-    const thb = buildTasks({
-      awaiting: {
-        data: [
-          { amount_total: 0.1, currency: "THB" },
-          { amount_total: 0.2, currency: "THB" },
-        ],
-        pagination: { total: 2 },
+  /** The insights withdrawal blocks with nothing pending, and this figure. */
+  function waiting(
+    awaitingPayoutDetailsByCurrency:
+      { currency: string; count: number; total: number }[] | null | undefined,
+  ) {
+    return {
+      withdrawByStatus: {
+        pending: { count: 0, total: 0, oldestAt: null },
+        approved: { count: 0, total: 0 },
+        rejected: { count: 0, total: 0 },
       },
-    });
-    expect(thb[0].amount).toBe("0.30 THB");
+      withdrawMetrics: {
+        approvalRatePct: null,
+        pendingOver48hCount: 0,
+        rejectedSharePct: null,
+      },
+      ...(awaitingPayoutDetailsByCurrency === undefined
+        ? {}
+        : { awaitingPayoutDetailsByCurrency }),
+    };
+  }
 
-    const mixed = buildTasks({
-      awaiting: {
-        data: [
-          { amount_total: 10, currency: "THB" },
-          { amount_total: 5, currency: "USDC" },
-        ],
-        pagination: { total: 2 },
+  it("shows the server's bank-details figure: every request counted, one amount per currency, never added together (#4965)", () => {
+    const [task] = buildTasks({
+      insights: waiting([
+        { currency: "THB", count: 100, total: 1055 },
+        { currency: "USD", count: 50, total: 99.5 },
+      ]),
+    });
+    expect(task).toEqual({
+      key: "bank-details",
+      tone: "info",
+      title: "Waiting on member bank details",
+      detail: "150 requests",
+      amount: "1,055.00 THB · 99.50 USD",
+      action: {
+        label: "View",
+        href: "/withdraw?status=awaiting_payout_details",
+        primary: false,
       },
     });
-    expect(mixed[0].amount).toBe("");
+  });
 
-    const partial = buildTasks({
-      awaiting: {
-        data: [{ amount_total: 10, currency: "THB" }],
-        pagination: { total: 101 },
-      },
+  it("adds two lines of one currency in whole satang and cuts each amount, never rounding or keeping only the last line", () => {
+    const [task] = buildTasks({
+      insights: waiting([
+        { currency: "THB", count: 1, total: 0.1 },
+        { currency: "USD", count: 1, total: 1.239 },
+        { currency: " thb ", count: 1, total: 0.2 },
+      ]),
     });
-    expect(partial[0]).toMatchObject({ detail: "101 requests", amount: "" });
+    expect(task).toMatchObject({
+      detail: "3 requests",
+      amount: "0.30 THB · 1.23 USD",
+    });
+  });
+
+  it("names one request, and prints money with no currency on record with no code, never as THB", () => {
+    const [task] = buildTasks({
+      insights: waiting([{ currency: "UNKNOWN", count: 1, total: 3.5 }]),
+    });
+    expect(task).toMatchObject({
+      detail: "1 request",
+      amount: "3.50 currency unknown",
+    });
+  });
+
+  it("leaves the task out when no request waits, and when the figure did not come (null or an older server), never 0 requests", () => {
+    for (const figure of [[], null, undefined]) {
+      expect(
+        buildTasks({ insights: waiting(figure) }),
+        JSON.stringify(figure),
+      ).toEqual([]);
+    }
+  });
+
+  it("says the bank-details requests could not be checked when the figure did not come, and nothing when it did", () => {
+    expect(bankDetailsFailure(waiting(null))).toBe(
+      "The server could not total them just now.",
+    );
+    expect(bankDetailsFailure(waiting(undefined))).toBe(
+      "This server does not total them yet.",
+    );
+    expect(bankDetailsFailure(waiting([]))).toBeNull();
+    expect(
+      bankDetailsFailure(waiting([{ currency: "THB", count: 1, total: 800 }])),
+    ).toBeNull();
   });
 
   it("counts the missing claims still to send", () => {
@@ -639,6 +720,50 @@ describe("words", () => {
     expect(pageSubtitle("7D", "2026-10-15T02:30:00.000Z")).toMatch(
       /^What needs you today, then how the last 7 days went\. Updated \d{2}\/10\/2026 · \d{2}:\d{2}\.$/,
     );
+  });
+
+  it("names 7D, 30D and 90D by their Bangkok days, against the same dates one period earlier, at any minute and in every viewer's zone (#5540)", () => {
+    // 30D at 00:00, 00:01, 12:00 and 23:59 on 15/10/2026 in Bangkok: the API
+    // cuts it from 00:00 on 16/09.
+    const thirty = [
+      "2026-10-14T17:00:00.000Z",
+      "2026-10-14T17:01:00.000Z",
+      "2026-10-15T05:00:00.000Z",
+      "2026-10-15T16:59:00.000Z",
+    ].map((to) => ({ from: "2026-09-15T17:00:00.000Z", to }));
+    for (const zone of VIEWER_ZONES) {
+      inZone(zone, () => {
+        for (const period of thirty) {
+          expect([zone, period.to, rangeSentence("30D", period)]).toEqual([
+            zone,
+            period.to,
+            "Last 30 days, 16/09/2026 to 15/10/2026, against the same dates one period earlier.",
+          ]);
+        }
+        // 7D over a month's end one minute after midnight on 03/11, while
+        // UTC still reads 02/11; 90D at noon on 15/10.
+        expect([
+          zone,
+          rangeSentence("7D", {
+            from: "2026-10-27T17:00:00.000Z",
+            to: "2026-11-02T17:01:00.000Z",
+          }),
+          rangeSentence("90D", {
+            from: "2026-07-17T17:00:00.000Z",
+            to: "2026-10-15T05:00:00.000Z",
+          }),
+          rangeSentence("All", {
+            from: "1970-01-01T00:00:00.000Z",
+            to: "2026-10-14T17:01:00.000Z",
+          }),
+        ]).toEqual([
+          zone,
+          "Last 7 days, 28/10/2026 to 03/11/2026, against the same dates one period earlier.",
+          "Last 90 days, 18/07/2026 to 15/10/2026, against the same dates one period earlier.",
+          "All time, to 15/10/2026.",
+        ]);
+      });
+    }
   });
 
   it("lists the seeded countries for HQ, else only the admin's own", () => {

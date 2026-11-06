@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Logger,
   NotFoundException,
   NotImplementedException,
 } from '@nestjs/common';
@@ -16,6 +17,8 @@ import {
   ADMIN_V2_MEMBER_MERGE_DELETION_SCHEDULED_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_ERASED_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE,
+  ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_MARKET_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_NOT_FOUND_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE,
@@ -31,7 +34,11 @@ import {
 } from '@gogocash/contracts';
 
 import type { AdminGeoAccess } from '../scope/admin-geo-scope';
-import { MEMBER_MERGE_MOVE_FIELDS } from './member-merge-collection-inventory';
+import {
+  MEMBER_MERGE_COLLECTION_INVENTORY,
+  MEMBER_MERGE_MOVE_FIELDS,
+} from './member-merge-collection-inventory';
+import { MemberMergeTrail } from './member-merge-record-movers';
 import {
   MEMBER_MERGE_MOVERS,
   emptyMemberMergeMoved,
@@ -204,11 +211,12 @@ describe('member merge write frame (#4336 slice B1)', () => {
   });
 
   describe('cannot merge without moving', () => {
-    it("with slice B1's movers (none) it refuses 501 before it reads or writes anything", async () => {
-      expect(MEMBER_MERGE_MOVERS).toEqual([]);
-      expect(memberMergeFieldsWithoutMover(MEMBER_MERGE_MOVERS)).toEqual(
-        MEMBER_MERGE_MOVE_FIELDS,
-      );
+    it("with slice B2's movers (the move:C rows have none) it still refuses 501 before it reads or writes anything", async () => {
+      const cRows = MEMBER_MERGE_COLLECTION_INVENTORY.filter(
+        (row) => row.disposition === 'move' && row.slice === 'C',
+      ).map((row) => row.field);
+      expect(cRows.length).toBeGreaterThan(0);
+      expect(memberMergeFieldsWithoutMover(MEMBER_MERGE_MOVERS)).toEqual(cRows);
       const before = state(s);
       const run = runMemberMerge({ ...s.deps, movers: undefined }, input());
       await expect(run).rejects.toThrow(
@@ -285,8 +293,10 @@ describe('member merge write frame (#4336 slice B1)', () => {
       expect(after.withdraws).toEqual(before.withdraws);
       expect(after.memberships).toEqual(before.memberships);
       // Users: Ben's pointer, Alice's list of the accounts merged into her
-      // (#4336 slice C review round 3 MR3-6, the same transaction), and both
-      // lock counters.
+      // (#4336 slice C review round 3 MR3-6, the same transaction), both
+      // lock counters, and Ben's sessions ended (slice B2, the #5196
+      // contract item 1). Nothing sets `disabled`: that would refuse Ben's
+      // sign-ins before they forward to Alice.
       const bump = (row: Doc) => ({
         ...row,
         withdraw_lock_seq: 1,
@@ -298,11 +308,17 @@ describe('member merge write frame (#4336 slice B1)', () => {
             return { ...bump(row), merged_account_ids: [IDS.ben] };
           }
           if ((row._id as Types.ObjectId).equals(IDS.ben)) {
-            return { ...bump(row), merged_into_user_id: IDS.alice };
+            return {
+              ...bump(row),
+              merged_into_user_id: IDS.alice,
+              session_version: 1,
+              sessions_revoked_at: FIXTURE_NOW,
+            };
           }
           return row;
         }),
       );
+      expect(user(s, IDS.ben)).not.toHaveProperty('disabled');
       expect(after.merges).toEqual([
         expect.objectContaining({
           merge_id: 'merge-1',
@@ -312,6 +328,13 @@ describe('member merge write frame (#4336 slice B1)', () => {
           merged_by_id: 'admin-1',
           merged_at: FIXTURE_NOW,
           result: expect.objectContaining({ mergeId: 'merge-1' }),
+          // #4336 slice B2 review M1 and L3: the late sweep's marker and
+          // the audit counts, written in the same transaction. Movers that
+          // move nothing: every collection counts 0 and lists no id.
+          late_sweep_due: true,
+          audit: new MemberMergeTrail().audit(),
+          moved_ids: new MemberMergeTrail().movedIds(),
+          moved_ids_truncated: [],
         }),
       ]);
       expect(after.activity).toEqual([
@@ -325,6 +348,7 @@ describe('member merge write frame (#4336 slice B1)', () => {
             merge_id: 'merge-1',
             kept_user_id: ALICE,
             closed_user_id: BEN,
+            audit: new MemberMergeTrail().audit(),
           }),
         }),
       ]);
@@ -797,6 +821,199 @@ describe('member merge write frame (#4336 slice B1)', () => {
       });
     });
 
+    it("bumps an existing session_version on the closed account, never the kept one's", async () => {
+      s.users.commitUpdate({ _id: IDS.ben }, { session_version: 4 });
+      await runMemberMerge(s.deps, input());
+      expect(user(s, IDS.ben).session_version).toBe(5);
+      expect(user(s, IDS.alice)).not.toHaveProperty('session_version');
+      expect(user(s, IDS.alice)).not.toHaveProperty('sessions_revoked_at');
+    });
+
+    describe('after the commit (slice B2, #5196 review money L1)', () => {
+      function sweeper(log: string[], fail = false): MemberMergeMover[] {
+        return [
+          {
+            fields: MEMBER_MERGE_MOVE_FIELDS,
+            move: async () => ({}),
+            afterCommit: async (context) => {
+              log.push(
+                `${context.keptId.toHexString()}>${context.closedId.toHexString()}:${context.mergeId}:${String((context as { session?: unknown }).session)}`,
+              );
+              if (fail) {
+                throw new Error(`store down for ${IDS.ben.toHexString()}`);
+              }
+              return { found: 1, moved: {} };
+            },
+          },
+        ];
+      }
+
+      it('runs each afterCommit once the merge committed, outside the transaction', async () => {
+        const log: string[] = [];
+        const movers = sweeper(log);
+        const answer = await runMemberMerge({ ...s.deps, movers }, input());
+        expect(answer.duplicate).toBe(false);
+        expect(log).toEqual([`${ALICE}>${BEN}:merge-1:undefined`]);
+        expect(user(s, IDS.ben).merged_into_user_id).toEqual(IDS.alice);
+      });
+
+      it('runs it again on a replay of the same mergeId', async () => {
+        const log: string[] = [];
+        const movers = sweeper(log);
+        await runMemberMerge({ ...s.deps, movers }, input());
+        const again = await runMemberMerge({ ...s.deps, movers }, input());
+        expect(again.duplicate).toBe(true);
+        expect(log).toHaveLength(2);
+      });
+
+      it('never runs it for a refused or aborted merge', async () => {
+        const log: string[] = [];
+        const movers: MemberMergeMover[] = [
+          {
+            fields: MEMBER_MERGE_MOVE_FIELDS,
+            move: async () => {
+              throw new Error('mover failed');
+            },
+            afterCommit: async () => {
+              log.push('ran');
+              return { found: 0, moved: {} };
+            },
+          },
+        ];
+        await expect(
+          runMemberMerge({ ...s.deps, movers }, input()),
+        ).rejects.toThrow('mover failed');
+        expect(log).toEqual([]);
+      });
+
+      it('a mover reports what it moved and left; the counts land in the record and the activity entry, the ids in the record (privacy review M-P1)', async () => {
+        const movedId = new Types.ObjectId();
+        const movers: MemberMergeMover[] = [
+          {
+            fields: MEMBER_MERGE_MOVE_FIELDS,
+            move: async (context) => {
+              if (context.trail) context.trail.conversionHashesLeft += 2;
+              context.trail?.moved('withdrawmethods', [movedId]);
+              context.trail?.left('withdrawmethods', 1);
+              return {};
+            },
+          },
+        ];
+        await runMemberMerge({ ...s.deps, movers }, input());
+        const audit = s.merges.committed()[0].audit as Record<string, unknown>;
+        expect(audit).toMatchObject({
+          conversionHashesLeft: 2,
+          moved: expect.objectContaining({ withdrawmethods: 1, friends: 0 }),
+          left: expect.objectContaining({ withdrawmethods: 1, points: 0 }),
+        });
+        expect(
+          (s.merges.committed()[0].moved_ids as Record<string, string[]>)
+            .withdrawmethods,
+        ).toEqual([movedId.toHexString()]);
+        expect(
+          (s.activity.committed()[0].metadata as Record<string, unknown>).audit,
+        ).toEqual(audit);
+        // The ids stay in the record; the activity entry keeps counts.
+        expect(
+          s.activity.committed()[0].metadata as Record<string, unknown>,
+        ).not.toHaveProperty('moved_ids');
+      });
+
+      it('a trail is fresh on each attempt of the transaction', async () => {
+        let attempts = 0;
+        const movers: MemberMergeMover[] = [
+          {
+            fields: MEMBER_MERGE_MOVE_FIELDS,
+            move: async (context) => {
+              attempts += 1;
+              context.trail?.moved('friends', [new Types.ObjectId()]);
+              return {};
+            },
+          },
+        ];
+        await runMemberMerge({ ...s.deps, movers }, input());
+        expect(attempts).toBeGreaterThanOrEqual(1);
+        expect(
+          (s.merges.committed()[0].audit as { moved: Record<string, number> })
+            .moved.friends,
+        ).toBe(1);
+      });
+
+      it('a failing record write after the commit logs the merge id and the error name only (privacy review round 2, L-R5)', async () => {
+        const errors = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const moved = new Types.ObjectId().toHexString();
+        const movers: MemberMergeMover[] = [
+          {
+            fields: MEMBER_MERGE_MOVE_FIELDS,
+            move: async () => ({}),
+            afterCommit: async () => ({
+              found: 1,
+              moved: { conversions: [moved] },
+            }),
+          },
+        ];
+        // The record store fails only for the late append, after the commit.
+        const memberMergeModel = {
+          ...(s.deps.memberMergeModel as unknown as Record<string, unknown>),
+          collection: {
+            findOne: async () => {
+              throw new Error(`store down for ${IDS.ben.toHexString()}`);
+            },
+          },
+        } as unknown as MemberMergeWriteDeps['memberMergeModel'];
+        try {
+          const answer = await runMemberMerge(
+            { ...s.deps, memberMergeModel, movers },
+            input(),
+          );
+          expect(answer.duplicate).toBe(false);
+          expect(errors.mock.calls.map((call) => call[0])).toEqual([
+            'member merge merge-1: the after-commit record failed (Error)',
+          ]);
+          for (const call of errors.mock.calls) {
+            expect(JSON.stringify(call)).not.toMatch(/store down|[0-9a-f]{24}/);
+          }
+        } finally {
+          errors.mockRestore();
+        }
+      });
+
+      it('a failing afterCommit logs the merge id and the error name only (privacy review L-P5)', async () => {
+        const errors = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        try {
+          await runMemberMerge(
+            { ...s.deps, movers: sweeper([], true) },
+            input(),
+          );
+          expect(errors.mock.calls.map((call) => call[0])).toEqual([
+            'member merge merge-1: the after-commit move failed (Error); the late sweep runs it again',
+          ]);
+          for (const call of errors.mock.calls) {
+            expect(JSON.stringify(call)).not.toMatch(/store down|[0-9a-f]{24}/);
+          }
+        } finally {
+          errors.mockRestore();
+        }
+      });
+
+      it('a failing afterCommit is logged, and the 201 stands', async () => {
+        const log: string[] = [];
+        const answer = await runMemberMerge(
+          { ...s.deps, movers: sweeper(log, true) },
+          input(),
+        );
+        expect(answer.duplicate).toBe(false);
+        expect(log).toHaveLength(1);
+        expect(s.merges.committed()).toEqual([
+          expect.objectContaining({ merge_id: 'merge-1', status: 'done' }),
+        ]);
+      });
+    });
+
     // #5199 review L5: a later mover may not overwrite an earlier mover's
     // figure in the audit entry and the stored answer.
     it('two movers reporting the same `moved` key abort the merge, and nothing is kept', async () => {
@@ -866,6 +1083,87 @@ describe('member merge write frame (#4336 slice B1)', () => {
         new NotFoundException(ADMIN_V2_MEMBER_MERGE_NOT_FOUND_MESSAGE),
       );
       expect(s.merges.committed()).toEqual([]);
+    });
+
+    /**
+     * Founder decision, 6 Nov 2026 (privacy review L-P1): moving MyCashback
+     * links needs a head-office admin. A scoped Super Admin gets a coded 403
+     * before anything moves; without links, scoped admins keep the market
+     * rule.
+     */
+    describe('a merge that moves MyCashback links needs head office', () => {
+      const thailand: AdminGeoAccess = {
+        scope: { kind: 'country', countryCodes: ['TH'] },
+        countrySet: ['TH'],
+      };
+      const sea: AdminGeoAccess = {
+        scope: { kind: 'region', regionIds: ['sea'] },
+        countrySet: ['TH', 'VN'],
+      };
+      // Alice and Nok are both stored in Thailand, inside every access here.
+      const linkNok = () =>
+        s.users.commitUpdate(
+          { _id: IDS.nok },
+          { mycashback_linked_ids: [new Types.ObjectId()] },
+        );
+      const pair = { closedUserId: NOK };
+
+      it.each([
+        ['a country-scoped', thailand],
+        ['a region-scoped', sea],
+      ])(
+        '%s Super Admin gets a coded 403, and nothing is kept',
+        async (_label, access) => {
+          linkNok();
+          const before = state(s);
+          const failure = await settle(
+            runMemberMerge(s.deps, input({ ...pair, access })),
+          );
+          expect(failure).toBeInstanceOf(ForbiddenException);
+          expect((failure as ForbiddenException).getResponse()).toEqual({
+            code: ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE,
+            message: ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_MESSAGE,
+          });
+          expect(state(s)).toEqual(before);
+          // Refused on the locked row, before the blocks read anything.
+          expect(s.ops.filter((op) => op.model === 'withdraws')).toEqual([]);
+        },
+      );
+
+      it('head office merges an account with MyCashback links', async () => {
+        linkNok();
+        const answer = await runMemberMerge(s.deps, input(pair));
+        expect(answer.duplicate).toBe(false);
+      });
+
+      it('a scoped Super Admin still merges when there are no links to move', async () => {
+        const answer = await runMemberMerge(
+          s.deps,
+          input({ ...pair, access: thailand }),
+        );
+        expect(answer.duplicate).toBe(false);
+      });
+
+      it("the kept account's own links do not need head office", async () => {
+        s.users.commitUpdate(
+          { _id: IDS.alice },
+          { mycashback_linked_ids: [new Types.ObjectId()] },
+        );
+        const answer = await runMemberMerge(
+          s.deps,
+          input({ ...pair, access: thailand }),
+        );
+        expect(answer.duplicate).toBe(false);
+      });
+
+      it('an empty list is no links', async () => {
+        s.users.commitUpdate({ _id: IDS.nok }, { mycashback_linked_ids: [] });
+        const answer = await runMemberMerge(
+          s.deps,
+          input({ ...pair, access: thailand }),
+        );
+        expect(answer.duplicate).toBe(false);
+      });
     });
 
     it('403 for a member outside the admin markets, with nothing left', async () => {

@@ -26,9 +26,11 @@ import {
   parseMemberStatus,
   summaryQuery,
   tierCashbackWords,
+  tierChanges,
   tierDraftFrom,
   tierPriceWords,
   tierRowsFromApi,
+  tierUnchangedWords,
   type TierRow,
 } from "./membershipModel";
 
@@ -245,6 +247,28 @@ describe("checkTierDraft", () => {
     ).toBe(false);
   });
 
+  it("refuses a price or a percent too long to be a number (#5547)", () => {
+    const long = "9".repeat(309);
+    expect(Number(long)).toBe(Infinity);
+    expect(
+      checkTierDraft(
+        {
+          ...emptyTierDraft(),
+          name: "Plus",
+          monthlyPrice: long,
+          cashbackPercent: long,
+        },
+        { create: true },
+      ),
+    ).toEqual({
+      ok: false,
+      errors: {
+        monthlyPrice: "Enter a price like 49 or 49.50, or 0 for free.",
+        cashbackPercent: "Enter a percent like 20 or 12.5, or 0 for none.",
+      },
+    });
+  });
+
   it("takes 0 as a price and as a cashback", () => {
     const check = checkTierDraft(
       {
@@ -265,6 +289,76 @@ describe("checkTierDraft", () => {
         is_active: true,
       },
     });
+  });
+});
+
+describe("tierChanges (#5547)", () => {
+  const opened = tierDraftFrom({
+    ...PLUS_ROW,
+    gives: ["More cashback", "Free withdrawals"],
+  });
+  function body(over: Partial<Parameters<typeof tierChanges>[1]> = {}) {
+    const check = checkTierDraft(opened, { create: false });
+    if (!check.ok) throw new Error("the opened draft is valid");
+    return { ...check.body, ...over };
+  }
+
+  it("is empty when nothing changed, however the values are written", () => {
+    expect(tierChanges(opened, body())).toEqual({});
+    const rewritten = checkTierDraft(
+      {
+        ...opened,
+        name: "  GoGoPass Plus ",
+        monthlyPrice: "49.00",
+        cashbackPercent: "20.0",
+        gives: " More cashback \n\n Free withdrawals ",
+      },
+      { create: false },
+    );
+    if (!rewritten.ok) throw new Error("the rewritten draft is valid");
+    expect(tierChanges(opened, rewritten.body)).toEqual({});
+  });
+
+  it("names only the fields that changed", () => {
+    expect(tierChanges(opened, body({ price: 59 }))).toEqual({ price: 59 });
+    expect(tierChanges(opened, body({ name: "Plus 2" }))).toEqual({
+      name: "Plus 2",
+    });
+    expect(tierChanges(opened, body({ cashback_bonus_percent: 12.5 }))).toEqual(
+      { cashback_bonus_percent: 12.5 },
+    );
+    expect(tierChanges(opened, body({ is_active: false }))).toEqual({
+      is_active: false,
+    });
+    expect(
+      tierChanges(
+        opened,
+        body({ benefits: ["Free withdrawals", "More cashback"] }),
+      ),
+    ).toEqual({ benefits: ["Free withdrawals", "More cashback"] });
+  });
+
+  it("sends an amount the pop-up opened without, 0 included", () => {
+    const empty = { ...opened, monthlyPrice: "", cashbackPercent: "" };
+    expect(tierChanges(empty, body())).toEqual({
+      price: 49,
+      cashback_bonus_percent: 20,
+    });
+    expect(
+      tierChanges(empty, body({ price: 0, cashback_bonus_percent: 0 })),
+    ).toEqual({ price: 0, cashback_bonus_percent: 0 });
+  });
+
+  it("says a Save with nothing changed saved nothing", () => {
+    expect(tierUnchangedWords("GoGoPass Plus")).toBe(
+      "You changed nothing on GoGoPass Plus, so nothing was saved.",
+    );
+  });
+
+  it("names the tier trimmed, as an Edit compares the name (#5547)", () => {
+    expect(tierUnchangedWords(" Basic ")).toBe(
+      "You changed nothing on Basic, so nothing was saved.",
+    );
   });
 });
 

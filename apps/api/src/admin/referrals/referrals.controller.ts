@@ -16,7 +16,6 @@ import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
 import { AdminScopeService } from '../scope/admin-scope.service';
-import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { requireAdminActor } from '../activity/admin-activity.actor';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { recordAdminRead } from '../activity/admin-activity-read';
@@ -50,10 +49,16 @@ export class ReferralsController {
     @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
+  /*
+   * #5291: the admin's scope for each route here. Without the scope service
+   * the request is refused, as the payout counts and the invite code search
+   * below already are, and nothing is read or decided as head office.
+   */
   private resolveAccess(req?: Request) {
-    return this.adminScope
-      ? this.adminScope.resolveFromRequest(req ?? {})
-      : Promise.resolve(HQ_ACCESS);
+    if (!this.adminScope) {
+      throw new ForbiddenException('Referrals are unavailable right now.');
+    }
+    return this.adminScope.resolveFromRequest(req ?? {});
   }
 
   /**

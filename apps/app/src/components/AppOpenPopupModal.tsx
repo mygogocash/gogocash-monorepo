@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
   Linking,
+  Platform,
   Pressable,
   StyleSheet,
   useWindowDimensions,
@@ -14,7 +15,10 @@ import type { AppOpenPopup } from "@gogocash/contracts";
 
 import { safeHttpUrl } from "@mobile/api/safeHttpUrl";
 import { getMobileEnv } from "@mobile/config/env";
-import { fetchActiveAppOpenPopups } from "@mobile/features/appOpenPopup/appOpenPopupApi";
+import {
+  appOpenPopupPlatformFor,
+  fetchActiveAppOpenPopups,
+} from "@mobile/features/appOpenPopup/appOpenPopupApi";
 import {
   APP_OPEN_POPUP_CLOSE_INSET,
   appOpenPopupCardFrame,
@@ -84,6 +88,9 @@ export function AppOpenPopupModal() {
 
   useEffect(() => {
     let active = true;
+    // #5117: the API returns only popups marked for this platform, so a
+    // web-only campaign never shows inside the iOS or Android app.
+    const platform = appOpenPopupPlatformFor(Platform.OS);
     void (async () => {
       let region: string | null = null;
       try {
@@ -109,6 +116,7 @@ export function AppOpenPopupModal() {
           getMobileEnv().apiUrl,
           fetch,
           region,
+          platform,
         );
         if (active) {
           setPopups(resolved);

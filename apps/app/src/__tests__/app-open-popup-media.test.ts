@@ -27,6 +27,7 @@ function popup(overrides: Partial<AppOpenPopup> = {}): AppOpenPopup {
     endForever: true,
     endDate: "",
     enabled: true,
+    platforms: ["web", "ios", "android"],
     ...overrides,
   };
 }

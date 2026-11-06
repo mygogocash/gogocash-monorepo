@@ -5,6 +5,7 @@ import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { InvolveModule } from 'src/involve/involve.module';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
+import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 import { AccesstradeService } from './accesstrade.service';
 import { AccesstradeController } from './accesstrade.controller';
@@ -15,6 +16,9 @@ import { AccesstradeController } from './accesstrade.controller';
     // #4969: the Manual fee flag's activity log. @Optional() in
     // AccesstradeService, so accesstrade.module.spec asserts it.
     AdminActivityModule,
+    // #5438: the held-currency alert. @Optional() in AccesstradeService, so
+    // accesstrade.module.spec asserts it.
+    OpsAlertModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: Deeplink.name, schema: DeeplinkSchema },

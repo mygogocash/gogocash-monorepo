@@ -92,7 +92,9 @@ function membershipTierFromApi(value: unknown): MembershipTier | null {
     id,
     name: String(value.name ?? "Unnamed tier"),
     description: String(value.description ?? ""),
-    monthlyPrice: numberOrDefault(value.monthlyPrice ?? value.price, 0),
+    // The API's fields first (#5547): a mock write merges them next to the
+    // mock's own camelCase ones, as the redesign's read expects.
+    monthlyPrice: numberOrDefault(value.price ?? value.monthlyPrice, 0),
     annualPrice: numberOrDefault(value.annualPrice, 0),
     color: String(value.color ?? "#64748b"),
     icon: String(value.icon ?? "star"),
@@ -109,15 +111,19 @@ function membershipTierFromApi(value: unknown): MembershipTier | null {
       ];
     }),
     cashbackRate: numberOrDefault(
-      value.cashbackRate ?? value.cashback_bonus_percent,
+      value.cashback_bonus_percent ?? value.cashbackRate,
       0,
     ),
     maxCashbackPerMonth: numberOrDefault(value.maxCashbackPerMonth, 0),
     isActive:
-      typeof value.isActive === "boolean"
-        ? value.isActive
-        : value.is_active === true,
+      typeof value.is_active === "boolean"
+        ? value.is_active
+        : value.isActive === true,
     memberCount: numberOrDefault(value.memberCount, 0),
+    storedPrice: finiteOrNull(value.price ?? value.monthlyPrice),
+    storedCashbackRate: finiteOrNull(
+      value.cashback_bonus_percent ?? value.cashbackRate,
+    ),
   };
 }
 
@@ -467,26 +473,12 @@ export async function getMembershipTiers() {
   });
 }
 
-export async function postMembershipTier(
-  body: Omit<MembershipTier, "id" | "memberCount"> & { memberCount?: number },
-) {
-  const { data } = await client.post<MembershipTier>(
-    "/admin/membership/tiers",
-    body,
-  );
-  return data;
-}
-
-export async function putMembershipTier(
-  id: string,
-  body: Partial<MembershipTier>,
-) {
-  const { data } = await client.put<MembershipTier>(
-    `/admin/membership/tiers/${id}`,
-    body,
-  );
-  return data;
-}
+/*
+ * #5547: a tier save or add goes through the redesign's `createTier` and
+ * `updateTier` (`redesign/membership/membershipApi.ts`), which send the API's
+ * own fields. The camelCase writers that were here sent a body the API refuses
+ * (`forbidNonWhitelisted`), so they are gone.
+ */
 
 export async function deleteMembershipTier(id: string) {
   const { data } = await client.delete(`/admin/membership/tiers/${id}`);
@@ -727,23 +719,29 @@ export async function deleteSubscriptionPlan(id: string) {
   return data;
 }
 
-/** The query DTO's fields only: the API refuses `plan` or `autoRenew`. */
+/**
+ * The query DTO's fields only: the API refuses `plan` or `autoRenew`. The
+ * search matches email and username only; one member's subscriptions are
+ * read by `userId`, a 24-hex user ID (#5514).
+ */
 export async function getSubscriptions({
   page,
   limit,
   search,
   status,
   planId,
+  userId,
 }: {
   page?: number;
   limit?: number;
   search?: string;
   status?: SubscriptionStatus;
   planId?: string;
+  userId?: string;
 }): Promise<Paginated<Subscription>> {
   const { data } = await client.get<unknown>(
     "/admin/subscription/subscriptions",
-    { params: qp({ page, limit, search, status, planId }) },
+    { params: qp({ page, limit, search, status, planId, userId }) },
   );
   const read = paginated<unknown>(data, { page, limit });
   return {

@@ -568,7 +568,9 @@ export const navItems: NavItem[] = [
   },
 ];
 
-/** Secondary sidebar group; keep empty until more items belong under "Others". */
+/** Secondary sidebar group; keep empty until more items belong under "Others".
+ *  Its lines pass the same gates as `navItems`, and each asks its route's view
+ *  permission (`routePermissions.guard.test.ts`). */
 export const othersItems: NavItem[] = [];
 
 export type NavSubItem = NonNullable<NavItem["subItems"]>[number];
@@ -718,6 +720,12 @@ export default function AppSidebarContent({ isSubItemActive }: Props) {
     () => filterNav(navItems, can, apiRole),
     [can, apiRole],
   );
+  // The Others group passes the same gates as the main menu, so it never
+  // offers a page the route guard refuses (#5537).
+  const visibleOthersItems = useMemo(
+    () => filterNav(othersItems, can, apiRole),
+    [can, apiRole],
+  );
 
   const [openSubmenu, setOpenSubmenu] = useState<{
     type: "main" | "others";
@@ -754,7 +762,8 @@ export default function AppSidebarContent({ isSubItemActive }: Props) {
     startTransition(() => {
       let submenuMatched = false;
       (["main", "others"] as const).forEach((menuType) => {
-        const items = menuType === "main" ? visibleNavItems : othersItems;
+        const items =
+          menuType === "main" ? visibleNavItems : visibleOthersItems;
         items.forEach((nav, index) => {
           if (nav.subItems) {
             nav.subItems.forEach((subItem) => {
@@ -774,7 +783,7 @@ export default function AppSidebarContent({ isSubItemActive }: Props) {
         setOpenSubmenu(null);
       }
     });
-  }, [pathname, isSubItemActive, visibleNavItems]);
+  }, [pathname, isSubItemActive, visibleNavItems, visibleOthersItems]);
 
   useEffect(() => {
     if (openSubmenu !== null) {
@@ -932,7 +941,7 @@ export default function AppSidebarContent({ isSubItemActive }: Props) {
               {renderMenuItems(visibleNavItems, "main")}
             </div>
 
-            {othersItems.length > 0 && (
+            {visibleOthersItems.length > 0 && (
               <div className="">
                 <h2
                   className={`mb-4 flex text-xs leading-[20px] text-gray-400 uppercase ${
@@ -947,7 +956,7 @@ export default function AppSidebarContent({ isSubItemActive }: Props) {
                     <HorizontaLDots />
                   )}
                 </h2>
-                {renderMenuItems(othersItems, "others")}
+                {renderMenuItems(visibleOthersItems, "others")}
               </div>
             )}
 

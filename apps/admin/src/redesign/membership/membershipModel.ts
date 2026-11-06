@@ -174,11 +174,39 @@ export function tierDraftFrom(row: TierRow): TierDraft {
 // A plain decimal with at most 2 places: no sign, no exponent, no spaces.
 const DECIMAL_2 = /^\d+(?:\.\d{1,2})?$/;
 
+/**
+ * Money or a percent as the API can store it: at most 2 places, and a finite
+ * number (a price of 309 digits passes the pattern, and `Number` makes it
+ * Infinity, which JSON sends as null).
+ */
+function isAmountText(text: string): boolean {
+  return DECIMAL_2.test(text) && Number.isFinite(Number(text));
+}
+
+/** The benefits as the API takes them: one a line, trimmed, no blank lines. */
+function giveLines(gives: string): string[] {
+  return gives
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
 const TIER_DRAFT_ERRORS: Record<TierDraftField, string> = {
   name: "Enter the tier name.",
   monthlyPrice: "Enter a price like 49 or 49.50, or 0 for free.",
   cashbackPercent: "Enter a percent like 20 or 12.5, or 0 for none.",
 };
+
+/**
+ * What the server does with a saved price (founder, 2 Nov 2026: the notice
+ * says what the server does). PUT /admin/membership/tiers/:id sets the tier's
+ * one `price` in place; a membership keeps only its `tier_id`, so every read
+ * shows the new price for current members too. No charge reads it: Stripe
+ * checkout uses configured price IDs, and GoGoPass renewals come from the
+ * store through RevenueCat. Both tier pop-ups show it (#5547).
+ */
+export const TIER_PRICE_RULE =
+  "A saved price shows at once for everyone on this tier, current members included: the server keeps no price per member. It changes no charge; what members pay is set with the billing provider.";
 
 /**
  * The draft as the API's body, or what is wrong with it. A new tier adds THB,
@@ -193,9 +221,9 @@ export function checkTierDraft(
   const cashback = draft.cashbackPercent.trim();
   const errors: Partial<Record<TierDraftField, string>> = {};
   if (!name) errors.name = TIER_DRAFT_ERRORS.name;
-  if (!DECIMAL_2.test(price))
+  if (!isAmountText(price))
     errors.monthlyPrice = TIER_DRAFT_ERRORS.monthlyPrice;
-  if (!DECIMAL_2.test(cashback)) {
+  if (!isAmountText(cashback)) {
     errors.cashbackPercent = TIER_DRAFT_ERRORS.cashbackPercent;
   }
   if (Object.keys(errors).length > 0) return { ok: false, errors };
@@ -205,14 +233,53 @@ export function checkTierDraft(
       name,
       price: Number(price),
       ...(create ? { currency: "THB" as const } : {}),
-      benefits: draft.gives
-        .split("\n")
-        .map((line) => line.trim())
-        .filter(Boolean),
+      benefits: giveLines(draft.gives),
       cashback_bonus_percent: Number(cashback),
       is_active: draft.isOn,
     },
   };
+}
+
+/** True when the draft opened with this amount, as the API would store it. */
+function sameAmount(opened: string, value: number): boolean {
+  const text = opened.trim();
+  return text !== "" && Number(text) === value;
+}
+
+function sameLines(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((line, index) => line === b[index]);
+}
+
+/**
+ * #5547 (house rule 2): an edit sends only what the admin changed, held
+ * against the draft the pop-up opened with. A field sent again as it was when
+ * the pop-up opened would quietly put back a change another admin saved since
+ * (the API sets every field it gets). Values are compared as the API stores
+ * them: a trimmed name, numbers, benefit lines. Empty means nothing to send.
+ */
+export function tierChanges(
+  opened: TierDraft,
+  body: TierWriteBody,
+): Partial<TierWriteBody> {
+  const changes: Partial<TierWriteBody> = {};
+  if (body.name !== opened.name.trim()) changes.name = body.name;
+  if (!sameAmount(opened.monthlyPrice, body.price)) changes.price = body.price;
+  if (!sameLines(giveLines(opened.gives), body.benefits)) {
+    changes.benefits = body.benefits;
+  }
+  if (!sameAmount(opened.cashbackPercent, body.cashback_bonus_percent)) {
+    changes.cashback_bonus_percent = body.cashback_bonus_percent;
+  }
+  if (body.is_active !== opened.isOn) changes.is_active = body.is_active;
+  return changes;
+}
+
+/**
+ * A Save with nothing changed sends nothing, and says so (#5547). The name
+ * shows trimmed, as `tierChanges` compares it.
+ */
+export function tierUnchangedWords(name: string): string {
+  return `You changed nothing on ${name.trim()}, so nothing was saved.`;
 }
 
 /* ---------- Members on a paid tier ---------- */

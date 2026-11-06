@@ -936,6 +936,20 @@ describe('attributionRestsOnInviterWord', () => {
     expect(attributionRestsOnInviterWord([row({})], INVITER)).toBe(true);
   });
 
+  // #4336 slice B2 review M2: a kept account and the accounts merged into it
+  // are one inviter; the claim may name any of them.
+  it('given a list of merged accounts > a claim naming any one of them counts', () => {
+    const claims = [row({ evidence: 'inviter_reported' })];
+    expect(attributionRestsOnInviterWord(claims, [OTHER, INVITER])).toBe(true);
+    expect(attributionRestsOnInviterWord(claims, [OTHER])).toBe(false);
+    expect(
+      attributionRestsOnInviterWord(
+        [...claims, row({ inviter_id: OTHER, decided_by: 'admin-1' })],
+        [OTHER, INVITER],
+      ),
+    ).toBe(false);
+  });
+
   it('given no claim rows at all > then it does not (a link sign-up)', () => {
     expect(attributionRestsOnInviterWord([], INVITER)).toBe(false);
   });

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { mockOffers } from "@/app/api/mock/data";
 import { formatPercentAmount } from "@/lib/commissionFee";
 import { handleMockApiRequest } from "@/lib/mockApiCore";
+import { memberNet } from "@/redesign/brands/programPage/fields";
 import { membersGetAfterFee } from "@/redesign/commission/commissionModel";
 
 import {
@@ -198,6 +199,33 @@ describe("Auto mode on Get best rate's answer (#5491)", () => {
             misses.push(
               `${text}%: limit ${limit}, Auto ${onAnswer}, on file ${onFile}, page "${pageLine}"`,
             );
+          }
+        }
+      }
+
+      expect({ misses: misses.length, first: misses.slice(0, 5) }).toEqual({
+        misses: 0,
+        first: [],
+      });
+    },
+  );
+
+  // #5525: the redesign program page's Auto box starts from the partner rate
+  // Get best rate answers, exactly as read (`bestPartnerRawFromCommissions`
+  // on the rows on file, the same number), and takes the fee off it once.
+  // It cut the rate to 2 decimals first and landed 0.01 under the limit.
+  it.each(FEES)(
+    "every x/7 rate from 0.01 to 25 percent at a %s percent fee: the program page's Auto box lands on the member-rate limit exactly (#5525)",
+    (fee) => {
+      const misses: string[] = [];
+      for (const rate of X7_RATES) {
+        for (const text of writings(rate)) {
+          const rows = [{ Commission: `${text}%` }];
+          const limit = apiLimit(rows, fee);
+          const box = String(bestPartnerRawFromCommissions(rows));
+          const auto = memberNet("auto", box, fee);
+          if (box !== String(apiBestRate(rows)) || auto !== limit) {
+            misses.push(`${text}%: limit ${limit}, box ${box}, Auto ${auto}`);
           }
         }
       }

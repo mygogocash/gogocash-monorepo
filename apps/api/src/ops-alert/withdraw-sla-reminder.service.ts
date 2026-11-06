@@ -10,7 +10,10 @@ import {
   notSelfVoidedMongoFilter,
 } from 'src/withdraw/withdraw-dual-payout';
 import { withdrawSlaPausedBankDays } from 'src/withdraw/withdraw-sla-clock';
-import { canonicalWithdrawStatus } from 'src/withdraw/withdraw-status';
+import {
+  canonicalWithdrawStatus,
+  isUnsentReservedWithdrawStatus,
+} from 'src/withdraw/withdraw-status';
 import { OpsAlertService } from './ops-alert.service';
 import {
   THAI_BANK_WITHDRAW_SLA_WORKING_DAYS,
@@ -39,7 +42,8 @@ function toDate(value: unknown): Date | null {
  * this is exactly the admin amount cell. A token row is cut at 2 decimals here
  * too, not six (#3106 follow-up). `mcb` is already a sum of the cut legs of
  * the companions that still settle: a voided half (#810) is left out, as the
- * member's payout-details notices leave it out (#4809).
+ * member's payout-details notices leave it out (#4809), and so is a half
+ * whose own money is no longer to be sent (#4809, the #4965 rule).
  */
 function transferAmount(ggc: unknown, mcb: unknown, fee: unknown): number {
   return bankTransferPayoutAmount(ggc, mcb, fee);
@@ -173,11 +177,19 @@ export class WithdrawSlaReminderService {
       .lean()) as unknown as Array<{
       parent_withdraw_id?: Types.ObjectId | string;
       amount_total?: number;
+      status?: string;
     }>;
     const mcbByParent = new Map<string, number>();
     for (const companion of companions) {
       const parent = String(companion.parent_withdraw_id ?? '');
       if (!parent) continue;
+      // #4809, with the rule #4965 set for page 7: every request read here is
+      // pending, so a half adds only while its own money is still to be sent
+      // too (pending or awaiting payout details, trimmed and lower case). A
+      // half rejected or returned on its own is back in the member's balance,
+      // and one approved, paid or completed on its own has already left
+      // GoGoCash. The admin list's amount cell applies the same rule.
+      if (!isUnsentReservedWithdrawStatus(companion.status)) continue;
       mcbByParent.set(
         parent,
         sumMoneyLines([

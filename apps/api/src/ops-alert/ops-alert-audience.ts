@@ -115,6 +115,8 @@ const AUDIENCE_BY_EVENT: Record<
   'ops.account.erasure_incomplete': ['superadmin'],
   // #3110: a privacy copy that did not store; the people who can fix storage.
   'ops.archive.partner_orders_failed': ['superadmin'],
+  // #4336 slice B2 review M1: member merges are Super Admin only.
+  'ops.member_merge.late_sweep_failed': ['superadmin'],
   // #2878 — the morning queue: Admins send claims to partners, so they get it
   // with the super admins.
   'ops.daily.report': ['superadmin', 'approver'],
@@ -124,6 +126,8 @@ const AUDIENCE_BY_EVENT: Record<
   'ops.affiliate.catalogue_short_list': ['superadmin', 'approver'],
   'ops.affiliate.catalogue_brands_hidden': ['superadmin', 'approver'],
   'ops.affiliate.catalogue_brands_returned': ['superadmin', 'approver'],
+  // #5438: the people who approve programs and set their caps.
+  'ops.affiliate.partner_currency_held': ['superadmin', 'approver'],
 };
 
 export function audienceForOpsAlert(

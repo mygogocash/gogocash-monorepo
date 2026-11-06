@@ -105,14 +105,17 @@ function bundle(
   };
 }
 
-/** Thirty days to 15/10/2026, against the thirty before (board 1A). */
+/**
+ * 30D at noon on 15/10/2026, as the API cuts it (#5540): 30 Bangkok days from
+ * 00:00 on 16/09, against the same dates one period earlier (board 1A).
+ */
 export function executiveAnswer(overrides: Partial<Answer> = {}): Answer {
   return {
     lastUpdated: "2026-10-15T02:30:00.000Z",
     range: "30d",
     currency: "THB",
     period: {
-      from: "2026-09-15T05:00:00.000Z",
+      from: "2026-09-15T17:00:00.000Z",
       to: "2026-10-15T05:00:00.000Z",
     },
     kpis: {
@@ -297,10 +300,11 @@ export function noSalesAnswer(): Answer {
   const base = executiveAnswer();
   return executiveAnswer({
     range: "7d",
-    // A rolling window ends when the numbers are made, as the API's does.
+    // The API's 7D window (#5540): 7 Bangkok days from 00:00 on 02/10, up to
+    // when the numbers are made.
     lastUpdated: "2026-10-08T05:00:00.000Z",
     period: {
-      from: "2026-10-01T05:00:00.000Z",
+      from: "2026-10-01T17:00:00.000Z",
       to: "2026-10-08T05:00:00.000Z",
     },
     kpis: {

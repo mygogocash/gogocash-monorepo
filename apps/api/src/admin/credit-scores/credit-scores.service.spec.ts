@@ -2,7 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { CreditScoresService } from './credit-scores.service';
-import { User } from 'src/user/schemas/user.schema';
+import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { CreditScoreConfig } from './schemas/credit-score-config.schema';
 import {
   CreditScoreAudit,
@@ -11,8 +11,12 @@ import {
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { Membership } from '../membership/schemas/membership.schema';
-import { model, Types } from 'mongoose';
+import { createConnection, model, Types } from 'mongoose';
 import { REVENUECAT_OPTIONS } from 'src/customer-billing/revenuecat.types';
+import {
+  ADMIN_GEO_OUT_OF_SCOPE,
+  type AdminGeoAccess,
+} from '../scope/admin-geo-scope';
 
 const revenueCatOptions = {
   acceptedEnvironment: 'production',
@@ -217,6 +221,156 @@ describe('CreditScoresService', () => {
     );
   });
 
+  // #4786: once the nightly purge has erased a member (`anonymized_at`), an
+  // override puts no score or tier back on the row and writes neither the
+  // audit row nor the activity log. The 30-day grace window is not refused.
+  describe('override > an erased member (#4786)', () => {
+    const ACTOR = { id: 'admin-7', label: 'nok.s', role: 'approver' };
+    // The words the admin contact edits already answer with (#4422).
+    const ERASED_MESSAGE =
+      "This member's personal data was removed, so their profile and contacts can't be changed.";
+    const VIETNAM_ONLY: AdminGeoAccess = {
+      scope: { kind: 'country', countryCodes: ['VN'] },
+      countrySet: ['VN'],
+    };
+    const UserDocumentModel = createConnection().model(User.name, UserSchema);
+    /** What the purge writes (UserService.purgeDueAccountDeletions). */
+    const PURGE = {
+      anonymized_at: new Date('2026-10-02T03:00:00.000Z'),
+      disabled: true,
+      credit_score: 0,
+      credit_tier: 'none',
+    };
+    /** A Thai member whose deletion is due, before or after the purge. */
+    const member = (id: string, fields: Record<string, unknown> = {}) => ({
+      _id: new Types.ObjectId(id),
+      market: 'TH',
+      credit_score: 690,
+      credit_tier: 'Silver',
+      deletion_requested_at: new Date('2026-09-01T05:00:00.000Z'),
+      deletion_scheduled_for: new Date('2026-10-01T05:00:00.000Z'),
+      anonymized_at: null,
+      ...fields,
+    });
+
+    /**
+     * One stored row that the read and both write shapes share. The read
+     * answers `shape(row)`. `updateOne` matches its filter as Mongo does (a
+     * null value also matches a missing field).
+     */
+    function storeMember(
+      row: Record<string, unknown>,
+      shape: (stored: Record<string, unknown>) => unknown = (stored) => ({
+        ...stored,
+      }),
+    ) {
+      const stored = { ...row };
+      userModel.findById.mockImplementation(() => ({
+        lean: () => ({ exec: async () => shape(stored) }),
+      }));
+      userModel.findByIdAndUpdate.mockImplementation(
+        (_id: unknown, update: { $set: Record<string, unknown> }) => ({
+          exec: async () => {
+            Object.assign(stored, update.$set);
+            return null;
+          },
+        }),
+      );
+      userModel.updateOne.mockImplementation(
+        (
+          filter: Record<string, unknown>,
+          update: { $set: Record<string, unknown> },
+        ) => ({
+          exec: async () => {
+            const hit = Object.entries(filter).every(([key, value]) =>
+              key === '_id'
+                ? String(value) === String(stored._id)
+                : (stored[key] ?? null) === value,
+            );
+            if (hit) Object.assign(stored, update.$set);
+            return {
+              acknowledged: true,
+              matchedCount: hit ? 1 : 0,
+              modifiedCount: hit ? 1 : 0,
+            };
+          },
+        }),
+      );
+      return stored;
+    }
+
+    function expectNoScoreAndNoLogRow(stored: Record<string, unknown>) {
+      expect(stored.credit_score).toBe(0);
+      expect(stored.credit_tier).toBe('none');
+      expect(creditScoreAuditModel.create).not.toHaveBeenCalled();
+      expect(adminActivity.append).not.toHaveBeenCalled();
+    }
+
+    it.each([
+      ['a lean', (stored: Record<string, unknown>) => ({ ...stored })],
+      // A hydrated document copies none of its schema paths when spread, so
+      // the check must read anonymized_at from the document itself.
+      [
+        'a hydrated Mongoose',
+        (stored: Record<string, unknown>) =>
+          UserDocumentModel.hydrate({ ...stored }),
+      ],
+    ])(
+      'given %s erased member document > then 409 in the contact edits words, before any write',
+      async (_label, shape) => {
+        const validId = new Types.ObjectId().toHexString();
+        const stored = storeMember(member(validId, PURGE), shape);
+
+        await expect(
+          service.override(validId, 700, 'goodwill', ACTOR),
+        ).rejects.toMatchObject({ status: 409, message: ERASED_MESSAGE });
+        expectNoScoreAndNoLogRow(stored);
+        expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(userModel.updateOne).not.toHaveBeenCalled();
+      },
+    );
+
+    it("given an admin outside the member's countries > then the country refusal comes first and nothing is written", async () => {
+      const validId = new Types.ObjectId().toHexString();
+      const stored = storeMember(member(validId, PURGE));
+
+      await expect(
+        service.override(validId, 700, 'goodwill', ACTOR, VIETNAM_ONLY),
+      ).rejects.toMatchObject({ status: 403, message: ADMIN_GEO_OUT_OF_SCOPE });
+      expectNoScoreAndNoLogRow(stored);
+    });
+
+    it('given a member still in the 30-day deletion grace window > then the override is written as before', async () => {
+      const validId = new Types.ObjectId().toHexString();
+      const stored = storeMember(member(validId));
+
+      await service.override(validId, 700, 'goodwill', ACTOR);
+
+      expect(stored.credit_score).toBe(700);
+      expect(stored.credit_tier).toBe('Gold');
+      expect(creditScoreAuditModel.create).toHaveBeenCalledTimes(1);
+      expect(creditScoreAuditModel.create).toHaveBeenCalledWith(
+        expect.objectContaining({ previous_score: 690, new_score: 700 }),
+      );
+      expect(adminActivity.append).toHaveBeenCalledTimes(1);
+    });
+
+    it('given the purge erases the member after the read and before the write > then 409 and the score stays erased', async () => {
+      const validId = new Types.ObjectId().toHexString();
+      const stored = storeMember(member(validId));
+      // The config read runs between the member read and the score write.
+      creditScoreConfigModel.exec.mockImplementation(async () => {
+        Object.assign(stored, PURGE);
+        return null;
+      });
+
+      await expect(
+        service.override(validId, 700, 'goodwill', ACTOR),
+      ).rejects.toMatchObject({ status: 409, message: ERASED_MESSAGE });
+      expectNoScoreAndNoLogRow(stored);
+    });
+  });
+
   describe('override > a blank reason (#4070)', () => {
     const ACTOR = { id: 'admin-7', label: 'nok.s', role: 'approver' };
     // The real audit schema, so `create` refuses a blank reason the way
@@ -235,11 +389,11 @@ describe('CreditScoresService', () => {
       userModel.findById.mockImplementation(() => ({
         lean: () => ({ exec: async () => ({ ...stored }) }),
       }));
-      userModel.findByIdAndUpdate.mockImplementation(
-        (_id: unknown, update: { $set: Record<string, unknown> }) => ({
+      userModel.updateOne.mockImplementation(
+        (_filter: unknown, update: { $set: Record<string, unknown> }) => ({
           exec: async () => {
             Object.assign(stored, update.$set);
-            return null;
+            return { acknowledged: true, matchedCount: 1, modifiedCount: 1 };
           },
         }),
       );
@@ -269,6 +423,7 @@ describe('CreditScoresService', () => {
         expect(stored.credit_score).toBe(690);
         expect(stored.credit_tier).toBe('Silver');
         expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(userModel.updateOne).not.toHaveBeenCalled();
         expect(creditScoreAuditModel.create).not.toHaveBeenCalled();
         expect(adminActivity.append).not.toHaveBeenCalled();
         expect(userModel.findById).not.toHaveBeenCalled();
@@ -1097,17 +1252,10 @@ describe('CreditScoresService', () => {
       userModel.findById.mockImplementation(() => ({
         lean: () => ({ exec: async () => ({ ...stored }) }),
       }));
-      // override() writes unconditionally.
-      userModel.findByIdAndUpdate.mockImplementation(
-        (_id: unknown, update: { $set: Record<string, unknown> }) => ({
-          exec: async () => {
-            Object.assign(stored, update.$set);
-            return null;
-          },
-        }),
-      );
       // Mongo's updateOne: every filter field must equal the stored value, and
-      // a null filter value also matches a missing field.
+      // a null filter value also matches a missing field. Both writes use it:
+      // this read's compare-and-set, and override()'s write on a member that
+      // is not erased (#4786).
       userModel.updateOne.mockImplementation(
         (
           filter: Record<string, unknown>,

@@ -36,6 +36,14 @@ export const SUPPORT_MESSAGE_INDEXES: readonly SupportIndexSpec[] = [
   { keys: { thread_id: 1, createdAt: 1, _id: 1 } },
 ];
 
+/**
+ * #4273 slice 2: notes for admins, read per member newest first on a unique
+ * tail; the PDPA export and erasure select by its `user_id` prefix.
+ */
+export const SUPPORT_MEMBER_NOTE_INDEXES: readonly SupportIndexSpec[] = [
+  { keys: { user_id: 1, createdAt: -1, _id: -1 } },
+];
+
 const SUPPORT_INDEX_BUILD_FAILED = 'SUPPORT_INDEX_BUILD_FAILED';
 const SUPPORT_STORAGE_NOT_READY = 'SUPPORT_STORAGE_NOT_READY';
 
@@ -50,7 +58,7 @@ type IndexableCollection = {
 };
 
 export type SupportIndexTarget = {
-  name: 'support_threads' | 'support_messages';
+  name: 'support_threads' | 'support_messages' | 'support_member_notes';
   collection: IndexableCollection | undefined;
   specs: readonly SupportIndexSpec[];
 };

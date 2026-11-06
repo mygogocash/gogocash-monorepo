@@ -4,7 +4,13 @@ import type {
   AdminV2StrandedAccount,
   AdminV2StrandedAccountsResponse,
 } from "@gogocash/contracts";
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
@@ -52,6 +58,19 @@ const SEARCH_HINT =
 
 const MUTED = "text-ggc-body text-ggc-ink-muted m-0";
 
+/** Said before the reason when a search shows no results: ignored or refused. */
+const NO_RESULTS = "No search results.";
+
+/**
+ * Every press of Search since the admin app loaded. Module state, not
+ * component state, so it survives leaving the page and coming back: each
+ * press gets a query key no earlier press had, so it is its own request and
+ * the API logs it once. A count kept per visit started again at 1, and a
+ * press made while the last visit's search was still loading joined that
+ * request, with no log row of its own (#5309).
+ */
+let searchPresses = 0;
+
 /**
  * MyCashback contested, redesign page 14 (#4197), behind
  * NEXT_PUBLIC_ADMIN_DESIGN_MIX=contested on /users/mycashback/contested.
@@ -73,7 +92,7 @@ export default function ContestedPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [draft, setDraft] = useState("");
-  const [presses, setPresses] = useState(0);
+  const searchArea = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState<StrandedSearch | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [resultsPage, setResultsPage] = useState(1);
@@ -97,21 +116,21 @@ export default function ContestedPage() {
   }
 
   function ask(q: string) {
-    const press = presses + 1;
-    setPresses(press);
-    setSearch({ q, press });
+    searchPresses += 1;
+    setSearch({ q, press: searchPresses });
     setResultsPage(1);
   }
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const problem = searchProblem(draft);
+    // The text checked is the text sent: trimmed, as the API receives it.
+    const q = draft.trim();
+    const problem = searchProblem(q);
     if (problem) {
       setSearchError(problem);
       return;
     }
     setSearchError(null);
-    const q = draft.trim();
     if (!q) {
       setSearch(null);
       return;
@@ -119,10 +138,19 @@ export default function ContestedPage() {
     ask(q);
   }
 
+  // Clear search, Clear filters and the search's Try again each go away
+  // once pressed: focus the search box, never the page body.
+  function focusSearchBox() {
+    searchArea.current
+      ?.querySelector<HTMLInputElement>('input[type="search"]')
+      ?.focus();
+  }
+
   function clearSearch() {
     setDraft("");
     setSearch(null);
     setSearchError(null);
+    focusSearchBox();
   }
 
   let body: ReactNode;
@@ -183,10 +211,14 @@ export default function ContestedPage() {
         }}
       />
     );
+    // What a screen reader hears once a search has its answer. A failed
+    // search says nothing here: its "Could not load" box is an alert.
+    let said = "";
     let listArea: ReactNode;
     if (search === null) {
       listArea = fullList;
     } else if (results.isError && isSearchNotApplied(results.error)) {
+      said = `${NO_RESULTS} ${STRANDED_SEARCH_NOT_APPLIED_MESSAGE}`;
       // The server sent its whole list: it is shown as the list, never as results.
       listArea = (
         <>
@@ -194,15 +226,19 @@ export default function ContestedPage() {
           {fullList}
         </>
       );
+    } else if (results.isError && isRefusal(results.error)) {
+      said = `${NO_RESULTS} ${serverWords(results.error)}`;
+      listArea = <p className={MUTED}>{serverWords(results.error)}</p>;
     } else if (results.isError) {
-      listArea = isRefusal(results.error) ? (
-        <p className={MUTED}>{serverWords(results.error)}</p>
-      ) : (
+      listArea = (
         <StateBlock
           variant="error"
           what="search results"
           reason={serverWords(results.error)}
-          onRetry={() => ask(search.q)}
+          onRetry={() => {
+            focusSearchBox();
+            ask(search.q);
+          }}
         />
       );
     } else if (!results.data) {
@@ -215,6 +251,7 @@ export default function ContestedPage() {
         />
       );
     } else if (results.data.rows.length === 0) {
+      said = `Search results: ${countLine(results.data)}`;
       listArea = (
         <StateBlock
           variant="empty"
@@ -224,6 +261,7 @@ export default function ContestedPage() {
         />
       );
     } else {
+      said = `Search results: ${countLine(results.data)}`;
       listArea = (
         <AccountsSection
           headingId="contested-results-heading"
@@ -253,7 +291,7 @@ export default function ContestedPage() {
           onSubmit={submitSearch}
           className="flex flex-wrap items-end gap-3"
         >
-          <div className="min-w-0 flex-auto">
+          <div ref={searchArea} className="min-w-0 flex-auto">
             <FilterBar
               searchLabel="Search MyCashback accounts"
               searchPlaceholder="Account ID, email, buyer ID or phone"
@@ -276,6 +314,14 @@ export default function ContestedPage() {
             {searchError}
           </p>
         ) : null}
+        {/* Always on the page while the list shows, so each search's
+            answer is announced (WCAG 4.1.3): a live region drawn with its
+            first words is often not read. Every press shows the loading
+            rows first, so the region empties before each answer and the
+            same answer twice is announced twice. */}
+        <p role="status" className="sr-only">
+          {said}
+        </p>
         {listArea}
       </>
     );

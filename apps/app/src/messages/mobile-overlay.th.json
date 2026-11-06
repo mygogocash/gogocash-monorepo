@@ -2054,6 +2054,8 @@
   "mobileGoLinkNotShopLinkHint": "โปรดคัดลอกลิงก์แบบเต็มจากแอปหรือเว็บไซต์ของร้าน แล้ววางอีกครั้ง",
   "mobileGoLinkStoreUnrecognised": "เราไม่สามารถระบุได้ว่าลิงก์นี้มาจากร้านค้าใด",
   "mobileGoLinkStoreUnrecognisedHint": "โปรดวางลิงก์หน้าสินค้าหรือหน้าร้านค้าจากแอปหรือเว็บไซต์ของร้าน",
+  "mobileGoLinkShopeeFoodUnsupported": "GoGoLink ยังไม่รองรับลิงก์ ShopeeFood",
+  "mobileGoLinkShopeeFoodUnsupportedHint": "GoGoLink ไม่สามารถติดตามเงินคืนจากคำสั่งซื้อ ShopeeFood ได้",
   "mobileGoLinkUnsupportedStoreHint": "ดูร้านค้าใน GoGoCash เพื่อค้นหาร้านที่คุณได้รับเงินคืน",
   "flashSaleV2BarLiveLabel": "แฟลชเซล สิ้นสุดใน {duration} เปิดดูดีล",
   "flashSaleV2BarTitle": "แฟลชเซล",

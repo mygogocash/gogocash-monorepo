@@ -274,6 +274,32 @@ describe('ReferralsService.getInsights', () => {
     );
   });
 
+  /*
+   * #5540: the presets count whole Bangkok days, as on the dashboard, whose
+   * `dashboardRange` this reads. The people and the money read one window,
+   * from 00:00 Bangkok on its first day up to now.
+   */
+  it('reads 30d as the 30 whole Bangkok days up to now, for the people and the money alike', async () => {
+    // 00:01 on 15/10/2026 in Bangkok; UTC still reads 14/10.
+    jest.useFakeTimers({ now: new Date('2026-10-14T17:01:00.000Z') });
+    try {
+      const { service, userAggregate, payoutFind } = makeService();
+
+      await service.getInsights({ range: '30d' }, TH_ACCESS);
+
+      const window = {
+        $gte: new Date('2026-09-15T17:00:00.000Z'),
+        $lte: new Date('2026-10-14T17:01:00.000Z'),
+      };
+      expect(matchStage(userAggregate).createdAt).toEqual(window);
+      expect(payoutFind.mock.calls[0]?.[0]).toEqual({
+        $or: [{ paid_at: window }, { paid_at: null, createdAt: window }],
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('returns zeros for an admin with no countries, without querying', async () => {
     const { service, userAggregate, payoutFind } = makeService();
 

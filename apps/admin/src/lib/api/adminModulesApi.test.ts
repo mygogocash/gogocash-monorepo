@@ -105,6 +105,75 @@ describe("adminModulesApi", () => {
     ]);
   });
 
+  it("getMembershipTiers > given a mock row with the API's fields written next to its own (#5547) > then the API's fields win", async () => {
+    // The admin mock keeps its camelCase fixture and merges a tier write's
+    // snake_case fields next to it, as the redesign's read expects.
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        data: [
+          {
+            id: "tier_basic",
+            name: "Basic",
+            monthlyPrice: 0,
+            cashbackRate: 5,
+            isActive: true,
+            price: 59.5,
+            cashback_bonus_percent: 7.25,
+            is_active: false,
+            benefits: ["Base cashback"],
+            memberCount: 420,
+          },
+        ],
+      },
+    });
+
+    await expect(getMembershipTiers()).resolves.toEqual([
+      expect.objectContaining({
+        id: "tier_basic",
+        monthlyPrice: 59.5,
+        cashbackRate: 7.25,
+        isActive: false,
+        benefits: [{ icon: "check", label: "Base cashback" }],
+      }),
+    ]);
+  });
+
+  it("getMembershipTiers > keeps the stored price and percent for the tier pop-up: the number as stored, or null when there is none (#5547)", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: [
+        {
+          _id: "6942b79d7b9f8214ada6eed1",
+          name: "Basic",
+          price: 49.5,
+          cashback_bonus_percent: 7,
+          is_active: true,
+        },
+        {
+          _id: "6942b79d7b9f8214ada6eed2",
+          name: "Gold",
+          price: null,
+          cashback_bonus_percent: "7.5",
+          is_active: true,
+        },
+      ],
+    });
+
+    const [basic, gold] = await getMembershipTiers();
+    expect(basic).toMatchObject({
+      monthlyPrice: 49.5,
+      storedPrice: 49.5,
+      cashbackRate: 7,
+      storedCashbackRate: 7,
+    });
+    // The other screens keep 0; the pop-up asks for a value instead.
+    expect(gold).toMatchObject({
+      monthlyPrice: 0,
+      storedPrice: null,
+      cashbackRate: 0,
+      storedCashbackRate: null,
+    });
+  });
+
   it("getSubscriptionPlans__given_missing_response_data__then_returns_empty_array", async () => {
     mockClient.get.mockResolvedValueOnce({ data: {} });
 

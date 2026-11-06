@@ -259,18 +259,30 @@ function daysIn(period: { from: string; to: string }): number | null {
 
 const PICK = "Pick a number to chart it.";
 
-/** "16/09 to 15/10/2026, against the 30 days before. Pick a number to chart it." */
+/**
+ * 7D, 30D and 90D: whole Bangkok days up to now, compared with the same dates
+ * one period earlier up to the same minute (#5540). Their length is not a
+ * whole number of days (29 and a half at noon on 30D), so the sentence names
+ * the dates, never "the 29 days before".
+ */
+const LIKE_FOR_LIKE: ReadonlySet<ExecPeriod> = new Set(["7D", "30D", "90D"]);
+
+/**
+ * "16/09 to 15/10/2026, against the same dates one period earlier. Pick a
+ * number to chart it." This month and Last month are whole days, against as
+ * many days before.
+ */
 export function scorecardSentence(
   period: ExecPeriod,
   answer: Pick<Answer, "period" | "kpis">,
 ): string {
   if (period === "All") return `All time, to ${day(answer.period.to)}. ${PICK}`;
   const days = daysIn(answer.period);
-  const before =
-    answer.kpis.prior && days
-      ? `, against the ${days === 1 ? "day" : `${days} days`} before`
-      : "";
-  return `${span(answer.period)}${before}. ${PICK}`;
+  if (!answer.kpis.prior || !days) return `${span(answer.period)}. ${PICK}`;
+  const before = LIKE_FOR_LIKE.has(period)
+    ? "the same dates one period earlier"
+    : `the ${days === 1 ? "day" : `${days} days`} before`;
+  return `${span(answer.period)}, against ${before}. ${PICK}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -644,10 +656,14 @@ function isPriced(line: PeriodLine): boolean {
  * (D22).
  * - All: the page does not ask for the share (`asksForShare`), so both
  *   parts wait on the server.
- * - No line carries the share (the Fee Structure could not be read, the
- *   share read ran out of its bound, or an API from before #4366): Not
- *   available yet, never 0. A line alone without it (its sums did not add
- *   up) says so in its own currency, and the others keep their figures.
+ * - No line carries the share (the Fee Structure could not be read, or the
+ *   share read ran out of its bound): Not available yet, never 0. A line
+ *   alone without it (its sums did not add up) says so in its own currency,
+ *   and the others keep their figures.
+ * - An API from before #4366 (a21b5ecc0) never gets here: it refuses
+ *   `include` with a 400 (`forbidNonWhitelisted`), so every period but All
+ *   shows Could not load. That API goes out first, and is never rolled back
+ *   alone while the piece is on.
  * - A period with no sales has nothing to split, and says so.
  */
 function commissionParts(answer: Answer, period: ExecPeriod): CommissionPart[] {

@@ -8,6 +8,8 @@
  * truth — and lets it be unit tested in isolation.
  */
 
+import { bangkokDayKey, nextBangkokMidnight } from "@gogocash/contracts";
+
 import type { DashboardInsightRangeValue } from "@/types/api";
 
 export const CUSTOM_RANGE_PREFIX = "custom";
@@ -80,10 +82,14 @@ const PRESET_DAYS: Record<"7d" | "30d" | "90d", number> = {
   "90d": 90,
 };
 
+const DAY_MS = 86_400_000;
+
 /**
- * The From/To calendar dates a range should display. For a preset, To is today
- * and From is N days back ("all" has no lower bound, so From is blank). For a
- * custom token, its own dates are returned (now is ignored).
+ * Missing orders' From/To dates, which it also sends to its own API as the
+ * list filter. For a preset, To is today and From is N days back, on the
+ * viewer's calendar ("all" has no lower bound, so From is blank). For a custom
+ * token, its own dates are returned (now is ignored). The dashboard's range
+ * control shows `dashboardPresetDates` instead (#5540).
  */
 export function presetRangeDates(
   range: DashboardInsightRangeValue,
@@ -98,10 +104,32 @@ export function presetRangeDates(
 }
 
 /**
+ * The From/To dates the dashboard's range control shows: the API's own window
+ * (#5540). 7d, 30d and 90d are that many whole Bangkok days, today included,
+ * so From is Bangkok today minus N - 1 days and To is Bangkok today, on every
+ * viewer's clock. "all" leaves From blank, with To Bangkok today. A custom
+ * token returns its own dates (now is ignored).
+ */
+export function dashboardPresetDates(
+  range: DashboardInsightRangeValue,
+  now: Date,
+): CustomRangeParts {
+  const custom = parseCustomRange(range);
+  if (custom) return custom;
+  const to = bangkokDayKey(now) ?? "";
+  if (range === "all") return { from: "", to };
+  const days = PRESET_DAYS[range as "7d" | "30d" | "90d"] ?? 30;
+  // The first day starts N days before the next Bangkok midnight.
+  const next = nextBangkokMidnight(now);
+  const from = next === null ? null : bangkokDayKey(next - days * DAY_MS);
+  return { from: from ?? "", to };
+}
+
+/**
  * Calendar-month windows, encoded as ordinary custom tokens so the API needs no
  * new range vocabulary (it already understands `custom:<from>:<to>`).
  *
- * These answer a different question from the rolling `7d`/`30d` presets: "this
+ * These answer a different question from the `7d`/`30d` presets: "this
  * month" is month-to-date (1st → today), not the last 30 days, so month-boundary
  * reporting lines up with how finance reads the numbers.
  *

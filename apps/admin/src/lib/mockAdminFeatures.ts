@@ -42,10 +42,47 @@ const jsonErr = (status: number, body: unknown): MockApiResult => ({
 export const MOCK_REVENUECAT_TIER_ID = "tier_plus";
 
 /**
+ * #5547: the fields the API's tier DTOs declare (`CreateMembershipTierDto`,
+ * `UpdateMembershipTierDto`). The API's pipe (`forbidNonWhitelisted`) refuses
+ * any other body key with 400 before anything else runs, naming each in the
+ * body's order, and so does this mock. It does not check the fields' types;
+ * the API adds those words after these (a negative price, a benefit that is
+ * not a string, an add with no name).
+ */
+const MEMBERSHIP_TIER_FIELDS = new Set([
+  "name",
+  "price",
+  "currency",
+  "benefits",
+  "cashback_bonus_percent",
+  "is_active",
+  "sort_order",
+]);
+
+function unknownTierFieldsRefusal(
+  body: unknown,
+  path: string[],
+): MockApiResult | null {
+  if (typeof body !== "object" || body === null) return null;
+  const unknownFields = Object.keys(body).filter(
+    (key) => !MEMBERSHIP_TIER_FIELDS.has(key),
+  );
+  if (unknownFields.length === 0) return null;
+  return jsonErr(400, {
+    statusCode: 400,
+    message: unknownFields
+      .map((key) => `property ${key} should not exist`)
+      .join(", "),
+    timestamp: new Date().toISOString(),
+    path: `/${path.join("/")}`,
+  });
+}
+
+/**
  * #5535: the API refuses a save that turns Off the tier RevenueCat maps, with
  * OD1's code and its own words, before any write. The API turns any present
- * `is_active` but true into false; the classic page sends `isActive`, which
- * this mock also reads. Any other save goes on as before.
+ * `is_active` but true into false. A camelCase `isActive` never gets here: the
+ * pipe refuses it first, as above (#5547). Any other save goes on as before.
  */
 function mappedTierOffRefusal(
   id: string,
@@ -56,10 +93,9 @@ function mappedTierOffRefusal(
   if (typeof body !== "object" || body === null) return null;
   const fields = body as Record<string, unknown>;
   const off =
-    ("is_active" in fields &&
-      fields.is_active !== true &&
-      fields.is_active !== "true") ||
-    fields.isActive === false;
+    "is_active" in fields &&
+    fields.is_active !== true &&
+    fields.is_active !== "true";
   if (!off) return null;
   return jsonErr(409, {
     statusCode: 409,
@@ -1333,14 +1369,18 @@ export function tryMockAdminFeaturesRequest(
     if (m === "GET" && path[2] === "tiers")
       return ok({ data: membershipTiers });
     if (m === "POST" && path[2] === "tiers") {
+      const notInDto = unknownTierFieldsRefusal(body, path);
+      if (notInDto) return notInDto;
       const b = body as MembershipTier;
       const id = `tier_${Date.now()}`;
-      const t = { ...b, id, memberCount: b.memberCount ?? 0 };
+      const t = { ...b, id, memberCount: 0 };
       membershipTiers = [...membershipTiers, t];
       return ok(t);
     }
     if (m === "PUT" && path[2] === "tiers" && path[3]) {
       const id = path[3];
+      const notInDto = unknownTierFieldsRefusal(body, path);
+      if (notInDto) return notInDto;
       const refused = mappedTierOffRefusal(id, body, path);
       if (refused) return refused;
       const b = body as Partial<MembershipTier>;
@@ -1481,18 +1521,20 @@ export function tryMockAdminFeaturesRequest(
     }
     if (m === "GET" && path[2] === "subscriptions" && !path[3]) {
       let rows = [...subscriptions];
+      // As on the API: the search reads email and username only, and one
+      // member's subscriptions are read by `userId` (#5514).
       if (search) {
         const s = search.toLowerCase();
         rows = rows.filter((r) => {
           const user = mockSubscriber(r.user_id, false);
           return (
             user?.username.toLowerCase().includes(s) ||
-            user?.email.toLowerCase().includes(s) ||
-            // Mock only: the member pages look a member up by ID.
-            r.user_id.includes(s)
+            user?.email.toLowerCase().includes(s)
           );
         });
       }
+      const userId = searchParams.get("userId");
+      if (userId) rows = rows.filter((r) => r.user_id === userId);
       const pst = searchParams.get("status");
       if (pst) rows = rows.filter((r) => r.status === pst);
       const planId = searchParams.get("planId");

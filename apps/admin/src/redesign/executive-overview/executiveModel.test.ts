@@ -58,15 +58,18 @@ function inZone<T>(zone: string, run: () => T): T {
   }
 }
 
-/** The sample's 30 days: 12:00 in Bangkok on 15/09 to 12:00 on 15/10/2026. */
-const SAMPLE_SPAN = "15/09 to 15/10/2026";
+/**
+ * The sample's 30 days, as the API cuts 30D at noon on 15/10/2026 (#5540):
+ * 00:00 on 16/09 to 12:00 on 15/10 in Bangkok.
+ */
+const SAMPLE_SPAN = "16/09 to 15/10/2026";
 
 /**
- * A trend line over the sample's 31 Bangkok days (15/09 to 15/10/2026): 0 on
+ * A trend line over the sample's 30 Bangkok days (16/09 to 15/10/2026): 0 on
  * every day but the ones given, by their place in the window.
  */
 function windowLine(points: Record<number, number>): number[] {
-  return Array.from({ length: 31 }, (_, index) => points[index] ?? 0);
+  return Array.from({ length: 30 }, (_, index) => points[index] ?? 0);
 }
 
 /** "2,480,320.00 THB Up 8.2%" for each line of a card. */
@@ -155,10 +158,81 @@ describe("periodRange", () => {
 
 describe("the scorecard sentence", () => {
   it("names the window and the window before", () => {
-    const answer = executiveAnswer();
+    // 30D at noon on 15/10/2026, as the API cuts it (#5540).
+    const answer = executiveAnswer({
+      period: {
+        from: "2026-09-15T17:00:00.000Z",
+        to: "2026-10-15T05:00:00.000Z",
+      },
+    });
     expect(scorecardSentence("30D", answer)).toBe(
-      `${SAMPLE_SPAN}, against the 30 days before. Pick a number to chart it.`,
+      "16/09 to 15/10/2026, against the same dates one period earlier. Pick a number to chart it.",
     );
+  });
+
+  it("names 7D, 30D and 90D by their dates at 00:00, 00:01, 12:00 and 23:59 in Bangkok, never by a count of days before, in every viewer's zone (#5540)", () => {
+    // 15/10/2026 in Bangkok. Before noon a 30D window is 29 days and some
+    // hours long, which a count of days would call "the 29 days before".
+    const ends = [
+      "2026-10-14T17:00:00.000Z",
+      "2026-10-14T17:01:00.000Z",
+      "2026-10-15T05:00:00.000Z",
+      "2026-10-15T16:59:00.000Z",
+    ];
+    const windows = [
+      ["7D", "2026-10-08T17:00:00.000Z", "09/10"],
+      ["30D", "2026-09-15T17:00:00.000Z", "16/09"],
+      ["90D", "2026-07-17T17:00:00.000Z", "18/07"],
+    ] as const;
+    for (const zone of VIEWER_ZONES) {
+      inZone(zone, () => {
+        for (const [period, from, first] of windows) {
+          for (const to of ends) {
+            const answer = executiveAnswer({ period: { from, to } });
+            expect([
+              zone,
+              period,
+              to,
+              scorecardSentence(period, answer),
+            ]).toEqual([
+              zone,
+              period,
+              to,
+              `${first} to 15/10/2026, against the same dates one period earlier. Pick a number to chart it.`,
+            ]);
+          }
+        }
+      });
+    }
+  });
+
+  it("names the same Bangkok dates in the export as in the sentence (#5540)", () => {
+    // 30D at 00:01 on 15/10/2026 in Bangkok; UTC still reads 14/10.
+    const period = {
+      from: "2026-09-15T17:00:00.000Z",
+      to: "2026-10-14T17:01:00.000Z",
+    };
+    const answer = executiveAnswer({ period });
+    for (const zone of VIEWER_ZONES) {
+      inZone(zone, () => {
+        expect([zone, exportFileName("30D", period)]).toEqual([
+          zone,
+          "executive-overview-16-09-2026-to-15-10-2026.csv",
+        ]);
+        const csv = buildExportCsv({
+          range: "30D",
+          period,
+          cards: buildCards(answer, "30D"),
+          partners: buildPartners(answer),
+          brands: buildBrands(answer),
+          brandsSentence: brandsSentence(answer.topOffers.length),
+        });
+        expect([zone, csv.split("\r\n")[1]]).toEqual([
+          zone,
+          "Period,16/09/2026 to 15/10/2026,,,",
+        ]);
+      });
+    }
   });
 
   it("names the window on Bangkok days, the days the API cut, whatever the viewer's clock says", () => {
@@ -286,10 +360,11 @@ describe("the scorecard sentence", () => {
 
   it("names both years of a window that crosses a year's end, in the sentence and in the empty chart", () => {
     // 30D on 10/01/2027 and 7D on 05/01/2027: every January (90D to March).
+    // Each runs from 00:00 Bangkok on its first day (#5540).
     const january = executiveAnswer({
       lastUpdated: "2027-01-10T05:00:00.000Z",
       period: {
-        from: "2026-12-11T05:00:00.000Z",
+        from: "2026-12-11T17:00:00.000Z",
         to: "2027-01-10T05:00:00.000Z",
       },
     });
@@ -297,7 +372,7 @@ describe("the scorecard sentence", () => {
       ...noSalesAnswer(),
       lastUpdated: "2027-01-05T05:00:00.000Z",
       period: {
-        from: "2026-12-29T05:00:00.000Z",
+        from: "2026-12-29T17:00:00.000Z",
         to: "2027-01-05T05:00:00.000Z",
       },
     };
@@ -305,11 +380,11 @@ describe("the scorecard sentence", () => {
       inZone(zone, () => {
         expect([zone, scorecardSentence("30D", january)]).toEqual([
           zone,
-          "11/12/2026 to 10/01/2027, against the 30 days before. Pick a number to chart it.",
+          "12/12/2026 to 10/01/2027, against the same dates one period earlier. Pick a number to chart it.",
         ]);
         expect([zone, buildChart(noSales, "7D", "sales").empty?.text]).toEqual([
           zone,
-          "No partner sent a sale between 29/12/2026 and 05/01/2027.",
+          "No partner sent a sale between 30/12/2026 and 05/01/2027.",
         ]);
       });
     }
@@ -748,10 +823,10 @@ describe("buildCards (board 1A)", () => {
       }),
       "30D",
     );
-    expect(card(cards, "sales")?.trend).toEqual(windowLine({ 30: 76000 }));
-    expect(card(cards, "commission")?.trend).toEqual(windowLine({ 30: 2950 }));
-    expect(card(cards, "conversions")?.trend).toEqual(windowLine({ 30: 39 }));
-    expect(card(cards, "newMembers")?.trend).toEqual(windowLine({ 17: 150 }));
+    expect(card(cards, "sales")?.trend).toEqual(windowLine({ 29: 76000 }));
+    expect(card(cards, "commission")?.trend).toEqual(windowLine({ 29: 2950 }));
+    expect(card(cards, "conversions")?.trend).toEqual(windowLine({ 29: 39 }));
+    expect(card(cards, "newMembers")?.trend).toEqual(windowLine({ 16: 150 }));
     for (const key of ["sales", "commission", "conversions", "newMembers"]) {
       expect([key, card(cards, key as ScoreCard["key"])?.trendWaiting]).toEqual(
         [key, false],
@@ -759,8 +834,9 @@ describe("buildCards (board 1A)", () => {
     }
     // A window with no activity at all is a level line at 0: the server sent
     // the series, and it says nothing happened.
+    // The API's 7D: 02/10 to 08/10, seven days (#5540).
     const quiet = buildCards(noSalesAnswer(), "7D");
-    expect(card(quiet, "sales")?.trend).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(card(quiet, "sales")?.trend).toEqual([0, 0, 0, 0, 0, 0, 0]);
   });
 
   it("a card with a figure and no trend line draws the line greyed, waiting on the server: never nothing", () => {
@@ -990,19 +1066,19 @@ describe("buildCards (board 1A)", () => {
       "conversions",
       "newMembers",
     ]);
-    // 31 Bangkok days, 15/09 to 15/10; the server sent 14/10 and 15/10.
+    // 30 Bangkok days, 16/09 to 15/10; the server sent 14/10 and 15/10.
     expect(card(cards, "sales")?.trend).toEqual(
-      windowLine({ 29: 80000, 30: 76000 }),
+      windowLine({ 28: 80000, 29: 76000 }),
     );
     expect(card(cards, "commission")?.trend).toEqual(
-      windowLine({ 29: 3100, 30: 2950 }),
+      windowLine({ 28: 3100, 29: 2950 }),
     );
     expect(card(cards, "conversions")?.trend).toEqual(
-      windowLine({ 29: 42, 30: 39 }),
+      windowLine({ 28: 42, 29: 39 }),
     );
     // Registrations on 20/09, 02/10 and 14/10.
     expect(card(cards, "newMembers")?.trend).toEqual(
-      windowLine({ 5: 100, 17: 150, 29: 62 }),
+      windowLine({ 4: 100, 16: 150, 28: 62 }),
     );
     expect(card(cards, "members")?.trend).toBeNull();
   });
@@ -1022,7 +1098,7 @@ describe("buildCards (board 1A)", () => {
       },
     });
     const trend = card(buildCards(answer, "30D"), "newMembers")?.trend;
-    expect(trend).toEqual(windowLine({ 1: 5, 29: 7, 30: 9 }));
+    expect(trend).toEqual(windowLine({ 0: 5, 28: 7, 29: 9 }));
     // Whatever the viewer's clock says, the days are Bangkok's.
     for (const zone of VIEWER_ZONES) {
       inZone(zone, () => {
@@ -1069,14 +1145,14 @@ describe("buildCards (board 1A)", () => {
       card(buildCards(a, "30D"), "sales")?.trend;
     // One day inside the window, one before it: the one before is not drawn.
     expect(sales(day(["2026-08-01", "2026-10-15"], [5, 6]))).toEqual(
-      windowLine({ 30: 6 }),
+      windowLine({ 29: 6 }),
     );
     // A category that is no date, and a figure that is no number.
     expect(sales(day(["", "2026-10-14", "2026-10-15"], [1, "x", 6]))).toEqual(
-      windowLine({ 30: 6 }),
+      windowLine({ 29: 6 }),
     );
     expect(sales(day(["nope", "2026-10-14", "2026-10-15"], [1, 4, 6]))).toEqual(
-      windowLine({ 29: 4, 30: 6 }),
+      windowLine({ 28: 4, 29: 6 }),
     );
     // All starts on the first day sent: one that is no date is never it.
     const all = {
@@ -1556,7 +1632,7 @@ describe("buildChart", () => {
   it("a registration whose count is no number is left out of New members, never NaN", () => {
     const answer = executiveAnswer({
       period: {
-        from: "2026-10-08T05:00:00.000Z",
+        from: "2026-10-08T17:00:00.000Z",
         to: "2026-10-15T05:00:00.000Z",
       },
       growth: {
@@ -1573,7 +1649,7 @@ describe("buildChart", () => {
     const chart = buildChart(answer, "7D", "newMembers");
     expect(chart.bars.slice(-2).map((b) => b.value)).toEqual([5, 7]);
     expect(card(buildCards(answer, "7D"), "newMembers")?.trend).toEqual([
-      0, 0, 0, 0, 0, 0, 5, 7,
+      0, 0, 0, 0, 0, 5, 7,
     ]);
   });
 
@@ -1611,7 +1687,7 @@ describe("buildChart", () => {
     const byDay = buildChart(
       executiveAnswer({
         period: {
-          from: "2026-10-08T05:00:00.000Z",
+          from: "2026-10-08T17:00:00.000Z",
           to: "2026-10-15T05:00:00.000Z",
         },
       }),
@@ -1745,13 +1821,14 @@ describe("buildChart", () => {
   it("draws a short window by day, a bar for every day", () => {
     const answer = executiveAnswer({
       period: {
-        from: "2026-10-08T05:00:00.000Z",
+        from: "2026-10-08T17:00:00.000Z",
         to: "2026-10-15T05:00:00.000Z",
       },
     });
     const chart = buildChart(answer, "7D", "conversions");
     expect(chart.title).toBe("Conversions by day");
-    expect(chart.bars).toHaveLength(8);
+    // 09/10 to 15/10: the API's 7D at noon on 15/10 (#5540).
+    expect(chart.bars).toHaveLength(7);
     expect(chart.bars.slice(-2).map((b) => [b.label, b.value])).toEqual([
       ["14/10", 42],
       ["15/10", 39],
@@ -1788,7 +1865,7 @@ describe("buildChart", () => {
     const week = buildChart(
       executiveAnswer({
         period: {
-          from: "2026-10-08T05:00:00.000Z",
+          from: "2026-10-08T17:00:00.000Z",
           to: "2026-10-15T05:00:00.000Z",
         },
       }),
@@ -1802,7 +1879,7 @@ describe("buildChart", () => {
       [twelfth.bars.length, twelfth.showValues],
       [thirteenth.bars.length, thirteenth.showValues],
     ]).toEqual([
-      [8, true],
+      [7, true],
       [12, true],
       [13, false],
     ]);
@@ -1889,7 +1966,7 @@ describe("buildChart", () => {
         const none = buildChart(noSalesAnswer(), "7D", "sales");
         expect([zone, none.empty?.text]).toEqual([
           zone,
-          "No partner sent a sale between 01/10 and 08/10/2026.",
+          "No partner sent a sale between 02/10 and 08/10/2026.",
         ]);
       });
     }
@@ -1956,7 +2033,7 @@ describe("buildChart", () => {
         key,
         {
           title: "No THB sales in this period",
-          text: "No sale in THB between 15/09 and 15/10/2026.",
+          text: "No sale in THB between 16/09 and 15/10/2026.",
         },
       ]);
     }
@@ -1972,7 +2049,7 @@ describe("buildChart", () => {
 
   it("1F: each empty chart names what is missing", () => {
     const answer = noSalesAnswer();
-    const between = "01/10 and 08/10/2026";
+    const between = "02/10 and 08/10/2026";
     expect(buildChart(answer, "7D", "conversions").empty).toEqual({
       title: "No conversions in this period",
       text: `No partner sent a sale between ${between}.`,
@@ -1996,7 +2073,7 @@ describe("buildChart", () => {
     expect(chart.title).toBe("Sales through GoGoCash by day");
     expect(chart.empty).toEqual({
       title: "No sales in this period",
-      text: "No partner sent a sale between 01/10 and 08/10/2026.",
+      text: "No partner sent a sale between 02/10 and 08/10/2026.",
     });
   });
 
@@ -2557,7 +2634,7 @@ describe("export", () => {
   it("names the file after the period", () => {
     const answer = executiveAnswer();
     expect(exportFileName("30D", answer.period)).toBe(
-      "executive-overview-15-09-2026-to-15-10-2026.csv",
+      "executive-overview-16-09-2026-to-15-10-2026.csv",
     );
   });
 
@@ -2596,7 +2673,7 @@ describe("export", () => {
     });
     const lines = csv.split("\r\n");
     expect(lines[0]).toBe("Section,Item,Value,Unit,Change or note");
-    expect(lines[1]).toBe("Period,15/09/2026 to 15/10/2026,,,");
+    expect(lines[1]).toBe("Period,16/09/2026 to 15/10/2026,,,");
     // The report says which brands it lists, as the page does.
     expect(lines).toContain(
       'Top brands by sales,"Ranked by THB sales, among the 6 brands with the most conversions.",,,',
