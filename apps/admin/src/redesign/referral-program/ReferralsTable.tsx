@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { downloadCsv, toCsv } from "@/lib/csvExport";
 import type { Referral } from "@/types/adminModules";
@@ -12,13 +12,14 @@ import DateTimeCell from "../ui/DateTimeCell";
 import FilterBar from "../ui/FilterBar";
 import MemberCell from "../ui/MemberCell";
 import { memberWords } from "../ui/memberWords";
-import { isRefusal, refusalWords } from "../ui/refusal";
+import { isRefusal } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import {
   CURRENCY,
   REFERRAL_CSV_COLUMNS,
   serverWords,
 } from "./referralProgramModel";
+import { RefusalWords, useTryAgainFocus } from "./tryAgainFocus";
 import { useReferralList } from "./useReferralProgramData";
 
 const PAGE_SIZE = 10;
@@ -134,6 +135,11 @@ export default function ReferralsTable({ selectedId, onOpen }: Props) {
 
   const listQ = useReferralList(page, pageSize, search);
   const rows = listQ.data?.data ?? [];
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const refusalRef = useRef<HTMLParagraphElement>(null);
+  // Try again sends focus to the refusal words or the Referrals heading,
+  // never the page body (#5281 L3).
+  const pressedTryAgain = useTryAgainFocus(listQ.isFetching);
 
   function exportCsv() {
     downloadCsv(
@@ -148,15 +154,19 @@ export default function ReferralsTable({ selectedId, onOpen }: Props) {
   let body;
   if (listQ.isError) {
     body = isRefusal(listQ.error) ? (
-      <p className="text-ggc-body text-ggc-ink-muted m-0">
-        {refusalWords(listQ.error)}
-      </p>
+      <RefusalWords ref={refusalRef} error={listQ.error} />
     ) : (
       <StateBlock
         variant="error"
         what="referrals"
         reason={serverWords(listQ.error)}
-        onRetry={() => void listQ.refetch()}
+        onRetry={() => {
+          pressedTryAgain({
+            home: () => headingRef.current,
+            words: () => refusalRef.current,
+          });
+          void listQ.refetch();
+        }}
       />
     );
   } else if (!listQ.data) {
@@ -213,7 +223,9 @@ export default function ReferralsTable({ selectedId, onOpen }: Props) {
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2
+          ref={headingRef}
           id="referrals-heading"
+          tabIndex={-1}
           className="text-ggc-card-title text-ggc-ink m-0 font-bold"
         >
           Referrals
