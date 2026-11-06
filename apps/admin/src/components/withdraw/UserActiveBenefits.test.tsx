@@ -116,6 +116,12 @@ describe("Benefits tab on the withdraw detail (legacy page)", () => {
     // used to build made-up rows.
     await screen.findAllByText("GoGoPass Plus");
     await screen.findAllByText("Monthly");
+    // By the member's ID: the API's search matches only email and username.
+    expect(api.getSubscriptions).toHaveBeenCalledWith({
+      page: 1,
+      limit: 20,
+      userId: "u1",
+    });
     expect(screen.getByText("No billing history.")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.queryByText("Credit card")).toBeNull();
@@ -138,5 +144,29 @@ describe("Benefits tab on the withdraw detail (legacy page)", () => {
     expect(within(card).getByText("Trial")).toBeTruthy();
     expect(within(card).queryByText("Grace period")).toBeNull();
     expect(within(card).queryByText(/auto-renew/i)).toBeNull();
+  });
+
+  it("subscription card > an older active subscription shows over a newer cancelled one (#5514)", async () => {
+    const active = (await api.getSubscriptions()).data[0];
+    api.getSubscriptions.mockResolvedValue({
+      data: [
+        { ...active, id: "s-newer", status: "cancelled" },
+        { ...active, id: "s-older", status: "active" },
+      ],
+    });
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <UserActiveBenefits withdrawUserId="u1" username="somchai.p" />
+      </QueryClientProvider>,
+    );
+    const card = (await screen.findByText("30 days")).closest(
+      ".rounded-2xl",
+    ) as HTMLElement;
+    expect(within(card).getByText("active")).toBeTruthy();
+    expect(within(card).queryByText("cancelled")).toBeNull();
   });
 });

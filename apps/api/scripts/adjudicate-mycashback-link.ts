@@ -30,6 +30,7 @@
  * history sit outside that gate. Conflating them would either reopen member
  * linking or leave stranded funds permanently unreachable.
  */
+import { HttpException } from '@nestjs/common';
 import mongoose, { Model, Types } from 'mongoose';
 
 import { User, UserSchema } from '../src/user/schemas/user.schema';
@@ -48,6 +49,10 @@ import {
   type MyCashbackObservationModels,
 } from '../src/user/mycashback-adjudication-observations';
 import { maskTail } from '../src/user/mycashback-backfill-claims';
+import {
+  assertMyCashbackLinkSubject,
+  writeAdjudicatedLink,
+} from '../src/user/mycashback-link-subject';
 import { sumMyCashbackThb } from '../src/user/mycashback-link-gaps';
 
 const TAG = '[adjudicate-mycashback-link]';
@@ -61,6 +66,136 @@ function arg(name: string): string | undefined {
 // claimantPhoneVariants and the evidence reads live in
 // src/user/mycashback-adjudication-observations.ts, shared with the admin
 // Contested screen (#2889).
+
+/** The three collections one adjudication reads, and the one it writes. */
+export type AdjudicationModels = {
+  users: Model<User>;
+  accounts: Model<UserMyCashback>;
+  withdraws: Model<Withdraw>;
+};
+
+type AdjudicationLog = Pick<Console, 'log' | 'error'>;
+
+/** An HttpException's words (a refusal), or rethrows anything else. */
+function refusalWords(error: unknown): string {
+  if (error instanceof HttpException) return error.message;
+  throw error;
+}
+
+/**
+ * One adjudication once the arguments are checked: the reads, the verdict
+ * and, with `apply`, the fenced write. Returns the exit code: 0 when it is
+ * done (or a permitted dry run), 1 when it is refused or nothing is found.
+ * Exported so its spec runs the script's own path on fakes.
+ */
+export async function adjudicate(
+  models: AdjudicationModels,
+  input: { userId: string; accountId: string; reason: string; apply: boolean },
+  log: AdjudicationLog = console,
+): Promise<number> {
+  const { userId, accountId, reason, apply } = input;
+  const accountOid = new Types.ObjectId(accountId);
+  const user = await models.users.findById(userId).lean();
+  const account = await models.accounts.findById(accountOid).lean();
+
+  if (!user) {
+    log.error(`${TAG} user ${userId} not found. Aborting.`);
+    return 1;
+  }
+  if (!account) {
+    log.error(`${TAG} MyCashback account ${accountId} not found. Aborting.`);
+    return 1;
+  }
+  // #4786: the admin Link's refusals, in its words: an erased member, then
+  // one who asked for deletion.
+  try {
+    assertMyCashbackLinkSubject(user);
+  } catch (error) {
+    log.error(`${TAG} REFUSED: ${refusalWords(error)}`);
+    return 1;
+  }
+
+  // Shared with the admin Contested screen (#2889): the same evidence, read
+  // the same way. Other claimants are reported so the operator sees who loses
+  // by this decision — NEVER used to choose, only ever to warn.
+  const observation = await observeMyCashbackAccount(
+    {
+      users: models.users,
+      accounts: models.accounts,
+      withdraws: models.withdraws,
+    } as unknown as MyCashbackObservationModels,
+    accountId,
+  );
+  const otherClaimants = observation.contactClaimantUserIds
+    .filter((id) => id !== String(user._id))
+    .map((id) => ({ _id: id }));
+  const owner = observation.ownerUserId
+    ? { _id: observation.ownerUserId }
+    : null;
+  const settledOwnerUserIds = observation.settledOwnerUserIds;
+
+  log.log(`${TAG} subject`);
+  log.log(`   user     ${userId} mobile=${maskTail(user.mobile)}`);
+  log.log(
+    `   account  ${accountId} buyerId=${account.buyerId ?? '(none)'} thb=${sumMyCashbackThb(account.balance).toFixed(2)}`,
+  );
+  log.log(`   reason   ${reason.trim()}`);
+
+  const verdict = adjudicateMyCashbackLink({
+    userId,
+    accountId,
+    userHasExistingLinks: (user.mycashback_linked_ids ?? []).length > 0,
+    accountOwnerUserId: owner ? String(owner._id) : null,
+    settledOwnerUserIds,
+    otherClaimantUserIds: otherClaimants.map((row) => String(row._id)),
+    erasedUserIds: observation.erasedUserIds,
+  });
+
+  if ('refusal' in verdict) {
+    log.error(`${TAG} REFUSED (${verdict.refusal})`);
+    log.error(`   ${verdict.message}`);
+    return 1;
+  }
+
+  for (const warning of verdict.warnings) {
+    log.log(`${TAG} ! ${warning}`);
+  }
+
+  if (!apply) {
+    log.log(
+      `${TAG} DRY RUN — permitted, nothing written. Re-run with --apply (and MYCASHBACK_ADJUDICATION_ENABLED=true) to record it.`,
+    );
+    return 0;
+  }
+
+  // The admin Link's fence (`writeAdjudicatedLink`): only onto an EMPTY link
+  // set, so a link acquired mid-run is never overwritten (the unique partial
+  // index rejects a second user taking the same account), and (#4786) never
+  // onto a member erased or deleting since the read.
+  let written: 'linked' | 'user_gained_link';
+  try {
+    written = await writeAdjudicatedLink(models.users, {
+      userId: user._id,
+      accountId: accountOid,
+      linkedBy: `admin:adjudication:${reason.trim().slice(0, 120)}`,
+    });
+  } catch (error) {
+    log.error(`${TAG} REFUSED: ${refusalWords(error)} Nothing was written.`);
+    return 1;
+  }
+
+  if (written === 'linked') {
+    log.log(`${TAG} LINKED user=${userId} account=${accountId}`);
+    log.log(
+      `${TAG} reversible: clear mycashback_linked_ids and set mycashback_link_released_at.`,
+    );
+    return 0;
+  }
+  log.error(
+    `${TAG} user gained a link mid-run; nothing written. Re-check and retry.`,
+  );
+  return 1;
+}
 
 async function main(): Promise<void> {
   const apply = process.argv.includes('--apply');
@@ -110,116 +245,19 @@ async function main(): Promise<void> {
   const WithdrawModel = (mongoose.models[Withdraw.name] ??
     mongoose.model(Withdraw.name, WithdrawSchema)) as Model<Withdraw>;
 
-  const accountOid = new Types.ObjectId(accountId);
-  const user = await UserModel.findById(userId).lean();
-  const account = await MyCashbackModel.findById(accountOid).lean();
-
-  if (!user) {
-    console.error(`${TAG} user ${userId} not found. Aborting.`);
-    await mongoose.disconnect();
-    process.exit(1);
-  }
-  if (!account) {
-    console.error(
-      `${TAG} MyCashback account ${accountId} not found. Aborting.`,
-    );
-    await mongoose.disconnect();
-    process.exit(1);
-  }
-
-  // Shared with the admin Contested screen (#2889): the same evidence, read
-  // the same way. Other claimants are reported so the operator sees who loses
-  // by this decision — NEVER used to choose, only ever to warn.
-  const observation = await observeMyCashbackAccount(
-    {
-      users: UserModel,
-      accounts: MyCashbackModel,
-      withdraws: WithdrawModel,
-    } as unknown as MyCashbackObservationModels,
-    accountId,
+  const code = await adjudicate(
+    { users: UserModel, accounts: MyCashbackModel, withdraws: WithdrawModel },
+    { userId, accountId, reason, apply },
   );
-  const otherClaimants = observation.contactClaimantUserIds
-    .filter((id) => id !== String(user._id))
-    .map((id) => ({ _id: id }));
-  const owner = observation.ownerUserId
-    ? { _id: observation.ownerUserId }
-    : null;
-  const settledOwnerUserIds = observation.settledOwnerUserIds;
-
-  console.log(`${TAG} subject`);
-  console.log(`   user     ${userId} mobile=${maskTail(user.mobile)}`);
-  console.log(
-    `   account  ${accountId} buyerId=${account.buyerId ?? '(none)'} thb=${sumMyCashbackThb(account.balance).toFixed(2)}`,
-  );
-  console.log(`   reason   ${reason.trim()}`);
-
-  const verdict = adjudicateMyCashbackLink({
-    userId,
-    accountId,
-    userHasExistingLinks: (user.mycashback_linked_ids ?? []).length > 0,
-    accountOwnerUserId: owner ? String(owner._id) : null,
-    settledOwnerUserIds,
-    otherClaimantUserIds: otherClaimants.map((row) => String(row._id)),
-  });
-
-  if ('refusal' in verdict) {
-    console.error(`${TAG} REFUSED (${verdict.refusal})`);
-    console.error(`   ${verdict.message}`);
-    await mongoose.disconnect();
-    process.exit(1);
-    return;
-  }
-
-  for (const warning of verdict.warnings) {
-    console.log(`${TAG} ! ${warning}`);
-  }
-
-  if (!apply) {
-    console.log(
-      `${TAG} DRY RUN — permitted, nothing written. Re-run with --apply (and MYCASHBACK_ADJUDICATION_ENABLED=true) to record it.`,
-    );
-    await mongoose.disconnect();
-    return;
-  }
-
-  // Same fence the #1120 resolver uses: only ever writes onto an EMPTY link set,
-  // so a link acquired mid-run is never overwritten. The unique partial index
-  // rejects a second user taking the same account.
-  const result = await UserModel.updateOne(
-    {
-      _id: user._id,
-      $or: [
-        { mycashback_linked_ids: null },
-        { mycashback_linked_ids: { $size: 0 } },
-      ],
-    },
-    {
-      $set: {
-        mycashback_linked_ids: [accountOid],
-        mycashback_linked_at: new Date(),
-        mycashback_linked_by: `admin:adjudication:${reason.trim().slice(0, 120)}`,
-      },
-    },
-  );
-
-  if (result.matchedCount === 1) {
-    console.log(`${TAG} LINKED user=${userId} account=${accountId}`);
-    console.log(
-      `${TAG} reversible: clear mycashback_linked_ids and set mycashback_link_released_at.`,
-    );
-  } else {
-    console.error(
-      `${TAG} user gained a link mid-run; nothing written. Re-check and retry.`,
-    );
-    await mongoose.disconnect();
-    process.exit(1);
-  }
-
   await mongoose.disconnect();
+  if (code !== 0) process.exit(code);
 }
 
-main().catch(async (err) => {
-  console.error(`${TAG} failed:`, err);
-  await mongoose.disconnect().catch(() => undefined);
-  process.exit(1);
-});
+// Only run when invoked directly, so the spec can import `adjudicate`.
+if (process.argv[1]?.includes('adjudicate-mycashback-link')) {
+  main().catch(async (err) => {
+    console.error(`${TAG} failed:`, err);
+    await mongoose.disconnect().catch(() => undefined);
+    process.exit(1);
+  });
+}

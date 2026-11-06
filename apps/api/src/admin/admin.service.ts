@@ -73,6 +73,7 @@ import {
   canonicalWithdrawStatus,
   isReleasedWithdrawStatus,
   isSettledWithdrawStatus,
+  isUnsentReservedWithdrawStatus,
 } from 'src/withdraw/withdraw-status';
 import { withdrawSlaPauseFields } from 'src/withdraw/withdraw-sla-clock';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
@@ -778,6 +779,47 @@ function adminGeoScopesEqual(left: unknown, right: AdminGeoScope): boolean {
     JSON.stringify(a.countryCodes ?? []) ===
       JSON.stringify(right.countryCodes ?? [])
   );
+}
+
+/**
+ * #4809, with the rule #4965 set for page 7: the live MyCashback half the
+ * admin list and summary fold into each request, by request id.
+ *
+ * While a request's own money is still to be sent (pending or awaiting
+ * payout details, trimmed and lower case: the ledger's
+ * `isUnsentReservedWithdrawStatus`, which page 7 reads as
+ * `ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES`), a half is folded in only
+ * while its own money is still to be sent too. A half rejected or returned on
+ * its own is back in the member's balance, and one approved, paid or
+ * completed on its own has already left GoGoCash, so adding either to the
+ * amount ops wire would pay it twice. The SLA reminder applies the same rule.
+ *
+ * A request settled, released or in an unknown status keeps every live half,
+ * as before. One half per request, the last one read, as before.
+ */
+function foldedCompanionByRequest<
+  Half extends { parent_withdraw_id?: unknown; status?: unknown },
+>(
+  requests: ReadonlyArray<{ _id?: unknown; status?: unknown } | null>,
+  halves: readonly Half[],
+): Map<string, Half> {
+  const unsentRequests = new Set(
+    requests
+      .filter((request) => isUnsentReservedWithdrawStatus(request?.status))
+      .map((request) => String(request?._id)),
+  );
+  const byRequest = new Map<string, Half>();
+  for (const half of halves) {
+    const requestId = String(half.parent_withdraw_id);
+    if (
+      unsentRequests.has(requestId) &&
+      !isUnsentReservedWithdrawStatus(half.status)
+    ) {
+      continue;
+    }
+    byRequest.set(requestId, half);
+  }
+  return byRequest;
 }
 
 @Injectable()
@@ -2286,16 +2328,16 @@ export class AdminService {
 
     const parentIds = (data ?? []).map((row) => row?._id).filter(Boolean);
     // #4809: only a half that still settles is folded in. A voided MyCashback
-    // half no longer settles (#810), so the amount cell must not count it.
+    // half no longer settles (#810), so the amount cell must not count it;
+    // under a request still to be sent, neither does a half whose own money
+    // is no longer to be sent (`foldedCompanionByRequest`).
     const companions = parentIds.length
       ? await this.withdrawModel
           .find(liveCompanionMongoFilter({ $in: parentIds }))
           .lean()
           .exec()
       : [];
-    const companionByParent = new Map(
-      companions.map((row) => [String(row.parent_withdraw_id), row]),
-    );
+    const companionByParent = foldedCompanionByRequest(data ?? [], companions);
 
     const rows = (data ?? []).map((row) => {
       const plain: Record<string, unknown> =
@@ -2357,16 +2399,19 @@ export class AdminService {
       .exec();
 
     const parentIds = (parents ?? []).map((row) => row?._id).filter(Boolean);
-    // #4809: the totals add only halves that still settle, as the list does.
+    // #4809: the totals add only halves that still settle, as the list does,
+    // and under a pending request only a half still to be sent
+    // (`foldedCompanionByRequest`), so the half's status is read too.
     const companions = parentIds.length
       ? await this.withdrawModel
           .find(liveCompanionMongoFilter({ $in: parentIds }))
-          .select('parent_withdraw_id amount_total')
+          .select('parent_withdraw_id amount_total status')
           .lean()
           .exec()
       : [];
-    const companionByParent = new Map(
-      companions.map((row) => [String(row.parent_withdraw_id), row]),
+    const companionByParent = foldedCompanionByRequest(
+      parents ?? [],
+      companions,
     );
 
     // The fee only: the charged fee keeps main's arithmetic (#3106 scope).

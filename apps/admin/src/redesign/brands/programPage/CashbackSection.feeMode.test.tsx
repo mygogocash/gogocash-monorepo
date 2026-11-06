@@ -65,6 +65,7 @@ function renderSection(
     feePercent = 30,
     feeIsFallback = false,
     feePending = false,
+    feeReadFailed = false,
   } = {},
 ) {
   const onSaved = vi.fn();
@@ -77,13 +78,14 @@ function renderSection(
     onSaved,
   };
   let shown = program;
-  let fee = { feePercent, feeIsFallback, feePending };
+  let fee = { feePercent, feeIsFallback, feePending, feeReadFailed };
   const section = () => (
     <CashbackSection
       offer={shown}
       feePercent={fee.feePercent}
       feeIsFallback={fee.feeIsFallback}
       feePending={fee.feePending}
+      feeReadFailed={fee.feeReadFailed}
       edit={edit}
       upsizeOpen={upsizeOpen}
       onEditUpsize={vi.fn()}
@@ -95,12 +97,27 @@ function renderSection(
     shown = next;
     view.rerender(section());
   };
-  /** Fee Structure answers with the draft still open (#5512). */
-  const feeStructureLands = (next: number) => {
-    fee = { feePercent: next, feeIsFallback: false, feePending: false };
+  /** #5525: Fee Structure's read fails with the draft still open. */
+  const feeStructureFails = () => {
+    fee = {
+      feePercent: 30,
+      feeIsFallback: true,
+      feePending: false,
+      feeReadFailed: true,
+    };
     view.rerender(section());
   };
-  return { onSaved, programReadAgain, feeStructureLands };
+  /** Fee Structure answers with the draft still open (#5512). */
+  const feeStructureLands = (next: number) => {
+    fee = {
+      feePercent: next,
+      feeIsFallback: false,
+      feePending: false,
+      feeReadFailed: false,
+    };
+    view.rerender(section());
+  };
+  return { onSaved, programReadAgain, feeStructureLands, feeStructureFails };
 }
 
 /** The value next to a label in the section's read view. */
@@ -247,6 +264,30 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
       expect(body.get("max_cap")).toBe("250");
     });
 
+    // #5525 review, L6: the Competitor rate section saves the competitor
+    // rates on its own. The Cashback save left them in its body, so it wrote
+    // back the rates its page read over another admin's ShopBack save.
+    it("given a Cashback save > then it sends no competitor_rates, so the stored ones are kept", async () => {
+      renderSection(
+        offer({
+          competitor_rates: [
+            {
+              platform: "shopback",
+              net_rate_percent: 4,
+              as_of: "2026-10-01",
+              caveat: "none",
+            },
+          ],
+        }),
+      );
+
+      await save();
+
+      const body = await savedBody();
+      expect(body.get("commission_store")).toBe("2.94");
+      expect(body.has("competitor_rates")).toBe(false);
+    });
+
     it("given a Manual program with a new member rate typed > then exactly that rate is saved and the mode is not sent again", async () => {
       renderSection(offer({ fee_mode: "manual", commission_store: 3 }));
 
@@ -374,12 +415,15 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
       expect(body.get("commission_store")).toBe("3");
     });
 
-    it("given a Manual program switched to Auto with no one partner percent > then the box is empty and the save asks for the partner rate", async () => {
+    // #5525: the partner rate is read as Get best rate reads it, so two
+    // rates start Auto from the top one (CashbackSection.autoPrefill.test.tsx).
+    // "Up to 12%" is no partner rate at all.
+    it("given a Manual program switched to Auto with no partner percent > then the box is empty and the save asks for the partner rate", async () => {
       renderSection(
         offer({
           fee_mode: "manual",
           commission_store: 3,
-          commissions: [{ Commission: "2%" }, { Commission: "8%" }],
+          commissions: [{ Commission: "Up to 12%" }],
         }),
       );
 
@@ -476,6 +520,7 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
     it("given an Auto program saved with nothing typed > then the stored member rate is saved unchanged", async () => {
       const { feeStructureLands } = renderSection(offer(), {
         feeIsFallback: true,
+        feePending: true,
       });
       expect(screen.getByLabelText("Partner rate")).toHaveValue("4.2");
 
@@ -533,6 +578,7 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
     it("given a partner rate typed after the fee landed > then the save takes the fee the draft shows off it", async () => {
       const { feeStructureLands } = renderSection(offer(), {
         feeIsFallback: true,
+        feePending: true,
       });
 
       feeStructureLands(5);
@@ -1015,6 +1061,48 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
       expect(
         await screen.findByText(
           "In Auto, members get at most 2.8%: the partner's 4% after the 30% fee. Above it: Hotels at 2.805%. Remove each one and add it again with its partner rate, or set GoGoCash fee to Manual.",
+        ),
+      ).toBeInTheDocument();
+      expect(mocks.patch).not.toHaveBeenCalled();
+    });
+
+    // #5525 (#5512 review round 3, Low 1): 2.805 rounds up to 2.81, so a
+    // rounded compare, or one with a tolerance under half a hundredth, still
+    // refused it. 2.803 rounds to 2.8, the limit itself.
+    it("given a product type 0.003 above the limit > then the refusal names it as saved, so the compare is never rounded", async () => {
+      renderSection(
+        offer({
+          commission_store: 2.803,
+          commissions: [{ Commission: "4%" }],
+          ...productTypes(["Hotels", "2.803"]),
+        }),
+      );
+
+      await save();
+
+      expect(
+        await screen.findByText(
+          "In Auto, members get at most 2.8%: the partner's 4% after the 30% fee. Above it: Hotels at 2.803%. Remove each one and add it again with its partner rate, or set GoGoCash fee to Manual.",
+        ),
+      ).toBeInTheDocument();
+      expect(mocks.patch).not.toHaveBeenCalled();
+    });
+
+    it("given a GoGoCash rate 0.003 above the limit > then the refusal names it as saved, so the compare is never rounded", async () => {
+      renderSection(
+        offer({
+          commission_store: 2.803,
+          commissions: [{ Commission: "4%" }],
+          all_product_types: false,
+          product_types: [],
+        }),
+      );
+
+      await save();
+
+      expect(
+        await screen.findByText(
+          "In Auto, members get at most 2.8%: the partner's 4% after the 30% fee. Above it: the GoGoCash rate at 2.803%. Add a product type with its partner rate, or set GoGoCash fee to Manual.",
         ),
       ).toBeInTheDocument();
       expect(mocks.patch).not.toHaveBeenCalled();
@@ -1579,11 +1667,15 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
     });
 
     it("given an Auto program and Fee Structure failed > then it names the 30% fallback it was worked back with", () => {
-      renderSection(productTypes(), { open: false, feeIsFallback: true });
+      renderSection(productTypes(), {
+        open: false,
+        feeIsFallback: true,
+        feeReadFailed: true,
+      });
 
       expect(shown("Default rate")).toBe("4.2% at the 30% fallback fee");
       expect(shown("GoGoCash fee")).toBe(
-        "Auto · Fee structure has not loaded, so 30% is used.",
+        "Auto · Fee structure did not load, so 30% is used.",
       );
     });
 
@@ -1600,6 +1692,64 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
         expect(shown("GoGoCash fee")).toBe("Manual");
         cleanup();
       }
+    });
+  });
+
+  // #5525 review, L5: the 30% fallback stands in for three reasons, and the
+  // section says the one that is true. A draft keeps the reason it opened
+  // with, as it keeps the fee (#5512).
+  describe("why the 30% fallback is used (#5525)", () => {
+    const REASONS = [
+      {
+        state: "before Fee Structure answered",
+        fee: { feePending: true },
+        help: "Fee structure has not loaded, so 30% is used.",
+        shown: "Auto · Loading the fee structure.",
+      },
+      {
+        state: "after its read failed",
+        fee: { feeReadFailed: true },
+        help: "Fee structure did not load, so 30% is used.",
+        shown: "Auto · Fee structure did not load, so 30% is used.",
+      },
+      {
+        state: "after it answered with no usable fee",
+        fee: {},
+        help: "Fee structure has no usable fee, so 30% is used.",
+        shown: "Auto · Fee structure has no usable fee, so 30% is used.",
+      },
+    ];
+
+    it.each(REASONS)(
+      "given the fallback $state > then the draft's help says so",
+      ({ fee, help }) => {
+        renderSection(offer(), { feeIsFallback: true, ...fee });
+
+        expect(
+          screen.getByLabelText("GoGoCash fee"),
+        ).toHaveAccessibleDescription(help);
+      },
+    );
+
+    it.each(REASONS)(
+      "given the fallback $state > then the read view says so",
+      ({ fee, shown: fees }) => {
+        renderSection(offer(), { open: false, feeIsFallback: true, ...fee });
+
+        expect(shown("GoGoCash fee")).toBe(fees);
+      },
+    );
+
+    it("given a draft opened before Fee Structure answered and the read then failed > then its help keeps the reason it opened with", () => {
+      const view = renderSection(offer(), {
+        feeIsFallback: true,
+        feePending: true,
+      });
+
+      view.feeStructureFails();
+      expect(screen.getByLabelText("GoGoCash fee")).toHaveAccessibleDescription(
+        "Fee structure has not loaded, so 30% is used.",
+      );
     });
   });
 
