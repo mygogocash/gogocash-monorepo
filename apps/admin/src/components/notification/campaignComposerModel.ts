@@ -346,6 +346,10 @@ const CAMPAIGN_ERROR_COPY: Record<NotificationCampaignErrorCode, string> = {
     "That destination is not allowed for in-app updates. Pick one from the list.",
   CTA_LABEL_REQUIRED:
     "Add a button label in every language the update is written in.",
+  CAMPAIGN_SENDING_DISABLED:
+    "Campaign sending was switched off on this environment, so nothing was sent. Engineering turns it back on; see Feature status for the current state.",
+  CAMPAIGN_INDEXES_NOT_READY:
+    "The campaign indexes are not ready on this environment, so nothing was sent. Ask engineering to check them before you send again.",
   CAMPAIGN_INBOX_DISABLED:
     "In-app updates are switched off on this environment, so nothing was sent. Untick In-app to send by push or email only, or keep the draft until in-app updates are switched on.",
   PROMO_UPDATES_LOCKED:
@@ -382,6 +386,22 @@ export function describeCampaignError(error: unknown): {
     code,
     status,
   };
+}
+
+/**
+ * What to tell the operator about a refused send (#5265): as
+ * `describeCampaignError`, except that a `CAMPAIGN_CHANGED` refusal shows the
+ * server's own words. The send carries the version on screen, and the API
+ * says which check failed: a save made since that screen read the campaign,
+ * or another request that started the send first.
+ */
+export function describeSendError(
+  error: unknown,
+): ReturnType<typeof describeCampaignError> {
+  const described = describeCampaignError(error);
+  return described.code === "CAMPAIGN_CHANGED"
+    ? { ...described, message: getApiErrorMessage(error, described.message) }
+    : described;
 }
 
 /* ------------------------------------------------------------------------ */

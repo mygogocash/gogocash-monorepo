@@ -87,6 +87,8 @@ const DRAFT: NotificationCampaign = {
   scheduled_at: null,
   sent_at: null,
   recipient_count: 0,
+  // The API sends every campaign's save time (timestamps on the schema).
+  updated_at: "2026-09-27T01:00:00.000Z",
 };
 
 type Row = NotificationCampaign;
@@ -216,11 +218,13 @@ describe("NotificationCampaignComposer", () => {
     await waitFor(() =>
       expect(api.sendNotificationCampaign).toHaveBeenCalledTimes(1),
     );
-    // The confirmed count travels to the API, which refuses on any drift.
+    // The confirmed count travels to the API, which refuses on any drift,
+    // and so does the version on screen, which it refuses once changed (#5265).
     expect(api.sendNotificationCampaign.mock.calls[0]).toEqual([
       "c1",
       1420,
       "TH",
+      "2026-09-27T01:00:00.000Z",
     ]);
   });
 
@@ -970,7 +974,7 @@ describe("NotificationCampaignComposer — GoGoCash updates (in-app)", () => {
     await waitFor(() =>
       expect(api.approveNotificationCampaign).toHaveBeenCalledWith(
         "c1",
-        undefined,
+        "2026-09-27T01:00:00.000Z",
         "TH",
       ),
     );
@@ -1305,5 +1309,111 @@ describe("NotificationCampaignComposer — GoGoCash updates (in-app)", () => {
       { inbox_enabled: true },
     );
     expect(screen.getByText(/Promotional updates are locked/)).toBeTruthy();
+  });
+});
+
+describe("NotificationCampaignComposer — Send carries the version on screen (#5265)", () => {
+  /** The API's words for a send whose campaign changed since the screen read it. */
+  const CHANGED =
+    "This campaign changed while you were reviewing it. Reload it and try again.";
+
+  it("sends the version the editor opened, as page 50 does", async () => {
+    const v1: Row = { ...DRAFT, updated_at: "2026-09-27T02:00:00.000Z" };
+    const user = await openCampaign(v1);
+    await reachConfirmation(user);
+    await user.click(screen.getByRole("button", { name: "Yes, send now" }));
+    await waitFor(() =>
+      expect(api.sendNotificationCampaign).toHaveBeenCalledTimes(1),
+    );
+    expect(api.sendNotificationCampaign).toHaveBeenCalledWith(
+      "c1",
+      1420,
+      "TH",
+      "2026-09-27T02:00:00.000Z",
+    );
+  });
+
+  it("will not send a campaign the server sent without a save time, and says why", async () => {
+    const { updated_at: _dropped, ...noVersion } = DRAFT;
+    void _dropped;
+    const user = await openCampaign(noVersion);
+    await user.click(
+      screen.getByRole("button", { name: "Check recipient count" }),
+    );
+    await screen.findByText(/1420 member\(s\) match/);
+    expect(screen.queryByRole("button", { name: /^Send to/ })).toBeNull();
+    expect(
+      screen.getByText(
+        "The server sent no save time for this campaign, so it cannot be sent here.",
+      ),
+    ).toBeTruthy();
+    expect(api.sendNotificationCampaign).not.toHaveBeenCalled();
+  });
+
+  it("shows the server's words when the send is refused for a changed campaign, and re-opens the newer save", async () => {
+    const v1: Row = { ...DRAFT, updated_at: "2026-09-27T02:00:00.000Z" };
+    const v2: Row = {
+      ...v1,
+      copy: { en: { title: "Hi", body: "Newer body" } },
+      updated_at: "2026-09-27T02:05:00.000Z",
+    };
+    api.fetchAdminNotificationCampaigns
+      .mockResolvedValueOnce(listOf([v1]))
+      .mockResolvedValue(listOf([v2]));
+    api.sendNotificationCampaign.mockRejectedValueOnce({
+      status: 409,
+      data: { statusCode: 409, code: "CAMPAIGN_CHANGED", message: CHANGED },
+    });
+    const user = await selectDraft();
+    await reachConfirmation(user);
+    await user.click(screen.getByRole("button", { name: "Yes, send now" }));
+    expect(await screen.findByDisplayValue("Newer body")).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe(CHANGED),
+    );
+    expect(toast.error).toHaveBeenCalledWith(CHANGED);
+    expect(screen.queryByRole("button", { name: "Yes, send now" })).toBeNull();
+    expect(api.sendNotificationCampaign).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [
+      "CAMPAIGN_SENDING_DISABLED",
+      "Campaign sending was switched off on this environment, so nothing was sent. Engineering turns it back on; see Feature status for the current state.",
+    ],
+    [
+      "CAMPAIGN_INDEXES_NOT_READY",
+      "The campaign indexes are not ready on this environment, so nothing was sent. Ask engineering to check them before you send again.",
+    ],
+  ])(
+    "says plainly that nothing was sent on the send's coded 503 %s",
+    async (code, words) => {
+      api.sendNotificationCampaign.mockRejectedValueOnce({
+        status: 503,
+        data: { statusCode: 503, code, message: "x" },
+      });
+      const user = await selectDraft();
+      await reachConfirmation(user);
+      await user.click(screen.getByRole("button", { name: "Yes, send now" }));
+      expect((await screen.findByRole("alert")).textContent).toBe(words);
+    },
+  );
+
+  it("turns Send off with the switched-off reason after a CAMPAIGN_SENDING_DISABLED refusal", async () => {
+    api.sendNotificationCampaign.mockRejectedValueOnce({
+      status: 503,
+      data: {
+        statusCode: 503,
+        code: "CAMPAIGN_SENDING_DISABLED",
+        message: "x",
+      },
+    });
+    const user = await selectDraft();
+    await reachConfirmation(user);
+    await user.click(screen.getByRole("button", { name: "Yes, send now" }));
+    await screen.findByRole("alert");
+    expect(screen.queryByRole("button", { name: "Yes, send now" })).toBeNull();
+    expect(screen.getByText(/^Sending campaigns is switched off/)).toBeTruthy();
+    expect(api.sendNotificationCampaign).toHaveBeenCalledTimes(1);
   });
 });

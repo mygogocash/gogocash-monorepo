@@ -41,6 +41,7 @@ import {
   audienceOf,
   channelsLabel,
   describeCampaignError,
+  describeSendError,
   draftFrom,
   draftIssues,
   inputOf,
@@ -114,6 +115,9 @@ const inputClass =
  * the same audience query the fan-out pages through, and that number travels to
  * the API, which refuses the send if the audience has since moved. A stale
  * preview therefore fails loudly instead of blasting a number nobody reviewed.
+ * The version on screen travels with it (#5265), so a save made since this
+ * screen read the campaign is refused, never sent unseen; a campaign with no
+ * version is not offered a send.
  *
  * IN-APP ("GoGoCash updates") IS LOCKED UNTIL THE API SAYS IT IS ON, and so is
  * the Promotional category. Both switches come with the campaign list and read
@@ -295,6 +299,7 @@ function CampaignComposer({
     where: ActionError["where"],
     action: () => Promise<void>,
     onError?: (described: ReturnType<typeof describeCampaignError>) => void,
+    describe: typeof describeCampaignError = describeCampaignError,
   ) => {
     if (busy) return;
     setBusy(true);
@@ -302,7 +307,7 @@ function CampaignComposer({
     try {
       await action();
     } catch (error) {
-      const described = describeCampaignError(error);
+      const described = describe(error);
       devApiError("notification campaign action", error);
       setActionError({ where, message: described.message });
       toast.error(described.message);
@@ -327,6 +332,9 @@ function CampaignComposer({
     }
     if (described.code === "CAMPAIGN_INBOX_DISABLED") {
       setSwitches((current) => ({ ...current, inboxEnabled: false }));
+    }
+    if (described.code === "CAMPAIGN_SENDING_DISABLED") {
+      setSwitches((current) => ({ ...current, sendingEnabled: false }));
     }
     if (described.status === 409) clearDryRun();
     if (
@@ -407,11 +415,15 @@ function CampaignComposer({
     run(
       "send",
       async () => {
-        if (!selected || dirty || stale || !preview) return;
+        // The version on screen travels with the count, as on page 50
+        // (#5265): the API refuses (409 CAMPAIGN_CHANGED) a campaign saved
+        // since this screen read it. No version, no send (fail closed).
+        if (!selected || dirty || stale || !preview || !shownVersion) return;
         const sent = await sendNotificationCampaign(
           selected.id,
           preview.recipients,
           market,
+          shownVersion,
         );
         setConfirmation(null);
         toast.success(
@@ -422,6 +434,7 @@ function CampaignComposer({
       (described) => {
         if (selected) onRefused(described, selected.id, "send");
       },
+      describeSendError,
     );
 
   const onCancel = () =>
@@ -506,7 +519,9 @@ function CampaignComposer({
           ? "Promotional updates are locked until the legal review is complete. Switch the category to Service and save, or keep the draft."
           : needsApproval(selected) && !selected.approved_by
             ? "A second admin must approve this campaign before it can be sent."
-            : null
+            : !shownVersion
+              ? "The server sent no save time for this campaign, so it cannot be sent here."
+              : null
     : null;
   const inboxConfirmCopy =
     preview && draft.channels.inbox

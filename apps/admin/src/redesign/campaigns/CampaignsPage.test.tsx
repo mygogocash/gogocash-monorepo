@@ -801,6 +801,11 @@ describe("CampaignsPage (#4239, slice 1)", () => {
     expect(
       within(panel).getByText("Sending is switched off on this environment."),
     ).toBeInTheDocument();
+    expect(
+      within(panel).getByRole("button", { name: "Send now" }),
+    ).toHaveAccessibleDescription(
+      "Sending is switched off on this environment.",
+    );
   });
 
   it("Send asks first, with the count the server just gave, and sends exactly that count", async () => {
@@ -1486,13 +1491,21 @@ describe("CampaignsPage: Send carries the version on screen (#5265 item 6)", () 
   it("a coded 503 is the server's answer: In-app switched off shows its words with focus, and Send now goes off until a fresh count, as before (round 2, M1)", async () => {
     const user = userEvent.setup();
     const words = "In-app updates are switched off on this environment.";
-    // Approved, with In-app, while the list says In-app is off.
+    // Approved, with In-app. The list said In-app was on when the page read
+    // it; the API switched it off before the send (#5265).
     h.list.mockResolvedValue(
-      listOf([
-        ...ALL.slice(0, 6),
-        { ...APPROVED_PLAIN, channels: ["push", "inbox"], category: "service" },
-        CANCELLED,
-      ]),
+      listOf(
+        [
+          ...ALL.slice(0, 6),
+          {
+            ...APPROVED_PLAIN,
+            channels: ["push", "inbox"],
+            category: "service",
+          },
+          CANCELLED,
+        ],
+        { inbox: true },
+      ),
     );
     h.send.mockRejectedValueOnce(
       refusal(503, words, "CAMPAIGN_INBOX_DISABLED"),
@@ -1588,6 +1601,52 @@ describe("CampaignsPage: Send carries the version on screen (#5265 item 6)", () 
         "The server sent no save time for this campaign, so it cannot be sent here.",
       ),
     ).toBeInTheDocument();
+    expect(sendNowButton).toHaveAccessibleDescription(
+      "The server sent no save time for this campaign, so it cannot be sent here.",
+    );
+  });
+
+  it.each([
+    [
+      "sending switched off",
+      "CAMPAIGN_SENDING_DISABLED",
+      "Campaign sending is switched off on this environment, so nothing was sent.",
+    ],
+    [
+      "the indexes not ready",
+      "CAMPAIGN_INDEXES_NOT_READY",
+      "Campaign indexes are not ready, so nothing was sent.",
+    ],
+  ])(
+    "a Send refused with %s says in the server's words that nothing was sent, with focus, never may have started sending (#5265)",
+    async (_name, code, words) => {
+      const user = userEvent.setup();
+      h.send.mockRejectedValueOnce(refusal(503, words, code));
+      renderPage();
+      const panel = await openCampaign(user, "Bank holiday notice");
+      await sendNow(user, panel);
+      const alert = await within(panel).findByRole("alert");
+      expect(alert.textContent).toBe(words);
+      expect(alert).toHaveFocus();
+      expect(screen.queryByText(/may have started sending/)).toBeNull();
+      await waitFor(() => expect(h.list).toHaveBeenCalledTimes(2));
+      expect(
+        within(panel).getByRole("button", { name: "Send now" }),
+      ).toBeDisabled();
+      expect(h.send).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("an uncoded 503 still says it may have started sending: only a coded answer is a refusal (#5265)", async () => {
+    const user = userEvent.setup();
+    h.send.mockRejectedValueOnce(refusal(503, "Service Unavailable"));
+    renderPage();
+    const panel = await openCampaign(user, "Bank holiday notice");
+    await sendNow(user, panel);
+    const alert = await within(panel).findByRole("alert");
+    expect(alert.textContent).toBe(
+      "We could not confirm the result, so Bank holiday notice may have started sending. The list is read again: check its status before you send it again.",
+    );
   });
 
   it("a 403 on Send shows the server's words with focus on them, and no Try again", async () => {
@@ -1604,5 +1663,79 @@ describe("CampaignsPage: Send carries the version on screen (#5265 item 6)", () 
     expect(
       within(panel).queryByRole("button", { name: "Try again" }),
     ).toBeNull();
+  });
+});
+
+describe("CampaignsPage: Send now waits for In-app (#5265)", () => {
+  const IN_APP_OFF =
+    "In-app is switched off on this environment, so this campaign cannot be sent until it is on.";
+  /** Bank holiday notice, approved, sent by push and In-app. */
+  const IN_APP: NotificationCampaign = {
+    ...APPROVED_PLAIN,
+    channels: ["push", "inbox"],
+    category: "service",
+  };
+  const WITH_IN_APP = [...ALL.slice(0, 6), IN_APP, CANCELLED];
+
+  async function count(user: User, panel: HTMLElement) {
+    await user.click(
+      within(panel).getByRole("button", { name: "Count who gets it" }),
+    );
+    await within(panel).findByText("1,420 members get it now.");
+  }
+
+  it("Send now is off before the first press for an In-app campaign while the API says In-app is off, says why, and opens no question", async () => {
+    const user = userEvent.setup();
+    h.list.mockResolvedValue(listOf(WITH_IN_APP, { inbox: false }));
+    renderPage();
+    const panel = await openCampaign(user, "Bank holiday notice");
+    await count(user, panel);
+    const sendNowButton = within(panel).getByRole("button", {
+      name: "Send now",
+    });
+    expect(sendNowButton).toBeDisabled();
+    expect(within(panel).getByText(IN_APP_OFF)).toBeInTheDocument();
+    expect(sendNowButton).toHaveAccessibleDescription(IN_APP_OFF);
+    fireEvent.click(sendNowButton);
+    expect(
+      screen.queryByRole("dialog", { name: "Send Bank holiday notice now?" }),
+    ).toBeNull();
+    expect(h.send).not.toHaveBeenCalled();
+  });
+
+  it("Send now comes on once the list says In-app is on, and the reason goes", async () => {
+    const user = userEvent.setup();
+    h.list.mockResolvedValue(listOf(WITH_IN_APP, { inbox: false }));
+    const { client } = renderPage();
+    const panel = await openCampaign(user, "Bank holiday notice");
+    await count(user, panel);
+    expect(
+      within(panel).getByRole("button", { name: "Send now" }),
+    ).toBeDisabled();
+    h.list.mockResolvedValue(listOf(WITH_IN_APP, { inbox: true }));
+    await act(async () => {
+      void client.invalidateQueries({ queryKey: ["admin", "campaigns"] });
+    });
+    await waitFor(() =>
+      expect(
+        within(panel).getByRole("button", { name: "Send now" }),
+      ).toBeEnabled(),
+    );
+    expect(within(panel).queryByText(IN_APP_OFF)).toBeNull();
+    expect(
+      within(panel).getByRole("button", { name: "Send now" }),
+    ).not.toHaveAccessibleDescription(IN_APP_OFF);
+  });
+
+  it("a campaign without In-app still sends while In-app is off", async () => {
+    const user = userEvent.setup();
+    h.list.mockResolvedValue(listOf(WITH_APPROVED_PLAIN, { inbox: false }));
+    renderPage();
+    const panel = await openCampaign(user, "Bank holiday notice");
+    await count(user, panel);
+    expect(
+      within(panel).getByRole("button", { name: "Send now" }),
+    ).toBeEnabled();
+    expect(within(panel).queryByText(IN_APP_OFF)).toBeNull();
   });
 });

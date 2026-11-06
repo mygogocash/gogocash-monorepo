@@ -145,8 +145,10 @@ export async function updateNotificationCampaign(
  * `expectedUpdatedAt` is the `updated_at` of the row on the sender's screen
  * (#5265), as on approve: the API refuses the send (409 `CAMPAIGN_CHANGED`)
  * when the campaign was saved since, so a newer save, approved since, is never
- * sent unseen. It is left out when the row reported no version, and the
- * classic composer sends the count alone.
+ * sent unseen. Page 50 and the classic composer both send it, and neither
+ * offers a send for a row that reported no version (fail closed); it is left
+ * out of the body only when not given, which the API still takes from an
+ * older admin build.
  */
 export async function sendNotificationCampaign(
   id: string,

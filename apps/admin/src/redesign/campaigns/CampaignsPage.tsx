@@ -166,6 +166,7 @@ export default function CampaignsPage() {
           viewer={viewer}
           market={market}
           sendingEnabled={list?.sendingEnabled === true}
+          inboxEnabled={inboxEnabled}
           busy={busy}
           writes={writes}
           onClose={() => setPanel(null)}

@@ -556,6 +556,68 @@ describe('send', () => {
     expect(h.enqueued).toHaveLength(0);
   });
 
+  // #5265: a definite refusal carries a contract code, so the admin says
+  // plainly that nothing was sent instead of "may have started sending".
+  it('503s CAMPAIGN_SENDING_DISABLED while the flag is unset, before any read or write (#5265)', async () => {
+    const h = harness({ userCount: 3, campaign: approvedBySecondAdmin() });
+    await expect(
+      h.service.send(String(CAMPAIGN_ID), dto, undefined, 'TH', 'sender-1'),
+    ).rejects.toMatchObject({
+      status: 503,
+      response: {
+        statusCode: 503,
+        code: 'CAMPAIGN_SENDING_DISABLED',
+        message:
+          'Campaign sending is switched off on this environment, so nothing was sent.',
+      },
+    });
+    expect(h.campaignModel.findOne).not.toHaveBeenCalled();
+    expect(h.campaignModel.createIndexes).not.toHaveBeenCalled();
+    expect(h.userModel.countDocuments).not.toHaveBeenCalled();
+    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.enqueued).toHaveLength(0);
+  });
+
+  it.each([
+    ['the campaign indexes', { indexError: new Error('index build failed') }],
+    [
+      'the In-app indexes',
+      { inboxIndexError: new Error('inbox index build failed') },
+    ],
+  ])(
+    '503s CAMPAIGN_INDEXES_NOT_READY when %s could not be built, before the count or any write (#5265)',
+    async (_name, failure) => {
+      process.env[NOTIFICATION_CAMPAIGNS_ENABLED_ENV] = '1';
+      process.env.CAMPAIGN_INBOX_ENABLED = '1';
+      try {
+        const h = harness({
+          userCount: 3,
+          campaign: approvedBySecondAdmin({
+            channels: ['push', 'inbox'],
+            category: 'service',
+          }),
+          ...failure,
+        });
+        await expect(
+          h.service.send(String(CAMPAIGN_ID), dto, undefined, 'TH', 'sender-1'),
+        ).rejects.toMatchObject({
+          status: 503,
+          response: {
+            statusCode: 503,
+            code: 'CAMPAIGN_INDEXES_NOT_READY',
+            message: 'Campaign indexes are not ready, so nothing was sent.',
+          },
+        });
+        expect(h.userModel.countDocuments).not.toHaveBeenCalled();
+        expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(h.campaignModel.updateOne).not.toHaveBeenCalled();
+        expect(h.enqueued).toHaveLength(0);
+      } finally {
+        delete process.env.CAMPAIGN_INBOX_ENABLED;
+      }
+    },
+  );
+
   it('refuses when the audience no longer matches the confirmed count', async () => {
     process.env[NOTIFICATION_CAMPAIGNS_ENABLED_ENV] = '1';
     const h = harness({ userCount: 9, campaign: approvedBySecondAdmin() });

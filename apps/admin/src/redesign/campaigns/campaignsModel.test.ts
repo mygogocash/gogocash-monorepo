@@ -19,6 +19,7 @@ import {
   draftOf,
   draftProblems,
   filterCampaigns,
+  inAppHoldsSend,
   isRefusal,
   isWaitingForSecondAdmin,
   mayApprove,
@@ -456,6 +457,34 @@ describe("campaignsModel (#4239)", () => {
     ]) {
       expect(canSeeMemberEmails(role)).toBe(false);
     }
+  });
+
+  it("reads the send's two kill-switch 503s, sending switched off and the indexes not ready, as the server's answer: nothing was sent (#5265)", () => {
+    for (const code of [
+      "CAMPAIGN_SENDING_DISABLED",
+      "CAMPAIGN_INDEXES_NOT_READY",
+    ]) {
+      expect(
+        isRefusal({
+          status: 503,
+          data: { statusCode: 503, code, message: "Nothing was sent." },
+        }),
+      ).toBe(true);
+    }
+  });
+
+  it("holds Send for a campaign sent by In-app only while the API says In-app is off (#5265)", () => {
+    const inApp = campaign({ channels: ["push", "inbox"] });
+    expect(inAppHoldsSend(inApp, false)).toBe(true);
+    expect(inAppHoldsSend(campaign({ channels: ["inbox"] }), false)).toBe(true);
+    expect(inAppHoldsSend(inApp, true)).toBe(false);
+    expect(
+      inAppHoldsSend(campaign({ channels: ["push", "email"] }), false),
+    ).toBe(false);
+    // No channels saved: the API sends it by push.
+    const { channels: _none, ...noChannels } = campaign();
+    void _none;
+    expect(inAppHoldsSend(noChannels, false)).toBe(false);
   });
 
   it("reads a coded answer at any status, and any 4xx, as the server's answer; an uncoded 5xx, an edge page or no answer as no clear answer (#5265)", () => {

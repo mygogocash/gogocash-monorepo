@@ -1288,6 +1288,32 @@ describe('SanitisedExceptionFilter', () => {
     },
   );
 
+  // #5265: the campaign send's two kill-switch 503s are definite refusals
+  // (nothing was sent). Pinned by name, so dropping either code from the
+  // contract list fails here and the admin cannot fall back to "may have
+  // started sending".
+  it.each(['CAMPAIGN_SENDING_DISABLED', 'CAMPAIGN_INDEXES_NOT_READY'])(
+    'given the campaign send 503 %s > then the admin gets the code and the words',
+    (code) => {
+      const { status, body } = invoke(
+        new ServiceUnavailableException({
+          statusCode: 503,
+          code,
+          message: 'Nothing was sent.',
+        }),
+        '/admin/notification-campaigns/abc/send',
+      );
+      expect(status).toBe(503);
+      expect(body).toEqual({
+        statusCode: 503,
+        code,
+        message: 'Nothing was sent.',
+        timestamp: expect.any(String),
+        path: '/admin/notification-campaigns/abc/send',
+      });
+    },
+  );
+
   it('given a Play Integrity refusal > then no verdict internals leak alongside the code', () => {
     const { body } = invoke(
       new ForbiddenException({

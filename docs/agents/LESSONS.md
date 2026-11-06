@@ -76,6 +76,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-06 — A refusal the admin must read as "nothing was sent" carries a contract code, 503s included
+- Lesson: When an admin page reads an uncoded 5xx as "may have landed" (page 50's `isRefusal`), give every definite refusal on that route a contract code that the error filter passes, kill-switch 503s included (`CAMPAIGN_SENDING_DISABLED`, `CAMPAIGN_INDEXES_NOT_READY`), thrown before any write, with words that say nothing happened; keep the uncoded 5xx for the outcomes nobody knows.
+- Why: The campaign send's switch and index 503s wrote nothing but reached page 50 uncoded, so an admin was told the campaign "may have started sending" when nothing was sent.
+- Source: #5265 (follow-up to #5413)
+
 ### 2026-11-06 — An audit row's "before" comes from the write, inside the transaction
 - Lesson: When a save records "from → to" for a setting two admins can change at once, write it with `findOneAndUpdate(..., { session, returnDocument: 'before' })` in the transaction and build the row from that document, not from a read made before the transaction; prove it with a real-Mongo spec that holds one save's write until the other commits.
 - Why: The referral payouts hold read its value first, so a stale Resume racing a Pause saw "no change", released the brake and wrote no row: payouts ran while the last row said paused. The unit fakes could not show it.

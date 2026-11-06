@@ -1,7 +1,7 @@
 "use client";
 
 import type { NotificationCampaign } from "@gogocash/contracts";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { scheduleReviewCopy } from "@/components/notification/campaignComposerModel";
 
@@ -22,6 +22,7 @@ import {
   campaignPill,
   cancelDialog,
   channelWords,
+  inAppHoldsSend,
   isRefusal,
   isWaitingForSecondAdmin,
   isWriterOrLastEditor,
@@ -47,6 +48,8 @@ type Props = {
   viewer: Viewer;
   market: string;
   sendingEnabled: boolean;
+  /** `inbox_enabled` from the campaign list: while false, an In-app campaign cannot be sent (#5265). */
+  inboxEnabled: boolean;
   /** The list is being read again or a write runs: every write control and the open question wait. */
   busy: boolean;
   writes: CampaignWrites;
@@ -112,12 +115,14 @@ function CampaignBody({
   viewer,
   market,
   sendingEnabled,
+  inboxEnabled,
   busy,
   writes,
   onEdit,
   onDone,
 }: BodyProps) {
   const count = useCountRecipients(market);
+  const reasonId = useId();
   const [shown, setShown] = useState<NotificationCampaign>(campaign);
   const [counted, setCounted] = useState<{ key: string; value: number } | null>(
     null,
@@ -139,6 +144,16 @@ function CampaignBody({
   // Send carries the version on screen too (#5265), so a row the server sent
   // with no save time cannot be sent here either (fail closed).
   const send = newer ? "hidden" : maySend(shown, viewer, sendingEnabled);
+  // The API refuses an In-app send while In-app is off, so Send now waits
+  // for the list to say it is on, before the first press too (#5265).
+  const inAppOff = inAppHoldsSend(shown, inboxEnabled);
+  // Each reason Send now is off for, as its description (the reason is read
+  // out with the control, not only seen beside it).
+  const reasons = [
+    send === "off" ? `${reasonId}-off` : null,
+    shown.updated_at ? null : `${reasonId}-version`,
+    inAppOff ? `${reasonId}-in-app` : null,
+  ].filter((id): id is string => id !== null);
   const copies = readableCopies(shown);
   const iso = whenIso(shown);
   // A question stays open only for the version on screen, and a send
@@ -395,16 +410,22 @@ function CampaignBody({
                 : "Count who gets it before you send it."}
           </p>
           {send === "off" ? (
-            <p className={MUTED}>
+            <p id={`${reasonId}-off`} className={MUTED}>
               Sending is switched off on this environment.
             </p>
           ) : null}
           {shown.updated_at ? null : (
-            <p className={MUTED}>
+            <p id={`${reasonId}-version`} className={MUTED}>
               The server sent no save time for this campaign, so it cannot be
               sent here.
             </p>
           )}
+          {inAppOff ? (
+            <p id={`${reasonId}-in-app`} className={MUTED}>
+              In-app is switched off on this environment, so this campaign
+              cannot be sent until it is on.
+            </p>
+          ) : null}
           {countError ? (
             <p role="alert" className="text-ggc-body text-ggc-danger m-0">
               {countError}
@@ -424,7 +445,11 @@ function CampaignBody({
                 count.isPending ||
                 send !== "on" ||
                 fresh === null ||
-                !shown.updated_at
+                !shown.updated_at ||
+                inAppOff
+              }
+              aria-describedby={
+                reasons.length > 0 ? reasons.join(" ") : undefined
               }
               onClick={() => {
                 if (fresh !== null) askFirst({ kind: "send", count: fresh });

@@ -115,7 +115,10 @@ import { tryMockLinkedRecordsRequest } from "@/lib/mockLinkedRecords";
 import { tryMockInviteClaimsRequest } from "@/lib/mockInviteClaims";
 import { tryMockReferralProgramRequest } from "@/lib/mockReferralProgram";
 import { tryMockInviteFunnelRequest } from "@/lib/mockInviteFunnel";
-import { tryMockCampaignsRequest } from "@/lib/mockCampaigns";
+import {
+  SEND_CHANGED_MESSAGE as CAMPAIGN_SEND_CHANGED_MESSAGE,
+  tryMockCampaignsRequest,
+} from "@/lib/mockCampaigns";
 import { tryMockContestedRequest } from "@/lib/mockContested";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
@@ -7403,6 +7406,17 @@ function tryMockNotificationCampaignsRequest(
     if (!["draft", "scheduled", "review_required"].includes(row.status)) {
       return jsonErr(409, {
         message: `This campaign is already ${row.status}.`,
+      });
+    }
+    // The version on the sender's screen, after the status and before the
+    // count, as the API does (#5265). Without one, the count alone.
+    const shown = (body as { expected_updated_at?: unknown } | undefined)
+      ?.expected_updated_at;
+    if (typeof shown === "string" && shown !== row.updated_at) {
+      return jsonErr(409, {
+        statusCode: 409,
+        code: "CAMPAIGN_CHANGED",
+        message: CAMPAIGN_SEND_CHANGED_MESSAGE,
       });
     }
     const expected = Number(

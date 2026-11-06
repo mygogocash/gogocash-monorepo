@@ -223,6 +223,14 @@ function answersApprovalRequired(
 const CAMPAIGN_CHANGED_WHILE_REVIEWING =
   'This campaign changed while you were reviewing it. Reload it and try again.';
 
+/** 503 `CAMPAIGN_SENDING_DISABLED`: a send while the brake is on (#5265). */
+const SENDING_OFF_MESSAGE =
+  'Campaign sending is switched off on this environment, so nothing was sent.';
+
+/** 503 `CAMPAIGN_INDEXES_NOT_READY`: a send with no replay-safe indexes (#5265). */
+const INDEXES_NOT_READY_MESSAGE =
+  'Campaign indexes are not ready, so nothing was sent.';
+
 function toContract(row: CampaignRow): NotificationCampaign {
   const persistedStatus = String(row.status ?? '');
   const status: NotificationCampaignStatus = (
@@ -585,6 +593,14 @@ export class NotificationCampaignService {
    * with 409 `CAMPAIGN_CHANGED` after the status check and before the gates in
    * (2), the count or any write. Without it the send keeps today's behaviour.
    *
+   * Both kill-switch refusals, (1) and the index set-up in (3), are 503s
+   * with a contract code (`CAMPAIGN_SENDING_DISABLED`,
+   * `CAMPAIGN_INDEXES_NOT_READY`), thrown before the count and before the
+   * campaign is written, so the admin can say that nothing was sent (#5265).
+   * Every coded refusal here leaves the campaign as it was, the transition
+   * miss in (5) included; an uncoded failure after the transition (the first
+   * batch's queue write) is no clear answer, and the send may have started.
+   *
    * `adminId` is the verified admin (`requireAdminActor`), stored as `sent_by`.
    */
   async send(
@@ -606,8 +622,10 @@ export class NotificationCampaignService {
     }
 
     if (!areNotificationCampaignsEnabled()) {
-      throw new ServiceUnavailableException(
-        'Campaign sending is disabled on this environment.',
+      throw campaignHttpError(
+        503,
+        'CAMPAIGN_SENDING_DISABLED',
+        SENDING_OFF_MESSAGE,
       );
     }
 
@@ -667,8 +685,10 @@ export class NotificationCampaignService {
           error instanceof Error ? error.name : 'unknown error'
         }).`,
       );
-      throw new ServiceUnavailableException(
-        'Campaign indexes are not ready; the send was not started.',
+      throw campaignHttpError(
+        503,
+        'CAMPAIGN_INDEXES_NOT_READY',
+        INDEXES_NOT_READY_MESSAGE,
       );
     }
 
