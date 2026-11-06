@@ -24,6 +24,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — A 5xx says "nothing was saved" only when the API wrote the answer
+- Lesson: Read a failed write with the error kit (`describeError` in `src/redesign/ui/errorCases.ts`). It says "Not done. Nothing was saved." only for a 5xx carrying the API's envelope (`message` or `code`). A 502, a 504, a 408, or a 5xx whose body is an edge page or empty is no answer: "It may have been saved." Keep the request key (`requestKey` / `settleRequestKey`) so the retry is the same request.
+- Why: The admin proxy answers 500 with no body when its upstream fetch throws mid-request, and Railway's edge answers 502 or 504, so the write may have finished. `apiClient` also fills an empty body with `friendlyStatusMessage(status)`, the generic line, which is not the server's words.
+- Source: #5710 (E1)
+
+### 2026-11-07 — A link built from window.location in a client component reads it through useSyncExternalStore
+- Lesson: When a client component draws an href or text from `window.location`, read it with `useSyncExternalStore(subscribe, clientSnapshot, serverSnapshot)`, never `typeof window === "undefined" ? a : b` in render. Test it by drawing with `renderToString` while `window` is stubbed to undefined, then `hydrateRoot`, and assert the attribute after hydration.
+- Why: React does not patch mismatched attributes on hydration, so the server's bare `/signin` stayed on the link and the dev overlay reported the mismatch; a happy-dom render alone has a window and never shows it.
+- Source: #5710 (E1, found on the local mock-mode screenshot run)
+
 ### 2026-11-06 — A failed re-read with cached data says so; key focus on what is drawn, not on the data object
 - Lesson: When a query has cached data and its re-read fails (`isError` with `data` still set), draw a line that says the numbers could not be refreshed and when the server counted them (`asOf`), with Try again; on a 403 drop the cached data and show the refusal. Give a count query that must match a list read again on a tab switch `staleTime: 0`, not only `refetchOnMount: "always"` (a key change is not a mount). Run "focus after Try again" effects on a boolean of what is drawn (`counts !== undefined && stale === null`), never on `[data.counts]`.
 - Why: The Brands list kept the cached counts with no sign a re-read had failed or been refused, and served cached counts on a TH → SG → TH round trip while the list was read again. The query client shares equal data (`structuralSharing`), so a refetch that returns the same counts keeps the same object and an effect keyed on it never runs: focus fell to `<body>`.

@@ -85,7 +85,10 @@ function SignInForm() {
           : message,
       );
     } catch (err) {
-      setError("Something went wrong during sign in. Please try again.");
+      // Thrown, not answered: the sign-in request got no answer (#5710).
+      setError(
+        "Not signed in: no answer came back. Check your connection and try again.",
+      );
       devError("Sign in error:", err);
     } finally {
       setIsLoading(false);

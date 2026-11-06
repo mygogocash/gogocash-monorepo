@@ -198,7 +198,8 @@ if (unknown.length > 0) {
   const fileCount = new Set(unknown.map((f) => f.file)).size;
   console.error(
     `\n${unknown.length} finding(s) in ${fileCount} file(s).\n` +
-      "Money is cut, never rounded (#3106); code uses the app's query client; dates are Bangkok's.\n" +
+      "Money is cut, never rounded (#3106); code uses the app's query client; dates are Bangkok's;\n" +
+      "errors say what happened in plain words through the error kit, src/redesign/ui/errorCases.ts (#5710).\n" +
       "A permanently correct exception takes `// guard-ok: <rule> <reason>` on its line or the line above.\n",
   );
 }

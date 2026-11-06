@@ -1,0 +1,432 @@
+// @vitest-environment happy-dom
+/**
+ * The error kit's toasts (#5710 E1): background events, drawn at the body.
+ * Errors that need a decision stay until dismissed and are alerts; info
+ * toasts are statuses that close after about 5 seconds, held while the
+ * pointer or focus is inside. At most 3 at once, above the phone dock, and
+ * never taking focus.
+ */
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import { useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import ToastStack, { pushToast, type StackToast } from "./ToastStack";
+import { EmptyAnswerError } from "./errorCases";
+
+const answer = (
+  status: number,
+  data: unknown = "",
+  headers: Record<string, string> = {},
+) => ({ status, data, headers });
+
+const SERVER_500 = answer(500, {
+  statusCode: 500,
+  message: "Internal server error",
+});
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal("navigator", { ...navigator, onLine: true });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+/** A page holding its toasts, as a page does: dismiss removes by id. */
+function Page({
+  initial,
+  onDismissed,
+}: {
+  initial: StackToast[];
+  onDismissed?: (id: string) => void;
+}) {
+  const [toasts, setToasts] = useState<StackToast[]>(initial);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() =>
+          setToasts((list) =>
+            pushToast(list, {
+              id: "late",
+              tone: "error",
+              error: answer(409, ""),
+            }),
+          )
+        }
+      >
+        Add one
+      </button>
+      <ToastStack
+        toasts={toasts}
+        onDismiss={(id) => {
+          onDismissed?.(id);
+          setToasts((list) => list.filter((t) => t.id !== id));
+        }}
+      />
+    </>
+  );
+}
+
+const alerts = () => screen.getByRole("alert");
+const statuses = () => screen.getByRole("status");
+
+describe("ToastStack: live regions", () => {
+  it("nothing to show > both regions are in the page, empty, at the body", () => {
+    const { container } = render(
+      <ToastStack toasts={[]} onDismiss={() => {}} />,
+    );
+    expect(alerts().textContent).toBe("");
+    expect(statuses().textContent).toBe("");
+    // Drawn at the body, so a transformed page column does not move it.
+    expect(container.contains(alerts())).toBe(false);
+    expect(alerts().closest("body")).toBe(document.body);
+  });
+
+  it("an error that needs a decision > in the alert region; info > in the status region", () => {
+    render(
+      <ToastStack
+        toasts={[
+          { id: "a", tone: "error", error: SERVER_500 },
+          { id: "b", tone: "info", title: "Export ready", text: "brands.csv" },
+        ]}
+        onDismiss={() => {}}
+      />,
+    );
+    expect(alerts()).toHaveTextContent("Not done. Nothing was saved.");
+    expect(alerts()).toHaveTextContent("HTTP 500");
+    expect(alerts()).not.toHaveTextContent("Export ready");
+    expect(statuses()).toHaveTextContent("Export ready");
+    expect(statuses()).toHaveTextContent("brands.csv");
+  });
+
+  it("a wait the kit ends itself (rate limit, offline) > in the status region, not an alert", () => {
+    render(
+      <ToastStack
+        toasts={[
+          {
+            id: "slow",
+            tone: "error",
+            error: answer(429, "", { "retry-after": "5" }),
+          },
+        ]}
+        onDismiss={() => {}}
+      />,
+    );
+    expect(statuses()).toHaveTextContent("Too many requests right now.");
+    expect(alerts().textContent).toBe("");
+  });
+
+  it("a toast added later never takes focus", () => {
+    render(<Page initial={[]} />);
+    const add = screen.getByRole("button", { name: "Add one" });
+    add.focus();
+    fireEvent.click(add);
+    expect(alerts()).toHaveTextContent(
+      "Someone changed it since you opened it.",
+    );
+    expect(document.activeElement).toBe(add);
+  });
+});
+
+describe("ToastStack: how long a toast stays", () => {
+  it("info > closes after 5 seconds", () => {
+    const onDismissed = vi.fn();
+    render(
+      <Page
+        initial={[{ id: "i", tone: "info", title: "Export ready" }]}
+        onDismissed={onDismissed}
+      />,
+    );
+    act(() => {
+      vi.advanceTimersByTime(4999);
+    });
+    expect(screen.getByText("Export ready")).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(onDismissed).toHaveBeenCalledWith("i");
+    expect(screen.queryByText("Export ready")).toBeNull();
+  });
+
+  it("info under the pointer > held, then the time left runs out after the pointer leaves", () => {
+    render(
+      <Page initial={[{ id: "i", tone: "info", title: "Export ready" }]} />,
+    );
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    const toast = screen.getByText("Export ready").closest("[data-toast]")!;
+    fireEvent.pointerEnter(toast);
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(screen.getByText("Export ready")).toBeInTheDocument();
+    fireEvent.pointerLeave(toast);
+    act(() => {
+      vi.advanceTimersByTime(2999);
+    });
+    expect(screen.getByText("Export ready")).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.queryByText("Export ready")).toBeNull();
+  });
+
+  it("info with focus inside > held until focus leaves", () => {
+    render(
+      <Page initial={[{ id: "i", tone: "info", title: "Export ready" }]} />,
+    );
+    const close = within(statuses()).getByRole("button", {
+      name: "Close message",
+    });
+    act(() => {
+      close.focus();
+    });
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(screen.getByText("Export ready")).toBeInTheDocument();
+    act(() => {
+      close.blur();
+    });
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(screen.queryByText("Export ready")).toBeNull();
+  });
+
+  it("an error that needs a decision > stays until it is dismissed", () => {
+    const onDismissed = vi.fn();
+    render(
+      <Page
+        initial={[{ id: "e", tone: "error", error: new EmptyAnswerError() }]}
+        onDismissed={onDismissed}
+      />,
+    );
+    act(() => {
+      vi.advanceTimersByTime(10 * 60_000);
+    });
+    expect(alerts()).toHaveTextContent(
+      "No answer came back. It may have been saved.",
+    );
+    expect(onDismissed).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(alerts()).getByRole("button", { name: "Close message" }),
+    );
+    expect(onDismissed).toHaveBeenCalledWith("e");
+    expect(alerts().textContent).toBe("");
+  });
+
+  it("a rate limit > tries again on its own when the wait ends, then closes", () => {
+    const onRetry = vi.fn();
+    const onDismissed = vi.fn();
+    render(
+      <Page
+        initial={[
+          {
+            id: "slow",
+            tone: "error",
+            error: answer(429, "", { "retry-after": "2" }),
+            onRetry,
+          },
+        ]}
+        onDismissed={onDismissed}
+      />,
+    );
+    expect(screen.getByText("Trying again in 2 s")).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onDismissed).toHaveBeenCalledWith("slow");
+  });
+
+  it("offline > tries again once the browser is back online, then closes", () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    const onRetry = vi.fn();
+    const onDismissed = vi.fn();
+    render(
+      <Page
+        initial={[
+          {
+            id: "off",
+            tone: "error",
+            error: new Error("Couldn't reach the server."),
+            onRetry,
+          },
+        ]}
+        onDismissed={onDismissed}
+      />,
+    );
+    expect(statuses()).toHaveTextContent("You are offline.");
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onDismissed).toHaveBeenCalledWith("off");
+  });
+
+  it("Try again in a toast > runs the page's retry and closes the toast", () => {
+    const onRetry = vi.fn();
+    const onDismissed = vi.fn();
+    render(
+      <Page
+        initial={[{ id: "e", tone: "error", error: SERVER_500, onRetry }]}
+        onDismissed={onDismissed}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onDismissed).toHaveBeenCalledWith("e");
+  });
+
+  it("a refusal toast > the server's words and no Try again", () => {
+    render(
+      <ToastStack
+        toasts={[
+          {
+            id: "r",
+            tone: "error",
+            error: answer(403, { message: "Outside your markets." }),
+            onRetry: () => {},
+          },
+        ]}
+        onDismiss={() => {}}
+      />,
+    );
+    expect(alerts()).toHaveTextContent("Outside your markets.");
+    expect(screen.getByText("Outside your markets.")).toHaveClass(
+      "text-ggc-ink-muted",
+    );
+    expect(
+      within(alerts()).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+});
+
+describe("ToastStack: at most 3", () => {
+  const info = (id: string): StackToast => ({ id, tone: "info", title: id });
+  const err = (id: string): StackToast => ({
+    id,
+    tone: "error",
+    error: SERVER_500,
+  });
+
+  it("a fourth toast > the oldest info toast goes first", () => {
+    const list = [err("e1"), info("i1"), err("e2")].reduce<StackToast[]>(
+      pushToast,
+      [],
+    );
+    expect(pushToast(list, err("e3")).map((t) => t.id)).toEqual([
+      "e1",
+      "e2",
+      "e3",
+    ]);
+  });
+
+  it("three errors and a fourth > the oldest goes", () => {
+    const list = [err("e1"), err("e2"), err("e3")].reduce<StackToast[]>(
+      pushToast,
+      [],
+    );
+    expect(pushToast(list, info("i1")).map((t) => t.id)).toEqual([
+      "e2",
+      "e3",
+      "i1",
+    ]);
+  });
+
+  it("the same id again > replaced in place, not stacked", () => {
+    const list = [err("e1"), info("i1")].reduce<StackToast[]>(pushToast, []);
+    const again = { ...info("i1"), title: "Second export ready" };
+    const next = pushToast(list, again);
+    expect(next.map((t) => t.id)).toEqual(["e1", "i1"]);
+    expect(next[1]).toBe(again);
+  });
+
+  it("handed more than 3 > draws only 3", () => {
+    render(
+      <ToastStack
+        toasts={[err("e1"), err("e2"), info("i1"), err("e3"), info("i2")]}
+        onDismiss={() => {}}
+      />,
+    );
+    expect(document.querySelectorAll("[data-toast]")).toHaveLength(3);
+  });
+});
+
+describe("ToastStack: where and how it is drawn", () => {
+  it("above the phone dock on a phone, top right under the top bar on a desktop", () => {
+    render(<ToastStack toasts={[]} onDismiss={() => {}} />);
+    const stack = alerts().parentElement!;
+    for (const token of [
+      "fixed",
+      "inset-x-4",
+      "bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))]",
+      "lg:top-20",
+      "lg:right-6",
+      "lg:bottom-auto",
+      "lg:w-[420px]",
+    ]) {
+      expect(stack.className.split(/\s+/)).toContain(token);
+    }
+  });
+
+  it("no motion at all, so reduced motion has nothing to stop", () => {
+    render(
+      <ToastStack
+        toasts={[
+          { id: "e", tone: "error", error: SERVER_500 },
+          { id: "i", tone: "info", title: "Export ready" },
+        ]}
+        onDismiss={() => {}}
+      />,
+    );
+    const stack = alerts().parentElement!;
+    for (const el of [stack, ...stack.querySelectorAll("*")]) {
+      expect(String(el.getAttribute("class") ?? "")).not.toMatch(
+        /\b(?:transition|animate-|duration-)/,
+      );
+    }
+  });
+
+  it("an identical toast again > drawn as a new node, so it is announced again", () => {
+    function Repeat() {
+      const [toasts, setToasts] = useState<StackToast[]>([
+        { id: "e", tone: "error", error: SERVER_500 },
+      ]);
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() =>
+              setToasts((list) =>
+                pushToast(list, { id: "e", tone: "error", error: SERVER_500 }),
+              )
+            }
+          >
+            Again
+          </button>
+          <ToastStack toasts={toasts} onDismiss={() => {}} />
+        </>
+      );
+    }
+    render(<Repeat />);
+    const first = screen.getByText("Not done. Nothing was saved.");
+    fireEvent.click(screen.getByRole("button", { name: "Again" }));
+    const second = screen.getByText("Not done. Nothing was saved.");
+    expect(second).not.toBe(first);
+    expect(document.querySelectorAll("[data-toast]")).toHaveLength(1);
+  });
+});

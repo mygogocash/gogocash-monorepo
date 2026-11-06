@@ -1,0 +1,482 @@
+"use client";
+
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+  type Ref,
+} from "react";
+
+import { SIGN_IN_PATH, signInHrefFor } from "@/lib/axios/sessionRedirect";
+
+import Button, { ButtonLink, buttonClasses } from "./Button";
+import Notice from "./Notice";
+import RefusalLine from "./RefusalLine";
+import {
+  describeError,
+  type DescribeOptions,
+  type ErrorCase,
+} from "./errorCases";
+
+/**
+ * What a page offers after a failure. The kit shows only what fits the case:
+ * a refusal never gets Try again, a conflict gets Reload and not Try again, a
+ * missing record gets Back to the list.
+ */
+export type ErrorActions = {
+  /** Try again (a 5xx, no answer, signed out), and the automatic retry after a rate limit or going offline. */
+  onRetry?: () => void;
+  /** No answer: re-read to see whether it was saved before trying again. */
+  onCheck?: () => void;
+  /** A conflict: reload what someone else changed, then decide. */
+  onReload?: () => void;
+  /** A record moved or removed: where its list is. */
+  listHref?: string;
+};
+
+const subscribeNoop = () => () => {};
+const pageSignInHref = () =>
+  signInHrefFor(window.location.pathname, window.location.search);
+const serverSignInHref = () => SIGN_IN_PATH;
+
+/**
+ * Where an expired session signs in again, carrying this page. The server has
+ * no page address, so it draws the bare sign-in path and the browser swaps in
+ * this page's after hydration, with no mismatch.
+ */
+function useSignInHref(): string {
+  return useSyncExternalStore(subscribeNoop, pageSignInHref, serverSignInHref);
+}
+
+/** The kit's focus ring, for a line that takes focus (rule 8). */
+const FOCUS_RING =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-focus";
+
+/**
+ * The wait a rate limit or going offline ends on its own: the seconds left on
+ * the countdown (null when there is none), and one call to `onRetry` when the
+ * wait is over. The latest `onRetry` is used, so a parent re-render neither
+ * restarts the wait nor calls a stale handler.
+ */
+function useWaitThenRetry(
+  shown: ErrorCase,
+  onRetry: (() => void) | undefined,
+): number | null {
+  const retryRef = useRef(onRetry);
+  useEffect(() => {
+    retryRef.current = onRetry;
+  }, [onRetry]);
+
+  const total =
+    shown.kind === "rateLimited" ? (shown.retryAfterSeconds ?? 0) : null;
+  const [left, setLeft] = useState(total);
+
+  useEffect(() => {
+    if (total === null) return;
+    // Counted from the clock, not from ticks: a background tab slows timers.
+    const started = Date.now();
+    const timer = setInterval(() => {
+      const remaining = Math.max(
+        0,
+        total - Math.floor((Date.now() - started) / 1000),
+      );
+      setLeft(remaining);
+      if (remaining === 0) {
+        clearInterval(timer);
+        retryRef.current?.();
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [total]);
+
+  useEffect(() => {
+    if (shown.kind !== "offline") return;
+    const back = () => {
+      window.removeEventListener("online", back);
+      retryRef.current?.();
+    };
+    window.addEventListener("online", back);
+    return () => window.removeEventListener("online", back);
+  }, [shown.kind]);
+
+  return left;
+}
+
+/** The class of each part a case draws. */
+type Look = { title: string; detail: string; count: string; code: string };
+
+/** A failure that needs a decision: the title in `danger`, never for a refusal. */
+const FAILED_LINE: Look = {
+  title: "text-ggc-body text-ggc-danger m-0 font-medium",
+  detail: "text-ggc-body text-ggc-ink-muted m-0",
+  count: "text-ggc-body text-ggc-ink m-0 tabular-nums",
+  code: "text-ggc-caption text-ggc-ink-faint font-ggc-mono m-0",
+};
+
+/**
+ * A wait in the line sits in the amber `Notice`, whose `notice-ink` every part
+ * takes, so none sets a colour of its own.
+ */
+const WAIT_LINE: Look = {
+  title: "text-ggc-body m-0 font-bold",
+  detail: "text-ggc-body m-0",
+  count: "text-ggc-body m-0 tabular-nums",
+  code: "text-ggc-caption font-ggc-mono m-0",
+};
+
+function lookOf(shown: ErrorCase, place: "line" | "toast"): Look {
+  // A refusal reads grey, as `RefusalLine` does: never the danger colour.
+  if (shown.kind === "refused") {
+    return { ...FAILED_LINE, title: "text-ggc-body text-ggc-ink-muted m-0" };
+  }
+  if (!shown.needsDecision) {
+    return place === "line"
+      ? WAIT_LINE
+      : { ...FAILED_LINE, title: "text-ggc-body text-ggc-ink m-0 font-bold" };
+  }
+  return place === "line"
+    ? FAILED_LINE
+    : { ...FAILED_LINE, title: "text-ggc-body text-ggc-danger m-0 font-bold" };
+}
+
+/**
+ * The words of one case: the title, the detail or the server's words, the
+ * countdown for a rate limit, and the support code underneath. Shared by the
+ * inline line and the toast, so a case reads the same in both.
+ */
+function CaseWords({
+  shown,
+  left,
+  canRetry,
+  place,
+}: {
+  shown: ErrorCase;
+  left: number | null;
+  canRetry: boolean;
+  place: "line" | "toast";
+}) {
+  const look = lookOf(shown, place);
+  const total = shown.retryAfterSeconds ?? 0;
+  return (
+    <>
+      <p className={look.title}>{shown.title}</p>
+      {shown.detail ? <p className={look.detail}>{shown.detail}</p> : null}
+      {shown.kind === "rateLimited" ? (
+        <>
+          {/* Read once when it appears; the ticking number is for the eye. */}
+          <span className="sr-only">
+            {canRetry
+              ? `It tries again on its own in ${total} seconds.`
+              : `You can try again in ${total} seconds.`}
+          </span>
+          <p className={look.count} aria-hidden="true">
+            {left === 0
+              ? canRetry
+                ? "Trying again now."
+                : "You can try again now."
+              : canRetry
+                ? `Trying again in ${left} s`
+                : `You can try again in ${left} s`}
+          </p>
+        </>
+      ) : null}
+      <p className={look.code}>{shown.code}</p>
+    </>
+  );
+}
+
+/**
+ * The buttons a case offers. `after` runs after each press (a toast closes
+ * itself), so the page's handler stays the page's.
+ */
+function CaseActions({
+  shown,
+  actions,
+  after,
+}: {
+  shown: ErrorCase;
+  actions: ErrorActions;
+  after?: () => void;
+}) {
+  const signInHref = useSignInHref();
+  const press = (handler: (() => void) | undefined) => () => {
+    handler?.();
+    after?.();
+  };
+  const parts: ReactNode[] = [];
+  switch (shown.kind) {
+    case "notFound":
+      if (actions.listHref) {
+        parts.push(
+          <ButtonLink
+            key="list"
+            href={actions.listHref}
+            variant="secondary"
+            size="sm"
+          >
+            Back to the list
+          </ButtonLink>,
+        );
+      }
+      break;
+    case "conflict":
+      if (actions.onReload) {
+        parts.push(
+          <Button
+            key="reload"
+            variant="secondary"
+            size="sm"
+            onClick={press(actions.onReload)}
+          >
+            Reload
+          </Button>,
+        );
+      }
+      break;
+    case "noAnswer":
+      if (actions.onCheck) {
+        parts.push(
+          <Button
+            key="check"
+            variant="secondary"
+            size="sm"
+            onClick={press(actions.onCheck)}
+          >
+            Check if it was saved
+          </Button>,
+        );
+      }
+      if (actions.onRetry) {
+        parts.push(
+          <Button
+            key="retry"
+            variant="secondary"
+            size="sm"
+            onClick={press(actions.onRetry)}
+          >
+            Try again
+          </Button>,
+        );
+      }
+      break;
+    case "server":
+      if (actions.onRetry) {
+        parts.push(
+          <Button
+            key="retry"
+            variant="secondary"
+            size="sm"
+            onClick={press(actions.onRetry)}
+          >
+            Try again
+          </Button>,
+        );
+      }
+      break;
+    case "sessionExpired":
+      parts.push(
+        <a
+          key="signin"
+          href={signInHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={buttonClasses("secondary", "sm")}
+        >
+          Sign in<span className="sr-only"> (opens a new tab)</span>
+        </a>,
+      );
+      if (actions.onRetry) {
+        parts.push(
+          <Button
+            key="retry"
+            variant="secondary"
+            size="sm"
+            onClick={press(actions.onRetry)}
+          >
+            Try again
+          </Button>,
+        );
+      }
+      break;
+    // validation: fixed with the page's own button. refused: nothing changes
+    // a refusal. rateLimited and offline: the kit retries on its own.
+    default:
+      break;
+  }
+  return parts.length > 0 ? (
+    <div className="flex flex-wrap items-center gap-2">{parts}</div>
+  ) : null;
+}
+
+/**
+ * One case, drawn: its words and its buttons, plus the wait a rate limit or
+ * going offline ends on its own. `ErrorLine` draws it under the page's
+ * action, `ToastStack` inside a toast.
+ */
+export function ErrorCaseView({
+  shown,
+  actions,
+  place,
+  after,
+}: {
+  shown: ErrorCase;
+  actions: ErrorActions;
+  place: "line" | "toast";
+  /** Runs after a button press or the automatic retry: a toast closes. */
+  after?: () => void;
+}) {
+  const left = useWaitThenRetry(
+    shown,
+    actions.onRetry || after
+      ? () => {
+          actions.onRetry?.();
+          after?.();
+        }
+      : undefined,
+  );
+  return (
+    <>
+      <CaseWords
+        shown={shown}
+        left={left}
+        canRetry={Boolean(actions.onRetry)}
+        place={place}
+      />
+      <CaseActions shown={shown} actions={actions} after={after} />
+    </>
+  );
+}
+
+/** The moment one error is shown: its case is read once, when it arrives. */
+function ShownLine({
+  error,
+  options,
+  actions,
+  onFixField,
+}: {
+  error: unknown;
+  options: DescribeOptions;
+  actions: ErrorActions;
+  onFixField?: (field: string) => void;
+}) {
+  // Read when the error arrives and kept: the browser coming back online
+  // must not turn "You are offline" into another case before the retry.
+  const [shown] = useState(() => describeError(error, options));
+  const messageRef = useRef<HTMLElement>(null);
+  const fixRef = useRef(onFixField);
+  useEffect(() => {
+    fixRef.current = onFixField;
+  }, [onFixField]);
+
+  useEffect(() => {
+    // Validation: focus goes to the field to fix, when the page draws it.
+    if (shown.kind === "validation" && shown.field && fixRef.current) {
+      fixRef.current(shown.field);
+      return;
+    }
+    // Otherwise focus moves to the line only when the pressed control is
+    // gone and focus fell to the page body: no focus is taken from a control.
+    const active = document.activeElement;
+    if (active === null || active === document.body)
+      messageRef.current?.focus();
+  }, [shown]);
+
+  if (shown.kind === "refused") {
+    return (
+      <div className="flex flex-col gap-0.5">
+        <RefusalLine
+          error={error}
+          ref={messageRef as Ref<HTMLParagraphElement>}
+        />
+        <p className="text-ggc-caption text-ggc-ink-faint font-ggc-mono m-0">
+          {shown.code}
+        </p>
+      </div>
+    );
+  }
+
+  if (shown.kind === "rateLimited" || shown.kind === "offline") {
+    return (
+      <div
+        role="status"
+        tabIndex={-1}
+        ref={messageRef as Ref<HTMLDivElement>}
+        className={`rounded-ggc-lg ${FOCUS_RING}`}
+      >
+        <Notice tone="rule">
+          <span className="flex flex-col gap-0.5">
+            <ErrorCaseView shown={shown} actions={actions} place="line" />
+          </span>
+        </Notice>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div
+        role="alert"
+        tabIndex={-1}
+        ref={messageRef as Ref<HTMLDivElement>}
+        className={`flex flex-col gap-0.5 ${FOCUS_RING}`}
+      >
+        <CaseWords shown={shown} left={null} canRetry={false} place="line" />
+      </div>
+      <CaseActions shown={shown} actions={actions} />
+    </div>
+  );
+}
+
+export type ErrorLineProps = ErrorActions & {
+  /** What the page's own action failed with, as the client rejected it; null draws nothing. */
+  error: unknown;
+  /** Default `write`. A read never says anything about saving. */
+  op?: DescribeOptions["op"];
+  /** The fields the page draws, as the server names them, with their labels: `{ nickname: "Nickname" }`. */
+  fields?: DescribeOptions["fields"];
+  /** Validation: focus the field the server named. Called with the server's name for it. */
+  onFixField?: (field: string) => void;
+};
+
+/**
+ * The error kit's inline line (#5710 E1): what the page's own action came back
+ * with, drawn where the admin acted. One component for every case of the
+ * card's table (`errorCases.ts`): an alert in the danger colour for a failure
+ * that needs a decision, the grey `RefusalLine` for a 403, and an amber
+ * `Notice` in a status for a wait the kit ends itself. Each shows the support
+ * code underneath and only the buttons its case allows.
+ *
+ * Focus: a validation answer focuses the field it names (`onFixField`).
+ * Anything else takes focus only when the pressed control is gone and focus
+ * fell to the page body; it never takes focus from a control.
+ *
+ * A new error object is a new line, so the same failure twice is announced
+ * twice.
+ */
+export default function ErrorLine({
+  error,
+  op,
+  fields,
+  onFixField,
+  ...actions
+}: ErrorLineProps) {
+  // A new key for each error object: a new line, a new announcement, a new wait.
+  const [seen, setSeen] = useState({ error, key: 0 });
+  let current = seen;
+  if (seen.error !== error) {
+    current = { error, key: seen.key + 1 };
+    setSeen(current);
+  }
+  if (error === null || error === undefined) return null;
+  return (
+    <ShownLine
+      key={current.key}
+      error={error}
+      options={{ op, fields }}
+      actions={actions}
+      onFixField={onFixField}
+    />
+  );
+}

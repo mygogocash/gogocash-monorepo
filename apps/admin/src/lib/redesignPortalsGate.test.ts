@@ -27,6 +27,8 @@ const DRAWS_AT_THE_BODY: Readonly<Record<string, string>> = {
   "ui/DetailPanelDock.tsx":
     "the kit's dock for the side panel, beside the page column",
   "ui/Toast.tsx": "the kit's message, with its live region",
+  "ui/ToastStack.tsx":
+    "the error kit's stack of background messages (#5710), with its alert and status regions",
   "markets/MarketSwitches.tsx":
     "its waiting line is no dialog: a polite live region with Cancel at the foot of the window while a question's read is out, with focus left on the switch. Toast is a short message that closes on its own after 6 seconds and holds no action, so it cannot carry the line",
 };

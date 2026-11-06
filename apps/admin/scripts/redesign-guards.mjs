@@ -64,6 +64,8 @@ export const RULES = [
   "money-fraction-digits",
   "test-query-client",
   "viewer-zone-date",
+  "generic-error-copy",
+  "raw-error-message",
 ];
 
 const USE = {
@@ -77,7 +79,62 @@ const USE = {
     "makeTestQueryClient() or renderWithAppQueryClient() from src/redesign/testing/appQueryClient.tsx",
   "viewer-zone-date":
     "timeZone: BANGKOK_TIMEZONE in the options, or bangkokDayKey / bangkokMidnight from @gogocash/contracts",
+  "generic-error-copy":
+    "say what happened and what to do: ErrorLine or ToastStack, or describeError from src/redesign/ui/errorCases.ts",
+  "raw-error-message":
+    "the server's words through ErrorLine, ToastStack or describeError (src/redesign/ui/errorCases.ts), or getApiErrorMessage(error, '<plain words>')",
 };
+
+/**
+ * ERROR WORDS (#5710 E1, non-test files). Every redesign error says what
+ * happened in plain words, through the error kit (`src/redesign/ui/
+ * errorCases.ts`, `ErrorLine`, `ToastStack`):
+ *   - `generic-error-copy`: "Something went wrong" in any case, in a string,
+ *     a template or JSX text, and the app's `GENERIC_ERROR_MESSAGE`;
+ *   - `raw-error-message`: axios's own English ("Request failed with status
+ *     code", "Network Error", "timeout of 30000ms exceeded") and the code that
+ *     would show it: an Error's own `.message` shown for any Error
+ *     (`x instanceof Error ? x.message`, `&& x.message` not compared), a cast
+ *     to `Error`, `AxiosError` or a `{ message }` shape read for its message,
+ *     a query's `.error?.message`, and `String(err)`, `${err}` or
+ *     `err.toString()` on an error named `e`, `err` or `error`.
+ * A comparison (`error.message === KNOWN_WORDS`) only reads the message and
+ * is not caught; nor is a page's own Error class (`instanceof SaveRefused`).
+ * Tests quote both to prove a page never shows them, so tests are exempt.
+ * Known false negatives, accepted: `getApiErrorMessage(error)` with no
+ * fallback (its default is the generic line; the kit's adoption ticket, E5 of
+ * #5710, replaces those calls page by page) and a message read under another
+ * name.
+ */
+const GENERIC_COPY = /something went wrong/gi;
+const GENERIC_CONSTANT = /\bGENERIC_ERROR_MESSAGE\b/g;
+const AXIOS_ENGLISH =
+  /Request failed with status code|\bNetwork Error\b|\btimeout of \d+ms exceeded/g;
+const ERROR_NAME = "(?:e|err|error)";
+/** After a `.message`: it is compared or read further, not shown. */
+const NOT_SHOWN = String.raw`(?!\s*(?:[!=]==?|\.|\(|\[))`;
+const RAW_MESSAGE = [
+  new RegExp(
+    String.raw`\binstanceof\s+Error\s*\?\s*[\w$.]+\s*\??\.\s*message\b${NOT_SHOWN}`,
+    "g",
+  ),
+  new RegExp(
+    String.raw`\binstanceof\s+Error\s*&&\s*[\w$.]+\s*\??\.\s*message\b${NOT_SHOWN}`,
+    "g",
+  ),
+  new RegExp(
+    String.raw`\bas\s+(?:Error|AxiosError)\s*\)\s*\??\.\s*message\b${NOT_SHOWN}`,
+    "g",
+  ),
+  new RegExp(
+    String.raw`\bas\s*\{\s*message\??\s*:[^}]*\}\s*\)\s*\??\.\s*message\b${NOT_SHOWN}`,
+    "g",
+  ),
+  new RegExp(String.raw`\.error\s*\??\.\s*message\b${NOT_SHOWN}`, "g"),
+  new RegExp(`\\bString\\(\\s*${ERROR_NAME}\\s*\\)`, "g"),
+  new RegExp(`\\$\\{\\s*${ERROR_NAME}\\s*\\}`, "g"),
+  new RegExp(`(?<![\\w$.])${ERROR_NAME}\\s*\\??\\.\\s*toString\\(\\s*\\)`, "g"),
+];
 
 /** Name words that make an identifier money: `max_cap`, `totalFees`, `target_thb_minor`. */
 const MONEY_WORDS = new Set([
@@ -525,6 +582,29 @@ export function scanSource(source, relFile) {
         "viewer-zone-date",
         `${receiver}${m[0].trim()}${args.slice(1)}`,
       );
+    }
+  }
+
+  if (!isTest) {
+    // The line a phrase sits on names it: a string or JSX text has no call.
+    const lineOf = (index) => {
+      const start = code.lastIndexOf("\n", index - 1) + 1;
+      const end = code.indexOf("\n", index);
+      return code.slice(start, end === -1 ? code.length : end);
+    };
+    for (const m of code.matchAll(GENERIC_COPY)) {
+      add(m.index, "generic-error-copy", lineOf(m.index));
+    }
+    for (const m of code.matchAll(GENERIC_CONSTANT)) {
+      add(m.index, "generic-error-copy", m[0]);
+    }
+    for (const m of code.matchAll(AXIOS_ENGLISH)) {
+      add(m.index, "raw-error-message", lineOf(m.index));
+    }
+    for (const pattern of RAW_MESSAGE) {
+      for (const m of code.matchAll(pattern)) {
+        add(m.index, "raw-error-message", m[0]);
+      }
     }
   }
 

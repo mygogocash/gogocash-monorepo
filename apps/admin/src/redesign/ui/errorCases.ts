@@ -1,0 +1,476 @@
+import { isResourceNotFoundUnauthorized } from "@/lib/axios/sessionRedirect";
+import { friendlyStatusMessage } from "@/lib/getApiErrorMessage";
+
+import { isRefusal, refusalWords } from "./refusal";
+
+/**
+ * The error kit's model (#5710 E1): every failure a redesign page meets, read
+ * into one of the card's nine cases, each with one copy rule. `ErrorLine`
+ * draws a case under the page's own action and `ToastStack` draws it for a
+ * background event; both read it from here, so the words never drift apart.
+ *
+ * | Case            | The admin reads                                 | Offered                    |
+ * | --------------- | ----------------------------------------------- | -------------------------- |
+ * | validation      | the field and the server's words; focus moves   | fix and send again         |
+ * | refused (403)   | the server's own words (`refusalWords`)         | nothing: no Try again      |
+ * | notFound (404)  | it was moved or removed                         | back to the list           |
+ * | conflict (409)  | someone changed it since you opened it          | reload, then decide        |
+ * | rateLimited     | trying again in N seconds, counted down         | an automatic retry         |
+ * | server (5xx)    | "Not done. Nothing was saved."                  | Try again                  |
+ * | noAnswer        | "It may have been saved." The request key stays | check, then Try again      |
+ * | offline         | you are offline                                 | a retry when back online   |
+ * | sessionExpired  | sign in again; the draft stays on the page      | sign in                    |
+ *
+ * Every case carries a support code under the words ("HTTP 409 ·
+ * OFFER_CHANGED", "No answer · timed out"), and none ever reads "Something
+ * went wrong" or axios's own English ("Request failed with status code 500"):
+ * a raw axios error is read by its `response` only, and `apiClient`'s
+ * stand-in for an empty body is not taken for the server's words.
+ *
+ * The three shapes read here: the admin client rejects with the response
+ * itself (`status`, `data` and `headers` on top, `lib/axios/client.ts`); a raw
+ * axios error carries them on `response`; `apiClient` throws an Error with
+ * `status` on top and the server's words as its message (`lib/api.ts`). A
+ * page hands the kit the error as it came; anything with no HTTP status
+ * (a timeout, no connection, an error the page threw itself) is read as no
+ * answer, because the server never said it did nothing.
+ */
+export type ErrorCaseKind =
+  | "validation"
+  | "refused"
+  | "notFound"
+  | "conflict"
+  | "rateLimited"
+  | "server"
+  | "noAnswer"
+  | "offline"
+  | "sessionExpired";
+
+/** `write`: the admin asked for a change. `read`: a list, a panel or a refresh. */
+export type ErrorOp = "write" | "read";
+
+export type DescribeOptions = {
+  /** Default `write`. A read never says anything about saving. */
+  op?: ErrorOp;
+  /**
+   * The fields the page draws, as the server names them, with the label the
+   * admin sees: `{ nickname: "Nickname" }`. A validation answer that names
+   * one of them puts that field in `field` and its label in the title.
+   */
+  fields?: Readonly<Record<string, string>>;
+  /** Whether the browser is online; read from `navigator.onLine` when not given. */
+  online?: boolean;
+};
+
+export type ErrorCase = {
+  kind: ErrorCaseKind;
+  /** One plain sentence: what happened. Sentence case, ends with a full stop. */
+  title: string;
+  /** What to do next, or the server's own words; null when the title says it all. */
+  detail: string | null;
+  /** For support, drawn under the words: "HTTP 409 · OFFER_CHANGED", "No answer · timed out". */
+  code: string;
+  /** Validation only: the server's name for the field to fix, when the page draws it. */
+  field: string | null;
+  /** Rate limited only: whole seconds to wait before the retry, 1 to 300. */
+  retryAfterSeconds: number | null;
+  /**
+   * The admin must decide what happens next, so the message stays until it
+   * is dismissed (`role="alert"`). False for a wait the kit ends itself, a
+   * rate limit or being offline (`role="status"`).
+   */
+  needsDecision: boolean;
+  /**
+   * A retry must send the same request key: the server may have acted on it
+   * (no answer, a 5xx) or never acted at all (rate limited, offline, signed
+   * out). False when the admin changes what is sent before sending again.
+   */
+  keepsRequestKey: boolean;
+};
+
+/**
+ * A 200 that came back empty where the page needed an answer: the server may
+ * have done it, so the kit reads it as no answer. The page throws it from its
+ * own request function: `if (!res.data) throw new EmptyAnswerError();`.
+ */
+export class EmptyAnswerError extends Error {
+  constructor() {
+    super("The server sent an empty answer.");
+    this.name = "EmptyAnswerError";
+  }
+}
+
+/** Default wait when a 429 names none; the API's rate limits run per minute. */
+const DEFAULT_RETRY_AFTER_SECONDS = 30;
+const MAX_RETRY_AFTER_SECONDS = 300;
+
+/** The filter's stand-in for an exception it will not describe: not words for the admin. */
+const UNDESCRIBED_5XX = new Set(["Internal server error", "Request failed"]);
+
+type HttpAnswer = {
+  status: number;
+  /** The response body as it came: our API's envelope, an edge page, or nothing. */
+  body: unknown;
+  headers: unknown;
+  /** `apiClient`'s Error: its message and field errors stand in for the body. */
+  thrown: { message?: unknown; errors?: unknown; code?: unknown } | null;
+};
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isHttpStatus(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 100 &&
+    value <= 599
+  );
+}
+
+/** The HTTP answer behind the error, in any of the three shapes; null when none came. */
+function httpAnswer(error: unknown): HttpAnswer | null {
+  if (!isObject(error)) return null;
+  const response = error.response;
+  if (isObject(response) && isHttpStatus(response.status)) {
+    return {
+      status: response.status,
+      body: response.data,
+      headers: response.headers,
+      thrown: null,
+    };
+  }
+  if (!isHttpStatus(error.status)) return null;
+  if ("data" in error) {
+    return {
+      status: error.status,
+      body: error.data,
+      headers: error.headers,
+      thrown: null,
+    };
+  }
+  return {
+    status: error.status,
+    body: undefined,
+    headers: undefined,
+    thrown: error,
+  };
+}
+
+function joinedMessage(message: unknown): string | null {
+  if (typeof message === "string") return message.trim() || null;
+  if (Array.isArray(message)) {
+    const parts = message.filter(
+      (part): part is string => typeof part === "string" && part.trim() !== "",
+    );
+    return parts.length > 0
+      ? parts.map((part) => part.trim()).join(", ")
+      : null;
+  }
+  return null;
+}
+
+/**
+ * The server's own words: the envelope's `message`, or `apiClient`'s message
+ * unless it is the client's own stand-in for an empty body. Never axios's
+ * English: a raw axios error is read by its response body only.
+ */
+function serverWords(answer: HttpAnswer): string | null {
+  if (answer.thrown) {
+    const words = joinedMessage(answer.thrown.message);
+    return words === friendlyStatusMessage(answer.status) ? null : words;
+  }
+  return isObject(answer.body) ? joinedMessage(answer.body.message) : null;
+}
+
+/** The API's own code, kept for support: the envelope's or `apiClient`'s `code`. */
+function serverCode(answer: HttpAnswer): string | null {
+  const code = answer.thrown
+    ? answer.thrown.code
+    : isObject(answer.body)
+      ? answer.body.code
+      : undefined;
+  return typeof code === "string" && /^[A-Z][A-Z0-9_]{1,63}$/.test(code)
+    ? code
+    : null;
+}
+
+/**
+ * The server wrote this answer itself: our API's envelope (or the admin
+ * proxy's own JSON), as opposed to an edge page or an empty body, which means
+ * the request may never have finished on the server.
+ */
+function serverWroteIt(answer: HttpAnswer): boolean {
+  return serverWords(answer) !== null || serverCode(answer) !== null;
+}
+
+/** One header, by name in any case: axios's `AxiosHeaders` (`get`) or a plain object. */
+function headerValue(headers: unknown, name: string): string | null {
+  if (!isObject(headers)) return null;
+  const read =
+    typeof headers.get === "function"
+      ? (headers.get as (n: string) => unknown).call(headers, name)
+      : Object.entries(headers).find(
+          ([key]) => key.toLowerCase() === name,
+        )?.[1];
+  if (typeof read === "number") return String(read);
+  return typeof read === "string" ? read : null;
+}
+
+function clampWait(seconds: number): number {
+  return Math.min(MAX_RETRY_AFTER_SECONDS, Math.max(1, Math.ceil(seconds)));
+}
+
+/** Seconds from `Retry-After` (seconds or an HTTP date), else the body's `retry_after_seconds`. */
+function retryAfter(answer: HttpAnswer): number {
+  const header = headerValue(answer.headers, "retry-after")?.trim();
+  if (header) {
+    if (/^\d+$/.test(header)) return clampWait(Number(header));
+    const at = Date.parse(header);
+    if (!Number.isNaN(at)) return clampWait((at - Date.now()) / 1000);
+  }
+  const body = isObject(answer.body)
+    ? answer.body.retry_after_seconds
+    : undefined;
+  if (typeof body === "number" && Number.isFinite(body)) return clampWait(body);
+  return DEFAULT_RETRY_AFTER_SECONDS;
+}
+
+/** Field errors keyed by field: `apiClient`'s `errors`. */
+function fieldErrorKeys(answer: HttpAnswer): string[] {
+  const errors = answer.thrown?.errors;
+  return isObject(errors) ? Object.keys(errors) : [];
+}
+
+/**
+ * The first field the page draws that the server's words name. class-validator
+ * starts each message with the property ("nickname must be ...", "property
+ * extra should not exist"), and the filter joins several with ", ".
+ */
+function fieldNamed(
+  answer: HttpAnswer,
+  words: string | null,
+  fields: Readonly<Record<string, string>> | undefined,
+): string | null {
+  if (!fields) return null;
+  const has = (name: string) => Object.hasOwn(fields, name);
+  for (const key of fieldErrorKeys(answer)) if (has(key)) return key;
+  for (const clause of (words ?? "").split(/,\s+/)) {
+    const named = /^(?:property\s+)?([A-Za-z_$][\w$]*(?:\.[\w$]+)*)\s/.exec(
+      clause.trim(),
+    )?.[1];
+    if (named && has(named)) return named;
+  }
+  return null;
+}
+
+function kindOf(answer: HttpAnswer): ErrorCaseKind {
+  const { status } = answer;
+  if (isRefusal({ status })) return "refused";
+  if (status === 401) {
+    return isResourceNotFoundUnauthorized(answer.body) ||
+      isResourceNotFoundUnauthorized({ message: answer.thrown?.message })
+      ? "notFound"
+      : "sessionExpired";
+  }
+  if (status === 404 || status === 410) return "notFound";
+  if (status === 409 || status === 412) return "conflict";
+  if (status === 429) return "rateLimited";
+  if (status === 408 || status === 502 || status === 504) return "noAnswer";
+  if (status >= 500) return serverWroteIt(answer) ? "server" : "noAnswer";
+  if (status >= 400) return "validation";
+  // A 1xx to 3xx handed to the error kit is an answer the page could not use.
+  return "noAnswer";
+}
+
+/** Why no answer came, for the support line. */
+function noAnswerReason(error: unknown): string {
+  if (error instanceof EmptyAnswerError) return "No answer · empty reply";
+  const code = isObject(error) ? error.code : undefined;
+  const status = httpAnswer(error)?.status;
+  if (status === 408 || status === 504) return "No answer · timed out";
+  if (code === "ECONNABORTED" || code === "ETIMEDOUT") {
+    return "No answer · timed out";
+  }
+  const message = isObject(error) ? error.message : undefined;
+  if (typeof message === "string" && /\btimed out\b/i.test(message)) {
+    return "No answer · timed out";
+  }
+  if (isHttpStatus(status)) return `No answer · HTTP ${status}`;
+  return "No answer";
+}
+
+function isOnline(online: boolean | undefined): boolean {
+  if (typeof online === "boolean") return online;
+  const nav = (globalThis as { navigator?: { onLine?: unknown } }).navigator;
+  return nav?.onLine !== false;
+}
+
+function supportCode(answer: HttpAnswer): string {
+  const code = serverCode(answer);
+  return code ? `HTTP ${answer.status} · ${code}` : `HTTP ${answer.status}`;
+}
+
+const KEEPS_KEY: ReadonlySet<ErrorCaseKind> = new Set([
+  "rateLimited",
+  "server",
+  "noAnswer",
+  "offline",
+  "sessionExpired",
+]);
+
+const WAITS: ReadonlySet<ErrorCaseKind> = new Set(["rateLimited", "offline"]);
+
+function finish(
+  kind: ErrorCaseKind,
+  words: Pick<ErrorCase, "title" | "detail" | "code"> &
+    Partial<Pick<ErrorCase, "field" | "retryAfterSeconds">>,
+): ErrorCase {
+  return {
+    kind,
+    field: null,
+    retryAfterSeconds: null,
+    ...words,
+    needsDecision: !WAITS.has(kind),
+    keepsRequestKey: KEEPS_KEY.has(kind),
+  };
+}
+
+/** Read any failure into one of the nine cases, with its words (see the table above). */
+export function describeError(
+  error: unknown,
+  options: DescribeOptions = {},
+): ErrorCase {
+  const op = options.op ?? "write";
+  const answer = httpAnswer(error);
+
+  if (!answer) {
+    if (!isOnline(options.online)) {
+      return finish("offline", {
+        title: "You are offline.",
+        detail: "It tries again when you are back online.",
+        code: "Offline",
+      });
+    }
+    return finish("noAnswer", noAnswerWords(op, noAnswerReason(error)));
+  }
+
+  const kind = kindOf(answer);
+  const words = serverWords(answer);
+  const code = supportCode(answer);
+  switch (kind) {
+    case "refused":
+      return finish(kind, { title: refusalWords(error), detail: null, code });
+    case "sessionExpired":
+      return finish(kind, {
+        title: "Your session ended.",
+        detail: "Sign in again. Your draft stays on this page.",
+        code,
+      });
+    case "notFound":
+      return finish(kind, {
+        title: "It was moved or removed.",
+        detail: words,
+        code,
+      });
+    case "conflict":
+      return finish(kind, {
+        title: "Someone changed it since you opened it.",
+        detail: words ?? "Reload to see the change, then decide.",
+        code,
+      });
+    case "rateLimited":
+      return finish(kind, {
+        title: "Too many requests right now.",
+        detail: null,
+        code,
+        retryAfterSeconds: retryAfter(answer),
+      });
+    case "server":
+      return finish(kind, {
+        title:
+          op === "read"
+            ? "Could not load. The server had a problem."
+            : "Not done. Nothing was saved.",
+        detail: words && !UNDESCRIBED_5XX.has(words) ? words : null,
+        code,
+      });
+    case "noAnswer":
+      return finish(kind, noAnswerWords(op, noAnswerReason(error)));
+    case "validation": {
+      const field =
+        op === "write" ? fieldNamed(answer, words, options.fields) : null;
+      const label = field ? options.fields?.[field] : undefined;
+      return finish(kind, {
+        title:
+          op === "read"
+            ? "Could not load. The server did not accept the request."
+            : label
+              ? `Not done: ${label} needs a fix.`
+              : "Not done: the server did not accept what was sent.",
+        detail: words,
+        code,
+        field,
+      });
+    }
+    case "offline":
+      // Offline is read before any answer; an answer means the server was reached.
+      return finish("noAnswer", noAnswerWords(op, code));
+  }
+}
+
+function noAnswerWords(
+  op: ErrorOp,
+  code: string,
+): Pick<ErrorCase, "title" | "detail" | "code"> {
+  return op === "read"
+    ? { title: "Could not load. No answer came back.", detail: null, code }
+    : {
+        title: "No answer came back. It may have been saved.",
+        detail: "Check whether it was saved before you try again.",
+        code,
+      };
+}
+
+/**
+ * Request keys (#5710): one per action, kept across remounts, so a retry after
+ * no answer sends the same key and the server can tell it is the same request
+ * (rule 3 of the redesign page checklist). A page reads `requestKey(scope)`
+ * when it sends and calls `settleRequestKey(scope, error?)` with the outcome.
+ * The scope names the action and its record: `"merge:" + memberId`.
+ */
+const requestKeys = new Map<string, string>();
+const MAX_SCOPES = 200;
+
+function newKey(): string {
+  const random = globalThis.crypto?.randomUUID?.();
+  return (
+    random ??
+    `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+  );
+}
+
+/** The key to send now: the same one on every send until the outcome settles it. */
+export function requestKey(scope: string): string {
+  const kept = requestKeys.get(scope);
+  if (kept) return kept;
+  if (requestKeys.size >= MAX_SCOPES) {
+    const oldest = requestKeys.keys().next().value;
+    if (oldest !== undefined) requestKeys.delete(oldest);
+  }
+  const key = newKey();
+  requestKeys.set(scope, key);
+  return key;
+}
+
+/**
+ * The send's outcome: no error is a success, and the next send is a new
+ * request. An error whose case keeps the key (no answer, a 5xx, a rate limit,
+ * offline, signed out) leaves it for the retry; any other error drops it,
+ * since the admin changes what is sent before sending again.
+ */
+export function settleRequestKey(scope: string, error?: unknown): void {
+  if (error !== undefined && describeError(error).keepsRequestKey) return;
+  requestKeys.delete(scope);
+}
