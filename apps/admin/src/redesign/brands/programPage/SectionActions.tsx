@@ -2,7 +2,10 @@
 
 import { useId, type ReactNode } from "react";
 
-import { FEE_STRUCTURE_LOADING } from "@/lib/commissionFee";
+import {
+  FEE_STRUCTURE_FAILED,
+  FEE_STRUCTURE_LOADING,
+} from "@/lib/commissionFee";
 
 import Button from "../../ui/Button";
 
@@ -15,6 +18,13 @@ export const SECTION_REFRESHING = "Loading the saved program.";
  * for the real fee instead of opening on the 30% fallback.
  */
 export const SECTION_FEE_LOADING = FEE_STRUCTURE_LOADING;
+/**
+ * #5525: why Cashback's Edit stays off when Fee Structure's read failed. A
+ * draft opened on the 30% fallback held stored rates to the fallback limit,
+ * and when the real fee is not 30% its advice steered the admin to a lower
+ * rate or to Manual. The section says the read failed and offers Try again.
+ */
+export const SECTION_FEE_FAILED = FEE_STRUCTURE_FAILED;
 
 export type SectionEdit = {
   canEdit: boolean;
@@ -23,11 +33,16 @@ export type SectionEdit = {
   /**
    * Edit stays off: another section is open, or (#5466) the program is
    * being read again after a save, or (#5512) Cashback waits for Fee
-   * Structure.
+   * Structure, or (#5525) Fee Structure's read failed.
    */
   blocked: boolean;
   /** Why Edit is off. Unset: another section is open. */
   blockedReason?: string;
+  /**
+   * #5525: set when Edit is off because Fee Structure's read failed. The
+   * section says so and offers Try again, which reads the fee again.
+   */
+  onReadFeeAgain?: () => void;
   onEdit: () => void;
   onClose: () => void;
   onSaved: (message: string) => void;

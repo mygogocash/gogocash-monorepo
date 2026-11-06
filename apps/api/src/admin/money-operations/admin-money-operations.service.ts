@@ -65,6 +65,10 @@ import {
   type MyCashbackObservationModels,
 } from 'src/user/mycashback-adjudication-observations';
 import { maskTail } from 'src/user/mycashback-backfill-claims';
+import {
+  assertMyCashbackLinkSubject,
+  writeAdjudicatedLink,
+} from 'src/user/mycashback-link-subject';
 import { User } from 'src/user/schemas/user.schema';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import {
@@ -1083,6 +1087,9 @@ export class AdminMoneyOperationsService {
     if (!subject) {
       throw new NotFoundException('That user does not exist.');
     }
+    // #4786: no preview to confirm for an erased member, or one who asked for
+    // deletion.
+    assertMyCashbackLinkSubject(subject);
     const verdict = this.adjudicationVerdict(
       input.user_id,
       subject,
@@ -1140,6 +1147,8 @@ export class AdminMoneyOperationsService {
           input.user_id,
         );
         if (!subject) throw new NotFoundException('That user does not exist.');
+        // #4786: before anything is linked; the run is recorded as failed.
+        assertMyCashbackLinkSubject(subject);
         this.assertPreviewCurrent(
           preview.state_hash,
           this.contestState(input.user_id, subject, observation),
@@ -1173,29 +1182,16 @@ export class AdminMoneyOperationsService {
           account_owner_user_id: input.user_id,
         };
         const outcome = await this.inTransaction(async (session) => {
-          // The script's fence, unchanged: only ever writes onto an EMPTY link
-          // set, so a link acquired mid-run is never overwritten; the unique
-          // partial index rejects a second user taking the same account.
-          const write = await this.userModel
-            .updateOne(
-              {
-                _id: new Types.ObjectId(input.user_id),
-                $or: [
-                  { mycashback_linked_ids: null },
-                  { mycashback_linked_ids: { $size: 0 } },
-                ],
-              },
-              {
-                $set: {
-                  mycashback_linked_ids: [accountOid],
-                  mycashback_linked_at: new Date(),
-                  mycashback_linked_by: `admin:adjudication:${actor.id}`,
-                },
-              },
-              { session },
-            )
-            .exec();
-          if (write.matchedCount !== 1) return 'user_gained_link' as const;
+          // The script's fence (`writeAdjudicatedLink`, shared with it):
+          // only onto an EMPTY link set, and (#4786) never onto a member who
+          // was erased or asked for deletion since the read.
+          const written = await writeAdjudicatedLink(this.userModel, {
+            userId: new Types.ObjectId(input.user_id),
+            accountId: accountOid,
+            linkedBy: `admin:adjudication:${actor.id}`,
+            session,
+          });
+          if (written !== 'linked') return written;
           await this.adminActivity.appendRequired(
             {
               actor_type: 'admin',
@@ -2699,6 +2695,10 @@ export class AdminMoneyOperationsService {
         createdAt: 1,
         disabled: 1,
         mycashback_linked_ids: 1,
+        // #4786: the preview and Link refuse an erased member, and one who
+        // asked for deletion (MYCASHBACK_LINK_SUBJECT_PROJECTION).
+        anonymized_at: 1,
+        deletion_requested_at: 1,
       })
       .lean()
       .exec()) as unknown as Record<string, unknown>[];
@@ -2761,6 +2761,7 @@ export class AdminMoneyOperationsService {
       otherClaimantUserIds: observation.contactClaimantUserIds.filter(
         (id) => id !== userId,
       ),
+      erasedUserIds: observation.erasedUserIds,
     });
   }
 

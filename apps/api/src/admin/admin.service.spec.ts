@@ -13,12 +13,14 @@ import {
 } from '@nestjs/common';
 import { createConnection, Types } from 'mongoose';
 import {
+  ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES,
   ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
   ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE,
   ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_MESSAGE,
   SEEDED_COUNTRY_CODES,
 } from '@gogocash/contracts';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { WITHDRAW_KNOWN_STATUSES } from 'src/withdraw/withdraw-status';
 import {
   conversionCapTimeExpression,
   resolveMaxCapEnforceFrom,
@@ -107,6 +109,45 @@ function makeQuery<T>(value: T) {
     Promise.resolve(value).then(onfulfilled, onrejected);
   return query;
 }
+
+/**
+ * Review round 3, finding L1 (mutant R3-06): the program read as Mongo
+ * answers it. A `.select('a b')` gets only the fields it names (and
+ * `_id`), so a check that reads the program without `currency` sees a
+ * blank currency, as it would in production. Any other select (an
+ * exclusion, an object) and no select get the whole document. #5525: at
+ * module level, so the member-rate reads (`source`, P12 and P13) use it too.
+ */
+const readAsMongo = (doc: Record<string, unknown>) => () => {
+  let named: string[] | null = null;
+  const answer = () =>
+    named === null
+      ? doc
+      : Object.fromEntries(
+          Object.entries(doc).filter(
+            ([key]) => key === '_id' || named!.includes(key),
+          ),
+        );
+  const query: Record<string, unknown> = {};
+  for (const method of ['session', 'read', 'lean', 'sort']) {
+    query[method] = jest.fn(() => query);
+  }
+  query.select = jest.fn((spec: unknown) => {
+    const fields =
+      typeof spec === 'string' ? spec.split(/\s+/).filter(Boolean) : [];
+    named =
+      fields.length > 0 && fields.every((field) => !field.startsWith('-'))
+        ? fields
+        : null;
+    return query;
+  });
+  query.exec = jest.fn(() => Promise.resolve(answer()));
+  query.then = (
+    onfulfilled?: (value: unknown) => unknown,
+    onrejected?: (reason: unknown) => unknown,
+  ) => Promise.resolve(answer()).then(onfulfilled, onrejected);
+  return query;
+};
 
 /**
  * #4809: a MyCashback companion read as Mongo answers it, for
@@ -1731,6 +1772,149 @@ describe('AdminService', () => {
       );
 
       expect(result.data[0]).not.toHaveProperty('mycashback_companion');
+    });
+
+    // #4809, with the rule #4965 set for page 7: while a request's own money
+    // is still to be sent (pending or awaiting payout details), the amount
+    // cell adds a live MyCashback half only while the half's money is still
+    // to be sent too (`ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES`, any case
+    // or spacing), as the SLA reminder and page 7 add it. A half rejected or
+    // returned on its own is back in the member's balance; one approved, paid
+    // or completed on its own has already left GoGoCash. A request settled or
+    // released keeps its live half, as before.
+    describe('a MyCashback half whose money is no longer to be sent (#4809, the #4965 rule)', () => {
+      const listOne = async (
+        requestStatus: string | undefined,
+        halves: Record<string, unknown>[],
+      ) => {
+        const parentId = new Types.ObjectId();
+        const stored = {
+          _id: parentId,
+          amount_total: 500,
+          withdraw_fee_final: 10,
+          ...(requestStatus === undefined ? {} : { status: requestStatus }),
+        };
+        withdrawModel.find
+          .mockReturnValueOnce(
+            makeQuery([{ ...stored, toObject: () => ({ ...stored }) }]),
+          )
+          .mockImplementationOnce(
+            companionRead(
+              halves.map((half) => ({
+                _id: new Types.ObjectId(),
+                parent_withdraw_id: parentId,
+                mycashback_voided_at: null,
+                ...half,
+              })),
+            ),
+          );
+        withdrawModel.countDocuments.mockReturnValue(makeQuery(1));
+        const result = await service.getWithdrawAll(
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          HQ_ACCESS,
+        );
+        return result.data[0] as Record<string, any>;
+      };
+
+      it('getWithdrawAll > given a pending request with a pending half of 40 and a half of 25 rejected on its own, read last > then the pending half is attached, not the rejected one', async () => {
+        const listed = await listOne('pending', [
+          { status: 'pending', amount_total: 40 },
+          { status: 'rejected', amount_total: 25 },
+        ]);
+
+        expect(listed.mycashback_companion).toMatchObject({
+          status: 'pending',
+          amount_total: 40,
+        });
+      });
+
+      it.each([
+        ['pending', 'rejected'],
+        ['pending', 'returned'],
+        ['pending', 'approved'],
+        ['pending', 'paid'],
+        ['pending', 'completed'],
+        ['pending', 'cancelled'],
+        ['pending', undefined],
+        ['awaiting_payout_details', 'rejected'],
+        ['awaiting_payout_details', 'approved'],
+        [' Pending ', 'paid'],
+        ['AWAITING_PAYOUT_DETAILS', ' Rejected '],
+      ])(
+        'getWithdrawAll > given a request stored as %p with its only live half stored as %p > then no half is attached',
+        async (requestStatus, halfStatus) => {
+          const listed = await listOne(requestStatus, [
+            halfStatus === undefined ? {} : { status: halfStatus },
+          ]);
+
+          expect(listed).not.toHaveProperty('mycashback_companion');
+        },
+      );
+
+      it.each([
+        ['pending', 'pending'],
+        ['pending', 'awaiting_payout_details'],
+        ['pending', ' Pending '],
+        ['awaiting_payout_details', 'awaiting_payout_details'],
+        ['awaiting_payout_details', 'pending'],
+        [' Awaiting_Payout_Details ', 'AWAITING_PAYOUT_DETAILS '],
+      ])(
+        'getWithdrawAll > given a request stored as %p with a half stored as %p > then the half is attached',
+        async (requestStatus, halfStatus) => {
+          const listed = await listOne(requestStatus, [
+            { status: halfStatus, amount_total: 40 },
+          ]);
+
+          expect(listed.mycashback_companion).toMatchObject({
+            amount_total: 40,
+          });
+        },
+      );
+
+      it.each([
+        ['approved', 'approved'],
+        ['paid', 'paid'],
+        ['completed', 'completed'],
+        ['approved', 'pending'],
+        ['rejected', 'rejected'],
+        ['returned', 'returned'],
+        ['cancelled', 'cancelled'],
+        [undefined, undefined],
+      ])(
+        'getWithdrawAll > given a request stored as %p, settled, released or unknown, with a half stored as %p > then its live half is attached as before',
+        async (requestStatus, halfStatus) => {
+          const listed = await listOne(requestStatus, [
+            {
+              ...(halfStatus === undefined ? {} : { status: halfStatus }),
+              amount_total: 40,
+            },
+          ]);
+
+          expect(listed.mycashback_companion).toMatchObject({
+            amount_total: 40,
+          });
+        },
+      );
+
+      it('getWithdrawAll > given a pending request and each status the API knows > then a half is attached exactly when page 7 counts its money as still to be sent', async () => {
+        const unsent =
+          ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES as readonly string[];
+        for (const status of WITHDRAW_KNOWN_STATUSES) {
+          const listed = await listOne('pending', [
+            { status, amount_total: 40 },
+          ]);
+          expect([status, 'mycashback_companion' in listed]).toEqual([
+            status,
+            unsent.includes(status),
+          ]);
+        }
+      });
     });
   });
 
@@ -11110,6 +11294,39 @@ describe('AdminService', () => {
         expect(offerModel.findByIdAndUpdate).toHaveBeenCalled();
       });
 
+      // #5525 (P12 in #5498's review): the refusal reads the stored row
+      // through a projection, and the limit reads each partner value on the
+      // row's network (`source`, #5491): on AccessTrade a value without % is
+      // never a percent. With `source` dropped from the projection, the live
+      // row's limit was 70 again and every spec passed, because `makeQuery`
+      // answers every field. `readAsMongo` answers only the selected ones.
+      it('given 1 and the AccessTrade live row with Cashback raised to 4 > then the refusal reads its network and refuses at 3.5 (#5525, P12)', async () => {
+        process.env[ENV] = '1';
+        const live = {
+          ...agoda,
+          source: 'accesstrade',
+          commissions: [{ CPA_SALES: '5%' }, { CPC: '100' }],
+          commission_store: 3,
+        };
+        offerModel.findById.mockImplementation(readAsMongo(live));
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ ...live, commission_store: 4 }),
+        );
+
+        const failure = await service
+          .updateOffer(offerId, { commission_store: 4 }, HQ_ACCESS, actor)
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(ConflictException);
+        expect((failure as ConflictException).getResponse()).toEqual({
+          statusCode: 409,
+          code: 'MEMBER_RATE_ABOVE_PARTNER',
+          message:
+            'Cashback 4% is above what the partner pays after our 30% fee. Set it to at most 3.5%.',
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      });
+
       it('given dry-run > then 4.9 saves, the would-be refusal is logged, and the flag entry says would_refuse (AC 11)', async () => {
         process.env[ENV] = 'dry-run';
         arrange(agoda, { commission_store: 4.9 });
@@ -11467,44 +11684,6 @@ describe('AdminService', () => {
 
         expect(persistedSet()).not.toHaveProperty('upsize_max_cap_currency');
       });
-
-      /**
-       * Review round 3, finding L1 (mutant R3-06): the program read as Mongo
-       * answers it. A `.select('a b')` gets only the fields it names (and
-       * `_id`), so a check that reads the program without `currency` sees a
-       * blank currency, as it would in production. Any other select (an
-       * exclusion, an object) and no select get the whole document.
-       */
-      const readAsMongo = (doc: Record<string, unknown>) => () => {
-        let named: string[] | null = null;
-        const answer = () =>
-          named === null
-            ? doc
-            : Object.fromEntries(
-                Object.entries(doc).filter(
-                  ([key]) => key === '_id' || named!.includes(key),
-                ),
-              );
-        const query: Record<string, unknown> = {};
-        for (const method of ['session', 'read', 'lean', 'sort']) {
-          query[method] = jest.fn(() => query);
-        }
-        query.select = jest.fn((spec: unknown) => {
-          const fields =
-            typeof spec === 'string' ? spec.split(/\s+/).filter(Boolean) : [];
-          named =
-            fields.length > 0 && fields.every((field) => !field.startsWith('-'))
-              ? fields
-              : null;
-          return query;
-        });
-        query.exec = jest.fn(() => Promise.resolve(answer()));
-        query.then = (
-          onfulfilled?: (value: unknown) => unknown,
-          onrejected?: (reason: unknown) => unknown,
-        ) => Promise.resolve(answer()).then(onfulfilled, onrejected);
-        return query;
-      };
 
       it('updateOffer > given USD on a VND program read as Mongo answers it > then the check sees the currency and saves the cap', async () => {
         offerModel.findById.mockImplementation(
@@ -14474,6 +14653,46 @@ describe('AdminService', () => {
       expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
     });
 
+    // #5525 (P13 in #5498's review): the check reads the row through a
+    // projection, and the limit reads each partner value on the row's network
+    // (`source`, #5491). With `source` dropped from the projection, the
+    // AccessTrade live row's limit was 70 again and every spec passed, because
+    // `makeQuery` answers every field. `readAsMongo` answers only the
+    // selected ones, as Mongo does.
+    it('given the AccessTrade live row with Cashback 4% > then the check reads its network: over_ceiling at 3.5, never under 70 (#5525, P13)', async () => {
+      const offerId = new Types.ObjectId().toString();
+      feeRateModel.findOne.mockReturnValue(makeQuery({ system: 30 }));
+      offerModel.findById.mockImplementation(
+        readAsMongo({
+          _id: offerId,
+          source: 'accesstrade',
+          offer_id: 7001,
+          offer_name: 'Lazada',
+          countries_iso: ['TH'],
+          commission_store: 4,
+          commissions: [{ CPA_SALES: '5%' }, { CPC: '100' }],
+          product_type: [],
+        }),
+      );
+
+      const check = await service.getOfferMemberRateCheck(offerId, HQ_ACCESS);
+
+      expect(check).toEqual(
+        expect.objectContaining({
+          status: 'over_ceiling',
+          percent_ceiling: 3.5,
+          findings: [
+            {
+              field: 'commission_store',
+              member: '4%',
+              ceiling: '3.5%',
+              fix: 'Set commission_store to at most 3.5%.',
+            },
+          ],
+        }),
+      );
+    });
+
     // #4939 AC 12: the brand page says new saves above the limit are refused
     // only while the switch is the literal 1.
     it.each([
@@ -15422,7 +15641,13 @@ describe('AdminService', () => {
           ]),
         )
         .mockReturnValueOnce(
-          makeQuery([{ parent_withdraw_id: pendingId, amount_total: 83.199 }]),
+          makeQuery([
+            {
+              parent_withdraw_id: pendingId,
+              amount_total: 83.199,
+              status: 'pending',
+            },
+          ]),
         );
 
       const summary = await service.getWithdrawSummary(undefined, HQ_ACCESS);
@@ -15529,11 +15754,13 @@ describe('AdminService', () => {
             {
               parent_withdraw_id: pendingId,
               amount_total: 40,
+              status: 'pending',
               mycashback_voided_at: null,
             },
             {
               parent_withdraw_id: pendingId,
               amount_total: 25,
+              status: 'pending',
               mycashback_voided_at: voidedAt,
             },
             {
@@ -15608,6 +15835,63 @@ describe('AdminService', () => {
         parent_withdraw_id: { $in: [settledId] },
         mycashback_voided_at: null,
       });
+    });
+
+    // #4809, with the rule #4965 set for page 7: the Pending card adds what
+    // ops still have to wire, so a pending request adds a live MyCashback half
+    // only while the half's money is still to be sent too, as the list's
+    // amount cell and the SLA reminder add it. A half rejected on its own is
+    // back in the member's balance; one approved on its own has already left
+    // GoGoCash. Transferred keeps a settled request's live half, as before.
+    it('getWithdrawSummary > given pending requests whose halves were rejected or approved on their own > then Pending leaves those halves out and Transferred is unchanged (#4809, the #4965 rule)', async () => {
+      const keptId = new Types.ObjectId();
+      const rejectedHalfId = new Types.ObjectId();
+      const approvedHalfId = new Types.ObjectId();
+      const settledId = new Types.ObjectId();
+      const request = (id: Types.ObjectId, status: string) => ({
+        _id: id,
+        status,
+        method: 'bank_transfer',
+        amount_total: 500,
+        withdraw_fee_final: 10,
+        currency: 'THB',
+        bank_name: 'KBANK',
+        createdAt: new Date('2026-10-01T00:00:00.000Z'),
+      });
+      const half = (parent: Types.ObjectId, status: string) => ({
+        parent_withdraw_id: parent,
+        amount_total: 40,
+        status,
+        mycashback_voided_at: null,
+      });
+      withdrawModel.find
+        .mockReturnValueOnce(
+          makeQuery([
+            request(keptId, 'pending'),
+            request(rejectedHalfId, 'pending'),
+            request(approvedHalfId, ' Pending '),
+            request(settledId, 'approved'),
+          ]),
+        )
+        .mockImplementationOnce(
+          companionRead([
+            half(keptId, 'pending'),
+            half(rejectedHalfId, 'rejected'),
+            half(approvedHalfId, 'approved'),
+            half(settledId, 'approved'),
+          ]),
+        );
+
+      const summary = await service.getWithdrawSummary(undefined, HQ_ACCESS);
+
+      // 530 + 490 + 490; with every live half it would be 1,590.
+      expect(summary.pending).toMatchObject({ count: 3, totalThb: 1510 });
+      expect(summary.transferred).toMatchObject({ count: 1, totalThb: 530 });
+      // The read asks for each half's status; without it no half under a
+      // pending request would add.
+      expect(
+        withdrawModel.find.mock.results[1].value.select,
+      ).toHaveBeenCalledWith(expect.stringMatching(/(^| )status( |$)/));
     });
   });
 });

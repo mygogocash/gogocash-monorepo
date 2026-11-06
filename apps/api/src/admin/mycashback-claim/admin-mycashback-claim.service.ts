@@ -27,6 +27,7 @@ import {
   MyCashbackClaimOtp,
   MyCashbackClaimOtpDocument,
 } from 'src/user/schemas/mycashback-claim-otp.schema';
+import { USER_NOT_LINKABLE_MESSAGE } from 'src/user/mycashback-link-subject';
 import { User } from 'src/user/schemas/user.schema';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
@@ -52,8 +53,6 @@ const PHONE_NO_EMAIL_MESSAGE =
   'Cannot send a phone code: this MyCashback account has no single email. Use the email channel, or the adjudication CLI for contested accounts.';
 
 const HQ_ONLY_MESSAGE = 'MyCashback linking is limited to HQ operators.';
-
-const USER_NOT_LINKABLE_MESSAGE = 'This user cannot be linked.';
 
 const LIVE_OTP_MESSAGE =
   'A verification is already in progress for this contact.';

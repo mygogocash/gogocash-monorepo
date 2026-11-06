@@ -67,4 +67,26 @@ describe('quest-task-v2-leaderboard', () => {
       ]),
     );
   });
+
+  it('buildTaskV2QuestRankPipeline > given referral award keys > then nets them into extra_point_referral (#4940)', () => {
+    // Real Mongo proof: quest-referral-leaderboard.mongo.spec.ts. CI runs no
+    // Mongo, so this pins the stage shape the app's My Rank split depends on.
+    const pipeline = buildTaskV2QuestRankPipeline(questId);
+    const group = pipeline.find((stage) => '$group' in stage) as {
+      $group: Record<string, unknown>;
+    };
+    expect(group.$group.extra_point_referral).toEqual({
+      $sum: {
+        $cond: [
+          { $gte: [{ $indexOfCP: ['$idempotency_key', ':referrer:'] }, 0] },
+          questTaskV2NetPointExpression(),
+          0,
+        ],
+      },
+    });
+    const project = pipeline.find((stage) => '$project' in stage) as {
+      $project: Record<string, unknown>;
+    };
+    expect(project.$project.extra_point_referral).toBe(1);
+  });
 });

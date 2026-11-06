@@ -4,13 +4,14 @@ import {
   ForbiddenException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { Types } from 'mongoose';
+import { createConnection, Types } from 'mongoose';
 
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import {
   applyPostbackIntegrityQuarantine,
   OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON,
 } from 'src/involve/postback-attribution';
+import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { JobService } from 'src/withdraw/cronjob/job.service';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
@@ -326,6 +327,10 @@ function build(
         return query(
           (options.claimants ?? [USER_A, USER_B]).map((id) => ({ _id: id })),
         );
+      }
+      // #4786: the settled owners' erased read asks for erased rows only.
+      if ('anonymized_at' in filter) {
+        return query(users.filter((user) => user.anonymized_at != null));
       }
       return query(users);
     }),
@@ -1968,6 +1973,375 @@ describe('AdminMoneyOperationsService — MyCashback ownership', () => {
       response: { code: 'PREVIEW_STALE' },
     });
     expect(ctx.userModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  // #4786: once the nightly purge has erased a member (`anonymized_at`), no
+  // MyCashback account is linked to them and nothing is recorded as done
+  // (the contact edits' 409). Review round 1 (L1): a member who asked for
+  // deletion is refused too, as the admin MyCashback claim refuses them (400
+  // "This user cannot be linked."); the erased refusal comes first.
+  describe('an erased member, or one who asked for deletion (#4786)', () => {
+    // The words the admin contact edits already answer with (#4422).
+    const ERASED_MESSAGE =
+      "This member's personal data was removed, so their profile and contacts can't be changed.";
+    // The words the admin MyCashback claim already answers with.
+    const NOT_LINKABLE_MESSAGE = 'This user cannot be linked.';
+    const UserDocumentModel = createConnection().model(User.name, UserSchema);
+    /** A deletion request still in its 30-day grace window. */
+    const DELETION_REQUESTED = {
+      deletion_requested_at: new Date('2026-09-01T05:00:00.000Z'),
+      deletion_scheduled_for: new Date('2026-10-01T05:00:00.000Z'),
+    };
+    /** The request, then what the purge writes (purgeDueAccountDeletions). */
+    const PURGE = {
+      ...DELETION_REQUESTED,
+      anonymized_at: new Date('2026-10-02T03:00:00.000Z'),
+      disabled: true,
+      mycashback_linked_ids: [],
+    };
+    /** USER_A, a live Thai member with no link and no deletion request. */
+    const memberA = (fields: Record<string, unknown> = {}) => ({
+      _id: new Types.ObjectId(USER_A),
+      market: 'TH',
+      mycashback_linked_ids: [],
+      deletion_requested_at: null,
+      anonymized_at: null,
+      ...fields,
+    });
+    const leanShape = (row: Record<string, unknown>) => row;
+    const hydratedShape = (row: Record<string, unknown>) =>
+      UserDocumentModel.hydrate(row);
+    const SHAPES = [
+      ['a lean', leanShape],
+      // A hydrated document copies none of its schema paths when spread, so
+      // the check must read anonymized_at from the document itself.
+      ['a hydrated Mongoose', hydratedShape],
+    ] as const;
+
+    /** Only the fields a projection selects, as Mongo returns them. */
+    const project = (
+      row: Record<string, unknown>,
+      projection: Record<string, unknown>,
+    ) =>
+      Object.fromEntries(
+        Object.entries(row).filter(([field]) => Boolean(projection[field])),
+      );
+    /** A member filter as Mongo reads it: null also matches a missing field. */
+    function memberRowMatches(
+      row: Record<string, unknown>,
+      filter: Record<string, unknown>,
+    ): boolean {
+      return Object.entries(filter).every(([field, condition]) => {
+        if (field === '$or') {
+          return (condition as Record<string, unknown>[]).some((clause) =>
+            memberRowMatches(row, clause),
+          );
+        }
+        const value = row[field];
+        if (field === '_id') return String(value) === String(condition);
+        if (condition === null) return value === undefined || value === null;
+        if (
+          typeof condition === 'object' &&
+          '$size' in (condition as Record<string, unknown>)
+        ) {
+          return (
+            Array.isArray(value) &&
+            value.length === (condition as { $size: number }).$size
+          );
+        }
+        return value === condition;
+      });
+    }
+
+    /**
+     * USER_A as one stored row: the member read honours its projection and
+     * answers `shape(row)`; a read by `_id` (with a session) honours its own;
+     * the fence write matches its filter against the row. `beforeWrite` runs
+     * just before the write, as a purge committing in between would.
+     */
+    function storeMemberA(
+      ctx: ReturnType<typeof build>,
+      row: Record<string, unknown>,
+      shape: (projected: Record<string, unknown>) => unknown = leanShape,
+      beforeWrite: (stored: Record<string, unknown>) => void = () => {},
+    ) {
+      const stored = { ...row };
+      const memberB = { _id: new Types.ObjectId(USER_B) };
+      const claimantRead = ctx.userModel.find.getMockImplementation()!;
+      ctx.userModel.find.mockImplementation(((
+        filter: Record<string, unknown>,
+      ) => {
+        if ('$or' in filter) return claimantRead(filter);
+        // The settled owners' erased read: erased rows only.
+        const erasedOnly = 'anonymized_at' in filter;
+        let projection: Record<string, unknown> = {};
+        const q = {
+          select: (fields: Record<string, unknown>) => {
+            projection = fields;
+            return q;
+          },
+          lean: () => q,
+          exec: async () =>
+            [stored, memberB]
+              .filter(
+                (one: Record<string, unknown>) =>
+                  !erasedOnly || one.anonymized_at != null,
+              )
+              .map((one) => shape(project(one, projection))),
+          then: (
+            onFulfilled: (rows: unknown[]) => unknown,
+            onRejected?: (error: unknown) => unknown,
+          ) => q.exec().then(onFulfilled, onRejected),
+        };
+        return q;
+      }) as never);
+      const ownerRead = ctx.userModel.findOne.getMockImplementation()!;
+      ctx.userModel.findOne.mockImplementation(((
+        filter: Record<string, unknown>,
+      ) => {
+        // The account's owner lookup (by link) keeps the build's answer.
+        if (!('_id' in filter)) return ownerRead();
+        let projection: Record<string, unknown> = {};
+        const q = {
+          select: (fields: Record<string, unknown>) => {
+            projection = fields;
+            return q;
+          },
+          session: () => q,
+          lean: () => q,
+          exec: async () =>
+            memberRowMatches(stored, { _id: filter._id })
+              ? project(stored, projection)
+              : null,
+        };
+        return q;
+      }) as never);
+      ctx.userModel.updateOne.mockImplementation(((
+        filter: Record<string, unknown>,
+        update: { $set: Record<string, unknown> },
+      ) =>
+        query(() => {
+          beforeWrite(stored);
+          const hit = memberRowMatches(stored, filter);
+          if (hit) Object.assign(stored, update.$set);
+          return { matchedCount: hit ? 1 : 0 };
+        })) as never);
+      return stored;
+    }
+
+    const previewA = (ctx: ReturnType<typeof build>, access = HQ_ACCESS) =>
+      ctx.service.previewMyCashbackAdjudication(
+        { account_id: ACCOUNT, user_id: USER_A },
+        ADMIN,
+        access,
+      );
+    const applyA = (
+      ctx: ReturnType<typeof build>,
+      previewToken: string,
+      access = HQ_ACCESS,
+    ) =>
+      ctx.service.adjudicateMyCashback(
+        {
+          account_id: ACCOUNT,
+          user_id: USER_A,
+          reason: REASON,
+          confirm: true,
+          preview_token: previewToken,
+          idempotency_key: key(),
+        },
+        ADMIN,
+        access,
+      );
+
+    function expectNothingLinkedOrDone(
+      ctx: ReturnType<typeof build>,
+      stored: Record<string, unknown>,
+      message = ERASED_MESSAGE,
+    ) {
+      expect(stored.mycashback_linked_ids).toEqual([]);
+      expect(ctx.adminActivity.appendRequired).not.toHaveBeenCalled();
+      expect(ctx.operations.docs).toEqual([
+        expect.objectContaining({ status: 'failed', error: message }),
+      ]);
+    }
+
+    it.each(SHAPES)(
+      'given %s erased member document > then the preview answers 409 in the contact edits words and stores no preview',
+      async (_label, shape) => {
+        const ctx = build();
+        storeMemberA(ctx, memberA(PURGE), shape);
+
+        await expect(previewA(ctx)).rejects.toMatchObject({
+          status: 409,
+          message: ERASED_MESSAGE,
+        });
+        expect(ctx.previews.docs).toHaveLength(0);
+      },
+    );
+
+    it.each(SHAPES)(
+      'given %s member document erased after the preview > then Link answers 409 before anything is linked, and the run is recorded as failed',
+      async (_label, shape) => {
+        const ctx = build();
+        const stored = storeMemberA(ctx, memberA(), shape);
+        const preview = (await previewA(ctx)) as { preview_token: string };
+        Object.assign(stored, PURGE);
+
+        await expect(applyA(ctx, preview.preview_token)).rejects.toMatchObject({
+          status: 409,
+          message: ERASED_MESSAGE,
+        });
+        expect(ctx.userModel.updateOne).not.toHaveBeenCalled();
+        expectNothingLinkedOrDone(ctx, stored);
+      },
+    );
+
+    it('given the purge also blanked their contacts, so the contest changed since the preview > then Link still answers the erased 409, not a stale preview', async () => {
+      const claimants = [USER_A, USER_B];
+      const ctx = build({ claimants });
+      const stored = storeMemberA(ctx, memberA());
+      const preview = (await previewA(ctx)) as { preview_token: string };
+      Object.assign(stored, PURGE);
+      // The account's phone no longer matches USER_A's blanked contacts.
+      claimants.splice(0, 1);
+
+      await expect(applyA(ctx, preview.preview_token)).rejects.toMatchObject({
+        status: 409,
+        message: ERASED_MESSAGE,
+      });
+      expect(ctx.userModel.updateOne).not.toHaveBeenCalled();
+      expectNothingLinkedOrDone(ctx, stored);
+    });
+
+    it('given the purge commits between the member read and the fence write > then the fence misses and Link answers 409, not a gained link', async () => {
+      const ctx = build();
+      const stored = storeMemberA(ctx, memberA(), leanShape, (row) =>
+        Object.assign(row, PURGE),
+      );
+      const preview = (await previewA(ctx)) as { preview_token: string };
+
+      await expect(applyA(ctx, preview.preview_token)).rejects.toMatchObject({
+        status: 409,
+        message: ERASED_MESSAGE,
+      });
+      expect(ctx.userModel.updateOne).toHaveBeenCalledTimes(1);
+      expectNothingLinkedOrDone(ctx, stored);
+    });
+
+    it('given a live member gains a link before the fence write > then the answer is still a gained link', async () => {
+      const ctx = build();
+      const otherAccount = new Types.ObjectId();
+      const stored = storeMemberA(ctx, memberA(), leanShape, (row) => {
+        row.mycashback_linked_ids = [otherAccount];
+      });
+      const preview = (await previewA(ctx)) as { preview_token: string };
+
+      await expect(applyA(ctx, preview.preview_token)).resolves.toMatchObject({
+        linked: false,
+        refusal: 'user_gained_link',
+        operation_status: 'refused',
+      });
+      expect(stored.mycashback_linked_ids).toEqual([otherAccount]);
+      expect(ctx.adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it('given a country-scoped admin > then the head-office refusal comes first, on the preview and on Link', async () => {
+      const ctx = build();
+      const stored = storeMemberA(ctx, memberA(PURGE));
+
+      await expect(previewA(ctx, COUNTRY_ACCESS)).rejects.toThrow(
+        new ForbiddenException(MONEY_OPERATIONS_HQ_ONLY),
+      );
+      await expect(
+        applyA(ctx, 'preview-token-000000000001', COUNTRY_ACCESS),
+      ).rejects.toThrow(new ForbiddenException(MONEY_OPERATIONS_HQ_ONLY));
+      expect(ctx.userModel.updateOne).not.toHaveBeenCalled();
+      expect(ctx.previews.docs).toHaveLength(0);
+      expect(ctx.operations.docs).toHaveLength(0);
+      expect(stored.mycashback_linked_ids).toEqual([]);
+    });
+
+    it.each(SHAPES)(
+      'given %s document of a member who asked for deletion > then the preview answers 400 in the MyCashback claim words and stores no preview',
+      async (_label, shape) => {
+        const ctx = build();
+        storeMemberA(ctx, memberA(DELETION_REQUESTED), shape);
+
+        await expect(previewA(ctx)).rejects.toMatchObject({
+          status: 400,
+          message: NOT_LINKABLE_MESSAGE,
+        });
+        expect(ctx.previews.docs).toHaveLength(0);
+      },
+    );
+
+    it('given a member who asks for deletion after the preview > then Link answers 400 before anything is linked, and the run is recorded as failed', async () => {
+      const ctx = build();
+      const stored = storeMemberA(ctx, memberA());
+      const preview = (await previewA(ctx)) as { preview_token: string };
+      Object.assign(stored, DELETION_REQUESTED);
+
+      await expect(applyA(ctx, preview.preview_token)).rejects.toMatchObject({
+        status: 400,
+        message: NOT_LINKABLE_MESSAGE,
+      });
+      expect(ctx.userModel.updateOne).not.toHaveBeenCalled();
+      expectNothingLinkedOrDone(ctx, stored, NOT_LINKABLE_MESSAGE);
+    });
+
+    it('given a deletion request lands between the member read and the fence write > then the fence misses and Link answers 400, not a gained link', async () => {
+      const ctx = build();
+      const stored = storeMemberA(ctx, memberA(), leanShape, (row) =>
+        Object.assign(row, DELETION_REQUESTED),
+      );
+      const preview = (await previewA(ctx)) as { preview_token: string };
+
+      await expect(applyA(ctx, preview.preview_token)).rejects.toMatchObject({
+        status: 400,
+        message: NOT_LINKABLE_MESSAGE,
+      });
+      expect(ctx.userModel.updateOne).toHaveBeenCalledTimes(1);
+      expectNothingLinkedOrDone(ctx, stored, NOT_LINKABLE_MESSAGE);
+    });
+
+    it('given settled withdrawals that name only an erased member > then a live claimant is still refused, and told the erased member cannot be linked either', async () => {
+      const ctx = build({
+        users: [
+          { _id: new Types.ObjectId(USER_A), ...PURGE },
+          { _id: new Types.ObjectId(USER_B), mycashback_linked_ids: [] },
+        ],
+        settled: [{ userId: USER_A }],
+      });
+
+      const result = (await ctx.service.previewMyCashbackAdjudication(
+        { account_id: ACCOUNT, user_id: USER_B },
+        ADMIN,
+        HQ_ACCESS,
+      )) as { summary: { verdict: { refusal?: string; message?: string } } };
+
+      expect(result).not.toHaveProperty('preview_token');
+      expect(result.summary.verdict.refusal).toBe(
+        'settled_history_names_another_user',
+      );
+      expect(result.summary.verdict.message).toContain(
+        `${USER_A} had their personal data removed, so this account cannot be linked to them either.`,
+      );
+    });
+
+    it('given a live member with no deletion request > then the preview and Link work as before', async () => {
+      const ctx = build();
+      const stored = storeMemberA(ctx, memberA());
+      const preview = (await previewA(ctx)) as { preview_token: string };
+
+      await expect(applyA(ctx, preview.preview_token)).resolves.toMatchObject({
+        linked: true,
+        operation_status: 'completed',
+      });
+      expect((stored.mycashback_linked_ids as unknown[]).map(String)).toEqual([
+        ACCOUNT,
+      ]);
+      expect(ctx.adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+    });
   });
 
   it.each([undefined, '', 'TRUE', '1', 'yes'])(

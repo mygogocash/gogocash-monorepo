@@ -23,12 +23,26 @@ function models(input: {
   owner?: string | null;
   claimants?: string[];
   settled?: Array<{ userId: string; mycashbackId: string }>;
+  /** Members whose personal data the purge removed (`anonymized_at` set). */
+  erased?: string[];
 }) {
-  const find = jest.fn(() =>
-    lean(
-      (input.claimants ?? []).map((id) => ({ _id: new Types.ObjectId(id) })),
-    ),
-  );
+  // Answers the claimant read ($or on contacts), and a read by `_id` as Mongo
+  // does: only the ids asked for, and only erased rows when it asks for them.
+  const find = jest.fn((filter: Record<string, unknown>) => {
+    if ('$or' in filter) {
+      return lean(
+        (input.claimants ?? []).map((id) => ({ _id: new Types.ObjectId(id) })),
+      );
+    }
+    const asked = ((filter._id as { $in?: unknown[] })?.$in ?? []).map(String);
+    const erasedOnly =
+      JSON.stringify(filter.anonymized_at) === JSON.stringify({ $ne: null });
+    return lean(
+      asked
+        .filter((id) => !erasedOnly || (input.erased ?? []).includes(id))
+        .map((id) => ({ _id: new Types.ObjectId(id) })),
+    );
+  });
   const aggregate = jest.fn(async () =>
     (input.settled ?? []).map((row) => ({
       userId: new Types.ObjectId(row.userId),
@@ -69,7 +83,42 @@ describe('observeMyCashbackAccount', () => {
       contactClaimantUserIds: [],
       settledOwnerUserIds: [],
       settledGroups: [],
+      erasedUserIds: [],
     });
+  });
+
+  // #4786 review round 1: a settled owner whose personal data the purge
+  // removed is reported, so the verdict never offers them as the pick.
+  it('reports which settled owners were erased, and only those', async () => {
+    const { value, find } = models({
+      account: { _id: ACCOUNT, phoneNumber: '0812345678' },
+      settled: [
+        { userId: A, mycashbackId: ACCOUNT },
+        { userId: B, mycashbackId: ACCOUNT },
+      ],
+      erased: [A],
+    });
+
+    const result = await observeMyCashbackAccount(value, ACCOUNT);
+
+    expect(result.settledOwnerUserIds).toEqual([A, B]);
+    expect(result.erasedUserIds).toEqual([A]);
+    expect(find).toHaveBeenLastCalledWith({
+      _id: { $in: [new Types.ObjectId(A), new Types.ObjectId(B)] },
+      anonymized_at: { $ne: null },
+    });
+  });
+
+  it('reads no member state when no withdrawal settled against the account', async () => {
+    const { value, find } = models({
+      account: { _id: ACCOUNT },
+      erased: [A],
+    });
+
+    const result = await observeMyCashbackAccount(value, ACCOUNT);
+
+    expect(result.erasedUserIds).toEqual([]);
+    expect(find).not.toHaveBeenCalled();
   });
 
   it('returns both claimants, the owner and settled owners, narrowed to this account', async () => {

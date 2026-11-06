@@ -15,7 +15,7 @@ import type { Offer, OfferCompetitorCaveat } from "@/types/api";
 import FormField from "../../ui/FormField";
 import KeyValueList from "../../ui/KeyValueList";
 import { ErrorLine, SectionHead } from "../parts";
-import { cashbackBody, parseDisplayDate, parseRate } from "./fields";
+import { competitorRatesBody, parseDisplayDate, parseRate } from "./fields";
 import { patchOffer } from "./patchOffer";
 import SectionActions, { type SectionEdit } from "./SectionActions";
 
@@ -23,7 +23,11 @@ const CAVEATS = Object.entries(SHOPBACK_CAVEAT_LABELS) as Array<
   [OfferCompetitorCaveat, string]
 >;
 
-/** ShopBack rate for GoGoCompare. Saved with the current cashback fields so a partial patch keeps them. Called from ProgramPage. */
+/**
+ * ShopBack rate for GoGoCompare. Called from ProgramPage. #5525: the save
+ * sends `competitor_rates` alone (`competitorRatesBody`); the API keeps every
+ * other field, so this save writes no member rate.
+ */
 export default function CompetitorSection({
   offer,
   edit,
@@ -69,16 +73,7 @@ export default function CompetitorSection({
     setSaving(true);
     setError(null);
     try {
-      await patchOffer(
-        offer._id,
-        cashbackBody({
-          commissionStore: form.commission_store,
-          maxCap: form.max_cap,
-          allProductTypes: form.all_product_types,
-          productTypes: form.product_types ?? [],
-          competitorRates: next,
-        }),
-      );
+      await patchOffer(offer._id, competitorRatesBody(next));
       edit.onSaved(
         text ? "Competitor rate saved." : "Competitor rate cleared.",
       );
