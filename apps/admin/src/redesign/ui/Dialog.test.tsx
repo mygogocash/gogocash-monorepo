@@ -222,6 +222,101 @@ describe("redesign Dialog", () => {
     });
   });
 
+  describe("placement sheet: the frame's section sheet (#5707)", () => {
+    const classesOf = (node: HTMLElement) => node.className.split(/\s+/);
+
+    it("given placement sheet > then a bottom sheet the window's width on a phone, clear of the home bar; from 768px a full-height side sheet at the start edge", async () => {
+      const { dialog } = await openPage({
+        placement: "sheet",
+        closeLabel: "Close",
+      });
+      const scrim = dialog.parentElement as HTMLElement;
+      expect(classesOf(scrim)).toEqual(
+        expect.arrayContaining([
+          "fixed",
+          "inset-0",
+          "bg-ggc-ink/55",
+          "items-end",
+          "md:items-stretch",
+          "md:justify-start",
+          // Below the mock-mode banner, never under it.
+          "pt-[var(--app-top-inset,0px)]",
+        ]),
+      );
+      // No gutter around a sheet: it meets the window's edges.
+      expect(classesOf(scrim)).not.toContain("p-4");
+      expect(classesOf(dialog)).toEqual(
+        expect.arrayContaining([
+          "w-full",
+          "max-h-[85dvh]",
+          "rounded-t-ggc-2xl",
+          "pb-[env(safe-area-inset-bottom,0px)]",
+          "overflow-y-auto",
+          "md:h-full",
+          "md:max-h-none",
+          "md:w-80",
+          "md:rounded-none",
+        ]),
+      );
+      expect(classesOf(dialog)).not.toContain("max-w-[520px]");
+      expect(dialog).toHaveAttribute("aria-modal", "true");
+    });
+
+    it("given placement sheet > then the close icon is a 44px touch target", async () => {
+      await openPage({ placement: "sheet", closeLabel: "Close" });
+      expect(classesOf(screen.getByRole("button", { name: "Close" }))).toEqual(
+        expect.arrayContaining(["min-h-11", "min-w-11"]),
+      );
+    });
+
+    it("given a press on a sheet's scrim > then it closes, focus back on the opener; a press inside leaves it open", async () => {
+      const onClose = vi.fn();
+      const { user, opener, dialog } = await openPage({
+        placement: "sheet",
+        onClose,
+      });
+      await user.click(tierName());
+      expect(onClose).not.toHaveBeenCalled();
+      await user.click(dialog);
+      expect(onClose).not.toHaveBeenCalled();
+
+      await user.click(dialog.parentElement as HTMLElement);
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(queryDialog()).toBeNull();
+      expect(document.activeElement).toBe(opener);
+    });
+
+    it("given a press on a sheet's scrim while busy > then nothing closes", () => {
+      const onClose = vi.fn();
+      render(
+        <Dialog title={TITLE} placement="sheet" busy onClose={onClose}>
+          <p>Saving the tier</p>
+        </Dialog>,
+      );
+      fireEvent.click(theDialog().parentElement as HTMLElement);
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("given the centred dialog (no placement) > then a press on its scrim never closes it and its look is unchanged", async () => {
+      const onClose = vi.fn();
+      const { user, dialog } = await openPage({ onClose });
+      const scrim = dialog.parentElement as HTMLElement;
+      await user.click(scrim);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(queryDialog()).not.toBeNull();
+      expect(scrim.className).toBe(
+        "bg-ggc-ink/55 fixed inset-0 z-50 flex items-center justify-center p-4",
+      );
+      expect(classesOf(dialog)).toEqual(
+        expect.arrayContaining([
+          "rounded-ggc-2xl",
+          "max-h-full",
+          "max-w-[520px]",
+        ]),
+      );
+    });
+  });
+
   describe("focus moves in on open", () => {
     it("given a field > then opening moves focus to the body's first control, never to the close icon", async () => {
       await openPage({ closeLabel: "Close" });

@@ -575,6 +575,43 @@ export function visibleFrameSections(
   })).filter((section) => section.groups.length > 0);
 }
 
+/**
+ * The phone dock's own sections (#5707): the classic phone dock's daily four
+ * (Dashboard, Users, Brands, Withdraw) as their frame sections.
+ */
+const DOCK_PREFERRED: ReadonlySet<FrameSectionKey> = new Set([
+  "home",
+  "money",
+  "members",
+  "brands",
+]);
+const DOCK_SLOTS = 4;
+
+/**
+ * Which of the admin's sections sit on the phone dock and which go under More
+ * (#5707). The dock holds four, in rail order; a preferred section the admin
+ * cannot open gives its slot to the next section in rail order. With five
+ * sections or fewer all of them fit, since More would take the fifth slot to
+ * hold one.
+ */
+export function dockSections(sections: readonly FrameNavSection[]): {
+  primary: FrameNavSection[];
+  more: FrameNavSection[];
+} {
+  if (sections.length <= DOCK_SLOTS + 1) {
+    return { primary: [...sections], more: [] };
+  }
+  const ranked = [
+    ...sections.filter((s) => DOCK_PREFERRED.has(s.key)),
+    ...sections.filter((s) => !DOCK_PREFERRED.has(s.key)),
+  ];
+  const onDock = new Set(ranked.slice(0, DOCK_SLOTS).map((s) => s.key));
+  return {
+    primary: sections.filter((s) => onDock.has(s.key)),
+    more: sections.filter((s) => !onDock.has(s.key)),
+  };
+}
+
 export type FrameLocation = {
   section: FrameNavSection;
   group: FrameNavGroup;

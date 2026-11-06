@@ -23,8 +23,15 @@ export type DialogProps = {
   subtitle?: ReactNode;
   /** The id of the part that says what the dialog is about: ConfirmDialog's consequence, KeyShownOnce's warning. */
   describedBy?: string;
-  /** The most it is wide, in px. Default 520. */
+  /** The most it is wide, in px. Default 520. A sheet ignores it. */
   width?: DialogWidth;
+  /**
+   * "sheet" is the frame's section sheet (#5707): below 768px a bottom sheet
+   * the window's width, clear of the home bar, with a 44px close icon; from
+   * 768px a full-height side sheet at the start edge. A press on its scrim
+   * closes it, never while busy. Default "center", the centred dialog.
+   */
+  placement?: "center" | "sheet";
   /** Draws a close icon in the head with this name and tooltip ("Close"). Leave it out when a footer button closes the dialog. */
   closeLabel?: string;
   /** An action is running: Escape and the close icon do nothing, and focus rests on the dialog. Tab keeps it there, even past a control the page leaves on (a copy button). */
@@ -48,6 +55,20 @@ const WIDTH: Record<DialogWidth, string> = {
   640: "max-w-[640px]",
   760: "max-w-[760px]",
 };
+
+/** The scrim and the dialog's shape for each placement; the rest is shared. */
+const PLACEMENT = {
+  center: {
+    scrim: "items-center justify-center p-4",
+    box: "rounded-ggc-2xl max-h-full",
+  },
+  sheet: {
+    // Under the mock-mode banner's inset, as the page body is (0 on a real API).
+    scrim:
+      "items-end justify-center pt-[var(--app-top-inset,0px)] md:items-stretch md:justify-start",
+    box: "rounded-t-ggc-2xl max-h-[85dvh] pb-[env(safe-area-inset-bottom,0px)] md:h-full md:max-h-none md:w-80 md:rounded-none md:pb-0",
+  },
+} as const;
 
 /**
  * What can take focus inside the dialog, before the ones Tab skips are
@@ -204,6 +225,7 @@ function OpenDialog({
   subtitle,
   describedBy,
   width = 520,
+  placement = "center",
   closeLabel,
   busy = false,
   onClose,
@@ -365,7 +387,17 @@ function OpenDialog({
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) event.preventDefault();
       }}
-      className="bg-ggc-ink/55 fixed inset-0 z-50 flex items-center justify-center p-4"
+      // A sheet is a menu, so a press beside it puts it away (#5707).
+      onClick={(event) => {
+        if (
+          placement === "sheet" &&
+          event.target === event.currentTarget &&
+          !latest.current.busy
+        ) {
+          latest.current.onClose();
+        }
+      }}
+      className={`bg-ggc-ink/55 fixed inset-0 z-50 flex ${PLACEMENT[placement].scrim}`}
     >
       <div
         ref={dialogRef}
@@ -375,7 +407,7 @@ function OpenDialog({
         aria-describedby={describedBy ?? (subtitle ? subtitleId : undefined)}
         aria-busy={busy || undefined}
         tabIndex={-1}
-        className={`rounded-ggc-2xl bg-ggc-surface shadow-ggc-dialog font-ggc flex max-h-full w-full ${WIDTH[width]} flex-col overflow-y-auto outline-none`}
+        className={`${PLACEMENT[placement].box} bg-ggc-surface shadow-ggc-dialog font-ggc flex w-full ${placement === "sheet" ? "" : WIDTH[width]} flex-col overflow-y-auto outline-none`}
       >
         <div
           ref={headRef}
@@ -404,6 +436,9 @@ function OpenDialog({
               size={36}
               disabled={busy}
               onClick={onClose}
+              className={
+                placement === "sheet" ? "min-h-11 min-w-11" : undefined
+              }
             />
           ) : null}
         </div>

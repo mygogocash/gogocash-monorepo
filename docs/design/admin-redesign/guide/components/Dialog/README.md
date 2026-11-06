@@ -20,6 +20,7 @@ Not for:
 - `subtitle`: one line under the title. It describes the dialog, unless `describedBy` names another part.
 - `describedBy`: the id of the part that says what the dialog is about, when that is not the subtitle (ConfirmDialog's consequence, KeyShownOnce's warning).
 - `width`: 520 (the default), 560, 600, 640 or 760.
+- `placement`: `"center"` (the default) or `"sheet"`, the frame's section sheet (#5707). A sheet is a bottom sheet the window's width below 768px, at most 85% of the window tall, with the home bar's safe area under it; from 768px it is a 320px side sheet the window's height at the start edge. Its close icon is a 44px touch target, a press on its scrim closes it (never while busy), and `width` does not apply. Only the frame's dock and tablet rail use it.
 - `closeLabel`: draws a close icon in the head with this name and tooltip, "Close". Leave it out when a footer button closes the dialog.
 - `busy`: an action is running. Escape and the close icon do nothing, and focus rests on the dialog; Tab keeps it there, even past a control you leave on (a copy button). Turn your own controls off too.
 - `onClose`: Escape and the close icon, never while busy. Close the dialog by unmounting it.

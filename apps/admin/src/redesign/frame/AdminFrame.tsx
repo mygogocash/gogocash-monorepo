@@ -17,8 +17,9 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { publishAdminSidebarRight } from "@/lib/adminResponsive";
 
 import { DetailPanelLayer } from "../ui/DetailPanelDock";
-import { FrameIcon } from "./frameIcons";
+import FrameDock, { type FrameSheetKey } from "./FrameDock";
 import {
+  dockSections,
   frameBreadcrumbTrail,
   frameContentShell,
   frameSubPageCrumb,
@@ -27,10 +28,20 @@ import {
   type FrameNavSection,
   type FrameSectionKey,
 } from "./frameNav";
+import FrameNavSheet from "./FrameNavSheet";
 import FrameRail from "./FrameRail";
 import FrameSectionMenu from "./FrameSectionMenu";
 import FrameTopBar, { FrameBreadcrumb } from "./FrameTopBar";
 import { PageCrumbsProvider, PagePlaceProvider } from "./pageCrumbs";
+import { useOnScreenKeyboard } from "./useOnScreenKeyboard";
+
+/**
+ * The dock's height (64px) plus the home bar, published below 768px as
+ * `--admin-dock-height` for the frame's bottom space, sticky bars and the side
+ * panel (#5707). Unset while the keyboard hides the dock.
+ */
+const DOCK_SPACE =
+  "max-md:[--admin-dock-height:calc(4rem+env(safe-area-inset-bottom,0px))]";
 
 /**
  * The October 2026 admin frame (redesign Page 1, #3508; board `Main.dc.html`,
@@ -41,6 +52,10 @@ import { PageCrumbsProvider, PagePlaceProvider } from "./pageCrumbs";
  * Every page renders inside it unchanged; a page opts into the new look on its
  * own (PageHeader and the page's own design-mix piece). A page outside the
  * menu shows the rail only (#4354).
+ *
+ * Phones and tablets (#5707): below 768px a bottom dock (FrameDock) and from
+ * 768 to 1023px the rail alone; either opens a section's pages in a sheet
+ * (FrameNavSheet). From 1024px the rail and section menu are unchanged.
  */
 export default function AdminFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -49,46 +64,48 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
     () => visibleFrameSections(can, apiRole),
     [can, apiRole],
   );
+  const dock = useMemo(() => dockSections(sections), [sections]);
 
   const [menuCollapsed, setMenuCollapsed] = useState(false);
   const [pageCrumbs, setPageCrumbs] = useState<readonly string[]>([]);
   // The menu item the page says it lives under (`useFramePagePlace`).
   const [pagePlace, setPagePlace] = useState<string | null>(null);
-  // The drawer (below lg) belongs to the page it was opened on: navigating
-  // anywhere closes it without an effect.
-  const [drawerOpenedOn, setDrawerOpenedOn] = useState<string | null>(null);
-  const drawerOpen = drawerOpenedOn === pathname;
-  const closeDrawer = useCallback(() => setDrawerOpenedOn(null), []);
+  // A sheet belongs to the page it was opened on: navigating anywhere closes
+  // it without an effect.
+  const [sheet, setSheet] = useState<{
+    key: FrameSheetKey;
+    on: string;
+  } | null>(null);
+  const openSheet = sheet && sheet.on === pathname ? sheet.key : null;
+  // The button that opened it. A tap on iOS Safari never focuses a button,
+  // so the Dialog cannot find its opener by focus alone.
+  const sheetOpenerRef = useRef<HTMLElement | null>(null);
+  const showSheet = useCallback(
+    (key: FrameSheetKey, opener: HTMLElement) => {
+      sheetOpenerRef.current = opener;
+      setSheet({ key, on: pathname });
+    },
+    [pathname],
+  );
+  const closeSheet = useCallback(() => setSheet(null), []);
+  const sheetOpener = useCallback(() => sheetOpenerRef.current, []);
+  const keyboardOpen = useOnScreenKeyboard();
   // Pages outside the menu take only the rail's width (#4354).
   const outsideMenu =
     resolveFrameLocation(sections, pagePlace ?? pathname, "") === null;
-  const menuButtonRef = useRef<HTMLButtonElement>(null);
-  const drawerCloseRef = useRef<HTMLButtonElement>(null);
-  // Escape and Close menu hand focus back to Open menu; following a link
-  // (closeDrawer) does not, the page changes.
-  const dismissDrawer = useCallback(() => {
-    setDrawerOpenedOn(null);
-    menuButtonRef.current?.focus();
-  }, []);
   // The search shows only to an admin the menu offers Find linked records.
   const showSearch = sections.some((section) =>
     section.groups.some((group) =>
       group.items.some((item) => item.path === "/ops-search"),
     ),
   );
-
-  useEffect(() => {
-    if (!drawerOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") dismissDrawer();
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [drawerOpen, dismissDrawer]);
-
-  useEffect(() => {
-    if (drawerOpen) drawerCloseRef.current?.focus();
-  }, [drawerOpen]);
+  // The open page's place in the menu, read with or without its query.
+  const locate = (search: string) =>
+    resolveFrameLocation(
+      sections,
+      pagePlace ?? pathname,
+      pagePlace ? "" : search,
+    );
 
   // Overlays that sit beside the menu read its right edge, as they do beside
   // the old sidebar.
@@ -108,7 +125,7 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const pane = (onNavigate?: () => void, collapsed = false) => (
+  const pane = (
     <Suspense
       fallback={
         <FrameNavPane
@@ -116,10 +133,9 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
           pathname={pathname}
           at={pagePlace}
           search=""
-          menuCollapsed={collapsed}
+          menuCollapsed={menuCollapsed}
           onToggleMenu={() => setMenuCollapsed((v) => !v)}
           onExpandMenu={() => setMenuCollapsed(false)}
-          onNavigate={onNavigate}
         />
       }
     >
@@ -127,17 +143,21 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
         sections={sections}
         pathname={pathname}
         at={pagePlace}
-        menuCollapsed={collapsed}
+        menuCollapsed={menuCollapsed}
         onToggleMenu={() => setMenuCollapsed((v) => !v)}
         onExpandMenu={() => setMenuCollapsed(false)}
-        onNavigate={onNavigate}
       />
     </Suspense>
   );
 
   return (
     // The boards set equal-width digits on the whole page, not per number.
-    <div className="bg-ggc-page font-ggc text-ggc-body text-ggc-ink flex min-h-dvh tabular-nums">
+    // Below 768px the frame keeps the dock's space free at its foot.
+    <div
+      className={`bg-ggc-page font-ggc text-ggc-body text-ggc-ink flex min-h-dvh pb-[var(--admin-dock-height,0px)] tabular-nums ${
+        keyboardOpen ? "" : DOCK_SPACE
+      }`}
+    >
       {/* The boards share the width 1 to 999 between the menu (304px) and the
           page (560px), so the menu takes a sliver of any spare width, exactly
           as on the canvas. Collapsed, the rail keeps its 64px. */}
@@ -147,41 +167,32 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
           menuCollapsed || outsideMenu ? "shrink-0" : "min-w-0 flex-[1_1_304px]"
         }`}
       >
-        {pane(undefined, menuCollapsed)}
+        {pane}
       </div>
 
-      {drawerOpen ? (
-        <div className="fixed inset-0 z-50 lg:hidden">
-          <button
-            type="button"
-            aria-label="Close menu"
-            onClick={dismissDrawer}
-            className="bg-ggc-ink/40 absolute inset-0 h-full w-full"
-          />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Admin menu"
-            className="bg-ggc-page shadow-ggc-panel relative flex h-full w-fit max-w-[85vw]"
-          >
-            {pane(closeDrawer)}
-            <button
-              ref={drawerCloseRef}
-              type="button"
-              aria-label="Close menu"
-              onClick={dismissDrawer}
-              className="rounded-ggc-md text-ggc-ink-muted hover:bg-ggc-line absolute top-3 right-3 flex h-9 w-9 items-center justify-center"
-            >
-              <FrameIcon name="close" size={18} />
-            </button>
-          </div>
-        </div>
-      ) : null}
+      {/* 768 to 1023px: the rail alone; a pick opens the section's sheet. */}
+      <nav
+        aria-label="Sections"
+        data-testid="frame-rail"
+        className="sticky top-0 hidden h-dvh shrink-0 overflow-y-auto md:flex lg:hidden"
+      >
+        <WithSearch>
+          {(search) => (
+            <FrameRail
+              sections={sections}
+              shownSection={locate(search)?.section.key ?? null}
+              menuCollapsed={false}
+              hasMenu={false}
+              onPick={showSheet}
+              onToggleMenu={() => {}}
+              sheet={{ open: openSheet === "more" ? null : openSheet }}
+            />
+          )}
+        </WithSearch>
+      </nav>
 
       <main className="rounded-ggc-2xl border-ggc-line bg-ggc-surface m-2 flex min-w-0 flex-[999_1_560px] flex-col overflow-clip border">
         <FrameTopBar
-          onOpenMenu={() => setDrawerOpenedOn(pathname)}
-          menuButtonRef={menuButtonRef}
           showSearch={showSearch}
           breadcrumb={
             <Suspense
@@ -219,8 +230,60 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
           </div>
         </DetailPanelLayer>
       </main>
+
+      <WithSearch>
+        {(search) => {
+          const location = locate(search);
+          const shown =
+            openSheet === "more"
+              ? dock.more
+              : sections.filter((section) => section.key === openSheet);
+          return (
+            <>
+              <FrameDock
+                primary={dock.primary}
+                more={dock.more}
+                currentSection={location?.section.key ?? null}
+                openSheet={openSheet}
+                hidden={keyboardOpen}
+                onOpen={showSheet}
+              />
+              {shown.length > 0 ? (
+                <FrameNavSheet
+                  title={openSheet === "more" ? "More" : shown[0].label}
+                  sections={shown}
+                  currentPath={location?.item.path ?? null}
+                  onClose={closeSheet}
+                  returnFocus={sheetOpener}
+                />
+              ) : null}
+            </>
+          );
+        }}
+      </WithSearch>
     </div>
   );
+}
+
+/**
+ * Hands a part the page's query string, read behind a Suspense boundary as
+ * the panes below do, so the page itself never waits on it; the fallback
+ * reads the path alone.
+ */
+function WithSearch({ children }: { children: (search: string) => ReactNode }) {
+  return (
+    <Suspense fallback={children("")}>
+      <SearchReader>{children}</SearchReader>
+    </Suspense>
+  );
+}
+
+function SearchReader({
+  children,
+}: {
+  children: (search: string) => ReactNode;
+}) {
+  return children(useSearchParams().toString());
 }
 
 type PaneProps = {
@@ -232,7 +295,6 @@ type PaneProps = {
   menuCollapsed: boolean;
   onToggleMenu: () => void;
   onExpandMenu: () => void;
-  onNavigate?: () => void;
 };
 
 /**
@@ -253,7 +315,6 @@ function FrameNavPane({
   menuCollapsed,
   onToggleMenu,
   onExpandMenu,
-  onNavigate,
 }: PaneProps) {
   const location = resolveFrameLocation(
     sections,
@@ -286,13 +347,11 @@ function FrameNavPane({
           onExpandMenu();
         }}
         onToggleMenu={onToggleMenu}
-        onNavigate={onNavigate}
       />
       {shown && !menuCollapsed ? (
         <FrameSectionMenu
           section={shown}
           currentPath={location?.item.path ?? null}
-          onNavigate={onNavigate}
         />
       ) : null}
     </div>

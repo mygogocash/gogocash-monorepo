@@ -8,6 +8,7 @@ import type { Permission } from "@/lib/rbac";
 
 import {
   FRAME_SECTIONS,
+  dockSections,
   frameBreadcrumbTrail,
   frameContentShell,
   frameSubPageCrumb,
@@ -811,6 +812,57 @@ describe("frameContentShell > the page area each board draws", () => {
         expect.arrayContaining(["max-w-[1088px]", "pb-12"]),
       );
     }
+  });
+});
+
+describe("dockSections > the phone dock's four sections and More (#5707)", () => {
+  const keys = (sections: readonly FrameNavSection[]) =>
+    sections.map((s) => s.key);
+  const only = (wanted: readonly string[]) =>
+    FRAME_SECTIONS.filter((s) => wanted.includes(s.key));
+
+  it("given the whole menu > then the classic phone dock's four (Home, Money, Members, Brands) in rail order, and every other section under More in rail order", () => {
+    const { primary, more } = dockSections(FRAME_SECTIONS);
+    expect(keys(primary)).toEqual(["home", "money", "members", "brands"]);
+    expect(keys(more)).toEqual([
+      "inbox",
+      "conversions",
+      "partners",
+      "marketing",
+      "quest",
+      "store",
+      "settings",
+    ]);
+  });
+
+  it("given an admin who cannot open Money or Members > then the next sections in rail order take their slots", () => {
+    const { primary, more } = dockSections(
+      FRAME_SECTIONS.filter((s) => s.key !== "money" && s.key !== "members"),
+    );
+    expect(keys(primary)).toEqual(["home", "inbox", "conversions", "brands"]);
+    expect(keys(more)).toEqual([
+      "partners",
+      "marketing",
+      "quest",
+      "store",
+      "settings",
+    ]);
+  });
+
+  it("given five sections > then all five sit on the dock and there is no More, which would hold one", () => {
+    const five = only(["home", "inbox", "money", "brands", "settings"]);
+    expect(dockSections(five)).toEqual({ primary: five, more: [] });
+  });
+
+  it("given six sections > then four on the dock and two under More", () => {
+    const six = only(["home", "inbox", "money", "brands", "quest", "settings"]);
+    const { primary, more } = dockSections(six);
+    expect(keys(primary)).toEqual(["home", "inbox", "money", "brands"]);
+    expect(keys(more)).toEqual(["quest", "settings"]);
+  });
+
+  it("given no sections > then an empty dock", () => {
+    expect(dockSections([])).toEqual({ primary: [], more: [] });
   });
 });
 

@@ -1,0 +1,91 @@
+"use client";
+
+import Link from "next/link";
+
+import Dialog from "../ui/Dialog";
+import { FrameIcon } from "./frameIcons";
+import type { FrameNavSection } from "./frameNav";
+
+/** A page link: a 44px touch target, the open page as the section menu marks it. */
+const LINK =
+  "rounded-ggc-md text-ggc-body focus-visible:outline-ggc-accent flex min-h-11 items-center gap-3 px-3 focus-visible:outline-2 focus-visible:outline-offset-2";
+const LINK_ON = "bg-ggc-accent-soft text-ggc-accent-strong font-bold";
+const LINK_OFF = "text-ggc-ink hover:bg-ggc-line";
+
+type Props = {
+  /** The sheet's name: the section's, or "More". */
+  title: string;
+  /** One section, or under More every section the dock has no room for. */
+  sections: readonly FrameNavSection[];
+  /** Path of the menu item for the open page, if it is in these sections. */
+  currentPath: string | null;
+  onClose: () => void;
+  /** The button that opened the sheet, for a tap that never focused it. */
+  returnFocus: () => HTMLElement | null;
+};
+
+/**
+ * The pages behind a dock or tablet-rail pick (#5707), in the kit Dialog's
+ * sheet: a bottom sheet on a phone, a side sheet from 768px. Under More each
+ * section has its own heading. Focus moves to the first page, Tab stays in the
+ * sheet, and Escape, Close or a press beside it put it away with focus back on
+ * the button that opened it. Following a link puts it away too.
+ */
+export default function FrameNavSheet({
+  title,
+  sections,
+  currentPath,
+  onClose,
+  returnFocus,
+}: Props) {
+  const headed = sections.length > 1;
+  return (
+    <Dialog
+      title={title}
+      placement="sheet"
+      closeLabel="Close"
+      onClose={onClose}
+      returnFocus={returnFocus}
+    >
+      <nav aria-label={`${title} pages`} className="flex flex-col gap-5">
+        {sections.map((section) => (
+          <div key={section.key} className="flex flex-col gap-3">
+            {headed ? (
+              <h3 className="text-ggc-card-title text-ggc-ink m-0 font-bold">
+                {section.label}
+              </h3>
+            ) : null}
+            {section.groups.map((group) => (
+              <div key={group.title ?? ""} className="flex flex-col gap-0.5">
+                {group.title ? (
+                  <div className="text-ggc-caption text-ggc-ink-muted px-3 pb-1">
+                    {group.title}
+                  </div>
+                ) : null}
+                {group.items.map((item) => {
+                  const current = item.path === currentPath;
+                  return (
+                    <Link
+                      key={item.path}
+                      href={item.path}
+                      onClick={onClose}
+                      aria-current={current ? "page" : undefined}
+                      className={`${LINK} ${current ? LINK_ON : LINK_OFF}`}
+                    >
+                      <FrameIcon
+                        name={item.icon}
+                        size={18}
+                        className={`shrink-0 ${current ? "text-ggc-accent" : "text-ggc-ink-muted"}`}
+                      />
+                      <span className="min-w-0 truncate">{item.label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        ))}
+      </nav>
+    </Dialog>
+  );
+}
