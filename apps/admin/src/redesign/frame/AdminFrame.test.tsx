@@ -529,6 +529,33 @@ describe("admin frame > the rail", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it("given a rail pick, then Back to another page and Forward to this one again > then the open page's own section shows, not the old pick (review round 2 M1, sibling)", () => {
+    const { rerender } = renderFrame();
+    const draw = () =>
+      rerender(
+        <AdminFrame>
+          <p>Page body</p>
+        </AdminFrame>,
+      );
+    fireEvent.click(pane().getByRole("button", { name: "Members" }));
+    expect(
+      pane().getByRole("navigation", { name: "Members pages" }),
+    ).toBeTruthy();
+
+    nav.pathname = "/dashboard";
+    draw();
+    nav.pathname = "/withdraw";
+    draw();
+    expect(
+      pane().getByRole("navigation", { name: "Money pages" }),
+    ).toBeTruthy();
+    expect(
+      pane()
+        .getByRole("button", { name: "Members" })
+        .getAttribute("aria-pressed"),
+    ).toBe("false");
+  });
+
   it("given a collapsed menu on a page in the menu > then the rail offers Expand menu", () => {
     renderFrame();
     fireEvent.click(pane().getByRole("button", { name: "Collapse menu" }));
@@ -844,6 +871,86 @@ describe("admin frame > the phone dock (#5707)", () => {
     );
     expect(screen.queryByRole("dialog", { name: "Money" })).toBeNull();
     expect(money.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it.each([
+    ["the dock's Money", () => dock().getByRole("button", { name: "Money" })],
+    [
+      "the tablet rail's Money",
+      () => tabletRail().getByRole("button", { name: "Money" }),
+    ],
+  ])(
+    "given a sheet opened from %s, then Back to another page and Forward to this one again > then the sheet stays closed and focus is not pulled into it (review round 2 M1)",
+    async (_, opener) => {
+      const user = userEvent.setup();
+      const { rerender } = renderFrame();
+      const draw = () =>
+        rerender(
+          <AdminFrame>
+            <p>Page body</p>
+          </AdminFrame>,
+        );
+      await user.click(opener());
+      expect(screen.getByRole("dialog", { name: "Money" })).toBeTruthy();
+
+      nav.pathname = "/dashboard";
+      draw();
+      expect(screen.queryByRole("dialog")).toBeNull();
+
+      nav.pathname = "/withdraw";
+      draw();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(opener().getAttribute("aria-expanded")).toBe("false");
+      expect(document.activeElement?.textContent).not.toBe("Withdraw requests");
+    },
+  );
+
+  it("given a sheet open and only the query changing (a page's own filter) > then the sheet stays open: it belongs to the page, not to its query", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderFrame();
+    await user.click(dock().getByRole("button", { name: "Money" }));
+    nav.search = "status=pending";
+    rerender(
+      <AdminFrame>
+        <p>Page body</p>
+      </AdminFrame>,
+    );
+    expect(screen.getByRole("dialog", { name: "Money" })).toBeTruthy();
+  });
+
+  it.each([
+    ["Cmd", { metaKey: true }],
+    ["Ctrl", { ctrlKey: true }],
+    ["Shift", { shiftKey: true }],
+    ["Alt", { altKey: true }],
+    ["the middle button", { button: 1 }],
+  ])(
+    "given a link in a sheet pressed with %s (open in a new tab or window) > then the sheet stays open and focus stays in it, since this tab does not navigate (review round 2 L2)",
+    async (_, modifier) => {
+      const user = userEvent.setup();
+      const { container } = renderFrame();
+      await user.click(dock().getByRole("button", { name: "Money" }));
+      const sheet = screen.getByRole("dialog", { name: "Money" });
+      const link = within(sheet).getByRole("link", { name: "Transactions" });
+      link.focus();
+      fireEvent.click(link, modifier);
+      expect(screen.getByRole("dialog", { name: "Money" })).toBe(sheet);
+      expect(document.activeElement).toBe(link);
+      expect(document.activeElement).not.toBe(container.querySelector("main"));
+    },
+  );
+
+  it("given a sheet open > then the page behind dims under the scrim token at 55%, never ink, which turns near-white in dark (#5705; the drawer it replaces had the same rule at 40%)", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    await user.click(dock().getByRole("button", { name: "Money" }));
+    const scrim = screen.getByRole("dialog", { name: "Money" }).parentElement;
+    expect(classesOf(scrim)).toEqual(
+      expect.arrayContaining(["bg-ggc-scrim/55", "fixed", "inset-0"]),
+    );
+    expect(classesOf(scrim).some((name) => name.startsWith("bg-ggc-ink"))).toBe(
+      false,
+    );
   });
 
   it("given a page that names its place while its address carries another page's query > then the dock marks the named place's section, not the query's (review L3, mutant F)", () => {

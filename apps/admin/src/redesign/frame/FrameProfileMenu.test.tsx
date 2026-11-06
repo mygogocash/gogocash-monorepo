@@ -102,6 +102,25 @@ describe("FrameProfileMenu, page 80 · 1D (owner, 28 Oct 2026; #4354)", () => {
     expect(screen.queryByRole("link", { name: "Account settings" })).toBeNull();
   });
 
+  it.each([
+    ["Cmd", { metaKey: true }],
+    ["Ctrl", { ctrlKey: true }],
+    ["Shift", { shiftKey: true }],
+    ["Alt", { altKey: true }],
+    ["the middle button", { button: 1 }],
+  ])(
+    "given an entry pressed with %s (open in a new tab or window) > then the menu stays open with focus on the entry, since this tab does not navigate (#5707 review round 2 L2, sibling)",
+    (_, modifier) => {
+      render(<FrameProfileMenu />);
+      fireEvent.click(opener());
+      const entry = screen.getByRole("link", { name: "Admin guide" });
+      entry.focus();
+      fireEvent.click(entry, modifier);
+      expect(screen.getByRole("link", { name: "Admin guide" })).toBe(entry);
+      expect(document.activeElement).toBe(entry);
+    },
+  );
+
   it("given Sign out > then the session is revoked and the admin goes to /signin", async () => {
     render(<FrameProfileMenu />);
     fireEvent.click(opener());

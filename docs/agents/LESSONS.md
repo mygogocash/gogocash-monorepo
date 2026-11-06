@@ -24,6 +24,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — State remembered against a page must be dropped on a path change, not only hidden
+- Lesson: For UI state tied to the page it was opened on (`{ key, on: pathname }` for a sheet or a rail pick), clear it during render when the path moves (`if (state && state.on !== pathname) setState(null)`; `set-state-in-effect` is an error in `lint:react-contract`), and pin it with open, change the path, change it back, expect closed.
+- Why: Comparing `on === pathname` only hides it; Back and then Forward to that page brought the frame's Money sheet back uninvited and the Dialog pulled focus to its first link. A test that changes the path once passes on the bug.
+- Source: card #5707 (Dock slice, review round 2 M1)
+
+### 2026-11-07 — A link's onClick that closes a menu must skip Cmd, Ctrl, Shift, Alt and the middle button
+- Lesson: Close a menu or sheet from a `Link` only on a plain main-button press (`isPlainClick` in `redesign/frame/plainClick.ts`, the same test Next's Link makes before it navigates).
+- Why: A modified press opens a new tab and leaves this page as it is, so closing the sheet and moving focus to `main` left the admin on an unchanged page with the menu gone.
+- Source: card #5707 (Dock slice, review round 2 L2)
+
 ### 2026-11-07 — A fixed phone dock covers every sticky-bottom bar unless they read its height
 - Lesson: Anything fixed to the window's bottom in the redesign frame publishes its height as a CSS variable (`--admin-dock-height`) on the frame and on `<html>`, and every `sticky bottom-*` bar, `fixed bottom-*` toast and viewport-tall panel adds it (`bottom-[calc(var(--admin-dock-height,0px)+1rem)]`). Keep the variable while the dock hides for the keyboard. Pin the class strings with a source guard over both `sticky` and `fixed` (`frame/dockClearance.guard.test.ts`), since happy-dom computes no layout.
 - Why: `sticky bottom-4` is measured from the viewport, not the page column, so a frame-level bottom padding does not move it; UnsavedBar, Create brand's bar and the Sign-in options bar would sit under a 64px dock with Save hidden. A toast portalled to the body sits outside the frame and cannot read a variable set only on the frame (review L1), and dropping the frame's bottom space while typing shrinks the page under the caret (review L4).

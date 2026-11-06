@@ -69,12 +69,15 @@ const PLACEMENT = {
   center: {
     scrim: "items-center justify-center p-4",
     box: "rounded-ggc-2xl max-h-full",
+    body: "",
   },
   sheet: {
     // Under the mock-mode banner's inset, as the page body is (0 on a real API).
     scrim:
       "items-end justify-center pt-[var(--app-top-inset,0px)] md:items-stretch md:justify-start",
     box: "rounded-t-ggc-2xl max-h-[85dvh] pb-[env(safe-area-inset-bottom,0px)] md:h-full md:max-h-none md:w-80 md:rounded-none md:pb-0",
+    // The body is the scroll box; the head and any footer stay put.
+    body: "min-h-0 overflow-y-auto",
   },
 } as const;
 
@@ -472,7 +475,13 @@ function OpenDialog({
             />
           ) : null}
         </div>
-        <div className="flex flex-col gap-3 px-6 py-4">{children}</div>
+        {/* A sheet scrolls its body only, so its title and Close stay in view
+            however many pages it holds (More holds 56; review round 2 L1). */}
+        <div
+          className={`flex flex-col gap-3 px-6 py-4 ${PLACEMENT[placement].body}`}
+        >
+          {children}
+        </div>
         {footer ? (
           <div className="border-ggc-line flex flex-wrap justify-end gap-2 border-t px-6 py-4">
             {footer}

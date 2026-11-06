@@ -236,7 +236,8 @@ describe("redesign Dialog", () => {
         expect.arrayContaining([
           "fixed",
           "inset-0",
-          "bg-ggc-ink/55",
+          // #5705: the scrim token, which stays dark in dark mode.
+          "bg-ggc-scrim/55",
           "items-end",
           "md:items-stretch",
           "md:justify-start",
@@ -244,6 +245,10 @@ describe("redesign Dialog", () => {
           "pt-[var(--app-top-inset,0px)]",
         ]),
       );
+      // Never ink, which turns near-white in dark (#5705).
+      expect(
+        classesOf(scrim).some((name) => name.startsWith("bg-ggc-ink")),
+      ).toBe(false);
       // No gutter around a sheet: it meets the window's edges.
       expect(classesOf(scrim)).not.toContain("p-4");
       expect(classesOf(dialog)).toEqual(
@@ -261,6 +266,37 @@ describe("redesign Dialog", () => {
       );
       expect(classesOf(dialog)).not.toContain("max-w-[520px]");
       expect(dialog).toHaveAttribute("aria-modal", "true");
+    });
+
+    it("given placement sheet with more pages than fit (More holds 56) > then only the body scrolls, so the title and Close stay in view on a phone (review round 2 L1)", async () => {
+      const { dialog } = await openPage({
+        placement: "sheet",
+        closeLabel: "Close",
+        body: <a href="/transactions">Transactions</a>,
+        footer: <button type="button">Done</button>,
+      });
+      const link = screen.getByRole("link", { name: "Transactions" });
+      const body = link.parentElement as HTMLElement;
+      expect(body.parentElement).toBe(dialog);
+      expect(classesOf(body)).toEqual(
+        expect.arrayContaining(["min-h-0", "overflow-y-auto"]),
+      );
+      // The head (title and Close) and the footer sit outside that scroll box.
+      const close = screen.getByRole("button", { name: "Close" });
+      const title = screen.getByRole("heading", { name: TITLE });
+      const done = screen.getByRole("button", { name: "Done" });
+      for (const part of [close, title, done]) {
+        expect(body.contains(part)).toBe(false);
+        expect(dialog.contains(part)).toBe(true);
+      }
+    });
+
+    it("given the centred dialog > then its body is not a scroll box of its own: the whole dialog scrolls as before", async () => {
+      await openPage({ body: <a href="/transactions">Transactions</a> });
+      const body = screen.getByRole("link", { name: "Transactions" })
+        .parentElement as HTMLElement;
+      expect(classesOf(body)).not.toContain("overflow-y-auto");
+      expect(classesOf(body)).not.toContain("min-h-0");
     });
 
     it("given placement sheet > then the close icon is a 44px touch target", async () => {
@@ -335,7 +371,7 @@ describe("redesign Dialog", () => {
       expect(onClose).not.toHaveBeenCalled();
       expect(queryDialog()).not.toBeNull();
       expect(scrim.className).toBe(
-        "bg-ggc-ink/55 fixed inset-0 z-50 flex items-center justify-center p-4",
+        "bg-ggc-scrim/55 fixed inset-0 z-50 flex items-center justify-center p-4",
       );
       expect(classesOf(dialog)).toEqual(
         expect.arrayContaining([

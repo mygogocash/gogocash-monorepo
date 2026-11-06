@@ -88,12 +88,16 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
   // The menu item the page says it lives under (`useFramePagePlace`).
   const [pagePlace, setPagePlace] = useState<string | null>(null);
   // A sheet belongs to the page it was opened on: navigating anywhere closes
-  // it without an effect.
+  // it, in the same render, without an effect. It is dropped, not only hidden,
+  // so Back and then Forward to that page never opens it again uninvited and
+  // pulls focus into it (review round 2 M1). Only the path counts: a page's
+  // own query change leaves it open.
   const [sheet, setSheet] = useState<{
     key: FrameSheetKey;
     on: string;
   } | null>(null);
-  const openSheet = sheet && sheet.on === pathname ? sheet.key : null;
+  if (sheet && sheet.on !== pathname) setSheet(null);
+  const openSheet = sheet?.key ?? null;
   // The button that opened it. A tap on iOS Safari never focuses a button,
   // so the Dialog cannot find its opener by focus alone.
   const sheetOpenerRef = useRef<HTMLElement | null>(null);
@@ -352,17 +356,17 @@ function FrameNavPane({
     at ? "" : search,
   );
   // A rail pick shows another section's menu until the admin moves on; it is
-  // remembered against the page it was made on, so navigating resets it.
+  // remembered against the page it was made on, so navigating resets it, and
+  // it is dropped then, so Back and Forward to that page show the page's own
+  // section, not the old pick (#5707 review round 2 M1).
   const [pick, setPick] = useState<{
     key: FrameSectionKey;
     on: string;
   } | null>(null);
+  if (pick && pick.on !== pathname) setPick(null);
   // A page outside the menu (pages 82 and 83) shows the rail only, no section
   // picked, until the admin picks one (#4354).
-  const shownKey =
-    (pick && pick.on === pathname ? pick.key : null) ??
-    location?.section.key ??
-    null;
+  const shownKey = pick?.key ?? location?.section.key ?? null;
   const shown = sections.find((s) => s.key === shownKey) ?? null;
 
   return (

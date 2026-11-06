@@ -6,6 +6,7 @@ import { useRef } from "react";
 import Dialog from "../ui/Dialog";
 import { FrameIcon } from "./frameIcons";
 import type { FrameNavSection } from "./frameNav";
+import { isPlainClick } from "./plainClick";
 
 /** A page link: a 44px touch target, the open page as the section menu marks it. */
 const LINK =
@@ -33,7 +34,9 @@ type Props = {
  * section has its own heading. Focus moves to the first page, Tab stays in the
  * sheet, and Escape, Close or a press beside it put it away with focus back on
  * the button that opened it. Following a link puts it away too, with focus on
- * the page the link opens, not on the button (review L2).
+ * the page the link opens, not on the button (review L2). A link opened in a
+ * new tab or window (Cmd, Ctrl, Shift, Alt or the middle button) leaves it
+ * open, since this tab does not move (review round 2 L2).
  */
 export default function FrameNavSheet({
   title,
@@ -76,7 +79,9 @@ export default function FrameNavSheet({
                     <Link
                       key={item.path}
                       href={item.path}
-                      onClick={() => {
+                      onClick={(event) => {
+                        // A new tab or window leaves this page as it is.
+                        if (!isPlainClick(event)) return;
                         followed.current = true;
                         onClose();
                       }}
