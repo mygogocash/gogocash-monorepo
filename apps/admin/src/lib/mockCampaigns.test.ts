@@ -489,9 +489,9 @@ describe("mockCampaigns (#4239)", () => {
     expect((pushOnly?.body as Envelope | undefined)?.message).toBe(
       locked[0]![1],
     );
-    expect(isRefusal({ status: pushOnly?.status, data: pushOnly?.body })).toBe(
-      true,
-    );
+    expect(
+      isWriteRefused({ status: pushOnly?.status, data: pushOnly?.body }),
+    ).toBe(true);
     // With In-app, the switched-off In-app answers first, as the API does.
     expect(
       (send(create(["push", "inbox"]))?.body as Envelope | undefined)?.code,

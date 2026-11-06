@@ -33,7 +33,7 @@ import {
   updateNotificationCampaign,
 } from "@/lib/notificationCampaignApi";
 import {
-  isRefusal,
+  isWriteRefused,
   unconfirmedSaveLine,
 } from "@/redesign/campaigns/campaignsModel";
 
@@ -109,7 +109,7 @@ const inputClass =
 
 /**
  * What to tell the operator about a failed save or schedule (#5265). A
- * refusal (`isRefusal`) saved nothing, so its words stay as
+ * refusal (`isWriteRefused`) saved nothing, so its words stay as
  * `describeCampaignError` gives them. With no clear answer (an edge page, an
  * uncoded 5xx, no answer) the save may have landed, so it says so in page
  * 50's words (a new campaign perhaps twice), never "Something went wrong".
@@ -120,7 +120,7 @@ function describeSaveError(
   isNew: boolean,
 ): ReturnType<typeof describeCampaignError> {
   const described = describeCampaignError(error);
-  return isRefusal(error)
+  return isWriteRefused(error)
     ? described
     : { ...described, message: unconfirmedSaveLine(name, isNew) };
 }
@@ -464,7 +464,7 @@ function CampaignComposer({
       (_described, error) => {
         // With no clear answer the save may have landed: the words say the
         // list is read again, so it is (#5265).
-        if (!isRefusal(error)) void reload();
+        if (!isWriteRefused(error)) void reload();
       },
       (error) => describeSaveError(error, name, isNew),
     );
@@ -491,7 +491,7 @@ function CampaignComposer({
       (described, error) => {
         if (selected) onRefused(described, selected.id, "editor", seen);
         // A schedule is a save: with no clear answer it may have landed.
-        if (!isRefusal(error)) void reload();
+        if (!isWriteRefused(error)) void reload();
       },
       (error) => describeSaveError(error, draft.name.trim(), false),
     );
