@@ -5,10 +5,11 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { Types } from 'mongoose';
+import { Mongoose, Types } from 'mongoose';
 import { BrandService } from './brand.service';
 import { AFFILIATE_SYNC_FORBIDDEN_FIELDS } from 'src/affiliate/affiliate-commercial-sync';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
+import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import {
   internalMediaFieldsIn,
   storedMediaAsset,
@@ -1951,6 +1952,200 @@ describe('BrandService', () => {
         String(brandId),
         String(integrationId),
         { max_cap: 10 } as never,
+        admin,
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(termsVersion.create).not.toHaveBeenCalled();
+    });
+
+    describe('a link that stores its rate or Max cap as text (#4785)', () => {
+      /**
+       * Mongoose's own cast, with no database: `hydrate` turns a stored
+       * document into the one a `findOneAndUpdate` without `.lean()` returns.
+       */
+      const castOffers = new Mongoose().model(Offer.name, OfferSchema);
+
+      /**
+       * One brand save against the offer exactly as `stored` holds it (an
+       * older link can hold "5" as its rate). The raw reads see it as stored;
+       * the write answers as Mongoose does: the stored row plus the `$set` the
+       * service sent, cast to the Offer schema.
+       */
+      function arrangeStoredSave(stored: Record<string, unknown>) {
+        brandModel.findById.mockReturnValue(
+          makeLeanQuery({
+            _id: brandId,
+            logo: 'https://media.gogocash.co/brands/acme.png',
+          }),
+        );
+        offerModel.findOne.mockImplementation(() =>
+          projectedOfferRead({
+            _id: integrationId,
+            brand_id: brandId,
+            ...stored,
+          }),
+        );
+        offerModel.findOneAndUpdate.mockImplementation(
+          async (_filter: unknown, update: { $set: Record<string, unknown> }) =>
+            castOffers.hydrate({
+              _id: integrationId,
+              brand_id: brandId,
+              ...stored,
+              ...update.$set,
+            }),
+        );
+      }
+
+      it('given a rate stored as text "5" and a save that only switches Enabled off > then no version is recorded', async () => {
+        const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+        arrangeStoredSave({
+          source: 'involve',
+          offer_id: 42,
+          status: 'approved',
+          disabled: false,
+          cashback_allowed: true,
+          max_cap: 10,
+          commission_store: '5',
+        });
+
+        await serviceWithHistory(termsVersion).updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { enabled: false } as never,
+          admin,
+        );
+
+        expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+          { _id: integrationId, brand_id: brandId },
+          { $set: { disabled: true } },
+          expect.anything(),
+        );
+        expect(termsVersion.create).not.toHaveBeenCalled();
+      });
+
+      it('given a Max cap stored as text "12" and a save that only changes the tracking link > then no version is recorded', async () => {
+        const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+        arrangeStoredSave({
+          source: 'involve',
+          offer_id: 42,
+          max_cap: '12',
+          commission_store: 2.94,
+          tracking_link: 'https://affiliate.example/track-1',
+        });
+
+        await serviceWithHistory(termsVersion).updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { tracking_link: 'https://affiliate.example/track-2' } as never,
+          admin,
+        );
+
+        expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+        expect(termsVersion.create).not.toHaveBeenCalled();
+      });
+
+      it('given a rate stored as text "5" and a save that sets the rate to 7 > then exactly one version records the saved rate and keeps the cap', async () => {
+        const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+        arrangeStoredSave({
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 10,
+          commission_store: '5',
+        });
+
+        await serviceWithHistory(termsVersion).updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { commission_store: 7 } as never,
+          admin,
+        );
+
+        expect(termsVersion.create).toHaveBeenCalledTimes(1);
+        expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
+          offer_id: 42,
+          before: { max_cap: 10, member_rate: null },
+          after: { max_cap: 10, member_rate: 7 },
+          actor_id: 'admin-7',
+        });
+      });
+
+      it('given a Max cap stored as text "12" and a save that sets it to 20 > then exactly one version records the saved cap and keeps the rate', async () => {
+        const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+        arrangeStoredSave({
+          source: 'involve',
+          offer_id: 42,
+          max_cap: '12',
+          commission_store: 2.94,
+        });
+
+        await serviceWithHistory(termsVersion).updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { max_cap: 20 } as never,
+          admin,
+        );
+
+        expect(termsVersion.create).toHaveBeenCalledTimes(1);
+        expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
+          before: { max_cap: null, member_rate: 2.94 },
+          after: { max_cap: 20, member_rate: 2.94 },
+        });
+      });
+
+      // The wallet reads a text cap as no cap (a number only), so saving the
+      // same digits as a number is a real change to the cap it applies.
+      it('given a Max cap stored as text "12" and a save of the number 12 > then one version records none to 12', async () => {
+        const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+        arrangeStoredSave({
+          source: 'involve',
+          offer_id: 42,
+          max_cap: '12',
+          commission_store: 2.94,
+        });
+
+        await serviceWithHistory(termsVersion).updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { max_cap: 12 } as never,
+          admin,
+        );
+
+        expect(termsVersion.create).toHaveBeenCalledTimes(1);
+        expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
+          before: { max_cap: null, member_rate: 2.94 },
+          after: { max_cap: 12, member_rate: 2.94 },
+        });
+      });
+    });
+
+    it('given another save moves the Max cap between the read and this Enabled-only write > then this save records no version for it', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      arrangeSave(
+        {
+          source: 'involve',
+          offer_id: 42,
+          status: 'approved',
+          disabled: false,
+          cashback_allowed: true,
+          max_cap: 10,
+          commission_store: 2.94,
+        },
+        {
+          source: 'involve',
+          offer_id: 42,
+          status: 'approved',
+          disabled: true,
+          cashback_allowed: true,
+          max_cap: 15,
+          commission_store: 2.94,
+        },
+      );
+
+      await serviceWithHistory(termsVersion).updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { enabled: false } as never,
         admin,
       );
 

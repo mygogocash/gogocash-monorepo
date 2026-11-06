@@ -65,6 +65,8 @@ function popup(link: unknown) {
     endForever: true,
     endDate: '',
     enabled: true,
+    // Required since #5117: where the popup may show.
+    platforms: ['web', 'ios', 'android'],
   };
 }
 

@@ -1266,6 +1266,15 @@ describe("ExecutiveOverview", () => {
     ]) {
       expect(cardText(label)).not.toMatch(/Up|Down|No change/);
     }
+    // The commission's parts have nothing to split, and each says so in the
+    // muted ink, never greyed as a part that waits on the server.
+    const commission = cardFor("Commission from partners");
+    for (const part of ["Cashback to members", "GoGoCash's share"]) {
+      const said = within(commission).getByText(part).nextElementSibling;
+      expect(said?.textContent).toBe("No sales");
+      expect(said).toHaveClass("text-ggc-ink-muted");
+      expect(said).not.toHaveClass("text-ggc-ink-faint");
+    }
     expect(cardText("Approved by partners")).toContain(
       "—No conversions to rate",
     );
@@ -1753,6 +1762,24 @@ describe("ExecutiveOverview: accessibility", () => {
     // Room for the options' focus ring inside the scrolling box, which
     // clips what runs outside it, with no shift of the row.
     expect(box).toHaveClass("-m-0.5", "p-0.5");
+  });
+
+  it("at 360px and 320px the period box stays inside the column: the row of controls may shrink below the toggle", async () => {
+    renderPage();
+    await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    const box = screen.getByRole("radiogroup", { name: "Period" })
+      .parentElement as HTMLElement;
+    // The row that holds the periods, Custom range and Export.
+    const controls = box.parentElement as HTMLElement;
+    expect(controls).toContainElement(
+      screen.getByRole("button", { name: "Export numbers (CSV)" }),
+    );
+    // Measured in Chrome (#5372 review): a flex item keeps its content's
+    // width unless told otherwise, so the row held the toggle's 328px. It
+    // hung 16px over the column at 360px, and at 320px the frame cut 40px
+    // off a picked "Last month". With min-width 0 the row fits the column
+    // and the box scrolls inside it.
+    expect(controls).toHaveClass("min-w-0");
   });
 
   it("brings the picked period into view by scrolling its own box sideways: never the page, and focus alone leaves it part hidden", async () => {

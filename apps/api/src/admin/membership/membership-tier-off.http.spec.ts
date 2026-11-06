@@ -56,16 +56,29 @@ const ADMIN = {
 };
 const ENVELOPE = ['code', 'message', 'path', 'statusCode', 'timestamp'];
 
-/** The tier collection, in memory, answering as Mongoose's lean queries do. */
+/**
+ * The tier collection, in memory, answering as Mongoose's lean queries do,
+ * with the one session the save opens (#3960: the save and its event share a
+ * transaction).
+ */
 function tierCollection(rows: Array<Record<string, unknown>>) {
   const docs = new Map(
     rows.map((row) => [(row._id as Types.ObjectId).toHexString(), { ...row }]),
   );
+  const session = {
+    withTransaction: jest.fn(async (work: () => Promise<unknown>) => work()),
+    endSession: jest.fn().mockResolvedValue(undefined),
+  };
   const answer = (value: unknown) => {
-    const chain = { lean: () => chain, exec: async () => value };
+    const chain = {
+      session: jest.fn(() => chain),
+      lean: () => chain,
+      exec: async () => value,
+    };
     return chain;
   };
   const model = {
+    db: { startSession: jest.fn().mockResolvedValue(session) },
     findById: jest.fn((id: Types.ObjectId) => {
       const doc = docs.get(id.toHexString());
       return answer(doc ? { ...doc } : null);
@@ -78,7 +91,7 @@ function tierCollection(rows: Array<Record<string, unknown>>) {
       },
     ),
   };
-  return { docs, model };
+  return { docs, model, session };
 }
 
 function tierRow(id: Types.ObjectId, isActive = true) {
@@ -193,6 +206,7 @@ describe('PUT /admin/membership/tiers/:id: the tier RevenueCat maps stays On (#5
       });
       expect(tiers.model.findByIdAndUpdate).not.toHaveBeenCalled();
       expect(activity.append).not.toHaveBeenCalled();
+      expect(activity.appendRequired).not.toHaveBeenCalled();
     },
   );
 
@@ -256,12 +270,16 @@ describe('PUT /admin/membership/tiers/:id: the tier RevenueCat maps stays On (#5
     expect(stored(OTHER)?.is_active).toBe(false);
     expect(stored(MAPPED)?.is_active).toBe(true);
     expect(tiers.model.findByIdAndUpdate).toHaveBeenCalledTimes(1);
-    expect(activity.append).toHaveBeenCalledWith(
+    // #3960: in the save's own transaction.
+    expect(activity.appendRequired).toHaveBeenCalledTimes(1);
+    expect(activity.appendRequired).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'membership_tier.updated',
         entity_id: OTHER.toHexString(),
       }),
+      tiers.session,
     );
+    expect(activity.append).not.toHaveBeenCalled();
   });
 
   it('given a save that leaves is_active out > then the tier RevenueCat maps saves its other fields and stays On', async () => {
@@ -314,5 +332,6 @@ describe('PUT /admin/membership/tiers/:id: the tier RevenueCat maps stays On (#5
     expect(res.status).toBe(404);
     expect(tiers.model.findByIdAndUpdate).not.toHaveBeenCalled();
     expect(activity.append).not.toHaveBeenCalled();
+    expect(activity.appendRequired).not.toHaveBeenCalled();
   });
 });

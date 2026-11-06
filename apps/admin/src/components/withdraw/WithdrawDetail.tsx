@@ -82,6 +82,9 @@ import {
   createContactRow,
   ensureUserContactRows,
   emptyWithdrawUserEditDraft,
+  genderSelectOptions,
+  genderSelectStart,
+  profileFieldForSave,
   usernameForSave,
   type WithdrawUserEditDraft,
 } from "@/lib/withdrawUserContactState";
@@ -1227,7 +1230,8 @@ const WithdrawDetail = () => {
       mobileRows,
       // The Username box (#5314): the API sends no full name.
       fullName: u.username ?? "",
-      gender: u.gender ?? "",
+      // #5361: "male" opens as Male; an unknown value as itself.
+      gender: genderSelectStart(u.gender),
       birthdate: birthIso,
     };
     setUserDraft(loadedDraft);
@@ -1279,6 +1283,13 @@ const WithdrawDetail = () => {
   const usernameToSave = userEditSnapshot
     ? usernameForSave(userEditSnapshot.fullName, userDraft.fullName)
     : undefined;
+  // #5361: sent only when changed; the loaded birth date is a lossy copy.
+  const genderToSave = userEditSnapshot
+    ? profileFieldForSave(userEditSnapshot.gender, userDraft.gender)
+    : undefined;
+  const birthdateToSave = userEditSnapshot
+    ? profileFieldForSave(userEditSnapshot.birthdate, userDraft.birthdate)
+    : undefined;
   const saveableUserEditSnapshot = userEditSnapshot
     ? {
         ...currentUserEditSnapshot,
@@ -1308,8 +1319,10 @@ const WithdrawDetail = () => {
           ? { mobiles: userContactSavePlan.mobiles }
           : {}),
         ...(usernameToSave !== undefined ? { fullName: usernameToSave } : {}),
-        gender: userDraft.gender,
-        birthdate: userDraft.birthdate,
+        ...(genderToSave !== undefined ? { gender: genderToSave } : {}),
+        ...(birthdateToSave !== undefined
+          ? { birthdate: birthdateToSave }
+          : {}),
       });
       await fetchWithdrawDetail();
       setEditingUser(false);
@@ -1656,12 +1669,13 @@ const WithdrawDetail = () => {
                         className="focus:border-brand-500 focus:ring-brand-500/20 dark:focus:border-brand-400 dark:focus:ring-brand-400/25 h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:ring-2 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                       >
                         <option value="">Select gender</option>
-                        <option value="Male">Male</option>
-                        <option value="Female">Female</option>
-                        <option value="LGBTQIA+">LGBTQIA+</option>
-                        <option value="Prefer not to say">
-                          Prefer not to say
-                        </option>
+                        {genderSelectOptions(
+                          userEditSnapshot?.gender ?? "",
+                        ).map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
                       </select>
                     </div>
                     <div>

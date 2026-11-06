@@ -254,13 +254,18 @@ export default function ExecutiveOverview() {
               {sentence}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          {/* min-w-0: a flex item keeps its content's width unless told
+              otherwise, so this row held the toggle's min-content width (328px), hung over the
+              column at 360px and was cut by the frame at 320px (measured). */}
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             {/* Six periods on the kit's toggle (its card says four) take
                 389px; a 375px phone gives this row 327px, where the options
                 squeezed and "This month" spilled out of its 30px box
                 (measured). The toggle keeps its size and scrolls in this
                 box, never the page; the 2px pad keeps the focus ring inside
-                what the box clips. */}
+                what the box clips. Founder, 4 Nov 2026: the toggle is to
+                wrap to a second row and never scroll sideways. That comes
+                with the kit's RangeToggle (#4350); this box goes then. */}
             <div
               ref={periodBox}
               className="-m-0.5 flex max-w-full overflow-x-auto p-0.5 [&>*]:shrink-0"

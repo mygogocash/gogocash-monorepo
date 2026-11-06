@@ -49,6 +49,7 @@ import {
   questReferralPointSourceFilter,
   questRefreshAccepts,
   questRefreshCandidateFilter,
+  questRefreshGraceInstant,
   summarizeQuestPointSources,
 } from './quest-provisional-score.point-source';
 import {
@@ -712,12 +713,16 @@ export class QuestProvisionalScoreService {
     // A referral award carries its quest in its ledger key; everything else is
     // still placed by date. See questRefreshCandidateFilter.
     const awardQuestId = questReferralAwardQuestId(point.idempotency_key);
+    // Grace is judged at the later of the point's time and now, here and again
+    // in the transaction, so a quest past its grace is never refreshed.
     const quests = await this.questModel
       .find({
         ...questRefreshCandidateFilter(allowlist, sourceAt, awardQuestId),
         'provisional_scoring.policy': TRACKED_PENDING_POLICY,
         'provisional_scoring.state': { $in: ['shadow', 'live'] },
-        'provisional_scoring.arrival_grace_end_at': { $gt: acceptedAt },
+        'provisional_scoring.arrival_grace_end_at': {
+          $gt: questRefreshGraceInstant(acceptedAt, new Date()),
+        },
       })
       .select('_id provisional_scoring')
       .lean();
@@ -726,12 +731,18 @@ export class QuestProvisionalScoreService {
       const session = await this.projectionModel.db.startSession();
       try {
         await session.withTransaction(async () => {
-          const [freshPoint, freshQuest] = await Promise.all([
-            this.pointModel.findById(pointId, null, { session }).lean(),
-            this.questModel
-              .findById(candidateQuest._id, null, { session })
-              .lean(),
-          ]);
+          // One read, then the other (#4940). The first operation starts the
+          // transaction, and two sent at once both try to: the server refuses
+          // the second ("Only servers in a sharded cluster can start a new
+          // transaction at the active transaction number"). This refresh then
+          // failed on every replica set, and a referral or social point moved
+          // the board only when a purchase rebuilt that member's row.
+          const freshPoint = await this.pointModel
+            .findById(pointId, null, { session })
+            .lean();
+          const freshQuest = await this.questModel
+            .findById(candidateQuest._id, null, { session })
+            .lean();
           const freshSource = freshPoint
             ? questPointSourceTimestamp(
                 freshPoint as unknown as QuestPointSourceRow,
@@ -748,7 +759,7 @@ export class QuestProvisionalScoreService {
               ),
               String(freshQuest._id),
               freshSource,
-              acceptedAt,
+              questRefreshGraceInstant(acceptedAt, new Date()),
               config,
             )
           ) {

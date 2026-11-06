@@ -13,12 +13,14 @@ import {
 } from '@nestjs/common';
 import { createConnection, Types } from 'mongoose';
 import {
+  ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES,
   ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
   ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE,
   ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_MESSAGE,
   SEEDED_COUNTRY_CODES,
 } from '@gogocash/contracts';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { WITHDRAW_KNOWN_STATUSES } from 'src/withdraw/withdraw-status';
 import {
   conversionCapTimeExpression,
   resolveMaxCapEnforceFrom,
@@ -1770,6 +1772,149 @@ describe('AdminService', () => {
       );
 
       expect(result.data[0]).not.toHaveProperty('mycashback_companion');
+    });
+
+    // #4809, with the rule #4965 set for page 7: while a request's own money
+    // is still to be sent (pending or awaiting payout details), the amount
+    // cell adds a live MyCashback half only while the half's money is still
+    // to be sent too (`ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES`, any case
+    // or spacing), as the SLA reminder and page 7 add it. A half rejected or
+    // returned on its own is back in the member's balance; one approved, paid
+    // or completed on its own has already left GoGoCash. A request settled or
+    // released keeps its live half, as before.
+    describe('a MyCashback half whose money is no longer to be sent (#4809, the #4965 rule)', () => {
+      const listOne = async (
+        requestStatus: string | undefined,
+        halves: Record<string, unknown>[],
+      ) => {
+        const parentId = new Types.ObjectId();
+        const stored = {
+          _id: parentId,
+          amount_total: 500,
+          withdraw_fee_final: 10,
+          ...(requestStatus === undefined ? {} : { status: requestStatus }),
+        };
+        withdrawModel.find
+          .mockReturnValueOnce(
+            makeQuery([{ ...stored, toObject: () => ({ ...stored }) }]),
+          )
+          .mockImplementationOnce(
+            companionRead(
+              halves.map((half) => ({
+                _id: new Types.ObjectId(),
+                parent_withdraw_id: parentId,
+                mycashback_voided_at: null,
+                ...half,
+              })),
+            ),
+          );
+        withdrawModel.countDocuments.mockReturnValue(makeQuery(1));
+        const result = await service.getWithdrawAll(
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          HQ_ACCESS,
+        );
+        return result.data[0] as Record<string, any>;
+      };
+
+      it('getWithdrawAll > given a pending request with a pending half of 40 and a half of 25 rejected on its own, read last > then the pending half is attached, not the rejected one', async () => {
+        const listed = await listOne('pending', [
+          { status: 'pending', amount_total: 40 },
+          { status: 'rejected', amount_total: 25 },
+        ]);
+
+        expect(listed.mycashback_companion).toMatchObject({
+          status: 'pending',
+          amount_total: 40,
+        });
+      });
+
+      it.each([
+        ['pending', 'rejected'],
+        ['pending', 'returned'],
+        ['pending', 'approved'],
+        ['pending', 'paid'],
+        ['pending', 'completed'],
+        ['pending', 'cancelled'],
+        ['pending', undefined],
+        ['awaiting_payout_details', 'rejected'],
+        ['awaiting_payout_details', 'approved'],
+        [' Pending ', 'paid'],
+        ['AWAITING_PAYOUT_DETAILS', ' Rejected '],
+      ])(
+        'getWithdrawAll > given a request stored as %p with its only live half stored as %p > then no half is attached',
+        async (requestStatus, halfStatus) => {
+          const listed = await listOne(requestStatus, [
+            halfStatus === undefined ? {} : { status: halfStatus },
+          ]);
+
+          expect(listed).not.toHaveProperty('mycashback_companion');
+        },
+      );
+
+      it.each([
+        ['pending', 'pending'],
+        ['pending', 'awaiting_payout_details'],
+        ['pending', ' Pending '],
+        ['awaiting_payout_details', 'awaiting_payout_details'],
+        ['awaiting_payout_details', 'pending'],
+        [' Awaiting_Payout_Details ', 'AWAITING_PAYOUT_DETAILS '],
+      ])(
+        'getWithdrawAll > given a request stored as %p with a half stored as %p > then the half is attached',
+        async (requestStatus, halfStatus) => {
+          const listed = await listOne(requestStatus, [
+            { status: halfStatus, amount_total: 40 },
+          ]);
+
+          expect(listed.mycashback_companion).toMatchObject({
+            amount_total: 40,
+          });
+        },
+      );
+
+      it.each([
+        ['approved', 'approved'],
+        ['paid', 'paid'],
+        ['completed', 'completed'],
+        ['approved', 'pending'],
+        ['rejected', 'rejected'],
+        ['returned', 'returned'],
+        ['cancelled', 'cancelled'],
+        [undefined, undefined],
+      ])(
+        'getWithdrawAll > given a request stored as %p, settled, released or unknown, with a half stored as %p > then its live half is attached as before',
+        async (requestStatus, halfStatus) => {
+          const listed = await listOne(requestStatus, [
+            {
+              ...(halfStatus === undefined ? {} : { status: halfStatus }),
+              amount_total: 40,
+            },
+          ]);
+
+          expect(listed.mycashback_companion).toMatchObject({
+            amount_total: 40,
+          });
+        },
+      );
+
+      it('getWithdrawAll > given a pending request and each status the API knows > then a half is attached exactly when page 7 counts its money as still to be sent', async () => {
+        const unsent =
+          ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES as readonly string[];
+        for (const status of WITHDRAW_KNOWN_STATUSES) {
+          const listed = await listOne('pending', [
+            { status, amount_total: 40 },
+          ]);
+          expect([status, 'mycashback_companion' in listed]).toEqual([
+            status,
+            unsent.includes(status),
+          ]);
+        }
+      });
     });
   });
 
@@ -15496,7 +15641,13 @@ describe('AdminService', () => {
           ]),
         )
         .mockReturnValueOnce(
-          makeQuery([{ parent_withdraw_id: pendingId, amount_total: 83.199 }]),
+          makeQuery([
+            {
+              parent_withdraw_id: pendingId,
+              amount_total: 83.199,
+              status: 'pending',
+            },
+          ]),
         );
 
       const summary = await service.getWithdrawSummary(undefined, HQ_ACCESS);
@@ -15603,11 +15754,13 @@ describe('AdminService', () => {
             {
               parent_withdraw_id: pendingId,
               amount_total: 40,
+              status: 'pending',
               mycashback_voided_at: null,
             },
             {
               parent_withdraw_id: pendingId,
               amount_total: 25,
+              status: 'pending',
               mycashback_voided_at: voidedAt,
             },
             {
@@ -15682,6 +15835,63 @@ describe('AdminService', () => {
         parent_withdraw_id: { $in: [settledId] },
         mycashback_voided_at: null,
       });
+    });
+
+    // #4809, with the rule #4965 set for page 7: the Pending card adds what
+    // ops still have to wire, so a pending request adds a live MyCashback half
+    // only while the half's money is still to be sent too, as the list's
+    // amount cell and the SLA reminder add it. A half rejected on its own is
+    // back in the member's balance; one approved on its own has already left
+    // GoGoCash. Transferred keeps a settled request's live half, as before.
+    it('getWithdrawSummary > given pending requests whose halves were rejected or approved on their own > then Pending leaves those halves out and Transferred is unchanged (#4809, the #4965 rule)', async () => {
+      const keptId = new Types.ObjectId();
+      const rejectedHalfId = new Types.ObjectId();
+      const approvedHalfId = new Types.ObjectId();
+      const settledId = new Types.ObjectId();
+      const request = (id: Types.ObjectId, status: string) => ({
+        _id: id,
+        status,
+        method: 'bank_transfer',
+        amount_total: 500,
+        withdraw_fee_final: 10,
+        currency: 'THB',
+        bank_name: 'KBANK',
+        createdAt: new Date('2026-10-01T00:00:00.000Z'),
+      });
+      const half = (parent: Types.ObjectId, status: string) => ({
+        parent_withdraw_id: parent,
+        amount_total: 40,
+        status,
+        mycashback_voided_at: null,
+      });
+      withdrawModel.find
+        .mockReturnValueOnce(
+          makeQuery([
+            request(keptId, 'pending'),
+            request(rejectedHalfId, 'pending'),
+            request(approvedHalfId, ' Pending '),
+            request(settledId, 'approved'),
+          ]),
+        )
+        .mockImplementationOnce(
+          companionRead([
+            half(keptId, 'pending'),
+            half(rejectedHalfId, 'rejected'),
+            half(approvedHalfId, 'approved'),
+            half(settledId, 'approved'),
+          ]),
+        );
+
+      const summary = await service.getWithdrawSummary(undefined, HQ_ACCESS);
+
+      // 530 + 490 + 490; with every live half it would be 1,590.
+      expect(summary.pending).toMatchObject({ count: 3, totalThb: 1510 });
+      expect(summary.transferred).toMatchObject({ count: 1, totalThb: 530 });
+      // The read asks for each half's status; without it no half under a
+      // pending request would add.
+      expect(
+        withdrawModel.find.mock.results[1].value.select,
+      ).toHaveBeenCalledWith(expect.stringMatching(/(^| )status( |$)/));
     });
   });
 });

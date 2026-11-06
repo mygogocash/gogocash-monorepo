@@ -30,6 +30,7 @@ function input(patch: Partial<AppOpenPopupInput> = {}): AppOpenPopupInput {
     endForever: true,
     endDate: "",
     enabled: true,
+    platforms: ["web", "ios", "android"],
     ...patch,
   };
 }
@@ -77,6 +78,43 @@ describe("mock /admin/app-open-popups", () => {
     });
     expect(popupsOf(cleared)).toEqual([]);
   });
+
+  it("PUT keeps each popup's platforms and GET reads them back (#5117)", async () => {
+    const put = await call("PUT", ["admin", "app-open-popups"], {
+      body: {
+        popups: [
+          input({ platforms: ["web"] }),
+          input({ platforms: ["android", "ios"] }),
+        ],
+      },
+    });
+
+    expect(put.status).toBe(200);
+    const get = await call("GET", ["admin", "app-open-popups"]);
+    expect(popupsOf(get).map((p) => p.platforms)).toEqual([
+      ["web"],
+      ["ios", "android"],
+    ]);
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["empty", []],
+    ["unknown", ["web", "desktop"]],
+    ["repeated", ["ios", "ios"]],
+  ])(
+    "PUT rejects %s platforms with 400, as the API does (#5117)",
+    async (_label, platforms) => {
+      const res = await call("PUT", ["admin", "app-open-popups"], {
+        body: {
+          popups: [{ ...input(), platforms } as unknown as AppOpenPopupInput],
+        },
+      });
+
+      expect(res.status).toBe(400);
+      expect((res.body as { message: string }).message).toMatch(/platforms/);
+    },
+  );
 
   it("PUT rejects more than the contract cap", async () => {
     const res = await call("PUT", ["admin", "app-open-popups"], {

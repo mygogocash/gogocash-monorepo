@@ -4,7 +4,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { ClientSession, Model, Types } from 'mongoose';
 import {
   mongoCaseInsensitiveRegex,
   mongoFilter,
@@ -224,10 +224,18 @@ export class SubscriptionsService {
     );
   }
 
-  async createPlan(data: CreateSubscriptionPlanDto, actor?: AdminActor) {
-    const plan = await this.subscriptionPlanModel.create(data);
-    const row = plan.toObject() as unknown as Record<string, unknown>;
-    if (actor?.id) {
+  /**
+   * #3960: a plan is a money setting (its price, cycle and trial), so each
+   * save and its Platform activity event share one transaction, as a tier
+   * delete's do (#4367): a lost event aborts the save, and a save that fails
+   * records nothing.
+   */
+  async createPlan(data: CreateSubscriptionPlanDto, actor: AdminActor) {
+    return this.inTransaction(async (session) => {
+      const [plan] = await this.subscriptionPlanModel.create([data], {
+        session,
+      });
+      const row = plan.toObject() as unknown as Record<string, unknown>;
       const changes = diffActivityFields(
         Object.fromEntries(
           SUBSCRIPTION_PLAN_AUDIT_FIELDS.map((field) => [field, null]),
@@ -237,30 +245,29 @@ export class SubscriptionsService {
         ),
         SUBSCRIPTION_PLAN_AUDIT_FIELDS,
       );
-      await this.adminActivity.append({
-        actor_type: 'admin',
-        actor_id: actor.id,
-        actor_label: actor.label,
-        action: 'subscription_plan.created',
-        entity_type: 'subscription_plan',
-        entity_id: String(plan._id),
-        summary: summarizeActivityChanges(changes),
-        metadata: { changes },
-      });
-    }
-    return row;
+      await this.adminActivity.appendRequired(
+        {
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'subscription_plan.created',
+          entity_type: 'subscription_plan',
+          entity_id: String(plan._id),
+          summary: summarizeActivityChanges(changes),
+          metadata: { changes },
+        },
+        session,
+      );
+      return row;
+    });
   }
 
   async updatePlan(
     id: string,
     data: UpdateSubscriptionPlanDto,
-    actor?: AdminActor,
+    actor: AdminActor,
   ) {
     const planId = requireObjectId(id, 'plan id');
-    const before = await this.subscriptionPlanModel
-      .findById(planId)
-      .lean()
-      .exec();
     const patch: Partial<UpdateSubscriptionPlanDto> = {};
     if (data.name !== undefined) patch.name = data.name;
     if (data.description !== undefined) patch.description = data.description;
@@ -272,52 +279,74 @@ export class SubscriptionsService {
     if (data.trial_days !== undefined) patch.trial_days = data.trial_days;
     if (data.is_active !== undefined) patch.is_active = data.is_active;
 
-    const plan = await this.subscriptionPlanModel
-      .findByIdAndUpdate(planId, { $set: patch }, { returnDocument: 'after' })
-      .lean()
-      .exec();
+    // The read is in the transaction, so the before values are the ones the
+    // save replaced.
+    return this.inTransaction(async (session) => {
+      const before = await this.subscriptionPlanModel
+        .findById(planId)
+        .session(session)
+        .lean()
+        .exec();
+      if (!before) {
+        throw new NotFoundException(`Plan ${id} not found`);
+      }
 
-    if (!plan) {
-      throw new NotFoundException(`Plan ${id} not found`);
-    }
+      const plan = await this.subscriptionPlanModel
+        .findByIdAndUpdate(
+          planId,
+          { $set: patch },
+          { returnDocument: 'after', session },
+        )
+        .lean()
+        .exec();
+      if (!plan) {
+        throw new NotFoundException(`Plan ${id} not found`);
+      }
 
-    if (actor?.id && before) {
       const changes = diffActivityFields(
         before as unknown as Record<string, unknown>,
         plan as unknown as Record<string, unknown>,
         Object.keys(patch),
       );
       if (changes.length > 0) {
-        await this.adminActivity.append({
-          actor_type: 'admin',
-          actor_id: actor.id,
-          actor_label: actor.label,
-          action: 'subscription_plan.updated',
-          entity_type: 'subscription_plan',
-          entity_id: id,
-          summary: summarizeActivityChanges(changes),
-          metadata: { changes },
-        });
+        await this.adminActivity.appendRequired(
+          {
+            actor_type: 'admin',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: 'subscription_plan.updated',
+            entity_type: 'subscription_plan',
+            entity_id: id,
+            summary: summarizeActivityChanges(changes),
+            metadata: { changes },
+          },
+          session,
+        );
       }
-    }
-
-    return plan;
+      return plan;
+    });
   }
 
-  async deletePlan(id: string, actor?: AdminActor) {
+  async deletePlan(id: string, actor: AdminActor) {
     const planId = requireObjectId(id, 'plan id');
 
-    const plan = await this.subscriptionPlanModel
-      .findById(planId)
-      .lean()
-      .exec();
-    if (!plan) {
-      throw new NotFoundException(`Plan ${id} not found`);
-    }
+    return this.inTransaction(async (session) => {
+      const plan = await this.subscriptionPlanModel
+        .findById(planId)
+        .session(session)
+        .lean()
+        .exec();
+      if (!plan) {
+        throw new NotFoundException(`Plan ${id} not found`);
+      }
 
-    await this.subscriptionPlanModel.findByIdAndDelete(planId).exec();
+      const { deletedCount } = await this.subscriptionPlanModel
+        .deleteOne({ _id: planId }, { session })
+        .exec();
+      if (deletedCount !== 1) {
+        throw new NotFoundException(`Plan ${id} not found`);
+      }
 
-    if (actor?.id) {
       const changes = diffActivityFields(
         plan as unknown as Record<string, unknown>,
         Object.fromEntries(
@@ -325,19 +354,33 @@ export class SubscriptionsService {
         ),
         SUBSCRIPTION_PLAN_AUDIT_FIELDS,
       );
-      await this.adminActivity.append({
-        actor_type: 'admin',
-        actor_id: actor.id,
-        actor_label: actor.label,
-        action: 'subscription_plan.deleted',
-        entity_type: 'subscription_plan',
-        entity_id: id,
-        summary: summarizeActivityChanges(changes),
-        metadata: { changes },
-      });
-    }
+      await this.adminActivity.appendRequired(
+        {
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'subscription_plan.deleted',
+          entity_type: 'subscription_plan',
+          entity_id: id,
+          summary: summarizeActivityChanges(changes),
+          metadata: { changes },
+        },
+        session,
+      );
+      return { deleted: true };
+    });
+  }
 
-    return { deleted: true };
+  /** `work` in one transaction on the plan collection's connection. */
+  private async inTransaction<T>(
+    work: (session: ClientSession) => Promise<T>,
+  ): Promise<T> {
+    const session = await this.subscriptionPlanModel.db.startSession();
+    try {
+      return await session.withTransaction(() => work(session));
+    } finally {
+      await session.endSession();
+    }
   }
 
   async getSubscriptions(

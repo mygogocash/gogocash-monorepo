@@ -942,9 +942,12 @@ type AwaitingPayoutDetailsMoney = {
  *   rejected or returned is back in the member's balance, one approved,
  *   paid or completed on its own has already left GoGoCash, and one with a
  *   status outside the vocabulary (a legacy `cancelled`) is in neither:
- *   none of them adds anything, though the list's amount cell still adds
- *   it. A half whose request is not waiting adds nothing. The half is in
- *   the request's currency.
+ *   none of them adds anything. Since #4809 the list's amount cell folds in
+ *   a waiting request's half by the same rule (`foldedCompanionByRequest`),
+ *   so this figure differs from the list's rows only by each request's fee,
+ *   plus any second half (a row folds in one half per request; this adds
+ *   every one). A half whose request is not waiting adds nothing. The half
+ *   is in the request's currency.
  * - A request whose own MyCashback void is set (#4809) no longer settles, so
  *   it holds no money and is no request (`notSelfVoidedMongoFilter`).
  * - The money is `amount_total` before the withdrawal fee, as the page added

@@ -1,3 +1,7 @@
+import { ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES } from '@gogocash/contracts';
+
+import { WITHDRAW_KNOWN_STATUSES } from 'src/withdraw/withdraw-status';
+
 import { WithdrawSlaReminderService } from './withdraw-sla-reminder.service';
 
 describe('WithdrawSlaReminderService', () => {
@@ -109,6 +113,7 @@ describe('WithdrawSlaReminderService', () => {
         {
           parent_withdraw_id: '6a9cf37806b605463f5437b1',
           amount_total: 83.19,
+          status: 'pending',
         },
       ],
     );
@@ -174,8 +179,13 @@ describe('WithdrawSlaReminderService', () => {
         {
           parent_withdraw_id: '6a9cf37806b605463f5437b1',
           amount_total: 83.199,
+          status: 'pending',
         },
-        { parent_withdraw_id: '6a9cf37806b605463f5437b1', amount_total: 0.009 },
+        {
+          parent_withdraw_id: '6a9cf37806b605463f5437b1',
+          amount_total: 0.009,
+          status: 'pending',
+        },
       ],
     );
 
@@ -396,11 +406,13 @@ describe('WithdrawSlaReminderService', () => {
           {
             parent_withdraw_id: '6a9cf37806b605463f5437b1',
             amount_total: 40,
+            status: 'pending',
             mycashback_voided_at: null,
           },
           {
             parent_withdraw_id: '6a9cf37806b605463f5437b1',
             amount_total: 25,
+            status: 'pending',
             mycashback_voided_at: voidedAt,
           },
         ],
@@ -423,6 +435,7 @@ describe('WithdrawSlaReminderService', () => {
           {
             parent_withdraw_id: '6a9cf37806b605463f5437b1',
             amount_total: 25,
+            status: 'pending',
             mycashback_voided_at: voidedAt,
           },
         ],
@@ -431,6 +444,81 @@ describe('WithdrawSlaReminderService', () => {
       await service.sweepAndAlert(new Date('2026-09-07T23:00:00.000Z'));
 
       expect(dispatch.mock.calls[0][0].vars.amount).toBe('490.00');
+    });
+  });
+
+  // #4809, with the rule #4965 set for page 7: every request this sweep reads
+  // is pending, so its money is still to be sent, and a live MyCashback half
+  // adds to the amount ops wire only while the half's own money is still to
+  // be sent too: pending or awaiting payout details, any case or spacing
+  // (`ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES`). A half rejected or
+  // returned on its own is back in the member's balance, and one approved,
+  // paid or completed on its own has already left GoGoCash, so wiring it
+  // again pays it twice.
+  describe('a MyCashback half whose money is no longer to be sent (#4809, the #4965 rule)', () => {
+    const parentId = '6a9cf37806b605463f5437b1';
+    const nearlyDue = new Date('2026-09-07T23:00:00.000Z');
+    const half = (fields: Record<string, unknown>) => ({
+      parent_withdraw_id: parentId,
+      amount_total: 40,
+      mycashback_voided_at: null,
+      ...fields,
+    });
+    const amountFor = async (halves: Record<string, unknown>[]) => {
+      const { service, dispatch } = build(
+        [row({ amount_total: 500, withdraw_fee_final: 10 })],
+        halves,
+      );
+      await service.sweepAndAlert(nearlyDue);
+      expect(dispatch).toHaveBeenCalledTimes(1);
+      return dispatch.mock.calls[0][0].vars.amount as string;
+    };
+
+    it('given a pending half of 40 and a half of 25 rejected on its own > then ops are told 530.00, not 555.00', async () => {
+      await expect(
+        amountFor([
+          half({ status: 'pending' }),
+          half({ status: 'rejected', amount_total: 25 }),
+        ]),
+      ).resolves.toBe('530.00');
+    });
+
+    it.each([
+      ['pending', { status: 'pending' }],
+      ['awaiting_payout_details', { status: 'awaiting_payout_details' }],
+      ["' Pending '", { status: ' Pending ' }],
+      ["'AWAITING_PAYOUT_DETAILS '", { status: 'AWAITING_PAYOUT_DETAILS ' }],
+    ])(
+      'given a half stored as %s > then it is still to be sent and adds (530.00)',
+      async (_label, fields) => {
+        await expect(amountFor([half(fields)])).resolves.toBe('530.00');
+      },
+    );
+
+    it.each([
+      ['rejected', { status: 'rejected' }],
+      ['returned', { status: 'returned' }],
+      ['approved', { status: 'approved' }],
+      ['paid', { status: 'paid' }],
+      ['completed', { status: 'completed' }],
+      ["' Approved '", { status: ' Approved ' }],
+      ['cancelled (outside the vocabulary)', { status: 'cancelled' }],
+      ['no status', {}],
+    ])(
+      'given a half stored as %s > then it is not to be sent and adds nothing (490.00)',
+      async (_label, fields) => {
+        await expect(amountFor([half(fields)])).resolves.toBe('490.00');
+      },
+    );
+
+    it('given every status the API knows > then a half adds exactly when page 7 counts its money as still to be sent', async () => {
+      const unsent =
+        ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES as readonly string[];
+      for (const status of WITHDRAW_KNOWN_STATUSES) {
+        await expect(amountFor([half({ status })])).resolves.toBe(
+          unsent.includes(status) ? '530.00' : '490.00',
+        );
+      }
     });
   });
 
