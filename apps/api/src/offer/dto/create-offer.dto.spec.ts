@@ -80,6 +80,8 @@ describe('SaveMissingOrderDto text caps', () => {
       40,
       'Purchase date must be a real date, such as 30-10-2026 (day-month-year).',
     ],
+    // #5497 review round 2 L3: the note was the one claim text field uncapped.
+    ['note', 1000, 'Note must be 1000 characters or fewer.'],
   ])(
     "given %s at its cap of %p characters > then it passes, and one more is refused with the field's own words",
     async (field, cap, message) => {
@@ -91,6 +93,11 @@ describe('SaveMissingOrderDto text caps', () => {
       expect(Object.values(errors[0].constraints ?? {})).toEqual([message]);
     },
   );
+
+  it('given a 1 MiB note > then only the note is refused', async () => {
+    const errors = await errorsFor({ note: 'a'.repeat(1024 * 1024) });
+    expect(errors.map((e) => e.property)).toEqual(['note']);
+  });
 
   it('given a 1 MiB amount > then only the amount is refused', async () => {
     const errors = await errorsFor({

@@ -3630,13 +3630,15 @@ export class OfferService implements OnApplicationBootstrap {
     const offerObjectId = requireObjectId(payload.offer_id, 'offer id');
     /*
      * #5497 — the order ID, amount and purchase date exactly as the apps send
-     * them (DD-MM-YYYY, the amount as typed), and a 400 that names each field
-     * to fix. The claim window (#1433, #3115: filing closes on day 85) is
+     * them (DD-MM-YYYY, the amount as typed), the note within its cap, and a
+     * 400 that names each field to fix. The amount is read only in the shape
+     * the app's check sheet shows the same figure for (review round 2 M1).
+     * The claim window (#1433, #3115: filing closes on day 85) is
      * checked there too, in whole Bangkok days for a calendar date. The
      * client caps its picker at the same span, but a client-only cap is
      * cosmetic: this endpoint accepts whatever it is sent.
      */
-    const { orderId, amount, purchaseDate } = readMissingOrderClaimFields(
+    const { orderId, amount, purchaseDate, note } = readMissingOrderClaimFields(
       payload,
       new Date(),
     );
@@ -3829,7 +3831,7 @@ export class OfferService implements OnApplicationBootstrap {
       evidence_refs: evidenceRefs,
       order_id: orderId,
       purchase_date: purchaseDate,
-      remarks: payload.note.trim(),
+      remarks: note,
       order_amount: amount,
       currency: 'THB',
       status: 'pending',

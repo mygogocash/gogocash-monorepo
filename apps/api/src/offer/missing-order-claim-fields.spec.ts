@@ -53,6 +53,11 @@ describe('readMissingOrderClaimFields', () => {
       '30.10.26',
       '2026-13-01',
       '2026-10-28T99:00:00Z',
+      // #5497 review round 2 L1: a date with a time never rolls a day over.
+      '2026-09-31T10:00Z',
+      '2026-02-30T00:00Z',
+      '2026-02-29T12:00:00+07:00',
+      '2026-04-31T23:59:59.999Z',
       // #5497 review L3: a time with no zone would be read in the server's zone.
       '2026-10-28T03:15',
       '2026-10-28T03:15:00.000',
@@ -198,35 +203,19 @@ describe('readMissingOrderClaimFields', () => {
     it.each([
       ['1250', 1250],
       ['1250.50', 1250.5],
+      ['1250.5', 1250.5],
       ['1,250', 1250],
       ['12,500', 12500],
       ['1,250,000', 1250000],
-      ['1.250.000', 1250000],
       ['1,250.50', 1250.5],
-      ['1.250,50', 1250.5],
-      ['12,50', 12.5],
-      ['1.250', 1250],
-      // One separator before exactly three digits always groups thousands.
-      ['99.999', 99999],
-      ['150.000.000', 150000000],
       ['.5', 0.5],
-      ['0,50', 0.5],
+      ['0.50', 0.5],
       ['500.', 500],
       ['1,250.', 1250],
-      ['฿1,250', 1250],
-      ['฿ 1,250.00', 1250],
-      ['1250฿', 1250],
-      ['1250 บาท', 1250],
-      ['1250 บ.', 1250],
-      ['thb 1250', 1250],
-      ['1,250 THB', 1250],
-      ['1250 baht', 1250],
+      ['00012', 12],
+      [' 399.00 ', 399],
       // #5497 review L2: the largest amount stored exactly as typed.
       ['9,999,999,999,999.99', 9999999999999.99],
-      ['THB 1 250', 1250],
-      ['1 250 000', 1250000],
-      ['1 250,50', 1250.5],
-      ['1\u00a0250', 1250],
       ['+399', 399],
     ])('given %p > then it is stored as %p', (amount, stored) => {
       expect(
@@ -235,6 +224,35 @@ describe('readMissingOrderClaimFields', () => {
     });
 
     it.each([
+      // #5497 review round 2 M1: the app's "Check before sending" sheet and
+      // its receipt read the amount as Number(typed without ","), so "." is
+      // only ever the decimal point and "," only ever groups thousands.
+      // Anything the app would show as another figure (or as 0.00) is
+      // refused, never saved as a different number.
+      '1.250',
+      '12.500',
+      '99.999',
+      '150.000',
+      '1.250.000',
+      '150.000.000',
+      '12,50',
+      '0,50',
+      '1250,50',
+      '1.250,50',
+      '1 250',
+      '1 250 000',
+      '1 250,50',
+      '1\u00a0250',
+      '฿1,250',
+      '฿ 1,250.00',
+      '1250฿',
+      '1250 บาท',
+      '1250 บ.',
+      'thb 1250',
+      '1,250 THB',
+      '1250 baht',
+      'THB 1 250',
+      '+ 5',
       'abc',
       '',
       '.',
@@ -294,12 +312,11 @@ describe('readMissingOrderClaimFields', () => {
       '0',
       '0.00',
       '-5',
-      '฿-500',
-      '-฿500',
+      '-1,250.50',
       // #5497 review L1: a minus typed as U+2212 or as an en dash.
-      `${minusSign} 5`,
-      `${enDash} 5`,
-      `${minusSign}฿500`,
+      `${minusSign}5`,
+      `${enDash}5`,
+      `${minusSign}1,250`,
     ])('given %p > then the refusal says it must be more than 0', (amount) => {
       expect(refusal({ ...valid, amount })).toBe('Amount must be more than 0.');
     });
@@ -327,7 +344,7 @@ describe('readMissingOrderClaimFields', () => {
       // 32 characters exactly is still read.
       expect(
         readMissingOrderClaimFields(
-          { ...valid, amount: `฿ ${'0'.repeat(26)}1250` },
+          { ...valid, amount: `${'0'.repeat(28)}1250` },
           now,
         ).amount,
       ).toBe(1250);
@@ -339,6 +356,98 @@ describe('readMissingOrderClaimFields', () => {
       expect(refusal({ ...valid, amount: crafted })).toBe(notANumber);
       // The unanchored edge regex took about 5 s at 100 KB, minutes at 1 MiB.
       expect(performance.now() - started).toBeLessThan(500);
+    });
+
+    /**
+     * #5497 review round 2 M1. The phone's "Check before sending" sheet
+     * (MissingFillGuide.tsx) and the "Claim sent" receipt (MissingSentGuide.tsx)
+     * show the typed amount as `Number(amount.replace(/,/g, "")) || 0`, and
+     * builds already on phones keep that reading until they update. So every
+     * amount this reader saves must be the figure those screens showed the
+     * member. This walks every short string over the characters members type
+     * or paste, plus grouped and decimal shapes, and checks each saved amount
+     * against that reading.
+     */
+    describe('agreement with what the app showed the member', () => {
+      const appShows = (typed: string): number =>
+        Number(typed.replace(/,/g, '')) || 0;
+
+      function savedAmount(typed: string): number | null {
+        try {
+          return readMissingOrderClaimFields({ ...valid, amount: typed }, now)
+            .amount;
+        } catch {
+          return null;
+        }
+      }
+
+      function* everyString(alphabet: string[], maxLength: number) {
+        let layer = [''];
+        for (let length = 1; length <= maxLength; length += 1) {
+          layer = layer.flatMap((prefix) => alphabet.map((c) => prefix + c));
+          yield* layer;
+        }
+      }
+
+      function* shapedAmounts() {
+        const wholes = ['0', '1', '12', '125', '1250', '12500', '1250000'];
+        const groupers = ['', ',', '.', ' ', '\u00a0'];
+        const decimals = [
+          '',
+          '.',
+          '.5',
+          '.50',
+          '.505',
+          ',',
+          ',5',
+          ',50',
+          ',505',
+        ];
+        const marks = ['', '฿', '฿ ', 'THB ', '$', '+', '-'];
+        const suffixes = ['', ' บาท', ' THB', '฿', ' ₫', ' '];
+        for (const whole of wholes) {
+          for (const grouper of groupers) {
+            const grouped = grouper
+              ? whole.replace(/\B(?=(\d{3})+$)/g, grouper)
+              : whole;
+            for (const decimal of decimals) {
+              for (const mark of marks) {
+                for (const suffix of suffixes) {
+                  yield `${mark}${grouped}${decimal}${suffix}`;
+                }
+              }
+            }
+          }
+        }
+      }
+
+      it('given any short text a member could type or paste > then a saved amount is the figure the app showed', () => {
+        const alphabet = ['0', '1', '5', ',', '.', ' ', '-', '+', '฿', 'e'];
+        const disagreements: string[] = [];
+        let saved = 0;
+        for (const typed of everyString(alphabet, 5)) {
+          const amount = savedAmount(typed);
+          if (amount === null) continue;
+          saved += 1;
+          if (amount !== appShows(typed)) disagreements.push(typed);
+        }
+        expect(disagreements).toEqual([]);
+        // The walk reaches saved amounts, so the check above is not vacuous.
+        expect(saved).toBeGreaterThan(1000);
+      });
+
+      it('given grouped, decimal and marked amounts > then a saved amount is the figure the app showed', () => {
+        const disagreements: string[] = [];
+        let saved = 0;
+        for (const typed of shapedAmounts()) {
+          const amount = savedAmount(typed);
+          if (amount === null) continue;
+          saved += 1;
+          if (amount !== appShows(typed)) disagreements.push(typed);
+        }
+        expect(disagreements).toEqual([]);
+        expect(saved).toBeGreaterThan(50);
+      });
     });
   });
 
@@ -369,6 +478,44 @@ describe('readMissingOrderClaimFields', () => {
       );
       expect(refusal({ ...valid, orderId: 'A'.repeat(1024 * 1024) })).toBe(
         'Order ID must be 100 characters or fewer.',
+      );
+    });
+  });
+
+  /**
+   * #5497 review round 2 L3: the note was the one claim text field with no
+   * cap. Multer accepts a 1 MiB text field, so each claim could store 1 MiB
+   * of note for the admin to load.
+   */
+  describe('note', () => {
+    it('given padding around it > then it is trimmed', () => {
+      expect(
+        readMissingOrderClaimFields(
+          { ...valid, note: '  missing cashback ' },
+          now,
+        ).note,
+      ).toBe('missing cashback');
+    });
+
+    it.each([undefined, ''])(
+      'given no note (%p) > then the claim keeps an empty note',
+      (note) => {
+        expect(readMissingOrderClaimFields({ ...valid, note }, now).note).toBe(
+          '',
+        );
+      },
+    );
+
+    it('given a note longer than 1000 characters > then the refusal says how long it may be', () => {
+      expect(
+        readMissingOrderClaimFields({ ...valid, note: 'ก'.repeat(1000) }, now)
+          .note,
+      ).toBe('ก'.repeat(1000));
+      expect(refusal({ ...valid, note: 'ก'.repeat(1001) })).toBe(
+        'Note must be 1000 characters or fewer.',
+      );
+      expect(refusal({ ...valid, note: 'a'.repeat(1024 * 1024) })).toBe(
+        'Note must be 1000 characters or fewer.',
       );
     });
   });

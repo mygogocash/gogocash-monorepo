@@ -51,7 +51,7 @@ export class SaveMissingOrderDto {
   offer_id: string;
 
   /**
-   * #5497: orderId, purchaseDate and amount are read by
+   * #5497: orderId, purchaseDate, amount and note are read by
    * readMissingOrderClaimFields (missing-order-claim-fields.ts). Review H1:
    * each is capped here with the reader's own caps and words, so a 1 MiB
    * multipart field is refused before the service reads it.
@@ -77,13 +77,15 @@ export class SaveMissingOrderDto {
   })
   purchaseDate: string;
 
-  @ApiProperty()
+  /** #5497 review round 2 L3: capped like the other claim text fields. */
+  @ApiProperty({ maxLength: CLAIM_CAPS.note.maxLength })
   @IsString()
+  @MaxLength(CLAIM_CAPS.note.maxLength, { message: CLAIM_CAPS.note.message })
   note: string;
 
   @ApiProperty({
     description:
-      'The amount in baht as the member typed it, with at most 2 decimals; thousands separators and a baht mark (฿, THB, baht, บาท, บ.) are accepted, and any other currency is refused.',
+      'The amount in baht as the member typed it: digits, "," before each group of three digits, and "." before at most 2 decimals (the shape the app shows on its check sheet). A currency mark or word, a space inside the number, "." between thousands or "," as the decimal point is refused.',
     example: '1,250.50',
     maxLength: CLAIM_CAPS.amount.maxLength,
   })

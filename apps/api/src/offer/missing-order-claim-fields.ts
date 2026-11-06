@@ -38,6 +38,7 @@ const AMOUNT_NOT_A_NUMBER_MESSAGE =
   'Amount must be a number in baht, such as 1250 or 1,250.50.';
 const AMOUNT_NOT_POSITIVE_MESSAGE = 'Amount must be more than 0.';
 const AMOUNT_TOO_LARGE_MESSAGE = 'Amount is too large for one order.';
+const NOTE_TOO_LONG_MESSAGE = 'Note must be 1000 characters or fewer.';
 const PURCHASE_DATE_NOT_A_DATE_MESSAGE =
   'Purchase date must be a real date, such as 30-10-2026 (day-month-year).';
 const PURCHASE_DATE_IN_FUTURE_MESSAGE =
@@ -53,13 +54,18 @@ const PURCHASE_DATE_TOO_OLD_MESSAGE = `Purchase date must be within the last ${M
  * because it is the one source of truth for the claim's fields.
  *
  * - Order ID: 100 characters, well above any partner's order or booking ID.
- * - Amount: 32 characters; "฿ 9,999,999,999,999.99" is 22.
+ * - Amount: 32 characters; "9,999,999,999,999.99" is 20.
  * - Purchase date: 40 characters; "2026-10-28T03:15:00.000+07:00" is 29.
+ * - Note: 1000 characters (#5497 review round 2 L3). It was the one claim
+ *   text field with no cap, so one claim could store 1 MiB of note for the
+ *   admin to load. The reader counts UTF-16 units, so it is never looser than
+ *   the DTO's `@MaxLength`, which counts an emoji as one character.
  */
 export const MISSING_ORDER_CLAIM_TEXT_CAPS = {
   orderId: { maxLength: 100, message: ORDER_ID_TOO_LONG_MESSAGE },
   amount: { maxLength: 32, message: AMOUNT_NOT_A_NUMBER_MESSAGE },
   purchaseDate: { maxLength: 40, message: PURCHASE_DATE_NOT_A_DATE_MESSAGE },
+  note: { maxLength: 1000, message: NOTE_TOO_LONG_MESSAGE },
 } as const;
 
 /** The app's format: day first, the same separator twice, a 4-digit year. */
@@ -69,38 +75,39 @@ const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 /**
  * An ISO date with a time and a zone ("Z" or an offset), read as the instant
  * it names. #5497 review L3: a time with no zone is refused, because
- * `new Date()` would read it in the server's own time zone.
+ * `new Date()` would read it in the server's own time zone. Round 2 L1: its
+ * year, month and day are captured so they are checked as a calendar day
+ * first, because `new Date('2026-09-31T10:00Z')` rolls over to 1 October.
  */
 const ISO_DATE_TIME =
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})$/;
+  /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})$/;
 
 /**
- * #5497 review M1 and L1: the only words or marks accepted around the
- * number are baht's, because the claim is stored as THB. Another currency
- * ("150.000 ₫", "$25", "USD 25"), a pasted order ID ("ORD12345"), brackets
- * or a percentage is refused, never read as baht.
+ * The amount as typed, and nothing else: an optional sign, the whole number
+ * (plain digits, or "," before each group of exactly three digits), and "."
+ * before at most two decimals (review M2: a third decimal is refused, never
+ * cut). Only ever run on a trimmed string within the 32-character cap.
+ *
+ * #5497 review round 2 M1: this is the one shape the app reads the same way.
+ * The phone's "Check before sending" sheet (MissingFillGuide.tsx) and the
+ * "Claim sent" receipt (MissingSentGuide.tsx) show the typed amount as
+ * `Number(amount.replace(/,/g, "")) || 0`, and builds already on phones keep
+ * that reading until they update. Every amount accepted here is exactly that
+ * figure, so the claim never stores a number the member was not shown. Any
+ * other shape is refused, never read differently:
+ * - "." is only ever the decimal point: "1.250" (the sheet shows 1.25) and
+ *   "1.250.000" are refused, not read as thousands;
+ * - "," only ever groups thousands: "12,50" (the sheet shows 1,250.00) and
+ *   "1.250,50" are refused, not read as a decimal comma;
+ * - no mark, word or space: "฿1,250", "1250 บาท" and "1 250" (the sheet
+ *   shows 0.00) are refused, and so is another currency ("$25", "150.000 ₫"),
+ *   a pasted order ID, a percentage or an exponent ("1e3").
+ * A change to either reader must keep the two in step; the spec walks every
+ * short string and checks each saved amount against the app's reading.
  */
-const BAHT_MARK = '(?:฿|THB|baht|บาท|บ\\.)';
-/**
- * The amount as typed: an optional sign, an optional baht mark, the number
- * (digits, "," "." and the spaces between them), and an optional baht mark.
- * The sign may come before or after a leading mark ("-฿500", "฿-500"). It is
- * only ever run on a string within the 32-character cap.
- */
-const AMOUNT_TEXT = new RegExp(
-  `^([-+]?)\\s*(?:${BAHT_MARK}\\s*)?([-+]?)\\s*([\\d.,](?:[\\d.,\\s]*[\\d.,])?)\\s*${BAHT_MARK}?$`,
-  'i',
-);
+const AMOUNT_TEXT = /^([-+]?)(\d+|[1-9]\d{0,2}(?:,\d{3})+)?(?:\.(\d*))?$/;
 /** A minus typed as U+2212, an en or em dash, or a small or full-width hyphen. */
 const MINUS_LOOKALIKES = /[\u2212\u2013\u2014\uFE63\uFF0D]/g;
-/** Spaces used to group thousands; `\s` includes the no-break kinds. */
-const AMOUNT_SPACES = /\s/g;
-/**
- * A number grouped with spaces ("1 250", "1 250 000,50"): one space before
- * each group of exactly three digits, and at most two decimals, so "12 50"
- * is refused rather than read as 1250.
- */
-const SPACE_GROUPED = /^[1-9]\d{0,2}(?:\s\d{3})+(?:[.,]\d{0,2})?$/;
 /**
  * #5497 review L2: 13 whole digits and 2 decimals are 15 significant
  * digits, the most a stored number (a double) keeps exactly as typed.
@@ -145,7 +152,14 @@ function parsePurchaseDate(raw: string): ParsedPurchaseDate | null {
     );
     return date ? { kind: 'day', date } : null;
   }
-  if (ISO_DATE_TIME.test(raw)) {
+  const isoDateTime = ISO_DATE_TIME.exec(raw);
+  if (isoDateTime) {
+    const realDay = calendarDay(
+      Number(isoDateTime[1]),
+      Number(isoDateTime[2]),
+      Number(isoDateTime[3]),
+    );
+    if (!realDay) return null;
     const date = new Date(raw);
     return Number.isNaN(date.getTime()) ? null : { kind: 'instant', date };
   }
@@ -193,73 +207,42 @@ function purchaseDateWindowMessage(
 
 /**
  * The amount as the member typed it, in baht; `'too large'` past what a
- * stored number keeps exactly; or null when it is not a baht amount. Over
- * the 32-character cap it is null before any pattern reads it (review H1).
- *
- * Accepted: a baht mark before or after the number (฿, THB, baht, บาท, บ.),
- * a sign, spaces that group thousands ("1 250"), and one thousands
- * separator style. With both "," and "."
- * the last one is the decimal point ("1,250.50" and "1.250,50"). One kind
- * used more than once groups thousands ("1,250,000" and "150.000.000"). One
- * separator before exactly three last digits groups thousands too ("1,250",
- * "99.999" and "150.000"), because baht has two decimals; otherwise it is the
- * decimal point ("1250.50", or "12,50" from a keypad whose decimal key is a
- * comma). A thousands group has exactly three digits and never follows a
- * lone 0, so a date typed into the amount ("12.5.2026") and "0.500" are
- * refused. More than two decimals are refused, never cut (review M2).
+ * stored number keeps exactly; or null when it is not in the one shape the
+ * app reads the same way (`AMOUNT_TEXT`). Over the 32-character cap it is
+ * null before any pattern reads it (review H1). Accepted: "1250", "1250.50",
+ * "1,250", "1,250.50", "+399", ".5" and "500.", with spaces around them.
  */
 function parseAmount(raw: string): number | 'too large' | null {
   if (raw.length > MISSING_ORDER_CLAIM_TEXT_CAPS.amount.maxLength) return null;
   const match = AMOUNT_TEXT.exec(raw.trim().replace(MINUS_LOOKALIKES, '-'));
   if (!match) return null;
-  const [, signBeforeMark, signAfterMark, number] = match;
-  if (signBeforeMark && signAfterMark) return null;
-  const negative = (signBeforeMark || signAfterMark) === '-';
-  if (/\s/.test(number) && !SPACE_GROUPED.test(number)) return null;
-  const body = number.replace(AMOUNT_SPACES, '');
-
-  const separators = body.replace(/\d/g, '');
-  const last = separators[separators.length - 1];
-  let decimalSeparator: string | null = null;
-  let groupSeparator: string | null = null;
-  if (last && new Set(separators).size === 2) {
-    decimalSeparator = last;
-    groupSeparator = last === '.' ? ',' : '.';
-  } else if (last && (separators.length > 1 || /[.,]\d{3}$/.test(body))) {
-    groupSeparator = last;
-  } else if (last) {
-    decimalSeparator = last;
-  }
-
-  const parts = decimalSeparator ? body.split(decimalSeparator) : [body];
-  if (parts.length > 2) return null;
-  let [whole] = parts;
-  const fraction = parts[1] ?? '';
+  const [, sign, grouped = '', fraction = ''] = match;
   if (fraction.length > AMOUNT_MAX_DECIMALS) return null;
-  if (groupSeparator) {
-    const grouped = new RegExp(`^[1-9]\\d{0,2}(\\${groupSeparator}\\d{3})+$`);
-    if (!grouped.test(whole)) return null;
-    whole = whole.split(groupSeparator).join('');
-  }
+  const whole = grouped.replace(/,/g, '');
   if (!whole && !fraction) return null;
   if (whole.replace(/^0+/, '').length > AMOUNT_MAX_WHOLE_DIGITS) {
     return 'too large';
   }
 
   const value = Number(`${whole || '0'}.${fraction || '0'}`);
-  return negative ? -value : value;
+  return sign === '-' ? -value : value;
 }
 
 /**
- * The claim's order ID, amount and purchase date, ready to store, or a 400
- * that names every field to fix. A calendar day is stored as UTC midnight,
+ * The claim's order ID, amount, purchase date and note, ready to store, or a
+ * 400 that names every field to fix. A calendar day is stored as UTC midnight,
  * as `new Date('2026-10-30')` always stored it, so the app's list (which
  * shows the first ten characters) and the tap lookup read the same day.
  */
 export function readMissingOrderClaimFields(
-  input: { orderId?: unknown; amount?: unknown; purchaseDate?: unknown },
+  input: {
+    orderId?: unknown;
+    amount?: unknown;
+    purchaseDate?: unknown;
+    note?: unknown;
+  },
   now: Date,
-): { orderId: string; amount: number; purchaseDate: Date } {
+): { orderId: string; amount: number; purchaseDate: Date; note: string } {
   const problems: string[] = [];
 
   const rawOrderId = typeof input.orderId === 'string' ? input.orderId : '';
@@ -288,8 +271,18 @@ export function readMissingOrderClaimFields(
     if (windowMessage) problems.push(windowMessage);
   }
 
+  const rawNote = typeof input.note === 'string' ? input.note : '';
+  const noteTooLong =
+    rawNote.length > MISSING_ORDER_CLAIM_TEXT_CAPS.note.maxLength;
+  if (noteTooLong) problems.push(NOTE_TOO_LONG_MESSAGE);
+
   if (problems.length > 0 || typeof amount !== 'number' || !parsedDate) {
     throw new BadRequestException(problems.join(' '));
   }
-  return { orderId, amount, purchaseDate: parsedDate.date };
+  return {
+    orderId,
+    amount,
+    purchaseDate: parsedDate.date,
+    note: rawNote.trim(),
+  };
 }

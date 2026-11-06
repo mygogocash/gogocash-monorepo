@@ -6888,11 +6888,7 @@ describe('OfferService', () => {
       it.each([
         ['1,250.50', 1250.5],
         ['1,250', 1250],
-        ['฿1,250', 1250],
-        ['1250 บาท', 1250],
-        ['THB 1 250', 1250],
-        ['12,50', 12.5],
-        ['1.250,50', 1250.5],
+        ['1250.5', 1250.5],
         [' 399.00 ', 399],
       ])(
         '#5497 > given the amount typed as %p > then the claim saves %p',
@@ -6992,6 +6988,15 @@ describe('OfferService', () => {
         '1250.505',
         '1234.567',
         'ORD12345',
+        // #5497 review round 2 M1: the phone's check sheet and receipt read
+        // these as 1.25, 1,250.00, 1.25 and 0.00; the claim never saves
+        // another figure.
+        '1.250',
+        '12,50',
+        '1.250,50',
+        '฿1,250',
+        '1250 บาท',
+        'THB 1 250',
       ])(
         '#5497 > given the amount %p > then nothing is saved and the refusal names the amount',
         async (amount) => {
@@ -7015,6 +7020,29 @@ describe('OfferService', () => {
           ).resolves.toBe('Amount must be more than 0.');
         },
       );
+
+      it('#5497 review round 2 L3 > given a note > then the claim stores it trimmed', async () => {
+        const { save, getCaptured } = wireMissionOrderCtor();
+
+        await service.saveMissingOrder(
+          userId,
+          { ...payload, purchaseDate: '28-10-2026', note: '  Paid by card ' },
+          [],
+        );
+
+        expect(save).toHaveBeenCalledTimes(1);
+        expect(getCaptured().remarks).toBe('Paid by card');
+      });
+
+      it('#5497 review round 2 L3 > given a note over 1000 characters > then nothing is read or stored and the refusal names the note', async () => {
+        const { save } = wireMissionOrderCtor();
+
+        await expect(
+          refusalOf({ purchaseDate: '28-10-2026', note: 'a'.repeat(1001) }),
+        ).resolves.toBe('Note must be 1000 characters or fewer.');
+        expect(offerModel.findById).not.toHaveBeenCalled();
+        expect(save).not.toHaveBeenCalled();
+      });
 
       it('#5497 > given a blank order ID > then the refusal names the order ID only', async () => {
         await expect(
