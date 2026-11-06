@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — A custom axios adapter must reject what `validateStatus` refuses
+- Lesson: An adapter that answers in-process (the static review build's `firebaseStaticMockAdapter`) applies `config.validateStatus` and throws an `AxiosError` carrying the response, as axios's own `core/settle.js` does.
+- Why: Axios leaves the status check to the adapter; the static adapter returned a mock 404 as data, so pages read `{ message }` as their rows and crashed (`rows.filter is not a function` on Store shops) instead of drawing their error state.
+- Source: #5708 (S19, agent-contract sweep)
+
 ### 2026-11-06 — A failed re-read with cached data says so; key focus on what is drawn, not on the data object
 - Lesson: When a query has cached data and its re-read fails (`isError` with `data` still set), draw a line that says the numbers could not be refreshed and when the server counted them (`asOf`), with Try again; on a 403 drop the cached data and show the refusal. Give a count query that must match a list read again on a tab switch `staleTime: 0`, not only `refetchOnMount: "always"` (a key change is not a mount). Run "focus after Try again" effects on a boolean of what is drawn (`counts !== undefined && stale === null`), never on `[data.counts]`.
 - Why: The Brands list kept the cached counts with no sign a re-read had failed or been refused, and served cached counts on a TH → SG → TH round trip while the list was read again. The query client shares equal data (`structuralSharing`), so a refetch that returns the same counts keeps the same object and an effect keyed on it never runs: focus fell to `<body>`.
@@ -438,6 +443,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-07 — Query by role one role string at a time in happy-dom
+- Lesson: Give Testing Library's `queryAllByRole` a role string, never a function (`(role) => set.has(role)`); loop over the roles you need. Pin any "finds nothing" accessibility check with a planted breach it must find.
+- Why: A function role becomes an invalid CSS selector inside Testing Library; happy-dom rejects it, and the agent-contract check's unnamed-control rule found nothing on 93 pages until a planted unnamed button showed it was blind.
+- Source: #5708 (S19, agent-contract sweep)
 
 ### 2026-11-06 — Pin a Bangkok-day read with a viewer zone east of Bangkok
 - Lesson: A stored deadline at Bangkok midnight (17:00Z) minus 1 ms reads the same day in Bangkok, UTC and Los Angeles, so the three-zone loop never catches a day printed in the viewer's zone. Add a test that stubs `vi.stubEnv("TZ", "Asia/Tokyo")`, asserts the pin took (`new Date(stored).getDate()` is the next day), and expects the Bangkok day.
