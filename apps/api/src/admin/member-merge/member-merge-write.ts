@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Logger,
   NotFoundException,
   NotImplementedException,
   ServiceUnavailableException,
@@ -61,6 +62,7 @@ import {
   memberMergeFieldsWithoutMover,
   type MemberMergeMover,
 } from './member-merge-movers';
+import type { MemberMergeMoverModels } from './member-merge-record-movers';
 import { isMemberMergeEnabled } from './member-merge-switch';
 import type { MemberMerge } from './schemas/member-merge.schema';
 
@@ -96,11 +98,16 @@ import type { MemberMerge } from './schemas/member-merge.schema';
  *    d. every block, re-checked on the locked rows and the transaction's own
  *       reads: 409 with its message.
  *    e. the movers, in order.
- *    f. `merged_into_user_id` on the closed account, only where it is unset.
+ *    f. `merged_into_user_id` on the closed account, only where it is unset,
+ *       with its sessions ended (`session_version`, `sessions_revoked_at`).
  *    g. one `member.accounts_merged` Platform activity entry (AC 15).
  *    h. the record: `done`, with the 201 answer.
  *    A refusal or an error at any step aborts all of it: no record (the id
  *    stays free), no pointer, no activity entry, no lock bump.
+ * 5. After the commit, and again on every replay of a finished `mergeId`, each
+ *    mover's `afterCommit` (slice B2: conversions written for the closed
+ *    account while the merge ran, #5196 review money L1). Its failure is
+ *    logged; the 201 stands.
  */
 
 /** A 503 the route answers with `Retry-After`; the same request may pass later. */
@@ -125,6 +132,8 @@ export type MemberMergeWriteDeps = {
    * the `move` fields with a stand-in and skip the gate (#5199 review L6).
    */
   movers?: readonly MemberMergeMover[];
+  /** The collections the slice B2 movers write (`MemberMergeMoveContext.models`). */
+  moverModels?: MemberMergeMoverModels;
 };
 
 export type MemberMergeWriteInput = {
@@ -157,6 +166,7 @@ const LOCKED_USER_PROJECTION = {
 const MEMBERSHIP_ROWS_MAX = 10;
 
 const indexReady = new WeakMap<object, Promise<void>>();
+const logger = new Logger('MemberMergeWrite');
 
 function hexId(value: unknown): Types.ObjectId {
   if (typeof value !== 'string' || !OBJECT_ID_HEX.test(value)) {
@@ -206,17 +216,60 @@ export async function runMemberMerge(
 
   await ensureIndexReady(deps.memberMergeModel);
   const replay = await lookUp(deps, input.mergeId, keptId, closedId);
-  if (replay) return replay;
+  if (replay) {
+    await afterCommit(deps, movers, input.mergeId, keptId, closedId);
+    return replay;
+  }
+  let answer: AdminV2MemberMergeResponse;
   try {
-    return await mergeInTransaction(deps, input, movers, keptId, closedId);
+    answer = await mergeInTransaction(deps, input, movers, keptId, closedId);
   } catch (error) {
     if (!(error instanceof MergeIdTaken)) throw error;
     // Committed between the lookup and the claim: answer it as rule 4 or 5.
     const settled = await lookUp(deps, input.mergeId, keptId, closedId);
-    if (settled) return settled;
-    throw new MemberMergeRetryLaterException(
-      ADMIN_V2_MEMBER_MERGE_RUNNING_MESSAGE,
-    );
+    if (!settled) {
+      throw new MemberMergeRetryLaterException(
+        ADMIN_V2_MEMBER_MERGE_RUNNING_MESSAGE,
+      );
+    }
+    answer = settled;
+  }
+  await afterCommit(deps, movers, input.mergeId, keptId, closedId);
+  return answer;
+}
+
+/**
+ * Step 5: each mover's `afterCommit`, one after another, outside the
+ * transaction. The merge is committed, so a failure here is logged (the
+ * `mergeId` and the error name only) and the answer stands; a retry of the
+ * same `mergeId` runs it again.
+ */
+async function afterCommit(
+  deps: MemberMergeWriteDeps,
+  movers: readonly MemberMergeMover[],
+  mergeId: string,
+  keptId: Types.ObjectId,
+  closedId: Types.ObjectId,
+): Promise<void> {
+  for (const mover of movers) {
+    if (!mover.afterCommit) continue;
+    try {
+      const moved = await mover.afterCommit({
+        keptId,
+        closedId,
+        mergeId,
+        models: deps.moverModels,
+      });
+      if (moved > 0) {
+        logger.warn(
+          `member merge ${mergeId}: moved ${moved} late row(s) after the commit`,
+        );
+      }
+    } catch (error) {
+      logger.error(
+        `member merge ${mergeId}: the after-commit move failed (${(error as Error)?.name ?? 'Error'}); a retry of this mergeId runs it again`,
+      );
+    }
   }
 }
 
@@ -296,6 +349,7 @@ async function mergeInTransaction(
           closedId,
           mergeId: input.mergeId,
           now,
+          models: deps.moverModels,
         });
         // #5199 review L5: each `moved` key has one owner. A second mover
         // reporting it would silently replace the first one's figure in the
@@ -309,7 +363,7 @@ async function mergeInTransaction(
         moved = { ...moved, ...part };
       }
 
-      await pointClosedAtKept(deps, session, keptId, closedId);
+      await pointClosedAtKept(deps, session, keptId, closedId, now);
       const keptName = memberMergeName(kept);
       const result: Omit<AdminV2MemberMergeResponse, 'duplicate'> = {
         mergeId: input.mergeId,
@@ -542,6 +596,13 @@ async function mergedIntoFacts(
  * no pointer is stored, so a pointer that appeared after the re-check (it
  * cannot, under the lock) still fails closed.
  *
+ * #4336 slice B2 (the #5196 contract, item 1): in the same write the closed
+ * account's sessions end, as "sign out everywhere" does: `session_version`
+ * goes up (every token and refresh token minted for it is refused) and
+ * `sessions_revoked_at` is stamped (a Firebase login whose `auth_time` is
+ * older is refused, SEC-7). `disabled` is never set: that would refuse the
+ * closed account's sign-ins before they forward to the kept account.
+ *
  * #4336 slice C review round 3 (MR3-6): in the same transaction the kept
  * account lists the closed one in `merged_account_ids`. Erasure finds a kept
  * account's closed accounts only through that list, by `_id`
@@ -559,11 +620,15 @@ async function pointClosedAtKept(
   session: ClientSession,
   keptId: Types.ObjectId,
   closedId: Types.ObjectId,
+  now: Date,
 ): Promise<void> {
   const pointed = await deps.userModel
     .updateOne(
       { _id: closedId, merged_into_user_id: null },
-      { $set: { merged_into_user_id: keptId } },
+      {
+        $set: { merged_into_user_id: keptId, sessions_revoked_at: now },
+        $inc: { session_version: 1 },
+      },
       { session },
     )
     .exec();

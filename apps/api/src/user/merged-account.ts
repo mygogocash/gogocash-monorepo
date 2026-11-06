@@ -206,9 +206,9 @@ export type MergedListRow = MergeLinkRow & {
  * Nothing searches for "who points at the kept account": `merged_into_user_id`
  * has no index, so that search read the whole `users` collection on every
  * member's deletion cancel. Instead each kept account lists the accounts
- * merged straight into it (`users.merged_account_ids`, written by slice B2's
- * merge), and the walk reads those rows by `_id`. Until B2 writes the lists,
- * every walk ends at once, with no read at all.
+ * merged straight into it (`users.merged_account_ids`, written by the merge
+ * transaction), and the walk reads those rows by `_id`. Until a merge writes
+ * a list, every walk ends at once, with no read at all.
  *
  * A listed row counts only when its own raw pointer names the account that
  * lists it (`onMismatch` hears about any other). An erased row is not

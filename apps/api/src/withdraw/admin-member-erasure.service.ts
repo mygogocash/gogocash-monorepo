@@ -305,8 +305,9 @@ export class AdminMemberErasureService {
    * #4336: the live (not yet erased) accounts merged into `account`, straight
    * or along a chain, oldest link first. None for an account that is itself
    * closed, or whose pointer is malformed: answer 3 B deletes only it. Found
-   * by `_id` from the kept account's `merged_account_ids` (slice B2 writes
-   * it), never by a scan (review round 2 MR2-1); until B2, none.
+   * by `_id` from the kept account's `merged_account_ids` (the merge
+   * transaction writes it), never by a scan (review round 2 MR2-1); until a
+   * merge runs, none.
    */
   private async mergedInto(account: ErasureStateRow): Promise<string[]> {
     if (readMergedPointer(account.merged_into_user_id).state !== 'none') {

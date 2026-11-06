@@ -31,7 +31,10 @@ import {
 } from '@gogocash/contracts';
 
 import type { AdminGeoAccess } from '../scope/admin-geo-scope';
-import { MEMBER_MERGE_MOVE_FIELDS } from './member-merge-collection-inventory';
+import {
+  MEMBER_MERGE_COLLECTION_INVENTORY,
+  MEMBER_MERGE_MOVE_FIELDS,
+} from './member-merge-collection-inventory';
 import {
   MEMBER_MERGE_MOVERS,
   emptyMemberMergeMoved,
@@ -204,11 +207,12 @@ describe('member merge write frame (#4336 slice B1)', () => {
   });
 
   describe('cannot merge without moving', () => {
-    it("with slice B1's movers (none) it refuses 501 before it reads or writes anything", async () => {
-      expect(MEMBER_MERGE_MOVERS).toEqual([]);
-      expect(memberMergeFieldsWithoutMover(MEMBER_MERGE_MOVERS)).toEqual(
-        MEMBER_MERGE_MOVE_FIELDS,
-      );
+    it("with slice B2's movers (the move:C rows have none) it still refuses 501 before it reads or writes anything", async () => {
+      const cRows = MEMBER_MERGE_COLLECTION_INVENTORY.filter(
+        (row) => row.disposition === 'move' && row.slice === 'C',
+      ).map((row) => row.field);
+      expect(cRows.length).toBeGreaterThan(0);
+      expect(memberMergeFieldsWithoutMover(MEMBER_MERGE_MOVERS)).toEqual(cRows);
       const before = state(s);
       const run = runMemberMerge({ ...s.deps, movers: undefined }, input());
       await expect(run).rejects.toThrow(
@@ -285,8 +289,10 @@ describe('member merge write frame (#4336 slice B1)', () => {
       expect(after.withdraws).toEqual(before.withdraws);
       expect(after.memberships).toEqual(before.memberships);
       // Users: Ben's pointer, Alice's list of the accounts merged into her
-      // (#4336 slice C review round 3 MR3-6, the same transaction), and both
-      // lock counters.
+      // (#4336 slice C review round 3 MR3-6, the same transaction), both
+      // lock counters, and Ben's sessions ended (slice B2, the #5196
+      // contract item 1). Nothing sets `disabled`: that would refuse Ben's
+      // sign-ins before they forward to Alice.
       const bump = (row: Doc) => ({
         ...row,
         withdraw_lock_seq: 1,
@@ -298,11 +304,17 @@ describe('member merge write frame (#4336 slice B1)', () => {
             return { ...bump(row), merged_account_ids: [IDS.ben] };
           }
           if ((row._id as Types.ObjectId).equals(IDS.ben)) {
-            return { ...bump(row), merged_into_user_id: IDS.alice };
+            return {
+              ...bump(row),
+              merged_into_user_id: IDS.alice,
+              session_version: 1,
+              sessions_revoked_at: FIXTURE_NOW,
+            };
           }
           return row;
         }),
       );
+      expect(user(s, IDS.ben)).not.toHaveProperty('disabled');
       expect(after.merges).toEqual([
         expect.objectContaining({
           merge_id: 'merge-1',
@@ -794,6 +806,83 @@ describe('member merge write frame (#4336 slice B1)', () => {
         ...emptyMemberMergeMoved(),
         conversions: 3,
         friendsInvited: 2,
+      });
+    });
+
+    it("bumps an existing session_version on the closed account, never the kept one's", async () => {
+      s.users.commitUpdate({ _id: IDS.ben }, { session_version: 4 });
+      await runMemberMerge(s.deps, input());
+      expect(user(s, IDS.ben).session_version).toBe(5);
+      expect(user(s, IDS.alice)).not.toHaveProperty('session_version');
+      expect(user(s, IDS.alice)).not.toHaveProperty('sessions_revoked_at');
+    });
+
+    describe('after the commit (slice B2, #5196 review money L1)', () => {
+      function sweeper(log: string[], fail = false): MemberMergeMover[] {
+        return [
+          {
+            fields: MEMBER_MERGE_MOVE_FIELDS,
+            move: async () => ({}),
+            afterCommit: async (context) => {
+              log.push(
+                `${context.keptId.toHexString()}>${context.closedId.toHexString()}:${context.mergeId}:${String((context as { session?: unknown }).session)}`,
+              );
+              if (fail) throw new Error('store down');
+              return 1;
+            },
+          },
+        ];
+      }
+
+      it('runs each afterCommit once the merge committed, outside the transaction', async () => {
+        const log: string[] = [];
+        const movers = sweeper(log);
+        const answer = await runMemberMerge({ ...s.deps, movers }, input());
+        expect(answer.duplicate).toBe(false);
+        expect(log).toEqual([`${ALICE}>${BEN}:merge-1:undefined`]);
+        expect(user(s, IDS.ben).merged_into_user_id).toEqual(IDS.alice);
+      });
+
+      it('runs it again on a replay of the same mergeId', async () => {
+        const log: string[] = [];
+        const movers = sweeper(log);
+        await runMemberMerge({ ...s.deps, movers }, input());
+        const again = await runMemberMerge({ ...s.deps, movers }, input());
+        expect(again.duplicate).toBe(true);
+        expect(log).toHaveLength(2);
+      });
+
+      it('never runs it for a refused or aborted merge', async () => {
+        const log: string[] = [];
+        const movers: MemberMergeMover[] = [
+          {
+            fields: MEMBER_MERGE_MOVE_FIELDS,
+            move: async () => {
+              throw new Error('mover failed');
+            },
+            afterCommit: async () => {
+              log.push('ran');
+              return 0;
+            },
+          },
+        ];
+        await expect(
+          runMemberMerge({ ...s.deps, movers }, input()),
+        ).rejects.toThrow('mover failed');
+        expect(log).toEqual([]);
+      });
+
+      it('a failing afterCommit is logged, and the 201 stands', async () => {
+        const log: string[] = [];
+        const answer = await runMemberMerge(
+          { ...s.deps, movers: sweeper(log, true) },
+          input(),
+        );
+        expect(answer.duplicate).toBe(false);
+        expect(log).toHaveLength(1);
+        expect(s.merges.committed()).toEqual([
+          expect.objectContaining({ merge_id: 'merge-1', status: 'done' }),
+        ]);
       });
     });
 

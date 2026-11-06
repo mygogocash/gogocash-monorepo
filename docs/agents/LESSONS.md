@@ -140,6 +140,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## money
 
+### 2026-11-06 — Moving a row's owner keeps the form it was stored in
+- Lesson: To re-point a member's rows (a merge, a repair), read and write through the native collection (`model.collection`), match both stored forms of the id (the ObjectId and its 24-hex string, #2867), and write the new owner in the form each row had; never pass both forms through a Mongoose filter on an ObjectId path.
+- Why: Mongoose casts the hex string to an ObjectId, so the string rows are silently left behind; and balance reads match one form only (`checkWithdraw` reads `user_id` as an ObjectId), so changing a row's form makes money start or stop counting for the member.
+- Source: #4336 slice B2 (`member-merge-record-movers.ts`)
+
 ### 2026-11-05 — Count withdrawal requests, not rows
 - Lesson: To count or total withdrawals as requests in an aggregation, match the request rows only (`parent_withdraw_id: null`, plus `notSelfVoidedMongoFilter()`), then `$lookup` their live MyCashback halves by `parent_withdraw_id`, whatever their market, keeping a half only while its trimmed, lower-case status is still to be sent (pending or `awaiting_payout_details`, the ledger's `isUnsentReservedWithdrawStatus`), not merely reserved.
 - Why: A companion is its own row, so a plain `$sum: 1` counts one request twice; matching halves by the request's exact status or market drops a padded-status or pre-#1890 half; a rejected or returned half is back in the member's balance, and an approved or paid one has already left.

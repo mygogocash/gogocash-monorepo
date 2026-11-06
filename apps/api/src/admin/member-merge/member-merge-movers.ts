@@ -3,6 +3,10 @@ import type { ClientSession, Types } from 'mongoose';
 import type { AdminV2MemberMergeMoved } from '@gogocash/contracts';
 
 import { MEMBER_MERGE_MOVE_FIELDS } from './member-merge-collection-inventory';
+import {
+  MEMBER_MERGE_RECORD_MOVERS,
+  type MemberMergeMoverModels,
+} from './member-merge-record-movers';
 
 /** What a mover gets: the open transaction and the two locked accounts. */
 export type MemberMergeMoveContext = Readonly<{
@@ -11,6 +15,16 @@ export type MemberMergeMoveContext = Readonly<{
   closedId: Types.ObjectId;
   mergeId: string;
   now: Date;
+  /** The collections the slice B2 movers write; absent in frame-only specs. */
+  models?: MemberMergeMoverModels;
+}>;
+
+/** What `afterCommit` gets: the committed pair, and no transaction. */
+export type MemberMergeAfterCommitContext = Readonly<{
+  keptId: Types.ObjectId;
+  closedId: Types.ObjectId;
+  mergeId: string;
+  models?: MemberMergeMoverModels;
 }>;
 
 /**
@@ -26,13 +40,26 @@ export interface MemberMergeMover {
   move(
     context: MemberMergeMoveContext,
   ): Promise<Partial<AdminV2MemberMergeMoved>>;
+  /**
+   * Optional: runs after the merge committed, and again when the same
+   * `mergeId` is replayed, outside any transaction. For rows a writer that
+   * takes no member lock added to the closed account while the merge ran.
+   * Must be safe to run any number of times; a failure is logged, never
+   * answered (the merge itself is done). Returns how many rows it moved.
+   */
+  afterCommit?(context: MemberMergeAfterCommitContext): Promise<number>;
 }
 
 /**
- * The movers, run in this order. Empty in slice B1, so the write frame
- * refuses to run at all (see `memberMergeFieldsWithoutMover`).
+ * The movers, run in this order. Slice B2 adds the movers for the
+ * inventory's `move:B2` rows (`member-merge-record-movers.ts`). The
+ * `move:C` rows (GoGoPass memberships and pilot slots, push devices,
+ * consent and account-link rows, sign-in identities) have none yet, so the
+ * write frame still refuses to run at all (see
+ * `memberMergeFieldsWithoutMover`).
  */
-export const MEMBER_MERGE_MOVERS: readonly MemberMergeMover[] = [];
+export const MEMBER_MERGE_MOVERS: readonly MemberMergeMover[] =
+  MEMBER_MERGE_RECORD_MOVERS;
 
 /**
  * The inventory's `move` fields no mover covers. The write frame refuses

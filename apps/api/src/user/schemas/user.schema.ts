@@ -476,13 +476,14 @@ export class User {
 
   /**
    * #4336 review round 2 (MR2-1): on a KEPT account, the closed accounts
-   * merged straight into it. Slice B2's merge writes it (`$addToSet` in the
-   * merge transaction); nothing in slice C writes it. Erasure and the admin
-   * "Delete personal data" find a kept account's closed accounts through
-   * this list, by `_id` (`closedAccountsOf`), never by searching for who
-   * points here: `merged_into_user_id` has no index, so that search reads
-   * the whole collection. Until B2 writes it, they find nothing. No default,
-   * so no other write stamps it.
+   * merged straight into it. The merge transaction writes it (`$addToSet`,
+   * `pointClosedAtKept` in slice B1's frame, review MR3-6 and MR4-4);
+   * nothing in slice C writes it. Erasure and the admin "Delete personal
+   * data" find a kept account's closed accounts through this list, by `_id`
+   * (`closedAccountsOf`), never by searching for who points here:
+   * `merged_into_user_id` has no index, so that search reads the whole
+   * collection. Until a merge runs, they find nothing. No default, so no
+   * other write stamps it.
    */
   @Prop({
     type: [MongooseSchema.Types.ObjectId],
