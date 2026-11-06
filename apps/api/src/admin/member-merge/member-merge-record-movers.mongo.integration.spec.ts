@@ -1226,6 +1226,61 @@ describeWithMongo(
         expect((await record('m-race'))?.late_sweep_due).toBe(false);
       }, 30_000);
 
+      it('a sweep pass whose write loses a race runs again, and clears the marker only after a pass finds nothing', async () => {
+        const base = conversionRow('late-repass', { user_id: CLOSED }, 9);
+        const late = {
+          ...base,
+          lifecycle_transition_version: 1,
+          lifecycle_payload_hash: conversionLifecyclePayloadHash(base),
+        };
+        const noPass = MEMBER_MERGE_RECORD_MOVERS.map((mover) => ({
+          fields: mover.fields,
+          move: mover.move,
+        }));
+        await mergeWithLateRow('m-repass', late, {}, noPass);
+        const real = models.conversions.collection;
+        let raced = false;
+        const racing = new Proxy(real, {
+          get(target, prop) {
+            if (prop === 'bulkWrite') {
+              return async (ops: never, options?: unknown) => {
+                if (!raced) {
+                  raced = true;
+                  const next = { ...base, conversion_status: 'paid' };
+                  await target.updateOne(
+                    { _id: late._id },
+                    {
+                      $set: {
+                        conversion_status: 'paid',
+                        lifecycle_transition_version: 2,
+                        lifecycle_payload_hash:
+                          conversionLifecyclePayloadHash(next),
+                      },
+                    },
+                  );
+                }
+                return target.bulkWrite(ops, options as never);
+              };
+            }
+            const value = Reflect.get(target, prop, target) as unknown;
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+
+        // Pass 1 finds the row and loses the race, pass 2 moves it, pass 3
+        // finds nothing and clears the marker, all in one run.
+        const result = await sweep(LATER, {
+          conversions: { collection: racing } as unknown as Model<never>,
+        });
+        expect(raced).toBe(true);
+        expect(result).toMatchObject({ swept: 1, cleared: 1, moved: 2 });
+        expect(await raw(models.conversions, late._id)).toMatchObject({
+          user_id: KEPT,
+          conversion_status: 'paid',
+        });
+        expect((await record('m-repass'))?.late_sweep_due).toBe(false);
+      }, 30_000);
+
       it('a sweep that fails keeps the marker, counts the attempt, frees the lease and reports it; the next one clears it', async () => {
         const late = conversionRow('late-fail', { user_id: CLOSED }, 7);
         await mergeWithLateRow('m-fail', late, {
