@@ -12,8 +12,13 @@ import { daysWords, planStatusPill, priceWords } from "./subscriptionModel";
 
 type Props = {
   plans: readonly SubscriptionPlan[];
-  /** Super Admin only: Add a plan and each Edit. */
+  /**
+   * Add a plan and each Edit: a Super Admin whose markets include Thailand.
+   * The plans are one THB list, so they are Thailand's (#5287).
+   */
   mayEdit: boolean;
+  /** A Super Admin whose markets leave out Thailand: says why there is no change. */
+  outsideThailand: boolean;
   onAdd: () => void;
   onEdit: (plan: SubscriptionPlan) => void;
   /** The Plans heading, so the page can move focus to it. */
@@ -30,6 +35,7 @@ const COUNT = new Intl.NumberFormat("en-US");
 export default function PlansSection({
   plans,
   mayEdit,
+  outsideThailand,
   onAdd,
   onEdit,
   headingRef,
@@ -53,6 +59,12 @@ export default function PlansSection({
           <p className="text-ggc-body text-ggc-ink-muted m-0">
             What members can subscribe to.
           </p>
+          {outsideThailand ? (
+            <p className="text-ggc-body text-ggc-ink-muted m-0">
+              Only admins whose markets include Thailand can change plans: one
+              THB plan list serves every country.
+            </p>
+          ) : null}
         </div>
         {mayEdit ? (
           <Button variant="secondary" size="header" icon="plus" onClick={onAdd}>

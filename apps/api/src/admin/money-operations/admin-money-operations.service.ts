@@ -248,7 +248,11 @@ type HeldReview = {
   /** The member the row names, 24 hex in lower case; null when none. */
   memberId: string | null;
   memberName: AdminV2MemberName;
-  /** Null when the row names no member. */
+  /**
+   * Null when the row names no member (`memberId` null too), or when its shop
+   * was not read (`memberId` set): its read failed, or an earlier shop read
+   * in the same call did (`HeldReviewLoad.shopFailure`).
+   */
   clickProof: {
     window_days: number;
     /** Null when the order date cannot be read, so no window can be placed. */
@@ -257,6 +261,25 @@ type HeldReview = {
     first_link_at: Date | null;
   } | null;
 };
+
+/**
+ * #5185: what one list or preview call with `include_review` shares across
+ * its rows' Review facts: the usernames from its one read (empty when that
+ * read failed, #5696 review L1), each member and shop's links read once, and
+ * the first failed shop read. After that failure no new shop is read in the
+ * call, and one line is logged for the call, not one per row (#5696 review
+ * L4).
+ */
+type HeldReviewLoad = {
+  usernames: Map<string, unknown>;
+  shops: Map<string, Promise<HeldShop>>;
+  shopFailure: { conversionId: string; error: unknown; rows: number } | null;
+};
+
+/** An error for a log line: its message only, cut to 200 characters. */
+function logErrorText(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).slice(0, 200);
+}
 
 type ConfirmFields = {
   reason: string;
@@ -618,6 +641,25 @@ function orderDateOf(row: Record<string, unknown>): Date | null {
   return at instanceof Date && Number.isFinite(at.getTime()) ? at : null;
 }
 
+/**
+ * #5185 (#5370 review): where the click window ends, the earlier of the
+ * stored order time and the row's first ingest (`createdAt`). An Involve
+ * postback's time has no zone and ingest read it in the API server's zone,
+ * so it can be stored hours late; the order cannot have happened after it
+ * reached us, so a tap after that never counts as before the order. Null when
+ * the order date cannot be read; a first ingest that is not a date is ignored.
+ */
+function clickWindowEndOf(row: Record<string, unknown>): Date | null {
+  const orderedAt = orderDateOf(row);
+  if (orderedAt === null) return null;
+  const ingestedAt = row.createdAt;
+  return ingestedAt instanceof Date &&
+    Number.isFinite(ingestedAt.getTime()) &&
+    ingestedAt.getTime() < orderedAt.getTime()
+    ? ingestedAt
+    : orderedAt;
+}
+
 /** A stored amount as exact decimal text, or null when it is not a plain decimal. */
 function safeDecimalText(value: unknown): string | null {
   try {
@@ -807,8 +849,7 @@ export class AdminMoneyOperationsService {
     const page = rows.slice(0, HELD_LIST_LIMIT);
     const review = options.includeReview === true;
     const lookups = memoizedLookups(this.evidenceLookups(review));
-    const usernames = review ? await this.heldUsernames(page) : null;
-    const shops = new Map<string, Promise<HeldShop>>();
+    const load = review ? await this.heldReviewLoad(page) : null;
     const evidence = Object.fromEntries(
       QUARANTINE_EVIDENCE_BUCKETS.map((bucket) => [bucket, 0]),
     ) as Record<QuarantineEvidenceBucket, number>;
@@ -826,10 +867,11 @@ export class AdminMoneyOperationsService {
         this.heldRowView(
           row,
           read.bucket,
-          usernames ? await this.heldReview(row, read, usernames, shops) : null,
+          load ? await this.heldReview(row, read, load) : null,
         ),
       );
     }
+    if (load) this.logHeldShopFailure(load);
 
     return {
       rows: out,
@@ -857,18 +899,13 @@ export class AdminMoneyOperationsService {
       row,
       this.evidenceLookups(review),
     );
+    const load = review ? await this.heldReviewLoad([row]) : null;
     const view = this.heldRowView(
       row,
       read.bucket,
-      review
-        ? await this.heldReview(
-            row,
-            read,
-            await this.heldUsernames([row]),
-            new Map(),
-          )
-        : null,
+      load ? await this.heldReview(row, read, load) : null,
     );
+    if (load) this.logHeldShopFailure(load);
     const keepRefusal = this.heldKeepRefusal(row);
     const kept = isHoldKept(row);
     // #5218 round 3 (founder option B): on a kept open hold Keep is offered
@@ -2726,10 +2763,24 @@ export class AdminMoneyOperationsService {
     };
   }
 
+  /** #5185: a call's Review facts start from its one username read. */
+  private async heldReviewLoad(
+    rows: Record<string, unknown>[],
+  ): Promise<HeldReviewLoad> {
+    return {
+      usernames: await this.heldUsernames(rows),
+      shops: new Map(),
+      shopFailure: null,
+    };
+  }
+
   /**
    * #5185: the usernames of the members `rows` name, keyed by member id, from
    * ONE read that asks for the username only (D3, #4348): never an email or
-   * a phone.
+   * a phone. A failed read (#5696 review L1) gives no usernames, so every
+   * row's name is null and keeps its user ID (D3's ID-alone fallback); one
+   * line is logged with the number of members and no member, and the list or
+   * preview still answers.
    */
   private async heldUsernames(
     rows: Record<string, unknown>[],
@@ -2743,11 +2794,19 @@ export class AdminMoneyOperationsService {
     ];
     const usernames = new Map<string, unknown>();
     if (ids.length === 0) return usernames;
-    const users = (await this.userModel
-      .find({ _id: { $in: ids } } as never)
-      .select('username')
-      .lean()
-      .exec()) as unknown as Array<{ _id: unknown; username?: unknown }>;
+    let users: Array<{ _id: unknown; username?: unknown }>;
+    try {
+      users = (await this.userModel
+        .find({ _id: { $in: ids } } as never)
+        .select('username')
+        .lean()
+        .exec()) as unknown as Array<{ _id: unknown; username?: unknown }>;
+    } catch (error) {
+      this.logger.warn(
+        `held_member_name_read_failed members=${ids.length} error=${logErrorText(error)}`,
+      );
+      return usernames;
+    }
     for (const user of users) {
       usernames.set(String(user._id).toLowerCase(), user.username);
     }
@@ -2759,31 +2818,35 @@ export class AdminMoneyOperationsService {
    * member is the one the click proof reads; the name is D3's. The click
    * proof counts the clicks in the 30 days up to the order (board 1B) on the
    * member's links, split by the hold's own shop rule (heldShop), never by
-   * the bucket's offer-id test. None of it is in `heldState`, so Release and
-   * Keep act on the same state as before.
+   * the bucket's offer-id test. The window ends at the earlier of the order
+   * time and the row's first ingest (`clickWindowEndOf`). A shop that could
+   * not be read empties this row's click proof (null), so one row cannot
+   * fail page 17's list or the preview Release and Keep need (#5370 review);
+   * the call logs it once (`logHeldShopFailure`). None of it is in
+   * `heldState`, so Release and Keep act on the same state as before.
    */
   private async heldReview(
     row: Record<string, unknown>,
     read: QuarantineEvidence,
-    usernames: Map<string, unknown>,
-    shops: Map<string, Promise<HeldShop>>,
+    load: HeldReviewLoad,
   ): Promise<HeldReview> {
     const memberId = heldMemberId(row);
     const memberName = adminV2MemberName(
-      memberId === null ? undefined : usernames.get(memberId),
+      memberId === null ? undefined : load.usernames.get(memberId),
     );
     if (read.links === null) return { memberId, memberName, clickProof: null };
     const shop =
-      memberId === null ? NO_SHOP : await this.heldShop(row, memberId, shops);
-    const orderedAt = orderDateOf(row);
+      memberId === null ? NO_SHOP : await this.heldShop(row, memberId, load);
+    if (shop === null) return { memberId, memberName, clickProof: null };
+    const windowEnd = clickWindowEndOf(row);
     const counts =
-      orderedAt === null
+      windowEnd === null
         ? null
         : countQuarantineClicks(
             read.links,
             (link) => shop.linkIds.has(link.id),
-            new Date(orderedAt.getTime() - CLICK_PROOF_WINDOW_MS),
-            orderedAt,
+            new Date(windowEnd.getTime() - CLICK_PROOF_WINDOW_MS),
+            windowEnd,
           );
     return {
       memberId,
@@ -2803,41 +2866,73 @@ export class AdminMoneyOperationsService {
    * `earliestIssuedMintAt`: the network's link sources, the order's offer and
    * merchant, and an Involve card's relinked identity) for the order's
    * network (none reads as Involve, the schema's default). Read once per
-   * member and shop within one call.
+   * member and shop within one call. Null when the shop was not read: its
+   * read failed, or an earlier shop read in this call did, so no new shop is
+   * read after one failure (#5696 review L4); a shop read before it still
+   * answers. Each such row is counted on `load.shopFailure`.
    */
-  private heldShop(
+  private async heldShop(
     row: Record<string, unknown>,
     memberId: string,
-    shops: Map<string, Promise<HeldShop>>,
-  ): Promise<HeldShop> {
+    load: HeldReviewLoad,
+  ): Promise<HeldShop | null> {
     const offerId = Number(row.offer_id);
-    if (!Number.isSafeInteger(offerId) || offerId <= 0) {
-      return Promise.resolve(NO_SHOP);
-    }
+    if (!Number.isSafeInteger(offerId) || offerId <= 0) return NO_SHOP;
     const source =
       typeof row.source === 'string' && row.source !== ''
         ? row.source
         : 'involve';
     const merchantId = Number(row.merchant_id);
     const key = `${memberId}|${offerId}|${source}|${merchantId}`;
-    const known = shops.get(key);
-    if (known) return known;
-    const read = Promise.all([
-      this.conversionIngest.issuedMintIds(
-        memberId,
-        offerId,
-        source,
-        merchantId,
-      ),
-      this.conversionIngest.earliestIssuedMintAt(
-        memberId,
-        offerId,
-        source,
-        merchantId,
-      ),
-    ]).then(([ids, firstLinkAt]) => ({ linkIds: new Set(ids), firstLinkAt }));
-    shops.set(key, read);
-    return read;
+    let read = load.shops.get(key);
+    if (!read && load.shopFailure !== null) {
+      load.shopFailure.rows += 1;
+      return null;
+    }
+    try {
+      if (!read) {
+        read = Promise.all([
+          this.conversionIngest.issuedMintIds(
+            memberId,
+            offerId,
+            source,
+            merchantId,
+          ),
+          this.conversionIngest.earliestIssuedMintAt(
+            memberId,
+            offerId,
+            source,
+            merchantId,
+          ),
+        ]).then(([ids, firstLinkAt]) => ({
+          linkIds: new Set(ids),
+          firstLinkAt,
+        }));
+        load.shops.set(key, read);
+      }
+      return await read;
+    } catch (error) {
+      load.shopFailure ??= {
+        conversionId: String(row.conversion_id ?? ''),
+        error,
+        rows: 0,
+      };
+      load.shopFailure.rows += 1;
+      return null;
+    }
+  }
+
+  /**
+   * #5185: one line per call for its failed shop read (#5696 review L4): the
+   * first row it emptied, by conversion id only (the member stays out of the
+   * log), how many rows it emptied in all, and the error.
+   */
+  private logHeldShopFailure(load: HeldReviewLoad): void {
+    const failure = load.shopFailure;
+    if (failure === null) return;
+    this.logger.warn(
+      `held_click_proof_read_failed conversion_id=${failure.conversionId} rows=${failure.rows} error=${logErrorText(failure.error)}`,
+    );
   }
 
   private heldRowView(
@@ -2876,7 +2971,7 @@ export class AdminMoneyOperationsService {
       source: row.source ?? null,
       evidence,
       // #5185: board 1B's click proof (include_review); null when the row
-      // names no member.
+      // names no member, or when a read of its shop failed (user_id set).
       ...(review ? { click_proof: review.clickProof } : {}),
       open_hold: openHold,
       original_conversion_status: original ?? null,
@@ -3249,7 +3344,9 @@ export class AdminMoneyOperationsService {
    *   `running`). A run that crashed frees its lock after 30 minutes (or
    *   `lockStaleMs`), and its own request id then answers "failed earlier".
    * - A run that finishes after it was ended as stale stays `abandoned`
-   *   (#5211 review L2, `finishRun`).
+   *   (#5211 review L2, `finishRun`), and its request id answers that late
+   *   outcome (#5211 follow-up L1, `replay`).
+   * - Every refusal comes before a stale run is ended (#5211 follow-up L2).
    */
   private async runApply(
     spec: {
@@ -3278,22 +3375,13 @@ export class AdminMoneyOperationsService {
       );
     }
     const paramsKey = canonical(spec.params);
+    const staleMs = spec.lockStaleMs ?? OPERATION_LOCK_STALE_MS;
     // The idempotency and one-run-per-target fences are unique indexes.
     // Nothing runs until they exist.
     await this.ensureIndexReady();
 
-    // #5211 review L4: a run whose server stopped part-way (a deploy or a
-    // restart past the drain) stays `running`. Once it is older than its
-    // lock's stale time it is ended here, before the request id is looked
-    // up, so its own request id answers "failed earlier" instead of "still
-    // running" for ever, and a new request id may run. Every caller checks
-    // head office and its switches before it calls runApply, and confirm and
-    // the reason are checked above, so a refused request ends nothing.
-    await this.abandonStaleRuns(
-      spec.lockKey,
-      spec.lockStaleMs ?? OPERATION_LOCK_STALE_MS,
-    );
-
+    // A used request id: `replay` refuses it for another operation, target
+    // or admin before it ends anything, and then ends only its own stale run.
     const existing = await this.operationModel
       .findOne({ idempotency_key: spec.input.idempotency_key } as never)
       .lean()
@@ -3303,10 +3391,20 @@ export class AdminMoneyOperationsService {
         existing as unknown as AdminMoneyOperation,
         spec,
         paramsKey,
+        staleMs,
       );
     }
 
     const preview = await spec.requirePreview();
+
+    // #5211 review L4: a run whose server stopped part-way (a deploy or a
+    // restart past the drain) stays `running`. Once it is older than its
+    // lock's stale time, a new request id ends it here and may run.
+    // #5211 follow-up L2: only after every refusal. Each caller checks head
+    // office and its switches, confirm and the reason are checked above, and
+    // this admin's own preview of this target just now, so a refused request
+    // ends nothing, its own run or another admin's.
+    await this.abandonStaleRuns({ lock_key: spec.lockKey }, staleMs);
 
     const now = new Date();
     try {
@@ -3333,6 +3431,7 @@ export class AdminMoneyOperationsService {
           raced as unknown as AdminMoneyOperation,
           spec,
           paramsKey,
+          staleMs,
         );
       }
       throw new ConflictException({
@@ -3372,11 +3471,11 @@ export class AdminMoneyOperationsService {
    * Stores how a run ended, only while it is still `running`.
    *
    * #5211 review L2: a live but slow run can be ended as stale (its own
-   * request id, or a new one, past its lock's stale time), and that request
-   * id has then answered "failed earlier". When the run finishes after that,
-   * its record stays `abandoned`, so the id never turns into "completed" or
-   * a new error. What the run did is kept beside it in `late_outcome`, and
-   * logged.
+   * request id, or a new one, past its lock's stale time). When the run
+   * finishes after that, its record stays `abandoned`, so the lock and the
+   * record still say it was ended. What the run did is kept beside it in
+   * `late_outcome`, and logged; its request id answers that outcome from
+   * then on (#5211 follow-up L1, `replay`).
    */
   private async finishRun(
     spec: { operation: AdminMoneyOperationKind; input: ConfirmFields },
@@ -3400,19 +3499,21 @@ export class AdminMoneyOperationsService {
   }
 
   /**
-   * A `running` run on this target older than `staleMs` is a crashed run: it
-   * becomes `abandoned`, which frees its lock, and a retry of its request id
-   * then answers "failed earlier".
+   * A `running` run older than `staleMs` is a crashed run: it becomes
+   * `abandoned`, which frees its lock. `target` is a lock (a new request id
+   * taking the target over) or one request id (its own run, `replay`). Only
+   * a run still `running` is ended, so one that finished meanwhile keeps its
+   * outcome.
    */
   private async abandonStaleRuns(
-    lockKey: string,
+    target: { lock_key: string } | { idempotency_key: string },
     staleMs: number,
     now: Date = new Date(),
   ) {
     await this.operationModel
       .updateMany(
         {
-          lock_key: lockKey,
+          ...target,
           status: 'running',
           started_at: { $lt: new Date(now.getTime() - staleMs) },
         } as never,
@@ -3427,11 +3528,22 @@ export class AdminMoneyOperationsService {
       .exec();
   }
 
-  private replay(
+  /**
+   * The answer to a request id already used.
+   *
+   * #5211 follow-up L2: refuse first, then end. A request id reused for
+   * another operation, target or admin is refused and ends nothing. Then,
+   * #5211 review L4: this id's own run, still `running` past its stale time
+   * (its server stopped part-way), is ended and read again, so the id stops
+   * saying "still running" for ever, and a run that finished in between
+   * answers its finish.
+   */
+  private async replay(
     existing: AdminMoneyOperation,
     spec: { operation: AdminMoneyOperationKind; actor: AdminActor },
     paramsKey: string,
-  ): Record<string, unknown> {
+    staleMs: number,
+  ): Promise<Record<string, unknown>> {
     if (
       existing.operation !== spec.operation ||
       existing.params_key !== paramsKey ||
@@ -3443,14 +3555,36 @@ export class AdminMoneyOperationsService {
           'This request id was already used for a different change. Nothing was written.',
       });
     }
-    if (existing.status === 'running') {
+    let run = existing;
+    if (run.status === 'running') {
+      await this.abandonStaleRuns(
+        { idempotency_key: run.idempotency_key },
+        staleMs,
+      );
+      run =
+        ((await this.operationModel
+          .findOne({ idempotency_key: run.idempotency_key } as never)
+          .lean()
+          .exec()) as unknown as AdminMoneyOperation | null) ?? run;
+    }
+    if (run.status === 'running') {
       throw new ConflictException({
         code: 'OPERATION_IN_PROGRESS',
         message:
           'This change is still running. Refresh in a moment to see the result.',
       });
     }
-    if (existing.status === 'failed' || existing.status === 'abandoned') {
+    const outcome = storedOutcome(run);
+    if (outcome === null) {
+      // The admin matches "failed earlier" (refreshModel.ts), so the words
+      // keep it beside what is true: nobody knows which happened.
+      throw new ConflictException({
+        code: 'OPERATION_FAILED_EARLIER',
+        message:
+          'This attempt stopped before it finished, so it may have failed earlier or may already have been applied. Check the record, then preview it again.',
+      });
+    }
+    if (outcome.status === 'failed') {
       throw new ConflictException({
         code: 'OPERATION_FAILED_EARLIER',
         message:
@@ -3458,10 +3592,38 @@ export class AdminMoneyOperationsService {
       });
     }
     return {
-      ...(existing.result ?? {}),
-      operation_status: existing.status,
-      idempotency_key: existing.idempotency_key,
+      ...(outcome.result ?? {}),
+      operation_status: outcome.status,
+      idempotency_key: run.idempotency_key,
       replayed: true,
     };
   }
+}
+
+/**
+ * #5211 follow-up L1: the outcome a finished run stored. A run ended as stale
+ * (`abandoned`) has none of its own: it answers the one its late finish kept
+ * in `late_outcome` (`finishRun`), or null when it never finished, since its
+ * server may have stopped before or after its write committed.
+ */
+function storedOutcome(run: AdminMoneyOperation): {
+  status: 'completed' | 'refused' | 'failed';
+  result?: Record<string, unknown>;
+} | null {
+  const stored: Record<string, unknown> | undefined =
+    run.status === 'abandoned'
+      ? run.late_outcome
+      : { status: run.status, result: run.result };
+  const status = stored?.status;
+  if (status !== 'completed' && status !== 'refused' && status !== 'failed') {
+    return null;
+  }
+  const result = stored?.result;
+  return {
+    status,
+    result:
+      result !== null && typeof result === 'object'
+        ? (result as Record<string, unknown>)
+        : undefined,
+  };
 }

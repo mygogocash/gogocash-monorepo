@@ -3968,3 +3968,394 @@ describe("Referral program: the bonus period and focus during a re-read, and the
     expect(words).toHaveAttribute("tabindex", "-1");
   });
 });
+
+describe("Referral program: every Try again keeps focus on the page, and the bonus period's clock (#5281 follow-ups L1 to L4)", () => {
+  const PROGRAMME_KEY = ["admin", "referral-program", "programme"];
+  const LIST_KEY = ["admin", "referral-program", "list"];
+  const HOUR = 3_600_000;
+
+  /** The next call of `read` waits until the test answers or refuses it. */
+  function held(read: ReturnType<typeof vi.fn>) {
+    let land: (value: unknown) => void = () => {};
+    let refuse: (reason: unknown) => void = () => {};
+    read.mockReturnValueOnce(
+      new Promise((resolve, reject) => {
+        land = resolve;
+        refuse = reject;
+      }),
+    );
+    return {
+      land: (value: unknown) => land(value),
+      refuse: (reason: unknown) => refuse(reason),
+    };
+  }
+
+  /** Renders the page on the app's client and waits for the rules (Edit on). */
+  async function pageWithRules() {
+    const view = renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const rules = await rulesCard();
+    const edit = await within(rules).findByRole("button", {
+      name: "Edit how inviters earn",
+    });
+    return { ...view, user, rules, edit };
+  }
+
+  /** A read again of the programme fails with `error`, over the rules the card already has. */
+  async function failRead(client: QueryClient, error: unknown) {
+    h.get.mockRejectedValueOnce(error);
+    await act(async () => {
+      await client.refetchQueries({ queryKey: PROGRAMME_KEY });
+    });
+  }
+
+  /** Focus falls to the page body, as when the admin clicks an empty part of the page. */
+  function dropFocus() {
+    act(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+    });
+    expect(document.activeElement).toBe(document.body);
+  }
+
+  /**
+   * A read of the programme nobody asked for (a save's re-read, a return to
+   * the tab): it runs (Edit turns off), then lands with a 12% share.
+   */
+  async function unaskedRead(
+    client: QueryClient,
+    rules: HTMLElement,
+    edit: HTMLElement,
+  ) {
+    const read = held(h.get);
+    act(() => {
+      void client.refetchQueries({ queryKey: PROGRAMME_KEY });
+    });
+    await waitFor(() => expect(edit).toBeDisabled());
+    read.land(programme({ inviter_reward_percent: 12 }));
+    expect(await within(rules).findByText("12%")).toBeInTheDocument();
+    await waitFor(() => expect(edit).toBeEnabled());
+  }
+
+  // L1: with nothing cached, TanStack puts the read back to pending, so the
+  // Could not load block and its Try again leave at the click.
+  it("L1: Try again on How inviters earn after the first read failed: while the read runs, focus waits on the card's heading, never the page body, and stays there when the rules come back", async () => {
+    h.get.mockRejectedValueOnce(apiError(500, SERVER_ERROR));
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const rules = await rulesCard();
+    const tryAgain = await within(rules).findByRole("button", {
+      name: "Try again",
+    });
+
+    const read = held(h.get);
+    await user.click(tryAgain);
+    expect(
+      await within(rules).findByText("Loading how inviters earn"),
+    ).toBeInTheDocument();
+    expect(tryAgain).not.toBeInTheDocument();
+    const heading = within(rules).getByRole("heading", {
+      name: "How inviters earn",
+    });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(heading).toHaveAttribute("tabindex", "-1");
+
+    read.land(programme());
+    expect(await within(rules).findByText("10%")).toBeInTheDocument();
+    expect(heading).toHaveFocus();
+  });
+
+  it("L1: Try again on Special bonus period after the first read failed: while the read runs, focus waits on that card's heading, never the page body", async () => {
+    h.get.mockRejectedValueOnce(apiError(500, SERVER_ERROR));
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const period = await screen.findByRole("region", {
+      name: "Special bonus period",
+    });
+
+    const read = held(h.get);
+    await user.click(
+      await within(period).findByRole("button", { name: "Try again" }),
+    );
+    expect(
+      await within(period).findByText("Loading the special bonus period"),
+    ).toBeInTheDocument();
+    const heading = within(period).getByRole("heading", {
+      name: "Special bonus period",
+    });
+    await waitFor(() => expect(heading).toHaveFocus());
+
+    read.land(programme(NOVEMBER));
+    expect(
+      await within(period).findByText("500.00 THB on each bonus"),
+    ).toBeInTheDocument();
+    expect(heading).toHaveFocus();
+  });
+
+  it("L1: after the first read failed, a Try again that comes back refused (403) moves focus from the heading it waited on to the card's words", async () => {
+    h.get.mockRejectedValueOnce(apiError(500, SERVER_ERROR));
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const rules = await rulesCard();
+
+    const read = held(h.get);
+    await user.click(
+      await within(rules).findByRole("button", { name: "Try again" }),
+    );
+    const heading = within(rules).getByRole("heading", {
+      name: "How inviters earn",
+    });
+    await waitFor(() => expect(heading).toHaveFocus());
+
+    read.refuse(apiError(403, OUT_OF_SCOPE));
+    const words = await within(rules).findByText(OUT_OF_SCOPE);
+    await waitFor(() => expect(words).toHaveFocus());
+    expect(words).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("L1: after the first read failed, a Try again whose read fails again (5xx) leaves focus on the card's heading, never the page body, with a new Try again under it", async () => {
+    h.get.mockRejectedValueOnce(apiError(500, SERVER_ERROR));
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const rules = await rulesCard();
+
+    const read = held(h.get);
+    await user.click(
+      await within(rules).findByRole("button", { name: "Try again" }),
+    );
+    const heading = within(rules).getByRole("heading", {
+      name: "How inviters earn",
+    });
+    await waitFor(() => expect(heading).toHaveFocus());
+
+    read.refuse(apiError(502, "Bad gateway"));
+    expect(
+      await within(rules).findByRole("button", { name: "Try again" }),
+    ).toBeInTheDocument();
+    expect(within(rules).getByText("Bad gateway")).toBeInTheDocument();
+    expect(heading).toHaveFocus();
+  });
+
+  // L2: the press is forgotten once its read answers, whatever happened to focus.
+  it("L2: after a Try again's read brought the rules back, a read nobody asked for leaves focus on the page body", async () => {
+    const { client, user, rules, edit } = await pageWithRules();
+    await failRead(client, apiError(500, SERVER_ERROR));
+
+    const read = held(h.get);
+    await user.click(
+      await within(rules).findByRole("button", { name: "Try again" }),
+    );
+    read.land(programme());
+    const heading = within(rules).getByRole("heading", {
+      name: "How inviters earn",
+    });
+    await waitFor(() => expect(heading).toHaveFocus());
+
+    dropFocus();
+    await unaskedRead(client, rules, edit);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("L2: after a Try again whose read failed again (it kept focus), a read nobody asked for leaves focus on the page body", async () => {
+    const { client, user, rules, edit } = await pageWithRules();
+    await failRead(client, apiError(500, SERVER_ERROR));
+    const tryAgain = await within(rules).findByRole("button", {
+      name: "Try again",
+    });
+
+    const read = held(h.get);
+    await user.click(tryAgain);
+    read.refuse(apiError(502, "Bad gateway"));
+    expect(await within(rules).findByText("Bad gateway")).toBeInTheDocument();
+    expect(tryAgain).toHaveFocus();
+
+    dropFocus();
+    await unaskedRead(client, rules, edit);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  // L3: the same Try again on Performance, Referrals and one referral.
+  it("L3 Performance: Try again after the figures failed to load: while the read runs, focus waits on the Performance heading, and stays there when the figures come back", async () => {
+    h.getReferralInsights.mockRejectedValueOnce(apiError(500, SERVER_ERROR));
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const frames = screen.getByRole("region", { name: "Performance" });
+
+    const read = held(h.getReferralInsights);
+    await user.click(
+      await within(frames).findByRole("button", { name: "Try again" }),
+    );
+    expect(
+      await within(frames).findByText("Loading the referral figures"),
+    ).toBeInTheDocument();
+    const heading = within(frames).getByRole("heading", {
+      name: "Performance",
+    });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(heading).toHaveAttribute("tabindex", "-1");
+
+    read.land(INSIGHTS);
+    expect(await within(frames).findByText("1,290.00")).toBeInTheDocument();
+    expect(heading).toHaveFocus();
+  });
+
+  it("L3 Performance: Try again that comes back refused (403): focus is on the server's words, with no Try again", async () => {
+    h.getReferralInsights.mockRejectedValueOnce(apiError(500, SERVER_ERROR));
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const frames = screen.getByRole("region", { name: "Performance" });
+
+    const read = held(h.getReferralInsights);
+    await user.click(
+      await within(frames).findByRole("button", { name: "Try again" }),
+    );
+    read.refuse(apiError(403, OUT_OF_SCOPE));
+    const words = await within(frames).findByText(OUT_OF_SCOPE);
+    expect(
+      within(frames).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    await waitFor(() => expect(words).toHaveFocus());
+    expect(words).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("L3 Referrals: Try again after the list failed to load: while the read runs, focus waits on the Referrals heading, and stays there when the table comes back", async () => {
+    h.getReferrals.mockRejectedValueOnce(apiError(500, SERVER_ERROR));
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const list = screen.getByRole("region", { name: "Referrals" });
+
+    const read = held(h.getReferrals);
+    await user.click(
+      await within(list).findByRole("button", { name: "Try again" }),
+    );
+    expect(
+      await within(list).findByText("Loading referrals"),
+    ).toBeInTheDocument();
+    const heading = within(list).getByRole("heading", { name: "Referrals" });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(heading).toHaveAttribute("tabindex", "-1");
+
+    read.land(listOf([MALI]));
+    expect(
+      await within(list).findByRole("table", { name: "Referrals" }),
+    ).toBeInTheDocument();
+    expect(heading).toHaveFocus();
+  });
+
+  it("L3 Referrals: Try again over a list already shown keeps focus while the read runs, and once the table comes back focus is on the Referrals heading", async () => {
+    const { client } = renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const list = screen.getByRole("region", { name: "Referrals" });
+    await within(list).findByRole("table", { name: "Referrals" });
+    h.getReferrals.mockRejectedValueOnce(apiError(500, SERVER_ERROR));
+    await act(async () => {
+      await client.refetchQueries({ queryKey: LIST_KEY });
+    });
+    const tryAgain = await within(list).findByRole("button", {
+      name: "Try again",
+    });
+
+    const read = held(h.getReferrals);
+    await user.click(tryAgain);
+    expect(tryAgain).toHaveFocus();
+    read.land(listOf([MALI]));
+    await waitFor(() => expect(tryAgain).not.toBeInTheDocument());
+    const heading = within(list).getByRole("heading", { name: "Referrals" });
+    await waitFor(() => expect(heading).toHaveFocus());
+  });
+
+  it("L3 Referrals: Try again that comes back refused (403): focus is on the server's words, with no Try again", async () => {
+    h.getReferrals.mockRejectedValueOnce(apiError(500, SERVER_ERROR));
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const list = screen.getByRole("region", { name: "Referrals" });
+
+    const read = held(h.getReferrals);
+    await user.click(
+      await within(list).findByRole("button", { name: "Try again" }),
+    );
+    read.refuse(apiError(403, OUT_OF_SCOPE));
+    const words = await within(list).findByText(OUT_OF_SCOPE);
+    expect(
+      within(list).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    await waitFor(() => expect(words).toHaveFocus());
+    expect(words).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("L3 one referral: Try again after the referral failed to load: while the read runs, focus waits on the panel, and stays there when the referral comes back", async () => {
+    h.getReferralReceipt.mockRejectedValueOnce(apiError(500, SERVER_ERROR));
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "View referral of mali.t" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "mali.t" });
+
+    const read = held(h.getReferralReceipt);
+    await user.click(
+      await within(dialog).findByRole("button", { name: "Try again" }),
+    );
+    expect(
+      await within(dialog).findByText("Loading this referral"),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(dialog).toHaveFocus());
+    expect(dialog).toHaveAttribute("tabindex", "-1");
+
+    read.land(RECEIPT);
+    expect(await within(dialog).findByText("1,290.00 THB")).toBeInTheDocument();
+    expect(dialog).toHaveFocus();
+  });
+
+  it("L3 one referral: Try again that comes back refused (403): focus is on the server's words in the panel, with no Try again", async () => {
+    h.getReferralReceipt.mockRejectedValueOnce(apiError(500, SERVER_ERROR));
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "View referral of mali.t" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "mali.t" });
+
+    const read = held(h.getReferralReceipt);
+    await user.click(
+      await within(dialog).findByRole("button", { name: "Try again" }),
+    );
+    read.refuse(apiError(403, OUT_OF_SCOPE));
+    const words = await within(dialog).findByText(OUT_OF_SCOPE);
+    expect(
+      within(dialog).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    await waitFor(() => expect(words).toHaveFocus());
+    expect(words).toHaveAttribute("tabindex", "-1");
+  });
+
+  // L4: the Status pill compares the period with the time of the read that
+  // drew it, not the time the page opened.
+  it("L4: a bonus period that has started since the page opened reads Running after a re-read, not Scheduled", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(NOW);
+      h.get.mockResolvedValue(
+        programme({
+          ...NOVEMBER,
+          bonus_period_starts_at: new Date(NOW + HOUR).toISOString(),
+          bonus_period_ends_at: new Date(NOW + 10 * DAY).toISOString(),
+        }),
+      );
+      const { client } = renderWithAppQueryClient(<ReferralProgramPage />);
+      const period = await screen.findByRole("region", {
+        name: "Special bonus period",
+      });
+      expect(await within(period).findByText("Scheduled")).toBeInTheDocument();
+
+      // Two hours on, the period has started; the page reads again.
+      vi.setSystemTime(NOW + 2 * HOUR);
+      await act(async () => {
+        await client.refetchQueries({ queryKey: PROGRAMME_KEY });
+      });
+      expect(await within(period).findByText("Running")).toBeInTheDocument();
+      expect(within(period).queryByText("Scheduled")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

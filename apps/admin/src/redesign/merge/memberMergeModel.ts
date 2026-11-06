@@ -7,6 +7,7 @@ import {
   ADMIN_V2_MEMBER_MERGE_FACTS,
   ADMIN_V2_MEMBER_MERGE_FILE_NAME_MAX_LENGTH,
   ADMIN_V2_MEMBER_MERGE_REASON_MAX_LENGTH,
+  ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE,
   ADMIN_V2_MEMBER_MERGE_SIGN_IN_METHODS,
   adminV2MemberMergeGoGoPassOutcome,
   cutMoney2,
@@ -28,6 +29,7 @@ import {
   formatDateTimeParts,
   formatMoney,
 } from "../format";
+import { isRefusal } from "../ui/refusal";
 
 /** Which column the admin keeps: the profile they started from, or the one found. */
 export type MergeSide = "member" | "other";
@@ -347,7 +349,8 @@ export function mergeBlockView(
  * session. It lives here, at module scope, not in a page, so leaving the
  * merge page mid-write and coming back reuses the same id, and a repeat of a
  * write the server already did answers `duplicate`. A pair's id is dropped
- * only after a definite answer (a 201, or a refusal). A reload starts empty;
+ * only after a definite answer (a 201, or a refusal), and kept after the
+ * replay's coded 403, whose merge went through. A reload starts empty;
  * the server serializes merges per account (#4336).
  */
 const sessionMergeIds = new Map<string, string>();
@@ -416,6 +419,37 @@ export function forgetSessionMergeId(
   const key = sessionKey(keptUserId, closedUserId);
   sessionMergeIds.delete(key);
   unansweredMerges.delete(key);
+}
+
+/**
+ * After the replay's coded 403 (`mergeReplayWithheld`): the pair has a
+ * definite answer, so it is no longer "sent with no answer", but the merge
+ * under its id went through, so the id stays (contract rule 3).
+ */
+export function markMergeAnswered(
+  keptUserId: string,
+  closedUserId: string,
+): void {
+  unansweredMerges.delete(sessionKey(keptUserId, closedUserId));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The replay's coded 403 (contract rules 1, 3 and 4; review L1 on #5671):
+ * this `mergeId` already merged the pair, but one of the two accounts is now
+ * outside the admin's markets, so the result is withheld. Unlike every other
+ * 403 it is not "nothing moved". The 403 itself is the kit's `isRefusal`;
+ * the code is on the body, which the admin client rejects as `data` (a raw
+ * axios error carries it on `response.data`).
+ */
+export function mergeReplayWithheld(error: unknown): boolean {
+  if (!isRefusal(error) || !isRecord(error)) return false;
+  const response = isRecord(error.response) ? error.response : error;
+  const data = isRecord(response.data) ? response.data : {};
+  return data.code === ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE;
 }
 
 /** Tests only: the store lasts for the module's life. */

@@ -12,6 +12,7 @@ import {
   assertBrandMutable,
   assertBrandReadable,
   assertCanMutateGlobal,
+  assertCanMutateThbList,
   assertInScope,
   assertMintingIsHq,
   assertOfferReadable,
@@ -36,6 +37,7 @@ import {
   requireInviteAdminGeoScope,
   resolveAccessFromUser,
   resolveCountrySet,
+  THB_LIST_MARKET,
   type AdminGeoAccess,
 } from './admin-geo-scope';
 
@@ -954,6 +956,92 @@ describe('admin geo scope helpers', () => {
       expect(offerIsReadable(['VN'], thTeam.countrySet)).toBe(false);
       expect(offerIsReadable(['TH'], mekong.countrySet)).toBe(false);
       expect(offerIsReadable(['VN'], mekong.countrySet)).toBe(true);
+    });
+  });
+
+  /*
+   * #5287 (founder, 6 Nov 2026): the membership tiers and the subscription
+   * plans store no market. Each is one THB list, so it is Thailand's: an
+   * admin whose markets include Thailand changes it, a country team with TH
+   * included. That is the withdraw fee coupons' Thailand check (#4361),
+   * without the coupons' country-team refusal.
+   */
+  describe('assertCanMutateThbList (#5287)', () => {
+    const WORDS = 'Only admins whose markets include Thailand can change it.';
+    const MEKONG = {
+      slug: 'mekong',
+      label: 'Mekong',
+      countryCodes: ['VN', 'LA'],
+    };
+    const RETIRED = { slug: 'retired', label: 'Retired', countryCodes: [] };
+    const regions = [SEA_ADMIN_REGION, MEKONG, RETIRED];
+    const as = (scope: unknown) => resolveAccessFromUser({ scope }, regions);
+    const allowed = [
+      ['head office', HQ_ACCESS],
+      ['a region that includes TH', as({ kind: 'region', regionIds: ['sea'] })],
+      ['a Thailand team', as({ kind: 'country', countryCodes: ['TH'] })],
+      [
+        'a team for Thailand and Vietnam',
+        as({ kind: 'country', countryCodes: ['VN', 'TH'] }),
+      ],
+    ] as const;
+    const refused = [
+      ['a Vietnam team', as({ kind: 'country', countryCodes: ['VN'] })],
+      ['a region without TH', as({ kind: 'region', regionIds: ['mekong'] })],
+    ] as const;
+    const holdNoMarket = [
+      ['an empty region', as({ kind: 'region', regionIds: ['retired'] })],
+      ['an unknown region slug', as({ kind: 'region', regionIds: ['gone'] })],
+      ['a country team with no country', as({ kind: 'country' })],
+    ] as const;
+
+    it('names Thailand as the market of the THB lists', () => {
+      expect(THB_LIST_MARKET).toBe('TH');
+    });
+
+    it.each(allowed)('lets %s change it', (_who, access) => {
+      expect(() => assertCanMutateThbList(access, WORDS)).not.toThrow();
+    });
+
+    it.each(refused)(
+      'refuses %s with the words the caller names',
+      (_who, access) => {
+        expect(() => assertCanMutateThbList(access, WORDS)).toThrow(
+          new ForbiddenException(WORDS),
+        );
+      },
+    );
+
+    it.each(holdNoMarket)(
+      'refuses %s with the out-of-scope 403, as a worldwide write is (#5645)',
+      (_who, access) => {
+        expect(access.countrySet).toEqual([]);
+        expect(() => assertCanMutateThbList(access, WORDS)).toThrow(
+          new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE),
+        );
+      },
+    );
+
+    it("takes exactly the admins the fee coupons' Thailand check takes, a country team included", () => {
+      for (const [who, access] of [...allowed, ...refused, ...holdNoMarket]) {
+        let coupons = true;
+        try {
+          assertInScope(['TH'], access.countrySet);
+        } catch {
+          coupons = false;
+        }
+        let lists = true;
+        try {
+          assertCanMutateThbList(access, WORDS);
+        } catch {
+          lists = false;
+        }
+        expect({ who, lists }).toEqual({ who, lists: coupons });
+      }
+      // The coupons also refuse every country team; these lists do not.
+      const thTeam = allowed[2][1];
+      expect(() => assertCanMutateGlobal(thTeam)).toThrow(ForbiddenException);
+      expect(() => assertCanMutateThbList(thTeam, WORDS)).not.toThrow();
     });
   });
 });

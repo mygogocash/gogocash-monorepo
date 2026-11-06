@@ -177,10 +177,17 @@ holds.
   field inside a wider save follows that model: the field's change is
   refused, not the route. Copy the field check, not the controller's
   `HQ_ACCESS` fallback (the new-setting point above).
-- **The membership tier writes** (`admin/membership/membership.controller.ts`)
-  have no global check of their own; #5287 tracks it, with its founder
-  question about Thailand-scoped admins and the THB tiers. Grep them before
-  you claim they are guarded.
+- **The THB lists**: the membership tiers and the subscription plans store
+  no market, and each is one THB list for every market, so they are
+  Thailand's (founder, 6 Nov 2026, #5287). Their create, edit and delete
+  call `assertCanMutateThbList(access, message)` (`admin-geo-scope.ts`)
+  before the service: head office, a region that includes TH and a country
+  team that includes TH write; any other admin gets 403 with the list's own
+  words, and an assignment with no country the out-of-scope 403. This is the
+  fee coupons' Thailand check without their country-team refusal, which
+  still holds for the coupons. The page side reads
+  `usePermissions().canMutateThbList`, never `canMutateGlobal`
+  (`thbListWriteRule.parity.test.ts` pins the two together).
 - Admin, for a global setting: read
   `usePermissions().canChangeGlobalSetting` (head office only,
   `lib/rbac/geoScope.ts`); the classic Fee structure page reads it for its

@@ -159,12 +159,15 @@ describe('TasksController', () => {
     });
 
     it('updatePoints > given the correct api key > then it awaits the shared exact-once writer', async () => {
+      // #5602: the receipt also counts the purchases held for their member.
       tasksService.awardApprovedConversionPoints.mockResolvedValue({
         scanned: 2,
+        held: 1,
       });
 
       await expect(controller.updatePoints(VALID_KEY)).resolves.toEqual({
         scanned: 2,
+        held: 1,
       });
       expect(tasksService.awardApprovedConversionPoints).toHaveBeenCalledTimes(
         1,

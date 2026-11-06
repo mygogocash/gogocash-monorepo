@@ -62,8 +62,10 @@ export type HeldReleaseRefusal =
 
 /**
  * #5185: board 1B's click proof for a held row, sent only on request
- * (`include_review`). Both counts take the member's clicks from `window_days`
- * (30) before the order up to the order: on this shop (the member's links the
+ * (`include_review`). Both counts take the member's clicks in the
+ * `window_days` (30) up to the earlier of the order time and the row's first
+ * ingest (`held_since`), so a late Involve time cannot count taps made after
+ * the order reached us: on this shop (the member's links the
  * hold itself accepts for the order: its network, merchant and offer, and an
  * Involve card's relinked identity) and on every other link of the member. A
  * count is null when the order date cannot be read. `first_link_at` is the
@@ -105,7 +107,11 @@ export type HeldConversionRow = {
   /** #5185: the order's network; null means Involve, the schema's default. */
   source?: string | null;
   evidence: EvidenceBucket;
-  /** #5185, only with `include_review`: null when the row names no member. */
+  /**
+   * #5185, only with `include_review`: null when the row names no member
+   * (`user_id` null too), or when the server could not read the member's
+   * shop this time (`user_id` set; the list and the preview still answer).
+   */
   click_proof?: HeldClickProof | null;
   open_hold: boolean;
   original_conversion_status: string | null;

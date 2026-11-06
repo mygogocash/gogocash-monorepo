@@ -15,8 +15,26 @@ import {
   type ConversionCapIdentity,
   type OfferMaxCapIndex,
 } from 'src/withdraw/conversion-offer-identity.util';
+import {
+  isAccountClosed,
+  isAccountDisabled,
+  isWalletFrozen,
+  MEMBER_CREDIT_STATE_PROJECTION,
+} from 'src/admin/wallets/frozen-wallet-refusal';
 
 const LEGACY_PURCHASE_RECONCILIATION_VERSION = 1;
+
+/**
+ * #5602 (founder answer A, 6 Nov 2026): every automatic payout scan ORs its
+ * window with this, so a purchase the writer held for its member is still
+ * found after the window has passed it by. Only the hold below sets the
+ * stamp, so a purchase that was never held is scanned exactly as before.
+ */
+export function purchaseWindowOrHeld(window: Record<string, unknown>) {
+  return {
+    $or: [window, { purchase_points_held_at: { $exists: true } }],
+  };
+}
 
 export const legacyPurchaseReadyFilter = {
   legacy_point_reconciliation_status: 'ready',
@@ -45,6 +63,45 @@ interface LegacyPurchaseConversion
   legacy_point_amount?: number;
   /** #3100 slice 3: set by the nightly repair's stamp; credit the balance only. */
   legacy_point_balance_only?: boolean;
+  /** #5602: when the writer first held this purchase for its member. */
+  purchase_points_held_at?: Date | string | null;
+  /** #5602: why it was last held: closed, disabled or frozen. */
+  purchase_points_hold_reason?: string;
+}
+
+/** #5602: the member row the hold reads, as the admin credits read it. */
+interface MemberStateReader {
+  findById(
+    id: string,
+    projection: typeof MEMBER_CREDIT_STATE_PROJECTION,
+  ): { lean(): Promise<unknown> };
+}
+
+type PurchasePointsHoldReason = 'closed' | 'disabled' | 'frozen';
+
+/*
+ * #5602: why this member's purchase is held, or null to pay it. The checks and
+ * their order are the admin credits' own (#5376, #5559): closed, disabled,
+ * frozen. Anonymizing also sets `disabled`, so an anonymized account reads as
+ * closed. A missing member row is not held: the hold covers closed, disabled
+ * and frozen only, and such a purchase was paid before #5602 too.
+ *
+ * A lean read with the admin credits' projection, not their lock: this writer
+ * has no transaction to take one in. A freeze that lands between this read
+ * and the credit is seen on the next purchase, not this one.
+ */
+async function purchasePointsHoldReason(
+  userModel: MemberStateReader,
+  userId: string,
+): Promise<PurchasePointsHoldReason | null> {
+  const member = (await userModel
+    .findById(userId, MEMBER_CREDIT_STATE_PROJECTION)
+    .lean()) as Parameters<typeof isAccountClosed>[0] | null;
+  if (!member) return null;
+  if (isAccountClosed(member)) return 'closed';
+  if (isAccountDisabled(member)) return 'disabled';
+  if (isWalletFrozen(member)) return 'frozen';
+  return null;
 }
 
 interface ConversionStateModel {
@@ -170,6 +227,11 @@ export async function awardReconciledPurchaseConversion(
   dependencies: {
     conversionModel: ConversionStateModel;
     pointService: PointWriter;
+    /*
+     * #5602: the members, read for the hold. Required, so no automatic payer
+     * can pay a closed, disabled or frozen member by leaving it out.
+     */
+    userModel: MemberStateReader;
     thbPerUsd: number;
     now?: Date;
     referralBonus?: ReferralBonusHook;
@@ -228,6 +290,53 @@ export async function awardReconciledPurchaseConversion(
       payout_key: payoutKey,
       amount: null,
       skipped: 'no_usd_rate',
+    } as const;
+  }
+  /*
+   * #5602 (founder answer A, "hold", 6 Nov 2026): a closed, disabled or frozen
+   * member's purchase is not paid now and not dropped. Nothing is credited,
+   * completed, frozen or owed to the inviter; the row stays unpaid and carries
+   * a hold stamp, which every automatic scan matches whatever the window
+   * (`purchaseWindowOrHeld`), so the first run after the member is open again
+   * pays it, once, through the same payout key and completion fence as any
+   * purchase. It comes after the two skips above, so a purchase the retired
+   * job already paid is never stamped, and before the first write, so a hold
+   * writes nothing else.
+   */
+  const holdReason = await purchasePointsHoldReason(
+    dependencies.userModel,
+    userId,
+  );
+  if (holdReason) {
+    // Written only when it changes, so a long hold does not touch the row
+    // (and its `updatedAt`) every night. `$min` keeps the first hold time.
+    // `hold_recorded` tells the payers so, so they log a held row when its
+    // hold starts or changes, not on every night it stays held: an erased
+    // account never opens again, and its rows would otherwise log forever.
+    const holdRecorded =
+      conversion.purchase_points_held_at == null ||
+      conversion.purchase_points_hold_reason !== holdReason;
+    if (holdRecorded) {
+      await dependencies.conversionModel.updateOne(
+        {
+          _id: conversion._id,
+          add_point: { $ne: true },
+          legacy_point_reconciliation_status: 'ready',
+          legacy_point_payout_key: payoutKey,
+        },
+        {
+          $min: { purchase_points_held_at: dependencies.now ?? new Date() },
+          $set: { purchase_points_hold_reason: holdReason },
+        },
+      );
+    }
+    return {
+      payout_key: payoutKey,
+      amount: null,
+      skipped: 'member_on_hold',
+      hold_reason: holdReason,
+      hold_recorded: holdRecorded,
+      member_id: userId,
     } as const;
   }
   let amount = conversion.legacy_point_amount;

@@ -22,7 +22,7 @@ import {
   partnerStatusWords,
   payoutText,
   reasonWords,
-  refusalWords,
+  releaseRefusalWords,
   releaseLine,
   shopName,
   sortBiggestPayoutFirst,
@@ -150,13 +150,13 @@ describe("heldModel (#4202)", () => {
     );
     expect(reasonWords("something_new")).toBe("something_new");
     expect(reasonWords(null)).toBe(EMPTY_VALUE);
-    expect(refusalWords("fx_pending")).toBe(
+    expect(releaseRefusalWords("fx_pending")).toBe(
       "Waiting for the day's exchange rate",
     );
-    expect(refusalWords("original_status_not_releasable")).toBe(
+    expect(releaseRefusalWords("original_status_not_releasable")).toBe(
       "The partner rejected it",
     );
-    expect(refusalWords(null)).toBe("The server gave no reason");
+    expect(releaseRefusalWords(null)).toBe("The server gave no reason");
     expect(partnerStatusWords("approved")).toBe("Approved");
     expect(partnerStatusWords("on_hold")).toBe("on_hold");
     expect(partnerStatusWords(null)).toBe(EMPTY_VALUE);
@@ -371,17 +371,33 @@ describe("heldModel, the Review panel's facts (#5185)", () => {
       formatDateTimeLine(AT),
     ]);
     for (const source of [...ZONED, "involve", null]) {
-      expect(clickProofItems(null, source)).toEqual(
+      for (const userId of [null, undefined, ""]) {
+        expect(clickProofItems(null, source, userId)).toEqual(
+          ["Clicks on this shop", "Other clicks", "First link"].map(
+            (label) => ({
+              label,
+              value: "No member on the row",
+              tone: "muted",
+            }),
+          ),
+        );
+      }
+    }
+  });
+
+  it("a member the server named but whose click proof it could not read (a failed read, #5185 follow-up): each line says so, never No member on the row", () => {
+    for (const source of [...ZONED, "involve", null]) {
+      expect(clickProofItems(null, source, "6650a1b2c3d4e5f6a74f2a91")).toEqual(
         ["Clicks on this shop", "Other clicks", "First link"].map((label) => ({
           label,
-          value: "No member on the row",
+          value: "Could not be read this time",
           tone: "muted",
         })),
       );
     }
   });
 
-  it("an Involve row, or one stored with no network: the counts say they run up to the order time above, which is what the server measured (M1)", () => {
+  it("an Involve row, or one stored with no network: the counts say they run up to the order time above, or to Held since when that is earlier, which is what the server measured (M1, #5185 follow-up)", () => {
     for (const source of ["involve", null, undefined]) {
       expect(
         clickProofItems(
@@ -389,7 +405,7 @@ describe("heldModel, the Review panel's facts (#5185)", () => {
           source,
         ).map((item) => item.value),
       ).toEqual([
-        "1 in the 30 days up to the order time above",
+        "1 in the 30 days up to the order time above (or Held since, if earlier)",
         "0 on other shops in the same 30 days",
         formatDateTimeLine(BEFORE),
       ]);
@@ -462,5 +478,94 @@ describe("heldModel, the Review panel's facts (#5185)", () => {
     ).toEqual([COUNTS_NOTE, FIRST_LINK_NOTE, OTHER_OFFERS_NOTE]);
     expect(clickProofNotes(reviewRow({ click_proof: null }))).toEqual([]);
     expect(clickProofNotes(heldRow())).toEqual([]);
+  });
+
+  /*
+   * #5696 review L3: the server's 30 days end at the earlier of the stored
+   * order time and Held since (the row's first ingest), so "dated after" is
+   * judged against that same end, never the stored order time alone.
+   */
+  describe("the first link judged against the server's window end (L3)", () => {
+    const LATE_ORDER = "2026-10-19T20:00:00.000Z";
+    const HELD_EARLIER = "2026-10-19T08:00:00.000Z";
+    const BETWEEN = "2026-10-19T12:00:00.000Z";
+    const FIRST_LINK_AFTER_HELD_NOTE =
+      "These lines disagree: clicks on this shop were counted, but its first link is dated after Held since, when the order had already reached us.";
+
+    it("Held since before the stored order time: a first link after Held since disagrees, even though it is before the order time, and says Held since", () => {
+      for (const source of ["involve", null, ...ZONED]) {
+        const notes = clickProofNotes(
+          reviewRow({
+            source,
+            ordered_at: LATE_ORDER,
+            held_since: HELD_EARLIER,
+            click_proof: proof({ first_link_at: BETWEEN }),
+          }),
+        );
+        expect(notes).toContain(FIRST_LINK_AFTER_HELD_NOTE);
+        expect(notes).not.toContain(FIRST_LINK_NOTE);
+      }
+    });
+
+    it("Held since before the stored order time: a first link before Held since does not disagree", () => {
+      expect(
+        clickProofNotes(
+          reviewRow({
+            ordered_at: LATE_ORDER,
+            held_since: HELD_EARLIER,
+            click_proof: proof({ first_link_at: BEFORE }),
+          }),
+        ),
+      ).toEqual([]);
+      // At the window's end itself: not after it.
+      expect(
+        clickProofNotes(
+          reviewRow({
+            ordered_at: LATE_ORDER,
+            held_since: HELD_EARLIER,
+            click_proof: proof({ first_link_at: HELD_EARLIER }),
+          }),
+        ),
+      ).toEqual([]);
+    });
+
+    it("Held since after the order time, or not a date: the order time is the end, as before", () => {
+      for (const held_since of [
+        "2026-10-20T03:15:00.000Z",
+        null,
+        "not a date",
+      ]) {
+        expect(
+          clickProofNotes(
+            reviewRow({
+              ordered_at: AT,
+              held_since,
+              click_proof: proof({ first_link_at: AFTER }),
+            }),
+          ),
+        ).toEqual([FIRST_LINK_NOTE]);
+        expect(
+          clickProofNotes(
+            reviewRow({
+              ordered_at: AT,
+              held_since,
+              click_proof: proof({ first_link_at: BEFORE }),
+            }),
+          ),
+        ).toEqual([]);
+      }
+    });
+
+    it("no readable order time: no window, so no disagreement, whatever Held since says", () => {
+      expect(
+        clickProofNotes(
+          reviewRow({
+            ordered_at: null,
+            held_since: HELD_EARLIER,
+            click_proof: proof({ first_link_at: AFTER }),
+          }),
+        ),
+      ).toEqual([]);
+    });
   });
 });

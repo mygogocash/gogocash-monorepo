@@ -5,6 +5,8 @@ import mongoose, { type Connection, type Model, Types } from 'mongoose';
 
 import {
   ADMIN_V2_MEMBER_MERGE_ACTIVITY_ACTION,
+  ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE,
+  ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_RESULT_READ_ACTION,
   adminV2MemberMergeFrozenMessage,
   type AdminV2MemberMergeResponse,
@@ -24,11 +26,7 @@ import {
   WalletAdjustmentSchema,
 } from '../wallets/schemas/wallet-adjustment.schema';
 import { commitWalletAdjustment } from '../wallets/wallet-adjustment-command';
-import {
-  ADMIN_GEO_OUT_OF_SCOPE,
-  HQ_ACCESS,
-  type AdminGeoAccess,
-} from '../scope/admin-geo-scope';
+import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import {
   AdminActivityEvent,
   AdminActivityEventSchema,
@@ -248,6 +246,14 @@ describeWithMongo(
         scope: { kind: 'country', countryCodes: ['VN'] },
         countrySet: ['VN'],
       };
+      /** The merge went through, so the 403 is coded (review L1 on #5671). */
+      const expectReplayWithheld = (failure: unknown) => {
+        expect(failure).toBeInstanceOf(ForbiddenException);
+        expect((failure as ForbiddenException).getResponse()).toEqual({
+          code: ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE,
+          message: ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_MESSAGE,
+        });
+      };
 
       it('writes one personal-data read row naming both members, then answers', async () => {
         const answer = await runMemberMerge(
@@ -281,7 +287,7 @@ describeWithMongo(
         }
       });
 
-      it("403 to an admin outside the stored pair's markets, with no read row", async () => {
+      it("coded 403 to an admin outside the stored pair's markets, with no read row", async () => {
         await runMemberMerge(deps(), input({ mergeId: 'merge-scope' }));
         const failure = await settle(
           runMemberMerge(
@@ -289,13 +295,13 @@ describeWithMongo(
             input({ mergeId: 'merge-scope', access: vietnam }),
           ),
         );
-        expect(failure).toEqual(new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE));
+        expectReplayWithheld(failure);
         expect(
           await models.activity.countDocuments({ access_kind: 'read' }),
         ).toBe(0);
       });
 
-      it('403 once the closed account is outside the admin markets, read from the stored row', async () => {
+      it('coded 403 once the closed account is outside the admin markets, read from the stored row', async () => {
         await runMemberMerge(deps(), input({ mergeId: 'merge-moved' }));
         await models.users.collection.updateOne(
           { _id: BEN },
@@ -307,7 +313,7 @@ describeWithMongo(
             input({ mergeId: 'merge-moved', access: thailand }),
           ),
         );
-        expect(failure).toEqual(new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE));
+        expectReplayWithheld(failure);
         expect(
           await models.activity.countDocuments({ access_kind: 'read' }),
         ).toBe(0);

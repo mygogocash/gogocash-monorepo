@@ -768,6 +768,26 @@ export class Conversion {
    */
   @Prop({ type: Boolean, required: false })
   legacy_point_balance_only?: boolean;
+
+  /**
+   * #5602 (founder answer A, 6 Nov 2026): when the purchase writer first held
+   * this purchase because its member was closed, disabled or frozen. Every
+   * automatic payout scan matches it whatever its window, so the purchase is
+   * paid once the member is open again. Left in place after that payment, as
+   * a record; the scans also require `add_point` not true. Declared because
+   * the schema is strict: without a @Prop the stamp is dropped silently and a
+   * held purchase falls out of the window unpaid. No index: the scans OR it
+   * with their date window, so the planner uses `conversion_status_1` over
+   * the approved rows instead of `datetime_conversion_1` (about 21 ms at 50k
+   * rows, once a night). Add a partial index on this field through the
+   * controlled migration if that scan grows slow.
+   */
+  @Prop({ type: Date, required: false })
+  purchase_points_held_at?: Date;
+
+  /** #5602: why the purchase was last held: `closed`, `disabled` or `frozen`. */
+  @Prop({ type: String, required: false })
+  purchase_points_hold_reason?: string;
 }
 
 export const ConversionSchema = SchemaFactory.createForClass(Conversion);

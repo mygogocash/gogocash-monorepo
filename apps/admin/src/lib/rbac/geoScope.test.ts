@@ -4,6 +4,7 @@ import {
   canChangeGlobalSetting,
   canFetchForCountrySet,
   canMutateGlobalBrand,
+  canMutateThbList,
   filterCountryOptions,
   filterMarketOptions,
   formatAdminScopeLabel,
@@ -68,6 +69,31 @@ describe("admin geo scope helpers", () => {
     expect(canMutateGlobalBrand("hq")).toBe(true);
     expect(canMutateGlobalBrand("region")).toBe(true);
     expect(canMutateGlobalBrand("country")).toBe(false);
+  });
+
+  // #5287 (founder, 6 Nov 2026): the membership tiers and the subscription
+  // plans are one THB list each, so Thailand's: any admin whose markets
+  // include Thailand changes them, a Thailand team included.
+  it("lets an admin whose markets include Thailand change the THB lists", () => {
+    expect(canMutateThbList("all")).toBe(true);
+    expect(canMutateThbList(undefined)).toBe(true);
+    expect(canMutateThbList(["TH"])).toBe(true);
+    expect(canMutateThbList(["VN", "TH"])).toBe(true);
+    expect(canMutateThbList(["VN"])).toBe(false);
+    expect(canMutateThbList(["VN", "LA"])).toBe(false);
+    expect(canMutateThbList([])).toBe(false);
+  });
+
+  // "All countries" is head office's alone: the API refuses a region or a
+  // country team that holds it as a malformed scope, so the page must too.
+  it("keeps the THB lists from a region or a country team whose country set reads all", () => {
+    expect(canMutateThbList("all", "hq")).toBe(true);
+    expect(canMutateThbList(undefined, "hq")).toBe(true);
+    expect(canMutateThbList("all", "country")).toBe(false);
+    expect(canMutateThbList(undefined, "country")).toBe(false);
+    expect(canMutateThbList("all", "region")).toBe(false);
+    expect(canMutateThbList(["TH"], "country")).toBe(true);
+    expect(canMutateThbList(["TH", "VN"], "region")).toBe(true);
   });
 
   it("builds an invite payload from the picker kind", () => {

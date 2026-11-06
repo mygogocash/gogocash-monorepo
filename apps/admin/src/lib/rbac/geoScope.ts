@@ -100,6 +100,28 @@ export function canChangeGlobalSetting(
   return kind === "hq";
 }
 
+/** #5287: the market of the THB lists, as the API's `THB_LIST_MARKET`. */
+const THB_LIST_MARKET = "TH";
+
+/**
+ * #5287 (founder, 6 Nov 2026): the membership tiers and the subscription
+ * plans store no market. Each is one THB list for every market, so it is
+ * Thailand's: an admin whose markets include Thailand changes it (head
+ * office, a region that includes TH, a country team that includes TH), as
+ * the API's `assertCanMutateThbList` takes it. Read from the country list,
+ * not the scope kind: unlike `canMutateGlobalBrand`, a Thailand team passes.
+ * An assignment with no country holds no market and changes nothing.
+ * "All countries" is head office's alone: the API refuses a region or a
+ * country team holding it as a malformed scope, so the page does too.
+ */
+export function canMutateThbList(
+  countrySet: AdminCountrySet | undefined,
+  scopeKind: AdminGeoScopeKind = "hq",
+): boolean {
+  if (isHqCountrySet(countrySet)) return scopeKind === "hq";
+  return Array.isArray(countrySet) && countrySet.includes(THB_LIST_MARKET);
+}
+
 export function parseAdminGeoScope(value: unknown): AdminGeoScope {
   if (value == null || typeof value !== "object") return HQ_SCOPE;
   const raw = value as {

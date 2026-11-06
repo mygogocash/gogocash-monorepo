@@ -24,6 +24,31 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — Clearing and setting the same error in one press is no change: flush the clear
+- Lesson: When a check run at the press (not a server answer) can find the same problem twice, `setError(null)` then `setError(words)` in one handler batch into no change, so the alert stays the same node and is not read out again. Draw the clear first with `flushSync(() => setError(null))` from `react-dom`, then set the words, and pin it with "the second alert is a new node".
+- Why: Page 50's question kept "Pick a send time after now." as one node on a second Confirm; the clear-on-start fix of #5683 only works when the words come back in a later render (a server answer).
+- Source: #5265 (#5683 review L4)
+
+### 2026-11-07 — After a write with no clear answer, keep writes off until the list answers, and re-open what landed
+- Lesson: Gate every write control on `busy || loading` (the list read again), not `busy` alone, so a second press cannot repeat a write that may have landed. When the list read again holds exactly what the press sent (same content and send time) in a newer version, re-open it as a confirmed save does and say what the list shows; only edits typed or another record opened since the press stay on screen.
+- Why: The classic composer turned Save back on while it re-read the list after an unclear save (a second press created a duplicate draft), and a save that had landed raised "a newer version was saved" beside "may have been saved".
+- Source: #5265 (#5683 review L1, L2)
+
+### 2026-11-06 — A failed re-read with cached data says so; key focus on what is drawn, not on the data object
+- Lesson: When a query has cached data and its re-read fails (`isError` with `data` still set), draw a line that says the numbers could not be refreshed and when the server counted them (`asOf`), with Try again; on a 403 drop the cached data and show the refusal. Give a count query that must match a list read again on a tab switch `staleTime: 0`, not only `refetchOnMount: "always"` (a key change is not a mount). Run "focus after Try again" effects on a boolean of what is drawn (`counts !== undefined && stale === null`), never on `[data.counts]`.
+- Why: The Brands list kept the cached counts with no sign a re-read had failed or been refused, and served cached counts on a TH → SG → TH round trip while the list was read again. The query client shares equal data (`structuralSharing`), so a refetch that returns the same counts keeps the same object and an effect keyed on it never runs: focus fell to `<body>`.
+- Source: #5689 (card #3971, review round 1 M1, L1)
+
+### 2026-11-06 — A copy scan finds the comparison, not one way of writing the function
+- Lesson: When a test pins that no page keeps its own copy of a shared check, parse the source (`@typescript-eslint/parser`, as `scripts/redesign-guards.mjs` does) and look for the comparison itself in any shape (declaration, arrow, method, inline branch, switch, list), then pin each shape with a source that must be found and one that must not.
+- Why: The first 403 scan matched only `function x(...): boolean {`, so an inline `status === 403 ? ... : ...` in Product access and a mark-paid line in Withdraw stayed copies while the pin was green.
+- Source: #5363 (L2 on #5655)
+
+### 2026-11-06 — A status worked out from "now" takes its clock from the read, not the mount
+- Lesson: When a page derives Scheduled, Running or Ended from dates in a read, compare them with that read's `dataUpdatedAt` (TanStack sets it when the answer lands, a save's `setQueryData` included), never a `useState(() => Date.now())` taken when the page mounted.
+- Why: The mount's clock never moves, so a re-read hours later still drew a started bonus period as "Scheduled"; `Date.now()` in render is impure and the lint refuses it.
+- Source: #5281 (follow-up L4 from the #5657 review)
+
 ### 2026-11-06 — A line that may not take focus goes into a status region already on the page
 - Lesson: When a status line can appear without taking focus, keep its `role="status"` region on the page from mount (screen-reader-only while empty, never `display:none` or `hidden`), put the line inside with no role and no `aria-live` (`<Notice live={false}>`, never `aria-live="off"`), and key it by answer so the same words twice are read twice. A line that takes focus goes outside the region (decide focus when the answer lands), so it is read once. A decision made before the commit cannot list everything that update removes, so check it again after the commit in a `useLayoutEffect`: when focus is on `<body>` or on a control that is now `:disabled`, move the line from the region into its focus slot and focus it. Chromium moves focus off a control that turns off only at its next rendering update, so check `:disabled` too, not only `<body>`. Count focus "in the panel" by the page's own panel (a marked box), never any `[role="dialog"]`, which takes in the frame's modal menu drawer. Keep refusals as alerts outside it. Pin it with `line.closest("[role],[aria-live]")` being the region, and with a `MutationObserver` on the region that proves a line that takes focus never passed through it.
 - Why: Page 47's green answer line and its "panel closed" line were a `role="status"` drawn with their words; when focus stayed where the admin moved it, a screen reader could read nothing. The first fix put `aria-live="off"` on the line, and in Chromium any `aria-live`, "off" included, makes the line a live region of its own, which fires no event at all: the line was silent in Chrome and Edge. Listing what the update removes then missed one element per round: the rows a read drops (round 2), then the whole table and pager when the read empties the tab (round 3).
@@ -35,9 +60,14 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #5363
 
 ### 2026-11-06 — A switched-off option locks only ticking it, never unticking it
-- Lesson: When the API has a channel or option switched off, lock only a new tick: a record saved with it ticked must be able to untick it and tick it back, and the hint says so. Never turn a box off as it is pressed, or focus falls to the page body.
-- Why: Page 50's Edit panel locked a ticked In-app box while In-app was off, so an In-app campaign could be neither sent (the API refuses it) nor changed to push only there; the first fix locked the box once unticked, and Chrome dropped focus to `<body>`.
-- Source: #5265 (follow-up to #5643)
+- Lesson: When the API has a channel or option switched off, lock only a new tick: a record saved with it ticked, or a box ticked before the switch went off, must be able to untick it and tick it back for the rest of the opening (set a flag on the untick made while it is off; clear it on the next opening), and the hint says so. Never turn a box off as it is pressed, or focus falls to the page body.
+- Why: Page 50's Edit panel locked a ticked In-app box while In-app was off, so an In-app campaign could be neither sent (the API refuses it) nor changed to push only there; the first fix locked the box once unticked, and Chrome dropped focus to `<body>`. The next fix still locked a box ticked in the panel before the switch went off, and the classic composer locked every unticked box.
+- Source: #5265 (follow-up to #5643; #5656 review L1)
+
+### 2026-11-06 — Clear a write's error when the retry starts
+- Lesson: Set a panel's error state to null when a write starts, not only on an edit, so a retry that fails with the same words mounts a new alert and the focus effect keyed on the words runs again. Pin it by checking that the second alert is a new node and has focus.
+- Why: Page 50's New campaign panel kept its error between presses: a second edge page or the same refusal left the alert node and its text unchanged, so a screen reader read nothing and focus stayed on the button.
+- Source: #5265 (#5656 review L2)
 
 ### 2026-11-06 — A refused pick never falls through to the decision that pays
 - Lesson: When the server turns the admin's chosen card off (a refusal, then a fresh preview), choose nothing and make the admin pick again; never fall through to another card, and start the reason empty whenever the chosen decision changes.
@@ -106,6 +136,21 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-07 — A per-row catch on a list also needs one catch per shared read and one log line per call
+- Lesson: When a list makes a per-row field fail soft, find every other optional read that call makes (a single batched read such as the usernames counts too) and catch it the same way. Once a read to the same dependency has failed, start no new read of it in that call: rows already read keep their answer, later rows get the null, and the call logs one line with the first row's id and how many rows it emptied.
+- Why: #5696 caught the shop reads per row, but the one username read still failed page 17's whole list, and with the `deeplinks` or `offers` read down each of up to 500 rows retried its own shop and logged its own warning.
+- Source: #5185 (#5696 review L1, L4)
+
+### 2026-11-06 — Read the helper before copying "the same rule as X"
+- Lesson: When a ticket or a founder answer says a write follows another route's rule, read that route's scope calls before copying them, and build what the answer describes; the fee coupon writes call `assertCanMutateGlobal` and `assertInScope(['TH'])`, so they refuse a Thailand team, while "a Thailand-scoped Super Admin manages the THB tiers" needs `assertCanMutateThbList` alone.
+- Why: Copying the coupon calls for the tiers and plans would have refused the very Thailand team the founder's answer allowed, and every spec written from the coupon code would have pinned that refusal.
+- Source: #5287 (founder answer, 6 Nov 2026)
+
+### 2026-11-06 — An optional read added to each row of a list fails that row's field, not the list
+- Lesson: When a list or preview gains a per-row read only some callers ask for (an `include_review` fact), catch its failure where the row awaits it, send that row's field as null, log the row's id (not the member), and keep every other row and the list's totals. If the field's null already means something else ("the row names no member"), tell the two apart with a field the row already sends, and change the page's words in the same PR. A memoized read that rejects is shared by every row with its key, so each of those rows gets the null and the read is not retried within the call.
+- Why: #5370 added the click-proof shop reads with no catch, so one failed `deeplinks` or `offers` read failed page 17's whole Held list and the preview that Release and Keep need; and a plain null would have printed "No member on the row" beside a member the panel showed.
+- Source: #5185 (follow-up to #5370's review)
+
 ### 2026-11-06 — A typed amount the app shows before sending is read the app's way, or refused
 - Lesson: When the app shows the member a figure from the text they typed (a "Check before sending" sheet, a receipt), the server accepts only the shapes that the app's own reading maps to the same number, refuses every other shape, and a spec walks every short string to check each saved value against a copy of the app's expression. Builds already on phones keep their reading until they update, so the server is the side that must match.
 - Why: Round 2 of #5660 found the server reading "1.250" as 1250, "12,50" as 12.5 and "฿1,250" as 1250, while the phone's sheet and receipt (`Number(amount.replace(/,/g, "")) || 0`) showed 1.25, 1,250.00 and 0.00: the member approved one figure and the claim stored another.
@@ -127,7 +172,7 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4336 (#5601 privacy review, follow-ups 21, 22 and 35)
 
 ### 2026-11-06 — A refusal the admin must read as "nothing was sent" carries a contract code, 503s included
-- Lesson: When an admin page reads an uncoded 5xx as "may have landed" (page 50's `isRefusal`), give every definite refusal on that route a contract code that the error filter passes, kill-switch 503s included (`CAMPAIGN_SENDING_DISABLED`, `CAMPAIGN_INDEXES_NOT_READY`), thrown before any write, with words that say nothing happened; keep the uncoded 5xx for the outcomes nobody knows.
+- Lesson: When an admin page reads an uncoded 5xx as "may have landed" (page 50's `isWriteRefused`), give every definite refusal on that route a contract code that the error filter passes, kill-switch 503s included (`CAMPAIGN_SENDING_DISABLED`, `CAMPAIGN_INDEXES_NOT_READY`), thrown before any write, with words that say nothing happened; keep the uncoded 5xx for the outcomes nobody knows.
 - Why: The campaign send's switch and index 503s wrote nothing but reached page 50 uncoded, so an admin was told the campaign "may have started sending" when nothing was sent.
 - Source: #5265 (follow-up to #5413)
 
@@ -259,6 +304,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #5487
 
 ## money
+
+### 2026-11-06 — A refusal answered after the key's finished record was found needs its own code
+- Lesson: When a keyed write finds its key already settled and then refuses to replay it (a scope, role or state check on the stored result), send that refusal with its own allowlisted code, so the client keeps the key and does not say "nothing moved". Keep every refusal that answers before the key lookup uncoded: it says nothing about an earlier send.
+- Why: Clients free a key on an uncoded 4xx. The member merge's replay 403 (an account's market or the admin's scope changed after a merge whose answer was lost) made the page drop the mergeId and read a committed merge as "nothing moved".
+- Source: #4336 (review L1 on #5671)
+
+### 2026-11-06 — A run with no stored outcome says "unknown", and a refused request ends nothing
+- Lesson: A request id whose run was ended as stale (`abandoned`) answers the outcome its late finish stored (`late_outcome`), or, with none, words that say it may already have been applied; it says "failed" only for a stored failure. In a shared runner, refuse first, then end: a used request id is checked against its operation, target and admin before its own stale run is ended, and a new request id takes a stale lock over only after its preview passes.
+- Why: After #5663, held Release/Keep, MyCashback and claim attach told their own request id "This attempt failed earlier" for a run cut after its write committed, or one whose late finish completed; and a request refused for its preview, or a reused request id, still ended another admin's stale run.
+- Source: #5211 (follow-ups L1 and L2 to #5663's round 2 review)
 
 ### 2026-11-06 — A run's finish write is guarded on `status: 'running'`
 - Lesson: When a stale run can be ended (`abandoned`) while it may still be live, write its finish with `{ idempotency_key, status: 'running' }` and keep a late result beside it (`late_outcome`), never over the terminal status; end stale runs once in the shared runner (`runApply`), not in each caller.
@@ -409,6 +464,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## testing
 
+### 2026-11-06 — Pin a Bangkok-day read with a viewer zone east of Bangkok
+- Lesson: A stored deadline at Bangkok midnight (17:00Z) minus 1 ms reads the same day in Bangkok, UTC and Los Angeles, so the three-zone loop never catches a day printed in the viewer's zone. Add a test that stubs `vi.stubEnv("TZ", "Asia/Tokyo")`, asserts the pin took (`new Date(stored).getDate()` is the next day), and expects the Bangkok day.
+- Why: The Withdraw piece printed the payout-details deadline in the viewer's zone, and every existing test, run in Bangkok, UTC and LA, stayed green; only a viewer at UTC+8 or beyond sees the day after the one the member was told.
+- Source: #4356
+
 ### 2026-11-06 — Run the API's jest with `--no-watchman` in a worktree
 - Lesson: In a worktree under `.claude/worktrees/`, run `npm test -- --no-watchman <specs>` in apps/api, as `npm run test:mongo` does.
 - Why: Watchman watches the whole primary checkout, every worktree included; its recrawl kept a two-spec run silent for over 20 minutes, while the same run with `--no-watchman` finished in minutes.
@@ -419,10 +479,10 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: A walker that skips folders or a pattern that matches nothing returns an empty list, so the main assertion passes without reading anything; on #3353 four of eight mutants were caught only by those two extra tests.
 - Source: #3353 (phosphor import guard, mutants M1 to M8)
 
-### 2026-11-06 — Pin focus after a Try again's read answers, not after the click
-- Lesson: To test where focus goes after Try again, hold the read with a promise, click, and assert focus only after the read answers (success, 403 and 5xx each); a TanStack refetch over cached data keeps `isError` true, so the button stays mounted and focused until then.
-- Why: The button leaves only when the answer lands, so a test that checks focus right after the click passes while the browser drops focus to the body a moment later; page 44's editor shipped that way.
-- Source: #5281 (follow-ups from the #5389 round-2 review)
+### 2026-11-06 — Pin focus after a Try again's read answers, and during it when nothing was cached
+- Lesson: To test where focus goes after Try again, hold the read with a promise, click, and assert focus after the read answers (success, 403 and 5xx each); a TanStack refetch over cached data keeps `isError` true, so the button stays mounted and focused until then. With nothing cached (the first read failed), the refetch puts the query back to `pending`, so the button leaves at the click: assert focus during the held read too, and test both cases.
+- Why: A test that checks focus right after the click passes while the browser drops focus to the body a moment later (page 44's editor shipped that way), and a fix tested only over cached data left focus on the body for the whole read after a first-read failure (#5657 review L1).
+- Source: #5281 (follow-ups from the #5389 round-2 review, and #5657 review L1)
 
 ### 2026-11-06 — `rerender` needs a new element to render the page again
 - Lesson: To make a page read a mocked hook's new value later (a list re-read that lands after the outcome), call `rerender(page())` with a fresh element from a function, never the element object you passed to `render`.

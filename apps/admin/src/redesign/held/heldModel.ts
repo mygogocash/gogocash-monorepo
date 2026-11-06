@@ -118,7 +118,9 @@ export function evidenceWords(bucket: EvidenceBucket): string {
   );
 }
 
-export function refusalWords(refusal: HeldReleaseRefusal | null): string {
+export function releaseRefusalWords(
+  refusal: HeldReleaseRefusal | null,
+): string {
   if (!refusal) return "The server gave no reason";
   return (
     (REFUSAL_WORDS as Record<string, string | undefined>)[refusal] ?? refusal
@@ -147,7 +149,10 @@ export function releaseLine(row: HeldConversionRow): {
   sub: string;
 } {
   if (!row.release.possible) {
-    return { text: "Cannot release", sub: refusalWords(row.release.refusal) };
+    return {
+      text: "Cannot release",
+      sub: releaseRefusalWords(row.release.refusal),
+    };
   }
   return {
     text: `Becomes ${partnerStatusWords(row.release.restores_to)}`,
@@ -202,6 +207,9 @@ const INVOLVE_COUNTS_NOTE =
 const FIRST_LINK_AFTER_ORDER =
   "These lines disagree: clicks on this shop were counted, but its first link is dated after the order.";
 
+const FIRST_LINK_AFTER_HELD =
+  "These lines disagree: clicks on this shop were counted, but its first link is dated after Held since, when the order had already reached us.";
+
 const OTHER_OFFERS_COUNTED =
   "These lines disagree: the sentence above checks this offer only, while the counts also take this shop's other offers.";
 
@@ -245,28 +253,39 @@ function countItem(
 }
 
 /**
+ * A member the server named whose click proof it could not read this time
+ * (a failed read, #5185 follow-up): each proof line, in muted ink.
+ */
+const CLICK_PROOF_NOT_READ = "Could not be read this time";
+
+/**
  * Board 1B's click proof (#5185), from the server's `click_proof`: both
- * counts cover the server's window, which ends at the stored order time. For
- * an Involve time (M1) the lines say so ("up to the order time above"),
- * since that time can be late; board 1B's "before the order" stays for a
- * network that sends its zone. A count the server could not make (no
- * readable order date) and a missing first link say why, in muted ink, never
- * 0 or a dash. A row that names no member (null) says so on each line.
+ * counts cover the server's window, which ends at the earlier of the stored
+ * order time and the row's first ingest (Held since). For an Involve time
+ * (M1) the lines say so ("up to the order time above (or Held since, if
+ * earlier)"), since that time can be late; board 1B's "before the order"
+ * stays for a network that sends its zone. A count the server could not make
+ * (no readable order date) and a missing first link say why, in muted ink,
+ * never 0 or a dash. A null proof says why on each line: the row names no
+ * member (no `userId`), or the server named one but could not read its
+ * proof.
  */
 export function clickProofItems(
   proof: HeldClickProof | null,
   source: string | null | undefined,
+  userId?: string | null,
 ): KeyValueItem[] {
   if (proof === null) {
+    const words = userId ? CLICK_PROOF_NOT_READ : NO_MEMBER;
     return CLICK_PROOF_LABELS.map((label): KeyValueItem => ({
       label,
-      value: NO_MEMBER,
+      value: words,
       tone: "muted",
     }));
   }
   const days = `${proof.window_days} ${proof.window_days === 1 ? "day" : "days"}`;
   const window = isInvolveTime(source)
-    ? `in the ${days} up to the order time above`
+    ? `in the ${days} up to the order time above (or Held since, if earlier)`
     : `in the ${days} before the order`;
   const firstLink = formatDateTimeLine(proof.first_link_at);
   return [
@@ -293,13 +312,16 @@ export function clickProofItems(
  * proof above". M1: an Involve order time can be late, so its counts can
  * take in clicks made after the order. L2: lines that disagree are said to:
  * clicks counted on this shop although its first link is dated after the
- * order (an Involve card that was relinked), or clicks counted on this shop
- * although the sentence above, which checks this offer only, found none.
+ * end of the counted window (an Involve card that was relinked), or clicks
+ * counted on this shop although the sentence above, which checks this offer
+ * only, found none. The window ends where the server's does (#5696 review
+ * L3): at the earlier of the order time and Held since, and the note names
+ * Held since when that is the end.
  */
 export function clickProofNotes(
   row: Pick<
     HeldConversionRow,
-    "click_proof" | "source" | "ordered_at" | "evidence"
+    "click_proof" | "source" | "ordered_at" | "held_since" | "evidence"
   >,
 ): string[] {
   const proof = row.click_proof;
@@ -310,8 +332,13 @@ export function clickProofNotes(
   if (counted && isInvolveTime(row.source)) notes.push(INVOLVE_COUNTS_NOTE);
   if ((proof.this_shop_clicks ?? 0) > 0) {
     const ordered = Date.parse(row.ordered_at ?? "");
+    const held = Date.parse(row.held_since ?? "");
+    const heldEnds = held < ordered;
+    const windowEnd = heldEnds ? held : ordered;
     const firstLink = Date.parse(proof.first_link_at ?? "");
-    if (firstLink > ordered) notes.push(FIRST_LINK_AFTER_ORDER);
+    if (firstLink > windowEnd) {
+      notes.push(heldEnds ? FIRST_LINK_AFTER_HELD : FIRST_LINK_AFTER_ORDER);
+    }
     if (row.evidence !== "same_offer") notes.push(OTHER_OFFERS_COUNTED);
   }
   return notes;
@@ -638,7 +665,10 @@ const DECIDE_REFUSAL_WORDS: Record<string, string> = {
 export function decisionRefusalWords(code: unknown): string {
   const text = typeof code === "string" ? code.trim() : "";
   if (!text) return "The server gave no reason";
-  return DECIDE_REFUSAL_WORDS[text] ?? refusalWords(text as HeldReleaseRefusal);
+  return (
+    DECIDE_REFUSAL_WORDS[text] ??
+    releaseRefusalWords(text as HeldReleaseRefusal)
+  );
 }
 
 /** The green confirmation once a decision went through: past tense, says who. */

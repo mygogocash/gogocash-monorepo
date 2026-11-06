@@ -5,6 +5,7 @@ import {
   canChangeGlobalSetting,
   canFetchForCountrySet,
   canMutateGlobalBrand,
+  canMutateThbList,
   canWithDynamicPermissions,
   HQ_ACCESS,
   isHqCountrySet,
@@ -61,6 +62,11 @@ export function usePermissions() {
       canFetchForCountrySet(access.countrySet),
     /** Head office only: the settings that apply to every country (#5326). */
     canChangeGlobalSetting: canChangeGlobalSetting(access.scope.kind),
+    /**
+     * Markets that include Thailand, a Thailand team included: the THB
+     * lists, the membership tiers and the subscription plans (#5287).
+     */
+    canMutateThbList: canMutateThbList(access.countrySet, access.scope.kind),
     /** True once the session is known and the role list has settled (success or error). */
     ready: status !== "loading" && (sessionPerms != null || settled),
     /** True only when the role list actually loaded (false on fetch error). */

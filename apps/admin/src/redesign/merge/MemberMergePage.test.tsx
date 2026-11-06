@@ -8,6 +8,8 @@ import {
   ADMIN_V2_MEMBER_MERGE_NOT_FOUND_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_PREVIEW_ACTION,
+  ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE,
+  ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_MESSAGE,
   adminV2MemberMergeFrozenMessage,
   type AdminV2MemberLookupHit,
   type AdminV2MemberLookupResponse,
@@ -2151,5 +2153,108 @@ describe("MemberMergePage > a merge with no answer, after the admin left (review
     expect(b.getByRole("alert").textContent).toBe(
       `Nothing was sent. ${unanswered("Alice Smith")}`,
     );
+  });
+});
+
+/* ---------- Review L1 on #5671 (#4336): a replay whose result is withheld ---------- */
+
+/** The replay's coded 403, as the admin client rejects it: the merge went through. */
+function withheld() {
+  return {
+    status: 403,
+    data: {
+      statusCode: 403,
+      code: ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE,
+      message: ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_MESSAGE,
+    },
+  };
+}
+
+describe("MemberMergePage > a replay whose result is withheld (review L1 on #5671)", () => {
+  const ID_A = "aaaaaaaa-0000-4000-8000-0000000000a1";
+  const ID_B = "bbbbbbbb-0000-4000-8000-0000000000b2";
+
+  /** Merge, get a 500, then press Try again, which `second` answers. */
+  async function failThenTryAgain(second: unknown) {
+    uuid.mockReturnValueOnce(ID_A).mockReturnValueOnce(ID_B);
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockResolvedValue(sheet(BEN));
+    writeCall
+      .mockRejectedValueOnce(refusal(500, "Internal server error"))
+      .mockRejectedValueOnce(second)
+      .mockResolvedValue(merged({ duplicate: true }));
+    renderPage();
+    await find("ben.merge@example.com");
+    confirmMerge();
+    await pressMerge();
+    const tryAgain = within(screen.getByRole("alert")).getByRole("button", {
+      name: "Try again",
+    });
+    tryAgain.focus();
+    fireEvent.click(tryAgain);
+    await flush();
+  }
+
+  it("Try again meets the replay's coded 403 > the server's sentence and no Try again; the tick clears, focus stays on the page, and the next press sends the same mergeId", async () => {
+    await failThenTryAgain(withheld());
+
+    const box = screen.getByRole("alert");
+    expect(box.textContent).toBe(
+      ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_MESSAGE,
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    // Try again is gone with the failure it answered: focus lands on the
+    // sentence, never on the page body.
+    expect(document.activeElement).toBe(box);
+    const tick = tickBox() as HTMLInputElement;
+    expect(tick.checked).toBe(false);
+    expect(tick.disabled).toBe(false);
+    expect(mergeButton().disabled).toBe(true);
+    // Not held like a failure that waits for Try again.
+    expect(findBox().disabled).toBe(false);
+
+    fireEvent.click(tickBox());
+    await pressMerge();
+    // The merge under this id went through, so the id is kept: a send of the
+    // same pair and side replays it instead of starting a new merge.
+    expect(sentBodies().map((body) => body.mergeId)).toEqual([
+      ID_A,
+      ID_A,
+      ID_A,
+    ]);
+    expect(uuid).toHaveBeenCalledTimes(1);
+    expect(doneBox()).toBeTruthy();
+  });
+
+  it("the coded 403 is a definite answer > the other kept side is not held back as 'no answer'", async () => {
+    await failThenTryAgain(withheld());
+
+    fireEvent.click(swapButton());
+    confirmMerge("Ben Lee");
+    await pressMerge();
+    expect(sentBodies().map((body) => body.mergeId)).toEqual([
+      ID_A,
+      ID_A,
+      ID_B,
+    ]);
+    expect(sentBodies()[2]).toMatchObject({
+      keptUserId: OTHER_ID,
+      closedUserId: "u1",
+    });
+  });
+
+  it("a 403 with no replay code on Try again is still a refusal > the next press gets a new id", async () => {
+    await failThenTryAgain(refusal(403, ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE));
+
+    expect(screen.getByRole("alert").textContent).toBe(
+      ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE,
+    );
+    fireEvent.click(tickBox());
+    await pressMerge();
+    expect(sentBodies().map((body) => body.mergeId)).toEqual([
+      ID_A,
+      ID_A,
+      ID_B,
+    ]);
   });
 });

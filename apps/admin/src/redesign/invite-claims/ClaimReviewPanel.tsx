@@ -50,7 +50,7 @@ import {
   decisionBody,
   evidenceWords,
   inviterWord,
-  isRefusal,
+  isRefusedDecision,
   isWaiting,
   namedBy,
   decisionRefusalWords,
@@ -235,7 +235,7 @@ function ClaimBody({
       settle(
         answer.settled
           ? { kind: "settled", outcome: sent.approve ? "approved" : "rejected" }
-          : isRefusal(answer.status)
+          : isRefusedDecision(answer.status)
             ? {
                 kind: "words",
                 text: decisionRefusalWords(answer.status, sent.foundByHand),

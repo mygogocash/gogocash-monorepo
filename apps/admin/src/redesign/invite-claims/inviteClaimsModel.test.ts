@@ -14,7 +14,7 @@ import {
   evidenceWords,
   inviterWord,
   isClaimTab,
-  isRefusal,
+  isRefusedDecision,
   leftListWords,
   namedBy,
   decisionRefusalWords,
@@ -280,10 +280,10 @@ describe("inviteClaimsModel: a decision's answer (#5226)", () => {
       "not_pending",
       "already_referred",
     ]) {
-      expect(isRefusal(status)).toBe(true);
+      expect(isRefusedDecision(status)).toBe(true);
     }
     for (const status of ["", "approved", "settled", "pending", "NOT_FOUND"]) {
-      expect(isRefusal(status)).toBe(false);
+      expect(isRefusedDecision(status)).toBe(false);
     }
   });
 

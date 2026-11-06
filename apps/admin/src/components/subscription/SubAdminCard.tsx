@@ -46,8 +46,9 @@ export default function SubAdminCard({
   onDelete,
 }: {
   plan: SubscriptionPlan;
-  onEdit: (plan: SubscriptionPlan) => void;
-  onDelete: (plan: SubscriptionPlan) => void;
+  /** Left out for an admin who may not change plans (#5287): no buttons. */
+  onEdit?: (plan: SubscriptionPlan) => void;
+  onDelete?: (plan: SubscriptionPlan) => void;
 }) {
   return (
     <div
@@ -97,10 +98,18 @@ export default function SubAdminCard({
           </dd>
         </div>
       </dl>
-      <div className="mt-4 flex gap-2">
-        <SecondaryButton onClick={() => onEdit(plan)}>Edit</SecondaryButton>
-        <SecondaryButton onClick={() => onDelete(plan)}>Delete</SecondaryButton>
-      </div>
+      {onEdit || onDelete ? (
+        <div className="mt-4 flex gap-2">
+          {onEdit ? (
+            <SecondaryButton onClick={() => onEdit(plan)}>Edit</SecondaryButton>
+          ) : null}
+          {onDelete ? (
+            <SecondaryButton onClick={() => onDelete(plan)}>
+              Delete
+            </SecondaryButton>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

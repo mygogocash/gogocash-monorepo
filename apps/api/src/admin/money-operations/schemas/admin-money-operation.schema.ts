@@ -158,7 +158,7 @@ export class AdminMoneyOperation {
    * #5211 review L2: how a run ended when it finished after it was ended as
    * stale (`abandoned`): its status, and its result, before and after or its
    * error, with its own `finished_at`. The run's `status` stays `abandoned`,
-   * so its request id keeps answering "failed earlier".
+   * and its request id answers this outcome (#5211 follow-up L1).
    */
   @Prop({ type: Object, required: false })
   late_outcome?: Record<string, unknown>;
