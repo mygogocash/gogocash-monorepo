@@ -12,6 +12,7 @@ import {
 import {
   ictInputToIso,
   isoToIctInput,
+  olderApiSendWords,
 } from "@/components/notification/campaignComposerModel";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { marketDisplayName } from "@/lib/marketFilter";
@@ -62,13 +63,42 @@ export function serverWords(error: unknown): string {
  * send's 503s `CAMPAIGN_INBOX_DISABLED`, `CAMPAIGN_SENDING_DISABLED` and
  * `CAMPAIGN_INDEXES_NOT_READY` (#5265), or any 4xx. On send, approve and
  * cancel every coded answer comes from a gate or a version that did not
- * match, before any write. Anything else is no clear answer, so the write may
- * have landed: an uncoded 5xx (it can come after the write), an edge page, a
- * timeout or no answer at all (the page checklist's rule 9).
+ * match, before any write; on a save, from the field rules, before the write.
+ * Anything else is no clear answer, so the write may have landed: an uncoded
+ * 5xx (it can come after the write), an edge page, a timeout or no answer at
+ * all (the page checklist's rule 9).
  */
 export function isRefusal(error: unknown): boolean {
   const { status, code } = readNotificationCampaignError(error);
   return code !== null || (status !== null && status >= 400 && status < 500);
+}
+
+/**
+ * What the panel says for a refusal (`isRefusal`): the server's words, except
+ * an older API's 400 for the send's version, which says in plain words that
+ * this send did not start (#5265). Approve has carried its version since
+ * 18 Oct 2026 (c1c92403c), so every API in service takes it there, and a
+ * cancel sends no body: their words stay as they came.
+ */
+export function refusalWords(
+  kind: "approve" | "send" | "cancel",
+  error: unknown,
+): string {
+  return (
+    (kind === "send" ? olderApiSendWords(error) : null) ?? serverWords(error)
+  );
+}
+
+/**
+ * A save with no clear answer may have landed (#5265). A new campaign saved
+ * again would be a second campaign, so the line says so; the list beside the
+ * panel is read again.
+ */
+export function unconfirmedSaveLine(name: string, isNew: boolean): string {
+  const lead = "We could not confirm the result, so";
+  return isNew
+    ? `${lead} ${name} may have been saved. The list is read again: check it for ${name} before you save again, or it may be saved twice.`
+    : `${lead} your changes to ${name} may have been saved. The list is read again: open it to check them before you save again.`;
 }
 
 /** A write on one campaign with no clear answer may have landed: the panel says so. */
@@ -233,6 +263,20 @@ export function inAppHoldsSend(
   inboxEnabled: boolean,
 ): boolean {
   return !inboxEnabled && (campaign.channels ?? []).includes("inbox");
+}
+
+/**
+ * True while the API says Promotional is locked (`promo_updates_enabled`) and
+ * the campaign is promotional: the API refuses its send (409
+ * `PROMO_UPDATES_LOCKED`), reading the category whatever the channels, so
+ * Send now waits and says why (#5265). Read from the same list as
+ * `inAppHoldsSend`.
+ */
+export function promoHoldsSend(
+  campaign: NotificationCampaign,
+  promoUpdatesEnabled: boolean,
+): boolean {
+  return !promoUpdatesEnabled && campaign.category === "promotional";
 }
 
 /* ---------- Status in words, the frames and the filters ---------- */
