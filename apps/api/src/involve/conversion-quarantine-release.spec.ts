@@ -613,11 +613,20 @@ describe('recordQuarantineKeep', () => {
         ],
       },
       hold_release: { $exists: false },
-      // #5218: a row already kept takes no second Keep.
+      // #5218: a row already kept takes no second Keep: neither the Keep
+      // record nor the stamp a Keep wrote in `raw` before it.
+      hold_keep: { $exists: false },
       'raw.hold_kept_at': { $exists: false },
     });
     expect(update).toEqual({
       $set: {
+        // #5218: the record decides, in a field no partner write touches.
+        hold_keep: {
+          at: now,
+          by: 'ops@gogocash.co',
+          note: 'no click evidence yet',
+        },
+        // The copy in `raw` is forensic only, as the release's is.
         'raw.hold_kept_at': now.toISOString(),
         'raw.hold_kept_by': 'ops@gogocash.co',
         'raw.hold_kept_note': 'no click evidence yet',

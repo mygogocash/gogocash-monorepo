@@ -1,6 +1,9 @@
 "use client";
 
-import type { HeldConversionRow } from "@/lib/api/moneyOperationsApi";
+import type {
+  HeldConversionPreview,
+  HeldConversionRow,
+} from "@/lib/api/moneyOperationsApi";
 
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
 import DetailPanel, { DetailPanelSection } from "../ui/DetailPanel";
@@ -24,6 +27,7 @@ import {
   shopName,
 } from "./heldModel";
 import HeldDecision, { useHeldPreview } from "./HeldDecision";
+import type { HeldDecisionKind } from "./heldModel";
 
 type Props = {
   /** The row open in the panel; null keeps the panel closed. */
@@ -43,9 +47,16 @@ type Props = {
   onProblem?: (id: string, words: string, inPanel: boolean) => void;
   /**
    * No clear answer came to a decision on row `id` (#5218): the page keeps
-   * the "may have been saved" line until a decide on that row is answered.
+   * the "may have been saved" line until it is settled.
    */
-  onUnknown?: (id: string, words: string, inPanel: boolean) => void;
+  onUnknown?: (
+    id: string,
+    words: string,
+    inPanel: boolean,
+    decision: HeldDecisionKind,
+  ) => void;
+  /** A decider's preview of row `id` loaded (#5218 r2). */
+  onPreviewed?: (id: string, summary: HeldConversionPreview) => void;
   /**
    * The server answered a decide: the page re-reads its list and the classic
    * panel's.
@@ -73,6 +84,7 @@ export default function HeldPanel({
   onDecided = () => {},
   onProblem = () => {},
   onUnknown = () => {},
+  onPreviewed = () => {},
   onListChanged = () => {},
 }: Props) {
   return (
@@ -101,6 +113,7 @@ export default function HeldPanel({
             onDecided={onDecided}
             onProblem={onProblem}
             onUnknown={onUnknown}
+            onPreviewed={onPreviewed}
             onListChanged={onListChanged}
           />
         ) : (
@@ -121,12 +134,19 @@ function DecidingFacts({
   onDecided,
   onProblem,
   onUnknown,
+  onPreviewed,
   onListChanged,
 }: {
   row: HeldConversionRow;
   onDecided: (id: string, message: string) => void;
   onProblem: (id: string, words: string, inPanel: boolean) => void;
-  onUnknown: (id: string, words: string, inPanel: boolean) => void;
+  onUnknown: (
+    id: string,
+    words: string,
+    inPanel: boolean,
+    decision: HeldDecisionKind,
+  ) => void;
+  onPreviewed: (id: string, summary: HeldConversionPreview) => void;
   onListChanged: () => void;
 }) {
   const id = String(row.conversion_id);
@@ -138,7 +158,10 @@ function DecidingFacts({
         row={row}
         onDecided={(message) => onDecided(id, message)}
         onProblem={(words, inPanel) => onProblem(id, words, inPanel)}
-        onUnknown={(words, inPanel) => onUnknown(id, words, inPanel)}
+        onUnknown={(words, inPanel, decision) =>
+          onUnknown(id, words, inPanel, decision)
+        }
+        onPreviewed={(summary) => onPreviewed(id, summary)}
         onListChanged={onListChanged}
       />
     </>

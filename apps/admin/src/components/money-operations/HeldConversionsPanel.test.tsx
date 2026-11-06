@@ -296,13 +296,27 @@ describe("HeldConversionsPanel", () => {
     renderPanel();
 
     fireEvent.click(await screen.findByRole("button", { name: "Review" }));
-    expect(await screen.findByLabelText("Keep on hold")).toBeDisabled();
+    const keep = await screen.findByLabelText("Keep on hold");
+    expect(keep).toBeDisabled();
+    // #5218 r2 (L5): nothing is preselected on a kept row, Release included.
+    expect(keep).not.toBeChecked();
+    const release = screen.getByLabelText("Release");
+    expect(release).not.toBeChecked();
     expect(
       screen.getByText("This conversion is already kept on hold."),
     ).toBeTruthy();
     expect(
       screen.queryByText("This conversion is no longer an open hold."),
     ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Choose a decision" }),
+    ).toBeDisabled();
+    // Release is only the admin's own pick.
+    fireEvent.click(release);
+    expect(release).toBeChecked();
+    expect(
+      screen.getByRole("button", { name: /^Release → Approved/ }),
+    ).toBeInTheDocument();
   });
 
   it("says a refused repeat Keep was not applied in words, never the raw code (#5218)", async () => {

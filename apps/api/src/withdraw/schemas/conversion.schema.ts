@@ -478,6 +478,20 @@ export class Conversion {
   hold_release?: { at: Date; by: string; reason: string };
 
   /**
+   * #5218: the Keep record for a held conversion: when an admin kept it on
+   * hold, who (their label) and their reason. Written only by
+   * `recordQuarantineKeep`, once: a second Keep is refused. Keep moves no
+   * money and no status. Partner payloads never carry it, because ingest
+   * strips it first (`INTERNAL_ATTRIBUTION_FIELDS`), so a postback replay,
+   * which replaces `raw`, keeps it. A row kept before #5218 has only the
+   * stamp in `raw.hold_kept_*`, which still counts (hold-keep-record.ts).
+   * Declared because the schema is strict: without a @Prop the write is
+   * dropped silently. No index.
+   */
+  @Prop({ type: Object, required: false })
+  hold_keep?: { at: Date; by: string; note: string };
+
+  /**
    * #3118 item 5: when the ingest first held this order because its programme
    * is marked "Partner allows cashback: No". Written once, by the ingest only:
    * partner payloads never carry it (ingest strips it first), and while it is

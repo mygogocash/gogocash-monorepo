@@ -568,6 +568,26 @@ describe('ConversionIngestService', () => {
     }
   });
 
+  it('upsertConversion > a feed cannot set the Keep record (#5218)', async () => {
+    await service.upsertConversion({
+      conversion_id: 126,
+      offer_id: 1,
+      merchant_id: 77,
+      conversion_status: 'pending',
+      aff_sub1: `user_id:${HEX24}`,
+      hold_keep: {
+        at: new Date(),
+        by: 'partner',
+        note: 'kept by the partner',
+      },
+    });
+
+    expect(conversionModel.findOneAndUpdate).toHaveBeenCalled();
+    for (const [, update] of conversionModel.findOneAndUpdate.mock.calls) {
+      expect(update).not.toHaveProperty('hold_keep');
+    }
+  });
+
   it('upsertFromAuthoritativePull > a feed cannot set the release receipt (#3108)', async () => {
     await service.upsertFromAuthoritativePull(
       {

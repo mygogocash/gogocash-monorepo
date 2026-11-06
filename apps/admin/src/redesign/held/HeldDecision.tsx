@@ -32,6 +32,7 @@ import {
   decisionRefusalWords,
   hasServerAnswer,
   nothingToDecideWords,
+  PICK_A_DECISION,
   type HeldDecisionKind,
 } from "./heldModel";
 
@@ -80,10 +81,19 @@ type Props = {
   onProblem?: (words: string, inPanel: boolean) => void;
   /**
    * No clear answer came (#5218): the decision may have been saved. The page
-   * keeps these words for this row until a decide on it is answered;
-   * `inPanel` says this panel shows its own line.
+   * keeps these words for this row until it is settled; `inPanel` says this
+   * panel shows its own line, `decision` which decision it was.
    */
-  onUnknown?: (words: string, inPanel: boolean) => void;
+  onUnknown?: (
+    words: string,
+    inPanel: boolean,
+    decision: HeldDecisionKind,
+  ) => void;
+  /**
+   * A preview of this row loaded (#5218 r2): the page settles a "may have
+   * been saved" line it makes moot (`unknownSettledBy`).
+   */
+  onPreviewed?: (summary: HeldConversionPreview) => void;
   /**
    * The server answered a decide: the page re-reads its list and the classic
    * panel's.
@@ -118,6 +128,7 @@ export default function HeldDecision({
   onDecided,
   onProblem = () => {},
   onUnknown = () => {},
+  onPreviewed = () => {},
   onListChanged,
 }: Props) {
   const id = String(row.conversion_id);
@@ -155,7 +166,7 @@ export default function HeldDecision({
   function noAnswer(body: DecideBody) {
     setUnanswered(body);
     setProblem(DECISION_UNKNOWN);
-    onUnknown(DECISION_UNKNOWN_CLOSED, mounted.current);
+    onUnknown(DECISION_UNKNOWN_CLOSED, mounted.current, body.decision);
     if (!mounted.current) previewAgain();
     setRound((count) => count + 1);
   }
@@ -229,6 +240,29 @@ export default function HeldDecision({
     );
   }
 
+  const summary = preview.data?.summary;
+  const options = summary ? decisionOptions(summary) : [];
+  const choice = chosenDecision(picked, options);
+  // The reason is typed for one decision (#5218 r2, M1): when the chosen
+  // decision changes, by the admin's pick or because the server turned the
+  // pick off, the reason starts empty, so a Keep's reason never goes out
+  // with a Release. Adjusted while rendering, so no frame shows the old text.
+  const [reasonFor, setReasonFor] = useState<HeldDecisionKind | null>(null);
+  if (summary && choice !== reasonFor) {
+    setReasonFor(choice);
+    setReason("");
+  }
+
+  // Each preview that loads tells the page, which may settle a line (#5218
+  // r2): once per answer, through the latest callback.
+  const previewed = useRef(onPreviewed);
+  useEffect(() => {
+    previewed.current = onPreviewed;
+  });
+  useEffect(() => {
+    if (summary) previewed.current(summary);
+  }, [summary]);
+
   const busy = decide.isPending || running;
   let body;
   if (preview.isError) {
@@ -256,7 +290,8 @@ export default function HeldDecision({
         groupId={groupId}
         summary={preview.data.summary}
         token={preview.data.preview_token ?? null}
-        picked={picked}
+        options={options}
+        choice={choice}
         onPick={setPicked}
         reason={reason}
         onReason={setReason}
@@ -290,7 +325,8 @@ function DecisionForm({
   groupId,
   summary,
   token,
-  picked,
+  options,
+  choice,
   onPick,
   reason,
   onReason,
@@ -303,7 +339,9 @@ function DecisionForm({
   groupId: string;
   summary: HeldConversionPreview;
   token: string | null;
-  picked: HeldDecisionKind | null;
+  options: ReturnType<typeof decisionOptions>;
+  /** `chosenDecision`: null until the admin picks, when Keep is off. */
+  choice: HeldDecisionKind | null;
   onPick: (choice: HeldDecisionKind) => void;
   reason: string;
   onReason: (reason: string) => void;
@@ -313,8 +351,7 @@ function DecisionForm({
   resetKey: string;
   onSubmit: (choice: HeldDecisionKind, token: string | null) => void;
 }) {
-  const options = decisionOptions(summary);
-  const choice = chosenDecision(picked, options);
+  const open = options.some((option) => !option.disabled);
   return (
     <>
       <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
@@ -377,7 +414,7 @@ function DecisionForm({
         </>
       ) : (
         <p className="text-ggc-body text-ggc-ink-muted m-0">
-          {nothingToDecideWords(summary)}
+          {open ? PICK_A_DECISION : nothingToDecideWords(summary)}
         </p>
       )}
     </>

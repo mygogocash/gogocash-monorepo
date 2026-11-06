@@ -31,6 +31,7 @@ import {
   ConversionIngestService,
   type ClaimAttachChange,
 } from 'src/involve/conversion-ingest.service';
+import { holdKeepOf, isHoldKept } from 'src/involve/hold-keep-record';
 import { holdReleaseOf } from 'src/involve/hold-release-receipt';
 import { normalizeConversionStatus } from 'src/involve/involve-postback.mapper';
 import {
@@ -754,6 +755,8 @@ export class AdminMoneyOperationsService {
         createdAt: 1,
         datetime_conversion: 1,
         hold_release: 1,
+        // #5218: the Keep record, which `kept` reads first.
+        hold_keep: 1,
         raw: 1,
         // #5185: the first link is judged by the order's network and merchant.
         merchant_id: 1,
@@ -2523,17 +2526,18 @@ export class AdminMoneyOperationsService {
 
   /**
    * Null when Keep would record a decision on this row; otherwise why not
-   * (#5218), in the order the decide checks them. Kept means a stored
-   * `raw.hold_kept_at` of any value, the same test the Keep's own write makes
-   * (`recordQuarantineKeep`), so the preview, the decide and the write agree.
-   * The list's `kept` reads a truthy value only; no writer stores a null or
-   * empty one.
+   * (#5218), in this order: a hold that is no longer open says so first, even
+   * when it was kept. Kept is `isHoldKept` (hold-keep-record.ts): the Keep
+   * record, which no partner write touches, or the stamp a Keep left in `raw`
+   * before #5218, of any value. The Keep's own write (`NOT_KEPT_FILTER`) and
+   * the list's `kept` (`holdKeepOf`) read the same test, so the list, the
+   * preview, the decide and the write agree.
    */
   private heldKeepRefusal(
     row: Record<string, unknown>,
   ): HeldKeepRefusal | null {
     if (!isOpenHeldRow(row)) return 'not_an_open_hold';
-    if (rawOf(row).hold_kept_at !== undefined) return 'already_kept';
+    if (isHoldKept(row)) return 'already_kept';
     return null;
   }
 
@@ -2698,13 +2702,8 @@ export class AdminMoneyOperationsService {
         refusal,
       },
       release_refused_reason: raw.release_refused_reason ?? null,
-      kept: raw.hold_kept_at
-        ? {
-            at: raw.hold_kept_at,
-            by: raw.hold_kept_by ?? null,
-            note: raw.hold_kept_note ?? null,
-          }
-        : null,
+      // #5218: the Keep record, or the stamp a Keep left in `raw` before it.
+      kept: holdKeepOf(row),
       // #4955 — rule metadata for SEC-9 reasons; null for other holds.
       rule: heldConversionRuleFor(row.flag_reason),
     };

@@ -153,6 +153,11 @@ import {
   type HoldReleaseReceipt,
 } from './hold-release-receipt';
 import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
+import {
+  HOLD_KEEP_FIELD,
+  NOT_KEPT_FILTER,
+  type HoldKeepRecord,
+} from './hold-keep-record';
 import { PROVIDER_SHOP_FIELDS, stampProviderShop } from './involve-shopee-shop';
 import {
   PartnerOrderNoticeService,
@@ -522,6 +527,10 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   // the authoritative pull's SEC-9 confirmation. A feed that could set it could
   // release its own hold.
   HOLD_RELEASE_FIELD,
+  // #5218: the Keep record is ours, written only by `recordQuarantineKeep`. A
+  // feed that could set it could turn Keep off; one that could clear it could
+  // open a second Keep.
+  HOLD_KEEP_FIELD,
   // #3118 item 5: the flagged-programme hold time is ours, written once by
   // `holdFlaggedProgrammeOrder`. A feed that could clear it could lift its
   // own hold.
@@ -4327,11 +4336,13 @@ export class ConversionIngestService {
    * matches nothing here, so the Keep is refused as not an open hold. No writer
    * produces such a value today.
    *
-   * #5218: also conditional on the row not being kept yet (no
-   * `raw.hold_kept_at`), so a second Keep never overwrites who kept it, when
-   * and why. The decide refuses a kept row before it gets here
-   * (`already_kept`); this is the write's own fence. Returns whether it
-   * matched.
+   * #5218: also conditional on the row not being kept yet (no Keep record
+   * and no stamp in `raw`, `NOT_KEPT_FILTER`), so a second Keep never
+   * overwrites who kept it, when and why. The decide refuses a kept row
+   * before it gets here (`already_kept`); this is the write's own fence. The
+   * record goes in `hold_keep` (hold-keep-record.ts), which no partner write
+   * touches, so a postback replay that replaces `raw` keeps it; the stamp in
+   * `raw` is a forensic copy. Returns whether it matched.
    */
   async recordQuarantineKeep(
     conversionId: string,
@@ -4344,10 +4355,15 @@ export class ConversionIngestService {
         conversion_status: QUARANTINE_STATUS,
         flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
         [HOLD_RELEASE_FIELD]: { $exists: false },
-        'raw.hold_kept_at': { $exists: false },
+        ...NOT_KEPT_FILTER,
       } as never,
       {
         $set: {
+          [HOLD_KEEP_FIELD]: {
+            at: keep.now,
+            by: keep.keptBy,
+            note: keep.note,
+          } satisfies HoldKeepRecord,
           'raw.hold_kept_at': keep.now.toISOString(),
           'raw.hold_kept_by': keep.keptBy,
           'raw.hold_kept_note': keep.note,

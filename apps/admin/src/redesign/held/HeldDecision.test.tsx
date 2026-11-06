@@ -28,7 +28,11 @@ import { HELD_KEEP_EFFECT } from "@/lib/mockHeldConversions";
 
 import HeldDecision from "./HeldDecision";
 import { BOARD_ROWS, heldPreview, heldRow } from "./heldFixtures";
-import { DECISION_UNKNOWN, DECISION_UNKNOWN_CLOSED } from "./heldModel";
+import {
+  DECISION_UNKNOWN,
+  DECISION_UNKNOWN_CLOSED,
+  PICK_A_DECISION,
+} from "./heldModel";
 
 const REASON = "Matched the order in the partner export";
 const KEY_SHAPE = /^[A-Za-z0-9_-]{16,128}$/;
@@ -433,7 +437,11 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(DECISION_UNKNOWN);
     expect(alert).not.toHaveTextContent("Nothing was written");
-    expect(onUnknown).toHaveBeenCalledWith(DECISION_UNKNOWN_CLOSED, true);
+    expect(onUnknown).toHaveBeenCalledWith(
+      DECISION_UNKNOWN_CLOSED,
+      true,
+      "keep",
+    );
     expect(onProblem).not.toHaveBeenCalled();
     expect(onListChanged).not.toHaveBeenCalled();
     expect(api.previewHeldConversion).toHaveBeenCalledTimes(1);
@@ -479,7 +487,11 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
       expect(alert).toHaveTextContent(DECISION_UNKNOWN);
       expect(alert).not.toHaveTextContent("Not done");
       expect(onProblem).not.toHaveBeenCalled();
-      expect(onUnknown).toHaveBeenCalledWith(DECISION_UNKNOWN_CLOSED, true);
+      expect(onUnknown).toHaveBeenCalledWith(
+        DECISION_UNKNOWN_CLOSED,
+        true,
+        "keep",
+      );
       expect(onListChanged).not.toHaveBeenCalled();
       expect(api.previewHeldConversion).toHaveBeenCalledTimes(1);
       expect(screen.getByRole("radio", { name: "Release" })).toBeDisabled();
@@ -492,16 +504,101 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
     },
   );
 
-  it("a row already kept: Keep is off with the server's reason and Release is chosen (#5218)", async () => {
+  it("a row already kept: Keep is off with the server's reason, and nothing is chosen until the admin picks Release (#5218 r2, M1)", async () => {
     api.previewHeldConversion.mockResolvedValue(keptPreview(board("90455")));
+    const user = userEvent.setup();
     renderDecision(board("90455"));
     const keep = await screen.findByRole("radio", { name: "Keep on hold" });
     expect(keep).toBeDisabled();
+    expect(keep).not.toBeChecked();
     expect(keep).toHaveAccessibleDescription("It is already kept on hold.");
-    expect(screen.getByRole("radio", { name: "Release" })).toBeChecked();
+    const release = screen.getByRole("radio", { name: "Release" });
+    expect(release).toBeEnabled();
+    expect(release).not.toBeChecked();
+    expect(screen.getByText(PICK_A_DECISION)).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Reason" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Release to/ })).toBeNull();
+    await user.click(release);
+    expect(screen.getByRole("textbox", { name: "Reason" })).toHaveValue("");
     expect(
       screen.getByRole("button", { name: "Release to Approved" }),
-    ).toBeInTheDocument();
+    ).toBeDisabled();
+  });
+
+  it("a Keep the server refuses as already kept never turns into a Release: nothing is chosen, the Keep reason is gone, and Release needs its own pick and reason (#5218 r2, M1)", async () => {
+    api.previewHeldConversion
+      .mockResolvedValueOnce(
+        heldPreview(board("90452"), "tok-90452-first-0000"),
+      )
+      .mockResolvedValueOnce(keptPreview(board("90452")));
+    api.decideHeldConversion
+      .mockResolvedValueOnce({
+        kept: false,
+        reason: "already_kept",
+        operation_status: "refused",
+        idempotency_key: "server-echo-0000019",
+        replayed: false,
+      })
+      .mockResolvedValueOnce({
+        released: true,
+        conversion_id: "90452",
+        restored_status: "approved",
+        operation_status: "completed",
+        idempotency_key: "server-echo-0000020",
+        replayed: false,
+      });
+    const keepReason = "Still waiting for the partner export, keep it held";
+    const user = userEvent.setup();
+    const { onDecided } = renderDecision(board("90452"));
+    await user.type(
+      await screen.findByRole("textbox", { name: "Reason" }),
+      keepReason,
+    );
+    await user.click(screen.getByRole("checkbox", { name: TICK }));
+    await user.click(screen.getByRole("button", { name: "Keep on hold" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Not done: It is already kept on hold, so nothing changed.",
+    );
+    await waitFor(() =>
+      expect(api.previewHeldConversion).toHaveBeenCalledTimes(2),
+    );
+    const keep = await screen.findByRole("radio", { name: "Keep on hold" });
+    expect(keep).toBeDisabled();
+    expect(keep).toHaveAccessibleDescription("It is already kept on hold.");
+    const release = screen.getByRole("radio", { name: "Release" });
+    expect(release).not.toBeChecked();
+    expect(keep).not.toBeChecked();
+    expect(screen.queryByRole("textbox", { name: "Reason" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Release to/ })).toBeNull();
+    // Only an explicit pick and a new reason send a Release.
+    await user.click(release);
+    const reason = screen.getByRole("textbox", { name: "Reason" });
+    expect(reason).toHaveValue("");
+    await user.type(reason, REASON);
+    await user.click(screen.getByRole("checkbox", { name: TICK }));
+    await user.click(
+      screen.getByRole("button", { name: "Release to Approved" }),
+    );
+    await waitFor(() => expect(onDecided).toHaveBeenCalledTimes(1));
+    const [sent, next] = sentBodies();
+    expect(sent).toMatchObject({ decision: "keep", reason: keepReason });
+    expect(next).toMatchObject({ decision: "release", reason: REASON });
+  });
+
+  it("changing the decision clears the reason typed for the other one (#5218 r2, M1)", async () => {
+    api.previewHeldConversion.mockResolvedValue(heldPreview(board("90401")));
+    const user = userEvent.setup();
+    renderDecision(board("90401"));
+    const reason = await screen.findByRole("textbox", { name: "Reason" });
+    await user.type(reason, "Typed while Keep was chosen");
+    await user.click(screen.getByRole("radio", { name: "Release" }));
+    expect(screen.getByRole("textbox", { name: "Reason" })).toHaveValue("");
+    await user.type(
+      screen.getByRole("textbox", { name: "Reason" }),
+      "Typed while Release was chosen",
+    );
+    await user.click(screen.getByRole("radio", { name: "Keep on hold" }));
+    expect(screen.getByRole("textbox", { name: "Reason" })).toHaveValue("");
   });
 
   it("a row already kept that cannot be released: nothing to decide, and it says the row is kept, not closed (#5218)", async () => {

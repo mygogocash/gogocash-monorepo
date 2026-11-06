@@ -37,6 +37,8 @@ import {
   releaseLine,
   shopName,
   sortBiggestPayoutFirst,
+  unknownSettledBy,
+  type HeldDecisionKind,
 } from "./heldModel";
 import { useHeldConversions } from "./useHeldConversions";
 
@@ -75,12 +77,19 @@ export default function HeldConversionsPage() {
   } | null>(null);
   /**
    * Decisions that got no clear answer, one line per row (#5218). Each stays
-   * until a decide on its row is answered, so opening another row never
-   * erases the only "may have been saved" line. `inPanel` is true while the
-   * panel that sent it is open and says it itself.
+   * until it is settled, so opening another row never erases the only "may
+   * have been saved" line: a decide on its row is answered, a preview of the
+   * row makes it moot (`unknownSettledBy`: nothing is open, or a Keep's row is
+   * now kept), or a re-read no longer lists the row. `inPanel` is true while
+   * the panel that sent it is open and says it itself.
    */
   const [unsettled, setUnsettled] = useState<
-    { id: string; words: string; inPanel: boolean }[]
+    {
+      id: string;
+      words: string;
+      inPanel: boolean;
+      decision: HeldDecisionKind;
+    }[]
   >([]);
   const outcomeRef = useRef<HTMLDivElement>(null);
 
@@ -120,14 +129,26 @@ export default function HeldConversionsPage() {
       ),
   );
 
-  // The panel closed under the admin, or a re-read dropped the row whose
-  // Review had focus (a Release): the outcome takes focus, so focus never
-  // drops to the page body (#5218).
+  // The panel closed under the admin, a re-read dropped the row whose Review
+  // had focus (a Release), or a failed re-read put the error block in place
+  // of the list: the outcome takes focus, so focus never drops to the page
+  // body (#5218).
   useEffect(() => {
     if (shown && document.activeElement === document.body) {
       outcomeRef.current?.focus();
     }
-  }, [shown, list]);
+  }, [shown, list, query.isError]);
+
+  // A re-read that no longer lists a row settles its line: it can no longer
+  // be decided here (#5218 r2, L2). Adjusted while rendering, once per list.
+  const [listSettled, setListSettled] = useState(list);
+  if (list && list !== listSettled) {
+    setListSettled(list);
+    const listed = new Set(list.rows.map((row) => String(row.conversion_id)));
+    if (!unsettled.every((line) => listed.has(line.id))) {
+      setUnsettled(unsettled.filter((line) => listed.has(line.id)));
+    }
+  }
 
   /** A decide on `id` was answered: its "may have been saved" line is settled. */
   function settle(id: string) {
@@ -317,14 +338,24 @@ export default function HeldConversionsPage() {
             settle(id);
             setOutcome({ id, tone: "problem", words, inPanel });
           }}
-          onUnknown={(id, words, inPanel) => {
+          onUnknown={(id, words, inPanel, decision) => {
             setUnsettled((lines) => [
               ...lines.filter((line) => line.id !== id),
-              { id, words, inPanel },
+              { id, words, inPanel, decision },
             ]);
             // An older outcome for this row no longer holds.
             setOutcome((now) => (now?.id === id ? null : now));
           }}
+          onPreviewed={(id, summary) =>
+            setUnsettled((lines) =>
+              lines.some(
+                (line) =>
+                  line.id === id && unknownSettledBy(line.decision, summary),
+              )
+                ? lines.filter((line) => line.id !== id)
+                : lines,
+            )
+          }
           onListChanged={() => {
             void query.refetch();
             // #5185: the classic panel's plain list has its own key now; a

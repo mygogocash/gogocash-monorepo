@@ -98,15 +98,19 @@ export default function HeldConversionsPanel() {
     null,
   );
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const [decision, setDecision] = useState<"release" | "keep">("keep");
+  // #5218 r2 (L5): Keep is preselected only while the server allows it;
+  // otherwise nothing is, and Release is only ever the admin's own pick.
+  const [decision, setDecision] = useState<"release" | "keep" | null>(null);
 
   async function openPreview(conversionId: string) {
     setSelected(conversionId);
     setPreview(null);
     setPreviewError(null);
-    setDecision("keep");
+    setDecision(null);
     try {
-      setPreview(await previewHeldConversion(conversionId));
+      const next = await previewHeldConversion(conversionId);
+      setPreview(next);
+      setDecision(next.summary.keep.possible ? "keep" : null);
     } catch (error) {
       setPreviewError(
         getApiErrorMessage(error, "Couldn't preview this conversion."),
@@ -305,17 +309,24 @@ export default function HeldConversionsPanel() {
                 previewToken={preview?.preview_token}
                 tone={decision === "release" ? "danger" : "neutral"}
                 confirmLabel={
-                  decision === "release" ? releaseLabel : "Keep on hold"
+                  decision === "release"
+                    ? releaseLabel
+                    : decision === "keep"
+                      ? "Keep on hold"
+                      : "Choose a decision"
                 }
                 effect={
                   decision === "release"
                     ? `Releases this conversion to ${summary.release.restores_to ?? "its original status"}. An approved conversion is withdrawable by the member at once.`
-                    : "Records that you reviewed this conversion and keep it held. No money moves."
+                    : decision === "keep"
+                      ? "Records that you reviewed this conversion and keep it held. No money moves."
+                      : "Choose Keep on hold or Release above."
                 }
                 disabled={
-                  decision === "release"
+                  decision === null ||
+                  (decision === "release"
                     ? !summary.release.possible
-                    : !summary.keep.possible
+                    : !summary.keep.possible)
                 }
                 disabledReason={
                   decision === "release"
@@ -325,11 +336,13 @@ export default function HeldConversionsPanel() {
                       : "This conversion is no longer an open hold."
                 }
                 onConfirm={(fields) =>
-                  decideHeldConversion({
-                    ...fields,
-                    conversion_id: selected,
-                    decision,
-                  })
+                  decision
+                    ? decideHeldConversion({
+                        ...fields,
+                        conversion_id: selected,
+                        decision,
+                      })
+                    : Promise.reject(new Error("Choose a decision first."))
                 }
                 onDone={(result) => {
                   if (result.operation_status === "completed") {

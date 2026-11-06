@@ -211,6 +211,26 @@ describe('mapPostbackQueryToConversion', () => {
       expect(raw.source).toBe('involve_postback');
     });
 
+    it("given the Keep stamp's keys in the query > never puts them in raw (#5218)", () => {
+      const raw = mapPostbackQueryToConversion(
+        {
+          ...base,
+          hold_kept_at: '2026-11-01T00:00:00.000Z',
+          hold_kept_by: 'partner',
+          hold_kept_note: 'kept by the partner',
+          hold_keep: 'x',
+          note: 'kept',
+        },
+        7,
+      )?.raw as Record<string, unknown>;
+      expect(raw.hold_kept_at).toBeUndefined();
+      expect(raw.hold_kept_by).toBeUndefined();
+      expect(raw.hold_kept_note).toBeUndefined();
+      // Only the legacy stamp's keys go; the rest of the query stays.
+      expect(raw.hold_keep).toBe('x');
+      expect(raw.note).toBe('kept');
+    });
+
     it('given no token > raw is unchanged in shape', () => {
       const raw = mapPostbackQueryToConversion(base, 7)?.raw as Record<
         string,

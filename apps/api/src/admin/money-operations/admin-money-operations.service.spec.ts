@@ -1385,6 +1385,105 @@ describe('AdminMoneyOperationsService — held conversions', () => {
       });
     });
 
+    it('reads the Keep record, a field no partner write touches: Keep is off, the decide refuses, and the list shows who kept it, with no stamp in raw (#5218 r2, L4)', async () => {
+      const at = new Date('2026-11-05T02:00:00.000Z');
+      const ctx = build({
+        conversion: heldRow({
+          raw: { original_conversion_status: 'approved' },
+          hold_keep: { at, by: 'ops@gogocash.co', note: REASON },
+        }),
+      });
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+      expect(list.rows[0].kept).toEqual({
+        at,
+        by: 'ops@gogocash.co',
+        note: REASON,
+      });
+      const preview = await ctx.service.previewHeldConversion(
+        '4242',
+        ADMIN,
+        HQ_ACCESS,
+      );
+      expect(preview.summary.keep).toMatchObject({
+        possible: false,
+        refusal: 'already_kept',
+      });
+      await expect(releaseHeld(ctx, 'keep')).resolves.toMatchObject({
+        kept: false,
+        reason: 'already_kept',
+        operation_status: 'refused',
+      });
+      expect(ctx.conversionIngest.recordQuarantineKeep).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['null', null],
+      ['empty', ''],
+    ])(
+      'a stamp in raw from before #5218 that is %s still counts as kept, in the list, the preview and the decide alike (#5218 r2, R8)',
+      async (_label, stamp) => {
+        const ctx = build({
+          conversion: heldRow({
+            raw: {
+              original_conversion_status: 'approved',
+              hold_kept_at: stamp,
+            },
+          }),
+        });
+        const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+        expect(list.rows[0].kept).toEqual({ at: stamp, by: null, note: null });
+        const preview = await ctx.service.previewHeldConversion(
+          '4242',
+          ADMIN,
+          HQ_ACCESS,
+        );
+        expect(preview.summary.keep).toMatchObject({
+          possible: false,
+          refusal: 'already_kept',
+        });
+        await expect(releaseHeld(ctx, 'keep')).resolves.toMatchObject({
+          reason: 'already_kept',
+          operation_status: 'refused',
+        });
+      },
+    );
+
+    it.each([
+      [
+        'the Keep record',
+        { hold_keep: { at: new Date(), by: 'ops', note: REASON } },
+      ],
+      ['a stamp in raw', { raw: { ...KEPT_RAW } }],
+    ])(
+      'a row kept and then released says it is no longer an open hold, not that it is kept (%s; #5218 r2, R9)',
+      async (_label, kept) => {
+        const ctx = build({
+          conversion: heldRow({
+            conversion_status: 'approved',
+            hold_release: {
+              at: new Date('2026-11-05T03:00:00.000Z'),
+              by: 'ops@gogocash.co',
+              reason: 'unmatched_attribution',
+            },
+            ...kept,
+          }),
+        });
+        const preview = await ctx.service.previewHeldConversion(
+          '4242',
+          ADMIN,
+          HQ_ACCESS,
+        );
+        expect(preview.summary.keep).toMatchObject({
+          possible: false,
+          refusal: 'not_an_open_hold',
+        });
+        await expect(releaseHeld(ctx, 'keep')).resolves.toMatchObject({
+          reason: 'not_an_open_hold',
+          operation_status: 'refused',
+        });
+      },
+    );
+
     it('still releases a kept row exactly as before: Release moves the money a Keep never did', async () => {
       const ctx = build({ conversion: heldRow({ raw: KEPT_RAW }) });
       await expect(releaseHeld(ctx)).resolves.toMatchObject({

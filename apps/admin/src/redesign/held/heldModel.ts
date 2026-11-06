@@ -504,7 +504,13 @@ export function nothingToDecideWords(summary: HeldConversionPreview): string {
     : "Nothing to decide: this conversion is no longer an open hold.";
 }
 
-/** The admin's pick while the server allows it; otherwise Keep, else Release, else none. */
+/**
+ * The decision the panel shows as chosen (#5218 r2, M1): the admin's own pick
+ * while the server allows it; with no pick, Keep while the server allows it,
+ * since it moves no money; otherwise none. A pick the server has since turned
+ * off (a Keep refused as already kept) is dropped, never swapped for the
+ * other card, and Release, which pays, is only ever the admin's own pick.
+ */
 export function chosenDecision(
   picked: HeldDecisionKind | null,
   options: readonly DecisionOption[],
@@ -512,9 +518,25 @@ export function chosenDecision(
   const open = options
     .filter((option) => !option.disabled)
     .map((option) => option.key);
-  if (picked && open.includes(picked)) return picked;
-  if (open.includes("keep")) return "keep";
-  return open[0] ?? null;
+  if (picked) return open.includes(picked) ? picked : null;
+  return open.includes("keep") ? "keep" : null;
+}
+
+/** In place of the reason and the tick while a card is open but none is chosen (#5218 r2). */
+export const PICK_A_DECISION = "Pick a decision above to go on.";
+
+/**
+ * Whether a fresh preview settles a decision that got no clear answer
+ * (#5218 r2, L2): nothing is open any more, or the unknown decision was a
+ * Keep and the row is now kept. A Release is not settled by "kept": the row
+ * may be kept from before and the Release still open.
+ */
+export function unknownSettledBy(
+  decision: HeldDecisionKind,
+  summary: HeldConversionPreview,
+): boolean {
+  if (decisionOptions(summary).every((option) => option.disabled)) return true;
+  return decision === "keep" && summary.keep.refusal === "already_kept";
 }
 
 /** The final button names the decision. */

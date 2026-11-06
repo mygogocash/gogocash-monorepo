@@ -58,6 +58,8 @@ import {
   heldPreview,
   heldRow,
 } from "./heldFixtures";
+import { HELD_KEEP_EFFECT } from "@/lib/mockHeldConversions";
+
 import { DECISION_UNKNOWN, DECISION_UNKNOWN_CLOSED } from "./heldModel";
 
 const REASON = "Matched the order in the partner export";
@@ -131,6 +133,22 @@ async function decideIn(
   );
   await user.click(within(panel).getByRole("checkbox", { name: TICK }));
   await user.click(within(panel).getByRole("button", { name: button }));
+}
+
+/** The preview of a row the server says is already kept (#5218): Keep is off. */
+function keptPreview(row: HeldConversionRow) {
+  const preview = heldPreview(row);
+  return {
+    ...preview,
+    summary: {
+      ...preview.summary,
+      keep: {
+        possible: false,
+        effect: HELD_KEEP_EFFECT,
+        refusal: "already_kept" as const,
+      },
+    },
+  };
 }
 
 const AGODA = "Agoda · 141.00 THB";
@@ -640,9 +658,14 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
       within(again).queryByRole("radio", { name: "Keep on hold" }),
     ).toBeNull();
     expect(within(again).getByText("Loading the decision")).toBeInTheDocument();
+    // The reopened panel does not carry the line, so the page shows it
+    // (#5218 r2, R4).
+    expect(screen.getByText(MAYBE_90452)).toHaveAttribute("role", "alert");
     await act(async () => {
       fresh(heldPreview(row, "tok-90452-fresh-00000"));
     });
+    // A fresh preview of a row still open does not settle it.
+    expect(screen.getByText(MAYBE_90452)).toBeInTheDocument();
     await decideIn(user, again, "Keep on hold");
     await waitFor(() =>
       expect(h.decideHeldConversion).toHaveBeenCalledTimes(2),
@@ -829,4 +852,236 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
       expect(h.decideHeldConversion).toHaveBeenCalledTimes(1);
     },
   );
+  it("a decision whose re-read fails: focus goes to the outcome line, not the page body, when the error block replaces the list (#5218 r2, L1)", async () => {
+    const refetch = answerBoard();
+    h.decideHeldConversion.mockResolvedValue({
+      released: true,
+      conversion_id: "90401",
+      restored_status: "approved",
+      operation_status: "completed",
+      idempotency_key: "server-echo-0000021",
+      replayed: false,
+    });
+    const client = makeTestQueryClient();
+    const page = () => (
+      <QueryClientProvider client={client}>
+        <HeldConversionsPage />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+    const view = render(page());
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90401" }),
+    );
+    const panel = screen.getByRole("dialog", { name: SHOPEE });
+    await user.click(
+      await within(panel).findByRole("radio", { name: "Release" }),
+    );
+    await decideIn(user, panel, "Release to Approved");
+    const done = await screen.findByText(
+      "You released conversion 90401. It now shows the partner's status: Approved. Saved in Platform activity.",
+    );
+    // The re-read fails later: TanStack keeps the old data and sets isError.
+    h.useHeldConversions.mockReturnValue({
+      data: boardList,
+      isPending: false,
+      isError: true,
+      error: { status: 500, data: "" },
+      refetch,
+    });
+    view.rerender(page());
+    expect(
+      screen.queryByRole("button", { name: "Review held conversion 90401" }),
+    ).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(done.closest('[tabindex="-1"]')).toHaveFocus();
+  });
+
+  it("after no answer to a Keep, opening the row again on a preview that says it is already kept settles the line, and nothing is chosen (#5218 r2, L2)", async () => {
+    answerBoard();
+    const row = board("90452");
+    let kept = false;
+    h.previewHeldConversion.mockImplementation(() =>
+      Promise.resolve(kept ? keptPreview(row) : heldPreview(row)),
+    );
+    h.decideHeldConversion.mockImplementationOnce(() => {
+      kept = true;
+      return Promise.reject({ status: 502, data: "" });
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const review = screen.getByRole("button", {
+      name: "Review held conversion 90452",
+    });
+    await user.click(review);
+    await decideIn(
+      user,
+      screen.getByRole("dialog", { name: AGODA }),
+      "Keep on hold",
+    );
+    await user.keyboard("{Escape}");
+    expect(screen.getByText(MAYBE_90452)).toBeInTheDocument();
+    await user.click(review);
+    const again = screen.getByRole("dialog", { name: AGODA });
+    const keep = await within(again).findByRole("radio", {
+      name: "Keep on hold",
+    });
+    expect(keep).toHaveAccessibleDescription("It is already kept on hold.");
+    expect(keep).not.toBeChecked();
+    expect(
+      within(again).getByRole("radio", { name: "Release" }),
+    ).not.toBeChecked();
+    await waitFor(() => expect(screen.queryByText(MAYBE_90452)).toBeNull());
+  });
+
+  it.each([
+    [
+      "a Release, on a preview that says the row is kept but Release is still open, keeps the line",
+      "release",
+      true,
+    ],
+    [
+      "a Release, on a preview where nothing is open any more, settles the line",
+      "closed",
+      false,
+    ],
+  ] as const)(
+    "after no answer to %s (#5218 r2, L2)",
+    async (_label, after, stays) => {
+      answerBoard();
+      const row = board("90401");
+      let answered = false;
+      const closed = heldPreview(
+        heldRow({
+          ...row,
+          open_hold: false,
+          release: {
+            possible: false,
+            restores_to: null,
+            refusal: "already_released",
+          },
+        }),
+      );
+      h.previewHeldConversion.mockImplementation(() =>
+        Promise.resolve(
+          !answered
+            ? heldPreview(row)
+            : after === "release"
+              ? keptPreview(row)
+              : closed,
+        ),
+      );
+      h.decideHeldConversion.mockImplementationOnce(() => {
+        answered = true;
+        return Promise.reject({ status: 504, data: "" });
+      });
+      const user = userEvent.setup();
+      renderPage();
+      const review = screen.getByRole("button", {
+        name: "Review held conversion 90401",
+      });
+      await user.click(review);
+      const panel = screen.getByRole("dialog", { name: SHOPEE });
+      await user.click(
+        await within(panel).findByRole("radio", { name: "Release" }),
+      );
+      await decideIn(user, panel, "Release to Approved");
+      await user.keyboard("{Escape}");
+      const line = `Conversion 90401. ${DECISION_UNKNOWN_CLOSED}`;
+      expect(screen.getByText(line)).toBeInTheDocument();
+      await user.click(review);
+      const again = screen.getByRole("dialog", { name: SHOPEE });
+      await within(again).findByRole("radio", { name: "Release" });
+      if (stays) {
+        expect(screen.getByText(line)).toBeInTheDocument();
+      } else {
+        await waitFor(() => expect(screen.queryByText(line)).toBeNull());
+      }
+    },
+  );
+
+  it("after no answer, a re-read that no longer lists the row settles its line (#5218 r2, L2)", async () => {
+    const refetch = answerBoard();
+    h.decideHeldConversion.mockRejectedValueOnce({ status: 502, data: "" });
+    const client = makeTestQueryClient();
+    const page = () => (
+      <QueryClientProvider client={client}>
+        <HeldConversionsPage />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+    const view = render(page());
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90452" }),
+    );
+    await decideIn(
+      user,
+      screen.getByRole("dialog", { name: AGODA }),
+      "Keep on hold",
+    );
+    await user.keyboard("{Escape}");
+    expect(screen.getByText(MAYBE_90452)).toBeInTheDocument();
+    // Another decision's re-read answers without the row.
+    answerBoardWithout("90452", refetch);
+    view.rerender(page());
+    expect(screen.queryByText(MAYBE_90452)).toBeNull();
+  });
+
+  it("a refusal and then no answer in one panel: after it closes, only the may-have-been-saved line shows (#5218 r2, R1)", async () => {
+    answerBoard();
+    h.decideHeldConversion
+      .mockRejectedValueOnce({
+        status: 409,
+        data: { statusCode: 409, message: STALE },
+      })
+      .mockRejectedValueOnce({ status: 502, data: "" });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90452" }),
+    );
+    const panel = screen.getByRole("dialog", { name: AGODA });
+    await decideIn(user, panel, "Keep on hold");
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(STALE);
+    await user.click(
+      await within(panel).findByRole("checkbox", { name: TICK }),
+    );
+    await user.click(
+      within(panel).getByRole("button", { name: "Keep on hold" }),
+    );
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(
+      DECISION_UNKNOWN,
+    );
+    await user.keyboard("{Escape}");
+    expect(screen.getByText(MAYBE_90452)).toBeInTheDocument();
+    expect(screen.queryByText(`Conversion 90452. ${STALE}`)).toBeNull();
+  });
+
+  it("no answer and then an answered refusal in one panel: after it closes, only the refusal shows (#5218 r2, R2)", async () => {
+    answerBoard();
+    h.decideHeldConversion
+      .mockRejectedValueOnce({ status: 502, data: "" })
+      .mockRejectedValueOnce({
+        status: 409,
+        data: { statusCode: 409, message: STALE },
+      });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90452" }),
+    );
+    const panel = screen.getByRole("dialog", { name: AGODA });
+    await decideIn(user, panel, "Keep on hold");
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(
+      DECISION_UNKNOWN,
+    );
+    await user.click(within(panel).getByRole("checkbox", { name: TICK }));
+    await user.click(
+      within(panel).getByRole("button", { name: "Keep on hold" }),
+    );
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(STALE);
+    await user.keyboard("{Escape}");
+    expect(screen.getByText(`Conversion 90452. ${STALE}`)).toBeInTheDocument();
+    expect(screen.queryByText(MAYBE_90452)).toBeNull();
+  });
 });

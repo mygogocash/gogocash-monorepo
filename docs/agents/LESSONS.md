@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-06 — A refused pick never falls through to the decision that pays
+- Lesson: When the server turns the admin's chosen card off (a refusal, then a fresh preview), choose nothing and make the admin pick again; never fall through to another card, and start the reason empty whenever the chosen decision changes.
+- Why: Page 17's "else Keep, else Release" moved a refused Keep onto Release with the Keep's reason still typed, so one tick and one press would have released the conversion with that reason in Platform activity.
+- Source: #5218 (follow-up, review round 1 M1)
+
 ### 2026-11-06 — A 200 is an answer only when its body says what happened
 - Lesson: For a keyed write the admin may retry (preview, then decide), read the outcome from the status the API always sends (`operation_status`: `completed` or `refused`) and treat any other 200 (no status, an empty body, an unknown word) like a 5xx: keep the request and its key, say it may have been saved, and do not re-read the list.
 - Why: Page 17 read a 200 with no status as "Not done" and dropped the key, so the retry after a proxy's empty 200 went out with a new key on a decision that may already have been saved.
@@ -189,6 +194,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #5487
 
 ## money
+
+### 2026-11-06 — An admin decision on a partner-written row lives in its own field, never in `raw`
+- Lesson: Store a decision an admin makes on a conversion (a Keep, a release receipt) in a top-level field that `INTERNAL_ATTRIBUTION_FIELDS` strips from every partner payload, and pin on real Mongo that a postback replay keeps it; a copy in `raw` is forensic only.
+- Why: Every Involve postback replaces `raw` and copies its query there, so the Keep's `raw.hold_kept_*` stamp vanished on the next replay (a second Keep opened again) and a query could plant one.
+- Source: #5218 (follow-up, review round 1 L4)
 
 ### 2026-11-06 — Moving a row's owner keeps the form it was stored in
 - Lesson: To re-point a member's rows (a merge, a repair), read and write through the native collection (`model.collection`), match both stored forms of the id (the ObjectId and its 24-hex string, #2867), and write the new owner in the form each row had; never pass both forms through a Mongoose filter on an ObjectId path.

@@ -125,10 +125,11 @@ describe("heldModel decision rules (#4202 slice 2)", () => {
     expect(closed[1].help).toBe("It is no longer an open hold.");
   });
 
-  it("keeps the admin's pick while the server allows it, else Keep, else Release, else nothing", () => {
+  it("keeps the admin's pick while the server allows it; with no pick, Keep while it is open; never Release by itself (#5218 r2, M1)", () => {
     const open = decisionOptions(heldPreview(heldRow()).summary);
     expect(chosenDecision(null, open)).toBe("keep");
     expect(chosenDecision("release", open)).toBe("release");
+    expect(chosenDecision("keep", open)).toBe("keep");
     const rejected = decisionOptions(
       heldPreview(
         heldRow({
@@ -140,11 +141,16 @@ describe("heldModel decision rules (#4202 slice 2)", () => {
         }),
       ).summary,
     );
-    expect(chosenDecision("release", rejected)).toBe("keep");
+    // A pick the server has since turned off is dropped, not swapped.
+    expect(chosenDecision("release", rejected)).toBeNull();
+    expect(chosenDecision(null, rejected)).toBe("keep");
     const releaseOnly = decisionOptions(
       heldPreview(heldRow({ open_hold: false })).summary,
     );
-    expect(chosenDecision(null, releaseOnly)).toBe("release");
+    // Release pays: it is only ever the admin's own pick.
+    expect(chosenDecision(null, releaseOnly)).toBeNull();
+    expect(chosenDecision("keep", releaseOnly)).toBeNull();
+    expect(chosenDecision("release", releaseOnly)).toBe("release");
     const closed = decisionOptions(
       heldPreview(
         heldRow({
@@ -160,7 +166,7 @@ describe("heldModel decision rules (#4202 slice 2)", () => {
     expect(chosenDecision("keep", closed)).toBeNull();
   });
 
-  it("a row already kept: Keep is off and says so, and Release is chosen while the server allows it (#5218)", () => {
+  it("a row already kept: Keep is off and says so, and nothing is chosen until the admin picks Release (#5218 r2, M1)", () => {
     const kept = decisionOptions(keepRefused("already_kept"));
     expect(kept[1]).toEqual({
       key: "keep",
@@ -169,7 +175,10 @@ describe("heldModel decision rules (#4202 slice 2)", () => {
       disabled: true,
     });
     expect(kept[0].disabled).toBe(false);
-    expect(chosenDecision(null, kept)).toBe("release");
+    expect(chosenDecision(null, kept)).toBeNull();
+    // A Keep the server refused as already kept never turns into a Release.
+    expect(chosenDecision("keep", kept)).toBeNull();
+    expect(chosenDecision("release", kept)).toBe("release");
     const closed = decisionOptions(keepRefused("not_an_open_hold"));
     expect(closed[1].help).toBe("It is no longer an open hold.");
     // An API before #5218 sends no refusal: the old words stay.

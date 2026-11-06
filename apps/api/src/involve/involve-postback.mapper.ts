@@ -1,6 +1,7 @@
 import { foldPaidToApproved } from 'src/common/conversion-status';
 import { stripCredentialFields } from 'src/common/strip-credential-fields';
 import { systemFlag } from 'src/common/transaction-flag-source';
+import { LEGACY_KEEP_STAMP_FIELDS } from './hold-keep-record';
 import { MAX_CONVERSION_AMOUNT } from './postback-attribution';
 
 export type InvolvePostbackQuery = Record<string, string | undefined>;
@@ -105,8 +106,15 @@ function safeDecodeOfferName(value: string): string {
   }
 }
 
+/**
+ * The query as it is kept in `raw`: no credentials, and none of the Keep
+ * stamp's keys (#5218), which a Keep made before #5218 left in `raw` and which
+ * still count as kept (hold-keep-record.ts), so a partner cannot plant one.
+ */
 function withoutCredentials(query: InvolvePostbackQuery): InvolvePostbackQuery {
-  return stripCredentialFields(query);
+  const out = stripCredentialFields(query);
+  for (const key of LEGACY_KEEP_STAMP_FIELDS) delete out[key];
+  return out;
 }
 
 export function mapPostbackQueryToConversion(
