@@ -371,17 +371,33 @@ describe("heldModel, the Review panel's facts (#5185)", () => {
       formatDateTimeLine(AT),
     ]);
     for (const source of [...ZONED, "involve", null]) {
-      expect(clickProofItems(null, source)).toEqual(
+      for (const userId of [null, undefined, ""]) {
+        expect(clickProofItems(null, source, userId)).toEqual(
+          ["Clicks on this shop", "Other clicks", "First link"].map(
+            (label) => ({
+              label,
+              value: "No member on the row",
+              tone: "muted",
+            }),
+          ),
+        );
+      }
+    }
+  });
+
+  it("a member the server named but whose click proof it could not read (a failed read, #5185 follow-up): each line says so, never No member on the row", () => {
+    for (const source of [...ZONED, "involve", null]) {
+      expect(clickProofItems(null, source, "6650a1b2c3d4e5f6a74f2a91")).toEqual(
         ["Clicks on this shop", "Other clicks", "First link"].map((label) => ({
           label,
-          value: "No member on the row",
+          value: "Could not be read this time",
           tone: "muted",
         })),
       );
     }
   });
 
-  it("an Involve row, or one stored with no network: the counts say they run up to the order time above, which is what the server measured (M1)", () => {
+  it("an Involve row, or one stored with no network: the counts say they run up to the order time above, or to Held since when that is earlier, which is what the server measured (M1, #5185 follow-up)", () => {
     for (const source of ["involve", null, undefined]) {
       expect(
         clickProofItems(
@@ -389,7 +405,7 @@ describe("heldModel, the Review panel's facts (#5185)", () => {
           source,
         ).map((item) => item.value),
       ).toEqual([
-        "1 in the 30 days up to the order time above",
+        "1 in the 30 days up to the order time above (or Held since, if earlier)",
         "0 on other shops in the same 30 days",
         formatDateTimeLine(BEFORE),
       ]);

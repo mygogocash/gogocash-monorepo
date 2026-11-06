@@ -248,7 +248,10 @@ type HeldReview = {
   /** The member the row names, 24 hex in lower case; null when none. */
   memberId: string | null;
   memberName: AdminV2MemberName;
-  /** Null when the row names no member. */
+  /**
+   * Null when the row names no member (`memberId` null too), or when a read
+   * of its shop failed (`memberId` set).
+   */
   clickProof: {
     window_days: number;
     /** Null when the order date cannot be read, so no window can be placed. */
@@ -616,6 +619,25 @@ function memoizedLookups(
 function orderDateOf(row: Record<string, unknown>): Date | null {
   const at = row.datetime_conversion;
   return at instanceof Date && Number.isFinite(at.getTime()) ? at : null;
+}
+
+/**
+ * #5185 (#5370 review): where the click window ends, the earlier of the
+ * stored order time and the row's first ingest (`createdAt`). An Involve
+ * postback's time has no zone and ingest read it in the API server's zone,
+ * so it can be stored hours late; the order cannot have happened after it
+ * reached us, so a tap after that never counts as before the order. Null when
+ * the order date cannot be read; a first ingest that is not a date is ignored.
+ */
+function clickWindowEndOf(row: Record<string, unknown>): Date | null {
+  const orderedAt = orderDateOf(row);
+  if (orderedAt === null) return null;
+  const ingestedAt = row.createdAt;
+  return ingestedAt instanceof Date &&
+    Number.isFinite(ingestedAt.getTime()) &&
+    ingestedAt.getTime() < orderedAt.getTime()
+    ? ingestedAt
+    : orderedAt;
 }
 
 /** A stored amount as exact decimal text, or null when it is not a plain decimal. */
@@ -2759,8 +2781,12 @@ export class AdminMoneyOperationsService {
    * member is the one the click proof reads; the name is D3's. The click
    * proof counts the clicks in the 30 days up to the order (board 1B) on the
    * member's links, split by the hold's own shop rule (heldShop), never by
-   * the bucket's offer-id test. None of it is in `heldState`, so Release and
-   * Keep act on the same state as before.
+   * the bucket's offer-id test. The window ends at the earlier of the order
+   * time and the row's first ingest (`clickWindowEndOf`). A failed shop read
+   * empties this row's click proof (null) and is logged, so one row cannot
+   * fail page 17's list or the preview Release and Keep need (#5370 review).
+   * None of it is in `heldState`, so Release and Keep act on the same state
+   * as before.
    */
   private async heldReview(
     row: Record<string, unknown>,
@@ -2773,17 +2799,26 @@ export class AdminMoneyOperationsService {
       memberId === null ? undefined : usernames.get(memberId),
     );
     if (read.links === null) return { memberId, memberName, clickProof: null };
-    const shop =
-      memberId === null ? NO_SHOP : await this.heldShop(row, memberId, shops);
-    const orderedAt = orderDateOf(row);
+    let shop: HeldShop;
+    try {
+      shop =
+        memberId === null ? NO_SHOP : await this.heldShop(row, memberId, shops);
+    } catch (error) {
+      // The conversion id only: the member stays out of the log.
+      this.logger.warn(
+        `held_click_proof_read_failed conversion_id=${String(row.conversion_id ?? '')} error=${(error instanceof Error ? error.message : String(error)).slice(0, 200)}`,
+      );
+      return { memberId, memberName, clickProof: null };
+    }
+    const windowEnd = clickWindowEndOf(row);
     const counts =
-      orderedAt === null
+      windowEnd === null
         ? null
         : countQuarantineClicks(
             read.links,
             (link) => shop.linkIds.has(link.id),
-            new Date(orderedAt.getTime() - CLICK_PROOF_WINDOW_MS),
-            orderedAt,
+            new Date(windowEnd.getTime() - CLICK_PROOF_WINDOW_MS),
+            windowEnd,
           );
     return {
       memberId,
@@ -2876,7 +2911,7 @@ export class AdminMoneyOperationsService {
       source: row.source ?? null,
       evidence,
       // #5185: board 1B's click proof (include_review); null when the row
-      // names no member.
+      // names no member, or when a read of its shop failed (user_id set).
       ...(review ? { click_proof: review.clickProof } : {}),
       open_hold: openHold,
       original_conversion_status: original ?? null,

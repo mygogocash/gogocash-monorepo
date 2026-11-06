@@ -106,6 +106,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-06 — An optional read added to each row of a list fails that row's field, not the list
+- Lesson: When a list or preview gains a per-row read only some callers ask for (an `include_review` fact), catch its failure where the row awaits it, send that row's field as null, log the row's id (not the member), and keep every other row and the list's totals. If the field's null already means something else ("the row names no member"), tell the two apart with a field the row already sends, and change the page's words in the same PR. A memoized read that rejects is shared by every row with its key, so each of those rows gets the null and the read is not retried within the call.
+- Why: #5370 added the click-proof shop reads with no catch, so one failed `deeplinks` or `offers` read failed page 17's whole Held list and the preview that Release and Keep need; and a plain null would have printed "No member on the row" beside a member the panel showed.
+- Source: #5185 (follow-up to #5370's review)
+
 ### 2026-11-06 — A typed amount the app shows before sending is read the app's way, or refused
 - Lesson: When the app shows the member a figure from the text they typed (a "Check before sending" sheet, a receipt), the server accepts only the shapes that the app's own reading maps to the same number, refuses every other shape, and a spec walks every short string to check each saved value against a copy of the app's expression. Builds already on phones keep their reading until they update, so the server is the side that must match.
 - Why: Round 2 of #5660 found the server reading "1.250" as 1250, "12,50" as 12.5 and "฿1,250" as 1250, while the phone's sheet and receipt (`Number(amount.replace(/,/g, "")) || 0`) showed 1.25, 1,250.00 and 0.00: the member approved one figure and the claim stored another.

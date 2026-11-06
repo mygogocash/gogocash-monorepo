@@ -2395,6 +2395,356 @@ describe('AdminMoneyOperationsService held rows: member, order date and click pr
     });
     expect(second.state_hash).toBe(first.state_hash);
   });
+
+  /*
+   * #5185 follow-up (#5370 review): the 30-day window ends at the earlier of
+   * the stored order time and the row's first ingest (`createdAt`). An
+   * Involve time has no zone and can be stored hours late; the order cannot
+   * have happened after it reached us, so taps after that never count.
+   */
+  describe('the 30-day window', () => {
+    const iso = (text: string) => new Date(text);
+
+    it("ends at the row's first ingest when that is earlier than the stored order time, and starts 30 days before it", async () => {
+      const ctx = build({
+        conversion: order({
+          datetime_conversion: iso('2026-10-18T16:30:00.000Z'),
+          createdAt: iso('2026-10-18T09:35:00.000Z'),
+        }),
+        links: [
+          link({
+            click_date: [
+              iso('2026-09-18T09:34:59.999Z'),
+              iso('2026-09-18T09:35:00.000Z'),
+              iso('2026-09-18T12:00:00.000Z'),
+              iso('2026-10-18T09:35:00.000Z'),
+              iso('2026-10-18T10:00:00.000Z'),
+            ],
+          }),
+          link({
+            offer_id: 20,
+            merchant_id: 88,
+            click_date: [at(10), iso('2026-10-18T12:00:00.000Z')],
+          }),
+        ],
+      });
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+      expect(list.rows[0]).toMatchObject({
+        ordered_at: iso('2026-10-18T16:30:00.000Z'),
+        click_proof: {
+          window_days: 30,
+          this_shop_clicks: 3,
+          other_clicks: 1,
+          first_link_at: at(1),
+        },
+      });
+    });
+
+    it.each([
+      ['a first ingest after the order', HELD],
+      ['no first ingest', undefined],
+      ['a first ingest that is not a date', iso('not a date')],
+    ])('ends at the order time for %s', async (_label, createdAt) => {
+      const ctx = build({
+        conversion: order({ createdAt }),
+        links: [
+          link({
+            click_date: [ORDERED, iso('2026-10-18T10:00:00.000Z')],
+          }),
+        ],
+      });
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+      expect(list.rows[0]).toMatchObject({
+        click_proof: { this_shop_clicks: 1, other_clicks: 0 },
+      });
+    });
+
+    it('spans 30 whole days: a click exactly 30 days before counts, one a millisecond earlier does not (review mutant: a 29-day window)', async () => {
+      const ctx = build({
+        conversion: order(),
+        links: [
+          link({
+            click_date: [
+              iso('2026-09-18T09:29:59.999Z'),
+              iso('2026-09-18T09:30:00.000Z'),
+              iso('2026-09-18T21:30:00.000Z'),
+            ],
+          }),
+        ],
+      });
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+      expect(list.rows[0]).toMatchObject({
+        click_proof: { window_days: 30, this_shop_clicks: 2, other_clicks: 0 },
+      });
+    });
+  });
+
+  describe("this shop is the hold's shop (review mutants)", () => {
+    it("never counts the member's link for the same offer at another merchant as this shop, nor as its first link", async () => {
+      const ctx = build({
+        conversion: order(),
+        links: [
+          link({ merchant_id: 99, createdAt: at(1), click_date: [at(10)] }),
+          link({ createdAt: at(5), click_date: [at(12)] }),
+        ],
+      });
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+      expect(list.rows[0]).toMatchObject({
+        click_proof: {
+          this_shop_clicks: 1,
+          other_clicks: 1,
+          first_link_at: at(5),
+        },
+      });
+    });
+
+    it.each([
+      [
+        'with a direct link',
+        true,
+        { this_shop_clicks: 1, other_clicks: 1, first_link_at: at(6) },
+      ],
+      [
+        'with no direct link',
+        false,
+        { this_shop_clicks: 0, other_clicks: 1, first_link_at: null },
+      ],
+    ])(
+      "never takes Involve's relinked card for another network's order, %s",
+      async (_label, direct, proof) => {
+        const ctx = build({
+          conversion: order({
+            offer_id: 777,
+            merchant_id: 5005,
+            source: 'optimise',
+          }),
+          offers: [
+            {
+              offer_id: 501,
+              merchant_id: 9001,
+              source: 'involve',
+              provider_offer_id: 777,
+            },
+          ],
+          links: [
+            link({
+              offer_id: 501,
+              merchant_id: 9001,
+              source: 'optimise',
+              createdAt: at(2),
+              click_date: [at(12)],
+            }),
+            ...(direct
+              ? [
+                  link({
+                    offer_id: 777,
+                    merchant_id: 5005,
+                    source: 'optimise',
+                    createdAt: at(6),
+                    click_date: [at(14)],
+                  }),
+                ]
+              : []),
+          ],
+        });
+        const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+        expect(list.rows[0]).toMatchObject({ click_proof: proof });
+      },
+    );
+
+    it("reads the shop again for the same member, offer and merchant on another network, and never shares one network's proof with the other", async () => {
+      const ctx = build({
+        links: [
+          link({ createdAt: at(1), click_date: [at(10)] }),
+          link({
+            source: 'optimise',
+            createdAt: at(4),
+            click_date: [at(12), at(13)],
+          }),
+        ],
+      });
+      ctx.conversionModel.find.mockImplementationOnce(
+        () =>
+          query([
+            order(),
+            order({ conversion_id: '4243', source: 'optimise' }),
+          ]) as never,
+      );
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+      expect(list.rows.map((row) => row.click_proof)).toEqual([
+        {
+          window_days: 30,
+          this_shop_clicks: 1,
+          other_clicks: 2,
+          first_link_at: at(1),
+        },
+        {
+          window_days: 30,
+          this_shop_clicks: 2,
+          other_clicks: 1,
+          first_link_at: at(4),
+        },
+      ]);
+      expect(ctx.conversionIngest.issuedMintIds).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  /*
+   * #5185 follow-up (#5370 review): with include_review, one failed shop
+   * read (the hold's links, its first link, or the relinked card behind them)
+   * used to fail page 17's whole list and the preview that Release and Keep
+   * need. It now empties that row's click proof only, and says so in the log.
+   */
+  describe('a click-proof read that fails', () => {
+    let warn: jest.SpyInstance;
+    beforeEach(() => {
+      warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+    });
+    afterEach(() => warn.mockRestore());
+
+    const failAtMerchant = (
+      ctx: ReturnType<typeof build>,
+      method: 'issuedMintIds' | 'earliestIssuedMintAt',
+      merchantId: number,
+    ) => {
+      const fn = ctx.conversionIngest[method] as jest.Mock;
+      const real = fn.getMockImplementation() as (
+        ...args: unknown[]
+      ) => Promise<unknown>;
+      fn.mockImplementation(async (...args: unknown[]) => {
+        if (args[3] === merchantId) throw new Error('connection reset');
+        return real(...args);
+      });
+    };
+
+    it.each([
+      ["the hold's links", 'issuedMintIds'],
+      ['the first link', 'earliestIssuedMintAt'],
+    ] as const)(
+      "a failed read of %s empties only that shop's rows' click proof, keeps their member, and the list still answers",
+      async (_label, method) => {
+        const ctx = build({
+          users: [{ _id: MEMBER, username: 'nok.p' }],
+          links: [
+            link({ click_date: [at(10)] }),
+            link({ merchant_id: 78, click_date: [at(11), at(12)] }),
+          ],
+        });
+        ctx.conversionModel.find.mockImplementationOnce(
+          () =>
+            query([
+              order(),
+              order({ conversion_id: '4243', merchant_id: 78 }),
+              order({ conversion_id: '4244' }),
+              order({ conversion_id: '4245', merchant_id: 78 }),
+            ]) as never,
+        );
+        failAtMerchant(ctx, method, 78);
+
+        const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+
+        const proof = {
+          window_days: 30,
+          this_shop_clicks: 1,
+          other_clicks: 2,
+          first_link_at: at(1),
+        };
+        expect(list.total).toBe(4);
+        expect(list.evidence.same_offer).toBe(4);
+        expect(list.rows.map((row) => row.click_proof)).toEqual([
+          proof,
+          null,
+          proof,
+          null,
+        ]);
+        for (const row of list.rows) {
+          expect(row).toMatchObject({
+            user_id: USER_A,
+            memberName: { displayName: 'nok.p', source: 'username' },
+            ordered_at: ORDERED,
+            release: { possible: true },
+          });
+        }
+        // The failed shop is read once per call, not once per row.
+        expect(ctx.conversionIngest[method]).toHaveBeenCalledTimes(2);
+        const lines = warn.mock.calls.map(([line]) => String(line));
+        expect(lines).toEqual([
+          expect.stringContaining(
+            'held_click_proof_read_failed conversion_id=4243',
+          ),
+          expect.stringContaining(
+            'held_click_proof_read_failed conversion_id=4245',
+          ),
+        ]);
+        expect(lines.join('\n')).toContain('connection reset');
+        expect(lines.join('\n')).not.toContain(USER_A);
+      },
+    );
+
+    it("a failed read of the relinked card behind an Involve order's shop empties that row's click proof", async () => {
+      const ctx = build({
+        conversion: order({ offer_id: 777, merchant_id: 8001 }),
+        links: [link()],
+      });
+      const fn = ctx.conversionIngest.issuedMintIds as jest.Mock;
+      fn.mockRejectedValueOnce(new Error('offers read timed out'));
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+      expect(list.rows[0]).toMatchObject({
+        user_id: USER_A,
+        click_proof: null,
+      });
+      expect(String(warn.mock.calls[0]?.[0])).toContain(
+        'offers read timed out',
+      );
+    });
+
+    it('the preview still answers, with an empty click proof, so Release can go ahead on it', async () => {
+      const ctx = build({
+        conversion: order(),
+        users: [{ _id: MEMBER, username: 'nok.p' }],
+        links: [link()],
+      });
+      failAtMerchant(ctx, 'earliestIssuedMintAt', 77);
+
+      const preview = await ctx.service.previewHeldConversion(
+        '4242',
+        ADMIN,
+        HQ_ACCESS,
+        REVIEW,
+      );
+      expect(preview.summary).toMatchObject({
+        user_id: USER_A,
+        memberName: { displayName: 'nok.p', source: 'username' },
+        click_proof: null,
+        release: { possible: true },
+      });
+
+      const result = await ctx.service.decideHeldConversion(
+        {
+          conversion_id: '4242',
+          decision: 'release',
+          reason: REASON,
+          confirm: true,
+          preview_token: preview.preview_token,
+          idempotency_key: key(),
+        },
+        ADMIN,
+        HQ_ACCESS,
+      );
+      expect(result).toMatchObject({ released: true });
+      expect(ctx.adminService.releaseQuarantinedConversion).toHaveBeenCalled();
+    });
+
+    it('without include_review nothing changes: the shop is never read, so nothing can fail or be logged', async () => {
+      const ctx = build({ conversion: order(), links: [link()] });
+      failAtMerchant(ctx, 'issuedMintIds', 77);
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+      expect(list.rows[0]).not.toHaveProperty('click_proof');
+      expect(warn).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe('AdminMoneyOperationsService — MyCashback ownership', () => {

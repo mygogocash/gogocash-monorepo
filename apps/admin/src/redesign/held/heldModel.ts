@@ -245,28 +245,39 @@ function countItem(
 }
 
 /**
+ * A member the server named whose click proof it could not read this time
+ * (a failed read, #5185 follow-up): each proof line, in muted ink.
+ */
+const CLICK_PROOF_NOT_READ = "Could not be read this time";
+
+/**
  * Board 1B's click proof (#5185), from the server's `click_proof`: both
- * counts cover the server's window, which ends at the stored order time. For
- * an Involve time (M1) the lines say so ("up to the order time above"),
- * since that time can be late; board 1B's "before the order" stays for a
- * network that sends its zone. A count the server could not make (no
- * readable order date) and a missing first link say why, in muted ink, never
- * 0 or a dash. A row that names no member (null) says so on each line.
+ * counts cover the server's window, which ends at the earlier of the stored
+ * order time and the row's first ingest (Held since). For an Involve time
+ * (M1) the lines say so ("up to the order time above (or Held since, if
+ * earlier)"), since that time can be late; board 1B's "before the order"
+ * stays for a network that sends its zone. A count the server could not make
+ * (no readable order date) and a missing first link say why, in muted ink,
+ * never 0 or a dash. A null proof says why on each line: the row names no
+ * member (no `userId`), or the server named one but could not read its
+ * proof.
  */
 export function clickProofItems(
   proof: HeldClickProof | null,
   source: string | null | undefined,
+  userId?: string | null,
 ): KeyValueItem[] {
   if (proof === null) {
+    const words = userId ? CLICK_PROOF_NOT_READ : NO_MEMBER;
     return CLICK_PROOF_LABELS.map((label): KeyValueItem => ({
       label,
-      value: NO_MEMBER,
+      value: words,
       tone: "muted",
     }));
   }
   const days = `${proof.window_days} ${proof.window_days === 1 ? "day" : "days"}`;
   const window = isInvolveTime(source)
-    ? `in the ${days} up to the order time above`
+    ? `in the ${days} up to the order time above (or Held since, if earlier)`
     : `in the ${days} before the order`;
   const firstLink = formatDateTimeLine(proof.first_link_at);
   return [
