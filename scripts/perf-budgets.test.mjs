@@ -2,13 +2,14 @@
 // every fixture is a throwaway export or .next folder written here.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { MIN_BYTES, precompressWebAssets } from '../apps/app/scripts/precompress-web-assets.mjs';
 import {
+  asyncChunkLists,
   evaluateBudgets,
   fileSizes,
   formatTable,
@@ -47,11 +48,17 @@ function write(root, rel, body) {
 
 const JS = '_expo/static/js/web';
 
+/** A Metro module definition whose dependency map carries these async-import lists. */
+const metroModule = (id, paths) => `__d(function(g,r,i,a,m,e,d){},${id},{"0":1,"paths":${JSON.stringify(paths)}});\n`;
+const url = (name) => `/${JS}/${name}`;
+
 /**
- * A small customer web export: two scripts in index.html, a Home route chunk,
- * a tabs layout chunk, a wallet chunk, a component whose file is also named
- * index.tsx, and a lazy chunk no route loads at start. With rootLayoutChunk the
- * root layout sits in a chunk of its own instead of the entry chunk.
+ * A small legacy customer web export (one shared file that index.html loads):
+ * two scripts in index.html, a Home route chunk, a tabs layout chunk, a wallet
+ * chunk, a component whose file is also named index.tsx, and a lazy chunk no
+ * route loads at start. Metro's legacy lists name one chunk each, as a string.
+ * With rootLayoutChunk the root layout sits in a chunk of its own instead of
+ * the entry chunk.
  */
 function webExport(t, { maps = true, rootLayoutChunk = false } = {}) {
   const dist = tempDir(t);
@@ -67,7 +74,13 @@ function webExport(t, { maps = true, rootLayoutChunk = false } = {}) {
   const chunks = {
     '__expo-metro-runtime-aa.js': { body: 'var r=1;\n', sources: ['../../node_modules/expo/metro-runtime.js'] },
     'entry-bb.js': {
-      body: noise(6000, 2),
+      body: `${noise(6000, 2)}${metroModule(1, {
+        10: url('index-cc.js'),
+        11: url('_layout-dd.js'),
+        12: url('wallet-ee.js'),
+        13: url('Purchases-ff.js'),
+        ...(rootLayoutChunk ? { 4: url('_layout-hh.js') } : {}),
+      })}`,
       sources: [...(rootLayoutChunk ? [] : ['/repo/apps/app/app/_layout.tsx']), '/repo/node_modules/react-dom/index.js'],
     },
     'index-cc.js': { body: noise(3000, 3), sources: ['/apps/app/app/(tabs)/index.tsx'], sections: true },
@@ -228,6 +241,175 @@ test('customer web: an export with no script in index.html is refused', (t) => {
   write(dist, 'index.html', '<html><head></head></html>');
   write(dist, `${JS}/entry.js`, 'var a=1;');
   assert.throws(() => measureWeb(dist, { routes: [] }), /index\.html lists no script/);
+});
+
+/**
+ * A small granular export (Expo experiments.chunking.mode "granular", #4148):
+ * index.html loads only the runtime and the entry. The entry's dependency map
+ * lists, per route and layout module, the chunk that holds it first and then
+ * the __shared chunks it needs. No __shared chunk holds a route or layout
+ * file, so only those lists say a route needs it.
+ */
+function granularExport(t, { lists: patch = {}, sharedBytes = 4000 } = {}) {
+  const dist = tempDir(t);
+  write(
+    dist,
+    'index.html',
+    `<!DOCTYPE html><html><head>
+<script src="/${JS}/__expo-metro-runtime-aa.js" defer></script>
+<script src="/${JS}/entry-bb.js" defer></script>
+</head><body></body></html>`,
+  );
+  const lists = {
+    4: ['_layout-root.js', '__shared-aa.js'], // app/_layout.tsx
+    10: ['index-cc.js', '__shared-aa.js', '__shared-bb.js'], // Home
+    11: ['_layout-dd.js', '__shared-cc.js'], // app/(tabs)/_layout.tsx
+    12: ['wallet-ee.js', '__shared-dd.js'], // wallet
+    // Another screen whose list names Home's chunk second: it loads only when
+    // that screen opens, so it is not part of Home's first load.
+    14: ['promo-ii.js', 'index-cc.js', '__shared-ee.js'],
+    ...patch,
+  };
+  const paths = Object.fromEntries(
+    Object.entries(lists)
+      .filter(([, list]) => list)
+      .map(([id, list]) => [id, list.map(url)]),
+  );
+  const lib = (name) => [`/repo/node_modules/${name}/index.js`];
+  const chunks = {
+    '__expo-metro-runtime-aa.js': { body: 'var r=1;\n', sources: lib('expo') },
+    'entry-bb.js': { body: `${noise(5000, 61)}${metroModule(1, paths)}`, sources: lib('expo-router') },
+    '_layout-root.js': { body: noise(1800, 62), sources: ['/repo/apps/app/app/_layout.tsx'] },
+    // Home lazy-loads Purchases when a button is pressed: not first load.
+    'index-cc.js': {
+      body: `${noise(3000, 63)}${metroModule(10, { 20: [url('Purchases-ff.js'), url('__shared-ff.js')] })}`,
+      sources: ['/repo/apps/app/app/(tabs)/index.tsx'],
+    },
+    '_layout-dd.js': { body: noise(2000, 64), sources: ['/repo/apps/app/app/(tabs)/_layout.tsx'] },
+    'wallet-ee.js': { body: noise(2500, 65), sources: ['/repo/apps/app/app/(tabs)/wallet.tsx'] },
+    'promo-ii.js': { body: noise(2200, 66), sources: ['/repo/apps/app/src/promo/PromoScreen.tsx'] },
+    'Purchases-ff.js': { body: noise(9000, 67), sources: lib('@revenuecat/purchases-js') },
+    '__shared-aa.js': { body: noise(7000, 71), sources: lib('react-native-web') },
+    '__shared-bb.js': { body: noise(sharedBytes, 72), sources: ['/repo/apps/app/src/home/HomeFeed.tsx', ...lib('big-chart')] },
+    '__shared-cc.js': { body: noise(3500, 73), sources: ['/repo/apps/app/src/components/TabBar.tsx'] },
+    '__shared-dd.js': { body: noise(3300, 74), sources: lib('wallet-lib') },
+    '__shared-ee.js': { body: noise(3100, 75), sources: lib('promo-lib') },
+    '__shared-ff.js': { body: noise(2900, 76), sources: lib('purchases-dep') },
+  };
+  for (const [name, chunk] of Object.entries(chunks)) {
+    write(dist, `${JS}/${name}`, `${chunk.body}//# sourceMappingURL=/${JS}/${name}.map\n//# debugId=0000-2222\n`);
+    const map = { version: 3, sections: [{ offset: { line: 0, column: 0 }, map: { version: 3, sources: chunk.sources, mappings: '' } }] };
+    write(dist, `${JS}/${name}.map`, JSON.stringify(map));
+  }
+  return dist;
+}
+
+const HOME_GRANULAR = [
+  '__expo-metro-runtime-aa.js',
+  '__shared-aa.js',
+  '__shared-bb.js',
+  '__shared-cc.js',
+  '_layout-dd.js',
+  '_layout-root.js',
+  'entry-bb.js',
+  'index-cc.js',
+];
+
+test('customer web, granular export: a route counts the __shared chunks its load list names (#3359 review r2 H2)', (t) => {
+  const dist = granularExport(t);
+  const web = measureWeb(dist, { routes: ['app/(tabs)/index.tsx', 'app/(tabs)/wallet.tsx'] });
+  assert.deepEqual(
+    web.indexScripts.files,
+    [`${JS}/__expo-metro-runtime-aa.js`, `${JS}/entry-bb.js`],
+    'index.html loads only the runtime and the entry',
+  );
+  const home = web.routes['app/(tabs)/index.tsx'];
+  // Home = index.html scripts + the lists of app/_layout.tsx, the (tabs)
+  // layout and Home itself. Not the wallet's list, not the promo screen's list
+  // (it names Home's chunk, but loads only when that screen opens), and not
+  // Purchases, which Home imports lazily.
+  assert.deepEqual(home.files, HOME_GRANULAR.map((name) => `${JS}/${name}`));
+  const parts = HOME_GRANULAR.map((name) => sized(dist, name));
+  assert.equal(home.brotli, sum(parts, 'brotli'));
+  assert.equal(home.raw, sum(parts, 'raw'));
+  assert.ok(home.brotli > sized(dist, '__shared-bb.js').brotli + web.indexScripts.brotli, 'the route counts far more than index.html');
+
+  const wallet = web.routes['app/(tabs)/wallet.tsx'];
+  assert.deepEqual(
+    wallet.files,
+    ['__expo-metro-runtime-aa.js', '__shared-aa.js', '__shared-cc.js', '__shared-dd.js', '_layout-dd.js', '_layout-root.js', 'entry-bb.js', 'wallet-ee.js'].map(
+      (name) => `${JS}/${name}`,
+    ),
+    'the wallet counts its own __shared chunk, never Home\'s',
+  );
+});
+
+test('customer web, granular export: a large dependency in a __shared chunk turns the route red', (t) => {
+  // The real-build demo of criterion 2 in miniature: the package lands in a
+  // __shared chunk that only the route's load list names.
+  const small = measureWeb(granularExport(t), { routes: ['app/(tabs)/index.tsx'] }).routes['app/(tabs)/index.tsx'];
+  const dist = granularExport(t, { sharedBytes: 120_000 });
+  const dir = tempDir(t);
+  const budgetsFile = write(
+    dir,
+    'budgets.json',
+    JSON.stringify({ ...BUDGETS, budgets: [{ ...BUDGETS.budgets[1], budgetBytes: small.brotli + 5000 }] }),
+  );
+  const run = runCli(['--budgets', budgetsFile, '--web-dist', dist]);
+  assert.equal(run.status, 1, `${run.stdout}${run.stderr}`);
+  assert.match(run.stdout, /\| Home \(Brotli\) \|.*\*\*Over by /);
+});
+
+test('customer web, granular export: a route or layout chunk no list loads fails, never passes short (exit 2)', (t) => {
+  for (const [id, chunk] of [
+    [10, 'index-cc.js'],
+    [11, '_layout-dd.js'],
+    [4, '_layout-root.js'],
+  ]) {
+    const dist = granularExport(t, { lists: { [id]: null } });
+    assert.throws(
+      () => measureWeb(dist, { routes: ['app/(tabs)/index.tsx'] }),
+      new RegExp(`${chunk.replace('.', '\\.')} is split into __shared chunks, but no async-import "paths" list`),
+      `${chunk} without its list`,
+    );
+    const budgetsFile = write(tempDir(t), 'budgets.json', JSON.stringify({ ...BUDGETS, budgets: [BUDGETS.budgets[1]] }));
+    const run = runCli(['--budgets', budgetsFile, '--web-dist', dist]);
+    assert.equal(run.status, 2, `${chunk}: ${run.stdout}${run.stderr}`);
+    assert.match(run.stderr, /^perf-budgets: .*no async-import "paths" list/m);
+  }
+  // Index scripts and all-JS still need no list.
+  const dist = granularExport(t, { lists: { 10: null } });
+  assert.ok(measureWeb(dist, { routes: [] }).allJs.raw > 0);
+});
+
+test('customer web, legacy export: a route is the index.html scripts plus its chunk and layouts; its one-chunk list adds nothing', (t) => {
+  const { dist } = webExport(t, { rootLayoutChunk: true });
+  assert.ok(!readdirSync(join(dist, JS)).some((name) => name.startsWith('__shared-')), 'a legacy export has no __shared chunk');
+  const home = measureWeb(dist, { routes: ['app/(tabs)/index.tsx'] }).routes['app/(tabs)/index.tsx'];
+  assert.deepEqual(
+    home.files,
+    ['__expo-metro-runtime-aa.js', '_layout-dd.js', '_layout-hh.js', 'entry-bb.js', 'index-cc.js'].map((name) => `${JS}/${name}`),
+  );
+  // A legacy layout chunk without a list is still counted, as before.
+  const entry = join(dist, JS, 'entry-bb.js');
+  writeFileSync(entry, readFileSync(entry, 'utf8').replace(/"paths":\{[^}]*\}/, '"paths":{}'));
+  assert.deepEqual(measureWeb(dist, { routes: ['app/(tabs)/index.tsx'] }).routes['app/(tabs)/index.tsx'].files, home.files);
+});
+
+test('Metro async-import lists: granular arrays, legacy strings, and anything else', () => {
+  const src = [
+    metroModule(1, { 4: [url('_layout-a.js'), url('__shared-b.js?v=1')], 9: url('legacy-c.js') }),
+    metroModule(2, {}),
+    // Not Metro's: a library's own "paths" object, valid JSON or not.
+    'var schema={"paths":{"/users":{"get":{}}}};',
+    'var x={"paths":{a:1}};',
+  ].join('');
+  assert.deepEqual(asyncChunkLists(src), [[`${JS}/_layout-a.js`, `${JS}/__shared-b.js`], [`${JS}/legacy-c.js`]]);
+  assert.deepEqual(asyncChunkLists('var a=1;'), []);
+  // A Metro list this cannot read fails, so a format change cannot shrink the check.
+  for (const bad of [{ 4: [] }, { 4: [42] }, { 4: ['https://cdn.example.com/x.js'] }, { 4: { chunk: url('a.js') } }]) {
+    assert.throws(() => asyncChunkLists(metroModule(3, bad), 'entry.js'), /entry\.js: the async-import list of module 4/, JSON.stringify(bad));
+  }
 });
 
 /** A small admin build: three pages, two shared chunks. */
@@ -408,6 +590,18 @@ test('CLI: over budget exits 1 and says which budget and by how much', (t) => {
   assert.match(run.stdout, /perf-budgets\.json/, 'says where budgets live');
 });
 
+test('CLI: runs from a symlinked folder or a path with a space, "#" or Thai, never exits 0 doing nothing', (t) => {
+  // Node gives import.meta.url the real path but process.argv[1] the path as
+  // typed; comparing them as written skipped the check and exited 0
+  // (same class as #4148's check-web-chunks.mjs and #5307).
+  const dir = tempDir(t);
+  const link = join(dir, 'link to scripts #ไทย');
+  symlinkSync(dirname(SCRIPT), link, 'dir');
+  const run = spawnSync(process.execPath, [join(link, 'perf-budgets.mjs')], { encoding: 'utf8', env: { PATH: process.env.PATH } });
+  assert.equal(run.status, 2, `no app to measure must exit 2 (${run.stdout}${run.stderr})`);
+  assert.match(run.stderr, /^perf-budgets: Nothing to measure/m);
+});
+
 test('CLI: no app to measure, or a measurement that fails, exits 2', (t) => {
   assert.equal(runCli([]).status, 2);
   const dist = tempDir(t);
@@ -458,4 +652,25 @@ test('perf-budgets.json is valid and every baseline matches the #3346 baseline t
     assert.equal(budget.baselineBytes, table.get(budget.baselineRow), `${budget.id}: baselineBytes must equal the table`);
   }
   assert.deepEqual([...apps].sort(), ['admin', 'web'], 'both the customer web and the admin carry budgets');
+});
+
+// The budget rule (#3359 review r2 H2): each budget is the bytes measured on a
+// named main commit plus 5%, rounded up to the next 5 KB. After #4148 the
+// customer web was measured again on its granular build, so the web budgets
+// sit on that build and not on the single-file #3346 numbers.
+test('perf-budgets.json: every budget is its measured bytes plus 5%, rounded up to the next 5 KB, on a named commit', () => {
+  const config = JSON.parse(readFileSync(join(repoRoot, 'perf-budgets.json'), 'utf8'));
+  for (const app of ['web', 'admin']) {
+    assert.match(config.measured?.[app]?.commit ?? '', /^[0-9a-f]{40}$/, `measured.${app}.commit names the main commit its numbers come from`);
+  }
+  for (const budget of config.budgets) {
+    assert.ok(Number.isInteger(budget.measuredBytes) && budget.measuredBytes > 0, `${budget.id}: measuredBytes`);
+    assert.equal(budget.budgetBytes, Math.ceil((budget.measuredBytes * 1.05) / 5000) * 5000, `${budget.id}: budgetBytes follows the rule`);
+  }
+  const doc = readFileSync(join(repoRoot, 'docs/frontend/perf-baseline.md'), 'utf8');
+  assert.match(
+    doc,
+    new RegExp(`\`${config.measured.web.commit.slice(0, 9)}\`, granular`),
+    'the baseline doc names the granular build the web budgets come from',
+  );
 });

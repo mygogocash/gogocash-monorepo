@@ -14,8 +14,12 @@
  *            --summary <file> (append the table, e.g. "$GITHUB_STEP_SUMMARY")
  *
  * Customer web: build with `npm run export:web` and WEB_EXPORT_SOURCE_MAPS=1.
- * The maps say which chunk holds each route file; their comment lines are
- * removed before sizing, so the sizes match a build without maps.
+ * The maps say which chunk holds each route file and layout; their comment
+ * lines are removed before sizing, so the sizes match a build without maps.
+ * A route's first load is the index.html scripts plus every chunk of the
+ * async-import lists that load its route and layout chunks: with Expo's
+ * granular chunking (#4148) most of a route's code sits in __shared chunks
+ * that only those lists name.
  * Admin: any `next build` (Turbopack writes .next/diagnostics/route-bundle-stats.json).
  *
  * Exit codes: 0 within every budget, 1 over a budget, 2 could not measure or
@@ -112,6 +116,64 @@ function mapSources(map) {
   return [...(map.sources ?? []), ...(map.sections ?? []).flatMap((section) => mapSources(section.map ?? {}))];
 }
 
+/** Index of the brace or bracket that closes the JSON value opening at `start`, or -1. */
+function jsonValueEnd(text, start) {
+  let depth = 0;
+  let inString = false;
+  for (let i = start; i < text.length; i += 1) {
+    const c = text[i];
+    if (inString) {
+      if (c === '\\') i += 1;
+      else if (c === '"') inString = false;
+    } else if (c === '"') inString = true;
+    else if (c === '{' || c === '[') depth += 1;
+    else if (c === '}' || c === ']') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Metro's async-import chunk lists in one bundle. Each module's dependency map
+ * carries `"paths":{"<module id>":[...]}`: the chunks to fetch before that
+ * module runs. With Expo's granular chunking (#4148) a list names the chunk
+ * that holds the module first, then every `__shared-*` chunk it needs; a
+ * legacy export names one chunk as a string. Returns export-relative paths,
+ * first entry first. A "paths" object whose keys are not module ids is not
+ * Metro's (library code can hold one) and is skipped; a Metro list this cannot
+ * read throws, so a format change fails the check instead of shrinking it.
+ */
+export function asyncChunkLists(source, file = 'a bundle') {
+  const lists = [];
+  const key = '"paths":';
+  for (let at = source.indexOf(`${key}{`); at !== -1; at = source.indexOf(`${key}{`, at + 1)) {
+    const start = at + key.length;
+    const end = jsonValueEnd(source, start);
+    let paths;
+    try {
+      paths = end === -1 ? undefined : JSON.parse(source.slice(start, end + 1));
+    } catch {
+      paths = undefined;
+    }
+    const ids = paths ? Object.keys(paths) : [];
+    if (ids.length === 0 || !ids.every((id) => /^\d+$/.test(id))) continue;
+    for (const id of ids) {
+      const value = paths[id];
+      const list = Array.isArray(value) ? value : [value];
+      const rels = list.map((url) => (typeof url === 'string' ? url.split(/[?#]/)[0] : ''));
+      if (rels.length === 0 || !rels.every((rel) => rel.startsWith(`/${WEB_JS_DIR}/`))) {
+        throw new Error(
+          `${file}: the async-import list of module ${id} is ${JSON.stringify(value)}, not a list of files under /${WEB_JS_DIR}/.`,
+        );
+      }
+      lists.push(rels.map((rel) => rel.slice(1)));
+    }
+  }
+  return lists;
+}
+
 /** The route file plus every expo-router layout above it. */
 function routeSources(route) {
   const parts = route.split('/');
@@ -156,13 +218,37 @@ export function measureWeb(dist, { routes }) {
   if (sourcesOf.size === 0) {
     throw new Error('Per-route budgets need source maps: export with WEB_EXPORT_SOURCE_MAPS=1.');
   }
+  // With granular chunking a route's code is split over __shared chunks that
+  // hold neither the route file nor a layout file. The loader fetches the
+  // whole list Metro wrote for the route module and for each layout module,
+  // so a route's first load is the index.html scripts plus those lists.
+  const granular = allFiles.some((file) => path.posix.basename(file).startsWith('__shared-'));
+  const loadLists = new Map();
+  for (const file of allFiles) {
+    for (const list of asyncChunkLists(fs.readFileSync(path.join(dist, file), 'utf8'), file)) {
+      loadLists.set(list[0], [...(loadLists.get(list[0]) ?? []), list]);
+    }
+  }
   for (const route of routes) {
     const { layouts } = routeSources(route);
     const holds = (file, rel) => (sourcesOf.get(file) ?? []).some((source) => sourceIs(source, rel));
     const routeChunks = allFiles.filter((file) => holds(file, route));
     if (routeChunks.length === 0) throw new Error(`Route ${route}: no chunk in the export holds it.`);
     const layoutChunks = allFiles.filter((file) => layouts.some((layout) => holds(file, layout)));
-    result.routes[route] = total(new Set([...indexScripts, ...routeChunks, ...layoutChunks]), size);
+    const files = new Set([...indexScripts, ...routeChunks, ...layoutChunks]);
+    for (const chunk of new Set([...routeChunks, ...layoutChunks])) {
+      // A legacy export keeps the shared code in a __common file that
+      // index.html loads, so a chunk there needs no list.
+      if (indexScripts.includes(chunk)) continue;
+      const lists = loadLists.get(chunk) ?? [];
+      if (granular && lists.length === 0) {
+        throw new Error(
+          `Route ${route}: ${chunk} is split into __shared chunks, but no async-import "paths" list in the export loads it, so its first load cannot be counted.`,
+        );
+      }
+      for (const list of lists) for (const file of list) files.add(file);
+    }
+    result.routes[route] = total(files, size);
   }
   return result;
 }
@@ -342,6 +428,20 @@ function main(argv) {
   return over.length === 0 ? 0 : 1;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+/**
+ * True when node runs this file, by whatever path. Node gives import.meta.url
+ * the real path but process.argv[1] the path as typed, so a plain comparison
+ * did nothing and exited 0 when run through a symlinked folder (#4148 review,
+ * same fix as apps/app/scripts/check-web-chunks.mjs).
+ */
+function isEntryPoint() {
+  try {
+    return fs.realpathSync(process.argv[1] ?? '') === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint()) {
   process.exitCode = main(process.argv.slice(2));
 }

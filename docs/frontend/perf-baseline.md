@@ -428,9 +428,24 @@ Today's values for the metrics a budget can track:
 
 The customer web numbers can be predicted from the build files alone, with no browser: the `index.html` scripts plus the files that hold the page's route file and its layouts, found through the source maps. On this commit the prediction matched what Chrome loaded on `/`, `/shop/[id]` and `/login`; the differences are listed under the first-load table. The admin numbers come straight from `.next/diagnostics/route-bundle-stats.json`, which every Turbopack build writes.
 
-The budgets are in [`perf-budgets.json`](../../perf-budgets.json), and `scripts/perf-budgets.mjs` checks them in `.depot/workflows/perf-budgets.yml` (#3359). Each budget keeps its row of the table above as `baselineBytes`, the same metric on `main` on 6 Nov 2026 (`2f0a3a4f7`) as `measuredBytes`, and a budget of the larger of the two plus 5%, rounded up to the next 5 KB. By 6 Nov the customer web had grown 1.2% since this baseline and the admin 1.8% (shared files) to 7.3% (median page). The check runs after every merge on the preview lane and on a pull request only when it changes `package-lock.json`, the budgets or the check itself. A budget goes up only in a pull request that says why, and comes down in the pull request that wins the bytes.
+The budgets are in [`perf-budgets.json`](../../perf-budgets.json), and `scripts/perf-budgets.mjs` checks them in `.depot/workflows/perf-budgets.yml` (#3359). Each budget keeps its row of the table above as `baselineBytes`, the same metric on `main` as `measuredBytes` (the commit is in the file's `measured` entry for each app), and a budget of `measuredBytes` plus 5%, rounded up to the next 5 KB. On 6 Nov, before granular chunking, the customer web had grown 1.2% since this baseline (`2f0a3a4f7`) and the admin 1.8% (shared files) to 7.3% (median page). The check runs after every merge on the preview lane and on a pull request only when it changes `package-lock.json`, the budgets or the check itself. A budget goes up only in a pull request that says why, and comes down in the pull request that wins the bytes.
 
-To run the check on your machine, build with the commands and variables above (the customer web with `WEB_EXPORT_SOURCE_MAPS=1`), then run `node scripts/perf-budgets.mjs --web-dist <export folder> --admin-dir apps/admin`. It prints the table and exits 1 when a number is over its budget. The customer web per-page numbers use the same prediction as above: on 6 Nov each page's first load minus the `index.html` scripts came within 0.4 KB (Brotli) of the gap in this baseline, and the admin page totals equal Next.js's own `firstLoadUncompressedJsBytes` to the byte.
+To run the check on your machine, build with the commands and variables above (the customer web with `WEB_EXPORT_SOURCE_MAPS=1`), then run `node scripts/perf-budgets.mjs --web-dist <export folder> --admin-dir apps/admin`. It prints the table and exits 1 when a number is over its budget. The admin page totals equal Next.js's own `firstLoadUncompressedJsBytes` to the byte. On the single-file build of 6 Nov (`2f0a3a4f7`), each customer web page's first load minus the `index.html` scripts came within 0.4 KB (Brotli) of the gap in this baseline.
+
+#### After granular chunking (#4148)
+
+On 6 Nov 2026 #5668 (#4148) turned on Expo's granular chunking for the customer web. `index.html` now loads only the runtime and the entry, and each route then fetches the list of chunks that Metro writes for it in the bundle's async-import `"paths"` entries: the route's own chunk first, then the `__shared-*` chunks it needs. A `__shared` chunk holds neither the route file nor a layout file, so the source maps alone no longer find it. The check now counts a page's first load as the `index.html` scripts plus the whole list of the route and of each layout above it, and it stops with exit 2 when a route or layout chunk of a granular export has no list. On #4148's own export it counts 155 files for Home and 142 for the brand page; in #4148's slow-4G Chrome runs of its granular build, `/` downloaded 155 JavaScript files and `/shop/1` 143, and Chrome's byte count for `/` (1,617.2 KB) was 3.2% above the check's (1,567.7 KB).
+
+The customer web budgets were set again from `main` at `ab84aa605` (the merge of #5668), built with the workflow's flags. The admin budgets did not change: #4148 does not touch the admin. All JavaScript (raw) went up, because the split build is larger in total; every first load went down.
+
+| Customer web | `2f0a3a4f7`, one shared file | `ab84aa605`, granular | Budget |
+| --- | ---: | ---: | ---: |
+| `index.html` scripts, Brotli | 1,599.5 KB | 243.3 KB | 260.0 KB |
+| Home first load, Brotli | 1,673.8 KB | 1,570.3 KB | 1,650.0 KB |
+| Brand page first load, Brotli | 1,662.9 KB | 1,498.0 KB | 1,575.0 KB |
+| Wallet first load for a signed-in visit, Brotli | 1,633.9 KB | 1,535.2 KB | 1,615.0 KB |
+| Sign-in first load, Brotli | 1,623.6 KB | 1,507.0 KB | 1,585.0 KB |
+| All JavaScript in the export, raw | 12,372.0 KB | 12,933.3 KB | 13,580.0 KB |
 
 ### For #3343, epic metrics
 

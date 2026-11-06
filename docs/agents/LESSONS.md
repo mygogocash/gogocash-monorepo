@@ -322,6 +322,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## CI
 
+### 2026-11-06 — Count a granular web route from Metro's async-import lists
+- Lesson: With Expo granular chunking, a route's first load is the `index.html` scripts plus every chunk in the `"paths":{"<module id>":[...]}` list that loads the route and each layout above it (the list names the module's own chunk first); stop with an error when a granular route or layout chunk has no list.
+- Why: Counting only the chunks whose source map names the route or a layout missed the 130 to 150 `__shared` chunks each route loads, so Home read 318 KB instead of about 1,570 KB and five web budgets had about 1.4 MB of headroom.
+- Source: #3359 review round 2 (H2), after #5668 (`scripts/perf-budgets.mjs`)
+
 ### 2026-11-06 — Key a per-push diff workflow on the commit, and fail closed on an empty filter
 - Lesson: A workflow that path-filters each push against its own pre-push commit must use `concurrency: group: <name>-${{ github.head_ref || github.sha }}`, and the step that reads `dorny/paths-filter` outputs must exit 1 when an output is neither `true` nor `false`.
 - Why: Keyed on `github.ref` with `cancel-in-progress`, a newer preview push cancelled the older push's run and measured only its own diff, so the older change went unmeasured; and `${WEB_CHANGED:-false}` turned a renamed filter step into skipped builds that looked green.

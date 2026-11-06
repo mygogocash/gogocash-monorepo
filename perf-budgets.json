@@ -6,11 +6,19 @@
     "doc": "docs/frontend/perf-baseline.md"
   },
   "measured": {
-    "commit": "2f0a3a4f789be2b2eea25837a1c0802d52f649b0",
-    "date": "2026-11-06",
-    "note": "measuredBytes: the same metric on main when these budgets were set, built with the flags in .depot/workflows/perf-budgets.yml."
+    "web": {
+      "commit": "ab84aa605adb12314c0ea73cc7b86e018b875c45",
+      "date": "2026-11-06",
+      "note": "The first build of main with Expo granular chunking (#4148, #5668). Each route now loads __shared chunks that only its async-import list names, so the web numbers were measured again and the web budgets reset in #3359 review round 2."
+    },
+    "admin": {
+      "commit": "2f0a3a4f789be2b2eea25837a1c0802d52f649b0",
+      "date": "2026-11-06",
+      "note": "Unchanged by #4148."
+    },
+    "note": "measuredBytes: the same metric on main at measured.<app>.commit, built with the flags in .depot/workflows/perf-budgets.yml."
   },
-  "budgetRule": "budgetBytes = the larger of baselineBytes and measuredBytes, plus 5%, rounded up to the next 5 KB.",
+  "budgetRule": "budgetBytes = measuredBytes plus 5%, rounded up to the next 5 KB. baselineBytes keeps the #3346 number for comparison: the customer web went below it with #4148, so its budgets came down to the split build, except all JavaScript (raw), which the split build raised by 561 KB over 2f0a3a4f7.",
   "budgets": [
     {
       "id": "web-index-scripts",
@@ -20,8 +28,8 @@
       "label": "Customer web, index.html scripts",
       "baselineRow": "Customer web, index.html scripts, Brotli",
       "baselineBytes": 1581000,
-      "measuredBytes": 1599459,
-      "budgetBytes": 1680000
+      "measuredBytes": 243297,
+      "budgetBytes": 260000
     },
     {
       "id": "web-home",
@@ -32,8 +40,8 @@
       "label": "Customer web, Home first load",
       "baselineRow": "Customer web, Home first load, Brotli",
       "baselineBytes": 1655000,
-      "measuredBytes": 1673793,
-      "budgetBytes": 1760000
+      "measuredBytes": 1570255,
+      "budgetBytes": 1650000
     },
     {
       "id": "web-brand",
@@ -44,8 +52,8 @@
       "label": "Customer web, brand page first load",
       "baselineRow": "Customer web, brand page first load, Brotli",
       "baselineBytes": 1644000,
-      "measuredBytes": 1662922,
-      "budgetBytes": 1750000
+      "measuredBytes": 1497953,
+      "budgetBytes": 1575000
     },
     {
       "id": "web-wallet",
@@ -56,8 +64,8 @@
       "label": "Customer web, wallet first load, signed in",
       "baselineRow": "Customer web, wallet first load for a signed-in visit (prediction), Brotli",
       "baselineBytes": 1615000,
-      "measuredBytes": 1633933,
-      "budgetBytes": 1720000
+      "measuredBytes": 1535172,
+      "budgetBytes": 1615000
     },
     {
       "id": "web-signin",
@@ -68,8 +76,8 @@
       "label": "Customer web, sign-in first load",
       "baselineRow": "Customer web, sign-in first load, Brotli",
       "baselineBytes": 1605000,
-      "measuredBytes": 1623607,
-      "budgetBytes": 1705000
+      "measuredBytes": 1506998,
+      "budgetBytes": 1585000
     },
     {
       "id": "web-all-js",
@@ -79,8 +87,8 @@
       "label": "Customer web, all JavaScript in the export",
       "baselineRow": "Customer web, all JavaScript in the export, raw",
       "baselineBytes": 12229000,
-      "measuredBytes": 12371964,
-      "budgetBytes": 12995000
+      "measuredBytes": 12933254,
+      "budgetBytes": 13580000
     },
     {
       "id": "admin-shared",

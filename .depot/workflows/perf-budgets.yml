@@ -21,15 +21,20 @@ name: Perf budgets
 # (scripts/ci-workflows.test.mjs). This workflow is not part of CI gate or of
 # any release gate; its red check is the signal.
 #
-# The flags are production's: docker-bake.hcl's app-web-production and
-# admin-production args, and for the flags bake does not set, the ARG defaults
-# of apps/app/Dockerfile.web.depot (the Dockerfile app-web-production bakes;
-# Dockerfile.web.railway has the same defaults). They are the flags the #3346
+# The flags are the repository's record of production's: docker-bake.hcl's
+# app-web-production and admin-production args, and for the flags bake does
+# not set, the ARG defaults and fixed ENV values of apps/app/Dockerfile.web.depot
+# (the Dockerfile app-web-production bakes; Dockerfile.web.railway has the same)
+# and apps/admin/Dockerfile. Railway builds the production images from
+# Dockerfile.web.railway and apps/admin/Dockerfile with its own service
+# variables, which nothing here reads, so a flag set differently there changes
+# some bytes (docs/frontend/perf-baseline.md). They are the flags the #3346
 # baseline used, so the numbers compare with it, and
-# scripts/ci-workflows.test.mjs fails when they drift. The build keys that
-# are secrets in the image build get fake placeholders of similar length: each
-# is a short inlined string. No secret reaches this workflow, nothing is
-# deployed, and no step calls a GoGoCash host.
+# scripts/ci-workflows.test.mjs fails when they drift, or when a step env, a
+# workflow env or an inline value would build with anything else. The build
+# keys that are secrets in the image build get fake placeholders of similar
+# length: each is a short inlined string. No secret reaches this workflow,
+# nothing is deployed, and no step calls a GoGoCash host.
 
 on:
   pull_request:

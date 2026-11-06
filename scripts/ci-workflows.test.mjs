@@ -1733,6 +1733,44 @@ test('pre-deploy preview lane waits on dedicated -preview Railway services', () 
   assert.match(v, /ENVIRONMENT"\s*=\s*"preview"/, 'dedicated preview service names must be gated on the preview lane');
 });
 
+test('pre-deploy-verify fails closed when the path filter gives a push no answer (#3359 review r2 L2)', () => {
+  // The perf-budgets M2 class in a release gate: empty answers built no
+  // Railway contract, so the step printed "No Railway service watch pattern
+  // matched this push" and passed while nothing was verified.
+  const script = stepRunScript(jobBlock(read(VERIFY), 'verify'), 'Wait for exact Railway deployment identity');
+  const run = (env) => {
+    const dir = mkdtempSync(join(tmpdir(), 'pre-deploy-wait-'));
+    try {
+      writeFileSync(join(dir, 'output'), '');
+      const result = spawnSync('bash', ['-c', script], {
+        cwd: dir,
+        encoding: 'utf8',
+        // No Railway project or token: a run that gets that far fails on them.
+        env: { PATH: process.env.PATH, GITHUB_OUTPUT: join(dir, 'output'), ENVIRONMENT: 'preview', EXPECTED_SHA: 'a'.repeat(40), ...env },
+      });
+      return { status: result.status, log: `${result.stdout}${result.stderr}`, output: readFileSync(join(dir, 'output'), 'utf8') };
+    } finally {
+      rmSync(dir, { force: true, recursive: true });
+    }
+  };
+  const answers = (api, admin, app, backup) => ({ API_CHANGED: api, ADMIN_CHANGED: admin, APP_CHANGED: app, BACKUP_CHANGED: backup });
+  for (const env of [answers('', '', '', ''), answers('false', '', 'false', 'false'), answers('false', 'false', 'yes', 'false')]) {
+    const result = run({ EVENT_NAME: 'push', ...env });
+    assert.equal(result.status, 1, `${JSON.stringify(env)} must fail the gate: ${result.log}`);
+    assert.match(result.log, /::error::The path filter gave no answer for this push/);
+    assert.doesNotMatch(result.output, /any=false/, 'never reported as a push that redeployed nothing');
+  }
+  // A push the filter says redeployed nothing still passes with nothing to wait for.
+  for (const lane of ['preview', 'production']) {
+    const result = run({ EVENT_NAME: 'push', ENVIRONMENT: lane, ...answers('false', 'false', 'false', 'false') });
+    assert.equal(result.status, 0, result.log);
+    assert.match(result.output, /^any=false$/m);
+  }
+  // A manual run sets its own answers and does not read the filter.
+  const dispatch = run({ EVENT_NAME: 'workflow_dispatch', ...answers('', '', '', '') });
+  assert.doesNotMatch(dispatch.log, /path filter gave no answer/);
+});
+
 test('Railway stays the sole backup producer — Depot dump workflow is retired', () => {
   assert.equal(exists(BACKUP), false, `${BACKUP} must not imply an external runner can reach private Railway Mongo`);
 });
@@ -1966,6 +2004,54 @@ test('E2E preview waits on the release marker exactly when Images rebuilds the p
   assert.match(jobBlock(w, 'e2e'), /^\s{4}needs:\s*wait\s*$/m, 'nothing installs before the scan passes');
 });
 
+test('E2E preview fails closed when the path filter gives a push no answer (#3359 review r2 L2)', () => {
+  // The perf-budgets M2 class: an empty filter answer read as "no rebuild"
+  // made a renamed filter step test the old preview build without a word.
+  const raw = read(E2E_PREVIEW);
+  const served = stepBlock(stripComments(raw), 'Resolve the served preview build');
+  assert.match(served, /^ {10}APP_IMAGE_CHANGED: \$\{\{ steps\.filter\.outputs\.app_image \}\}\s*$/m);
+  const script = stepRunScript(jobBlock(raw, 'wait'), 'Resolve the served preview build');
+  const run = (env) => {
+    const dir = mkdtempSync(join(tmpdir(), 'e2e-preview-served-'));
+    try {
+      // No network and no waiting: curl records that it ran and fails, sleep returns.
+      const bin = join(dir, 'bin');
+      mkdirSync(bin);
+      writeFileSync(join(bin, 'curl'), `#!/bin/sh\necho called >> "${join(dir, 'curl-calls')}"\nexit 7\n`, { mode: 0o755 });
+      writeFileSync(join(bin, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+      for (const file of ['output', 'summary']) writeFileSync(join(dir, file), '');
+      const result = spawnSync('bash', ['-c', script], {
+        encoding: 'utf8',
+        env: {
+          PATH: `${bin}:${process.env.PATH}`,
+          GITHUB_OUTPUT: join(dir, 'output'),
+          GITHUB_STEP_SUMMARY: join(dir, 'summary'),
+          APP_WEB_URL: 'https://preview.invalid',
+          EXPECTED_API_URL: 'https://api-preview.invalid',
+          EXPECTED_APP_ENV: 'staging',
+          EXPECTED_SHA: '0123456789abcdef0123456789abcdef01234567',
+          ...env,
+        },
+      });
+      return { status: result.status, log: `${result.stdout}${result.stderr}`, curl: existsSync(join(dir, 'curl-calls')) };
+    } finally {
+      rmSync(dir, { force: true, recursive: true });
+    }
+  };
+  for (const answer of ['', 'yes', 'True']) {
+    const result = run({ EVENT_NAME: 'push', APP_IMAGE_CHANGED: answer });
+    assert.equal(result.status, 1, `app_image='${answer}' must fail the run: ${result.log}`);
+    assert.match(result.log, /::error::The path filter gave no answer for this preview push/);
+    assert.equal(result.curl, false, 'it fails before it reads the preview app');
+  }
+  // A real answer, and a scheduled run with no filter at all, go on to read the app.
+  for (const env of [{ EVENT_NAME: 'push', APP_IMAGE_CHANGED: 'false' }, { EVENT_NAME: 'schedule', APP_IMAGE_CHANGED: '' }]) {
+    const result = run(env);
+    assert.doesNotMatch(result.log, /path filter gave no answer/, JSON.stringify(env));
+    assert.equal(result.curl, true, `${JSON.stringify(env)} reads the preview app`);
+  }
+});
+
 // Performance budgets (#3359). The founder's decision A (1 Nov 2026): measure
 // after merge on the preview lane, and build on a pull request only when it
 // adds or upgrades a package. ci.yml stays lean; the builds live here.
@@ -2135,20 +2221,124 @@ test('Perf budgets measures the app a preview push changed, and fails closed whe
   }
 });
 
+// A Dockerfile's instructions with line continuations joined. A blank line
+// inside a continuation (stripComments leaves one where a comment was) is
+// dropped, as Docker drops comment lines there.
+const dockerInstructions = (text) => {
+  const out = [];
+  let current = '';
+  for (const line of text.split('\n')) {
+    if (current !== '' && line.trim() === '') continue;
+    const body = line.replace(/\s+$/, '');
+    if (body.endsWith('\\')) {
+      current += `${body.slice(0, -1)} `;
+      continue;
+    }
+    current += body;
+    if (current.trim() !== '') out.push(current.trim());
+    current = '';
+  }
+  return out;
+};
+
+// What the build stage of a production Dockerfile does with the build flags
+// that start with prefix: each ARG's default (an ARG without one is empty),
+// and each literal ENV value. Docker gives an ENV value precedence over a build
+// arg of the same name, so a literal wins over docker-bake.hcl and the Railway
+// service variables alike, and `ENV X=$X` after it keeps it. A RUN line that
+// sets a flag inline, or an ENV computed from another value, has no model here
+// and fails (#3359 review r2 L1).
+const dockerfileFlags = (file, prefix) => {
+  const dockerfile = stripComments(read(file));
+  const buildStage = dockerfile.slice(0, dockerfile.lastIndexOf('\nFROM '));
+  const args = {};
+  const literals = {};
+  for (const instruction of dockerInstructions(buildStage)) {
+    const keyword = instruction.split(/\s/, 1)[0].toUpperCase();
+    const rest = instruction.slice(keyword.length).trim();
+    if (keyword === 'ARG') {
+      const match = /^([A-Za-z0-9_]+)(?:=(\S*))?$/.exec(rest);
+      if (match && match[1].startsWith(prefix)) args[match[1]] = match[2] ?? '';
+    } else if (keyword === 'ENV') {
+      // `ENV KEY=value KEY2=value2`, or the older `ENV KEY value`.
+      const pairs = /^[A-Za-z0-9_]+=/.test(rest)
+        ? [...rest.matchAll(/([A-Za-z0-9_]+)=("[^"]*"|\S*)/g)].map((m) => [m[1], m[2]])
+        : [rest.split(/\s+(.*)/s).slice(0, 2)];
+      for (const [key, raw = ''] of pairs) {
+        if (!key.startsWith(prefix)) continue;
+        const value = raw.replace(/^"(.*)"$/s, '$1');
+        if (value === `$${key}` || value === `\${${key}}`) continue;
+        assert.ok(!value.includes('$'), `${file}: ENV ${key}=${value} computes a flag from another value, which this check cannot model`);
+        literals[key] = value;
+      }
+    } else if (keyword === 'RUN') {
+      assert.doesNotMatch(
+        rest,
+        new RegExp(`\\b${prefix}[A-Z0-9_]*=`),
+        `${file}: a RUN line sets a ${prefix}* flag inline, so production builds with a value the size check does not use: ${rest.slice(0, 120)}`,
+      );
+    }
+  }
+  return { args, literals };
+};
+
+// Production's value of each flag: the Dockerfile's ARG defaults, then the
+// bake targets in order, then the Dockerfile's literal ENV values.
+const productionFlags = (file, prefix, targets) => {
+  const { args, literals } = dockerfileFlags(file, prefix);
+  const merged = { ...args };
+  for (const target of targets) Object.assign(merged, bakeArgs(target));
+  Object.assign(merged, literals);
+  return Object.fromEntries(Object.entries(merged).filter(([key]) => key.startsWith(prefix)));
+};
+
+// Every `env:` of a job below the job itself (a step's env), by step.
+const stepEnvs = (block) => {
+  const envs = {};
+  let step = '(before the first step)';
+  const lines = block.split('\n');
+  for (let i = 0; i < lines.length; i += 1) {
+    const stepStart = /^ {6}- ([a-z-]+):\s*(.*?)\s*$/.exec(lines[i]);
+    if (stepStart) step = stepStart[1] === 'name' ? stepStart[2] : `${stepStart[1]}: ${stepStart[2]}`;
+    const env = /^( +)env:\s*(.*?)\s*$/.exec(lines[i]);
+    if (!env || env[1].length <= 4) continue;
+    const values = {};
+    if (env[2] !== '') values['(inline)'] = env[2];
+    for (const line of lines.slice(i + 1)) {
+      if (line.trim() === '') continue;
+      const entry = /^( +)([A-Za-z0-9_]+):\s*(?:"(.*)"|(.*?))\s*$/.exec(line);
+      if (!entry || entry[1].length <= env[1].length) break;
+      values[entry[2]] = entry[3] ?? entry[4];
+    }
+    envs[step] = values;
+  }
+  return envs;
+};
+// Every `run:` value of a job, in order (a `run: |` script reads as "|").
+const runLines = (block) => [...block.matchAll(/^\s+(?:- )?run:\s*(.*?)\s*$/gm)].map((m) => m[1]);
+
 test('Perf budgets builds each app with the production flags and fails over budget', () => {
   const w = stripComments(read(PERF_BUDGETS));
+  // Only the job env below reaches a build (#3359 review r2 L1): no
+  // workflow-level env, no step env but the admin build's NODE_ENV, and each
+  // run line is exactly the command the image runs.
+  assert.doesNotMatch(w, /^env:/m, 'a workflow-level env would reach both builds without this test reading it');
   const web = jobBlock(w, 'web');
-  assert.match(web, /npm run export:web -w @gogocash\/mobile/);
-  assert.match(web, /node scripts\/perf-budgets\.mjs --web-dist apps\/app\/dist --summary "\$GITHUB_STEP_SUMMARY"/);
+  assert.deepEqual(stepEnvs(web), {}, 'no step of the web job sets its own env; the job env is the one production is compared with');
+  assert.deepEqual(runLines(web), [
+    'npm run export:web -w @gogocash/mobile',
+    'node scripts/perf-budgets.mjs --web-dist apps/app/dist --summary "$GITHUB_STEP_SUMMARY"',
+  ]);
   const webEnv = jobEnv(web);
   assert.equal(webEnv.WEB_EXPORT_SOURCE_MAPS, '1', 'per-route numbers need the source maps');
   assert.equal(webEnv.EXPO_PUBLIC_WEB_BUILD_HOSTED, '1', 'the hosted-build guard runs, as in the image');
   assert.ok(Object.keys(bakeArgs('app-web-production')).length > 20, 'docker-bake.hcl app-web-production args must be readable');
   // Production's value of each flag: the Dockerfile production bakes sets the
   // defaults (an ARG with no default is empty), app-web's args override them,
-  // and app-web-production's override those (#3359 review L3: 12 flags come
-  // from the Dockerfile alone, so a launch that flips a default must move the
-  // check too).
+  // app-web-production's override those, and a literal ENV in the Dockerfile
+  // overrides all of them (#3359 review L3 and r2 L1: 12 flags come from the
+  // Dockerfile alone, so a launch that flips a default must move the check
+  // too).
   const bake = stripComments(read(DOCKER_BAKE));
   const appWeb = bake.slice(bake.indexOf('target "app-web" {'), bake.indexOf('\n}\n', bake.indexOf('target "app-web" {')));
   assert.match(appWeb, /^\s+dockerfile\s*=\s*"apps\/app\/Dockerfile\.web\.depot"\s*$/m, 'production bakes Dockerfile.web.depot');
@@ -2157,25 +2347,17 @@ test('Perf budgets builds each app with the production flags and fails over budg
     /^\s+dockerfile\s*=/m,
     'app-web-production inherits the Dockerfile of app-web',
   );
-  const defaultsOf = (file) => {
-    const dockerfile = stripComments(read(file));
-    const buildStage = dockerfile.slice(0, dockerfile.lastIndexOf('\nFROM '));
-    const defaults = Object.fromEntries([
-      ...[...buildStage.matchAll(/^ARG (EXPO_PUBLIC_[A-Z0-9_]+)(?:=(\S*))?\s*$/gm)].map((m) => [m[1], m[2] ?? '']),
-      ...[...buildStage.matchAll(/^ENV (EXPO_PUBLIC_[A-Z0-9_]+)=([^\s$\\]*)\s*$/gm)].map((m) => [m[1], m[2]]),
-    ]);
-    assert.ok(Object.keys(defaults).length > 30, `${file} ARG lines must be readable`);
-    return defaults;
-  };
-  const dockerfileDefaults = defaultsOf('apps/app/Dockerfile.web.depot');
+  const webFlags = dockerfileFlags('apps/app/Dockerfile.web.depot', 'EXPO_PUBLIC_');
+  assert.ok(Object.keys(webFlags.args).length > 30, 'Dockerfile.web.depot ARG lines must be readable');
+  assert.deepEqual(webFlags.literals, { EXPO_PUBLIC_WEB_BUILD_HOSTED: '1' }, 'the one flag the Dockerfile fixes');
   // Railway builds the same image from Dockerfile.web.railway
   // (apps/app/railway.json), so the two must not disagree on a default.
-  assert.deepEqual(defaultsOf('apps/app/Dockerfile.web.railway'), dockerfileDefaults, 'both production Dockerfiles share the flag defaults');
-  const production = Object.fromEntries(
-    Object.entries({ ...dockerfileDefaults, ...bakeArgs('app-web'), ...bakeArgs('app-web-production') }).filter(([key]) =>
-      key.startsWith('EXPO_PUBLIC_'),
-    ),
+  assert.deepEqual(
+    dockerfileFlags('apps/app/Dockerfile.web.railway', 'EXPO_PUBLIC_'),
+    webFlags,
+    'both production Dockerfiles share the flag defaults and fixed values',
   );
+  const production = productionFlags('apps/app/Dockerfile.web.depot', 'EXPO_PUBLIC_', ['app-web', 'app-web-production']);
   assert.deepEqual(
     Object.keys(webEnv).filter((key) => key.startsWith('EXPO_PUBLIC_')).sort(),
     Object.keys(production).sort(),
@@ -2190,16 +2372,31 @@ test('Perf budgets builds each app with the production flags and fails over budg
   }
 
   const admin = jobBlock(w, 'admin');
-  assert.match(admin, /npm run build:standalone -w gogocash-admin/);
-  assert.match(admin, /node scripts\/perf-budgets\.mjs --admin-dir apps\/admin --summary "\$GITHUB_STEP_SUMMARY"/);
+  assert.deepEqual(
+    stepEnvs(admin),
+    { "Build the admin with production's flags": { NODE_ENV: 'production' } },
+    'the admin build step adds only NODE_ENV, as the Dockerfile does',
+  );
+  assert.deepEqual(runLines(admin), [
+    'npm run build:standalone -w gogocash-admin',
+    'node scripts/perf-budgets.mjs --admin-dir apps/admin --summary "$GITHUB_STEP_SUMMARY"',
+  ]);
   const adminEnv = jobEnv(admin);
-  const adminArgs = Object.entries(bakeArgs('admin-production'));
-  assert.ok(adminArgs.length >= 4, 'docker-bake.hcl admin-production args must be readable');
-  for (const [key, value] of adminArgs) {
+  assert.ok(Object.keys(bakeArgs('admin-production')).length >= 4, 'docker-bake.hcl admin-production args must be readable');
+  assert.ok(Object.keys(dockerfileFlags('apps/admin/Dockerfile', 'NEXT_PUBLIC_').args).length >= 7, 'apps/admin/Dockerfile ARG lines must be readable');
+  // The same model for the admin: its Dockerfile's NEXT_PUBLIC_* ARGs (all
+  // empty by default today), then admin and admin-production.
+  const adminProduction = productionFlags('apps/admin/Dockerfile', 'NEXT_PUBLIC_', ['admin', 'admin-production']);
+  assert.deepEqual(
+    Object.keys(adminEnv).filter((key) => key.startsWith('NEXT_PUBLIC_')).sort(),
+    Object.keys(adminProduction).sort(),
+    'the admin job sets exactly the NEXT_PUBLIC_* values the production image build sets',
+  );
+  for (const [key, value] of Object.entries(adminProduction)) {
     if (value.startsWith('${')) {
       assert.ok(adminEnv[key], `${key} must be set, as the image build sets it`);
     } else {
-      assert.equal(adminEnv[key], value, `${key} must match docker-bake.hcl admin-production`);
+      assert.equal(adminEnv[key], value, `${key} must match production (docker-bake.hcl admin-production, then apps/admin/Dockerfile)`);
     }
   }
   assert.equal(adminEnv.NEXT_PUBLIC_ADMIN_DESIGN_MIX, '', 'measured with the redesign switch as production has it');
