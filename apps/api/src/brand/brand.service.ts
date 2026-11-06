@@ -129,6 +129,11 @@ import {
 } from './brand-slug';
 import { FeeRate } from '../withdraw/schemas/feeRate.schema';
 import { BrandTermsVersion } from '../withdraw/schemas/brand-terms-version.schema';
+import { capCurrencyGuardMode } from 'src/affiliate/cap-currency-guard';
+import {
+  capCurrencySavePatch,
+  type StoredCaps,
+} from 'src/offer/program-cap-currency-save';
 import { offerTermsVersionRecord } from '../withdraw/brand-terms-versions';
 import {
   HQ_ACCESS,
@@ -2733,15 +2738,30 @@ export class BrandService {
         : false;
     // #3106: the stored Max cap and member rate before the write, read with the
     // same filter, so a change to either appends a brand-terms version.
-    const termsBefore = this.brandTermsVersionModel
-      ? await this.offerModel
-          .findOne({ _id: integrationId, brand_id: brandId })
-          .select('source offer_id max_cap commission_store')
-          .lean()
-      : null;
+    // #5438 slice 2 (review round 2, N5): also the program's currency and
+    // the currency its caps were typed in, for the version and for the same
+    // caps' currency rule the program save applies.
+    const sendsCap =
+      patch.max_cap !== undefined || patch.upsize_max_cap !== undefined;
+    const termsBefore =
+      this.brandTermsVersionModel || sendsCap
+        ? await this.offerModel
+            .findOne({ _id: integrationId, brand_id: brandId })
+            .select(
+              'source offer_id max_cap commission_store currency cap_currency upsize_max_cap',
+            )
+            .lean()
+        : null;
+    // Refused while the guard is 1 on a program whose caps keep another
+    // currency; off and dry-run save and clear the record.
+    const capPatch = capCurrencySavePatch(
+      termsBefore as StoredCaps | null,
+      patch,
+      capCurrencyGuardMode(),
+    );
     const updated = await this.offerModel.findOneAndUpdate(
       { _id: integrationId, brand_id: brandId },
-      { $set: patch },
+      { $set: { ...patch, ...capPatch } },
       { returnDocument: 'after', runValidators: true },
     );
     if (!updated)
@@ -2752,7 +2772,7 @@ export class BrandService {
     // rate or Max cap stored as text ("5") would read as a change nobody made.
     await this.recordBrandTermsVersion(
       termsBefore,
-      { ...termsBefore, ...patch },
+      { ...termsBefore, ...patch, ...capPatch },
       auditActor,
     );
     await this.adminActivity.append(

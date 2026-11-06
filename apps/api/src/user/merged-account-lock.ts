@@ -27,8 +27,9 @@ import type { User } from './schemas/user.schema';
  * create, the expired-signature reconcile, and the manual and automatic
  * payout approvals), `WithdrawService`'s admin reward credit,
  * `commitWalletAdjustment`, `PointService.assertAdminPointRecipientOpen`,
- * `QuestTaskProgressService.acquireAwardCapacity` and
- * `WalletsService.changeFreezeState`. The merge's own lock
+ * `WalletsService.assertCashbackRequestOwnerOpen` (approving an "Extra
+ * cashback" request, #5559), `QuestTaskProgressService.acquireAwardCapacity`
+ * and `WalletsService.changeFreezeState`. The merge's own lock
  * (`member-merge-write.ts`) does not use it: it reads the pointer itself to
  * answer `already_merged` with the kept account's name.
  */

@@ -246,10 +246,10 @@ export function programmeNoCashbackHoldEnabled(
   return raw === '1' || raw === 'true';
 }
 
-/** #3118 item 5: when the hold was first applied, or null when it never was. */
-export function programmeHoldOf(row: unknown): Date | null {
+/** A hold time stored on a row, or null when it is absent or not a time. */
+function holdTimeOf(row: unknown, field: string): Date | null {
   if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
-  const value = (row as Record<string, unknown>)[PROGRAMME_HOLD_FIELD];
+  const value = (row as Record<string, unknown>)[field];
   const at =
     value instanceof Date
       ? value
@@ -257,6 +257,38 @@ export function programmeHoldOf(row: unknown): Date | null {
         ? new Date(value)
         : null;
   return at && Number.isFinite(at.getTime()) ? at : null;
+}
+
+/** #3118 item 5: when the hold was first applied, or null when it never was. */
+export function programmeHoldOf(row: unknown): Date | null {
+  return holdTimeOf(row, PROGRAMME_HOLD_FIELD);
+}
+
+/**
+ * #5438 slice 2 (founder decision C, 4 Nov 2026): a new purchase whose
+ * currency is not the one its program's caps were typed in is held for
+ * review, as the #3118 hold is. A program's Max cap and upsize Max cap are
+ * bare numbers, typed in THB on a THB or blank program and in USD on any
+ * other (`adminV2MaxCapCurrency`), and the payout caps each purchase in its
+ * own stored currency. So a USD purchase on a THB program with a 1,000 cap
+ * would be capped at 1,000 USD. The hold runs only while
+ * PROGRAM_CAP_CURRENCY_GUARD_ENABLED is the literal `1`
+ * (`holdCapCurrencyOrder`, conversion-ingest.service.ts). Not releasable:
+ * Release and Keep for this hold are a later change.
+ */
+export const CAP_CURRENCY_MISMATCH_REASON = 'cap_currency_mismatch';
+
+/**
+ * #5438 slice 2: when the cap-currency hold was first applied. Written once,
+ * by the ingest only (INTERNAL_ATTRIBUTION_FIELDS strips it from every partner
+ * payload), so the hold follows the row through a later write that changes
+ * its status or reason, as `programme_cashback_held_at` does.
+ */
+export const CAP_CURRENCY_HOLD_FIELD = 'cap_currency_held_at';
+
+/** #5438 slice 2: when the cap-currency hold was first applied, or null. */
+export function capCurrencyHoldOf(row: unknown): Date | null {
+  return holdTimeOf(row, CAP_CURRENCY_HOLD_FIELD);
 }
 
 /**
@@ -274,19 +306,39 @@ export function programmeHoldOf(row: unknown): Date | null {
 export function applyFlaggedProgrammeHold(
   payload: Record<string, unknown>,
 ): Record<string, unknown> {
+  return applyProgrammeReviewHold(
+    payload,
+    PROGRAMME_CASHBACK_NOT_ALLOWED_REASON,
+  );
+}
+
+/**
+ * #5438 slice 2: hold a partner row whose currency is not the one its
+ * program's caps were typed in, by the rules `applyFlaggedProgrammeHold`
+ * uses: a rejection is unchanged, a releasable or untagged hold is taken
+ * over (its reason kept at `raw.original_flag_reason`), and any other hold
+ * keeps its reason.
+ */
+export function applyCapCurrencyHold(
+  payload: Record<string, unknown>,
+): Record<string, unknown> {
+  return applyProgrammeReviewHold(payload, CAP_CURRENCY_MISMATCH_REASON);
+}
+
+function applyProgrammeReviewHold(
+  payload: Record<string, unknown>,
+  reason: string,
+): Record<string, unknown> {
   if (isRejectedConversionStatus(payload.conversion_status)) return payload;
   if (
     payload.conversion_status === QUARANTINE_STATUS &&
-    payload.flag_reason !== PROGRAMME_CASHBACK_NOT_ALLOWED_REASON &&
+    payload.flag_reason !== reason &&
     !isReleasableQuarantineReason(payload.flag_reason) &&
     payload.flag_reason !== UNATTRIBUTED_LINK_REASON
   ) {
     return payload;
   }
-  return applyPostbackTrustQuarantine(
-    payload,
-    PROGRAMME_CASHBACK_NOT_ALLOWED_REASON,
-  );
+  return applyPostbackTrustQuarantine(payload, reason);
 }
 
 export function applyAttributionQuarantine(

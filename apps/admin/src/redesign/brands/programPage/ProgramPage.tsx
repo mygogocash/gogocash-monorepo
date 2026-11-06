@@ -16,7 +16,6 @@ import {
 import { fetcher } from "@/lib/axios/client";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { getOfferDisplayName } from "@/lib/offerDisplay";
-import { maxCapCurrency } from "@/lib/offerMaxCap";
 import { offerTermsHistoryKey } from "@/lib/offerTermsHistory";
 import { isSuperadminApiRole, meetsApiRoleFloor } from "@/lib/rbac/roles";
 import type { Offer } from "@/types/api";
@@ -34,6 +33,7 @@ import CashbackSection from "./CashbackSection";
 import CashbackTermsHistory from "./CashbackTermsHistory";
 import CompetitorSection from "./CompetitorSection";
 import { liveBody } from "./fields";
+import PartnerCurrencySection from "./PartnerCurrencySection";
 import PartnerLinkSection from "./PartnerLinkSection";
 import { patchOffer } from "./patchOffer";
 import ReviewSection from "./ReviewSection";
@@ -48,6 +48,7 @@ import TermsSection from "./TermsSection";
 import TrackingPeriodSection from "./TrackingPeriodSection";
 
 type SectionKey =
+  | "currency"
   | "link"
   | "cashback"
   | "upsize"
@@ -354,6 +355,13 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
       {offer.status === "pending_review" ? (
         <ReviewSection offer={offer} canReview={canReview} onDone={saved} />
       ) : null}
+      {/* #5438 slice 3: shown only while a partner currency is held. */}
+      <PartnerCurrencySection
+        key={`${offer._id}:currency:${editing === "currency"}`}
+        offer={offer}
+        edit={section("currency")}
+        readAt={offerQuery.dataUpdatedAt}
+      />
       <PartnerLinkSection
         key={`${offer._id}:link:${editing === "link"}`}
         offer={offer}
@@ -392,7 +400,6 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
       />
       <CashbackTermsHistory
         offerId={offer._id}
-        currency={maxCapCurrency(offer.currency)}
         maxCap={offer.max_cap}
         memberRate={offer.commission_store}
       />

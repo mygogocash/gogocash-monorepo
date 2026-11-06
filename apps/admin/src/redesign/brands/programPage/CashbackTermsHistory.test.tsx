@@ -18,14 +18,12 @@ import CashbackTermsHistory from "./CashbackTermsHistory";
 
 type CardProps = {
   offerId: string;
-  currency: string;
   maxCap: number | null;
   memberRate: number | null;
 };
 
 const BASE: CardProps = {
   offerId: "o-cps",
-  currency: "THB",
   maxCap: 10.129,
   memberRate: 5.999,
 };
@@ -35,8 +33,9 @@ function version(): OfferTermsHistoryEntry {
     id: "v-2",
     effective_from: "2026-10-28T03:15:00.000Z",
     actor: { id: "admin-7", label: "ploy.k", role: "superadmin" },
-    before: { max_cap: null, member_rate: 7.555 },
-    after: { max_cap: 10.129, member_rate: 5.999 },
+    // #5438: each side carries its caps' currency, as the server sends it.
+    before: { max_cap: null, member_rate: 7.555, cap_currency: "THB" },
+    after: { max_cap: 10.129, member_rate: 5.999, cap_currency: "THB" },
   };
 }
 
@@ -230,5 +229,59 @@ describe("CashbackTermsHistory (#3106)", () => {
       expect(mocks.getOfferTermsHistory).toHaveBeenCalledTimes(3),
     );
     expect(await screen.findAllByText(/^Max cap: /)).toHaveLength(2);
+  });
+
+  it("given a version with no recorded caps currency > then its amounts print with no code, never the program's currency (#5438 slice 3, review round 3, M1)", async () => {
+    mocks.getOfferTermsHistory.mockResolvedValue({
+      data: [
+        {
+          ...version(),
+          before: { max_cap: 300, member_rate: 3, cap_currency: null },
+          after: { max_cap: 500, member_rate: 3, cap_currency: null },
+        },
+        {
+          ...version(),
+          id: "v-1",
+          before: { max_cap: 500, member_rate: 3, cap_currency: "THB" },
+          after: { max_cap: 15, member_rate: 3, cap_currency: "USD" },
+        },
+      ],
+      total: 2,
+    });
+    render(section(BASE, newClient()));
+
+    expect(await screen.findByText("Max cap: 300.00 → 500.00")).toBeTruthy();
+    expect(screen.getByText("Max cap: 500.00 THB → 15.00 USD")).toBeTruthy();
+    // Review round 4, Low 1: one line says why an amount has no code.
+    expect(
+      screen.getAllByText(
+        "Amounts with no currency were saved before the currency was recorded.",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("given every listed amount carries its currency > then no line about amounts with no currency shows (#5438, review round 4, Low 1)", async () => {
+    mocks.getOfferTermsHistory.mockResolvedValue({
+      data: [
+        version(),
+        {
+          ...version(),
+          id: "v-1",
+          // An Off side with no currency prints no amount, so it needs no line.
+          before: { max_cap: 0, member_rate: 3, cap_currency: null },
+          after: { max_cap: 0, member_rate: 5, cap_currency: null },
+        },
+      ],
+      total: 2,
+    });
+    render(section(BASE, newClient()));
+
+    expect(await screen.findByText("Max cap: Off → 10.12 THB")).toBeTruthy();
+    expect(screen.getByText("Member rate: 3% → 5%")).toBeTruthy();
+    expect(
+      screen.queryByText(
+        "Amounts with no currency were saved before the currency was recorded.",
+      ),
+    ).toBeNull();
   });
 });

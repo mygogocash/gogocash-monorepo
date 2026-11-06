@@ -81,7 +81,10 @@ export type BrandProgramme = {
   /** #3980 — program max cap; null means no max cap. */
   max_cap?: number | null;
   /**
-   * The program's own currency. Its cap is in `maxCapCurrency` of it (USD on
+   * The currency of this program's caps, as the API sends it
+   * (`programmeCapLineCurrency`): the caps' recorded currency
+   * (`cap_currency`, #5438) once a partner sync recorded one, else the
+   * program's own currency, whose caps are in `maxCapCurrency` of it (USD on
    * a non-THB program, #2849, #4365).
    */
   currency?: string;

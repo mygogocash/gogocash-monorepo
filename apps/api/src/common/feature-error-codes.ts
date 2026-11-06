@@ -62,6 +62,11 @@ export const FEATURE_ERROR_CODES = [
   // sent the currency sends one. The admin shows the message, which says to
   // reload the page and save again.
   'UPSIZE_MAX_CAP_CURRENCY_REQUIRED',
+  // #5438 slice 3: the program page's accept named a partner currency the
+  // program no longer holds (a sync cleared or changed it since the page
+  // read it). Nothing was saved; the admin shows the message, which says
+  // to reload the program (src/admin/offer-partner-currency-accept.ts).
+  'PARTNER_CURRENCY_NOT_HELD',
   // A reward above 10,000.00 THB or 300.00 USD on Create Reward (#3504 S0,
   // src/admin/rewards/reward-cap.ts).
   'REWARD_OVER_CAP',
@@ -127,4 +132,8 @@ export const FEATURE_ERROR_CODES = [
   // src/admin/brand-grouping/brand-grouping.service.ts). The message names
   // both rows and brands by id and the two ways out.
   'GROUPING_UNDO_SPLITS_CAMPAIGN',
+  // Approving an "Extra cashback" request whose user_id and aff_sub1 name
+  // different members, which would credit both (#5559,
+  // src/admin/wallets/wallets.service.ts). The admin shows the message.
+  'CASHBACK_REQUEST_OWNER_CONFLICT',
 ] as const;

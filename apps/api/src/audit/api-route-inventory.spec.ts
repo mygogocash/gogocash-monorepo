@@ -1077,12 +1077,20 @@ describe('API route inventory', () => {
       //   their writes are head office only in the handler (founder 3B, 6
       //   Nov 2026: 403 GLOBAL_SETTING_COUNTRY_SCOPED), so no guard moves.
       //   Activity events keep ids and lengths only. Not MCP-allowlisted.
-      total: 721,
+      // +1 path / +1 total / +1 role_gated 2026-11-06 (#5438 slice 3): PATCH
+      //   /admin/offer/{id}/partner-currency on AdminController (controllers
+      //   unchanged). `superadmin` like `update-offer/{id}`, scoped to the
+      //   admin's markets (`assertOfferWritable`). Saves a held partner
+      //   currency and the caps typed again in one write, with its terms
+      //   version and an `offer.partner_currency.accepted` entry in the same
+      //   unit on the integrity path. No member data, so no access-log entry.
+      //   Not MCP-allowlisted.
+      total: 722,
       controllers: 122,
-      paths: 625,
+      paths: 626,
       public: 97,
       authenticated: 149,
-      role_gated: 462,
+      role_gated: 463,
       partner_scoped: 1,
       internal: 12,
     });
@@ -2253,6 +2261,13 @@ describe('API route inventory', () => {
     });
     expect(
       findRoute(inventory, 'PATCH', '/admin/offer/{id}/country-membership'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      roles: ['superadmin'],
+    });
+    // #5438 slice 3: the one-step accept of a held partner currency.
+    expect(
+      findRoute(inventory, 'PATCH', '/admin/offer/{id}/partner-currency'),
     ).toMatchObject({
       classification: 'role-gated',
       roles: ['superadmin'],

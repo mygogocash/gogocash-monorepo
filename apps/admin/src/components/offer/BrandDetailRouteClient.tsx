@@ -12,7 +12,6 @@ import { countryNameToLaunchCode } from "@/lib/rbac/geoScope";
 import { fetcher } from "@/lib/axios/client";
 import { emptyOfferRequestForm, offerToEditForm } from "@/lib/offerEditForm";
 import { getOfferDisplayName } from "@/lib/offerDisplay";
-import { maxCapCurrency } from "@/lib/offerMaxCap";
 import { offerTermsHistoryKey } from "@/lib/offerTermsHistory";
 import type { Offer } from "@/types/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -206,7 +205,6 @@ export default function BrandDetailRouteClient({
       />
       <OfferTermsHistoryCard
         offerId={offer._id}
-        currency={maxCapCurrency(offer.currency)}
         maxCap={offer.max_cap}
         memberRate={offer.commission_store}
       />

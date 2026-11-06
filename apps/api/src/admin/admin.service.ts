@@ -206,8 +206,20 @@ import {
   ADMIN_V2_CONVERSION_EXPORT_TOO_LARGE_MESSAGE,
   type ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE,
   parseIso2,
+  checkAdminV2PartnerCurrencyAccept,
   checkAdminV2UpsizeMaxCapCurrency,
+  type AdminV2PartnerCurrencyAcceptBody,
 } from '@gogocash/contracts';
+import { capCurrencyGuardMode } from 'src/affiliate/cap-currency-guard';
+import {
+  capCurrencySavePatch,
+  type StoredCaps,
+} from 'src/offer/program-cap-currency-save';
+import {
+  partnerCurrencyAcceptedEntry,
+  partnerCurrencyNotHeld,
+  writePartnerCurrencyAccept,
+} from './offer-partner-currency-accept';
 import {
   CONVERSION_EXPORT_MARKET_MESSAGE,
   CONVERSION_EXPORT_PROJECTION,
@@ -3123,6 +3135,10 @@ export class AdminService {
     // #4365: a sent upsize Max cap currency is checked (a wrong one refused)
     // before any upload, sync or write, and never stored.
     updateData = await this.withCheckedUpsizeMaxCapCurrency(id, updateData);
+    // #5438 slice 2: a program whose caps keep a currency it no longer has.
+    // Refused here only while the guard is 1 (review round 2, N1); off and
+    // dry-run make no extra read (N3), and the write clears the record.
+    updateData = await this.withCheckedCapCurrency(id, updateData);
     // #3808: only an AccessTrade row can take an AccessTrade link. Refused here,
     // before checkCashbackAnswerForSave and the Top Brands sync in
     // writeOfferUpdate (extra_store), so a refused save leaves the curated list
@@ -3250,6 +3266,36 @@ export class AdminService {
   }
 
   /**
+   * #5438 slice 2: the early half of the caps' currency rule
+   * (`program-cap-currency-save.ts`). Only while the guard is `1` does a
+   * save that sets a new cap on a program whose caps keep another currency
+   * get refused, and only then is the program read here (review round 2, N1
+   * and N3). The write applies the rest of the rule to the row it loads, so
+   * off and dry-run clear the record in the same write and make no extra
+   * read.
+   */
+  private async withCheckedCapCurrency(
+    id: string,
+    updateData: AdminOfferUpdateData,
+  ): Promise<AdminOfferUpdateData> {
+    const { cap_currency: _client, ...rest } =
+      updateData as AdminOfferUpdateData & { cap_currency?: unknown };
+    if (rest.max_cap === undefined && rest.upsize_max_cap === undefined) {
+      return rest;
+    }
+    if (capCurrencyGuardMode() !== 'on') return rest;
+    const stored = (await this.offerModel
+      .findById(requireObjectId(id))
+      .select('currency cap_currency max_cap upsize_max_cap')
+      .lean()
+      .exec()) as StoredCaps | null;
+    // Throws the 400 before any upload, Top Brands sync or write. The write
+    // decides again on the row it loads (`capCurrencySavePatch`).
+    capCurrencySavePatch(stored, rest, 'on');
+    return rest;
+  }
+
+  /**
    * #4365 (BE-26): the upsize Max cap's currency is checked by the contract
    * rule the admin mock applies too, then dropped from the write. The payout
    * counts a THB purchase in THB and converts any other to USD at ingest, so
@@ -3292,6 +3338,94 @@ export class AdminService {
       );
     }
     return rest;
+  }
+
+  /**
+   * #5438 slice 3 (founder decision C): the program page's one-step accept
+   * of a partner currency a partner sync kept a capped program out of
+   * (`PATCH /admin/offer/:id/partner-currency`). The admin types the caps
+   * again in the new currency, and one write saves that currency and the
+   * caps together and clears the held record
+   * (`writePartnerCurrencyAccept`), so the program is never left without
+   * its caps. The rule is the contract's
+   * (`checkAdminV2PartnerCurrencyAccept`, which the admin mock applies too):
+   * a 409 PARTNER_CURRENCY_NOT_HELD when the program does not hold that
+   * currency now, and a 400 for a cap the program has that was not typed
+   * again. Out-of-scope programs are refused before anything is checked.
+   * On the integrity path the write, its terms version (#3106) and the
+   * accept's own entry (`offer.partner_currency.accepted`) share one
+   * transaction;
+   * on the legacy path the write lands first and the records follow, as an
+   * ordinary save does. Purchases held for their currency stay held: their
+   * Release is a later change.
+   */
+  async acceptOfferPartnerCurrency(
+    id: string,
+    body: AdminV2PartnerCurrencyAcceptBody,
+    access: AdminGeoAccess,
+    actor: AdminActor,
+  ): Promise<Record<string, unknown>> {
+    requireAdminGeoAccess(access);
+    const objectId = requireObjectId(id);
+    const before = (await this.offerModel
+      .findById(objectId)
+      .lean()
+      .exec()) as unknown as Record<string, unknown> | null;
+    if (!before) throw new NotFoundException('Offer not found');
+    assertOfferWritable(tokensFromOffer(before), access);
+    const check = checkAdminV2PartnerCurrencyAccept({
+      program: before,
+      body,
+      // Review round 1, M1: only while a sync keeps currencies.
+      guardOn: capCurrencyGuardMode() === 'on',
+    });
+    if (check.ok === false) {
+      throw check.status === 409
+        ? partnerCurrencyNotHeld(check.message)
+        : new BadRequestException(check.message);
+    }
+    const save = async (session?: import('mongoose').ClientSession) => {
+      const after = await writePartnerCurrencyAccept(
+        this.offerModel as never,
+        {
+          programId: objectId,
+          storedCurrency: before.currency,
+          storedCaps: {
+            max_cap: before.max_cap,
+            upsize_max_cap: before.upsize_max_cap,
+          },
+          held: check.held,
+          write: check.write,
+        },
+        session,
+      );
+      await this.recordOfferTermsVersion(before, after, actor, session);
+      // The accept's own entry names both cap currencies. The program
+      // history row of an ordinary save would print the old cap in the new
+      // currency, so it is not written here.
+      const entry = partnerCurrencyAcceptedEntry({
+        offerId: id,
+        before,
+        after,
+        held: check.held,
+        actor,
+        geo: activityGeoMetadata(
+          tokensFromOffer(after) ?? tokensFromOffer(before),
+          access,
+        ),
+        now: new Date(),
+      });
+      if (session) await this.adminActivity.appendRequired(entry, session);
+      else await this.adminActivity.append(entry);
+      return after;
+    };
+    return this.categoryIntegrity.withNormalWrite({
+      legacy: () => save(),
+      enforced: () =>
+        this.categoryIntegrity.withIntegrityMutation((session) =>
+          save(session),
+        ),
+    });
   }
 
   /**
@@ -3934,6 +4068,8 @@ export class AdminService {
             ? { competitor_rates: updateData.competitor_rates }
             : {}),
           max_cap: updateData.max_cap ?? offer.max_cap ?? 0,
+          // #5438 slice 2: clears a recorded caps' currency.
+          ...capCurrencySavePatch(offer, updateData, capCurrencyGuardMode()),
           extra_store: Boolean(updateData.extra_store ?? offer.extra_store),
           is_platform: Boolean(updateData.is_platform ?? offer.is_platform),
           ...linkFields,
@@ -4095,6 +4231,8 @@ export class AdminService {
           ? { competitor_rates: updateData.competitor_rates }
           : {}),
         max_cap: updateData.max_cap ?? offer.max_cap ?? 0,
+        // Mirrors updateOfferLegacy (#5438 slice 2).
+        ...capCurrencySavePatch(offer, updateData, capCurrencyGuardMode()),
         extra_store: Boolean(updateData.extra_store ?? offer.extra_store),
         is_platform: Boolean(updateData.is_platform ?? offer.is_platform),
         ...linkFields,

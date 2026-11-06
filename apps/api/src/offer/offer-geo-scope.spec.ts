@@ -193,3 +193,65 @@ describe('OfferService geo scope', () => {
     ).rejects.toThrow(ADMIN_GEO_OUT_OF_SCOPE);
   });
 });
+
+/*
+ * #5438 slice 3 (review round 3, L4): the admin read sends a held partner
+ * currency only while PROGRAM_CAP_CURRENCY_GUARD_ENABLED is 1, so the page
+ * never offers an accept the route refuses.
+ */
+describe('OfferService.findOneAdmin and a held partner currency (#5438)', () => {
+  const GUARD = 'PROGRAM_CAP_CURRENCY_GUARD_ENABLED';
+  let previous: string | undefined;
+  beforeEach(() => {
+    previous = process.env[GUARD];
+  });
+  afterEach(() => {
+    if (previous === undefined) delete process.env[GUARD];
+    else process.env[GUARD] = previous;
+  });
+
+  function serviceWith(record: Record<string, unknown>) {
+    const query = (value: unknown) => ({
+      lean: jest.fn().mockResolvedValue(value),
+      select: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue([]),
+      }),
+    });
+    return makeOfferService({
+      offerModel: {
+        findById: jest.fn().mockReturnValue(query(record)),
+        find: jest.fn().mockReturnValue(query([])),
+      },
+    });
+  }
+  const held = {
+    _id: VN_OFFER_ID,
+    countries_iso: ['TH'],
+    currency: 'THB',
+    max_cap: 500,
+    partner_currency_held: { currency: 'VND', kept: 'THB', since: '' },
+  };
+
+  it('sends the record at 1', async () => {
+    process.env[GUARD] = '1';
+    await expect(
+      serviceWith(held).findOneAdmin(VN_OFFER_ID, TH_ACCESS),
+    ).resolves.toMatchObject({
+      partner_currency_held: { currency: 'VND', kept: 'THB' },
+    });
+  });
+
+  it.each([undefined, 'dry-run'])(
+    'drops it with the switch %p',
+    async (value) => {
+      if (value === undefined) delete process.env[GUARD];
+      else process.env[GUARD] = value;
+      const shown = await serviceWith(held).findOneAdmin(
+        VN_OFFER_ID,
+        TH_ACCESS,
+      );
+      expect(shown).not.toHaveProperty('partner_currency_held');
+      expect(shown).toMatchObject({ max_cap: 500 });
+    },
+  );
+});

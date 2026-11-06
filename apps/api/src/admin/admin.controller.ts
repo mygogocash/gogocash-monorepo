@@ -51,6 +51,7 @@ import { CreateAdminRoleDto, UpdateAdminRoleDto } from './dto/admin-role.dto';
 import { PatchOfferCountryMembershipDto } from './dto/patch-offer-country-membership.dto';
 import { FeeRateHistoryQueryDto } from './dto/fee-rate-history-query.dto';
 import { PatchOfferTrackingDto } from './dto/patch-offer-tracking.dto';
+import { AcceptPartnerCurrencyDto } from './dto/accept-partner-currency.dto';
 import { AdminMcpRead, AdminMcpWrite } from './admin-mcp-write';
 import { UserAdminService } from './user-admin/user-admin-service';
 import { AdminLoginLockedException } from './user-admin/admin-login-lockout';
@@ -1413,6 +1414,37 @@ export class AdminController {
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
     return this.adminService.patchOfferCountryMembership(id, body, access);
+  }
+
+  // #5438 slice 3: the program page's one-step accept of a partner currency
+  // a sync kept a capped program out of. It saves the currency and the caps
+  // typed again, so it takes the program save's own tier (superadmin, as
+  // `update-offer/:id`), scoped to the admin's markets. No MCP twin.
+  @UseGuards(AuthAdminGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('superadmin')
+  @Patch('offer/:id/partner-currency')
+  async acceptOfferPartnerCurrency(
+    @Param('id') id: string,
+    @Body(
+      new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      }),
+    )
+    body: AcceptPartnerCurrencyDto,
+    @Req() req: Request,
+  ) {
+    const actor = requireAdminActor(req);
+    const access = await this.adminScope.resolveFromRequest(req);
+    return this.adminService.acceptOfferPartnerCurrency(
+      id,
+      body,
+      access,
+      actor,
+    );
   }
 
   @UseGuards(AuthAdminGuard)

@@ -1784,6 +1784,10 @@ describe('BrandService', () => {
         brand_id: brandId,
         source: 'manual',
       });
+      // #5438 slice 2: a cap save reads the program for the caps currency rule.
+      offerModel.findOne.mockImplementation(() =>
+        projectedOfferRead({ _id: integrationId, source: 'manual' }),
+      );
 
       await service.updateIntegration(
         String(brandId),
@@ -1851,6 +1855,98 @@ describe('BrandService', () => {
       });
     }
 
+    describe('the caps currency rule (#5438 slice 2, review round 2, N5)', () => {
+      const GUARD = 'PROGRAM_CAP_CURRENCY_GUARD_ENABLED';
+      let previous: string | undefined;
+      beforeEach(() => {
+        previous = process.env[GUARD];
+      });
+      afterEach(() => {
+        if (previous === undefined) delete process.env[GUARD];
+        else process.env[GUARD] = previous;
+      });
+      const moved = {
+        source: 'involve',
+        offer_id: 42,
+        max_cap: 500,
+        commission_store: 3,
+        currency: 'USD',
+        cap_currency: 'THB',
+      };
+
+      it('with the guard at 1, a new cap on a program whose caps keep another currency is refused, and nothing is written', async () => {
+        process.env[GUARD] = '1';
+        const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+        arrangeSave(moved, moved);
+
+        await expect(
+          serviceWithHistory(termsVersion).updateIntegration(
+            String(brandId),
+            String(integrationId),
+            { max_cap: 15 } as never,
+            admin,
+          ),
+        ).rejects.toThrow(
+          'This program is now in USD, but its caps were typed in THB. Clear both caps and save, then type them again in USD.',
+        );
+        expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(termsVersion.create).not.toHaveBeenCalled();
+      });
+
+      it.each([undefined, 'dry-run'])(
+        'with the guard %p, saves the cap, clears the record in the same write, and the version records each side in its currency',
+        async (value) => {
+          if (value === undefined) delete process.env[GUARD];
+          else process.env[GUARD] = value;
+          const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+          arrangeSave(moved, { ...moved, max_cap: 15, cap_currency: null });
+
+          await serviceWithHistory(termsVersion).updateIntegration(
+            String(brandId),
+            String(integrationId),
+            { max_cap: 15 } as never,
+            admin,
+          );
+
+          expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+            { _id: integrationId, brand_id: brandId },
+            { $set: { max_cap: 15, cap_currency: null } },
+            { returnDocument: 'after', runValidators: true },
+          );
+          expect(termsVersion.create).toHaveBeenCalledWith([
+            expect.objectContaining({
+              before: { max_cap: 500, member_rate: 3, cap_currency: 'THB' },
+              after: { max_cap: 15, member_rate: 3, cap_currency: 'USD' },
+            }),
+          ]);
+        },
+      );
+
+      it.each([undefined, 'dry-run', '1'])(
+        'with the guard %p, Max cap set to 0 while the stored upsize cap remains keeps the record: the read includes the upsize cap (review r3 P2)',
+        async (value) => {
+          if (value === undefined) delete process.env[GUARD];
+          else process.env[GUARD] = value;
+          const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+          const withUpsize = { ...moved, upsize_max_cap: 300 };
+          arrangeSave(withUpsize, { ...withUpsize, max_cap: 0 });
+
+          await serviceWithHistory(termsVersion).updateIntegration(
+            String(brandId),
+            String(integrationId),
+            { max_cap: 0 } as never,
+            admin,
+          );
+
+          expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+            { _id: integrationId, brand_id: brandId },
+            { $set: { max_cap: 0 } },
+            { returnDocument: 'after', runValidators: true },
+          );
+        },
+      );
+    });
+
     it('given the Max cap switched on > then one brand-terms version records the change and who saved it', async () => {
       const termsVersion = { create: jest.fn().mockResolvedValue([]) };
       arrangeSave(
@@ -1890,8 +1986,8 @@ describe('BrandService', () => {
             offer_ref: integrationId,
             offer_source: 'involve',
             offer_id: 42,
-            before: { max_cap: 0, member_rate: 2.94 },
-            after: { max_cap: 10, member_rate: 2.94 },
+            before: { max_cap: 0, member_rate: 2.94, cap_currency: null },
+            after: { max_cap: 10, member_rate: 2.94, cap_currency: null },
             actor_id: 'admin-7',
             actor_label: 'ploy.k',
             effective_from: expect.any(Date),
@@ -2064,8 +2160,8 @@ describe('BrandService', () => {
         expect(termsVersion.create).toHaveBeenCalledTimes(1);
         expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
           offer_id: 42,
-          before: { max_cap: 10, member_rate: null },
-          after: { max_cap: 10, member_rate: 7 },
+          before: { max_cap: 10, member_rate: null, cap_currency: null },
+          after: { max_cap: 10, member_rate: 7, cap_currency: null },
           actor_id: 'admin-7',
         });
       });
@@ -2088,8 +2184,8 @@ describe('BrandService', () => {
 
         expect(termsVersion.create).toHaveBeenCalledTimes(1);
         expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
-          before: { max_cap: null, member_rate: 2.94 },
-          after: { max_cap: 20, member_rate: 2.94 },
+          before: { max_cap: null, member_rate: 2.94, cap_currency: null },
+          after: { max_cap: 20, member_rate: 2.94, cap_currency: null },
         });
       });
 
@@ -2113,8 +2209,8 @@ describe('BrandService', () => {
 
         expect(termsVersion.create).toHaveBeenCalledTimes(1);
         expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
-          before: { max_cap: null, member_rate: 2.94 },
-          after: { max_cap: 12, member_rate: 2.94 },
+          before: { max_cap: null, member_rate: 2.94, cap_currency: null },
+          after: { max_cap: 12, member_rate: 2.94, cap_currency: null },
         });
       });
     });
@@ -4579,8 +4675,8 @@ describe('BrandService', () => {
       expect(record).toEqual({
         scope: 'offer',
         effective_from: expect.any(Date),
-        before: { max_cap: 12, member_rate: 5 },
-        after: { max_cap: 12, member_rate: 7 },
+        before: { max_cap: 12, member_rate: 5, cap_currency: null },
+        after: { max_cap: 12, member_rate: 7, cap_currency: null },
         actor_id: 'admin-9',
         actor_label: 'bulk.ops@gogocash.co',
         actor_role: null,
@@ -4670,8 +4766,8 @@ describe('BrandService', () => {
 
       expect(termsVersion.create).toHaveBeenCalledTimes(1);
       expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
-        before: { max_cap: 20, member_rate: 5 },
-        after: { max_cap: 20, member_rate: 7 },
+        before: { max_cap: 20, member_rate: 5, cap_currency: null },
+        after: { max_cap: 20, member_rate: 7, cap_currency: null },
       });
     });
 
@@ -4753,8 +4849,8 @@ describe('BrandService', () => {
         offer_ref: newOfferId,
         offer_source: 'impact',
         offer_id: 12258,
-        before: { max_cap: 0, member_rate: 0 },
-        after: { max_cap: 0, member_rate: 7 },
+        before: { max_cap: 0, member_rate: 0, cap_currency: null },
+        after: { max_cap: 0, member_rate: 7, cap_currency: null },
         actor_id: 'admin-9',
       });
     });
@@ -4801,8 +4897,8 @@ describe('BrandService', () => {
       // Hydration would cast '12' to 12. The live cap reader reads the link
       // raw and keeps only a number, so it sees no Max cap here either.
       expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
-        before: { max_cap: null, member_rate: 5 },
-        after: { max_cap: null, member_rate: 7 },
+        before: { max_cap: null, member_rate: 5, cap_currency: null },
+        after: { max_cap: null, member_rate: 7, cap_currency: null },
       });
       expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
       const write = offerModel.findOneAndUpdate.mock.results[0].value;
@@ -4830,8 +4926,8 @@ describe('BrandService', () => {
       expect(offer.stored().commission_store).toBe(7);
       expect(termsVersion.create).toHaveBeenCalledTimes(1);
       expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
-        before: { max_cap: 12, member_rate: 5 },
-        after: { max_cap: 12, member_rate: 7 },
+        before: { max_cap: 12, member_rate: 5, cap_currency: null },
+        after: { max_cap: 12, member_rate: 7, cap_currency: null },
       });
     });
   });

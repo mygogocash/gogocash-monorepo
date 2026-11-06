@@ -139,6 +139,37 @@ function offerTermsHistoryShows(
 }
 
 /**
+ * #5438 slice 3, review round 3, M1: a version saved before #5438 slice 2
+ * recorded no caps' currency on either side. The currency in force before a
+ * version is the one it recorded as `before.cap_currency`, so a side with
+ * none reads the nearest newer version's recorded `before.cap_currency`. With
+ * no newer record the side stays null and the card prints the amount with no
+ * code: never the program's currency now, which a partner sync may have moved
+ * since. A side a version recorded is never replaced. Takes every version,
+ * listed or not, newest first.
+ */
+function withCapCurrencyFilled(
+  entries: readonly OfferTermsHistoryEntry[],
+): OfferTermsHistoryEntry[] {
+  let newerBefore: OfferTerms['cap_currency'] = null;
+  return entries.map((entry) => {
+    const filled = {
+      ...entry,
+      before: {
+        ...entry.before,
+        cap_currency: entry.before.cap_currency ?? newerBefore,
+      },
+      after: {
+        ...entry.after,
+        cap_currency: entry.after.cap_currency ?? newerBefore,
+      },
+    };
+    newerBefore = entry.before.cap_currency ?? newerBefore;
+    return filled;
+  });
+}
+
+/**
  * The offer's listed versions, newest first (ties newest `_id` first), at
  * most 50, and how many listed versions there are. Reads one offer's history
  * without a pre-filter limit so a hidden none-to-0 row cannot fill the page
@@ -159,9 +190,11 @@ export async function listOfferTermsHistory(
     .find(filter)
     .sort({ effective_from: -1, _id: -1 })
     .lean();
-  const shown = (rows as unknown as Record<string, unknown>[])
-    .map(toOfferTermsHistoryEntry)
-    .filter((entry) => offerTermsHistoryShows(entry.before, entry.after));
+  const shown = withCapCurrencyFilled(
+    (rows as unknown as Record<string, unknown>[]).map(
+      toOfferTermsHistoryEntry,
+    ),
+  ).filter((entry) => offerTermsHistoryShows(entry.before, entry.after));
   return {
     data: shown.slice(0, OFFER_TERMS_HISTORY_LIMIT),
     total: shown.length,
