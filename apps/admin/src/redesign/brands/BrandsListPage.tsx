@@ -397,7 +397,12 @@ export default function BrandsListPage() {
     queryKey: ["brand-pages", "summary", code],
     queryFn: () => getBrandListSummary({ country: code ?? "" }),
     enabled: code !== null,
-    placeholderData: keepPreviousData,
+    // A refused read's counts are not kept while another country's loads
+    // (review r2, L1): they stay dropped until that country's read lands.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.state.error && isRefusal(previousQuery.state.error)
+        ? undefined
+        : previous,
     refetchOnMount: "always",
     staleTime: 0,
   });
@@ -534,6 +539,8 @@ function CountryBrands({
       list.data !== undefined && !list.isError,
     );
   const retryList = () => {
+    // One read at a time, as the counts' Try again (review r2, L2).
+    if (list.isFetching) return;
     retriedList();
     retriedListRefusal();
     void list.refetch();
@@ -729,7 +736,12 @@ function CountryBrands({
             title="The brands could not be loaded"
             alert
             action={
-              <Button variant="secondary" onClick={retryList}>
+              <Button
+                variant="secondary"
+                onClick={retryList}
+                // Not `disabled`: focus stays on it while it reads (review r2, L2).
+                aria-disabled={list.isFetching || undefined}
+              >
                 Try again
               </Button>
             }
