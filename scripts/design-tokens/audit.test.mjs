@@ -575,6 +575,48 @@ test("a short hex made only of letters or digits counts as a parameter default, 
   ]);
 });
 
+test("a short hex made only of letters or digits counts in a colour map, a class field and a colour constructor, through satisfies, ! and <T>, under an acronym and in every colour helper", () => {
+  const source = [
+    'export const statusColorMap = { ok: "#abc" }; export const COLORS_BY_STATUS = { ok: "#bcd" };',
+    'export const TONE: Record<string, string> = { ok: "#cde" }; class T { color = "#def"; }',
+    'export const c = new Color("#123"); export const BGColor = "#234";',
+    'export const palette = { a: "#345" } satisfies Record<string, string>; export const accent = "#456"!;',
+    'export const tint = <string>"#567";',
+    'export const r = hexToRgba("#678", 0.5); export const s = toSvgStop("#789");',
+  ].join("\n");
+  // `<string>"#567"` parses only in a .ts file.
+  assert.deepEqual(brief(scanSource(source, "apps/app/src/screens/colours.ts")), [
+    "1:color:#ABC",
+    "1:color:#BCD",
+    "2:color:#CDE",
+    "2:color:#DEF",
+    "3:color:#123",
+    "3:color:#234",
+    "4:color:#345",
+    "4:color:#456",
+    "5:color:#567",
+    "6:color:#678",
+    "6:color:#789",
+  ]);
+  // A name whose last word is not a colour or a list of colours is not one.
+  assert.deepEqual(
+    brief(
+      scanSource(
+        'const colorScheme = "#123"; const fillRule = "#234"; const colorForm = "#345"; new Formatter("#456");',
+        APP,
+      ),
+    ),
+    [],
+  );
+});
+
+test("in CSS, an outline declaration takes a colour", () => {
+  assert.deepEqual(
+    brief(scanSource(".a {\n  outline: 2px solid #abc;\n}\n", "apps/app/src/styles/focus.css")),
+    ["2:color:#ABC"],
+  );
+});
+
 test("a short hex made only of letters or digits is not a colour in prose under a colour name, after a word ending in fill, or in what another function takes or returns", () => {
   const source = [
     'const gradient = "Gradient #123 failed"; const colors = ["Pick #123", "and #456"];',
@@ -793,7 +835,7 @@ test("a baseline holds one finding per line, so a fixed value removes one line",
   );
 });
 
-test("rewriting a baseline that grows says so, so the growth is a decision", (t) => {
+test("--write-baseline never grows a baseline under its ceiling: it refuses and leaves the file as it was", (t) => {
   const screen = "apps/app/src/screens/A.tsx";
   const root = fixtureRepo(
     t,
@@ -803,33 +845,42 @@ test("rewriting a baseline that grows says so, so the growth is a decision", (t)
   const baseline = path.join(root, "baseline.json");
   const rewrite = () =>
     run(["--root", root, "--app", "app", "--write-baseline", baseline]);
+  // The ceiling has room for 3, but the baseline held 0 (#5662 round 3, M1:
+  // the ceiling stays above the baseline between ratchet changes).
   writeFileSync(baseline, EMPTY_BASELINE);
   const grown = rewrite();
-  assert.equal(grown.status, 0);
-  assert.match(grown.stderr, /baseline grew from 0 to 1 finding/);
-
-  writeFileSync(path.join(root, screen), "export {};\n");
-  const shrunk = rewrite();
-  assert.equal(shrunk.status, 0);
-  assert.equal(shrunk.stderr, "");
-  assert.match(shrunk.stdout, /from 1 to 0/);
+  assert.equal(grown.status, 1);
+  assert.match(
+    grown.stderr,
+    /not written: the app baseline would grow from 0 to 1 finding\(s\)/,
+  );
+  assert.match(grown.stderr, /A baseline only shrinks/);
+  assert.equal(readFileSync(baseline, "utf8"), EMPTY_BASELINE);
 
   // The previous total is the sum of the counts, not the number of entries.
   writeFileSync(
     path.join(root, screen),
     'export const t = { color: "#123456" };\n'.repeat(3),
   );
-  writeFileSync(
-    baseline,
-    JSON.stringify({
-      findings: [
-        { file: screen, category: "color", value: "#123456", count: 2 },
-      ],
-    }),
-  );
+  const two = `${JSON.stringify({
+    findings: [{ file: screen, category: "color", value: "#123456", count: 2 }],
+  })}\n`;
+  writeFileSync(baseline, two);
   const byCount = rewrite();
-  assert.equal(byCount.status, 0);
-  assert.match(byCount.stderr, /baseline grew from 2 to 3 finding/);
+  assert.equal(byCount.status, 1);
+  assert.match(byCount.stderr, /would grow from 2 to 3 finding\(s\)/);
+  assert.equal(readFileSync(baseline, "utf8"), two);
+
+  // Shrinking, or keeping the total, is always written.
+  writeFileSync(path.join(root, screen), 'export const t = { color: "#123456" };\n'.repeat(2));
+  const same = rewrite();
+  assert.equal(same.status, 0, same.stderr);
+  assert.equal(same.stderr, "");
+  writeFileSync(path.join(root, screen), "export {};\n");
+  const shrunk = rewrite();
+  assert.equal(shrunk.status, 0);
+  assert.equal(shrunk.stderr, "");
+  assert.match(shrunk.stdout, /from 2 to 0/);
 });
 
 test("--write-baseline refuses to take a baseline over its ceiling in policy.json, and leaves the file as it was", (t) => {
@@ -912,17 +963,17 @@ test("--check fails when a baseline holds more than its ceiling, even with no ne
   assert.equal(own.status, 0, own.stderr);
 });
 
-test("--check fails on a baseline under its ceiling until the ceiling comes down to it, so the gap cannot hold new findings", (t) => {
+test("a baseline under its ceiling passes: a fix leaves policy.json alone, and the output names the ratchet, a gap of one included", (t) => {
   const screen = "apps/app/src/screens/A.tsx";
   const root = fixtureRepo(
     t,
-    { [screen]: 'export const t = { color: "#123456" };\n'.repeat(3) },
-    { app: 3 },
+    { [screen]: 'export const t = { color: "#123456" };\n'.repeat(2) },
+    { app: 2 },
   );
   const baseline = path.join(root, "baseline.app.json");
   const args = ["--root", root, "--app", "app"];
-  const lower =
-    /lower ceilings\.app in scripts\/design-tokens\/policy\.json from 3 to 1/;
+  const ratchet =
+    /ceilings\.app in scripts\/design-tokens\/policy\.json is 2, above the 1 finding\(s\) the app baseline holds\. Leave it alone in a fix.*a separate ratchet change lowers it to the baseline/;
   const first = run([...args, "--write-baseline", baseline]);
   assert.equal(first.status, 0, first.stderr);
   assert.doesNotMatch(first.stdout, /ceiling/);
@@ -930,41 +981,202 @@ test("--check fails on a baseline under its ceiling until the ceiling comes down
   assert.equal(atCeiling.status, 0, atCeiling.stderr);
   assert.doesNotMatch(atCeiling.stdout + atCeiling.stderr, /ceiling/);
 
-  // Two of the three are fixed and the baseline rewritten: the rewrite names
-  // the new ceiling, and the check stays red until policy.json says it.
+  // One of the two is fixed and the baseline rewritten. The ceiling stays at
+  // 2: two fixes that each lowered it to 1 would merge into a ceiling of 1
+  // over a baseline of 0, and turn main red (#5662 round 3, M1).
   writeFileSync(
     path.join(root, screen),
     'export const t = { color: "#123456" };\n',
   );
   const rewrite = run([...args, "--write-baseline", baseline]);
   assert.equal(rewrite.status, 0, rewrite.stderr);
-  assert.match(rewrite.stdout, lower);
+  assert.equal(rewrite.stderr, "");
+  assert.match(rewrite.stdout, ratchet);
   const under = run([...args, "--check", baseline]);
-  assert.equal(under.status, 1);
-  assert.match(
-    under.stderr,
-    /app baseline holds 1 finding\(s\), under its ceiling of 3/,
-  );
-  assert.match(under.stderr, lower);
-  assert.doesNotMatch(under.stderr, /no check covered|no longer match/);
+  assert.equal(under.status, 0, under.stderr);
+  assert.equal(under.stderr, "");
+  assert.match(under.stdout, /no new drift; 1 known finding/);
+  assert.match(under.stdout, ratchet);
 
-  // Once the ceiling is down, a later rewrite cannot take in a new literal
-  // (#5662 round 2, M1: left at 3, the gap took new findings with exit 0).
+  // The ratchet change itself: the ceiling comes down to the baseline.
   writePolicy(root, { ceilings: { admin: 0, app: 1 } });
   const lowered = run([...args, "--check", baseline]);
   assert.equal(lowered.status, 0, lowered.stderr);
   assert.equal(lowered.stderr, "");
   assert.doesNotMatch(lowered.stdout, /ceiling/);
+});
+
+/**
+ * git in a fixture repository: no hooks, signing or editor from this machine,
+ * and none of the GIT_* variables a pre-push hook sets for the real one.
+ */
+const git = (cwd, ...args) =>
+  spawnSync(
+    "git",
+    [
+      "-c",
+      "user.name=audit-test",
+      "-c",
+      "user.email=audit-test@example.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      "-c",
+      "core.hooksPath=/dev/null",
+      "-c",
+      "merge.conflictStyle=merge",
+      ...args,
+    ],
+    {
+      cwd,
+      encoding: "utf8",
+      env: Object.fromEntries(
+        Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
+      ),
+    },
+  );
+const gitOk = (cwd, ...args) => {
+  const result = git(cwd, ...args);
+  assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
+  return result.stdout;
+};
+/** The fixture as the first commit on `main`. */
+const commitAll = (root) => {
+  gitOk(root, "init", "-q", "-b", "main");
+  gitOk(root, "add", "-A");
+  gitOk(root, "commit", "-q", "-m", "base");
+};
+const BASELINE_APP = "scripts/design-tokens/baseline.app.json";
+
+test("two drift fixes merge with no conflict and leave the check green, and the gap they leave takes no new finding", (t) => {
+  const screens = ["A", "B", "C", "D"].map(
+    (n) => `apps/app/src/screens/${n}.tsx`,
+  );
+  const root = fixtureRepo(
+    t,
+    Object.fromEntries(
+      screens.map((s) => [s, 'export const s = { color: "#123456" };\n']),
+    ),
+    { app: 4 },
+  );
+  const baseline = path.join(root, BASELINE_APP);
+  const args = ["--root", root, "--app", "app"];
+  const rewrite = () => run([...args, "--write-baseline", baseline]);
+  assert.equal(rewrite().status, 0);
+  commitAll(root);
+
+  // Two PRs from the same main, each fixing one file as the output says:
+  // rewrite the baseline, leave policy.json alone, check green.
+  for (const [branch, screen] of [
+    ["fix-a", screens[0]],
+    ["fix-d", screens[3]],
+  ]) {
+    gitOk(root, "checkout", "-q", "-b", branch, "main");
+    writeFileSync(path.join(root, screen), "export {};\n");
+    const written = rewrite();
+    assert.equal(written.status, 0, written.stderr);
+    assert.match(written.stdout, /Leave it alone in a fix/);
+    const own = run([...args, "--check", baseline]);
+    assert.equal(own.status, 0, own.stderr);
+    gitOk(root, "commit", "-q", "-a", "-m", branch);
+  }
+  gitOk(root, "checkout", "-q", "main");
+  gitOk(root, "merge", "-q", "--no-ff", "--no-edit", "fix-a");
+  gitOk(root, "merge", "-q", "--no-ff", "--no-edit", "fix-d");
+  assert.equal(gitOk(root, "diff", "--name-only", "main~2", "HEAD", "--", POLICY_FILE), "");
+  const merged = run([...args, "--check", baseline]);
+  assert.equal(merged.status, 0, merged.stderr);
+  assert.equal(merged.stderr, "");
+  assert.equal(totalOf(baseline), 2);
+  assert.match(merged.stdout, /is 4, above the 2 finding\(s\)/);
+
+  // The gap of 2 under the ceiling takes no new literal through the rewrite
+  // (#5662 round 2, M1), whatever the file on disk says first.
   writeFileSync(
-    path.join(root, screen),
-    'export const t = { color: "#123456" };\nexport const u = { padding: 13 };\n',
+    path.join(root, screens[0]),
+    'export const s = { borderColor: "#654321" };\n',
   );
-  const grown = run([...args, "--write-baseline", baseline]);
+  const committed = readFileSync(baseline, "utf8");
+  const grown = rewrite();
   assert.equal(grown.status, 1);
+  assert.match(grown.stderr, /the app baseline would grow from 2 to 3 finding\(s\)/);
+  assert.equal(readFileSync(baseline, "utf8"), committed);
+  rmSync(baseline);
+  const deleted = rewrite();
+  assert.equal(deleted.status, 1, "a deleted file: the committed copy counts");
+  assert.match(deleted.stderr, /would grow from 2 to 3/);
+  assert.throws(() => readFileSync(baseline), /ENOENT/);
+  writeFileSync(baseline, "<<<<<<< HEAD\n");
+  const markers = rewrite();
+  assert.equal(markers.status, 1, "conflict markers: the committed copy counts");
+  assert.match(markers.stderr, /would grow from 2 to 3/);
+
+  // Growth a reviewer agrees to (the audit itself counts more) changes the
+  // app's ceiling in the same change.
+  writeFileSync(baseline, committed);
+  writePolicy(root, { ceilings: { admin: 0, app: 3 } });
+  const agreed = rewrite();
+  assert.equal(agreed.status, 0, agreed.stderr);
   assert.match(
-    grown.stderr,
-    /would hold 2 finding\(s\), over its ceiling of 1/,
+    agreed.stderr,
+    /the app baseline grew from 2 to 3 finding\(s\), which this change's ceilings\.app of 3 allows/,
   );
+  assert.equal(totalOf(baseline), 3);
+});
+
+test("two fixes of the same entry conflict on its line instead of merging into a count that is too high", (t) => {
+  const screen = "apps/app/src/screens/A.tsx";
+  const other = "apps/app/src/screens/B.tsx";
+  const line = (n) => `export const s${n} = { color: "#123456" };`;
+  const root = fixtureRepo(
+    t,
+    {
+      [screen]: `${[1, 2, 3].map(line).join("\n")}\n`,
+      [other]: 'export const p = { padding: 12 };\n',
+    },
+    { app: 4 },
+  );
+  const baseline = path.join(root, BASELINE_APP);
+  const args = ["--root", root, "--app", "app"];
+  const rewrite = () => run([...args, "--write-baseline", baseline]);
+  assert.equal(rewrite().status, 0);
+  commitAll(root);
+  const rowOf = (file) =>
+    readFileSync(baseline, "utf8")
+      .split("\n")
+      .find((row) => row.includes(`"file":"${file}"`));
+  const otherRow = rowOf(other);
+
+  // Each PR fixes a different copy, so both lower the count from 3 to 2.
+  const rows = {};
+  for (const [branch, keep] of [
+    ["fix-1", [2, 3]],
+    ["fix-3", [1, 2]],
+  ]) {
+    gitOk(root, "checkout", "-q", "-b", branch, "main");
+    writeFileSync(path.join(root, screen), `${keep.map(line).join("\n")}\n`);
+    assert.equal(rewrite().status, 0);
+    rows[branch] = rowOf(screen);
+    assert.match(rows[branch], /"count":2,"sourceHash":"[0-9a-f]{8}"/);
+    assert.equal(rowOf(other), otherRow, "an unchanged entry keeps its line");
+    gitOk(root, "commit", "-q", "-a", "-m", branch);
+  }
+  assert.notEqual(rows["fix-1"], rows["fix-3"]);
+
+  gitOk(root, "checkout", "-q", "main");
+  gitOk(root, "merge", "-q", "--no-ff", "--no-edit", "fix-1");
+  const second = git(root, "merge", "-q", "--no-ff", "--no-edit", "fix-3");
+  assert.notEqual(second.status, 0, "an identical count line would merge into 2 over 1 copy");
+  assert.equal(
+    gitOk(root, "diff", "--name-only", "--diff-filter=U"),
+    `${BASELINE_APP}\n`,
+  );
+  // The way out: rewrite the merged tree. It reads the committed copy (2),
+  // so it may only shrink, and writes 1.
+  const resolved = rewrite();
+  assert.equal(resolved.status, 0, resolved.stderr);
+  const check = run([...args, "--check", baseline]);
+  assert.equal(check.status, 0, check.stderr);
+  assert.equal(totalOf(baseline), 2, "one copy in A.tsx and the padding in B.tsx");
 });
 
 test("a check or rewrite with no ceiling for a scanned app exits 2 and writes nothing", (t) => {
@@ -990,26 +1202,39 @@ test("a check or rewrite with no ceiling for a scanned app exits 2 and writes no
   assert.equal(app.status, 0, app.stderr);
 });
 
-test("a rewrite of both apps refuses when either one would go over its ceiling", (t) => {
+test("a rewrite of both apps refuses when either one would go over its ceiling or grow", (t) => {
+  const page = "apps/admin/src/app/page.tsx";
   const root = fixtureRepo(
     t,
     {
-      "apps/admin/src/app/page.tsx":
-        'export const c = { color: "#123456" };\n'.repeat(2),
+      [page]: 'export const c = { color: "#123456" };\n'.repeat(2),
       "apps/app/src/screens/A.tsx": 'export const t = { color: "#123456" };\n',
     },
     { admin: 1, app: 1 },
   );
   const baseline = path.join(root, "baseline.json");
-  writeFileSync(baseline, EMPTY_BASELINE);
-  const both = run(["--root", root, "--write-baseline", baseline]);
-  assert.equal(both.status, 1);
+  const both = () => run(["--root", root, "--write-baseline", baseline]);
+  const over = both();
+  assert.equal(over.status, 1);
   assert.match(
-    both.stderr,
+    over.stderr,
     /admin baseline would hold 2 finding\(s\), over its ceiling of 1/,
   );
-  assert.doesNotMatch(both.stderr, /the app baseline/);
-  assert.equal(readFileSync(baseline, "utf8"), EMPTY_BASELINE);
+  assert.doesNotMatch(over.stderr, /the app baseline/);
+  assert.throws(() => readFileSync(baseline), /ENOENT/);
+
+  // Each app is held to its own previous total in a shared file: the admin
+  // keeps its 2, the customer app would grow from 0 to 1.
+  writePolicy(root, { ceilings: { admin: 2, app: 1 } });
+  const held = `${JSON.stringify({
+    findings: [{ file: page, category: "color", value: "#123456", count: 2 }],
+  })}\n`;
+  writeFileSync(baseline, held);
+  const grow = both();
+  assert.equal(grow.status, 1);
+  assert.match(grow.stderr, /the app baseline would grow from 0 to 1 finding\(s\)/);
+  assert.doesNotMatch(grow.stderr, /the admin baseline/);
+  assert.equal(readFileSync(baseline, "utf8"), held);
 });
 
 test("a policy ceiling is a whole number for a known app", () => {
@@ -1031,14 +1256,58 @@ test("a policy ceiling is a whole number for a known app", () => {
   assert.doesNotThrow(() => scanSource("", APP, { ceilings: { admin: 0 } }));
 });
 
-test("the shipped policy gives each app a ceiling equal to its baseline", () => {
+test("the shipped policy gives each app a ceiling at or above its baseline", () => {
+  // At or above, not equal: a fix leaves the ceiling alone and a separate
+  // ratchet change lowers it, so two fixes never edit the same line of
+  // policy.json (#5662 round 3, M1).
   for (const app of ["admin", "app"]) {
     const total = totalOf(
       path.join(REPO, `scripts/design-tokens/baseline.${app}.json`),
     );
     assert.ok(Number.isInteger(POLICY.ceilings?.[app]), `${app} has a ceiling`);
-    assert.equal(total, POLICY.ceilings[app], `${app}: baseline vs ceiling`);
+    assert.ok(total <= POLICY.ceilings[app], `${app}: ${total} over ${POLICY.ceilings[app]}`);
   }
+});
+
+test("tests, test helpers, mocks and type declarations are never scanned", (t) => {
+  const literal = 'export const s = { color: "#123456" };\n';
+  const root = fixtureRepo(t, {
+    "apps/app/src/screens/A.test.tsx": literal,
+    "apps/app/src/__tests__/helper.ts": literal,
+    "apps/app/src/test-support/render.tsx": literal,
+    "apps/app/src/__mocks__/theme.ts": literal,
+    "apps/app/src/types/theme.d.ts": `declare const c: "#123456";\n${literal}`,
+  });
+  const baseline = path.join(root, "baseline.json");
+  writeFileSync(baseline, EMPTY_BASELINE);
+  const check = run(["--root", root, "--app", "app", "--check", baseline]);
+  assert.equal(check.status, 0, check.stderr);
+  assert.match(check.stdout, /0 file\(s\) checked/);
+});
+
+test("a baseline entry with a count of 0 is not a baseline", (t) => {
+  const baseline = path.join(tempDir(t), "zero.json");
+  writeFileSync(
+    baseline,
+    JSON.stringify({
+      findings: [{ file: APP, category: "color", value: "#123456", count: 0 }],
+    }),
+  );
+  const check = run(["--app", "app", "--check", baseline]);
+  assert.equal(check.status, 2);
+  assert.match(check.stderr, /is not a baseline/);
+});
+
+test("in the admin, a text-[...] class in a .ts file is the design-set check's too", () => {
+  assert.deepEqual(
+    withStatus(
+      scanSource(
+        'export const cls = "text-[#757575] border-[#C9D8F5]";\n',
+        "apps/admin/src/lib/classes.ts",
+      ),
+    ),
+    ["color:#757575:designSet", "color:#C9D8F5:uncovered"],
+  );
 });
 
 test("a new finding names the baseline rewrite only when it looks like a move: same category and value, from a file that is gone", (t) => {

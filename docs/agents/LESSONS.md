@@ -353,9 +353,14 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 ## CI
 
 ### 2026-11-06 — Run a whole-tree test suite after the parallel run, not inside it
-- Lesson: When a `node --test` file scans whole trees in child processes, chain it after the shared run (`node --test <others> && node --test <heavy>`) and test the CLI on fixture repos, not the real tree; a ratchet that a rewrite command can grow needs a ceiling only a reviewed change can raise, and the check must fail under that ceiling as well as over it, or the first fix leaves a gap the next rewrite fills with new findings and a green check.
+- Lesson: When a `node --test` file scans whole trees in child processes, chain it after the shared run (`node --test <others> && node --test <heavy>`) and test the CLI on fixture repos, not the real tree; a ratchet that a rewrite command can grow needs that command to refuse growth over the previous baseline (and a ceiling only a reviewed change can raise), or the first fix leaves a gap the next rewrite fills with new findings and a green check.
 - Why: Adding the token audit's suite to the delivery job's parallel run starved `mongo-r2-backup.test.mjs`, whose child has a 3 s budget, on the 4-vCPU runner, and the CI gate went red on a PR that never touched backups. In round 2 a baseline fixed from 3 to 1 under a ceiling of 194 took 5 new literals through `--write-baseline` with exit 0.
 - Source: #3357 (PR #5662 review rounds 1 and 2: H1, M1)
+
+### 2026-11-07 — A number every fix must edit merges wrong when two fixes land
+- Lesson: In a ratchet, never make each fix edit one shared number (a ceiling that must equal the baseline, a total, a count): two PRs make the identical edit, git merges it as one with no conflict, and main goes red under a number that is now too high. Keep the shared cap above the baseline and lower it in a separate ratchet change; stop growth in the rewrite command instead (never over the previous file or the copy at HEAD); and when one line can still be lowered by two fixes, write something per change into it (here the file's hash) so the second merge conflicts. Prove it with a test that merges two fix branches with real `git merge`.
+- Why: Round 2 made `--check` fail unless `ceilings.app` equalled the baseline, so two drift fixes each changed `"app": 5323` to `5322`; both merged cleanly and main held 5,321 under 5,322, failing the admin lint, the app suite and the delivery suite for every later PR.
+- Source: #3357 (PR #5662 review round 3: M1)
 
 ### 2026-11-06 — A check that must agree with another check imports its reading code
 - Lesson: When one source scan must see a file exactly as another gate does, move the gate's reading functions into a module with no side effects and import them in both; pin the agreement by running both on one fixture, not by comparing function text.

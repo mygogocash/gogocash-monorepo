@@ -274,6 +274,10 @@ describe("v2 GoGoLink presentation boundary", () => {
       sized: 2,
       offScale: [14],
     });
+    // Only v2Type sets a size: another v2 token, or a name that ends in v2Type, does not.
+    expect(
+      textSizes("const s = { a: v2Colors.brand, b: v2Other.title, c: myv2Type.title, d: v2Types.title };"),
+    ).toEqual({ sized: 0, offScale: [] });
   });
 
   it("names the copy hook tc, so the scan below sees every string", () => {

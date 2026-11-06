@@ -65,21 +65,27 @@
  *   node scripts/design-tokens/audit.mjs [--app app|admin] --check <file>
  * The report prints Markdown; `--json -` prints only the JSON report. A
  * baseline holds the `uncovered` findings of the apps scanned, one per line,
- * so keep one baseline file per `--app`. `ceilings` in policy.json holds each
- * app's baseline total: `--write-baseline` refuses to write over it, and
- * `--check` fails over it and under it, so growing a baseline takes a
- * one-number policy change a reviewer sees, and a fix lowers the ceiling in
- * the same change (`--write-baseline` prints the number). A new finding is
- * called a move only when a stale entry of its category and value comes from
- * a file that no longer exists. Rewriting a baseline that grows also warns on
- * stderr. `--root <dir>` scans another checkout with that checkout's own
- * policy.json (the tests use fixtures).
+ * so keep one baseline file per `--app`. `ceilings` in policy.json caps each
+ * app's baseline total, and a fix leaves it alone, so two fixes never edit the
+ * same line; a separate ratchet change lowers it (both commands print the
+ * number). `--check` fails over a ceiling. `--write-baseline` refuses to go
+ * over a ceiling, or over the previous baseline's total for an app (the file,
+ * or the copy committed at HEAD when the file is gone or holds conflict
+ * markers), unless this change sets that app's ceiling: growth is a policy
+ * change a reviewer sees. A count that changes carries its file's hash, so
+ * two fixes of one entry conflict in git instead of merging into a count that
+ * is too high. A new finding is called a move only when a stale entry of its
+ * category and value comes from a file that no longer exists. `--root <dir>`
+ * scans another checkout with that checkout's own policy.json (the tests use
+ * fixtures).
  *
  * Exit codes: 0 report printed, check clean or baseline written; 1 `--check`
- * found new or stale entries or a baseline over or under its ceiling, or
- * `--write-baseline` would go over a ceiling; 2 bad arguments, policy or
- * baseline, or no ceiling for a scanned app.
+ * found new or stale entries or a baseline over its ceiling, or
+ * `--write-baseline` would go over a ceiling or grow a baseline; 2 bad
+ * arguments, policy or baseline, or no ceiling for a scanned app.
  */
+import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -140,14 +146,21 @@ const CSS_COLOUR_VALUE =
   /(?<![\w-])(?:[a-z-]*color|background|border(?:-[a-z]+)*|outline|fill|stroke|(?:box|text)-shadow|column-rule|text-decoration)\s*:[^;{}]*$/i;
 /** The words that make a name a colour's, matched on whole words (see wordsOf). */
 const COLOUR_WORDS =
-  "colou?rs?|accents?|tints?|fill|stroke|background|gradients?|outline|shadow|palettes?|border(?: (?:top|right|bottom|left|block|inline))?(?: (?:start|end))?";
+  "colou?rs?|accents?|tints?|tones?|fill|stroke|background|gradients?|outline|shadow|palettes?|border(?: (?:top|right|bottom|left|block|inline))?(?: (?:start|end))?";
+/** What may follow a colour word in the name of a set of colours: `statusColorMap`, `COLORS_BY_STATUS`. */
+const COLOUR_SET_TAIL =
+  "(?: (?:maps?|lookups?|tables?|scales?|sets?|lists?|records?)| (?:by|for|of) [a-z0-9]+(?: [a-z0-9]+)*)?";
 /**
- * A property, attribute, variable, parameter or helper whose value is a colour
- * ends in a colour word: `color`, `stopColor`, `stop-color`, `BRAND_COLOR`,
- * `cardBorder`, `iconFill`, `palette`. Never `autofill`, `strokeWidth`, `href`
+ * A property, attribute, variable, parameter, class field or helper whose
+ * value is a colour ends in a colour word, or in a colour word and the name of
+ * a set of them: `color`, `stopColor`, `stop-color`, `BRAND_COLOR`, `BGColor`,
+ * `cardBorder`, `iconFill`, `palette`, `TONE`, `statusColorMap`,
+ * `COLORS_BY_STATUS`. Never `autofill`, `strokeWidth`, `colorScheme`, `href`
  * or `title`.
  */
-const COLOUR_NAME = new RegExp(`(?:^| )(?:${COLOUR_WORDS})$`);
+const COLOUR_NAME = new RegExp(
+  `(?:^| )(?:${COLOUR_WORDS})${COLOUR_SET_TAIL}$`,
+);
 /** A function whose result is a colour has a colour word anywhere: `tintFor`, `colorForStatus`. */
 const COLOUR_FUNCTION = new RegExp(`(?:^| )(?:${COLOUR_WORDS})(?: |$)`);
 /** Helpers that take colours but carry no colour word in their name. */
@@ -361,12 +374,13 @@ function functionName(fn) {
 /**
  * Whether `node` is a colour's value, through parentheses, casts,
  * conditionals, fallbacks, `&&` and array items: the value of a colour-named
- * property, JSX attribute, variable, parameter, destructured default or
- * assignment (`fill="#cab"`, `colors={["#abc"]}`, `accent = "#abc"`); any
- * entry of an object kept under a colour name (`palette = { primary: "#abc" }`);
- * an argument of a colour helper (`pickThemed(colors, "#eef", …)`,
- * `brandMarkFill("#abc")`); or the result of a function with a colour word in
- * its name (`tintFor = () => "#fed"`).
+ * property, JSX attribute, variable, parameter, class field, destructured
+ * default or assignment (`fill="#cab"`, `colors={["#abc"]}`,
+ * `accent = "#abc"`); any entry of an object kept under a colour name
+ * (`palette = { primary: "#abc" }`, `statusColorMap = { ok: "#abc" }`); an
+ * argument of a colour helper or constructor (`pickThemed(colors, "#eef", …)`,
+ * `brandMarkFill("#abc")`, `new Color("#abc")`); or the result of a function
+ * with a colour word in its name (`tintFor = () => "#fed"`).
  */
 function isColourValue(node) {
   let child = node;
@@ -396,7 +410,9 @@ function isColourValue(node) {
       return ts.isIdentifier(parent.name) && isColourName(parent.name.text);
     }
     if (
-      (ts.isVariableDeclaration(parent) || ts.isParameter(parent)) &&
+      (ts.isVariableDeclaration(parent) ||
+        ts.isParameter(parent) ||
+        ts.isPropertyDeclaration(parent)) &&
       parent.initializer === child
     ) {
       return isColourName(nameText(parent.name));
@@ -412,7 +428,11 @@ function isColourValue(node) {
     ) {
       return isColourName(assignedName(parent.left));
     }
-    if (ts.isCallExpression(parent) && parent.expression !== child) {
+    // `pickThemed(colors, "#eef")`, `new Color("#abc")`.
+    if (
+      (ts.isCallExpression(parent) || ts.isNewExpression(parent)) &&
+      parent.expression !== child
+    ) {
       const callee = ts.isPropertyAccessExpression(parent.expression)
         ? parent.expression.name.text
         : ts.isIdentifier(parent.expression)
@@ -1036,7 +1056,11 @@ function markdown(report) {
   return `${out.join("\n")}\n`;
 }
 
-/** `{ findings: [{ file, category, value, count }] }`, as --write-baseline writes. */
+/**
+ * `{ findings: [{ file, category, value, count, sourceHash? }] }`, as
+ * --write-baseline writes. `sourceHash` is only for git (see formatBaseline);
+ * the check never reads it.
+ */
 function isBaseline(json) {
   return (
     Array.isArray(json?.findings) &&
@@ -1045,14 +1069,20 @@ function isBaseline(json) {
         typeof e?.file === "string" &&
         CATEGORIES.includes(e.category) &&
         typeof e.value === "string" &&
-        (e.count === undefined || (Number.isInteger(e.count) && e.count > 0)),
+        (e.count === undefined || (Number.isInteger(e.count) && e.count > 0)) &&
+        (e.sourceHash === undefined || typeof e.sourceHash === "string"),
     )
   );
 }
 
 /**
  * One finding per line, so fixing a value removes or edits one line of the
- * baseline and a review reads the diff at a glance.
+ * baseline and a review reads the diff at a glance. Fixes in different
+ * entries touch different lines and merge. Two fixes of different copies in
+ * one entry would both write the same lower count, which git merges as one
+ * change into a count that is too high; so a changed count carries the hash
+ * of the file it was counted in (`sourceHash`), the two lines differ, and the
+ * second merge conflicts instead (#5662 round 3).
  */
 function formatBaseline(findings) {
   if (findings.length === 0) return '{\n  "findings": []\n}\n';
@@ -1060,15 +1090,82 @@ function formatBaseline(findings) {
   return `{\n  "findings": [\n${rows}\n  ]\n}\n`;
 }
 
-/** The total of the baseline about to be rewritten, or null when there is none. */
-function previousTotal(file) {
+/**
+ * `file` as committed at HEAD of the git checkout at `repoRoot`, or null:
+ * outside git, outside that checkout, or not committed. The GIT_* variables a
+ * hook sets for another repository are left out, so a fixture is read as itself.
+ */
+function committedText(repoRoot, file) {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
+  );
+  const git = (...args) =>
+    execFileSync("git", ["-C", repoRoot, ...args], {
+      encoding: "utf8",
+      env,
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
   try {
-    const json = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (!isBaseline(json)) return null;
-    return json.findings.reduce((s, e) => s + (e.count ?? 1), 0);
+    const root = fs.realpathSync(repoRoot);
+    const top = fs.realpathSync(git("rev-parse", "--show-toplevel").trim());
+    const abs = path.resolve(file);
+    const target = toPosix(
+      path.relative(
+        root,
+        path.join(fs.realpathSync(path.dirname(abs)), path.basename(abs)),
+      ),
+    );
+    // A fixture inside another checkout is not that checkout.
+    if (top !== root || target.startsWith("../") || path.isAbsolute(target)) {
+      return null;
+    }
+    return git("show", `HEAD:${target}`);
   } catch {
     return null;
   }
+}
+
+/**
+ * The baseline about to be rewritten: the file on disk, or, when that is gone
+ * or no longer a baseline (deleted, or left with conflict markers by a merge),
+ * the copy committed at HEAD. Null when there is neither.
+ */
+function previousBaseline(file, repoRoot) {
+  const reads = [
+    () => fs.readFileSync(file, "utf8"),
+    () => committedText(repoRoot, file),
+  ];
+  for (const read of reads) {
+    try {
+      const json = JSON.parse(read());
+      if (isBaseline(json)) return json;
+    } catch {
+      // Missing or unreadable: try the next source.
+    }
+  }
+  return null;
+}
+
+/** The ceilings in the policy committed at HEAD, or null outside git. */
+function committedCeilings(repoRoot) {
+  try {
+    const ceilings = JSON.parse(
+      committedText(repoRoot, path.join(repoRoot, POLICY_REL)),
+    )?.ceilings;
+    return ceilings && typeof ceilings === "object" ? ceilings : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The stdout note for a baseline under its ceiling; nothing to do in a fix. */
+function ratchetNote({ name, ceiling, total }) {
+  return (
+    `audit: ceilings.${name} in ${POLICY_REL} is ${ceiling}, above the ${total} finding(s) ` +
+    `the ${name} baseline holds. Leave it alone in a fix, so two fixes never edit the ` +
+    "same line; a separate ratchet change lowers it to the baseline."
+  );
 }
 
 function usage(message) {
@@ -1191,40 +1288,98 @@ function main(argv) {
         byText(a.category, b.category) ||
         byText(a.value, b.value),
     );
+
+    // The ceiling is a cap that a fix leaves alone, so between ratchet changes
+    // it sits above the baseline. The previous baseline is what stops a rewrite
+    // from filling that gap: a rewrite may only shrink an app's total or keep
+    // it (a move), unless this change sets that app's ceiling, which a
+    // reviewer sees (#5662 round 3, M1).
+    const previous = previousBaseline(opts["write-baseline"], repoRoot);
     const totals = totalsOf(findings);
-    const over = totals.filter((t) => t.total > t.ceiling);
-    if (over.length > 0) {
+    const previousTotals = previous ? totalsOf(previous.findings) : null;
+    const headCeilings = previous ? committedCeilings(repoRoot) : null;
+    const over = [];
+    const grew = [];
+    const agreed = [];
+    totals.forEach((t, i) => {
+      const from = previousTotals?.[i].total ?? null;
+      if (t.total > t.ceiling) over.push(t);
+      else if (from !== null && t.total > from) {
+        const setHere =
+          headCeilings !== null && headCeilings[t.name] !== t.ceiling;
+        (setHere ? agreed : grew).push({ ...t, from });
+      }
+    });
+    if (over.length + grew.length > 0) {
       for (const { name, ceiling, total } of over) {
         console.error(
           `audit: not written: the ${name} baseline would hold ${total} finding(s), over its ceiling of ${ceiling} in ${POLICY_REL}.`,
         );
       }
+      for (const { name, from, total } of grew) {
+        console.error(
+          `audit: not written: the ${name} baseline would grow from ${from} to ${total} finding(s).`,
+        );
+      }
       console.error(
         "A baseline only shrinks. Fix the new finding instead: use a token, add a " +
           "`design-ok:` comment saying why the literal is right, or propose an allow " +
-          "rule in policy.json. Raise a ceiling only in a change a reviewer agrees to.",
+          "rule in policy.json. Growth takes a policy change a reviewer agrees to: when " +
+          `the audit itself counts more, set the app's ceiling in ${POLICY_REL} to the ` +
+          "new total in the same change and rewrite again.",
       );
       return 1;
     }
-    const before = previousTotal(opts["write-baseline"]);
+
+    // A count that changed carries the hash of its file (see formatBaseline);
+    // an unchanged entry keeps its line as it was.
+    const was = new Map();
+    for (const e of previous?.findings ?? []) {
+      const key = fingerprint(e);
+      const seen = was.get(key);
+      was.set(key, {
+        count: (seen?.count ?? 0) + (e.count ?? 1),
+        sourceHash: seen ? undefined : e.sourceHash,
+      });
+    }
+    const hashes = new Map();
+    for (const entry of findings) {
+      const before = was.get(fingerprint(entry));
+      if (!before) continue;
+      if (before.count === entry.count) {
+        if (before.sourceHash !== undefined) {
+          entry.sourceHash = before.sourceHash;
+        }
+        continue;
+      }
+      if (!hashes.has(entry.file)) {
+        hashes.set(
+          entry.file,
+          crypto
+            .createHash("sha256")
+            .update(fs.readFileSync(path.join(repoRoot, entry.file)))
+            .digest("hex")
+            .slice(0, 8),
+        );
+      }
+      entry.sourceHash = hashes.get(entry.file);
+    }
+
     fs.writeFileSync(opts["write-baseline"], formatBaseline(findings));
     const total = findings.reduce((s, e) => s + e.count, 0);
+    const before = previousTotals?.reduce((s, t) => s + t.total, 0) ?? null;
     console.log(
       `audit: baseline written with ${total} uncovered finding(s) across ${findings.length} fingerprint(s)` +
         (before === null ? "." : `, from ${before} to ${total}.`),
     );
-    if (before !== null && total > before) {
+    for (const { name, ceiling, from, total: appTotal } of agreed) {
       console.error(
-        `audit: the baseline grew from ${before} to ${total} finding(s). ` +
-          "A baseline only shrinks: a reviewer must agree to every new entry.",
+        `audit: the ${name} baseline grew from ${from} to ${appTotal} finding(s), which this ` +
+          `change's ceilings.${name} of ${ceiling} allows. A reviewer must agree to every new entry.`,
       );
     }
-    for (const { name, ceiling, total: appTotal } of totals) {
-      if (appTotal < ceiling) {
-        console.log(
-          `audit: lower ceilings.${name} in ${POLICY_REL} from ${ceiling} to ${appTotal} in this change; --check fails until the ceiling equals the baseline.`,
-        );
-      }
+    for (const t of totals) {
+      if (t.total < t.ceiling) console.log(ratchetNote(t));
     }
     return 0;
   }
@@ -1276,11 +1431,11 @@ function main(argv) {
       }
       console.error(
         `\n${stale.length} stale baseline entr(y/ies). Rewrite the baseline with ` +
-          "`npm run design-tokens:baseline`, lower the ceiling in policy.json to the " +
-          "total it prints, and commit both" +
+          "`npm run design-tokens:baseline` and commit it" +
           (added.length > moved.length
             ? ", but fix the new finding(s) above first: a rewrite now would record them.\n"
-            : ".\n"),
+            : `; leave ${POLICY_REL} alone. After a merge that conflicted in the ` +
+              "baseline, rewrite it the same way instead of keeping both sides.\n"),
       );
     }
     const totals = totalsOf(baseline.findings ?? []);
@@ -1292,21 +1447,17 @@ function main(argv) {
           "them. Raise a ceiling only in a change a reviewer agrees to.\n",
       );
     }
-    // A ceiling above the baseline is room a later rewrite would fill with new
-    // findings and a green check, so the ceiling must come down with the fix.
-    const under = totals.filter((t) => t.total < t.ceiling);
-    for (const { name, ceiling, total } of under) {
-      console.error(
-        `\nThe ${name} baseline holds ${total} finding(s), under its ceiling of ${ceiling}: ` +
-          `lower ceilings.${name} in ${POLICY_REL} from ${ceiling} to ${total} in this change, ` +
-          "so the gap cannot take in new findings.\n",
-      );
-    }
-    if (added.length + stale.length + over.length + under.length > 0) return 1;
+    if (added.length + stale.length + over.length > 0) return 1;
     const carried = totals.reduce((s, t) => s + t.total, 0);
     console.log(
       `audit: ${results.length} file(s) checked, no new drift; ${carried} known finding(s) still to migrate.`,
     );
+    // Under the ceiling is the normal state between ratchet changes: a fix
+    // leaves policy.json alone, so two fixes never edit the same line and
+    // merge into a ceiling the merged baseline is under (#5662 round 3, M1).
+    for (const t of totals) {
+      if (t.total < t.ceiling) console.log(ratchetNote(t));
+    }
     return 0;
   }
 
