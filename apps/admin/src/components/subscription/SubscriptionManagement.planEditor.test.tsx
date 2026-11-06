@@ -18,6 +18,8 @@ vi.mock("react-hot-toast", () => ({
   default: { error: vi.fn(), success: vi.fn() },
 }));
 
+import toast from "react-hot-toast";
+
 import SubscriptionManagement from "./SubscriptionManagement";
 
 /**
@@ -282,5 +284,75 @@ describe("the plan editor's fields (#5286)", () => {
       true,
     );
     expect(api.putSubscriptionPlan).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #5633: the API refuses a country team's plan save or delete (a plan is a
+ * worldwide record), with its reason in the body. The page shows those
+ * words; it neither swallows the refusal nor replaces it with a generic line.
+ */
+describe("a refused plan save or delete shows the server's reason (#5633)", () => {
+  const REASON = "Country teams cannot change worldwide brand settings.";
+  const refusal = { response: { status: 403, data: { message: REASON } } };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("a refused new plan shows the reason", async () => {
+    api.postSubscriptionPlan.mockRejectedValue(refusal);
+    const user = await openPlanEditor();
+
+    await user.type(screen.getByPlaceholderText("Name"), "Yearly");
+    await user.type(screen.getByPlaceholderText("Description"), "Every year");
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(REASON));
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("a refused edit shows the reason", async () => {
+    api.putSubscriptionPlan.mockRejectedValue(refusal);
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.selectOptions(screen.getByLabelText("Plan status"), "active");
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(REASON));
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("a refused delete shows the reason instead of failing silently", async () => {
+    api.deleteSubscriptionPlan.mockRejectedValue(refusal);
+    vi.stubGlobal(
+      "confirm",
+      vi.fn(() => true),
+    );
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(REASON));
+    expect(api.deleteSubscriptionPlan.mock.calls[0]?.[0]).toBe(PLAN.id);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("a failure with no reason still says what failed", async () => {
+    api.deleteSubscriptionPlan.mockRejectedValue({ response: { status: 500 } });
+    vi.stubGlobal(
+      "confirm",
+      vi.fn(() => true),
+    );
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Couldn't delete the plan. Please try again, or contact an administrator if it continues.",
+      ),
+    );
   });
 });

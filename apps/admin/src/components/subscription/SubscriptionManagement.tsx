@@ -36,6 +36,7 @@ import SortByDropdown from "@/components/ui/button/SortByDropdown";
 import SearchBar from "@/components/ui/button/SearchBar";
 import SupportButton from "@/components/ui/button/SupportButton";
 import toast from "react-hot-toast";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { useEffect, useState } from "react";
 import { cutMoney2 } from "@gogocash/contracts";
 
@@ -221,9 +222,14 @@ export default function SubscriptionManagement() {
       });
       setPlanModal(false);
     },
-    onError: () =>
+    // The server's words first, such as its refusal of a country team's
+    // save (a plan is worldwide, #5633).
+    onError: (error) =>
       toast.error(
-        "Couldn't save the plan. Please try again, or contact an administrator if it continues.",
+        getApiErrorMessage(
+          error,
+          "Couldn't save the plan. Please try again, or contact an administrator if it continues.",
+        ),
       ),
   });
 
@@ -235,6 +241,14 @@ export default function SubscriptionManagement() {
         queryKey: ["admin", "subscription", "plans"],
       });
     },
+    // #5633: a refused delete said nothing; it shows the server's words.
+    onError: (error) =>
+      toast.error(
+        getApiErrorMessage(
+          error,
+          "Couldn't delete the plan. Please try again, or contact an administrator if it continues.",
+        ),
+      ),
   });
 
   if (statsQ.isLoading || plansQ.isLoading) return <AdminTableSkeleton />;
@@ -324,7 +338,9 @@ export default function SubscriptionManagement() {
                 setPlanModal(plan);
               }}
               onDelete={(plan) => {
-                if (confirm("Delete plan?")) void delPlan.mutateAsync(plan.id);
+                // mutate, not mutateAsync: a refusal goes to onError only,
+                // never to an unhandled rejection.
+                if (confirm("Delete plan?")) delPlan.mutate(plan.id);
               }}
             />
           ))}
@@ -626,7 +642,7 @@ export default function SubscriptionManagement() {
               !draft.description.trim() ||
               !isDirty(draft, initialDraft)
             }
-            onClick={() => void savePlan.mutateAsync()}
+            onClick={() => savePlan.mutate()}
           >
             Save
           </ControlButton>
