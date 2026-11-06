@@ -249,8 +249,9 @@ type HeldReview = {
   memberId: string | null;
   memberName: AdminV2MemberName;
   /**
-   * Null when the row names no member (`memberId` null too), or when a read
-   * of its shop failed (`memberId` set).
+   * Null when the row names no member (`memberId` null too), or when its shop
+   * was not read (`memberId` set): its read failed, or an earlier shop read
+   * in the same call did (`HeldReviewLoad.shopFailure`).
    */
   clickProof: {
     window_days: number;
@@ -260,6 +261,25 @@ type HeldReview = {
     first_link_at: Date | null;
   } | null;
 };
+
+/**
+ * #5185: what one list or preview call with `include_review` shares across
+ * its rows' Review facts: the usernames from its one read (empty when that
+ * read failed, #5696 review L1), each member and shop's links read once, and
+ * the first failed shop read. After that failure no new shop is read in the
+ * call, and one line is logged for the call, not one per row (#5696 review
+ * L4).
+ */
+type HeldReviewLoad = {
+  usernames: Map<string, unknown>;
+  shops: Map<string, Promise<HeldShop>>;
+  shopFailure: { conversionId: string; error: unknown; rows: number } | null;
+};
+
+/** An error for a log line: its message only, cut to 200 characters. */
+function logErrorText(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).slice(0, 200);
+}
 
 type ConfirmFields = {
   reason: string;
@@ -829,8 +849,7 @@ export class AdminMoneyOperationsService {
     const page = rows.slice(0, HELD_LIST_LIMIT);
     const review = options.includeReview === true;
     const lookups = memoizedLookups(this.evidenceLookups(review));
-    const usernames = review ? await this.heldUsernames(page) : null;
-    const shops = new Map<string, Promise<HeldShop>>();
+    const load = review ? await this.heldReviewLoad(page) : null;
     const evidence = Object.fromEntries(
       QUARANTINE_EVIDENCE_BUCKETS.map((bucket) => [bucket, 0]),
     ) as Record<QuarantineEvidenceBucket, number>;
@@ -848,10 +867,11 @@ export class AdminMoneyOperationsService {
         this.heldRowView(
           row,
           read.bucket,
-          usernames ? await this.heldReview(row, read, usernames, shops) : null,
+          load ? await this.heldReview(row, read, load) : null,
         ),
       );
     }
+    if (load) this.logHeldShopFailure(load);
 
     return {
       rows: out,
@@ -879,18 +899,13 @@ export class AdminMoneyOperationsService {
       row,
       this.evidenceLookups(review),
     );
+    const load = review ? await this.heldReviewLoad([row]) : null;
     const view = this.heldRowView(
       row,
       read.bucket,
-      review
-        ? await this.heldReview(
-            row,
-            read,
-            await this.heldUsernames([row]),
-            new Map(),
-          )
-        : null,
+      load ? await this.heldReview(row, read, load) : null,
     );
+    if (load) this.logHeldShopFailure(load);
     const keepRefusal = this.heldKeepRefusal(row);
     const kept = isHoldKept(row);
     // #5218 round 3 (founder option B): on a kept open hold Keep is offered
@@ -2748,10 +2763,24 @@ export class AdminMoneyOperationsService {
     };
   }
 
+  /** #5185: a call's Review facts start from its one username read. */
+  private async heldReviewLoad(
+    rows: Record<string, unknown>[],
+  ): Promise<HeldReviewLoad> {
+    return {
+      usernames: await this.heldUsernames(rows),
+      shops: new Map(),
+      shopFailure: null,
+    };
+  }
+
   /**
    * #5185: the usernames of the members `rows` name, keyed by member id, from
    * ONE read that asks for the username only (D3, #4348): never an email or
-   * a phone.
+   * a phone. A failed read (#5696 review L1) gives no usernames, so every
+   * row's name is null and keeps its user ID (D3's ID-alone fallback); one
+   * line is logged with the number of members and no member, and the list or
+   * preview still answers.
    */
   private async heldUsernames(
     rows: Record<string, unknown>[],
@@ -2765,11 +2794,19 @@ export class AdminMoneyOperationsService {
     ];
     const usernames = new Map<string, unknown>();
     if (ids.length === 0) return usernames;
-    const users = (await this.userModel
-      .find({ _id: { $in: ids } } as never)
-      .select('username')
-      .lean()
-      .exec()) as unknown as Array<{ _id: unknown; username?: unknown }>;
+    let users: Array<{ _id: unknown; username?: unknown }>;
+    try {
+      users = (await this.userModel
+        .find({ _id: { $in: ids } } as never)
+        .select('username')
+        .lean()
+        .exec()) as unknown as Array<{ _id: unknown; username?: unknown }>;
+    } catch (error) {
+      this.logger.warn(
+        `held_member_name_read_failed members=${ids.length} error=${logErrorText(error)}`,
+      );
+      return usernames;
+    }
     for (const user of users) {
       usernames.set(String(user._id).toLowerCase(), user.username);
     }
@@ -2782,34 +2819,25 @@ export class AdminMoneyOperationsService {
    * proof counts the clicks in the 30 days up to the order (board 1B) on the
    * member's links, split by the hold's own shop rule (heldShop), never by
    * the bucket's offer-id test. The window ends at the earlier of the order
-   * time and the row's first ingest (`clickWindowEndOf`). A failed shop read
-   * empties this row's click proof (null) and is logged, so one row cannot
-   * fail page 17's list or the preview Release and Keep need (#5370 review).
-   * None of it is in `heldState`, so Release and Keep act on the same state
-   * as before.
+   * time and the row's first ingest (`clickWindowEndOf`). A shop that could
+   * not be read empties this row's click proof (null), so one row cannot
+   * fail page 17's list or the preview Release and Keep need (#5370 review);
+   * the call logs it once (`logHeldShopFailure`). None of it is in
+   * `heldState`, so Release and Keep act on the same state as before.
    */
   private async heldReview(
     row: Record<string, unknown>,
     read: QuarantineEvidence,
-    usernames: Map<string, unknown>,
-    shops: Map<string, Promise<HeldShop>>,
+    load: HeldReviewLoad,
   ): Promise<HeldReview> {
     const memberId = heldMemberId(row);
     const memberName = adminV2MemberName(
-      memberId === null ? undefined : usernames.get(memberId),
+      memberId === null ? undefined : load.usernames.get(memberId),
     );
     if (read.links === null) return { memberId, memberName, clickProof: null };
-    let shop: HeldShop;
-    try {
-      shop =
-        memberId === null ? NO_SHOP : await this.heldShop(row, memberId, shops);
-    } catch (error) {
-      // The conversion id only: the member stays out of the log.
-      this.logger.warn(
-        `held_click_proof_read_failed conversion_id=${String(row.conversion_id ?? '')} error=${(error instanceof Error ? error.message : String(error)).slice(0, 200)}`,
-      );
-      return { memberId, memberName, clickProof: null };
-    }
+    const shop =
+      memberId === null ? NO_SHOP : await this.heldShop(row, memberId, load);
+    if (shop === null) return { memberId, memberName, clickProof: null };
     const windowEnd = clickWindowEndOf(row);
     const counts =
       windowEnd === null
@@ -2838,41 +2866,73 @@ export class AdminMoneyOperationsService {
    * `earliestIssuedMintAt`: the network's link sources, the order's offer and
    * merchant, and an Involve card's relinked identity) for the order's
    * network (none reads as Involve, the schema's default). Read once per
-   * member and shop within one call.
+   * member and shop within one call. Null when the shop was not read: its
+   * read failed, or an earlier shop read in this call did, so no new shop is
+   * read after one failure (#5696 review L4); a shop read before it still
+   * answers. Each such row is counted on `load.shopFailure`.
    */
-  private heldShop(
+  private async heldShop(
     row: Record<string, unknown>,
     memberId: string,
-    shops: Map<string, Promise<HeldShop>>,
-  ): Promise<HeldShop> {
+    load: HeldReviewLoad,
+  ): Promise<HeldShop | null> {
     const offerId = Number(row.offer_id);
-    if (!Number.isSafeInteger(offerId) || offerId <= 0) {
-      return Promise.resolve(NO_SHOP);
-    }
+    if (!Number.isSafeInteger(offerId) || offerId <= 0) return NO_SHOP;
     const source =
       typeof row.source === 'string' && row.source !== ''
         ? row.source
         : 'involve';
     const merchantId = Number(row.merchant_id);
     const key = `${memberId}|${offerId}|${source}|${merchantId}`;
-    const known = shops.get(key);
-    if (known) return known;
-    const read = Promise.all([
-      this.conversionIngest.issuedMintIds(
-        memberId,
-        offerId,
-        source,
-        merchantId,
-      ),
-      this.conversionIngest.earliestIssuedMintAt(
-        memberId,
-        offerId,
-        source,
-        merchantId,
-      ),
-    ]).then(([ids, firstLinkAt]) => ({ linkIds: new Set(ids), firstLinkAt }));
-    shops.set(key, read);
-    return read;
+    let read = load.shops.get(key);
+    if (!read && load.shopFailure !== null) {
+      load.shopFailure.rows += 1;
+      return null;
+    }
+    try {
+      if (!read) {
+        read = Promise.all([
+          this.conversionIngest.issuedMintIds(
+            memberId,
+            offerId,
+            source,
+            merchantId,
+          ),
+          this.conversionIngest.earliestIssuedMintAt(
+            memberId,
+            offerId,
+            source,
+            merchantId,
+          ),
+        ]).then(([ids, firstLinkAt]) => ({
+          linkIds: new Set(ids),
+          firstLinkAt,
+        }));
+        load.shops.set(key, read);
+      }
+      return await read;
+    } catch (error) {
+      load.shopFailure ??= {
+        conversionId: String(row.conversion_id ?? ''),
+        error,
+        rows: 0,
+      };
+      load.shopFailure.rows += 1;
+      return null;
+    }
+  }
+
+  /**
+   * #5185: one line per call for its failed shop read (#5696 review L4): the
+   * first row it emptied, by conversion id only (the member stays out of the
+   * log), how many rows it emptied in all, and the error.
+   */
+  private logHeldShopFailure(load: HeldReviewLoad): void {
+    const failure = load.shopFailure;
+    if (failure === null) return;
+    this.logger.warn(
+      `held_click_proof_read_failed conversion_id=${failure.conversionId} rows=${failure.rows} error=${logErrorText(failure.error)}`,
+    );
   }
 
   private heldRowView(

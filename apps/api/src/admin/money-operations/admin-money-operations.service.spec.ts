@@ -2669,19 +2669,113 @@ describe('AdminMoneyOperationsService held rows: member, order date and click pr
         }
         // The failed shop is read once per call, not once per row.
         expect(ctx.conversionIngest[method]).toHaveBeenCalledTimes(2);
+        // #5696 review L4: one line per call, naming the first row it emptied
+        // and how many rows it emptied in all.
         const lines = warn.mock.calls.map(([line]) => String(line));
         expect(lines).toEqual([
           expect.stringContaining(
-            'held_click_proof_read_failed conversion_id=4243',
-          ),
-          expect.stringContaining(
-            'held_click_proof_read_failed conversion_id=4245',
+            'held_click_proof_read_failed conversion_id=4243 rows=2 ',
           ),
         ]);
         expect(lines.join('\n')).toContain('connection reset');
         expect(lines.join('\n')).not.toContain(USER_A);
       },
     );
+
+    /*
+     * #5696 review L4: when the shop read fails for every row (the deeplinks
+     * or offers read is down), each row used to try its own shop again and
+     * log its own line, up to 500 per load. After the first failure no new
+     * shop is read in that call: later rows send a null click proof, a shop
+     * already read still answers, and one line is logged.
+     */
+    it('when every shop read fails, the shop is read once per load, every row keeps its member, and one line is logged', async () => {
+      const ctx = build({
+        users: [{ _id: MEMBER, username: 'nok.p' }],
+        links: [link()],
+      });
+      const rows = Array.from({ length: 6 }, (_unused, index) =>
+        order({ conversion_id: String(4300 + index), merchant_id: 70 + index }),
+      );
+      ctx.conversionModel.find.mockImplementationOnce(
+        () => query(rows) as never,
+      );
+      (ctx.conversionIngest.issuedMintIds as jest.Mock).mockRejectedValue(
+        new Error('deeplinks read timed out'),
+      );
+
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+
+      expect(list.total).toBe(6);
+      expect(list.rows.map((row) => row.click_proof)).toEqual(
+        rows.map(() => null),
+      );
+      for (const row of list.rows) {
+        expect(row).toMatchObject({
+          user_id: USER_A,
+          memberName: { displayName: 'nok.p', source: 'username' },
+          release: { possible: true },
+        });
+      }
+      expect(ctx.conversionIngest.issuedMintIds).toHaveBeenCalledTimes(1);
+      expect(ctx.conversionIngest.earliestIssuedMintAt).toHaveBeenCalledTimes(
+        1,
+      );
+      const lines = warn.mock.calls.map(([line]) => String(line));
+      expect(lines).toEqual([
+        expect.stringContaining(
+          'held_click_proof_read_failed conversion_id=4300 rows=6 error=deeplinks read timed out',
+        ),
+      ]);
+      expect(lines.join('\n')).not.toContain(USER_A);
+    });
+
+    it('after a failed shop read, a shop read earlier in the call still answers, and a shop not yet read is not read', async () => {
+      const ctx = build({
+        links: [
+          link({ click_date: [at(10)] }),
+          link({ merchant_id: 79, click_date: [at(11)] }),
+        ],
+      });
+      ctx.conversionModel.find.mockImplementationOnce(
+        () =>
+          query([
+            order({ conversion_id: '4242' }),
+            order({ conversion_id: '4243', merchant_id: 78 }),
+            order({ conversion_id: '4244' }),
+            order({ conversion_id: '4245', merchant_id: 79 }),
+          ]) as never,
+      );
+      failAtMerchant(ctx, 'issuedMintIds', 78);
+
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+
+      expect(list.rows.map((row) => row.click_proof)).toEqual([
+        {
+          window_days: 30,
+          this_shop_clicks: 1,
+          other_clicks: 1,
+          first_link_at: at(1),
+        },
+        null,
+        {
+          window_days: 30,
+          this_shop_clicks: 1,
+          other_clicks: 1,
+          first_link_at: at(1),
+        },
+        null,
+      ]);
+      const asked = (
+        ctx.conversionIngest.issuedMintIds as jest.Mock
+      ).mock.calls.map((args: unknown[]) => args[3]);
+      expect(asked).toEqual([77, 78]);
+      expect(warn.mock.calls.map(([line]) => String(line))).toEqual([
+        expect.stringContaining(
+          'held_click_proof_read_failed conversion_id=4243 rows=2 ',
+        ),
+      ]);
+    });
 
     it("a failed read of the relinked card behind an Involve order's shop empties that row's click proof", async () => {
       const ctx = build({
@@ -2720,6 +2814,12 @@ describe('AdminMoneyOperationsService held rows: member, order date and click pr
         click_proof: null,
         release: { possible: true },
       });
+      // #5696 review L4: the preview logs its failed shop read once too.
+      expect(warn.mock.calls.map(([line]) => String(line))).toEqual([
+        expect.stringContaining(
+          'held_click_proof_read_failed conversion_id=4242 rows=1 ',
+        ),
+      ]);
 
       const result = await ctx.service.decideHeldConversion(
         {
@@ -2742,6 +2842,131 @@ describe('AdminMoneyOperationsService held rows: member, order date and click pr
       failAtMerchant(ctx, 'issuedMintIds', 77);
       const list = await ctx.service.listHeldConversions(HQ_ACCESS);
       expect(list.rows[0]).not.toHaveProperty('click_proof');
+      expect(warn).not.toHaveBeenCalled();
+    });
+  });
+
+  /*
+   * #5696 review L1: the one username read per call (D3's name) had no
+   * catch, so a failed users read still failed page 17's whole list and the
+   * preview Release and Keep need. Now each row's name is null (the page
+   * shows the user ID alone, D3's fallback), one line is logged without any
+   * member, and the rest of each row answers.
+   */
+  describe('a username read that fails', () => {
+    let warn: jest.SpyInstance;
+    beforeEach(() => {
+      warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+    });
+    afterEach(() => warn.mockRestore());
+
+    const failUsernames = (ctx: ReturnType<typeof build>) => {
+      ctx.userModel.find.mockImplementation(() =>
+        query(() => {
+          throw new Error('users read timed out');
+        }),
+      );
+    };
+
+    it('the list still answers: every row keeps its user ID and click proof, its name is null, and one line is logged', async () => {
+      const ctx = build({ links: [link({ click_date: [at(10)] })] });
+      ctx.conversionModel.find.mockImplementationOnce(
+        () =>
+          query([
+            order(),
+            order({
+              conversion_id: '4243',
+              user_id: new Types.ObjectId(USER_B),
+            }),
+            order({ conversion_id: '4244' }),
+          ]) as never,
+      );
+      failUsernames(ctx);
+
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+
+      expect(list.total).toBe(3);
+      expect(list.rows.map((row) => [row.user_id, row.memberName])).toEqual([
+        [USER_A, NO_NAME],
+        [USER_B, NO_NAME],
+        [USER_A, NO_NAME],
+      ]);
+      expect(list.rows[0]).toMatchObject({
+        ordered_at: ORDERED,
+        evidence: 'same_offer',
+        click_proof: {
+          window_days: 30,
+          this_shop_clicks: 1,
+          other_clicks: 0,
+          first_link_at: at(1),
+        },
+        release: { possible: true },
+      });
+      expect(ctx.userModel.find).toHaveBeenCalledTimes(1);
+      const lines = warn.mock.calls.map(([line]) => String(line));
+      expect(lines).toEqual([
+        'held_member_name_read_failed members=2 error=users read timed out',
+      ]);
+      expect(lines.join('\n')).not.toContain(USER_A);
+      expect(lines.join('\n')).not.toContain(USER_B);
+    });
+
+    it('a users read that throws before it is sent is caught the same way', async () => {
+      const ctx = build({ conversion: order(), links: [link()] });
+      ctx.userModel.find.mockImplementation(() => {
+        throw new Error('users model not ready');
+      });
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+      expect(list.rows[0]).toMatchObject({
+        user_id: USER_A,
+        memberName: NO_NAME,
+      });
+      expect(String(warn.mock.calls[0]?.[0])).toBe(
+        'held_member_name_read_failed members=1 error=users model not ready',
+      );
+    });
+
+    it('the preview still answers with a null name, so Release can go ahead on it', async () => {
+      const ctx = build({ conversion: order(), links: [link()] });
+      failUsernames(ctx);
+
+      const preview = await ctx.service.previewHeldConversion(
+        '4242',
+        ADMIN,
+        HQ_ACCESS,
+        REVIEW,
+      );
+      expect(preview.summary).toMatchObject({
+        user_id: USER_A,
+        memberName: NO_NAME,
+        click_proof: { this_shop_clicks: 1, first_link_at: at(1) },
+        release: { possible: true },
+      });
+      expect(warn).toHaveBeenCalledTimes(1);
+
+      const result = await ctx.service.decideHeldConversion(
+        {
+          conversion_id: '4242',
+          decision: 'release',
+          reason: REASON,
+          confirm: true,
+          preview_token: preview.preview_token,
+          idempotency_key: key(),
+        },
+        ADMIN,
+        HQ_ACCESS,
+      );
+      expect(result).toMatchObject({ released: true });
+    });
+
+    it('without include_review no username is read, so nothing can fail or be logged', async () => {
+      const ctx = build({ conversion: order() });
+      failUsernames(ctx);
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+      expect(list.rows[0]).not.toHaveProperty('memberName');
+      expect(ctx.userModel.find).not.toHaveBeenCalled();
       expect(warn).not.toHaveBeenCalled();
     });
   });

@@ -207,6 +207,9 @@ const INVOLVE_COUNTS_NOTE =
 const FIRST_LINK_AFTER_ORDER =
   "These lines disagree: clicks on this shop were counted, but its first link is dated after the order.";
 
+const FIRST_LINK_AFTER_HELD =
+  "These lines disagree: clicks on this shop were counted, but its first link is dated after Held since, when the order had already reached us.";
+
 const OTHER_OFFERS_COUNTED =
   "These lines disagree: the sentence above checks this offer only, while the counts also take this shop's other offers.";
 
@@ -309,13 +312,16 @@ export function clickProofItems(
  * proof above". M1: an Involve order time can be late, so its counts can
  * take in clicks made after the order. L2: lines that disagree are said to:
  * clicks counted on this shop although its first link is dated after the
- * order (an Involve card that was relinked), or clicks counted on this shop
- * although the sentence above, which checks this offer only, found none.
+ * end of the counted window (an Involve card that was relinked), or clicks
+ * counted on this shop although the sentence above, which checks this offer
+ * only, found none. The window ends where the server's does (#5696 review
+ * L3): at the earlier of the order time and Held since, and the note names
+ * Held since when that is the end.
  */
 export function clickProofNotes(
   row: Pick<
     HeldConversionRow,
-    "click_proof" | "source" | "ordered_at" | "evidence"
+    "click_proof" | "source" | "ordered_at" | "held_since" | "evidence"
   >,
 ): string[] {
   const proof = row.click_proof;
@@ -326,8 +332,13 @@ export function clickProofNotes(
   if (counted && isInvolveTime(row.source)) notes.push(INVOLVE_COUNTS_NOTE);
   if ((proof.this_shop_clicks ?? 0) > 0) {
     const ordered = Date.parse(row.ordered_at ?? "");
+    const held = Date.parse(row.held_since ?? "");
+    const heldEnds = held < ordered;
+    const windowEnd = heldEnds ? held : ordered;
     const firstLink = Date.parse(proof.first_link_at ?? "");
-    if (firstLink > ordered) notes.push(FIRST_LINK_AFTER_ORDER);
+    if (firstLink > windowEnd) {
+      notes.push(heldEnds ? FIRST_LINK_AFTER_HELD : FIRST_LINK_AFTER_ORDER);
+    }
     if (row.evidence !== "same_offer") notes.push(OTHER_OFFERS_COUNTED);
   }
   return notes;
