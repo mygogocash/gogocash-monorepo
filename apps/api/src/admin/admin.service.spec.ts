@@ -109,6 +109,45 @@ function makeQuery<T>(value: T) {
 }
 
 /**
+ * Review round 3, finding L1 (mutant R3-06): the program read as Mongo
+ * answers it. A `.select('a b')` gets only the fields it names (and
+ * `_id`), so a check that reads the program without `currency` sees a
+ * blank currency, as it would in production. Any other select (an
+ * exclusion, an object) and no select get the whole document. #5525: at
+ * module level, so the member-rate reads (`source`, P12 and P13) use it too.
+ */
+const readAsMongo = (doc: Record<string, unknown>) => () => {
+  let named: string[] | null = null;
+  const answer = () =>
+    named === null
+      ? doc
+      : Object.fromEntries(
+          Object.entries(doc).filter(
+            ([key]) => key === '_id' || named!.includes(key),
+          ),
+        );
+  const query: Record<string, unknown> = {};
+  for (const method of ['session', 'read', 'lean', 'sort']) {
+    query[method] = jest.fn(() => query);
+  }
+  query.select = jest.fn((spec: unknown) => {
+    const fields =
+      typeof spec === 'string' ? spec.split(/\s+/).filter(Boolean) : [];
+    named =
+      fields.length > 0 && fields.every((field) => !field.startsWith('-'))
+        ? fields
+        : null;
+    return query;
+  });
+  query.exec = jest.fn(() => Promise.resolve(answer()));
+  query.then = (
+    onfulfilled?: (value: unknown) => unknown,
+    onrejected?: (reason: unknown) => unknown,
+  ) => Promise.resolve(answer()).then(onfulfilled, onrejected);
+  return query;
+};
+
+/**
  * #4809: a MyCashback companion read as Mongo answers it, for
  * `withdrawModel.find.mockImplementationOnce`. It keeps the halves of the
  * parents in `parent_withdraw_id.$in`, in stored order. With
@@ -11110,6 +11149,39 @@ describe('AdminService', () => {
         expect(offerModel.findByIdAndUpdate).toHaveBeenCalled();
       });
 
+      // #5525 (P12 in #5498's review): the refusal reads the stored row
+      // through a projection, and the limit reads each partner value on the
+      // row's network (`source`, #5491): on AccessTrade a value without % is
+      // never a percent. With `source` dropped from the projection, the live
+      // row's limit was 70 again and every spec passed, because `makeQuery`
+      // answers every field. `readAsMongo` answers only the selected ones.
+      it('given 1 and the AccessTrade live row with Cashback raised to 4 > then the refusal reads its network and refuses at 3.5 (#5525, P12)', async () => {
+        process.env[ENV] = '1';
+        const live = {
+          ...agoda,
+          source: 'accesstrade',
+          commissions: [{ CPA_SALES: '5%' }, { CPC: '100' }],
+          commission_store: 3,
+        };
+        offerModel.findById.mockImplementation(readAsMongo(live));
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ ...live, commission_store: 4 }),
+        );
+
+        const failure = await service
+          .updateOffer(offerId, { commission_store: 4 }, HQ_ACCESS, actor)
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(ConflictException);
+        expect((failure as ConflictException).getResponse()).toEqual({
+          statusCode: 409,
+          code: 'MEMBER_RATE_ABOVE_PARTNER',
+          message:
+            'Cashback 4% is above what the partner pays after our 30% fee. Set it to at most 3.5%.',
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      });
+
       it('given dry-run > then 4.9 saves, the would-be refusal is logged, and the flag entry says would_refuse (AC 11)', async () => {
         process.env[ENV] = 'dry-run';
         arrange(agoda, { commission_store: 4.9 });
@@ -11467,44 +11539,6 @@ describe('AdminService', () => {
 
         expect(persistedSet()).not.toHaveProperty('upsize_max_cap_currency');
       });
-
-      /**
-       * Review round 3, finding L1 (mutant R3-06): the program read as Mongo
-       * answers it. A `.select('a b')` gets only the fields it names (and
-       * `_id`), so a check that reads the program without `currency` sees a
-       * blank currency, as it would in production. Any other select (an
-       * exclusion, an object) and no select get the whole document.
-       */
-      const readAsMongo = (doc: Record<string, unknown>) => () => {
-        let named: string[] | null = null;
-        const answer = () =>
-          named === null
-            ? doc
-            : Object.fromEntries(
-                Object.entries(doc).filter(
-                  ([key]) => key === '_id' || named!.includes(key),
-                ),
-              );
-        const query: Record<string, unknown> = {};
-        for (const method of ['session', 'read', 'lean', 'sort']) {
-          query[method] = jest.fn(() => query);
-        }
-        query.select = jest.fn((spec: unknown) => {
-          const fields =
-            typeof spec === 'string' ? spec.split(/\s+/).filter(Boolean) : [];
-          named =
-            fields.length > 0 && fields.every((field) => !field.startsWith('-'))
-              ? fields
-              : null;
-          return query;
-        });
-        query.exec = jest.fn(() => Promise.resolve(answer()));
-        query.then = (
-          onfulfilled?: (value: unknown) => unknown,
-          onrejected?: (reason: unknown) => unknown,
-        ) => Promise.resolve(answer()).then(onfulfilled, onrejected);
-        return query;
-      };
 
       it('updateOffer > given USD on a VND program read as Mongo answers it > then the check sees the currency and saves the cap', async () => {
         offerModel.findById.mockImplementation(
@@ -14472,6 +14506,46 @@ describe('AdminService', () => {
         refuses_above: false,
       });
       expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    // #5525 (P13 in #5498's review): the check reads the row through a
+    // projection, and the limit reads each partner value on the row's network
+    // (`source`, #5491). With `source` dropped from the projection, the
+    // AccessTrade live row's limit was 70 again and every spec passed, because
+    // `makeQuery` answers every field. `readAsMongo` answers only the
+    // selected ones, as Mongo does.
+    it('given the AccessTrade live row with Cashback 4% > then the check reads its network: over_ceiling at 3.5, never under 70 (#5525, P13)', async () => {
+      const offerId = new Types.ObjectId().toString();
+      feeRateModel.findOne.mockReturnValue(makeQuery({ system: 30 }));
+      offerModel.findById.mockImplementation(
+        readAsMongo({
+          _id: offerId,
+          source: 'accesstrade',
+          offer_id: 7001,
+          offer_name: 'Lazada',
+          countries_iso: ['TH'],
+          commission_store: 4,
+          commissions: [{ CPA_SALES: '5%' }, { CPC: '100' }],
+          product_type: [],
+        }),
+      );
+
+      const check = await service.getOfferMemberRateCheck(offerId, HQ_ACCESS);
+
+      expect(check).toEqual(
+        expect.objectContaining({
+          status: 'over_ceiling',
+          percent_ceiling: 3.5,
+          findings: [
+            {
+              field: 'commission_store',
+              member: '4%',
+              ceiling: '3.5%',
+              fix: 'Set commission_store to at most 3.5%.',
+            },
+          ],
+        }),
+      );
     });
 
     // #4939 AC 12: the brand page says new saves above the limit are refused

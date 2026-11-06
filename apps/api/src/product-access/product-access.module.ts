@@ -13,6 +13,7 @@ import { RateLimitGuard } from '../auth/rate-limit.guard';
 import { User, UserSchema } from '../user/schemas/user.schema';
 
 import { AdminProductAccessController } from './admin-product-access.controller';
+import { ProductAccessGate } from './product-access-gate';
 import { ProductAccessMeController } from './product-access-me.controller';
 import { ProductAccessSummaryService } from './product-access-summary.service';
 import { ProductAccessService } from './product-access.service';
@@ -43,6 +44,9 @@ import {
   controllers: [AdminProductAccessController, ProductAccessMeController],
   providers: [
     ProductAccessService,
+    // #4921: who (product access) and where (the country's app menu
+    // switch), the one check Spend and Compare call.
+    ProductAccessGate,
     ProductAccessSummaryService,
     AuthAdminGuard,
     RolesGuard,
@@ -50,6 +54,6 @@ import {
     FirebaseAuthGuard,
     OptionalFirebaseAuthGuard,
   ],
-  exports: [ProductAccessService],
+  exports: [ProductAccessService, ProductAccessGate],
 })
 export class ProductAccessModule {}

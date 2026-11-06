@@ -8,6 +8,10 @@ const OTHER = 'bbbbbbbbbbbbbbbbbbbbbbbb';
 const THIRD = 'cccccccccccccccccccccccc';
 const ACCOUNT = '111111111111111111111111';
 
+/** The refusal's message ('' when permitted). */
+const messageOf = (verdict: ReturnType<typeof adjudicateMyCashbackLink>) =>
+  'message' in verdict ? verdict.message : '';
+
 function input(
   overrides: Partial<MyCashbackAdjudicationInput> = {},
 ): MyCashbackAdjudicationInput {
@@ -18,6 +22,7 @@ function input(
     accountOwnerUserId: null,
     settledOwnerUserIds: [],
     otherClaimantUserIds: [],
+    erasedUserIds: [],
     ...overrides,
   };
 }
@@ -114,6 +119,49 @@ describe('adjudicateMyCashbackLink', () => {
     );
 
     expect(verdict).toEqual({ ok: true, warnings: [] });
+  });
+
+  // #4786 review round 1: once the purge has removed a settled owner's
+  // personal data, they are never the pick, and the settled history still
+  // refuses everyone else.
+  it('given the user is a settled owner whose personal data was removed > then refuses in the contact edits words, before the SUPPORTED warning', () => {
+    const verdict = adjudicateMyCashbackLink(
+      input({ settledOwnerUserIds: [USER], erasedUserIds: [USER] }),
+    );
+
+    expect(verdict).toEqual({
+      ok: false,
+      refusal: 'user_erased',
+      message:
+        "This member's personal data was removed, so their profile and contacts can't be changed.",
+    });
+  });
+
+  it('given settled withdrawals name only an erased member > then a live user is still refused, and told the erased member cannot be linked either', () => {
+    const verdict = adjudicateMyCashbackLink(
+      input({ settledOwnerUserIds: [OTHER], erasedUserIds: [OTHER] }),
+    );
+
+    expect(verdict).toMatchObject({
+      ok: false,
+      refusal: 'settled_history_names_another_user',
+    });
+    expect(messageOf(verdict)).toContain(
+      `${OTHER} had their personal data removed, so this account cannot be linked to them either.`,
+    );
+  });
+
+  it('given settled withdrawals name a live member > then the refusal says nothing of removed data', () => {
+    const verdict = adjudicateMyCashbackLink(
+      input({ settledOwnerUserIds: [OTHER, THIRD], erasedUserIds: [THIRD] }),
+    );
+
+    expect(messageOf(verdict)).toContain(
+      `${THIRD} had their personal data removed`,
+    );
+    expect(messageOf(verdict)).not.toContain(
+      `${OTHER} had their personal data removed`,
+    );
   });
 
   it('given the user is the only settled owner > then does not refuse on its own history', () => {

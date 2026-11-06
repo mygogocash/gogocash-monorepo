@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import type { Subscription, SubscriptionPlan } from "@/types/adminModules";
 
 import {
-  DETAIL_PAID,
   FIXTURE_PLANS,
   FIXTURE_STATS,
   PLAN_INACTIVE,
@@ -28,14 +27,11 @@ import {
   nextPaymentItem,
   panelRowOf,
   panelSubLine,
-  paymentHistory,
   planCurrency,
   planLine,
-  rowCurrency,
   subscribersLine,
   parseStatusFilter,
   newPlanBody,
-  paymentLine,
   planChanges,
   planDraftChanged,
   planDraftFrom,
@@ -131,11 +127,14 @@ describe("frames", () => {
       unit: "members",
       foot: "Since the plans started",
     });
+    // The server adds up plan prices across currencies and cycles (#5514):
+    // the frame says what it adds up and never labels the sum THB.
     expect(frames[2]).toMatchObject({
       value: "66,518.00",
-      unit: "THB",
-      foot: "Each active plan at its price",
+      unit: "in plan prices",
+      foot: "The plan price of each active subscription, added up, in any currency or cycle",
     });
+    expect(JSON.stringify(frames[2])).not.toContain("THB");
   });
 
   it("says member for one, and never guesses a free-trial count", () => {
@@ -247,36 +246,6 @@ describe("the subscriptions list", () => {
   it("names a plan it cannot read in words, never undefined", () => {
     expect(planNameWords(SUB_ACTIVE)).toBe("Yearly plan");
     expect(planNameWords(BARE_ROW)).toBe("Unknown plan");
-  });
-});
-
-describe("payments", () => {
-  it("prints a payment as amount and what happened", () => {
-    expect(
-      paymentLine({ date: "2026-10-02", amount: 79, status: "failed" }),
-    ).toBe("79.00 THB · declined");
-    expect(
-      paymentLine({ date: "2026-09-02", amount: 0, status: "trial" }),
-    ).toBe("0.00 THB · free trial");
-    expect(
-      paymentLine({ date: "2026-09-02", amount: 0, status: "trialing" }),
-    ).toBe("0.00 THB · free trial");
-    expect(
-      paymentLine({ date: "2026-09-02", amount: 79, status: "paid" }),
-    ).toBe("79.00 THB · paid");
-    expect(
-      paymentLine({ date: "2026-09-02", amount: 79, status: "refund_pending" }),
-    ).toBe("79.00 THB · refund pending");
-  });
-
-  it("reads the payments only when the read carries them (review r2 M2)", () => {
-    expect(paymentHistory(DETAIL_PAID)).toBe(DETAIL_PAID.billingHistory);
-    expect(paymentHistory({ ...SUB_ACTIVE, billingHistory: [] })).toEqual([]);
-    // The Nest API serves no payment history (#5286): no history, never "none".
-    expect(paymentHistory(SUB_ACTIVE)).toBeNull();
-    expect(paymentHistory({ billingHistory: "none" })).toBeNull();
-    expect(paymentHistory(undefined)).toBeNull();
-    expect(paymentHistory(null)).toBeNull();
   });
 });
 
@@ -540,13 +509,10 @@ describe("the plan pop-up", () => {
 });
 
 describe("money is cut to 2 decimals, never rounded (review M1)", () => {
-  it("cuts a plan price, a payment and the frame", () => {
+  it("cuts a plan price and the frame", () => {
     expect(priceWords({ ...PLAN_MONTHLY, price: 79.999 })).toBe(
       "79.99 THB a month",
     );
-    expect(
-      paymentLine({ date: "2026-10-24", amount: 79.996, status: "paid" }),
-    ).toBe("79.99 THB · paid");
     expect(
       subscriptionFrames({ ...FIXTURE_STATS, activePlanValue: 199.999 })[2]
         .value,
@@ -555,10 +521,6 @@ describe("money is cut to 2 decimals, never rounded (review M1)", () => {
 
   it("prints money it cannot read as the empty value, never 0.00", () => {
     expect(priceWords({ ...PLAN_MONTHLY, price: null })).toBe("—");
-    const unreadable = undefined as unknown as number;
-    expect(
-      paymentLine({ date: "2026-10-24", amount: unreadable, status: "paid" }),
-    ).toBe("— · paid");
   });
 });
 
@@ -574,12 +536,6 @@ describe("currency (review r2 L5)", () => {
     expect(planCurrency(undefined)).toBe("THB");
     expect(planCurrency({ ...PLAN_MONTHLY, currency: "vnd!" })).toBe("THB");
     expect(priceWords(vnd)).toBe("99,000.00 VND a month");
-    expect(rowCurrency(SUB_EXPIRED, [vnd])).toBe("VND");
-    // No plan in the list: the row's own currency.
-    expect(rowCurrency({ ...SUB_EXPIRED, currency: "USD" }, [])).toBe("USD");
-    expect(
-      paymentLine({ date: "2026-10-24", amount: 99000, status: "paid" }, "VND"),
-    ).toBe("99,000.00 VND · paid");
     expect(
       planDraftProblems({ ...planDraftFrom(vnd), price: "1,290" }, "VND").price,
     ).toBe("A price in VND, 0 or more, up to 2 decimals, no commas.");

@@ -38,6 +38,23 @@ describe("program field parsers", () => {
     expect(memberNet("auto", "nope", 30)).toBeNull();
   });
 
+  // #5525: Auto takes the fee off the partner rate as the partner gives it,
+  // once, and cuts the result: the member-rate limit's own formula. Cut to 2
+  // decimals first, 1.4286 gave 0.99 against a limit of 1.00.
+  it("takes the fee off an auto partner rate with the partner's own decimals once, and keeps a manual rate to 2 decimals", () => {
+    expect(memberNet("auto", "1.4286", 30)).toBe(1);
+    expect(memberNet("auto", "4.2857", 30)).toBe(2.99);
+    expect(memberNet("auto", "1.4285714285714286", 30)).toBe(1);
+    expect(memberNet("auto", "4.2857", 5)).toBe(4.07);
+    expect(memberNet("auto", "100", 30)).toBe(70);
+    expect(memberNet("auto", "100.0001", 30)).toBeNull();
+    expect(memberNet("auto", "0", 30)).toBeNull();
+    expect(memberNet("auto", "4.2.8", 30)).toBeNull();
+    expect(memberNet("auto", "4.2857%", 30)).toBeNull();
+    expect(memberNet("manual", "1.4286", 30)).toBeNull();
+    expect(memberNet("manual", "2.99", 30)).toBe(2.99);
+  });
+
   it("sends a manual tracking window and leaves auto days off the patch", () => {
     const manual = trackingPeriodBody({
       flow: "three_step",
