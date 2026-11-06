@@ -114,13 +114,27 @@ function chartRegion(name: string): HTMLElement {
 }
 
 /**
- * An element's classes that let it scroll sideways (`overflow-x-*`,
- * `overflow-auto`, `overflow-scroll`), at any breakpoint.
+ * A class's utility with its variants taken off (`sm:`, `[&>*]:`) and its
+ * important mark: `sm:[overflow-x:auto]` is `[overflow-x:auto]`.
  */
-function sidewaysScrollClasses(element: Element): string[] {
-  return [...element.classList].filter((name) =>
-    /^(overflow-x-|overflow-(auto|scroll)$)/.test(name.split(":").pop() ?? ""),
-  );
+function utilityOf(name: string): string {
+  const utility = /^(?:(?:\[[^\]]*\]|[^:[\]]+):)*(.*)$/.exec(name)?.[1] ?? name;
+  return utility.replace(/^!|!$/g, "");
+}
+
+/**
+ * An element's classes that let it scroll or clip what it holds, at any
+ * breakpoint: every overflow utility but `overflow-visible`, in its named
+ * or bracketed form (`overflow-hidden`, `overflow-clip`, `overflow-x-auto`,
+ * `[overflow-x:auto]`), and `truncate` and `line-clamp-*`, which set
+ * overflow hidden.
+ */
+function overflowClasses(element: Element): string[] {
+  return [...element.classList].filter((name) => {
+    const utility = utilityOf(name);
+    if (utility === "overflow-visible") return false;
+    return /^(\[?overflow|truncate$|line-clamp-(?!none$))/.test(utility);
+  });
 }
 
 beforeEach(() => {
@@ -1758,7 +1772,7 @@ describe("ExecutiveOverview: accessibility", () => {
     expect(logo?.closest('[aria-hidden="true"]')).toBeTruthy();
   });
 
-  it("the six periods sit in the row of controls, with no box around them that scrolls sideways", async () => {
+  it("the six periods sit in the row of controls, with no box around them that scrolls or clips", async () => {
     renderPage();
     await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
     const toggle = screen.getByRole("radiogroup", { name: "Period" });
@@ -1766,16 +1780,15 @@ describe("ExecutiveOverview: accessibility", () => {
     // The kit's toggle wraps its options to a second row on a narrow screen
     // and never scrolls sideways (#4350, pinned in RangeToggle.test.tsx;
     // founder, 4 Nov 2026). A scrolling box around it would hide options
-    // again, so nothing between it and the Scorecard section scrolls
-    // sideways, at any breakpoint.
+    // again, and a clipping one cuts every option's focus ring, which runs
+    // outside the track (measured in Chrome, #4274 cleanup review). So
+    // nothing from the toggle's row up to the Scorecard section itself
+    // scrolls or clips, at any breakpoint.
     const scorecard = screen.getByRole("region", { name: "Scorecard" });
     expect(scorecard).toContainElement(toggle);
-    for (
-      let el = toggle.parentElement;
-      el && el !== scorecard;
-      el = el.parentElement
-    ) {
-      expect(sidewaysScrollClasses(el), el.className).toEqual([]);
+    for (let el = toggle.parentElement; el; el = el.parentElement) {
+      expect(overflowClasses(el), el.className).toEqual([]);
+      if (el === scorecard) break;
     }
     // Straight in the row with Custom range and Export, not in a box of
     // its own.
@@ -1788,7 +1801,7 @@ describe("ExecutiveOverview: accessibility", () => {
     );
   });
 
-  it("at 360px and 320px the toggle stays inside the column: the row of controls that holds it may shrink below the toggle", async () => {
+  it("at 360px and 320px the toggle stays inside the column: the row of controls that holds it wraps, and may shrink below the toggle", async () => {
     renderPage();
     await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
     // The row that holds the periods, Custom range and Export.
@@ -1797,6 +1810,16 @@ describe("ExecutiveOverview: accessibility", () => {
     expect(controls).toContainElement(
       screen.getByRole("button", { name: "Export numbers (CSV)" }),
     );
+    // The row wraps, so Custom range and Export go below the toggle when
+    // they do not fit beside it. Without flex-wrap, Export ran out of the
+    // column at every width from 320 to 509px and the toggle squeezed to
+    // four rows (measured in Chrome, #4274 cleanup review).
+    expect(controls).toHaveClass("flex-wrap");
+    expect(
+      [...controls.classList].filter((name) =>
+        /^flex-(nowrap|wrap-reverse)$/.test(utilityOf(name)),
+      ),
+    ).toEqual([]);
     // Measured in Chrome (#5372 review): a flex item keeps its content's
     // width unless told otherwise, so the row held the toggle's 328px in
     // the old scrolling box. It hung 16px over the column at 360px, and at
