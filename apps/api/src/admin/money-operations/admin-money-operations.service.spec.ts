@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { createConnection, Types } from 'mongoose';
@@ -482,6 +483,15 @@ function build(
 
 let keySeq = 0;
 const key = () => `idem-key-${String(++keySeq).padStart(8, '0')}`;
+
+/** The summaries of the Platform activity entries a test wrote, in order. */
+function entrySummaries(ctx: ReturnType<typeof build>): string[] {
+  return (
+    ctx.adminActivity.append.mock.calls as unknown as Array<
+      [{ summary: string }]
+    >
+  ).map(([entry]) => entry.summary);
+}
 const REASON = 'Verified against the partner order export 2026-09-28';
 
 async function releaseHeld(
@@ -2454,6 +2464,65 @@ describe('AdminMoneyOperationsService — MyCashback ownership', () => {
     };
   }
 
+  // #5211 review L4: as for the refresh routes, a decision cut by a deploy
+  // ends for its own request id once it is stale, after head office and the
+  // switch are checked.
+  it('given a decision cut part-way > then its own request id says still running until the run is 30 minutes old, then failed earlier, and nothing is linked again under it (#5211 review L4)', async () => {
+    const ctx = build();
+    const idem = key();
+    const { preview } = await adjudicate(ctx, idem);
+    const body = {
+      account_id: ACCOUNT,
+      user_id: USER_A,
+      reason: REASON,
+      confirm: true as const,
+      preview_token: preview.preview_token,
+      idempotency_key: idem,
+    };
+    const decide = (access = HQ_ACCESS) =>
+      ctx.service.adjudicateMyCashback(body, ADMIN, access);
+    // The first process dies inside the link write.
+    ctx.userModel.updateOne.mockImplementationOnce(
+      () => query(() => new Promise<never>(() => {})) as never,
+    );
+    void decide();
+    for (
+      let i = 0;
+      i < 200 && ctx.userModel.updateOne.mock.calls.length === 0;
+      i += 1
+    ) {
+      await tick();
+    }
+    expect(ctx.userModel.updateOne).toHaveBeenCalledTimes(1);
+    expect(ctx.operations.docs[0]).toMatchObject({
+      idempotency_key: idem,
+      status: 'running',
+    });
+
+    ctx.operations.docs[0].started_at = new Date(Date.now() - 29 * 60 * 1000);
+    await expect(decide()).rejects.toMatchObject({
+      response: { code: 'OPERATION_IN_PROGRESS' },
+    });
+
+    ctx.operations.docs[0].started_at = new Date(Date.now() - 31 * 60 * 1000);
+    await expect(decide(COUNTRY_ACCESS)).rejects.toThrow(
+      new ForbiddenException(MONEY_OPERATIONS_HQ_ONLY),
+    );
+    process.env.MYCASHBACK_ADJUDICATION_ENABLED = 'false';
+    await expect(decide()).rejects.toBeInstanceOf(ForbiddenException);
+    process.env.MYCASHBACK_ADJUDICATION_ENABLED = 'true';
+    expect(ctx.operations.docs[0]).toMatchObject({ status: 'running' });
+
+    await expect(decide()).rejects.toMatchObject({
+      response: { code: 'OPERATION_FAILED_EARLIER' },
+    });
+    expect(ctx.operations.docs[0]).toMatchObject({
+      status: 'abandoned',
+      error: 'lock expired',
+    });
+    expect(ctx.userModel.updateOne).toHaveBeenCalledTimes(1);
+  });
+
   it('warns on a contested account and links with the script fence + audit in one transaction', async () => {
     const ctx = build();
     const { preview, run } = await adjudicate(ctx);
@@ -3868,6 +3937,326 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
     expect(ctx.operations.docs[0]).toMatchObject({ status: 'abandoned' });
   });
 
+  // #5211 M1 follow-up: the month Apply gets the IDs box's treatment. Its
+  // Platform activity entry used to be written after the re-read only, so a
+  // run cut part-way (a deploy past the drain) left no entry at all.
+  it('writes a start entry naming the actor, the reason and the month before the first Involve call, and its finish entry after the last (#5211 M1)', async () => {
+    const ctx = build({ partnerPages, storedStatuses });
+    const run = await refresh(ctx);
+    // Only the apply's Involve reads count from here, not the preview's.
+    ctx.involveService.getConversionRange.mockClear();
+    const idem = key();
+
+    await run(idem);
+
+    expect(ctx.adminActivity.append).toHaveBeenCalledTimes(2);
+    expect(ctx.adminActivity.append).toHaveBeenNthCalledWith(1, {
+      actor_type: 'admin',
+      actor_id: ADMIN.id,
+      actor_label: ADMIN.label,
+      action: 'conversion.partner_refresh',
+      entity_type: 'conversion_cohort',
+      entity_id: '2026-08',
+      summary: 'Refreshing Involve conversions for 2026-08',
+      metadata: { idempotency_key: idem, reason: REASON, cohort: '2026-08' },
+    });
+    expect(ctx.adminActivity.append).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        action: 'conversion.partner_refresh',
+        entity_type: 'conversion_cohort',
+        entity_id: '2026-08',
+        summary: 'Refreshed Involve conversions for 2026-08 (6 rows pulled)',
+        metadata: expect.objectContaining({
+          idempotency_key: idem,
+          reason: REASON,
+          cohort: '2026-08',
+          result: expect.objectContaining({ ingested: 6 }),
+        }),
+      }),
+    );
+    const entries = ctx.adminActivity.append.mock.invocationCallOrder;
+    const reads =
+      ctx.involveService.getConversionRange.mock.invocationCallOrder;
+    expect(reads.length).toBeGreaterThan(0);
+    expect(entries[0]).toBeLessThan(Math.min(...reads));
+    expect(entries[1]).toBeGreaterThan(Math.max(...reads));
+  });
+
+  it('keeps the reason as the run stores it, trimmed, in both entries (#5211 M1)', async () => {
+    const ctx = build({ partnerPages, storedStatuses });
+    const preview = await ctx.service.previewInvolveRefresh(
+      { cohort: '2026-08' },
+      ADMIN,
+      HQ_ACCESS,
+    );
+
+    await ctx.service.applyInvolveRefresh(
+      {
+        cohort: '2026-08',
+        reason: `  ${REASON}  `,
+        confirm: true,
+        preview_token: preview.preview_token,
+        idempotency_key: key(),
+      },
+      ADMIN,
+      HQ_ACCESS,
+    );
+
+    const reasons = (
+      ctx.adminActivity.append.mock.calls as unknown as Array<
+        [{ metadata: { reason: unknown } }]
+      >
+    ).map(([entry]) => entry.metadata.reason);
+    expect(reasons).toEqual([REASON, REASON]);
+    expect(ctx.operations.docs[0]).toMatchObject({ reason: REASON });
+  });
+
+  it('given the start entry cannot be written > then Involve is not read, the run is failed, and the request id answers failed earlier (#5211 M1)', async () => {
+    const ctx = build({ partnerPages, storedStatuses });
+    const run = await refresh(ctx);
+    ctx.involveService.getConversionRange.mockClear();
+    const idem = key();
+    ctx.adminActivity.append.mockRejectedValueOnce(
+      new Error('activity write failed'),
+    );
+
+    await expect(run(idem)).rejects.toThrow('activity write failed');
+
+    expect(ctx.involveService.getConversionRange).not.toHaveBeenCalled();
+    expect(ctx.upsertFromAuthoritativePull).not.toHaveBeenCalled();
+    expect(ctx.operations.docs[0]).toMatchObject({ status: 'failed' });
+    await expect(run(idem)).rejects.toMatchObject({
+      response: { code: 'OPERATION_FAILED_EARLIER' },
+    });
+    expect(ctx.involveService.getConversionRange).not.toHaveBeenCalled();
+  });
+
+  // #5211 review L1 (mutant R20): the re-read checks the switch again. When
+  // it refuses, nothing was read, so the run keeps its start entry only and
+  // no entry claims a refresh.
+  it('given the re-read refuses after the start entry (the switch went off) > then the run is refused with its start entry only (#5211 review L1)', async () => {
+    const ctx = build({ partnerPages, storedStatuses });
+    const run = await refresh(ctx);
+    ctx.reconcile.mockResolvedValueOnce({ skipped: true } as never);
+
+    await expect(run()).resolves.toMatchObject({
+      operation_status: 'refused',
+      ingested: 0,
+      reason: 'reconciliation_disabled',
+    });
+
+    expect(ctx.operations.docs[0]).toMatchObject({ status: 'refused' });
+    expect(entrySummaries(ctx)).toEqual([
+      'Refreshing Involve conversions for 2026-08',
+    ]);
+  });
+
+  /**
+   * #5211 review L2: a month run still going at 91 minutes (Involve is slow)
+   * is ended by its own request id, which answers "failed earlier". The run
+   * then finishes: its record must stay `abandoned`, so the id never turns
+   * from "failed earlier" into "completed", and what it did is kept beside it.
+   */
+  async function slowRunEndedByItsOwnId(ctx: ReturnType<typeof build>) {
+    const run = await refresh(ctx);
+    ctx.involveService.getConversionRange.mockClear();
+    const idem = key();
+    let answer: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const page = ctx.involveService.getConversionRange.getMockImplementation();
+    ctx.involveService.getConversionRange.mockImplementationOnce(
+      async (payload: { page: number }) => {
+        await slow;
+        return page!(payload);
+      },
+    );
+    const first = run(idem);
+    for (
+      let i = 0;
+      i < 200 && ctx.involveService.getConversionRange.mock.calls.length === 0;
+      i += 1
+    ) {
+      await tick();
+    }
+    ctx.operations.docs[0].started_at = new Date(Date.now() - 91 * 60 * 1000);
+    await expect(run(idem)).rejects.toMatchObject({
+      response: { code: 'OPERATION_FAILED_EARLIER' },
+    });
+    expect(ctx.operations.docs[0]).toMatchObject({
+      status: 'abandoned',
+      error: 'lock expired',
+    });
+    return { run, idem, first, answer };
+  }
+
+  it('given a live but slow run its own request id ended at 91 minutes > then its late finish keeps it abandoned, keeps the late outcome beside it, and the id still answers failed earlier (#5211 review L2)', async () => {
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    try {
+      const ctx = build({ partnerPages, storedStatuses });
+      const { run, idem, first, answer } = await slowRunEndedByItsOwnId(ctx);
+
+      answer();
+      // The request that ran it hears what it did.
+      await expect(first).resolves.toMatchObject({
+        operation_status: 'completed',
+        ingested: 6,
+        replayed: false,
+      });
+
+      const record = ctx.operations.docs[0];
+      expect(record).toMatchObject({
+        status: 'abandoned',
+        error: 'lock expired',
+        late_outcome: {
+          status: 'completed',
+          result: expect.objectContaining({ cohort: '2026-08', ingested: 6 }),
+          finished_at: expect.any(Date),
+        },
+      });
+      expect(record).not.toHaveProperty('result');
+      // The refresh did finish, so its finish entry is written.
+      expect(entrySummaries(ctx)).toEqual([
+        'Refreshing Involve conversions for 2026-08',
+        'Refreshed Involve conversions for 2026-08 (6 rows pulled)',
+      ]);
+      expect(warn).toHaveBeenCalledWith(
+        `admin_money_operation_late_finish operation=involve.refresh idempotency_key=${idem} late_status=completed`,
+      );
+
+      await expect(run(idem)).rejects.toMatchObject({
+        response: { code: 'OPERATION_FAILED_EARLIER' },
+      });
+      expect(ctx.operations.docs[0]).toMatchObject({ status: 'abandoned' });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('given a live but slow run its own request id ended > then a late failure keeps it abandoned too, with the late error beside it (#5211 review L2)', async () => {
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    try {
+      const ctx = build({ partnerPages, storedStatuses });
+      const { run, idem, first, answer } = await slowRunEndedByItsOwnId(ctx);
+      // The finish entry cannot be written, so the late run fails.
+      ctx.adminActivity.append.mockRejectedValueOnce(
+        new Error('activity write failed'),
+      );
+
+      answer();
+      await expect(first).rejects.toThrow('activity write failed');
+
+      expect(ctx.operations.docs[0]).toMatchObject({
+        status: 'abandoned',
+        error: 'lock expired',
+        late_outcome: {
+          status: 'failed',
+          error: 'activity write failed',
+          finished_at: expect.any(Date),
+        },
+      });
+      expect(warn).toHaveBeenCalledWith(
+        `admin_money_operation_late_finish operation=involve.refresh idempotency_key=${idem} late_status=failed`,
+      );
+      await expect(run(idem)).rejects.toMatchObject({
+        response: { code: 'OPERATION_FAILED_EARLIER' },
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('given the server stops part-way > then the same request id says still running until the run is 90 minutes old, then failed earlier, and the month is not read again under it (#5211 M1)', async () => {
+    const ctx = build({ partnerPages, storedStatuses });
+    const run = await refresh(ctx);
+    ctx.involveService.getConversionRange.mockClear();
+    const idem = key();
+    // The first process dies waiting for Involve's first page.
+    ctx.involveService.getConversionRange.mockImplementationOnce(
+      () => new Promise(() => {}),
+    );
+    void run(idem);
+    for (
+      let i = 0;
+      i < 200 && ctx.involveService.getConversionRange.mock.calls.length === 0;
+      i += 1
+    ) {
+      await tick();
+    }
+    expect(ctx.involveService.getConversionRange).toHaveBeenCalledTimes(1);
+    expect(ctx.operations.docs[0]).toMatchObject({
+      idempotency_key: idem,
+      status: 'running',
+    });
+    // The cut run already has its start entry, and only that one.
+    expect(ctx.adminActivity.append).toHaveBeenCalledTimes(1);
+    expect(ctx.adminActivity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        summary: 'Refreshing Involve conversions for 2026-08',
+      }),
+    );
+
+    // A month re-read may still be running at 31 and at 89 minutes.
+    for (const minutes of [31, 89]) {
+      ctx.operations.docs[0].started_at = new Date(
+        Date.now() - minutes * 60 * 1000,
+      );
+      await expect(run(idem)).rejects.toMatchObject({
+        response: { code: 'OPERATION_IN_PROGRESS' },
+      });
+      expect(ctx.operations.docs[0]).toMatchObject({ status: 'running' });
+    }
+
+    ctx.operations.docs[0].started_at = new Date(Date.now() - 91 * 60 * 1000);
+    await expect(run(idem)).rejects.toMatchObject({
+      response: { code: 'OPERATION_FAILED_EARLIER' },
+    });
+    expect(ctx.operations.docs[0]).toMatchObject({
+      status: 'abandoned',
+      error: 'lock expired',
+    });
+    expect(ctx.involveService.getConversionRange).toHaveBeenCalledTimes(1);
+    expect(ctx.adminActivity.append).toHaveBeenCalledTimes(1);
+  });
+
+  it('given a stale cut run > then a country-scoped admin, or a request while the switch is off, is refused before it can end that run (#5211 M1)', async () => {
+    const ctx = build({ partnerPages, storedStatuses });
+    ctx.operations.docs.push({
+      idempotency_key: 'cut-month-run-key-0001',
+      operation: 'involve.refresh',
+      lock_key: 'involve:2026-08',
+      status: 'running',
+      actor_id: ADMIN.id,
+      started_at: new Date(Date.now() - 91 * 60 * 1000),
+    });
+    const body = {
+      cohort: '2026-08',
+      reason: REASON,
+      confirm: true as const,
+      preview_token: 'preview-token-000000000001',
+      idempotency_key: 'cut-month-run-key-0001',
+    };
+
+    await expect(
+      ctx.service.applyInvolveRefresh(body, ADMIN, COUNTRY_ACCESS),
+    ).rejects.toThrow(new ForbiddenException(MONEY_OPERATIONS_HQ_ONLY));
+    expect(ctx.operations.docs[0]).toMatchObject({ status: 'running' });
+
+    process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+    await expect(
+      ctx.service.applyInvolveRefresh(body, ADMIN, HQ_ACCESS),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(ctx.operations.docs[0]).toMatchObject({ status: 'running' });
+    expect(ctx.involveService.getConversionRange).not.toHaveBeenCalled();
+    expect(ctx.adminActivity.append).not.toHaveBeenCalled();
+  });
+
   it('takes over a held-row lock left by a crashed run after 30 minutes', async () => {
     const ctx = build();
     ctx.operations.docs.push({
@@ -3883,6 +4272,84 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
     });
     expect(ctx.operations.docs[0]).toMatchObject({ status: 'abandoned' });
   });
+
+  // #5211 review L4: runApply ends a stale cut run for its own request id
+  // too, so a held Release or Keep cut by a deploy does not say "still
+  // running" for ever. Head office, confirm and the reason come first.
+  it.each(['release', 'keep'] as const)(
+    'given a held %s cut part-way > then its own request id says still running until the run is 30 minutes old, then failed earlier, and nothing is decided again under it (#5211 review L4)',
+    async (decision) => {
+      const ctx = build();
+      const preview = await ctx.service.previewHeldConversion(
+        '4242',
+        ADMIN,
+        HQ_ACCESS,
+      );
+      const write =
+        decision === 'release'
+          ? ctx.adminService.releaseQuarantinedConversion
+          : ctx.conversionIngest.recordQuarantineKeep;
+      // The first process dies inside the decision's write.
+      if (decision === 'release') {
+        ctx.adminService.releaseQuarantinedConversion.mockImplementationOnce(
+          () => new Promise<never>(() => {}),
+        );
+      } else {
+        ctx.conversionIngest.recordQuarantineKeep.mockImplementationOnce(
+          () => new Promise<never>(() => {}),
+        );
+      }
+      const body = {
+        conversion_id: '4242',
+        decision,
+        reason: REASON,
+        confirm: true as const,
+        preview_token: preview.preview_token,
+        idempotency_key: key(),
+      };
+      const decide = (access = HQ_ACCESS, overrides = {}) =>
+        ctx.service.decideHeldConversion(
+          { ...body, ...overrides },
+          ADMIN,
+          access,
+        );
+      void decide();
+      for (let i = 0; i < 200 && write.mock.calls.length === 0; i += 1) {
+        await tick();
+      }
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(ctx.operations.docs[0]).toMatchObject({
+        idempotency_key: body.idempotency_key,
+        status: 'running',
+      });
+
+      ctx.operations.docs[0].started_at = new Date(Date.now() - 29 * 60 * 1000);
+      await expect(decide()).rejects.toMatchObject({
+        response: { code: 'OPERATION_IN_PROGRESS' },
+      });
+
+      ctx.operations.docs[0].started_at = new Date(Date.now() - 31 * 60 * 1000);
+      await expect(decide(COUNTRY_ACCESS)).rejects.toThrow(
+        new ForbiddenException(MONEY_OPERATIONS_HQ_ONLY),
+      );
+      await expect(decide(HQ_ACCESS, { confirm: false })).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(decide(HQ_ACCESS, { reason: 'too short' })).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(ctx.operations.docs[0]).toMatchObject({ status: 'running' });
+
+      await expect(decide()).rejects.toMatchObject({
+        response: { code: 'OPERATION_FAILED_EARLIER' },
+      });
+      expect(ctx.operations.docs[0]).toMatchObject({
+        status: 'abandoned',
+        error: 'lock expired',
+      });
+      expect(write).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('honours the INVOLVE_RECONCILIATION_ENABLED=false kill switch', async () => {
     const ctx = build({ partnerPages, storedStatuses });
@@ -4090,6 +4557,171 @@ describe('AdminMoneyOperationsService — partner refresh (#4955)', () => {
     expect(preview.summary.new_rows_by_status).toEqual({
       approved: { count: 1, payout_by_currency: { THB: '2' } },
       pending: { count: 1, payout_by_currency: { THB: '1.5' } },
+    });
+  });
+
+  // #5211 M1 follow-up: like the month Apply, partner refresh's Involve month
+  // logs before it reads Involve, and its own request id ends a cut run.
+  describe('its Involve month (#5211 M1)', () => {
+    const ORIGINAL_OPT_IN = process.env.ADMIN_PARTNER_REFRESH_APPLY_ENABLED;
+    beforeEach(() => {
+      process.env.ADMIN_PARTNER_REFRESH_APPLY_ENABLED = '1';
+    });
+    afterEach(() => {
+      if (ORIGINAL_OPT_IN === undefined)
+        delete process.env.ADMIN_PARTNER_REFRESH_APPLY_ENABLED;
+      else process.env.ADMIN_PARTNER_REFRESH_APPLY_ENABLED = ORIGINAL_OPT_IN;
+    });
+
+    const month = {
+      partner: 'involve' as const,
+      cohort: '2026-08',
+      offer_id: 10,
+    };
+    const pages: PartnerPage[] = [
+      {
+        rows: [
+          { conversion_id: 1, offer_id: 10, conversion_status: 'approved' },
+          { conversion_id: 2, offer_id: 10, conversion_status: 'pending' },
+        ],
+      },
+    ];
+
+    /** Previews the month, then returns its apply under one request id. */
+    async function monthRun(ctx: ReturnType<typeof build>) {
+      const { preview_token } = await ctx.service.previewPartnerRefresh(
+        month,
+        ADMIN,
+        HQ_ACCESS,
+      );
+      // Only the apply's Involve reads count from here.
+      ctx.involveService.getConversionRange.mockClear();
+      return (idem: string) =>
+        ctx.service.applyPartnerRefresh(
+          { ...body, ...month, preview_token, idempotency_key: idem },
+          ADMIN,
+          HQ_ACCESS,
+        );
+    }
+
+    it('writes a start entry naming the actor, the reason and the month before the first Involve call, and its finish entry after the last', async () => {
+      const ctx = build({
+        partnerPages: pages,
+        storedStatuses: { 1: 'pending' },
+      });
+      const run = await monthRun(ctx);
+      const idem = key();
+
+      await run(idem);
+
+      expect(ctx.adminActivity.append).toHaveBeenCalledTimes(2);
+      expect(ctx.adminActivity.append).toHaveBeenNthCalledWith(1, {
+        actor_type: 'admin',
+        actor_id: ADMIN.id,
+        actor_label: ADMIN.label,
+        action: 'conversion.partner_refresh',
+        entity_type: 'conversion_cohort',
+        entity_id: 'involve:2026-08',
+        summary: 'Partner refresh (Involve 2026-08): started',
+        metadata: {
+          idempotency_key: idem,
+          reason: body.reason,
+          cohort: '2026-08',
+          offer_id: 10,
+        },
+      });
+      expect(ctx.adminActivity.append).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          entity_type: 'conversion_cohort',
+          entity_id: 'involve:2026-08',
+          summary: 'Partner refresh (Involve 2026-08): 2 rows pulled',
+          metadata: expect.objectContaining({
+            idempotency_key: idem,
+            reason: body.reason,
+            cohort: '2026-08',
+            offer_id: 10,
+            result: expect.objectContaining({ ingested: 2 }),
+          }),
+        }),
+      );
+      const entries = ctx.adminActivity.append.mock.invocationCallOrder;
+      const reads =
+        ctx.involveService.getConversionRange.mock.invocationCallOrder;
+      expect(reads.length).toBeGreaterThan(0);
+      expect(entries[0]).toBeLessThan(Math.min(...reads));
+      expect(entries[1]).toBeGreaterThan(Math.max(...reads));
+    });
+
+    // #5211 review L1 (mutant R12): the start entry is awaited, so a month
+    // is never read without one.
+    it('given the start entry cannot be written > then Involve is not read, the run is failed, and the request id answers failed earlier (#5211 review L1)', async () => {
+      const ctx = build({ partnerPages: pages });
+      const run = await monthRun(ctx);
+      ctx.reconcile.mockClear();
+      const idem = key();
+      ctx.adminActivity.append.mockRejectedValueOnce(
+        new Error('activity write failed'),
+      );
+
+      await expect(run(idem)).rejects.toThrow('activity write failed');
+
+      expect(ctx.reconcile).not.toHaveBeenCalled();
+      expect(ctx.involveService.getConversionRange).not.toHaveBeenCalled();
+      expect(ctx.upsertFromAuthoritativePull).not.toHaveBeenCalled();
+      expect(ctx.operations.docs[0]).toMatchObject({
+        operation: 'partner.refresh',
+        status: 'failed',
+        error: 'activity write failed',
+      });
+      await expect(run(idem)).rejects.toMatchObject({
+        response: { code: 'OPERATION_FAILED_EARLIER' },
+      });
+      expect(ctx.involveService.getConversionRange).not.toHaveBeenCalled();
+      expect(ctx.adminActivity.append).toHaveBeenCalledTimes(1);
+    });
+
+    it('given the server stops part-way > then its own request id says still running until the run is 90 minutes old, then failed earlier, and the month is not read again under it', async () => {
+      const ctx = build({ partnerPages: pages });
+      const run = await monthRun(ctx);
+      const idem = key();
+      ctx.involveService.getConversionRange.mockImplementationOnce(
+        () => new Promise(() => {}),
+      );
+      void run(idem);
+      for (
+        let i = 0;
+        i < 200 &&
+        ctx.involveService.getConversionRange.mock.calls.length === 0;
+        i += 1
+      ) {
+        await tick();
+      }
+      expect(ctx.operations.docs[0]).toMatchObject({
+        idempotency_key: idem,
+        operation: 'partner.refresh',
+        status: 'running',
+      });
+      expect(ctx.adminActivity.append).toHaveBeenCalledTimes(1);
+
+      for (const minutes of [31, 89]) {
+        ctx.operations.docs[0].started_at = new Date(
+          Date.now() - minutes * 60 * 1000,
+        );
+        await expect(run(idem)).rejects.toMatchObject({
+          response: { code: 'OPERATION_IN_PROGRESS' },
+        });
+      }
+      ctx.operations.docs[0].started_at = new Date(Date.now() - 91 * 60 * 1000);
+      await expect(run(idem)).rejects.toMatchObject({
+        response: { code: 'OPERATION_FAILED_EARLIER' },
+      });
+      expect(ctx.operations.docs[0]).toMatchObject({
+        status: 'abandoned',
+        error: 'lock expired',
+      });
+      expect(ctx.involveService.getConversionRange).toHaveBeenCalledTimes(1);
+      expect(ctx.adminActivity.append).toHaveBeenCalledTimes(1);
     });
   });
 });
