@@ -232,6 +232,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## CI
 
+### 2026-11-06 — Give `risk-tier.mjs --files` one argument per path
+- Lesson: Feed `scripts/risk-tier.mjs --files` from `git diff -z --name-only --no-renames origin/main...HEAD | xargs -0 -n 100`, never from an unquoted shell variable such as `--files $FILES`.
+- Why: zsh does not split an unquoted variable, so the script got all eight paths as one name with newlines in it, matched no rule and printed `Risk tier: low` and `founder-lock: ok` for a medium-tier API change.
+- Source: #3960 (brand coupon transaction slice)
+
 ### 2026-11-01 — Auto-merge refuses founder-locked paths and fails closed
 - Lesson: Automerge must refuse any PR that touches a founder-locked path (`scripts/risk-tier.mjs --founder-locked`); if the changed-file list cannot be computed or exceeds 100 files, treat it as locked and leave the PR open.
 - Why: Label-only squash merge could land withdraw/risk-tier changes without a founder merge. Fail-open on a broken check would re-open that hole.
