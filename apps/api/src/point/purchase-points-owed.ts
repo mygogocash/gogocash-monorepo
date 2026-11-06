@@ -15,6 +15,11 @@ import { isSyntheticPayoutConversion } from '../withdraw/synthetic-payout-conver
  * first refusal that applies is the reason. It decides nothing and pays nothing.
  * The writer spec runs the real writer on the same rows, so the two cannot drift
  * apart unnoticed.
+ *
+ * One known difference (#5602): the writer holds a purchase whose member is
+ * closed, disabled or frozen, and this audit reads no member state, so it
+ * counts such a purchase as payable. Already held rows are
+ * `{ purchase_points_held_at: { $exists: true }, add_point: { $ne: true } }`.
  */
 
 export type OwedPurchaseRefusal =

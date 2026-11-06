@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Logger,
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -28,6 +29,7 @@ import { rateCurrencyUSD } from 'src/utils/helper';
 import {
   awardReconciledPurchaseConversion,
   legacyPurchaseReadyFilter,
+  purchaseWindowOrHeld,
 } from './legacy-purchase-writer';
 import { Point } from 'src/point/schemas/point.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
@@ -59,6 +61,8 @@ import { assertInvolveReconciliationEnabled } from 'src/admin/involve-reconcilia
 
 @Injectable()
 export class TasksService {
+  private readonly logger = new Logger(TasksService.name);
+
   constructor(
     @InjectModel(Conversion.name) private conversionModel: Model<Conversion>,
     @InjectModel(Offer.name) private offerModel: Model<Offer>,
@@ -310,10 +314,18 @@ export class TasksService {
         add_point: { $ne: true },
         payout: { $gt: 0 },
         ...legacyPurchaseReadyFilter,
-        datetime_conversion: { $gte: from, $lt: now },
-        $or: [
-          { user_id: { $exists: true, $ne: null } },
-          { aff_sub1: { $regex: '^user_id:' } },
+        $and: [
+          {
+            $or: [
+              { user_id: { $exists: true, $ne: null } },
+              { aff_sub1: { $regex: '^user_id:' } },
+            ],
+          },
+          // #5602: a purchase held for its member is scanned whatever its
+          // age, so it is paid once the member is open again.
+          purchaseWindowOrHeld({
+            datetime_conversion: { $gte: from, $lt: now },
+          }),
         ],
       })
       .lean();
@@ -328,17 +340,32 @@ export class TasksService {
       conversions,
       (message) => console.warn(`[TasksService] ${message}`),
     );
+    let held = 0;
     for (const conversion of conversions) {
-      await awardReconciledPurchaseConversion(conversion, {
+      const result = await awardReconciledPurchaseConversion(conversion, {
         conversionModel: this.conversionModel as never,
         pointService: this.pointService,
+        userModel: this.userModel as never,
         thbPerUsd: rate['THB'],
         referralBonus,
         referralBonusPercent: this.referralBonusPercent(),
         offerMaxCaps,
       });
+      // #5602: every held row is counted; one line is logged when its hold
+      // starts or changes, ids and the reason only.
+      if ('skipped' in result && result.skipped === 'member_on_hold') {
+        held += 1;
+        if (result.hold_recorded) {
+          this.logger.warn({
+            event: 'purchase_points_held',
+            conversion: String(conversion._id),
+            member: result.member_id,
+            reason: result.hold_reason,
+          });
+        }
+      }
     }
-    return { scanned: conversions.length };
+    return { scanned: conversions.length, held };
   }
 
   async updateStatusConversionIsPending() {
