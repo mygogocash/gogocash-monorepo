@@ -6,6 +6,7 @@ import {
 } from "@/lib/rewardGrantCommand";
 
 import { formatDateTimeLine } from "../format";
+import { isRefusal } from "../ui/refusal";
 import {
   MEMBER_A,
   MEMBER_B,
@@ -19,7 +20,6 @@ import {
   draftProblem,
   duplicateWords,
   earlierSameReference,
-  isRefusal,
   mayGiveReward,
   memberIdNote,
   moneyText,

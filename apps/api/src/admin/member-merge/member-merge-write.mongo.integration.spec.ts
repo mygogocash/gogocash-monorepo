@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import mongoose, { type Connection, type Model, Types } from 'mongoose';
 
 import {
   ADMIN_V2_MEMBER_MERGE_ACTIVITY_ACTION,
+  ADMIN_V2_MEMBER_MERGE_RESULT_READ_ACTION,
   adminV2MemberMergeFrozenMessage,
   type AdminV2MemberMergeResponse,
 } from '@gogocash/contracts';
@@ -23,6 +24,11 @@ import {
   WalletAdjustmentSchema,
 } from '../wallets/schemas/wallet-adjustment.schema';
 import { commitWalletAdjustment } from '../wallets/wallet-adjustment-command';
+import {
+  ADMIN_GEO_OUT_OF_SCOPE,
+  HQ_ACCESS,
+  type AdminGeoAccess,
+} from '../scope/admin-geo-scope';
 import {
   AdminActivityEvent,
   AdminActivityEventSchema,
@@ -107,6 +113,8 @@ describeWithMongo(
         mergeId: `merge-${randomUUID()}`,
         pictures: [],
         actor: ACTOR,
+        // The write has no default scope (#5601 follow-up 21).
+        access: HQ_ACCESS,
         ...overrides,
       };
     }
@@ -216,7 +224,94 @@ describeWithMongo(
       ).toBe(1);
       const again = await runMemberMerge(deps(), input({ mergeId: 'merge-1' }));
       expect(again).toEqual({ ...answer, duplicate: true });
-      expect(await models.activity.countDocuments({})).toBe(1);
+      // #5601 follow-up 22: the replay writes no second merge entry, only
+      // one personal-data read row.
+      expect(
+        await models.activity.countDocuments({
+          action: ADMIN_V2_MEMBER_MERGE_ACTIVITY_ACTION,
+        }),
+      ).toBe(1);
+      expect(await models.activity.countDocuments({})).toBe(2);
+    });
+
+    /**
+     * #5601 follow-up 22 through the real `AdminActivityService`: the read
+     * action must be registered (an unregistered one throws), the row is a
+     * read with its expiry, and it names both members and nothing else.
+     */
+    describe('a replay of a finished mergeId (#5601 follow-up 22)', () => {
+      const thailand: AdminGeoAccess = {
+        scope: { kind: 'country', countryCodes: ['TH'] },
+        countrySet: ['TH'],
+      };
+      const vietnam: AdminGeoAccess = {
+        scope: { kind: 'country', countryCodes: ['VN'] },
+        countrySet: ['VN'],
+      };
+
+      it('writes one personal-data read row naming both members, then answers', async () => {
+        const answer = await runMemberMerge(
+          deps(),
+          input({ mergeId: 'merge-read' }),
+        );
+        const again = await runMemberMerge(
+          deps(),
+          input({ mergeId: 'merge-read', access: thailand }),
+        );
+        expect(again).toEqual({ ...answer, duplicate: true });
+        const reads = await models.activity.collection
+          .find({ access_kind: 'read' })
+          .toArray();
+        expect(reads).toHaveLength(1);
+        expect(reads[0]).toMatchObject({
+          actor_type: 'admin',
+          actor_id: 'admin-1',
+          action: ADMIN_V2_MEMBER_MERGE_RESULT_READ_ACTION,
+          entity_type: 'user',
+          entity_id: ALICE.toHexString(),
+          metadata: {
+            result_count: 2,
+            subject_ids: [ALICE.toHexString(), BEN.toHexString()],
+          },
+        });
+        expect(reads[0].expire_at).toBeInstanceOf(Date);
+        const stored = JSON.stringify(reads[0]);
+        for (const data of ['Alice Smith', 'Ben Lee', 'One person signed']) {
+          expect(stored).not.toContain(data);
+        }
+      });
+
+      it("403 to an admin outside the stored pair's markets, with no read row", async () => {
+        await runMemberMerge(deps(), input({ mergeId: 'merge-scope' }));
+        const failure = await settle(
+          runMemberMerge(
+            deps(),
+            input({ mergeId: 'merge-scope', access: vietnam }),
+          ),
+        );
+        expect(failure).toEqual(new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE));
+        expect(
+          await models.activity.countDocuments({ access_kind: 'read' }),
+        ).toBe(0);
+      });
+
+      it('403 once the closed account is outside the admin markets, read from the stored row', async () => {
+        await runMemberMerge(deps(), input({ mergeId: 'merge-moved' }));
+        await models.users.collection.updateOne(
+          { _id: BEN },
+          { $set: { market: 'VN' } },
+        );
+        const failure = await settle(
+          runMemberMerge(
+            deps(),
+            input({ mergeId: 'merge-moved', access: thailand }),
+          ),
+        );
+        expect(failure).toEqual(new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE));
+        expect(
+          await models.activity.countDocuments({ access_kind: 'read' }),
+        ).toBe(0);
+      });
     });
 
     it('a repeat of a running id meets the open transaction on the unique index: 503, then the replay', async () => {

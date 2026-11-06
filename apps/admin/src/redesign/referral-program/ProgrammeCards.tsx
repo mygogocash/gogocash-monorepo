@@ -1,16 +1,23 @@
 "use client";
 
-import { useId, useState, type ReactNode, type Ref } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+} from "react";
 
-import { refusalWords } from "../referral-payouts/referralPayoutsModel";
 import Button from "../ui/Button";
 import KeyValueList, { type KeyValueItem } from "../ui/KeyValueList";
+import { isRefusal, refusalWords } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import RulesEditor, { PayoutsValue } from "./RulesEditor";
 import {
   draftFrom,
   hasPeriod,
-  isRefusal,
   periodLines,
   periodStatus,
   ruleLines,
@@ -47,8 +54,11 @@ type Props = {
   onRulesRefused: () => void;
   /** A rules save answered after its deadline, with the save's number (#5244 review R3, #5281). */
   onRulesLate: (save: number) => void;
-  /** The How inviters earn heading: the page focuses it when a Dismiss leaves nothing nearer (#5281). */
-  rulesHeadingRef: Ref<HTMLHeadingElement>;
+  /**
+   * The How inviters earn heading: the page focuses it when a Dismiss leaves
+   * nothing nearer, and the card when a Try again's read answers (#5281).
+   */
+  rulesHeadingRef: RefObject<HTMLHeadingElement | null>;
   onPlan: () => void;
   onPause: () => void;
   onResume: () => void;
@@ -62,7 +72,7 @@ function CardHead({
   action,
 }: {
   id: string;
-  /** Given, the page can move focus to the heading (tabIndex -1: no Tab stop). */
+  /** Given, focus can move to the heading (tabIndex -1: no Tab stop). */
   headingRef?: Ref<HTMLHeadingElement>;
   title: string;
   text: string;
@@ -89,14 +99,24 @@ function CardHead({
 /**
  * A refusal's words, with no Try again: asking again cannot change the
  * answer. A 403 with no words reads the plain no-permission line (#5363).
+ * They take focus when they answer a Try again (tabIndex -1: no Tab stop).
  */
-function Refusal({ error }: { error: unknown }) {
+function Refusal({
+  error,
+  ref,
+}: {
+  error: unknown;
+  ref: Ref<HTMLParagraphElement>;
+}) {
   return (
-    <p className="text-ggc-body text-ggc-ink-muted m-0">
+    <p ref={ref} tabIndex={-1} className="text-ggc-body text-ggc-ink-muted m-0">
       {refusalWords(error)}
     </p>
   );
 }
+
+/** The two cards, each with its own Try again. */
+type Card = "rules" | "period";
 
 /** Board 1A's two Super Admin cards, How inviters earn and Special bonus period, from one read. */
 export default function ProgrammeCards({
@@ -124,21 +144,47 @@ export default function ProgrammeCards({
   const editing = opened !== null;
   const [nowMs] = useState(() => Date.now());
   const draft = programme ? draftFrom(programme) : null;
-  // While a read runs, the cached state is not shown and Edit, Pause and Resume are off.
-  // An open editor keeps its own copy, so a read that lands meanwhile does not disturb it.
-  const reading = fetching && !editing;
+  const periodHeadingRef = useRef<HTMLHeadingElement>(null);
+  const rulesRefusalRef = useRef<HTMLParagraphElement>(null);
+  const periodRefusalRef = useRef<HTMLParagraphElement>(null);
+  // The card whose Try again was pressed, until the read it started answers.
+  const retried = useRef<Card | null>(null);
+
+  function retry(card: Card) {
+    retried.current = card;
+    onRetry();
+  }
+
+  // Try again leaves with its block once the read answers: the rules, the
+  // period, the editor's boxes or a refusal take its place. Focus then goes to
+  // that card's refusal words, else its heading, never the page body (#5281
+  // follow-up, rule 8). Focus the admin has moved since stays where it is, a
+  // Try again whose read fails again keeps its own button, and a read nobody
+  // asked for takes no focus.
+  useEffect(() => {
+    const card = retried.current;
+    if (fetching || card === null) return;
+    retried.current = null;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    const target =
+      card === "rules"
+        ? (rulesRefusalRef.current ?? rulesHeadingRef.current)
+        : (periodRefusalRef.current ?? periodHeadingRef.current);
+    target?.focus();
+  }, [fetching, rulesHeadingRef]);
 
   // A failed read in the card's own words. The card shows it in place of the
   // rules; an open editor shows it above its boxes (#5281 review M1).
   const readProblem: ReactNode = error ? (
     isRefusal(error) ? (
-      <Refusal error={error} />
+      <Refusal ref={rulesRefusalRef} error={error} />
     ) : (
       <StateBlock
         variant="error"
         what="how inviters earn"
         reason={serverWords(error)}
-        onRetry={onRetry}
+        onRetry={() => retry("rules")}
       />
     )
   ) : null;
@@ -148,16 +194,21 @@ export default function ProgrammeCards({
   if (error) {
     rules = readProblem;
     period = isRefusal(error) ? (
-      <Refusal error={error} />
+      <Refusal ref={periodRefusalRef} error={error} />
     ) : (
       <StateBlock
         variant="error"
         what="the special bonus period"
         reason={serverWords(error)}
-        onRetry={onRetry}
+        onRetry={() => retry("period")}
       />
     );
-  } else if (pending || !programme || reading) {
+  } else if (pending || !programme || fetching) {
+    // While a read runs, neither card shows the cached state as current, and
+    // Edit, Plan, Pause and Resume are off. An open editor keeps its own copy
+    // (below), so a read that lands meanwhile does not disturb it; the bonus
+    // period card has none, so it shows the read running even with the editor
+    // open (#5281 follow-up).
     rules = (
       <StateBlock
         variant="loading"
@@ -245,7 +296,7 @@ export default function ProgrammeCards({
         variant="secondary"
         size="header"
         icon="sliders"
-        disabled={draft === null || reading}
+        disabled={draft === null || fetching}
         title={
           draft === null
             ? "Some rules did not load, so they cannot be edited"
@@ -289,6 +340,7 @@ export default function ProgrammeCards({
       <section aria-labelledby={periodId} className={`${CARD} border-ggc-line`}>
         <CardHead
           id={periodId}
+          headingRef={periodHeadingRef}
           title="Special bonus period"
           text={PERIOD_LINE}
           action={planButton}

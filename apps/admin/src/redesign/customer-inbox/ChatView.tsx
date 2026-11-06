@@ -37,6 +37,7 @@ import Button, { IconButton } from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import FormField from "../ui/FormField";
 import Notice from "../ui/Notice";
+import { isRefusal } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import type { ToastMessage } from "../ui/Toast";
@@ -46,7 +47,6 @@ import {
   chatName,
   composerPlaceholder,
   headerFacts,
-  isRefusal,
   isWithheld,
   messageLine,
   messageTime,

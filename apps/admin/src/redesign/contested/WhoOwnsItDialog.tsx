@@ -21,6 +21,7 @@ import FormField from "../ui/FormField";
 import KeyValueList from "../ui/KeyValueList";
 import MemberCell from "../ui/MemberCell";
 import Notice from "../ui/Notice";
+import { isRefusal } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import TickConfirm from "../ui/TickConfirm";
 import {
@@ -29,7 +30,6 @@ import {
   accountLabel,
   bangkokLine,
   hasServerAnswer,
-  isRefusal,
   linkBody,
   linkConsequence,
   linkDoneWords,

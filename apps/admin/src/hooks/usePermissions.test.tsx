@@ -72,3 +72,45 @@ describe("usePermissions: settings that apply to every country (#5326)", () => {
     expect(result.current.canMutateGlobal).toBe(false);
   });
 });
+
+/*
+ * #5645: an admin whose regions resolve to no countries holds no market, and
+ * the API refuses its worldwide writes with the out-of-scope 403. The page
+ * offers no Save there either; head office and a region with countries keep
+ * it, and a country team never had it.
+ */
+describe("usePermissions: worldwide records need a market (#5645)", () => {
+  beforeEach(() => {
+    session.user = undefined;
+  });
+
+  it.each([
+    [
+      "a region whose regions resolve to no countries",
+      { scope: { kind: "region", regionIds: ["retired"] }, countrySet: [] },
+    ],
+    [
+      "an unknown region slug, with no country list in the session",
+      { scope: { kind: "region", regionIds: ["gone"] } },
+    ],
+  ])("%s > may not change a worldwide record", (_who, user) => {
+    signIn(user);
+    const { result } = renderHook(() => usePermissions());
+
+    expect(result.current.countrySet).toEqual([]);
+    expect(result.current.canMutateGlobal).toBe(false);
+  });
+
+  it.each([
+    ["head office", { scope: { kind: "hq" }, countrySet: "all" }],
+    [
+      "a region with countries",
+      { scope: { kind: "region", regionIds: ["sea"] } },
+    ],
+  ])("%s > still may", (_who, user) => {
+    signIn(user);
+    const { result } = renderHook(() => usePermissions());
+
+    expect(result.current.canMutateGlobal).toBe(true);
+  });
+});
