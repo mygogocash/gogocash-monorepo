@@ -1,7 +1,7 @@
 import { createElement } from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Linking } from "react-native";
+import { Linking, Platform } from "react-native";
 
 import type { AppOpenPopup } from "@gogocash/contracts";
 
@@ -12,7 +12,8 @@ import { readStoredRegion } from "@mobile/i18n/regionStorage";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { ThemeProvider } from "@mobile/theme/ThemeProvider";
 
-vi.mock("@mobile/features/appOpenPopup/appOpenPopupApi", () => ({
+vi.mock("@mobile/features/appOpenPopup/appOpenPopupApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mobile/features/appOpenPopup/appOpenPopupApi")>()),
   fetchActiveAppOpenPopups: vi.fn(),
 }));
 
@@ -47,6 +48,7 @@ function popup(overrides: Partial<AppOpenPopup> = {}): AppOpenPopup {
     endForever: true,
     endDate: "",
     enabled: true,
+    platforms: ["web", "ios", "android"],
     ...overrides,
   };
 }
@@ -220,6 +222,7 @@ describe("AppOpenPopupModal", () => {
       expect.any(String),
       fetch,
       "VN",
+      "web",
     );
   });
 
@@ -234,6 +237,7 @@ describe("AppOpenPopupModal", () => {
       expect.any(String),
       fetch,
       "VN",
+      "web",
     );
   });
 
@@ -247,6 +251,41 @@ describe("AppOpenPopupModal", () => {
       expect.any(String),
       fetch,
       "TW",
+      "web",
+    );
+  });
+
+  // #5117: the native apps must never receive a web-only popup, so each build
+  // names its own platform on the cold-start fetch.
+  it.each(["ios", "android"] as const)(
+    "given the %s app > then the fetch names that platform",
+    async (os) => {
+      const originalOS = Platform.OS;
+      (Platform as { OS: string }).OS = os;
+      try {
+        await mountPopup();
+        await waitFor(() =>
+          expect(vi.mocked(fetchActiveAppOpenPopups)).toHaveBeenCalledWith(
+            expect.any(String),
+            fetch,
+            null,
+            os,
+          ),
+        );
+      } finally {
+        (Platform as { OS: string }).OS = originalOS;
+      }
+    },
+  );
+
+  it("given the web build (browsers and the LINE mini-app) > then the fetch names web", async () => {
+    await mountPopup();
+
+    expect(vi.mocked(fetchActiveAppOpenPopups)).toHaveBeenCalledWith(
+      expect.any(String),
+      fetch,
+      null,
+      "web",
     );
   });
 

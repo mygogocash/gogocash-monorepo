@@ -7,7 +7,9 @@ import ExecutiveDashboardPage, {
 } from "@/app/(admin)/(others-pages)/executive/page";
 import ExecutiveDashboardPageClient from "@/app/(admin)/(others-pages)/executive/ExecutiveDashboardPageClient";
 
+import { FRAME_SECTIONS } from "../frame/frameNav";
 import ExecutiveOverview from "./ExecutiveOverview";
+import { EXECUTIVE_OVERVIEW_TITLE } from "./executiveTitle";
 
 const props = {
   params: Promise.resolve({}),
@@ -48,6 +50,13 @@ describe("/executive: the browser tab's title", () => {
     expect(generateMetadata()).toEqual({
       title: "Executive overview | GoGoCash Admin",
     });
+  });
+
+  it("the menu keeps its own line for /executive, and it names the page as the header and the tab do", () => {
+    const lines = FRAME_SECTIONS.flatMap((section) =>
+      section.groups.flatMap((group) => group.items),
+    ).filter((line) => line.path === "/executive");
+    expect(lines.map((line) => line.label)).toEqual([EXECUTIVE_OVERVIEW_TITLE]);
   });
 
   it("given the piece unset or no mix > then the classic page keeps its own title, untouched", () => {

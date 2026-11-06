@@ -30,6 +30,7 @@ function popup(patch: Partial<AppOpenPopup> = {}): AppOpenPopup {
     endForever: true,
     endDate: "",
     enabled: true,
+    platforms: ["web", "ios", "android"],
     ...patch,
   };
 }
@@ -73,6 +74,42 @@ describe("AppOpenPopupStatusTable", () => {
     const rows = document.querySelectorAll("tbody tr");
     expect(rows[0].textContent).toContain("https://app.gogocash.co/quest");
     expect(rows[1].textContent).toContain("https://app.gogocash.co/brands");
+  });
+
+  it("given a web-only popup > then its row says it shows on Web only (#5117)", async () => {
+    fetchMock.mockResolvedValue([
+      popup({ id: "download", order: 1, platforms: ["web"] }),
+      popup({ id: "everywhere", order: 2 }),
+    ]);
+
+    render(<AppOpenPopupStatusTable />);
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("columnheader", { name: "Shows on" }),
+      ).toBeInTheDocument(),
+    );
+    const rows = document.querySelectorAll("tbody tr");
+    expect(rows[0].textContent).toContain("Web");
+    expect(rows[0].textContent).not.toContain("iOS");
+    expect(rows[1].textContent).toContain("Web, iOS, Android");
+  });
+
+  it("styles the Shows on heading like every other column heading (#5117)", async () => {
+    fetchMock.mockResolvedValue([popup()]);
+
+    render(<AppOpenPopupStatusTable />);
+
+    const showsOn = await screen.findByRole("columnheader", {
+      name: "Shows on",
+    });
+    const headings = screen.getAllByRole("columnheader");
+    expect(headings.length).toBeGreaterThan(1);
+    for (const heading of headings) {
+      expect(heading.className).toBe(showsOn.className);
+    }
+    expect(showsOn.className).toContain("text-xs");
+    expect(showsOn.className).toContain("text-gray-500");
   });
 
   it("given a disabled popup > then labels it Disabled rather than Active", async () => {

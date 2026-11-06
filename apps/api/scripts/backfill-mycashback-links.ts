@@ -139,9 +139,27 @@ import {
 } from '../src/user/mycashback-withdraw-history';
 import type { SettledMyCashbackWithdrawRow } from '../src/user/mycashback-withdraw-history';
 import { assertMyCashbackAccountLinkingEnabled } from '../src/user/mycashback-linking-availability';
+import { NOT_ERASED } from '../src/user/erased-member-refusal';
 
 /** Provenance stamped on every link this script creates (audit trail for #810). */
 const LINKED_BY = 'backfill:unambiguous-phone';
+
+/**
+ * The link write's compare-and-set: only a user whose link set is still
+ * absent or empty, so a concurrent admin link is never clobbered and a re-run
+ * is a no-op, and (#4786) never a member the purge erased, whose link set it
+ * emptied. Exported for its spec.
+ */
+export function backfillLinkFilter(userId: Types.ObjectId) {
+  return {
+    _id: userId,
+    ...NOT_ERASED,
+    $or: [
+      { mycashback_linked_ids: null },
+      { mycashback_linked_ids: { $size: 0 } },
+    ],
+  };
+}
 
 type UserRow = {
   _id: Types.ObjectId;
@@ -413,22 +431,13 @@ async function main() {
     try {
       // Compare-and-set: only link a user whose link set is still absent/empty,
       // so a concurrent admin link is never clobbered and a re-run is a no-op.
-      const result = await UserModel.updateOne(
-        {
-          _id: userId,
-          $or: [
-            { mycashback_linked_ids: null },
-            { mycashback_linked_ids: { $size: 0 } },
-          ],
+      const result = await UserModel.updateOne(backfillLinkFilter(userId), {
+        $set: {
+          mycashback_linked_ids: [candidateId],
+          mycashback_linked_at: new Date(),
+          mycashback_linked_by: LINKED_BY,
         },
-        {
-          $set: {
-            mycashback_linked_ids: [candidateId],
-            mycashback_linked_at: new Date(),
-            mycashback_linked_by: LINKED_BY,
-          },
-        },
-      );
+      });
       if (result.matchedCount === 1) {
         linked += 1;
       } else {
@@ -535,7 +544,10 @@ async function main() {
   await mongoose.disconnect();
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+// Only run when invoked directly, so the spec can import backfillLinkFilter.
+if (process.argv[1]?.includes('backfill-mycashback-links')) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}
