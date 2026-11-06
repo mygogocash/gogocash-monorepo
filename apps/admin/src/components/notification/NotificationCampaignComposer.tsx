@@ -34,6 +34,7 @@ import {
 } from "@/lib/notificationCampaignApi";
 import {
   isWriteRefused,
+  unconfirmedLine,
   unconfirmedSaveLine,
 } from "@/redesign/campaigns/campaignsModel";
 
@@ -123,6 +124,62 @@ function describeSaveError(
   return isWriteRefused(error)
     ? described
     : { ...described, message: unconfirmedSaveLine(name, isNew) };
+}
+
+type WriteKind = "approve" | "send" | "cancel" | "retract";
+
+/**
+ * The line for a send, approval, cancel or retract with no clear answer
+ * (#5265): it may have landed, so it says so in page 50's words, naming this
+ * screen's own parts (its Second-admin approval, its retracted record).
+ */
+function unclearWriteLine(kind: WriteKind, name: string): string {
+  const lead = "We could not confirm the result, so";
+  if (kind === "approve") {
+    return `${lead} your approval of ${name} may have been saved. The list is read again: check its Second-admin approval before you approve it again.`;
+  }
+  if (kind === "retract") {
+    return `${lead} ${name} may have been retracted from members' feeds. The list is read again: check whether it shows as retracted before you retract it again.`;
+  }
+  return unconfirmedLine(kind, name);
+}
+
+/**
+ * What to tell the operator about a failed send, approval, cancel or retract
+ * (#5265). A refusal (`isWriteRefused`) wrote nothing, so its words stay as
+ * `describe` gives them. With no clear answer (an edge page, an uncoded 5xx,
+ * no answer) the write may have landed, so the line says so, never the
+ * transport's words.
+ */
+function describeWriteError(
+  kind: WriteKind,
+  name: string,
+  describe: typeof describeCampaignError = describeCampaignError,
+): typeof describeCampaignError {
+  return (error) => {
+    const described = describe(error);
+    return isWriteRefused(error)
+      ? described
+      : { ...described, message: unclearWriteLine(kind, name) };
+  };
+}
+
+/**
+ * True when a campaign row holds what a save sent: the same copy, audience
+ * and channels (`persistedDraftKey`, as `dirty` compares them) and the same
+ * send time, or none (#5265).
+ */
+function holdsSent(campaign: NotificationCampaign, sent: Draft): boolean {
+  const wanted = inputOf(sent).scheduled_at ?? null;
+  const stored = campaign.scheduled_at ?? null;
+  const sameTime =
+    wanted === null || stored === null
+      ? wanted === stored
+      : Date.parse(wanted) === Date.parse(stored);
+  return (
+    sameTime &&
+    persistedDraftKey(draftFrom(campaign)) === persistedDraftKey(sent)
+  );
 }
 
 /**
@@ -243,6 +300,12 @@ function CampaignComposer({
   const holdsShownContent = (campaign: NotificationCampaign) =>
     savedDraft !== null &&
     JSON.stringify(draftFrom(campaign)) === JSON.stringify(savedDraft);
+  /**
+   * Every write waits while one runs and while the list is read again, as on
+   * page 50: after a write with no clear answer the list shows whether it
+   * landed, so a second press cannot repeat it unseen (#5265, L1).
+   */
+  const writesOff = busy || loading;
   const timeZone =
     Intl.DateTimeFormat().resolvedOptions().timeZone || "local time";
   const issues = draftIssues(draft, new Date());
@@ -344,6 +407,79 @@ function CampaignComposer({
     ++previewRequestRef.current;
     setPreview(null);
     setConfirmation(null);
+  };
+
+  /**
+   * After a save or schedule with no clear answer (#5265): read the list
+   * again, with every write off until it answers (L1). When the campaign that
+   * was open now holds what the press sent, in a newer version than the
+   * editor opened (`shown`), the save landed: re-open it, as a confirmed save
+   * does, so the editor is not marked as behind its own save beside the "may
+   * have been saved" line (L2), and say what the list shows. Edits typed or
+   * another campaign opened since the press (`seen`) stay on screen.
+   */
+  const rereadUnclearSave = async (
+    opened: NotificationCampaign | undefined,
+    shown: string | undefined,
+    sent: Draft,
+    seen: number,
+  ) => {
+    const next = await reload();
+    if (!opened || editorChangeRef.current !== seen) return;
+    const fresh = next?.find((campaign) => campaign.id === opened.id);
+    if (!fresh || fresh.updated_at === shown || !holdsSent(fresh, sent)) {
+      return;
+    }
+    select(fresh);
+    toast.success(
+      sent.scheduledAt
+        ? `The list read again shows "${fresh.name}" scheduled.`
+        : `The list read again shows your changes to "${fresh.name}" saved. Nothing has been sent.`,
+    );
+  };
+
+  /**
+   * After a send, approval, cancel or retract with no clear answer (#5265):
+   * its question closes and the list is read again, with every write off
+   * until it answers. The line names that campaign, so it leaves the box when
+   * another campaign is open by now (the toast said it). Resolves to the list
+   * read again, or null.
+   */
+  const rereadUnclearWrite = (campaignId: string) => {
+    if (openIdRef.current !== campaignId) setActionError(null);
+    setConfirmation(null);
+    return reload();
+  };
+
+  /**
+   * After an approval with no clear answer: when the list read again holds
+   * the copy on screen approved by this admin, in a newer version than the
+   * editor opened (`shown`), the approval landed. The editor takes that
+   * version, as a confirmed approval does, so it is not marked as behind its
+   * own approval (#5265).
+   */
+  const rereadUnclearApproval = async (
+    campaignId: string,
+    shown: string | undefined,
+    seen: number,
+  ) => {
+    const next = await rereadUnclearWrite(campaignId);
+    if (editorChangeRef.current !== seen) return;
+    const fresh = next?.find((campaign) => campaign.id === campaignId);
+    if (
+      !fresh ||
+      fresh.updated_at === shown ||
+      adminId === null ||
+      fresh.approved_by !== adminId ||
+      !holdsShownContent(fresh)
+    ) {
+      return;
+    }
+    setShownVersion(fresh.updated_at);
+    setActionError(null);
+    toast.success(
+      `The list read again shows your approval of "${fresh.name}" saved.`,
+    );
   };
 
   const run = async (
@@ -449,11 +585,13 @@ function CampaignComposer({
   const onSave = () => {
     const name = draft.name.trim();
     const isNew = !selected;
+    const sent: Draft = { ...draft, scheduledAt: "" };
+    const seen = editorChangeRef.current;
     return run(
       "editor",
       async () => {
         if (issues.length > 0) return;
-        const input = inputOf({ ...draft, scheduledAt: "" });
+        const input = inputOf(sent);
         const saved = selected
           ? await updateNotificationCampaign(selected.id, input, market)
           : await createNotificationCampaign(input, market);
@@ -464,7 +602,9 @@ function CampaignComposer({
       (_described, error) => {
         // With no clear answer the save may have landed: the words say the
         // list is read again, so it is (#5265).
-        if (!isWriteRefused(error)) void reload();
+        if (!isWriteRefused(error)) {
+          void rereadUnclearSave(selected, shownVersion, sent, seen);
+        }
       },
       (error) => describeSaveError(error, name, isNew),
     );
@@ -490,8 +630,14 @@ function CampaignComposer({
       },
       (described, error) => {
         if (selected) onRefused(described, selected.id, "editor", seen);
-        // A schedule is a save: with no clear answer it may have landed.
-        if (!isWriteRefused(error)) void reload();
+        // A schedule is a save: with no clear answer it may have landed, so
+        // its question closes and the list is read again (#5265). A refusal
+        // saved nothing and reads nothing more here: a CAMPAIGN_CHANGED
+        // re-read is `onRefused`'s, and a second one would supersede it.
+        if (!isWriteRefused(error)) {
+          setConfirmation(null);
+          void rereadUnclearSave(selected, shownVersion, draft, seen);
+        }
       },
       (error) => describeSaveError(error, draft.name.trim(), false),
     );
@@ -499,6 +645,7 @@ function CampaignComposer({
 
   const onSend = () => {
     const seen = editorChangeRef.current;
+    const name = selected?.name ?? "";
     return run(
       "send",
       async () => {
@@ -518,24 +665,43 @@ function CampaignComposer({
         );
         await reload();
       },
-      (described) => {
-        if (selected) onRefused(described, selected.id, "send", seen);
+      (described, error) => {
+        if (!selected) return;
+        onRefused(described, selected.id, "send", seen);
+        // With no clear answer the send may have started: the count it was
+        // confirmed with is dropped and the list shows its status (#5265).
+        if (!isWriteRefused(error)) {
+          clearDryRun();
+          void rereadUnclearWrite(selected.id);
+        }
       },
-      describeSendError,
+      describeWriteError("send", name, describeSendError),
     );
   };
 
-  const onCancel = () =>
-    run("send", async () => {
-      if (!selected) return;
-      const cancelled = await cancelNotificationCampaign(selected.id, market);
-      setConfirmation(null);
-      toast.success(`Cancelled "${cancelled.name}".`);
-      await reload();
-    });
+  const onCancel = () => {
+    const name = selected?.name ?? "";
+    return run(
+      "send",
+      async () => {
+        if (!selected) return;
+        const cancelled = await cancelNotificationCampaign(selected.id, market);
+        setConfirmation(null);
+        toast.success(`Cancelled "${cancelled.name}".`);
+        await reload();
+      },
+      (_described, error) => {
+        if (selected && !isWriteRefused(error)) {
+          void rereadUnclearWrite(selected.id);
+        }
+      },
+      describeWriteError("cancel", name),
+    );
+  };
 
   const onApprove = () => {
     const seen = editorChangeRef.current;
+    const name = selected?.name ?? "";
     return run(
       "send",
       async () => {
@@ -570,15 +736,21 @@ function CampaignComposer({
         );
         await reload();
       },
-      (described) => {
+      (described, error) => {
         setConfirmation(null);
-        if (selected) onRefused(described, selected.id, "send", seen);
+        if (!selected) return;
+        onRefused(described, selected.id, "send", seen);
+        if (!isWriteRefused(error)) {
+          void rereadUnclearApproval(selected.id, shownVersion, seen);
+        }
       },
+      describeWriteError("approve", name),
     );
   };
 
-  const onRetract = () =>
-    run(
+  const onRetract = () => {
+    const name = selected?.name ?? "";
+    return run(
       "send",
       async () => {
         const reason = retractReason.trim();
@@ -593,8 +765,15 @@ function CampaignComposer({
         toast.success(`Retracted "${retracted.name}" from members' feeds.`);
         await reload();
       },
-      () => setConfirmation(null),
+      (_described, error) => {
+        setConfirmation(null);
+        if (selected && !isWriteRefused(error)) {
+          void rereadUnclearWrite(selected.id);
+        }
+      },
+      describeWriteError("retract", name),
     );
+  };
 
   /**
    * Why the saved campaign cannot be sent yet, or null. Mirrors the API's send
@@ -968,7 +1147,7 @@ function CampaignComposer({
           </Button>
           <Button
             size="sm"
-            disabled={busy || !mayManage || !editable || issues.length > 0}
+            disabled={writesOff || !mayManage || !editable || issues.length > 0}
             onClick={onSave}
           >
             {selected?.status === "scheduled"
@@ -978,7 +1157,7 @@ function CampaignComposer({
           <Button
             size="sm"
             disabled={
-              busy ||
+              writesOff ||
               !mayManage ||
               !editable ||
               !selected ||
@@ -1055,7 +1234,7 @@ function CampaignComposer({
               </p>
             ) : null}
             <div className="flex gap-3">
-              <Button size="sm" disabled={busy} onClick={onSchedule}>
+              <Button size="sm" disabled={writesOff} onClick={onSchedule}>
                 Yes, schedule campaign
               </Button>
               <Button
@@ -1084,7 +1263,7 @@ function CampaignComposer({
               mayApprove={mayApprove}
               dirty={dirty}
               stale={stale}
-              busy={busy}
+              busy={writesOff}
               confirming={confirmation === "approve"}
               onStart={() => setConfirmation("approve")}
               onConfirm={onApprove}
@@ -1113,7 +1292,7 @@ function CampaignComposer({
                     recalled.
                   </p>
                   <div className="flex gap-3">
-                    <Button size="sm" disabled={busy} onClick={onCancel}>
+                    <Button size="sm" disabled={writesOff} onClick={onCancel}>
                       Yes, cancel remaining delivery
                     </Button>
                     <Button
@@ -1130,7 +1309,7 @@ function CampaignComposer({
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={busy || !mayManage}
+                  disabled={writesOff || !mayManage}
                   onClick={() => setConfirmation("cancel")}
                 >
                   Cancel this send
@@ -1148,7 +1327,7 @@ function CampaignComposer({
                 <CampaignRetractPanel
                   campaign={selected}
                   mayManage={mayManage}
-                  busy={busy}
+                  busy={writesOff}
                   confirming={confirmation === "retract"}
                   reason={retractReason}
                   onReasonChange={setRetractReason}
@@ -1174,7 +1353,7 @@ function CampaignComposer({
           ) : confirmation !== "send" ? (
             <Button
               size="sm"
-              disabled={busy || !mayManage}
+              disabled={writesOff || !mayManage}
               onClick={() => setConfirmation("send")}
             >
               Send to {preview.recipients} member(s)…
@@ -1195,7 +1374,7 @@ function CampaignComposer({
                 <p className={TEXT_CLASS}>{inboxConfirmCopy}</p>
               ) : null}
               <div className="flex gap-3">
-                <Button size="sm" disabled={busy} onClick={onSend}>
+                <Button size="sm" disabled={writesOff} onClick={onSend}>
                   Yes, send now
                 </Button>
                 <Button

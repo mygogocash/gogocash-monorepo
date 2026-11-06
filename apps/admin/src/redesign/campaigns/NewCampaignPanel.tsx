@@ -2,6 +2,7 @@
 
 import type { NotificationCampaign } from "@gogocash/contracts";
 import { useEffect, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { marketDisplayName } from "@/lib/marketFilter";
 
@@ -137,6 +138,11 @@ export default function NewCampaignPanel({
       counted: fresh !== null,
     });
     if (problems.length > 0) {
+      // A problem found as the press lands ("Pick a send time after now.")
+      // must show afresh each time, so the same words are read out again: the
+      // old line leaves the page before the new one is drawn (#5265, L4).
+      // Two plain updates in one press would batch into no change at all.
+      flushSync(() => setSaveError(null));
       setSaveError(problems[0]);
       return;
     }
