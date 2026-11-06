@@ -2,6 +2,7 @@
 import { createElement, type ReactNode } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -382,27 +383,70 @@ describe("ProgramPage > a partner currency a sync kept out (#5438 slice 3)", () 
   it.each([
     ["no answer at all", {}],
     ["a timeout", { status: 408, data: { message: "Request Timeout" } }],
-    ["a server error", { status: 502, data: { message: "Bad Gateway" } }],
+    [
+      "a server error",
+      { status: 503, data: { message: "Service Unavailable" } },
+    ],
   ])(
-    "P9: %s says the currency may have been accepted, keeps Accept off and reads the program again (review L1)",
+    "P9: %s says the currency may have been accepted and keeps Accept off until the program read again lands, then Accept and Cancel work again (review L1, round 3 L3)",
     async (_label, failure) => {
       mocks.patch.mockRejectedValue(failure);
       renderPage();
       await openAccept();
       await typeBoth();
-      const readsBefore = programReads();
+      let land: () => void = () => undefined;
+      mocks.fetcher.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            land = () => resolve(held());
+          }),
+      );
 
       fireEvent.click(screen.getByRole("button", { name: "Accept VND" }));
 
       expect((await screen.findByRole("alert")).textContent).toBe(
         ACCEPT_UNCLEAR,
       );
-      await waitFor(() => expect(programReads()).toBeGreaterThan(readsBefore));
-      const accept = screen.queryByRole("button", { name: "Saving…" });
-      expect(accept?.hasAttribute("disabled")).toBe(true);
+      expect(
+        screen
+          .getByRole("button", { name: "Saving…" })
+          .hasAttribute("disabled"),
+      ).toBe(true);
       expect(mocks.patch).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        land();
+      });
+
+      await waitFor(() =>
+        expect(
+          screen
+            .getByRole("button", { name: "Accept VND" })
+            .hasAttribute("disabled"),
+        ).toBe(false),
+      );
+      expect(
+        screen.getByRole("button", { name: "Cancel" }).hasAttribute("disabled"),
+      ).toBe(false);
     },
   );
+
+  it("N7: the program page's terms history card reads the caps in the currency they were typed in", async () => {
+    mocks.fetcher.mockResolvedValue(
+      held({
+        currency: "USD",
+        cap_currency: "THB",
+        partner_currency_held: null,
+      } as Partial<Offer>),
+    );
+    renderPage();
+
+    expect(
+      (await screen.findByTestId("cashback-terms-history")).textContent,
+    ).toContain("|THB|");
+    // The Cashback read view too.
+    expect(screen.getByText("500.00 THB")).toBeTruthy();
+  });
 
   it("P10: a 409 shows the server's words and reads the program again, so a gone record goes away (review L1)", async () => {
     mocks.patch.mockRejectedValue({

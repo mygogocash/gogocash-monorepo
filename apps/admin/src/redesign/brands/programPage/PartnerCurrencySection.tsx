@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   adminV2MaxCapCurrency,
@@ -68,9 +68,16 @@ function isCap(value: unknown): boolean {
 export default function PartnerCurrencySection({
   offer,
   edit,
+  readAt,
 }: {
   offer: Offer;
   edit: SectionEdit;
+  /**
+   * When the program was last read (the query's `dataUpdatedAt`). Review
+   * round 3, L3: an unclear answer keeps Accept off only until the program
+   * read again lands.
+   */
+  readAt?: number;
 }) {
   const held = adminV2PartnerCurrencyHeldOf(offer);
   const queryClient = useQueryClient();
@@ -81,6 +88,10 @@ export default function PartnerCurrencySection({
   // until the program read again decides.
   const [unclear, setUnclear] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const unclearAt = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (unclear && readAt !== unclearAt.current) setUnclear(false);
+  }, [readAt, unclear]);
   if (!held) return null;
 
   const partner = shownCode(held.currency);
@@ -129,6 +140,7 @@ export default function PartnerCurrencySection({
     } catch (failure) {
       const status = statusOf(failure);
       if (status === undefined || status === 408 || status >= 500) {
+        unclearAt.current = readAt;
         setUnclear(true);
         setError(ACCEPT_UNCLEAR);
         void readAgain();

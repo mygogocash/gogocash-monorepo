@@ -171,6 +171,19 @@ describe('programmeView', () => {
     });
   });
 
+  it('given caps whose currency the API recorded > then the cap line reads in it, not the program currency (#5438 N7)', () => {
+    expect(
+      programmeView({
+        _id: 'x5438',
+        currency: 'USD',
+        cap_currency: 'THB',
+      } as never),
+    ).toMatchObject({ currency: 'THB' });
+    expect(
+      programmeView({ _id: 'x5439', currency: 'VND' } as never),
+    ).toMatchObject({ currency: 'VND' });
+  });
+
   it('given an answer to "Partner allows cashback" and failing taps > then the programme says both (#4537)', () => {
     expect(
       programmeView({

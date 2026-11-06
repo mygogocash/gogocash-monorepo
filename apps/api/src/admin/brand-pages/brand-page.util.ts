@@ -162,6 +162,15 @@ function programmeCurrency(offer: { currency?: unknown }): string {
   return raw || 'THB';
 }
 
+function programmeCapLineCurrency(offer: {
+  currency?: unknown;
+  cap_currency?: unknown;
+}): string {
+  return offer.cap_currency === 'THB' || offer.cap_currency === 'USD'
+    ? offer.cap_currency
+    : programmeCurrency(offer);
+}
+
 function isoDay(value: unknown): string | null {
   if (value instanceof Date && !Number.isNaN(value.getTime())) {
     return value.toISOString();
@@ -361,7 +370,8 @@ export function programmeView(
     state,
     highest_rate: highestRate(offer),
     max_cap: programmeMaxCap(offer),
-    currency: programmeCurrency(offer),
+    // #5438 (N7): the caps' own currency once the API recorded it.
+    currency: programmeCapLineCurrency(offer),
     total_approval_days: approval.days,
     approval_is_default: approval.isDefault,
     tracking_days: period.tracking_days,
@@ -475,6 +485,7 @@ export const BRAND_PAGE_OFFER_FIELDS = [
   'commission_store',
   'max_cap',
   'currency',
+  'cap_currency',
   'partner_hidden_at',
   // #4537: a Primary whose taps fail hands over to the next in the order,
   // until the mint circuit's cooldown has passed.

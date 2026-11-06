@@ -272,6 +272,64 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
     expect(cleared?.currency).toBe('THB');
   });
 
+  it('round 3, L1 and L2: one entry per run for a program met twice, and a failed email is owed until a later run sends it, with no second entry', async () => {
+    await storeProgram(5460, { max_cap: 500 });
+    const read = async () =>
+      (await offerModel
+        .findOne({ offer_id: 5460 })
+        .lean()) as unknown as Record<string, unknown>;
+    const run = async (status: string) => {
+      const held: HeldCapCurrency[] = [];
+      // Two feed rows for the same program in one run.
+      for (let row = 0; row < 2; row += 1) {
+        const before = await read();
+        await settleCapCurrency(
+          offerModel,
+          planCapCurrencyWrite('on', before, { currency: 'VND' }),
+          before,
+          held,
+        );
+      }
+      const append = jest.fn().mockResolvedValue(undefined);
+      await reportHeldCapCurrencies(
+        { append },
+        { dispatch: jest.fn().mockResolvedValue({ status }) } as never,
+        {
+          source: 'involve',
+          actor: { type: 'system', id: 'test', label: 'test' },
+          held,
+          now: new Date(),
+          offers: offerModel,
+        },
+      );
+      return { held, append };
+    };
+
+    const failed = await run('failed');
+    expect(failed.held).toHaveLength(1);
+    expect(failed.append).toHaveBeenCalledTimes(1);
+    expect((await read()).partner_currency_held).toMatchObject({
+      entry_at: expect.any(Date),
+    });
+    expect((await read()).partner_currency_held).not.toHaveProperty(
+      'reported_at',
+    );
+
+    const sameDay = await run('skipped_duplicate');
+    expect(sameDay.held).toHaveLength(1);
+    expect(sameDay.append).not.toHaveBeenCalled();
+    expect((await read()).partner_currency_held).not.toHaveProperty(
+      'reported_at',
+    );
+
+    const nextDay = await run('sent');
+    expect(nextDay.append).not.toHaveBeenCalled();
+    expect((await read()).partner_currency_held).toMatchObject({
+      reported_at: expect.any(Date),
+    });
+    expect((await run('sent')).held).toEqual([]);
+  });
+
   it('records nothing for a program whose currency moved after the sync read it (#5438 slice 3)', async () => {
     const before = (await storeProgram(5456, {
       max_cap: 500,

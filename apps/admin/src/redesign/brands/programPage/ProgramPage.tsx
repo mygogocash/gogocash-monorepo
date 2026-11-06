@@ -361,6 +361,7 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
         key={`${offer._id}:currency:${editing === "currency"}`}
         offer={offer}
         edit={section("currency")}
+        readAt={offerQuery.dataUpdatedAt}
       />
       <PartnerLinkSection
         key={`${offer._id}:link:${editing === "link"}`}

@@ -824,9 +824,41 @@ describe('settleCapCurrency and the held-currency record, round 2 (#5438 slice 3
     expect(held).toEqual([
       expect.objectContaining({
         mode: 'on',
-        record: { currency: 'VND', kept: 'THB' },
+        record: { currency: 'VND', kept: 'THB', entryDone: false },
       }),
     ]);
+  });
+
+  it('L1 (round 3): one entry per program per run, however many feed rows name it', async () => {
+    const held: HeldCapCurrency[] = [];
+    const before = program();
+    const plan = planCapCurrencyWrite('on', before, { currency: 'VND' });
+
+    await settleCapCurrency(writer(0, 1), plan, before, held);
+    await settleCapCurrency(
+      writer(0),
+      plan,
+      program({ partner_currency_held: record }),
+      held,
+    );
+
+    expect(held).toHaveLength(1);
+  });
+
+  it('a program already in the partner currency gets no held record, and is reported only when its caps currency is first recorded', async () => {
+    const moved = program({ currency: 'USD', cap_currency: 'THB' });
+    const plan = planCapCurrencyWrite('on', moved, { currency: 'USD' });
+    const offers = writer(0);
+    const held: HeldCapCurrency[] = [];
+
+    await settleCapCurrency(offers, plan, moved, held);
+
+    expect(
+      offers.updateOne.mock.calls.some((call: unknown[]) =>
+        JSON.stringify(call[1]).includes('partner_currency_held":{'),
+      ),
+    ).toBe(false);
+    expect(held).toEqual([]);
   });
 
   it('L7: 1 reports nothing for a change already reported', async () => {
@@ -890,33 +922,96 @@ describe('reportHeldCapCurrencies', () => {
             'partner_currency_held.currency': 'VND',
             'partner_currency_held.kept': 'THB',
           },
-          update: { $set: { 'partner_currency_held.reported_at': now } },
+          update: {
+            $set: {
+              'partner_currency_held.entry_at': now,
+              'partner_currency_held.reported_at': now,
+            },
+          },
         },
       ]);
     });
 
     it.each([
-      ['the email failed', { status: 'failed' }, false],
-      ['the email threw', null, false],
-      ['the entry was not saved', { status: 'sent' }, true],
-    ])('does not mark it when %s', async (_label, result, appendFails) => {
+      ['the email failed', { status: 'failed' }],
+      // Round 3, L2: a same-day retry of a failed send answers duplicate
+      // without sending; that is not out.
+      [
+        'a same-day retry found the failed claim',
+        { status: 'skipped_duplicate' },
+      ],
+      ['the email threw', null],
+    ])(
+      'marks only the entry when %s, so the email is owed next run (round 3, L2)',
+      async (_label, result) => {
+        const offers = { updateOne: jest.fn().mockResolvedValue({}) };
+        const dispatch =
+          result === null
+            ? jest.fn().mockRejectedValue(new Error('down'))
+            : jest.fn().mockResolvedValue(result);
+        await reportHeldCapCurrencies(
+          { append: jest.fn().mockResolvedValue(undefined) },
+          { dispatch } as never,
+          { source: 'involve', actor, held: [entry()], now, offers },
+        );
+
+        expect(marked(offers)).toEqual([
+          expect.objectContaining({
+            update: { $set: { 'partner_currency_held.entry_at': now } },
+          }),
+        ]);
+      },
+    );
+
+    it('writes no second entry for a change whose entry an earlier run saved, and marks it reported once sent (round 3, L2)', async () => {
       const offers = { updateOne: jest.fn().mockResolvedValue({}) };
-      const dispatch =
-        result === null
-          ? jest.fn().mockRejectedValue(new Error('down'))
-          : jest.fn().mockResolvedValue(result);
+      const append = jest.fn().mockResolvedValue(undefined);
       await reportHeldCapCurrencies(
+        { append },
+        { dispatch: jest.fn().mockResolvedValue({ status: 'sent' }) } as never,
         {
-          append: appendFails
-            ? jest.fn().mockRejectedValue(new Error('db'))
-            : jest.fn().mockResolvedValue(undefined),
+          source: 'involve',
+          actor,
+          held: [
+            {
+              ...entry(),
+              record: { currency: 'VND', kept: 'THB', entryDone: true },
+            },
+          ],
+          now,
+          offers,
         },
-        { dispatch } as never,
-        { source: 'involve', actor, held: [entry()], now, offers },
       );
 
-      expect(offers.updateOne).not.toHaveBeenCalled();
+      expect(append).not.toHaveBeenCalled();
+      expect(marked(offers)).toEqual([
+        expect.objectContaining({
+          update: { $set: { 'partner_currency_held.reported_at': now } },
+        }),
+      ]);
     });
+
+    it.each([['the entry was not saved', { status: 'sent' }, true]])(
+      'does not mark it when %s',
+      async (_label, result, appendFails) => {
+        const offers = { updateOne: jest.fn().mockResolvedValue({}) };
+        const dispatch =
+          result === null
+            ? jest.fn().mockRejectedValue(new Error('down'))
+            : jest.fn().mockResolvedValue(result);
+        await reportHeldCapCurrencies(
+          {
+            append: appendFails
+              ? jest.fn().mockRejectedValue(new Error('db'))
+              : jest.fn().mockResolvedValue(undefined),
+          },
+          { dispatch } as never,
+          { source: 'involve', actor, held: [entry()], now, offers },
+        );
+
+        expect(offers.updateOne).not.toHaveBeenCalled();
+      },
+    );
 
     it('never marks a dry-run entry', async () => {
       const offers = { updateOne: jest.fn().mockResolvedValue({}) };
