@@ -53,7 +53,7 @@ import {
   isRefusal,
   isWaiting,
   namedBy,
-  refusalWords,
+  decisionRefusalWords,
   type ClaimAge,
   type ClaimAnswer,
   type DecisionBody,
@@ -231,7 +231,7 @@ function ClaimBody({
           : isRefusal(answer.status)
             ? {
                 kind: "words",
-                text: refusalWords(answer.status, sent.foundByHand),
+                text: decisionRefusalWords(answer.status, sent.foundByHand),
               }
             : { kind: "unknown" },
       );

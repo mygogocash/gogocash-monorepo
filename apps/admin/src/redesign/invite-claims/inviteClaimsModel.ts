@@ -210,7 +210,10 @@ const REFUSALS = new Map<string, string>([
 ]);
 
 /** The words for a decision the server answered with `settled: false`. */
-export function refusalWords(status: string, foundByHand: boolean): string {
+export function decisionRefusalWords(
+  status: string,
+  foundByHand: boolean,
+): string {
   if (status === "already_referred") {
     return foundByHand
       ? "Not approved. The account you found already has an inviter. Nothing was changed."

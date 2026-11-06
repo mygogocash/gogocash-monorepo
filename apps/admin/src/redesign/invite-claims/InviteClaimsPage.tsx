@@ -10,7 +10,7 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type { ReferralClaim } from "@/types/adminModules";
 
 import PageHeader from "../PageHeader";
-import { refusalWords as readRefusalWords } from "../referral-payouts/referralPayoutsModel";
+import { refusalWords } from "../referral-payouts/referralPayoutsModel";
 import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
@@ -57,14 +57,38 @@ const SUBTITLE =
 
 const PAGE_SIZE = 10;
 
+/**
+ * How long the kept lines' region stays empty after the page mounts: a
+ * screen reader reads a polite region's words only when they change after the
+ * region is on the page.
+ */
+const KEPT_LINES_DELAY_MS = 100;
+
+/** The kept settled lines' region, named for a screen reader. */
+const KEPT_LINES_LABEL = "Answers that came while you were away";
+
 /** The page's line about a decision: settled (green) or refused or failed (red words). */
 type Said = {
+  /** The claim answered. */
+  id: string;
   text: string;
   refused: boolean;
   /** Off when another claim's panel was open: the answer leaves its focus there. */
   focus: boolean;
   n: number;
 };
+
+/**
+ * An answer's line takes focus only from the page body, or from its own
+ * claim's Review or View button: closing the claim's panel hands focus back
+ * there, and a settled answer can take that row off the list. Focus the admin
+ * moved anywhere else, such as another claim's row, stays there (#5226).
+ */
+function focusIsFree(claimId: string): boolean {
+  const active = document.activeElement;
+  if (active === null || active === document.body) return true;
+  return active instanceof HTMLElement && active.dataset.claimId === claimId;
+}
 
 /**
  * Invite claims, redesign page 47 (#4236), behind
@@ -112,17 +136,29 @@ export default function InviteClaimsPage() {
 
   // A settled decision closes the panel and its row may leave the list, so
   // focus goes to the message instead, which also reads it out. An answer
-  // for another claim leaves an open panel's focus where it is.
+  // for another claim leaves an open panel's focus where it is, and one that
+  // lands after its panel closed leaves focus the admin moved.
   useEffect(() => {
-    if (!said?.focus) return;
+    if (!said?.focus || !focusIsFree(said.id)) return;
     if (said.refused) alertRef.current?.focus();
     else doneRef.current?.focus();
   }, [said]);
 
-  // A no-clear-answer line takes focus as it appears, unless a panel is open.
+  // A no-clear-answer line takes focus as it appears, unless a panel is open
+  // or the admin moved focus since its panel closed.
   useEffect(() => {
-    if (unsureFocus) unsureRef.current?.focus();
+    if (unsureFocus && focusIsFree(unsureFocus.id)) {
+      unsureRef.current?.focus();
+    }
   }, [unsureFocus]);
+
+  // The kept lines' region mounts empty and takes its words a moment later,
+  // so a screen reader reads them; they never take focus (#5226).
+  const [keptShown, setKeptShown] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setKeptShown(true), KEPT_LINES_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, []);
 
   // A read that closed the open panel took focus with it: the line that says
   // so takes it, never the page body (rule 8). Focus the admin moved
@@ -249,6 +285,7 @@ export default function InviteClaimsPage() {
     if (answer.kind === "settled") {
       setSelected((current) => (current?.id === claim.id ? null : current));
       setSaid((previous) => ({
+        id: claim.id,
         text: named(
           answer.outcome === "approved" ? APPROVED_DONE : REJECTED_DONE,
         ),
@@ -275,6 +312,7 @@ export default function InviteClaimsPage() {
       }));
     } else {
       setSaid((previous) => ({
+        id: claim.id,
         text: named(answer.text),
         refused: true,
         focus,
@@ -288,6 +326,8 @@ export default function InviteClaimsPage() {
   // answer that landed while no page showed is kept for this visit: its line
   // names the inviter until a claim or a tab is picked (#5226).
   const missed = useAnswers(queryClient, answered);
+  const keptDone = missed.filter((line) => !line.refused);
+  const keptRefused = missed.filter((line) => line.refused);
 
   let body;
   if (listQ.isError) {
@@ -296,7 +336,7 @@ export default function InviteClaimsPage() {
       // carries none, with no Try again, which cannot change a refusal (rule
       // 11, as #5363 does on pages 12, 13 and 46).
       answerStatus(listQ.error) === 403 ? (
-        <AlertLine text={readRefusalWords(listQ.error)} />
+        <AlertLine text={refusalWords(listQ.error)} />
       ) : (
         <StateBlock
           variant="error"
@@ -368,15 +408,30 @@ export default function InviteClaimsPage() {
           {said.text}
         </Notice>
       ) : null}
-      {missed.map((line, index) =>
-        line.refused ? (
-          <AlertLine key={`${line.id}:${index}`} text={line.text} />
-        ) : (
-          <Notice key={`${line.id}:${index}`} tone="confirmation">
-            {line.text}
-          </Notice>
-        ),
-      )}
+      {keptDone.length > 0 ? (
+        // One polite region for the kept settled lines, empty as it mounts;
+        // each line inside is not a region of its own, so it is read once.
+        <div
+          role="status"
+          aria-label={KEPT_LINES_LABEL}
+          className="flex flex-col gap-6"
+        >
+          {keptShown
+            ? keptDone.map((line, index) => (
+                <Notice
+                  key={`${line.id}:${index}`}
+                  tone="confirmation"
+                  aria-live="off"
+                >
+                  {line.text}
+                </Notice>
+              ))
+            : null}
+        </div>
+      ) : null}
+      {keptRefused.map((line, index) => (
+        <AlertLine key={`${line.id}:${index}`} text={line.text} />
+      ))}
       {Object.entries(held)
         .filter(
           ([id, hold]) => hold.outcome === "unknown" && id !== selected?.id,
@@ -529,6 +584,7 @@ function claimColumns({
             size="sm"
             variant={review ? "primary" : "secondary"}
             aria-label={`${review ? "Review" : "View"} claim from ${inviterWord(claim)}`}
+            data-claim-id={claim.id}
             onClick={() => onOpen(claim)}
           >
             {review ? "Review" : "View"}
