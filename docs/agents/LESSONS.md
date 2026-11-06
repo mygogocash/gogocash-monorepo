@@ -329,6 +329,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## testing
 
+### 2026-11-06 — A "nothing found" source scan must also prove it finds something
+- Lesson: Next to the "no file breaks the rule" assertion, assert that the same scan finds the allowed file's own hits (and reaches every code folder), and run the scanner on a throwaway folder that breaks the rule in every import form.
+- Why: A walker that skips folders or a pattern that matches nothing returns an empty list, so the main assertion passes without reading anything; on #3353 four of eight mutants were caught only by those two extra tests.
+- Source: #3353 (phosphor import guard, mutants M1 to M8)
+
 ### 2026-11-06 — `rerender` needs a new element to render the page again
 - Lesson: To make a page read a mocked hook's new value later (a list re-read that lands after the outcome), call `rerender(page())` with a fresh element from a function, never the element object you passed to `render`.
 - Why: React skips an identical element, so the page kept the old list and the focus test failed on the wrong line, not on the behaviour it pins.
