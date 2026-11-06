@@ -477,7 +477,13 @@ export class SubscriptionsService {
     };
   }
 
-  async getDetail(id: string, access: AdminGeoAccess = HQ_ACCESS) {
+  /**
+   * #5570: a call with no scope, or a scope whose two halves disagree (a
+   * country admin whose set claims every market), is refused before the
+   * subscription is read; it is never read as head office.
+   */
+  async getDetail(id: string, access: AdminGeoAccess) {
+    requireAdminGeoAccess(access);
     const subscriptionId = requireObjectId(id, 'subscription id');
 
     const subscription = await this.subscriptionModel
@@ -529,9 +535,12 @@ export class SubscriptionsService {
   }
 
   /**
-   * #5570: held to the admin's markets. The member is checked before the
-   * subscription's status and before anything is written, so a refusal
-   * changes nothing and says nothing about the subscription.
+   * #5570: held to the admin's markets. A call with no scope, or a malformed
+   * one, is refused before anything is read. The member is checked before
+   * the subscription's status and before anything is written, so a refusal
+   * changes nothing and does not reveal the status. As in `updateUser` and
+   * the credit scores, an unknown id is answered 404 before the market
+   * check, so the answer does tell whether the subscription exists.
    */
   async performAction(
     id: string,

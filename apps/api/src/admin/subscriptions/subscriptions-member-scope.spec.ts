@@ -1,4 +1,8 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import {
@@ -517,6 +521,12 @@ describe('SubscriptionsService: the detail and actions hold to the admin’s mar
     countrySet: [],
   };
 
+  /** A malformed scope: a country admin whose set claims every market. */
+  const COUNTRY_CLAIMING_ALL: AdminGeoAccess = {
+    scope: { kind: 'country', countryCodes: ['TH'] },
+    countrySet: 'all',
+  };
+
   // A member whose id the row stores as 24-hex text (the Mixed path).
   const HEX_MEMBER = id('a0', 7);
   const hexUser: Doc = {
@@ -666,6 +676,16 @@ describe('SubscriptionsService: the detail and actions hold to the admin’s mar
       expect(subscriptionModel.findById).not.toHaveBeenCalled();
     });
 
+    it('a country scope that claims every market is refused before the subscription is read, not read as head office', async () => {
+      const { service, subscriptionModel, saves } = build();
+
+      await refusal(
+        service.performAction(VN_ROW, 'cancel', COUNTRY_CLAIMING_ALL),
+      );
+      expect(subscriptionModel.findById).not.toHaveBeenCalled();
+      expect(saves).toEqual([]);
+    });
+
     it('an unknown subscription is still 404 for a country admin', async () => {
       const { service } = build();
 
@@ -731,27 +751,85 @@ describe('SubscriptionsService: the detail and actions hold to the admin’s mar
 
       await refusal(service.getDetail(TH_ROW, NO_MARKETS));
     });
+
+    it('a call with no scope, or a country scope that claims every market, is refused before the subscription is read, not read as head office', async () => {
+      const { service, subscriptionModel } = build();
+
+      await refusal(service.getDetail(VN_ROW, undefined as never));
+      await refusal(service.getDetail(VN_ROW, COUNTRY_CLAIMING_ALL));
+      expect(subscriptionModel.findById).not.toHaveBeenCalled();
+    });
   });
 
-  describe('SubscriptionsController', () => {
-    it('an action resolves the admin’s scope from the request and hands it to the service', async () => {
-      const performAction = jest.fn().mockResolvedValue({ status: 'paused' });
-      const resolveFromRequest = jest.fn().mockResolvedValue(TH_ACCESS);
+  describe('SubscriptionsController: the detail and actions need the admin’s scope', () => {
+    /** A request as AuthAdminGuard leaves it (jwt-auth-admin.guard.ts). */
+    const signedIn = {
+      user: {
+        sub: '65f0c0ffee1234567890abce',
+        username: 'ops',
+        role: 'superadmin',
+      },
+    } as never;
+
+    function controllerOver(access?: AdminGeoAccess) {
+      const service = {
+        performAction: jest.fn().mockResolvedValue({ status: 'paused' }),
+        getDetail: jest.fn().mockResolvedValue({ _id: TH_ROW }),
+      };
+      const adminScope = access
+        ? { resolveFromRequest: jest.fn().mockResolvedValue(access) }
+        : undefined;
       const controller = new SubscriptionsController(
-        { performAction } as never,
-        { resolveFromRequest } as never,
+        service as never,
+        adminScope as never,
       );
-      const request = {} as never;
+      return { service, adminScope, controller };
+    }
 
-      await controller.performAction(TH_ROW, 'extend', { days: 7 }, request);
+    it.each([
+      ['a Thailand admin', TH_ACCESS],
+      ['head office', HQ_ACCESS],
+    ])(
+      '%s: an action and the detail resolve the scope from the request and hand it to the service',
+      async (_who, access) => {
+        const { service, adminScope, controller } = controllerOver(access);
 
-      expect(resolveFromRequest).toHaveBeenCalledWith(request);
-      expect(performAction).toHaveBeenCalledWith(
-        TH_ROW,
-        'extend',
-        TH_ACCESS,
-        7,
-      );
+        await controller.performAction(TH_ROW, 'extend', { days: 7 }, signedIn);
+        await controller.getDetail(TH_ROW, signedIn);
+
+        expect(adminScope?.resolveFromRequest).toHaveBeenCalledWith(signedIn);
+        expect(service.performAction).toHaveBeenCalledWith(
+          TH_ROW,
+          'extend',
+          access,
+          7,
+        );
+        expect(service.getDetail).toHaveBeenCalledWith(TH_ROW, access);
+      },
+    );
+
+    it('with no scope service, an action and the detail are refused, not read as head office', async () => {
+      const { service, controller } = controllerOver();
+
+      await refusal(controller.performAction(TH_ROW, 'cancel', {}, signedIn));
+      await refusal(controller.getDetail(TH_ROW, signedIn));
+      expect(service.performAction).not.toHaveBeenCalled();
+      expect(service.getDetail).not.toHaveBeenCalled();
+    });
+
+    it('a session with no admin identity is refused before its scope is read', async () => {
+      const { service, adminScope, controller } = controllerOver(TH_ACCESS);
+      const anonymous = { user: { username: 'ops' } } as never;
+
+      await expect(
+        controller.performAction(TH_ROW, 'cancel', {}, anonymous),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(
+        controller.getDetail(TH_ROW, anonymous),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(adminScope?.resolveFromRequest).not.toHaveBeenCalled();
+      expect(service.performAction).not.toHaveBeenCalled();
+      expect(service.getDetail).not.toHaveBeenCalled();
     });
   });
 });
