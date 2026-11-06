@@ -4,13 +4,18 @@
  */
 
 import {
+  APP_OPEN_POPUP_PLATFORMS,
   getAppOpenPopupUiStatus,
   hasAppOpenPopupArtwork,
+  normalizeAppOpenPopupPlatforms,
   type AppOpenPopup,
   type AppOpenPopupDuration,
   type AppOpenPopupInput,
+  type AppOpenPopupPlatform,
   type AppOpenPopupUiStatus,
 } from "@gogocash/contracts";
+
+import { appOpenPopupPlatformsLabel } from "@/lib/appOpenPopupUiStatus";
 
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
 import type { StatusTone } from "../ui/statusTones";
@@ -76,6 +81,8 @@ export type PopupDraft = {
   endForever: boolean;
   endDate: string;
   enabled: boolean;
+  /** #5117 — where it shows, in APP_OPEN_POPUP_PLATFORMS order. */
+  platforms: AppOpenPopupPlatform[];
 };
 
 export type PopupRow = {
@@ -88,6 +95,8 @@ export type PopupRow = {
   status: PopupStatusLabel;
   statusTone: StatusTone;
   scheduleLine: string;
+  /** #5117 — "Web, iOS, Android" style list of where it shows. */
+  platformsLabel: string;
   outlined: boolean;
 };
 
@@ -107,6 +116,7 @@ export function defaultPopupDraft(): PopupDraft {
     endForever: true,
     endDate: "",
     enabled: true,
+    platforms: [...APP_OPEN_POPUP_PLATFORMS],
   };
 }
 
@@ -122,6 +132,8 @@ export function serverPopupToDraft(popup: AppOpenPopup): PopupDraft {
     endForever: popup.endForever,
     endDate: popup.endForever ? "" : popup.endDate,
     enabled: popup.enabled,
+    // A pop-up saved before #5117 has no list and reads as every platform.
+    platforms: normalizeAppOpenPopupPlatforms(popup.platforms),
   };
 }
 
@@ -136,6 +148,7 @@ function draftToInput(draft: PopupDraft): AppOpenPopupInput {
     endForever: draft.endForever,
     endDate: draft.endForever ? "" : draft.endDate.trim(),
     enabled: draft.enabled,
+    platforms: draft.platforms,
   };
 }
 
@@ -151,6 +164,7 @@ function draftAsPopup(draft: PopupDraft, order: number): AppOpenPopup {
     endForever: draft.endForever,
     endDate: draft.endDate,
     enabled: draft.enabled,
+    platforms: draft.platforms,
   };
 }
 
@@ -186,6 +200,7 @@ export function popupRows(
       status: label,
       statusTone: popupStatusTone(label),
       scheduleLine: scheduleLine(draft),
+      platformsLabel: appOpenPopupPlatformsLabel(draft.platforms),
       outlined: hasAppOpenPopupArtwork(draft),
     };
   });
@@ -196,6 +211,33 @@ export function popupSnapshot(
   drafts: readonly PopupDraft[],
 ): AppOpenPopupInput[] {
   return drafts.map(draftToInput);
+}
+
+/** Lists (platforms) compare by content; every other field is a primitive. */
+function sameInputValue(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((value, i) => value === b[i]);
+  }
+  return a === b;
+}
+
+/** 1-based positions of drafts with no platform ticked (the API refuses them). */
+export function popupsWithoutPlatform(drafts: readonly PopupDraft[]): number[] {
+  return drafts
+    .map((draft, index) => ({ draft, index }))
+    .filter(({ draft }) => draft.platforms.length === 0)
+    .map(({ index }) => index + 1);
+}
+
+/** The tick list for one platform checkbox, kept in the fixed order. */
+export function togglePopupPlatform(
+  platforms: readonly AppOpenPopupPlatform[],
+  platform: AppOpenPopupPlatform,
+  on: boolean,
+): AppOpenPopupPlatform[] {
+  return APP_OPEN_POPUP_PLATFORMS.filter((candidate) =>
+    candidate === platform ? on : platforms.includes(candidate),
+  );
 }
 
 /**
@@ -217,7 +259,7 @@ export function countPopupChanges(
       continue;
     }
     for (const key of Object.keys(a) as (keyof AppOpenPopupInput)[]) {
-      if (a[key] !== b[key]) changes += 1;
+      if (!sameInputValue(a[key], b[key])) changes += 1;
     }
   }
   return changes;

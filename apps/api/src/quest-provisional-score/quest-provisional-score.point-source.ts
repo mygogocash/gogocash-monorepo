@@ -114,7 +114,24 @@ export function questRefreshCandidateFilter<T>(
 }
 
 /**
+ * The instant a refresh is judged against `arrival_grace_end_at`: the later of
+ * the point's own time and now.
+ *
+ * The point's own time alone let an old row through. The gap scan passes each
+ * row's `updatedAt`, so a September social point first reached in November
+ * still read as inside September's grace and would rebuild a closed month's
+ * board row on any quest still allowlisted and still shadow or live (#4940
+ * review).
+ * Prizes are paid by rank, so a reorder there could pay a second prize. Once
+ * grace has passed for a quest, nothing moves its board.
+ */
+export function questRefreshGraceInstant(acceptedAt: Date, now: Date): Date {
+  return acceptedAt.getTime() >= now.getTime() ? acceptedAt : now;
+}
+
+/**
  * The same decision, re-made inside the transaction against freshly read rows.
+ * `acceptedAt` here is `questRefreshGraceInstant`, never the point's own time.
  *
  * `arrival_grace_end_at` is deliberately still enforced for referral awards:
  * it is the operator's own control over how late anything may still move a

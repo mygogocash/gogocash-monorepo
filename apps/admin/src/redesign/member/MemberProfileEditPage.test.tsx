@@ -163,13 +163,12 @@ describe("MemberProfileEditPage as board 2B draws it (owner, 25 Oct 2026)", () =
     expect((save as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(save);
     await waitFor(() => expect(h.push).toHaveBeenCalledWith(links.profile));
+    // #5361: the untouched gender and birth date are not sent.
     expect(h.update).toHaveBeenCalledWith({
       userId: "66f1c2a9e4b07d3a1c5e8f20",
       emails: ["somchai@example.com"],
       mobiles: ["+66812345678"],
       fullName: "somchai.j",
-      gender: "Male",
-      birthdate: "1994-05-12",
     });
   });
 
@@ -192,19 +191,19 @@ describe("MemberProfileEditPage as board 2B draws it (owner, 25 Oct 2026)", () =
 // #5314: the API sends a member's `username`, never `fullName`, and stores a
 // saved `fullName` as the username. The box started from `fullName` (always
 // empty) and was always sent, so every save erased the username.
+async function saveAndReadBody(): Promise<Record<string, unknown>> {
+  const save = screen.getByRole("button", {
+    name: "Save changes",
+  }) as HTMLButtonElement;
+  expect(save.disabled).toBe(false);
+  fireEvent.click(save);
+  await waitFor(() => expect(h.update).toHaveBeenCalledTimes(1));
+  return h.update.mock.calls[0][0] as Record<string, unknown>;
+}
+
 describe("MemberProfileEditPage > the username box (#5314)", () => {
   // The member as the API sends it: a username, no full name.
   const live: Partial<MemberUser> = { fullName: undefined };
-
-  async function saveAndReadBody(): Promise<Record<string, unknown>> {
-    const save = screen.getByRole("button", {
-      name: "Save changes",
-    }) as HTMLButtonElement;
-    expect(save.disabled).toBe(false);
-    fireEvent.click(save);
-    await waitFor(() => expect(h.update).toHaveBeenCalledTimes(1));
-    return h.update.mock.calls[0][0] as Record<string, unknown>;
-  }
 
   it("is labelled Username and starts from the member's username", () => {
     renderPage(live);
@@ -222,7 +221,7 @@ describe("MemberProfileEditPage > the username box (#5314)", () => {
       target: { value: "Female" },
     });
     const body = await saveAndReadBody();
-    expect(body).toMatchObject({ gender: "Female", birthdate: "1994-05-12" });
+    expect(body).toMatchObject({ gender: "Female" });
     expect(body).not.toHaveProperty("fullName");
   });
 
@@ -232,7 +231,7 @@ describe("MemberProfileEditPage > the username box (#5314)", () => {
       target: { value: "13/05/1994" },
     });
     const body = await saveAndReadBody();
-    expect(body).toMatchObject({ gender: "Male", birthdate: "1994-05-13" });
+    expect(body).toMatchObject({ birthdate: "1994-05-13" });
     expect(body).not.toHaveProperty("fullName");
   });
 
@@ -275,5 +274,178 @@ describe("MemberProfileEditPage > the username box (#5314)", () => {
     });
     const body = await saveAndReadBody();
     expect(body).not.toHaveProperty("fullName");
+  });
+});
+
+// #5361: the board opens the stored birth date from a lossy yyyy-mm-dd copy
+// (a stored "12/05/1994" opens as a December date, one it cannot read opens
+// empty), and every save sent it and the gender back. A save sends either one
+// only when the admin changed it.
+describe("MemberProfileEditPage > gender and birth date only when changed (#5361)", () => {
+  const live: Partial<MemberUser> = { fullName: undefined };
+
+  it("a username-only save > sends no gender and no birth date", async () => {
+    renderPage(live);
+    fireEvent.change(screen.getByLabelText("Username"), {
+      target: { value: "somchai.j" },
+    });
+    const body = await saveAndReadBody();
+    expect(body).toMatchObject({ fullName: "somchai.j" });
+    expect(body).not.toHaveProperty("gender");
+    expect(body).not.toHaveProperty("birthdate");
+  });
+
+  it("a contact-only save > sends no gender and no birth date", async () => {
+    renderPage(live);
+    fireEvent.click(
+      within(emailBlock()).getByRole("button", { name: "Remove" }),
+    );
+    const body = await saveAndReadBody();
+    expect(body).toMatchObject({ emails: [] });
+    expect(body).not.toHaveProperty("gender");
+    expect(body).not.toHaveProperty("birthdate");
+  });
+
+  it("a gender-only save > sends no birth date", async () => {
+    renderPage(live);
+    fireEvent.change(screen.getByLabelText("Gender"), {
+      target: { value: "Female" },
+    });
+    const body = await saveAndReadBody();
+    expect(body).toMatchObject({ gender: "Female" });
+    expect(body).not.toHaveProperty("birthdate");
+  });
+
+  it("a birth-date-only save > sends no gender", async () => {
+    renderPage(live);
+    fireEvent.change(screen.getByLabelText("Birth date"), {
+      target: { value: "13/05/1994" },
+    });
+    const body = await saveAndReadBody();
+    expect(body).toMatchObject({ birthdate: "1994-05-13" });
+    expect(body).not.toHaveProperty("gender");
+  });
+
+  it("a stored 12/05/1994 > survives a gender-only save", async () => {
+    renderPage({ ...live, birthdate: "12/05/1994" });
+    fireEvent.change(screen.getByLabelText("Gender"), {
+      target: { value: "Female" },
+    });
+    const body = await saveAndReadBody();
+    expect(body).toMatchObject({ gender: "Female" });
+    expect(body).not.toHaveProperty("birthdate");
+  });
+
+  it("a stored birth date the board cannot read > survives a username-only save", async () => {
+    renderPage({ ...live, birthdate: "31/12/1994" });
+    fireEvent.change(screen.getByLabelText("Username"), {
+      target: { value: "somchai.j" },
+    });
+    const body = await saveAndReadBody();
+    expect(body).not.toHaveProperty("birthdate");
+  });
+
+  it("a cleared birth date > is sent empty, with no gender", async () => {
+    renderPage(live);
+    fireEvent.change(screen.getByLabelText("Birth date"), {
+      target: { value: "" },
+    });
+    const body = await saveAndReadBody();
+    expect(body).toMatchObject({ birthdate: "" });
+    expect(body).not.toHaveProperty("gender");
+  });
+});
+
+// #5361: the customer app stores gender lower case ("male", "unspecified"),
+// which matched no option, so the select showed "Select gender" and an admin
+// who went back to it cleared the member's gender.
+describe("MemberProfileEditPage > a stored gender the options do not spell (#5361)", () => {
+  const live: Partial<MemberUser> = { fullName: undefined };
+
+  function changeUsername() {
+    fireEvent.change(screen.getByLabelText("Username"), {
+      target: { value: "somchai.j" },
+    });
+  }
+
+  function pickGender(value: string) {
+    fireEvent.change(screen.getByLabelText("Gender"), { target: { value } });
+  }
+
+  it("a stored lower-case gender > opens as its option, and untouched is not sent", async () => {
+    renderPage({ ...live, gender: "male" });
+    expect((screen.getByLabelText("Gender") as HTMLSelectElement).value).toBe(
+      "Male",
+    );
+    changeUsername();
+    const body = await saveAndReadBody();
+    expect(body).not.toHaveProperty("gender");
+  });
+
+  it("another gender picked, then the stored one again > sends no gender", async () => {
+    renderPage({ ...live, gender: "male" });
+    pickGender("Female");
+    pickGender("Male");
+    changeUsername();
+    const body = await saveAndReadBody();
+    expect(body).not.toHaveProperty("gender");
+  });
+
+  it("a stored gender no option matches > offered as Current, and going back to it sends nothing", async () => {
+    renderPage({ ...live, gender: "unspecified" });
+    expect((screen.getByLabelText("Gender") as HTMLSelectElement).value).toBe(
+      "unspecified",
+    );
+    expect(
+      screen.getByRole("option", { name: "Current: unspecified" }),
+    ).toBeTruthy();
+    pickGender("Female");
+    pickGender("unspecified");
+    changeUsername();
+    const body = await saveAndReadBody();
+    expect(body).not.toHaveProperty("gender");
+  });
+
+  it("a deliberate clear > sends an empty gender", async () => {
+    renderPage({ ...live, gender: "male" });
+    pickGender("");
+    const body = await saveAndReadBody();
+    expect(body).toMatchObject({ gender: "" });
+    expect(body).not.toHaveProperty("birthdate");
+  });
+});
+
+// #5361: a stored yyyy-mm-dd that does not exist opens as text that fails to
+// parse, which held Save off for a change to any other field.
+describe("MemberProfileEditPage > a stored birth date that does not exist (#5361)", () => {
+  const live: Partial<MemberUser> = { fullName: undefined };
+
+  it("untouched > a username-only save is allowed and sends no birth date", async () => {
+    renderPage({ ...live, birthdate: "1994-02-30" });
+    fireEvent.change(screen.getByLabelText("Username"), {
+      target: { value: "somchai.j" },
+    });
+    expect(screen.queryByText("Use dd/mm/yyyy, e.g. 12/05/1994.")).toBeNull();
+    const body = await saveAndReadBody();
+    expect(body).toMatchObject({ fullName: "somchai.j" });
+    expect(body).not.toHaveProperty("birthdate");
+  });
+
+  it("typed back to another date that does not exist > Save stays off", () => {
+    renderPage({ ...live, birthdate: "1994-02-30" });
+    fireEvent.change(screen.getByLabelText("Username"), {
+      target: { value: "somchai.j" },
+    });
+    fireEvent.change(screen.getByLabelText("Birth date"), {
+      target: { value: "31/02/1994" },
+    });
+    expect(screen.getByText("Use dd/mm/yyyy, e.g. 12/05/1994.")).toBeTruthy();
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Save changes",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
   });
 });

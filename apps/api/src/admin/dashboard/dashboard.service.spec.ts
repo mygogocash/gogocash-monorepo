@@ -10,6 +10,10 @@ import { buildConversionOfferLookupVariables } from '../../withdraw/conversion-o
 import { buildConversionPayoutStages } from '../../withdraw/conversion-payout-stages';
 import { cutMoneyToMinor } from '../../withdraw/cut-money';
 import { resolveMaxCapEnforceFrom } from '../../withdraw/withdraw-conversion-cap';
+import {
+  WITHDRAW_KNOWN_STATUSES,
+  isUnsentReservedWithdrawStatus,
+} from '../../withdraw/withdraw-status';
 import { HQ_ACCESS as HQ } from '../scope/admin-geo-scope';
 import {
   DashboardService,
@@ -76,6 +80,9 @@ describe('DashboardService response contract', () => {
     userModel.distinct.mockResolvedValue([]);
     conversionModel.distinct.mockResolvedValue([]);
     withdrawModel.distinct.mockResolvedValue([]);
+    // Default: no withdrawal rows, for the status buckets and (#4965) the
+    // bank-details read. Tests that need rows queue them with Once.
+    withdrawModel.aggregate.mockResolvedValue([]);
     deeplinkModel.distinct.mockResolvedValue([]);
     pointModel.distinct.mockResolvedValue([]);
     cacheManager.get.mockResolvedValue(undefined);
@@ -524,6 +531,8 @@ describe('DashboardService response contract', () => {
       [
         'alerts',
         'availability',
+        // #4965: the requests waiting on member bank details, per currency.
+        'awaitingPayoutDetailsByCurrency',
         'commissionHealth',
         'conversionHealth',
         'conversionsByStatus',
@@ -2103,7 +2112,8 @@ describe('DashboardService response contract', () => {
       expect(sentBeforeTheFee).toEqual({
         fee: 1,
         conversion: 1,
-        withdraw: 1,
+        // The status buckets and (#4965) the bank-details read.
+        withdraw: 2,
         users: true,
       });
 
@@ -3107,6 +3117,341 @@ describe('DashboardService response contract', () => {
     );
   });
 
+  /*
+   * #4965: the Platform dashboard's "Waiting on member bank details" task
+   * reads its count and money from this answer, one line per currency, and no
+   * longer downloads the waiting withdrawals to add them up. The read runs on
+   * rows in `dashboard-awaiting-payout-details.mongo.spec.ts`; this pins the
+   * stages it sends, its bound, and how its answer is read.
+   */
+  describe('waiting on member bank details (#4965)', () => {
+    let warn: jest.SpyInstance;
+
+    beforeEach(() => {
+      cacheManager.get.mockResolvedValue({ cached: true });
+      userModel.countDocuments.mockResolvedValue(0);
+      myCashbackModel.countDocuments.mockResolvedValue(0);
+      conversionModel.aggregate.mockResolvedValue([{}]);
+      withdrawModel.aggregate.mockReset();
+      warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+      warn.mockRestore();
+      withdrawModel.aggregate.mockReset();
+    });
+
+    /** The status buckets first, as on main; then the bank-details read. */
+    function primeWithdrawReads(statusRows: unknown[], awaiting: unknown) {
+      withdrawModel.aggregate
+        .mockResolvedValueOnce(statusRows)
+        .mockImplementationOnce(() =>
+          awaiting instanceof Error
+            ? Promise.reject(awaiting)
+            : Promise.resolve(awaiting),
+        );
+    }
+
+    /** Every stage the read sends, for the scope it is given. */
+    function expectedStages(scope: Record<string, unknown> = {}) {
+      /** One amount cut to whole satang (`cutMoneyToMinorExpression`). */
+      const cutMinor = (field: string) => ({
+        $trunc: {
+          $round: [
+            {
+              $multiply: [
+                {
+                  $convert: {
+                    input: field,
+                    to: 'double',
+                    onError: 0,
+                    onNull: 0,
+                  },
+                },
+                100,
+              ],
+            },
+            6,
+          ],
+        },
+      });
+      return [
+        {
+          $match: {
+            status: 'awaiting_payout_details',
+            // A request's own row, never its MyCashback half.
+            parent_withdraw_id: null,
+            mycashback_voided_at: null,
+            ...scope,
+          },
+        },
+        {
+          // Every live half still to be sent, whatever its market.
+          $lookup: {
+            from: 'withdraws',
+            localField: '_id',
+            foreignField: 'parent_withdraw_id',
+            pipeline: [
+              {
+                $match: {
+                  mycashback_voided_at: null,
+                  // Only while its money is still to be sent (L4, L5).
+                  $expr: {
+                    $in: [
+                      {
+                        $toLower: {
+                          $trim: {
+                            input: {
+                              $convert: {
+                                input: '$status',
+                                to: 'string',
+                                onError: '',
+                                onNull: '',
+                              },
+                            },
+                          },
+                        },
+                      },
+                      ['pending', 'awaiting_payout_details'],
+                    ],
+                  },
+                },
+              },
+              { $project: { _id: 0, amount_total: 1 } },
+            ],
+            as: 'halves',
+          },
+        },
+        {
+          $group: {
+            _id: {
+              $toUpper: {
+                $trim: {
+                  input: {
+                    $convert: {
+                      input: '$currency',
+                      to: 'string',
+                      onError: '',
+                      onNull: '',
+                    },
+                  },
+                },
+              },
+            },
+            count: { $sum: 1 },
+            minor: {
+              $sum: {
+                $add: [
+                  cutMinor('$amount_total'),
+                  {
+                    $sum: {
+                      $map: {
+                        input: '$halves',
+                        as: 'half',
+                        in: cutMinor('$$half.amount_total'),
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        },
+        { $sort: { count: -1, _id: 1 } },
+      ];
+    }
+
+    it('given 150 waiting requests in two currencies > then one line per currency, its requests and its money from whole satang, never added across currencies', async () => {
+      primeWithdrawReads(
+        [],
+        [
+          // 100 requests of 10.559 THB, each cut to 10.55: 105,500 satang.
+          { _id: 'THB', count: 100, minor: 105_500 },
+          // 50 requests of 1.999 USD, each cut to 1.99: 9,950 cents.
+          { _id: 'USD', count: 50, minor: 9_950 },
+        ],
+      );
+
+      const result = await service.getInsights('30d', HQ);
+
+      expect(result.awaitingPayoutDetailsByCurrency).toEqual([
+        { currency: 'THB', count: 100, total: 1055 },
+        { currency: 'USD', count: 50, total: 99.5 },
+      ]);
+      expect(JSON.stringify(result)).not.toContain('1154.5');
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('given a request stored with no currency > then its line is UNKNOWN, never THB', async () => {
+      primeWithdrawReads([], [{ _id: '', count: 1, minor: 350 }]);
+
+      const result = await service.getInsights('30d', HQ);
+
+      expect(result.awaitingPayoutDetailsByCurrency).toEqual([
+        { currency: 'UNKNOWN', count: 1, total: 3.5 },
+      ]);
+    });
+
+    it('given no request waits > then the figure is an empty list, not null', async () => {
+      primeWithdrawReads([], []);
+
+      const result = await service.getInsights('30d', HQ);
+
+      expect(result.awaitingPayoutDetailsByCurrency).toEqual([]);
+    });
+
+    it('sends one read of its own after the status buckets, bounded: requests only, each with its live MyCashback halves, self-voided rows left out', async () => {
+      primeWithdrawReads([], []);
+
+      await service.getInsights('30d', HQ);
+
+      expect(withdrawModel.aggregate).toHaveBeenCalledTimes(2);
+      // The status buckets are sent first and as before.
+      expect(withdrawModel.aggregate.mock.calls[0][0][0]).toEqual({
+        $match: { currency: 'THB' },
+      });
+      expect(withdrawModel.aggregate.mock.calls[0]).toHaveLength(1);
+      const [pipeline, options] = withdrawModel.aggregate.mock.calls[1];
+      expect(pipeline).toEqual(expectedStages());
+      expect(options).toEqual({ maxTimeMS: 3_000 });
+    });
+
+    it("adds a half only while its money is still to be sent: the ledger's unsent reserved statuses, trimmed and lower case, never released or settled (delta reviews L4 and L5)", async () => {
+      primeWithdrawReads([], []);
+
+      await service.getInsights('30d', HQ);
+
+      const lookup = withdrawModel.aggregate.mock.calls[1][0][1].$lookup;
+      const held = lookup.pipeline[0].$match.$expr.$in;
+      expect(held[0]).toEqual({
+        $toLower: {
+          $trim: {
+            input: {
+              $convert: {
+                input: '$status',
+                to: 'string',
+                onError: '',
+                onNull: '',
+              },
+            },
+          },
+        },
+      });
+      expect(held[1]).toEqual(['pending', 'awaiting_payout_details']);
+      // The ledger's own rule for reserved but not yet sent.
+      expect(held[1]).toEqual(
+        WITHDRAW_KNOWN_STATUSES.filter((status) =>
+          isUnsentReservedWithdrawStatus(status),
+        ),
+      );
+      for (const gone of [
+        'rejected',
+        'returned',
+        'approved',
+        'paid',
+        'completed',
+      ]) {
+        expect(held[1]).not.toContain(gone);
+      }
+    });
+
+    it.each([
+      ['a Thai admin', ['TH'], { market: { $in: ['TH', null] } }],
+      ['a Vietnamese admin', ['VN'], { market: { $in: ['VN'] } }],
+      ['a Mekong lead', ['TH', 'VN'], { market: { $in: ['TH', 'VN', null] } }],
+    ])(
+      'given %s > then the read is narrowed to their countries',
+      async (_label, countrySet, scope) => {
+        primeWithdrawReads([], []);
+
+        await service.getInsights('30d', {
+          scope: { kind: 'country', countryCodes: countrySet },
+          countrySet,
+        });
+
+        expect(withdrawModel.aggregate.mock.calls[1][0]).toEqual(
+          expectedStages(scope),
+        );
+      },
+    );
+
+    it('given the read fails or runs out of time > then the figure is null, the rest of the answer is unchanged, and the log names the failure, never its message', async () => {
+      const statusRows = [
+        {
+          _id: 'pending',
+          count: 2,
+          totalAmount: 300,
+          oldestAt: new Date('2026-07-15T08:00:00.000Z'),
+        },
+        { _id: 'awaiting_payout_details', count: 3, totalAmount: 90 },
+      ];
+      primeWithdrawReads(statusRows, []);
+      const answered = await service.getInsights('30d', HQ);
+
+      const timeout = Object.assign(
+        new Error('operation exceeded time limit on db-7.internal'),
+        { name: 'MongoServerError', codeName: 'MaxTimeMSExpired' },
+      );
+      primeWithdrawReads(statusRows, timeout);
+      const result = await service.getInsights('30d', HQ);
+
+      expect(result.awaitingPayoutDetailsByCurrency).toBeNull();
+      const {
+        awaitingPayoutDetailsByCurrency: _a,
+        lastUpdated: _l,
+        ...rest
+      } = result;
+      const {
+        awaitingPayoutDetailsByCurrency: _b,
+        lastUpdated: _m,
+        ...before
+      } = answered;
+      expect(rest).toEqual(before);
+      expect(warn).toHaveBeenCalledTimes(1);
+      const line = String(warn.mock.calls[0][0]);
+      expect(line).toContain('MongoServerError MaxTimeMSExpired');
+      expect(line).not.toContain('db-7.internal');
+    });
+
+    it.each([
+      [
+        'money that is not whole satang',
+        [{ _id: 'THB', count: 1, minor: 10.5 }],
+      ],
+      ['a count that is not whole', [{ _id: 'THB', count: 1.5, minor: 100 }]],
+      ['a line with no request', [{ _id: 'THB', count: 0, minor: 100 }]],
+      ['an answer that is not rows', { _id: 'THB' }],
+    ])(
+      'given %s > then the figure is null, never a guessed line',
+      async (_label, awaiting) => {
+        primeWithdrawReads([], awaiting);
+
+        const result = await service.getInsights('30d', HQ);
+
+        expect(result.awaitingPayoutDetailsByCurrency).toBeNull();
+        expect(warn).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('keeps the bank-details alert as it was: from the status buckets, THB rows only', async () => {
+      primeWithdrawReads(
+        [{ _id: 'awaiting_payout_details', count: 3, totalAmount: 90 }],
+        [{ _id: 'USD', count: 7, minor: 700 }],
+      );
+
+      const result = await service.getInsights('30d', HQ);
+
+      const alert = result.alerts.find(
+        (row) => row.id === 'withdraw-awaiting-payout-details',
+      );
+      expect(alert?.body).toBe(
+        '3 request(s) are reserved until the member corrects payout details.',
+      );
+    });
+  });
+
   describe('insights market filter (#3678)', () => {
     const thailandTeam = {
       scope: { kind: 'country' as const, countryCodes: ['TH'] },
@@ -3143,6 +3488,8 @@ describe('DashboardService response contract', () => {
         userGrowthFirstStage: userModel.aggregate.mock.calls[0][0][0],
         conversionScope: conversionModel.aggregate.mock.calls[0][0][0].$match,
         withdrawScope: withdrawModel.aggregate.mock.calls[0][0][0].$match,
+        // #4965: the bank-details read, every currency.
+        awaitingScope: withdrawModel.aggregate.mock.calls[1][0][0].$match,
       };
     }
 
@@ -3154,6 +3501,12 @@ describe('DashboardService response contract', () => {
       expect(matches.userGrowthFirstStage).toEqual({ $match: { market } });
       expect(matches.conversionScope).toMatchObject({ market });
       expect(matches.withdrawScope).toEqual({ currency: 'THB', market });
+      expect(matches.awaitingScope).toEqual({
+        status: 'awaiting_payout_details',
+        parent_withdraw_id: null,
+        mycashback_voided_at: null,
+        market,
+      });
     }
 
     it('given an HQ admin who picks Vietnam > then every market-bearing block is Vietnam only', async () => {
@@ -3223,6 +3576,11 @@ describe('DashboardService response contract', () => {
         expect(matches.userGrowthFirstStage).not.toHaveProperty('$match');
         expect(matches.conversionScope).not.toHaveProperty('market');
         expect(matches.withdrawScope).toEqual({ currency: 'THB' });
+        expect(matches.awaitingScope).toEqual({
+          status: 'awaiting_payout_details',
+          parent_withdraw_id: null,
+          mycashback_voided_at: null,
+        });
       },
     );
 

@@ -1,10 +1,15 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
 import { MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE } from '@gogocash/contracts';
 
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
+import {
+  ADMIN_GEO_OUT_OF_SCOPE,
+  HQ_ACCESS,
+  type AdminGeoAccess,
+} from '../admin/scope/admin-geo-scope';
 import { CountriesService } from '../countries/countries.service';
 import { LegalDocument } from '../legal-documents/schemas/legal-document.schema';
 import { FeeRate } from '../withdraw/schemas/feeRate.schema';
@@ -80,7 +85,11 @@ describe('MarketAvailabilityService.applyPatch', () => {
     feeFindOne.mockReturnValue(leanExec({}));
     const service = await buildService();
 
-    await service.applyPatch({ market: 'VN', withdrawalsEnabled: true }, ACTOR);
+    await service.applyPatch(
+      { market: 'VN', withdrawalsEnabled: true },
+      ACTOR,
+      HQ_ACCESS,
+    );
 
     expect(updateOne).toHaveBeenCalledTimes(1);
     expect(append).toHaveBeenCalledTimes(1);
@@ -133,10 +142,18 @@ describe('MarketAvailabilityService.applyPatch', () => {
     const service = moduleRef.get(MarketAvailabilityService);
 
     await expect(
-      service.applyPatch({ market: 'XX', withdrawalsEnabled: true }, ACTOR),
+      service.applyPatch(
+        { market: 'XX', withdrawalsEnabled: true },
+        ACTOR,
+        HQ_ACCESS,
+      ),
     ).rejects.toBeInstanceOf(ConflictException);
     await expect(
-      service.applyPatch({ market: 'XX', withdrawalsEnabled: true }, ACTOR),
+      service.applyPatch(
+        { market: 'XX', withdrawalsEnabled: true },
+        ACTOR,
+        HQ_ACCESS,
+      ),
     ).rejects.toThrow(MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE);
     expect(updateOne).not.toHaveBeenCalled();
   });
@@ -156,7 +173,11 @@ describe('MarketAvailabilityService.applyPatch', () => {
     );
     const service = await buildService();
 
-    await service.applyPatch({ market: 'VN', withdrawalsEnabled: true }, ACTOR);
+    await service.applyPatch(
+      { market: 'VN', withdrawalsEnabled: true },
+      ACTOR,
+      HQ_ACCESS,
+    );
 
     expect(updateOne).toHaveBeenCalledTimes(1);
     expect(append).toHaveBeenCalledTimes(1);
@@ -177,7 +198,11 @@ describe('MarketAvailabilityService.applyPatch', () => {
     );
     const service = await buildService();
 
-    await service.applyPatch({ market: 'MM', withdrawalsEnabled: true }, ACTOR);
+    await service.applyPatch(
+      { market: 'MM', withdrawalsEnabled: true },
+      ACTOR,
+      HQ_ACCESS,
+    );
 
     expect(updateOne).toHaveBeenCalledTimes(1);
   });
@@ -186,7 +211,11 @@ describe('MarketAvailabilityService.applyPatch', () => {
     feeFindOne.mockReturnValue(leanExec({}));
     const service = await buildService();
 
-    await service.applyPatch({ market: 'TH', withdrawalsEnabled: true }, ACTOR);
+    await service.applyPatch(
+      { market: 'TH', withdrawalsEnabled: true },
+      ACTOR,
+      HQ_ACCESS,
+    );
 
     expect(updateOne).toHaveBeenCalledTimes(1);
   });
@@ -198,6 +227,7 @@ describe('MarketAvailabilityService.applyPatch', () => {
     await service.applyPatch(
       { market: 'VN', withdrawalsEnabled: false },
       ACTOR,
+      HQ_ACCESS,
     );
 
     expect(updateOne).toHaveBeenCalledTimes(1);
@@ -207,7 +237,11 @@ describe('MarketAvailabilityService.applyPatch', () => {
     feeFindOne.mockReturnValue(leanExec({}));
     const service = await buildService();
 
-    await service.applyPatch({ market: 'VN', launched: true }, ACTOR);
+    await service.applyPatch(
+      { market: 'VN', launched: true },
+      ACTOR,
+      HQ_ACCESS,
+    );
 
     expect(updateOne).toHaveBeenCalledTimes(1);
   });
@@ -219,7 +253,11 @@ describe('MarketAvailabilityService.applyPatch', () => {
     );
     const service = await buildService();
 
-    await service.applyPatch({ market: 'VN', holdReason: 'new reason' }, ACTOR);
+    await service.applyPatch(
+      { market: 'VN', holdReason: 'new reason' },
+      ACTOR,
+      HQ_ACCESS,
+    );
 
     expect(append).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -251,6 +289,7 @@ describe('MarketAvailabilityService.applyPatch', () => {
     await service.applyPatch(
       { market: 'VN', launched: false, holdReason: 'KYC review' },
       ACTOR,
+      HQ_ACCESS,
     );
 
     expect(append).toHaveBeenCalledTimes(1);
@@ -289,6 +328,7 @@ describe('MarketAvailabilityService.applyPatch', () => {
         holdReason: 'partner outage',
       },
       ACTOR,
+      HQ_ACCESS,
     );
 
     expect(append).toHaveBeenCalledTimes(1);
@@ -304,5 +344,127 @@ describe('MarketAvailabilityService.applyPatch', () => {
         },
       }),
     );
+  });
+});
+
+/*
+ * #4922: the service refuses a country outside the admin's scope, and a call
+ * with no scope or a malformed one, before it reads or writes anything. The
+ * controller resolves the scope from the request; this pins that the service
+ * never reads a missing scope as head office (apps/api compiles with
+ * strictNullChecks off, so a required parameter alone does not stop an
+ * explicit `undefined`).
+ */
+describe('MarketAvailabilityService.applyPatch country scope (#4922)', () => {
+  const VN_ONLY: AdminGeoAccess = {
+    scope: { kind: 'country', countryCodes: ['VN'] },
+    countrySet: ['VN'],
+  };
+  const SEA_REGION: AdminGeoAccess = {
+    scope: { kind: 'region', regionIds: ['sea'] },
+    countrySet: ['TH', 'VN'],
+  };
+
+  function build() {
+    const entries = {
+      find: jest.fn(() => leanExec([])),
+      updateOne: jest.fn(async () => ({ acknowledged: true })),
+    };
+    const feeRates = { findOne: jest.fn(() => leanExec({})) };
+    const legal = { find: jest.fn(() => leanExec([])) };
+    const append = jest.fn(async () => undefined);
+    const countries = {
+      list: jest.fn(async () => ({
+        countries: [
+          { iso2: 'TH', fee_lane: 'THB' },
+          { iso2: 'VN', fee_lane: 'USD' },
+        ],
+      })),
+      assertRegistered: jest.fn(async (iso2: string) => iso2),
+    };
+    const service = new MarketAvailabilityService(
+      entries as never,
+      feeRates as never,
+      legal as never,
+      { append } as never,
+      countries as never,
+    );
+    const untouched = () => {
+      expect(countries.assertRegistered).not.toHaveBeenCalled();
+      expect(entries.find).not.toHaveBeenCalled();
+      expect(entries.updateOne).not.toHaveBeenCalled();
+      expect(append).not.toHaveBeenCalled();
+    };
+    return { service, entries, append, untouched };
+  }
+
+  it.each<[string, unknown]>([
+    ['no scope', undefined],
+    ['a null scope', null],
+    [
+      'a country scope that claims every country',
+      {
+        scope: { kind: 'country', countryCodes: ['VN'] },
+        countrySet: 'all',
+      },
+    ],
+    [
+      'a scope with an unknown kind',
+      { scope: { kind: 'planet' }, countrySet: 'all' },
+    ],
+  ])(
+    'refuses %s with the out-of-scope 403 before anything is read: never head office',
+    async (_label, access) => {
+      const { service, untouched } = build();
+
+      const error = await service
+        .applyPatch(
+          { market: 'VN', withdrawalsEnabled: false },
+          ACTOR,
+          access as never,
+        )
+        .then(
+          () => undefined,
+          (caught: unknown) => caught,
+        );
+
+      expect(error).toBeInstanceOf(ForbiddenException);
+      expect((error as ForbiddenException).message).toBe(
+        ADMIN_GEO_OUT_OF_SCOPE,
+      );
+      untouched();
+    },
+  );
+
+  it.each<[string, string, AdminGeoAccess]>([
+    ['a Vietnam-only admin', 'TH', VN_ONLY],
+    ['a region lead', 'PH', SEA_REGION],
+  ])(
+    'refuses %s on %s before anything is read',
+    async (_label, market, access) => {
+      const { service, untouched } = build();
+
+      await expect(
+        service.applyPatch({ market, launched: false } as never, ACTOR, access),
+      ).rejects.toThrow(ADMIN_GEO_OUT_OF_SCOPE);
+      untouched();
+    },
+  );
+
+  it.each<[string, string, AdminGeoAccess]>([
+    ['a Vietnam-only admin', 'VN', VN_ONLY],
+    ['a region lead', 'TH', SEA_REGION],
+    ['head office', 'VN', HQ_ACCESS],
+  ])('lets %s change %s', async (_label, market, access) => {
+    const { service, entries, append } = build();
+
+    await service.applyPatch(
+      { market, withdrawalsEnabled: false } as never,
+      ACTOR,
+      access,
+    );
+
+    expect(entries.updateOne).toHaveBeenCalledTimes(1);
+    expect(append).toHaveBeenCalledTimes(1);
   });
 });

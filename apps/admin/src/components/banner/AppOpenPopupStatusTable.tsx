@@ -13,6 +13,7 @@ import { RemoteOrBlobImage } from "@/components/common/RemoteOrBlobImage";
 import CmsMarketScopeBar from "@/components/market/CmsMarketScopeBar";
 import { fetchAdminAppOpenPopups } from "@/lib/appOpenPopupApi";
 import {
+  appOpenPopupPlatformsLabel,
   popupTimezoneForAdminMarket,
   popupTimezoneLabel,
   resolveAppOpenPopupUiStatus,
@@ -22,6 +23,10 @@ import { devApiError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { parseMarketFilter } from "@/lib/marketFilter";
 import { type AppOpenPopup } from "@gogocash/contracts";
+
+/** One class for every column heading, so a new column cannot drift from its neighbours. */
+const HEADING_CLASS =
+  "px-4 py-3 text-left text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400";
 
 /**
  * Read-only status view of the app-open modal popup set, straight from
@@ -137,24 +142,13 @@ export default function AppOpenPopupStatusTable() {
           <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
             <thead className="bg-gray-50 dark:bg-white/[0.02]">
               <tr>
-                <th className="px-4 py-3 text-left text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                  Order
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                  Artwork
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                  Status
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                  Schedule
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                  Duration
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                  Redirect link
-                </th>
+                <th className={HEADING_CLASS}>Order</th>
+                <th className={HEADING_CLASS}>Artwork</th>
+                <th className={HEADING_CLASS}>Status</th>
+                <th className={HEADING_CLASS}>Shows on</th>
+                <th className={HEADING_CLASS}>Schedule</th>
+                <th className={HEADING_CLASS}>Duration</th>
+                <th className={HEADING_CLASS}>Redirect link</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900">
@@ -187,6 +181,9 @@ export default function AppOpenPopupStatusTable() {
                     </td>
                     <td className="px-4 py-3 text-sm whitespace-nowrap">
                       <span className={badgeClass}>{status}</span>
+                    </td>
+                    <td className="text-head-sm px-4 py-3 whitespace-nowrap text-gray-800 dark:text-gray-300">
+                      {appOpenPopupPlatformsLabel(popup.platforms)}
                     </td>
                     <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">
                       {scheduleSummary(popup)}

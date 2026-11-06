@@ -24,6 +24,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-05 — Read a funnel step by its name, never by its place in the list
+- Lesson: When a screen takes one count out of an API list that can grow (funnel steps, statuses), find the row by the name the API pins (`signup_completed`, `link_opened`), never `steps[0]` or `steps[steps.length - 1]`, and keep the mock's list as long as the API's.
+- Why: #2761 added three steps after the account, so the classic Invite funnel's "Friends gained" silently counted first approved purchases in production; the classic mock still ended at `signup_completed`, so it looked right locally.
+- Source: #5362 (the API made the same fix in `referral-funnel.ts` JOINED_STEP)
+
+### 2026-11-05 — A row on the admin roster is not a row you may manage
+- Lesson: Gate admin-user row controls on the API's manage rule (`assertActorCanManageAdmin`), not on the row being listed: outside head office only a country-scoped admin whose countries all sit in the viewer's set, and never Change countries for a country team or on your own row.
+- Why: GET /admin shows a non-HQ viewer head-office admins and partly overlapping ones too, so "it is in my list" drew role selects and menus the API then refuses with 403.
+- Source: #5159 (slice B, L3)
+
 ### 2026-11-05 — A disabled control's reason goes in `aria-describedby`, and names the state it is in
 - Lesson: When a button or switch is disabled for a reason, point `aria-describedby` at a `sr-only` span holding that reason (the `SectionActions` pattern) and keep `title` for the pointer; render the span only while it is disabled. Pick the reason from the control's actual state, with a fallback, so a locked control never says nothing or the wrong thing.
 - Why: A `title` is not reliably read and a disabled control cannot take focus to show it. The program page's Live switch said why only in its title, and told a program answered No to "Answer Partner allows cashback" first.
@@ -66,6 +76,36 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-05 — Never open a Mongo transaction with two operations at once
+- Lesson: Inside `withTransaction`, send the first operation on its own (no `Promise.all` of session reads first), and prove a transaction path on a real replica set with `npm run test:mongo`, not only with a session fake.
+- Why: The first operation starts the transaction and two at once both try to, so a replica set refuses one ("Only servers in a sharded cluster can start a new transaction at the active transaction number"); the quest board's referral and social refresh failed on every call while its mocked unit test passed.
+- Source: #4940
+
+### 2026-11-05 — An erased-member refusal is a read check and a write filter
+- Lesson: An admin write on a member calls `assertMemberNotErased` (`src/user/erased-member-refusal.ts`) after its scope check, adds `NOT_ERASED` to the write's own filter, and answers `erasedMemberRefusal()` when that filter misses; a spec fake of the member read must honour its `.select()`.
+- Why: A read check alone lets a purge that commits between the read and the write land the score or the MyCashback link on the erased row, and a fake that ignores the projection passes with `anonymized_at` left out of it.
+- Source: #4786
+
+### 2026-11-05 — An admin write's refusal goes on its operator script too
+- Lesson: When an admin write gains a refusal, give its CLI twin under `apps/api/scripts/` the same check and the same fenced write (share the function), and guard the script's `main()` so a spec can drive its path.
+- Why: Once the admin answers the refusal, the operator falls back to the script's `--apply`, which still wrote the MyCashback link onto the erased member.
+- Source: #4786 (review round 1)
+
+### 2026-11-05 — A member's country for a server check is `users.market`, not `users.country`
+- Lesson: To judge a signed-in member by country (a product switch, a market rule), read `users.market` and fold only a missing or null market into Thailand, as `marketScopeFilter` does; never read `users.country` or a country the request names.
+- Why: The two differ on real accounts: an email, Telegram or MiniPay sign-up has no dial code, so `country` is the default `TH` while `market` comes from the region picker (say `VN`); a phone sign-up with an unlaunched dial code keeps that `country` but lands in `market: TH`. The app reads the switch for the session's `market`, so reading `country` judges those members by another country's switch.
+- Source: #4921 (the closed draft #5039 read `country`)
+
+### 2026-11-05 — A field taken out of an upsert's `$set` is seeded in `$setOnInsert`
+- Lesson: When a guard removes a field from a sync upsert's `$set` so that a later compare-and-set can decide it, put the same value in `$setOnInsert`. Decide the guarded write in the database (a filter on the row's own `_id`), not from the earlier read.
+- Why: A row deleted between the guard's read and the upsert is inserted again with no value for that field. On #5438 a re-inserted program would have had no currency and read as THB. The compare-and-set on `_id` also keeps the currency when an admin saves a cap after the read.
+- Source: #5438
+
+### 2026-11-05 — A required parameter does not stop an explicit `undefined` in apps/api
+- Lesson: apps/api compiles with `strictNullChecks: false`, so dropping a default such as `access = HQ_ACCESS` only catches calls that leave the argument out; a call that passes `undefined` still compiles. Pair the required parameter with a run-time check (`requireAdminGeoAccess`) and search for `undefined` in that position.
+- Why: When `access` became required on 45 admin methods, tsc listed 393 calls and missed 43 spec calls that passed `undefined` to get the old head-office default.
+- Source: #5291 (item 4)
+
 ### 2026-11-01 — Email change ends other sessions and retires the old password
 - Lesson: After an email change, retire password sign-in on the old main login whatever `provider` says, bump sessions so other devices sign out, and return a fresh token pair so this device can stay signed in.
 - Why: A Google rewrite of `provider` left the old password live; other devices kept a valid session after the inbox moved.
@@ -92,6 +132,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4887
 
 ## app
+
+### 2026-11-05 — A new GoGoLink server reason goes into the app's parser in the same PR
+- Lesson: When you add a value to the API's `GOLINK_DECISION_REASONS` or statuses, add it to `SERVER_DECISION_REASONS` (or the status set) in `apps/app/src/api/golinkPreview.ts` with a `parseGoLinkServerDecision` test, and make the client fallback reach the same outcome.
+- Why: The parser returns null for a value it does not know, so the app drops the whole decision and runs its own resolver; no test fails, and installed builds keep doing that until they update.
+- Source: #4951
 
 ### 2026-11-01 — Analytics must drop sign-in codes and cookies
 - Lesson: PostHog/GA4 must scrub sign-in codes, tokens, oobCode, invite ids, and app cookies from every channel (initial URL, vitals, replay, heatmaps, ingest relay) — not only `before_send`.
@@ -124,6 +169,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Lesson: Store a partner's fixed reward as `CCC n.nn` (cut with `cutMoney2`, never rounded) only for the reward types the founder named and only when the program's own `currency` gives the unit, and let the backfill call the mapper's rule. The two can still read different currencies (the sync the feed's, the backfill the stored row's), so make any gap fail toward a check by hand.
 - Why: Since #5498 a value without `%` on an AccessTrade or Impact row is neither a percent nor an amount, so a member cash plan there had no ceiling; writing a per-click (CPC) reward as an amount would turn a click into a cash limit.
 - Source: #5541 (R158)
+
+### 2026-11-06 — A scan that replays old rows judges a cut-off at now
+- Lesson: When a sweep or backlog passes each row's own timestamp into a check against a deadline such as `arrival_grace_end_at`, compare the later of that timestamp and now (`questRefreshGraceInstant`), and pin it with a real-Mongo run of the sweep over a row older than the deadline.
+- Why: The quest point gap scan passed each row's `updatedAt`, so a September row first reached in November still read as inside September's grace and would have rebuilt a closed, rank-paid board row. The winners page pairs payouts by `rank:user_id`, so a reorder invites a second THB prize.
+- Source: #4940 (review round 1)
+
+### 2026-11-05 — Count withdrawal requests, not rows
+- Lesson: To count or total withdrawals as requests in an aggregation, match the request rows only (`parent_withdraw_id: null`, plus `notSelfVoidedMongoFilter()`), then `$lookup` their live MyCashback halves by `parent_withdraw_id`, whatever their market, keeping a half only while its trimmed, lower-case status is still to be sent (pending or `awaiting_payout_details`, the ledger's `isUnsentReservedWithdrawStatus`), not merely reserved.
+- Why: A companion is its own row, so a plain `$sum: 1` counts one request twice; matching halves by the request's exact status or market drops a padded-status or pre-#1890 half; a rejected or returned half is back in the member's balance, and an approved or paid one has already left.
+- Source: #4965 (answers #5130 review M1)
 
 ### 2026-11-04 — A new stored money field needs a real-Mongo pin
 - Lesson: When a money record gains a field (here `walletadjustments.not_for_order`), declare it with `@Prop` and pin it in a `*.mongo.spec.ts` that reads the stored row back. Unit fakes store whatever the writer passes, so they stay green when Mongoose strict mode drops an undeclared field on save.
@@ -198,6 +253,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-05 — A page's permission parity test reads the guards, not only the service
+- Lesson: When a page copies an API write rule, its parity test also pins the controller's `@Roles`, `@RequirePermission` and (absent) `@MoneyApproval`, RolesGuard's rank path, `ROLE_RANK` and `UI_ROLE_TO_API`, and the scope helpers, and compares the page's answer with the one worked out from them for every role and scope kind.
+- Why: The fee coupon test pinned only the service; a `@Roles('superadmin')` floor, an added `@MoneyApproval()`, `admin` mapped to support or a country team allowed each passed all 122 page tests.
+- Source: #5158 (review k5158-r1 L2)
+
+### 2026-11-05 — A mocked `usePermissions` keeps `can` stable
+- Lesson: When a test mocks `usePermissions`, build `can` once inside the `vi.mock` factory and return that same function, as the real hook's `useCallback` does.
+- Why: The sidebar memoises its menu on `can`; a new `can` each render rebuilt it every render, and with an active page the submenu effect never settled, so the worker ran out of memory instead of failing.
+- Source: #5537
 
 ### 2026-11-01 — Tests should run the real code path
 - Lesson: Prefer the live helper or full fixture table (real sign-out, every callbackUrl row) over a mock that freezes one happy path; kill mutants that delete the production call.

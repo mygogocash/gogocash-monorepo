@@ -194,13 +194,6 @@ const SINGLE_FIRST_LIST_KEPT =
   "A reward sent from this browser has no clear answer yet. Retry it below. This browser also keeps a list of rewards: it opens here once this reward has an answer.";
 const LIST_AFTER_SINGLE =
   "The reward sent before has its answer: see it in Given rewards. This browser's saved list is below.";
-/**
- * #5421 review round 2, M1: a way forward for a reward this page may still
- * send says not to give it by hand, since its key can still pay it.
- */
-const NOT_BY_HAND = "Do not give it again by hand.";
-const NOT_THEM_BY_HAND = "Do not give them again by hand.";
-const LIST_OFF_UNRESOLVED = `Giving a list is switched off on the server. These rewards may have been given, and can be sent again only once it is back on. Until then this browser cannot give rewards. ${NOT_THEM_BY_HAND}`;
 const LIST_OFF_ANSWERED =
   "Giving a list of rewards is switched off on the server. Give or clear the saved list below.";
 const SCHEDULE_RULES =
@@ -223,11 +216,20 @@ const DO_NOT_GIVE_AGAIN =
   "Unless it shows Cancelled, Not given or Failed there, do not give it again by hand.";
 /** Round 2, M1: a key that holds nothing shows nothing in Given rewards, yet pays once sent. */
 const MAY_STILL_PAY = `If it is not there, it has not been given yet, but the key this browser keeps can still pay it. ${DO_NOT_GIVE_AGAIN}`;
+/**
+ * #5532 round 2 (its fresh review, M2): the sentence every message about a
+ * reward an earlier send may have given ends with: where Given rewards shows
+ * it, and the guard (#5421 review round 2, M1).
+ */
+const CHECK_IT = `To see whether an earlier send gave it, ${FIND_IT}. ${MAY_STILL_PAY}`;
+const CHECK_EACH =
+  "To see whether an earlier send gave one, look for it in Given rewards under More filters, with Status set to All statuses. If one is not there, it has not been given yet, but the key this browser keeps can still pay it. Unless one shows Cancelled, Not given or Failed there, do not give it again by hand.";
+const LIST_OFF_UNRESOLVED = `Giving a list is switched off on the server. These rewards may have been given, and can be sent again only once it is back on. Until then this browser cannot give rewards. ${CHECK_EACH}`;
 const STILL_UNRESOLVED =
   "Every reward in this list may have been given by an earlier send, so none can be cleared. Send each again with the same key. To see whether one was given, look for it in Given rewards under More filters, with Status set to All statuses. If one is not there, it has not been given yet, but the key this browser keeps can still pay it. Unless one shows Cancelled, Not given or Failed there, do not give it again by hand.";
 /** The way forward for a stuck later reward, its paid time shown in the viewer's zone. */
 const payNowWay = (when: string) =>
-  `Its paid time, ${when}, has passed: press Pay now instead to send it with the same key and no paid time. It never pays twice. ${NOT_BY_HAND}`;
+  `Its paid time, ${when}, has passed: press Pay now instead to send it with the same key and no paid time. It never pays twice. ${CHECK_IT}`;
 /** A refused list's way forward for a member whose paid time passed. */
 const stuckWay = (name: string) =>
   `The paid time for ${name} has passed: press Pay now instead on its card. To see whether an earlier send gave it, ${FIND_IT}. ${MAY_STILL_PAY}`;
@@ -237,13 +239,29 @@ const KEPT_EARLIER_DONE = `1 reward was kept earlier by an earlier send and not 
 /** #5421 review round 1, L4: a later reward held back while paying later is off. */
 const LIST_HELD =
   "Paying later is switched off on the server, so a reward in this list that pays later is held back: it keeps its key and is not sent, and the other rewards can still be given. It is sent with the same key once paying later is back on.";
-const LIST_PENDING_HELD = `Rewards in this list were sent from this browser with no clear answer, so they may have been given. ${NOT_THEM_BY_HAND} Each stays in the list until its answer is clear: Clear list keeps it and clears the rest.`;
+const LIST_PENDING_HELD = `Rewards in this list were sent from this browser with no clear answer, so they may have been given. Each stays in the list until its answer is clear: Clear list keeps it and clears the rest. ${CHECK_EACH}`;
 const HELD_SENT = `Paying later is switched off on the server, so it is held back with its key and not sent: the other rewards can still be given. Once paying later is back on, give the list again: it is sent with the same key and never pays twice. To see whether the earlier send kept it, ${FIND_IT}. ${MAY_STILL_PAY}`;
 /** #5421 review round 2, L1: the same hold while this page cannot tell whether paying later is on. */
 const LIST_HELD_UNKNOWN =
   "This page cannot tell whether paying later is on, so a reward in this list that pays later is held back: it keeps its key and is not sent, and the other rewards can still be given. It is sent with the same key once this page reads that paying later is on.";
 const HELD_SENT_UNKNOWN = `This page cannot tell whether paying later is on, so it is held back with its key and not sent: the other rewards can still be given. Once this page reads that paying later is on, give the list again: it is sent with the same key and never pays twice. To see whether the earlier send kept it, ${FIND_IT}. ${MAY_STILL_PAY}`;
-const CLEARED_ONE = `The other rewards were cleared. 1 reward that may have been given by an earlier send stays in the list with its key. ${NOT_BY_HAND}`;
+const CLEARED_ONE = `The other rewards were cleared. 1 reward that may have been given by an earlier send stays in the list with its key. ${CHECK_IT}`;
+/**
+ * #5532 (the #5515 review, round 3, L1): the summary's ending while a reward
+ * an earlier send may have given is in the list.
+ */
+const SUMMARY_MAY_STILL_PAY = `For each reward an earlier send may have given, ${FIND_IT}. ${MAY_STILL_PAY}`;
+/**
+ * #5532 round 2 (its fresh review, M1): the summary's ending while a reward
+ * kept earlier is in the list.
+ */
+const SUMMARY_KEPT_EARLIER = `Each reward kept earlier is held by an earlier send of its key and may be paid already or still scheduled, waiting to pay: ${FIND_IT}. ${DO_NOT_GIVE_AGAIN}`;
+/**
+ * #5532 round 3 (the round-2 review, N1): done words for a scheduled reward,
+ * whose payout may since have paid, been cancelled, been not given or failed.
+ */
+const SCHEDULED_GUARD_EACH =
+  "To see each scheduled reward's state now, look for it in Given rewards under More filters, with Status set to All statuses. Unless it shows Cancelled, Not given or Failed there, do not give it again by hand.";
 
 type KeptRow = {
   id: string;
@@ -1164,7 +1182,7 @@ describe("GiveList (#4373 slice 2a)", () => {
       await user.click(giveButton("Give 2 rewards"));
       expect(
         await screen.findByText(
-          "Given. 2 rewards (60.00 THB) · 1 in the wallet now, 1 on its paid date. Logged as given by admin.ad.",
+          `Given. 2 rewards (60.00 THB) · 1 in the wallet now, 1 on its paid date. Logged as given by admin.ad. ${SCHEDULED_GUARD_EACH}`,
         ),
       ).toBeInTheDocument();
       const [later, now] = sentRows();
@@ -1232,7 +1250,7 @@ describe("GiveList (#4373 slice 2a)", () => {
       await user.click(giveButton("Give 1 reward"));
       expect(
         await screen.findByText(
-          "Given. 1 reward (30.00 THB) is scheduled for 20/11/2026 · 10:00 and goes into the wallet then. Logged as given by admin.ad.",
+          `Given. 1 reward (30.00 THB) is scheduled for 20/11/2026 · 10:00 and goes into the wallet then. Logged as given by admin.ad. ${SCHEDULED_GUARD_EACH}`,
         ),
       ).toBeInTheDocument();
       expect(sentRows(1)).toEqual(sentRows(0));
@@ -1278,7 +1296,7 @@ describe("GiveList (#4373 slice 2a)", () => {
         await user.click(giveButton("Give 1 reward"));
         expect(
           await screen.findByText(
-            "Given. 1 reward (30.00 THB) is scheduled for 20/11/2026 · 10:00 and goes into the wallet then. Logged as given by admin.ad.",
+            `Given. 1 reward (30.00 THB) is scheduled for 20/11/2026 · 10:00 and goes into the wallet then. Logged as given by admin.ad. ${SCHEDULED_GUARD_EACH}`,
           ),
         ).toBeInTheDocument();
         expect(sentRows(1)).toEqual(sentRows(0));
@@ -1298,7 +1316,7 @@ describe("GiveList (#4373 slice 2a)", () => {
       await user.click(giveButton("Give 1 reward"));
       expect(
         await screen.findByText(
-          "1 reward was already scheduled by an earlier send and not scheduled again. Logged as given by admin.ad.",
+          `1 reward was already scheduled by an earlier send and not scheduled again. Logged as given by admin.ad. ${SCHEDULED_GUARD_EACH}`,
         ),
       ).toBeInTheDocument();
     });
@@ -1616,12 +1634,12 @@ describe("GiveList (#4373 slice 2a)", () => {
         }),
       );
       expect(await screen.findByRole("alert")).toHaveTextContent(
-        `${NO_ANSWER} It may have been paid. Press Pay now instead again: it is sent with the same key and no paid time, and never pays twice. ${NOT_BY_HAND}`,
+        `${NO_ANSWER} It may have been paid. Press Pay now instead again: it is sent with the same key and no paid time, and never pays twice. ${CHECK_IT}`,
       );
       const list = within(ready());
       expect(
         list.getByText(
-          `Sent to pay now with no clear answer yet, so it may have been given. Give the list again or press Pay now instead: it is sent with the same key and no paid time, and never pays twice. ${NOT_BY_HAND}`,
+          `Sent to pay now with no clear answer yet, so it may have been given. Give the list again or press Pay now instead: it is sent with the same key and no paid time, and never pays twice. ${CHECK_IT}`,
         ),
       ).toBeInTheDocument();
       // #5421 review round 1, L3: sent to pay now, so its Paid date is Now.
@@ -1752,7 +1770,7 @@ describe("GiveList (#4373 slice 2a)", () => {
       await user.click(giveButton("Give 1 reward"));
       expect(
         await screen.findByText(
-          "1 given now, 1 held back while paying later is off. Each reward's answer is on its card below.",
+          `1 given now, 1 held back while paying later is off. Each reward's answer is on its card below. ${SUMMARY_MAY_STILL_PAY}`,
         ),
       ).toBeInTheDocument();
       expect(mocks.giveRewardList).toHaveBeenCalledTimes(1);
@@ -1811,7 +1829,7 @@ describe("GiveList (#4373 slice 2a)", () => {
       await user.click(giveButton("Give 1 reward"));
       expect(
         await screen.findByText(
-          `Given. 1 reward (30.00 THB) is scheduled for ${formatDateTimeLine("2026-11-04T06:00:00.000Z")} and goes into the wallet then. Logged as given by admin.ad.`,
+          `Given. 1 reward (30.00 THB) is scheduled for ${formatDateTimeLine("2026-11-04T06:00:00.000Z")} and goes into the wallet then. Logged as given by admin.ad. ${SCHEDULED_GUARD_EACH}`,
         ),
       ).toBeInTheDocument();
       expect(sentRows()).toEqual([
@@ -1943,7 +1961,7 @@ describe("GiveList (#4373 slice 2a)", () => {
       await user.click(giveButton("Give 1 reward"));
       expect(
         await screen.findByText(
-          "1 given now, 1 held back while this page cannot tell whether paying later is on. Each reward's answer is on its card below.",
+          `1 given now, 1 held back while this page cannot tell whether paying later is on. Each reward's answer is on its card below. ${SUMMARY_MAY_STILL_PAY}`,
         ),
       ).toBeInTheDocument();
       expect(sentRows().map((row) => row.user)).toEqual([MEMBER_B]);
@@ -2019,6 +2037,306 @@ describe("GiveList (#4373 slice 2a)", () => {
         [MEMBER_A, "admin-reward:kept-retried", "2026-11-04T13:00:00+07:00"],
         [MEMBER_B, expect.stringMatching(/^admin-reward:/), null],
       ]);
+    });
+  });
+
+  describe("#5532 (the #5515 review, round 3)", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(NOW);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /**
+     * Member A's later reward sent with no clear answer, its paid time 4
+     * minutes before this browser's clock: 6 minutes before the server's,
+     * which is 2 minutes ahead.
+     */
+    const SLOW_STUCK: KeptRow = {
+      ...STUCK,
+      id: "row-slow",
+      pay_at: "2026-11-04T11:56:00+07:00",
+      key: "admin-reward:kept-slow",
+    };
+
+    it("with this browser's clock 2 minutes behind the server, a refused Give names the stuck reward and shows its Pay now instead; once it is paid, Give sends the other rewards (L2)", async () => {
+      state.schedule = "on";
+      keepRows([SLOW_STUCK]);
+      mocks.giveRewardList
+        .mockRejectedValueOnce(
+          refusedList(
+            "Row 1: pay_at must be now or later. Nothing in the list was given.",
+            400,
+          ),
+        )
+        .mockImplementation(async (rows: AdminV2RewardGiveRow[]) =>
+          answerFor(rows),
+        );
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByRole("region", { name: "Ready to give" });
+      // By this browser's clock the paid time passed only 4 minutes ago.
+      expect(
+        within(ready()).queryByRole("button", {
+          name: /^Pay now instead for /,
+        }),
+      ).toBeNull();
+      await fillSettings(user);
+      await addReward(user, MEMBER_B);
+      await user.click(tick());
+      await user.click(giveButton("Give 2 rewards"));
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toBe(
+        `Nothing in the list was given. Every reward keeps its key. ${stuckWay(MEMBER_A)}`,
+      );
+      expect(
+        within(ready()).getByText(
+          `No clear answer yet, so it may have been given. ${payNowWay(formatDateTimeLine("2026-11-04T04:56:00.000Z"))}`,
+        ),
+      ).toBeInTheDocument();
+      // The server's refusal showed it, not this browser's clock.
+      expect(Date.now()).toBe(NOW.getTime());
+      await user.click(payNowButton(MEMBER_A));
+      expect(
+        await screen.findByText(
+          "1 given now, 1 not sent yet. Each reward's answer is on its card below.",
+        ),
+      ).toBeInTheDocument();
+      expect(sentRows(1)).toEqual([
+        { ...STUCK_PAID_NOW, key: "admin-reward:kept-slow" },
+      ]);
+      await user.click(tick());
+      await user.click(giveButton("Give 1 reward"));
+      expect(await screen.findByText(DONE_TWO)).toBeInTheDocument();
+      expect(mocks.giveRewardList).toHaveBeenCalledTimes(3);
+      expect(sentRows(2).map((row) => row.user)).toEqual([MEMBER_B]);
+      expect(sentRows(2)[0]?.key).toBe(sentRows(0)[1]?.key);
+    });
+
+    it("a Give refused while the list keeps a reward an earlier send may have given says this press gave nothing, names that reward, where Given rewards shows it, and not to give it again by hand (L1)", async () => {
+      state.schedule = "on";
+      keepRows([RETRIED_LATER]);
+      mocks.giveRewardList.mockRejectedValueOnce(
+        refusedList(LIST_OFF, 503, "REWARD_BATCH_DISABLED"),
+      );
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByRole("region", { name: "Ready to give" });
+      await fillSettings(user);
+      await addReward(user, MEMBER_B);
+      await user.click(tick());
+      await user.click(giveButton("Give 2 rewards"));
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toBe(
+        `${LIST_OFF} Every reward keeps its key. Fix the cause or remove rewards, then give the list again. This press gave nothing, but the reward for ${MEMBER_A} may have been given by an earlier send that had no clear answer. To see whether it was given, ${FIND_IT}. ${MAY_STILL_PAY}`,
+      );
+      await waitFor(() => expect(document.activeElement).toBe(alert));
+    });
+
+    it("after a Pay now answered not given, the summary counts that reward as not given this time but maybe given by an earlier send, and ends with where Given rewards shows it and the guard (L1)", async () => {
+      keepRows([STUCK]);
+      mocks.giveRewardList.mockImplementationOnce(
+        async (rows: AdminV2RewardGiveRow[]) =>
+          answerFor(rows, { [MEMBER_A]: { code: "wallet_frozen" } }),
+      );
+      const user = userEvent.setup();
+      renderPage();
+      await user.click(
+        await screen.findByRole("button", {
+          name: `Pay now instead for ${MEMBER_A}`,
+        }),
+      );
+      const summary = await screen.findByText(
+        `1 not given this time but maybe given by an earlier send. Each reward's answer is on its card below. ${SUMMARY_MAY_STILL_PAY}`,
+      );
+      await waitFor(() => expect(document.activeElement).toBe(summary));
+      expect(screen.queryByText(/^1 not given\./)).toBeNull();
+    });
+
+    it("a lost Pay now on a retry answered not given says it was sent to pay now with no clear answer, never the earlier not given, and it stays unresolved (P41)", async () => {
+      keepRows([
+        { ...STUCK, answer: { outcome: "not_given", code: "wallet_frozen" } },
+      ]);
+      mocks.giveRewardList.mockRejectedValueOnce(new Error(NO_ANSWER));
+      const user = userEvent.setup();
+      renderPage();
+      await user.click(
+        await screen.findByRole("button", {
+          name: `Pay now instead for ${MEMBER_A}`,
+        }),
+      );
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        `${NO_ANSWER} It may have been paid.`,
+      );
+      const list = within(ready());
+      expect(
+        list.getByText(
+          `Sent to pay now with no clear answer yet, so it may have been given. Give the list again or press Pay now instead: it is sent with the same key and no paid time, and never pays twice. ${CHECK_IT}`,
+        ),
+      ).toBeInTheDocument();
+      expect(
+        list.queryByText(/^Not given: the member's wallet is frozen/),
+      ).toBeNull();
+      expect(
+        list.getByRole("button", { name: `Remove ${MEMBER_A} from the list` }),
+      ).toBeDisabled();
+      expect(savedList()).toMatchObject({
+        rows: [
+          {
+            key: "admin-reward:kept-late",
+            sent: true,
+            payNow: true,
+            answer: null,
+          },
+        ],
+      });
+    });
+
+    /** Later, sent with no clear answer, 4 minutes past by this browser's clock (6 by the server's). */
+    const SLOW_KEPT: KeptRow = {
+      id: "row-slow",
+      user: MEMBER_A,
+      pay_at: "2026-11-04T11:56:00+07:00",
+      key: "admin-reward:kept-slow",
+      sent: true,
+      answer: null,
+    };
+    const PAST_ROW1 =
+      "Row 1: pay_at must be now or later. Nothing in the list was given.";
+    /** A refused Give's words for one reward an earlier send may have given. */
+    const unsureOne = (name: string) =>
+      `This press gave nothing, but the reward for ${name} may have been given by an earlier send that had no clear answer. To see whether it was given, ${FIND_IT}. ${MAY_STILL_PAY}`;
+
+    it("Row N counts only the rows sent: a reward done earlier and listed first never takes the proof (round 2, L2)", async () => {
+      state.schedule = "on";
+      keepRows([
+        {
+          id: "row-done",
+          user: MEMBER_B,
+          pay_at: LATE,
+          key: "admin-reward:kept-done",
+          sent: true,
+          payNow: true,
+          answer: {
+            outcome: "paid",
+            record_id: "665f0c0ffee0d00000000009",
+            replayed: false,
+          },
+        },
+        SLOW_KEPT,
+      ]);
+      mocks.giveRewardList.mockRejectedValueOnce(refusedList(PAST_ROW1, 400));
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByRole("region", { name: "Ready to give" });
+      expect(
+        within(ready()).queryByRole("button", {
+          name: `Pay now instead for ${MEMBER_A}`,
+        }),
+      ).toBeNull();
+      await user.click(tick());
+      await user.click(giveButton("Give 1 reward"));
+      const alert = await screen.findByRole("alert");
+      expect(sentRows(0).map((row) => row.user)).toEqual([MEMBER_A]);
+      expect(alert.textContent).toBe(
+        `Nothing in the list was given. Every reward keeps its key. ${stuckWay(MEMBER_A)}`,
+      );
+      expect(payNowButton(MEMBER_A)).toBeEnabled();
+    });
+
+    it("the proof is for the refused reward alone: a later reward whose time has not passed gets no Pay now and is not called past (round 2, L1)", async () => {
+      state.schedule = "on";
+      keepRows([
+        SLOW_KEPT,
+        {
+          id: "row-future",
+          user: MEMBER_B,
+          pay_at: "2026-11-04T13:00:00+07:00",
+          key: "admin-reward:kept-future",
+          sent: true,
+          answer: null,
+        },
+      ]);
+      mocks.giveRewardList.mockRejectedValueOnce(refusedList(PAST_ROW1, 400));
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByRole("region", { name: "Ready to give" });
+      await user.click(tick());
+      await user.click(giveButton("Give 2 rewards"));
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toBe(
+        `Nothing in the list was given. Every reward keeps its key. ${stuckWay(MEMBER_A)} ${unsureOne(MEMBER_B)}`,
+      );
+      expect(payNowButton(MEMBER_A)).toBeEnabled();
+      expect(
+        within(ready()).queryByRole("button", {
+          name: `Pay now instead for ${MEMBER_B}`,
+        }),
+      ).toBeNull();
+      // Only the refused reward's card says its paid time has passed.
+      expect(
+        within(ready()).getAllByText(/has passed: press Pay now instead/),
+      ).toHaveLength(1);
+    });
+
+    it("a refused Give names a held reward an earlier send may have given, though this press did not send it (round 2, L3)", async () => {
+      keepRows([
+        {
+          id: "row-held",
+          user: MEMBER_A,
+          pay_at: "2026-11-04T13:00:00+07:00",
+          key: "admin-reward:kept-held",
+          sent: true,
+          answer: null,
+        },
+      ]);
+      mocks.giveRewardList.mockRejectedValueOnce(
+        refusedList(LIST_OFF, 503, "REWARD_BATCH_DISABLED"),
+      );
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByRole("region", { name: "Ready to give" });
+      await fillSettings(user);
+      await addReward(user, MEMBER_B);
+      await user.click(tick());
+      await user.click(giveButton("Give 1 reward"));
+      const alert = await screen.findByRole("alert");
+      expect(sentRows(0).map((row) => row.user)).toEqual([MEMBER_B]);
+      expect(alert.textContent).toBe(
+        `${LIST_OFF} Every reward keeps its key. Fix the cause or remove rewards, then give the list again. ${unsureOne(MEMBER_A)}`,
+      );
+    });
+
+    it("after a Pay now answered key_conflict, the summary says where Given rewards shows the reward kept earlier and not to give it again by hand (round 2, M1)", async () => {
+      keepRows([
+        STUCK,
+        {
+          id: "row-not-sent",
+          user: MEMBER_B,
+          pay_at: null,
+          key: "admin-reward:kept-not-sent",
+          sent: false,
+          answer: null,
+        },
+      ]);
+      mocks.giveRewardList.mockImplementationOnce(
+        async (rows: AdminV2RewardGiveRow[]) =>
+          answerFor(rows, { [MEMBER_A]: { code: "key_conflict" } }),
+      );
+      const user = userEvent.setup();
+      renderPage();
+      await user.click(
+        await screen.findByRole("button", {
+          name: `Pay now instead for ${MEMBER_A}`,
+        }),
+      );
+      const summary = await screen.findByText(
+        `1 kept earlier, 1 not sent yet. Each reward's answer is on its card below. ${SUMMARY_KEPT_EARLIER}`,
+      );
+      await waitFor(() => expect(document.activeElement).toBe(summary));
     });
   });
 });

@@ -31,6 +31,7 @@ function popup(patch: Partial<AppOpenPopup> = {}): AppOpenPopup {
     endForever: true,
     endDate: "",
     enabled: true,
+    platforms: ["web", "ios", "android"],
     ...patch,
   };
 }
@@ -45,6 +46,7 @@ function input(patch: Partial<AppOpenPopupInput> = {}): AppOpenPopupInput {
     endForever: true,
     endDate: "",
     enabled: true,
+    platforms: ["web", "ios", "android"],
     ...patch,
   };
 }

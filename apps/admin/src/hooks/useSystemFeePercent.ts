@@ -51,9 +51,20 @@ export function resolveSystemFeePercent(
  * last, never the fallback (#5538 review): the classic editor reconciles its
  * rates whenever the fee changes, and a switch to 30% would have recomputed a
  * partner rate the admin had just typed and saved it at 30%.
+ *
+ * `readFailed` (#5525) is true only when the read failed and no earlier answer
+ * stands in for it, and `readAgain` reads Fee Structure again (a screen's Try
+ * again), resolving to whether it answered, so the screen can say so. An
+ * answer with no usable fee is not a failed read: the API's own member-rate
+ * limit uses the 30% fallback then too.
  */
-export function useSystemFeePercent(): SystemFeePercent {
-  const { data, isPending, isFetchedAfterMount } = useQuery<ResponseFee[]>({
+export function useSystemFeePercent(): SystemFeePercent & {
+  readFailed: boolean;
+  readAgain: () => Promise<boolean>;
+} {
+  const { data, isPending, isError, isFetchedAfterMount, refetch } = useQuery<
+    ResponseFee[]
+  >({
     queryKey: SYSTEM_FEE_PERCENT_QUERY_KEY,
     queryFn: () => apiClient.getFee(),
     // Mount always reads again (below); this only spares a reconnect within
@@ -71,5 +82,7 @@ export function useSystemFeePercent(): SystemFeePercent {
     // `data` on a failed refetch); with no answer at all it is undefined.
     ...resolveSystemFeePercent(data),
     isPending: isPending || !isFetchedAfterMount,
+    readFailed: isError && data === undefined,
+    readAgain: () => refetch().then((result) => result.isSuccess),
   };
 }

@@ -1,4 +1,5 @@
 import { Types } from 'mongoose';
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { ReferralsService } from './referrals.service';
 
 const CLAIM_ID = '507f1f77bcf86cd799439044';
@@ -59,10 +60,14 @@ describe('ReferralsService.decideReferralClaim join points (#2819)', () => {
     const { service } = makeService(outbox);
 
     await expect(
-      service.decideReferralClaim(CLAIM_ID, {
-        adminId: 'ops@gogocash.co',
-        approve: true,
-      }),
+      service.decideReferralClaim(
+        CLAIM_ID,
+        {
+          adminId: 'ops@gogocash.co',
+          approve: true,
+        },
+        HQ_ACCESS,
+      ),
     ).resolves.toEqual({ settled: true, status: 'approved' });
 
     expect(outbox.updateOne).toHaveBeenCalledWith(
@@ -87,11 +92,15 @@ describe('ReferralsService.decideReferralClaim join points (#2819)', () => {
     const outbox = { updateOne: jest.fn().mockResolvedValue({}) };
     const { service } = makeService(outbox);
 
-    await service.decideReferralClaim(CLAIM_ID, {
-      adminId: 'ops@gogocash.co',
-      approve: false,
-      reason: 'No evidence of an invitation.',
-    });
+    await service.decideReferralClaim(
+      CLAIM_ID,
+      {
+        adminId: 'ops@gogocash.co',
+        approve: false,
+        reason: 'No evidence of an invitation.',
+      },
+      HQ_ACCESS,
+    );
 
     expect(outbox.updateOne).not.toHaveBeenCalled();
   });
@@ -103,10 +112,14 @@ describe('ReferralsService.decideReferralClaim join points (#2819)', () => {
     const { claimModel, service } = makeService(outbox);
 
     await expect(
-      service.decideReferralClaim(CLAIM_ID, {
-        adminId: 'ops@gogocash.co',
-        approve: true,
-      }),
+      service.decideReferralClaim(
+        CLAIM_ID,
+        {
+          adminId: 'ops@gogocash.co',
+          approve: true,
+        },
+        HQ_ACCESS,
+      ),
     ).resolves.toEqual({ settled: true, status: 'approved' });
 
     expect(claimModel.updateOne).toHaveBeenCalledTimes(1);
@@ -116,10 +129,14 @@ describe('ReferralsService.decideReferralClaim join points (#2819)', () => {
     const { service, userModel } = makeService();
 
     await expect(
-      service.decideReferralClaim(CLAIM_ID, {
-        adminId: 'ops@gogocash.co',
-        approve: true,
-      }),
+      service.decideReferralClaim(
+        CLAIM_ID,
+        {
+          adminId: 'ops@gogocash.co',
+          approve: true,
+        },
+        HQ_ACCESS,
+      ),
     ).resolves.toEqual({ settled: true, status: 'approved' });
 
     expect(userModel.updateOne).toHaveBeenCalledTimes(1);
@@ -177,7 +194,10 @@ describe('ReferralsService missing-friend review queue (#3672)', () => {
       },
     ]);
 
-    const result = await service.listReferralClaims({ status: 'pending' });
+    const result = await service.listReferralClaims(
+      { status: 'pending' },
+      HQ_ACCESS,
+    );
 
     const waiting = { status: { $in: ['pending', 'unmatched'] } };
     expect(find).toHaveBeenCalledWith(waiting);
@@ -194,7 +214,7 @@ describe('ReferralsService missing-friend review queue (#3672)', () => {
   it('given a settled tab > then it lists only that status', async () => {
     const { find, service } = listService([]);
 
-    await service.listReferralClaims({ status: 'rejected' });
+    await service.listReferralClaims({ status: 'rejected' }, HQ_ACCESS);
 
     expect(find).toHaveBeenCalledWith({ status: 'rejected' });
   });
@@ -225,11 +245,15 @@ describe('ReferralsService missing-friend review queue (#3672)', () => {
     );
 
     await expect(
-      service.decideReferralClaim(CLAIM_ID, {
-        adminId: 'ops@gogocash.co',
-        approve: true,
-        friendId: FRIEND,
-      }),
+      service.decideReferralClaim(
+        CLAIM_ID,
+        {
+          adminId: 'ops@gogocash.co',
+          approve: true,
+          friendId: FRIEND,
+        },
+        HQ_ACCESS,
+      ),
     ).resolves.toEqual({ settled: true, status: 'approved' });
 
     expect(userModel.updateOne).toHaveBeenCalledWith(

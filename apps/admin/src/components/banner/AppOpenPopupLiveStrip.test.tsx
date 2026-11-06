@@ -32,6 +32,7 @@ function popup(patch: Partial<AppOpenPopup> = {}): AppOpenPopup {
     endForever: true,
     endDate: "",
     enabled: true,
+    platforms: ["web", "ios", "android"],
     ...patch,
   };
 }
@@ -76,6 +77,22 @@ describe("AppOpenPopupLiveStrip", () => {
       screen.getByText(/1 customer-visible · 0 needs image/i),
     ).toBeInTheDocument();
     expect(screen.getByText(/Asia\/Bangkok \(UTC\+7\)/)).toBeInTheDocument();
+  });
+
+  it("given a web-only popup and an every-platform popup > then each row names its platforms (#5117)", async () => {
+    fetchMock.mockResolvedValue([
+      popup({ id: "download", order: 1, platforms: ["web"] }),
+      popup({ id: "everywhere", order: 2 }),
+      popup({ id: "nowhere", order: 3, platforms: [] }),
+    ]);
+
+    render(<AppOpenPopupLiveStrip />);
+
+    await waitFor(() =>
+      expect(screen.getByText("Shows on: Web")).toBeInTheDocument(),
+    );
+    expect(screen.getByText("Shows on: Web, iOS, Android")).toBeInTheDocument();
+    expect(screen.getByText("Shows on: none")).toBeInTheDocument();
   });
 
   it("given ?market=PH > then loads the PH set and labels Asia/Manila", async () => {

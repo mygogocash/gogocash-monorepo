@@ -22,6 +22,7 @@
  *
  * Pure: no Mongo, no I/O. The runner supplies the observations.
  */
+import { ERASED_MEMBER_MESSAGE } from './erased-member-refusal';
 
 export type MyCashbackAdjudicationInput = {
   /** The user the operator has decided owns the account. */
@@ -39,9 +40,15 @@ export type MyCashbackAdjudicationInput = {
   settledOwnerUserIds: readonly string[];
   /** Other users the legacy heuristic also matched to this account. */
   otherClaimantUserIds: readonly string[];
+  /**
+   * #4786: settled owners whose personal data the purge removed. Never the
+   * pick, and their settled history still refuses everyone else.
+   */
+  erasedUserIds: readonly string[];
 };
 
 export type MyCashbackAdjudicationRefusal =
+  | 'user_erased'
   | 'user_already_linked'
   | 'account_already_owned'
   | 'settled_history_names_another_user';
@@ -58,6 +65,16 @@ export type MyCashbackAdjudicationVerdict =
 export function adjudicateMyCashbackLink(
   input: MyCashbackAdjudicationInput,
 ): MyCashbackAdjudicationVerdict {
+  // #4786: an erased member is never the pick, even when the settled history
+  // names them; the contact edits' words.
+  if (input.erasedUserIds.includes(input.userId)) {
+    return {
+      ok: false,
+      refusal: 'user_erased',
+      message: ERASED_MEMBER_MESSAGE,
+    };
+  }
+
   // The unique partial index would reject this anyway, but a named refusal beats
   // an E11000 the operator has to decode.
   if (input.accountOwnerUserId && input.accountOwnerUserId !== input.userId) {
@@ -83,10 +100,18 @@ export function adjudicateMyCashbackLink(
     (id) => id !== input.userId,
   );
   if (settledOthers.length > 0) {
+    // #4786: say so when the history names an erased member, so the operator
+    // does not turn to them as the pick.
+    const erasedOthers = settledOthers.filter((id) =>
+      input.erasedUserIds.includes(id),
+    );
+    const erasedNote = erasedOthers.length
+      ? ` ${erasedOthers.join(', ')} had their personal data removed, so this account cannot be linked to them either.`
+      : '';
     return {
       ok: false,
       refusal: 'settled_history_names_another_user',
-      message: `Settled withdrawals against account ${input.accountId} name ${settledOthers.join(', ')}, not ${input.userId}. That is on-disk proof of who already drew this balance; it cannot be overridden here.`,
+      message: `Settled withdrawals against account ${input.accountId} name ${settledOthers.join(', ')}, not ${input.userId}. That is on-disk proof of who already drew this balance; it cannot be overridden here.${erasedNote}`,
     };
   }
 
