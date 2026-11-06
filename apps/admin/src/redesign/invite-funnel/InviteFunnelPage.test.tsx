@@ -473,6 +473,17 @@ describe("permission: a viewer (analyst@gogocash.co)", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
+  it("a refusal (403) is one grey line, as page 47 draws it, never the danger colour of Could not load (#5363)", () => {
+    answer({
+      isError: true,
+      error: clientAnswer(403, apiBody(403, ADMIN_V2_OUT_OF_SCOPE_MESSAGE)),
+    });
+    renderPage();
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveClass("text-ggc-ink-muted");
+    expect(alert).not.toHaveClass("text-ggc-danger");
+  });
+
   it("every control has an accessible name, the panel's included", async () => {
     answer({ data: boardFunnel() });
     const user = userEvent.setup();

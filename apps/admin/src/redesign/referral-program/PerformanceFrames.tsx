@@ -2,14 +2,13 @@
 
 import { useState } from "react";
 
-import { refusalWords } from "../referral-payouts/referralPayoutsModel";
 import RangeToggle, { FILED_RANGES, type FiledRange } from "../ui/RangeToggle";
+import { isRefusal, refusalWords } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames from "../ui/SummaryFrames";
 import {
   bonusPaidNotes,
   frameTotals,
-  isRefusal,
   rangeParam,
   serverWords,
 } from "./referralProgramModel";

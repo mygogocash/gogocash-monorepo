@@ -10,10 +10,11 @@ import { useQuery } from "@tanstack/react-query";
 import { getRewardsSummary } from "@/lib/api/adminV2SharedApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
+import { isRefusal } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames from "../ui/SummaryFrames";
 import type { GivenRewardsKindFilter } from "./givenRewardsModel";
-import { isRefusal, rewardFrames } from "./rewardsModel";
+import { rewardFrames } from "./rewardsModel";
 
 type Props = {
   kind: GivenRewardsKindFilter;

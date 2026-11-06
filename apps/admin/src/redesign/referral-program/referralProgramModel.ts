@@ -510,15 +510,6 @@ export function serverWords(error: unknown): string {
   return getApiErrorMessage(error, "The server did not answer.");
 }
 
-/** A 403: the server refused, and trying again cannot change its answer. */
-export function isRefusal(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    (error as { status?: unknown }).status === 403
-  );
-}
-
 /** The classic export's columns, in its order, so the sheets finance keeps still line up (ReferralManagement.tsx). */
 export const REFERRAL_CSV_COLUMNS: readonly CsvColumn[] = [
   { key: "inviterName", header: "inviter" },

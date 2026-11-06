@@ -81,6 +81,37 @@ describe("PlatformActivityTable", () => {
     expect(PLATFORM_ACTIVITY_ENTITY_OPTIONS).not.toContain("wallet");
   });
 
+  it("offers the partner re-reads' entries and their record types (#5211)", () => {
+    // Page 22's month Apply and IDs box, and partner refresh.
+    expect(PLATFORM_ACTIVITY_ACTION_OPTIONS).toContain(
+      "conversion.partner_refresh",
+    );
+    expect(PLATFORM_ACTIVITY_ENTITY_OPTIONS).toEqual(
+      expect.arrayContaining(["conversion_cohort", "conversion_ids"]),
+    );
+  });
+
+  it("filters the list to the partner re-reads' entries (#5211)", async () => {
+    const user = userEvent.setup();
+    renderTable();
+    await screen.findByText("Support Agent");
+
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Action" }),
+      "conversion.partner_refresh",
+    );
+
+    await waitFor(() =>
+      expect(activityApi.listAdminActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          action: "conversion.partner_refresh",
+          page: 1,
+        }),
+        expect.any(AbortSignal),
+      ),
+    );
+  });
+
   it("offers the membership tier delete and its record type (#4367)", () => {
     expect(PLATFORM_ACTIVITY_ACTION_OPTIONS).toContain(
       "membership_tier.deleted",

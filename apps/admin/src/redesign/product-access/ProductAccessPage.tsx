@@ -9,15 +9,11 @@ import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 
 import PageHeader from "../PageHeader";
 import Notice from "../ui/Notice";
+import { isRefusal } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import Toast, { type ToastMessage } from "../ui/Toast";
 import ProductAccessSection from "./ProductAccessSection";
-import {
-  PRODUCTS,
-  apiBrakeFor,
-  productCountries,
-  statusOf,
-} from "./productAccessModel";
+import { PRODUCTS, apiBrakeFor, productCountries } from "./productAccessModel";
 import { accessRead, countriesRead } from "./productAccessReads";
 import { useQuestionGate } from "./questionGate";
 
@@ -75,9 +71,7 @@ export default function ProductAccessPage() {
 
   const failure = accessQuery.error ?? chromeQuery.error;
   // A refusal reads the same on a second try, so it gets no Try again.
-  const refused = [accessQuery.error, chromeQuery.error].find(
-    (error) => statusOf(error) === 403,
-  );
+  const refused = [accessQuery.error, chromeQuery.error].find(isRefusal);
   function readFailedAgain() {
     if (accessQuery.isError) void accessQuery.refetch();
     if (chromeQuery.isError) void chromeQuery.refetch();

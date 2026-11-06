@@ -83,6 +83,7 @@ import PlatformActivityPage, {
 import {
   FIXTURE_BRAND_GROUP,
   FIXTURE_LIST,
+  FIXTURE_PARTNER_REFRESH,
   FIXTURE_READ,
   FIXTURE_TIER_DELETED,
   FIXTURE_TOP_BRANDS,
@@ -486,6 +487,48 @@ describe("PlatformActivityPage: membership tier deletes (#4367)", () => {
       within(row).getByText('Deleted membership tier "Gold"'),
     ).toBeTruthy();
     expect(row.querySelector("[title]")?.getAttribute("title")).toBe("Members");
+    expect(
+      screen.queryByRole("button", { name: /Open Fee rate changed/i }),
+    ).toBeNull();
+  });
+});
+
+describe("PlatformActivityPage: Refresh from partner entries (#5211)", () => {
+  it("filters to the partner re-reads' entries, files them under Money, and keeps each entry's own words", async () => {
+    const user = userEvent.setup();
+    api.getPlatformActivity.mockImplementation(
+      async (query: { action?: string }) =>
+        reply(
+          query.action === "conversion.partner_refresh"
+            ? [FIXTURE_PARTNER_REFRESH]
+            : FIXTURE_LIST,
+        ),
+    );
+    renderPage();
+    await loaded();
+
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Action" }),
+      "Money: Refresh from partner",
+    );
+
+    await waitFor(() => {
+      expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          action: "conversion.partner_refresh",
+          page: 1,
+        }),
+      );
+    });
+    // The month, the IDs and the outcome are in each entry's summary, so the
+    // row and its name keep it rather than one label for every entry.
+    const row = await screen.findByRole("button", {
+      name: "Open Refreshing Involve conversions for 2026-09",
+    });
+    expect(
+      within(row).getByText("Refreshing Involve conversions for 2026-09"),
+    ).toBeTruthy();
+    expect(row.querySelector("[title]")?.getAttribute("title")).toBe("Money");
     expect(
       screen.queryByRole("button", { name: /Open Fee rate changed/i }),
     ).toBeNull();
