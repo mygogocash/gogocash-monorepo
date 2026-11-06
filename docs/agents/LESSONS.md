@@ -205,6 +205,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## money
 
+### 2026-11-06 — A writer that reads a row and writes it back leaves out the fields it does not own
+- Lesson: When a field becomes editable (a Keep's note change), grep every writer that reads the row and hands it back whole (`{ ...stored, ... }` into `lifecycleService.ingest`) and `delete` that field from its payload; only its owner writes it. Pin each such writer on real Mongo with the edit landing between its read and its write.
+- Why: The reviewed release from the conversion table and the claim attach take no held lock and wrote back the `hold_keep` they read, so a note change in between was silently undone and the record and Platform activity disagreed. `upsertConversion` was safe only because `storeConversion` strips it.
+- Source: #5218 (round 3 delta, Low 1)
+
 ### 2026-11-06 — An edit to an admin decision compares what the admin saw, then sets a version
 - Lesson: When a second admin action may change a stored decision (a Keep's note), refuse it when the stored value differs from the one in the admin's preview, and write it with a compare-and-set on a version field, so of two edits at once one lands and the other is refused; give each edit its own audit entry and leave the first decision's time and actor alone.
 - Why: The run lock alone serialises two edits but lets the second overwrite a note its admin never saw; a content-only check misses an A to B to A change. Pin both on real Mongo with two edits at once.
