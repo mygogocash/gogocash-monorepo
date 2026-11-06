@@ -220,6 +220,8 @@ export async function closedAccountsOf(
   kept: { _id: unknown; merged_account_ids?: unknown },
   readByIds: (ids: Types.ObjectId[]) => Promise<MergedListRow[]>,
   onMismatch?: (listedId: string, listedBy: string) => void,
+  /** Also return erased rows (a fence over past awards counts them). */
+  options: { includeErased?: boolean } = {},
 ): Promise<MergedListRow[]> {
   const keptId = storedObjectId(kept._id);
   if (!keptId) return [];
@@ -257,9 +259,43 @@ export async function closedAccountsOf(
         onMismatch?.(id.toHexString(), parent.toHexString());
         continue;
       }
-      if (!row.anonymized_at) found.push(row);
+      if (!row.anonymized_at || options.includeErased) found.push(row);
       frontier.push({ id, listed: row.merged_account_ids });
     }
   }
   return found;
+}
+
+/** The fields a merge-family read projects: the pointer and the list. */
+export const MERGE_FAMILY_LINK_PROJECTION = {
+  _id: 1,
+  merged_into_user_id: 1,
+  merged_account_ids: 1,
+} as const;
+
+/**
+ * #4336 slice B2 review M2: an account and every account merged into it
+ * (straight or along a chain, erased ones included), the account first. A
+ * "once per friend" fence asks this family, not the one id an award names:
+ * after a merge the person behind the closed accounts is the kept account,
+ * and what they were paid as a closed account was paid to them. An account
+ * that lists nothing is its own family, with no read.
+ */
+export async function mergeFamilyIds(
+  row: { _id: unknown; merged_account_ids?: unknown },
+  readByIds: (ids: Types.ObjectId[]) => Promise<MergedListRow[]>,
+): Promise<Types.ObjectId[]> {
+  const own = storedObjectId(row._id);
+  if (!own) return [];
+  if (!Array.isArray(row.merged_account_ids)) return [own];
+  if (row.merged_account_ids.length === 0) return [own];
+  const closed = await closedAccountsOf(row, readByIds, undefined, {
+    includeErased: true,
+  });
+  return [
+    own,
+    ...closed
+      .map((closedRow) => storedObjectId(closedRow._id))
+      .filter((id): id is Types.ObjectId => id !== null),
+  ];
 }

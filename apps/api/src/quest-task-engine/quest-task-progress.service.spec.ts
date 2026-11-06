@@ -1293,6 +1293,11 @@ function memoryMatches(row: MemoryRow, filter: MemoryRow): boolean {
       }
       if ('$gt' in operators) return Number(actual) > Number(operators.$gt);
       if ('$ne' in operators) return String(actual) !== String(operators.$ne);
+      if ('$in' in operators) {
+        return (operators.$in as unknown[]).some(
+          (value) => String(value) === String(actual),
+        );
+      }
       throw new Error(`memory model: unsupported filter on ${key}`);
     }
     return String(actual) === String(expected);
@@ -1440,6 +1445,10 @@ function memoryEngine(
   claims?.rows.push(...(options.claims ?? []));
   const userModel = {
     findById: jest.fn(async (id: unknown) => usersById.get(String(id)) ?? null),
+    // The merge-family walk (#4336 slice B2 review M2): rows by `_id`.
+    find: jest.fn((filter: MemoryRow) => ({
+      lean: async () => users.filter((user) => memoryMatches(user, filter)),
+    })),
     // The per-inviter lock (acquireAwardCapacity).
     updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
   };
@@ -1684,6 +1693,57 @@ describe('referral points are capped per inviter per quest (#2819)', () => {
     await engine.apply(purchaseOutbox(kept._id, 'C-self-4336'));
 
     expect(engine.ledger()).toEqual([]);
+  });
+
+  /**
+   * #4336 slice B2 review M2: C earned the purchased half for F, then C was
+   * merged into K and F's `referred_by` moved to K. A later purchase must not
+   * pay K the same half: the "once per friend" fences ask K and every
+   * account merged into it.
+   */
+  it('given account+purchase > the closed account was paid the purchased half, then merged > a later purchase pays the kept account nothing', async () => {
+    const closedId = new Types.ObjectId();
+    const keptId = new Types.ObjectId();
+    const buyer = friend(closedId);
+    const closedRow: MemoryRow = { _id: closedId };
+    const keptRow: MemoryRow = { _id: keptId };
+    const engine = memoryEngine(
+      referralQuest2819({ completionRule: 'first_earning_conversion' }),
+      [buyer, closedRow, keptRow],
+    );
+    await engine.apply(purchaseOutbox(buyer._id, 'C-paid-before-merge'));
+    expect(engine.ledger().map((row) => String(row.user_id))).toEqual([
+      closedId.toHexString(),
+    ]);
+
+    closedRow.merged_into_user_id = keptId;
+    keptRow.merged_account_ids = [closedId];
+    buyer.referred_by = keptId.toHexString();
+    await engine.apply(purchaseOutbox(buyer._id, 'C-after-merge'));
+
+    expect(engine.ledger().map((row) => String(row.user_id))).toEqual([
+      closedId.toHexString(),
+    ]);
+  });
+
+  it('given account+purchase > control: a kept account whose merged account never paid this friend > the half pays the kept account', async () => {
+    const closedId = new Types.ObjectId();
+    const keptId = new Types.ObjectId();
+    const buyer = friend(keptId);
+    const engine = memoryEngine(
+      referralQuest2819({ completionRule: 'first_earning_conversion' }),
+      [
+        buyer,
+        { _id: closedId, merged_into_user_id: keptId },
+        { _id: keptId, merged_account_ids: [closedId] },
+      ],
+    );
+
+    await engine.apply(purchaseOutbox(buyer._id, 'C-kept-own-friend'));
+
+    expect(engine.ledger().map((row) => String(row.user_id))).toEqual([
+      keptId.toHexString(),
+    ]);
   });
 
   it('given account+purchase > a friend whose inviter was merged into another account > the purchased half pays the kept account, never the closed one', async () => {
@@ -2212,6 +2272,72 @@ describe("an inviter's word alone earns no quest points (#2819 C2, D1)", () => {
       ['add', 50],
       ['remove', 50],
     ]);
+  });
+
+  /**
+   * #4336 slice B2 review M2: C was credited on its own word, then C was
+   * merged into K and the friend's `referred_by` moved to K. The claim still
+   * names C, and C is K: the friend still earns no quest points.
+   */
+  describe('the inviter word across a merge (#4336 slice B2 review M2)', () => {
+    const merged = () => {
+      const kept = {
+        _id: new Types.ObjectId(),
+        createdAt: IN_WINDOW_2819,
+        merged_account_ids: [inviter],
+      };
+      const closed = { _id: inviter, merged_into_user_id: kept._id };
+      const reported = {
+        ...friendOf(),
+        referred_by: kept._id.toHexString(),
+      };
+      return { kept, closed, reported };
+    };
+
+    it('given the closed account was credited on its own word > a purchase pays the kept account no half', async () => {
+      const { kept, closed, reported } = merged();
+      const engine = memoryEngine(purchaseQuest(), [reported, closed, kept], {
+        claims: [claim(reported, inviterReported)],
+      });
+
+      await engine.apply(purchaseOutbox(reported._id, 'C-word-after-merge'));
+
+      expect(engine.ledger()).toEqual([]);
+    });
+
+    it('given the closed account was credited on its own word > a rescue row naming the kept account pays nothing', async () => {
+      const { kept, closed, reported } = merged();
+      const engine = memoryEngine(
+        referralQuest2819(),
+        [reported, closed, kept],
+        {
+          claims: [claim(reported, inviterReported)],
+        },
+      );
+
+      await engine.apply(
+        buildReferralPhoneVerifiedOutboxDoc({
+          userId: reported._id,
+          referrerId: kept._id,
+          occurredAt: new Date('2026-07-20T00:00:00.000Z'),
+        }) as unknown as Record<string, unknown>,
+      );
+
+      expect(engine.ledger()).toHaveLength(0);
+    });
+
+    it('control: an operator approved the closed account > the purchase pays the kept account', async () => {
+      const { kept, closed, reported } = merged();
+      const engine = memoryEngine(purchaseQuest(), [reported, closed, kept], {
+        claims: [claim(reported, { decided_by: 'admin-1' })],
+      });
+
+      await engine.apply(purchaseOutbox(reported._id, 'C-approved-merge'));
+
+      expect(engine.ledger().map((row) => String(row.user_id))).toEqual([
+        kept._id.toHexString(),
+      ]);
+    });
   });
 
   it('given a friend with no claim at all, the link itself > the purchased half pays', async () => {
@@ -3503,6 +3629,61 @@ describe('the approved referral rules behind REFERRAL_V2_ENABLED (#2586)', () =>
       ).toEqual([
         [String(first._id), false],
         [String(first._id), true],
+      ]);
+    });
+
+    it('given the closed account was paid the join half and then merged > a phone rescue naming the kept account pays nothing (#4336 B2 review M2)', async () => {
+      const friend = friendOf({ phone: true });
+      const kept = new Types.ObjectId();
+      const closedRow: MemoryRow = { _id: inviter };
+      const keptRow: MemoryRow = { _id: kept };
+      const engine = memoryEngine(splitQuest(), [friend, closedRow, keptRow], {
+        v2StartLine: line,
+      });
+      await engine.apply(signUpOutbox(friend._id, inviter));
+      expect(adds(engine).map((row) => String(row.user_id))).toEqual([
+        inviter.toHexString(),
+      ]);
+
+      closedRow.merged_into_user_id = kept;
+      keptRow.merged_account_ids = [inviter];
+      friend.referred_by = kept.toHexString();
+      await engine.apply(
+        buildReferralPhoneVerifiedOutboxDoc({
+          userId: friend._id,
+          referrerId: kept,
+          occurredAt: IN_WINDOW_2819,
+        }) as unknown as Record<string, unknown>,
+      );
+
+      expect(adds(engine).map((row) => String(row.user_id))).toEqual([
+        inviter.toHexString(),
+      ]);
+    });
+
+    it('given the closed account was paid the purchased half in another quest and then merged > the kept account is not paid it again', async () => {
+      const friend = friendOf({ phone: true });
+      const kept = new Types.ObjectId();
+      const closedRow: MemoryRow = { _id: inviter };
+      const keptRow: MemoryRow = { _id: kept };
+      const first = splitQuest();
+      const second = splitQuest();
+      const engine = memoryEngine(
+        [first, second],
+        [friend, closedRow, keptRow],
+        {
+          v2StartLine: line,
+        },
+      );
+      await engine.apply(purchaseOutbox(friend._id, 'C-v2-before'));
+
+      closedRow.merged_into_user_id = kept;
+      keptRow.merged_account_ids = [inviter];
+      friend.referred_by = kept.toHexString();
+      await engine.apply(purchaseOutbox(friend._id, 'C-v2-after'));
+
+      expect(adds(engine).map((row) => String(row.user_id))).toEqual([
+        inviter.toHexString(),
       ]);
     });
 

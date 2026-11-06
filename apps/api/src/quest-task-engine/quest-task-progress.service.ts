@@ -21,9 +21,14 @@ import {
 } from 'src/offer/customer-offer-names';
 import { User } from 'src/user/schemas/user.schema';
 import {
+  MERGE_FAMILY_LINK_PROJECTION,
+  MERGED_LIST_PROJECTION,
   MergedAccountUnresolvedError,
+  mergeFamilyIds,
   rawMergeLinkLoader,
   resolveMergedUserId,
+  type MergeLinkRow,
+  type MergedListRow,
 } from 'src/user/merged-account';
 import { ReferralClaim } from 'src/user/schemas/referral-claim.schema';
 import { attributionRestsOnInviterWord } from 'src/user/referral-claim-settle';
@@ -1059,6 +1064,9 @@ export class QuestTaskProgressService {
       if (!(await this.referralV2JoinPhoneGatePasses(refereeId, session))) {
         return null;
       }
+      // #4336 slice B2 review M2: the inviter and every account merged
+      // into it are one inviter for the fences below.
+      const family = await this.mergeFamily(beneficiaryId, session);
       if (
         payload.base_referral_reconciliation_required === true &&
         !(await this.recoveredReferralMayScore(
@@ -1066,6 +1074,7 @@ export class QuestTaskProgressService {
           beneficiaryId,
           refereeId,
           session,
+          family,
         ))
       ) {
         return null;
@@ -1091,6 +1100,11 @@ export class QuestTaskProgressService {
         { session },
       );
       if (referralJoinedAlreadyPaid(priorAward, quest._id)) return null;
+      if (
+        await this.halfPaidToMergedAccount(family, refereeId, 'joined', session)
+      ) {
+        return null;
+      }
 
       return {
         quest,
@@ -1210,11 +1224,19 @@ export class QuestTaskProgressService {
     // that cannot be followed pays no half (fail closed).
     let beneficiaryId: Types.ObjectId;
     let friendKeptId = friendId;
+    // The inviter's rows as the chain was followed, so the kept account's
+    // merge list (#4336 slice B2 review M2) costs no read of its own.
+    const inviterRows = new Map<string, MergeLinkRow>();
     try {
-      beneficiaryId = await resolveMergedUserId(
-        inviterId,
-        rawMergeLinkLoader(this.userModel, session),
-      );
+      beneficiaryId = await resolveMergedUserId(inviterId, async (id) => {
+        const row = (await this.userModel.findById(
+          id,
+          MERGE_FAMILY_LINK_PROJECTION,
+          { lean: true, session },
+        )) as unknown as MergeLinkRow | null;
+        if (row) inviterRows.set(id.toHexString(), row);
+        return row;
+      });
       if (pinnedFriend) {
         friendKeptId = await resolveMergedUserId(
           pinnedFriend,
@@ -1257,24 +1279,37 @@ export class QuestTaskProgressService {
       return null;
     }
     const scopeKey = referralScopeKey(beneficiaryId, friendId, 'purchased');
+    const family = await this.mergeFamily(
+      beneficiaryId,
+      session,
+      inviterRows.get(beneficiaryId.toHexString()) ?? null,
+    );
     // #2586 rule 1 — under the approved rules the purchased half, like the
     // joined half, pays once per friend across every quest. Two overlapping
     // quests both contain the join date, and each would otherwise pay it. A
     // half this quest already holds stays reversible.
+    // #4336 slice B2 review M2: a half paid to an account merged into the
+    // beneficiary was paid to this inviter, in any quest and under any rules.
     if (
-      (await this.referralV2Applies(joinedAt)) &&
-      referralJoinedAlreadyPaid(
-        await this.progressModel.findOne(
-          {
-            progress_scope_key: scopeKey,
-            quest_id: { $ne: quest._id },
-            ...this.everAwardedFilter(),
-          },
-          null,
-          { session },
-        ),
-        quest._id,
-      ) &&
+      (((await this.referralV2Applies(joinedAt)) &&
+        referralJoinedAlreadyPaid(
+          await this.progressModel.findOne(
+            {
+              progress_scope_key: scopeKey,
+              quest_id: { $ne: quest._id },
+              ...this.everAwardedFilter(),
+            },
+            null,
+            { session },
+          ),
+          quest._id,
+        )) ||
+        (await this.halfPaidToMergedAccount(
+          family,
+          friendId,
+          'purchased',
+          session,
+        ))) &&
       !(await this.holdsActiveAward(
         quest._id,
         task.task_key,
@@ -1290,7 +1325,7 @@ export class QuestTaskProgressService {
     // A half already paid before this check stays reversible: while it is
     // active the only ledger move left to it is a removal.
     if (
-      (await this.restsOnInviterWord(friendId, beneficiaryId, session)) &&
+      (await this.restsOnInviterWord(friendId, family, session)) &&
       !(await this.holdsActiveAward(
         quest._id,
         task.task_key,
@@ -1360,6 +1395,7 @@ export class QuestTaskProgressService {
     referrerId: Types.ObjectId,
     refereeId: Types.ObjectId,
     session: ClientSession,
+    family: readonly Types.ObjectId[] = [referrerId],
   ): Promise<boolean> {
     const friend = (await this.userModel.findById(refereeId, null, {
       session,
@@ -1370,7 +1406,60 @@ export class QuestTaskProgressService {
     if (!joinedAt || !questStart || joinedAt < questStart) return false;
     // The phone rescue is held where it is queued too, but that check can be
     // missed or raced; this is the one at the point of payment (D1).
-    return !(await this.restsOnInviterWord(refereeId, referrerId, session));
+    return !(await this.restsOnInviterWord(refereeId, family, session));
+  }
+
+  /**
+   * #4336 slice B2 review M2: the inviter and every account merged into it
+   * (`mergeFamilyIds`), read raw inside the transaction. An inviter that was
+   * never a kept account is its own family, at the cost of one `_id` read
+   * (none when the caller already read its row).
+   */
+  private async mergeFamily(
+    inviterId: Types.ObjectId,
+    session: ClientSession,
+    row?: MergeLinkRow | null,
+  ): Promise<Types.ObjectId[]> {
+    const own =
+      row ??
+      ((await this.userModel.findById(inviterId, MERGE_FAMILY_LINK_PROJECTION, {
+        lean: true,
+        session,
+      })) as unknown as MergeLinkRow | null);
+    if (!own) return [inviterId];
+    const family = await mergeFamilyIds(
+      { ...own, _id: inviterId },
+      async (ids) =>
+        (await this.userModel
+          .find({ _id: { $in: ids } }, MERGED_LIST_PROJECTION, { session })
+          .lean()) as unknown as MergedListRow[],
+    );
+    return family.length > 0 ? family : [inviterId];
+  }
+
+  /**
+   * #4336 slice B2 review M2: whether this friend's half (`stage`) was
+   * already paid to an account merged into the inviter, in this quest or any
+   * other. The inviter's own key keeps its own fences (the unique index in
+   * this quest, `referralJoinedAlreadyPaid` across quests); this asks only
+   * the other keys of the family, so a never-merged inviter sends no query.
+   */
+  private async halfPaidToMergedAccount(
+    family: readonly Types.ObjectId[],
+    refereeId: Types.ObjectId,
+    stage: ReferralStage,
+    session: ClientSession,
+  ): Promise<boolean> {
+    const keys = family
+      .slice(1)
+      .map((id) => referralScopeKey(id, refereeId, stage));
+    if (keys.length === 0) return false;
+    const paid = await this.progressModel.findOne(
+      { progress_scope_key: { $in: keys }, ...this.everAwardedFilter() },
+      null,
+      { session },
+    );
+    return Boolean(paid);
   }
 
   /**
@@ -1391,7 +1480,7 @@ export class QuestTaskProgressService {
    */
   private async restsOnInviterWord(
     friendId: Types.ObjectId,
-    inviterId: Types.ObjectId,
+    inviters: readonly Types.ObjectId[],
     session: ClientSession,
   ): Promise<boolean> {
     if (!this.referralClaimModel) return false;
@@ -1404,7 +1493,7 @@ export class QuestTaskProgressService {
       .lean();
     return attributionRestsOnInviterWord(
       claims as unknown as Record<string, unknown>[],
-      inviterId.toHexString(),
+      inviters.map((id) => id.toHexString()),
     );
   }
 
