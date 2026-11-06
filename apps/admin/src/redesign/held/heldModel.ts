@@ -565,6 +565,14 @@ export function chosenDecision(
 /** In place of the reason and the tick while a card is open but none is chosen (#5218 r2). */
 export const PICK_A_DECISION = "Pick a decision above to go on.";
 
+/**
+ * Said when the panel emptied a reason the admin typed, because the decision
+ * it was for is no longer open (#5218 round 3 delta, L2). Never said when the
+ * admin switched cards themselves.
+ */
+export const REASON_CLEARED =
+  "The reason you typed was cleared, because the decision it was for is no longer open. Pick a decision above to go on.";
+
 /** A decision that got no clear answer: which one, and the note it sent (#5218). */
 export type UnknownDecision = { decision: HeldDecisionKind; note: string };
 
@@ -608,6 +616,9 @@ const DECIDE_REFUSAL_WORDS: Record<string, string> = {
     "The note is the same as the one already saved, so nothing changed",
   note_changed:
     "Someone changed the note after you opened it, so yours was not saved. Read the new note and try again",
+  // #5218 round 3 delta (L2): the row was not kept when the admin opened it.
+  kept_since_preview:
+    "Another admin kept it on hold after you opened it, so your reason was not saved. Their note is under Update note; pick it to change the note",
   lifecycle_quarantined:
     "Another check held the order again, and the release is recorded as refused",
   lifecycle_rejected:

@@ -33,6 +33,7 @@ import {
   hasServerAnswer,
   nothingToDecideWords,
   PICK_A_DECISION,
+  REASON_CLEARED,
   sameKeepNote,
   type HeldDecisionKind,
   type UnknownDecision,
@@ -260,8 +261,16 @@ export default function HeldDecision({
   // pick off, the reason starts empty, so a Keep's reason never goes out
   // with a Release. Adjusted while rendering, so no frame shows the old text.
   const [reasonFor, setReasonFor] = useState<HeldDecisionKind | null>(null);
+  /**
+   * Whether the last change of decision emptied a reason the admin typed
+   * (#5218 round 3 delta, L2). Set again on every change, so it never outlives
+   * the change that caused it. It is said only while no card is chosen, which
+   * an admin's own pick never causes.
+   */
+  const [cleared, setCleared] = useState(false);
   if (summary && choice !== reasonFor) {
     setReasonFor(choice);
+    setCleared(reason.trim() !== "");
     setReason("");
   }
 
@@ -307,6 +316,7 @@ export default function HeldDecision({
         onPick={setPicked}
         reason={reason}
         onReason={setReason}
+        cleared={cleared}
         busy={busy}
         locked={unanswered !== null}
         resetKey={`${id}:${round}:${preview.data.preview_token ?? "none"}`}
@@ -342,6 +352,7 @@ function DecisionForm({
   onPick,
   reason,
   onReason,
+  cleared,
   busy,
   locked,
   resetKey,
@@ -357,6 +368,8 @@ function DecisionForm({
   onPick: (choice: HeldDecisionKind) => void;
   reason: string;
   onReason: (reason: string) => void;
+  /** The panel emptied a typed reason by itself (#5218 round 3 delta). */
+  cleared: boolean;
   busy: boolean;
   /** A decide went out with no answer: the cards and the reason stay as sent. */
   locked: boolean;
@@ -439,7 +452,11 @@ function DecisionForm({
         </>
       ) : (
         <p className="text-ggc-body text-ggc-ink-muted m-0">
-          {open ? PICK_A_DECISION : nothingToDecideWords(summary)}
+          {open
+            ? cleared
+              ? REASON_CLEARED
+              : PICK_A_DECISION
+            : nothingToDecideWords(summary)}
         </p>
       )}
     </>

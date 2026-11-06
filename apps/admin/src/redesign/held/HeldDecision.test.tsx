@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -32,6 +33,7 @@ import {
   DECISION_UNKNOWN,
   DECISION_UNKNOWN_CLOSED,
   PICK_A_DECISION,
+  REASON_CLEARED,
 } from "./heldModel";
 
 const REASON = "Matched the order in the partner export";
@@ -65,7 +67,7 @@ function renderDecision(row: HeldConversionRow) {
       />
     </QueryClientProvider>,
   );
-  return { onDecided, onProblem, onUnknown, onListChanged };
+  return { onDecided, onProblem, onUnknown, onListChanged, client };
 }
 
 /** The note on board row 90455, which is kept. */
@@ -580,7 +582,7 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
     api.decideHeldConversion
       .mockResolvedValueOnce({
         kept: false,
-        reason: "note_changed",
+        reason: "kept_since_preview",
         operation_status: "refused",
         idempotency_key: "server-echo-0000019",
         replayed: false,
@@ -608,7 +610,7 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
     await user.click(screen.getByRole("checkbox", { name: TICK }));
     await user.click(screen.getByRole("button", { name: "Keep on hold" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Not done: Someone changed the note after you opened it",
+      "Not done: Another admin kept it on hold after you opened it, so your reason was not saved.",
     );
     await waitFor(() =>
       expect(api.previewHeldConversion).toHaveBeenCalledTimes(2),
@@ -621,8 +623,11 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
     expect(screen.queryByRole("textbox", { name: "Reason" })).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Note" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Release to/ })).toBeNull();
+    // The emptied box says so (#5218 round 3 delta, Low 2).
+    expect(screen.getByText(REASON_CLEARED)).toBeInTheDocument();
     // Only an explicit pick and a new reason send a Release.
     await user.click(release);
+    expect(screen.queryByText(REASON_CLEARED)).toBeNull();
     const reason = screen.getByRole("textbox", { name: "Reason" });
     expect(reason).toHaveValue("");
     await user.type(reason, REASON);
@@ -634,6 +639,41 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
     const [sent, next] = sentBodies();
     expect(sent).toMatchObject({ decision: "keep", reason: keepReason });
     expect(next).toMatchObject({ decision: "release", reason: REASON });
+  });
+
+  it("the cleared line belongs to the read that emptied a typed reason: a later read that empties nothing says only Pick a decision (#5218 round 3 delta, Low 2)", async () => {
+    // Release off on the kept row: only Update note stays open.
+    const releaseOff = keptPreview(
+      heldRow({
+        ...board("90452"),
+        awaiting_fx: true,
+        release: { possible: false, restores_to: null, refusal: "fx_pending" },
+      }),
+    );
+    api.previewHeldConversion
+      .mockResolvedValueOnce(
+        heldPreview(board("90452"), "tok-90452-first-0000"),
+      )
+      .mockResolvedValueOnce(keptPreview(board("90452")))
+      .mockResolvedValue(releaseOff);
+    const user = userEvent.setup();
+    const { client } = renderDecision(board("90452"));
+    // Keep starts chosen on the open row; the admin types a reason for it.
+    await user.type(
+      await screen.findByRole("textbox", { name: "Reason" }),
+      "Still waiting for the partner export",
+    );
+    // A read shows the row kept by another admin: the typed reason goes, and the page says so.
+    await act(() => client.refetchQueries());
+    expect(await screen.findByText(REASON_CLEARED)).toBeInTheDocument();
+    // The admin picks Release and types nothing.
+    await user.click(screen.getByRole("radio", { name: "Release" }));
+    expect(screen.getByRole("textbox", { name: "Reason" })).toHaveValue("");
+    // The next read turns Release off. Nothing typed was emptied this time.
+    await act(() => client.refetchQueries());
+    expect(await screen.findByText(PICK_A_DECISION)).toBeInTheDocument();
+    expect(screen.queryByText(REASON_CLEARED)).toBeNull();
+    expect(screen.getByRole("radio", { name: "Release" })).toBeDisabled();
   });
 
   it("changing the decision clears the reason typed for the other one (#5218 r2, M1)", async () => {
@@ -650,6 +690,8 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
     );
     await user.click(screen.getByRole("radio", { name: "Keep on hold" }));
     expect(screen.getByRole("textbox", { name: "Reason" })).toHaveValue("");
+    // The admin's own switch empties the box without the cleared note.
+    expect(screen.queryByText(REASON_CLEARED)).toBeNull();
   });
 
   it("a row already kept that cannot be released: only Update note is open, and nothing is chosen (#5218 round 3, option B)", async () => {

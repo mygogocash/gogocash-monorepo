@@ -4263,6 +4263,10 @@ export class ConversionIngestService {
       // #3107 D3: dated with the status it restores, in the same write.
       ...reviewedApprovalStamp(stored, originalStatus, now),
     };
+    // #5218 round 3 delta (L1): only the Keep writers own `hold_keep`. This
+    // release takes no held lock, so the copy it read may be older than a note
+    // change that landed since; writing it back would undo that change.
+    delete releasedPayload[HOLD_KEEP_FIELD];
 
     const outcome = await this.lifecycleService.ingest(releasedPayload, {
       adapter: 'admin',
@@ -4654,6 +4658,8 @@ export class ConversionIngestService {
       // #3107 D3: dated with the status it restores, in the same write.
       ...reviewedApprovalStamp(stored, evaluation.restored_status, now),
     };
+    // #5218 round 3 delta (L1): never write back the Keep record it read.
+    delete attachedPayload[HOLD_KEEP_FIELD];
     const change: ClaimAttachChange = {
       before: evaluation.before,
       after: evaluation.after,

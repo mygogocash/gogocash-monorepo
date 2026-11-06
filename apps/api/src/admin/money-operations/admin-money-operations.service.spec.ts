@@ -1489,6 +1489,47 @@ describe('AdminMoneyOperationsService — held conversions', () => {
       expect(ctx.adminActivity.appendRequired).not.toHaveBeenCalled();
     });
 
+    it('a row kept since the preview, which showed it unkept, is refused as kept_since_preview, and writes nothing (#5218 round 3 delta, Low 2)', async () => {
+      const ctx = build({ conversion: heldRow() });
+      await expect(
+        keepWith(ctx, NEW_NOTE, () => ctx.setConversion(keptRow())),
+      ).resolves.toMatchObject({
+        kept: false,
+        reason: 'kept_since_preview',
+        operation_status: 'refused',
+      });
+      expect(
+        ctx.conversionIngest.recordQuarantineKeepNote,
+      ).not.toHaveBeenCalled();
+      expect(ctx.conversionIngest.recordQuarantineKeep).not.toHaveBeenCalled();
+      expect(ctx.adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it('a compare-and-set that misses because the hold closed meanwhile says not_an_open_hold, with no audit entry (#5218 round 3 delta, Low 2)', async () => {
+      const ctx = build({ conversion: keptRow() });
+      ctx.conversionIngest.recordQuarantineKeepNote.mockImplementationOnce(
+        async () => {
+          ctx.setConversion(
+            keptRow({
+              conversion_status: 'pending',
+              hold_release: {
+                at: new Date(),
+                by: 'ops@gogocash.co',
+                reason: 'unmatched_attribution',
+              },
+            }),
+          );
+          return false;
+        },
+      );
+      await expect(keepWith(ctx, NEW_NOTE)).resolves.toMatchObject({
+        kept: false,
+        reason: 'not_an_open_hold',
+        operation_status: 'refused',
+      });
+      expect(ctx.adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
     it('a note change whose compare-and-set misses is refused as note_changed, with no audit entry', async () => {
       const ctx = build({ conversion: keptRow() });
       ctx.conversionIngest.recordQuarantineKeepNote.mockResolvedValueOnce(

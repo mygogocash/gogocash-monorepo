@@ -102,6 +102,30 @@ describe('releaseQuarantinedAttribution', () => {
     );
   });
 
+  it('never writes back the Keep record it read: a note change landing meanwhile stays (#5218 round 3 delta, Low 1)', async () => {
+    const { service, lifecycle } = build({
+      ...QUARANTINED_ROW,
+      hold_keep: {
+        at: new Date('2026-11-05T02:00:00.000Z'),
+        by: 'ops',
+        note: 'Asked the partner for the order export',
+        note_change: { note: 'Read before', by: 'x', at: new Date() },
+        version: 1,
+      },
+    });
+    await expect(
+      service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' }),
+    ).resolves.toMatchObject({ released: true });
+    const [payload] = lifecycle.ingest.mock.calls[0];
+    expect(payload).not.toHaveProperty('hold_keep');
+    // Everything else the release carries is unchanged.
+    expect(payload).toMatchObject({
+      conversion_status: 'pending',
+      flagged: false,
+      hold_release: expect.objectContaining({ by: 'ops' }),
+    });
+  });
+
   it('preserves the forensic record rather than erasing the quarantine', async () => {
     const { service, lifecycle } = build(QUARANTINED_ROW);
 

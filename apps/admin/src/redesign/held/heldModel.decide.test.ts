@@ -19,6 +19,7 @@ import {
   decisionRefusalWords,
   hasServerAnswer,
   nothingToDecideWords,
+  REASON_CLEARED,
   sameKeepNote,
   unknownSettledBy,
 } from "./heldModel";
@@ -432,6 +433,15 @@ describe("heldModel decision rules (#4202 slice 2)", () => {
       expect(words).not.toMatch(/kept conversion/);
       expect(decisionDoneWords("90455", "keep", { kept: true })).toBe(
         "You kept conversion 90455 on hold. Saved in Platform activity.",
+      );
+    });
+
+    it("a row kept since the preview has its own words, and says the reason was not saved (#5218 round 3 delta, Low 2)", () => {
+      expect(decisionRefusalWords("kept_since_preview")).toBe(
+        "Another admin kept it on hold after you opened it, so your reason was not saved. Their note is under Update note; pick it to change the note",
+      );
+      expect(REASON_CLEARED).toBe(
+        "The reason you typed was cleared, because the decision it was for is no longer open. Pick a decision above to go on.",
       );
     });
 

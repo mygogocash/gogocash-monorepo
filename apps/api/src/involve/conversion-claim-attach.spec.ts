@@ -239,6 +239,29 @@ describe('attachClaimMemberToUnattributedConversion (#3103)', () => {
     });
   });
 
+  it('never writes back the Keep record it read (#5218 round 3 delta, Low 1)', async () => {
+    const { service, lifecycle } = build({
+      ...HELD_ROW,
+      hold_keep: {
+        at: new Date('2026-11-05T02:00:00.000Z'),
+        by: 'ops',
+        note: 'Asked the partner for the order export',
+      },
+    });
+    await expect(
+      claimAttach(service).attachClaimMemberToUnattributedConversion(
+        '900003516',
+        attachInput(),
+      ),
+    ).resolves.toMatchObject({ attached: true });
+    const [payload] = lifecycle.ingest.mock.calls[0] as unknown as [Row, Row];
+    expect(payload).not.toHaveProperty('hold_keep');
+    expect(payload).toMatchObject({
+      conversion_status: 'approved',
+      attribution_source: 'member_claim',
+    });
+  });
+
   it('writes the audit with what changed, and only after the lifecycle applied it', async () => {
     const { service } = build(HELD_ROW);
     const input = attachInput();

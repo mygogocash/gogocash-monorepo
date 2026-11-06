@@ -89,6 +89,7 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
   let activityModel: AnyModel;
   let ingest: ConversionIngestService;
   let service: AdminMoneyOperationsService;
+  let lifecycle: QuestConversionLifecycleService;
   let release: (conversionId: string, by: string) => Promise<unknown> = () => {
     throw new Error('Release must not run in a Keep test');
   };
@@ -229,7 +230,7 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
     ]) {
       await connection.createCollection(name);
     }
-    const lifecycle = new QuestConversionLifecycleService(
+    lifecycle = new QuestConversionLifecycleService(
       connection,
       conversionModel as never,
       connection.model(
@@ -368,7 +369,7 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
     ]);
   });
 
-  it('a note change on a preview taken before the first Keep, still unexpired, is refused as note_changed: that preview never showed the note', async () => {
+  it('a note change on a preview taken before the first Keep, still unexpired, is refused as kept_since_preview: that preview never showed the row kept', async () => {
     const early = await service.previewHeldConversion(
       String(CONVERSION_ID),
       FIRST,
@@ -382,7 +383,7 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
       keep(FIRST, OTHER_REASON, { token: early.preview_token }),
     ).resolves.toMatchObject({
       kept: false,
-      reason: 'note_changed',
+      reason: 'kept_since_preview',
       operation_status: 'refused',
     });
     expect(await stored()).toEqual(afterFirst);
@@ -835,6 +836,139 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
         note_change: { note: NOTE_ONE, by: SECOND.label, at: expect.any(Date) },
         version: 1,
       });
+    });
+
+    it('a release from the conversion table, read before a note change and written after it, leaves the note change in place (#5218 round 3 delta, Low 1)', async () => {
+      await postback(7501);
+      await keepOn(7501, FIRST, REASON);
+      // The table's reviewed release (admin.controller.ts, then
+      // releaseQuarantinedAttribution) takes no held lock: here it has read
+      // the row, and a note change commits before its write.
+      const realIngest = lifecycle.ingest.bind(lifecycle);
+      const spy = jest
+        .spyOn(lifecycle, 'ingest')
+        .mockImplementationOnce(async (...args) => {
+          await expect(keepOn(7501, SECOND, NOTE_ONE)).resolves.toMatchObject({
+            note_updated: true,
+          });
+          return realIngest(...args);
+        });
+      try {
+        await expect(
+          ingest.releaseQuarantinedAttribution('7501', {
+            reviewedBy: 'table@gogocash.co',
+          }),
+        ).resolves.toMatchObject({ released: true });
+      } finally {
+        spy.mockRestore();
+      }
+      const row = await stored(7501);
+      expect(row?.hold_release).toBeDefined();
+      expect(row?.conversion_status).not.toBe('quarantined');
+      expect(row?.hold_keep).toMatchObject({
+        by: FIRST.label,
+        note: REASON,
+        note_change: { note: NOTE_ONE, by: SECOND.label },
+        version: 1,
+      });
+      expect(await keepNoteAudits(7501)).toBe(1);
+    });
+
+    it('a claim attach, read before a change to the Keep record and written after it, leaves that change in place (#5218 round 3 delta, Low 1)', async () => {
+      const member = new Types.ObjectId();
+      await connection
+        .collection('users')
+        .insertOne({ _id: member, market: 'TH' });
+      // A claim-attach row is held as an untagged link, a reason Keep does
+      // not take, so the record is seeded and the concurrent change is a
+      // direct write standing in for a note change.
+      await connection.collection('conversions').insertOne({
+        conversion_id: 7502,
+        source: 'involve',
+        offer_id: 10,
+        merchant_id: 77,
+        offer_name: 'Shop',
+        conversion_status: 'quarantined',
+        flag_reason: 'unattributed_manual_link',
+        flagged: true,
+        aff_sub1: '',
+        currency: 'THB',
+        sale_amount: 1000,
+        payout: 50,
+        datetime_conversion: new Date(Date.now() - 2 * DAY_MS),
+        raw: { original_conversion_status: 'pending' },
+        hold_keep: {
+          at: new Date('2026-11-05T02:00:00.000Z'),
+          by: FIRST.label,
+          note: REASON,
+        },
+        createdAt: new Date(Date.now() - 2 * DAY_MS),
+      });
+      const realIngest = lifecycle.ingest.bind(lifecycle);
+      const spy = jest
+        .spyOn(lifecycle, 'ingest')
+        .mockImplementationOnce(async (...args) => {
+          await connection.collection('conversions').updateOne(
+            { conversion_id: 7502 },
+            {
+              $set: {
+                'hold_keep.note_change': {
+                  note: NOTE_ONE,
+                  by: SECOND.label,
+                  at: new Date(),
+                },
+                'hold_keep.version': 1,
+              },
+            },
+          );
+          return realIngest(...args);
+        });
+      try {
+        await expect(
+          ingest.attachClaimMemberToUnattributedConversion('7502', {
+            userId: member.toHexString(),
+            reviewedBy: 'ops@gogocash.co',
+            reason: 'Member missing-order claim for this order',
+            idempotencyKey: key(),
+            verifyStateHash: () => true,
+            audit: async () => undefined,
+          }),
+        ).resolves.toMatchObject({ attached: true });
+      } finally {
+        spy.mockRestore();
+      }
+      const row = await stored(7502);
+      expect(row?.attribution_source).toBe('member_claim');
+      expect(row?.hold_keep).toMatchObject({
+        note: REASON,
+        note_change: { note: NOTE_ONE, by: SECOND.label },
+        version: 1,
+      });
+    });
+
+    it('a note change whose write misses because the hold was released meanwhile says not_an_open_hold, and writes no audit entry (#5218 round 3 delta, Low 2)', async () => {
+      await postback(7503);
+      await keepOn(7503, FIRST, REASON);
+      const realWrite = ingest.recordQuarantineKeepNote.bind(ingest);
+      const spy = jest
+        .spyOn(ingest, 'recordQuarantineKeepNote')
+        .mockImplementationOnce(async (...args) => {
+          await ingest.releaseQuarantinedAttribution('7503', {
+            reviewedBy: 'table@gogocash.co',
+          });
+          return realWrite(...args);
+        });
+      try {
+        await expect(keepOn(7503, SECOND, NOTE_ONE)).resolves.toMatchObject({
+          kept: false,
+          reason: 'not_an_open_hold',
+          operation_status: 'refused',
+        });
+      } finally {
+        spy.mockRestore();
+      }
+      expect(await keepNoteAudits(7503)).toBe(0);
+      expect((await stored(7503))?.hold_keep?.note_change).toBeUndefined();
     });
   });
 });

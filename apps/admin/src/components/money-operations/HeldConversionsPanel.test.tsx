@@ -401,6 +401,52 @@ describe("HeldConversionsPanel", () => {
     ).toBeDisabled();
   });
 
+  it.each([
+    [
+      "kept_since_preview",
+      "Not applied: Another admin kept it after you opened it. Open it again",
+    ],
+    [
+      "note_changed",
+      "Not applied: The note changed after you opened it. Open it again",
+    ],
+  ])(
+    "a Keep refused as %s says why in words (#5218 round 3 delta, Low 2)",
+    async (code, words) => {
+      api.listHeldConversions.mockResolvedValue({
+        rows: [row],
+        total: 1,
+        truncated: false,
+        evidence: {},
+        by_reason: { unmatched_attribution: 1 },
+        payout_by_currency: { THB: "12.3456" },
+      });
+      api.previewHeldConversion.mockResolvedValue({
+        preview_token: "preview-token-000000000001",
+        summary: {
+          ...row,
+          keep: { possible: true, effect: "Stays held and unpaid." },
+        },
+      });
+      api.decideHeldConversion.mockResolvedValue({
+        operation_status: "refused",
+        replayed: false,
+        kept: false,
+        reason: code,
+      });
+      renderPanel();
+
+      fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+      await screen.findByLabelText("Keep on hold");
+      fireEvent.change(screen.getByLabelText(/Reason/), {
+        target: { value: "Matched the order in the partner export" },
+      });
+      fireEvent.click(screen.getByLabelText(/I reviewed the preview/));
+      fireEvent.click(screen.getByRole("button", { name: "Keep on hold" }));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(words));
+    },
+  );
+
   it("says a refused repeat Keep was not applied in words, never the raw code (#5218)", async () => {
     api.listHeldConversions.mockResolvedValue({
       rows: [row],

@@ -69,6 +69,8 @@ const KEEP_REFUSAL_LABEL: Record<string, string> = {
   // #5218 round 3 (founder option B): a second Keep changes only the note.
   already_kept: "The note is the same as the one already saved",
   note_changed: "The note changed after you opened it. Open it again",
+  kept_since_preview:
+    "Another admin kept it after you opened it. Open it again",
   not_an_open_hold: "No longer an open hold",
 };
 

@@ -197,7 +197,9 @@ type HeldReleaseRefusal =
  * Why Keep cannot record a decision on a held row (#5218): the row is no
  * longer an open reviewable hold. On a kept row a Keep changes only the note
  * (founder option B, #5218 round 3); the decide refuses the same note again
- * as `already_kept`, and a note changed since the preview as `note_changed`.
+ * as `already_kept`, a row kept since an admin's preview as
+ * `kept_since_preview`, and a note changed since the preview as
+ * `note_changed`.
  */
 type HeldKeepRefusal = 'not_an_open_hold';
 
@@ -2592,11 +2594,14 @@ export class AdminMoneyOperationsService {
    * A Keep on a row already kept (#5218 round 3, founder option B, 6 Nov
    * 2026): it changes only the note. In order: the same note as the current
    * one, after trimming, is refused as `already_kept` and writes nothing; a
-   * note that changed since the admin's preview (or a row kept since it) is
-   * refused as `note_changed`, so no change lands on a note the admin did not
-   * see; otherwise `recordQuarantineKeepNote` sets the change on the version
-   * it read, with its own audit entry in the same transaction. A miss there
-   * (another change landed first, or the hold closed) is `note_changed` too.
+   * row kept since a preview that showed it unkept is `kept_since_preview`,
+   * and a note that changed since the admin's preview is `note_changed`, so
+   * no change lands on a note the admin did not see; otherwise
+   * `recordQuarantineKeepNote` sets the change on the version it read, with
+   * its own audit entry in the same transaction. A miss there is
+   * `not_an_open_hold` when the hold closed meanwhile, else `note_changed`.
+   * A `hold_keep` that is not an object (a manual database edit) always
+   * misses, so it answers `note_changed` every time.
    * Nothing else moves: the first Keep, the status, the money and `raw`.
    */
   private async changeKeepNote(
@@ -2617,7 +2622,16 @@ export class AdminMoneyOperationsService {
       };
     }
     const seen = previewedKeepOf(preview);
-    if (!seen.noteOnly || (seen.note ?? '').trim() !== current.trim()) {
+    // #5218 round 3 delta (L2): the preview showed the row not kept, so the
+    // admin typed a reason for a first Keep; someone kept it since.
+    if (!seen.noteOnly) {
+      return {
+        status: 'refused',
+        result: { kept: false, reason: 'kept_since_preview' },
+        before,
+      };
+    }
+    if ((seen.note ?? '').trim() !== current.trim()) {
       return {
         status: 'refused',
         result: { kept: false, reason: 'note_changed' },
@@ -2660,9 +2674,17 @@ export class AdminMoneyOperationsService {
       return true;
     });
     if (!changed) {
+      // The write matched nothing: the hold closed meanwhile (a release from
+      // the conversion table takes no held lock), or another note change
+      // moved the version. Read the row again to say which (#5218 round 3
+      // delta, L2).
+      const fresh = await this.loadConversion(conversionId);
       return {
         status: 'refused',
-        result: { kept: false, reason: 'note_changed' },
+        result: {
+          kept: false,
+          reason: isOpenHeldRow(fresh) ? 'note_changed' : 'not_an_open_hold',
+        },
         before,
       };
     }
