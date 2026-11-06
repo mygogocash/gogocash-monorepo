@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type {
   AdminV2BrandListCounts,
@@ -17,6 +17,7 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import type { BrandListRow, BrandPagesQuery } from "@/types/brandPages";
 
+import { EMPTY_VALUE, formatDateTimeLine } from "../format";
 import PageHeader from "../PageHeader";
 import { ButtonLink } from "../ui/Button";
 import Button from "../ui/Button";
@@ -27,7 +28,10 @@ import RefusalLine, { useRefusalFocus } from "../ui/RefusalLine";
 import { isRefusal } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
-import SummaryFrames, { type ChartColor } from "../ui/SummaryFrames";
+import SummaryFrames, {
+  type ChartColor,
+  type SummaryTotal,
+} from "../ui/SummaryFrames";
 import BrandLogo from "./BrandLogo";
 import {
   brandsCountryChoices,
@@ -110,6 +114,107 @@ function statusQuery(
 
 function count(n: number): string {
   return n.toLocaleString("en-US");
+}
+
+/** What the count chip beside each country tab counts on this page. */
+const BRAND_UNIT = { one: "brand", many: "brands" } as const;
+
+/**
+ * The board's "Programs in <country>" frame (Brands.dc.html, list frames):
+ * every program the country's rows hold, by state. As on the brand page
+ * (`programCounts`), rejected and cashback-not-allowed programs read as
+ * inactive, so the four parts add up to the total.
+ */
+function programsTotal(
+  name: string,
+  counts: AdminV2BrandListCounts | undefined,
+): SummaryTotal {
+  const label = `Programs in ${name}`;
+  if (!counts) {
+    return {
+      label,
+      value: EMPTY_VALUE,
+      unit: "programs",
+      barLabel: "Counting programs",
+      segments: [],
+    };
+  }
+  const parts: readonly {
+    n: number;
+    word: string;
+    bar: string;
+    color: ChartColor;
+  }[] = [
+    { n: counts.programs_live, word: "live", bar: "Live", color: "green" },
+    {
+      n: counts.programs_pending_review,
+      word: "waiting",
+      bar: "waiting for review",
+      color: "blue",
+    },
+    {
+      n: counts.programs_hidden_by_partner,
+      word: "paused",
+      bar: "paused",
+      color: "gold",
+    },
+    {
+      n:
+        counts.programs_inactive +
+        counts.programs_rejected +
+        counts.programs_cashback_not_allowed,
+      word: "inactive",
+      bar: "inactive",
+      color: "grey",
+    },
+  ];
+  const total = parts.reduce((sum, part) => sum + part.n, 0);
+  return {
+    label,
+    value: count(total),
+    unit: total === 1 ? "program" : "programs",
+    sub:
+      parts
+        .filter((part) => part.n > 0)
+        .map((part) => `${count(part.n)} ${part.word}`)
+        .join(" · ") || undefined,
+    barLabel: parts.map((part) => `${part.bar} ${part.n}`).join(", "),
+    segments: parts.map((part) => ({ value: part.n, color: part.color })),
+  };
+}
+
+/**
+ * Where focus goes when Try again brings a read back (rule 8): the pressed
+ * button goes with the error, so focus lands on `ref` rather than the page
+ * body. Call `retried` from Try again; `landed` turns true when the read is
+ * drawn. Focus the admin has moved since stays where it is, and only the
+ * Try again that was pressed moves it, once.
+ */
+function useRetryLanding<T extends HTMLElement>(landed: boolean) {
+  const ref = useRef<T>(null);
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (!landed || !pressed.current) return;
+    pressed.current = false;
+    const active = document.activeElement;
+    if (!active || active === document.body || !active.isConnected) {
+      ref.current?.focus();
+    }
+  }, [landed]);
+  const retried = useCallback(() => {
+    pressed.current = true;
+  }, []);
+  return { ref, retried };
+}
+
+/** The line over counts a re-read could not refresh (review r1, M1). */
+function staleCountsWords(asOf: string, error: unknown): string {
+  const when = formatDateTimeLine(asOf);
+  const from =
+    when === EMPTY_VALUE
+      ? "They may be out of date."
+      : `These are from ${when}.`;
+  return `Could not refresh the counts. ${from} ${getApiErrorMessage(error)}`;
 }
 
 const COLUMNS: readonly DataTableColumn<BrandListRow>[] = [
@@ -253,12 +358,19 @@ type CountsRead = {
   counts: AdminV2BrandListCounts | undefined;
   /** Why the read failed, when it did and no counts are shown. */
   error: unknown;
+  /**
+   * A re-read failed (not refused) while the last counts stay shown: when
+   * the server counted those, why the re-read failed, and when it did.
+   */
+  stale: { asOf: string; error: unknown; failedAt: number } | null;
+  /** A read is on its way, so Try again would only repeat it. */
+  reading: boolean;
   retry: () => void;
 };
 
 /**
  * Brands (redesign Page 6, #3513), list part: one country at a time, each
- * country tab's brand count, the country's brand totals, the Waiting for
+ * country tab's brand count, the country's brand and program totals, the Waiting for
  * review, Paused, Cashback not allowed and Inactive frames that filter the
  * list, and the brands table with the same data, filters and links as
  * today's Brands tab (`GET /admin/brand-pages`). The counts are one read,
@@ -276,23 +388,38 @@ export default function BrandsListPage() {
   const code = country?.code ?? null;
 
   // The counts change with every brand or program saved elsewhere, so they
-  // are read again on every visit. The tab counts do not depend on the
-  // country, so they stay drawn while another country's summary loads; the
-  // frames never show the last country's counts (`isPlaceholderData`).
+  // are read again on every visit and every time a tab is picked again, as
+  // the list under them is (`staleTime: 0`, review r1, L1). The tab counts do
+  // not depend on the country, so they stay drawn while another country's
+  // summary loads; the frames never show the last country's counts
+  // (`isPlaceholderData`).
   const summary = useQuery({
     queryKey: ["brand-pages", "summary", code],
     queryFn: () => getBrandListSummary({ country: code ?? "" }),
     enabled: code !== null,
     placeholderData: keepPreviousData,
     refetchOnMount: "always",
+    staleTime: 0,
   });
-  const items = summary.data?.summary.items;
-  const counts = summary.isPlaceholderData
-    ? undefined
-    : summary.data?.summary.counts;
+  // A refused re-read drops what the server gave before, tab counts too: the
+  // admin may no longer see this country. Any other failed re-read keeps the
+  // last counts, with a line that says when they are from (review r1, M1).
+  const refusedNow = summary.isError && isRefusal(summary.error);
+  const block = refusedNow ? undefined : summary.data?.summary;
+  const items = block?.items;
+  const counts = summary.isPlaceholderData ? undefined : block?.counts;
   const read: CountsRead = {
     counts,
     error: summary.isError && !counts ? summary.error : null,
+    stale:
+      summary.isError && block && counts
+        ? {
+            asOf: block.asOf,
+            error: summary.error,
+            failedAt: summary.errorUpdatedAt,
+          }
+        : null,
+    reading: summary.isFetching,
     retry: () => void summary.refetch(),
   };
 
@@ -328,6 +455,7 @@ export default function BrandsListPage() {
           <CountryPicker
             tabs={withBrandCounts(tabs, items)}
             more={withBrandCounts(more, items)}
+            countUnit={BRAND_UNIT}
             current={country.code}
           />
           <CountryBrands
@@ -378,27 +506,37 @@ function CountryBrands({
   });
 
   // The frames count the whole country, whatever the filters say.
-  const { counts, error: countsError } = read;
+  const { counts, error: countsError, stale } = read;
   const refused = countsError !== null && isRefusal(countsError);
   // A Try again that comes back refused takes the button away with it, so
   // focus goes to the refusal's words (rule 8, #5363).
   const { ref: refusalRef, retried } = useRefusalFocus(refused);
   // A Try again that brings the counts back takes the button away too, so
-  // focus lands on the counts, never on the page body.
-  const countsRef = useRef<HTMLDivElement>(null);
-  const retriedCounts = useRef(false);
-  useEffect(() => {
-    if (!counts || !retriedCounts.current) return;
-    retriedCounts.current = false;
-    const active = document.activeElement;
-    if (!active || active === document.body || !active.isConnected) {
-      countsRef.current?.focus();
-    }
-  }, [counts]);
+  // focus lands on the counts, never on the page body. Fresh counts can be
+  // the same object as the old ones (the query client shares equal data),
+  // so this keys on the line going, not on the counts changing.
+  const { ref: countsRef, retried: retriedCounts } =
+    useRetryLanding<HTMLDivElement>(counts !== undefined && stale === null);
   const retryCounts = () => {
-    retriedCounts.current = true;
+    if (read.reading) return;
+    retriedCounts();
     retried();
     read.retry();
+  };
+
+  const listRefused = list.isError && isRefusal(list.error);
+  // The list's Try again: the server's words and focus on them for a
+  // refusal, focus on the list's heading when the brands come back.
+  const { ref: listRefusalRef, retried: retriedListRefusal } =
+    useRefusalFocus(listRefused);
+  const { ref: listHeadingRef, retried: retriedList } =
+    useRetryLanding<HTMLHeadingElement>(
+      list.data !== undefined && !list.isError,
+    );
+  const retryList = () => {
+    retriedList();
+    retriedListRefusal();
+    void list.refetch();
   };
 
   const total = counts ? counts.brands_live + counts.brands_inactive : null;
@@ -428,7 +566,7 @@ function CountryBrands({
         role="group"
         aria-label={`Counts in ${name}`}
         tabIndex={-1}
-        className="outline-none"
+        className="flex flex-col gap-3 outline-none"
       >
         {refused ? (
           <RefusalLine ref={refusalRef} error={countsError} />
@@ -440,54 +578,78 @@ function CountryBrands({
             onRetry={retryCounts}
           />
         ) : (
-          <SummaryFrames
-            totals={[
-              {
-                label: `Brands in ${name}`,
-                value: counts && total !== null ? count(total) : "—",
-                unit: total === 1 ? "brand" : "brands",
-                sub: counts
-                  ? `${count(counts.brands_live)} live · ${count(counts.brands_inactive)} inactive`
-                  : undefined,
-                barLabel: counts
-                  ? `Live ${counts.brands_live}, inactive ${counts.brands_inactive}`
-                  : "Counting brands",
-                segments: counts
-                  ? [
-                      { value: counts.brands_live, color: "green" },
-                      { value: counts.brands_inactive, color: "grey" },
-                    ]
-                  : [],
-              },
-            ]}
-            types={[
-              ...STATE_FRAMES.map((frame) => {
-                const n = counts ? frame.count(counts) : null;
-                return {
-                  key: frame.key,
-                  label: frame.label,
-                  color: frame.color,
-                  value: n === null ? "—" : count(n),
-                  unit: n === 1 ? "program" : "programs",
-                  sub: frame.sub,
-                  title: `Show only brands ${frame.brands}`,
+          <>
+            {stale ? (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                {/* Keyed by the failure, so the same words are read out
+                    again when Try again fails again. */}
+                <p
+                  key={stale.failedAt}
+                  role="alert"
+                  className="text-ggc-body text-ggc-danger m-0"
+                >
+                  {staleCountsWords(stale.asOf, stale.error)}
+                </p>
+                <Button
+                  variant="secondary"
+                  onClick={retryCounts}
+                  // Not `disabled`: focus stays on it while it reads.
+                  aria-disabled={read.reading || undefined}
+                >
+                  Try again
+                </Button>
+              </div>
+            ) : null}
+            <SummaryFrames
+              totals={[
+                {
+                  label: `Brands in ${name}`,
+                  value: counts && total !== null ? count(total) : "—",
+                  unit: total === 1 ? "brand" : "brands",
+                  sub: counts
+                    ? `${count(counts.brands_live)} live · ${count(counts.brands_inactive)} inactive`
+                    : undefined,
+                  barLabel: counts
+                    ? `Live ${counts.brands_live}, inactive ${counts.brands_inactive}`
+                    : "Counting brands",
+                  segments: counts
+                    ? [
+                        { value: counts.brands_live, color: "green" },
+                        { value: counts.brands_inactive, color: "grey" },
+                      ]
+                    : [],
+                },
+                programsTotal(name, counts),
+              ]}
+              types={[
+                ...STATE_FRAMES.map((frame) => {
+                  const n = counts ? frame.count(counts) : null;
+                  return {
+                    key: frame.key,
+                    label: frame.label,
+                    color: frame.color,
+                    value: n === null ? "—" : count(n),
+                    unit: n === 1 ? "program" : "programs",
+                    sub: frame.sub,
+                    title: `Show only brands ${frame.brands}`,
+                    pressedTitle: "Show all brands",
+                  };
+                }),
+                {
+                  key: "inactive",
+                  label: "Inactive",
+                  color: "grey",
+                  value: counts ? count(counts.brands_inactive) : "—",
+                  unit: counts?.brands_inactive === 1 ? "brand" : "brands",
+                  sub: "members don't see them",
+                  title: "Show only inactive brands",
                   pressedTitle: "Show all brands",
-                };
-              }),
-              {
-                key: "inactive",
-                label: "Inactive",
-                color: "grey",
-                value: counts ? count(counts.brands_inactive) : "—",
-                unit: counts?.brands_inactive === 1 ? "brand" : "brands",
-                sub: "members don't see them",
-                title: "Show only inactive brands",
-                pressedTitle: "Show all brands",
-              },
-            ]}
-            pressedKey={status === "inactive" || pickedFrame ? status : null}
-            onToggle={toggleFrame}
-          />
+                },
+              ]}
+              pressedKey={status === "inactive" || pickedFrame ? status : null}
+              onToggle={toggleFrame}
+            />
+          </>
         )}
       </div>
 
@@ -498,8 +660,10 @@ function CountryBrands({
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
             <h2
+              ref={listHeadingRef}
               id="brands-list-title"
-              className="text-ggc-card-title text-ggc-ink m-0 font-bold"
+              tabIndex={-1}
+              className="text-ggc-card-title text-ggc-ink m-0 font-bold outline-none"
             >
               Brands
             </h2>
@@ -556,13 +720,16 @@ function CountryBrands({
           ]}
         />
 
-        {list.isError ? (
+        {listRefused ? (
+          // Trying again cannot change a refusal (rule 11).
+          <RefusalLine ref={listRefusalRef} error={list.error} />
+        ) : list.isError ? (
           <StateBox
             icon="crossCircle"
             title="The brands could not be loaded"
             alert
             action={
-              <Button variant="secondary" onClick={() => void list.refetch()}>
+              <Button variant="secondary" onClick={retryList}>
                 Try again
               </Button>
             }

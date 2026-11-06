@@ -303,10 +303,11 @@ describe("redesign brand page", () => {
 
     const nav = screen.getByRole("navigation", { name: "Country" });
     const tabs = within(nav).getAllByRole("link");
+    // The chip's unit is for screen readers: "Thailand, 6 programs".
     expect(tabs.map((t) => t.textContent)).toEqual([
-      "All countries7",
-      "Thailand6",
-      "Singapore1",
+      "All countries, 7 programs",
+      "Thailand, 6 programs",
+      "Singapore, 1 program",
     ]);
     expect(tabs[1]).toHaveAttribute("aria-current", "page");
     expect(tabs[2]).toHaveAttribute("href", "/brands/brand/brand-1/SG");

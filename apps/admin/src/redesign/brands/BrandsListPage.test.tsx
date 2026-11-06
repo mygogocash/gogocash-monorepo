@@ -15,6 +15,7 @@ import type {
   AdminV2BrandListSummary,
   AdminV2SummaryResponse,
 } from "@gogocash/contracts";
+import { formatDateTimeLine } from "@/redesign/format";
 import {
   makeTestQueryClient,
   renderWithAppQueryClient,
@@ -155,7 +156,11 @@ function page(
   };
 }
 
-/** One country's frames as `GET /admin/brand-pages/summary` answers them. */
+/**
+ * One country's frames as `GET /admin/brand-pages/summary` answers them. Every
+ * count differs from every other, so a frame that reads the wrong field shows
+ * the wrong number (review r1, L2).
+ */
 const COUNTS: AdminV2BrandListCounts = {
   brands_live: 9,
   brands_inactive: 3,
@@ -163,9 +168,12 @@ const COUNTS: AdminV2BrandListCounts = {
   programs_inactive: 5,
   programs_hidden_by_partner: 2,
   programs_pending_review: 4,
-  programs_rejected: 1,
-  programs_cashback_not_allowed: 1,
+  programs_rejected: 6,
+  programs_cashback_not_allowed: 7,
 };
+
+/** When the summary above was counted. */
+const AS_OF = "2026-11-06T05:00:00.000Z";
 
 /**
  * The tab counts as the server keys them: GLOBAL for Worldwide, and only the
@@ -185,11 +193,28 @@ const ITEMS: AdminV2BrandListSummary["items"] = {
 function summaryOf(
   counts: AdminV2BrandListCounts = COUNTS,
   items: AdminV2BrandListSummary["items"] = ITEMS,
+  asOf: string = AS_OF,
 ): AdminV2SummaryResponse<AdminV2BrandListSummary> {
   return {
-    summary: { counts, totals: {}, items, asOf: "2026-11-06T05:00:00.000Z" },
+    summary: { counts, totals: {}, items, asOf },
   };
 }
+
+/** A read the test answers when it chooses. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+const refusal = () =>
+  Object.assign(new Error("This record is outside your assigned markets."), {
+    status: 403,
+  });
 
 /** The list for any query, and the summary for any country. */
 function answer(rows: BrandListRow[] = [SHOPEE, LAZADA, BATA], listTotal = 3) {
@@ -213,8 +238,23 @@ const frameNamed = (label: string) =>
 
 /** A country link's own name, without the count chip after it. */
 const tabName = (link: HTMLElement) => link.childNodes[0]?.textContent;
-/** The count chip after a country's name, or null when it has none. */
-const tabCount = (link: HTMLElement) => link.childNodes[1]?.textContent ?? null;
+/** The count the chip after a country's name shows, or null with no chip. */
+const tabCount = (link: HTMLElement) => {
+  const chip = link.childNodes[1];
+  if (!chip) return null;
+  return [...chip.childNodes]
+    .filter(
+      (node) => !(node instanceof HTMLElement && node.matches(".sr-only")),
+    )
+    .map((node) => node.textContent)
+    .join("");
+};
+/** A big totals frame by its label. */
+const totalFrame = (label: string) => {
+  const frame = screen.getByText(label).parentElement;
+  if (!frame) throw new Error(`No frame for ${label}`);
+  return frame;
+};
 
 beforeEach(() => {
   mocks.getBrandPages.mockReset();
@@ -262,6 +302,12 @@ describe("redesign Brands list", () => {
     }
     expect(
       screen.getByRole("img", { name: "Counting brands" }),
+    ).toBeInTheDocument();
+    const programs = totalFrame("Programs in Thailand");
+    expect(within(programs).getByText("—")).toBeInTheDocument();
+    expect(within(programs).queryByText("0")).not.toBeInTheDocument();
+    expect(
+      within(programs).getByRole("img", { name: "Counting programs" }),
     ).toBeInTheDocument();
   });
 
@@ -324,6 +370,60 @@ describe("redesign Brands list", () => {
     expect(listCalls()).toEqual([{ country: "TH", page: 1, limit: 10 }]);
   });
 
+  it("draws Programs in the country from every program state, with rejected and cashback not allowed as inactive", async () => {
+    answer();
+    wrap(createElement(BrandsListPage));
+    await screen.findByText("9 live · 3 inactive");
+    const programs = totalFrame("Programs in Thailand");
+    // 14 live + 4 waiting + 2 paused + 5 inactive + 6 rejected + 7 not allowed.
+    expect(within(programs).getByText("38")).toBeInTheDocument();
+    expect(within(programs).getByText("programs")).toBeInTheDocument();
+    expect(
+      within(programs).getByText(
+        "14 live · 4 waiting · 2 paused · 18 inactive",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(programs).getByRole("img", {
+        name: "Live 14, waiting for review 4, paused 2, inactive 18",
+      }),
+    ).toBeInTheDocument();
+    // The board's order: brands first, then programs.
+    expect(
+      screen
+        .getAllByText(/^(Brands|Programs) in Thailand$/)
+        .map((label) => label.textContent),
+    ).toEqual(["Brands in Thailand", "Programs in Thailand"]);
+  });
+
+  it("says brand and program for one, and leaves a part that is 0 out of the programs line", async () => {
+    answer();
+    mocks.getBrandListSummary.mockResolvedValue(
+      summaryOf({
+        brands_live: 1,
+        brands_inactive: 0,
+        programs_live: 1,
+        programs_inactive: 0,
+        programs_hidden_by_partner: 0,
+        programs_pending_review: 0,
+        programs_rejected: 0,
+        programs_cashback_not_allowed: 0,
+      }),
+    );
+    wrap(createElement(BrandsListPage));
+    await screen.findByText("1 live · 0 inactive");
+    const brands = totalFrame("Brands in Thailand");
+    expect(within(brands).getByText("1")).toBeInTheDocument();
+    expect(within(brands).getByText("brand")).toBeInTheDocument();
+    const programs = totalFrame("Programs in Thailand");
+    expect(within(programs).getByText("1")).toBeInTheDocument();
+    expect(within(programs).getByText("program")).toBeInTheDocument();
+    expect(within(programs).getByText("1 live")).toBeInTheDocument();
+    const inactive = await frameNamed("Inactive");
+    expect(within(inactive).getByText("0")).toBeInTheDocument();
+    expect(within(inactive).getByText("brands")).toBeInTheDocument();
+  });
+
   it("draws Waiting for review, Paused and Cashback not allowed from the summary's program counts", async () => {
     answer();
     mocks.getBrandListSummary.mockResolvedValue(
@@ -379,16 +479,23 @@ describe("redesign Brands list", () => {
       "Waiting for review",
       "pending_review",
       "Brands with a program waiting for review in Thailand",
+      "Show only brands with a program waiting for review",
     ],
-    ["Paused", "hidden_by_partner", "Brands with a paused program in Thailand"],
+    [
+      "Paused",
+      "hidden_by_partner",
+      "Brands with a paused program in Thailand",
+      "Show only brands with a paused program",
+    ],
     [
       "Cashback not allowed",
       "cashback_not_allowed",
       "Brands with a program that does not allow cashback in Thailand",
+      "Show only brands with a program that does not allow cashback",
     ],
   ])(
     "filters the list to %s from its frame, from page 1, and back",
-    async (label, state, listName) => {
+    async (label, state, listName, title) => {
       answer([SHOPEE, LAZADA, BATA], 23);
       wrap(createElement(BrandsListPage));
       await screen.findByText("Showing 1 to 10 of 23 results");
@@ -397,6 +504,7 @@ describe("redesign Brands list", () => {
       await waitFor(() => expect(lastListCall()?.page).toBe(2));
 
       const frame = await frameNamed(label);
+      expect(frame).toHaveAttribute("title", title);
       fireEvent.click(frame);
       await waitFor(() =>
         expect(lastListCall()).toEqual({
@@ -483,8 +591,35 @@ describe("redesign Brands list", () => {
     );
   });
 
+  it.each(["pending_review", "hidden_by_partner", "cashback_not_allowed"])(
+    "goes back to page 1 when the Status filter picks %s",
+    async (state) => {
+      answer([SHOPEE, LAZADA, BATA], 23);
+      wrap(createElement(BrandsListPage));
+      await screen.findByText("Showing 1 to 10 of 23 results");
+      await act(async () => {});
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+      await waitFor(() => expect(lastListCall()?.page).toBe(2));
+
+      fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+        target: { value: state },
+      });
+      await waitFor(() =>
+        expect(lastListCall()).toEqual({
+          country: "TH",
+          page: 1,
+          limit: 10,
+          state,
+        }),
+      );
+    },
+  );
+
   it("shows each country's brand count on its tab, and none for a country the summary did not count", async () => {
     answer();
+    mocks.getBrandListSummary.mockResolvedValue(
+      summaryOf(COUNTS, { ...ITEMS, ID: { counts: { brands: 1 } } }),
+    );
     wrap(createElement(BrandsListPage));
     await screen.findByText("9 live · 3 inactive");
     const nav = screen.getByRole("navigation", { name: "Country" });
@@ -494,10 +629,24 @@ describe("redesign Brands list", () => {
       ["Thailand", "128"],
       ["Singapore", "41"],
       ["Malaysia", "37"],
-      ["Indonesia", "22"],
+      ["Indonesia", "1"],
       // Not in the summary's items: no chip, never a made-up 0.
       ["Philippines", null],
     ]);
+    // A screen reader hears what the number counts (review r1, L4).
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      "Worldwide, 5 brands",
+      "Thailand, 128 brands",
+      "Singapore, 41 brands",
+      "Malaysia, 37 brands",
+      "Indonesia, 1 brand",
+      "Philippines",
+    ]);
+    // The name computation puts a space before the comma (happy-dom, and
+    // Playwright's snapshot in Chromium); either way the unit is read out.
+    expect(
+      within(nav).getByRole("link", { name: /^Thailand ?, 128 brands$/ }),
+    ).toHaveAttribute("aria-current", "page");
 
     fireEvent.click(
       within(nav).getByRole("button", { name: "More countries" }),
@@ -505,6 +654,7 @@ describe("redesign Brands list", () => {
     const menu = screen.getByRole("dialog", { name: "Pick a country" });
     const vietnam = within(menu).getByRole("link", { name: /^Vietnam/ });
     expect([tabName(vietnam), tabCount(vietnam)]).toEqual(["Vietnam", "15"]);
+    expect(vietnam).toHaveTextContent("Vietnam, 15 brands");
   });
 
   it("keeps the tab counts, but never the last country's frames, while another country's counts load", async () => {
@@ -536,6 +686,29 @@ describe("redesign Brands list", () => {
     const nav = screen.getByRole("navigation", { name: "Country" });
     const thailand = within(nav).getByRole("link", { name: /^Thailand/ });
     expect(tabCount(thailand)).toBe("128");
+  });
+
+  it("reads the counts again when the admin comes back to a country's tab", async () => {
+    answer();
+    const view = wrap(createElement(BrandsListPage));
+    await screen.findByText("9 live · 3 inactive");
+
+    mocks.searchParams = new URLSearchParams("country=SG");
+    view.rerender(createElement(BrandsListPage));
+    expect(await screen.findByText("Brands in Singapore")).toBeInTheDocument();
+    expect(await screen.findByText("9 live · 3 inactive")).toBeInTheDocument();
+
+    // Back on Thailand within the app's 2 minute staleTime (review r1, L1):
+    // the list is read again, so the counts are too.
+    mocks.getBrandListSummary.mockResolvedValue(
+      summaryOf({ ...COUNTS, brands_live: 10 }),
+    );
+    mocks.searchParams = new URLSearchParams("country=TH");
+    view.rerender(createElement(BrandsListPage));
+    expect(await screen.findByText("10 live · 3 inactive")).toBeInTheDocument();
+    expect(
+      mocks.getBrandListSummary.mock.calls.map(([query]) => query),
+    ).toEqual([{ country: "TH" }, { country: "SG" }, { country: "TH" }]);
   });
 
   it("shows a refused count read in the server's words, with no Try again", async () => {
@@ -582,11 +755,69 @@ describe("redesign Brands list", () => {
     fireEvent.click(retry);
     expect(await screen.findByText("9 live · 3 inactive")).toBeInTheDocument();
     expect(mocks.getBrandListSummary).toHaveBeenCalledTimes(2);
-    await waitFor(() =>
-      expect(document.activeElement).toBe(
-        screen.getByRole("group", { name: "Counts in Thailand" }),
-      ),
+    const group = screen.getByRole("group", { name: "Counts in Thailand" });
+    await waitFor(() => expect(document.activeElement).toBe(group));
+    // A browser focuses a div only with a tabindex (review r1, L2).
+    expect(group).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("leaves focus where the admin moved it when the retried counts land", async () => {
+    answer();
+    const later = deferred<AdminV2SummaryResponse<AdminV2BrandListSummary>>();
+    mocks.getBrandListSummary
+      .mockRejectedValueOnce(
+        Object.assign(new Error("Counts are resting"), { status: 503 }),
+      )
+      .mockReturnValueOnce(later.promise);
+    wrap(createElement(BrandsListPage));
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    retry.focus();
+    fireEvent.click(retry);
+    const search = screen.getByRole("searchbox", { name: "Search brands" });
+    search.focus();
+
+    await act(async () => later.resolve(summaryOf()));
+    expect(await screen.findByText("9 live · 3 inactive")).toBeInTheDocument();
+    await act(async () => {});
+    expect(document.activeElement).toBe(search);
+  });
+
+  it("moves focus only for the Try again that was pressed", async () => {
+    answer();
+    mocks.getBrandListSummary
+      .mockRejectedValueOnce(
+        Object.assign(new Error("Counts are resting"), { status: 503 }),
+      )
+      .mockResolvedValue(summaryOf());
+    const view = wrap(createElement(BrandsListPage));
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    retry.focus();
+    fireEvent.click(retry);
+    const group = await screen.findByRole("group", {
+      name: "Counts in Thailand",
+    });
+    await waitFor(() => expect(document.activeElement).toBe(group));
+    group.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    // Later re-reads nobody pressed for: one fails, the next lands.
+    mocks.getBrandListSummary.mockRejectedValueOnce(
+      Object.assign(new Error("Counts are resting"), { status: 503 }),
     );
+    await act(async () => {
+      await view.client.refetchQueries({ queryKey: ["brand-pages"] });
+    });
+    expect(await within(group).findByRole("alert")).toHaveTextContent(
+      "Could not refresh the counts.",
+    );
+    await act(async () => {
+      await view.client.refetchQueries({ queryKey: ["brand-pages"] });
+    });
+    await waitFor(() =>
+      expect(within(group).queryByRole("alert")).not.toBeInTheDocument(),
+    );
+    await act(async () => {});
+    expect(document.activeElement).toBe(document.body);
   });
 
   it("moves focus to the refusal when Try again comes back refused", async () => {
@@ -632,7 +863,8 @@ describe("redesign Brands list", () => {
     await waitFor(() => expect(listCalls().length).toBe(listReads + 1));
   });
 
-  it("keeps the counts the server last gave when a later visit's read fails", async () => {
+  /** A first visit that counted, then a second visit on the same cache. */
+  async function revisit(second: () => void) {
     answer();
     const client = makeTestQueryClient();
     const first = renderWithAppQueryClient(
@@ -641,19 +873,136 @@ describe("redesign Brands list", () => {
     );
     await screen.findByText("9 live · 3 inactive");
     first.unmount();
-
-    mocks.getBrandListSummary.mockRejectedValue(
-      Object.assign(new Error("Counts are resting"), { status: 503 }),
-    );
+    second();
     renderWithAppQueryClient(createElement(BrandsListPage), client);
-    await waitFor(() =>
-      expect(mocks.getBrandListSummary).toHaveBeenCalledTimes(2),
+    return screen.getByRole("group", { name: "Counts in Thailand" });
+  }
+
+  it("keeps the counts the server last gave, and says when they are from, when a later visit's read fails", async () => {
+    const group = await revisit(() =>
+      mocks.getBrandListSummary.mockRejectedValue(
+        Object.assign(new Error("Counts are resting"), { status: 503 }),
+      ),
     );
-    await act(async () => {});
-    expect(screen.getByText("9 live · 3 inactive")).toBeInTheDocument();
+    const stale = await within(group).findByRole("alert");
+    expect(stale).toHaveTextContent(
+      `Could not refresh the counts. These are from ${formatDateTimeLine(AS_OF)}. Counts are resting`,
+    );
+    // The last counts and tab chips stay, marked as old (review r1, M1).
+    expect(within(group).getByText("9 live · 3 inactive")).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "Country" });
+    expect(tabCount(within(nav).getByRole("link", { name: /^Thailand/ }))).toBe(
+      "128",
+    );
     expect(
       screen.queryByText("Could not load the brand counts"),
     ).not.toBeInTheDocument();
+
+    // Try again counts the same numbers anew: the line goes, and focus lands
+    // on the counts, since the pressed button went with it.
+    mocks.getBrandListSummary.mockResolvedValue(
+      summaryOf(COUNTS, ITEMS, "2026-11-06T05:30:00.000Z"),
+    );
+    const retry = within(group).getByRole("button", { name: "Try again" });
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(within(group).queryByRole("alert")).not.toBeInTheDocument(),
+    );
+    expect(within(group).getByText("9 live · 3 inactive")).toBeInTheDocument();
+    expect(mocks.getBrandListSummary).toHaveBeenCalledTimes(3);
+    await waitFor(() => expect(document.activeElement).toBe(group));
+  });
+
+  it("says it again, and keeps focus on Try again, when Try again on old counts fails again", async () => {
+    const group = await revisit(() =>
+      mocks.getBrandListSummary.mockRejectedValue(
+        Object.assign(new Error("Counts are resting"), { status: 503 }),
+      ),
+    );
+    const first = await within(group).findByRole("alert");
+    const retry = within(group).getByRole("button", { name: "Try again" });
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(within(group).getByRole("alert")).not.toBe(first),
+    );
+    // A new alert node is read out again; the button stays, with focus.
+    expect(within(group).getByRole("alert")).toHaveTextContent(
+      "Could not refresh the counts.",
+    );
+    expect(document.activeElement).toBe(retry);
+    expect(within(group).getByText("9 live · 3 inactive")).toBeInTheDocument();
+  });
+
+  it("sends one re-read when Try again on old counts is pressed twice", async () => {
+    const group = await revisit(() =>
+      mocks.getBrandListSummary.mockRejectedValue(
+        Object.assign(new Error("Counts are resting"), { status: 503 }),
+      ),
+    );
+    await within(group).findByRole("alert");
+    const calls = mocks.getBrandListSummary.mock.calls.length;
+    const later = deferred<AdminV2SummaryResponse<AdminV2BrandListSummary>>();
+    mocks.getBrandListSummary.mockReturnValue(later.promise);
+    const retry = within(group).getByRole("button", { name: "Try again" });
+    fireEvent.click(retry);
+    await waitFor(() => expect(retry).toHaveAttribute("aria-disabled", "true"));
+    fireEvent.click(retry);
+    await act(async () => later.resolve(summaryOf()));
+    await waitFor(() =>
+      expect(within(group).queryByRole("alert")).not.toBeInTheDocument(),
+    );
+    expect(mocks.getBrandListSummary.mock.calls.length).toBe(calls + 1);
+  });
+
+  it("drops the counts the server last gave when a later visit's read is refused", async () => {
+    const group = await revisit(() =>
+      mocks.getBrandListSummary.mockRejectedValue(refusal()),
+    );
+    const words = await within(group).findByText(
+      "This record is outside your assigned markets.",
+    );
+    expect(words).toHaveAttribute("role", "alert");
+    expect(screen.queryByText("9 live · 3 inactive")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^Waiting for review/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Try again" }),
+    ).not.toBeInTheDocument();
+    // The tab counts came from the same refused read.
+    const nav = screen.getByRole("navigation", { name: "Country" });
+    expect(within(nav).getAllByRole("link").map(tabCount)).toEqual([
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
+    // The list still loads.
+    expect(
+      await screen.findByRole("table", { name: "Brands" }),
+    ).toBeInTheDocument();
+  });
+
+  it("moves focus to the refusal when Try again on old counts comes back refused", async () => {
+    const group = await revisit(() =>
+      mocks.getBrandListSummary.mockRejectedValue(
+        Object.assign(new Error("Counts are resting"), { status: 503 }),
+      ),
+    );
+    await within(group).findByRole("alert");
+    mocks.getBrandListSummary.mockRejectedValue(refusal());
+    const retry = within(group).getByRole("button", { name: "Try again" });
+    retry.focus();
+    fireEvent.click(retry);
+    const words = await within(group).findByText(
+      "This record is outside your assigned markets.",
+    );
+    await waitFor(() => expect(document.activeElement).toBe(words));
+    expect(screen.queryByText("9 live · 3 inactive")).not.toBeInTheDocument();
   });
 
   it("filters to inactive brands from the Inactive frame and back", async () => {
@@ -754,9 +1103,51 @@ describe("redesign Brands list", () => {
     const before = listCalls().length;
     answer();
     await act(async () => {});
-    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    const retry = within(alert).getByRole("button", { name: "Try again" });
+    retry.focus();
+    fireEvent.click(retry);
     await screen.findByRole("table", { name: "Brands" });
     expect(listCalls().length).toBeGreaterThan(before);
+    // The pressed button went with the error, so focus lands on the list.
+    const heading = screen.getByRole("heading", { name: "Brands", level: 2 });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    // A browser focuses a heading only with a tabindex.
+    expect(heading).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("shows a refused list read in the server's words, with no Try again", async () => {
+    mocks.getBrandListSummary.mockResolvedValue(summaryOf());
+    mocks.getBrandPages.mockRejectedValue(refusal());
+    wrap(createElement(BrandsListPage));
+    const words = await screen.findByText(
+      "This record is outside your assigned markets.",
+    );
+    expect(words).toHaveAttribute("role", "alert");
+    expect(
+      screen.queryByText("The brands could not be loaded"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Try again" }),
+    ).not.toBeInTheDocument();
+    // The counts still load.
+    expect(await screen.findByText("9 live · 3 inactive")).toBeInTheDocument();
+  });
+
+  it("moves focus to the list's refusal when its Try again comes back refused", async () => {
+    mocks.getBrandListSummary.mockResolvedValue(summaryOf());
+    mocks.getBrandPages
+      .mockRejectedValueOnce(
+        Object.assign(new Error("Brand pages are resting"), { status: 503 }),
+      )
+      .mockRejectedValue(refusal());
+    wrap(createElement(BrandsListPage));
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    retry.focus();
+    fireEvent.click(retry);
+    const words = await screen.findByText(
+      "This record is outside your assigned markets.",
+    );
+    await waitFor(() => expect(document.activeElement).toBe(words));
   });
 
   it("keeps the search row when a search finds nothing", async () => {

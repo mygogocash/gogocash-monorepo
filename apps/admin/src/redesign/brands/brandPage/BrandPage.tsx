@@ -373,6 +373,7 @@ export default function BrandPage({
         <CountryPicker
           tabs={tabs.slice(0, 6)}
           more={tabs.slice(6)}
+          countUnit={{ one: "program", many: "programs" }}
           current={page.view}
           hrefFor={(code) => brandHref(brandId, code)}
         />
