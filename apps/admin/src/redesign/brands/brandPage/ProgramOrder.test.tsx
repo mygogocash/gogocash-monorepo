@@ -608,8 +608,12 @@ describe("brand page program order (#4537)", () => {
       }),
     );
     renderPage();
+    // #4356: the save is Super Admin only, so a viewer is told who can save it,
+    // never to save it themselves.
     expect(
-      await screen.findByText(/^This order in Thailand is not saved yet/),
+      await screen.findByText(
+        "This order in Thailand is not saved yet, so it is not used: when the Primary stops working, the 2nd does not take over. Only a Super Admin can save it.",
+      ),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Save this order" }),
@@ -718,6 +722,43 @@ describe("brand page program order (#4537)", () => {
       ),
     );
   });
+
+  // #4356 (hand-off from #2890 slice 2): the pick is Super Admin only on the
+  // API, so another role is told who can pick, as on the classic page, never
+  // to use a Make primary it does not have.
+  it.each([["viewer"], ["approver"], ["admin"]])(
+    "given the %s role where a country has no Primary > then no Make primary, and the note says only a Super Admin can pick one",
+    async (role) => {
+      mocks.apiRole = role;
+      mocks.getBrandPage.mockResolvedValue(
+        view({
+          programmes: [{ ...CPS, is_main: false, main_in: [] }, APP, KOL, NEW],
+          main_link: null,
+          customer_rate: null,
+          partner_rate: null,
+          max_cap: null,
+          countries_without_main: ["TH"],
+          program_order: {
+            country: "TH",
+            saved: false,
+            primary_offer_id: null,
+            set_by: null,
+            set_at: null,
+          },
+        }),
+      );
+      renderPage();
+      expect(
+        await screen.findByText(
+          "No Primary in Thailand yet. Only a Super Admin can pick one.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/with Make primary/)).toBeNull();
+      expect(
+        screen.queryAllByRole("button", { name: /^Make primary/ }),
+      ).toHaveLength(0);
+    },
+  );
 
   it("makes the first program listed Primary where a country has none, and says so from the answer (#4537 review)", async () => {
     const none = {
