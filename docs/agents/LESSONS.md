@@ -173,6 +173,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## app
 
+### 2026-11-06 — Granular web chunks cut only what the root layout does not import
+- Lesson: With `experiments.chunking.mode: "granular"` and the single-page web export, `index.html` links only the runtime and `entry`; every route then fetches its own `__shared-*` chunks. Measure the JavaScript a route downloads before it shows (resource timing up to "ready"), not the `<script>` tags, and look at what the root layout and providers import: that code is still downloaded by every route.
+- Why: The script tags drop from 1,562 KB to 238 KB with Brotli, but home still downloads 1,355 KB before it shows (1,586 KB before), because Sentry, contracts, Firebase, PostHog, Reanimated and the icon set load from the root.
+- Source: #4148
+
 ### 2026-11-05 — A new GoGoLink server reason goes into the app's parser in the same PR
 - Lesson: When you add a value to the API's `GOLINK_DECISION_REASONS` or statuses, add it to `SERVER_DECISION_REASONS` (or the status set) in `apps/app/src/api/golinkPreview.ts` with a `parseGoLinkServerDecision` test, and make the client fallback reach the same outcome.
 - Why: The parser returns null for a value it does not know, so the app drops the whole decision and runs its own resolver; no test fails, and installed builds keep doing that until they update.
