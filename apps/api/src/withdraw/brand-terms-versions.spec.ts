@@ -61,9 +61,69 @@ describe('brand terms versions (#3106)', () => {
         { max_cap: 10, commission_store: 2.94 },
       ),
     ).toEqual({
-      before: { max_cap: 0, member_rate: 2.94 },
-      after: { max_cap: 10, member_rate: 2.94 },
+      before: { max_cap: 0, member_rate: 2.94, cap_currency: null },
+      after: { max_cap: 10, member_rate: 2.94, cap_currency: null },
     });
+  });
+
+  it('offerTermsChange: each side records the currency its Max cap was typed in (#5438 slice 2)', () => {
+    expect(
+      offerTermsChange(
+        { max_cap: 500, commission_store: 3, currency: 'THB' },
+        {
+          max_cap: 15,
+          commission_store: 3,
+          currency: 'VND',
+          cap_currency: 'USD',
+        },
+      ),
+    ).toEqual({
+      before: { max_cap: 500, member_rate: 3, cap_currency: 'THB' },
+      after: { max_cap: 15, member_rate: 3, cap_currency: 'USD' },
+    });
+    // A recorded caps currency counts even when the read left out the
+    // program's currency.
+    expect(
+      offerTermsChange(
+        { max_cap: 500, commission_store: 3, cap_currency: 'THB' },
+        { max_cap: 0, commission_store: 3 },
+      )?.before.cap_currency,
+    ).toBe('THB');
+    // The caps' recorded currency wins over the program's.
+    expect(
+      offerTermsChange(
+        {
+          max_cap: 500,
+          commission_store: 3,
+          currency: 'USD',
+          cap_currency: 'THB',
+        },
+        {
+          max_cap: 0,
+          commission_store: 3,
+          currency: 'USD',
+          cap_currency: null,
+        },
+      )?.before.cap_currency,
+    ).toBe('THB');
+  });
+
+  it('offerTermsChange: the same cap typed again in another currency is a version; an unknown currency is not a change (#5438 slice 2)', () => {
+    expect(
+      offerTermsChange(
+        { max_cap: 500, commission_store: 3, currency: 'THB' },
+        { max_cap: 500, commission_store: 3, currency: 'USD' },
+      ),
+    ).toEqual({
+      before: { max_cap: 500, member_rate: 3, cap_currency: 'THB' },
+      after: { max_cap: 500, member_rate: 3, cap_currency: 'USD' },
+    });
+    expect(
+      offerTermsChange(
+        { max_cap: 500, commission_store: 3 },
+        { max_cap: 500, commission_store: 3, currency: 'USD' },
+      ),
+    ).toBeNull();
   });
 
   it('offerTermsChange: a member rate change alone is a version', () => {
@@ -194,7 +254,11 @@ describe('brand terms versions (#3106)', () => {
       purchasedAt: PURCHASED,
       offer: { source: 'involve', offerId: 42 },
     });
-    expect(result.offer).toEqual({ max_cap: null, member_rate: null });
+    expect(result.offer).toEqual({
+      max_cap: null,
+      member_rate: null,
+      cap_currency: null,
+    });
 
     // A stored NaN or Infinity is not a term: it reads as null.
     const nonFinite = {
@@ -214,7 +278,11 @@ describe('brand terms versions (#3106)', () => {
       purchasedAt: PURCHASED,
       offer: { source: 'involve', offerId: 42 },
     });
-    expect(nonFiniteResult.offer).toEqual({ max_cap: null, member_rate: null });
+    expect(nonFiniteResult.offer).toEqual({
+      max_cap: null,
+      member_rate: null,
+      cap_currency: null,
+    });
   });
 
   it('offerTermsVersionRecord: an offer with no stored source is keyed to Involve, and an unchanged save is not a version', () => {

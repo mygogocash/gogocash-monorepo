@@ -10,6 +10,7 @@ import {
 import {
   type HeldCapCurrency,
   planCapCurrencyWrite,
+  reportHeldCapCurrencies,
   settleCapCurrency,
   withCapCurrencyPlan,
 } from './cap-currency-guard';
@@ -122,6 +123,59 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
     expect(held).toEqual([expect.objectContaining({ mode: 'on' })]);
   });
 
+  it('dry-run records the currency the caps were typed in, once, while it saves the partner currency (#5438 slice 2, review M1)', async () => {
+    const before = (await storeProgram(5458, {
+      max_cap: 500,
+    })) as unknown as Record<string, unknown>;
+    const plan = planCapCurrencyWrite('dry-run', before, { currency: 'VND' });
+    // The sync's own write saves the partner currency in dry-run.
+    await offerModel.updateOne({ offer_id: 5458 }, { $set: plan.$set });
+    await settleCapCurrency(offerModel, plan, before, []);
+
+    const moved = await offerModel.findOne({ offer_id: 5458 }).lean();
+    expect(moved).toMatchObject({ currency: 'VND', cap_currency: 'THB' });
+
+    // The partner goes on to USD: still a switch from the caps' THB, and
+    // the record stays THB, never USD.
+    const again = moved as unknown as Record<string, unknown>;
+    const next = planCapCurrencyWrite('dry-run', again, { currency: 'USD' });
+    expect(next.wouldHold).toMatchObject({ capCurrency: 'THB' });
+    await settleCapCurrency(offerModel, next, again, []);
+    expect(
+      (await offerModel.findOne({ offer_id: 5458 }).lean())?.cap_currency,
+    ).toBe('THB');
+
+    // Review round 2, N4: the next run, the partner still on VND, is no new
+    // change: nothing is reported.
+    const repeat: HeldCapCurrency[] = [];
+    await settleCapCurrency(
+      offerModel,
+      planCapCurrencyWrite('dry-run', again, { currency: 'VND' }),
+      again,
+      repeat,
+    );
+    expect(repeat).toEqual([]);
+
+    // And back to THB: no switch any more.
+    expect(
+      planCapCurrencyWrite('on', again, { currency: 'THB' }).guarded,
+    ).toBeNull();
+  });
+
+  it('the compare-and-set that saves the partner currency on an uncapped program clears a recorded caps currency', async () => {
+    const before = (await storeProgram(5459, {
+      max_cap: 0,
+      cap_currency: 'THB',
+    })) as unknown as Record<string, unknown>;
+    const plan = planCapCurrencyWrite('on', before, { currency: 'VND' });
+
+    await settleCapCurrency(offerModel, plan, before, []);
+
+    const after = await offerModel.findOne({ offer_id: 5459 }).lean();
+    expect(after?.currency).toBe('VND');
+    expect(after).not.toHaveProperty('cap_currency');
+  });
+
   it('the upsert keeps a stored program in its currency, and seeds the partner currency on a program it inserts', async () => {
     const before = (await storeProgram(5454, {
       max_cap: 500,
@@ -147,6 +201,179 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
     });
     const inserted = await offerModel.findOne(filter).lean();
     expect(inserted?.currency).toBe('VND');
+  });
+
+  it('records the held currency once: a second run reports nothing, and a partner back on THB clears it (#5438 slice 3)', async () => {
+    const before = (await storeProgram(5455, {
+      max_cap: 500,
+    })) as unknown as Record<string, unknown>;
+    const plan = planCapCurrencyWrite('on', before, { currency: 'VND' });
+
+    const first: HeldCapCurrency[] = [];
+    await settleCapCurrency(offerModel, plan, before, first);
+    const recorded = await offerModel.findOne({ offer_id: 5455 }).lean();
+    expect(recorded?.currency).toBe('THB');
+    expect(recorded?.partner_currency_held).toEqual({
+      currency: 'VND',
+      kept: 'THB',
+      since: expect.any(Date),
+    });
+    expect(first).toHaveLength(1);
+    // The run's report went out (review round 1, L7: only then is it marked).
+    await reportHeldCapCurrencies(undefined, undefined, {
+      source: 'involve',
+      actor: { type: 'system', id: 'test', label: 'test' },
+      held: first,
+      now: new Date(),
+      offers: offerModel,
+    });
+    const reported = await offerModel.findOne({ offer_id: 5455 }).lean();
+    expect(reported?.partner_currency_held).toMatchObject({
+      reported_at: expect.any(Date),
+    });
+
+    const againBefore = reported as unknown as Record<string, unknown>;
+    const second: HeldCapCurrency[] = [];
+    await settleCapCurrency(
+      offerModel,
+      planCapCurrencyWrite('on', againBefore, { currency: 'VND' }),
+      againBefore,
+      second,
+    );
+    expect(second).toEqual([]);
+    const same = await offerModel.findOne({ offer_id: 5455 }).lean();
+    expect(same?.partner_currency_held).toEqual(
+      reported?.partner_currency_held,
+    );
+
+    // The partner moves on to another currency the caps count as USD: a new
+    // change, so it is recorded and reported again.
+    const third: HeldCapCurrency[] = [];
+    await settleCapCurrency(
+      offerModel,
+      planCapCurrencyWrite('on', againBefore, { currency: 'USD' }),
+      againBefore,
+      third,
+    );
+    expect(third).toHaveLength(1);
+
+    // The partner is back on THB: nothing is held any more.
+    const backBefore = (await offerModel
+      .findOne({ offer_id: 5455 })
+      .lean()) as unknown as Record<string, unknown>;
+    await settleCapCurrency(
+      offerModel,
+      planCapCurrencyWrite('on', backBefore, { currency: 'THB' }),
+      backBefore,
+      [],
+    );
+    const cleared = await offerModel.findOne({ offer_id: 5455 }).lean();
+    expect(cleared).not.toHaveProperty('partner_currency_held');
+    expect(cleared?.currency).toBe('THB');
+  });
+
+  it('round 3, L1 and L2: one entry per run for a program met twice, and a failed email is owed until a later run sends it, with no second entry', async () => {
+    await storeProgram(5460, { max_cap: 500 });
+    const read = async () =>
+      (await offerModel
+        .findOne({ offer_id: 5460 })
+        .lean()) as unknown as Record<string, unknown>;
+    const run = async (status: string) => {
+      const held: HeldCapCurrency[] = [];
+      // Two feed rows for the same program in one run.
+      for (let row = 0; row < 2; row += 1) {
+        const before = await read();
+        await settleCapCurrency(
+          offerModel,
+          planCapCurrencyWrite('on', before, { currency: 'VND' }),
+          before,
+          held,
+        );
+      }
+      const append = jest.fn().mockResolvedValue(undefined);
+      await reportHeldCapCurrencies(
+        { append },
+        { dispatch: jest.fn().mockResolvedValue({ status }) } as never,
+        {
+          source: 'involve',
+          actor: { type: 'system', id: 'test', label: 'test' },
+          held,
+          now: new Date(),
+          offers: offerModel,
+        },
+      );
+      return { held, append };
+    };
+
+    const failed = await run('failed');
+    expect(failed.held).toHaveLength(1);
+    expect(failed.append).toHaveBeenCalledTimes(1);
+    expect((await read()).partner_currency_held).toMatchObject({
+      entry_at: expect.any(Date),
+    });
+    expect((await read()).partner_currency_held).not.toHaveProperty(
+      'reported_at',
+    );
+
+    const sameDay = await run('skipped_duplicate');
+    expect(sameDay.held).toHaveLength(1);
+    expect(sameDay.append).not.toHaveBeenCalled();
+    expect((await read()).partner_currency_held).not.toHaveProperty(
+      'reported_at',
+    );
+
+    const nextDay = await run('sent');
+    expect(nextDay.append).not.toHaveBeenCalled();
+    expect((await read()).partner_currency_held).toMatchObject({
+      reported_at: expect.any(Date),
+    });
+    expect((await run('sent')).held).toEqual([]);
+  });
+
+  it('records nothing for a program whose currency moved after the sync read it (#5438 slice 3)', async () => {
+    const before = (await storeProgram(5456, {
+      max_cap: 500,
+    })) as unknown as Record<string, unknown>;
+    const plan = planCapCurrencyWrite('on', before, { currency: 'VND' });
+    // An admin accepts another currency between the read and the record.
+    await offerModel.updateOne(
+      { offer_id: 5456 },
+      { $set: { currency: 'USD' } },
+    );
+    const held: HeldCapCurrency[] = [];
+
+    await settleCapCurrency(offerModel, plan, before, held);
+
+    const after = await offerModel.findOne({ offer_id: 5456 }).lean();
+    expect(after).not.toHaveProperty('partner_currency_held');
+    expect(held).toEqual([]);
+  });
+
+  it('records the held currency on a program stored with no currency (#5438 slice 3)', async () => {
+    await offerModel.collection.insertOne({
+      source: 'involve',
+      offer_id: 5457,
+      offer_name: 'Program 5457',
+      max_cap: 500,
+    });
+    const before = (await offerModel
+      .findOne({ offer_id: 5457 })
+      .lean()) as unknown as Record<string, unknown>;
+    const held: HeldCapCurrency[] = [];
+
+    await settleCapCurrency(
+      offerModel,
+      planCapCurrencyWrite('on', before, { currency: 'VND' }),
+      before,
+      held,
+    );
+
+    const after = await offerModel.findOne({ offer_id: 5457 }).lean();
+    expect(after?.partner_currency_held).toMatchObject({
+      currency: 'VND',
+      kept: '',
+    });
+    expect(held).toHaveLength(1);
   });
 
   it('the Involve sync keeps a capped program in THB and moves an uncapped one', async () => {
@@ -222,5 +449,164 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
         (d) => d.event === 'ops.affiliate.partner_currency_held',
       ),
     ).toHaveLength(1);
+
+    // #5438 slice 3: the next run sees the same change already recorded, so
+    // it writes no second entry and sends no second email.
+    await service.findAll();
+    expect(
+      appended.filter((e) => e.action === 'offer.partner_sync.currency_held'),
+    ).toHaveLength(1);
+    expect(
+      dispatched.filter(
+        (d) => d.event === 'ops.affiliate.partner_currency_held',
+      ),
+    ).toHaveLength(1);
+    expect(
+      (await offerModel.findOne({ offer_id: 5452 }).lean())
+        ?.partner_currency_held,
+    ).toMatchObject({ currency: 'VND', kept: 'THB' });
+  });
+
+  describe('each change is written and emailed once, also when a write fails (review round 3, L1; reviewer probes S1 to S4)', () => {
+    // An ops-alert fake that keeps its ledger as OpsAlertService does: one
+    // claim per occurrence id, a failed send keeps its claim, a repeat is
+    // skipped_duplicate.
+    function world() {
+      const ledger = new Set<string>();
+      const sends: Array<{ vars: Record<string, string> }> = [];
+      const entries: Array<{ entity_id?: string }> = [];
+      const fail = { nextSend: false, append: false };
+      return {
+        sends,
+        entries,
+        fail,
+        activity: {
+          append: async (entry: { entity_id?: string }) => {
+            if (fail.append) throw new Error('activity down');
+            entries.push(entry);
+          },
+        },
+        opsAlerts: {
+          dispatch: async (input: {
+            occurrenceId: string;
+            vars: Record<string, string>;
+          }) => {
+            if (ledger.has(input.occurrenceId)) {
+              return { status: 'skipped_duplicate' };
+            }
+            ledger.add(input.occurrenceId);
+            if (fail.nextSend) {
+              fail.nextSend = false;
+              return { status: 'failed' };
+            }
+            sends.push(input);
+            return { status: 'sent' };
+          },
+        },
+      };
+    }
+
+    const DAY1 = new Date('2026-11-06T03:00:00.000Z');
+    const DAY1_LATER = new Date('2026-11-06T09:00:00.000Z');
+    const DAY2 = new Date('2026-11-07T03:00:00.000Z');
+
+    async function run(
+      w: ReturnType<typeof world>,
+      ids: number[],
+      now: Date,
+      offers: unknown = offerModel,
+    ) {
+      const held: HeldCapCurrency[] = [];
+      for (const id of ids) {
+        const before = (await offerModel
+          .findOne({ offer_id: id })
+          .lean()) as unknown as Record<string, unknown>;
+        await settleCapCurrency(
+          offerModel,
+          planCapCurrencyWrite('on', before, { currency: 'VND' }),
+          before,
+          held,
+        );
+      }
+      await reportHeldCapCurrencies(w.activity, w.opsAlerts as never, {
+        source: 'involve',
+        actor: { type: 'system', id: 'test', label: 'test' },
+        held,
+        now,
+        offers: offers as never,
+      });
+      return held;
+    }
+
+    const record = async (id: number) =>
+      (
+        (await offerModel.findOne({ offer_id: id }).lean()) as unknown as {
+          partner_currency_held?: Record<string, unknown>;
+        }
+      ).partner_currency_held;
+
+    it('S1: a failed send is owed; a same-day retry sends nothing and adds no entry; the next day sends it once', async () => {
+      await storeProgram(8001, { max_cap: 500 });
+      const w = world();
+      w.fail.nextSend = true;
+      await run(w, [8001], DAY1);
+      expect(await record(8001)).toHaveProperty('entry_at');
+      expect(await record(8001)).not.toHaveProperty('reported_at');
+      await run(w, [8001], DAY1_LATER);
+      expect(w.sends).toHaveLength(0);
+      await run(w, [8001], DAY2);
+      expect(w.sends).toHaveLength(1);
+      expect(await record(8001)).toHaveProperty('reported_at');
+      await run(w, [8001], DAY2);
+      expect(w.sends).toHaveLength(1);
+      expect(w.entries).toHaveLength(1);
+    });
+
+    it('S2 (L1 a): an entry that failed while the email went out is written by the next run, and the change is never emailed again', async () => {
+      await storeProgram(8002, { max_cap: 500 });
+      const w = world();
+      w.fail.append = true;
+      await run(w, [8002], DAY1);
+      expect(w.sends).toHaveLength(1);
+      expect(await record(8002)).toHaveProperty('reported_at');
+      expect(await record(8002)).not.toHaveProperty('entry_at');
+      w.fail.append = false;
+      await run(w, [8002], DAY1_LATER);
+      expect(w.entries).toHaveLength(1);
+      expect(await record(8002)).toHaveProperty('entry_at');
+      await run(w, [8002], DAY2);
+      expect(w.sends).toHaveLength(1);
+      expect(w.entries).toHaveLength(1);
+    });
+
+    it('S3 (L1 b): a mark that cannot be saved sends nothing, so a later run with another change emails and writes each change once', async () => {
+      await storeProgram(8003, { max_cap: 500 });
+      await storeProgram(8004, { max_cap: 500 });
+      const w = world();
+      const failingMarks = {
+        updateOne: async () => {
+          throw new Error('mark failed');
+        },
+      };
+      await run(w, [8003], DAY1, failingMarks);
+      expect(w.sends).toHaveLength(0);
+      expect(w.entries).toHaveLength(0);
+      await run(w, [8003, 8004], DAY1_LATER);
+      expect(w.sends).toHaveLength(1);
+      expect(w.sends[0].vars.count).toBe('2');
+      expect(w.entries.map((entry) => entry.entity_id).sort()).toHaveLength(2);
+      await run(w, [8003, 8004], DAY2);
+      expect(w.sends).toHaveLength(1);
+      expect(w.entries).toHaveLength(2);
+    });
+
+    it('S4: one program named by two feed rows in one run: one entry, one email line', async () => {
+      await storeProgram(8005, { max_cap: 500 });
+      const w = world();
+      const held = await run(w, [8005, 8005], DAY1);
+      expect(held).toHaveLength(1);
+      expect(w.entries).toHaveLength(1);
+      expect(w.sends[0].vars.count).toBe('1');
+    });
   });
 });

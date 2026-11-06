@@ -91,6 +91,28 @@ describe('AdminController RBAC wiring', () => {
       expect(rolesOf('invite')).not.toContain('superadmin');
     });
 
+    // #5438 slice 3: accepting a held partner currency saves the caps, so it
+    // takes the program save's tier: superadmin, no catalog permission (a
+    // custom role cannot pass it), not on the Admin MCP, AuthAdminGuard on
+    // the handler as `update-offer/:id` has it.
+    it('acceptOfferPartnerCurrency is superadmin only, off the MCP (#5438)', () => {
+      expect(rolesOf('acceptOfferPartnerCurrency')).toEqual(['superadmin']);
+      expect(permissionsOf('acceptOfferPartnerCurrency')).toEqual([]);
+      expect(
+        Reflect.getMetadata(
+          ADMIN_MCP_WRITE_KEY,
+          proto.acceptOfferPartnerCurrency as object,
+        ),
+      ).toBeUndefined();
+      expect(isPublic('acceptOfferPartnerCurrency')).toBe(false);
+      expect(
+        Reflect.getMetadata(
+          GUARDS_METADATA,
+          proto.acceptOfferPartnerCurrency as object,
+        ),
+      ).toContain(AuthAdminGuard);
+    });
+
     it.each(['createRole', 'updateRole', 'deleteRole'])(
       '%s is superadmin + adminUsers:manage (#4262)',
       (method) => {

@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  adminV2ProgramCapCurrency,
   adminV2ProgramFeeModeOf,
   type AdminV2ProgramFeeMode,
 } from "@gogocash/contracts";
@@ -522,6 +523,10 @@ export default function CashbackSection({
   // THB on a THB (or blank) program and USD on any other, never the raw
   // program currency. The upsize save sends it with the cap for the API check.
   const capCurrency = maxCapCurrency(offer.currency);
+  // #5438 (slice 2 review round 2, N7): the read view shows a saved cap in
+  // the currency it was typed in once the API recorded it. A cap typed now
+  // is in `capCurrency`, the one the save is checked in.
+  const savedCapCurrency = adminV2ProgramCapCurrency(offer);
   // #5466: the program's stored GoGoCash fee mode; a program that never
   // saved one is Auto. The section opens on it.
   const storedFeeMode = adminV2ProgramFeeModeOf(offer);
@@ -841,6 +846,8 @@ export default function CashbackSection({
     >
       <SectionHead
         id="program-cashback-title"
+        // #5438 slice 3: where focus lands after a partner currency accept.
+        focusable
         title="Cashback"
         description="What members earn from this program on normal days."
         actions={
@@ -1078,7 +1085,7 @@ export default function CashbackSection({
                   label: "Max cap",
                   value:
                     form.max_cap != null && form.max_cap > 0
-                      ? formatMoney(form.max_cap, capCurrency)
+                      ? formatMoney(form.max_cap, savedCapCurrency)
                       : "No cap",
                   tone:
                     form.max_cap != null && form.max_cap > 0

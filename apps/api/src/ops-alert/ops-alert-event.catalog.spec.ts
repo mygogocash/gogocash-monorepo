@@ -2966,16 +2966,35 @@ describe('ops.affiliate.partner_currency_held (#5438)', () => {
       'Shop B: caps in USD while the partner sends THB',
     ]);
     expect(rendered.text).toContain('the sync kept it');
-    expect(rendered.text).toContain('re-enters the caps');
-    // Review round 1, L1: clearing the caps opens a window the email names.
+    // #5438 slice 3: the one-step accept replaces clearing the caps, so the
+    // email no longer names a window with no cap.
     expect(rendered.text).toContain(
-      'While both caps are cleared, a new purchase on the program is capped only by the Fee Structure Max cap.',
+      'on the redesigned program page (the "brands" piece of the admin design mix), a Super Admin opens the program and types the caps again in it',
     );
     expect(rendered.text).toContain(
-      'a super admin runs the full Involve sync right after clearing the caps',
+      'the currency and the caps are saved together',
     );
+    // Review round 1, M3: the classic admin keeps its steps and their window.
+    expect(rendered.text).toContain(
+      'On the classic admin, clear both caps and save, let a partner sync save the new currency',
+    );
+    expect(rendered.text).toContain(
+      'a new purchase on the program is capped only by the Fee Structure Max cap',
+    );
+    expect(rendered.text).toContain('This email comes once for each change');
     expect(rendered.text).toContain('Batch ref : abc123');
     expect(rendered.cta?.href).toMatch(/\/brands$/);
+    // #5438 slice 2: with the guard on, a new purchase in the new currency
+    // is held, not capped at the same number.
+    expect(rendered.text).toContain(
+      'A new purchase that comes in the new currency is held',
+    );
+    expect(rendered.text).not.toContain('is capped at the same number');
+    // Review round 1, L3: re-entering the caps does not release a held one.
+    expect(rendered.text).toContain(
+      'Purchases already held stay held after the caps are re-entered',
+    );
+    expect(rendered.text).toContain('only switching the guard off pays them');
   });
 
   it('says plainly that a dry run saved the new currency', () => {
@@ -2995,5 +3014,13 @@ describe('ops.affiliate.partner_currency_held (#5438)', () => {
     expect(rendered.text).toContain('This is a dry run');
     expect(rendered.text).toContain('the new currency was saved');
     expect(rendered.text).not.toContain('the sync kept it');
+    // A dry run holds no purchase (#5438 slice 2).
+    expect(rendered.text).toContain('is capped at the same number');
+    expect(rendered.text).not.toContain('is held');
+    // It saved the new currency, so there is nothing to accept (slice 3).
+    expect(rendered.text).toContain(
+      'clear both caps and save, then type them again in the currency its program page now shows',
+    );
+    expect(rendered.text).not.toContain('saved together');
   });
 });

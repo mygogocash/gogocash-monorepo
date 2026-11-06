@@ -62,6 +62,11 @@ export const FEATURE_ERROR_CODES = [
   // sent the currency sends one. The admin shows the message, which says to
   // reload the page and save again.
   'UPSIZE_MAX_CAP_CURRENCY_REQUIRED',
+  // #5438 slice 3: the program page's accept named a partner currency the
+  // program no longer holds (a sync cleared or changed it since the page
+  // read it). Nothing was saved; the admin shows the message, which says
+  // to reload the program (src/admin/offer-partner-currency-accept.ts).
+  'PARTNER_CURRENCY_NOT_HELD',
   // A reward above 10,000.00 THB or 300.00 USD on Create Reward (#3504 S0,
   // src/admin/rewards/reward-cap.ts).
   'REWARD_OVER_CAP',

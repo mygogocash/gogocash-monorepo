@@ -56,6 +56,7 @@ import { getOfferAvailabilityDisplay } from "@/lib/offerAvailabilityDisplay";
 import { reorder } from "@/lib/reorder";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { adminV2ProgramCapCurrency } from "@gogocash/contracts";
 import type { ResCategoryList } from "@/types/category";
 import {
   extractDeeplinkStoreIds,
@@ -237,6 +238,17 @@ function CapCurrencyRule() {
       THB when the shop pays in THB, USD for any other currency.
     </p>
   );
+}
+
+/**
+ * #5438 (review round 3, L3; round 4, Low 3): a program a partner sync moved
+ * while its caps keep the currency they were typed in. A new cap is typed in
+ * the program's cap currency now. With the switch off or in dry-run the API
+ * takes it in one save; while the guard is `1` both caps must be cleared and
+ * saved first, so the line holds in every state.
+ */
+function capsTypedInAnotherCurrency(saved: string, now: string): string {
+  return `The saved caps were typed in ${saved}. Type them again in ${now}; while the currency guard is on, clear both caps and save first.`;
 }
 
 /**
@@ -1771,6 +1783,16 @@ const FormOffer = ({
   const [maxCapOn, setMaxCapOn] = useState(false);
   const [maxCapText, setMaxCapText] = useState("");
   const capCurrency = maxCapCurrency(offer?.currency);
+  // #5438 (review round 3, L3): a saved cap reads in the currency it was
+  // typed in once the API recorded it; a cap typed now is in `capCurrency`,
+  // the one the save is checked in.
+  const savedCapCurrency = offer
+    ? adminV2ProgramCapCurrency(offer)
+    : capCurrency;
+  const capsTypedElsewhere =
+    savedCapCurrency !== capCurrency
+      ? capsTypedInAnotherCurrency(savedCapCurrency, capCurrency)
+      : null;
   // #4365: the upsize Max cap is counted in `capCurrency` too. The partner
   // cap on this page is in the partner's currency, so when that differs (a
   // VND shop's caps are in USD) the help says to convert it first.
@@ -1779,7 +1801,7 @@ const FormOffer = ({
     partnerCurrency && partnerCurrency !== capCurrency
       ? `, converted from ${partnerCurrency} to ${capCurrency}`
       : ""
-  }.`;
+  }.${capsTypedElsewhere ? ` ${capsTypedElsewhere}` : ""}`;
   const [cashbackSnapshot, setCashbackSnapshot] = useState<
     | (Pick<
         OfferRequestForm,
@@ -3519,6 +3541,11 @@ const FormOffer = ({
                                 </p>
                               ) : null}
                               <CapCurrencyRule />
+                              {capsTypedElsewhere ? (
+                                <p className="text-head-sm-desc mt-1.5 text-gray-600 dark:text-gray-400">
+                                  {capsTypedElsewhere}
+                                </p>
+                              ) : null}
                             </>
                           ) : (
                             <p className="text-head-sm mt-2 text-gray-600 dark:text-gray-400">
@@ -3530,7 +3557,7 @@ const FormOffer = ({
                     ) : (
                       <p className={CASHBACK_READONLY_VALUE}>
                         {form.max_cap != null && form.max_cap > 0
-                          ? `${form.max_cap} ${capCurrency}`
+                          ? `${form.max_cap} ${savedCapCurrency}`
                           : MAX_CAP_OFF_COPY}
                       </p>
                     )}
@@ -4041,7 +4068,10 @@ const FormOffer = ({
                         </p>
                         <p className={CASHBACK_READONLY_VALUE}>
                           Max cap:{" "}
-                          {formatUpsizeMaxCap(form.upsize_max_cap, capCurrency)}
+                          {formatUpsizeMaxCap(
+                            form.upsize_max_cap,
+                            savedCapCurrency,
+                          )}
                         </p>
                         <p className={CASHBACK_READONLY_VALUE}>
                           Period:{" "}

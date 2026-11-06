@@ -1,3 +1,8 @@
+import {
+  adminV2ProgramCapCurrency,
+  type AdminV2MaxCapCurrency,
+} from '@gogocash/contracts';
+
 /**
  * #3106 — the dated history of the brand terms (owner rule 1, 2 Oct 2026:
  * the terms that apply to an order are the ones in force at the purchase
@@ -28,13 +33,38 @@ export type FeeStructureTerms = {
 /**
  * One brand's terms. `max_cap` is the stored number: above 0 is On, 0 or
  * below is Off (the global cap applies), null is none. `member_rate` is
- * `commission_store`.
+ * `commission_store`. #5438: `cap_currency` is the currency the Max cap was
+ * typed in (`adminV2ProgramCapCurrency`), or null when the save did not read
+ * the program's currency (and in every version written before #5438).
  */
-export type OfferTerms = { max_cap: number | null; member_rate: number | null };
+export type OfferTerms = {
+  max_cap: number | null;
+  member_rate: number | null;
+  cap_currency?: AdminV2MaxCapCurrency | null;
+};
 
 type TermsChange<T> = { before: T; after: T };
 
-type OfferTermsSource = { max_cap?: unknown; commission_store?: unknown };
+type OfferTermsSource = {
+  max_cap?: unknown;
+  commission_store?: unknown;
+  currency?: unknown;
+  cap_currency?: unknown;
+};
+
+/**
+ * #5438: the cap currency of a stored program, or null when the document
+ * the caller read has no `currency` (a projection that left it out).
+ */
+function capCurrencyOfDoc(doc: OfferTermsSource): AdminV2MaxCapCurrency | null {
+  const recorded = doc.cap_currency === 'THB' || doc.cap_currency === 'USD';
+  if (!recorded && typeof doc.currency !== 'string') return null;
+  return adminV2ProgramCapCurrency(doc);
+}
+
+function capCurrencyOfTerms(value: unknown): AdminV2MaxCapCurrency | null {
+  return value === 'THB' || value === 'USD' ? value : null;
+}
 
 function termsNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
@@ -53,6 +83,7 @@ export function offerTermsOf(raw: unknown): OfferTerms {
   return {
     max_cap: termsNumber(doc.max_cap),
     member_rate: termsNumber(doc.member_rate),
+    cap_currency: capCurrencyOfTerms(doc.cap_currency),
   };
 }
 
@@ -83,8 +114,11 @@ export function feeStructureTermsChange(
 
 /**
  * What a brand save did to the brand's terms, from the stored document before
- * and after the write. Null when neither the Max cap nor the member rate
- * moved, or when either document is missing.
+ * and after the write. Null when neither the Max cap, the member rate nor
+ * the caps' currency moved, or when either document is missing. #5438: each
+ * side records the currency its Max cap was typed in, so a cap is never read
+ * in another currency later (a known currency on both sides that differs is
+ * a change too).
  */
 export function offerTermsChange(
   before: OfferTermsSource | null | undefined,
@@ -94,12 +128,20 @@ export function offerTermsChange(
   const was: OfferTerms = {
     max_cap: termsNumber(before.max_cap),
     member_rate: termsNumber(before.commission_store),
+    cap_currency: capCurrencyOfDoc(before),
   };
   const now: OfferTerms = {
     max_cap: termsNumber(after.max_cap),
     member_rate: termsNumber(after.commission_store),
+    cap_currency: capCurrencyOfDoc(after),
   };
-  return was.max_cap === now.max_cap && was.member_rate === now.member_rate
+  const currencyMoved =
+    was.cap_currency !== null &&
+    now.cap_currency !== null &&
+    was.cap_currency !== now.cap_currency;
+  return was.max_cap === now.max_cap &&
+    was.member_rate === now.member_rate &&
+    !currencyMoved
     ? null
     : { before: was, after: now };
 }

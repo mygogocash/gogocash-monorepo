@@ -147,7 +147,10 @@ describe('AccessTrade catalogue sync and a capped program’s currency (#5438)',
         max_cap: { $not: { $gt: 0 } },
         upsize_max_cap: { $not: { $gt: 0 } },
       },
-      { $set: { currency: 'JPY' } },
+      {
+        $set: { currency: 'JPY' },
+        $unset: { cap_currency: 1, partner_currency_held: 1 },
+      },
       {},
     );
     expect(held(adminActivity)).toEqual([
@@ -187,7 +190,10 @@ describe('AccessTrade catalogue sync and a capped program’s currency (#5438)',
     expect(syncWrite(offerModel)?.$set).not.toHaveProperty('currency');
     expect(offerModel.updateOne).toHaveBeenCalledWith(
       expect.objectContaining({ _id: STORED_ID }),
-      { $set: { currency: 'JPY' } },
+      {
+        $set: { currency: 'JPY' },
+        $unset: { cap_currency: 1, partner_currency_held: 1 },
+      },
       {},
     );
     expect(held(adminActivity)).toEqual([]);

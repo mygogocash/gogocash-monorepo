@@ -11,6 +11,8 @@ import {
   PROGRAMME_CASHBACK_NOT_ALLOWED_REASON,
   PROGRAMME_HOLD_FIELD,
   programmeHoldOf,
+  CAP_CURRENCY_HOLD_FIELD,
+  capCurrencyHoldOf,
   programmeNoCashbackHoldEnabled,
   QUARANTINE_STATUS,
   UNATTRIBUTED_GUEST_REASON,
@@ -353,6 +355,24 @@ describe('applyFlaggedProgrammeHold (#3118 item 5)', () => {
     }
     expect(programmeHoldOf(null)).toBeNull();
     expect(programmeHoldOf([])).toBeNull();
+  });
+});
+
+describe('capCurrencyHoldOf (#5438 slice 2, review L6)', () => {
+  it('reads a stored time, as a Date or as text, and nothing else', () => {
+    const at = new Date('2026-11-05T04:00:00.000Z');
+    expect(CAP_CURRENCY_HOLD_FIELD).toBe('cap_currency_held_at');
+    expect(capCurrencyHoldOf({ [CAP_CURRENCY_HOLD_FIELD]: at })).toEqual(at);
+    expect(
+      capCurrencyHoldOf({ [CAP_CURRENCY_HOLD_FIELD]: at.toISOString() }),
+    ).toEqual(at);
+    for (const value of ['not a date', 0, true, null, undefined]) {
+      expect(
+        capCurrencyHoldOf({ [CAP_CURRENCY_HOLD_FIELD]: value }),
+      ).toBeNull();
+    }
+    expect(capCurrencyHoldOf(null)).toBeNull();
+    expect(capCurrencyHoldOf([])).toBeNull();
   });
 });
 

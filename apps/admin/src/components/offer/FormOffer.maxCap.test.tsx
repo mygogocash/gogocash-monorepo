@@ -155,6 +155,7 @@ function form(overrides: Partial<OfferRequestForm>): OfferRequestForm {
 function renderSavedBrand(saved: {
   max_cap: number | null;
   currency?: string;
+  cap_currency?: "THB" | "USD";
   commission_store?: number;
   product_types?: OfferProductTypeEntry[];
 }) {
@@ -167,6 +168,7 @@ function renderSavedBrand(saved: {
   const loaded = offer({
     max_cap: saved.max_cap,
     currency: saved.currency ?? "THB",
+    ...(saved.cap_currency ? { cap_currency: saved.cap_currency } : {}),
     commission_store: commission,
     all_product_types: allProductTypes,
     product_types: productTypes,
@@ -474,5 +476,40 @@ describe("FormOffer > the edit card's Max cap is a switch with its currency (#28
     await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
     expect(lastPatchBody()?.has("max_cap")).toBe(false);
     expect(lastPatchBody()?.get("commission_store")).toBe("1.47");
+  });
+
+  it("given a cap of 500 typed in THB on a program a dry-run moved to USD > then the card reads 500 THB, and Edit types a new cap in USD, saying to clear both caps first only while the currency guard is on (#5438 slice 3, review round 3, L3; round 4, Low 3)", async () => {
+    renderSavedBrand({ max_cap: 500, currency: "USD", cap_currency: "THB" });
+
+    expect(cashback().getByText("500 THB")).toBeInTheDocument();
+    expect(cashback().queryByText("500 USD")).toBeNull();
+    await edit();
+    expect(cashback().getByTestId("offer-max-cap-currency")).toHaveTextContent(
+      "USD",
+    );
+    expect(
+      cashback().getByText(
+        "The saved caps were typed in THB. Type them again in USD; while the currency guard is on, clear both caps and save first.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("given a cap whose currency matches the program > then Edit adds no clear-first line", async () => {
+    renderSavedBrand({ max_cap: 50, currency: "THB", cap_currency: "THB" });
+
+    await edit();
+    expect(cashback().queryByText(/The saved caps were typed in/)).toBeNull();
+  });
+
+  it("given caps typed in USD on a program a dry-run moved back to THB > then the line names those two currencies (round 4, Low 3)", async () => {
+    renderSavedBrand({ max_cap: 15, currency: "THB", cap_currency: "USD" });
+
+    expect(cashback().getByText("15 USD")).toBeInTheDocument();
+    await edit();
+    expect(
+      cashback().getByText(
+        "The saved caps were typed in USD. Type them again in THB; while the currency guard is on, clear both caps and save first.",
+      ),
+    ).toBeInTheDocument();
   });
 });

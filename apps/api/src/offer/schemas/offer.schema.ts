@@ -109,6 +109,17 @@ export class Offer {
   @Prop()
   currency: string;
 
+  /**
+   * #5438: the currency the Max cap and upsize Max cap were typed in, THB or
+   * USD (`adminV2ProgramCapCurrency`), recorded by the partner sync guard
+   * (cap-currency-guard.ts) once a sync keeps or moves a capped program's
+   * currency between THB and another. Absent or null: the caps are in
+   * `adminV2MaxCapCurrency(currency)`, as before. Cleared when the program
+   * has no cap left. Declared because the schema is strict. No index.
+   */
+  @Prop({ type: String, required: false })
+  cap_currency?: 'THB' | 'USD' | null;
+
   @Prop()
   logo: string;
 
@@ -354,6 +365,19 @@ export class Offer {
    */
   @Prop({ required: false, type: Number, default: null })
   upsize_max_cap?: number | null;
+
+  /**
+   * #5438 slice 3: the partner currency a partner sync kept this capped
+   * program out of (`settleCapCurrency`, cap-currency-guard.ts): the
+   * partner's code, the program's own code it kept (both `''` when blank),
+   * and when it was first kept. Written by the sync only; cleared when the
+   * program takes the partner's currency or the partner sends one its caps
+   * count the same way again, and by the program page's one-step accept
+   * (`PATCH /admin/offer/:id/partner-currency`). Declared because the
+   * schema is strict. No index.
+   */
+  @Prop({ required: false, type: Object })
+  partner_currency_held?: { currency: string; kept: string; since: Date };
 
   /**
    * When true, upsize uses `upsize_special_commission` for all products.

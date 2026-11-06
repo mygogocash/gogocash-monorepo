@@ -148,8 +148,8 @@ describe('listOfferTermsHistory (#3106)', () => {
           {
             _id: versionId,
             effective_from: new Date('2026-10-28T03:15:00.000Z'),
-            before: { max_cap: 0, member_rate: 5 },
-            after: { max_cap: 0, member_rate: 7 },
+            before: { max_cap: 0, member_rate: 5, cap_currency: null },
+            after: { max_cap: 0, member_rate: 7, cap_currency: null },
             actor_id: 'admin-7',
             actor_label: 'ploy.k',
             actor_role: 'superadmin',
@@ -177,8 +177,8 @@ describe('listOfferTermsHistory (#3106)', () => {
             id: versionId.toHexString(),
             effective_from: '2026-10-28T03:15:00.000Z',
             actor: { id: 'admin-7', label: 'ploy.k', role: 'superadmin' },
-            before: { max_cap: 0, member_rate: 5 },
-            after: { max_cap: 0, member_rate: 7 },
+            before: { max_cap: 0, member_rate: 5, cap_currency: null },
+            after: { max_cap: 0, member_rate: 7, cap_currency: null },
           },
         ],
       });
@@ -254,8 +254,8 @@ describe('listOfferTermsHistory (#3106)', () => {
           scope: 'offer',
           effective_from: new Date('2026-10-28T03:15:00.000Z'),
           recorded_at: new Date('2026-10-28T03:15:01.000Z'),
-          before: { max_cap: null, member_rate: 7 },
-          after: { max_cap: 10, member_rate: 7 },
+          before: { max_cap: null, member_rate: 7, cap_currency: null },
+          after: { max_cap: 10, member_rate: 7, cap_currency: null },
           actor_id: 'admin-7',
           actor_label: 'ploy.k',
           actor_role: 'superadmin',
@@ -277,8 +277,8 @@ describe('listOfferTermsHistory (#3106)', () => {
           id: id.toHexString(),
           effective_from: '2026-10-28T03:15:00.000Z',
           actor: { id: 'admin-7', label: 'ploy.k', role: 'superadmin' },
-          before: { max_cap: null, member_rate: 7 },
-          after: { max_cap: 10, member_rate: 7 },
+          before: { max_cap: null, member_rate: 7, cap_currency: null },
+          after: { max_cap: 10, member_rate: 7, cap_currency: null },
         },
       ],
     });
@@ -291,7 +291,7 @@ describe('listOfferTermsHistory (#3106)', () => {
         _id: id,
         effective_from: 'not a date',
         before: { max_cap: '10', member_rate: Number.NaN },
-        after: { max_cap: 10, member_rate: 7 },
+        after: { max_cap: 10, member_rate: 7, cap_currency: null },
         actor_id: null,
         actor_label: '',
       },
@@ -306,8 +306,8 @@ describe('listOfferTermsHistory (#3106)', () => {
         id: id.toHexString(),
         effective_from: null,
         actor: { id: null, label: null, role: null },
-        before: { max_cap: null, member_rate: null },
-        after: { max_cap: 10, member_rate: 7 },
+        before: { max_cap: null, member_rate: null, cap_currency: null },
+        after: { max_cap: 10, member_rate: 7, cap_currency: null },
       },
     ]);
   });
@@ -320,11 +320,13 @@ describe('listOfferTermsHistory (#3106)', () => {
     };
   }
 
-  function versionRow(
-    id: Types.ObjectId,
-    before: { max_cap: number | null; member_rate: number | null },
-    after: { max_cap: number | null; member_rate: number | null },
-  ) {
+  type RowTerms = {
+    max_cap: number | null;
+    member_rate: number | null;
+    cap_currency?: string | null;
+  };
+
+  function versionRow(id: Types.ObjectId, before: RowTerms, after: RowTerms) {
     return {
       _id: id,
       effective_from: new Date('2026-10-28T03:15:00.000Z'),
@@ -422,5 +424,135 @@ describe('listOfferTermsHistory (#3106)', () => {
     expect(result.data.map((entry) => entry.id)).toEqual(
       shown.slice(0, 50).map((row) => row._id.toHexString()),
     );
+  });
+
+  describe('a version with no recorded cap currency (#5438 slice 3, review round 3, M1)', () => {
+    const currencies = (entry: {
+      before: { cap_currency?: unknown };
+      after: { cap_currency?: unknown };
+    }) => [entry.before.cap_currency, entry.after.cap_currency];
+
+    it('listOfferTermsHistory > given a version saved before the caps currency was recorded, older than an accept > then each side reads the currency the accept recorded before it (probe Q5)', async () => {
+      const { model } = fakeModel([
+        // The accept, newest first: both sides recorded.
+        versionRow(
+          new Types.ObjectId(),
+          { max_cap: 500, member_rate: 3, cap_currency: 'THB' },
+          { max_cap: 15, member_rate: 3, cap_currency: 'USD' },
+        ),
+        // October, typed in THB, recorded no currency.
+        versionRow(
+          new Types.ObjectId(),
+          { max_cap: 300, member_rate: 3 },
+          { max_cap: 500, member_rate: 3 },
+        ),
+      ]);
+
+      const result = await listOfferTermsHistory(model as never, listedOffer());
+
+      expect(result.data.map(currencies)).toEqual([
+        ['THB', 'USD'],
+        ['THB', 'THB'],
+      ]);
+    });
+
+    it('listOfferTermsHistory > given several newer versions > then a missing side reads the nearest newer recorded one, not the newest', async () => {
+      const { model } = fakeModel([
+        versionRow(
+          new Types.ObjectId(),
+          { max_cap: 15, member_rate: 3, cap_currency: 'USD' },
+          { max_cap: 20, member_rate: 3, cap_currency: 'USD' },
+        ),
+        versionRow(
+          new Types.ObjectId(),
+          { max_cap: 500, member_rate: 3, cap_currency: 'THB' },
+          { max_cap: 15, member_rate: 3, cap_currency: 'USD' },
+        ),
+        // A newer version that recorded none is skipped over.
+        versionRow(
+          new Types.ObjectId(),
+          { max_cap: 400, member_rate: 3 },
+          { max_cap: 500, member_rate: 3 },
+        ),
+        versionRow(
+          new Types.ObjectId(),
+          { max_cap: 300, member_rate: 3 },
+          { max_cap: 400, member_rate: 3 },
+        ),
+      ]);
+
+      const result = await listOfferTermsHistory(model as never, listedOffer());
+
+      expect(result.data.map(currencies)).toEqual([
+        ['USD', 'USD'],
+        ['THB', 'USD'],
+        ['THB', 'THB'],
+        ['THB', 'THB'],
+      ]);
+    });
+
+    it('listOfferTermsHistory > given a hidden none-to-0 version that recorded a currency > then it still fills the older listed one', async () => {
+      const { model } = fakeModel([
+        versionRow(
+          new Types.ObjectId(),
+          { max_cap: 10, member_rate: null, cap_currency: 'THB' },
+          { max_cap: 10, member_rate: 0, cap_currency: 'THB' },
+        ),
+        versionRow(
+          new Types.ObjectId(),
+          { max_cap: 300, member_rate: 3 },
+          { max_cap: 10, member_rate: 3 },
+        ),
+      ]);
+
+      const result = await listOfferTermsHistory(model as never, listedOffer());
+
+      expect(result.total).toBe(1);
+      expect(result.data.map(currencies)).toEqual([['THB', 'THB']]);
+    });
+
+    it('listOfferTermsHistory > given no newer version that recorded a currency > then the sides stay null, never a guess', async () => {
+      const { model } = fakeModel([
+        versionRow(
+          new Types.ObjectId(),
+          { max_cap: 400, member_rate: 3 },
+          { max_cap: 500, member_rate: 3 },
+        ),
+        versionRow(
+          new Types.ObjectId(),
+          { max_cap: 300, member_rate: 3 },
+          { max_cap: 400, member_rate: 3 },
+        ),
+      ]);
+
+      const result = await listOfferTermsHistory(model as never, listedOffer());
+
+      expect(result.data.map(currencies)).toEqual([
+        [null, null],
+        [null, null],
+      ]);
+    });
+
+    it('listOfferTermsHistory > given a version that recorded its own currency > then it is never replaced by a newer one', async () => {
+      const { model } = fakeModel([
+        versionRow(
+          new Types.ObjectId(),
+          { max_cap: 500, member_rate: 3, cap_currency: 'THB' },
+          { max_cap: 15, member_rate: 3, cap_currency: 'USD' },
+        ),
+        versionRow(
+          new Types.ObjectId(),
+          { max_cap: 20, member_rate: 3, cap_currency: 'USD' },
+          { max_cap: 500, member_rate: 3, cap_currency: 'THB' },
+        ),
+      ]);
+
+      const result = await listOfferTermsHistory(model as never, listedOffer());
+
+      expect(result.data.map(currencies)).toEqual([
+        ['THB', 'USD'],
+        ['USD', 'THB'],
+      ]);
+    });
   });
 });

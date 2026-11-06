@@ -204,7 +204,10 @@ describe('Involve catalogue sync and a capped program’s currency (#5438)', () 
             max_cap: { $not: { $gt: 0 } },
             upsize_max_cap: { $not: { $gt: 0 } },
           },
-          { $set: { currency: 'VND' } },
+          {
+            $set: { currency: 'VND' },
+            $unset: { cap_currency: 1, partner_currency_held: 1 },
+          },
           {},
         ],
       ]);

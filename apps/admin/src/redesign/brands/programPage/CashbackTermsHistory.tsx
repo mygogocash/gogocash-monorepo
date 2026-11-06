@@ -5,8 +5,10 @@ import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import {
+  OFFER_TERMS_UNRECORDED_CURRENCY_NOTE,
   offerTermsHistoryQueryKey,
   offerTermsSavedBy,
+  offerTermsShowsUnrecordedCurrency,
   offerTermsVersionsShown,
 } from "@/lib/offerTermsHistory";
 
@@ -21,13 +23,10 @@ import { ErrorLine, SectionHead } from "../parts";
  */
 export default function CashbackTermsHistory({
   offerId,
-  currency,
   maxCap,
   memberRate,
 }: {
   offerId: string;
-  /** The Max cap's currency: `maxCapCurrency(offer.currency)`. */
-  currency: string;
   maxCap: number | null | undefined;
   memberRate: number | null | undefined;
 }) {
@@ -41,7 +40,8 @@ export default function CashbackTermsHistory({
   });
   const versions = history.data?.data ?? [];
   const total = history.data?.total ?? 0;
-  const shown = offerTermsVersionsShown(versions, currency);
+  // #5438: each version carries its caps' currency from the server.
+  const shown = offerTermsVersionsShown(versions);
   const headingId = `terms-history-${offerId}`;
 
   return (
@@ -73,43 +73,50 @@ export default function CashbackTermsHistory({
           </p>
         </>
       ) : (
-        <ol className="rounded-ggc-xl border-ggc-line m-0 flex list-none flex-col border px-4 pt-4">
-          {shown.map(({ version, lines }, index) => {
-            const last = index === shown.length - 1;
-            return (
-              <li
-                key={version.id}
-                className="grid grid-cols-[128px_12px_minmax(0,1fr)] gap-x-3.5"
-              >
-                <span className="text-ggc-caption text-ggc-ink-faint leading-5 whitespace-nowrap tabular-nums">
-                  {formatDateTimeLine(version.effective_from)}
-                </span>
-                <span
-                  aria-hidden="true"
-                  className="flex flex-col items-center self-stretch"
+        <>
+          <ol className="rounded-ggc-xl border-ggc-line m-0 flex list-none flex-col border px-4 pt-4">
+            {shown.map(({ version, lines }, index) => {
+              const last = index === shown.length - 1;
+              return (
+                <li
+                  key={version.id}
+                  className="grid grid-cols-[128px_12px_minmax(0,1fr)] gap-x-3.5"
                 >
-                  <span className="rounded-ggc-pill bg-ggc-accent mt-[5px] h-2.5 w-2.5 shrink-0" />
-                  {last ? null : (
-                    <span className="bg-ggc-line mt-1 w-px flex-auto" />
-                  )}
-                </span>
-                <span className="flex min-w-0 flex-col pb-4">
-                  {lines.map((line) => (
-                    <span
-                      key={line}
-                      className="text-ggc-body text-ggc-ink [overflow-wrap:anywhere]"
-                    >
-                      {line}
-                    </span>
-                  ))}
-                  <span className="text-ggc-caption text-ggc-ink-faint">
-                    {offerTermsSavedBy(version)}
+                  <span className="text-ggc-caption text-ggc-ink-faint leading-5 whitespace-nowrap tabular-nums">
+                    {formatDateTimeLine(version.effective_from)}
                   </span>
-                </span>
-              </li>
-            );
-          })}
-        </ol>
+                  <span
+                    aria-hidden="true"
+                    className="flex flex-col items-center self-stretch"
+                  >
+                    <span className="rounded-ggc-pill bg-ggc-accent mt-[5px] h-2.5 w-2.5 shrink-0" />
+                    {last ? null : (
+                      <span className="bg-ggc-line mt-1 w-px flex-auto" />
+                    )}
+                  </span>
+                  <span className="flex min-w-0 flex-col pb-4">
+                    {lines.map((line) => (
+                      <span
+                        key={line}
+                        className="text-ggc-body text-ggc-ink [overflow-wrap:anywhere]"
+                      >
+                        {line}
+                      </span>
+                    ))}
+                    <span className="text-ggc-caption text-ggc-ink-faint">
+                      {offerTermsSavedBy(version)}
+                    </span>
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+          {offerTermsShowsUnrecordedCurrency(shown) ? (
+            <p className="text-ggc-caption text-ggc-ink-faint m-0">
+              {OFFER_TERMS_UNRECORDED_CURRENCY_NOTE}
+            </p>
+          ) : null}
+        </>
       )}
       {total > shown.length ? (
         <p className="text-ggc-caption text-ggc-ink-faint m-0">

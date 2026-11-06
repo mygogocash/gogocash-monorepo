@@ -146,6 +146,7 @@ import {
   type HomeLayoutModule,
   BANGKOK_UTC_OFFSET_MS,
   isSettledWithdrawStatus,
+  checkAdminV2PartnerCurrencyAccept,
   checkAdminV2UpsizeMaxCapCurrency,
   sumMoneyLines,
   ADMIN_V2_PROGRAM_FEE_MODES,
@@ -1700,22 +1701,25 @@ function mockBodyHasField(body: unknown, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(body, key);
 }
 
-/** #3106: sample terms versions for one brand page, newest first. */
+/**
+ * #3106: sample terms versions for one brand page, newest first. Each side
+ * carries its caps' currency, as the API sends it (#5438).
+ */
 function mockOfferTermsHistory(offerId: string): OfferTermsHistoryResponse {
   const data = [
     {
       id: `${offerId}-terms-2`,
       effective_from: "2026-10-28T03:15:00.000Z",
       actor: { id: "a1", label: "admin@gogocash.co", role: "superadmin" },
-      before: { max_cap: null, member_rate: 7 },
-      after: { max_cap: 10, member_rate: 7 },
+      before: { max_cap: null, member_rate: 7, cap_currency: "THB" as const },
+      after: { max_cap: 10, member_rate: 7, cap_currency: "THB" as const },
     },
     {
       id: `${offerId}-terms-1`,
       effective_from: "2026-10-21T08:00:00.000Z",
       actor: { id: "a1", label: "admin@gogocash.co", role: "superadmin" },
-      before: { max_cap: null, member_rate: 5 },
-      after: { max_cap: null, member_rate: 7 },
+      before: { max_cap: null, member_rate: 5, cap_currency: "THB" as const },
+      after: { max_cap: null, member_rate: 7, cap_currency: "THB" as const },
     },
   ];
   return { data, total: data.length };
@@ -5996,6 +6000,46 @@ async function handleMockPATCH(
       message: "Category updated successfully",
       data: cat,
     });
+  }
+
+  // #5438 slice 3: the program page's one-step accept of a held partner
+  // currency, by the contract rule the API applies: the held currency and
+  // the caps typed again in one write, the 409 with its code when the
+  // program holds no such currency, and the 400 for a cap not typed again.
+  if (
+    path[0] === "admin" &&
+    path[1] === "offer" &&
+    path[2] &&
+    path[3] === "partner-currency" &&
+    path.length === 4
+  ) {
+    const offer = mockOffers.find((o) => o._id === path[2]) as
+      Offer | undefined;
+    if (!offer) {
+      return jsonErr(404, { statusCode: 404, message: "Offer not found" });
+    }
+    // The mock has no switch: it serves a held record as the API does at 1.
+    const check = checkAdminV2PartnerCurrencyAccept({
+      program: offer,
+      body: b,
+      guardOn: true,
+    });
+    if (check.ok === false) {
+      return jsonErr(check.status, {
+        statusCode: check.status,
+        ...(check.code ? { code: check.code } : {}),
+        message: check.message,
+      });
+    }
+    offer.currency = check.write.currency;
+    (offer as Offer & { cap_currency?: string }).cap_currency =
+      check.write.cap_currency;
+    if (check.write.max_cap !== undefined) offer.max_cap = check.write.max_cap;
+    if (check.write.upsize_max_cap !== undefined) {
+      offer.upsize_max_cap = check.write.upsize_max_cap;
+    }
+    delete offer.partner_currency_held;
+    return ok(offer);
   }
 
   if (path[0] === "admin" && path[1] === "update-offer" && path[2]) {

@@ -1,6 +1,7 @@
 import type { Permission } from "@/lib/rbac/permissions";
 import type { AdminCountrySet, AdminGeoScope } from "@/lib/rbac/geoScope";
 import type {
+  AdminV2PartnerCurrencyHeld,
   AdminV2ProgramFeeMode,
   WithdrawRejectionCode,
 } from "@gogocash/contracts";
@@ -1052,6 +1053,19 @@ export interface Offer {
   upsize_end_time?: string | null;
   upsize_special_commission?: number | null;
   upsize_max_cap?: number | null;
+  /**
+   * #5438 slice 2: the currency this program's caps were typed in, recorded
+   * when a partner sync kept or moved its currency while it had a cap. Read
+   * a saved cap's currency with `adminV2ProgramCapCurrency`, which falls back
+   * to `maxCapCurrency` of `currency` when none is recorded.
+   */
+  cap_currency?: "THB" | "USD" | null;
+  /**
+   * #5438 slice 3: the partner currency a partner sync kept this capped
+   * program out of. Read it with `adminV2PartnerCurrencyHeldOf`, which drops
+   * a record a later sync made stale.
+   */
+  partner_currency_held?: AdminV2PartnerCurrencyHeld | null;
   /** Upsize promo scope: one rate for all products (true) vs per-product-line (false). */
   upsize_all_product_types?: boolean;
   /** Per–product-line commission copy for the upsize promo period (optional). */
@@ -1699,6 +1713,11 @@ export interface OfferTerms {
   max_cap: number | null;
   /** `commission_store`, a percent. */
   member_rate: number | null;
+  /**
+   * #5438: the currency the Max cap was typed in, when the version recorded
+   * it (null, or absent on a version from before).
+   */
+  cap_currency?: "THB" | "USD" | null;
 }
 
 /** One saved change to a brand's Max cap or member rate (#3106). */
