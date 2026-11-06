@@ -138,9 +138,10 @@ export function useInboxList(view: InboxView, search: string) {
 }
 
 /**
- * The count on All (#4709): every chat in the admin's markets. It never
- * carries the search: `/summary?search=` writes no access-log row (#5295
- * review, L2), while the list's search read is logged.
+ * The count on All (#4709): every chat in the admin's markets. It does not
+ * carry the search yet. Since #4273 slice 3 the API logs a searched
+ * `/summary` read as it logs the list's search (the members it matched,
+ * never the words), so sending the search here is the page's step (#4275).
  *
  * It is read when the page opens, on a view change and after a change, never
  * on the list's 15 s poll: each read runs five counts, and for a country or

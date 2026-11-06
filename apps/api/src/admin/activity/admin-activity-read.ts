@@ -26,6 +26,10 @@ export const ADMIN_READ_ACTIONS = [
   // #4273 slice 2: one member's notes for admins (the entry names the member
   // and the note count, never the words).
   'support_inbox.member_notes_viewed',
+  // #4273 slice 3: the side-menu counts read with a search, an existence
+  // check. The entry names the members whose chats it matched and the kind
+  // and length of the search, never its words.
+  'support_inbox.summary_viewed',
   // #3132: one search box across orders, partner records, claims, members.
   'universal_search.viewed',
   // #3477: one member's activity timeline on the member page.

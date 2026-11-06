@@ -33,7 +33,13 @@ import {
 
 export type MemberRecord =
   | { phase: "loading" }
-  | { phase: "error"; message: string; retry: () => void }
+  | {
+      phase: "error";
+      message: string;
+      /** What the read failed with, so a 403 is drawn as a refusal (#5363). */
+      error: unknown;
+      retry: () => void;
+    }
   | { phase: "ready"; source: MemberSource };
 
 /**
@@ -110,6 +116,7 @@ export function useMemberRecord(
     return {
       phase: "error",
       message: "This member could not be opened.",
+      error: null,
       retry: () => undefined,
     };
   }
@@ -118,6 +125,7 @@ export function useMemberRecord(
     return {
       phase: "error",
       message: getApiErrorMessage(detailQ.error, "Could not load this member."),
+      error: detailQ.error,
       retry: () => {
         void detailQ.refetch();
       },

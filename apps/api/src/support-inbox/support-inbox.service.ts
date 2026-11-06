@@ -5,6 +5,7 @@ import {
   adminV2MemberName,
   isUserLocale,
   SUPPORT_CHAT_PAGE_DEFAULT,
+  SUPPORT_CHAT_PAGE_MAX,
   SUPPORT_STAFF_TEXT_MAX,
   SUPPORT_UNANSWERED_STATUSES,
   type SupportDeliveryKind,
@@ -319,6 +320,42 @@ function threadListMatch(query: ThreadListFilters): Record<string, unknown> {
   return match;
 }
 
+type InboxCountKey = keyof AdminV2CustomerInboxCounts;
+
+/** The side menu's items, in the order the counts are read. */
+const INBOX_SUMMARY_COUNT_KEYS: readonly InboxCountKey[] = [
+  'all',
+  'waiting',
+  'in_app',
+  'line_oa',
+  'messenger',
+];
+
+/** #4273 slice 3: the searched counts' facet naming the members matched. */
+const SEARCH_MEMBERS_FACET = 'members';
+
+function noInboxCounts(): AdminV2CustomerInboxCounts {
+  return { all: 0, waiting: 0, in_app: 0, line_oa: 0, messenger: 0 };
+}
+
+/**
+ * #4361: each side-menu item applies the list's filters except the one it
+ * sets: `all` applies none, `waiting` sets `unanswered`, a channel item sets
+ * `channel` (the search, when there is one, applies to every item).
+ */
+function inboxSummaryFrames(
+  query: ThreadListFilters,
+): Record<InboxCountKey, ThreadListFilters> {
+  const { channel, status, unanswered } = query;
+  return {
+    all: {},
+    waiting: { channel, status, unanswered: true },
+    in_app: { status, unanswered, channel: 'in_app' },
+    line_oa: { status, unanswered, channel: 'line_oa' },
+    messenger: { status, unanswered, channel: 'messenger' },
+  };
+}
+
 /**
  * Every support thread that belongs to one member (PDPA export and erasure):
  * threads linked to the account, plus their in-app thread by its key, which
@@ -414,6 +451,17 @@ export type ThreadListFilters = Pick<
   SupportThreadListQuery,
   'channel' | 'status' | 'unanswered' | 'search'
 >;
+
+/** #4273 slice 3: the searched side-menu counts and the members they matched. */
+export type SupportThreadSearchSummary = {
+  response: AdminV2SummaryResponse<AdminV2CustomerInboxSummary>;
+  /**
+   * The linked members of the chats the search matched: each once, newest
+   * account first, at most `SUPPORT_CHAT_PAGE_MAX`. For the read row only;
+   * never sent to the page.
+   */
+  matchedMemberIds: string[];
+};
 
 export type SupportThreadPageQuery = {
   before?: string;
@@ -995,64 +1043,116 @@ export class SupportInboxService {
    * `channel`, `all` applies none), through the list's own filter and market
    * scope, so a count equals the rows its item opens. One bounded `$count`
    * per item; an empty country assignment counts nothing without reading.
-   * #4273: the list's `search` applies to every count, All included, capped
-   * like the list's (503 past the cap).
    * Counts only: no member and no message text leave the aggregate.
+   *
+   * #4273 slice 3 (review round 1, L3): these counts never take a search. A
+   * searched count is an existence check that must be logged, so it has one
+   * way in, `summarizeThreadSearch`, which also names the members for the
+   * read row; a search passed here is refused before anything is read, so
+   * no other caller (an MCP twin, an export) can count without that row.
    * The page should refresh these counts on a view change, not on the list's
    * 15 s poll: each call runs five counts, and for a country or region admin
    * each one joins users once per linked thread.
    */
   async summarizeThreads(
-    query: ThreadListFilters = {},
+    query: Omit<ThreadListFilters, 'search'> = {},
     access: AdminGeoAccess = HQ_ACCESS,
     now: Date = new Date(),
   ): Promise<AdminV2SummaryResponse<AdminV2CustomerInboxSummary>> {
-    const counts: AdminV2CustomerInboxCounts = {
-      all: 0,
-      waiting: 0,
-      in_app: 0,
-      line_oa: 0,
-      messenger: 0,
-    };
+    if ((query as ThreadListFilters).search !== undefined) {
+      throw new Error(
+        'summarizeThreads takes no search: a searched count goes through summarizeThreadSearch, whose members the caller must log.',
+      );
+    }
+    const counts = noInboxCounts();
     if (!isEmptyCountryAssignment(access.countrySet)) {
       const scope = threadScopeStages(access.countrySet);
-      // #4273: no menu item sets the search, so every count applies it, All
-      // included, like the list the page shows beside them.
-      const search = query.search ? threadSearchStages(query.search) : [];
       const count = async (frame: ThreadListFilters): Promise<number> => {
         const pipeline: PipelineStage[] = [
           { $match: threadListMatch(frame) },
           ...scope,
-          ...search,
           { $count: 'threads' },
         ];
-        const [row] = (await (query.search
-          ? this.searchAggregate(pipeline)
-          : this.threads.aggregate(pipeline, {
-              maxTimeMS: ADMIN_V2_SUMMARY_MAX_TIME_MS,
-            }))) as Array<{ threads?: unknown }>;
+        const [row] = (await this.threads.aggregate(pipeline, {
+          maxTimeMS: ADMIN_V2_SUMMARY_MAX_TIME_MS,
+        })) as Array<{ threads?: unknown }>;
         return Math.trunc(Number(row?.threads) || 0);
       };
-      const { channel, status, unanswered } = query;
-      const [all, waiting, inApp, lineOa, messenger] = await Promise.all([
-        count({}),
-        count({ channel, status, unanswered: true }),
-        count({ status, unanswered, channel: 'in_app' }),
-        count({ status, unanswered, channel: 'line_oa' }),
-        count({ status, unanswered, channel: 'messenger' }),
-      ]);
-      Object.assign(counts, {
-        all,
-        waiting,
-        in_app: inApp,
-        line_oa: lineOa,
-        messenger,
+      const frames = inboxSummaryFrames(query);
+      const totals = await Promise.all(
+        INBOX_SUMMARY_COUNT_KEYS.map((key) => count(frames[key])),
+      );
+      INBOX_SUMMARY_COUNT_KEYS.forEach((key, index) => {
+        counts[key] = totals[index] ?? 0;
       });
     }
     return adminV2SummaryBlock(
       { counts, totals: noSummaryPart(), items: noSummaryPart() },
       now,
     );
+  }
+
+  /**
+   * #4273 slice 3 (#5295 review round 2, L1 and L2): the side-menu counts for
+   * a search. A search joins two collections for every chat in scope, and a
+   * count never stops early, so the five counts are one pass: the market
+   * scope and the search run once, then each menu item counts the rows that
+   * reach it through the list's own filter (`$facet`), so each count still
+   * equals the rows its item opens with the same search. Capped at
+   * `SUPPORT_SEARCH_MAX_TIME_MS` (503 past it, the search never echoed); an
+   * empty country assignment counts nothing without reading.
+   *
+   * A searched count is an existence check (a count filtered by a User ID or
+   * a LINE ID confirms a member's chat), so the same pass names the members
+   * whose chats it matched, for the read row the controller writes (R103:
+   * as the list's row does). Each member once, newest account first, at most
+   * the list's largest page (`SUPPORT_CHAT_PAGE_MAX`); an unlinked chat names
+   * nobody. No message text leaves the aggregate.
+   */
+  async summarizeThreadSearch(
+    query: ThreadListFilters & { search: string },
+    access: AdminGeoAccess,
+    now: Date = new Date(),
+  ): Promise<SupportThreadSearchSummary> {
+    const counts = noInboxCounts();
+    let matchedMemberIds: string[] = [];
+    if (!isEmptyCountryAssignment(access.countrySet)) {
+      const frames = inboxSummaryFrames(query);
+      const facet: Record<string, PipelineStage.FacetPipelineStage[]> = {
+        [SEARCH_MEMBERS_FACET]: [
+          { $match: { gogocash_user_id: { $ne: null } } },
+          { $group: { _id: '$gogocash_user_id' } },
+          { $sort: { _id: -1 } },
+          { $limit: SUPPORT_CHAT_PAGE_MAX },
+        ],
+      };
+      for (const key of INBOX_SUMMARY_COUNT_KEYS) {
+        facet[key] = [
+          { $match: threadListMatch(frames[key]) },
+          { $count: 'threads' },
+        ];
+      }
+      const [row] = (await this.searchAggregate([
+        ...threadScopeStages(access.countrySet),
+        ...threadSearchStages(query.search),
+        { $facet: facet },
+      ])) as Array<
+        Record<string, Array<{ threads?: unknown; _id?: unknown }> | undefined>
+      >;
+      for (const key of INBOX_SUMMARY_COUNT_KEYS) {
+        counts[key] = Math.trunc(Number(row?.[key]?.[0]?.threads) || 0);
+      }
+      matchedMemberIds = (row?.[SEARCH_MEMBERS_FACET] ?? []).map((member) =>
+        String(member._id),
+      );
+    }
+    return {
+      response: adminV2SummaryBlock(
+        { counts, totals: noSummaryPart(), items: noSummaryPart() },
+        now,
+      ),
+      matchedMemberIds,
+    };
   }
 
   /**

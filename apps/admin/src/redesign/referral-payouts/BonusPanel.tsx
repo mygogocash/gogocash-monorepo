@@ -32,6 +32,7 @@ import {
   percentList,
   rateWords,
   reasonWords,
+  refusalWords,
   slotsNote,
   slotsWords,
 } from "./referralPayoutsModel";
@@ -363,17 +364,19 @@ export default function BonusPanel({
         <p className="text-ggc-body text-ggc-ink-muted m-0">{NO_FRIEND_ID}</p>
       );
     } else if (receiptQ.isError) {
-      const words = getApiErrorMessage(
-        receiptQ.error,
-        "The server did not answer.",
-      );
       receipt = isRefusal(receiptQ.error) ? (
-        <p className="text-ggc-body text-ggc-ink-muted m-0">{words}</p>
+        // A 403 with no words reads the plain no-permission line (#5363).
+        <p className="text-ggc-body text-ggc-ink-muted m-0">
+          {refusalWords(receiptQ.error)}
+        </p>
       ) : (
         <StateBlock
           variant="error"
           what="this friend's bonuses"
-          reason={words}
+          reason={getApiErrorMessage(
+            receiptQ.error,
+            "The server did not answer.",
+          )}
           onRetry={() => void receiptQ.refetch()}
         />
       );

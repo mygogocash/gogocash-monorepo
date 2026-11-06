@@ -9,9 +9,14 @@ import {
   getReferralReceipt,
   getUserReferralSummary,
 } from "@/lib/api/adminModulesApi";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { canDrawInviteQr, downloadInviteQrPng } from "@/lib/inviteQr";
 
 import { formatMoney } from "../format";
+import {
+  isRefusal,
+  refusalWords,
+} from "../referral-payouts/referralPayoutsModel";
 import Button, { IconButton } from "../ui/Button";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import Dialog from "../ui/Dialog";
@@ -148,7 +153,8 @@ const MONO = "font-ggc-mono text-ggc-id-body [overflow-wrap:anywhere]";
  * focus move behind it (Cmd/Ctrl+K) comes back, and focus goes back to View,
  * or to the friends search box when a search that landed while it was open
  * has taken View off the page. A read that failed is announced, with Try
- * again.
+ * again. A refusal (403) is the server's words with no Try again, in the
+ * friends block and in the receipt (#5363).
  */
 export default function MemberReferralsPage({
   userId,
@@ -208,6 +214,7 @@ export default function MemberReferralsPage({
     friendsBody = (
       <LoadError
         message="Could not load this member's referrals."
+        error={summaryQ.error}
         onRetry={() => void summaryQ.refetch()}
       />
     );
@@ -428,12 +435,22 @@ export default function MemberReferralsPage({
           }
         >
           {/* Try again puts a read with no receipt back to pending, so
-              "Loading…" shows while it runs and a second failure is a new alert. */}
-          {receiptQ.isError ? (
+              "Loading…" shows while it runs and a second failure is a new alert.
+              A refusal is the server's words with no Try again (#5363). */}
+          {receiptQ.isError && isRefusal(receiptQ.error) ? (
+            <p role="alert" className="text-ggc-body text-ggc-ink-muted m-0">
+              {refusalWords(receiptQ.error)}
+            </p>
+          ) : receiptQ.isError ? (
             <div className="flex flex-col items-start gap-3">
-              <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-                Could not load this referral&apos;s conversions.
-              </p>
+              <div role="alert" className="flex flex-col gap-1">
+                <p className="text-ggc-body text-ggc-danger m-0">
+                  Could not load this referral&apos;s conversions.
+                </p>
+                <p className="text-ggc-body text-ggc-ink-muted m-0">
+                  {getApiErrorMessage(receiptQ.error)}
+                </p>
+              </div>
               <Button
                 variant="secondary"
                 size="sm"

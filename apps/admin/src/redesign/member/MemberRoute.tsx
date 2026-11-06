@@ -129,7 +129,13 @@ function MemberRedesign({
     return <p className="text-ggc-body text-ggc-ink-muted m-0">Loading…</p>;
   }
   if (record.phase === "error") {
-    return <LoadError message={record.message} onRetry={record.retry} />;
+    return (
+      <LoadError
+        message={record.message}
+        error={record.error}
+        onRetry={record.retry}
+      />
+    );
   }
   const benefits =
     record.source.creditScoreEnabled || record.source.gogoPassEnabled;

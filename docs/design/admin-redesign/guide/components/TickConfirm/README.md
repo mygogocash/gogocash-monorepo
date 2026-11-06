@@ -44,8 +44,8 @@ Record line
 List footer
 - Row: wraps, gap 8px 12px, centred, padding-top 2px.
 - Tick label: flex 1 1 360px, gap 10px. Checkbox 18 × 18 px. Sentence in `body`, `ink`.
-- Clear list: 40px high, padding 0 16px, 1px `line` border, `radius-md` (8px), `surface-raised` fill, `ink` text, `label` (500).
-- Give N rewards: 40px high, padding 0 16px, `radius-md` (8px), `label` (500), `on-accent` text. Enabled: `accent` fill and border, pointer cursor. Disabled: `ink-disabled` fill and border, not-allowed cursor.
+- Clear list: 36px high (`control-height`), padding 0 16px, 1px `line` border, `radius-md` (8px), `surface-raised` fill, `ink` text, `label` (500).
+- Give N rewards: 36px high (`control-height`), padding 0 16px, `radius-md` (8px), `label` (500), `on-accent` text. Enabled: `accent` fill and border, pointer cursor. Disabled: `ink-disabled` fill and border, not-allowed cursor.
 
 ## States
 
