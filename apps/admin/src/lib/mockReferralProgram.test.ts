@@ -507,6 +507,193 @@ describe("mockReferralProgram (#4233)", () => {
     );
   });
 
+  it("board: Pause and Resume take an optional reason, as the API does since #3960, and the reason is not part of the programme", () => {
+    mockState("board");
+    const sends: [Record<string, unknown>, boolean][] = [
+      [
+        {
+          referral_bonus_paused: true,
+          hold_reason: "Partner payout file late",
+        },
+        true,
+      ],
+      // A null reason beside the hold is no reason (review F7).
+      [{ referral_bonus_paused: false, hold_reason: null }, false],
+      // Characters are code points: 500 emoji are 500 (review F4).
+      [
+        { referral_bonus_paused: true, hold_reason: "\u{1F600}".repeat(500) },
+        true,
+      ],
+      [
+        { referral_bonus_paused: false, hold_reason: "a\uFE0F".repeat(250) },
+        false,
+      ],
+      [{ referral_bonus_paused: true, hold_reason: "r".repeat(500) }, true],
+      // Round 2 delta N5: text a note can hold is never refused.
+      [
+        {
+          referral_bonus_paused: true,
+          hold_reason: "late \u{1F468}\u200D\u{1F469}\u200D\u{1F467}",
+        },
+        true,
+      ],
+      [
+        {
+          referral_bonus_paused: false,
+          hold_reason: "ok \u{1F44D}\u{1F3FD} TH \u{1F1F9}\u{1F1ED}",
+        },
+        false,
+      ],
+      [
+        {
+          referral_bonus_paused: true,
+          hold_reason: "Tạm dừng chi trả".normalize("NFC"),
+        },
+        true,
+      ],
+      [
+        {
+          referral_bonus_paused: false,
+          hold_reason: "Tạm dừng chi trả".normalize("NFD"),
+        },
+        false,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "พาร์ทเนอร์ส่งไฟล์ช้า" },
+        true,
+      ],
+      // Only zero-width and invisible characters: no reason (N1).
+      [
+        { referral_bonus_paused: false, hold_reason: "\u200B\u2060\uFEFF" },
+        false,
+      ],
+      // Blank is no reason.
+      [{ referral_bonus_paused: false, hold_reason: "   " }, false],
+    ];
+    for (const [body, paused] of sends) {
+      const result = tryMockReferralProgramRequest(
+        request("PATCH", PROGRAMME, "super_admin", body),
+      );
+      expect(result?.status).toBe(200);
+      const reward = (result?.body as ProgrammeBody | undefined)?.reward;
+      expect(reward?.referral_bonus_paused).toBe(paused);
+      expect(reward).not.toHaveProperty("hold_reason");
+    }
+  });
+
+  it("board: a blank reason without Pause or Resume counts as none and is not refused (review F6)", () => {
+    mockState("board");
+    for (const body of [
+      { hold_reason: "" },
+      { hold_reason: "  " },
+      { hold_reason: "\u200B\u200D" },
+      { hold_reason: " ", inviter_max_conversions: 12 },
+    ]) {
+      const result = tryMockReferralProgramRequest(
+        request("PATCH", PROGRAMME, "super_admin", body),
+      );
+      expect(result?.status).toBe(200);
+    }
+    const read = tryMockReferralProgramRequest(
+      request("GET", PROGRAMME, "super_admin"),
+    );
+    expect(
+      (read?.body as ProgrammeBody | undefined)?.reward.inviter_max_conversions,
+    ).toBe(12);
+  });
+
+  it("board: a reason is refused in exactly the API's words when it is too long, not text, holds a control or direction mark, comes without Pause or Resume, or comes with another setting", () => {
+    mockState("board");
+    const tooLong =
+      "hold_reason must be shorter than or equal to 500 characters";
+    const notText = "hold_reason must be a string";
+    const badCharacter =
+      "hold_reason cannot contain control characters, line or paragraph separators, text direction characters or tag characters";
+    const cases: [Record<string, unknown>, string][] = [
+      [{ referral_bonus_paused: true, hold_reason: "r".repeat(501) }, tooLong],
+      [
+        { referral_bonus_paused: true, hold_reason: "\u{1F600}".repeat(501) },
+        tooLong,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "a\uFE0F".repeat(251) },
+        tooLong,
+      ],
+      [{ referral_bonus_paused: true, hold_reason: 7 }, notText],
+      [{ referral_bonus_paused: true, hold_reason: { text: "late" } }, notText],
+      [{ referral_bonus_paused: true, hold_reason: ["late"] }, notText],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\u0000" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\nnext" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\u0085" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late \u202Eevil" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late \u2066x" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\u2028next" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\u2029next" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\u200E" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\u200F" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\u061C" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\u{E0049}" },
+        badCharacter,
+      ],
+      [
+        { hold_reason: "Partner payout file late" },
+        "Nothing was saved. A reason is saved only with Pause payouts or Resume payouts.",
+      ],
+      [
+        {
+          referral_bonus_paused: true,
+          hold_reason: "Partner payout file late",
+          inviter_reward_percent: 12,
+        },
+        "Nothing was saved. Pausing or resuming payouts must be saved on its own, without other changes. Reload the page and try again.",
+      ],
+    ];
+    for (const [body, words] of cases) {
+      const result = tryMockReferralProgramRequest(
+        request("PATCH", PROGRAMME, "super_admin", body),
+      );
+      expect(result?.status).toBe(400);
+      expect((result?.body as Envelope | undefined)?.message).toBe(words);
+    }
+    const read = tryMockReferralProgramRequest(
+      request("GET", PROGRAMME, "super_admin"),
+    );
+    expect((read?.body as ProgrammeBody | undefined)?.reward).toEqual(
+      liveReferralReward(),
+    );
+  });
+
   it("answers 400 in the pipe's words when a DTO key arrives with the wrong type, and changes nothing", () => {
     mockState("board");
     const number = tryMockReferralProgramRequest(

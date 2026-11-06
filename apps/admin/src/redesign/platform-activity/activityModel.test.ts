@@ -38,6 +38,10 @@ describe("activityModel", () => {
     expect(actionLabel("search_featured_term.created")).toBe(
       "Featured search term added",
     );
+    // #3960: page 44's Pause and Resume (and every other programme save).
+    expect(actionLabel("referral_programme.updated")).toBe(
+      "Referral programme updated",
+    );
     // #4209: the GoGoPass member reads the API logs.
     expect(actionLabel("gogopass.members_viewed")).toBe(
       "Viewed GoGoPass members",
@@ -73,6 +77,19 @@ describe("activityModel", () => {
   it("formats a before → after line", () => {
     expect(changeLine(FIXTURE_FEE.changes[0]!)).toBe("system · TH: 5 % → 6 %");
     expect(changeLine(FIXTURE_WITHDRAW.changes[0]!)).toBe("pending → approved");
+  });
+
+  it("PIN: shows a payouts hold reason on the line page 71's reasons use (#3960)", () => {
+    expect(
+      changeLine({
+        field: "hold_reason",
+        country: null,
+        before: null,
+        after: "Partner payout file late",
+        before_unit: null,
+        after_unit: null,
+      }),
+    ).toBe("hold_reason: — → Partner payout file late");
   });
 
   it("groups events by Bangkok day, newest day first", () => {

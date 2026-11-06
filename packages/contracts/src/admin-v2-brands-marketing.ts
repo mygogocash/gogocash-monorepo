@@ -26,6 +26,8 @@
  *   board 1B) and read the steps, with their times, of each friend who opened
  *   it before joining. Founder privacy call, 1 Nov 2026: joined friends only;
  *   a visitor who never joined is counted on the funnel, never listed.
+ * - #3960 item 3: the optional reason Pause and Resume payouts send on the
+ *   Referral program page (page 44, board 1D), saved to Platform activity.
  *
  * Field case follows the API module a route lives in: the brand pages answer
  * in snake_case; the summary keeps `asOf`, as every BE-02 summary does.
@@ -1855,4 +1857,142 @@ export interface AdminV2InviteCodeJourneysResponse {
   total_capped: boolean;
   /** Most recent join first; at most `ADMIN_V2_INVITE_CODE_JOURNEYS_MAX`. */
   journeys: AdminV2InviteCodeJourney[];
+}
+
+/* ---------- #3960 item 3: the payouts hold reason (page 44, board 1D) ---------- */
+
+/**
+ * Today's route, `PATCH /point/admin-referral-programme` (Super Admin, head
+ * office only). Pause and Resume payouts send `referral_bonus_paused` on its
+ * own; since #3960 they may also send `hold_reason`, the one field allowed
+ * beside the hold.
+ *
+ * - Optional. A hold sent without one saves exactly as before, so a page that
+ *   does not send it yet keeps working. `null` is no reason.
+ * - Trimmed. Empty, only spaces, or only zero-width and invisible
+ *   characters (format characters such as U+200B, U+200D, U+2060 and U+FEFF,
+ *   variation selectors, the combining grapheme joiner, the Hangul fillers
+ *   and the braille blank) is no reason, everywhere: beside a hold, alone, or
+ *   beside another setting (`adminV2ReferralHoldReasonText`).
+ * - One line of text, at most `ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH`
+ *   characters. A character is one Unicode code point (`[...text].length`):
+ *   an emoji such as U+1F600 is one, a variation selector (U+FE0F) is one
+ *   more, and the count is taken before the trim. An HTML `maxLength` counts
+ *   UTF-16 units, so it never lets through more than the server takes.
+ * - Refused, and exactly these: control characters (U+0000 to U+001F and
+ *   U+007F to U+009F: NUL, tab, line feed, carriage return and the rest of C0,
+ *   DEL and C1); the line and paragraph separators (U+2028, U+2029); text
+ *   direction characters (the marks U+200E LRM, U+200F RLM and U+061C ALM,
+ *   the embeddings and overrides U+202A to U+202E, the isolates U+2066 to
+ *   U+2069); and tag characters (U+E0000 to U+E007F). Thai and Vietnamese
+ *   combining marks (precomposed or decomposed), emoji with ZWJ, skin tones
+ *   and flags, and U+200C ZWNJ inside a word are all accepted.
+ * - Each rule has one answer, a pipe 400 whose `message` is exactly one of
+ *   `ADMIN_V2_REFERRAL_HOLD_REASON_NOT_TEXT_MESSAGE`,
+ *   `ADMIN_V2_REFERRAL_HOLD_REASON_TOO_LONG_MESSAGE` or
+ *   `ADMIN_V2_REFERRAL_HOLD_REASON_BAD_CHARACTER_MESSAGE`, checked in that
+ *   order (`adminV2ReferralHoldReasonProblem`). Nothing is saved.
+ * - Never stored on the programme and never in its answer. It rides on the
+ *   hold's own Platform activity event (`referral_programme.updated`) as
+ *   `{ field: "hold_reason", from: null, to: <reason> }` in
+ *   `metadata.changes`: the key page 71's close and pause reasons use, so
+ *   `GET /admin/activity` lists it in `changes[]`. The event's `summary`
+ *   never carries the reason, only "hold_reason (see changes)".
+ * - The event and the hold commit together, and the hold's before value is
+ *   the one its own write replaced, so two operators racing each get a true
+ *   row. A hold that does not move writes no event; with a reason it writes
+ *   a reason-only event (`summary` "... referral_bonus_paused stays true;
+ *   hold_reason (see changes)"), as page 71 does with
+ *   `market_availability.hold_reason_changed`.
+ * - A reason sent without Pause or Resume (`referral_bonus_paused` not a
+ *   boolean) is refused with 400
+ *   `ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE`, and a hold sent with
+ *   any other setting with 400 "Nothing was saved. Pausing or resuming
+ *   payouts must be saved on its own, without other changes. Reload the page
+ *   and try again.". Nothing is saved on either.
+ * - Free text kept for good in an audit log every head-office viewer reads:
+ *   the page asks the admin not to name members or paste contact details.
+ */
+export const ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH = 500;
+/** 400 for a reason sent without Pause or Resume. */
+export const ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE =
+  "Nothing was saved. A reason is saved only with Pause payouts or Resume payouts.";
+/** 400 for a reason that is not text (a number, a list, an object, true). */
+export const ADMIN_V2_REFERRAL_HOLD_REASON_NOT_TEXT_MESSAGE =
+  "hold_reason must be a string";
+/** 400 for a reason over the limit, in code points before the trim. */
+export const ADMIN_V2_REFERRAL_HOLD_REASON_TOO_LONG_MESSAGE = `hold_reason must be shorter than or equal to ${ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH} characters`;
+/** 400 for a reason with a character the rules above refuse. */
+export const ADMIN_V2_REFERRAL_HOLD_REASON_BAD_CHARACTER_MESSAGE =
+  "hold_reason cannot contain control characters, line or paragraph separators, text direction characters or tag characters";
+
+/** Exactly the refused set the comment above lists. */
+function isRefusedHoldReasonCodePoint(code: number): boolean {
+  return (
+    // Control characters: C0, DEL and C1.
+    code <= 0x1f ||
+    (code >= 0x7f && code <= 0x9f) ||
+    // Line and paragraph separators.
+    code === 0x2028 ||
+    code === 0x2029 ||
+    // Text direction marks, embeddings, overrides and isolates.
+    code === 0x061c ||
+    code === 0x200e ||
+    code === 0x200f ||
+    (code >= 0x202a && code <= 0x202e) ||
+    (code >= 0x2066 && code <= 0x2069) ||
+    // Tag characters.
+    (code >= 0xe0000 && code <= 0xe007f)
+  );
+}
+
+/**
+ * A reason made only of these shows nothing, so it is blank: format
+ * characters (Cf, such as U+200B, U+200D, U+2060, U+FEFF and U+00AD), white
+ * space, the variation selectors, U+034F, the Hangul fillers and U+2800.
+ */
+const INVISIBLE_ONLY =
+  /^[\p{Cf}\p{White_Space}\u034F\u115F\u1160\u2800\u3164\uFE00-\uFE0F\uFFA0\u{E0100}-\u{E01EF}]*$/u;
+
+/**
+ * The pipe's answer for a sent `hold_reason`, or null when it is acceptable.
+ * `undefined` and `null` are no reason and pass.
+ */
+export function adminV2ReferralHoldReasonProblem(
+  value: unknown,
+): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") {
+    return ADMIN_V2_REFERRAL_HOLD_REASON_NOT_TEXT_MESSAGE;
+  }
+  const characters = [...value];
+  if (characters.length > ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH) {
+    return ADMIN_V2_REFERRAL_HOLD_REASON_TOO_LONG_MESSAGE;
+  }
+  if (
+    characters.some((character) =>
+      isRefusedHoldReasonCodePoint(character.codePointAt(0) ?? 0),
+    )
+  ) {
+    return ADMIN_V2_REFERRAL_HOLD_REASON_BAD_CHARACTER_MESSAGE;
+  }
+  return null;
+}
+
+/**
+ * The reason as recorded: trimmed text, or null when none (not text, empty,
+ * or only white space and invisible characters).
+ */
+export function adminV2ReferralHoldReasonText(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || INVISIBLE_ONLY.test(trimmed)) return null;
+  return trimmed;
+}
+
+/** What Pause payouts (`true`) and Resume payouts (`false`) send. */
+export interface AdminV2ReferralHoldSave {
+  referral_bonus_paused: boolean;
+  /** Optional; see the rules above. */
+  hold_reason?: string | null;
 }

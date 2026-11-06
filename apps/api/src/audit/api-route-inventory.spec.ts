@@ -3178,9 +3178,14 @@ describe('API route inventory', () => {
     expect(
       findRoute(inventory, 'PATCH', '/admin/product-access/{product}'),
     ).toMatchObject({ ...superAdminWrite, handler: 'setMode' });
+    // #3960 round 2 delta N2: the referral programme save is rate limited.
     expect(
       findRoute(inventory, 'PATCH', '/point/admin-referral-programme'),
-    ).toMatchObject({ ...superAdminWrite, handler: 'saveReferralProgramme' });
+    ).toMatchObject({
+      ...superAdminWrite,
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      handler: 'saveReferralProgramme',
+    });
 
     expect(
       findRoute(inventory, 'GET', '/admin/credit-scores/config'),

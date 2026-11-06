@@ -31,8 +31,14 @@
  *
  * PATCHes are kept in this process (restart the dev server to start again).
  */
-// Imports nothing: mockApiCore loads this module, and every lib/api module
-// loads the axios client, which loads mockApiCore (no-circular-deps.test.ts).
+// Imports only @gogocash/contracts, a package, which cannot form a cycle:
+// mockApiCore loads this module, and every lib/api module loads the axios
+// client, which loads mockApiCore (no-circular-deps.test.ts).
+import {
+  ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE,
+  adminV2ReferralHoldReasonProblem,
+  adminV2ReferralHoldReasonText,
+} from "@gogocash/contracts";
 
 type MockApiInput = {
   method: string;
@@ -111,6 +117,7 @@ const DTO_KEYS = new Set([
   "friend_purchase_window_days",
   "referral_bonus_enabled",
   "referral_bonus_paused",
+  "hold_reason",
   "bonus_period_starts_at",
   "bonus_period_ends_at",
   "bonus_period_max_conversions",
@@ -365,17 +372,36 @@ function saveProgramme(body: unknown): MockApiResult {
   }
   // The pipe judges the period fields with the others, in one answer (#5239).
   wrongType.push(...periodFieldWords(sent));
+  // #3960: the reason's one answer from the DTO, by the contract's own rule
+  // (text, 500 code points, no control or text direction marks).
+  const reasonProblem = adminV2ReferralHoldReasonProblem(sent.hold_reason);
+  if (reasonProblem) wrongType.push(reasonProblem);
   if (wrongType.length > 0) {
     return envelope(400, wrongType.join(", "), PROGRAMME);
   }
-  // The service refuses the payouts hold sent with anything else (#5239).
+  // The service refuses the payouts hold sent with anything but its reason (#5239, #3960).
   if (
     typeof sent.referral_bonus_paused === "boolean" &&
     Object.keys(sent).some(
-      (key) => key !== "referral_bonus_paused" && sent[key] !== undefined,
+      (key) =>
+        key !== "referral_bonus_paused" &&
+        key !== "hold_reason" &&
+        sent[key] !== undefined,
     )
   ) {
     return envelope(400, HOLD_ALONE_MESSAGE, PROGRAMME);
+  }
+  // A reason belongs to a Pause or a Resume (#3960); a blank one is none. It
+  // is saved to Platform activity only, so the programme answer never carries it.
+  if (
+    adminV2ReferralHoldReasonText(sent.hold_reason) !== null &&
+    typeof sent.referral_bonus_paused !== "boolean"
+  ) {
+    return envelope(
+      400,
+      ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE,
+      PROGRAMME,
+    );
   }
   // Past that rule, a boolean hold is a hold saved alone: it is not judged on
   // the stored numbers (#5255). The mock stores no wording to judge.

@@ -6,6 +6,10 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import {
+  ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE,
+  adminV2ReferralHoldReasonText,
+} from '@gogocash/contracts';
 import type { ClientSession, Model } from 'mongoose';
 
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
@@ -110,6 +114,8 @@ type ReferralProgrammeSaveInput = ReferralProgrammeCopy &
   > & {
     bonus_period_starts_at?: string | Date | null;
     bonus_period_ends_at?: string | Date | null;
+    /** #3960: why payouts are paused or resumed; for the activity event only. */
+    hold_reason?: string | null;
   };
 
 /*
@@ -124,13 +130,51 @@ type ReferralProgrammeSaveInput = ReferralProgrammeCopy &
 const HOLD_SAVED_ALONE_MESSAGE =
   'Nothing was saved. Pausing or resuming payouts must be saved on its own, without other changes. Reload the page and try again.';
 
+/**
+ * #3960 item 3: the hold may carry its reason, and nothing else. The reason
+ * changes no setting, so it cannot release or move a hold.
+ */
+const HOLD_SAVE_FIELDS = new Set(['referral_bonus_paused', 'hold_reason']);
+
 function holdSentWithOtherSettings(input: object | null | undefined): boolean {
   if (!input) return false;
   const fields = input as Record<string, unknown>;
   if (typeof fields.referral_bonus_paused !== 'boolean') return false;
   return Object.keys(fields).some(
-    (field) => field !== 'referral_bonus_paused' && fields[field] !== undefined,
+    (field) => !HOLD_SAVE_FIELDS.has(field) && fields[field] !== undefined,
   );
+}
+
+/** The reason as the activity event records it: trimmed, or null for none. */
+function holdReasonOf(input: object | null | undefined): string | null {
+  return adminV2ReferralHoldReasonText(
+    (input as Record<string, unknown> | null | undefined)?.hold_reason,
+  );
+}
+
+/**
+ * #3960 item 3: a reason belongs to a Pause or a Resume. Sent without one it
+ * would describe nothing, so it is refused rather than dropped. A blank one is
+ * no reason anywhere (review F6), so it is never refused for being blank.
+ */
+function holdReasonSentWithoutHold(input: object | null | undefined): boolean {
+  if (!input) return false;
+  return (
+    holdReasonOf(input) !== null &&
+    typeof (input as Record<string, unknown>).referral_bonus_paused !==
+      'boolean'
+  );
+}
+
+/** What a Pause or Resume asks for: the hold's new value and its reason. */
+type HoldSave = { to: boolean; reason: string | null };
+
+/** One change as the row's `summary` names it; a reason never appears there. */
+function summaryClause(change: ReferralProgrammeChange): string {
+  // Review F3: free text stays in `changes` (and so the row's metadata) only,
+  // so a reason cannot forge or hide a clause of the summary.
+  if (change.field === 'hold_reason') return 'hold_reason (see changes)';
+  return `${change.field} ${String(change.from)} → ${String(change.to)}`;
 }
 
 /**
@@ -560,10 +604,24 @@ export class ReferralProgrammeService implements OnModuleInit {
       });
     }
 
+    if (holdReasonSentWithoutHold(input)) {
+      throw new BadRequestException({
+        message: ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE,
+        errors: [
+          {
+            field: 'hold_reason',
+            reason:
+              'A reason describes a pause or a resume, so it is saved only with one.',
+          },
+        ],
+      });
+    }
+
     /*
-     * A hold saved alone (the check above refuses it beside anything else) is
-     * not judged on the stored wording or numbers: a rule that tightened after
-     * they were saved must never block the emergency brake (#5241 review M1).
+     * A hold saved alone (the check above refuses it beside anything but its
+     * reason, #3960) is not judged on the stored wording or numbers: a rule
+     * that tightened after they were saved must never block the emergency
+     * brake (#5241 review M1).
      * The period is judged only when a save carries it, and the write below
      * names only what a save carries, so a hold moves the hold and nothing
      * else.
@@ -811,8 +869,13 @@ export class ReferralProgrammeService implements OnModuleInit {
     }) as unknown as Record<string, unknown>;
     const changes: ReferralProgrammeChange[] = [];
     for (const field of REFERRAL_REWARD_FIELDS) {
-      // A hold saved alone writes only the hold, so the trail records only it.
-      if (holdOnly && field !== 'referral_bonus_paused') continue;
+      /*
+       * A hold saved alone writes only the hold, and its change is worked out
+       * inside the transaction from the value its own write replaced (review
+       * F1, `writeWithAudit`), never from the read above, which a racing save
+       * can make stale.
+       */
+      if (holdOnly) continue;
       const from = resolvedBefore[field];
       const to = mergedRewardFields[field] ?? from;
       if (to !== from) changes.push({ field, from, to });
@@ -828,10 +891,18 @@ export class ReferralProgrammeService implements OnModuleInit {
       if (to !== from) changes.push({ field, from, to });
     }
 
-    await this.writeWithAudit(update, changes, {
-      ...actor,
-      label: updatedBy.trim(),
-    });
+    const hold: HoldSave | null = holdOnly
+      ? {
+          to: input.referral_bonus_paused as boolean,
+          reason: holdReasonOf(input),
+        }
+      : null;
+    await this.writeWithAudit(
+      update,
+      changes,
+      { ...actor, label: updatedBy.trim() },
+      hold,
+    );
     /*
      * #3101 — the switch lives in this record now, so no restart follows a
      * change to it. The first save that turns it on draws the programme's
@@ -852,12 +923,29 @@ export class ReferralProgrammeService implements OnModuleInit {
    * transaction: an audit failure aborts the setting change and surfaces as an
    * error, so an operator is never told a money setting saved when its record
    * was lost. A save that changes nothing writes no record, so re-sending the
-   * same form cannot flood the trail.
+   * same form writes nothing new. The one exception is a Pause or Resume with
+   * a reason (below), which records its reason even when the hold does not
+   * move, so every send of it adds a row; the route's rate limit (10 a minute
+   * per client, `PointController.saveReferralProgramme`) is what stops a loop
+   * from flooding the trail.
+   *
+   * The payouts hold (`hold`, a Pause or Resume saved alone) is written with
+   * `findOneAndUpdate` and `returnDocument: 'before'` inside the transaction,
+   * and its change is worked out from the value that write replaced (review
+   * F1, as #4962 did for Top brands). A save that read the hold before another
+   * operator's Pause or Resume committed still records the flip it really
+   * made, so the last row always says what payouts are doing and who set it.
+   * #3960 item 3: page 44's reason rides on that row as `hold_reason`, the key
+   * and path page 71's close and pause reasons use, so the activity page shows
+   * it with no renderer of its own; it is never stored, so it has no "from". A
+   * hold that does not move writes no row, unless it carries a reason: then a
+   * reason-only row, as page 71 writes `hold_reason_changed` (review F2).
    */
   private async writeWithAudit(
     update: Record<string, unknown>,
     changes: ReferralProgrammeChange[],
     actor: AdminActor,
+    hold: HoldSave | null = null,
   ): Promise<void> {
     const startSession = (
       this.programmeModel as unknown as {
@@ -874,11 +962,44 @@ export class ReferralProgrammeService implements OnModuleInit {
     );
     try {
       await session.withTransaction(async () => {
-        await this.programmeModel.updateOne({}, update, {
-          upsert: true,
-          session,
-        });
-        if (!changes.length) return;
+        // Built afresh on each attempt: withTransaction reruns this on a
+        // transient error, and the hold's before value can differ by then.
+        const rowChanges = [...changes];
+        const clauses: string[] = [];
+        if (hold) {
+          const before = (await this.programmeModel
+            .findOneAndUpdate({}, update, {
+              upsert: true,
+              session,
+              returnDocument: 'before',
+            })
+            .lean()) as { referral_bonus_paused?: unknown } | null;
+          // Resolved as the engine reads it: anything but true is running.
+          const was = before?.referral_bonus_paused === true;
+          if (was !== hold.to) {
+            rowChanges.push({
+              field: 'referral_bonus_paused',
+              from: was,
+              to: hold.to,
+            });
+          } else if (hold.reason !== null) {
+            clauses.push(`referral_bonus_paused stays ${String(was)}`);
+          }
+          if (hold.reason !== null) {
+            rowChanges.push({
+              field: 'hold_reason',
+              from: null,
+              to: hold.reason,
+            });
+          }
+        } else {
+          await this.programmeModel.updateOne({}, update, {
+            upsert: true,
+            session,
+          });
+        }
+        if (!rowChanges.length) return;
+        clauses.push(...rowChanges.map(summaryClause));
         await this.adminActivity!.appendRequired(
           {
             actor_type: 'admin',
@@ -887,10 +1008,8 @@ export class ReferralProgrammeService implements OnModuleInit {
             action: 'referral_programme.updated',
             entity_type: 'referral_programme',
             entity_id: REFERRAL_PROGRAMME_SINGLETON_KEY,
-            summary: `Referral programme: ${changes
-              .map((c) => `${c.field} ${String(c.from)} → ${String(c.to)}`)
-              .join('; ')}`,
-            metadata: { changes },
+            summary: `Referral programme: ${clauses.join('; ')}`,
+            metadata: { changes: rowChanges },
             occurred_at: new Date(),
           },
           session,
