@@ -13,6 +13,7 @@ import {
 } from '../user-admin/schemas/user-admin.schema';
 import {
   ADMIN_REFRESH_REUSE_DETECTION_FLAG,
+  ADMIN_REFRESH_TOKEN_TYPE,
   ADMIN_WEB_SESSION_CHANNEL,
   AdminSessionService,
 } from './admin-session.service';
@@ -86,13 +87,13 @@ suite('Admin refresh rotation on a real Mongo (#5604 sweep)', () => {
     await connection?.close();
   });
 
-  async function seedAdmin() {
+  async function seedAdmin(name = 'ops-5604') {
     const row = await adminModel.create({
-      email: 'ops-5604@example.test',
+      email: `${name}@example.test`,
       password: 'hash-not-used-here',
       role: 'support',
       session_version: 0,
-      username: 'ops-5604',
+      username: name,
     });
     return {
       _id: row._id,
@@ -113,6 +114,13 @@ suite('Admin refresh rotation on a real Mongo (#5604 sweep)', () => {
       : 'false';
     const admin = await seedAdmin();
     return service.startSession(admin, { channel: ADMIN_WEB_SESSION_CHANNEL });
+  }
+
+  async function refreshOutcome(refreshToken: string) {
+    return service.refresh(refreshToken, ADMIN_WEB_SESSION_CHANNEL).then(
+      () => 'rotated',
+      (error: Error) => error.constructor.name,
+    );
   }
 
   it.each([
@@ -178,5 +186,124 @@ suite('Admin refresh rotation on a real Mongo (#5604 sweep)', () => {
     await expect(
       service.refresh(rotated.refreshToken, ADMIN_WEB_SESSION_CHANNEL),
     ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  // Production has no ADMIN_REFRESH_REUSE_DETECTION_ENABLED, so every chain
+  // there is adopted at its first refresh. Its adoption upsert must only
+  // insert ($setOnInsert): overwriting the row would rewind or revive the
+  // chain (#5604 review F5, mutant K11).
+  it('on an adopted chain, a replay of the original token is refused and ends the chain', async () => {
+    const login = await signIn(false);
+    const rotated = await service.refresh(
+      login.refreshToken,
+      ADMIN_WEB_SESSION_CHANNEL,
+    );
+
+    await expect(refreshOutcome(login.refreshToken)).resolves.toBe(
+      'UnauthorizedException',
+    );
+    const chain = await chainRow(login.chainId!);
+    expect(chain?.revoked_at).toBeInstanceOf(Date);
+    await expect(refreshOutcome(rotated.refreshToken)).resolves.toBe(
+      'UnauthorizedException',
+    );
+  });
+
+  it('on an adopted chain, sign-out with the rotated token cannot be undone by the original token', async () => {
+    const login = await signIn(false);
+    const rotated = await service.refresh(
+      login.refreshToken,
+      ADMIN_WEB_SESSION_CHANNEL,
+    );
+
+    await service.revoke(rotated.refreshToken, ADMIN_WEB_SESSION_CHANNEL);
+
+    await expect(refreshOutcome(login.refreshToken)).resolves.toBe(
+      'UnauthorizedException',
+    );
+    await expect(refreshOutcome(rotated.refreshToken)).resolves.toBe(
+      'UnauthorizedException',
+    );
+    const chain = await chainRow(login.chainId!);
+    expect(chain?.revoked_at).toBeInstanceOf(Date);
+  });
+
+  it('a chain signed out before its first refresh stays signed out', async () => {
+    const login = await signIn(false);
+
+    await service.revoke(login.refreshToken, ADMIN_WEB_SESSION_CHANNEL);
+
+    await expect(refreshOutcome(login.refreshToken)).resolves.toBe(
+      'UnauthorizedException',
+    );
+    const chain = await chainRow(login.chainId!);
+    expect(chain?.revoked_at).toBeInstanceOf(Date);
+  });
+
+  // Parallel refreshes of one token: exactly one rotates, the others present
+  // a token that is no longer current, so the chain ends revoked and the
+  // winner's new token is refused too. There is no grace window (#5604
+  // review F3); this pins today's behaviour until one is decided.
+  it.each([
+    ['tracked at sign-in', true],
+    ['adopted at the first refresh', false],
+  ])(
+    'of 5 parallel refreshes of a chain %s, exactly one rotates and the chain then ends',
+    async (_label, trackAtLogin) => {
+      const login = await signIn(trackAtLogin);
+
+      const results = await Promise.allSettled(
+        Array.from({ length: 5 }, () =>
+          service.refresh(login.refreshToken, ADMIN_WEB_SESSION_CHANNEL),
+        ),
+      );
+
+      const winners = results.filter((r) => r.status === 'fulfilled');
+      const losers = results
+        .filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+        .map((r) => (r.reason as Error).constructor.name);
+      expect(winners).toHaveLength(1);
+      expect(losers).toEqual(Array(4).fill('UnauthorizedException'));
+      await expect(chainModel.countDocuments({})).resolves.toBe(1);
+      const chain = await chainRow(login.chainId!);
+      expect(chain?.revoked_at).toBeInstanceOf(Date);
+      const winner = (
+        winners[0] as PromiseFulfilledResult<{ refreshToken: string }>
+      ).value;
+      await expect(refreshOutcome(winner.refreshToken)).resolves.toBe(
+        'UnauthorizedException',
+      );
+    },
+  );
+
+  // The chain row is bound to its admin, not only to a chain id and a jti
+  // (#5604 review F4, mutant K5). Admin B's token naming admin A's chain id
+  // and A's live jti (a leaked id pair, signed with the admin secret) must
+  // neither rotate nor revoke A's chain.
+  it("admin B's token cannot rotate admin A's chain", async () => {
+    const loginA = await signIn(true);
+    const before = await chainRow(loginA.chainId!);
+    const adminB = await seedAdmin('ops-5604-b');
+    const tokenB = new JwtService({}).sign(
+      {
+        sub: adminB._id,
+        typ: ADMIN_REFRESH_TOKEN_TYPE,
+        session_channel: ADMIN_WEB_SESSION_CHANNEL,
+        session_version: 0,
+        remember: false,
+        jti: loginA.jti,
+        chain: loginA.chainId,
+        chain_persisted: true,
+      },
+      { secret: SECRET, expiresIn: 3600 },
+    );
+
+    await expect(refreshOutcome(tokenB)).resolves.toBe('UnauthorizedException');
+    await expect(chainRow(loginA.chainId!)).resolves.toMatchObject({
+      admin_id: before?.admin_id,
+      current_jti: loginA.jti,
+      revoked_at: null,
+    });
+    await expect(refreshOutcome(loginA.refreshToken)).resolves.toBe('rotated');
   });
 });

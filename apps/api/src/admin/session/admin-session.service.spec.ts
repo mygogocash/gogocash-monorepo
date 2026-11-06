@@ -47,7 +47,9 @@ type Chain = {
  * interprets the update pipeline used by the service so concurrent calls have
  * the same single-document atomicity as MongoDB. Like Mongoose 9, it refuses
  * an array update without `updatePipeline: true` (#5604), so the real-Mongo
- * spec is not the only one that sees a missing option.
+ * spec is not the only one that sees a missing option. Like the driver, it
+ * returns the document from before the update only when asked for
+ * `returnDocument: 'before'`, and the updated one otherwise.
  */
 function chainStore(seed: Chain[] = []) {
   const rows = new Map(seed.map((chain) => [chain.chain_id, { ...chain }]));
@@ -132,7 +134,7 @@ function chainStore(seed: Chain[] = []) {
             } else {
               row.revoked_at = set.revoked_at.$cond[2];
             }
-            return before;
+            return options?.returnDocument === 'before' ? before : { ...row };
           },
         }),
       };
@@ -725,15 +727,45 @@ describe('AdminSessionService', () => {
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
     });
 
-    it('rejects a missing, revoked, cross-admin, or cross-channel chain', async () => {
+    it.each([
+      [
+        'missing',
+        (chain: Chain, rows: Map<string, Chain>) => {
+          rows.delete(chain.chain_id);
+        },
+      ],
+      [
+        'revoked',
+        (chain: Chain) => {
+          chain.revoked_at = new Date('2026-11-01T00:00:00.000Z');
+        },
+      ],
+      // Another admin's chain: the token's subject must own the row (#5604
+      // review F4), even when the chain id and the live jti both match.
+      [
+        'cross-admin',
+        (chain: Chain) => {
+          chain.admin_id = '507f1f77bcf86cd799439099';
+        },
+      ],
+      [
+        'cross-channel',
+        (chain: Chain) => {
+          chain.session_channel = 'mcp';
+        },
+      ],
+    ])('rejects a %s chain and leaves it as it was', async (_label, alter) => {
       const { service, chains } = makeService();
       const first = await service.startSession(ADMIN, { channel: 'web' });
       const chain = [...chains.rows.values()][0];
+      alter(chain, chains.rows);
+      const stored = chains.rows.get(chain.chain_id);
+      const before = stored ? { ...stored } : undefined;
 
-      chain.session_channel = 'mcp';
       await expect(
         service.refresh(first.refreshToken, 'web'),
       ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(chains.rows.get(chain.chain_id)).toEqual(before);
     });
   });
 });
