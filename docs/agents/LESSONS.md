@@ -394,6 +394,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## testing
 
+### 2026-11-06 — Pin a Bangkok-day read with a viewer zone east of Bangkok
+- Lesson: A stored deadline at Bangkok midnight (17:00Z) minus 1 ms reads the same day in Bangkok, UTC and Los Angeles, so the three-zone loop never catches a day printed in the viewer's zone. Add a test that stubs `vi.stubEnv("TZ", "Asia/Tokyo")`, asserts the pin took (`new Date(stored).getDate()` is the next day), and expects the Bangkok day.
+- Why: The Withdraw piece printed the payout-details deadline in the viewer's zone, and every existing test, run in Bangkok, UTC and LA, stayed green; only a viewer at UTC+8 or beyond sees the day after the one the member was told.
+- Source: #4356
+
 ### 2026-11-06 — Run the API's jest with `--no-watchman` in a worktree
 - Lesson: In a worktree under `.claude/worktrees/`, run `npm test -- --no-watchman <specs>` in apps/api, as `npm run test:mongo` does.
 - Why: Watchman watches the whole primary checkout, every worktree included; its recrawl kept a two-spec run silent for over 20 minutes, while the same run with `--no-watchman` finished in minutes.
