@@ -8,9 +8,11 @@ name: Perf budgets
 # fails when a number is over its budget.
 #
 # Where it runs is the founder's decision A on #3359 (1 Nov 2026):
-# - after merge, on every push to the preview lane, so a size jump from code is
-#   red on the preview commit before anyone promotes it to production. A push
-#   builds only the app it changed;
+# - after merge, on every push to the preview lane. A push builds only the app
+#   it changed, so a size jump from code turns red on the commit that changed
+#   the app. The red stays on that commit: a later preview push that does not
+#   touch the app does not measure it again, and promote:status and release
+#   readiness do not read this check;
 # - on a pull request only when it adds or upgrades a package
 #   (package-lock.json), the riskiest change, and on the rare pull request
 #   that changes the budgets or this check, so a change to them is proven
@@ -19,9 +21,12 @@ name: Perf budgets
 # (scripts/ci-workflows.test.mjs). This workflow is not part of CI gate or of
 # any release gate; its red check is the signal.
 #
-# The flags are docker-bake.hcl's app-web-production and admin-production
-# args plus the apps/app/Dockerfile.web.railway ARG defaults, the same flags
-# the #3346 baseline used, so the numbers compare with it. The build keys that
+# The flags are production's: docker-bake.hcl's app-web-production and
+# admin-production args, and for the flags bake does not set, the ARG defaults
+# of apps/app/Dockerfile.web.depot (the Dockerfile app-web-production bakes;
+# Dockerfile.web.railway has the same defaults). They are the flags the #3346
+# baseline used, so the numbers compare with it, and
+# scripts/ci-workflows.test.mjs fails when they drift. The build keys that
 # are secrets in the image build get fake placeholders of similar length: each
 # is a short inlined string. No secret reaches this workflow, nothing is
 # deployed, and no step calls a GoGoCash host.
@@ -38,8 +43,13 @@ on:
     branches: [preview]
   workflow_dispatch:
 
+# A pull request run keys on its branch, so a newer push to the pull request
+# cancels its older run. A preview push keys on its own commit (head_ref is
+# empty on a push), the ci.yml rule for main: each push measures only its own
+# diff, so a newer push must never cancel an older one, or the older push's
+# change would reach production unmeasured.
 concurrency:
-  group: perf-budgets-${{ github.head_ref || github.ref }}
+  group: perf-budgets-${{ github.head_ref || github.sha }}
   cancel-in-progress: true
 
 permissions:
@@ -104,8 +114,17 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "push" ]; then
-            web="${WEB_CHANGED:-false}"
-            admin="${ADMIN_CHANGED:-false}"
+            # Fail closed. No answer means the filter step did not run or its
+            # outputs were renamed; skipping both builds would look green while
+            # every preview push went unmeasured.
+            for answer in "${WEB_CHANGED:-}" "${ADMIN_CHANGED:-}"; do
+              if [ "$answer" != "true" ] && [ "$answer" != "false" ]; then
+                echo "::error::The path filter gave no answer for this preview push (web='${WEB_CHANGED:-}', admin='${ADMIN_CHANGED:-}'). Check the step 'Detect which app this preview push changed'."
+                exit 1
+              fi
+            done
+            web="$WEB_CHANGED"
+            admin="$ADMIN_CHANGED"
           else
             # A pull request reaches this workflow only through the paths
             # above, and a manual run asks for both.
@@ -176,8 +195,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.depot/actions/setup-node-monorepo
-      # The script the production image runs (apps/app/Dockerfile.web.railway),
-      # writing apps/app/dist.
+      # The script the production image runs (apps/app/Dockerfile.web.depot
+      # and Dockerfile.web.railway), writing apps/app/dist.
       - name: Export the customer web with production's flags
         run: npm run export:web -w @gogocash/mobile
       - name: Check the customer web budgets

@@ -18,7 +18,8 @@
  * removed before sizing, so the sizes match a build without maps.
  * Admin: any `next build` (Turbopack writes .next/diagnostics/route-bundle-stats.json).
  *
- * Exit codes: 0 within every budget, 1 over a budget, 2 could not measure.
+ * Exit codes: 0 within every budget, 1 over a budget, 2 could not measure or
+ * report (a bad budget file, a failed build output, a summary it cannot write).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -199,6 +200,10 @@ export function measureAdmin(adminDir) {
 
 /** Throws with the reason when the budget file is malformed. */
 export function validateBudgets(config) {
+  const baseline = config?.baseline;
+  if (typeof baseline?.issue !== 'string' || baseline.issue === '' || !/^[0-9a-f]{7,40}$/.test(baseline?.commit)) {
+    throw new Error('The budget file needs a baseline: an issue such as "#3346" and the commit SHA it measured.');
+  }
   const budgets = config?.budgets;
   if (!Array.isArray(budgets) || budgets.length === 0) throw new Error('The budget file has no budgets.');
   const seen = new Set();
@@ -285,12 +290,12 @@ function parseArgs(argv) {
 
 function main(argv) {
   let args;
-  let config;
   let rows;
+  let table;
   const measured = {};
   try {
     args = parseArgs(argv);
-    config = JSON.parse(fs.readFileSync(args.budgets, 'utf8'));
+    const config = JSON.parse(fs.readFileSync(args.budgets, 'utf8'));
     validateBudgets(config);
     if (args.webDist) {
       const routes = config.budgets.filter((b) => b.app === 'web' && b.metric === 'route').map((b) => b.route);
@@ -298,6 +303,7 @@ function main(argv) {
     }
     if (args.adminDir) measured.admin = measureAdmin(path.resolve(args.adminDir));
     rows = evaluateBudgets(config, measured);
+    table = formatTable(config, rows);
   } catch (error) {
     console.error(`perf-budgets: ${error.message}`);
     console.error('Usage: node scripts/perf-budgets.mjs [--budgets <file>] [--web-dist <dir>] [--admin-dir <dir>] [--summary <file>]');
@@ -308,7 +314,7 @@ function main(argv) {
   const report = [
     `## Performance budgets (${Object.keys(measured).join(' + ')})`,
     '',
-    formatTable(config, rows),
+    table,
     '',
     over.length === 0
       ? 'Within budget.'
@@ -323,7 +329,16 @@ function main(argv) {
       );
     }
   }
-  if (args.summary) fs.appendFileSync(args.summary, `${report}\n`);
+  if (args.summary) {
+    try {
+      fs.appendFileSync(args.summary, `${report}\n`);
+    } catch (error) {
+      // The job summary is where reviewers read the table; losing it is a
+      // failed run, not a pass.
+      console.error(`perf-budgets: could not write the summary to ${args.summary}: ${error.message}`);
+      return 2;
+    }
+  }
   return over.length === 0 ? 0 : 1;
 }
 

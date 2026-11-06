@@ -2,11 +2,12 @@
 // every fixture is a throwaway export or .next folder written here.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { MIN_BYTES, precompressWebAssets } from '../apps/app/scripts/precompress-web-assets.mjs';
 import {
   evaluateBudgets,
   fileSizes,
@@ -48,9 +49,11 @@ const JS = '_expo/static/js/web';
 
 /**
  * A small customer web export: two scripts in index.html, a Home route chunk,
- * a tabs layout chunk, a wallet chunk, and a lazy chunk no route loads at start.
+ * a tabs layout chunk, a wallet chunk, a component whose file is also named
+ * index.tsx, and a lazy chunk no route loads at start. With rootLayoutChunk the
+ * root layout sits in a chunk of its own instead of the entry chunk.
  */
-function webExport(t, { maps = true } = {}) {
+function webExport(t, { maps = true, rootLayoutChunk = false } = {}) {
   const dist = tempDir(t);
   write(
     dist,
@@ -63,11 +66,17 @@ function webExport(t, { maps = true } = {}) {
   );
   const chunks = {
     '__expo-metro-runtime-aa.js': { body: 'var r=1;\n', sources: ['../../node_modules/expo/metro-runtime.js'] },
-    'entry-bb.js': { body: noise(6000, 2), sources: ['/repo/apps/app/app/_layout.tsx', '/repo/node_modules/react-dom/index.js'] },
+    'entry-bb.js': {
+      body: noise(6000, 2),
+      sources: [...(rootLayoutChunk ? [] : ['/repo/apps/app/app/_layout.tsx']), '/repo/node_modules/react-dom/index.js'],
+    },
     'index-cc.js': { body: noise(3000, 3), sources: ['/apps/app/app/(tabs)/index.tsx'], sections: true },
     '_layout-dd.js': { body: noise(2000, 4), sources: ['/repo/apps/app/app/(tabs)/_layout.tsx'] },
     'wallet-ee.js': { body: noise(2500, 5), sources: ['/repo/apps/app/app/(tabs)/wallet.tsx'] },
     'Purchases-ff.js': { body: noise(9000, 6), sources: ['/repo/node_modules/@revenuecat/purchases-js/dist/index.js'] },
+    // Shares Home's file name (index.tsx) but is not a route file.
+    'Foo-gg.js': { body: noise(1500, 7), sources: ['/repo/apps/app/src/components/Foo/index.tsx'] },
+    ...(rootLayoutChunk ? { '_layout-hh.js': { body: noise(1800, 8), sources: ['/repo/apps/app/app/_layout.tsx'] } } : {}),
   };
   for (const [name, chunk] of Object.entries(chunks)) {
     const tail = maps ? `//# sourceMappingURL=/${JS}/${name}.map\n//# debugId=0000-1111\n` : '';
@@ -92,10 +101,42 @@ const sum = (parts, key) => parts.reduce((total, part) => total + part[key], 0);
 test('a file under 1,024 bytes counts at its raw size, as nginx and Next.js send it', () => {
   const small = fileSizes(Buffer.from('x'.repeat(1023)), { gzipLevel: 6 });
   assert.deepEqual(small, { raw: 1023, gzip: 1023, brotli: 1023 });
+  const edge = fileSizes(Buffer.from('x'.repeat(1024)), { gzipLevel: 6 });
+  assert.equal(edge.raw, 1024);
+  assert.ok(edge.gzip < 100 && edge.brotli < 100, `a file of exactly 1,024 bytes is compressed (got ${edge.gzip} / ${edge.brotli})`);
   const large = fileSizes(Buffer.from('x'.repeat(4096)), { gzipLevel: 6 });
   assert.equal(large.raw, 4096);
   assert.ok(large.gzip < 200, `gzip compresses a repeated run (got ${large.gzip})`);
   assert.ok(large.brotli < 200, `Brotli compresses a repeated run (got ${large.brotli})`);
+});
+
+test('Brotli sizes equal the twins production writes, with the same 1,024-byte floor (#3929)', (t) => {
+  // apps/app/scripts/precompress-web-assets.mjs writes the .br files nginx
+  // serves. A different quality or floor here would size bytes no user
+  // downloads.
+  assert.equal(MIN_BYTES, 1024);
+  const dist = tempDir(t);
+  const files = { 'under.js': noise(1023 - 10, 51), 'edge.js': noise(1024 - 10, 52), 'big.js': noise(20_000, 53) };
+  for (const [name, body] of Object.entries(files)) write(dist, `${JS}/${name}`, body);
+  assert.equal(readFileSync(join(dist, JS, 'under.js')).length, 1023);
+  assert.equal(readFileSync(join(dist, JS, 'edge.js')).length, 1024);
+  precompressWebAssets(dist);
+  for (const name of Object.keys(files)) {
+    const file = join(dist, JS, name);
+    const sizes = fileSizes(readFileSync(file), { gzipLevel: 1 });
+    if (existsSync(`${file}.br`)) {
+      assert.equal(sizes.brotli, statSync(`${file}.br`).size, `${name}: Brotli bytes must equal production's twin`);
+    } else {
+      assert.equal(name, 'under.js', `${name}: production compresses it, so the check must too`);
+      assert.equal(sizes.brotli, sizes.raw, `${name}: no twin, so it is sent raw`);
+    }
+  }
+});
+
+test('gzip uses nginx\'s settings: the 1,024-byte floor and the default level 1', () => {
+  const nginx = readFileSync(join(repoRoot, 'apps/app/nginx.conf.template'), 'utf8');
+  assert.match(nginx, /^\s*gzip_min_length\s+1024;/m, 'the floor the check uses');
+  assert.doesNotMatch(nginx, /^\s*gzip_comp_level/m, 'nginx sends gzip at its default level 1, the level the check uses');
 });
 
 test('the source map lines a measuring build adds are removed before sizing', () => {
@@ -117,14 +158,16 @@ test('customer web: index.html scripts, every JavaScript file, and each route', 
 
   assert.deepEqual(web.indexScripts.files, [`${JS}/__expo-metro-runtime-aa.js`, `${JS}/entry-bb.js`]);
   assert.equal(web.indexScripts.brotli, runtime.brotli + entry.brotli, 'only the local scripts in index.html');
+  assert.equal(web.indexScripts.gzip, runtime.gzip + entry.gzip, 'gzip at nginx\'s default level 1');
 
-  const all = ['__expo-metro-runtime-aa.js', 'entry-bb.js', 'index-cc.js', '_layout-dd.js', 'wallet-ee.js', 'Purchases-ff.js'];
-  assert.equal(web.allJs.files.length, 6, 'every .js file, never a .map or a .br twin');
+  const all = ['__expo-metro-runtime-aa.js', 'entry-bb.js', 'index-cc.js', '_layout-dd.js', 'wallet-ee.js', 'Purchases-ff.js', 'Foo-gg.js'];
+  assert.equal(web.allJs.files.length, 7, 'every .js file, never a .map or a .br twin');
   assert.equal(web.allJs.raw, sum(all.map((name) => sized(dist, name)), 'raw'));
 
   // Home = index.html scripts + its route chunk + the (tabs) layout chunk. The
   // root layout already ships in entry, so it is not counted twice. The wallet
-  // and Purchases chunks are not part of Home's first load.
+  // and Purchases chunks are not part of Home's first load, and neither is
+  // Foo/index.tsx, whose file name is the same as Home's.
   const home = web.routes['app/(tabs)/index.tsx'];
   assert.deepEqual(home.files, [
     `${JS}/__expo-metro-runtime-aa.js`,
@@ -139,6 +182,19 @@ test('customer web: index.html scripts, every JavaScript file, and each route', 
   const wallet = web.routes['app/(tabs)/wallet.tsx'];
   assert.ok(wallet.files.includes(`${JS}/wallet-ee.js`));
   assert.ok(!wallet.files.includes(`${JS}/index-cc.js`));
+});
+
+test('customer web: a root layout in a chunk of its own counts for every route', (t) => {
+  const { dist } = webExport(t, { rootLayoutChunk: true });
+  const web = measureWeb(dist, { routes: ['app/(tabs)/index.tsx', 'app/(tabs)/wallet.tsx'] });
+  assert.deepEqual(web.routes['app/(tabs)/index.tsx'].files, [
+    `${JS}/__expo-metro-runtime-aa.js`,
+    `${JS}/_layout-dd.js`,
+    `${JS}/_layout-hh.js`,
+    `${JS}/entry-bb.js`,
+    `${JS}/index-cc.js`,
+  ]);
+  assert.ok(web.routes['app/(tabs)/wallet.tsx'].files.includes(`${JS}/_layout-hh.js`), 'app/_layout.tsx sits above every route');
 });
 
 test('customer web: a route no chunk holds fails instead of passing quietly', (t) => {
@@ -302,6 +358,13 @@ test('budgets: a malformed budget file is refused with the reason', () => {
     /duplicate.*web-index/,
   );
   assert.throws(() => validateBudgets({ ...BUDGETS, budgets: [] }), /no budgets/);
+  // The table names the baseline, so a file without one is refused up front
+  // (#3359 review L1), not with a stack trace after measuring.
+  const { baseline, ...noBaseline } = BUDGETS;
+  assert.throws(() => validateBudgets(noBaseline), /baseline/);
+  assert.throws(() => validateBudgets({ ...BUDGETS, baseline: { ...baseline, commit: 42 } }), /baseline/);
+  assert.throws(() => validateBudgets({ ...BUDGETS, baseline: { ...baseline, commit: 'main' } }), /baseline/);
+  assert.throws(() => validateBudgets({ ...BUDGETS, baseline: { ...baseline, issue: '' } }), /baseline/);
   assert.doesNotThrow(() => validateBudgets(BUDGETS));
 });
 
@@ -351,6 +414,26 @@ test('CLI: no app to measure, or a measurement that fails, exits 2', (t) => {
   const run = runCli(['--web-dist', dist]);
   assert.equal(run.status, 2);
   assert.match(run.stderr, /index\.html/);
+});
+
+test('CLI: a budget file without a baseline, or a summary it cannot write, exits 2, never 1 (over budget)', (t) => {
+  const { dist } = webExport(t);
+  const dir = tempDir(t);
+  const { baseline, ...noBaseline } = BUDGETS;
+  const within = (config) => ({ ...config, budgets: BUDGETS.budgets.slice(0, 1).map((b) => ({ ...b, budgetBytes: 10_000_000 })) });
+  const noBaselineFile = write(dir, 'no-baseline.json', JSON.stringify(within(noBaseline)));
+  const refused = runCli(['--budgets', noBaselineFile, '--web-dist', dist]);
+  assert.equal(refused.status, 2, refused.stderr);
+  assert.match(refused.stderr, /^perf-budgets: .*baseline/m);
+  assert.doesNotMatch(refused.stderr, /\n\s+at /, 'a reason, not a stack trace');
+
+  const budgetsFile = write(dir, 'budgets.json', JSON.stringify(within({ baseline })));
+  const unwritable = join(dir, 'summary-is-a-folder');
+  mkdirSync(unwritable);
+  const run = runCli(['--budgets', budgetsFile, '--web-dist', dist, '--summary', unwritable]);
+  assert.equal(run.status, 2, run.stderr);
+  assert.match(run.stderr, /^perf-budgets: .*summary/m);
+  assert.doesNotMatch(run.stderr, /\n\s+at /, 'a reason, not a stack trace');
 });
 
 // The committed budget file: valid, and every baseline traced to the #3346

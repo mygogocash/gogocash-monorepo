@@ -292,6 +292,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## CI
 
+### 2026-11-06 — Key a per-push diff workflow on the commit, and fail closed on an empty filter
+- Lesson: A workflow that path-filters each push against its own pre-push commit must use `concurrency: group: <name>-${{ github.head_ref || github.sha }}`, and the step that reads `dorny/paths-filter` outputs must exit 1 when an output is neither `true` nor `false`.
+- Why: Keyed on `github.ref` with `cancel-in-progress`, a newer preview push cancelled the older push's run and measured only its own diff, so the older change went unmeasured; and `${WEB_CHANGED:-false}` turned a renamed filter step into skipped builds that looked green.
+- Source: #3359 review round 1 (`.depot/workflows/perf-budgets.yml`)
+
 ### 2026-11-06 — Read Metro web source maps through their sections
 - Lesson: To find which customer web chunk holds a file, read `sources` inside each `sections[].map` of the `.js.map` (Metro writes indexed maps), and size bundles only after removing the `//# sourceMappingURL` and `//# debugId` lines a source-map export adds.
 - Why: A top-level `sources` lookup finds nothing in a Metro map, so every route looked absent; sizing with the comment lines left in overcounts every file against a production build.
