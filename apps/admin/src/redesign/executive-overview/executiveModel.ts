@@ -656,10 +656,14 @@ function isPriced(line: PeriodLine): boolean {
  * (D22).
  * - All: the page does not ask for the share (`asksForShare`), so both
  *   parts wait on the server.
- * - No line carries the share (the Fee Structure could not be read, the
- *   share read ran out of its bound, or an API from before #4366): Not
- *   available yet, never 0. A line alone without it (its sums did not add
- *   up) says so in its own currency, and the others keep their figures.
+ * - No line carries the share (the Fee Structure could not be read, or the
+ *   share read ran out of its bound): Not available yet, never 0. A line
+ *   alone without it (its sums did not add up) says so in its own currency,
+ *   and the others keep their figures.
+ * - An API from before #4366 (a21b5ecc0) never gets here: it refuses
+ *   `include` with a 400 (`forbidNonWhitelisted`), so every period but All
+ *   shows Could not load. That API goes out first, and is never rolled back
+ *   alone while the piece is on.
  * - A period with no sales has nothing to split, and says so.
  */
 function commissionParts(answer: Answer, period: ExecPeriod): CommissionPart[] {

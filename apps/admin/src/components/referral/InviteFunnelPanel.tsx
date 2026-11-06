@@ -22,6 +22,7 @@ import {
   REFERRAL_TABLE,
 } from "@/components/referral/referralTableStyle";
 import { getReferralFunnel } from "@/lib/api/adminModulesApi";
+import type { ReferralFunnelStep } from "@/types/adminModules";
 import type { DashboardInsightRangeValue } from "@/types/api";
 import {
   REFERRAL_DEVICE_LABELS,
@@ -45,6 +46,21 @@ import {
  */
 
 const DEFAULT_RANGE: DashboardInsightRangeValue = "30d";
+
+/**
+ * The two ends of the headline, each pinned to its step by name, as the API
+ * pins them (referral-funnel.ts: FIRST_STEP and JOINED_STEP), never to a place
+ * in the list. Since #2761 the list runs on past the account to the first
+ * approved purchase, so the last step counts friends who bought something,
+ * not friends who joined (#5362).
+ */
+const OPENED_STEP = "link_opened";
+const JOINED_STEP = "signup_completed";
+
+/** A step the answer leaves out reached nobody, as the API reads one: 0. */
+function reachedOf(steps: readonly ReferralFunnelStep[], name: string): number {
+  return steps.find((row) => row.step === name)?.reached ?? 0;
+}
 
 function count(value: number | null | undefined): string {
   return (value ?? 0).toLocaleString();
@@ -77,8 +93,8 @@ export default function InviteFunnelPanel() {
 
   const data = funnelQ.data;
   const steps = data?.steps ?? [];
-  const opened = steps[0]?.reached ?? 0;
-  const joined = steps[steps.length - 1]?.reached ?? 0;
+  const opened = reachedOf(steps, OPENED_STEP);
+  const joined = reachedOf(steps, JOINED_STEP);
   // The widest bar is the first step, so every later bar reads as a share of
   // the people who actually arrived rather than of an invisible maximum.
   const widthOf = (reached: number) =>

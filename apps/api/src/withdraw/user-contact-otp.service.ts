@@ -21,6 +21,11 @@ import {
   type SignInFields,
 } from 'src/user/sign-in-methods';
 import { isDuplicateKeyError } from 'src/user/unique-contact-fields';
+// #4422: for an erased member no code is sent or checked and no save runs, so
+// no name, gender, birth date, email or phone is written back onto the row.
+// The purge blanks every personal-data field these routes write, so the grace
+// window is not refused. Each route checks after its market scope check.
+import { assertMemberNotErased } from 'src/user/erased-member-refusal';
 import { requireObjectId } from 'src/common/mongo-query';
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 import { assertNotOwnMemberContact } from 'src/admin/two-person-approval';
@@ -55,25 +60,6 @@ const MAX_ATTEMPTS = 5;
 export const EMAIL_RE = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 /** Cleared after verify so the OTP code cannot be replayed; proof is `verified`. */
 const CONSUMED_OTP_HASH = 'verified';
-
-/**
- * #4422: the refusal once the nightly purge has erased the member
- * (`anonymized_at` is set). No code is sent or checked and no save runs, so
- * no name, gender, birth date, email or phone is written back onto the erased
- * row. A deletion still in its 30-day grace window is not refused: the member
- * can still cancel it, and the purge blanks every personal-data field these
- * routes write (name, gender, birth date, email, phone).
- * Each route calls this after its market scope check, so an admin outside the
- * member's markets gets the scope refusal and learns nothing of the deletion.
- */
-const ERASED_MEMBER_MESSAGE =
-  "This member's personal data was removed, so their profile and contacts can't be changed.";
-
-function assertMemberNotErased(user: { anonymized_at?: Date | null }): void {
-  if (user.anonymized_at) {
-    throw new ConflictException(ERASED_MEMBER_MESSAGE);
-  }
-}
 
 function normalizeTarget(channel: 'email' | 'mobile', raw: string): string {
   const trimmed = raw.trim();

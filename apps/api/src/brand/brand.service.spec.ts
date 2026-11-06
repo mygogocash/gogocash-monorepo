@@ -26,6 +26,33 @@ function makeLeanQuery<T>(value: T) {
   };
 }
 
+/**
+ * A stored offer read that honours `.select()` as Mongoose does: `_id` plus
+ * the projected keys. `makeLeanQuery` ignores the projection, so a key the
+ * service stops selecting would otherwise go unseen by these tests. #5525: at
+ * module level, so the member-rate refusal's read (`source`, P14) uses it too.
+ */
+function projectedOfferRead(stored: Record<string, unknown>) {
+  let projected: string[] | null = null;
+  const query = {
+    select: jest.fn(),
+    session: jest.fn().mockReturnThis(),
+    lean: jest.fn(async () =>
+      Object.fromEntries(
+        Object.entries(stored).filter(
+          ([key]) =>
+            key === '_id' || projected === null || projected.includes(key),
+        ),
+      ),
+    ),
+  };
+  query.select.mockImplementation((fields: string) => {
+    projected = fields.split(/\s+/).filter(Boolean);
+    return query;
+  });
+  return query;
+}
+
 /** Mongoose-style query that can be `await`ed directly (with optional `.session()`). */
 function makeAwaitableQuery<T>(value: T) {
   const query: {
@@ -1801,32 +1828,6 @@ describe('BrandService', () => {
         programmeRules as never,
         termsVersion as never,
       );
-    }
-
-    /**
-     * A stored offer read that honours `.select()` as Mongoose does: `_id` plus
-     * the projected keys. `makeLeanQuery` ignores the projection, so a key the
-     * service stops selecting would otherwise go unseen by these tests.
-     */
-    function projectedOfferRead(stored: Record<string, unknown>) {
-      let projected: string[] | null = null;
-      const query = {
-        select: jest.fn(),
-        session: jest.fn().mockReturnThis(),
-        lean: jest.fn(async () =>
-          Object.fromEntries(
-            Object.entries(stored).filter(
-              ([key]) =>
-                key === '_id' || projected === null || projected.includes(key),
-            ),
-          ),
-        ),
-      };
-      query.select.mockImplementation((fields: string) => {
-        projected = fields.split(/\s+/).filter(Boolean);
-        return query;
-      });
-      return query;
     }
 
     /** One brand save: the offer as stored before the write, and as the write returns it. */
@@ -5764,6 +5765,52 @@ describe('BrandService', () => {
       });
       expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
       expect(adminActivity.append).not.toHaveBeenCalled();
+    });
+
+    // #5525 (P14 in #5498's review): the refusal reads the stored row
+    // through a projection, and the limit reads each partner value on the
+    // row's network (`source`, #5491). With `source` dropped from the
+    // projection, the AccessTrade live row's limit was 70 again and every
+    // spec passed, because `makeLeanQuery` answers every field.
+    // `projectedOfferRead` answers only the selected ones, as Mongo does.
+    it('updateIntegration > given 1 and the AccessTrade live row with Cashback raised to 4 > then the refusal reads its network and refuses at 3.5 (#5525, P14)', async () => {
+      process.env[ENV] = '1';
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      const row = {
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'accesstrade',
+        offer_id: 7001,
+        commissions: [{ CPA_SALES: '5%' }, { CPC: '100' }],
+        commission_store: 3,
+      };
+      offerModel.findOne.mockImplementation(() => projectedOfferRead(row));
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        ...row,
+        commission_store: 4,
+      });
+
+      const failure = await service
+        .updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { commission_store: 4 } as never,
+          actor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(ConflictException);
+      expect((failure as ConflictException).getResponse()).toEqual({
+        statusCode: 409,
+        code: 'MEMBER_RATE_ABOVE_PARTNER',
+        message:
+          'Cashback 4% is above what the partner pays after our 30% fee. Set it to at most 3.5%.',
+      });
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     it('updateIntegration > given 1 and the limit 2.94 > then it saves (AC 8)', async () => {

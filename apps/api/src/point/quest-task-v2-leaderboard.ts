@@ -59,6 +59,21 @@ export function buildTaskV2QuestRankPipeline(
       $group: {
         _id: '$user_id',
         point: { $sum: questTaskV2NetPointExpression() },
+        // #4940: the part of `point` a Friend referral task earned (its
+        // `:referrer:` keys, GoGoPass boost included). The app's My Rank card
+        // shows `point` minus these columns as spending, so a referral-only
+        // score left at 0 here read as money the member spent.
+        extra_point_referral: {
+          $sum: {
+            $cond: [
+              {
+                $gte: [{ $indexOfCP: ['$idempotency_key', ':referrer:'] }, 0],
+              },
+              questTaskV2NetPointExpression(),
+              0,
+            ],
+          },
+        },
       },
     },
     { $match: { point: { $gt: 0 } } },
@@ -81,7 +96,7 @@ export function buildTaskV2QuestRankPipeline(
         conversion: { $literal: [] },
         unique_merchants: { $literal: [] },
         extra_point_received: { $literal: 0 },
-        extra_point_referral: { $literal: 0 },
+        extra_point_referral: 1,
         point_social_reward: { $literal: 0 },
         bonus_over_300_received: { $literal: 0 },
       },
