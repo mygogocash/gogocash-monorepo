@@ -923,7 +923,11 @@ export class ReferralProgrammeService implements OnModuleInit {
    * transaction: an audit failure aborts the setting change and surfaces as an
    * error, so an operator is never told a money setting saved when its record
    * was lost. A save that changes nothing writes no record, so re-sending the
-   * same form cannot flood the trail.
+   * same form writes nothing new. The one exception is a Pause or Resume with
+   * a reason (below), which records its reason even when the hold does not
+   * move, so every send of it adds a row; the route's rate limit (10 a minute
+   * per client, `PointController.saveReferralProgramme`) is what stops a loop
+   * from flooding the trail.
    *
    * The payouts hold (`hold`, a Pause or Resume saved alone) is written with
    * `findOneAndUpdate` and `returnDocument: 'before'` inside the transaction,

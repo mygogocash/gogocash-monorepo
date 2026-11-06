@@ -796,7 +796,7 @@ describe('PATCH /point/admin-referral-programme through the real pipe (#5239)', 
       'hold_reason must be shorter than or equal to 500 characters';
     const NOT_TEXT = 'hold_reason must be a string';
     const BAD_CHARACTER =
-      'hold_reason cannot contain line breaks, other control characters or text direction marks';
+      'hold_reason cannot contain control characters, line or paragraph separators, text direction characters or tag characters';
 
     it.each<[string, unknown, string]>([
       ['501 letters', 'r'.repeat(501), TOO_LONG],
@@ -825,6 +825,16 @@ describe('PATCH /point/admin-referral-programme through the real pipe (#5239)', 
       ['a left-to-right embedding', '\u202Alate', BAD_CHARACTER],
       ['a first strong isolate', 'late \u2068x', BAD_CHARACTER],
       ['a pop directional isolate', 'late \u2069', BAD_CHARACTER],
+      // Round 2 delta N1: the rest of the line breaks and direction marks,
+      // and invisible tag characters.
+      ['a line separator (U+2028)', 'late\u2028next', BAD_CHARACTER],
+      ['a paragraph separator (U+2029)', 'late\u2029next', BAD_CHARACTER],
+      ['a left-to-right mark (U+200E)', 'late\u200E', BAD_CHARACTER],
+      ['a right-to-left mark (U+200F)', 'late\u200F', BAD_CHARACTER],
+      ['an Arabic letter mark (U+061C)', 'late\u061C', BAD_CHARACTER],
+      ['the first tag character (U+E0000)', 'late\u{E0000}', BAD_CHARACTER],
+      ['a tag letter (U+E0049)', 'late\u{E0049}\u{E0047}', BAD_CHARACTER],
+      ['the cancel tag (U+E007F)', 'late\u{E007F}', BAD_CHARACTER],
     ])(
       'given a reason that is %s > then the pipe answers 400 in exactly its words and nothing is saved',
       async (_label, reason, words) => {
@@ -843,19 +853,55 @@ describe('PATCH /point/admin-referral-programme through the real pipe (#5239)', 
       },
     );
 
-    it('PIN: given a reason with other marks a member might type (Thai, emoji, the arrow) > then it saves', async () => {
-      const { audit } = arrange({ referral_bonus_paused: false });
-      const reason = 'พาร์ทเนอร์ส่งไฟล์ช้า 😀 → ตรวจสอบ';
+    /*
+     * Round 2 delta N1 and N5: the character rule never refuses text a
+     * member's name or an admin's note can hold.
+     */
+    it.each<[string, string]>([
+      [
+        'Thai with its combining marks and the arrow',
+        'พาร์ทเนอร์ส่งไฟล์ช้า → ตรวจสอบ',
+      ],
+      ['an emoji', 'late \u{1F600}'],
+      ['a ZWJ family emoji', 'late \u{1F468}\u200D\u{1F469}\u200D\u{1F467}'],
+      ['an emoji with a skin tone', 'ok \u{1F44D}\u{1F3FD}'],
+      ['a flag', 'TH \u{1F1F9}\u{1F1ED}'],
+      ['precomposed Vietnamese', 'Tạm dừng chi trả'.normalize('NFC')],
+      ['decomposed Vietnamese', 'Tạm dừng chi trả'.normalize('NFD')],
+      ['a zero-width non-joiner inside a word', 'late\u200Cr'],
+    ])(
+      'PIN: given a reason with %s > then it saves exactly as sent',
+      async (_label, reason) => {
+        const { audit } = arrange({ referral_bonus_paused: false });
+
+        const response = await patch({
+          referral_bonus_paused: true,
+          hold_reason: reason,
+        });
+
+        expect(response.status).toBe(200);
+        expect(
+          audit.appendRequired.mock.calls[0][0].metadata.changes,
+        ).toContainEqual({ field: 'hold_reason', from: null, to: reason });
+      },
+    );
+
+    it("N1: given a reason made only of zero-width and invisible characters beside Pause > then it is no reason and the row is exactly today's", async () => {
+      const { store, audit } = arrange({ referral_bonus_paused: false });
 
       const response = await patch({
         referral_bonus_paused: true,
-        hold_reason: reason,
+        hold_reason: ' \u200B\u200C\u200D\u2060\uFEFF\u00AD ',
       });
 
       expect(response.status).toBe(200);
-      expect(
-        audit.appendRequired.mock.calls[0][0].metadata.changes,
-      ).toContainEqual({ field: 'hold_reason', from: null, to: reason });
+      expect(store.state.doc).toMatchObject({ referral_bonus_paused: true });
+      expect(audit.appendRequired.mock.calls[0][0]).toMatchObject({
+        summary: 'Referral programme: referral_bonus_paused false → true',
+        metadata: {
+          changes: [{ field: 'referral_bonus_paused', from: false, to: true }],
+        },
+      });
     });
 
     it('F2: given Pause with a reason while payouts are already paused > then it answers 200 and records a reason-only row', async () => {
@@ -883,6 +929,11 @@ describe('PATCH /point/admin-referral-programme through the real pipe (#5239)', 
     it.each<[string, Record<string, unknown>, Doc]>([
       ['an empty reason alone', { hold_reason: '' }, {}],
       ['a blank reason alone', { hold_reason: '   ' }, {}],
+      [
+        'an invisible reason alone (round 2 delta N1)',
+        { hold_reason: '\u200B\u2060' },
+        {},
+      ],
       [
         'a blank reason with a rules save',
         { hold_reason: ' ', inviter_max_conversions: 12 },

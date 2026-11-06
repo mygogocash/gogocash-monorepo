@@ -529,6 +529,44 @@ describe("mockReferralProgram (#4233)", () => {
         false,
       ],
       [{ referral_bonus_paused: true, hold_reason: "r".repeat(500) }, true],
+      // Round 2 delta N5: text a note can hold is never refused.
+      [
+        {
+          referral_bonus_paused: true,
+          hold_reason: "late \u{1F468}\u200D\u{1F469}\u200D\u{1F467}",
+        },
+        true,
+      ],
+      [
+        {
+          referral_bonus_paused: false,
+          hold_reason: "ok \u{1F44D}\u{1F3FD} TH \u{1F1F9}\u{1F1ED}",
+        },
+        false,
+      ],
+      [
+        {
+          referral_bonus_paused: true,
+          hold_reason: "Tạm dừng chi trả".normalize("NFC"),
+        },
+        true,
+      ],
+      [
+        {
+          referral_bonus_paused: false,
+          hold_reason: "Tạm dừng chi trả".normalize("NFD"),
+        },
+        false,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "พาร์ทเนอร์ส่งไฟล์ช้า" },
+        true,
+      ],
+      // Only zero-width and invisible characters: no reason (N1).
+      [
+        { referral_bonus_paused: false, hold_reason: "\u200B\u2060\uFEFF" },
+        false,
+      ],
       // Blank is no reason.
       [{ referral_bonus_paused: false, hold_reason: "   " }, false],
     ];
@@ -548,6 +586,7 @@ describe("mockReferralProgram (#4233)", () => {
     for (const body of [
       { hold_reason: "" },
       { hold_reason: "  " },
+      { hold_reason: "\u200B\u200D" },
       { hold_reason: " ", inviter_max_conversions: 12 },
     ]) {
       const result = tryMockReferralProgramRequest(
@@ -569,7 +608,7 @@ describe("mockReferralProgram (#4233)", () => {
       "hold_reason must be shorter than or equal to 500 characters";
     const notText = "hold_reason must be a string";
     const badCharacter =
-      "hold_reason cannot contain line breaks, other control characters or text direction marks";
+      "hold_reason cannot contain control characters, line or paragraph separators, text direction characters or tag characters";
     const cases: [Record<string, unknown>, string][] = [
       [{ referral_bonus_paused: true, hold_reason: "r".repeat(501) }, tooLong],
       [
@@ -601,6 +640,30 @@ describe("mockReferralProgram (#4233)", () => {
       ],
       [
         { referral_bonus_paused: true, hold_reason: "late \u2066x" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\u2028next" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\u2029next" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\u200E" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\u200F" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\u061C" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\u{E0049}" },
         badCharacter,
       ],
       [

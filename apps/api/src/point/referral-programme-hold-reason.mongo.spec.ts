@@ -77,6 +77,10 @@ suite('The payouts hold and its reason on a real replica set (#3960)', () => {
     await programmeModel.createCollection();
     await activityModel.createCollection();
     await feeRateModel.createCollection();
+    // Round 2 delta N4: the indexes production has, the programme's unique
+    // singleton key included (its schema keeps autoIndex on for it).
+    await programmeModel.createIndexes();
+    await activityModel.createIndexes();
     service = new ReferralProgrammeService(
       feeRateModel,
       programmeModel,
@@ -418,5 +422,121 @@ suite('The payouts hold and its reason on a real replica set (#3960)', () => {
         },
       ]);
     });
+  });
+
+  /*
+   * Round 2 delta N3: withTransaction runs the whole callback again on a
+   * transient error, so the row must be built afresh on each attempt. The
+   * first row insert fails as a write conflict would.
+   */
+  it('rebuilds the row on a transaction retry, so a retried Pause records one clean row', async () => {
+    await programmeModel.create({ referral_bonus_paused: false });
+    const transient = new mongoose.mongo.MongoServerError({
+      message: 'injected write conflict',
+      code: 112,
+      errorLabels: ['TransientTransactionError'],
+    });
+    const create = jest
+      .spyOn(activityModel, 'create')
+      .mockRejectedValueOnce(transient as never);
+
+    await service.save(
+      { referral_bonus_paused: true, hold_reason: 'Retry me' },
+      ACTOR,
+    );
+
+    // The first attempt was refused and the second committed.
+    expect(create).toHaveBeenCalledTimes(2);
+    await expect(storedProgramme()).resolves.toMatchObject({
+      referral_bonus_paused: true,
+    });
+    const rows = await holdRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].summary).toBe(
+      'Referral programme: referral_bonus_paused false → true; hold_reason (see changes)',
+    );
+    expect(rows[0].metadata).toEqual({
+      changes: [
+        { field: 'referral_bonus_paused', from: false, to: true },
+        { field: 'hold_reason', from: null, to: 'Retry me' },
+      ],
+    });
+  });
+
+  /*
+   * Round 2 delta N4: two Pauses at the same moment on an empty collection.
+   * Both upsert; the unique singleton key makes one of them update the
+   * other's document instead of inserting a second programme.
+   */
+  it('two Pauses at the same moment on an empty collection leave exactly one programme, and a true row for each', async () => {
+    for (let round = 0; round < 3; round += 1) {
+      await programmeModel.deleteMany({});
+      await activityModel.deleteMany({});
+      jest.restoreAllMocks();
+      const original = (
+        ReferralProgrammeService.prototype as unknown as {
+          writeWithAudit: (...args: unknown[]) => Promise<void>;
+        }
+      ).writeWithAudit;
+      const both = deferred();
+      let arrived = 0;
+      jest
+        .spyOn(service as never, 'writeWithAudit' as never)
+        .mockImplementation(async function (this: unknown, ...args: unknown[]) {
+          arrived += 1;
+          if (arrived === 2) both.resolve();
+          await both.promise;
+          return original.apply(this, args);
+        } as never);
+
+      const results = await Promise.allSettled([
+        service.save(
+          { referral_bonus_paused: true, hold_reason: 'A reason' },
+          ACTOR,
+        ),
+        service.save(
+          { referral_bonus_paused: true, hold_reason: 'B reason' },
+          OTHER,
+        ),
+      ]);
+
+      expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+      const programmes = await programmeModel.find().lean().exec();
+      expect(programmes).toHaveLength(1);
+      expect(programmes[0]).toMatchObject({
+        referral_bonus_paused: true,
+        singleton_key: REFERRAL_PROGRAMME_SINGLETON_KEY,
+      });
+      // One save flipped the hold; the other found it paused and kept its
+      // own reason on a reason-only row.
+      const rows = await trail();
+      expect(rows).toHaveLength(2);
+      const flips = rows.filter((row) =>
+        (row.changes as { field: string }[]).some(
+          (change) => change.field === 'referral_bonus_paused',
+        ),
+      );
+      expect(flips).toHaveLength(1);
+      expect(rows).toEqual(
+        expect.arrayContaining([
+          {
+            by: ACTOR.label,
+            changes: expect.arrayContaining([
+              { field: 'hold_reason', from: null, to: 'A reason' },
+            ]),
+          },
+          {
+            by: OTHER.label,
+            changes: expect.arrayContaining([
+              { field: 'hold_reason', from: null, to: 'B reason' },
+            ]),
+          },
+        ]),
+      );
+      const [flip] = flips;
+      expect(
+        (flip.changes as { field: string; from: unknown; to: unknown }[])[0],
+      ).toEqual({ field: 'referral_bonus_paused', from: false, to: true });
+    }
   });
 });

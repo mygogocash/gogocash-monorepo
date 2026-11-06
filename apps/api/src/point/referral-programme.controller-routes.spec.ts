@@ -4,6 +4,7 @@ import { PointController } from './point.controller';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { ROLES_KEY } from 'src/admin/roles.decorator';
+import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
 
 /**
  * Who may read and who may write the words on the referral card.
@@ -37,7 +38,23 @@ describe('referral programme routes > who can reach them', () => {
     expect(Reflect.getMetadata(GUARDS_METADATA, method)).toEqual([
       AuthAdminGuard,
       RolesGuard,
+      RateLimitGuard,
     ]);
     expect(Reflect.getMetadata(ROLES_KEY, method)).toEqual(['superadmin']);
+  });
+
+  /*
+   * #3960 round 2 delta N2: since a Pause or Resume with a reason writes a
+   * row even when the hold does not move, the save is rate limited, so a
+   * loop cannot bury the real flips. No other admin write in this controller
+   * has a limit, so it takes the admin endpoint skill's standard one (10 a
+   * minute per client, after the admin guards).
+   */
+  it('rate limits the write at the standard admin limit, after the admin guards (#3960)', () => {
+    const method = PointController.prototype.saveReferralProgramme;
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, method)).toEqual({
+      windowMs: 60_000,
+      max: 10,
+    });
   });
 });

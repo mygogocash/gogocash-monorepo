@@ -436,6 +436,8 @@ describe('ReferralProgrammeService > the payouts hold reason (#3960)', () => {
   it.each<[string, unknown]>([
     ['blank', '   '],
     ['empty', ''],
+    // Round 2 delta N1: only zero-width and invisible characters.
+    ['invisible', '\u200B\u2060\uFEFF'],
     ['null', null],
     ['absent', undefined],
   ])(
@@ -592,6 +594,7 @@ describe('ReferralProgrammeService > the payouts hold reason (#3960)', () => {
   it.each<[string, string]>([
     ['empty', ''],
     ['blank', '   '],
+    ['invisible', '\u200B\u200D'],
   ])(
     'F6: given a %s reason alone > it is no reason: not refused, and nothing is recorded',
     async (_label, reason) => {

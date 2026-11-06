@@ -173,6 +173,44 @@ describe("mock API > PATCH point/admin-referral-programme (#5239)", () => {
         { referral_bonus_paused: false, hold_reason: "a\uFE0F".repeat(250) },
         false,
       ],
+      // Round 2 delta N5: text a note can hold is never refused.
+      [
+        {
+          referral_bonus_paused: true,
+          hold_reason: "late \u{1F468}\u200D\u{1F469}\u200D\u{1F467}",
+        },
+        true,
+      ],
+      [
+        {
+          referral_bonus_paused: false,
+          hold_reason: "ok \u{1F44D}\u{1F3FD} TH \u{1F1F9}\u{1F1ED}",
+        },
+        false,
+      ],
+      [
+        {
+          referral_bonus_paused: true,
+          hold_reason: "Tạm dừng chi trả".normalize("NFC"),
+        },
+        true,
+      ],
+      [
+        {
+          referral_bonus_paused: false,
+          hold_reason: "Tạm dừng chi trả".normalize("NFD"),
+        },
+        false,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "พาร์ทเนอร์ส่งไฟล์ช้า" },
+        true,
+      ],
+      // Only zero-width and invisible characters: no reason (N1).
+      [
+        { referral_bonus_paused: false, hold_reason: "\u200B\u2060\uFEFF" },
+        false,
+      ],
       [{ referral_bonus_paused: true, hold_reason: "   " }, true],
       [
         { referral_bonus_paused: false, hold_reason: "Partner file arrived" },
@@ -192,7 +230,11 @@ describe("mock API > PATCH point/admin-referral-programme (#5239)", () => {
   });
 
   it("counts a blank reason without Pause or Resume as none, as the API does (review F6)", async () => {
-    for (const body of [{ hold_reason: "" }, { hold_reason: "  " }]) {
+    for (const body of [
+      { hold_reason: "" },
+      { hold_reason: "  " },
+      { hold_reason: "\u200B\u200D" },
+    ]) {
       expect((await call("PATCH", body)).status).toBe(200);
     }
     const read = await call("GET");
@@ -207,7 +249,7 @@ describe("mock API > PATCH point/admin-referral-programme (#5239)", () => {
       "hold_reason must be shorter than or equal to 500 characters";
     const notText = "hold_reason must be a string";
     const badCharacter =
-      "hold_reason cannot contain line breaks, other control characters or text direction marks";
+      "hold_reason cannot contain control characters, line or paragraph separators, text direction characters or tag characters";
     const cases: [Record<string, unknown>, string][] = [
       [{ referral_bonus_paused: true, hold_reason: "r".repeat(501) }, tooLong],
       [
@@ -231,6 +273,30 @@ describe("mock API > PATCH point/admin-referral-programme (#5239)", () => {
       ],
       [
         { referral_bonus_paused: true, hold_reason: "late \u2069" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\u2028next" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\u2029next" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\u200E" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\u200F" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\u061C" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\u{E0049}" },
         badCharacter,
       ],
       [
