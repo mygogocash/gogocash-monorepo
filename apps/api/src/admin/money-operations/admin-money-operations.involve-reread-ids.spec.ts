@@ -1529,7 +1529,8 @@ describe('AdminMoneyOperationsService: partner refresh obeys the switch and shar
         ([filter]) => filter.conversion_id,
       ),
     ).toEqual([670041412, 670041412]);
-    expect(ctx.adminActivity.append).toHaveBeenCalledTimes(1);
+    // #5211 M1: its start entry and its finish entry.
+    expect(ctx.adminActivity.append).toHaveBeenCalledTimes(2);
     expect(ctx.operations.docs[0]).toMatchObject({ status: 'completed' });
   });
 
@@ -1607,5 +1608,311 @@ describe('AdminMoneyOperationsService: partner refresh obeys the switch and shar
     });
     expect(idsRead(ctx)).toEqual(['1e3', '0x1A', '-5']);
     expect(ctx.conversionModel.findOne).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #5211 M1 follow-up: partner refresh (Super Admin, opt-in) gets the IDs
+ * box's treatment in every mode. Its Platform activity entry used to be
+ * written after the partner read only, so a run cut part-way left no entry,
+ * and its own request id said "still running" for ever.
+ */
+describe('AdminMoneyOperationsService: partner refresh logs before it works and ends a cut run (#5211 M1)', () => {
+  type PartnerBody = {
+    partner: 'involve' | 'optimise';
+    cohort?: string;
+    conversion_ids?: string[];
+  };
+
+  beforeEach(() => {
+    process.env.ADMIN_PARTNER_REFRESH_APPLY_ENABLED = '1';
+  });
+
+  async function partnerApply(
+    ctx: Ctx,
+    body: PartnerBody,
+    options: { idempotencyKey?: string; reason?: string } = {},
+  ) {
+    const { preview_token } = await ctx.service.previewPartnerRefresh(
+      body,
+      ADMIN,
+      HQ_ACCESS,
+    );
+    return ctx.service.applyPartnerRefresh(
+      {
+        ...body,
+        reason: options.reason ?? REASON,
+        confirm: true,
+        preview_token,
+        idempotency_key: options.idempotencyKey ?? key(),
+      },
+      ADMIN,
+      HQ_ACCESS,
+    );
+  }
+
+  const IDS_BODY: PartnerBody = {
+    partner: 'involve',
+    conversion_ids: ['670041412', '671101377'],
+  };
+
+  it('its ID batch writes a start entry naming the actor, the reason and every ID before the first Involve call, and its finish entry names every ID too', async () => {
+    const ctx = build({ involve: { '671101377': 'approved' } });
+    const idempotencyKey = key();
+
+    await partnerApply(ctx, IDS_BODY, {
+      idempotencyKey,
+      reason: `  ${REASON}  `,
+    });
+
+    expect(ctx.adminActivity.append).toHaveBeenCalledTimes(2);
+    expect(ctx.adminActivity.append.mock.calls[0]).toEqual([
+      {
+        actor_type: 'admin',
+        actor_id: 'admin-1',
+        actor_label: 'ops@gogocash.co',
+        action: 'conversion.partner_refresh',
+        entity_type: 'conversion_ids',
+        entity_id: '670041412',
+        summary: 'Partner refresh (Involve ids): started for 2 IDs',
+        metadata: {
+          idempotency_key: idempotencyKey,
+          reason: REASON,
+          conversion_ids: ['670041412', '671101377'],
+          subject_ids: ['670041412', '671101377'],
+        },
+      },
+    ]);
+    expect(ctx.adminActivity.append.mock.calls[1]).toEqual([
+      expect.objectContaining({
+        action: 'conversion.partner_refresh',
+        entity_type: 'conversion_ids',
+        entity_id: '670041412',
+        summary: 'Partner refresh (Involve ids): 1/2 synced',
+        metadata: {
+          idempotency_key: idempotencyKey,
+          reason: REASON,
+          conversion_ids: ['670041412', '671101377'],
+          subject_ids: ['670041412', '671101377'],
+          result: expect.objectContaining({ synced: 1 }),
+        },
+      }),
+    ]);
+    const [start, finish] = ctx.adminActivity.append.mock.invocationCallOrder;
+    const reads = ctx.getConversionAll.mock.invocationCallOrder;
+    expect(reads).toHaveLength(2);
+    expect(start).toBeLessThan(Math.min(...reads));
+    expect(finish).toBeGreaterThan(Math.max(...reads));
+  });
+
+  it('a one-ID batch says one ID', async () => {
+    const ctx = build({ involve: { '670041412': 'approved' } });
+
+    await partnerApply(ctx, {
+      partner: 'involve',
+      conversion_ids: ['670041412'],
+    });
+
+    expect(
+      ctx.adminActivity.append.mock.calls.map(([entry]) => entry.summary),
+    ).toEqual([
+      'Partner refresh (Involve ids): started for 1 ID',
+      'Partner refresh (Involve ids): 1/1 synced',
+    ]);
+  });
+
+  it('Platform activity finds both entries of its ID batch by either ID, and by the action and the entity', async () => {
+    const ctx = build({ involve: { '671101377': 'approved' } });
+    await partnerApply(ctx, IDS_BODY);
+    const activity = activityLog();
+    for (const [entry] of ctx.adminActivity.append.mock.calls) {
+      await activity.append(entry as never);
+    }
+
+    for (const filter of [
+      { entity_id: '670041412' },
+      { entity_id: '671101377' },
+      { action: 'conversion.partner_refresh', entity_type: 'conversion_ids' },
+    ]) {
+      const { data, total } = await activity.list(filter);
+      expect(total).toBe(2);
+      expect(data.map((event) => event.summary).sort()).toEqual([
+        'Partner refresh (Involve ids): 1/2 synced',
+        'Partner refresh (Involve ids): started for 2 IDs',
+      ]);
+    }
+  });
+
+  it('its Optimise month writes a start entry before the partner pull, and its finish entry after it', async () => {
+    const ctx = build();
+    ctx.syncOptimise.mockImplementation(async () => undefined as never);
+    const idempotencyKey = key();
+
+    await partnerApply(
+      ctx,
+      { partner: 'optimise', cohort: '2026-08' },
+      { idempotencyKey },
+    );
+
+    expect(ctx.adminActivity.append).toHaveBeenCalledTimes(2);
+    expect(ctx.adminActivity.append.mock.calls[0]).toEqual([
+      {
+        actor_type: 'admin',
+        actor_id: 'admin-1',
+        actor_label: 'ops@gogocash.co',
+        action: 'conversion.partner_refresh',
+        entity_type: 'conversion_cohort',
+        entity_id: 'optimise:2026-08',
+        summary: 'Partner refresh (optimise 2026-08): started',
+        metadata: {
+          idempotency_key: idempotencyKey,
+          reason: REASON,
+          cohort: '2026-08',
+          offer_id: null,
+        },
+      },
+    ]);
+    expect(ctx.adminActivity.append.mock.calls[1]).toEqual([
+      expect.objectContaining({
+        entity_type: 'conversion_cohort',
+        entity_id: 'optimise:2026-08',
+        summary: 'Partner refresh (optimise 2026-08)',
+        metadata: expect.objectContaining({
+          idempotency_key: idempotencyKey,
+          reason: REASON,
+          cohort: '2026-08',
+          offer_id: null,
+        }),
+      }),
+    ]);
+    const [start, finish] = ctx.adminActivity.append.mock.invocationCallOrder;
+    const [pull] = ctx.syncOptimise.mock.invocationCallOrder;
+    expect(start).toBeLessThan(pull);
+    expect(finish).toBeGreaterThan(pull);
+  });
+
+  it('given the start entry cannot be written > then nothing is read from the partner, the run is failed, and the request id answers failed earlier', async () => {
+    const ctx = build({
+      involve: { '671101377': 'approved' },
+      activityFailsOn: 1,
+    });
+    const idempotencyKey = key();
+
+    const failure = await refusalOf(
+      partnerApply(ctx, IDS_BODY, { idempotencyKey }),
+    );
+
+    expect(failure).toEqual(new Error('activity write failed'));
+    expect(ctx.getConversionAll).not.toHaveBeenCalled();
+    expect(ctx.upsertFromAuthoritativePull).not.toHaveBeenCalled();
+    expect(ctx.operations.docs[0]).toMatchObject({ status: 'failed' });
+    const again = await refusalOf(
+      partnerApply(ctx, IDS_BODY, { idempotencyKey }),
+    );
+    expect((again as ConflictException).getResponse()).toMatchObject({
+      code: 'OPERATION_FAILED_EARLIER',
+    });
+    expect(ctx.getConversionAll).not.toHaveBeenCalled();
+  });
+
+  it('given its ID batch stops part-way > then its own request id says still running until the run is 90 minutes old, then failed earlier, and reads nothing again', async () => {
+    const shared = world({ '670041412': 'pending', '671101377': 'pending' });
+    const involve = { '670041412': 'approved', '671101377': 'approved' };
+    const idempotencyKey = key();
+    // Process 1 stores the first ID, then dies waiting for Involve on the
+    // second (a deploy past the 20 s drain).
+    const first = build({ world: shared, involve, hanging: ['671101377'] });
+    void partnerApply(first, IDS_BODY, { idempotencyKey });
+    const run = () => shared.operations.docs[0];
+    for (
+      let i = 0;
+      i < 200 &&
+      ((run()?.progress as unknown[] | undefined) ?? []).length === 0;
+      i += 1
+    ) {
+      await tick();
+    }
+    expect(run()).toMatchObject({
+      operation: 'partner.refresh',
+      status: 'running',
+      progress: [row('670041412', 'changed', 'pending', 'approved')],
+    });
+    // A run cut part-way keeps only its start entry.
+    expect(
+      first.adminActivity.append.mock.calls.map(([entry]) => entry.summary),
+    ).toEqual(['Partner refresh (Involve ids): started for 2 IDs']);
+
+    // Process 2, after the deploy, with the same request id. Partner
+    // refresh's lock lasts 90 minutes in every mode.
+    const second = build({ world: shared, involve });
+    for (const minutes of [31, 89]) {
+      run().started_at = new Date(Date.now() - minutes * 60 * 1000);
+      const stillRunning = await refusalOf(
+        partnerApply(second, IDS_BODY, { idempotencyKey }),
+      );
+      expect((stillRunning as ConflictException).getResponse()).toMatchObject({
+        code: 'OPERATION_IN_PROGRESS',
+      });
+      expect(run()).toMatchObject({ status: 'running' });
+    }
+
+    run().started_at = new Date(Date.now() - 91 * 60 * 1000);
+    const stopped = await refusalOf(
+      partnerApply(second, IDS_BODY, { idempotencyKey }),
+    );
+    expect((stopped as ConflictException).getResponse()).toMatchObject({
+      code: 'OPERATION_FAILED_EARLIER',
+    });
+    expect(run()).toMatchObject({
+      status: 'abandoned',
+      error: 'lock expired',
+      progress: [row('670041412', 'changed', 'pending', 'approved')],
+    });
+    expect(second.getConversionAll).not.toHaveBeenCalled();
+    expect(second.adminActivity.append).not.toHaveBeenCalled();
+  });
+
+  it('given a stale cut run > then a country-scoped admin, or a request while either switch is off, is refused before it can end that run', async () => {
+    const shared = world();
+    const idempotencyKey = key();
+    shared.operations.docs.push({
+      idempotency_key: idempotencyKey,
+      operation: 'partner.refresh',
+      lock_key: 'partner-refresh:involve:670041412,671101377',
+      status: 'running',
+      actor_id: ADMIN.id,
+      started_at: new Date(Date.now() - 91 * 60 * 1000),
+    });
+    const ctx = build({ world: shared });
+    const body = {
+      partner: 'involve' as const,
+      conversion_ids: ['670041412', '671101377'],
+      reason: REASON,
+      confirm: true as const,
+      preview_token: 'preview-token-000000000001',
+      idempotency_key: idempotencyKey,
+    };
+
+    const country = await refusalOf(
+      ctx.service.applyPartnerRefresh(body, ADMIN, COUNTRY_ACCESS),
+    );
+    expect((country as ForbiddenException).message).toBe(
+      MONEY_OPERATIONS_HQ_ONLY,
+    );
+    delete process.env.ADMIN_PARTNER_REFRESH_APPLY_ENABLED;
+    const optIn = await refusalOf(
+      ctx.service.applyPartnerRefresh(body, ADMIN, HQ_ACCESS),
+    );
+    expect((optIn as ForbiddenException).message).toBe(OPT_IN_WORDS);
+    process.env.ADMIN_PARTNER_REFRESH_APPLY_ENABLED = '1';
+    process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+    const switchOff = await refusalOf(
+      ctx.service.applyPartnerRefresh(body, ADMIN, HQ_ACCESS),
+    );
+    expect((switchOff as ForbiddenException).message).toBe(SWITCH_WORDS);
+
+    expect(shared.operations.docs[0]).toMatchObject({ status: 'running' });
+    expect(ctx.getConversionAll).not.toHaveBeenCalled();
+    expect(ctx.adminActivity.append).not.toHaveBeenCalled();
   });
 });

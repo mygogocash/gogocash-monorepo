@@ -1779,13 +1779,21 @@ export class AdminMoneyOperationsService {
     assertInvolveReconciliationEnabled();
     this.cohortRange(input.cohort);
     const params = { cohort: input.cohort };
+    const lockKey = `involve:${input.cohort}`;
+    // #5211 M1, as for the IDs box: a run whose server stopped part-way (a
+    // deploy or restart past the drain) stays `running`. Once it is older than
+    // the lock's 90 minutes, the same request id ends it here, as runApply
+    // ends it for a new request id, so the id answers "failed earlier" instead
+    // of "still running" for ever. Head office, the switch and the month are
+    // checked first.
+    await this.abandonStaleRuns(lockKey, REFRESH_LOCK_STALE_MS);
     // Partner data moves on its own, so the preview is not re-diffed here: it
     // proves the operator saw this month's effect minutes ago, and the re-read
     // re-decides every row against current data anyway.
     return this.runApply(
       {
         operation: 'involve.refresh',
-        lockKey: `involve:${input.cohort}`,
+        lockKey,
         lockStaleMs: REFRESH_LOCK_STALE_MS,
         params,
         actor,
@@ -1799,6 +1807,19 @@ export class AdminMoneyOperationsService {
           ),
       },
       async () => {
+        const entry = this.partnerRefreshEntry(
+          actor,
+          { entity_type: 'conversion_cohort', entity_id: input.cohort },
+          {
+            idempotency_key: input.idempotency_key,
+            reason: String(input.reason).trim(),
+            cohort: input.cohort,
+          },
+        );
+        // #5211 M1: the start entry is written before Involve is read, so no
+        // month is re-read without one. A run cut part-way keeps only this
+        // entry; if it cannot be written, nothing is read and the run fails.
+        await entry(`Refreshing Involve conversions for ${input.cohort}`);
         const before = { cohort: await this.cohortStats(input.cohort) };
         // The re-read `reconcile-involve-pending-cohorts.ts --from --to` and
         // the nightly cron run (#3098): bounded per run, statuses only move
@@ -1810,6 +1831,9 @@ export class AdminMoneyOperationsService {
           // plain final row in the same month stays outside the lookback.
           reReadOpenTakeBack: true,
         });
+        // The re-read checks the switch again. The gate above read the same
+        // process variable, so this refusal (start entry only, nothing read)
+        // is not expected outside tests.
         if (run.skipped) {
           return {
             status: 'refused',
@@ -1838,22 +1862,12 @@ export class AdminMoneyOperationsService {
           partner_read_failed: (run.failedCohorts ?? []).includes(input.cohort),
           deferred: (run.deferredCohorts ?? []).includes(input.cohort),
         };
-        await this.adminActivity.append({
-          actor_type: 'admin',
-          actor_id: actor.id,
-          actor_label: actor.label,
-          action: 'conversion.partner_refresh',
-          entity_type: 'conversion_cohort',
-          entity_id: input.cohort,
-          summary: `Refreshed Involve conversions for ${input.cohort} (${result.ingested} rows pulled)`,
-          metadata: {
-            idempotency_key: input.idempotency_key,
-            reason: input.reason,
-            before,
-            after,
-            result,
-          },
-        });
+        // The finish entry, written before the run is completed, so a
+        // completed run has both entries.
+        await entry(
+          `Refreshed Involve conversions for ${input.cohort} (${result.ingested} rows pulled)`,
+          { before, after, result },
+        );
         return { status: 'completed', result, before, after };
       },
     );
@@ -2236,11 +2250,23 @@ export class AdminMoneyOperationsService {
             cohort: mode.cohort,
             offer_id: mode.offer_id ?? null,
           };
+    const lockKey = `partner-refresh:${input.partner}:${mode.kind === 'ids' ? mode.conversion_ids.join(',') : mode.cohort}`;
+    // #5211 M1, as for the month Apply: the same request id ends its own run
+    // once it is older than the lock's 90 minutes, after head office, both
+    // switches and the mode are checked.
+    await this.abandonStaleRuns(lockKey, REFRESH_LOCK_STALE_MS);
+    // Every entry of one run names the actor, its request id and the trimmed
+    // reason the run stores. #5211 M1: in every mode the start entry is
+    // written before the partner is read, and the finish entry after.
+    const trail = {
+      idempotency_key: input.idempotency_key,
+      reason: String(input.reason).trim(),
+    };
 
     return this.runApply(
       {
         operation: 'partner.refresh',
-        lockKey: `partner-refresh:${input.partner}:${mode.kind === 'ids' ? mode.conversion_ids.join(',') : mode.cohort}`,
+        lockKey,
         lockStaleMs: REFRESH_LOCK_STALE_MS,
         params,
         actor,
@@ -2260,9 +2286,20 @@ export class AdminMoneyOperationsService {
               'Per-conversion-id refresh is Involve-only.',
             );
           }
+          const ids = mode.conversion_ids;
+          // Every ID is in subject_ids, so a search by any one of them finds
+          // both entries, as for the IDs box.
+          const idsEntry = this.partnerRefreshEntry(
+            actor,
+            { entity_type: 'conversion_ids', entity_id: ids[0] ?? 'batch' },
+            { ...trail, conversion_ids: ids, subject_ids: ids },
+          );
+          await idsEntry(
+            `Partner refresh (Involve ids): started for ${ids.length} ${ids.length === 1 ? 'ID' : 'IDs'}`,
+          );
           // #5211: the IDs box's loop, so each ID's result is its own row.
           const results = await this.rereadInvolveIds(
-            mode.conversion_ids,
+            ids,
             input.idempotency_key,
           );
           const result = {
@@ -2271,24 +2308,24 @@ export class AdminMoneyOperationsService {
             results,
             synced: results.filter((r) => r.ok).length,
           };
-          await this.adminActivity.append({
-            actor_type: 'admin',
-            actor_id: actor.id,
-            actor_label: actor.label,
-            action: 'conversion.partner_refresh',
-            entity_type: 'conversion_ids',
-            entity_id: mode.conversion_ids[0] ?? 'batch',
-            summary: `Partner refresh (Involve ids): ${result.synced}/${results.length} synced`,
-            metadata: {
-              idempotency_key: input.idempotency_key,
-              reason: input.reason,
-              result,
-            },
-          });
+          await idsEntry(
+            `Partner refresh (Involve ids): ${result.synced}/${results.length} synced`,
+            { result },
+          );
           return { status: 'completed', result, before: {}, after: {} };
         }
 
+        const entry = this.partnerRefreshEntry(
+          actor,
+          {
+            entity_type: 'conversion_cohort',
+            entity_id: `${input.partner}:${mode.cohort}`,
+          },
+          { ...trail, cohort: mode.cohort, offer_id: mode.offer_id ?? null },
+        );
+
         if (input.partner === 'involve') {
+          await entry(`Partner refresh (Involve ${mode.cohort}): started`);
           const before = { cohort: await this.cohortStats(mode.cohort) };
           const run = await this.jobService.reconcileInvolveHistoricalCohorts({
             cohorts: [mode.cohort],
@@ -2307,22 +2344,10 @@ export class AdminMoneyOperationsService {
             skipped_final: month?.skippedFinal ?? 0,
             skipped_backwards: month?.skippedBackwards ?? 0,
           };
-          await this.adminActivity.append({
-            actor_type: 'admin',
-            actor_id: actor.id,
-            actor_label: actor.label,
-            action: 'conversion.partner_refresh',
-            entity_type: 'conversion_cohort',
-            entity_id: `${input.partner}:${mode.cohort}`,
-            summary: `Partner refresh (Involve ${mode.cohort}): ${result.ingested} rows pulled`,
-            metadata: {
-              idempotency_key: input.idempotency_key,
-              reason: input.reason,
-              before,
-              after,
-              result,
-            },
-          });
+          await entry(
+            `Partner refresh (Involve ${mode.cohort}): ${result.ingested} rows pulled`,
+            { before, after, result },
+          );
           return { status: 'completed', result, before, after };
         }
 
@@ -2333,6 +2358,9 @@ export class AdminMoneyOperationsService {
         }
 
         const range = this.cohortRange(mode.cohort);
+        await entry(
+          `Partner refresh (${input.partner} ${mode.cohort}): started`,
+        );
         const before = {
           cohort: await this.cohortStatsForSource(
             mode.cohort,
@@ -2365,25 +2393,37 @@ export class AdminMoneyOperationsService {
           offer_id: mode.offer_id ?? null,
           range,
         };
-        await this.adminActivity.append({
-          actor_type: 'admin',
-          actor_id: actor.id,
-          actor_label: actor.label,
-          action: 'conversion.partner_refresh',
-          entity_type: 'conversion_cohort',
-          entity_id: `${input.partner}:${mode.cohort}`,
-          summary: `Partner refresh (${input.partner} ${mode.cohort})`,
-          metadata: {
-            idempotency_key: input.idempotency_key,
-            reason: input.reason,
-            before,
-            after,
-            result,
-          },
+        await entry(`Partner refresh (${input.partner} ${mode.cohort})`, {
+          before,
+          after,
+          result,
         });
         return { status: 'completed', result, before, after };
       },
     );
+  }
+
+  /**
+   * #5211 M1: writes one Platform activity entry of a month Apply or partner
+   * refresh run, a start entry or its finish entry. Both entries of a run
+   * share the action, the entity and `trail` (the request id, the trimmed
+   * reason and what the run reads); the finish entry adds its outcome.
+   */
+  private partnerRefreshEntry(
+    actor: AdminActor,
+    entity: { entity_type: string; entity_id: string },
+    trail: Record<string, unknown>,
+  ) {
+    return (summary: string, outcome: Record<string, unknown> = {}) =>
+      this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'conversion.partner_refresh',
+        ...entity,
+        summary,
+        metadata: { ...trail, ...outcome },
+      });
   }
 
   private partnerRefreshMode(input: {
