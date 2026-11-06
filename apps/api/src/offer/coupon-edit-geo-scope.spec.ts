@@ -1,5 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
-import { Types } from 'mongoose';
+import { Error as MongooseError, Types } from 'mongoose';
 
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
@@ -23,10 +23,16 @@ const TH_OFFER = new Types.ObjectId('65f0c0ffee1234567890ab01');
 const TH_OFFER_2 = new Types.ObjectId('65f0c0ffee1234567890ab02');
 const VN_OFFER = new Types.ObjectId('65f0c0ffee1234567890ab03');
 const TH_VN_OFFER = new Types.ObjectId('65f0c0ffee1234567890ab05');
+const MY_OFFER = new Types.ObjectId('65f0c0ffee1234567890ab06');
 const actor = { id: '65f0c0ffee1234567890abc1', label: 'th-ops' };
 const TH_ACCESS: AdminGeoAccess = {
   scope: { kind: 'country', countryCodes: ['TH'] },
   countrySet: ['TH'],
+};
+/** A region admin whose region covers Thailand and Malaysia, not Vietnam. */
+const REGION_ACCESS: AdminGeoAccess = {
+  scope: { kind: 'region', regionIds: ['sea-west'] },
+  countrySet: ['TH', 'MY'],
 };
 
 const OFFERS: Record<string, { countries_iso: string[] }> = {
@@ -34,6 +40,7 @@ const OFFERS: Record<string, { countries_iso: string[] }> = {
   [TH_OFFER_2.toHexString()]: { countries_iso: ['TH'] },
   [VN_OFFER.toHexString()]: { countries_iso: ['VN'] },
   [TH_VN_OFFER.toHexString()]: { countries_iso: ['TH', 'VN'] },
+  [MY_OFFER.toHexString()]: { countries_iso: ['MY'] },
 };
 
 /** A lean query as Mongoose chains it, answering `result`. */
@@ -89,6 +96,13 @@ describe('OfferService brand coupon edit, country scope (#5603)', () => {
     const offers = {
       findById: jest.fn((id: unknown) => {
         const chain = query(OFFERS[String(id)] ?? null);
+        // Mongoose casts the id when the query runs: a string that is not an
+        // ObjectId rejects with a CastError, which the client sees as a 500.
+        if (!Types.ObjectId.isValid(String(id))) {
+          chain.exec.mockRejectedValue(
+            new MongooseError.CastError('ObjectId', id, '_id'),
+          );
+        }
         offerReads.push({ id: String(id), chain });
         return chain;
       }),
@@ -196,6 +210,78 @@ describe('OfferService brand coupon edit, country scope (#5603)', () => {
 
       expectNothingWritten(coupons);
     }
+  });
+
+  it('refuses a Thailand admin with 403, not a 500, on a legacy coupon whose offer id is not an ObjectId', async () => {
+    const { service, coupons } = setup({
+      _id: couponId,
+      offer_id: 'not-an-object-id',
+      name: 'LEGACY',
+    });
+
+    await expectOutOfScope(
+      service.updateCoupon(editBody(TH_OFFER) as never, TH_ACCESS, actor),
+    );
+
+    expectNothingWritten(coupons);
+    // Only the request's offer is read: the stored id is refused unread.
+    expect(offerReads.map((read) => read.id)).toEqual([TH_OFFER.toHexString()]);
+  });
+
+  describe('a region admin whose region leaves out Vietnam', () => {
+    it('cannot move a Vietnam coupon onto an offer in their region', async () => {
+      const { service, coupons } = setup({
+        _id: couponId,
+        offer_id: VN_OFFER,
+        name: 'VN50A',
+        discount: 50,
+      });
+
+      await expectOutOfScope(
+        service.updateCoupon(editBody(TH_OFFER) as never, REGION_ACCESS, actor),
+      );
+
+      expectNothingWritten(coupons);
+      expect(offerReads.map((read) => read.id)).toEqual([
+        TH_OFFER.toHexString(),
+        VN_OFFER.toHexString(),
+      ]);
+    });
+
+    it('cannot switch off a Vietnam coupon', async () => {
+      const { service, coupons } = setup({
+        _id: couponId,
+        offer_id: VN_OFFER,
+        name: 'VN50B',
+        disabled: false,
+      });
+
+      await expectOutOfScope(
+        service.updateCoupon(
+          editBody(TH_OFFER, { name: 'VN50B', disabled: true }) as never,
+          REGION_ACCESS,
+          actor,
+        ),
+      );
+
+      expectNothingWritten(coupons);
+    });
+
+    it('can move a Malaysia coupon onto a Thai offer, both in their region', async () => {
+      const { service, coupons, saved } = setup({
+        _id: couponId,
+        offer_id: MY_OFFER,
+        name: 'MY20',
+        discount: 20,
+      });
+
+      await expect(
+        service.updateCoupon(editBody(TH_OFFER) as never, REGION_ACCESS, actor),
+      ).resolves.toBe(saved);
+
+      expect(coupons.findByIdAndUpdate).toHaveBeenCalledTimes(1);
+      expect(appendRequired).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('refuses a Thailand admin who moves a Thai coupon onto a Vietnam offer, before the transaction opens', async () => {

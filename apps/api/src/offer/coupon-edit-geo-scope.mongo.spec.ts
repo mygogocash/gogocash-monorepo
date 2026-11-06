@@ -41,10 +41,17 @@ const TH_ACCESS: AdminGeoAccess = {
   scope: { kind: 'country', countryCodes: ['TH'] },
   countrySet: ['TH'],
 };
+/** A region admin whose region covers Thailand and Malaysia, not Vietnam. */
+const REGION_ACTOR = { id: '65f0c0ffee1234567890abc2', label: 'sea-west-ops' };
+const REGION_ACCESS: AdminGeoAccess = {
+  scope: { kind: 'region', regionIds: ['sea-west'] },
+  countrySet: ['TH', 'MY'],
+};
 
 const TH_OFFER = new mongoose.Types.ObjectId('65f0c0ffee1234567890ab01');
 const TH_OFFER_2 = new mongoose.Types.ObjectId('65f0c0ffee1234567890ab02');
 const VN_OFFER = new mongoose.Types.ObjectId('65f0c0ffee1234567890ab03');
+const MY_OFFER = new mongoose.Types.ObjectId('65f0c0ffee1234567890ab06');
 /** Names no offer: a coupon left behind by a deleted brand. */
 const GONE_OFFER = new mongoose.Types.ObjectId('65f0c0ffee1234567890ab04');
 
@@ -88,6 +95,7 @@ suite('Brand coupon edit country scope on a real replica set (#5603)', () => {
       { _id: TH_OFFER, countries_iso: ['TH'], countries: 'Thailand' },
       { _id: TH_OFFER_2, countries_iso: ['TH'], countries: 'Thailand' },
       { _id: VN_OFFER, countries_iso: ['VN'], countries: 'Vietnam' },
+      { _id: MY_OFFER, countries_iso: ['MY'], countries: 'Malaysia' },
     ]);
 
     // OfferService built positionally: offers first, coupons sixth.
@@ -239,6 +247,88 @@ suite('Brand coupon edit country scope on a real replica set (#5603)', () => {
     expect(String(rehomed?.offer_id)).toBe(TH_OFFER.toHexString());
     expect(rehomed?.discount).toBe(25);
     await expect(editEvents(id)).resolves.toHaveLength(1);
+  });
+
+  it('refuses a Thailand admin with 403, not a 500, on a legacy coupon whose offer id is not an ObjectId, and lets head office edit it', async () => {
+    // `coupons.offer_id` is a Mixed path, so a legacy row can hold any string.
+    const legacyId = new mongoose.Types.ObjectId();
+    await couponModel.collection.insertOne({
+      _id: legacyId,
+      ...couponBody('LEGACY', TH_OFFER, '20'),
+      offer_id: 'not-an-object-id',
+      discount: 20,
+      disabled: false,
+    });
+    const id = legacyId.toHexString();
+
+    await expectOutOfScope(
+      service.updateCoupon(
+        { ...couponBody('LEGACY', TH_OFFER, '25'), id } as never,
+        TH_ACCESS,
+        TH_ACTOR,
+      ),
+    );
+    const kept = await stored(id);
+    expect(kept?.offer_id).toBe('not-an-object-id');
+    expect(kept?.discount).toBe(20);
+    await expect(editEvents(id)).resolves.toHaveLength(0);
+
+    await service.updateCoupon(
+      { ...couponBody('LEGACY', TH_OFFER, '25'), id } as never,
+      HQ_ACCESS,
+      HQ_ACTOR,
+    );
+    const rehomed = await stored(id);
+    expect(String(rehomed?.offer_id)).toBe(TH_OFFER.toHexString());
+    expect(rehomed?.discount).toBe(25);
+  });
+
+  it('refuses a region admin whose region leaves out Vietnam who moves or switches off a Vietnam coupon, and writes nothing', async () => {
+    const id = await seedCoupon('VN50R', VN_OFFER, 50);
+
+    await expectOutOfScope(
+      service.updateCoupon(
+        { ...couponBody('HIJACK', TH_OFFER, '99'), id } as never,
+        REGION_ACCESS,
+        REGION_ACTOR,
+      ),
+    );
+    await expectOutOfScope(
+      service.updateCoupon(
+        {
+          ...couponBody('VN50R', TH_OFFER, '50'),
+          id,
+          disabled: true,
+        } as never,
+        REGION_ACCESS,
+        REGION_ACTOR,
+      ),
+    );
+
+    const after = await stored(id);
+    expect(String(after?.offer_id)).toBe(VN_OFFER.toHexString());
+    expect(after).toMatchObject({
+      name: 'VN50R',
+      discount: 50,
+      disabled: false,
+    });
+    await expect(editEvents(id)).resolves.toHaveLength(0);
+  });
+
+  it('lets a region admin move a Malaysia coupon onto a Thai offer, both in their region', async () => {
+    const id = await seedCoupon('MY20', MY_OFFER, 20);
+
+    await service.updateCoupon(
+      { ...couponBody('MY20', TH_OFFER, '20'), id } as never,
+      REGION_ACCESS,
+      REGION_ACTOR,
+    );
+
+    const after = await stored(id);
+    expect(String(after?.offer_id)).toBe(TH_OFFER.toHexString());
+    const events = await editEvents(id);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ actor_id: REGION_ACTOR.id });
   });
 
   it('refuses a Thailand admin whose own Thai coupon head office moves to Vietnam mid-edit', async () => {

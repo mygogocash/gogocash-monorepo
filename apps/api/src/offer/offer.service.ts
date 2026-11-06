@@ -3138,12 +3138,15 @@ export class OfferService implements OnApplicationBootstrap {
   /**
    * #5603: a country admin may edit a coupon only when the offer it belongs to
    * now is writable in their markets, the same rule the request's offer
-   * meets. The offer is read in the save's transaction, so a move by someone
-   * else between this check and the save makes the transaction run again and
-   * check the new offer. A coupon with no offer, or whose offer is gone, has
-   * no country to check, so only head office may edit it. Throws 403
-   * `ADMIN_GEO_OUT_OF_SCOPE`, which aborts the transaction before anything is
-   * written.
+   * meets. The coupon and its offer are read in the save's transaction, so if
+   * someone else moves the coupon between this check and the save, the save
+   * conflicts and the transaction runs again against the new offer. A change
+   * to the offer's own countries at the same moment is not seen, as with the
+   * check on the request's offer. A coupon with no offer, an offer id that is
+   * not an ObjectId (`offer_id` is a Mixed path, so a legacy row can hold any
+   * string) or an offer that is gone has no country to check, so only head
+   * office may edit it. Throws 403 `ADMIN_GEO_OUT_OF_SCOPE`, which aborts the
+   * transaction before anything is written.
    */
   private async assertStoredCouponOfferWritable(
     offerId: unknown,
@@ -3151,14 +3154,16 @@ export class OfferService implements OnApplicationBootstrap {
     session: ClientSession,
   ): Promise<void> {
     if (isHqCountrySet(access.countrySet)) return;
-    const offer = offerId
-      ? await this.offerModel
-          .findById(offerId)
-          .select('countries_iso countries')
-          .session(session)
-          .lean()
-          .exec()
-      : null;
+    // Refused before the read: Mongoose would throw a CastError, a 500.
+    if (!Types.ObjectId.isValid(String(offerId ?? ''))) {
+      throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+    }
+    const offer = await this.offerModel
+      .findById(offerId)
+      .select('countries_iso countries')
+      .session(session)
+      .lean()
+      .exec();
     if (!offer) {
       throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
     }
