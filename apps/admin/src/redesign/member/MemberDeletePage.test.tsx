@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import MemberDeletePage from "./MemberDeletePage";
 import { memberLinks } from "./memberLinks";
 
+import { contrastRatio, drawnColour } from "@/redesign/testing/themeColours";
+
 afterEach(cleanup);
 
 function renderPage(deleted = false) {
@@ -34,6 +36,23 @@ describe("MemberDeletePage as board 9A draws it (owner, 25 Oct 2026)", () => {
       "Tracking link rows for this member",
     ]);
     expect(screen.getByLabelText("Type DELETE to confirm")).toBeTruthy();
+  });
+
+  it("danger card > light keeps the board's #F3C2AE line and #FFFBF9 fill; in dark the line is at least 3:1 on the card yet quieter than the title, which reads 4.5:1 (#5705)", () => {
+    renderPage();
+    const title = screen.getByRole("heading", {
+      level: 2,
+      name: "Delete this member's personal data",
+    });
+    const card = title.closest("section") as Element;
+    expect(drawnColour(card, "border", "light")).toBe("#f3c2ae");
+    expect(drawnColour(card, "bg", "light")).toBe("#fffbf9");
+    const fill = drawnColour(card, "bg", "dark");
+    const line = contrastRatio(drawnColour(card, "border", "dark"), fill);
+    const word = contrastRatio(drawnColour(title, "text", "dark"), fill);
+    expect(word).toBeGreaterThanOrEqual(4.5);
+    expect(line).toBeGreaterThanOrEqual(3);
+    expect(line).toBeLessThan(word);
   });
 
   it("no server yet > the button stays as drawn and cannot delete", () => {

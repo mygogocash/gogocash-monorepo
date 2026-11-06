@@ -13,6 +13,8 @@ import MemberProfileEditPage from "./MemberProfileEditPage";
 import { memberLinks } from "./memberLinks";
 import type { MemberUser } from "./memberModel";
 
+import { contrastRatio, drawnColour } from "@/redesign/testing/themeColours";
+
 const h = vi.hoisted(() => ({
   push: vi.fn(),
   update: vi.fn(),
@@ -121,6 +123,18 @@ describe("MemberProfileEditPage as board 2B draws it (owner, 25 Oct 2026)", () =
     expect(within(block).getByRole("button", { name: "Remove" })).toBeTruthy();
     fireEvent.click(within(block).getByRole("button", { name: "+ Add email" }));
     expect(within(block).getByLabelText("Email address 2")).toBeTruthy();
+  });
+
+  it("remove > the board's #F3C2AE outline in light; in dark the outline is at least 3:1 on the button yet quieter than its word, which reads 4.5:1 (#5705)", () => {
+    renderPage();
+    const remove = within(emailBlock()).getByRole("button", { name: "Remove" });
+    expect(drawnColour(remove, "border", "light")).toBe("#f3c2ae");
+    const fill = drawnColour(remove, "bg", "dark");
+    const line = contrastRatio(drawnColour(remove, "border", "dark"), fill);
+    const word = contrastRatio(drawnColour(remove, "text", "dark"), fill);
+    expect(word).toBeGreaterThanOrEqual(4.5);
+    expect(line).toBeGreaterThanOrEqual(3);
+    expect(line).toBeLessThan(word);
   });
 
   it("a new email > Unverified, the code row, and the banner", () => {
