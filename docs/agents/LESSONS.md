@@ -183,6 +183,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: The plan listed allow, deny, restricted and already decided; a `restricted` bucket would always read zero and hide restricted devices inside `denied` without saying so.
 - Source: #4009
 
+### 2026-11-06 — "JS only" is not "ships by OTA" while main's app version is ahead of the stores
+- Lesson: Before a PR, card or plan says a JS change ships by OTA, compare main's `version` in `apps/app/app.config.js` with what the stores serve (`npm run store:live-version`); `runtimeVersion` follows `appVersion`, so on `OTA reaches nobody` say the change waits for that native release, or offer the founder a cherry-pick onto a release lane at the store's version.
+- Why: #5665 said the ATT answer event would reach 1.0.8+ iPhones by OTA, but main was 1.0.13 (#5161) while both stores served 1.0.12, so the event would have sent nothing in the window #4954 planned to measure.
+- Source: #4009 (#5665 review round 2, M1)
+
 ### 2026-11-06 — A header the API reads goes on the plain sign-in fetches too
 - Lesson: `MobileApiClient` headers never reach the sign-in requests (`auth/firebaseLogin`, `lineLogin`, `telegramLogin`, `telegramMiniApp`, `minipaySiwe` are plain fetches), so spread a new header into each one; and keep what they import free of sign-in modules (`api/clientBuildHeader.ts` reads MiniPay from `auth/miniPayRuntime.ts`, never `minipaySiwe`).
 - Why: The member sign-in log stored null platform and app version on every row because only the client sent `X-GoGoCash-Client`; reading MiniPay through `minipaySiwe` would have made a `firebaseLogin` require cycle.

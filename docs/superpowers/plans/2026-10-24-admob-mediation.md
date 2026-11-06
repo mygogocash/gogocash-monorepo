@@ -109,6 +109,11 @@ enough.
 - **Do:** record the ATT answer as an analytics event (status before, status
   after) in `rewardedAdClient.ios.ts`. JS only; it can ship by OTA to 1.0.8+
   iOS binaries, which already contain `expo-tracking-transparency`.
+  **Correction (6 Nov 2026, #5665 review round 2):** JS only is not enough.
+  `runtimeVersion` follows `appVersion`, and #5161 moved main to 1.0.13 while
+  both stores still serve 1.0.12, so the event built from main reaches iPhones
+  only with the first 1.0.13 binary, or by a cherry-pick onto a 1.0.12 OTA
+  lane (a founder call).
 - **Decision for later (not now):** personalised ads for members who opt in
   (ATT on iOS plus a new PDPA advertising consent on both platforms) are likely
   the biggest AdMob-only revenue lever left (unmeasured for our traffic). They need a consent design, Privacy
@@ -402,7 +407,8 @@ relationship and tax forms.
    ships before the first ad request.
 4. **ATT answer event (A3).** Done when an iOS Watch tap records the ATT status
    before and after the prompt, a test covers allow and deny, and the change
-   ships by OTA to 1.0.8+ iOS binaries.
+   reaches iPhones in members' hands (corrected 6 Nov 2026: with the first
+   1.0.13 binary, or a 1.0.12 OTA lane if the founder picks one; see A3).
 5. **Baseline and decisions (A1, A6).** Done when the #4005 window closes with
    the A1 metrics per platform recorded, and the founder has made the A6 calls
    (payout and cap, floor, personalisation, Part B go or no-go).

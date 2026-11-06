@@ -1,8 +1,12 @@
 import fs from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+
+import {
+  bundledGoogleMobileAdsSdkVersion,
+  googleMobileAdsSdkOverrides,
+} from "../test-support/googleMobileAdsSdk";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -132,27 +136,6 @@ const AD_SDK_PURPOSES = [
   /\bAnalytics\b/,
   /Fraud prevention, security, and compliance/,
 ] as const;
-
-/**
- * The Android Google Mobile Ads SDK version in the AAB: the native dependency
- * `react-native-google-mobile-ads` pins in its package.json.
- */
-function bundledAndroidAdsSdkVersion(): string {
-  const requireFromApp = createRequire(path.join(mobileRoot, "package.json"));
-  const adsPackage = JSON.parse(
-    fs.readFileSync(
-      requireFromApp.resolve("react-native-google-mobile-ads/package.json"),
-      "utf8",
-    ),
-  ) as { sdkVersions?: { android?: { googleMobileAds?: string } } };
-  const version = adsPackage.sdkVersions?.android?.googleMobileAds;
-  if (!version) {
-    throw new Error(
-      "react-native-google-mobile-ads/package.json has no sdkVersions.android.googleMobileAds",
-    );
-  }
-  return version;
-}
 
 describe("Play Data safety kit > collecting dependencies", () => {
   it("given the drift table > then every dependency it names is still a real runtime dependency", () => {
@@ -313,9 +296,17 @@ describe("Play Data safety kit > collecting dependencies", () => {
     const row = kitRows(evidence).find((candidate) =>
       /shared with Google/i.test(candidate.label),
     );
-    const shipped = bundledAndroidAdsSdkVersion();
+    const shipped = bundledGoogleMobileAdsSdkVersion(mobileRoot, "android");
     expect(row?.cells.join(" ")).toContain(`the AAB ships ${shipped}`);
     expect(row?.cells.join(" ")).toMatch(/read for \d+\.\d+\.\d+/);
+  });
+
+  it("given AdMob is in the binary > then nothing in the app pins another ads SDK, so the version the evidence row names is the one the AAB links (#4009)", () => {
+    // build.gradle reads sdkVersions.android.googleMobileAds. A direct
+    // play-services-ads dependency in a config plugin or a local module would
+    // win Gradle's version resolution, and the row above would name the wrong
+    // SDK while its test still passed.
+    expect(googleMobileAdsSdkOverrides(mobileRoot)).toEqual([]);
   });
 
   it("given AdMob is in the binary > then no paste-ready store text says the app serves no ads, and the Advertising ID declaration is Yes", () => {
