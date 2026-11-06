@@ -99,7 +99,7 @@ describe('SubscriptionsController plan saves are for head office and a region on
     role: 'superadmin',
   };
   const COUNTRY_TEAM_REFUSAL =
-    'Country teams cannot change worldwide brand settings.';
+    'Country teams cannot change worldwide subscription plans.';
 
   const TH_ACCESS: AdminGeoAccess = {
     scope: { kind: 'country', countryCodes: ['TH'] },
@@ -135,11 +135,14 @@ describe('SubscriptionsController plan saves are for head office and a region on
     return { service, adminScope, controller };
   }
 
-  /** Create, edit and delete, as the routes call them. */
+  /**
+   * Create, edit and delete, as the routes call them. Each is started only
+   * when awaited, so a failed expectation leaves no rejection unhandled.
+   */
   const saves = (controller: SubscriptionsController) => [
-    controller.createPlan({ name: 'Plus' } as never, signedIn),
-    controller.updatePlan(planId, { price: 890 } as never, signedIn),
-    controller.deletePlan(planId, signedIn),
+    () => controller.createPlan({ name: 'Plus' } as never, signedIn),
+    () => controller.updatePlan(planId, { price: 890 } as never, signedIn),
+    () => controller.deletePlan(planId, signedIn),
   ];
 
   it('a plan stores no market, so every plan is a worldwide record', () => {
@@ -157,7 +160,7 @@ describe('SubscriptionsController plan saves are for head office and a region on
       const { service, controller } = controllerOver(access);
 
       for (const save of saves(controller)) {
-        await expect(save).rejects.toThrow(
+        await expect(save()).rejects.toThrow(
           new ForbiddenException(COUNTRY_TEAM_REFUSAL),
         );
       }
@@ -175,7 +178,7 @@ describe('SubscriptionsController plan saves are for head office and a region on
     async (_who, access) => {
       const { service, adminScope, controller } = controllerOver(access);
 
-      await Promise.all(saves(controller));
+      await Promise.all(saves(controller).map((save) => save()));
 
       expect(adminScope?.resolveFromRequest).toHaveBeenCalledWith(signedIn);
       expect(service.createPlan).toHaveBeenCalledWith({ name: 'Plus' }, actor);
@@ -193,7 +196,7 @@ describe('SubscriptionsController plan saves are for head office and a region on
       const { service, controller } = controllerOver(access);
 
       for (const save of saves(controller)) {
-        await expect(save).rejects.toThrow(
+        await expect(save()).rejects.toThrow(
           new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE),
         );
       }

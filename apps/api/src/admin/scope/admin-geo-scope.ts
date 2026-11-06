@@ -306,11 +306,17 @@ export function requireAdminGeoAccess(
   }
 }
 
-export function assertCanMutateGlobal(access: AdminGeoAccess): void {
+/**
+ * A worldwide record is changed by head office and a region only, never a
+ * country team. `message` names the record in the refusal (a subscription
+ * plan, #5633); without it the words are the brand settings', as before.
+ */
+export function assertCanMutateGlobal(
+  access: AdminGeoAccess,
+  message = 'Country teams cannot change worldwide brand settings.',
+): void {
   if (!canMutateGlobalBrand(access.scope.kind)) {
-    throw new ForbiddenException(
-      'Country teams cannot change worldwide brand settings.',
-    );
+    throw new ForbiddenException(message);
   }
 }
 

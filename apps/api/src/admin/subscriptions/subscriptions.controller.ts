@@ -87,7 +87,10 @@ export class SubscriptionsController {
     const actor = requireAdminActor(req);
     const access = await this.requireSubscriptionAccess(req);
     requireAdminGeoAccess(access);
-    assertCanMutateGlobal(access);
+    assertCanMutateGlobal(
+      access,
+      'Country teams cannot change worldwide subscription plans.',
+    );
     return actor;
   }
 

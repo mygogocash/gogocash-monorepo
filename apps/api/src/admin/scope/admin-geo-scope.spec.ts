@@ -9,6 +9,7 @@ import {
   adminRosterScopeFilter,
   ADMIN_GEO_MINTING_HQ_ONLY,
   assertActorCanInvite,
+  assertCanMutateGlobal,
   assertInScope,
   assertMintingIsHq,
   assertOfferWritable,
@@ -693,6 +694,46 @@ describe('admin geo scope helpers', () => {
       expect(activityGeoMetadata(['GLOBAL'], HQ_ACCESS)).toEqual({
         scope_kind: 'hq',
       });
+    });
+  });
+
+  describe('assertCanMutateGlobal', () => {
+    const COUNTRY: AdminGeoAccess = {
+      scope: { kind: 'country', countryCodes: ['TH'] },
+      countrySet: ['TH'],
+    };
+    const REGION: AdminGeoAccess = {
+      scope: { kind: 'region', regionIds: ['sea'] },
+      countrySet: ['TH', 'VN'],
+    };
+
+    it('lets head office and a region change a worldwide record', () => {
+      expect(() => assertCanMutateGlobal(HQ_ACCESS)).not.toThrow();
+      expect(() => assertCanMutateGlobal(REGION)).not.toThrow();
+      expect(() =>
+        assertCanMutateGlobal(REGION, 'Some other words.'),
+      ).not.toThrow();
+    });
+
+    it('refuses a country team with the brand words by default', () => {
+      expect(() => assertCanMutateGlobal(COUNTRY)).toThrow(
+        new ForbiddenException(
+          'Country teams cannot change worldwide brand settings.',
+        ),
+      );
+    });
+
+    it('refuses a country team with the words a caller names for its record (#5633)', () => {
+      expect(() =>
+        assertCanMutateGlobal(
+          COUNTRY,
+          'Country teams cannot change worldwide subscription plans.',
+        ),
+      ).toThrow(
+        new ForbiddenException(
+          'Country teams cannot change worldwide subscription plans.',
+        ),
+      );
     });
   });
 });
