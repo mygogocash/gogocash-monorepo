@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * The DetailPanel card: the 460px side panel as a non-modal dialog. Its
+ * The DetailPanel card: the 440px side panel as a non-modal dialog. Its
  * header, the Filed line, Escape, and where focus goes on open and close.
  */
 import { cleanup, render, screen } from "@testing-library/react";
@@ -96,7 +96,7 @@ describe("DetailPanel", () => {
     expect(close).toHaveAttribute("title", "Close claim");
   });
 
-  it("the card's frame: 460px from the right, full height, line border and the panel shadow, no scrim", () => {
+  it("the card's frame: 440px from the right, full height, line border and the panel shadow, no scrim", () => {
     render(
       <DetailPanel open title="Shopee TH" onClose={() => {}}>
         <p>Body</p>
@@ -109,7 +109,7 @@ describe("DetailPanel", () => {
       "top-0",
       "right-0",
       "bottom-0",
-      "w-[460px]",
+      "w-[440px]",
       "max-w-full",
       "border-l",
       "shadow-ggc-panel",
@@ -119,6 +119,30 @@ describe("DetailPanel", () => {
     // One sibling-free panel: nothing dims the list behind it.
     expect(dialog.parentElement?.children).toHaveLength(1);
   });
+
+  it.each([
+    ["the default", undefined],
+    ["compact", "compact"],
+    ["roomy", "roomy"],
+  ] as const)(
+    "%s density > one width, 440px, on every page (28 Oct, #4194), never wider than its column",
+    (_name, density) => {
+      render(
+        <DetailPanel
+          open
+          density={density}
+          title="Shopee TH"
+          onClose={() => {}}
+        >
+          <p>Body</p>
+        </DetailPanel>,
+      );
+
+      const classes = screen.getByRole("dialog").className.split(/\s+/);
+      expect(classes.filter((c) => c.startsWith("w-"))).toEqual(["w-[440px]"]);
+      expect(classes).toContain("max-w-full");
+    },
+  );
 
   it("slides in, and the slide is off under reduced motion", () => {
     render(

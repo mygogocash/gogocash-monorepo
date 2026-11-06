@@ -22,9 +22,9 @@ The search and filter row above a list holds up to three labelled selects, a sea
 - Row: `role="search"` with an `aria-label`. A flex row that wraps, with 10px (`space-10`) between rows and 12px (`space-12`) between items. 2px of padding on top and 4px at the bottom.
 - Select labels: `caption` (12/16, 400), `ink-muted`, 4px above the control.
 - Select: 36px high (`control-height`, D1 / #4348), min-width 160px, 0 10px padding, 1px `line` border, `radius-md` (8px), `field` fill, `ink` text in `body`.
-- Search box: a label "Search" in the same style as the select labels. The box is 40px high, with 0 12px padding, 8px (`space-8`) between the icon and the input, 1px `line` border, `radius-md`, and `field` fill. The search icon is 16px in `ink-faint`. The input has no border of its own and fills the rest of the box.
+- Search box: a label "Search" in the same style as the select labels. The box is 36px high (`control-height`), with 0 12px padding, 8px (`space-8`) between the icon and the input, 1px `line` border, `radius-md`, and `field` fill. The search icon is 16px in `ink-faint`. The input has no border of its own and fills the rest of the box.
 - Search sizing: the box starts at 240px, grows to fill the free width, and never drops below 200px.
-- More filters: 40px high, 0 12px padding, 6px (`space-6`) between a 16px sliders icon and its text. Text is `body` (14/20, 400). `surface-raised` fill, 1px `line` border, `ink` text, `radius-md`.
+- More filters: 36px high (`control-height`), 0 12px padding, 6px (`space-6`) between a 16px sliders icon and its text. Text is `body` (14/20, 400). `surface-raised` fill, 1px `line` border, `ink` text, `radius-md`.
 - Wrapping: items wrap in source order, with More filters last. The row never scrolls sideways.
 
 ## States
