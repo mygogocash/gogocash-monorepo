@@ -1,4 +1,8 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -124,13 +128,23 @@ describe("redesign status tones", () => {
       expect(STATUS_TONES[status]).toBe(tone);
       render(<StatusPill status={status} />);
       const pill = screen.getByText(word);
-      expect(pill.className).toContain(STATUS_TONE_CLASSES[tone]);
+      // The exact class set: the pill's own classes and this tone's pair,
+      // nothing from another tone (the review pair's border included).
+      expect(classTokens(pill)).toEqual(
+        [...PILL_TOKENS, ...STATUS_TONE_CLASSES[tone].split(" ")].sort(),
+      );
     },
   );
 
   it("names each #4350 word once, and keeps every word that was there before", () => {
     const names = Object.keys(STATUS_TONES);
-    expect(new Set(names).size).toBe(names.length);
+    // A word named twice compiles under vitest (the last tone wins), so
+    // read the source: each word is written once, and none is lost.
+    const written = statusToneKeysInSource();
+    expect(
+      written.filter((key, index) => written.indexOf(key) !== index),
+    ).toEqual([]);
+    expect(written).toEqual(names);
     expect(names).toEqual(expect.arrayContaining(Object.keys(CARD_4350_WORDS)));
     expect(names).toEqual(expect.arrayContaining(PAGES_1_TO_6_WORDS));
     // The card's 20 words; Live was already a Brands (Page 6) pill.
@@ -229,3 +243,37 @@ const PAGES_1_TO_6_WORDS = [
   "Main link",
   "Top brand",
 ];
+
+/** A pill's own classes (no dot, not slim), before its tone's pair. */
+const PILL_TOKENS = [
+  "inline-flex",
+  "w-fit",
+  "items-center",
+  "whitespace-nowrap",
+  "rounded-ggc-pill",
+  "text-ggc-caption",
+  "font-medium",
+  "px-2",
+  "py-0.5",
+];
+
+function classTokens(element: HTMLElement): string[] {
+  return element.className.split(/\s+/).filter(Boolean).sort();
+}
+
+/** The words as `statusTones.ts` writes them in STATUS_TONES, in order. */
+function statusToneKeysInSource(): string[] {
+  const source = readFileSync(
+    resolve(dirname(fileURLToPath(import.meta.url)), "statusTones.ts"),
+    "utf8",
+  );
+  const start = source.indexOf("export const STATUS_TONES = {");
+  const end = source.indexOf("} as const satisfies", start);
+  expect(start).toBeGreaterThan(-1);
+  expect(end).toBeGreaterThan(start);
+  return [
+    ...source
+      .slice(start, end)
+      .matchAll(/^\s+(?:"([^"]+)"|([A-Za-z][\w]*)):\s*"/gm),
+  ].map((match) => match[1] ?? match[2]);
+}
