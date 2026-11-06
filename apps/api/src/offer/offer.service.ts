@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   InternalServerErrorException,
   Injectable,
@@ -134,6 +135,7 @@ import {
 } from 'src/utils/country';
 import { parseMarketListFilter, toMarket } from 'src/utils/market';
 import {
+  ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
   activityGeoMetadata,
   assertCanMutateGlobal,
@@ -3056,6 +3058,17 @@ export class OfferService implements OnApplicationBootstrap {
           .session(session)
           .lean()
           .exec();
+        // #5603: the check above covers the offer the request names; this one
+        // covers the offer the coupon belongs to now, so a country admin
+        // cannot move, rewrite or switch off another country's coupon. An id
+        // that names no coupon saves nothing and answers null, as before.
+        if (before) {
+          await this.assertStoredCouponOfferWritable(
+            before.offer_id,
+            access,
+            session,
+          );
+        }
         const updated = await this.couponModel.findByIdAndUpdate(
           couponId,
           mongoSetUpdate(patch),
@@ -3120,6 +3133,36 @@ export class OfferService implements OnApplicationBootstrap {
       );
       return created;
     });
+  }
+
+  /**
+   * #5603: a country admin may edit a coupon only when the offer it belongs to
+   * now is writable in their markets, the same rule the request's offer
+   * meets. The offer is read in the save's transaction, so a move by someone
+   * else between this check and the save makes the transaction run again and
+   * check the new offer. A coupon with no offer, or whose offer is gone, has
+   * no country to check, so only head office may edit it. Throws 403
+   * `ADMIN_GEO_OUT_OF_SCOPE`, which aborts the transaction before anything is
+   * written.
+   */
+  private async assertStoredCouponOfferWritable(
+    offerId: unknown,
+    access: AdminGeoAccess,
+    session: ClientSession,
+  ): Promise<void> {
+    if (isHqCountrySet(access.countrySet)) return;
+    const offer = offerId
+      ? await this.offerModel
+          .findById(offerId)
+          .select('countries_iso countries')
+          .session(session)
+          .lean()
+          .exec()
+      : null;
+    if (!offer) {
+      throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+    }
+    assertOfferWritable(tokensFromOffer(offer), access);
   }
 
   /**

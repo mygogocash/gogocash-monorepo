@@ -76,6 +76,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-06 — An edit that can move a record checks the parent it has now
+- Lesson: When an admin edit takes the record's parent from the body (a coupon's `offer_id`), run the country check on the parent the stored record has now, read in the save's transaction, as well as on the parent the body names.
+- Why: `updateCoupon` checked only `body.offer_id`, so a Thailand admin moved, rewrote and switched off a Vietnam coupon by sending its id with a Thai offer. Create and delete were safe because each touches only one offer.
+- Source: #5603
+
 ### 2026-11-06 — Declare an ObjectId `@Prop` with the schema type
 - Lesson: In apps/api write `@Prop({ type: MongooseSchema.Types.ObjectId })` (`Schema as MongooseSchema` from mongoose), and pin it with `Schema.path(field).instance === 'ObjectId'`.
 - Why: Under @nestjs/mongoose, `@Prop({ type: Types.ObjectId })` builds a Mixed path that casts nothing, so a string id is stored as a string and an ObjectId query never finds it. `SupportThread.gogocash_user_id` reads as Mixed today.
