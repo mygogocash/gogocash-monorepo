@@ -329,6 +329,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## testing
 
+### 2026-11-06 — Pin focus after a Try again's read answers, not after the click
+- Lesson: To test where focus goes after Try again, hold the read with a promise, click, and assert focus only after the read answers (success, 403 and 5xx each); a TanStack refetch over cached data keeps `isError` true, so the button stays mounted and focused until then.
+- Why: The button leaves only when the answer lands, so a test that checks focus right after the click passes while the browser drops focus to the body a moment later; page 44's editor shipped that way.
+- Source: #5281 (follow-ups from the #5389 round-2 review)
+
 ### 2026-11-06 — `rerender` needs a new element to render the page again
 - Lesson: To make a page read a mocked hook's new value later (a list re-read that lands after the outcome), call `rerender(page())` with a fresh element from a function, never the element object you passed to `render`.
 - Why: React skips an identical element, so the page kept the old list and the focus test failed on the wrong line, not on the behaviour it pins.
