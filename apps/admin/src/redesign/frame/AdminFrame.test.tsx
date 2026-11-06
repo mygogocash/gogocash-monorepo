@@ -608,6 +608,19 @@ describe("admin frame > the phone drawer", () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it("given the drawer open > then the page behind dims under the scrim token at 40%, never ink, which turns near-white in dark (#5705)", () => {
+    renderFrame();
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    const drawer = screen.getByRole("dialog", { name: "Admin menu" });
+    const backdrop = drawer.previousElementSibling as HTMLElement;
+    expect(backdrop.getAttribute("aria-label")).toBe("Close menu");
+    const classes = backdrop.className.split(/\s+/);
+    expect(classes).toEqual(
+      expect.arrayContaining(["bg-ggc-scrim/40", "absolute", "inset-0"]),
+    );
+    expect(classes.some((name) => name.startsWith("bg-ggc-ink"))).toBe(false);
+  });
+
   it("given the drawer's Close menu > then it closes and focus returns to Open menu", () => {
     renderFrame();
     const opener = screen.getByRole("button", { name: "Open menu" });

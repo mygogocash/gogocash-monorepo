@@ -24,6 +24,21 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — Dark residue is too bright, not too dim: pin a line between 3:1 and its own word
+- Lesson: Test a redesign colour fix in dark with `src/redesign/testing/themeColours.ts` (`drawnColour` reads the class list and tokens.json; `dark:` wins in dark), and for a border assert both `>= 3` on its ground and `<` the contrast of the text it frames.
+- Why: A light pastel such as `border-[#F3C2AE]` reads 10:1 on a dark card, so a plain `>= 3` test passes on the bug; only the upper bound fails it. happy-dom loads no CSS, so `getComputedStyle` cannot see either.
+- Source: card #5705 (S2)
+
+### 2026-11-07 — Clear `apps/admin/.next` between before and after browser passes
+- Lesson: When you swap source files to main and back for before/after screenshots, stop `next dev`, delete `apps/admin/.next` and start again before each pass; then check a class used in one swapped file only.
+- Why: Turbopack's dev cache kept a stale Tailwind candidate set after the swap, so `bg-[#FFF8F5]` (used only in `MemberStat.tsx`) had no rule and the before shot drew a transparent card that main does not draw.
+- Source: card #5705 (S2)
+
+### 2026-11-07 — A `design-ok:` or `dark-ok:` comment covers the five lines below it, by accident too
+- Lesson: Put a suppression comment on or directly above the line it covers, never after it; when you add lines above a raw-hex constant, run `npm run lint:ci` before pushing.
+- Why: `PANEL_TEXTAREA`'s `#757575` passed only because the `#F3C2AE` comment above `PANEL_RETURNED` sat within five lines; one added comment line pushed it out and `lint:design-set` failed.
+- Source: card #5705 (S2)
+
 ### 2026-11-06 — A failed re-read with cached data says so; key focus on what is drawn, not on the data object
 - Lesson: When a query has cached data and its re-read fails (`isError` with `data` still set), draw a line that says the numbers could not be refreshed and when the server counted them (`asOf`), with Try again; on a 403 drop the cached data and show the refusal. Give a count query that must match a list read again on a tab switch `staleTime: 0`, not only `refetchOnMount: "always"` (a key change is not a mount). Run "focus after Try again" effects on a boolean of what is drawn (`counts !== undefined && stale === null`), never on `[data.counts]`.
 - Why: The Brands list kept the cached counts with no sign a re-read had failed or been refused, and served cached counts on a TH → SG → TH round trip while the list was read again. The query client shares equal data (`structuralSharing`), so a refetch that returns the same counts keeps the same object and an effect keyed on it never runs: focus fell to `<body>`.
