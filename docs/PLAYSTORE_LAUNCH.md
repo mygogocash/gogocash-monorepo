@@ -215,9 +215,11 @@ Summary (re-derive from the exact AAB before submit):
 - Analytics: PostHog is configured for production and remains consent-gated.
 - Crash data: Sentry is disabled by founder policy, but EAS Observe collects
   crash, diagnostic and performance data, so those rows are **Yes**.
-- Device or other IDs: includes the advertising ID, **shared with Google**
-  (AdMob), and Play Integrity device attestation from `1.0.10`
-  ([PLAY_INTEGRITY_PLAN.md](PLAY_INTEGRITY_PLAN.md)).
+- Device or other IDs: includes the advertising ID and Play Integrity device
+  attestation from `1.0.10` ([PLAY_INTEGRITY_PLAN.md](PLAY_INTEGRITY_PLAN.md)).
+- Google Mobile Ads SDK (AdMob): Device or other IDs, Approximate location,
+  App interactions and Diagnostics are **shared with Google** for advertising,
+  analytics and fraud prevention, whatever the rewarded-ads flag says (#4009).
 - Rows marked **DECISION PENDING** in the kit wait on a founder call; paste
   what the kit says the binary does today.
 - Data deletion: `https://app.gogocash.co/account-deletion`.

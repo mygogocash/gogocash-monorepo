@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-06 — A line that may not take focus goes into a status region already on the page
+- Lesson: When a status line can appear without taking focus, keep its `role="status"` region on the page from mount (screen-reader-only while empty, never `display:none` or `hidden`), put the line inside with no role and no `aria-live` (`<Notice live={false}>`, never `aria-live="off"`), and key it by answer so the same words twice are read twice. A line that takes focus goes outside the region (decide focus when the answer lands), so it is read once. A decision made before the commit cannot list everything that update removes, so check it again after the commit in a `useLayoutEffect`: when focus is on `<body>` or on a control that is now `:disabled`, move the line from the region into its focus slot and focus it. Chromium moves focus off a control that turns off only at its next rendering update, so check `:disabled` too, not only `<body>`. Count focus "in the panel" by the page's own panel (a marked box), never any `[role="dialog"]`, which takes in the frame's modal menu drawer. Keep refusals as alerts outside it. Pin it with `line.closest("[role],[aria-live]")` being the region, and with a `MutationObserver` on the region that proves a line that takes focus never passed through it.
+- Why: Page 47's green answer line and its "panel closed" line were a `role="status"` drawn with their words; when focus stayed where the admin moved it, a screen reader could read nothing. The first fix put `aria-live="off"` on the line, and in Chromium any `aria-live`, "off" included, makes the line a live region of its own, which fires no event at all: the line was silent in Chrome and Edge. Listing what the update removes then missed one element per round: the rows a read drops (round 2), then the whole table and pager when the read empties the tab (round 3).
+- Source: #5226 (follow-up to #5642; review round 1 H1, L2; round 2 M1; round 3 M1, L1, L3)
+
 ### 2026-11-06 — Destructure a ref a hook hands back before passing it to JSX
 - Lesson: When a hook returns a ref in an object (`useRefusalFocus` in `redesign/ui/RefusalLine.tsx`), destructure it (`const { ref: refusalRef } = useRefusalFocus(refused)`) and pass `ref={refusalRef}`; never `ref={result.ref}`.
 - Why: `lint:react-contract` (`react-hooks/refs`) reads `result.ref` in render as a ref access and fails `lint:ci`, though typecheck and every test pass.
@@ -100,6 +105,21 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #938; see [mock-mode](../../knowledge/admin/mock-mode.md)
 
 ## api
+
+### 2026-11-06 — A typed amount the app shows before sending is read the app's way, or refused
+- Lesson: When the app shows the member a figure from the text they typed (a "Check before sending" sheet, a receipt), the server accepts only the shapes that the app's own reading maps to the same number, refuses every other shape, and a spec walks every short string to check each saved value against a copy of the app's expression. Builds already on phones keep their reading until they update, so the server is the side that must match.
+- Why: Round 2 of #5660 found the server reading "1.250" as 1250, "12,50" as 12.5 and "฿1,250" as 1250, while the phone's sheet and receipt (`Number(amount.replace(/,/g, "")) || 0`) showed 1.25, 1,250.00 and 0.00: the member approved one figure and the claim stored another.
+- Source: #5497 (PR #5660 review round 2)
+
+### 2026-11-06 — Read a client's date and amount by the format the app sends, never `new Date(raw)`
+- Lesson: Parse a typed or picked value by the exact format the client sends (the app's date field sends DD-MM-YYYY, the amount as typed), check the calendar day, name the field in each refusal, and pin a test with that exact string.
+- Why: `new Date('30-10-2026')` is Invalid Date and `new Date('01-10-2026')` is 10 January, so every missing-order claim was refused for weeks with one message that named no field.
+- Source: #5497
+
+### 2026-11-06 — Cap a typed field's length before any pattern reads it, and allowlist the text around a number
+- Lesson: Give every free-text field a `@MaxLength` in the DTO and the same cap in the reader before any regex runs (a note too), never use an unanchored `[^x]+$` alternation with `/g`, never strip a currency mark and store the number as your own currency ("$25", "150.000 ₫"), and refuse a third decimal instead of cutting it.
+- Why: Round 1 of #5660 found the amount's edge regex quadratic on a 1 MiB multipart field (5 s at 100 KB), "$25" and "150.000 ₫" saved as THB, and "1234.567" stored uncut.
+- Source: #5497 (PR #5660 review round 1)
 
 ### 2026-11-06 — A keyed write that replays a stored answer is a read: scope it and log it
 - Lesson: When a repeat of an idempotency key answers the stored result before any refusal (names, a reason, file names), check the stored record's members against the caller's markets and write a personal-data read row before answering; keep a still-running repeat on its 503, and take the admin's scope with no default (`requireAdminGeoAccess`), never `HQ_ACCESS`.
@@ -187,6 +207,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4887
 
 ## app
+
+### 2026-11-06 — The iOS tracking status has three values in JS, not four
+- Lesson: Model the ATT answer as `granted`, `denied` or `undetermined`; expo-tracking-transparency reports iOS "restricted" as `denied`, so an analytics enum or a test that expects `restricted` describes a value the app never sees.
+- Why: The plan listed allow, deny, restricted and already decided; a `restricted` bucket would always read zero and hide restricted devices inside `denied` without saying so.
+- Source: #4009
+
+### 2026-11-06 — "JS only" is not "ships by OTA" while main's app version is ahead of the stores
+- Lesson: Before a PR, card or plan says a JS change ships by OTA, compare main's `version` in `apps/app/app.config.js` with what the stores serve (`npm run store:live-version`); `runtimeVersion` follows `appVersion`, so on `OTA reaches nobody` say the change waits for that native release, or offer the founder a cherry-pick onto a release lane at the store's version.
+- Why: #5665 said the ATT answer event would reach 1.0.8+ iPhones by OTA, but main was 1.0.13 (#5161) while both stores served 1.0.12, so the event would have sent nothing in the window #4954 planned to measure.
+- Source: #4009 (#5665 review round 2, M1)
 
 ### 2026-11-06 — Granular web chunks cut only what the root layout does not import
 - Lesson: With `experiments.chunking.mode: "granular"` and the single-page web export, `index.html` links only the runtime and `entry`; every route then fetches its own `__shared-*` chunks. Measure the JavaScript a route downloads before it shows (resource timing up to "ready"), not the `<script>` tags, and look at what the root layout and providers import: that code is still downloaded by every route.
