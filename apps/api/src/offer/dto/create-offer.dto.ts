@@ -7,8 +7,10 @@ import {
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
 } from 'class-validator';
+import { MISSING_ORDER_CLAIM_TEXT_CAPS as CLAIM_CAPS } from '../missing-order-claim-fields';
 import { MISSION_ORDER_STATUSES } from '../schemas/missing-order.schema';
 
 /**
@@ -48,23 +50,50 @@ export class SaveMissingOrderDto {
   @IsNotEmpty({ message: 'Brand (offer) is required.' })
   offer_id: string;
 
-  @ApiProperty()
+  /**
+   * #5497: orderId, purchaseDate, amount and note are read by
+   * readMissingOrderClaimFields (missing-order-claim-fields.ts). Review H1:
+   * each is capped here with the reader's own caps and words, so a 1 MiB
+   * multipart field is refused before the service reads it.
+   */
+  @ApiProperty({ maxLength: CLAIM_CAPS.orderId.maxLength })
   @IsString()
   @IsNotEmpty({ message: 'Order ID is required.' })
+  @MaxLength(CLAIM_CAPS.orderId.maxLength, {
+    message: CLAIM_CAPS.orderId.message,
+  })
   orderId: string;
 
-  @ApiProperty()
+  @ApiProperty({
+    description:
+      'The purchase day as DD-MM-YYYY (what the apps send) or YYYY-MM-DD, or an ISO date-time with a zone.',
+    example: '30-10-2026',
+    maxLength: CLAIM_CAPS.purchaseDate.maxLength,
+  })
   @IsString()
   @IsNotEmpty({ message: 'Purchase date is required.' })
+  @MaxLength(CLAIM_CAPS.purchaseDate.maxLength, {
+    message: CLAIM_CAPS.purchaseDate.message,
+  })
   purchaseDate: string;
 
-  @ApiProperty()
+  /** #5497 review round 2 L3: capped like the other claim text fields. */
+  @ApiProperty({ maxLength: CLAIM_CAPS.note.maxLength })
   @IsString()
+  @MaxLength(CLAIM_CAPS.note.maxLength, { message: CLAIM_CAPS.note.message })
   note: string;
 
-  @ApiProperty()
+  @ApiProperty({
+    description:
+      'The amount in baht as the member typed it: digits, "," before each group of three digits, and "." before at most 2 decimals (the shape the app shows on its check sheet). A currency mark or word, a space inside the number, "." between thousands or "," as the decimal point is refused.',
+    example: '1,250.50',
+    maxLength: CLAIM_CAPS.amount.maxLength,
+  })
   @IsString()
   @IsNotEmpty({ message: 'Amount is required.' })
+  @MaxLength(CLAIM_CAPS.amount.maxLength, {
+    message: CLAIM_CAPS.amount.message,
+  })
   amount: string;
 }
 
