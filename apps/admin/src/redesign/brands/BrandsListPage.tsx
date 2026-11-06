@@ -2,11 +2,17 @@
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+
+import type {
+  AdminV2BrandListCounts,
+  AdminV2ProgramState,
+} from "@gogocash/contracts";
 
 import { brandPageHref, formatRate } from "@/components/brand/brandPageDisplay";
 import { usePermissions } from "@/hooks/usePermissions";
 import { apiClient } from "@/lib/api";
+import { getBrandListSummary } from "@/lib/api/adminV2BrandsMarketingApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import type { BrandListRow, BrandPagesQuery } from "@/types/brandPages";
@@ -17,8 +23,11 @@ import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import FilterBar from "../ui/FilterBar";
 import IdCopy from "../ui/IdCopy";
+import RefusalLine, { useRefusalFocus } from "../ui/RefusalLine";
+import { isRefusal } from "../ui/refusal";
+import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
-import SummaryFrames from "../ui/SummaryFrames";
+import SummaryFrames, { type ChartColor } from "../ui/SummaryFrames";
 import BrandLogo from "./BrandLogo";
 import {
   brandsCountryChoices,
@@ -26,12 +35,82 @@ import {
   liveProgramCount,
   mainLinkPartner,
   pickBrandsCountry,
+  withBrandCounts,
 } from "./brandsDisplay";
 import CountryPicker from "./CountryPicker";
 import StateBox from "./StateBox";
 
 const PAGE_SIZES = [10, 25, 50] as const;
-type StatusFilter = "" | "live" | "inactive";
+
+/** The program states with a frame of their own (S7 from #3112, #3971). */
+type FrameState = Extract<
+  AdminV2ProgramState,
+  "pending_review" | "hidden_by_partner" | "cashback_not_allowed"
+>;
+
+/**
+ * One status choice for the list: a brand's status (`status`) or a frame's
+ * program state (`state`). The Status filter and the frames set the same
+ * choice, so the API never gets both.
+ */
+type StatusFilter = "" | "live" | "inactive" | FrameState;
+
+/**
+ * The frames for a program state, in the board's order. The summary counts
+ * programs by state, so each frame's number is programs; its filter keeps the
+ * brands with one or more programs in that state (`GET /admin/brand-pages`
+ * `state`), so the list counts brands.
+ */
+const STATE_FRAMES: readonly {
+  key: FrameState;
+  label: string;
+  color: ChartColor;
+  count: (counts: AdminV2BrandListCounts) => number;
+  sub: string;
+  /** Completes "Brands …": what the filtered list holds. */
+  brands: string;
+}[] = [
+  {
+    key: "pending_review",
+    label: "Waiting for review",
+    color: "blue",
+    count: (counts) => counts.programs_pending_review,
+    sub: "waiting for the partner",
+    brands: "with a program waiting for review",
+  },
+  {
+    key: "hidden_by_partner",
+    label: "Paused",
+    color: "gold",
+    count: (counts) => counts.programs_hidden_by_partner,
+    sub: "paused by the partner",
+    brands: "with a paused program",
+  },
+  {
+    key: "cashback_not_allowed",
+    label: "Cashback not allowed",
+    color: "red",
+    count: (counts) => counts.programs_cashback_not_allowed,
+    sub: "partner's rule · can't go live",
+    brands: "with a program that does not allow cashback",
+  },
+];
+
+function stateFrame(filter: StatusFilter) {
+  return STATE_FRAMES.find((frame) => frame.key === filter) ?? null;
+}
+
+/** The list query's part for one status choice. */
+function statusQuery(
+  filter: StatusFilter,
+): Pick<BrandPagesQuery, "status" | "state"> {
+  if (filter === "live" || filter === "inactive") return { status: filter };
+  return filter ? { state: filter } : {};
+}
+
+function count(n: number): string {
+  return n.toLocaleString("en-US");
+}
 
 const COLUMNS: readonly DataTableColumn<BrandListRow>[] = [
   {
@@ -168,11 +247,23 @@ function withAction(
   ];
 }
 
+/** What the frames show of the country's summary read. */
+type CountsRead = {
+  /** The picked country's counts; undefined while they load or failed. */
+  counts: AdminV2BrandListCounts | undefined;
+  /** Why the read failed, when it did and no counts are shown. */
+  error: unknown;
+  retry: () => void;
+};
+
 /**
- * Brands (redesign Page 6, #3513), list part: one country at a time, the
- * country's brand totals, the Inactive frame that filters the list, and the
- * brands table with the same data, filters and links as today's Brands tab
- * (`GET /admin/brand-pages`). Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=brands.
+ * Brands (redesign Page 6, #3513), list part: one country at a time, each
+ * country tab's brand count, the country's brand totals, the Waiting for
+ * review, Paused, Cashback not allowed and Inactive frames that filter the
+ * list, and the brands table with the same data, filters and links as
+ * today's Brands tab (`GET /admin/brand-pages`). The counts are one read,
+ * `GET /admin/brand-pages/summary` (#3971). Behind
+ * NEXT_PUBLIC_ADMIN_DESIGN_MIX=brands.
  */
 export default function BrandsListPage() {
   const searchParams = useSearchParams();
@@ -182,6 +273,28 @@ export default function BrandsListPage() {
     ...tabs,
     ...more,
   ]);
+  const code = country?.code ?? null;
+
+  // The counts change with every brand or program saved elsewhere, so they
+  // are read again on every visit. The tab counts do not depend on the
+  // country, so they stay drawn while another country's summary loads; the
+  // frames never show the last country's counts (`isPlaceholderData`).
+  const summary = useQuery({
+    queryKey: ["brand-pages", "summary", code],
+    queryFn: () => getBrandListSummary({ country: code ?? "" }),
+    enabled: code !== null,
+    placeholderData: keepPreviousData,
+    refetchOnMount: "always",
+  });
+  const items = summary.data?.summary.items;
+  const counts = summary.isPlaceholderData
+    ? undefined
+    : summary.data?.summary.counts;
+  const read: CountsRead = {
+    counts,
+    error: summary.isError && !counts ? summary.error : null,
+    retry: () => void summary.refetch(),
+  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -212,11 +325,16 @@ export default function BrandsListPage() {
       />
       {country ? (
         <>
-          <CountryPicker tabs={tabs} more={more} current={country.code} />
+          <CountryPicker
+            tabs={withBrandCounts(tabs, items)}
+            more={withBrandCounts(more, items)}
+            current={country.code}
+          />
           <CountryBrands
             key={country.code}
             code={country.code}
             name={country.name}
+            read={read}
           />
         </>
       ) : (
@@ -228,7 +346,15 @@ export default function BrandsListPage() {
   );
 }
 
-function CountryBrands({ code, name }: { code: string; name: string }) {
+function CountryBrands({
+  code,
+  name,
+  read,
+}: {
+  code: string;
+  name: string;
+  read: CountsRead;
+}) {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<StatusFilter>("");
   const [multi, setMulti] = useState(false);
@@ -241,45 +367,55 @@ function CountryBrands({ code, name }: { code: string; name: string }) {
     limit: pageSize,
     ...(search.trim() ? { search: search.trim() } : {}),
     ...(multi ? { multi: "true" as const } : {}),
-    ...(status ? { status } : {}),
+    ...statusQuery(status),
   };
   const list = useQuery({
     queryKey: ["brand-pages", "list", query],
     queryFn: () => apiClient.getBrandPages(query),
     placeholderData: keepPreviousData,
-  });
-  // The frames count the whole country, whatever the filters say. The API
-  // gives totals only, so "inactive" is every brand minus the live ones.
-  const all = useQuery({
-    queryKey: ["brand-pages", "list", { country: code, limit: 1 }],
-    queryFn: () => apiClient.getBrandPages({ country: code, limit: 1 }),
-  });
-  const live = useQuery({
-    queryKey: [
-      "brand-pages",
-      "list",
-      { country: code, status: "live", limit: 1 },
-    ],
-    queryFn: () =>
-      apiClient.getBrandPages({ country: code, status: "live", limit: 1 }),
+    // "N of M" counts too, and a brand page changes these rows.
+    refetchOnMount: "always",
   });
 
-  const total = all.data?.total;
-  const liveTotal = live.data?.total;
-  const counted = typeof total === "number" && typeof liveTotal === "number";
-  const inactiveTotal = counted ? Math.max(0, total - liveTotal) : undefined;
+  // The frames count the whole country, whatever the filters say.
+  const { counts, error: countsError } = read;
+  const refused = countsError !== null && isRefusal(countsError);
+  // A Try again that comes back refused takes the button away with it, so
+  // focus goes to the refusal's words (rule 8, #5363).
+  const { ref: refusalRef, retried } = useRefusalFocus(refused);
+  // A Try again that brings the counts back takes the button away too, so
+  // focus lands on the counts, never on the page body.
+  const countsRef = useRef<HTMLDivElement>(null);
+  const retriedCounts = useRef(false);
+  useEffect(() => {
+    if (!counts || !retriedCounts.current) return;
+    retriedCounts.current = false;
+    const active = document.activeElement;
+    if (!active || active === document.body || !active.isConnected) {
+      countsRef.current?.focus();
+    }
+  }, [counts]);
+  const retryCounts = () => {
+    retriedCounts.current = true;
+    retried();
+    read.retry();
+  };
+
+  const total = counts ? counts.brands_live + counts.brands_inactive : null;
 
   const resetPage = () => setPage(1);
-  const toggleInactive = () => {
-    setStatus((was) => (was === "inactive" ? "" : "inactive"));
+  const toggleFrame = (key: string) => {
+    setStatus((was) => (was === key ? "" : (key as StatusFilter)));
     resetPage();
   };
 
   const rows = list.data?.data ?? [];
   const shownTotal = list.data?.total ?? 0;
   const filtered = Boolean(search.trim()) || multi || status !== "";
-  const listName =
-    status === "inactive"
+  const pickedFrame = stateFrame(status);
+  const listName = pickedFrame
+    ? `Brands ${pickedFrame.brands} in ${name}`
+    : status === "inactive"
       ? `Inactive brands in ${name}`
       : status === "live"
         ? `Live brands in ${name}`
@@ -287,41 +423,73 @@ function CountryBrands({ code, name }: { code: string; name: string }) {
 
   return (
     <>
-      <SummaryFrames
-        totals={[
-          {
-            label: `Brands in ${name}`,
-            value: counted ? total.toLocaleString("en-US") : "—",
-            unit: counted && total === 1 ? "brand" : "brands",
-            sub: counted
-              ? `${liveTotal.toLocaleString("en-US")} live · ${inactiveTotal?.toLocaleString("en-US")} inactive`
-              : undefined,
-            barLabel: counted
-              ? `Live ${liveTotal}, inactive ${inactiveTotal}`
-              : "Counting brands",
-            segments: counted
-              ? [
-                  { value: liveTotal, color: "green" },
-                  { value: inactiveTotal ?? 0, color: "grey" },
-                ]
-              : [],
-          },
-        ]}
-        types={[
-          {
-            key: "inactive",
-            label: "Inactive",
-            color: "grey",
-            value: counted ? (inactiveTotal ?? 0).toLocaleString("en-US") : "—",
-            unit: inactiveTotal === 1 ? "brand" : "brands",
-            sub: "members don't see them",
-            title: "Show only inactive brands",
-            pressedTitle: "Show all brands",
-          },
-        ]}
-        pressedKey={status === "inactive" ? "inactive" : null}
-        onToggle={toggleInactive}
-      />
+      <div
+        ref={countsRef}
+        role="group"
+        aria-label={`Counts in ${name}`}
+        tabIndex={-1}
+        className="outline-none"
+      >
+        {refused ? (
+          <RefusalLine ref={refusalRef} error={countsError} />
+        ) : countsError !== null ? (
+          <StateBlock
+            variant="error"
+            what="the brand counts"
+            reason={getApiErrorMessage(countsError)}
+            onRetry={retryCounts}
+          />
+        ) : (
+          <SummaryFrames
+            totals={[
+              {
+                label: `Brands in ${name}`,
+                value: counts && total !== null ? count(total) : "—",
+                unit: total === 1 ? "brand" : "brands",
+                sub: counts
+                  ? `${count(counts.brands_live)} live · ${count(counts.brands_inactive)} inactive`
+                  : undefined,
+                barLabel: counts
+                  ? `Live ${counts.brands_live}, inactive ${counts.brands_inactive}`
+                  : "Counting brands",
+                segments: counts
+                  ? [
+                      { value: counts.brands_live, color: "green" },
+                      { value: counts.brands_inactive, color: "grey" },
+                    ]
+                  : [],
+              },
+            ]}
+            types={[
+              ...STATE_FRAMES.map((frame) => {
+                const n = counts ? frame.count(counts) : null;
+                return {
+                  key: frame.key,
+                  label: frame.label,
+                  color: frame.color,
+                  value: n === null ? "—" : count(n),
+                  unit: n === 1 ? "program" : "programs",
+                  sub: frame.sub,
+                  title: `Show only brands ${frame.brands}`,
+                  pressedTitle: "Show all brands",
+                };
+              }),
+              {
+                key: "inactive",
+                label: "Inactive",
+                color: "grey",
+                value: counts ? count(counts.brands_inactive) : "—",
+                unit: counts?.brands_inactive === 1 ? "brand" : "brands",
+                sub: "members don't see them",
+                title: "Show only inactive brands",
+                pressedTitle: "Show all brands",
+              },
+            ]}
+            pressedKey={status === "inactive" || pickedFrame ? status : null}
+            onToggle={toggleFrame}
+          />
+        )}
+      </div>
 
       <section
         aria-labelledby="brands-list-title"
@@ -363,6 +531,10 @@ function CountryBrands({ code, name }: { code: string; name: string }) {
                 { value: "", label: "All statuses" },
                 { value: "live", label: "Live" },
                 { value: "inactive", label: "Inactive" },
+                ...STATE_FRAMES.map((frame) => ({
+                  value: frame.key,
+                  label: frame.label,
+                })),
               ],
               onChange: (value) => {
                 setStatus(value as StatusFilter);
