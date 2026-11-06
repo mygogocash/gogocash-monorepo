@@ -21,6 +21,7 @@ import {
   GOGOPASS_LAUNCH_PRODUCT_IDS,
 } from 'src/customer-billing/revenuecat.options';
 
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { MembershipQueryDto } from './dto/membership.dto';
 import { MembershipService } from './membership.service';
 import { MembershipTierSchema } from './schemas/membership-tier.schema';
@@ -170,7 +171,7 @@ describe('MembershipService tier assignment boundary', () => {
 
   it('atomically advances the boundary only when the stored tier differs', async () => {
     await expect(
-      service.changeTier(userId.toHexString(), tierId.toHexString()),
+      service.changeTier(userId.toHexString(), tierId.toHexString(), HQ_ACCESS),
     ).resolves.toMatchObject({ tier_id: tierId });
 
     expect(membershipModel.findOneAndUpdate).toHaveBeenCalledWith(
@@ -194,7 +195,11 @@ describe('MembershipService tier assignment boundary', () => {
   });
 
   it('preserves a same-tier missing boundary for the guarded migration to own', async () => {
-    await service.changeTier(userId.toHexString(), tierId.toHexString());
+    await service.changeTier(
+      userId.toHexString(),
+      tierId.toHexString(),
+      HQ_ACCESS,
+    );
 
     const pipeline = membershipModel.findOneAndUpdate.mock.calls[0]?.[1];
     expect(pipeline[0].$set.tier_assignment_started_at.$cond[1]).toBe(
@@ -206,7 +211,11 @@ describe('MembershipService tier assignment boundary', () => {
   });
 
   it('cancels only an admin-owned or legacy membership', async () => {
-    await service.cancelMembership(userId.toHexString(), 'customer request');
+    await service.cancelMembership(
+      userId.toHexString(),
+      'customer request',
+      HQ_ACCESS,
+    );
 
     expect(membershipModel.findOneAndUpdate).toHaveBeenCalledWith(
       { user_id: userId, source: { $in: ['admin', null] } },
@@ -230,8 +239,16 @@ describe('MembershipService tier assignment boundary', () => {
 
       const result =
         operation === 'changeTier'
-          ? service.changeTier(userId.toHexString(), tierId.toHexString())
-          : service.cancelMembership(userId.toHexString(), 'customer request');
+          ? service.changeTier(
+              userId.toHexString(),
+              tierId.toHexString(),
+              HQ_ACCESS,
+            )
+          : service.cancelMembership(
+              userId.toHexString(),
+              'customer request',
+              HQ_ACCESS,
+            );
 
       await expect(result).rejects.toBeInstanceOf(ConflictException);
       expect(session.endSession).toHaveBeenCalledTimes(
@@ -245,12 +262,20 @@ describe('MembershipService tier assignment boundary', () => {
     membershipModel.exists.mockReturnValue(query(null));
 
     await expect(
-      service.cancelMembership(userId.toHexString(), 'customer request'),
+      service.cancelMembership(
+        userId.toHexString(),
+        'customer request',
+        HQ_ACCESS,
+      ),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('writes the tier fence in the assignment transaction before the membership (#4367)', async () => {
-    await service.changeTier(userId.toHexString(), tierId.toHexString());
+    await service.changeTier(
+      userId.toHexString(),
+      tierId.toHexString(),
+      HQ_ACCESS,
+    );
 
     expect(membershipTierModel.updateOne).toHaveBeenCalledWith(
       { _id: tierId },
@@ -274,7 +299,7 @@ describe('MembershipService tier assignment boundary', () => {
     membershipTierModel.updateOne.mockReturnValue(updated(0));
 
     const error = await service
-      .changeTier(userId.toHexString(), tierId.toHexString())
+      .changeTier(userId.toHexString(), tierId.toHexString(), HQ_ACCESS)
       .catch((caught: unknown) => caught);
 
     expect(error).toBeInstanceOf(NotFoundException);
@@ -291,7 +316,7 @@ describe('MembershipService tier assignment boundary', () => {
     });
 
     await expect(
-      service.changeTier(userId.toHexString(), tierId.toHexString()),
+      service.changeTier(userId.toHexString(), tierId.toHexString(), HQ_ACCESS),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(membershipModel.findOneAndUpdate).not.toHaveBeenCalled();
     expect(session.endSession).toHaveBeenCalledTimes(1);
@@ -305,7 +330,7 @@ describe('MembershipService tier assignment boundary', () => {
       .mockReturnValueOnce(updated(0));
 
     await expect(
-      service.changeTier(userId.toHexString(), tierId.toHexString()),
+      service.changeTier(userId.toHexString(), tierId.toHexString(), HQ_ACCESS),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(membershipTierModel.updateOne).toHaveBeenCalledTimes(2);
     expect(membershipModel.findOneAndUpdate).not.toHaveBeenCalled();
@@ -317,7 +342,7 @@ describe('MembershipService tier assignment boundary', () => {
     membershipModel.exists.mockReturnValue(query(null));
 
     const error = await service
-      .changeTier(userId.toHexString(), tierId.toHexString())
+      .changeTier(userId.toHexString(), tierId.toHexString(), HQ_ACCESS)
       .catch((caught: unknown) => caught);
 
     expect(error).toBeInstanceOf(NotFoundException);

@@ -21,7 +21,11 @@ import { requireAdminActor } from '../activity/admin-activity.actor';
 import { MembershipService } from './membership.service';
 import { MembershipSummaryService } from './membership-summary.service';
 import { AdminScopeService } from '../scope/admin-scope.service';
-import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import {
+  ADMIN_GEO_OUT_OF_SCOPE,
+  HQ_ACCESS,
+  type AdminGeoAccess,
+} from '../scope/admin-geo-scope';
 import {
   MembershipQueryDto,
   CreateMembershipTierDto,
@@ -44,10 +48,11 @@ export class MembershipController {
   ) {}
 
   /*
-   * #4361: the scope of the membership counts. A session with no admin
-   * identity is refused first (401). Without the scope service, or when the
-   * scope cannot be read, the call fails: nothing is counted as head office
-   * (the list itself falls back to head office, `resolveAccess` below).
+   * #4361: the scope of the membership counts (the summary, and the stats
+   * since #5633). A session with no admin identity is refused first (401).
+   * Without the scope service, or when the scope cannot be read, the call
+   * fails: nothing is counted as head office (the list itself falls back to
+   * head office, `resolveAccess` below).
    */
   private async requireMembershipSummaryAccess(
     req: Request,
@@ -61,15 +66,34 @@ export class MembershipController {
     return this.adminScope.resolveFromRequest(req);
   }
 
+  /*
+   * #5633: the scope of a member write (change tier, cancel). A session with
+   * no admin identity is refused first (401). Without the scope service the
+   * call is refused with the out-of-scope 403: nothing is changed as head
+   * office, as the subscription actions do (#5570).
+   */
+  private async requireMemberWriteAccess(
+    req: Request,
+  ): Promise<AdminGeoAccess> {
+    requireAdminActor(req);
+    if (!this.adminScope) {
+      throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+    }
+    return this.adminScope.resolveFromRequest(req);
+  }
+
   private resolveAccess(req?: Request) {
     return this.adminScope
       ? this.adminScope.resolveFromRequest(req ?? {})
       : Promise.resolve(HQ_ACCESS);
   }
 
+  /** Held to the admin's markets, as the list is (#5633). */
   @Get('stats')
-  getStats() {
-    return this.membershipService.getStats();
+  async getStats(@Req() req: Request) {
+    return this.membershipService.getStats(
+      await this.requireMembershipSummaryAccess(req),
+    );
   }
 
   @Get('tiers')
@@ -121,16 +145,31 @@ export class MembershipController {
     return this.summaryService.summary(query, access, new Date());
   }
 
+  /** Held to the admin's markets, as the list is (#5633). */
   @Put('users/:userId/tier')
-  changeTier(@Param('userId') userId: string, @Body() dto: ChangeTierDto) {
-    return this.membershipService.changeTier(userId, dto.tierId);
+  async changeTier(
+    @Param('userId') userId: string,
+    @Body() dto: ChangeTierDto,
+    @Req() req: Request,
+  ) {
+    return this.membershipService.changeTier(
+      userId,
+      dto.tierId,
+      await this.requireMemberWriteAccess(req),
+    );
   }
 
+  /** Held to the admin's markets, as the list is (#5633). */
   @Put('users/:userId/cancel')
-  cancelMembership(
+  async cancelMembership(
     @Param('userId') userId: string,
     @Body() dto: CancelMembershipDto,
+    @Req() req: Request,
   ) {
-    return this.membershipService.cancelMembership(userId, dto.reason);
+    return this.membershipService.cancelMembership(
+      userId,
+      dto.reason,
+      await this.requireMemberWriteAccess(req),
+    );
   }
 }

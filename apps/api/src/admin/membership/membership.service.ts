@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
@@ -24,10 +25,12 @@ import {
 } from 'src/customer-billing/revenuecat.types';
 import { User } from 'src/user/schemas/user.schema';
 import {
+  ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
   isEmptyCountryAssignment,
   isHqCountrySet,
   mergeMarketScope,
+  requireAdminGeoAccess,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import { AdminActivityService } from '../activity/admin-activity.service';
@@ -76,17 +79,35 @@ export class MembershipService {
     private readonly revenueCatOptions: RevenueCatOptions,
   ) {}
 
-  async getStats() {
+  /**
+   * #5633: counts the members the list holds to (`listMemberIds`): the
+   * admin's markets, and nothing for an admin with no markets. A call with
+   * no scope, or a malformed one, is refused before anything is counted; it
+   * is never counted as head office.
+   */
+  async getStats(access: AdminGeoAccess) {
+    requireAdminGeoAccess(access);
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return { active_memberships: 0, new_this_month: 0 };
+    }
+    const memberIds = await this.listMemberIds(undefined, access);
+    const members = memberIds ? { user_id: { $in: memberIds } } : {};
+
     const now = new Date();
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
     const [activeCount, newThisMonth] = await Promise.all([
-      this.membershipModel.countDocuments({ status: 'active' }).exec(),
       this.membershipModel
-        .countDocuments({
-          status: 'active',
-          createdAt: { $gte: startOfMonth },
-        })
+        .countDocuments(mongoFilter({ ...members, status: 'active' }))
+        .exec(),
+      this.membershipModel
+        .countDocuments(
+          mongoFilter({
+            ...members,
+            status: 'active',
+            createdAt: { $gte: startOfMonth },
+          }),
+        )
         .exec(),
     ]);
 
@@ -374,22 +395,9 @@ export class MembershipService {
       filter.tier_id = requireObjectId(query.tierId, 'tier id');
     }
 
-    const needsUserScope =
-      Boolean(query.search) || !isHqCountrySet(access.countrySet);
-    if (needsUserScope) {
-      const userMatch: Record<string, unknown> = {};
-      if (query.search) {
-        const searchRegex = mongoCaseInsensitiveRegex(query.search);
-        userMatch.$or = [{ email: searchRegex }, { username: searchRegex }];
-      }
-      const matchingUsers = await this.userModel
-        .find(mongoFilter(mergeMarketScope(userMatch, access.countrySet)))
-        .select('_id')
-        .lean()
-        .exec();
-      filter.user_id = {
-        $in: matchingUsers.map((u) => new Types.ObjectId(u._id?.toString())),
-      };
+    const memberIds = await this.listMemberIds(query.search, access);
+    if (memberIds) {
+      filter.user_id = { $in: memberIds };
     }
 
     const [memberships, total] = await Promise.all([
@@ -416,9 +424,66 @@ export class MembershipService {
     };
   }
 
-  async changeTier(userId: string, tierId: string) {
+  /**
+   * The list's member scope, shared with the stats: when the list searches,
+   * or the admin is not head office, the members whose account matches the
+   * search (email or username, any case) in the admin's markets
+   * (`mergeMarketScope`: Thailand also matches an account with no market).
+   * Null when no member clause is needed.
+   */
+  private async listMemberIds(
+    search: string | undefined,
+    access: AdminGeoAccess,
+  ): Promise<Types.ObjectId[] | null> {
+    if (!search && isHqCountrySet(access.countrySet)) return null;
+    const userMatch: Record<string, unknown> = {};
+    if (search) {
+      const searchRegex = mongoCaseInsensitiveRegex(search);
+      userMatch.$or = [{ email: searchRegex }, { username: searchRegex }];
+    }
+    const matchingUsers = await this.userModel
+      .find(mongoFilter(mergeMarketScope(userMatch, access.countrySet)))
+      .select('_id')
+      .lean()
+      .exec();
+    return matchingUsers.map((u) => new Types.ObjectId(u._id?.toString()));
+  }
+
+  /**
+   * #5633: a member write holds to the admin's markets, as the list does; a
+   * crafted request does not go through the list. The member's account is
+   * read by id in the admin's markets (`mergeMarketScope`: an account with
+   * no market stored is read as the home market). A member whose account no
+   * longer exists is outside every country admin's markets. Refused with the
+   * out-of-scope 403 before anything is written, so a store-bought
+   * membership elsewhere is refused without its 409. Head office reads no
+   * member.
+   */
+  private async assertMemberInScope(
+    userObjectId: Types.ObjectId,
+    access: AdminGeoAccess,
+  ): Promise<void> {
+    if (isHqCountrySet(access.countrySet)) return;
+    const member = await this.userModel
+      .exists(
+        mongoFilter(mergeMarketScope({ _id: userObjectId }, access.countrySet)),
+      )
+      .exec();
+    if (!member) {
+      throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+    }
+  }
+
+  /**
+   * #5633: held to the admin's markets (`assertMemberInScope`), checked
+   * before the tier fence and the membership are written. A call with no
+   * scope, or a malformed one, is refused before anything is read.
+   */
+  async changeTier(userId: string, tierId: string, access: AdminGeoAccess) {
+    requireAdminGeoAccess(access);
     const userObjectId = requireObjectId(userId, 'user id');
     const tierObjectId = requireObjectId(tierId, 'tier id');
+    await this.assertMemberInScope(userObjectId, access);
 
     const session = await this.membershipTierModel.db.startSession();
     try {
@@ -471,8 +536,15 @@ export class MembershipService {
     }
   }
 
-  async cancelMembership(userId: string, reason: string) {
+  /** #5633: held to the admin's markets, as `changeTier` is. */
+  async cancelMembership(
+    userId: string,
+    reason: string,
+    access: AdminGeoAccess,
+  ) {
+    requireAdminGeoAccess(access);
     const userObjectId = requireObjectId(userId, 'user id');
+    await this.assertMemberInScope(userObjectId, access);
 
     const membership = await this.membershipModel
       .findOneAndUpdate(

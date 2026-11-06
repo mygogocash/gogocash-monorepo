@@ -89,6 +89,7 @@ import {
   MembershipTierSchema,
 } from '../src/admin/membership/schemas/membership-tier.schema';
 import { MembershipService } from '../src/admin/membership/membership.service';
+import { HQ_ACCESS } from '../src/admin/scope/admin-geo-scope';
 import { AdminActivityService } from '../src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -1207,6 +1208,7 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
         membershipService.changeTier(
           user._id.toHexString(),
           tierB._id.toHexString(),
+          HQ_ACCESS,
         ),
       ),
     );
@@ -1229,6 +1231,7 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
     const sameTierResult = await membershipService.changeTier(
       user._id.toHexString(),
       tierB._id.toHexString(),
+      HQ_ACCESS,
     );
     expect(sameTierResult.tier_assignment_started_at).toEqual(
       assignmentStartedAt,
@@ -1247,6 +1250,7 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
     const legacySameTierResult = await membershipService.changeTier(
       legacySameTierUser._id.toHexString(),
       tierB._id.toHexString(),
+      HQ_ACCESS,
     );
     expect(legacySameTierResult.tier_assignment_started_at).toBeUndefined();
     const storedLegacySameTier = await membershipModel.collection.findOne({

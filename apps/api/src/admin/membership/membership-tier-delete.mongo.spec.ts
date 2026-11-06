@@ -10,6 +10,7 @@ import {
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
 import { AdminActivityService } from '../activity/admin-activity.service';
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import {
   AdminActivityEvent,
   AdminActivityEventSchema,
@@ -172,7 +173,7 @@ suite('Tier delete on a real replica set (#4367)', () => {
       const query = realDeleteOne(...args);
       const run = query.exec.bind(query);
       query.exec = async () => {
-        await service.changeTier(member.toHexString(), tierT.id);
+        await service.changeTier(member.toHexString(), tierT.id, HQ_ACCESS);
         return run();
       };
       return query;
@@ -211,7 +212,7 @@ suite('Tier delete on a real replica set (#4367)', () => {
     });
 
     await expect(
-      service.changeTier(member.toHexString(), tierT.id),
+      service.changeTier(member.toHexString(), tierT.id, HQ_ACCESS),
     ).rejects.toBeInstanceOf(NotFoundException);
     await expect(
       tierModel.findById(tierT._id).lean().exec(),
@@ -231,7 +232,7 @@ suite('Tier delete on a real replica set (#4367)', () => {
     await Promise.allSettled([
       ...Array.from({ length: 10 }, () => deleteOutcome(tierT.id)),
       ...members.map((member) =>
-        service.changeTier(member.toHexString(), tierT.id),
+        service.changeTier(member.toHexString(), tierT.id, HQ_ACCESS),
       ),
     ]);
 
@@ -259,7 +260,7 @@ suite('Tier delete on a real replica set (#4367)', () => {
 
     await Promise.all(
       members.map((member) =>
-        service.changeTier(member.toHexString(), target.id),
+        service.changeTier(member.toHexString(), target.id, HQ_ACCESS),
       ),
     );
 
