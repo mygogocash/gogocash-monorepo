@@ -238,7 +238,12 @@
         ".github/**",
         ".depot/**",
         "scripts/ci-workflows.test.mjs",
-        "scripts/ci/**"
+        "scripts/ci/**",
+        "apps/app/e2e/**",
+        "apps/app/playwright.config.ts",
+        "apps/app/nginx.conf.template",
+        "apps/app/scripts/visual-screens.sh",
+        "scripts/e2e-run-tests.sh"
       ],
       "localCommands": [
         {

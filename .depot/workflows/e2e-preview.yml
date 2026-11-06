@@ -29,11 +29,13 @@ name: E2E preview (advisory)
 # quarantined; they stay on the local harness (scripts/e2e-run-tests.sh).
 #
 # visual-screens.spec.ts (#3358) compares home, a brand page, sign-in and FAQs
-# with committed Linux screenshots. It loads only the static bundle from the
-# preview app: the spec answers every call to the preview API itself with
-# fixed data, so nothing reaches shared data. A differing picture fails like
-# any other test; the report artifact holds the expected, actual and diff
-# images. Never add --update-snapshots here: it would turn a change into a pass.
+# with committed Linux screenshots, in its own visual-desktop and visual-mobile
+# projects (the backend-* projects skip it). It loads only the static bundle
+# from the preview app: the spec answers every call to the preview API itself
+# with fixed data, so nothing reaches shared data. A differing picture fails
+# like any other test; the report artifact holds the expected, actual and diff
+# images. Never add --update-snapshots, --ignore-snapshots or a test filter
+# (--grep, --last-failed, --only-changed) here: each turns a change into a pass.
 #
 # Secrets (optional; KEY NAMES ONLY): E2E_PREVIEW_CUSTOMER_USER_ID and
 # E2E_PREVIEW_CUSTOMER_TOKEN, a dedicated preview test account's user id and
@@ -221,9 +223,10 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ms-playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
 
-      # backend-desktop is Desktop Chrome; backend-mobile is the iPhone 12
-      # descriptor, which Playwright runs on WebKit. --with-deps installs the
-      # system libraries even when the browsers came from the cache.
+      # backend-desktop and visual-desktop are Desktop Chrome; backend-mobile and
+      # visual-mobile are the iPhone 12 descriptor, which Playwright runs on
+      # WebKit. --with-deps installs the system libraries even when the
+      # browsers came from the cache.
       - name: Install Playwright browsers (Chromium + WebKit)
         run: npm exec -w @gogocash/mobile -- playwright install --with-deps chromium webkit
 
@@ -271,6 +274,7 @@ jobs:
           # --max-failures bounds a preview outage to a few minutes of retries.
           npm run test:e2e -w @gogocash/mobile -- \
             --project=backend-desktop --project=backend-mobile \
+            --project=visual-desktop --project=visual-mobile \
             --reporter=github,html,json --trace="$trace" --max-failures=10 \
             $PREVIEW_SAFE_SPECS
 

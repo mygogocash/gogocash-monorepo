@@ -6,10 +6,12 @@ import { expect, test, type Page, type Route } from "@playwright/test";
  * Screenshot checks for four logged-out customer web pages (#3358): home, one
  * brand's page, sign-in and FAQs.
  *
- * It runs in the advisory preview lane (.depot/workflows/e2e-preview.yml)
- * against the deployed preview bundle, and locally against any web export. The
- * page is the real deployed code; everything that changes between runs is held
- * still so a difference in the picture means the page itself changed:
+ * It runs in the visual-desktop and visual-mobile Playwright projects only: in
+ * the advisory preview lane (.depot/workflows/e2e-preview.yml) against the
+ * deployed preview bundle, and locally through apps/app/scripts/visual-screens.sh
+ * against a web export. The local harness (scripts/e2e-run-tests.sh) never runs
+ * it. The page is the real deployed code; everything that changes between runs
+ * is held still so a difference in the picture means the page itself changed:
  *
  * - Data: this spec answers every request to the build's own API (read from
  *   the served env-manifest.json) with the fixed fixtures below, or with a 503
@@ -24,9 +26,11 @@ import { expect, test, type Page, type Route } from "@playwright/test";
  *   declined analytics cookies, so the consent banner does not cover the page.
  *
  * Baselines live in visual-screens.spec.ts-snapshots/ and are Linux renders,
- * the platform the preview lane runs on. To refresh them after an intended
+ * the platform the preview lane runs on (made on linux/arm64; the lane renders
+ * on x86_64, see knowledge/testing/index.md). To refresh them after an intended
  * design change, follow knowledge/testing/index.md ("Customer web screenshot
- * checks"); never pass --update-snapshots in the preview lane itself.
+ * checks"); never pass --update-snapshots or --ignore-snapshots in the preview
+ * lane itself.
  */
 
 const PLACEHOLDER_PNG = Buffer.from(
@@ -280,16 +284,19 @@ async function openStill(page: Page, baseURL: string, routePath: string, ready: 
 }
 
 /**
- * Playwright's default per-pixel threshold (0.2) lets one brand green pass for
- * another: #00CC99 against #00AA80 is about a quarter of that distance. 0.05
- * still catches a shade step of that size. The pixel budget (0.1% of the
- * screen) only absorbs anti-aliasing at glyph edges.
+ * Every toHaveScreenshot call passes exactly these options, and
+ * scripts/ci-workflows.test.mjs pins them. Playwright's default per-pixel
+ * threshold (0.2) lets one brand green pass for another (#00CC99 for #00AA80).
+ * At 0.03 a pixel fails when its grey moves by 8 of 255 or more; at 0.05 a
+ * muted-text step from #7F7F7F to #8C8C8C (13 of 255) passed every picture. A
+ * smaller shift, or one on fewer pixels than the budget, still passes. The
+ * pixel budget (0.1% of the screen) only absorbs anti-aliasing at glyph edges.
  */
 const SCREENSHOT = {
   animations: "disabled",
   caret: "hide",
   scale: "css",
-  threshold: 0.05,
+  threshold: 0.03,
   maxDiffPixelRatio: 0.001,
   timeout: 20_000,
 } as const;

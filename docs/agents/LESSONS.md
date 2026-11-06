@@ -339,9 +339,14 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## testing
 
+### 2026-11-06 — A spec that needs its own target gets its own Playwright project
+- Lesson: When a customer-app spec needs something the local harness does not serve (a web export with `env-manifest.json`, Linux baselines), give it its own projects with `testMatch` and add it to the `backend-*` projects' `testIgnore`; adding it to the preview lane's spec list is not enough.
+- Why: `scripts/e2e-run-tests.sh` runs every spec the `backend-*` projects match, so the screenshot spec failed every test there (a JSON `SyntaxError` on the dev server, and `-darwin.png` files written next to the baselines on a Mac).
+- Source: #3358 (review round 1, M1)
+
 ### 2026-11-06 — Screenshot checks need a tight threshold and a pinned system font
-- Lesson: Set `toHaveScreenshot` `threshold` well under the default 0.2 (the customer check uses 0.05), and answer React Native Web's system font stack (`-apple-system … Arial`) with a font from `node_modules` before comparing customer web pages.
-- Why: At 0.2 a `#00CC99` to `#00B386` primary change passed all four desktop pages; and with the stack left to the host, adding DejaVu, Roboto and the Thai TLWG fonts to the runner image changed every picture (447 to 11,448 pixels).
+- Lesson: Set `toHaveScreenshot` `threshold` well under the default 0.2 (the customer check uses 0.03), and answer React Native Web's system font stack (`-apple-system … Arial`) with a font from `node_modules` before comparing customer web pages.
+- Why: At 0.2 a `#00CC99` to `#00B386` primary change passed all four desktop pages, and at 0.05 a muted-text step from `#7F7F7F` to `#8C8C8C` passed all eight; with the stack left to the host, adding DejaVu, Roboto and the Thai TLWG fonts to the runner image changed every picture (447 to 11,448 pixels).
 - Source: #3358 (local mutants on `apps/app/e2e/visual-screens.spec.ts`)
 
 ### 2026-11-06 — A "nothing found" source scan must also prove it finds something

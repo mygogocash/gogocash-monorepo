@@ -10,7 +10,8 @@
 # EXPO_PUBLIC_* args from docker-bake.hcl, with two exceptions: the API URL is a
 # dead loopback port (the spec answers every API call itself, and nothing here
 # may reach a shared environment) and the frontend URL is the local server.
-# Extra arguments go to `playwright test`, for example --project=backend-mobile.
+# Extra arguments go to `playwright test` unchanged, for example
+#   apps/app/scripts/visual-screens.sh check --grep "VIS-01 home|VIS-04"
 set -euo pipefail
 
 mode="${1:-check}"
@@ -76,23 +77,29 @@ http.createServer((req, res) => {
 }).listen(3158, "127.0.0.1");
 SERVE
 
-cat > "$work/run.sh" <<RUN
+# A quoted heredoc: nothing is pasted into run.sh. The folders and the snapshot
+# mode reach it as environment variables, and the extra arguments as its own
+# arguments ("$@"), so a --grep pattern with a space or a | stays one argument.
+cat > "$work/run.sh" <<'RUN'
 set -euo pipefail
-node "$work/serve.mjs" "$work/dist" &
-for _ in \$(seq 1 50); do
+node "$VISUAL_WORK/serve.mjs" "$VISUAL_WORK/dist" &
+for _ in $(seq 1 50); do
   node -e 'fetch("http://127.0.0.1:3158/env-manifest.json").then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))' && break
   sleep 0.2
 done
-cd "$app_dir"
-MOBILE_PLAYWRIGHT_NO_SERVER=1 MOBILE_PLAYWRIGHT_BASE_URL=http://127.0.0.1:3158 \\
-  "$repo_root/node_modules/.bin/playwright" test e2e/visual-screens.spec.ts \\
-  --project=backend-desktop --project=backend-mobile --reporter=list \\
-  --output="$work/test-results" --update-snapshots=$snapshots $*
+cd "$VISUAL_APP_DIR"
+MOBILE_PLAYWRIGHT_NO_SERVER=1 MOBILE_PLAYWRIGHT_BASE_URL=http://127.0.0.1:3158 \
+  "$VISUAL_REPO_ROOT/node_modules/.bin/playwright" test e2e/visual-screens.spec.ts \
+  --project=visual-desktop --project=visual-mobile --reporter=list \
+  --output="$VISUAL_WORK/test-results" --update-snapshots="$VISUAL_SNAPSHOTS" "$@"
 RUN
 
 echo "Running the checks in $image..."
 status=0
-docker run --rm --init --ipc=host -v "$repo_root:$repo_root" "$image" bash "$work/run.sh" || status=$?
+docker run --rm --init --ipc=host -v "$repo_root:$repo_root" \
+  -e "VISUAL_WORK=$work" -e "VISUAL_APP_DIR=$app_dir" -e "VISUAL_REPO_ROOT=$repo_root" \
+  -e "VISUAL_SNAPSHOTS=$snapshots" \
+  "$image" bash "$work/run.sh" "$@" || status=$?
 if [ "$status" -ne 0 ]; then
   echo "Expected, actual and diff images: $work/test-results" >&2
 else

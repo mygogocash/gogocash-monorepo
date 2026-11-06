@@ -19,7 +19,7 @@ load-bearing — see [deploy-lanes](../delivery/deploy-lanes.md).
 
 | Where | What runs | Gate? |
 | --- | --- | --- |
-| Your machine, `npm run e2e` | The containerised harness: API, admin and every customer-app Playwright project against a seeded local stack. See [e2e-harness](./e2e-harness.md). | No |
+| Your machine, `npm run e2e` | The containerised harness: API, admin and the customer-app `backend-*` and WebKit checkout Playwright projects against a seeded local stack (not design-parity, not the screenshot checks below). See [e2e-harness](./e2e-harness.md). | No |
 | Depot, `.depot/workflows/e2e-preview.yml` | The customer-app specs reviewed as safe against shared data (`public-routes`, `auth-routes`, `nonfunctional`, `visual-screens`) on Chromium and WebKit, against `https://preview.gogocash.co` after each preview push, daily, and on demand. | **Advisory only** — nothing reads it |
 
 The preview lane waits for the app's `env-manifest.json` release marker when a
@@ -43,8 +43,13 @@ record request headers.
 
 `apps/app/e2e/visual-screens.spec.ts` (#3358) compares four logged-out pages
 (home, one brand's page, sign-in, FAQs) with committed pictures, on a desktop
-(Chromium, 2048×1005) and a phone (WebKit, iPhone 12). It runs in the preview
-lane above; the pull request checks never build the app for it.
+(Chromium, 2048×1005) and a phone (WebKit, iPhone 12). It has its own
+Playwright projects, `visual-desktop` and `visual-mobile`; the `backend-*`
+projects skip it, so the local harness never runs it (its dev server has no
+`env-manifest.json`). It runs in the preview lane above and through
+`visual-screens.sh` below; the pull request checks never build the app for it.
+Do not run the `visual-*` projects straight on a Mac: the renders differ from
+the Linux baselines, and Playwright writes `-darwin.png` files next to them.
 
 The deployed bundle is real; everything else is held still by the spec:
 
@@ -59,12 +64,29 @@ The deployed bundle is real; everything else is held still by the spec:
   font and the pictures change with the runner image.
 - **Motion and visitor.** Reduced motion, CSS animations off, Thai, Bangkok
   time, light theme, analytics cookies already declined.
-- **Tolerance.** Per-pixel threshold 0.05 and 0.1% of the screen. Playwright's
-  default threshold (0.2) passes `#00CC99` for `#00AA80`.
+- **Tolerance.** Per-pixel threshold 0.03 and 0.1% of the screen, the same
+  options on every call. Playwright's default threshold (0.2) passes `#00CC99`
+  for `#00AA80`. What still passes: a pixel whose grey moves by less than 8 of
+  255 (at 0.05, a muted-text step from `#7F7F7F` to `#8C8C8C` passed all eight
+  pictures; at 0.03 it fails the desktop brand page and FAQs, about 3,200
+  pixels each, and still passes the other six), and any change on fewer pixels
+  than the budget (about 2,000 on the desktop, 260 on the phone).
 
 Baselines are the `-linux.png` files in `visual-screens.spec.ts-snapshots/`,
-one per page and project; `scripts/ci-workflows.test.mjs` pins the set and
-refuses `--update-snapshots` in the lane.
+one per page and project. `scripts/ci-workflows.test.mjs` pins the committed
+set and the options above, and refuses whatever turns a changed picture into a
+pass: `--update-snapshots`, `--ignore-snapshots` or a test filter in the lane,
+screenshot settings in `playwright.config.ts`, a per-call override, and a
+skipped or expected-to-fail test.
+
+**Architecture.** The committed baselines are linux/arm64 renders (Docker on an
+Apple-silicon Mac runs the image native to the host); the preview lane renders
+on x86_64 Depot runners. Playwright keys baselines by platform, not CPU, and
+the two have not been compared yet: the first lane run is that check. If it
+fails every page with small scattered differences and nothing visible in the
+diff images, that is the architecture, not a design change. Then record the
+architecture in the snapshot names (`snapshotPathTemplate` on the `visual-*`
+projects) and commit the lane's `-actual.png` files as the x86_64 baselines.
 
 **After an intended design change**, refresh them in the same PR:
 
