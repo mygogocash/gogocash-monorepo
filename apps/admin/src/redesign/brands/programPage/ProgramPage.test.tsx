@@ -75,14 +75,14 @@ vi.mock("next/navigation", () => ({
 vi.mock("./CashbackTermsHistory", () => ({
   default: (props: {
     offerId: string;
-    currency: string;
     maxCap: number | null;
     memberRate: number | null;
   }) =>
     createElement(
       "div",
       { "data-testid": "cashback-terms-history" },
-      `${props.offerId}|${props.currency}|${String(props.maxCap)}|${String(props.memberRate)}`,
+      // #5438 review round 3, M1: no currency prop; each version carries its own.
+      `${props.offerId}|${String(props.maxCap)}|${String(props.memberRate)}|${Object.keys(props).sort().join(",")}`,
     ),
 }));
 
@@ -512,14 +512,14 @@ describe("ProgramPage", () => {
     ).toBeTruthy();
   });
 
-  it("shows the cashback terms history with the program's id, Max cap currency and stored terms (#3106)", async () => {
+  it("shows the cashback terms history with the program's id and stored terms, and no currency of the program's: each version carries its own (#3106, #5438)", async () => {
     mocks.fetcher.mockResolvedValue(
       offer({ currency: "VND", max_cap: 25, commission_store: 7 }),
     );
     renderPage();
     expect(
       (await screen.findByTestId("cashback-terms-history")).textContent,
-    ).toBe("66f1c2a9e4b07d3a1c5e8f20|USD|25|7");
+    ).toBe("66f1c2a9e4b07d3a1c5e8f20|25|7|maxCap,memberRate,offerId");
   });
 
   it("given a save on the program > then the cashback terms history is read again (#3106)", async () => {

@@ -21,13 +21,10 @@ import { ErrorLine, SectionHead } from "../parts";
  */
 export default function CashbackTermsHistory({
   offerId,
-  currency,
   maxCap,
   memberRate,
 }: {
   offerId: string;
-  /** The Max cap's currency: `maxCapCurrency(offer.currency)`. */
-  currency: string;
   maxCap: number | null | undefined;
   memberRate: number | null | undefined;
 }) {
@@ -41,7 +38,8 @@ export default function CashbackTermsHistory({
   });
   const versions = history.data?.data ?? [];
   const total = history.data?.total ?? 0;
-  const shown = offerTermsVersionsShown(versions, currency);
+  // #5438: each version carries its caps' currency from the server.
+  const shown = offerTermsVersionsShown(versions);
   const headingId = `terms-history-${offerId}`;
 
   return (

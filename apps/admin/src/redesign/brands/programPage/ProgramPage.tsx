@@ -16,7 +16,6 @@ import {
 import { fetcher } from "@/lib/axios/client";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { getOfferDisplayName } from "@/lib/offerDisplay";
-import { adminV2ProgramCapCurrency } from "@gogocash/contracts";
 import { offerTermsHistoryKey } from "@/lib/offerTermsHistory";
 import { isSuperadminApiRole, meetsApiRoleFloor } from "@/lib/rbac/roles";
 import type { Offer } from "@/types/api";
@@ -401,8 +400,6 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
       />
       <CashbackTermsHistory
         offerId={offer._id}
-        // #5438: the caps' own currency once recorded.
-        currency={adminV2ProgramCapCurrency(offer)}
         maxCap={offer.max_cap}
         memberRate={offer.commission_store}
       />

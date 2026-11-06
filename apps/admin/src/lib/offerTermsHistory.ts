@@ -1,6 +1,8 @@
+import { cutMoney2 } from "@gogocash/contracts";
+
 import { formatPercentAmount } from "@/lib/commissionFee";
 import { formatMaxCap } from "@/lib/offerMaxCap";
-import type { OfferTermsHistoryEntry } from "@/types/api";
+import type { OfferTerms, OfferTermsHistoryEntry } from "@/types/api";
 
 /**
  * #3106: how the brand page reads one terms version. Money and rates are cut
@@ -16,27 +18,36 @@ function memberRateText(value: number | null): string {
 }
 
 /**
+ * #5438: a Max cap in the currency its version carries for that side. The
+ * server fills a side saved before the currency was recorded from the
+ * nearest newer version (review round 3, M1); a side still without one
+ * prints the amount, cut to 2 decimals, with no code: never a guessed one,
+ * such as the program's currency now.
+ */
+function capText(
+  value: number | null,
+  capCurrency: OfferTerms["cap_currency"],
+): string {
+  if (capCurrency) return formatMaxCap(value, capCurrency);
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? cutMoney2(value).toLocaleString("en-US", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })
+    : "Off";
+}
+
+/**
  * One line per term whose shown value the version changed: "Max cap: Off →
  * 10.00 THB". A term whose before and after read the same is left out. Both
  * admin brand saves store 0 for a Max cap or member rate never set, so the
  * first save of any section records none → 0, which reads "Off" or "Not set"
  * on both sides.
  */
-export function offerTermsChangeLines(
-  entry: OfferTermsHistoryEntry,
-  currency: string,
-): string[] {
+export function offerTermsChangeLines(entry: OfferTermsHistoryEntry): string[] {
   const lines: string[] = [];
-  // #5438: each side in the currency its cap was typed in, when the version
-  // recorded it; `currency` (the program's caps now) otherwise.
-  const capBefore = formatMaxCap(
-    entry.before.max_cap,
-    entry.before.cap_currency ?? currency,
-  );
-  const capAfter = formatMaxCap(
-    entry.after.max_cap,
-    entry.after.cap_currency ?? currency,
-  );
+  const capBefore = capText(entry.before.max_cap, entry.before.cap_currency);
+  const capAfter = capText(entry.after.max_cap, entry.after.cap_currency);
   if (capBefore !== capAfter) {
     lines.push(`Max cap: ${capBefore} → ${capAfter}`);
   }
@@ -55,12 +66,11 @@ export function offerTermsChangeLines(
  */
 export function offerTermsVersionsShown(
   versions: readonly OfferTermsHistoryEntry[],
-  currency: string,
 ): { version: OfferTermsHistoryEntry; lines: string[] }[] {
   return versions
     .map((version) => ({
       version,
-      lines: offerTermsChangeLines(version, currency),
+      lines: offerTermsChangeLines(version),
     }))
     .filter((shown) => shown.lines.length > 0);
 }

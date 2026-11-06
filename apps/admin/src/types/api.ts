@@ -1054,6 +1054,13 @@ export interface Offer {
   upsize_special_commission?: number | null;
   upsize_max_cap?: number | null;
   /**
+   * #5438 slice 2: the currency this program's caps were typed in, recorded
+   * when a partner sync kept or moved its currency while it had a cap. Read
+   * a saved cap's currency with `adminV2ProgramCapCurrency`, which falls back
+   * to `maxCapCurrency` of `currency` when none is recorded.
+   */
+  cap_currency?: "THB" | "USD" | null;
+  /**
    * #5438 slice 3: the partner currency a partner sync kept this capped
    * program out of. Read it with `adminV2PartnerCurrencyHeldOf`, which drops
    * a record a later sync made stale.

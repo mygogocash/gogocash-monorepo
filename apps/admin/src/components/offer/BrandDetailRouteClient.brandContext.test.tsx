@@ -56,12 +56,11 @@ vi.mock("@/components/offer/FormOffer", () => ({
 vi.mock("@/components/offer/OfferTermsHistoryCard", () => ({
   default: (props: {
     offerId: string;
-    currency: string;
     maxCap: number | null;
     memberRate: number | null;
   }) => (
     <div data-testid="offer-terms-history">
-      {`${props.offerId}|${props.currency}|${String(props.maxCap)}|${String(props.memberRate)}`}
+      {`${props.offerId}|${String(props.maxCap)}|${String(props.memberRate)}|${Object.keys(props).sort().join(",")}`}
     </div>
   ),
 }));
@@ -338,7 +337,7 @@ describe("BrandDetailRouteClient > programme of a brand", () => {
     ).toBeInTheDocument();
   });
 
-  it("given a programme > then the page shows its cashback terms history with the Max cap currency and the stored terms (#3106)", async () => {
+  it("given a programme > then the page shows its cashback terms history with the stored terms, and no currency of the program's: each version carries its own (#3106, #5438)", async () => {
     mocks.fetcher.mockResolvedValue({
       ...PROGRAMME,
       currency: "VND",
@@ -347,7 +346,7 @@ describe("BrandDetailRouteClient > programme of a brand", () => {
     });
     renderRoute();
     expect((await screen.findByTestId("offer-terms-history")).textContent).toBe(
-      "o-cps|USD|12.5|4",
+      "o-cps|12.5|4|maxCap,memberRate,offerId",
     );
   });
 });

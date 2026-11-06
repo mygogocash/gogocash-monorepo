@@ -241,10 +241,18 @@ export type HeldCapCurrency = {
   program: Record<string, unknown>;
   change: CapCurrencySwitch;
   /**
-   * #5438 slice 3: `1` only. The program's held-currency record, marked
-   * reported once its entry and email are out (`reportHeldCapCurrencies`).
+   * #5438 slice 3: `1` only. The program's held-currency record. Its entry
+   * and its email are each claimed on the record before they are written
+   * (`entry_at`, `reported_at`), so each comes once per change
+   * (`reportHeldCapCurrencies`, review round 3, L1). `entryDone` and
+   * `emailDone` say an earlier run already claimed one.
    */
-  record?: { currency: string; kept: string; entryDone?: boolean };
+  record?: {
+    currency: string;
+    kept: string;
+    entryDone?: boolean;
+    emailDone?: boolean;
+  };
 };
 
 type CapCurrencyWriter = {
@@ -370,24 +378,22 @@ export async function settleCapCurrency(
     },
     options,
   );
-  // Review round 1, L7, and round 3, L2: a change recorded by an earlier
-  // run is reported again until its email went out (`reported_at`); its
-  // history entry is written once (`entry_at`).
+  // Review round 1, L7, and round 3, L1 and L2: a change recorded by an
+  // earlier run comes back until both its history entry (`entry_at`) and
+  // its email (`reported_at`) are out; each is written once.
   const stored = before[PARTNER_CURRENCY_HELD_FIELD] as
     Record<string, unknown> | null | undefined;
   const isNew = (recorded?.matchedCount ?? 0) > 0;
   const sameRecord =
     stored != null && stored.currency === to && stored.kept === from;
-  if (isNew || (sameRecord && stored.reported_at == null)) {
+  const entryDone = !isNew && sameRecord && stored.entry_at != null;
+  const emailDone = !isNew && sameRecord && stored.reported_at != null;
+  if (isNew || (sameRecord && !(entryDone && emailDone))) {
     held.push({
       mode: 'on',
       program,
       change: plan.guarded,
-      record: {
-        currency: to,
-        kept: from,
-        entryDone: !isNew && sameRecord && stored.entry_at != null,
-      },
+      record: { currency: to, kept: from, entryDone, emailDone },
     });
   }
   return {};
@@ -597,11 +603,76 @@ function capOrNull(value: unknown): unknown {
   return value === undefined ? null : value;
 }
 
+type HeldMark = 'entry_at' | 'reported_at';
+
+/**
+ * Review round 3, L1: the marks on a program's held-currency record. A
+ * `claim` sets `entry_at` or `reported_at` only where none is set, and says
+ * whether this run took it; only a claimed entry is written and only a
+ * claimed change is emailed, so a mark that cannot be saved never sends or
+ * writes a change twice. A `release` takes this run's claim back after a
+ * failed write or send, so a later run owes it again. A claim whose answer is
+ * lost is released too, in case it landed. A run that stops between a claim
+ * and its write loses that entry or email: once is preferred to twice, as
+ * the ops-alert ledger prefers it.
+ */
+function heldMarks(offers: CapCurrencyWriter, now: Date) {
+  const recordOf = (entry: HeldCapCurrency) => ({
+    _id: entry.program._id,
+    [`${PARTNER_CURRENCY_HELD_FIELD}.currency`]: entry.record?.currency,
+    [`${PARTNER_CURRENCY_HELD_FIELD}.kept`]: entry.record?.kept,
+  });
+  const failed = (
+    what: string,
+    entry: HeldCapCurrency,
+    mark: HeldMark,
+    error: unknown,
+  ) =>
+    logger.warn(
+      `cap_currency_held_not_${what} offer=${String(entry.program._id ?? '')} mark=${mark} reason=${
+        error instanceof Error ? error.name : 'UnknownError'
+      }`,
+    );
+  const release = async (entry: HeldCapCurrency, mark: HeldMark) => {
+    try {
+      await offers.updateOne(
+        { ...recordOf(entry), [`${PARTNER_CURRENCY_HELD_FIELD}.${mark}`]: now },
+        { $unset: { [`${PARTNER_CURRENCY_HELD_FIELD}.${mark}`]: 1 } },
+      );
+    } catch (error) {
+      failed('released', entry, mark, error);
+    }
+  };
+  const claim = async (
+    entry: HeldCapCurrency,
+    mark: HeldMark,
+  ): Promise<boolean> => {
+    try {
+      const written = await offers.updateOne(
+        {
+          ...recordOf(entry),
+          [`${PARTNER_CURRENCY_HELD_FIELD}.${mark}`]: { $in: [null] },
+        },
+        { $set: { [`${PARTNER_CURRENCY_HELD_FIELD}.${mark}`]: now } },
+      );
+      return (written?.matchedCount ?? 0) > 0;
+    } catch (error) {
+      failed('marked', entry, mark, error);
+      await release(entry, mark);
+      return false;
+    }
+  };
+  return { claim, release };
+}
+
 /**
  * Once the run is saved: one log line and one change-history entry per
  * program the guard kept or would keep, and one ops email for the run. Best
  * effort, like the sync's own history (#3982): it never throws, so a record
- * that cannot be saved is logged and never fails the sync.
+ * that cannot be saved is logged and never fails the sync. A `1` record's
+ * entry and email are each claimed on the record first (`heldMarks`), so
+ * each goes once per change; the email lists only the changes this run
+ * claimed it for.
  */
 export async function reportHeldCapCurrencies(
   activity: CatalogueActivityWriter | undefined,
@@ -612,16 +683,17 @@ export async function reportHeldCapCurrencies(
     held: readonly HeldCapCurrency[];
     now: Date;
     /**
-     * #5438 slice 3 (review round 1, L7): marks each `1` record reported once
-     * its entry and the email are out, so a failed one is tried again next
-     * run. Without it nothing is marked.
+     * #5438 slice 3 (review round 1, L7; round 3, L1): claims each `1`
+     * record's entry and email before writing them, and releases a claim
+     * whose write or send failed, so it is tried again next run. Without it
+     * nothing is marked.
      */
     offers?: CapCurrencyWriter;
   },
 ): Promise<void> {
   if (input.held.length === 0) return;
   const partner = partnerName(input.source);
-  const saved = new Set<HeldCapCurrency>();
+  const marks = input.offers ? heldMarks(input.offers, input.now) : null;
   for (const entry of input.held) {
     const { mode, program, change } = entry;
     const id = String(program._id ?? '');
@@ -629,13 +701,15 @@ export async function reportHeldCapCurrencies(
       `cap_currency_held mode=${mode} source=${input.source} offer=${id} ` +
         `kept=${change.from || 'blank'} partner=${change.to || 'blank'}`,
     );
-    if (!activity) continue;
-    // Review round 3, L2: an earlier run saved this change's entry; only
-    // its email is still owed.
-    if (entry.record?.entryDone) {
-      saved.add(entry);
+    // Round 3, L2: an earlier run saved this change's entry.
+    if (entry.record?.entryDone) continue;
+    // Round 3, L1: the entry is claimed before it is written, so a mark
+    // that cannot be saved never writes it twice. With no activity writer
+    // there is nothing to wait for: the claim alone marks it done.
+    if (entry.record && marks && !(await marks.claim(entry, 'entry_at'))) {
       continue;
     }
+    if (!activity) continue;
     const name = programmeDisplayName(program);
     const kept = shownCurrency(change.from, change.capCurrency);
     const sent = shownCurrency(change.to, change.partnerCapCurrency);
@@ -668,44 +742,33 @@ export async function reportHeldCapCurrencies(
           ...(brandId ? { brand_id: brandId, subject_ids: [brandId] } : {}),
         },
       });
-      saved.add(entry);
     } catch (error) {
       logger.error(
         `cap_currency_held_not_saved offer=${id} reason=${
           error instanceof Error ? error.name : 'UnknownError'
         }`,
       );
+      if (entry.record && marks) await marks.release(entry, 'entry_at');
     }
   }
-  const emailed = await alertHeldCapCurrencies(opsAlerts, partner, input);
-  if (!input.offers) return;
+  // Round 3, L1 (a): the email is owed on its own mark, whatever happened
+  // to the entry, and a change whose email is out is left out of it.
+  const owed: HeldCapCurrency[] = [];
   for (const entry of input.held) {
-    if (!entry.record) continue;
-    const entrySaved = !activity || saved.has(entry);
-    const set: Record<string, Date> = {};
-    if (activity && saved.has(entry) && !entry.record.entryDone) {
-      set[`${PARTNER_CURRENCY_HELD_FIELD}.entry_at`] = input.now;
+    if (entry.record?.emailDone) continue;
+    if (entry.record && marks && !(await marks.claim(entry, 'reported_at'))) {
+      continue;
     }
-    if (emailed && entrySaved) {
-      set[`${PARTNER_CURRENCY_HELD_FIELD}.reported_at`] = input.now;
-    }
-    if (Object.keys(set).length === 0) continue;
-    try {
-      await input.offers.updateOne(
-        {
-          _id: entry.program._id,
-          [`${PARTNER_CURRENCY_HELD_FIELD}.currency`]: entry.record.currency,
-          [`${PARTNER_CURRENCY_HELD_FIELD}.kept`]: entry.record.kept,
-        },
-        { $set: set },
-      );
-    } catch (error) {
-      logger.warn(
-        `cap_currency_held_not_marked offer=${String(entry.program._id ?? '')} reason=${
-          error instanceof Error ? error.name : 'UnknownError'
-        }`,
-      );
-    }
+    owed.push(entry);
+  }
+  if (owed.length === 0) return;
+  const emailed = await alertHeldCapCurrencies(opsAlerts, partner, {
+    ...input,
+    held: owed,
+  });
+  if (emailed || !marks) return;
+  for (const entry of owed) {
+    if (entry.record) await marks.release(entry, 'reported_at');
   }
 }
 

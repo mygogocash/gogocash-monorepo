@@ -190,6 +190,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: On #5438 a dry-run sync saved the partner's currency, so the purchase hold read 500 THB caps as USD and logged the wrong purchases; and a history version with no currency stamped a 500 THB cap on a USD purchase.
 - Source: #5438 (slice 2 review round 1, M1 and M2)
 
+### 2026-11-06 — Claim a "done" mark before the email or entry it guards
+- Lesson: When a mark on a record (`reported_at`, `entry_at`) is what stops an email or a history entry from going twice, set it with a compare-and-set before the send or append, give it back if that fails, and never write it after. Pin it with a writer whose mark write throws.
+- Why: On #5438 slice 3 the mark was written after the send; when the mark failed, a later run with a new ops-alert occurrence id emailed the same change again and wrote a second history entry.
+- Source: #5438 (slice 3 review round 3, L1)
+
 ### 2026-11-05 — A partner reward with no unit gives the member-rate limit nothing to check
 - Lesson: Store a partner's fixed reward as `CCC n.nn` (cut with `cutMoney2`, never rounded) only for the reward types the founder named and only when the program's own `currency` gives the unit, and let the backfill call the mapper's rule. The two can still read different currencies (the sync the feed's, the backfill the stored row's), so make any gap fail toward a check by hand.
 - Why: Since #5498 a value without `%` on an AccessTrade or Impact row is neither a percent nor an amount, so a member cash plan there had no ceiling; writing a per-click (CPC) reward as an amount would turn a click into a cash limit.

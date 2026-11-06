@@ -18,14 +18,12 @@ import CashbackTermsHistory from "./CashbackTermsHistory";
 
 type CardProps = {
   offerId: string;
-  currency: string;
   maxCap: number | null;
   memberRate: number | null;
 };
 
 const BASE: CardProps = {
   offerId: "o-cps",
-  currency: "THB",
   maxCap: 10.129,
   memberRate: 5.999,
 };
@@ -35,8 +33,9 @@ function version(): OfferTermsHistoryEntry {
     id: "v-2",
     effective_from: "2026-10-28T03:15:00.000Z",
     actor: { id: "admin-7", label: "ploy.k", role: "superadmin" },
-    before: { max_cap: null, member_rate: 7.555 },
-    after: { max_cap: 10.129, member_rate: 5.999 },
+    // #5438: each side carries its caps' currency, as the server sends it.
+    before: { max_cap: null, member_rate: 7.555, cap_currency: "THB" },
+    after: { max_cap: 10.129, member_rate: 5.999, cap_currency: "THB" },
   };
 }
 
@@ -230,5 +229,28 @@ describe("CashbackTermsHistory (#3106)", () => {
       expect(mocks.getOfferTermsHistory).toHaveBeenCalledTimes(3),
     );
     expect(await screen.findAllByText(/^Max cap: /)).toHaveLength(2);
+  });
+
+  it("given a version with no recorded caps currency > then its amounts print with no code, never the program's currency (#5438 slice 3, review round 3, M1)", async () => {
+    mocks.getOfferTermsHistory.mockResolvedValue({
+      data: [
+        {
+          ...version(),
+          before: { max_cap: 300, member_rate: 3, cap_currency: null },
+          after: { max_cap: 500, member_rate: 3, cap_currency: null },
+        },
+        {
+          ...version(),
+          id: "v-1",
+          before: { max_cap: 500, member_rate: 3, cap_currency: "THB" },
+          after: { max_cap: 15, member_rate: 3, cap_currency: "USD" },
+        },
+      ],
+      total: 2,
+    });
+    render(section(BASE, newClient()));
+
+    expect(await screen.findByText("Max cap: 300.00 → 500.00")).toBeTruthy();
+    expect(screen.getByText("Max cap: 500.00 THB → 15.00 USD")).toBeTruthy();
   });
 });

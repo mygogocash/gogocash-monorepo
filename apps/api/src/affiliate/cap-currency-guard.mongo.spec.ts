@@ -466,4 +466,147 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
         ?.partner_currency_held,
     ).toMatchObject({ currency: 'VND', kept: 'THB' });
   });
+
+  describe('each change is written and emailed once, also when a write fails (review round 3, L1; reviewer probes S1 to S4)', () => {
+    // An ops-alert fake that keeps its ledger as OpsAlertService does: one
+    // claim per occurrence id, a failed send keeps its claim, a repeat is
+    // skipped_duplicate.
+    function world() {
+      const ledger = new Set<string>();
+      const sends: Array<{ vars: Record<string, string> }> = [];
+      const entries: Array<{ entity_id?: string }> = [];
+      const fail = { nextSend: false, append: false };
+      return {
+        sends,
+        entries,
+        fail,
+        activity: {
+          append: async (entry: { entity_id?: string }) => {
+            if (fail.append) throw new Error('activity down');
+            entries.push(entry);
+          },
+        },
+        opsAlerts: {
+          dispatch: async (input: {
+            occurrenceId: string;
+            vars: Record<string, string>;
+          }) => {
+            if (ledger.has(input.occurrenceId)) {
+              return { status: 'skipped_duplicate' };
+            }
+            ledger.add(input.occurrenceId);
+            if (fail.nextSend) {
+              fail.nextSend = false;
+              return { status: 'failed' };
+            }
+            sends.push(input);
+            return { status: 'sent' };
+          },
+        },
+      };
+    }
+
+    const DAY1 = new Date('2026-11-06T03:00:00.000Z');
+    const DAY1_LATER = new Date('2026-11-06T09:00:00.000Z');
+    const DAY2 = new Date('2026-11-07T03:00:00.000Z');
+
+    async function run(
+      w: ReturnType<typeof world>,
+      ids: number[],
+      now: Date,
+      offers: unknown = offerModel,
+    ) {
+      const held: HeldCapCurrency[] = [];
+      for (const id of ids) {
+        const before = (await offerModel
+          .findOne({ offer_id: id })
+          .lean()) as unknown as Record<string, unknown>;
+        await settleCapCurrency(
+          offerModel,
+          planCapCurrencyWrite('on', before, { currency: 'VND' }),
+          before,
+          held,
+        );
+      }
+      await reportHeldCapCurrencies(w.activity, w.opsAlerts as never, {
+        source: 'involve',
+        actor: { type: 'system', id: 'test', label: 'test' },
+        held,
+        now,
+        offers: offers as never,
+      });
+      return held;
+    }
+
+    const record = async (id: number) =>
+      (
+        (await offerModel.findOne({ offer_id: id }).lean()) as unknown as {
+          partner_currency_held?: Record<string, unknown>;
+        }
+      ).partner_currency_held;
+
+    it('S1: a failed send is owed; a same-day retry sends nothing and adds no entry; the next day sends it once', async () => {
+      await storeProgram(8001, { max_cap: 500 });
+      const w = world();
+      w.fail.nextSend = true;
+      await run(w, [8001], DAY1);
+      expect(await record(8001)).toHaveProperty('entry_at');
+      expect(await record(8001)).not.toHaveProperty('reported_at');
+      await run(w, [8001], DAY1_LATER);
+      expect(w.sends).toHaveLength(0);
+      await run(w, [8001], DAY2);
+      expect(w.sends).toHaveLength(1);
+      expect(await record(8001)).toHaveProperty('reported_at');
+      await run(w, [8001], DAY2);
+      expect(w.sends).toHaveLength(1);
+      expect(w.entries).toHaveLength(1);
+    });
+
+    it('S2 (L1 a): an entry that failed while the email went out is written by the next run, and the change is never emailed again', async () => {
+      await storeProgram(8002, { max_cap: 500 });
+      const w = world();
+      w.fail.append = true;
+      await run(w, [8002], DAY1);
+      expect(w.sends).toHaveLength(1);
+      expect(await record(8002)).toHaveProperty('reported_at');
+      expect(await record(8002)).not.toHaveProperty('entry_at');
+      w.fail.append = false;
+      await run(w, [8002], DAY1_LATER);
+      expect(w.entries).toHaveLength(1);
+      expect(await record(8002)).toHaveProperty('entry_at');
+      await run(w, [8002], DAY2);
+      expect(w.sends).toHaveLength(1);
+      expect(w.entries).toHaveLength(1);
+    });
+
+    it('S3 (L1 b): a mark that cannot be saved sends nothing, so a later run with another change emails and writes each change once', async () => {
+      await storeProgram(8003, { max_cap: 500 });
+      await storeProgram(8004, { max_cap: 500 });
+      const w = world();
+      const failingMarks = {
+        updateOne: async () => {
+          throw new Error('mark failed');
+        },
+      };
+      await run(w, [8003], DAY1, failingMarks);
+      expect(w.sends).toHaveLength(0);
+      expect(w.entries).toHaveLength(0);
+      await run(w, [8003, 8004], DAY1_LATER);
+      expect(w.sends).toHaveLength(1);
+      expect(w.sends[0].vars.count).toBe('2');
+      expect(w.entries.map((entry) => entry.entity_id).sort()).toHaveLength(2);
+      await run(w, [8003, 8004], DAY2);
+      expect(w.sends).toHaveLength(1);
+      expect(w.entries).toHaveLength(2);
+    });
+
+    it('S4: one program named by two feed rows in one run: one entry, one email line', async () => {
+      await storeProgram(8005, { max_cap: 500 });
+      const w = world();
+      const held = await run(w, [8005, 8005], DAY1);
+      expect(held).toHaveLength(1);
+      expect(w.entries).toHaveLength(1);
+      expect(w.sends[0].vars.count).toBe('1');
+    });
+  });
 });

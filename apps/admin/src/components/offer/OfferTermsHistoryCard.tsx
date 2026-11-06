@@ -18,8 +18,6 @@ import {
 
 type OfferTermsHistoryCardProps = {
   offerId: string;
-  /** The Max cap's currency: `maxCapCurrency(offer.currency)`. */
-  currency: string;
   maxCap: number | null | undefined;
   memberRate: number | null | undefined;
 };
@@ -33,7 +31,6 @@ type OfferTermsHistoryCardProps = {
  */
 export default function OfferTermsHistoryCard({
   offerId,
-  currency,
   maxCap,
   memberRate,
 }: OfferTermsHistoryCardProps) {
@@ -47,7 +44,8 @@ export default function OfferTermsHistoryCard({
   });
   const versions = history.data?.data ?? [];
   const total = history.data?.total ?? 0;
-  const shown = offerTermsVersionsShown(versions, currency);
+  // #5438: each version carries its caps' currency from the server.
+  const shown = offerTermsVersionsShown(versions);
 
   let body;
   if (history.isError) {

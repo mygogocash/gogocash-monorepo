@@ -76,14 +76,14 @@ vi.mock("next/navigation", () => ({
 vi.mock("./CashbackTermsHistory", () => ({
   default: (props: {
     offerId: string;
-    currency: string;
     maxCap: number | null;
     memberRate: number | null;
   }) =>
     createElement(
       "div",
       { "data-testid": "cashback-terms-history" },
-      `${props.offerId}|${props.currency}|${String(props.maxCap)}|${String(props.memberRate)}`,
+      // #5438 review round 3, M1: no currency prop; each version carries its own.
+      `${props.offerId}|${String(props.maxCap)}|${String(props.memberRate)}|${Object.keys(props).sort().join(",")}`,
     ),
 }));
 
@@ -431,7 +431,7 @@ describe("ProgramPage > a partner currency a sync kept out (#5438 slice 3)", () 
     },
   );
 
-  it("N7: the program page's terms history card reads the caps in the currency they were typed in", async () => {
+  it("N7: the program page's terms history card is given no program currency to guess with, and the Cashback read view reads the caps in the currency they were typed in (review round 3, M1)", async () => {
     mocks.fetcher.mockResolvedValue(
       held({
         currency: "USD",
@@ -441,9 +441,11 @@ describe("ProgramPage > a partner currency a sync kept out (#5438 slice 3)", () 
     );
     renderPage();
 
+    // Each version carries its caps' currency from the server
+    // (CashbackTermsHistory.test.tsx); the card takes none of the program's.
     expect(
       (await screen.findByTestId("cashback-terms-history")).textContent,
-    ).toContain("|THB|");
+    ).toMatch(/\|maxCap,memberRate,offerId$/);
     // The Cashback read view too.
     expect(screen.getByText("500.00 THB")).toBeTruthy();
   });

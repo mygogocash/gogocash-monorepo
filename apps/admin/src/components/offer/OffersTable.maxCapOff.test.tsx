@@ -112,6 +112,12 @@ const ROWS = [
   brand(1, "Zero Cap Brand", { max_cap: 0, currency: "THB" }),
   brand(2, "Sgd Cap Brand", { max_cap: 7.5, currency: "SGD" }),
   brand(3, "No Cap Brand", { max_cap: null, currency: "THB" }),
+  // #5438: a dry-run moved it to VND; its caps were typed in THB.
+  brand(4, "Moved Cap Brand", {
+    max_cap: 500,
+    currency: "VND",
+    cap_currency: "THB",
+  }),
 ];
 
 function renderTable() {
@@ -171,5 +177,12 @@ describe("OffersTable Max cap cell (#2849)", () => {
 
     await screen.findByText("No Cap Brand");
     expect(maxCapValue("No Cap Brand")).toBe("Off");
+  });
+
+  it("given a program whose caps were typed in THB while it is now in VND > then the cell reads its cap in THB, the currency it was typed in (#5438 slice 3, review round 3, L3)", async () => {
+    renderTable();
+
+    await screen.findByText("Moved Cap Brand");
+    expect(maxCapValue("Moved Cap Brand")).toBe("500.00 THB");
   });
 });

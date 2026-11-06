@@ -1701,22 +1701,25 @@ function mockBodyHasField(body: unknown, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(body, key);
 }
 
-/** #3106: sample terms versions for one brand page, newest first. */
+/**
+ * #3106: sample terms versions for one brand page, newest first. Each side
+ * carries its caps' currency, as the API sends it (#5438).
+ */
 function mockOfferTermsHistory(offerId: string): OfferTermsHistoryResponse {
   const data = [
     {
       id: `${offerId}-terms-2`,
       effective_from: "2026-10-28T03:15:00.000Z",
       actor: { id: "a1", label: "admin@gogocash.co", role: "superadmin" },
-      before: { max_cap: null, member_rate: 7 },
-      after: { max_cap: 10, member_rate: 7 },
+      before: { max_cap: null, member_rate: 7, cap_currency: "THB" as const },
+      after: { max_cap: 10, member_rate: 7, cap_currency: "THB" as const },
     },
     {
       id: `${offerId}-terms-1`,
       effective_from: "2026-10-21T08:00:00.000Z",
       actor: { id: "a1", label: "admin@gogocash.co", role: "superadmin" },
-      before: { max_cap: null, member_rate: 5 },
-      after: { max_cap: null, member_rate: 7 },
+      before: { max_cap: null, member_rate: 5, cap_currency: "THB" as const },
+      after: { max_cap: null, member_rate: 7, cap_currency: "THB" as const },
     },
   ];
   return { data, total: data.length };
