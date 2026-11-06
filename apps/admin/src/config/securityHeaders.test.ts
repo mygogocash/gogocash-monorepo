@@ -18,6 +18,10 @@ describe("admin security headers", () => {
     expect(byKey.get("Content-Security-Policy")).toBe("frame-ancestors 'none'");
   });
 
+  it("asks search engines to neither index, follow nor archive any admin response", () => {
+    expect(byKey.get("X-Robots-Tag")).toBe("noindex, nofollow, noarchive");
+  });
+
   it("pins HTTPS, disables MIME sniffing, and trims the referrer", () => {
     expect(byKey.get("Strict-Transport-Security")).toMatch(/max-age=\d{7,}/);
     expect(byKey.get("X-Content-Type-Options")).toBe("nosniff");

@@ -39,6 +39,21 @@ describe("admin next.config headers", () => {
     },
   );
 
+  it.each([
+    "/_next/static/chunks/main.js",
+    "/_next/static/css/app.css",
+    "/favicon-32x32.png",
+  ])(
+    "given the static file path %s > then Next still attaches X-Robots-Tag once",
+    async (pathname) => {
+      const headers = await nextConfigHeadersFor(pathname);
+
+      expect(valuesOf(headers, "X-Robots-Tag")).toEqual([
+        "noindex, nofollow, noarchive",
+      ]);
+    },
+  );
+
   it.each(["/", "/dashboard", "/brands/123"])(
     "given the page path %s > then exactly one CSP, frame-ancestors 'none', and one of each other header",
     async (pathname) => {
