@@ -428,11 +428,12 @@ describe("fee coupon write rule, as the API applies it (#5158)", () => {
     expect(
       code(moduleFunction(GEO_SCOPE, "export function assertCanMutateGlobal(")),
     ).toEqual([
-      "export function assertCanMutateGlobal(access: AdminGeoAccess): void {",
+      "export function assertCanMutateGlobal(",
+      "access: AdminGeoAccess,",
+      "message = 'Country teams cannot change worldwide brand settings.',",
+      "): void {",
       "if (!canMutateGlobalBrand(access.scope.kind)) {",
-      "throw new ForbiddenException(",
-      "'Country teams cannot change worldwide brand settings.',",
-      ");",
+      "throw new ForbiddenException(message);",
       "}",
     ]);
     expect(
