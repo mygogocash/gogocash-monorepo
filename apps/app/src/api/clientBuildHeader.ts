@@ -3,7 +3,9 @@ import Constants from "expo-constants";
 import { Platform } from "react-native";
 
 import { resolveAvailabilityPlatform } from "@mobile/auth/authProviderAvailability";
-import { isMiniPayRuntime } from "@mobile/auth/minipaySiwe";
+// Not "@mobile/auth/minipaySiwe": the sign-in transports import this module,
+// and minipaySiwe imports firebaseLogin, so that path is a require cycle.
+import { isMiniPayRuntime } from "@mobile/auth/miniPayRuntime";
 
 /**
  * #3096 — tell the API which app build made a request.
@@ -78,4 +80,19 @@ export function readClientBuildHeader(): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * #5364 — the same header as an object to spread into a plain fetch's headers.
+ *
+ * The sign-in requests (firebaseLogin, lineLogin, telegramLogin,
+ * telegramMiniApp) are plain fetches outside MobileApiClient, so they need
+ * this to send the header. The API records the platform and app version on
+ * each member sign-in row from it (apps/api/src/member-sign-in). `{}` when
+ * readClientBuildHeader() has no value, so nothing is sent rather than an
+ * empty header. Never throws, because readClientBuildHeader() never does.
+ */
+export function readClientBuildHeaders(): Record<string, string> {
+  const value = readClientBuildHeader();
+  return value ? { [CLIENT_BUILD_HEADER]: value } : {};
 }
