@@ -12,8 +12,9 @@
  *          campaigns, sending on, In-app and Promotional off. Approve refuses
  *          a role below Admin in RolesGuard's words, and the writer and the
  *          last editor in the service's words (every mock sign-in is admin
- *          a1); Send checks the switch, the version on the sender's screen
- *          (#5265), the approval and the confirmed count.
+ *          a1); Send checks the switch (503 CAMPAIGN_SENDING_DISABLED), the
+ *          version on the sender's screen (#5265), the approval and the
+ *          confirmed count.
  *          Every campaign that can still send needs a second admin (D5,
  *          #4232); the sent and the cancelled push-only ones left draft
  *          before D5, so they answer the earlier rule, as the API does.
@@ -62,7 +63,8 @@ const FORBIDDEN_MESSAGE =
   "You don't have permission for this action. Ask an administrator if you need access.";
 /** notification-campaign.service.ts. */
 const NOT_FOUND_MESSAGE = "Campaign not found";
-const SENDING_OFF_MESSAGE = "Campaign sending is disabled on this environment.";
+const SENDING_OFF_MESSAGE =
+  "Campaign sending is switched off on this environment, so this send did not start.";
 const INBOX_OFF_MESSAGE =
   "In-app updates are switched off on this environment.";
 const APPROVAL_REQUIRED_MESSAGE =
@@ -71,8 +73,8 @@ const SELF_APPROVAL_MESSAGE =
   "You wrote or last edited this campaign, so another admin must approve it.";
 const CHANGED_MESSAGE =
   "This campaign changed while you were reviewing it. Reload it and approve again.";
-/** Send's words for the same refusal (#5265). */
-const SEND_CHANGED_MESSAGE =
+/** Send's words for the same refusal (#5265); the classic mock answers them too. */
+export const SEND_CHANGED_MESSAGE =
   "This campaign changed while you were reviewing it. Reload it and try again.";
 const SCHEDULE_COUNT_MESSAGE =
   "A scheduled campaign requires the recipient count from a fresh audience preview.";
@@ -458,6 +460,18 @@ function save(
   return { status: 200, body: { campaign: edited } };
 }
 
+/**
+ * The API compares a version as an instant (`getTime()`), so the mocks do
+ * too: the same time written with an offset or without milliseconds matches,
+ * and a string that is not a time never does (NaN equals nothing).
+ */
+export function sameCampaignVersion(
+  shown: string,
+  stored: string | undefined,
+): boolean {
+  return Date.parse(shown) === Date.parse(stored ?? "");
+}
+
 function send(
   state: CampaignsState,
   rows: NotificationCampaign[],
@@ -465,17 +479,28 @@ function send(
   body: unknown,
 ): MockApiResult {
   const path = `${LIST}/${id}/send`;
-  if (state === "off") return envelope(503, SENDING_OFF_MESSAGE, path);
   const campaign = rows.find((row) => row.id === id);
   if (!campaign) return envelope(404, NOT_FOUND_MESSAGE, path);
   if (!EDITABLE.includes(campaign.status)) {
     return envelope(409, `This campaign is already ${campaign.status}.`, path);
   }
+  // The switch after the status, as the API checks it (#5265).
+  if (state === "off") {
+    return envelope(
+      503,
+      SENDING_OFF_MESSAGE,
+      path,
+      "CAMPAIGN_SENDING_DISABLED",
+    );
+  }
   // The version on the sender's screen, checked before the gates, as the
   // API does (#5265).
   const shown = (body as { expected_updated_at?: unknown } | undefined)
     ?.expected_updated_at;
-  if (typeof shown === "string" && shown !== campaign.updated_at) {
+  if (
+    typeof shown === "string" &&
+    !sameCampaignVersion(shown, campaign.updated_at)
+  ) {
     return envelope(409, SEND_CHANGED_MESSAGE, path, "CAMPAIGN_CHANGED");
   }
   if ((campaign.channels ?? []).includes("inbox")) {
@@ -552,7 +577,10 @@ function approve(
   }
   const shown = (body as { expected_updated_at?: unknown } | undefined)
     ?.expected_updated_at;
-  if (typeof shown === "string" && shown !== campaign.updated_at) {
+  if (
+    typeof shown === "string" &&
+    !sameCampaignVersion(shown, campaign.updated_at)
+  ) {
     return envelope(409, CHANGED_MESSAGE, path, "CAMPAIGN_CHANGED");
   }
   const now = new Date().toISOString();

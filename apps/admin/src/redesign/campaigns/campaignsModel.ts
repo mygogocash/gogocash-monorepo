@@ -59,10 +59,11 @@ export function serverWords(error: unknown): string {
  * True when a failed write got the server's own answer, so nothing was
  * written and its words say why: an answer that carries one of the API's
  * contract codes, at any status (`readNotificationCampaignError`), such as the
- * 503 `CAMPAIGN_INBOX_DISABLED` gate, or any 4xx. On send, approve and cancel
- * every coded answer comes from a gate or a version that did not match,
- * before any write. Anything else is no clear answer, so the write may have
- * landed: an uncoded 5xx (it can come after the write), an edge page, a
+ * send's 503s `CAMPAIGN_INBOX_DISABLED`, `CAMPAIGN_SENDING_DISABLED` and
+ * `CAMPAIGN_INDEXES_NOT_READY` (#5265), or any 4xx. On send, approve and
+ * cancel every coded answer comes from a gate or a version that did not
+ * match, before any write. Anything else is no clear answer, so the write may
+ * have landed: an uncoded 5xx (it can come after the write), an edge page, a
  * timeout or no answer at all (the page checklist's rule 9).
  */
 export function isRefusal(error: unknown): boolean {
@@ -218,6 +219,20 @@ export function maySend(
     return "hidden";
   }
   return sendingEnabled ? "on" : "off";
+}
+
+/**
+ * True while the API says In-app is off and the campaign goes by In-app: the
+ * API would refuse its send (503 `CAMPAIGN_INBOX_DISABLED`), so Send now waits
+ * and says why (#5265). The page learns In-app's state from the campaign list
+ * (`inbox_enabled`), read on every visit and again after every write. A
+ * campaign with no channels saved goes by push.
+ */
+export function inAppHoldsSend(
+  campaign: NotificationCampaign,
+  inboxEnabled: boolean,
+): boolean {
+  return !inboxEnabled && (campaign.channels ?? []).includes("inbox");
 }
 
 /* ---------- Status in words, the frames and the filters ---------- */

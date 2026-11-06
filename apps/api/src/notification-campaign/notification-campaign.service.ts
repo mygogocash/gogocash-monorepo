@@ -223,6 +223,18 @@ function answersApprovalRequired(
 const CAMPAIGN_CHANGED_WHILE_REVIEWING =
   'This campaign changed while you were reviewing it. Reload it and try again.';
 
+/**
+ * 503 `CAMPAIGN_SENDING_DISABLED`: a send while the brake is on (#5265). It
+ * speaks for this request only: a campaign that started sending earlier has
+ * already answered 409 "already sending" before this check.
+ */
+const SENDING_OFF_MESSAGE =
+  'Campaign sending is switched off on this environment, so this send did not start.';
+
+/** 503 `CAMPAIGN_INDEXES_NOT_READY`: a send with no replay-safe indexes (#5265). */
+const INDEXES_NOT_READY_MESSAGE =
+  'Campaign indexes are not ready, so this send did not start.';
+
 function toContract(row: CampaignRow): NotificationCampaign {
   const persistedStatus = String(row.status ?? '');
   const status: NotificationCampaignStatus = (
@@ -566,7 +578,10 @@ export class NotificationCampaignService {
    * Start a send. Seeds the FIRST batch and nothing else.
    *
    * Five fences, in order, before a single push can leave:
-   *  1. the fail-closed `NOTIFICATION_CAMPAIGNS_ENABLED` flag;
+   *  1. the fail-closed `NOTIFICATION_CAMPAIGNS_ENABLED` flag, checked once
+   *     the campaign is read and its status allows a send, so a campaign that
+   *     is already sending answers 409 "already sending", never "switched
+   *     off" (#5265 review, L1);
    *  2. the send gates (`sendGate`): the inbox flag, the update fields, the
    *     promotional lock and, for every campaign since D5 (#4232), the
    *     second-admin approval;
@@ -584,6 +599,14 @@ export class NotificationCampaignService {
    * the stored version differs (or the row records none), the send is refused
    * with 409 `CAMPAIGN_CHANGED` after the status check and before the gates in
    * (2), the count or any write. Without it the send keeps today's behaviour.
+   *
+   * Both kill-switch refusals, (1) and the index set-up in (3), are 503s
+   * with a contract code (`CAMPAIGN_SENDING_DISABLED`,
+   * `CAMPAIGN_INDEXES_NOT_READY`), thrown before the count and before the
+   * campaign is written, so the admin can say that this send did not start
+   * (#5265). Every coded refusal here writes nothing, the transition miss in
+   * (5) included; an uncoded failure after the transition (the first batch's
+   * queue write) is no clear answer, and the send may have started.
    *
    * `adminId` is the verified admin (`requireAdminActor`), stored as `sent_by`.
    */
@@ -605,12 +628,6 @@ export class NotificationCampaignService {
       );
     }
 
-    if (!areNotificationCampaignsEnabled()) {
-      throw new ServiceUnavailableException(
-        'Campaign sending is disabled on this environment.',
-      );
-    }
-
     const scope = await this.resolveMarket(market, access);
     const campaignId = this.toObjectId(id);
     const existing = await this.requireCampaign(id, scope);
@@ -618,6 +635,14 @@ export class NotificationCampaignService {
     if (!EDITABLE_STATUSES.includes(existing.status as never)) {
       throw new ConflictException(
         `This campaign is already ${existing.status ?? 'unknown'}.`,
+      );
+    }
+    // After the status, so the switch refusal speaks for this send only.
+    if (!areNotificationCampaignsEnabled()) {
+      throw campaignHttpError(
+        503,
+        'CAMPAIGN_SENDING_DISABLED',
+        SENDING_OFF_MESSAGE,
       );
     }
     // A campaign changed since the sender's screen loaded is not judged,
@@ -667,8 +692,10 @@ export class NotificationCampaignService {
           error instanceof Error ? error.name : 'unknown error'
         }).`,
       );
-      throw new ServiceUnavailableException(
-        'Campaign indexes are not ready; the send was not started.',
+      throw campaignHttpError(
+        503,
+        'CAMPAIGN_INDEXES_NOT_READY',
+        INDEXES_NOT_READY_MESSAGE,
       );
     }
 

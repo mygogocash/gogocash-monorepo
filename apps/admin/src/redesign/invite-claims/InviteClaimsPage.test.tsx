@@ -6,6 +6,7 @@
  */
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -241,6 +242,7 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     "Claim from somchai.j is no longer on this page of the list, so its panel closed.";
   const APPROVED_WORDS =
     "Approved. The inviter earns from this friend's next approved purchase.";
+  const KEPT_REGION = "Answers that came while you were away";
 
   afterEach(() => {
     vi.useRealTimers();
@@ -1103,6 +1105,260 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     expect(await screen.findByText(APPROVED_WORDS)).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText(UNKNOWN_LINE)).toBeNull());
   });
+
+  /** The page again on the same query client, as when the admin comes back to it. */
+  function mountAgain(client: ReturnType<typeof makeQueryClient>) {
+    return render(
+      <QueryClientProvider client={client}>
+        <InviteClaimsPage />
+      </QueryClientProvider>,
+    );
+  }
+
+  it("a settled answer that lands while the page is away shows on the next visit, naming the inviter, and decides nothing again", async () => {
+    serve({ pending: WAITING });
+    const user = userEvent.setup();
+    const { client, unmount } = renderOnAppClient();
+    const held = await approveAndHold(user, "somchai.j");
+    // The admin leaves the page, and the answer lands while it is away.
+    unmount();
+    held.answer({ settled: true, status: "approved" });
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    mountAgain(client);
+    // The polite region is on the page, empty, before its words come: a
+    // screen reader reads words that change in a region it already has.
+    const region = screen.getByRole("status", { name: KEPT_REGION });
+    expect(region).toBeEmptyDOMElement();
+    const line = await within(region).findByText(SETTLED_LINE);
+    // The line inside is not a live region of its own, so it is read once.
+    expect(line).toHaveAttribute("aria-live", "off");
+    // A kept line takes no focus: the admin pressed nothing on this visit.
+    expect(document.activeElement).toBe(document.body);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(h.decideReferralClaim).toHaveBeenCalledTimes(1);
+  });
+
+  it("kept lines stay when the admin leaves again before picking a claim or a tab, and never take focus from where the admin came from", async () => {
+    serve({ pending: WAITING });
+    const user = userEvent.setup();
+    const { client, unmount } = renderOnAppClient();
+    const held = await approveAndHold(user, "somchai.j");
+    unmount();
+    held.answer({ settled: true, status: "approved" });
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    const back = mountAgain(client);
+    expect(await screen.findByText(SETTLED_LINE)).toBeInTheDocument();
+    // The admin leaves again, picking nothing, and comes back from the menu.
+    back.unmount();
+    const menu = document.createElement("button");
+    menu.textContent = "Invite claims";
+    document.body.append(menu);
+    try {
+      act(() => menu.focus());
+      mountAgain(client);
+      expect(await screen.findByText(SETTLED_LINE)).toBeInTheDocument();
+      expect(menu).toHaveFocus();
+    } finally {
+      menu.remove();
+    }
+  });
+
+  it("a refusal that lands while the page is away shows its words on the next visit, naming the inviter, until a claim is opened, and never again after", async () => {
+    serve({ pending: WAITING });
+    const user = userEvent.setup();
+    const { client, unmount } = renderOnAppClient();
+    const held = await approveAndHold(user, "somchai.j");
+    unmount();
+    held.answer({ settled: false, status: "already_referred" });
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    const back = mountAgain(client);
+    expect(await screen.findByRole("alert")).toHaveTextContent(REFUSED_LINE);
+    // A refusal is an alert, read as it appears, and stays out of the polite
+    // region, so it is read once.
+    expect(screen.queryByRole("status", { name: KEPT_REGION })).toBeNull();
+    // Opening a claim starts afresh: the line goes, and a later visit does
+    // not bring it back.
+    await openClaim(user, "Review claim from niran.k");
+    expect(screen.queryByText(REFUSED_LINE)).toBeNull();
+    back.unmount();
+    mountAgain(client);
+    expect(
+      await screen.findByRole("table", { name: "Invite claims" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(REFUSED_LINE)).toBeNull();
+  });
+
+  it("a 400 that lands while the page is away says Not saved in the server's words on the next visit, naming the inviter, until another tab is picked", async () => {
+    serve({ pending: WAITING });
+    const user = userEvent.setup();
+    const { client, unmount } = renderOnAppClient();
+    const held = await approveAndHold(user, "somchai.j");
+    unmount();
+    held.fail({
+      status: 400,
+      data: {
+        statusCode: 400,
+        message: "reason must be shorter than or equal to 500 characters",
+      },
+    });
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    mountAgain(client);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Claim from somchai.j: Not saved. reason must be shorter than or equal to 500 characters",
+    );
+    await user.click(screen.getByRole("button", { name: /^Approved/ }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("answers for two claims that land while the page is away each show on the next visit, naming each inviter", async () => {
+    serve({ pending: WAITING });
+    const answers = new Map<string, (value: unknown) => void>();
+    h.decideReferralClaim.mockImplementation(
+      (claimId: string) =>
+        new Promise((resolve) => {
+          answers.set(claimId, resolve);
+        }),
+    );
+    const user = userEvent.setup();
+    const { client, unmount } = renderOnAppClient();
+    const first = await openClaim(user, "Review claim from somchai.j");
+    await user.click(within(first).getByRole("button", { name: "Approve" }));
+    const second = await openClaim(user, "Review claim from niran.k");
+    await user.click(within(second).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(h.decideReferralClaim).toHaveBeenCalledTimes(2));
+    unmount();
+    answers.get(OLDEST.id)?.({ settled: true, status: "approved" });
+    answers.get(NEWEST.id)?.({ settled: false, status: "already_referred" });
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    mountAgain(client);
+    expect(await screen.findByText(SETTLED_LINE)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Claim from niran.k: Not approved. This friend gained an inviter while the claim waited. Nothing was changed.",
+    );
+  });
+
+  it("an answer that lands after the page mounted again, with focus moved to another claim's row, shows on the new page and leaves focus on that row", async () => {
+    serve({ pending: WAITING });
+    const user = userEvent.setup();
+    const { client, unmount } = renderOnAppClient();
+    const held = await approveAndHold(user, "somchai.j");
+    unmount();
+    mountAgain(client);
+    const other = await screen.findByRole("button", {
+      name: "Review claim from niran.k",
+    });
+    act(() => other.focus());
+    held.answer({ settled: true, status: "approved" });
+    expect(await screen.findByText(SETTLED_LINE)).not.toHaveFocus();
+    expect(other).toHaveFocus();
+  });
+
+  it.each([
+    ["an approval", { settled: true, status: "approved" }, SETTLED_LINE],
+    ["a refusal", { settled: false, status: "already_referred" }, REFUSED_LINE],
+  ])(
+    "%s answered after Escape, with focus moved to another claim's row, shows on the page and leaves focus on that row",
+    async (_kind, reply, line) => {
+      serve({ pending: WAITING });
+      const user = userEvent.setup();
+      renderOnAppClient();
+      const held = await approveAndHold(user, "somchai.j");
+      await user.keyboard("{Escape}");
+      const other = screen.getByRole("button", {
+        name: "Review claim from niran.k",
+      });
+      act(() => other.focus());
+      held.answer(reply);
+      expect(await screen.findByText(line)).not.toHaveFocus();
+      expect(other).toHaveFocus();
+    },
+  );
+
+  it("no clear answer after Escape, with focus moved to another claim's row, shows its warning on the page and leaves focus on that row", async () => {
+    serve({ pending: WAITING });
+    const user = userEvent.setup();
+    renderOnAppClient();
+    const held = await approveAndHold(user, "somchai.j");
+    await user.keyboard("{Escape}");
+    const other = screen.getByRole("button", {
+      name: "Review claim from niran.k",
+    });
+    act(() => other.focus());
+    held.fail(EDGE_502);
+    expect(await screen.findByText(UNKNOWN_LINE)).not.toHaveFocus();
+    expect(other).toHaveFocus();
+  });
+
+  it("an answer that lands after the page mounted again shows on the new page, naming the inviter, and takes focus", async () => {
+    serve({ pending: WAITING });
+    const user = userEvent.setup();
+    const { client, unmount } = renderOnAppClient();
+    const held = await approveAndHold(user, "somchai.j");
+    // The admin leaves and comes back while the decision still runs.
+    unmount();
+    mountAgain(client);
+    expect(
+      await screen.findByRole("table", { name: "Invite claims" }),
+    ).toBeInTheDocument();
+    held.answer({ settled: true, status: "approved" });
+    expect(await screen.findByText(SETTLED_LINE)).toHaveFocus();
+    expect(h.decideReferralClaim).toHaveBeenCalledTimes(1);
+  });
+
+  it("a read that closes the open panel leaves focus where the admin moved it, and its line takes none", async () => {
+    const reads = heldReads([...WAITING]);
+    const user = userEvent.setup();
+    const { client } = renderOnAppClient();
+    await openClaim(user, "Review claim from somchai.j");
+    // The admin moves on to another row while the panel stays open.
+    const other = screen.getByRole("button", {
+      name: "Review claim from niran.k",
+    });
+    act(() => other.focus());
+    // Somebody else decided the claim: the next read no longer lists it.
+    reads.rows = reads.rows.filter((row) => row.id !== OLDEST.id);
+    void client.invalidateQueries({ queryKey: CLAIMS_QUERY_ROOT });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const left = screen.getByText(LEFT_LINE);
+    expect(left).toHaveAttribute("tabindex", "-1");
+    expect(other).toHaveFocus();
+    expect(left).not.toHaveFocus();
+  });
+
+  it("each hold asks for its own read: a second answer with no clear result on the same claim, after a failed read, still gets a read sent after it, and the claim decides again", async () => {
+    let failures = 0;
+    h.getReferralClaims.mockImplementation(async (params: Params) => {
+      if (params.limit !== "1" && failures > 0) {
+        failures -= 1;
+        throw serverError(500, "Internal server error");
+      }
+      return pageOf(WAITING, params);
+    });
+    h.decideReferralClaim.mockRejectedValue(EDGE_502);
+    const user = userEvent.setup();
+    const { client } = renderOnAppClient();
+    const dialog = await openClaim(user, "Review claim from somchai.j");
+    const approve = within(dialog).getByRole("button", { name: "Approve" });
+    // First answer: the read after it and the read the page asks for fail.
+    failures = 2;
+    await user.click(approve);
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    await waitFor(() => expect(failures).toBe(0));
+    expect(approve).toBeDisabled();
+    // Try again reads the list after the answer; it still lists the claim.
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(approve).toBeEnabled());
+    // Second answer: the read after it fails, so the page asks for one more.
+    failures = 1;
+    const before = listReads();
+    await user.click(approve);
+    await waitFor(() => expect(h.decideReferralClaim).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(approve).toBeEnabled());
+    expect(listReads()).toBe(before + 2);
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      UNKNOWN_READ_IN_PANEL,
+    );
+  });
 });
 
 describe("Invite claims (#4236)", () => {
@@ -1497,6 +1753,49 @@ describe("Invite claims (#4236)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(FORBIDDEN);
     expect(screen.queryByText("Could not load invite claims")).toBeNull();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it.each([
+    [
+      "the admin client's answer from the edge",
+      { status: 403, data: "<html>403 Forbidden</html>" },
+    ],
+    [
+      "a raw axios error",
+      Object.assign(new Error(""), { response: { status: 403, data: {} } }),
+    ],
+  ])(
+    "permission: a refused list with no words of its own, as %s, reads the plain no-permission line, with no Try again",
+    async (_shape, refusal) => {
+      h.perms.apiRole = "partner_ops";
+      h.getReferralClaims.mockRejectedValue(refusal);
+      renderPage();
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(
+        "You don't have permission to do that. Ask an administrator if you need access.",
+      );
+      expect(alert).not.toHaveTextContent("The server did not answer.");
+      expect(screen.queryByText("Could not load invite claims")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    },
+  );
+
+  it("1G: a failed list read with no words says the server did not answer, with Try again", async () => {
+    h.getReferralClaims.mockRejectedValue({
+      status: 502,
+      data: "<html>502 Bad Gateway</html>",
+    });
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(
+      within(alert).getByText("Could not load invite claims"),
+    ).toBeInTheDocument();
+    expect(
+      within(alert).getByText("The server did not answer."),
+    ).toBeInTheDocument();
+    expect(
+      within(alert).getByRole("button", { name: "Try again" }),
+    ).toBeInTheDocument();
   });
 
   it("a decision that empties page 2 moves the list back to page 1, never to Nobody is waiting", async () => {

@@ -950,7 +950,7 @@ describe('SendNotificationCampaignDto through the global pipe', () => {
     });
   });
 
-  it('accepts the count alone, the body the classic composer sends', async () => {
+  it('accepts the count alone, the body an older admin build sends', async () => {
     const dto = (await pipe.transform(
       { expected_recipient_count: 1420 },
       metadata,

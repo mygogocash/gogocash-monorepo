@@ -346,6 +346,10 @@ const CAMPAIGN_ERROR_COPY: Record<NotificationCampaignErrorCode, string> = {
     "That destination is not allowed for in-app updates. Pick one from the list.",
   CTA_LABEL_REQUIRED:
     "Add a button label in every language the update is written in.",
+  CAMPAIGN_SENDING_DISABLED:
+    "Campaign sending was switched off on this environment, so this send did not start. Engineering turns it back on; see Feature status for the current state.",
+  CAMPAIGN_INDEXES_NOT_READY:
+    "The campaign indexes are not ready on this environment, so this send did not start. Ask engineering to check them before you send again.",
   CAMPAIGN_INBOX_DISABLED:
     "In-app updates are switched off on this environment, so nothing was sent. Untick In-app to send by push or email only, or keep the draft until in-app updates are switched on.",
   PROMO_UPDATES_LOCKED:
@@ -382,6 +386,47 @@ export function describeCampaignError(error: unknown): {
     code,
     status,
   };
+}
+
+/** A `CAMPAIGN_CHANGED` refusal once the composer has re-opened the newer save. */
+export const CAMPAIGN_REOPENED_COPY = CAMPAIGN_ERROR_COPY.CAMPAIGN_CHANGED;
+
+/**
+ * An API from before #5413 has no `expected_updated_at` on the send, and its
+ * global pipe (`forbidNonWhitelisted`) answers 400 with exactly this, before
+ * the handler runs. It is seen only while the admin is deployed ahead of the
+ * API.
+ */
+const OLDER_API_SEND_REFUSAL = "property expected_updated_at should not exist";
+
+/**
+ * What to tell the operator about a refused send (#5265): as
+ * `describeCampaignError`, except that a `CAMPAIGN_CHANGED` refusal shows the
+ * server's own words (the API says which check failed: a save made since this
+ * screen read the campaign, or another request that started the send first),
+ * and an older API's refusal of the version says so in plain words.
+ */
+export function describeSendError(
+  error: unknown,
+): ReturnType<typeof describeCampaignError> {
+  const described = describeCampaignError(error);
+  if (described.code === "CAMPAIGN_CHANGED") {
+    return {
+      ...described,
+      message: getApiErrorMessage(error, described.message),
+    };
+  }
+  if (
+    described.status === 400 &&
+    getApiErrorMessage(error, "").split(", ").includes(OLDER_API_SEND_REFUSAL)
+  ) {
+    return {
+      ...described,
+      message:
+        "The server is older than this page, so this send did not start. Try again after the update.",
+    };
+  }
+  return described;
 }
 
 /* ------------------------------------------------------------------------ */

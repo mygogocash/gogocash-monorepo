@@ -183,6 +183,13 @@ export const CAMPAIGN_CLAIM_TOKEN_PATTERN = /\d|%|฿|THB|บาท|up to/i;
  * Stable `code` values in the `{ statusCode, code, message }` error body of the
  * campaign admin routes and the member updates routes. Clients map these to
  * their own copy and never show `message` to a member.
+ *
+ * Every code on a send means this request wrote nothing, so this send did
+ * not start: `CAMPAIGN_SENDING_DISABLED` (503, `NOTIFICATION_CAMPAIGNS_ENABLED`
+ * is off) and `CAMPAIGN_INDEXES_NOT_READY` (503, the unique indexes that make
+ * a replayed batch safe could not be built) included (#5265). It says nothing
+ * about an earlier send: a campaign already sending answers 409 first. An
+ * uncoded 5xx on a send is no clear answer: the send may have started.
  */
 export const NOTIFICATION_CAMPAIGN_ERROR_CODES = [
   "CATEGORY_REQUIRED",
@@ -191,6 +198,8 @@ export const NOTIFICATION_CAMPAIGN_ERROR_CODES = [
   "CTA_PATH_REQUIRED",
   "CTA_PATH_NOT_ALLOWED",
   "CTA_LABEL_REQUIRED",
+  "CAMPAIGN_SENDING_DISABLED",
+  "CAMPAIGN_INDEXES_NOT_READY",
   "CAMPAIGN_INBOX_DISABLED",
   "PROMO_UPDATES_LOCKED",
   "APPROVAL_REQUIRED",

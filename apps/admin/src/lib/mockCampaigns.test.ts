@@ -38,13 +38,13 @@ const REPO_ROOT = resolve(
 );
 
 /**
- * The words the API's send answers a changed campaign with, read where the
- * send method throws them (#5265 round 2, L2): the constant named in the
- * send's one coded CAMPAIGN_CHANGED throw, then that constant's text. A new
- * sentence, or a send that stops throwing the constant, fails here instead of
- * leaving the mock's copy behind.
+ * The words the API's send answers a coded refusal with, read where the send
+ * method throws them (#5265 round 2, L2): the constant named in the send's
+ * one `campaignHttpError(<status>, '<code>', <CONSTANT>)` throw for that code,
+ * then that constant's text. A new sentence, or a send that stops throwing
+ * the constant, fails here instead of leaving the mock's copy behind.
  */
-function apiSendChangedWords(): string {
+function apiSendWords(code: string, status: number): string {
   const service = readFileSync(
     resolve(
       REPO_ROOT,
@@ -58,7 +58,10 @@ function apiSendChangedWords(): string {
   expect(sends).toHaveLength(1);
   const throws = [
     ...sends[0]![0].matchAll(
-      /throw campaignHttpError\(\n\s+409,\n\s+'CAMPAIGN_CHANGED',\n\s+([A-Z_]+),\n/g,
+      new RegExp(
+        `throw campaignHttpError\\(\\n\\s+${status},\\n\\s+'${code}',\\n\\s+([A-Z_]+),\\n`,
+        "g",
+      ),
     ),
   ];
   expect(throws).toHaveLength(1);
@@ -69,6 +72,11 @@ function apiSendChangedWords(): string {
   ];
   expect(constants).toHaveLength(1);
   return constants[0]![1]!;
+}
+
+/** The send's words for a campaign changed since the sender's screen read it. */
+function apiSendChangedWords(): string {
+  return apiSendWords("CAMPAIGN_CHANGED", 409);
 }
 /** RolesGuard's words (apps/api/src/admin/roles.guard.ts). */
 const FORBIDDEN =
@@ -235,9 +243,14 @@ describe("mockCampaigns (#4239)", () => {
     mockState("off");
     const off = send("cmp-0006-ffffffff", 1420);
     expect(off?.status).toBe(503);
-    expect((off?.body as Envelope | undefined)?.message).toBe(
-      "Campaign sending is disabled on this environment.",
+    // #5265: coded, in the API's words, so page 50 says nothing was sent.
+    expect((off?.body as Envelope | undefined)?.code).toBe(
+      "CAMPAIGN_SENDING_DISABLED",
     );
+    expect((off?.body as Envelope | undefined)?.message).toBe(
+      apiSendWords("CAMPAIGN_SENDING_DISABLED", 503),
+    );
+    expect(isRefusal({ status: off?.status, data: off?.body })).toBe(true);
     mockState("board");
     // D5 (#4232): an email-only campaign needs a second admin too.
     const unapproved = send("cmp-0006-ffffffff", 1420);
@@ -323,6 +336,55 @@ describe("mockCampaigns (#4239)", () => {
     expect(block).toContain(
       "  @IsOptional()\n  @IsISO8601({ strict: true })\n  expected_updated_at?: string;",
     );
+  });
+
+  it("send answers a campaign that is no longer sendable by its status before the switch, as the API does (#5265 review, L1)", () => {
+    mockState("off");
+    const sent = tryMockCampaignsRequest(
+      request("POST", [...LIST, "cmp-0005-eeeeeeee", "send"], "editor", {
+        expected_recipient_count: 1420,
+      }),
+    );
+    expect(sent?.status).toBe(409);
+    expect((sent?.body as Envelope | undefined)?.code).toBeUndefined();
+    expect((sent?.body as Envelope | undefined)?.message).toBe(
+      "This campaign is already sent.",
+    );
+  });
+
+  it("send and approve compare the version as a time, as the API does (#5265 review, L6)", () => {
+    mockState("board");
+    // The other admin wrote cmp-0003, so the signed-in admin may approve it.
+    const row = listOf("board")?.campaigns.find(
+      (c) => c.id === "cmp-0003-cccccccc",
+    );
+    const stored = row?.updated_at as string;
+    const sameInstant = (iso: string) =>
+      new Date(Date.parse(iso) + 7 * 3_600_000)
+        .toISOString()
+        .replace("Z", "+07:00");
+    const approveAt = (shown: string) =>
+      tryMockCampaignsRequest(
+        request("POST", [...LIST, "cmp-0003-cccccccc", "approve"], "admin", {
+          expected_updated_at: shown,
+        }),
+      );
+    expect(approveAt("not a time")?.status).toBe(409);
+    const approved = approveAt(sameInstant(stored));
+    expect(approved?.status).toBe(200);
+    const version = (approved?.body as CampaignBody | undefined)?.campaign
+      .updated_at as string;
+    const sendAt = (shown: string) =>
+      tryMockCampaignsRequest(
+        request("POST", [...LIST, "cmp-0003-cccccccc", "send"], "editor", {
+          expected_recipient_count: 1420,
+          expected_updated_at: shown,
+        }),
+      );
+    expect((sendAt("not a time")?.body as Envelope | undefined)?.code).toBe(
+      "CAMPAIGN_CHANGED",
+    );
+    expect(sendAt(sameInstant(version))?.status).toBe(200);
   });
 
   it("send checks the version before its In-app and approval gates, as the API does (#5265)", () => {
@@ -460,5 +522,107 @@ describe("mockCampaigns (#4239)", () => {
       request("GET", members, "super_admin", undefined, params),
     );
     expect((core.body as { members: unknown[] }).members).toHaveLength(8);
+  });
+});
+
+/**
+ * The classic Notifications mock (mockApiCore), which answers whenever
+ * NEXT_PUBLIC_ADMIN_V2_MOCK does not name `campaigns`. It checks the version
+ * on the sender's screen as the API does (#5265): a stale one is refused
+ * with 409 CAMPAIGN_CHANGED in the API's words, before the count and before
+ * anything is written; a send without one keeps the count check alone.
+ */
+describe("the classic Notifications mock: Send checks the version (#5265)", () => {
+  async function classic(method: string, path: string[], body?: unknown) {
+    return handleMockApiRequest(request(method, path, "super_admin", body));
+  }
+
+  async function newCampaign(): Promise<{ id: string; updated_at: string }> {
+    const created = await classic("POST", LIST, {
+      name: "Payday push",
+      copy: { en: { title: "Payday", body: "Ready" } },
+      audience: {},
+      channels: ["push"],
+      scheduled_at: null,
+    });
+    expect(created.status).toBe(200);
+    const campaign = (created.body as CampaignBody).campaign;
+    expect(typeof campaign.updated_at).toBe("string");
+    return { id: campaign.id, updated_at: campaign.updated_at as string };
+  }
+
+  async function count(): Promise<number> {
+    const preview = await classic("POST", [...LIST, "preview"], {
+      audience: {},
+    });
+    return (preview.body as { recipient_count: number }).recipient_count;
+  }
+
+  async function statusOf(id: string): Promise<string | undefined> {
+    const read = await classic("GET", [...LIST, id]);
+    return (read.body as CampaignBody).campaign.status;
+  }
+
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "");
+  });
+
+  it("refuses a stale version with 409 CAMPAIGN_CHANGED in the API's words, and sends nothing", async () => {
+    const { id } = await newCampaign();
+    const stale = await classic("POST", [...LIST, id, "send"], {
+      expected_recipient_count: await count(),
+      expected_updated_at: "2000-01-01T00:00:00.000Z",
+    });
+    expect(stale.status).toBe(409);
+    expect((stale.body as Envelope).code).toBe("CAMPAIGN_CHANGED");
+    expect((stale.body as Envelope).message).toBe(apiSendChangedWords());
+    expect(await statusOf(id)).toBe("draft");
+  });
+
+  it("checks the version before the count, as the API does", async () => {
+    const { id } = await newCampaign();
+    const stale = await classic("POST", [...LIST, id, "send"], {
+      expected_recipient_count: (await count()) + 1,
+      expected_updated_at: "2000-01-01T00:00:00.000Z",
+    });
+    expect((stale.body as Envelope).code).toBe("CAMPAIGN_CHANGED");
+    expect(await statusOf(id)).toBe("draft");
+  });
+
+  it("sends the version on screen", async () => {
+    const { id, updated_at } = await newCampaign();
+    const sent = await classic("POST", [...LIST, id, "send"], {
+      expected_recipient_count: await count(),
+      expected_updated_at: updated_at,
+    });
+    expect(sent.status).toBe(200);
+    expect(["sending", "sent"]).toContain(
+      (sent.body as CampaignBody).campaign.status,
+    );
+  });
+
+  it("takes the same time written with an offset as the version on screen, as the API does (#5265 review, L6)", async () => {
+    const { id, updated_at } = await newCampaign();
+    const offset = new Date(Date.parse(updated_at) + 7 * 3_600_000)
+      .toISOString()
+      .replace("Z", "+07:00");
+    const sent = await classic("POST", [...LIST, id, "send"], {
+      expected_recipient_count: await count(),
+      expected_updated_at: offset,
+    });
+    expect(sent.status).toBe(200);
+  });
+
+  it("without a version keeps the count check alone, as the API does", async () => {
+    const { id } = await newCampaign();
+    const drift = await classic("POST", [...LIST, id, "send"], {
+      expected_recipient_count: (await count()) + 1,
+    });
+    expect(drift.status).toBe(409);
+    expect((drift.body as Envelope).code).toBeUndefined();
+    const sent = await classic("POST", [...LIST, id, "send"], {
+      expected_recipient_count: await count(),
+    });
+    expect(sent.status).toBe(200);
   });
 });
