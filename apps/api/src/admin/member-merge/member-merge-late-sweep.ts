@@ -3,11 +3,19 @@ import { randomUUID } from 'node:crypto';
 import type { Model } from 'mongoose';
 import { Types } from 'mongoose';
 
+import type { AdminActivityService } from '../activity/admin-activity.service';
+import {
+  memberMergeLateMoved,
+  recordMemberMergeLateMoves,
+} from './member-merge-late-trail';
 import {
   MEMBER_MERGE_MOVERS,
   type MemberMergeMover,
 } from './member-merge-movers';
-import type { MemberMergeAfterCommitModels } from './member-merge-record-movers';
+import type {
+  MemberMergeAfterCommitModels,
+  MemberMergeLatePass,
+} from './member-merge-record-movers';
 import type { MemberMerge } from './schemas/member-merge.schema';
 
 /**
@@ -50,6 +58,8 @@ export type MemberMergeLateSweepFailure = Readonly<{
 export type MemberMergeLateSweepDeps = {
   memberMergeModel: Model<MemberMerge>;
   models: MemberMergeAfterCommitModels;
+  /** Each pass that moves a row leaves a system activity entry (L-P4). */
+  adminActivity: Pick<AdminActivityService, 'appendRequired'>;
   /** `MEMBER_MERGE_MOVERS` when absent; specs only. */
   movers?: readonly MemberMergeMover[];
   batchSize?: number;
@@ -146,15 +156,35 @@ export async function runMemberMergeLateSweep(
         pass < MEMBER_MERGE_LATE_SWEEP_PASSES && !clean;
         pass += 1
       ) {
+        const keptId = new Types.ObjectId(String(record.kept_user_id));
+        const closedId = new Types.ObjectId(String(record.closed_user_id));
         let found = 0;
+        const passes: MemberMergeLatePass[] = [];
         for (const mover of movers) {
-          found += await mover.afterCommit!({
-            keptId: new Types.ObjectId(String(record.kept_user_id)),
-            closedId: new Types.ObjectId(String(record.closed_user_id)),
+          const pass = await mover.afterCommit!({
+            keptId,
+            closedId,
             mergeId: record.merge_id,
             models: deps.models,
           });
+          found += pass.found;
+          passes.push(pass);
         }
+        // Privacy review M-P1 and L-P4: on the merge's own record, and one
+        // system activity entry per pass that moved something.
+        await recordMemberMergeLateMoves(
+          {
+            memberMergeModel: deps.memberMergeModel,
+            adminActivity: deps.adminActivity,
+          },
+          {
+            mergeId: record.merge_id,
+            keptId,
+            closedId,
+            moved: memberMergeLateMoved(passes),
+            source: 'late_sweep',
+          },
+        );
         moved += found;
         clean = found === 0;
       }

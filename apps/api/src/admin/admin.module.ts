@@ -630,7 +630,8 @@ import {
     MemberLookupService,
     AdminGoGoPassService,
     MemberMergePreviewService,
-    // #4336 slice B2 review M1: worker only and behind MEMBER_MERGE_ENABLED.
+    // #4336 slice B2 review M1: worker only; runs whatever MEMBER_MERGE_ENABLED
+    // says (founder, 6 Nov 2026).
     MemberMergeLateSweepCron,
     StuckReservationAutoClearCron,
     JwtService,

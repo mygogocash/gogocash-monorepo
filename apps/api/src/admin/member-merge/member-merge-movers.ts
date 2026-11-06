@@ -6,7 +6,9 @@ import { MEMBER_MERGE_MOVE_FIELDS } from './member-merge-collection-inventory';
 import {
   MEMBER_MERGE_RECORD_MOVERS,
   type MemberMergeAfterCommitModels,
+  type MemberMergeLatePass,
   type MemberMergeMoverModels,
+  type MemberMergeTrail,
 } from './member-merge-record-movers';
 
 /** What a mover gets: the open transaction and the two locked accounts. */
@@ -19,10 +21,11 @@ export type MemberMergeMoveContext = Readonly<{
   /** The collections the slice B2 movers write; absent in frame-only specs. */
   models?: MemberMergeMoverModels;
   /**
-   * Counts for the audit entry and the merge record, not the 201 answer
-   * (#4336 slice B2 review L3). Fresh on every attempt of the transaction.
+   * What each mover moved and left, for the merge record and the activity
+   * entry, not the 201 answer (#4336 slice B2 review L3, privacy review
+   * M-P1). Fresh on every attempt of the transaction.
    */
-  audit?: Record<string, number>;
+  trail?: MemberMergeTrail;
 }>;
 
 /** What `afterCommit` gets: the committed pair, and no transaction. */
@@ -53,9 +56,13 @@ export interface MemberMergeMover {
    * writer that takes no member lock added to the closed account while the
    * merge ran. Must be safe to run any number of times; after the commit a
    * failure is logged, never answered (the merge itself is done). Returns
-   * how many rows it found to move: a pass that finds none is clean.
+   * how many rows it found to move (a pass that finds none is clean) and the
+   * ids of the rows it moved, which the caller appends to the merge record
+   * and a Platform activity entry.
    */
-  afterCommit?(context: MemberMergeAfterCommitContext): Promise<number>;
+  afterCommit?(
+    context: MemberMergeAfterCommitContext,
+  ): Promise<MemberMergeLatePass>;
 }
 
 /**

@@ -15,6 +15,7 @@ import {
   ADMIN_V2_MEMBER_MERGE_ACTIVITY_ACTION,
   ADMIN_V2_MEMBER_MERGE_BAD_ID_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_NOT_FOUND_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE,
@@ -62,7 +63,16 @@ import {
   memberMergeFieldsWithoutMover,
   type MemberMergeMover,
 } from './member-merge-movers';
-import type { MemberMergeMoverModels } from './member-merge-record-movers';
+import {
+  MemberMergeTrail,
+  type MemberMergeLatePass,
+  type MemberMergeMoverModels,
+} from './member-merge-record-movers';
+import {
+  memberMergeLateMoved,
+  recordMemberMergeLateMoves,
+  type MemberMergeLateSource,
+} from './member-merge-late-trail';
 import { isMemberMergeEnabled } from './member-merge-switch';
 import type { MemberMerge } from './schemas/member-merge.schema';
 
@@ -112,6 +122,30 @@ import type { MemberMerge } from './schemas/member-merge.schema';
  *    sweep (`member-merge-late-sweep.ts`) run it again until a pass finds
  *    nothing (#4336 slice B2 review M1).
  */
+
+/** The API's literal of `ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE`. */
+const MYCASHBACK_HQ_ONLY_CODE = 'MEMBER_MERGE_MYCASHBACK_HQ_ONLY';
+
+/**
+ * Founder decision, 6 Nov 2026 (privacy review L-P1): a merge that would move
+ * MyCashback links (the closed account holds any) needs a head-office admin,
+ * as linking a MyCashback account does. A country- or region-scoped Super
+ * Admin gets a 403 with a code, on the locked row, before any member data is
+ * read for the blocks or moved; the transaction aborts, so nothing is kept.
+ * Without links to move, scoped admins keep the market rule.
+ */
+function assertMyCashbackMoveAllowed(
+  closed: { mycashback_linked_ids?: unknown },
+  access: AdminGeoAccess,
+): void {
+  const links = closed.mycashback_linked_ids;
+  if (!Array.isArray(links) || links.length === 0) return;
+  if (access.scope.kind === 'hq') return;
+  throw new ForbiddenException({
+    code: MYCASHBACK_HQ_ONLY_CODE,
+    message: ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_MESSAGE,
+  });
+}
 
 /** A 503 the route answers with `Retry-After`; the same request may pass later. */
 export class MemberMergeRetryLaterException extends ServiceUnavailableException {
@@ -165,6 +199,7 @@ const LOCKED_USER_PROJECTION = {
   deletion_requested_at: 1,
   deletion_scheduled_for: 1,
   merged_into_user_id: 1,
+  mycashback_linked_ids: 1,
 } as const;
 const MEMBERSHIP_ROWS_MAX = 10;
 
@@ -220,7 +255,7 @@ export async function runMemberMerge(
   await ensureIndexReady(deps.memberMergeModel);
   const replay = await lookUp(deps, input.mergeId, keptId, closedId);
   if (replay) {
-    await afterCommit(deps, movers, input.mergeId, keptId, closedId);
+    await afterCommit(deps, movers, input.mergeId, keptId, closedId, 'replay');
     return replay;
   }
   let answer: AdminV2MemberMergeResponse;
@@ -237,7 +272,14 @@ export async function runMemberMerge(
     }
     answer = settled;
   }
-  await afterCommit(deps, movers, input.mergeId, keptId, closedId);
+  await afterCommit(
+    deps,
+    movers,
+    input.mergeId,
+    keptId,
+    closedId,
+    'after_commit',
+  );
   return answer;
 }
 
@@ -253,27 +295,52 @@ async function afterCommit(
   mergeId: string,
   keptId: Types.ObjectId,
   closedId: Types.ObjectId,
+  source: MemberMergeLateSource,
 ): Promise<void> {
-  for (const mover of movers) {
-    if (!mover.afterCommit) continue;
-    try {
-      const moved = await mover.afterCommit({
-        keptId,
-        closedId,
-        mergeId,
-        models: deps.moverModels,
-      });
-      if (moved > 0) {
-        logger.warn(
-          `member merge ${mergeId}: moved ${moved} late row(s) after the commit`,
-        );
-      }
-    } catch (error) {
-      logger.error(
-        `member merge ${mergeId}: the after-commit move failed (${(error as Error)?.name ?? 'Error'}); the late sweep runs it again`,
+  const passes: MemberMergeLatePass[] = [];
+  try {
+    for (const mover of movers) {
+      if (!mover.afterCommit) continue;
+      passes.push(
+        await mover.afterCommit({
+          keptId,
+          closedId,
+          mergeId,
+          models: deps.moverModels,
+        }),
       );
     }
+  } catch (error) {
+    logger.error(
+      `member merge ${mergeId}: the after-commit move failed (${errorNameOf(error)}); the late sweep runs it again`,
+    );
   }
+  try {
+    // Privacy review M-P1 and L-P4: on the same record, and one system
+    // activity entry, whatever moved (also when a later mover failed).
+    const moved = await recordMemberMergeLateMoves(deps, {
+      mergeId,
+      keptId,
+      closedId,
+      moved: memberMergeLateMoved(passes),
+      source,
+    });
+    if (moved > 0) {
+      logger.warn(
+        `member merge ${mergeId}: moved ${moved} late row(s) after the commit`,
+      );
+    }
+  } catch (error) {
+    logger.error(
+      `member merge ${mergeId}: the after-commit record failed (${errorNameOf(error)})`,
+    );
+  }
+}
+
+/** The error's class name, never its message (privacy review L-P5). */
+function errorNameOf(error: unknown): string {
+  const name = (error as { name?: unknown } | null)?.name;
+  return typeof name === 'string' && name ? name.slice(0, 80) : 'Error';
 }
 
 /**
@@ -341,10 +408,14 @@ async function mergeInTransaction(
       const [kept, closed] = await lockBoth(deps, session, keptId, closedId);
       assertInScope(marketCodesOf(kept), access.countrySet);
       assertInScope(marketCodesOf(closed), access.countrySet);
+      assertMyCashbackMoveAllowed(
+        closed as { mycashback_linked_ids?: unknown },
+        access,
+      );
       await recheckBlocks(deps, session, kept, closed, access, now, input.env);
 
       let moved: AdminV2MemberMergeMoved = emptyMemberMergeMoved();
-      const audit: Record<string, number> = {};
+      const trail = new MemberMergeTrail();
       const reported = new Set<string>();
       for (const mover of movers) {
         const part = await mover.move({
@@ -354,7 +425,7 @@ async function mergeInTransaction(
           mergeId: input.mergeId,
           now,
           models: deps.moverModels,
-          audit,
+          trail,
         });
         // #5199 review L5: each `moved` key has one owner. A second mover
         // reporting it would silently replace the first one's figure in the
@@ -399,7 +470,7 @@ async function mergeInTransaction(
             reason: input.reason,
             pictures: input.pictures,
             moved,
-            audit,
+            audit: trail.audit(),
           },
         },
         session,
@@ -413,7 +484,11 @@ async function mergeInTransaction(
               merged_at: now,
               moved,
               result,
-              audit,
+              // Privacy review M-P1: per-collection counts of what moved and
+              // what was left, and the ids of the rows that moved.
+              audit: trail.audit(),
+              moved_ids: trail.movedIds(),
+              moved_ids_truncated: trail.truncated(),
               // #4336 slice B2 review M1: written with the merge, so the
               // late sweep runs even if this process stops right now.
               late_sweep_due: true,

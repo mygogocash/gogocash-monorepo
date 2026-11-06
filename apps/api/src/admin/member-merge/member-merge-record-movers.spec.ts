@@ -8,7 +8,10 @@ import {
   memberMergeFieldsWithoutMover,
 } from './member-merge-movers';
 import {
+  MEMBER_MERGE_MOVED_IDS_CAP,
   MEMBER_MERGE_RECORD_MOVERS,
+  MEMBER_MERGE_TRAIL_COLLECTIONS,
+  MemberMergeTrail,
   memberMergeConversionPatch,
   memberMergeConversionUnchanged,
   memberMergeKeptValueFor,
@@ -55,6 +58,50 @@ describe('member merge record movers (#4336 slice B2)', () => {
       expect(
         MEMBER_MERGE_RECORD_MOVERS.map((mover) => mover.fields.length),
       ).toEqual([4, 1, 2, 1, 1, 1, 1]);
+    });
+  });
+
+  describe('the trail of what moved and what was left (privacy review M-P1)', () => {
+    it('counts every collection, 0 included, and lists ids as strings', () => {
+      const trail = new MemberMergeTrail();
+      const a = new Types.ObjectId();
+      trail.moved('friends', [a, 'cafe']);
+      trail.left('withdrawmethods', 2);
+      const audit = trail.audit();
+      expect(Object.keys(audit.moved)).toEqual([
+        ...MEMBER_MERGE_TRAIL_COLLECTIONS,
+      ]);
+      expect(audit.moved.friends).toBe(2);
+      expect(audit.moved.conversions).toBe(0);
+      expect(audit.left.withdrawmethods).toBe(2);
+      expect(trail.movedIds().friends).toEqual([a.toHexString(), 'cafe']);
+      expect(trail.movedIds().points).toEqual([]);
+      expect(trail.truncated()).toEqual([]);
+    });
+
+    it('lists at most the cap of ids a collection, keeps the count exact, and names the cut collection', () => {
+      const trail = new MemberMergeTrail();
+      const ids = Array.from(
+        { length: MEMBER_MERGE_MOVED_IDS_CAP + 3 },
+        (_, index) => `id-${index}`,
+      );
+      trail.moved('conversions', ids.slice(0, 10));
+      trail.moved('conversions', ids.slice(10));
+      expect(trail.audit().moved.conversions).toBe(ids.length);
+      expect(trail.movedIds().conversions).toHaveLength(
+        MEMBER_MERGE_MOVED_IDS_CAP,
+      );
+      expect(trail.movedIds().conversions[0]).toBe('id-0');
+      expect(trail.truncated()).toEqual(['conversions']);
+    });
+
+    it('a list exactly at the cap is not cut', () => {
+      const trail = new MemberMergeTrail();
+      trail.moved(
+        'points',
+        Array.from({ length: MEMBER_MERGE_MOVED_IDS_CAP }, (_, i) => i),
+      );
+      expect(trail.truncated()).toEqual([]);
     });
   });
 

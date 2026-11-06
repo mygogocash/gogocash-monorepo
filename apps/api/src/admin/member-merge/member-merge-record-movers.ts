@@ -76,6 +76,118 @@ type Row = {
   [key: string]: unknown;
 };
 
+/**
+ * #4336 slice B2, privacy review M-P1: what a merge moved and left, so a
+ * wrong merge can be contained, told to the person it exposed, and repaired.
+ * Each mover reports, per collection, the ids of the rows it moved and the
+ * number of rows it deliberately left on the closed account. The counts go
+ * to `audit` (the record and the activity entry); the ids to the record's
+ * `moved_ids`. Ids only, never a value: no account number, name, amount or
+ * note is copied.
+ *
+ * Bound: at most `MEMBER_MERGE_MOVED_IDS_CAP` ids a collection, in the order
+ * the mover read them. Past it the count in `audit.moved` stays exact, the
+ * collection is listed in `moved_ids_truncated`, and the ids past the cap are
+ * not listed: conversions still carry their `merged_from_user_id` pin, and
+ * the other collections that can grow that far (points, friends) are rows
+ * whose owner field now names the kept account. A record of 12 lists at the
+ * cap stays near 2 MB, well under MongoDB's 16 MB document limit.
+ */
+export const MEMBER_MERGE_MOVED_IDS_CAP = 5_000;
+
+export const MEMBER_MERGE_TRAIL_COLLECTIONS = [
+  'conversions',
+  'withdraws',
+  'walletadjustments',
+  'payout_records',
+  'mycashback_links',
+  'withdrawmethods',
+  'gogopass_benefit_redemptions',
+  'withdraw_fee_coupon_redemptions',
+  'points',
+  'socialrewards',
+  'friends',
+  'missionorders',
+] as const;
+export type MemberMergeTrailCollection =
+  (typeof MEMBER_MERGE_TRAIL_COLLECTIONS)[number];
+
+/** The counts a merge keeps in `audit`: what moved, what was left, per collection. */
+export type MemberMergeAudit = {
+  /** Moved conversions whose stored lifecycle hash could not be reproduced (L3). */
+  conversionHashesLeft: number;
+  moved: Record<MemberMergeTrailCollection, number>;
+  left: Record<MemberMergeTrailCollection, number>;
+};
+
+export class MemberMergeTrail {
+  conversionHashesLeft = 0;
+  private readonly movedCounts = new Map<MemberMergeTrailCollection, number>();
+  private readonly leftCounts = new Map<MemberMergeTrailCollection, number>();
+  private readonly idLists = new Map<MemberMergeTrailCollection, string[]>();
+  private readonly cut = new Set<MemberMergeTrailCollection>();
+
+  /** Rows of `collection` that moved, by id (an ObjectId or a stored string). */
+  moved(collection: MemberMergeTrailCollection, ids: readonly unknown[]): void {
+    this.movedCounts.set(
+      collection,
+      (this.movedCounts.get(collection) ?? 0) + ids.length,
+    );
+    const list = this.idLists.get(collection) ?? [];
+    for (const id of ids) {
+      if (list.length >= MEMBER_MERGE_MOVED_IDS_CAP) {
+        this.cut.add(collection);
+        break;
+      }
+      list.push(String(id));
+    }
+    this.idLists.set(collection, list);
+  }
+
+  /** Rows of `collection` deliberately left on the closed account. */
+  left(collection: MemberMergeTrailCollection, count: number): void {
+    this.leftCounts.set(
+      collection,
+      (this.leftCounts.get(collection) ?? 0) + count,
+    );
+  }
+
+  audit(): MemberMergeAudit {
+    const counts = (source: Map<MemberMergeTrailCollection, number>) =>
+      Object.fromEntries(
+        MEMBER_MERGE_TRAIL_COLLECTIONS.map((name) => [
+          name,
+          source.get(name) ?? 0,
+        ]),
+      ) as Record<MemberMergeTrailCollection, number>;
+    return {
+      conversionHashesLeft: this.conversionHashesLeft,
+      moved: counts(this.movedCounts),
+      left: counts(this.leftCounts),
+    };
+  }
+
+  movedIds(): Record<MemberMergeTrailCollection, string[]> {
+    return Object.fromEntries(
+      MEMBER_MERGE_TRAIL_COLLECTIONS.map((name) => [
+        name,
+        [...(this.idLists.get(name) ?? [])],
+      ]),
+    ) as Record<MemberMergeTrailCollection, string[]>;
+  }
+
+  truncated(): MemberMergeTrailCollection[] {
+    return MEMBER_MERGE_TRAIL_COLLECTIONS.filter((name) => this.cut.has(name));
+  }
+}
+
+/** What one pass after the commit moved: ids per collection, and how many it found. */
+export type MemberMergeLatePass = {
+  /** Rows the read found to move; a pass that finds none is clean. */
+  found: number;
+  moved: Partial<Record<MemberMergeTrailCollection, string[]>>;
+};
+
 function modelsOf(
   context: Pick<MemberMergeMoveContext, 'models'>,
 ): MemberMergeMoverModels {
@@ -126,8 +238,8 @@ function rethrowDuplicate(collection: string, error: unknown): never {
 
 /**
  * Re-points `field` from the closed id to the kept id, one stored form at a
- * time so each keeps its form. Returns how many rows moved; throws when the
- * write matched fewer rows than `expected` (when given).
+ * time so each keeps its form. Returns the ids of the rows it moved (read in
+ * the transaction, then moved by id); throws when the write moved fewer.
  */
 async function moveOwnerField(
   collection: Collection,
@@ -135,23 +247,28 @@ async function moveOwnerField(
   field: string,
   context: MemberMergeMoveContext,
   extra: Filter<Document> = {},
-): Promise<number> {
+): Promise<unknown[]> {
   const [closedOid, closedHex] = memberMergeStoredForms(context.closedId);
-  let moved = 0;
+  const moved: unknown[] = [];
   try {
     for (const [from, to] of [
       [closedOid, context.keptId],
       [closedHex, context.keptId.toHexString()],
     ] as const) {
+      const filter = { ...extra, [field]: from };
+      const ids = (
+        await findRows(collection, filter, context.session, { _id: 1 })
+      ).map((row) => row._id);
+      if (ids.length === 0) continue;
       const result = await collection.updateMany(
-        { ...extra, [field]: from },
+        { ...filter, _id: { $in: ids as never[] } },
         { $set: { [field]: to } },
         { session: context.session },
       );
-      if (result.modifiedCount !== result.matchedCount) {
+      if (result.modifiedCount !== ids.length) {
         throw new Error(`member merge: ${name} rows did not all move`);
       }
-      moved += result.modifiedCount;
+      moved.push(...ids);
     }
   } catch (error) {
     rethrowDuplicate(name, error);
@@ -190,6 +307,14 @@ async function writeOps(
   } catch (error) {
     return rethrowDuplicate(name, error);
   }
+}
+
+/** The row ids a list of `updateOne` operations names, in order. */
+function opIds(ops: readonly AnyBulkWriteOperation<Document>[]): unknown[] {
+  return ops.map(
+    (op) =>
+      (op as { updateOne: { filter: Filter<Document> } }).updateOne.filter._id,
+  );
 }
 
 /* ---------- Conversions ---------- */
@@ -272,14 +397,15 @@ export function memberMergeConversionPatch(
 /**
  * Moves every conversion that counts for the closed account. `found` is how
  * many rows the read found (a pass that finds none is a clean pass);
- * `hashesLeft` how many kept a stored lifecycle hash it could not reproduce.
+ * `movedIds` the rows it moved; `hashesLeft` how many kept a stored
+ * lifecycle hash it could not reproduce.
  */
 async function moveConversions(
   collection: Collection,
   closedId: Types.ObjectId,
   keptId: Types.ObjectId,
   session: ClientSession | undefined,
-): Promise<{ found: number; hashesLeft: number }> {
+): Promise<{ found: number; movedIds: unknown[]; hashesLeft: number }> {
   const rows = (await collection
     .find(memberMergeConversionScope(closedId), session ? { session } : {})
     .toArray()) as Row[];
@@ -301,16 +427,31 @@ async function moveConversions(
       },
     });
   }
-  // Inside the merge every row must match. After the commit (the sweep), a
-  // row another writer changed meanwhile is left for the next sweep.
-  await writeOps(
-    collection,
-    'conversions',
-    ops,
-    session,
-    session !== undefined,
-  );
-  return { found: rows.length, hashesLeft };
+  if (session) {
+    // Inside the merge every row must match, or the merge aborts.
+    await writeOps(collection, 'conversions', ops, session, true);
+    return {
+      found: rows.length,
+      movedIds: rows.map((row) => row._id),
+      hashesLeft,
+    };
+  }
+  // After the commit, one row at a time, so the trail lists exactly the rows
+  // that moved; a row another writer changed meanwhile is left for the next
+  // pass.
+  const movedIds: unknown[] = [];
+  for (const op of ops) {
+    const { filter, update } = (
+      op as { updateOne: { filter: Filter<Document>; update: Document } }
+    ).updateOne;
+    try {
+      const result = await collection.updateOne(filter, update);
+      if (result.matchedCount === 1) movedIds.push(filter._id);
+    } catch (error) {
+      rethrowDuplicate('conversions', error);
+    }
+  }
+  return { found: rows.length, movedIds, hashesLeft };
 }
 
 /* ---------- The ledger check (spec AC 6) ---------- */
@@ -534,42 +675,59 @@ const ledgerMover: MemberMergeMover = {
     const models = modelsOf(context);
     const before = await memberMergeLedger(models, context);
 
-    const { found: conversions, hashesLeft } = await moveConversions(
+    const trail = context.trail;
+    const {
+      found: conversions,
+      movedIds: conversionIds,
+      hashesLeft,
+    } = await moveConversions(
       models.conversions.collection,
       context.closedId,
       context.keptId,
       context.session,
     );
     // #4336 slice B2 review L3: in the audit entry, not the 201 answer.
-    if (context.audit) context.audit.conversionHashesLeft = hashesLeft;
+    if (trail) trail.conversionHashesLeft = hashesLeft;
+    trail?.moved('conversions', conversionIds);
     const withdrawRows = await findRows(
       models.withdraws.collection,
       { user_id: { $in: memberMergeStoredForms(context.closedId) } },
       context.session,
       { _id: 1, status: 1 },
     );
-    const withdrawals = await moveOwnerField(
+    const withdrawIds = await moveOwnerField(
       models.withdraws.collection,
       'withdraws',
       'user_id',
       context,
     );
+    const withdrawals = withdrawIds.length;
     if (withdrawals !== withdrawRows.length) {
       throw new Error('member merge: withdraws rows did not all move');
     }
-    await moveOwnerField(
-      models.walletAdjustments.collection,
+    trail?.moved('withdraws', withdrawIds);
+    trail?.moved(
       'walletadjustments',
-      'user_id',
-      context,
+      await moveOwnerField(
+        models.walletAdjustments.collection,
+        'walletadjustments',
+        'user_id',
+        context,
+      ),
     );
-    await moveOwnerField(
-      models.payoutRecords.collection,
+    trail?.moved(
       'payout_records',
-      'user_id',
-      context,
+      await moveOwnerField(
+        models.payoutRecords.collection,
+        'payout_records',
+        'user_id',
+        context,
+      ),
     );
-    await moveMyCashbackLinks(models.users.collection, context);
+    trail?.moved(
+      'mycashback_links',
+      await moveMyCashbackLinks(models.users.collection, context),
+    );
 
     const after = await memberMergeLedger(models, context);
     const mismatch = memberMergeLedgerMismatch(before, after);
@@ -602,42 +760,52 @@ const ledgerMover: MemberMergeMover = {
    * after the kept account was itself merged must not put money on an
    * account nobody can sign in to. A chain that cannot be followed throws,
    * so the late sweep keeps the marker and alerts.
+   *
+   * Privacy review L-P3: the record alone is not enough. Before it moves
+   * anything, the pass checks that the closed account itself still points
+   * into the kept account's chain (both chains end on the same account). A
+   * repair that cleared or re-pointed the closed account, or a record no
+   * merge wrote, moves nothing: the pass throws, so the marker stays and the
+   * alert fires.
    */
   async afterCommit(context) {
     const models = afterCommitModelsOf(context);
     const users = models.users.collection;
+    const load = async (id: Types.ObjectId) =>
+      (await users.findOne(
+        { _id: id },
+        { projection: MERGE_LINK_PROJECTION },
+      )) as MergeLinkRow | null;
     let target: Types.ObjectId;
+    let closedEnd: Types.ObjectId;
     try {
-      target = await resolveMergedUserId(
-        context.keptId,
-        async (id) =>
-          (await users.findOne(
-            { _id: id },
-            { projection: MERGE_LINK_PROJECTION },
-          )) as MergeLinkRow | null,
-      );
+      target = await resolveMergedUserId(context.keptId, load);
+      closedEnd = await resolveMergedUserId(context.closedId, load);
     } catch (error) {
       if (error instanceof MergedAccountUnresolvedError) {
-        throw new Error(
-          "member merge: the kept account's merge chain cannot be followed",
-        );
+        throw new Error('member merge: a merge chain cannot be followed');
       }
       throw error;
     }
-    const { found } = await moveConversions(
+    if (closedEnd.equals(context.closedId) || !closedEnd.equals(target)) {
+      throw new Error(
+        'member merge: the closed account no longer points into the kept account',
+      );
+    }
+    const { found, movedIds } = await moveConversions(
       models.conversions.collection,
       context.closedId,
       target,
       undefined,
     );
-    return found;
+    return { found, moved: { conversions: movedIds.map(String) } };
   },
 };
 
 async function moveMyCashbackLinks(
   users: Collection,
   context: MemberMergeMoveContext,
-): Promise<number> {
+): Promise<unknown[]> {
   const closed = (await users.findOne(
     { _id: context.closedId },
     { session: context.session, projection: { mycashback_linked_ids: 1 } },
@@ -645,7 +813,7 @@ async function moveMyCashbackLinks(
   const links = Array.isArray(closed?.mycashback_linked_ids)
     ? (closed.mycashback_linked_ids as unknown[])
     : [];
-  if (links.length === 0) return 0;
+  if (links.length === 0) return [];
   try {
     // Same shape as the erasure purge's release: an empty list drops out of
     // the partial unique index.
@@ -667,7 +835,7 @@ async function moveMyCashbackLinks(
   } catch (error) {
     rethrowDuplicate('users.mycashback_linked_ids', error);
   }
-  return links.length;
+  return links;
 }
 
 /* ---------- 2. Payout methods (AC 8) ---------- */
@@ -750,6 +918,8 @@ const payoutMethodMover: MemberMergeMover = {
       }),
     );
     await writeOps(collection, 'withdrawmethods', ops, context.session, true);
+    context.trail?.moved('withdrawmethods', opIds(ops));
+    context.trail?.left('withdrawmethods', plan.left.length);
     return { payoutMethods: plan.move.length };
   },
 };
@@ -778,11 +948,14 @@ const withdrawRecordsMover: MemberMergeMover = {
   ],
   async move(context) {
     const models = modelsOf(context);
-    await moveOwnerField(
-      models.withdrawFeeCouponRedemptions.collection,
+    context.trail?.moved(
       'withdraw_fee_coupon_redemptions',
-      'user_id',
-      context,
+      await moveOwnerField(
+        models.withdrawFeeCouponRedemptions.collection,
+        'withdraw_fee_coupon_redemptions',
+        'user_id',
+        context,
+      ),
     );
     const benefits = models.gogopassBenefitRedemptions.collection;
     const projection = {
@@ -803,13 +976,17 @@ const withdrawRecordsMover: MemberMergeMover = {
       ).map(slotKey),
     );
     const ops: AnyBulkWriteOperation<Document>[] = [];
+    let slotsLeft = 0;
     for (const row of await findRows(
       benefits,
       { user_id: { $in: memberMergeStoredForms(context.closedId) } },
       context.session,
       projection,
     )) {
-      if (used.has(slotKey(row))) continue;
+      if (used.has(slotKey(row))) {
+        slotsLeft += 1;
+        continue;
+      }
       used.add(slotKey(row));
       ops.push({
         updateOne: {
@@ -829,6 +1006,8 @@ const withdrawRecordsMover: MemberMergeMover = {
       context.session,
       true,
     );
+    context.trail?.moved('gogopass_benefit_redemptions', opIds(ops));
+    context.trail?.left('gogopass_benefit_redemptions', slotsLeft);
     return {};
   },
 };
@@ -875,9 +1054,19 @@ const questPointsMover: MemberMergeMover = {
       context,
       thisMonth,
     );
-    if (moved !== rows.length) {
+    if (moved.length !== rows.length) {
       throw new Error('member merge: points rows did not all move');
     }
+    context.trail?.moved('points', moved);
+    // Every points row still on the closed account is one of an earlier
+    // month, left there on purpose (AC 9).
+    context.trail?.left(
+      'points',
+      await collection.countDocuments(
+        { user_id: { $in: memberMergeStoredForms(context.closedId) } },
+        { session: context.session },
+      ),
+    );
     return { questPoints: memberMergeNetPoints(rows) };
   },
 };
@@ -930,6 +1119,7 @@ const socialRewardMover: MemberMergeMover = {
         .filter((key): key is string => typeof key === 'string'),
     );
     const ops: AnyBulkWriteOperation<Document>[] = [];
+    let heldLeft = 0;
     for (const row of await findRows(
       collection,
       { user_id: { $in: memberMergeStoredForms(context.closedId) } },
@@ -942,7 +1132,10 @@ const socialRewardMover: MemberMergeMover = {
         stored === socialKey(row, context.closedId)
           ? socialKey(row, context.keptId)
           : null;
-      if (rekey && held.has(rekey)) continue;
+      if (rekey && held.has(rekey)) {
+        heldLeft += 1;
+        continue;
+      }
       if (rekey) held.add(rekey);
       ops.push({
         updateOne: {
@@ -957,6 +1150,8 @@ const socialRewardMover: MemberMergeMover = {
       });
     }
     await writeOps(collection, 'socialrewards', ops, context.session, true);
+    context.trail?.moved('socialrewards', opIds(ops));
+    context.trail?.left('socialrewards', heldLeft);
     return {};
   },
 };
@@ -973,14 +1168,15 @@ const socialRewardMover: MemberMergeMover = {
 const friendsMover: MemberMergeMover = {
   fields: ['user/schemas/user.schema.ts::User.referred_by'],
   async move(context) {
-    const friendsInvited = await moveOwnerField(
+    const friends = await moveOwnerField(
       modelsOf(context).users.collection,
       'users.referred_by',
       'referred_by',
       context,
       { _id: { $nin: [context.keptId, context.closedId] } },
     );
-    return { friendsInvited };
+    context.trail?.moved('friends', friends);
+    return { friendsInvited: friends.length };
   },
 };
 
@@ -1026,6 +1222,7 @@ const missingOrderMover: MemberMergeMover = {
         .filter((key): key is string => typeof key === 'string'),
     );
     const ops: AnyBulkWriteOperation<Document>[] = [];
+    let heldLeft = 0;
     for (const row of await findRows(
       collection,
       { user_id: { $in: memberMergeStoredForms(context.closedId) } },
@@ -1037,7 +1234,10 @@ const missingOrderMover: MemberMergeMover = {
         typeof stored === 'string' && stored === claimKey(row, context.closedId)
           ? claimKey(row, context.keptId)
           : null;
-      if (rekey && held.has(rekey)) continue;
+      if (rekey && held.has(rekey)) {
+        heldLeft += 1;
+        continue;
+      }
       if (rekey) held.add(rekey);
       ops.push({
         updateOne: {
@@ -1052,6 +1252,8 @@ const missingOrderMover: MemberMergeMover = {
       });
     }
     await writeOps(collection, 'missionorders', ops, context.session, true);
+    context.trail?.moved('missionorders', opIds(ops));
+    context.trail?.left('missionorders', heldLeft);
     return {};
   },
 };

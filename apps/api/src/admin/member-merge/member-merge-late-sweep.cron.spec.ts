@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { OPS_ALERT_EVENT_KEYS } from 'src/ops-alert/ops-alert-event.catalog';
@@ -13,27 +14,33 @@ import {
  * `member-merge-record-movers.mongo.integration.spec.ts`.
  */
 const NOW = new Date('2026-11-06T05:00:00.000Z');
+const KEPT = new Types.ObjectId('64c000000000000000000001');
+const CLOSED = new Types.ObjectId('64c000000000000000000002');
 
 function cron(
   options: { due?: boolean; sweepFails?: boolean; claimFails?: boolean } = {},
 ) {
   let handed = false;
   const findOneAndUpdate = jest.fn(async () => {
-    if (options.claimFails) throw new Error('store down');
+    if (options.claimFails) {
+      throw new Error(`store down for ${CLOSED.toHexString()}`);
+    }
     if (!options.due || handed) return null;
     handed = true;
     return {
       _id: new Types.ObjectId(),
       merge_id: 'merge-1',
-      kept_user_id: new Types.ObjectId(),
-      closed_user_id: new Types.ObjectId(),
+      kept_user_id: KEPT,
+      closed_user_id: CLOSED,
       late_sweep_attempts: 1,
     };
   });
   const updateOne = jest.fn(async () => ({ matchedCount: 1 }));
   const conversionsFind = jest.fn(() => ({
     toArray: async () => {
-      if (options.sweepFails) throw new Error('store down');
+      if (options.sweepFails) {
+        throw new Error(`store down for ${CLOSED.toHexString()}`);
+      }
       return [];
     },
   }));
@@ -42,11 +49,17 @@ function cron(
     { collection: { findOneAndUpdate, updateOne } } as never,
     {
       collection: {
-        findOne: jest.fn(async () => ({ _id: new Types.ObjectId() })),
+        // The closed account still points at the kept one (L-P3).
+        findOne: jest.fn(async (filter: { _id: Types.ObjectId }) =>
+          filter._id.equals(CLOSED)
+            ? { _id: CLOSED, merged_into_user_id: KEPT }
+            : { _id: filter._id },
+        ),
       },
     } as never,
     { collection: { find: conversionsFind } } as never,
     { dispatch } as never,
+    { appendRequired: jest.fn(async () => undefined) } as never,
   );
   return { instance, findOneAndUpdate, updateOne, dispatch };
 }
@@ -77,11 +90,39 @@ describe('member merge late sweep schedule (#4336 slice B2 review M1)', () => {
     expect(findOneAndUpdate).not.toHaveBeenCalled();
   });
 
-  it('does nothing while merging is switched off', async () => {
+  // Founder decision, 6 Nov 2026 (money round 2 L4): the sweep does not
+  // stop when merging is switched off.
+  it.each([['0'], [undefined]])(
+    'keeps sweeping while merging is switched off (MEMBER_MERGE_ENABLED=%s)',
+    async (value) => {
+      if (value === undefined) delete process.env.MEMBER_MERGE_ENABLED;
+      else process.env.MEMBER_MERGE_ENABLED = value;
+      const { instance, findOneAndUpdate, updateOne } = cron({ due: true });
+      await instance.run(NOW);
+      expect(findOneAndUpdate).toHaveBeenCalled();
+      expect(updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({ late_sweep_lease_token: expect.any(String) }),
+        expect.objectContaining({
+          $set: expect.objectContaining({ late_sweep_due: false }),
+        }),
+      );
+    },
+  );
+
+  it('with no merge marked late_sweep_due it reads once and writes nothing', async () => {
     process.env.MEMBER_MERGE_ENABLED = '0';
-    const { instance, findOneAndUpdate } = cron({ due: true });
+    const { instance, findOneAndUpdate, updateOne, dispatch } = cron({
+      due: false,
+    });
     await instance.run(NOW);
-    expect(findOneAndUpdate).not.toHaveBeenCalled();
+    expect(findOneAndUpdate).toHaveBeenCalledTimes(1);
+    expect(findOneAndUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ late_sweep_due: true }),
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
   });
 
   it('sweeps a due record and sends no alert when it is clean', async () => {
@@ -114,6 +155,25 @@ describe('member merge late sweep schedule (#4336 slice B2 review M1)', () => {
     const { instance, dispatch } = cron({ claimFails: true });
     await expect(instance.run(NOW)).resolves.toBeUndefined();
     expect(dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs the merge id and the error name only, never the message or a member id (privacy review L-P5)', async () => {
+    const errors = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    try {
+      await cron({ due: true, sweepFails: true }).instance.run(NOW);
+      await cron({ claimFails: true }).instance.run(NOW);
+      expect(errors.mock.calls.map((call) => call[0])).toEqual([
+        'member merge merge-1: late sweep attempt 1 failed (Error)',
+        'member merge late sweep failed to run (Error)',
+      ]);
+      for (const call of errors.mock.calls) {
+        expect(JSON.stringify(call)).not.toMatch(/store down|[0-9a-f]{24}/);
+      }
+    } finally {
+      errors.mockRestore();
+    }
   });
 
   it('the alert is a declared ops alert for Super Admins', () => {

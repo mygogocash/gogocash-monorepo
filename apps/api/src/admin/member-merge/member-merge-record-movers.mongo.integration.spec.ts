@@ -507,6 +507,53 @@ describeWithMongo(
       });
     }
 
+    /**
+     * Privacy review M-P1: the ids of every row of the closed account, per
+     * trail collection, read straight from the store.
+     */
+    async function closedRowIds(): Promise<Record<string, string[]>> {
+      const forms = { $in: [CLOSED, CLOSED.toHexString()] };
+      const ids = async (
+        model: { collection: mongoose.Collection },
+        filter: Record<string, unknown>,
+      ) =>
+        (await model.collection.find(filter).toArray())
+          .map((row) => String(row._id))
+          .sort();
+      const closed = await raw(models.users, CLOSED);
+      return {
+        conversions: await ids(models.conversions, {
+          $or: [{ user_id: forms }, { aff_sub1: tag(CLOSED) }],
+        }),
+        withdraws: await ids(models.withdraws, { user_id: forms }),
+        walletadjustments: await ids(models.walletAdjustments, {
+          user_id: forms,
+        }),
+        payout_records: await ids(models.payoutRecords, { user_id: forms }),
+        mycashback_links: (
+          (closed?.mycashback_linked_ids as unknown[] | undefined) ?? []
+        )
+          .map(String)
+          .sort(),
+        withdrawmethods: await ids(models.withdrawMethods, { user_id: forms }),
+        gogopass_benefit_redemptions: await ids(
+          models.gogopassBenefitRedemptions,
+          { user_id: forms },
+        ),
+        withdraw_fee_coupon_redemptions: await ids(
+          models.withdrawFeeCouponRedemptions,
+          { user_id: forms },
+        ),
+        points: await ids(models.points, { user_id: forms }),
+        socialrewards: await ids(models.socialRewards, { user_id: forms }),
+        friends: await ids(models.users, {
+          referred_by: { $in: [CLOSED.toHexString(), CLOSED] },
+          _id: { $nin: [KEPT, CLOSED] },
+        }),
+        missionorders: await ids(models.missionOrders, { user_id: forms }),
+      };
+    }
+
     /** THB minor units of every conversion that counts for `id`, cut per line. */
     async function conversionTotal(
       id: Types.ObjectId,
@@ -597,6 +644,7 @@ describeWithMongo(
       const usdBefore =
         (await conversionTotal(KEPT, 'USD')) +
         (await conversionTotal(CLOSED, 'USD'));
+      const closedBefore = await closedRowIds();
 
       const answer = await runMemberMerge(deps(), input({ mergeId: 'm-1' }));
 
@@ -788,6 +836,75 @@ describeWithMongo(
       expect(closed).not.toHaveProperty('disabled');
       expect(kept?.merged_account_ids).toEqual([CLOSED]);
       expect(kept).not.toHaveProperty('sessions_revoked_at');
+
+      // Privacy review M-P1: per collection, the record lists the ids of the
+      // rows that moved and counts them, and counts the rows left on the
+      // closed account; the activity entry has the same counts.
+      const closedAfter = await closedRowIds();
+      const trailRecord = await models.merges.collection.findOne({
+        merge_id: 'm-1',
+      });
+      const movedIds = trailRecord?.moved_ids as Record<string, string[]>;
+      const audit = trailRecord?.audit as {
+        moved: Record<string, number>;
+        left: Record<string, number>;
+      };
+      expect(Object.keys(movedIds).sort()).toEqual(
+        Object.keys(closedBefore).sort(),
+      );
+      for (const name of Object.keys(closedBefore)) {
+        const expected = closedBefore[name].filter(
+          (id) => !closedAfter[name].includes(id),
+        );
+        expect([name, [...movedIds[name]].sort()]).toEqual([name, expected]);
+        expect([name, audit.moved[name]]).toEqual([name, expected.length]);
+        expect([name, audit.left[name]]).toEqual([
+          name,
+          name === 'mycashback_links' ? 0 : closedAfter[name].length,
+        ]);
+      }
+      expect(audit.left).toMatchObject({
+        withdrawmethods: 1,
+        gogopass_benefit_redemptions: 1,
+        points: 1,
+        socialrewards: 1,
+        missionorders: 1,
+        conversions: 0,
+        withdraws: 0,
+      });
+      expect(movedIds.mycashback_links).toEqual([MCB_CLOSED.toHexString()]);
+      expect([...movedIds.friends].sort()).toEqual(
+        [FRIEND_HEX.toHexString(), FRIEND_OID.toHexString()].sort(),
+      );
+      expect(trailRecord?.moved_ids_truncated).toEqual([]);
+      const mergeEntry = await models.activity.collection.findOne({
+        action: 'member.accounts_merged',
+      });
+      expect(mergeEntry?.metadata?.audit).toEqual(audit);
+      // Ids and counts only: no account number, name, bank, code or key.
+      const trailText = JSON.stringify({
+        audit: trailRecord?.audit,
+        moved_ids: trailRecord?.moved_ids,
+        truncated: trailRecord?.moved_ids_truncated,
+        entry: mergeEntry?.metadata?.audit,
+      });
+      for (const value of [
+        '222-0',
+        'Chai',
+        'KBank',
+        'Kim',
+        'FREEFEE',
+        'A-1',
+        'B-2',
+        'legacy:',
+        'closed-key-1',
+        'user_id:',
+      ]) {
+        expect([value, trailText.includes(value)]).toEqual([value, false]);
+      }
+      for (const list of Object.values(movedIds)) {
+        for (const id of list) expect(id).toMatch(/^[0-9a-f]{24}$/);
+      }
     }, 30_000);
 
     it('a retry of the same mergeId replays and moves nothing twice', async () => {
@@ -848,9 +965,14 @@ describeWithMongo(
         idempotency_key: 'closed-key-1',
       });
       const before = await snapshot();
-      await expect(runMemberMerge(deps(), input())).rejects.toThrow(
-        /walletadjustments holds a unique key on both accounts/,
+      const failure = await settle(runMemberMerge(deps(), input()));
+      // Privacy review L-P5: the collection only, never the driver's message,
+      // which holds the duplicate key's value.
+      expect(failure).toBeInstanceOf(Error);
+      expect((failure as Error).message).toBe(
+        'member merge: walletadjustments holds a unique key on both accounts; nothing was moved',
       );
+      expect(JSON.stringify(failure)).not.toContain('closed-key-1');
       expect(await snapshot()).toEqual(before);
     }, 30_000);
 
@@ -925,6 +1047,28 @@ describeWithMongo(
         merged_from_user_id: CLOSED,
       });
       expect(await conversionTotal(CLOSED, 'THB')).toBe(0);
+      // Privacy review M-P1 and L-P4: added to the same record, with one
+      // system activity entry (ids and counts only).
+      const record = await models.merges.collection.findOne({
+        merge_id: 'm-l1',
+      });
+      expect(record?.moved_ids?.conversions).toContain(String(late._id));
+      expect(record?.audit?.moved?.conversions).toBe(5);
+      const entry = await models.activity.collection.findOne({
+        action: 'member.accounts_merged_late_rows',
+      });
+      expect(entry).toMatchObject({
+        actor_type: 'system',
+        entity_id: KEPT.toHexString(),
+        metadata: {
+          merge_id: 'm-l1',
+          kept_user_id: KEPT.toHexString(),
+          closed_user_id: CLOSED.toHexString(),
+          source: 'after_commit',
+          moved: { conversions: 1 },
+          moved_ids: { conversions: [String(late._id)] },
+        },
+      });
     }, 30_000);
 
     it('a retry sweeps again: a late row the first sweep missed moves on the replay', async () => {
@@ -941,6 +1085,57 @@ describeWithMongo(
         user_id: KEPT,
         aff_sub1: tag(KEPT),
       });
+      const record = await models.merges.collection.findOne({
+        merge_id: 'm-sweep',
+      });
+      expect(record?.moved_ids?.conversions).toContain(String(straggler._id));
+      expect(
+        await models.activity.collection.countDocuments({
+          action: 'member.accounts_merged_late_rows',
+          'metadata.source': 'replay',
+        }),
+      ).toBe(1);
+    }, 30_000);
+
+    it('a replay or a sweep moves nothing once the closed account no longer points at the kept account (privacy review L-P3)', async () => {
+      await runMemberMerge(deps(), input({ mergeId: 'm-unlinked' }));
+      const straggler = conversionRow('unlinked', { user_id: CLOSED }, 2);
+      await models.conversions.collection.insertOne(straggler);
+      // A repair that undid the merge cleared the closed account's pointer.
+      await models.users.collection.updateOne(
+        { _id: CLOSED },
+        { $unset: { merged_into_user_id: '' } },
+      );
+      const lateEntries = () =>
+        models.activity.collection.countDocuments({
+          action: 'member.accounts_merged_late_rows',
+        });
+
+      await runMemberMerge(deps(), input({ mergeId: 'm-unlinked' }));
+      expect((await raw(models.conversions, straggler._id))?.user_id).toEqual(
+        CLOSED,
+      );
+
+      const result = await runMemberMergeLateSweep(
+        {
+          memberMergeModel: models.merges,
+          models: { users: models.users, conversions: models.conversions },
+          adminActivity: new AdminActivityService(models.activity),
+        },
+        new Date(NOW.getTime() + MEMBER_MERGE_LATE_SWEEP_SETTLE_MS + 60_000),
+      );
+      expect(result.failures).toHaveLength(1);
+      expect((await raw(models.conversions, straggler._id))?.user_id).toEqual(
+        CLOSED,
+      );
+      expect(await lateEntries()).toBe(0);
+      const record = await models.merges.collection.findOne({
+        merge_id: 'm-unlinked',
+      });
+      expect(record?.late_sweep_due).toBe(true);
+      expect(record?.moved_ids?.conversions).not.toContain(
+        String(straggler._id),
+      );
     }, 30_000);
 
     it('a replay after the kept account was itself merged sweeps a late row to the end of the chain', async () => {
@@ -1030,9 +1225,9 @@ describeWithMongo(
       const record = await models.merges.collection.findOne({
         merge_id: 'm-l3',
       });
-      expect(record?.audit).toEqual({ conversionHashesLeft: 1 });
+      expect(record?.audit).toMatchObject({ conversionHashesLeft: 1 });
       const entry = await models.activity.collection.findOne({});
-      expect(entry?.metadata?.audit).toEqual({ conversionHashesLeft: 1 });
+      expect(entry?.metadata?.audit).toEqual(record?.audit);
     }, 30_000);
 
     /**
@@ -1056,6 +1251,7 @@ describeWithMongo(
               users: models.users,
               conversions: overrides.conversions ?? models.conversions,
             },
+            adminActivity: new AdminActivityService(models.activity),
             batchSize: overrides.batchSize,
           },
           now,
@@ -1140,6 +1336,22 @@ describeWithMongo(
           late_sweep_due: false,
           late_sweep_moved: 1,
         });
+        // The sweep's move is on the same record, with a system entry.
+        expect((await record('m-throw'))?.moved_ids?.conversions).toContain(
+          String(late._id),
+        );
+        expect(
+          await models.activity.collection.findOne({
+            action: 'member.accounts_merged_late_rows',
+          }),
+        ).toMatchObject({
+          actor_type: 'system',
+          metadata: {
+            source: 'late_sweep',
+            moved: { conversions: 1 },
+            moved_ids: { conversions: [String(late._id)] },
+          },
+        });
       }, 30_000);
 
       it('the process stops after the commit (no after-commit pass): the sweep finishes the move', async () => {
@@ -1177,8 +1389,13 @@ describeWithMongo(
         let raced = false;
         const racing = new Proxy(real, {
           get(target, prop) {
-            if (prop === 'bulkWrite') {
-              return async (ops: never, options?: { session?: unknown }) => {
+            // After the commit the pass writes one row at a time.
+            if (prop === 'updateOne') {
+              return async (
+                filter: never,
+                update: never,
+                options?: { session?: unknown },
+              ) => {
                 if (!options?.session && !raced) {
                   raced = true;
                   // A lifecycle transition commits between the sweep's read
@@ -1196,7 +1413,7 @@ describeWithMongo(
                     },
                   );
                 }
-                return target.bulkWrite(ops, options as never);
+                return target.updateOne(filter, update, options as never);
               };
             }
             const value = Reflect.get(target, prop, target) as unknown;
@@ -1242,8 +1459,12 @@ describeWithMongo(
         let raced = false;
         const racing = new Proxy(real, {
           get(target, prop) {
-            if (prop === 'bulkWrite') {
-              return async (ops: never, options?: unknown) => {
+            if (prop === 'updateOne') {
+              return async (
+                filter: never,
+                update: never,
+                options?: unknown,
+              ) => {
                 if (!raced) {
                   raced = true;
                   const next = { ...base, conversion_status: 'paid' };
@@ -1259,7 +1480,7 @@ describeWithMongo(
                     },
                   );
                 }
-                return target.bulkWrite(ops, options as never);
+                return target.updateOne(filter, update, options as never);
               };
             }
             const value = Reflect.get(target, prop, target) as unknown;

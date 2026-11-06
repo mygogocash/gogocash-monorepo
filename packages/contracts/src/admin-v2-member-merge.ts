@@ -104,17 +104,34 @@
  * What a refused request answers with. The API's global filter sends
  * `{ statusCode, message, timestamp, path }`. `message` is one string; a
  * list of validation messages is joined with ", ". `path` is the request
- * path with each query value redacted. No refusal below carries a `code`:
- * the page shows `message`, and the filter would strip an unknown code.
- * Which rule blocked a merge that can still be drawn is `blocked` on the
- * preview, not on this envelope.
+ * path with each query value redacted. Only one refusal carries a `code`:
+ * `ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE` (allowlisted on the API);
+ * for every other the page shows `message`, and the filter would strip an
+ * unknown code. Which rule blocked a merge that can still be drawn is
+ * `blocked` on the preview, not on this envelope.
  */
 export interface AdminV2MemberMergeErrorBody {
   statusCode: number;
   message: string;
   timestamp: string;
   path: string;
+  /** Only on the head-office-only 403 below. */
+  code?: typeof ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE;
 }
+
+/**
+ * 403 on the write (founder, 6 Nov 2026; privacy review L-P1 on #4336): the
+ * account being closed has MyCashback accounts linked to it, and a merge
+ * moves those links, which only head office may do (as the MyCashback
+ * linking flow is head office only). A country- or region-scoped Super Admin
+ * gets this before anything moves; head office merges as usual. A merge with
+ * no MyCashback links to move keeps the scope rule above. Checked on the
+ * locked rows, after the `mergeId` lookup and the market scope.
+ */
+export const ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE =
+  "MEMBER_MERGE_MYCASHBACK_HQ_ONLY";
+export const ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_MESSAGE =
+  "Only a head office admin can merge these accounts: the account being closed has MyCashback accounts linked to it.";
 
 export const ADMIN_V2_MEMBER_MERGE_FORBIDDEN_MESSAGE =
   "You don't have permission for this action. Ask an administrator if you need access.";
