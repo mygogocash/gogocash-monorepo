@@ -17,7 +17,7 @@ Not for:
   - `{ id, tone: "info", title, text? }`: title in sentence case, past tense ("Export ready").
   - `{ id, tone: "error", error, op?, onRetry?, onCheck?, onReload?, listHref? }`: drawn with ErrorLine's words for its case.
 - `onDismiss(id)`: called when a toast closes; the page removes it.
-- `pushToast(list, toast)`: adds or replaces a toast and keeps at most 3. The oldest info toast goes first, then the oldest of the rest; the newest always stays.
+- `pushToast(list, toast)`: adds or replaces a toast. Info toasts make room so at most 3 are on screen, the oldest first (the new one too when the other places are all errors). An error is never dropped: a fourth waits behind the three on screen, under a line that says how many wait ("1 more message is waiting. Close one to see it."), and shows when one is closed.
 
 ## How long a toast stays
 
@@ -25,17 +25,18 @@ Not for:
 - A failure that needs a decision (validation, refused, not found, conflict, a 5xx, no answer, session expired): until it is dismissed.
 - A wait the kit ends itself: a rate limit tries again when its countdown ends, offline tries again when the browser is back; then it closes.
 - A button in a toast runs the page's handler, then closes the toast.
+- The same id again keeps the box and its buttons (focus inside stays) and draws the words anew, so they are read again; its wait or its 5 seconds start again.
 
 ## Anatomy and sizes
 
-- Phone: full width less 16px each side, above the phone dock (`bottom` 5.5rem plus the safe area). Desktop (`lg`): 420px wide, 80px from the top under the frame's top bar, 24px from the right.
+- Phone: full width less 16px each side, 16px above the phone dock: `--admin-dock-height` when the frame publishes it on the page root, else the classic admin's dock (4.5rem plus the safe area). The stack is drawn at the body, so a variable set on the frame's own box does not reach it. Desktop (`lg`): 420px wide, 80px from the top under the frame's top bar, 24px from the right.
 - Each toast is the Toast card's box: `surface`, 1px `line`, `radius-xl`, `shadow-dialog`, padding 14px 10px 14px 16px, and a 28px Close message button.
 - Info: the 20px `accent` tick. A wait: the 20px `notice-ink` clock. A failure: its title in `body` bold `danger`, a refusal's in `ink-muted`.
 - No motion. Light and dark values both reach 4.5:1.
 
 ## Keyboard and screen readers
 
-- Two live regions are always in the page, drawn at the body: an alert for failures that need a decision, and a polite status for info toasts and waits.
+- Two live regions are always in the page, drawn at the body: an alert for failures that need a decision, and a polite status for info toasts and waits. Both are `aria-atomic="false"`, so a new toast is read alone, not with every toast already there.
 - No toast ever takes focus.
 
 ## Source

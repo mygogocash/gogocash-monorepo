@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -159,10 +160,15 @@ function CaseWords({
 }) {
   const look = lookOf(shown, place);
   const total = shown.retryAfterSeconds ?? 0;
+  // Offline promises a retry only when the page gave one.
+  const detail =
+    shown.kind === "offline" && !canRetry
+      ? "Try again when you are back online."
+      : shown.detail;
   return (
     <>
       <p className={look.title}>{shown.title}</p>
-      {shown.detail ? <p className={look.detail}>{shown.detail}</p> : null}
+      {detail ? <p className={look.detail}>{detail}</p> : null}
       {shown.kind === "rateLimited" ? (
         <>
           {/* Read once when it appears; the ticking number is for the eye. */}
@@ -310,23 +316,16 @@ function CaseActions({
   ) : null;
 }
 
-/**
- * One case, drawn: its words and its buttons, plus the wait a rate limit or
- * going offline ends on its own. `ErrorLine` draws it under the page's
- * action, `ToastStack` inside a toast.
- */
-export function ErrorCaseView({
-  shown,
-  actions,
-  place,
-  after,
-}: {
+type CaseViewProps = {
   shown: ErrorCase;
   actions: ErrorActions;
   place: "line" | "toast";
   /** Runs after a button press or the automatic retry: a toast closes. */
   after?: () => void;
-}) {
+};
+
+/** A case's words and the wait it ends on its own, which start again when it is drawn anew. */
+function CaseWait({ shown, actions, place, after }: CaseViewProps) {
   const left = useWaitThenRetry(
     shown,
     actions.onRetry || after
@@ -337,33 +336,95 @@ export function ErrorCaseView({
       : undefined,
   );
   return (
+    <CaseWords
+      shown={shown}
+      left={left}
+      canRetry={Boolean(actions.onRetry)}
+      place={place}
+    />
+  );
+}
+
+/**
+ * One case, drawn: its words and its buttons, plus the wait a rate limit or
+ * going offline ends on its own. `ErrorLine` draws it under the page's
+ * action, `ToastStack` inside a toast. A new `round` draws the words as new
+ * nodes (read again) and starts the wait again, while the buttons stay, so
+ * focus on one of them stays too.
+ */
+export function ErrorCaseView({
+  round = 0,
+  ...props
+}: CaseViewProps & { round?: number }) {
+  return (
     <>
-      <CaseWords
-        shown={shown}
-        left={left}
-        canRetry={Boolean(actions.onRetry)}
-        place={place}
+      <CaseWait key={round} {...props} />
+      <CaseActions
+        shown={props.shown}
+        actions={props.actions}
+        after={props.after}
       />
-      <CaseActions shown={shown} actions={actions} after={after} />
     </>
   );
 }
 
-/** The moment one error is shown: its case is read once, when it arrives. */
-function ShownLine({
+/**
+ * Focus has left the page's controls: it is on the page body, or on a
+ * control that just turned off (Chromium moves focus off a control that turns
+ * off only at its next rendering update).
+ */
+function focusIsLost(): boolean {
+  if (typeof document === "undefined") return false;
+  const active = document.activeElement;
+  if (active === null || active === document.body) return true;
+  return active instanceof HTMLElement && active.matches(":disabled");
+}
+
+/**
+ * A wait the kit ends itself (a rate limit, being offline), in the amber
+ * Notice with no role of its own: it sits in `ErrorLine`'s status region,
+ * which reads it, or in its focus slot, where taking focus reads it.
+ */
+function WaitLine({
+  shown,
+  actions,
+  takesFocus,
+}: {
+  shown: ErrorCase;
+  actions: ErrorActions;
+  takesFocus: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (takesFocus) ref.current?.focus();
+  }, [takesFocus]);
+  return (
+    <div
+      ref={ref}
+      tabIndex={takesFocus ? -1 : undefined}
+      className={`rounded-ggc-lg ${FOCUS_RING}`}
+    >
+      <Notice tone="rule">
+        <span className="flex flex-col gap-0.5">
+          <ErrorCaseView shown={shown} actions={actions} place="line" />
+        </span>
+      </Notice>
+    </div>
+  );
+}
+
+/** A failure that needs a decision: an alert, or the grey refusal line for a 403. */
+function DecisionLine({
   error,
-  options,
+  shown,
   actions,
   onFixField,
 }: {
   error: unknown;
-  options: DescribeOptions;
+  shown: ErrorCase;
   actions: ErrorActions;
   onFixField?: (field: string) => void;
 }) {
-  // Read when the error arrives and kept: the browser coming back online
-  // must not turn "You are offline" into another case before the retry.
-  const [shown] = useState(() => describeError(error, options));
   const messageRef = useRef<HTMLElement>(null);
   const fixRef = useRef(onFixField);
   useEffect(() => {
@@ -377,10 +438,8 @@ function ShownLine({
       return;
     }
     // Otherwise focus moves to the line only when the pressed control is
-    // gone and focus fell to the page body: no focus is taken from a control.
-    const active = document.activeElement;
-    if (active === null || active === document.body)
-      messageRef.current?.focus();
+    // gone or turned off: no focus is taken from a control.
+    if (focusIsLost()) messageRef.current?.focus();
   }, [shown]);
 
   if (shown.kind === "refused") {
@@ -393,23 +452,6 @@ function ShownLine({
         <p className="text-ggc-caption text-ggc-ink-faint font-ggc-mono m-0">
           {shown.code}
         </p>
-      </div>
-    );
-  }
-
-  if (shown.kind === "rateLimited" || shown.kind === "offline") {
-    return (
-      <div
-        role="status"
-        tabIndex={-1}
-        ref={messageRef as Ref<HTMLDivElement>}
-        className={`rounded-ggc-lg ${FOCUS_RING}`}
-      >
-        <Notice tone="rule">
-          <span className="flex flex-col gap-0.5">
-            <ErrorCaseView shown={shown} actions={actions} place="line" />
-          </span>
-        </Notice>
       </div>
     );
   }
@@ -449,11 +491,16 @@ export type ErrorLineProps = ErrorActions & {
  * code underneath and only the buttons its case allows.
  *
  * Focus: a validation answer focuses the field it names (`onFixField`).
- * Anything else takes focus only when the pressed control is gone and focus
- * fell to the page body; it never takes focus from a control.
+ * Anything else takes focus only when the pressed control is gone or turned
+ * off; it never takes focus from a control.
  *
- * A new error object is a new line, so the same failure twice is announced
- * twice.
+ * A wait's status region is on the page from the first render
+ * (screen-reader-only while empty, never hidden), and the wait line goes
+ * inside it with no role of its own: a status drawn together with its words
+ * is often not read (docs/agents/LESSONS.md, #5226). A wait line that takes
+ * focus goes into its own slot outside the region instead, so it is read
+ * once. A new error object is a new line, so the same failure twice is
+ * announced twice.
  */
 export default function ErrorLine({
   error,
@@ -462,21 +509,75 @@ export default function ErrorLine({
   onFixField,
   ...actions
 }: ErrorLineProps) {
-  // A new key for each error object: a new line, a new announcement, a new wait.
-  const [seen, setSeen] = useState({ error, key: 0 });
+  // A new key for each error object: a new line, a new announcement, a new
+  // wait. Its case is read once, as it arrives, and kept: the browser coming
+  // back online must not turn "You are offline" into another case before the
+  // retry. Whether a wait line takes focus is decided as it arrives too, so a
+  // line that takes focus never passes through the status region.
+  const [seen, setSeen] = useState<Arrival>(() => ({
+    error,
+    key: 0,
+    shown: caseOf(error, { op, fields }),
+    focus: false,
+  }));
   let current = seen;
   if (seen.error !== error) {
-    current = { error, key: seen.key + 1 };
+    const shown = caseOf(error, { op, fields });
+    current = {
+      error,
+      key: seen.key + 1,
+      shown,
+      focus: shown !== null && !shown.needsDecision && focusIsLost(),
+    };
     setSeen(current);
   }
-  if (error === null || error === undefined) return null;
+  const { shown, key, focus } = current;
+  const waits = shown !== null && !shown.needsDecision;
+
+  // The update that draws the line can also take away the control focus was
+  // on (the page hides Save while it waits). Checked once it is on the page,
+  // before paint: the line then moves to its focus slot and takes focus.
+  useLayoutEffect(() => {
+    if (!waits || focus || !focusIsLost()) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- focus is only known lost once the update is on the page
+    setSeen((now) => (now.key === key ? { ...now, focus: true } : now));
+  }, [waits, focus, key]);
+
+  const waitLine =
+    waits && shown ? (
+      <WaitLine key={key} shown={shown} actions={actions} takesFocus={focus} />
+    ) : null;
   return (
-    <ShownLine
-      key={current.key}
-      error={error}
-      options={{ op, fields }}
-      actions={actions}
-      onFixField={onFixField}
-    />
+    <>
+      <div className={waits && focus ? undefined : "sr-only"}>
+        {focus ? waitLine : null}
+      </div>
+      <div role="status" className={waits && !focus ? undefined : "sr-only"}>
+        {focus ? null : waitLine}
+      </div>
+      {shown && !waits ? (
+        <DecisionLine
+          key={key}
+          error={error}
+          shown={shown}
+          actions={actions}
+          onFixField={onFixField}
+        />
+      ) : null}
+    </>
   );
+}
+
+/** One error as it arrived: its key, its case read once, and whether its wait line takes focus. */
+type Arrival = {
+  error: unknown;
+  key: number;
+  shown: ErrorCase | null;
+  focus: boolean;
+};
+
+function caseOf(error: unknown, options: DescribeOptions): ErrorCase | null {
+  return error === null || error === undefined
+    ? null
+    : describeError(error, options);
 }

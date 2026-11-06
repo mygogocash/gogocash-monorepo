@@ -99,17 +99,63 @@ describe("describeError: one case per row of the table", () => {
       "rateLimited",
     ],
     [
-      "a 500 from the API",
+      "a 500 the filter wrote for an unhandled throw (it may have come after the commit)",
       clientAnswer(500, envelope(500, "Internal server error")),
-      "server",
+      "noAnswer",
     ],
     [
-      "a 503 the API wrote",
+      "a 500 the API wrote after a commit (policy-media-write.service.ts)",
+      clientAnswer(
+        500,
+        envelope(500, "Media write committed without an owner result"),
+      ),
+      "noAnswer",
+    ],
+    [
+      "a 503 the API wrote with a code no refusal-first list names",
       clientAnswer(503, {
         message: "Paused by a switch.",
         code: "FEATURE_OFF",
       }),
+      "noAnswer",
+    ],
+    [
+      "a 503 the API sends only before any write (Give rewards switched off)",
+      clientAnswer(503, {
+        message: "Giving rewards from a list is switched off.",
+        code: "REWARD_BATCH_DISABLED",
+      }),
       "server",
+    ],
+    [
+      "the admin proxy's 503 before it calls the API",
+      clientAnswer(503, {
+        message: "This service is temporarily unavailable.",
+        code: "ADMIN_UPSTREAM_MISSING",
+      }),
+      "server",
+    ],
+    [
+      "a 409: the same request is still running",
+      clientAnswer(
+        409,
+        envelope(409, "This media write is already in progress", {
+          code: "IN_FLIGHT",
+        }),
+      ),
+      "noAnswer",
+    ],
+    [
+      "a 409: the request key went out before with other details",
+      clientAnswer(
+        409,
+        envelope(
+          409,
+          "request_key was already used for another media payload",
+          { code: "REQUEST_KEY_REUSED" },
+        ),
+      ),
+      "conflict",
     ],
     ["a 502", clientAnswer(502, "<html>Bad gateway</html>"), "noAnswer"],
     ["a 504", clientAnswer(504, envelope(504, "Gateway timeout")), "noAnswer"],
@@ -151,6 +197,11 @@ describe("describeError: one case per row of the table", () => {
     [
       "a 401 for a missing user",
       clientAnswer(401, envelope(401, "User not found")),
+      "notFound",
+    ],
+    [
+      "apiClient's 401 for a missing user (its message, no body)",
+      apiClientError(401, "User not found"),
       "notFound",
     ],
   ])("%s > %s", (_label, error, kind) => {
@@ -195,24 +246,97 @@ describe("describeError: one case per row of the table", () => {
 });
 
 describe("describeError: the words the admin reads", () => {
-  it("a server 5xx on a write > 'Not done. Nothing was saved.' with the code underneath", () => {
+  it("a 5xx whose code says the server refused before writing > 'Not done. Nothing was saved.', its words and code", () => {
+    const c = describeError(
+      clientAnswer(503, {
+        message: "Giving rewards from a list is switched off.",
+        code: "REWARD_BATCH_DISABLED",
+      }),
+    );
+    expect(c.kind).toBe("server");
+    expect(c.title).toBe("Not done. Nothing was saved.");
+    expect(c.detail).toBe("Giving rewards from a list is switched off.");
+    expect(c.code).toBe("HTTP 503 · REWARD_BATCH_DISABLED");
+    expect(c.needsDecision).toBe(true);
+    expect(c.keepsRequestKey).toBe(true);
+  });
+
+  it("the filter's 500 on a write > it may have been saved, never 'Nothing was saved', and its stand-in words are not shown", () => {
     const c = describeError(
       clientAnswer(500, envelope(500, "Internal server error")),
     );
-    expect(c.title).toBe("Not done. Nothing was saved.");
-    // "Internal server error" is the filter's stand-in, not words for the admin.
-    expect(c.detail).toBeNull();
+    expect(c.kind).toBe("noAnswer");
+    expect(c.title).toBe("The server had a problem. It may have been saved.");
+    expect(c.detail).toBe("Check whether it was saved before you try again.");
     expect(c.code).toBe("HTTP 500");
+    expect(JSON.stringify(c)).not.toMatch(/nothing was saved/i);
     expect(c.needsDecision).toBe(true);
+    expect(c.keepsRequestKey).toBe(true);
   });
 
-  it("a server 5xx the API explained > its words under the title, its code beside the status", () => {
+  it("a 500 the API wrote after its commit > the server's words, then check before trying again: the screen never contradicts itself", () => {
     const c = describeError(
-      clientAnswer(503, { message: "Merges are paused.", code: "FEATURE_OFF" }),
+      clientAnswer(
+        500,
+        envelope(500, "Media write committed without an owner result"),
+      ),
     );
-    expect(c.title).toBe("Not done. Nothing was saved.");
-    expect(c.detail).toBe("Merges are paused.");
-    expect(c.code).toBe("HTTP 503 · FEATURE_OFF");
+    expect(c.title).toBe("The server had a problem. It may have been saved.");
+    expect(c.detail).toBe(
+      "Media write committed without an owner result. Check whether it was saved before you try again.",
+    );
+    expect(c.code).toBe("HTTP 500");
+  });
+
+  it("apiClient's 500 with the server's words > the same reading", () => {
+    const c = describeError(
+      apiClientError(
+        500,
+        "Media write outcome is uncertain because its durable command is missing; cleanup was refused",
+      ),
+    );
+    expect(c.kind).toBe("noAnswer");
+    expect(c.title).toBe("The server had a problem. It may have been saved.");
+    expect(c.detail).toBe(
+      "Media write outcome is uncertain because its durable command is missing; cleanup was refused. Check whether it was saved before you try again.",
+    );
+  });
+
+  it("a 409 for the same request still running > still being saved, check first, the key kept", () => {
+    const c = describeError(
+      clientAnswer(
+        409,
+        envelope(409, "This media write is already in progress", {
+          code: "IN_FLIGHT",
+        }),
+      ),
+    );
+    expect(c.kind).toBe("noAnswer");
+    expect(c.title).toBe("It is still being saved.");
+    expect(c.detail).toBe("Check whether it was saved before you try again.");
+    expect(c.code).toBe("HTTP 409 · IN_FLIGHT");
+    expect(c.keepsRequestKey).toBe(true);
+    expect(JSON.stringify(c)).not.toMatch(/someone changed it/i);
+  });
+
+  it("a 409 for a request key sent before with other details > an earlier try, not someone else's change; a new key", () => {
+    const c = describeError(
+      clientAnswer(
+        409,
+        envelope(
+          409,
+          "request_key was already used for another media payload",
+          { code: "REQUEST_KEY_REUSED" },
+        ),
+      ),
+    );
+    expect(c.kind).toBe("conflict");
+    expect(c.title).toBe("Not done: an earlier try sent other details.");
+    expect(c.detail).toBe(
+      "Reload to see whether that was saved, then send again.",
+    );
+    expect(c.code).toBe("HTTP 409 · REQUEST_KEY_REUSED");
+    expect(c.keepsRequestKey).toBe(false);
   });
 
   it("a read that hit a 5xx > says it did not load, never that nothing was saved", () => {
@@ -283,6 +407,14 @@ describe("describeError: the words the admin reads", () => {
     expect(c.title).toBe("Your session ended.");
     expect(c.detail).toBe("Sign in again. Your draft stays on this page.");
     expect(c.keepsRequestKey).toBe(true);
+  });
+
+  it("a 401 on a read > sign in again, with no draft to speak of", () => {
+    const c = describeError(clientAnswer(401, envelope(401, "Unauthorized")), {
+      op: "read",
+    });
+    expect(c.title).toBe("Your session ended.");
+    expect(c.detail).toBe("Sign in again.");
   });
 
   it("offline > it tries again when the connection is back", () => {
@@ -393,6 +525,23 @@ describe("describeError: validation names the field", () => {
     expect(c.detail).toBe("email must be an email");
   });
 
+  it("a read the server refused > no field, so no focus moves after a failed load", () => {
+    const c = describeError(
+      clientAnswer(
+        400,
+        envelope(
+          400,
+          "nickname must be shorter than or equal to 40 characters",
+        ),
+      ),
+      { op: "read", fields },
+    );
+    expect(c.field).toBeNull();
+    expect(c.title).toBe(
+      "Could not load. The server did not accept the request.",
+    );
+  });
+
   it("a field named only as a prefix of a longer word > not taken for that field", () => {
     const c = describeError(
       clientAnswer(400, envelope(400, "nicknames must be unique")),
@@ -466,12 +615,41 @@ describe("describeError: rate limited counts down from the server's wait", () =>
   });
 });
 
+describe("the support code", () => {
+  it.each<[string, unknown]>([
+    ["lower case", "rate_limited"],
+    ["words", "Not a code"],
+    ["markup", "<b>X</b>"],
+    ["a leading digit", "1_CODE"],
+    ["one letter", "X"],
+    ["over 64 characters", `A${"B".repeat(64)}`],
+    ["a number", 429],
+  ])("a code that is %s > not shown, only the status", (_label, code) => {
+    const c = describeError(
+      clientAnswer(429, envelope(429, "Slow down", { code })),
+    );
+    expect(c.code).toBe("HTTP 429");
+  });
+
+  it("a code the API sends > shown beside the status", () => {
+    expect(
+      describeError(clientAnswer(409, envelope(409, "x", { code: "AB" }))).code,
+    ).toBe("HTTP 409 · AB");
+  });
+});
+
 describe("what needs a decision and what keeps the request key", () => {
   it.each<[unknown, boolean, boolean]>([
     [clientAnswer(400, ""), true, false],
     [clientAnswer(403, ""), true, false],
     [clientAnswer(404, ""), true, false],
     [clientAnswer(409, ""), true, false],
+    [clientAnswer(409, envelope(409, "x", { code: "IN_FLIGHT" })), true, true],
+    [
+      clientAnswer(409, envelope(409, "x", { code: "REQUEST_KEY_REUSED" })),
+      true,
+      false,
+    ],
     [clientAnswer(429, ""), false, true],
     [clientAnswer(500, envelope(500, "Internal server error")), true, true],
     [new EmptyAnswerError(), true, true],
@@ -505,6 +683,30 @@ describe("requestKey: one key per action until the server's answer settles it", 
       clientAnswer(500, envelope(500, "Internal server error")),
     );
     expect(requestKey("test:save:timeout")).toBe(first);
+  });
+
+  it("the same request still running (409 IN_FLIGHT) > the retry reuses the key, so a second record is never made", () => {
+    const first = requestKey("test:brand-create:in-flight");
+    settleRequestKey(
+      "test:brand-create:in-flight",
+      clientAnswer(
+        409,
+        envelope(409, "This media write is already in progress", {
+          code: "IN_FLIGHT",
+        }),
+      ),
+    );
+    expect(requestKey("test:brand-create:in-flight")).toBe(first);
+  });
+
+  it("at most 200 scopes > the oldest is forgotten first, the newest kept", () => {
+    const scopes = Array.from({ length: 200 }, (_, i) => `test:cap:${i}`);
+    const keys = scopes.map((scope) => requestKey(scope));
+    // All 200 fit: every earlier test's scope has been pushed out.
+    expect(requestKey("test:cap:0")).toBe(keys[0]);
+    requestKey("test:cap:200");
+    expect(requestKey("test:cap:199")).toBe(keys[199]);
+    expect(requestKey("test:cap:0")).not.toBe(keys[0]);
   });
 
   it("a validation refusal > a new key: the fixed draft is a different request", () => {

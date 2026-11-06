@@ -16,10 +16,21 @@ import { isRefusal, refusalWords } from "./refusal";
  * | notFound (404)  | it was moved or removed                         | back to the list           |
  * | conflict (409)  | someone changed it since you opened it          | reload, then decide        |
  * | rateLimited     | trying again in N seconds, counted down         | an automatic retry         |
- * | server (5xx)    | "Not done. Nothing was saved."                  | Try again                  |
+ * | server (5xx)    | "Not done. Nothing was saved." (see below)      | Try again                  |
  * | noAnswer        | "It may have been saved." The request key stays | check, then Try again      |
  * | offline         | you are offline                                 | a retry when back online   |
  * | sessionExpired  | sign in again; the draft stays on the page      | sign in                    |
+ *
+ * A write is "Not done. Nothing was saved." only when the 5xx carries a code
+ * that is sent before anything is written (`REFUSED_BEFORE_WRITE`). Every
+ * other 5xx on a write may have saved (rule 9 of the redesign checklist): the
+ * API answers 500 for a media write that committed and then could not read
+ * its record back, and the error filter's "Internal server error" stands in
+ * for any unhandled throw, one after the commit included. Such a 5xx, and a
+ * 409 that says the same request is still running (`IN_FLIGHT`), read as no
+ * answer: check first, and the retry keeps the request key. A 409 that says
+ * the key went out before with other details (`REQUEST_KEY_REUSED`) is a
+ * conflict with the admin's own earlier try, not someone else's change.
  *
  * Every case carries a support code under the words ("HTTP 409 ·
  * OFFER_CHANGED", "No answer · timed out"), and none ever reads "Something
@@ -106,6 +117,29 @@ const MAX_RETRY_AFTER_SECONDS = 300;
 
 /** The filter's stand-in for an exception it will not describe: not words for the admin. */
 const UNDESCRIBED_5XX = new Set(["Internal server error", "Request failed"]);
+
+/**
+ * 5xx codes sent only by a refusal made before anything is written, so the
+ * kit may say "Nothing was saved." Add a code only when every path that sends
+ * it refuses before its first write, and name the place.
+ */
+const REFUSED_BEFORE_WRITE: ReadonlySet<string> = new Set([
+  // The admin proxy, before it calls the API (`upstreamMisconfiguredResponse`).
+  "ADMIN_UPSTREAM_MISSING",
+  "ADMIN_UPSTREAM_UNSAFE_PUBLIC",
+  // Give rewards switched off, before any row is planned or written
+  // (`apps/api/src/admin/rewards/reward-list.service.ts`).
+  "REWARD_BATCH_DISABLED",
+  "REWARD_SCHEDULE_DISABLED",
+]);
+
+/** A 409 that says the same request is still running: no answer yet, the key stays. */
+const STILL_RUNNING = "IN_FLIGHT";
+
+/** A 409 that says this request key went out before with other details. */
+const KEY_REUSED = "REQUEST_KEY_REUSED";
+
+const CHECK_FIRST = "Check whether it was saved before you try again.";
 
 type HttpAnswer = {
   status: number;
@@ -265,8 +299,9 @@ function fieldNamed(
   return null;
 }
 
-function kindOf(answer: HttpAnswer): ErrorCaseKind {
+function kindOf(answer: HttpAnswer, op: ErrorOp): ErrorCaseKind {
   const { status } = answer;
+  const code = serverCode(answer);
   if (isRefusal({ status })) return "refused";
   if (status === 401) {
     return isResourceNotFoundUnauthorized(answer.body) ||
@@ -275,13 +310,54 @@ function kindOf(answer: HttpAnswer): ErrorCaseKind {
       : "sessionExpired";
   }
   if (status === 404 || status === 410) return "notFound";
-  if (status === 409 || status === 412) return "conflict";
+  if (status === 409 || status === 412) {
+    return code === STILL_RUNNING ? "noAnswer" : "conflict";
+  }
   if (status === 429) return "rateLimited";
   if (status === 408 || status === 502 || status === 504) return "noAnswer";
-  if (status >= 500) return serverWroteIt(answer) ? "server" : "noAnswer";
+  if (status >= 500) {
+    if (code !== null && REFUSED_BEFORE_WRITE.has(code)) return "server";
+    // A read saves nothing, so a 5xx the server wrote is only its problem.
+    return op === "read" && serverWroteIt(answer) ? "server" : "noAnswer";
+  }
   if (status >= 400) return "validation";
   // A 1xx to 3xx handed to the error kit is an answer the page could not use.
   return "noAnswer";
+}
+
+/** The server's words as one sentence, ending with a full stop. */
+function sentence(words: string): string {
+  return /[.!?]$/.test(words) ? words : `${words}.`;
+}
+
+/**
+ * The words for an answer that does not say whether the write landed: the
+ * same request still running, or a 5xx the server wrote that names no
+ * refusal made before writing. Null when no such answer came, so the kit
+ * says no answer came back.
+ */
+function unsettledWords(
+  answer: HttpAnswer,
+  op: ErrorOp,
+  words: string | null,
+  code: string,
+): Pick<ErrorCase, "title" | "detail" | "code"> | null {
+  if (answer.status === 409 || answer.status === 412) {
+    return op === "read"
+      ? {
+          title: "Could not load yet. The server is still working on it.",
+          detail: null,
+          code,
+        }
+      : { title: "It is still being saved.", detail: CHECK_FIRST, code };
+  }
+  if (answer.status < 500 || !serverWroteIt(answer)) return null;
+  const described = words && !UNDESCRIBED_5XX.has(words) ? words : null;
+  return {
+    title: "The server had a problem. It may have been saved.",
+    detail: described ? `${sentence(described)} ${CHECK_FIRST}` : CHECK_FIRST,
+    code,
+  };
 }
 
 /** Why no answer came, for the support line. */
@@ -356,7 +432,7 @@ export function describeError(
     return finish("noAnswer", noAnswerWords(op, noAnswerReason(error)));
   }
 
-  const kind = kindOf(answer);
+  const kind = kindOf(answer, op);
   const words = serverWords(answer);
   const code = supportCode(answer);
   switch (kind) {
@@ -365,7 +441,11 @@ export function describeError(
     case "sessionExpired":
       return finish(kind, {
         title: "Your session ended.",
-        detail: "Sign in again. Your draft stays on this page.",
+        // A read has no draft to keep.
+        detail:
+          op === "read"
+            ? "Sign in again."
+            : "Sign in again. Your draft stays on this page.",
         code,
       });
     case "notFound":
@@ -375,6 +455,14 @@ export function describeError(
         code,
       });
     case "conflict":
+      if (serverCode(answer) === KEY_REUSED) {
+        // The admin's own earlier try, which may have saved: never someone else.
+        return finish(kind, {
+          title: "Not done: an earlier try sent other details.",
+          detail: "Reload to see whether that was saved, then send again.",
+          code,
+        });
+      }
       return finish(kind, {
         title: "Someone changed it since you opened it.",
         detail: words ?? "Reload to see the change, then decide.",
@@ -397,7 +485,11 @@ export function describeError(
         code,
       });
     case "noAnswer":
-      return finish(kind, noAnswerWords(op, noAnswerReason(error)));
+      return finish(
+        kind,
+        unsettledWords(answer, op, words, code) ??
+          noAnswerWords(op, noAnswerReason(error)),
+      );
     case "validation": {
       const field =
         op === "write" ? fieldNamed(answer, words, options.fields) : null;
@@ -428,7 +520,7 @@ function noAnswerWords(
     ? { title: "Could not load. No answer came back.", detail: null, code }
     : {
         title: "No answer came back. It may have been saved.",
-        detail: "Check whether it was saved before you try again.",
+        detail: CHECK_FIRST,
         code,
       };
 }

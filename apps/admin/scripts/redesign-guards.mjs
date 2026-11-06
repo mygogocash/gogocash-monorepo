@@ -97,7 +97,9 @@ const USE = {
  *     (`x instanceof Error ? x.message`, `&& x.message` not compared), a cast
  *     to `Error`, `AxiosError` or a `{ message }` shape read for its message,
  *     a query's `.error?.message`, and `String(err)`, `${err}` or
- *     `err.toString()` on an error named `e`, `err` or `error`.
+ *     `err.toString()` on an error named `e`, `err` or `error`; and the
+ *     `.message` of an error so named shown in JSX or a template
+ *     (`{error?.message}`) or put into state (`setNotice(err.message)`).
  * A comparison (`error.message === KNOWN_WORDS`) only reads the message and
  * is not caught; nor is a page's own Error class (`instanceof SaveRefused`).
  * Tests quote both to prove a page never shows them, so tests are exempt.
@@ -134,6 +136,12 @@ const RAW_MESSAGE = [
   new RegExp(`\\bString\\(\\s*${ERROR_NAME}\\s*\\)`, "g"),
   new RegExp(`\\$\\{\\s*${ERROR_NAME}\\s*\\}`, "g"),
   new RegExp(`(?<![\\w$.])${ERROR_NAME}\\s*\\??\\.\\s*toString\\(\\s*\\)`, "g"),
+  // Shown in JSX or a template, or put into state: `{error?.message}`,
+  // `setNotice(err.message)`. A typed `Error | null` needs no cast.
+  new RegExp(
+    String.raw`(?:\{\s*|\bset[A-Z][\w$]*\(\s*)${ERROR_NAME}\s*\??\.\s*message\b${NOT_SHOWN}`,
+    "g",
+  ),
 ];
 
 /** Name words that make an identifier money: `max_cap`, `totalFees`, `target_thb_minor`. */

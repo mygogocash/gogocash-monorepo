@@ -24,10 +24,10 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
-### 2026-11-07 — A 5xx says "nothing was saved" only when the API wrote the answer
-- Lesson: Read a failed write with the error kit (`describeError` in `src/redesign/ui/errorCases.ts`). It says "Not done. Nothing was saved." only for a 5xx carrying the API's envelope (`message` or `code`). A 502, a 504, a 408, or a 5xx whose body is an edge page or empty is no answer: "It may have been saved." Keep the request key (`requestKey` / `settleRequestKey`) so the retry is the same request.
-- Why: The admin proxy answers 500 with no body when its upstream fetch throws mid-request, and Railway's edge answers 502 or 504, so the write may have finished. `apiClient` also fills an empty body with `friendlyStatusMessage(status)`, the generic line, which is not the server's words.
-- Source: #5710 (E1)
+### 2026-11-07 — A 5xx says "nothing was saved" only when its code says the server refused before writing
+- Lesson: Read a failed write with the error kit (`describeError` in `src/redesign/ui/errorCases.ts`). It says "Not done. Nothing was saved." only for a 5xx whose code is in `REFUSED_BEFORE_WRITE` (sent only before the first write: the admin proxy's `ADMIN_UPSTREAM_*`, Give rewards' `REWARD_BATCH_DISABLED`). Every other 5xx on a write, the API's own envelope included, may have saved: "It may have been saved.", check first, and keep the request key (`requestKey` / `settleRequestKey`). A 409 `IN_FLIGHT` (the same request still running) is read the same way, never as someone else's change.
+- Why: The API's envelope is no proof: `policy-media-write.service.ts` answers 500 "Media write committed without an owner result" after its commit, and the error filter writes "Internal server error" for any unhandled throw, one after the commit included. The first cut of the kit drew "Nothing was saved" over that detail, and a 409 "already in progress" dropped the key, so the next Create would have made a second brand (#5720 review round 1, M1 and M2). Add a code to the set only when every path that sends it refuses before writing.
+- Source: #5710 (E1, review round 1 M1 and M2 on #5720)
 
 ### 2026-11-07 — A link built from window.location in a client component reads it through useSyncExternalStore
 - Lesson: When a client component draws an href or text from `window.location`, read it with `useSyncExternalStore(subscribe, clientSnapshot, serverSnapshot)`, never `typeof window === "undefined" ? a : b` in render. Test it by drawing with `renderToString` while `window` is stubbed to undefined, then `hydrateRoot`, and assert the attribute after hydration.

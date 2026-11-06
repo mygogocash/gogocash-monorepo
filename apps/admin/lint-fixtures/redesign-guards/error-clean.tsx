@@ -28,6 +28,19 @@ export function namedNotError(errorCount: number, item: { message: string }) {
   return [String(errorCount), item.message, `${errorCount} errors`];
 }
 
+export function messageCompared(
+  error: Error | null,
+  setOpen: (open: boolean) => void,
+) {
+  setOpen(error?.message === SEARCH_NOT_APPLIED);
+  return { message: error?.message.length };
+}
+
+export function OwnErrorInJsx({ error }: { error: SaveRefused }) {
+  // guard-ok: raw-error-message SaveRefused carries this page's own copy
+  return <p>{error.message}</p>;
+}
+
 export function suppressed(error: unknown) {
   // guard-ok: raw-error-message a local Error this page throws with copy
   return error instanceof Error ? error.message : "";

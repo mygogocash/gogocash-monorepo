@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import ErrorLine from "./ErrorLine";
@@ -96,7 +96,21 @@ const CASES: [string, unknown][] = [
   ["not found", answer(404, { message: "Offer not found" })],
   ["conflict", answer(409, "")],
   ["rate limited", answer(429, "", { "retry-after": "9" })],
-  ["server", answer(500, { message: "Internal server error" })],
+  [
+    "server",
+    answer(503, {
+      message: "Giving rewards from a list is switched off.",
+      code: "REWARD_BATCH_DISABLED",
+    }),
+  ],
+  [
+    "server, may have saved",
+    answer(500, { message: "Media write committed without an owner result" }),
+  ],
+  [
+    "still running",
+    answer(409, { message: "Already in progress", code: "IN_FLIGHT" }),
+  ],
   ["no answer", new EmptyAnswerError()],
   ["offline", new Error("Couldn't reach the server.")],
   ["session expired", answer(401, "")],
@@ -179,6 +193,35 @@ describe("error kit contrast, light and dark (#5710)", () => {
     for (const { words, fg, bg } of wordPairs(
       document.querySelector("[data-toast]")!,
     )) {
+      for (const set of [LIGHT, DARK]) {
+        expect(
+          contrast(set.get(fg)!, set.get(bg)!),
+          words,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it("the line that says more errors wait > every word reaches 4.5:1", () => {
+    const err = (id: string) => ({
+      id,
+      tone: "error" as const,
+      error: new EmptyAnswerError(),
+    });
+    render(
+      <ToastStack
+        toasts={[err("a"), err("b"), err("c"), err("d")]}
+        onDismiss={() => {}}
+      />,
+    );
+    const line = screen.getByText(
+      "1 more message is waiting. Close one to see it.",
+    );
+    const pairs = wordPairs(line.parentElement!).filter(
+      (pair) => pair.words === line.textContent,
+    );
+    expect(pairs).toHaveLength(1);
+    for (const { words, fg, bg } of pairs) {
       for (const set of [LIGHT, DARK]) {
         expect(
           contrast(set.get(fg)!, set.get(bg)!),

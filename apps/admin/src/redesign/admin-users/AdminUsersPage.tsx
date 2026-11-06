@@ -334,6 +334,7 @@ export default function AdminUsersPage() {
     },
     onError: async (error, { user }) => {
       if (error instanceof NothingWrittenError) {
+        // guard-ok: raw-error-message NothingWrittenError carries this page's own copy
         setCountriesError(error.message);
         return;
       }

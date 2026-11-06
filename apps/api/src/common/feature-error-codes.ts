@@ -16,8 +16,16 @@ export const FEATURE_ERROR_CODES = [
   // Withdraw replay refused as settled (apps/app/src/withdraw/staleWithdrawCommand.ts).
   'IDEMPOTENCY_KEY_ALREADY_SETTLED',
   // Spend import and bank link (apps/app/src/screens/CustomerSpendImportScreen.tsx).
+  // IN_FLIGHT also answers a durable media write (brand, offer, policy, quest)
+  // whose same request is still running: the admin error kit keeps its request
+  // key and checks first (apps/admin/src/redesign/ui/errorCases.ts, #5710).
   'BANK_LINK_UNAVAILABLE',
   'IN_FLIGHT',
+  // A durable media write's request key sent again with another payload
+  // (policy-media-write.service.ts, quest-media-write.service.ts): the admin
+  // error kit reads it as the admin's own earlier try, not someone else's
+  // change (#5710).
+  'REQUEST_KEY_REUSED',
   // Policy category retire and delete content (apps/admin/src/components/policy/PolicyTable.tsx).
   'POLICY_CATEGORY_REVISION_CONFLICT',
   // Quest referral task rules (apps/admin/src/components/quest/QuestTable.tsx).

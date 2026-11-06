@@ -153,10 +153,14 @@ export class PolicyMediaWriteService {
       .read('primary')
       .lean();
     if (replay) {
+      // Coded (FEATURE_ERROR_CODES) so the admin error kit (#5710) reads an
+      // earlier try of its own, not someone else's change, and keeps the
+      // request key while the same request is still running.
       if (replay.payload_hash !== input.payloadHash) {
-        throw new ConflictException(
-          'request_key was already used for another media payload',
-        );
+        throw new ConflictException({
+          code: 'REQUEST_KEY_REUSED',
+          message: 'request_key was already used for another media payload',
+        });
       }
       if (replay.status === 'committed') {
         const owner = await input.readCommittedOwner();
@@ -165,7 +169,10 @@ export class PolicyMediaWriteService {
           'Committed media command owner could not be read',
         );
       }
-      throw new ConflictException('This media write is already in progress');
+      throw new ConflictException({
+        code: 'IN_FLIGHT',
+        message: 'This media write is already in progress',
+      });
     }
 
     const attemptToken = randomUUID();

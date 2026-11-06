@@ -46,32 +46,41 @@ const MAX_TOASTS = 3;
 const INFO_MS = 5000;
 
 /**
- * At most 3, the newest (last) always kept: the oldest info toast goes first,
- * since an error may still need a decision, then the oldest of the rest.
+ * Room for at most 3: info toasts make it, the oldest first, the newest one
+ * too when the other places are all errors. An error is never dropped: a
+ * failure may still need a decision, and a wait still has its retry to run.
+ * Errors beyond 3 wait in order behind the three on screen.
  */
-function capped(list: readonly StackToast[]): StackToast[] {
+function trimmed(list: readonly StackToast[]): StackToast[] {
   const out = [...list];
   while (out.length > MAX_TOASTS) {
-    const info = out.findIndex(
-      (toast, i) => toast.tone === "info" && i < out.length - 1,
-    );
-    out.splice(info >= 0 ? info : 0, 1);
+    const info = out.findIndex((toast) => toast.tone === "info");
+    if (info < 0) break;
+    out.splice(info, 1);
   }
   return out;
 }
 
 /**
  * The list after `next` arrives: a toast with the same id is replaced in
- * place (and announced again), anything else joins the end, and the list is
- * cut to 3.
+ * place (and announced again), anything else joins the end, and info toasts
+ * make room so at most 3 are on screen. Errors are never dropped; a fourth
+ * waits behind the three on screen until one is closed.
  */
 export function pushToast(
   list: readonly StackToast[],
   next: StackToast,
 ): StackToast[] {
   const at = list.findIndex((toast) => toast.id === next.id);
-  if (at < 0) return capped([...list, next]);
-  return capped(list.map((toast, i) => (i === at ? next : toast)));
+  if (at < 0) return trimmed([...list, next]);
+  return trimmed(list.map((toast, i) => (i === at ? next : toast)));
+}
+
+/** The line under the alerts while errors wait behind the three on screen. */
+function waitingWords(count: number): string {
+  return count === 1
+    ? "1 more message is waiting. Close one to see it."
+    : `${count} more messages are waiting. Close one to see the next.`;
 }
 
 // Client-only, as the Toast card is: both live regions are drawn on the first
@@ -86,9 +95,10 @@ const BOX =
 
 /**
  * Held while the pointer or focus is inside; when neither is, the time left
- * runs out and `onTimeUp` is called once. `ms` null never times out.
+ * runs out and `onTimeUp` is called once. `ms` null never times out. A new
+ * `round` (the toast replaced under its id) starts the full time again.
  */
-function useHeldTimer(ms: number | null, onTimeUp: () => void) {
+function useHeldTimer(ms: number | null, round: number, onTimeUp: () => void) {
   const upRef = useRef(onTimeUp);
   useEffect(() => {
     upRef.current = onTimeUp;
@@ -97,6 +107,11 @@ function useHeldTimer(ms: number | null, onTimeUp: () => void) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const holding = hovered || focused;
+
+  // Before the timer below, so a new round's timer starts from the full time.
+  useEffect(() => {
+    left.current = ms ?? 0;
+  }, [ms, round]);
 
   useEffect(() => {
     if (ms === null || holding || left.current <= 0) return;
@@ -109,7 +124,7 @@ function useHeldTimer(ms: number | null, onTimeUp: () => void) {
       clearTimeout(timer);
       left.current = Math.max(0, left.current - (Date.now() - started));
     };
-  }, [ms, holding]);
+  }, [ms, holding, round]);
 
   return {
     onPointerEnter: () => setHovered(true),
@@ -126,12 +141,14 @@ function useHeldTimer(ms: number | null, onTimeUp: () => void) {
 
 function InfoToast({
   toast,
+  round,
   onDismiss,
 }: {
   toast: Extract<StackToast, { tone: "info" }>;
+  round: number;
   onDismiss: () => void;
 }) {
-  const hold = useHeldTimer(INFO_MS, onDismiss);
+  const hold = useHeldTimer(INFO_MS, round, onDismiss);
   return (
     <div data-toast="info" className={BOX} {...hold}>
       <FrameIcon
@@ -140,7 +157,7 @@ function InfoToast({
         strokeWidth={2}
         className="text-ggc-accent mt-0.5 shrink-0"
       />
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <span key={round} className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-ggc-body text-ggc-ink font-bold">
           {toast.title}
         </span>
@@ -163,10 +180,12 @@ function InfoToast({
 function ErrorToast({
   toast,
   shown,
+  round,
   onDismiss,
 }: {
   toast: Extract<StackToast, { tone: "error" }>;
   shown: ErrorCase;
+  round: number;
   onDismiss: () => void;
 }) {
   const waits = !shown.needsDecision;
@@ -182,6 +201,7 @@ function ErrorToast({
       ) : null}
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <ErrorCaseView
+          round={round}
           shown={shown}
           actions={toast}
           place="toast"
@@ -199,8 +219,9 @@ function ErrorToast({
 }
 
 // Each toast object gets a number when first drawn: a toast replaced by a new
-// object with the same id is drawn as new nodes, so it is announced again and
-// its wait starts again, while the box keeps its place in the stack.
+// object with the same id draws its words as new nodes, so they are announced
+// again, and its wait or its 5 seconds start again. The box and its buttons
+// stay (keyed by id), so focus inside them stays too.
 let drawn = 0;
 const drawnAs = new WeakMap<object, number>();
 function drawNumber(toast: StackToast): number {
@@ -242,8 +263,12 @@ function caseOf(toast: Extract<StackToast, { tone: "error" }>): ErrorCase {
  *   then close.
  * - No toast ever takes focus. A button in a toast runs the page's handler
  *   and closes the toast.
- * - At most 3 (`pushToast`); above the phone dock on a phone, top right under
- *   the frame's top bar on a desktop. No motion, in either colour scheme.
+ * - At most 3 on screen (`pushToast`): info toasts make room, errors are never
+ *   dropped, and errors beyond 3 wait behind the three with a line that says
+ *   so. Above the phone dock on a phone, top right under the frame's top bar
+ *   on a desktop. No motion, in either colour scheme.
+ * - Both regions are `aria-atomic="false"`, so a new toast is read alone, not
+ *   with every toast already there.
  */
 export default function ToastStack({
   toasts,
@@ -265,25 +290,49 @@ export default function ToastStack({
 
   const urgent: ReactNode[] = [];
   const calm: ReactNode[] = [];
-  for (const toast of capped(toasts)) {
-    const key = `${toast.id}:${drawNumber(toast)}`;
+  const list = trimmed(toasts);
+  const onScreen = list.slice(0, MAX_TOASTS);
+  const waiting = list.length - onScreen.length;
+  for (const toast of onScreen) {
+    const round = drawNumber(toast);
     const close = () => dismissRef.current(toast.id);
     if (toast.tone === "info") {
-      calm.push(<InfoToast key={key} toast={toast} onDismiss={close} />);
+      calm.push(
+        <InfoToast
+          key={toast.id}
+          toast={toast}
+          round={round}
+          onDismiss={close}
+        />,
+      );
     } else {
       const shown = caseOf(toast);
       (shown.needsDecision ? urgent : calm).push(
-        <ErrorToast key={key} toast={toast} shown={shown} onDismiss={close} />,
+        <ErrorToast
+          key={toast.id}
+          toast={toast}
+          shown={shown}
+          round={round}
+          onDismiss={close}
+        />,
       );
     }
   }
 
+  // Phone: above the dock. The frame's dock height when it publishes one on
+  // the page root (this stack is drawn at the body, so a variable set on the
+  // frame's own box never reaches it), else the classic admin's dock.
   const stack = (
-    <div className="pointer-events-none fixed inset-x-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] z-50 flex flex-col gap-2 lg:inset-x-auto lg:top-20 lg:right-6 lg:bottom-auto lg:w-[420px]">
-      <div role="alert" className="flex flex-col gap-2">
+    <div className="pointer-events-none fixed inset-x-4 bottom-[calc(var(--admin-dock-height,calc(4.5rem+env(safe-area-inset-bottom,0px)))+1rem)] z-50 flex flex-col gap-2 lg:inset-x-auto lg:top-20 lg:right-6 lg:bottom-auto lg:w-[420px]">
+      <div role="alert" aria-atomic="false" className="flex flex-col gap-2">
         {urgent}
+        {waiting > 0 ? (
+          <p className="rounded-ggc-xl border-ggc-line bg-ggc-surface font-ggc text-ggc-caption text-ggc-ink-muted shadow-ggc-dialog m-0 border px-4 py-2 tabular-nums">
+            {waitingWords(waiting)}
+          </p>
+        ) : null}
       </div>
-      <div role="status" className="flex flex-col gap-2">
+      <div role="status" aria-atomic="false" className="flex flex-col gap-2">
         {calm}
       </div>
     </div>

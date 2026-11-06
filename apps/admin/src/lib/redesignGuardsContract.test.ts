@@ -677,6 +677,11 @@ describe("check-redesign-guards: error words (#5710)", () => {
     ["String(err)", "RAW-ERROR-MESSAGE  ::  String(err)"],
     ["an error in a template", "RAW-ERROR-MESSAGE  ::  ${err}"],
     ["err.toString()", "RAW-ERROR-MESSAGE  ::  err.toString()"],
+    ["a bare error's message in JSX", "RAW-ERROR-MESSAGE  ::  {error?.message"],
+    [
+      "an error's message put into state",
+      "RAW-ERROR-MESSAGE  ::  setNotice(err.message",
+    ],
   ])("given %s > then it exits 1 and names it", (_label, expected) => {
     const result = runGateOnce(fixture("error-offenders.tsx"));
 
@@ -688,8 +693,8 @@ describe("check-redesign-guards: error words (#5710)", () => {
     const result = runGateOnce(fixture("error-offenders.tsx"));
 
     // 5 generic (the import, a string, JSX text, the constant, a template)
-    // and 12 raw (3 axios phrases, 9 code shapes).
-    expect(result.stderr).toContain("17 finding(s) in 1 file(s)");
+    // and 14 raw (3 axios phrases, 11 code shapes).
+    expect(result.stderr).toContain("19 finding(s) in 1 file(s)");
     expect(result.stderr).toContain("errorCases.ts");
   });
 
@@ -702,7 +707,7 @@ describe("check-redesign-guards: error words (#5710)", () => {
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(
-      "2 file(s) clean, 1 suppressed by guard-ok",
+      "2 file(s) clean, 2 suppressed by guard-ok",
     );
   });
 
@@ -714,8 +719,11 @@ describe("check-redesign-guards: error words (#5710)", () => {
         'const b = (error as Error).message.includes("replica set");',
         "const c = query.error?.message !== undefined;",
         "const d = error instanceof Error && error.message == KNOWN;",
+        "setOpen(err.message === KNOWN);",
+        "const e = { message: error.message.trim() === '' };",
+        "const f = <p>{error.message.length}</p>;",
       ].join("\n"),
-      "src/redesign/x/model.ts",
+      "src/redesign/x/model.tsx",
     );
     expect(scan.findings).toEqual([]);
   });

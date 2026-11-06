@@ -59,4 +59,15 @@ export function stringified(err: Error) {
   return [String(err), `Failed: ${err}`, err.toString()];
 }
 
+export function BareQueryMessage({ error }: { error: Error | null }) {
+  return <p>{error?.message}</p>;
+}
+
+export function messageIntoState(
+  err: Error,
+  setNotice: (words: string) => void,
+) {
+  setNotice(err.message);
+}
+
 type AxiosError = Error;

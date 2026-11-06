@@ -33,6 +33,17 @@ const answer = (
   headers: Record<string, string> = {},
 ) => ({ status, data, headers });
 
+const holders: HTMLElement[] = [];
+
+/** Focus stays on a control elsewhere on the page, so a wait line takes none. */
+function holdFocus() {
+  const holder = document.createElement("button");
+  holder.textContent = "Elsewhere";
+  document.body.appendChild(holder);
+  holder.focus();
+  holders.push(holder);
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("navigator", { ...navigator, onLine: true });
@@ -40,6 +51,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  for (const holder of holders.splice(0)) holder.remove();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -50,28 +62,86 @@ describe("ErrorLine: one line per case", () => {
     expect(container.textContent).toBe("");
   });
 
-  it("server 5xx > 'Not done. Nothing was saved.' as an alert, the code underneath, and Try again", () => {
+  it("server 5xx refused before writing > 'Not done. Nothing was saved.' as an alert, the code underneath, and Try again", () => {
     const onRetry = vi.fn();
     render(
       <ErrorLine
-        error={answer(500, envelope(500, "Internal server error"))}
+        error={answer(503, {
+          message: "Giving rewards from a list is switched off.",
+          code: "REWARD_BATCH_DISABLED",
+        })}
         onRetry={onRetry}
       />,
     );
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent("Not done. Nothing was saved.");
-    expect(alert).toHaveTextContent("HTTP 500");
-    expect(alert).not.toHaveTextContent("Internal server error");
+    expect(alert).toHaveTextContent(
+      "Giving rewards from a list is switched off.",
+    );
+    expect(alert).toHaveTextContent("HTTP 503 · REWARD_BATCH_DISABLED");
     expect(screen.getByText("Not done. Nothing was saved.")).toHaveClass(
       "text-ggc-danger",
     );
-    expect(screen.getByText("HTTP 500")).toHaveClass(
+    expect(screen.getByText("HTTP 503 · REWARD_BATCH_DISABLED")).toHaveClass(
       "text-ggc-caption",
       "text-ggc-ink-faint",
       "font-ggc-mono",
     );
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("any other 5xx on a write > it may have been saved, Check first, then Try again: never 'Nothing was saved'", () => {
+    const onCheck = vi.fn();
+    render(
+      <ErrorLine
+        error={answer(
+          500,
+          envelope(500, "Media write committed without an owner result"),
+        )}
+        onCheck={onCheck}
+        onRetry={() => {}}
+      />,
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(
+      "The server had a problem. It may have been saved.",
+    );
+    expect(alert).toHaveTextContent(
+      "Media write committed without an owner result. Check whether it was saved before you try again.",
+    );
+    expect(alert).toHaveTextContent("HTTP 500");
+    expect(alert).not.toHaveTextContent(/nothing was saved/i);
+    const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(buttons).toEqual(["Check if it was saved", "Try again"]);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check if it was saved" }),
+    );
+    expect(onCheck).toHaveBeenCalledTimes(1);
+  });
+
+  it("a 409 for the same request still running > still being saved, Check and Try again, no Reload", () => {
+    render(
+      <ErrorLine
+        error={answer(
+          409,
+          envelope(409, "This media write is already in progress", {
+            code: "IN_FLIGHT",
+          }),
+        )}
+        onCheck={() => {}}
+        onRetry={() => {}}
+        onReload={() => {}}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "It is still being saved.",
+    );
+    expect(screen.getByRole("alert")).not.toHaveTextContent(
+      "Someone changed it",
+    );
+    const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(buttons).toEqual(["Check if it was saved", "Try again"]);
   });
 
   it("refused 403 > the server's words in the grey refusal line, and no Try again even when the page offers one", () => {
@@ -254,6 +324,7 @@ describe("ErrorLine: one line per case", () => {
 
   it("rate limited 429 > a status that counts down and tries again on its own, once", () => {
     const onRetry = vi.fn();
+    holdFocus();
     render(
       <ErrorLine
         error={answer(
@@ -307,6 +378,7 @@ describe("ErrorLine: one line per case", () => {
   it("offline > a status, and the retry runs once when the browser is back online", () => {
     vi.stubGlobal("navigator", { ...navigator, onLine: false });
     const onRetry = vi.fn();
+    holdFocus();
     render(
       <ErrorLine
         error={new Error("Couldn't reach the server.")}
@@ -325,6 +397,40 @@ describe("ErrorLine: one line per case", () => {
       window.dispatchEvent(new Event("online"));
     });
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("offline with no retry offered > tells the admin to try again, never that it tries on its own", () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    holdFocus();
+    render(<ErrorLine error={new Error("Couldn't reach the server.")} />);
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("You are offline.");
+    expect(status).toHaveTextContent("Try again when you are back online.");
+    expect(status).not.toHaveTextContent("It tries again");
+  });
+
+  it("offline, then the browser says online before its event > the line is not read again into another case", () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    const error = new Error("Couldn't reach the server.");
+    function Page() {
+      const [n, setN] = useState(0);
+      return (
+        <>
+          <button type="button" onClick={() => setN(n + 1)}>
+            Render {n}
+          </button>
+          <ErrorLine error={error} onRetry={() => {}} />
+        </>
+      );
+    }
+    holdFocus();
+    render(<Page />);
+    const status = screen.getByRole("status");
+    vi.stubGlobal("navigator", { ...navigator, onLine: true });
+    fireEvent.click(screen.getByRole("button", { name: /Render/ }));
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status).toHaveTextContent("You are offline.");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("every case keeps its code under the words, and none reads a generic line", () => {
@@ -391,6 +497,134 @@ describe("ErrorLine: focus", () => {
   it("a refusal > the refusal line takes focus when the body has it", () => {
     render(<ErrorLine error={answer(403, "")} />);
     expect(document.activeElement).toBe(screen.getByRole("alert"));
+  });
+});
+
+describe("ErrorLine: a wait's status region is on the page before the wait (LESSONS: status region)", () => {
+  const RATE_LIMITED = () => answer(429, "", { "retry-after": "5" });
+
+  /** A page whose Save stays on the page (or leaves it, with `removes`). */
+  function Page({
+    make,
+    removes = false,
+  }: {
+    make: () => unknown;
+    removes?: boolean;
+  }) {
+    const [error, setError] = useState<unknown>(null);
+    return (
+      <>
+        {removes && error ? null : (
+          <button type="button" onClick={() => setError(make())}>
+            Save
+          </button>
+        )}
+        <button type="button" onClick={() => setError(make())}>
+          Send without focus
+        </button>
+        <ErrorLine error={error} onRetry={() => {}} />
+      </>
+    );
+  }
+
+  it("no error > an empty status region is already on the page, screen-reader-only and never hidden", () => {
+    render(<ErrorLine error={null} />);
+    const region = screen.getByRole("status");
+    expect(region.textContent).toBe("");
+    expect(region).toHaveClass("sr-only");
+    expect(region.hidden).toBe(false);
+    expect(region.getAttribute("aria-hidden")).toBeNull();
+  });
+
+  it.each([
+    ["a rate limit", RATE_LIMITED, "Too many requests right now."],
+    [
+      "being offline",
+      () => {
+        vi.stubGlobal("navigator", { ...navigator, onLine: false });
+        return new Error("Couldn't reach the server.");
+      },
+      "You are offline.",
+    ],
+  ])(
+    "%s while focus stays on Save > the line goes into the region that was there before, with no role of its own, and focus stays",
+    (_label, make, words) => {
+      render(<Page make={make} />);
+      const before = screen.getByRole("status");
+      const save = screen.getByRole("button", { name: "Save" });
+      save.focus();
+      fireEvent.click(save);
+      const line = screen.getByText(words);
+      expect(line.closest("[role],[aria-live]")).toBe(before);
+      expect(before).not.toHaveClass("sr-only");
+      expect(document.activeElement).toBe(save);
+    },
+  );
+
+  it("the same wait twice > a new line in the same region, so it is read twice", () => {
+    render(<Page make={RATE_LIMITED} />);
+    const region = screen.getByRole("status");
+    const save = screen.getByRole("button", { name: "Save" });
+    save.focus();
+    fireEvent.click(save);
+    const first = screen.getByText("Too many requests right now.");
+    fireEvent.click(save);
+    const second = screen.getByText("Too many requests right now.");
+    expect(second).not.toBe(first);
+    expect(second.closest("[role]")).toBe(region);
+  });
+
+  it("focus already on the page body > the line takes focus outside the region and never passes through it", () => {
+    render(<Page make={RATE_LIMITED} />);
+    const region = screen.getByRole("status");
+    const added: Node[] = [];
+    const watch = new MutationObserver((records) => {
+      for (const r of records) added.push(...r.addedNodes);
+    });
+    watch.observe(region, { childList: true, subtree: true });
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.click(screen.getByRole("button", { name: "Send without focus" }));
+    const line = screen.getByText("Too many requests right now.");
+    // Records still queued for the callback are read too, before disconnect.
+    for (const r of watch.takeRecords()) added.push(...r.addedNodes);
+    watch.disconnect();
+    expect(added).toEqual([]);
+    expect(region.textContent).toBe("");
+    expect(line.closest("[role]")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.contains(line)).toBe(true);
+  });
+
+  it("a wait drawn on the first render while focus is on the page body > the line takes focus, outside the region", () => {
+    render(<ErrorLine error={RATE_LIMITED()} onRetry={() => {}} />);
+    const line = screen.getByText("Too many requests right now.");
+    expect(screen.getByRole("status").contains(line)).toBe(false);
+    expect(document.activeElement?.contains(line)).toBe(true);
+  });
+
+  it("the press removes Save in the same update > the line moves to its focus slot and takes focus", () => {
+    render(<Page make={RATE_LIMITED} removes />);
+    const region = screen.getByRole("status");
+    const save = screen.getByRole("button", { name: "Save" });
+    save.focus();
+    fireEvent.click(save);
+    const line = screen.getByText("Too many requests right now.");
+    expect(region.contains(line)).toBe(false);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.contains(line)).toBe(true);
+  });
+
+  it("a failure that needs a decision > an alert outside the status region, which stays empty", () => {
+    render(<Page make={() => answer(409, "")} />);
+    const region = screen.getByRole("status");
+    const save = screen.getByRole("button", { name: "Save" });
+    save.focus();
+    fireEvent.click(save);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Someone changed it since you opened it.",
+    );
+    expect(region.textContent).toBe("");
   });
 });
 

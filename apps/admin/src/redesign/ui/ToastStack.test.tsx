@@ -26,9 +26,17 @@ const answer = (
   headers: Record<string, string> = {},
 ) => ({ status, data, headers });
 
+/** The filter's 500: it may have come after the commit, so it may have saved. */
 const SERVER_500 = answer(500, {
   statusCode: 500,
   message: "Internal server error",
+});
+
+/** A 503 the API sends only before any write: nothing was saved. */
+const SERVER_REFUSED = answer(503, {
+  statusCode: 503,
+  message: "Giving rewards from a list is switched off.",
+  code: "REWARD_BATCH_DISABLED",
 });
 
 beforeEach(() => {
@@ -103,7 +111,10 @@ describe("ToastStack: live regions", () => {
         onDismiss={() => {}}
       />,
     );
-    expect(alerts()).toHaveTextContent("Not done. Nothing was saved.");
+    expect(alerts()).toHaveTextContent(
+      "The server had a problem. It may have been saved.",
+    );
+    expect(alerts()).not.toHaveTextContent(/nothing was saved/i);
     expect(alerts()).toHaveTextContent("HTTP 500");
     expect(alerts()).not.toHaveTextContent("Export ready");
     expect(statuses()).toHaveTextContent("Export ready");
@@ -124,6 +135,39 @@ describe("ToastStack: live regions", () => {
       />,
     );
     expect(statuses()).toHaveTextContent("Too many requests right now.");
+    expect(alerts().textContent).toBe("");
+  });
+
+  it("both regions read only what changed, not every toast again", () => {
+    render(<ToastStack toasts={[]} onDismiss={() => {}} />);
+    expect(alerts()).toHaveAttribute("aria-atomic", "false");
+    expect(statuses()).toHaveAttribute("aria-atomic", "false");
+  });
+
+  it("an offline toast, then the browser says online before its event > it keeps its case and its region", () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    const toast: StackToast = {
+      id: "off",
+      tone: "error",
+      error: new Error("Couldn't reach the server."),
+      onRetry: () => {},
+    };
+    function Holder() {
+      const [n, setN] = useState(0);
+      return (
+        <>
+          <button type="button" onClick={() => setN(n + 1)}>
+            Render {n}
+          </button>
+          <ToastStack toasts={[toast]} onDismiss={() => {}} />
+        </>
+      );
+    }
+    render(<Holder />);
+    expect(statuses()).toHaveTextContent("You are offline.");
+    vi.stubGlobal("navigator", { ...navigator, onLine: true });
+    fireEvent.click(screen.getByRole("button", { name: /Render/ }));
+    expect(statuses()).toHaveTextContent("You are offline.");
     expect(alerts().textContent).toBe("");
   });
 
@@ -206,6 +250,70 @@ describe("ToastStack: how long a toast stays", () => {
     expect(screen.queryByText("Export ready")).toBeNull();
   });
 
+  it("info with focus moving inside it > still held", () => {
+    render(
+      <Page initial={[{ id: "i", tone: "info", title: "Export ready" }]} />,
+    );
+    const close = within(statuses()).getByRole("button", {
+      name: "Close message",
+    });
+    const box = close.closest("[data-toast]")!;
+    act(() => {
+      close.focus();
+    });
+    // Focus leaves the button for another node inside the same toast.
+    fireEvent.focusOut(close, { relatedTarget: box });
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(screen.getByText("Export ready")).toBeInTheDocument();
+  });
+
+  it("info replaced under the same id > its 5 seconds start again", () => {
+    function Replace() {
+      const [toasts, setToasts] = useState<StackToast[]>([
+        { id: "i", tone: "info", title: "Export ready" },
+      ]);
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() =>
+              setToasts((list) =>
+                pushToast(list, {
+                  id: "i",
+                  tone: "info",
+                  title: "Second export ready",
+                }),
+              )
+            }
+          >
+            Again
+          </button>
+          <ToastStack
+            toasts={toasts}
+            onDismiss={(id) =>
+              setToasts((list) => list.filter((t) => t.id !== id))
+            }
+          />
+        </>
+      );
+    }
+    render(<Replace />);
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Again" }));
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    expect(screen.getByText("Second export ready")).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(screen.queryByText("Second export ready")).toBeNull();
+  });
+
   it("an error that needs a decision > stays until it is dismissed", () => {
     const onDismissed = vi.fn();
     render(
@@ -277,6 +385,25 @@ describe("ToastStack: how long a toast stays", () => {
     expect(onDismissed).toHaveBeenCalledWith("off");
   });
 
+  it("offline with no retry offered > tells the admin to try again, never that it tries on its own", () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    render(
+      <ToastStack
+        toasts={[
+          {
+            id: "off",
+            tone: "error",
+            error: new Error("Couldn't reach the server."),
+          },
+        ]}
+        onDismiss={() => {}}
+      />,
+    );
+    expect(statuses()).toHaveTextContent("You are offline.");
+    expect(statuses()).toHaveTextContent("Try again when you are back online.");
+    expect(statuses()).not.toHaveTextContent("It tries again");
+  });
+
   it("Try again in a toast > runs the page's retry and closes the toast", () => {
     const onRetry = vi.fn();
     const onDismissed = vi.fn();
@@ -335,16 +462,60 @@ describe("ToastStack: at most 3", () => {
     ]);
   });
 
-  it("three errors and a fourth > the oldest goes", () => {
+  it("three errors waiting on a decision and an info toast > the info toast makes room: no error is dropped", () => {
+    const noAnswer = (id: string): StackToast => ({
+      id,
+      tone: "error",
+      error: new EmptyAnswerError(),
+    });
+    const list = [
+      noAnswer("pay-1"),
+      noAnswer("pay-2"),
+      noAnswer("pay-3"),
+    ].reduce<StackToast[]>(pushToast, []);
+    expect(pushToast(list, info("i")).map((t) => t.id)).toEqual([
+      "pay-1",
+      "pay-2",
+      "pay-3",
+    ]);
+  });
+
+  it("three errors and a fourth error > none is dropped: the fourth waits behind the three", () => {
     const list = [err("e1"), err("e2"), err("e3")].reduce<StackToast[]>(
       pushToast,
       [],
     );
-    expect(pushToast(list, info("i1")).map((t) => t.id)).toEqual([
+    expect(pushToast(list, err("e4")).map((t) => t.id)).toEqual([
+      "e1",
       "e2",
       "e3",
-      "i1",
+      "e4",
     ]);
+  });
+
+  it("a fourth error on screen > 3 drawn, a line says one more waits, and it shows when one closes", () => {
+    render(<Page initial={[err("e1"), err("e2"), err("e3"), err("e4")]} />);
+    expect(document.querySelectorAll("[data-toast]")).toHaveLength(3);
+    expect(alerts()).toHaveTextContent(
+      "1 more message is waiting. Close one to see it.",
+    );
+    fireEvent.click(
+      within(alerts()).getAllByRole("button", { name: "Close message" })[0],
+    );
+    expect(document.querySelectorAll("[data-toast]")).toHaveLength(3);
+    expect(alerts()).not.toHaveTextContent("more message");
+  });
+
+  it("two more waiting > the line counts them", () => {
+    render(
+      <ToastStack
+        toasts={[err("e1"), err("e2"), err("e3"), err("e4"), err("e5")]}
+        onDismiss={() => {}}
+      />,
+    );
+    expect(alerts()).toHaveTextContent(
+      "2 more messages are waiting. Close one to see the next.",
+    );
   });
 
   it("the same id again > replaced in place, not stacked", () => {
@@ -373,7 +544,9 @@ describe("ToastStack: where and how it is drawn", () => {
     for (const token of [
       "fixed",
       "inset-x-4",
-      "bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))]",
+      // The dock's height when the frame publishes it, else the classic
+      // admin's dock (4.5rem) plus the safe area, then a 1rem gap.
+      "bottom-[calc(var(--admin-dock-height,calc(4.5rem+env(safe-area-inset-bottom,0px)))+1rem)]",
       "lg:top-20",
       "lg:right-6",
       "lg:bottom-auto",
@@ -404,7 +577,7 @@ describe("ToastStack: where and how it is drawn", () => {
   it("an identical toast again > drawn as a new node, so it is announced again", () => {
     function Repeat() {
       const [toasts, setToasts] = useState<StackToast[]>([
-        { id: "e", tone: "error", error: SERVER_500 },
+        { id: "e", tone: "error", error: SERVER_REFUSED },
       ]);
       return (
         <>
@@ -412,7 +585,11 @@ describe("ToastStack: where and how it is drawn", () => {
             type="button"
             onClick={() =>
               setToasts((list) =>
-                pushToast(list, { id: "e", tone: "error", error: SERVER_500 }),
+                pushToast(list, {
+                  id: "e",
+                  tone: "error",
+                  error: SERVER_REFUSED,
+                }),
               )
             }
           >
@@ -429,4 +606,54 @@ describe("ToastStack: where and how it is drawn", () => {
     expect(second).not.toBe(first);
     expect(document.querySelectorAll("[data-toast]")).toHaveLength(1);
   });
+
+  it.each(["Close message", "Try again"])(
+    "a toast replaced under the same id while its %s button has focus > the box and the button stay, so focus stays",
+    (name) => {
+      const onRetry = () => {};
+      function Repeat() {
+        const [toasts, setToasts] = useState<StackToast[]>([
+          { id: "e", tone: "error", error: SERVER_500, onRetry },
+        ]);
+        return (
+          <>
+            <button
+              type="button"
+              onClick={() =>
+                setToasts((list) =>
+                  pushToast(list, {
+                    id: "e",
+                    tone: "error",
+                    error: SERVER_500,
+                    onRetry,
+                  }),
+                )
+              }
+            >
+              Again
+            </button>
+            <ToastStack toasts={toasts} onDismiss={() => {}} />
+          </>
+        );
+      }
+      render(<Repeat />);
+      const button = within(alerts()).getByRole("button", { name });
+      const box = button.closest("[data-toast]");
+      const title = "The server had a problem. It may have been saved.";
+      const words = screen.getByText(title);
+      act(() => {
+        button.focus();
+      });
+      // The page replaces the toast (a background retry failed again) from
+      // its own code, not a press: focus stays where the admin put it.
+      const again = screen.getByRole("button", { name: "Again" });
+      act(() => {
+        again.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      expect(within(alerts()).getByRole("button", { name })).toBe(button);
+      expect(button.closest("[data-toast]")).toBe(box);
+      expect(document.activeElement).toBe(button);
+      expect(screen.getByText(title)).not.toBe(words);
+    },
+  );
 });
