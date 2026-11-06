@@ -760,6 +760,71 @@ describe("NotificationCampaignComposer — GoGoCash updates (in-app)", () => {
     ).toBeTruthy();
   });
 
+  it("an In-app box unticked while In-app is off stays on, with focus, and can be ticked back until another campaign opens (#5265)", async () => {
+    const user = await openCampaign({
+      ...INBOX_DRAFT,
+      channels: ["push", "inbox"],
+    });
+    const box = screen.getByRole("checkbox", {
+      name: "In-app (GoGoCash updates)",
+    });
+    expect(box).toBeChecked();
+    expect(box).toBeEnabled();
+    await user.click(box);
+    expect(box).not.toBeChecked();
+    // Still on: a box turned off while focused drops focus to the page body.
+    expect(box).toBeEnabled();
+    expect(box).toHaveFocus();
+    expect(
+      screen.getByText(
+        /You unticked In-app here: you can tick it back until you save or open another campaign\./,
+      ),
+    ).toBeTruthy();
+    await user.click(box);
+    expect(box).toBeChecked();
+    await user.click(box);
+    expect(box).not.toBeChecked();
+    expect(box).toBeEnabled();
+    // A new opening starts locked: a new tick waits for the switch.
+    await user.click(screen.getByRole("button", { name: "New campaign" }));
+    const fresh = screen.getByRole("checkbox", {
+      name: "In-app (GoGoCash updates)",
+    });
+    expect(fresh).not.toBeChecked();
+    expect(fresh).toBeDisabled();
+    expect(screen.queryByText(/You unticked In-app here/)).toBeNull();
+  });
+
+  it("a box unticked while In-app was on locks once a fresh read says In-app is off: only an untick made while it is off frees it (#5265)", async () => {
+    api.sendNotificationCampaign.mockRejectedValueOnce({
+      status: 503,
+      data: {
+        statusCode: 503,
+        code: "CAMPAIGN_SENDING_DISABLED",
+        message: "x",
+      },
+    });
+    const user = await openCampaign(DRAFT, { inbox_enabled: true });
+    const box = screen.getByRole("checkbox", {
+      name: "In-app (GoGoCash updates)",
+    });
+    await user.click(box);
+    await user.click(box);
+    expect(box).not.toBeChecked();
+    // The refused send reads the list again, which now says In-app is off.
+    api.fetchAdminNotificationCampaigns.mockResolvedValue(
+      listOf([DRAFT], { inbox_enabled: false }),
+    );
+    await reachConfirmation(user);
+    await user.click(screen.getByRole("button", { name: "Yes, send now" }));
+    await waitFor(() =>
+      expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(2),
+    );
+    await waitFor(() => expect(box).toBeDisabled());
+    expect(box).not.toBeChecked();
+    expect(screen.queryByText(/You unticked In-app here/)).toBeNull();
+  });
+
   it("keeps Promotional locked until the API reports promotional updates on", async () => {
     const user = await openCampaign(DRAFT, { inbox_enabled: true });
     await user.click(
@@ -1562,5 +1627,96 @@ describe("NotificationCampaignComposer — Send carries the version on screen (#
     await reachConfirmation(user);
     await user.click(screen.getByRole("button", { name: "Yes, send now" }));
     expect((await screen.findByRole("alert")).textContent).toBe(words);
+  });
+});
+
+describe("NotificationCampaignComposer — a save with no clear answer (#5265)", () => {
+  /** An edge page: no answer from the API itself. */
+  const EDGE = {
+    status: 502,
+    data: "<html><body>502 Bad Gateway</body></html>",
+  };
+  /** What the shared axios client rejects with when no answer came back. */
+  const NO_ANSWER = new Error(
+    "Couldn't reach the server. Check your connection and try again.",
+  );
+  const EDIT_UNCLEAR =
+    "We could not confirm the result, so your changes to Songkran may have been saved. The list is read again: open it to check them before you save again.";
+
+  it("a new campaign's save that gets an edge page says it may have been saved, perhaps twice, and reads the list again", async () => {
+    api.createNotificationCampaign.mockRejectedValueOnce(EDGE);
+    const user = userEvent.setup();
+    render(<NotificationCampaignComposer />);
+    await screen.findByRole("button", { name: "Songkran" });
+    await user.type(screen.getByLabelText("Internal name"), "Payday push");
+    await user.type(
+      screen.getByLabelText("English (required) title"),
+      "Payday is here",
+    );
+    await user.type(
+      screen.getByLabelText("English (required) body"),
+      "Your cashback is ready.",
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Save draft without sending" }),
+    );
+    const words =
+      "We could not confirm the result, so Payday push may have been saved. The list is read again: check it for Payday push before you save again, or it may be saved twice.";
+    expect((await screen.findByRole("alert")).textContent).toBe(words);
+    expect(toast.error).toHaveBeenCalledWith(words);
+    await waitFor(() =>
+      expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(2),
+    );
+    expect(api.createNotificationCampaign).toHaveBeenCalledTimes(1);
+  });
+
+  it("an edit's save with no answer says the changes may have been saved, and reads the list again", async () => {
+    api.updateNotificationCampaign.mockRejectedValueOnce(NO_ANSWER);
+    const user = await selectDraft();
+    await user.click(
+      screen.getByRole("button", { name: "Save draft without sending" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toBe(EDIT_UNCLEAR);
+    await waitFor(() =>
+      expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(2),
+    );
+  });
+
+  it("an unclear schedule says the changes may have been saved, and reads the list again", async () => {
+    api.updateNotificationCampaign.mockRejectedValueOnce({
+      status: 503,
+      data: { statusCode: 503, message: "Service Unavailable" },
+    });
+    const user = await selectDraft();
+    const scheduleField = screen.getByLabelText(/Schedule/);
+    fireEvent.change(scheduleField, { target: { value: "2026-09-01T09:00" } });
+    fireEvent.blur(scheduleField);
+    await user.click(
+      screen.getByRole("button", { name: "Check recipient count" }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Review schedule" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Yes, schedule campaign" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toBe(EDIT_UNCLEAR);
+    await waitFor(() =>
+      expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(2),
+    );
+  });
+
+  it("a refused save keeps the server's words and reads nothing again: it saved nothing", async () => {
+    const words = "name must be shorter than or equal to 120 characters";
+    api.updateNotificationCampaign.mockRejectedValueOnce({
+      status: 400,
+      data: { statusCode: 400, message: words },
+    });
+    const user = await selectDraft();
+    await user.click(
+      screen.getByRole("button", { name: "Save draft without sending" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toBe(words);
+    expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(1);
   });
 });

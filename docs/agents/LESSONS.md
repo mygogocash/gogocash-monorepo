@@ -35,9 +35,14 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #5363
 
 ### 2026-11-06 — A switched-off option locks only ticking it, never unticking it
-- Lesson: When the API has a channel or option switched off, lock only a new tick: a record saved with it ticked must be able to untick it and tick it back, and the hint says so. Never turn a box off as it is pressed, or focus falls to the page body.
-- Why: Page 50's Edit panel locked a ticked In-app box while In-app was off, so an In-app campaign could be neither sent (the API refuses it) nor changed to push only there; the first fix locked the box once unticked, and Chrome dropped focus to `<body>`.
-- Source: #5265 (follow-up to #5643)
+- Lesson: When the API has a channel or option switched off, lock only a new tick: a record saved with it ticked, or a box ticked before the switch went off, must be able to untick it and tick it back for the rest of the opening (set a flag on the untick made while it is off; clear it on the next opening), and the hint says so. Never turn a box off as it is pressed, or focus falls to the page body.
+- Why: Page 50's Edit panel locked a ticked In-app box while In-app was off, so an In-app campaign could be neither sent (the API refuses it) nor changed to push only there; the first fix locked the box once unticked, and Chrome dropped focus to `<body>`. The next fix still locked a box ticked in the panel before the switch went off, and the classic composer locked every unticked box.
+- Source: #5265 (follow-up to #5643; #5656 review L1)
+
+### 2026-11-06 — Clear a write's error when the retry starts
+- Lesson: Set a panel's error state to null when a write starts, not only on an edit, so a retry that fails with the same words mounts a new alert and the focus effect keyed on the words runs again. Pin it by checking that the second alert is a new node and has focus.
+- Why: Page 50's New campaign panel kept its error between presses: a second edge page or the same refusal left the alert node and its text unchanged, so a screen reader read nothing and focus stayed on the button.
+- Source: #5265 (#5656 review L2)
 
 ### 2026-11-06 — A refused pick never falls through to the decision that pays
 - Lesson: When the server turns the admin's chosen card off (a refusal, then a fresh preview), choose nothing and make the admin pick again; never fall through to another card, and start the reason empty whenever the chosen decision changes.
