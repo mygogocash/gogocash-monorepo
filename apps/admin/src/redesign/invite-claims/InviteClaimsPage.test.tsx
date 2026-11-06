@@ -250,6 +250,32 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     vi.useRealTimers();
   });
 
+  /** A polite status region: role status, and no aria-live but polite. */
+  function expectPolite(region: HTMLElement) {
+    expect(region).toHaveAttribute("role", "status");
+    expect(region.getAttribute("aria-live") ?? "polite").toBe("polite");
+  }
+
+  /**
+   * The region reads the line: the nearest element around the line with a
+   * role or aria-live is the region, and the region is polite. In Chromium
+   * any aria-live on an element, "off" included, makes it a live region of
+   * its own, and an "off" one is never read (#5226 review round 1, H1).
+   */
+  function expectReadBy(line: HTMLElement, region: HTMLElement) {
+    expect(line.closest("[role],[aria-live]")).toBe(region);
+    expectPolite(region);
+  }
+
+  /**
+   * The line takes focus and is read by that alone: no live region holds
+   * it, so a screen reader never reads it twice (#5226 review round 1, L2).
+   */
+  function expectReadByFocusOnly(line: HTMLElement) {
+    expect(line).toHaveFocus();
+    expect(line.closest("[role],[aria-live]")).toBeNull();
+  }
+
   /** Presses Approve on a claim and holds its answer until the test gives it. */
   async function approveAndHold(
     user: ReturnType<typeof userEvent.setup>,
@@ -338,7 +364,13 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
     held.answer({ settled: true, status: "approved" });
-    expect(await screen.findByText(SETTLED_LINE)).toHaveFocus();
+    const line = await screen.findByText(SETTLED_LINE);
+    // Focus was still on the claim's own button: the line takes it and stays
+    // out of the polite region, which stays empty, so it is read once.
+    expectReadByFocusOnly(line);
+    expect(
+      screen.getByRole("status", { name: ANSWERS_REGION }),
+    ).toBeEmptyDOMElement();
     expect(screen.queryByText(UNKNOWN_LINE)).toBeNull();
   });
 
@@ -383,7 +415,10 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     const held = await approveAndHold(user, "somchai.j");
     const other = await openClaim(user, "Review claim from niran.k");
     held.answer({ settled: true, status: "approved" });
-    expect(await screen.findByText(SETTLED_LINE)).not.toHaveFocus();
+    const line = await screen.findByText(SETTLED_LINE);
+    expect(line).not.toHaveFocus();
+    // The line takes no focus, so the polite region reads it.
+    expectReadBy(line, screen.getByRole("status", { name: ANSWERS_REGION }));
     expect(screen.getByRole("dialog", { name: "Claim from niran.k" })).toBe(
       other,
     );
@@ -997,6 +1032,12 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(screen.getByText(LEFT_LINE)).toHaveFocus());
     expect(document.activeElement).not.toBe(document.body);
+    // Focus was in the panel: the line takes it and stays out of the polite
+    // region, which stays empty and screen-reader-only, so it is read once.
+    expectReadByFocusOnly(screen.getByText(LEFT_LINE));
+    const region = screen.getByRole("status", { name: LEFT_REGION });
+    expect(region).toBeEmptyDOMElement();
+    expect(region).toHaveClass("sr-only");
   });
 
   it("after a settled answer, a panel reopened while the list is read again stays off, saying what was settled, when that read fails", async () => {
@@ -1131,9 +1172,10 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     // screen reader reads words that change in a region it already has.
     const region = screen.getByRole("status", { name: KEPT_REGION });
     expect(region).toBeEmptyDOMElement();
+    expectPolite(region);
     const line = await within(region).findByText(SETTLED_LINE);
-    // The line inside is not a live region of its own, so it is read once.
-    expect(line).toHaveAttribute("aria-live", "off");
+    // The line inside has no role or aria-live: the region reads it, once.
+    expectReadBy(line, region);
     // A kept line takes no focus: the admin pressed nothing on this visit.
     expect(document.activeElement).toBe(document.body);
     expect(screen.queryByRole("alert")).toBeNull();
@@ -1251,7 +1293,9 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     });
     act(() => other.focus());
     held.answer({ settled: true, status: "approved" });
-    expect(await screen.findByText(SETTLED_LINE)).not.toHaveFocus();
+    const line = await screen.findByText(SETTLED_LINE);
+    expect(line).not.toHaveFocus();
+    expectReadBy(line, screen.getByRole("status", { name: ANSWERS_REGION }));
     expect(other).toHaveFocus();
   });
 
@@ -1303,7 +1347,7 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
       await screen.findByRole("table", { name: "Invite claims" }),
     ).toBeInTheDocument();
     held.answer({ settled: true, status: "approved" });
-    expect(await screen.findByText(SETTLED_LINE)).toHaveFocus();
+    expectReadByFocusOnly(await screen.findByText(SETTLED_LINE));
     expect(h.decideReferralClaim).toHaveBeenCalledTimes(1);
   });
 
@@ -1322,7 +1366,8 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     void client.invalidateQueries({ queryKey: CLAIMS_QUERY_ROOT });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const left = screen.getByText(LEFT_LINE);
-    expect(left).toHaveAttribute("tabindex", "-1");
+    // The line sits in the polite region and is never focusable there.
+    expect(left).not.toHaveAttribute("tabindex");
     expect(other).toHaveFocus();
     expect(left).not.toHaveFocus();
   });
@@ -1337,6 +1382,9 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     // region drawn with its words.
     const region = screen.getByRole("status", { name: ANSWERS_REGION });
     expect(region).toBeEmptyDOMElement();
+    expectPolite(region);
+    // Empty, it is screen-reader-only and takes no room.
+    expect(region).toHaveClass("sr-only");
     const held = await approveAndHold(user, "somchai.j");
     await user.keyboard("{Escape}");
     expect(screen.getByRole("status", { name: ANSWERS_REGION })).toBe(region);
@@ -1349,12 +1397,14 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     held.answer({ settled: true, status: "approved" });
     const line = await within(region).findByText(SETTLED_LINE);
     expect(screen.getByRole("status", { name: ANSWERS_REGION })).toBe(region);
-    // The line inside is not a live region of its own, so it is read once.
-    expect(line).toHaveAttribute("aria-live", "off");
+    // The line has no role or aria-live of its own: the region reads it, once.
+    expectReadBy(line, region);
+    // Holding a line, the region shows it to sighted admins too.
+    expect(region).not.toHaveClass("sr-only");
     expect(other).toHaveFocus();
   });
 
-  it("a settled answer in its own panel is said in the same region, and focus lands on its line", async () => {
+  it("a settled answer in its own panel takes focus on its line, outside the polite region, so it is read once", async () => {
     serve({ pending: WAITING });
     h.decideReferralClaim.mockResolvedValue({
       settled: true,
@@ -1366,9 +1416,13 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     const region = screen.getByRole("status", { name: ANSWERS_REGION });
     const dialog = await openClaim(user, "Review claim from somchai.j");
     await user.click(within(dialog).getByRole("button", { name: "Approve" }));
-    const line = await within(region).findByText(APPROVED_WORDS);
-    expect(line).toHaveFocus();
+    const line = await screen.findByText(APPROVED_WORDS);
+    // Read by its focus alone: a focused line inside the polite region would
+    // be read twice, once for the focus and once for the region.
+    expectReadByFocusOnly(line);
     expect(screen.getByRole("status", { name: ANSWERS_REGION })).toBe(region);
+    expect(region).toBeEmptyDOMElement();
+    expect(region).toHaveClass("sr-only");
   });
 
   it("the same words for a second claim go into the region again, so a screen reader reads them again", async () => {
@@ -1432,6 +1486,7 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     held.answer({ settled: false, status: "already_referred" });
     expect(await screen.findByRole("alert")).toHaveTextContent(REFUSED_LINE);
     expect(region).toBeEmptyDOMElement();
+    expect(region).toHaveClass("sr-only");
   });
 
   it("a read that closes the open panel says so in a status region already on the page, and the line inside is not a region of its own", async () => {
@@ -1441,6 +1496,9 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     await openClaim(user, "Review claim from somchai.j");
     const region = screen.getByRole("status", { name: LEFT_REGION });
     expect(region).toBeEmptyDOMElement();
+    expectPolite(region);
+    // Empty, it is screen-reader-only and takes no room.
+    expect(region).toHaveClass("sr-only");
     const other = screen.getByRole("button", {
       name: "Review claim from niran.k",
     });
@@ -1450,8 +1508,10 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     void client.invalidateQueries({ queryKey: CLAIMS_QUERY_ROOT });
     const left = await within(region).findByText(LEFT_LINE);
     expect(screen.getByRole("status", { name: LEFT_REGION })).toBe(region);
-    // The nearest live region around the words is the one already there.
-    expect(left.closest('[role="status"]')).toBe(region);
+    // The line has no role or aria-live of its own: the region reads it, once.
+    expectReadBy(left, region);
+    // Holding a line, the region shows it to sighted admins too.
+    expect(region).not.toHaveClass("sr-only");
     expect(other).toHaveFocus();
   });
 

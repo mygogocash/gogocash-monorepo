@@ -25,6 +25,38 @@ describe("Notice", () => {
     expect(notice.className).toContain("text-ggc-accent-strong");
   });
 
+  it("a confirmation with live off is still green but has no role or aria-live of its own, so the region around it reads it", () => {
+    render(
+      <div role="status" aria-label="Answers">
+        <Notice tone="confirmation" live={false}>
+          {GIVEN}
+        </Notice>
+      </div>,
+    );
+
+    const notice = screen.getByText(GIVEN);
+    expect(notice).not.toHaveAttribute("role");
+    expect(notice).not.toHaveAttribute("aria-live");
+    // The nearest element with a role or aria-live is the region: in
+    // Chromium a line with either is a live region of its own (#5226).
+    expect(notice.closest("[role],[aria-live]")).toBe(
+      screen.getByRole("status", { name: "Answers" }),
+    );
+    expect(notice.className).toContain("bg-ggc-accent-tint");
+    expect(notice.className).toContain("text-ggc-accent-strong");
+  });
+
+  it("aria-live is not a Notice prop: an aria-live of off silences the line in Chromium", () => {
+    render(
+      // @ts-expect-error aria-live is never a Notice prop (#5226).
+      <Notice tone="confirmation" live={false} aria-live="off">
+        {GIVEN}
+      </Notice>,
+    );
+
+    expect(screen.getByText(GIVEN)).toBeInTheDocument();
+  });
+
   it("a rule notice is amber and not a live region", () => {
     render(<Notice tone="rule">{RULES}</Notice>);
 
