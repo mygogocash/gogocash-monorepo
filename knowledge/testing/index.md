@@ -20,7 +20,7 @@ load-bearing — see [deploy-lanes](../delivery/deploy-lanes.md).
 | Where | What runs | Gate? |
 | --- | --- | --- |
 | Your machine, `npm run e2e` | The containerised harness: API, admin and every customer-app Playwright project against a seeded local stack. See [e2e-harness](./e2e-harness.md). | No |
-| Depot, `.depot/workflows/e2e-preview.yml` | The customer-app specs reviewed as safe against shared data (`public-routes`, `auth-routes`, `nonfunctional`) on Chromium and WebKit, against `https://preview.gogocash.co` after each preview push, daily, and on demand. | **Advisory only** — nothing reads it |
+| Depot, `.depot/workflows/e2e-preview.yml` | The customer-app specs reviewed as safe against shared data (`public-routes`, `auth-routes`, `nonfunctional`, `visual-screens`) on Chromium and WebKit, against `https://preview.gogocash.co` after each preview push, daily, and on demand. | **Advisory only** — nothing reads it |
 
 The preview lane waits for the app's `env-manifest.json` release marker when a
 push rebuilds the app image, and refuses to start unless that manifest names the
@@ -38,6 +38,47 @@ day (`generateToken` in `apps/api/src/auth/auth.service.ts`), so a stored token
 goes stale within a day; a durable setup needs a token-minting step, which is
 an open decision. With the token set the run disables tracing, because traces
 record request headers.
+
+## Customer web screenshot checks
+
+`apps/app/e2e/visual-screens.spec.ts` (#3358) compares four logged-out pages
+(home, one brand's page, sign-in, FAQs) with committed pictures, on a desktop
+(Chromium, 2048×1005) and a phone (WebKit, iPhone 12). It runs in the preview
+lane above; the pull request checks never build the app for it.
+
+The deployed bundle is real; everything else is held still by the spec:
+
+- **Data.** Every call to the build's API (named by the served
+  `env-manifest.json`) gets fixed fixtures or a 503. No call reaches the preview
+  API. Images from other hosts get one grey placeholder; analytics and ads are
+  refused.
+- **Fonts.** The Google Fonts stylesheet is answered with the
+  `@expo-google-fonts` files pinned in `package-lock.json`, and React Native
+  Web's system stack (`-apple-system … Arial`, which Thai text uses in the new
+  design) with Anuphan. Without that, each Linux host picks its own installed
+  font and the pictures change with the runner image.
+- **Motion and visitor.** Reduced motion, CSS animations off, Thai, Bangkok
+  time, light theme, analytics cookies already declined.
+- **Tolerance.** Per-pixel threshold 0.05 and 0.1% of the screen. Playwright's
+  default threshold (0.2) passes `#00CC99` for `#00AA80`.
+
+Baselines are the `-linux.png` files in `visual-screens.spec.ts-snapshots/`,
+one per page and project; `scripts/ci-workflows.test.mjs` pins the set and
+refuses `--update-snapshots` in the lane.
+
+**After an intended design change**, refresh them in the same PR:
+
+```bash
+# Needs Docker. Exports the web bundle with the preview build's flags (API on a
+# dead loopback port), then runs the spec in the Playwright Linux image that
+# matches package-lock.json.
+apps/app/scripts/visual-screens.sh check    # compare
+apps/app/scripts/visual-screens.sh update   # rewrite the pictures that changed
+```
+
+Review the new pictures before committing them. When the preview lane goes red
+on this spec, its `e2e-preview-report-<sha>` artifact holds the expected,
+actual and diff images; an `-actual.png` from there is also a valid baseline.
 
 ## Concepts
 

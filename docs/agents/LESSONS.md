@@ -329,6 +329,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## testing
 
+### 2026-11-06 — Screenshot checks need a tight threshold and a pinned system font
+- Lesson: Set `toHaveScreenshot` `threshold` well under the default 0.2 (the customer check uses 0.05), and answer React Native Web's system font stack (`-apple-system … Arial`) with a font from `node_modules` before comparing customer web pages.
+- Why: At 0.2 a `#00CC99` to `#00B386` primary change passed all four desktop pages; and with the stack left to the host, adding DejaVu, Roboto and the Thai TLWG fonts to the runner image changed every picture (447 to 11,448 pixels).
+- Source: #3358 (local mutants on `apps/app/e2e/visual-screens.spec.ts`)
+
 ### 2026-11-06 — `rerender` needs a new element to render the page again
 - Lesson: To make a page read a mocked hook's new value later (a list re-read that lands after the outcome), call `rerender(page())` with a fresh element from a function, never the element object you passed to `render`.
 - Why: React skips an identical element, so the page kept the old list and the focus test failed on the wrong line, not on the behaviour it pins.

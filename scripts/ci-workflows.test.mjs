@@ -1773,7 +1773,15 @@ const PREVIEW_SAFE_SPECS = [
   'e2e/public-routes.spec.ts',
   'e2e/auth-routes.spec.ts',
   'e2e/nonfunctional.spec.ts',
+  'e2e/visual-screens.spec.ts',
 ];
+
+// #3358: the customer web screenshot checks. They run in the preview lane, so
+// they must hold the page still themselves and never send a request onward to
+// the shared preview API.
+const VISUAL_SPEC = 'apps/app/e2e/visual-screens.spec.ts';
+const VISUAL_BASELINE_DIR = `${VISUAL_SPEC}-snapshots`;
+const VISUAL_PROJECTS = ['backend-desktop', 'backend-mobile'];
 
 test('E2E preview targets only the preview app and never runs PR code or production', () => {
   const raw = read(E2E_PREVIEW);
@@ -1867,6 +1875,57 @@ test('E2E preview runs only the reviewed preview-safe specs', () => {
       assert.doesNotMatch(body, pattern, `${rel} ${why} — it cannot run against shared preview`);
     }
   }
+});
+
+test('E2E preview compares screenshots against committed Linux baselines and never rewrites them', () => {
+  const w = stripComments(read(E2E_PREVIEW));
+  // A run that may write snapshots turns a missing or changed baseline into a
+  // pass: Playwright writes the new picture and moves on.
+  assert.doesNotMatch(w, /--update-snapshots|(^|\s)-u(\s|$)/m, 'the preview lane must never write baselines');
+  assert.match(jobBlock(w, 'e2e'), /--project=backend-desktop --project=backend-mobile/);
+
+  const spec = read(VISUAL_SPEC);
+  const names = [...spec.matchAll(/toHaveScreenshot\("([a-z0-9-]+)\.png"/g)].map((m) => m[1]);
+  assert.deepEqual(names, ['home', 'brand', 'sign-in', 'faqs'], 'home, a brand page, sign-in and FAQs (#3358)');
+
+  // The lane runs on Linux, so only -linux baselines are ever read there. A
+  // darwin or win32 file is a local run that was committed by mistake.
+  const expected = names.flatMap((name) => VISUAL_PROJECTS.map((project) => `${name}-${project}-linux.png`)).sort();
+  assert.deepEqual(readdirSync(resolve(repoRoot, VISUAL_BASELINE_DIR)).sort(), expected, 'one Linux baseline per page and project, nothing else');
+  for (const file of expected) {
+    const head = readFileSync(resolve(repoRoot, VISUAL_BASELINE_DIR, file)).subarray(0, 8);
+    assert.deepEqual([...head], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], `${file} must be a real PNG`);
+  }
+
+  // Held still by the spec itself: every request is routed, the build's own
+  // API is answered locally (fixtures or a 503), and only the page's own
+  // origin is passed through. One `route.continue()` is that pass-through.
+  assert.match(spec, /page\.route\("\*\*\/\*"/, 'every request goes through the spec');
+  assert.match(spec, /env-manifest\.json/, 'the API origin comes from the served build');
+  assert.equal([...spec.matchAll(/route\.continue\(/g)].length, 1, 'only the page origin may pass through');
+  // nginx forwards some same-origin paths to other services (the share pages go
+  // to the API). The pass-through must refuse every one of them.
+  const refused = JSON.parse(/const SAME_ORIGIN_PROXIES = (\[[^\]]*\]);/.exec(spec)?.[1] ?? '[]');
+  const nginx = read('apps/app/nginx.conf.template').replace(/#.*$/gm, '');
+  const forwarded = nginx
+    .split(/\blocation\s+/)
+    .slice(1)
+    .filter((block) => /\bproxy_pass\b/.test(block))
+    .map((block) => /^(?:\^~|=|~\*?)?\s*(\S+)/.exec(block)[1]);
+  assert.ok(forwarded.length > 0, 'nginx.conf.template forwarded paths must be readable');
+  for (const prefix of forwarded) {
+    assert.ok(
+      refused.some((path) => prefix.startsWith(path)),
+      `nginx forwards ${prefix} to another service; add it to SAME_ORIGIN_PROXIES in ${VISUAL_SPEC}`,
+    );
+  }
+  assert.match(spec, /SAME_ORIGIN_PROXIES\.some\(/, 'the pass-through must check the forwarded paths');
+  assert.doesNotMatch(spec, /route\.fallback\(|route\.fetch\(/, 'no API request may be forwarded');
+  assert.match(spec, /status: 503/, 'unlisted API calls get a fixed failure, not the preview answer');
+  // Default threshold 0.2 lets #00CC99 pass for #00AA80; keep it tight.
+  assert.match(spec, /threshold: 0\.05,/, 'the per-pixel colour threshold stays tight');
+  assert.match(spec, /reducedMotion: "reduce"/);
+  assert.match(spec, /animations: "disabled"/);
 });
 
 test('E2E preview is advisory and can never gate a release', () => {
