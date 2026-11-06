@@ -109,6 +109,17 @@ export class Offer {
   @Prop()
   currency: string;
 
+  /**
+   * #5438: the currency the Max cap and upsize Max cap were typed in, THB or
+   * USD (`adminV2ProgramCapCurrency`), recorded by the partner sync guard
+   * (cap-currency-guard.ts) once a sync keeps or moves a capped program's
+   * currency between THB and another. Absent or null: the caps are in
+   * `adminV2MaxCapCurrency(currency)`, as before. Cleared when the program
+   * has no cap left. Declared because the schema is strict. No index.
+   */
+  @Prop({ type: String, required: false })
+  cap_currency?: 'THB' | 'USD' | null;
+
   @Prop()
   logo: string;
 

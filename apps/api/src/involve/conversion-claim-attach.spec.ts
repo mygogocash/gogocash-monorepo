@@ -980,7 +980,20 @@ describe('claim-attach and the cap-currency hold (#5438 slice 2)', () => {
     });
   });
 
-  it.each([undefined, 'dry-run'])(
+  it('K2b: with the switch at dry-run, refuses it too (review L1)', async () => {
+    process.env[SWITCH] = 'dry-run';
+    const { service, lifecycle } = build(CURRENCY_HELD);
+
+    await expect(
+      claimAttach(service).attachClaimMemberToUnattributedConversion(
+        '900003516',
+        attachInput(),
+      ),
+    ).resolves.toEqual({ attached: false, reason: 'cap_currency_hold' });
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, '0'])(
     'K3 (PIN): with the switch %p, attaches the same purchase and restores approved, as today',
     async (value) => {
       if (value === undefined) delete process.env[SWITCH];

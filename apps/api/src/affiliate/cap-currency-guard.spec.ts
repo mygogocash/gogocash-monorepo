@@ -114,6 +114,29 @@ describe('capCurrencySwitchOf', () => {
   });
 });
 
+describe('capCurrencySwitchOf with a recorded caps currency (#5438 slice 2)', () => {
+  it('judges a switch by the currency the caps were typed in, not the one a dry-run saved', () => {
+    const moved = program({ currency: 'USD', cap_currency: 'THB' });
+    expect(capCurrencySwitchOf(moved, { currency: 'THB' })).toBeNull();
+    expect(capCurrencySwitchOf(moved, { currency: 'VND' })).toEqual(
+      expect.objectContaining({
+        from: 'USD',
+        to: 'VND',
+        capCurrency: 'THB',
+        partnerCapCurrency: 'USD',
+      }),
+    );
+  });
+
+  it('ignores a recorded value that is not THB or USD', () => {
+    expect(
+      capCurrencySwitchOf(program({ cap_currency: 'VND' }), {
+        currency: 'USD',
+      }),
+    ).toEqual(expect.objectContaining({ capCurrency: 'THB' }));
+  });
+});
+
 describe('planCapCurrencyWrite', () => {
   const $set = { currency: 'VND', commissions: [{ Commission: '5%' }] };
 
@@ -215,10 +238,27 @@ describe('settleCapCurrency', () => {
         max_cap: { $not: { $gt: 0 } },
         upsize_max_cap: { $not: { $gt: 0 } },
       },
-      { $set: { currency: 'VND' } },
+      // #5438 slice 2: no cap is left, so nothing records its currency.
+      { $set: { currency: 'VND' }, $unset: { cap_currency: 1 } },
       { session },
     );
     expect(held).toEqual([]);
+  });
+
+  it('records the currency the caps were typed in when it keeps a capped program, once (#5438 slice 2)', async () => {
+    const offers = writer(0);
+    const held: HeldCapCurrency[] = [];
+    const plan = planCapCurrencyWrite('on', program(), { currency: 'VND' });
+    const session = { id: 'tx' } as never;
+
+    await settleCapCurrency(offers, plan, program(), held, session);
+
+    expect(offers.updateOne).toHaveBeenLastCalledWith(
+      { _id: PROGRAM_ID, cap_currency: { $in: [null] } },
+      { $set: { cap_currency: 'THB' } },
+      { session },
+    );
+    expect(held).toHaveLength(1);
   });
 
   it('notes the program as held when the compare-and-set finds a cap', async () => {
@@ -239,7 +279,7 @@ describe('settleCapCurrency', () => {
     ]);
   });
 
-  it('dry-run: writes nothing more and notes what it would hold', async () => {
+  it('dry-run: keeps the partner currency, records the currency the caps were typed in, and notes what it would hold (#5438 slice 2, review M1)', async () => {
     const offers = writer(1);
     const held: HeldCapCurrency[] = [];
     const plan = planCapCurrencyWrite('dry-run', program(), {
@@ -250,7 +290,12 @@ describe('settleCapCurrency', () => {
       settleCapCurrency(offers, plan, program(), held),
     ).resolves.toEqual({});
 
-    expect(offers.updateOne).not.toHaveBeenCalled();
+    expect(offers.updateOne).toHaveBeenCalledTimes(1);
+    expect(offers.updateOne).toHaveBeenCalledWith(
+      { _id: PROGRAM_ID, cap_currency: { $in: [null] } },
+      { $set: { cap_currency: 'THB' } },
+      {},
+    );
     expect(held).toEqual([expect.objectContaining({ mode: 'dry-run' })]);
   });
 
@@ -291,11 +336,11 @@ describe('capCurrencyMismatchFor (#5438 slice 2)', () => {
     expect(offers.find.mock.calls).toEqual([
       [
         { offer_id: 2001, source: { $in: ['involve', null] } },
-        { currency: 1, max_cap: 1, upsize_max_cap: 1 },
+        { currency: 1, cap_currency: 1, max_cap: 1, upsize_max_cap: 1 },
       ],
       [
         { offer_id: 777, source: { $in: ['accesstrade'] } },
-        { currency: 1, max_cap: 1, upsize_max_cap: 1 },
+        { currency: 1, cap_currency: 1, max_cap: 1, upsize_max_cap: 1 },
       ],
     ]);
   });
@@ -375,6 +420,140 @@ describe('capCurrencyMismatchFor (#5438 slice 2)', () => {
       }),
     ).resolves.toBeNull();
     expect(offers.find).not.toHaveBeenCalled();
+  });
+
+  it('reads the caps in the currency they were typed in, once recorded (review M1)', async () => {
+    const offers = reader([
+      { currency: 'USD', cap_currency: 'THB', max_cap: 500 },
+    ]);
+
+    await expect(
+      capCurrencyMismatchFor(offers, 'involve', {
+        offer_id: 2001,
+        currency: 'USD',
+      }),
+    ).resolves.toEqual({ capCurrency: 'THB', purchaseCapCurrency: 'USD' });
+    await expect(
+      capCurrencyMismatchFor(offers, 'involve', {
+        offer_id: 2001,
+        currency: 'THB',
+      }),
+    ).resolves.toBeNull();
+  });
+
+  describe('with BRAND_TERMS_HISTORY_FROM set (review M2)', () => {
+    const FROM = new Date('2026-01-01T00:00:00.000Z');
+    const BOUGHT = new Date('2026-11-04T03:00:00.000Z');
+    function history(version: Record<string, unknown> | null, fail = false) {
+      return {
+        from: FROM,
+        reader: {
+          findOne: jest.fn((filter: Record<string, unknown>) => ({
+            lean: () =>
+              fail
+                ? Promise.reject(new Error('down'))
+                : Promise.resolve(filter.scope === 'offer' ? version : null),
+          })),
+        },
+      };
+    }
+    // Re-entered in USD after the purchase; before that, 500 typed in THB.
+    const accepted = () => reader([{ currency: 'USD', max_cap: 15 }]);
+
+    it('compares the purchase with the cap in force when it was bought, in the currency that version recorded', async () => {
+      const read = history({ before: { max_cap: 500, cap_currency: 'THB' } });
+
+      await expect(
+        capCurrencyMismatchFor(
+          accepted(),
+          'involve',
+          { offer_id: 2001, currency: 'USD', datetime_conversion: BOUGHT },
+          read,
+        ),
+      ).resolves.toEqual({ capCurrency: 'THB', purchaseCapCurrency: 'USD' });
+      expect(read.reader.findOne).toHaveBeenCalledWith(
+        {
+          scope: 'offer',
+          offer_source: 'involve',
+          offer_id: 2001,
+          effective_from: { $gt: BOUGHT },
+        },
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+
+    it('a cap that was off at the purchase is no cap to misread', async () => {
+      await expect(
+        capCurrencyMismatchFor(
+          accepted(),
+          'involve',
+          { offer_id: 2001, currency: 'USD', datetime_conversion: BOUGHT },
+          history({ before: { max_cap: null, cap_currency: 'THB' } }),
+        ),
+      ).resolves.toBeNull();
+    });
+
+    it.each([
+      [
+        'a version from before #5438, with no currency',
+        { before: { max_cap: 500 } },
+        false,
+      ],
+      ['no version after the purchase', null, false],
+      [
+        'a history read that fails',
+        { before: { max_cap: 500, cap_currency: 'THB' } },
+        true,
+      ],
+    ])('reads the live caps for %s', async (_label, version, fail) => {
+      await expect(
+        capCurrencyMismatchFor(
+          accepted(),
+          'involve',
+          { offer_id: 2001, currency: 'USD', datetime_conversion: BOUGHT },
+          history(version, fail),
+        ),
+      ).resolves.toBeNull();
+    });
+
+    it('reads the live caps for a purchase before the history starts, or with no time, or with the history off', async () => {
+      const read = history({ before: { max_cap: 500, cap_currency: 'THB' } });
+      for (const purchase of [
+        { datetime_conversion: new Date('2025-12-31T00:00:00.000Z') },
+        { datetime_conversion: 'not a time' },
+        {},
+      ]) {
+        await expect(
+          capCurrencyMismatchFor(
+            accepted(),
+            'involve',
+            { offer_id: 2001, currency: 'USD', ...purchase },
+            read,
+          ),
+        ).resolves.toBeNull();
+      }
+      await expect(
+        capCurrencyMismatchFor(
+          accepted(),
+          'involve',
+          { offer_id: 2001, currency: 'USD', datetime_conversion: BOUGHT },
+          { ...read, from: null },
+        ),
+      ).resolves.toBeNull();
+      expect(read.reader.findOne).not.toHaveBeenCalled();
+    });
+
+    it('keeps the upsize Max cap live, in the caps currency now', async () => {
+      await expect(
+        capCurrencyMismatchFor(
+          reader([{ currency: 'THB', max_cap: 0, upsize_max_cap: 300 }]),
+          'involve',
+          { offer_id: 2001, currency: 'USD', datetime_conversion: BOUGHT },
+          history({ before: { max_cap: null, cap_currency: 'USD' } }),
+        ),
+      ).resolves.toEqual({ capCurrency: 'THB', purchaseCapCurrency: 'USD' });
+    });
   });
 
   it('reads an offer id sent as text, as the stored row will hold it', async () => {

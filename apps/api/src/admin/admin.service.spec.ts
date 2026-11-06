@@ -6994,8 +6994,8 @@ describe('AdminService', () => {
             _id: versionId,
             scope: 'offer',
             effective_from: new Date('2026-10-28T03:15:00.000Z'),
-            before: { max_cap: null, member_rate: 7 },
-            after: { max_cap: 10, member_rate: 7 },
+            before: { max_cap: null, member_rate: 7, cap_currency: null },
+            after: { max_cap: 10, member_rate: 7, cap_currency: null },
             actor_id: 'admin-7',
             actor_label: 'ploy.k',
             actor_role: 'superadmin',
@@ -7024,8 +7024,8 @@ describe('AdminService', () => {
             id: versionId.toHexString(),
             effective_from: '2026-10-28T03:15:00.000Z',
             actor: { id: 'admin-7', label: 'ploy.k', role: 'superadmin' },
-            before: { max_cap: null, member_rate: 7 },
-            after: { max_cap: 10, member_rate: 7 },
+            before: { max_cap: null, member_rate: 7, cap_currency: null },
+            after: { max_cap: 10, member_rate: 7, cap_currency: null },
           },
         ],
       });
@@ -7057,8 +7057,8 @@ describe('AdminService', () => {
         offer_source: 'involve',
         offer_id: 5031,
         effective_from: new Date('2026-10-28T03:15:00.000Z'),
-        before: { max_cap: null, member_rate: 7 },
-        after: { max_cap: 10, member_rate: 7 },
+        before: { max_cap: null, member_rate: 7, cap_currency: null },
+        after: { max_cap: 10, member_rate: 7, cap_currency: null },
         actor_id: 'admin-7',
         actor_label: 'ploy.k',
         actor_role: 'superadmin',
@@ -7096,8 +7096,8 @@ describe('AdminService', () => {
             id: legacyVersion._id.toHexString(),
             effective_from: '2026-10-28T03:15:00.000Z',
             actor: { id: 'admin-7', label: 'ploy.k', role: 'superadmin' },
-            before: { max_cap: null, member_rate: 7 },
-            after: { max_cap: 10, member_rate: 7 },
+            before: { max_cap: null, member_rate: 7, cap_currency: null },
+            after: { max_cap: 10, member_rate: 7, cap_currency: null },
           },
         ],
       });
@@ -8108,8 +8108,8 @@ describe('AdminService', () => {
             offer_ref: offerId,
             offer_source: 'involve',
             offer_id: 42,
-            before: { max_cap: 0, member_rate: 2.94 },
-            after: { max_cap: 10, member_rate: 2.94 },
+            before: { max_cap: 0, member_rate: 2.94, cap_currency: null },
+            after: { max_cap: 10, member_rate: 2.94, cap_currency: null },
             actor_id: 'admin-7',
             effective_from: expect.any(Date),
           }),
@@ -8266,8 +8266,8 @@ describe('AdminService', () => {
         [
           expect.objectContaining({
             scope: 'offer',
-            before: { max_cap: 50, member_rate: 2.94 },
-            after: { max_cap: 50, member_rate: 5 },
+            before: { max_cap: 50, member_rate: 2.94, cap_currency: null },
+            after: { max_cap: 50, member_rate: 5, cap_currency: null },
             actor_id: null,
           }),
         ],
@@ -8342,7 +8342,7 @@ describe('AdminService', () => {
         [
           expect.objectContaining({
             actor_id: 'admin-7',
-            after: { max_cap: 10, member_rate: 2.94 },
+            after: { max_cap: 10, member_rate: 2.94, cap_currency: null },
           }),
         ],
         { session },
@@ -11432,6 +11432,114 @@ describe('AdminService', () => {
     // #4365 (BE-26): the upsize Max cap's currency is checked, never stored.
     // The payout counts a THB purchase in THB and converts any other to USD
     // at ingest, so the cap is THB on a THB program and USD on any other.
+    // #5438 slice 2 (review round 1, M1): a program whose caps were typed
+    // in another currency than the one it has now (a partner sync recorded
+    // `cap_currency`). Its caps cannot be part one currency, part the other.
+    describe('caps typed in another currency (#5438 slice 2)', () => {
+      const persisted = () =>
+        offerModel.findByIdAndUpdate.mock.calls[0]?.[1]?.$set as
+          Record<string, unknown> | undefined;
+      const moved = (extra: Record<string, unknown> = {}) =>
+        makeQuery({
+          _id: offerId,
+          currency: 'USD',
+          cap_currency: 'THB',
+          max_cap: 500,
+          upsize_max_cap: 300,
+          commission_store: 3,
+          ...extra,
+        });
+
+      beforeEach(() => {
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+      });
+
+      it.each([
+        ['a new Max cap', { max_cap: 15 }],
+        [
+          'a new upsize Max cap',
+          { upsize_max_cap: 9, upsize_max_cap_currency: 'USD' },
+        ],
+      ])(
+        'updateOffer > given %s > then it is refused with nothing written: clear both caps first',
+        async (_label, caps) => {
+          offerModel.findById.mockReturnValue(moved());
+
+          await expect(
+            service.updateOffer(
+              offerId,
+              { ...caps, product_type: [] } as never,
+              HQ_ACCESS,
+            ),
+          ).rejects.toThrow(
+            'This program is now in USD, but its caps were typed in THB. Clear both caps and save, then type them again in USD.',
+          );
+          expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        },
+      );
+
+      it('updateOffer > given both caps cleared > then the recorded caps currency is cleared in the same write', async () => {
+        offerModel.findById.mockReturnValue(moved());
+
+        await service.updateOffer(
+          offerId,
+          { max_cap: 0, upsize_max_cap: null, product_type: [] } as never,
+          HQ_ACCESS,
+        );
+
+        expect(persisted()).toMatchObject({ max_cap: 0, cap_currency: null });
+      });
+
+      it('updateOffer > given the stored caps sent back with another change > then it saves and keeps the recorded currency', async () => {
+        offerModel.findById.mockReturnValue(moved());
+
+        await service.updateOffer(
+          offerId,
+          { max_cap: 500, commission_store: 4, product_type: [] } as never,
+          HQ_ACCESS,
+        );
+
+        expect(persisted()).toMatchObject({
+          max_cap: 500,
+          commission_store: 4,
+        });
+        expect(persisted()).not.toHaveProperty('cap_currency');
+      });
+
+      it.each([
+        ['nothing recorded', { cap_currency: undefined }],
+        ['a record equal to its currency', { cap_currency: 'USD' }],
+      ])(
+        'updateOffer > given a program with %s > then a new cap saves as before',
+        async (_label, extra) => {
+          offerModel.findById.mockReturnValue(moved(extra));
+
+          await service.updateOffer(
+            offerId,
+            { max_cap: 15, product_type: [] } as never,
+            HQ_ACCESS,
+          );
+
+          expect(persisted()).toMatchObject({ max_cap: 15 });
+          expect(persisted()).not.toHaveProperty('cap_currency');
+        },
+      );
+
+      it('updateOffer > given a client that sends cap_currency > then it is never written', async () => {
+        offerModel.findById.mockReturnValue(moved({ cap_currency: undefined }));
+
+        await service.updateOffer(
+          offerId,
+          { max_cap: 15, cap_currency: null, product_type: [] } as never,
+          HQ_ACCESS,
+        );
+
+        expect(persisted()).not.toHaveProperty('cap_currency');
+      });
+    });
+
     describe('upsize Max cap currency (#4365)', () => {
       const persistedSet = () =>
         offerModel.findByIdAndUpdate.mock.calls[0][1].$set as Record<

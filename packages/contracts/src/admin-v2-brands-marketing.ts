@@ -1227,6 +1227,23 @@ export function adminV2MaxCapCurrency(
   return !code || code === "THB" ? "THB" : "USD";
 }
 
+/**
+ * #5438: the currency a program's Max cap and upsize Max cap were typed in.
+ * The API records it on the program (`cap_currency`) once a partner sync
+ * keeps or moves a capped program's currency between THB and another, so
+ * the caps keep their own currency while the program's `currency` follows
+ * the partner. With nothing recorded it is `adminV2MaxCapCurrency` of the
+ * program's currency, as before.
+ */
+export function adminV2ProgramCapCurrency(program: {
+  currency?: unknown;
+  cap_currency?: unknown;
+}): AdminV2MaxCapCurrency {
+  return program.cap_currency === "THB" || program.cap_currency === "USD"
+    ? program.cap_currency
+    : adminV2MaxCapCurrency(program.currency);
+}
+
 /** A cap the payout applies: a number above 0. 0, below 0 or none is no cap. */
 function isPositiveCap(cap: unknown): boolean {
   return typeof cap === "number" && Number.isFinite(cap) && cap > 0;

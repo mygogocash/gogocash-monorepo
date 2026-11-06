@@ -2979,9 +2979,14 @@ describe('ops.affiliate.partner_currency_held (#5438)', () => {
     // #5438 slice 2: with the guard on, a new purchase in the new currency
     // is held, not capped at the same number.
     expect(rendered.text).toContain(
-      'a new purchase that comes in the new currency is held for review',
+      'A new purchase that comes in the new currency is held',
     );
     expect(rendered.text).not.toContain('is capped at the same number');
+    // Review round 1, L3: re-entering the caps does not release a held one.
+    expect(rendered.text).toContain(
+      'Purchases already held stay held after the caps are re-entered',
+    );
+    expect(rendered.text).toContain('only switching the guard off pays them');
   });
 
   it('says plainly that a dry run saved the new currency', () => {
@@ -3003,6 +3008,6 @@ describe('ops.affiliate.partner_currency_held (#5438)', () => {
     expect(rendered.text).not.toContain('the sync kept it');
     // A dry run holds no purchase (#5438 slice 2).
     expect(rendered.text).toContain('is capped at the same number');
-    expect(rendered.text).not.toContain('held for review');
+    expect(rendered.text).not.toContain('is held');
   });
 });

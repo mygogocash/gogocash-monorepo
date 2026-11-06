@@ -823,8 +823,8 @@ export type QuarantineReleaseRefusal =
   // #3118: the flagged-programme hold switch is on and the order carries the
   // hold time, so it waits for that hold's own review. Not recorded on the row.
   | 'programme_hold'
-  // #5438 slice 2: PROGRAM_CAP_CURRENCY_GUARD_ENABLED is 1 and the order
-  // carries the cap-currency hold time. Not recorded on the row.
+  // #5438 slice 2: PROGRAM_CAP_CURRENCY_GUARD_ENABLED is 1 or dry-run and
+  // the order carries the cap-currency hold time. Not recorded on the row.
   | 'cap_currency_hold'
   | 'lifecycle_quarantined'
   | 'lifecycle_rejected';
@@ -874,8 +874,8 @@ export type ClaimAttachRefusal =
   // #3118: the flagged-programme hold switch is on and the order carries the
   // hold time, so it waits for that hold's own review.
   | 'programme_hold'
-  // #5438 slice 2: PROGRAM_CAP_CURRENCY_GUARD_ENABLED is 1 and the order
-  // carries the cap-currency hold time.
+  // #5438 slice 2: PROGRAM_CAP_CURRENCY_GUARD_ENABLED is 1 or dry-run and
+  // the order carries the cap-currency hold time.
   | 'cap_currency_hold'
   | 'user_not_found'
   | 'user_disabled'
@@ -1843,9 +1843,12 @@ export class ConversionIngestService {
    * is not off (`capCurrencyGuardMode`). In order:
    * - A row with a reviewed release receipt (`hold_release`) is never held
    *   again: the review stands.
-   * - `1`: a row that carries the hold time (CAP_CURRENCY_HOLD_FIELD) keeps
-   *   the hold on every write, with no read, and never stores a release
-   *   receipt beside it. A rejection still lands and keeps the hold time.
+   * - `1` or `dry-run`: a row that carries the hold time
+   *   (CAP_CURRENCY_HOLD_FIELD) keeps the hold on every write, with no read,
+   *   and never stores a release receipt beside it. A rejection still lands
+   *   and keeps the hold time. Only off lifts a hold (review round 1, L1: a
+   *   step back from `1` to `dry-run` must not pay a held purchase on the
+   *   cap it was held for).
    * - Otherwise only a purchase stored for the first time (`stored` is null)
    *   is read against its program (`capCurrencyMismatch`). One stored before
    *   is left as it is, whatever its program says now.
@@ -1853,6 +1856,9 @@ export class ConversionIngestService {
    *   the hold time even when it is a rejection or another guard holds it,
    *   so the hold follows the row. `dry-run`: it is logged and stored as
    *   today, with no hold time.
+   * - The program read failing: `dry-run` logs it and stores the purchase as
+   *   today (review round 1, L5); `1` fails the write, as the #3118 read
+   *   does, so a postback answers 5xx and the partner sends it again.
    * Without the reader no new purchase is held; a row already held still is.
    * Logs carry the network, the conversion id and the two cap currencies:
    * no member id and no amounts.
@@ -1864,7 +1870,7 @@ export class ConversionIngestService {
     mode: Exclude<CapCurrencyGuardMode, 'off'>,
   ): Promise<Record<string, unknown>> {
     if (holdReleaseOf(stored) !== null) return row;
-    if (mode === 'on' && capCurrencyHoldOf(stored) !== null) {
+    if (capCurrencyHoldOf(stored) !== null) {
       this.logger.log(
         `cap_currency_purchase_hold_kept source=${source} conversion_id=${String(row.conversion_id)}`,
       );
@@ -1879,10 +1885,20 @@ export class ConversionIngestService {
       return applyCapCurrencyHold(kept);
     }
     if (stored !== null || !this.flaggedProgrammes) return row;
-    const mismatch = await this.flaggedProgrammes.capCurrencyMismatch(
-      source,
-      row,
-    );
+    let mismatch: Awaited<
+      ReturnType<FlaggedProgrammeHoldService['capCurrencyMismatch']>
+    >;
+    try {
+      mismatch = await this.flaggedProgrammes.capCurrencyMismatch(source, row);
+    } catch (error) {
+      if (mode === 'on') throw error;
+      this.logger.warn(
+        `cap_currency_purchase_hold_read_failed mode=${mode} source=${source} conversion_id=${String(row.conversion_id)} reason=${
+          error instanceof Error ? error.name : 'UnknownError'
+        }`,
+      );
+      return row;
+    }
     if (!mismatch) return row;
     this.logger.warn(
       `cap_currency_purchase_hold mode=${mode} reason=${CAP_CURRENCY_MISMATCH_REASON} source=${source} conversion_id=${String(row.conversion_id)} cap_currency=${mismatch.capCurrency} purchase_cap_currency=${mismatch.purchaseCapCurrency}`,
@@ -2963,9 +2979,10 @@ export class ConversionIngestService {
         )
       : compensationChecked;
     // #5438 slice 2: then, only while PROGRAM_CAP_CURRENCY_GUARD_ENABLED is
-    // the literal 1, a new purchase in another cap currency from its capped
-    // program is held for review and a row already held stays held. dry-run
-    // only logs what 1 would hold. Off, this write is exactly today's.
+    // the literal 1, a new purchase in another cap currency from the caps
+    // that pay it is held for review. dry-run only logs what 1 would hold.
+    // In both, a row already held stays held. Off, this write is exactly
+    // today's.
     const capCurrencyMode = capCurrencyGuardMode();
     const priced = (
       capCurrencyMode === 'off'
@@ -4202,8 +4219,12 @@ export class ConversionIngestService {
       return { released: false, reason: 'programme_hold' };
     }
     // #5438 slice 2: the same rule for the cap-currency hold, while its
-    // switch is the literal 1. Off and dry-run, this is today's release.
-    if (capCurrencyGuardMode() === 'on' && capCurrencyHoldOf(stored) !== null) {
+    // switch is not off (`1` or `dry-run`, review round 1, L1). Off, this is
+    // today's release.
+    if (
+      capCurrencyGuardMode() !== 'off' &&
+      capCurrencyHoldOf(stored) !== null
+    ) {
       return { released: false, reason: 'cap_currency_hold' };
     }
 
@@ -4699,8 +4720,11 @@ export class ConversionIngestService {
       return refuse('programme_hold');
     }
     // #5438 slice 2: the same rule for the cap-currency hold, while its
-    // switch is the literal 1. Off and dry-run, this is today's attach.
-    if (capCurrencyGuardMode() === 'on' && capCurrencyHoldOf(stored) !== null) {
+    // switch is not off (review round 1, L1). Off, this is today's attach.
+    if (
+      capCurrencyGuardMode() !== 'off' &&
+      capCurrencyHoldOf(stored) !== null
+    ) {
       return refuse('cap_currency_hold');
     }
 

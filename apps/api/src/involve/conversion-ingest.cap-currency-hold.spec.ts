@@ -35,7 +35,12 @@ const REASON = 'cap_currency_mismatch';
 const PURCHASED = new Date('2026-11-05T03:00:00.000Z');
 const MINTED = new Date('2026-10-01T00:00:00.000Z');
 const HELD_AT = new Date('2026-11-05T04:00:00.000Z');
-const PROJECTION = { currency: 1, max_cap: 1, upsize_max_cap: 1 };
+const PROJECTION = {
+  currency: 1,
+  cap_currency: 1,
+  max_cap: 1,
+  upsize_max_cap: 1,
+};
 
 type Row = Record<string, unknown>;
 
@@ -543,7 +548,7 @@ describe('ConversionIngestService holds a new purchase in another currency from 
     );
   });
 
-  it('C16b (PIN): dry-run credits a purchase held while it was 1 by its next partner write, as off does', async () => {
+  it('C16b: dry-run keeps a purchase held while it was 1 held, with no read: only off lifts a hold (review L1)', async () => {
     process.env[SWITCH] = 'dry-run';
     stored = heldRow();
 
@@ -552,8 +557,88 @@ describe('ConversionIngestService holds a new purchase in another currency from 
       'involve',
     );
 
-    expect(stored).toMatchObject({ conversion_status: 'approved' });
+    expect(stored).toMatchObject({
+      conversion_status: 'quarantined',
+      flag_reason: REASON,
+      cap_currency_held_at: HELD_AT,
+    });
     expect(capReads()).toHaveLength(0);
+  });
+
+  it('C16c: dry-run judges a purchase by the currency the caps were typed in, after a dry-run sync moved the program (review M1)', async () => {
+    process.env[SWITCH] = 'dry-run';
+    await build({
+      rows: [
+        {
+          source: 'involve',
+          offer_id: 2001,
+          currency: 'USD',
+          cap_currency: 'THB',
+          max_cap: 500,
+        },
+      ],
+    });
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+
+    await service.upsertConversion(purchase({ conversion_id: 900054381 }));
+    stored = null;
+    await service.upsertConversion(
+      purchase({ conversion_id: 900054382, currency: 'THB' }),
+    );
+
+    const lines = warn.mock.calls
+      .map(([line]) => String(line))
+      .filter((line) => line.startsWith('cap_currency_purchase_hold '));
+    expect(lines).toEqual([
+      'cap_currency_purchase_hold mode=dry-run reason=cap_currency_mismatch source=involve conversion_id=900054381 cap_currency=THB purchase_cap_currency=USD',
+    ]);
+  });
+
+  it('C16d: 1 holds a USD purchase on a program whose caps were typed in THB, even though the program is now in USD', async () => {
+    await build({
+      rows: [
+        {
+          source: 'involve',
+          offer_id: 2001,
+          currency: 'USD',
+          cap_currency: 'THB',
+          max_cap: 500,
+        },
+      ],
+    });
+
+    await service.upsertConversion(purchase());
+
+    expect(stored).toMatchObject({
+      conversion_status: 'quarantined',
+      flag_reason: REASON,
+    });
+  });
+
+  it('C16e: dry-run logs a program read that fails and stores the purchase as today; 1 fails the write (review L5)', async () => {
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    offerFind.mockImplementation(() => {
+      throw new Error('offers down');
+    });
+    process.env[SWITCH] = 'dry-run';
+
+    await service.upsertConversion(purchase());
+
+    expect(stored).toMatchObject({ conversion_status: 'pending' });
+    expect(warn).toHaveBeenCalledWith(
+      'cap_currency_purchase_hold_read_failed mode=dry-run source=involve conversion_id=900054380 reason=Error',
+    );
+
+    stored = null;
+    process.env[SWITCH] = '1';
+    await expect(service.upsertConversion(purchase())).rejects.toThrow(
+      'offers down',
+    );
+    expect(stored).toBeNull();
   });
 
   it.each([undefined, '', '0', 'true', 'on', ' 1', '1 ', 'DRY-RUN'])(
@@ -685,7 +770,20 @@ describe('ConversionIngestService holds a new purchase in another currency from 
       expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
-    it.each([undefined, 'dry-run'])(
+    it('C23b: with the switch at dry-run, is refused too (review L1)', async () => {
+      process.env[SWITCH] = 'dry-run';
+      await build({ lifecycle: true });
+      stored = heldRow({ flag_reason: 'predates_mint' });
+
+      await expect(
+        service.releaseQuarantinedAttribution('900054380', {
+          reviewedBy: 'ops@gogocash.co',
+        }),
+      ).resolves.toEqual({ released: false, reason: 'cap_currency_hold' });
+      expect(lifecycle.ingest).not.toHaveBeenCalled();
+    });
+
+    it.each([undefined, '0'])(
       'C24 (PIN): with the switch %p, releases it, as today',
       async (value) => {
         if (value === undefined) delete process.env[SWITCH];

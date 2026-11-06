@@ -1890,8 +1890,8 @@ describe('BrandService', () => {
             offer_ref: integrationId,
             offer_source: 'involve',
             offer_id: 42,
-            before: { max_cap: 0, member_rate: 2.94 },
-            after: { max_cap: 10, member_rate: 2.94 },
+            before: { max_cap: 0, member_rate: 2.94, cap_currency: null },
+            after: { max_cap: 10, member_rate: 2.94, cap_currency: null },
             actor_id: 'admin-7',
             actor_label: 'ploy.k',
             effective_from: expect.any(Date),
@@ -2064,8 +2064,8 @@ describe('BrandService', () => {
         expect(termsVersion.create).toHaveBeenCalledTimes(1);
         expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
           offer_id: 42,
-          before: { max_cap: 10, member_rate: null },
-          after: { max_cap: 10, member_rate: 7 },
+          before: { max_cap: 10, member_rate: null, cap_currency: null },
+          after: { max_cap: 10, member_rate: 7, cap_currency: null },
           actor_id: 'admin-7',
         });
       });
@@ -2088,8 +2088,8 @@ describe('BrandService', () => {
 
         expect(termsVersion.create).toHaveBeenCalledTimes(1);
         expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
-          before: { max_cap: null, member_rate: 2.94 },
-          after: { max_cap: 20, member_rate: 2.94 },
+          before: { max_cap: null, member_rate: 2.94, cap_currency: null },
+          after: { max_cap: 20, member_rate: 2.94, cap_currency: null },
         });
       });
 
@@ -2113,8 +2113,8 @@ describe('BrandService', () => {
 
         expect(termsVersion.create).toHaveBeenCalledTimes(1);
         expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
-          before: { max_cap: null, member_rate: 2.94 },
-          after: { max_cap: 12, member_rate: 2.94 },
+          before: { max_cap: null, member_rate: 2.94, cap_currency: null },
+          after: { max_cap: 12, member_rate: 2.94, cap_currency: null },
         });
       });
     });
@@ -4579,8 +4579,8 @@ describe('BrandService', () => {
       expect(record).toEqual({
         scope: 'offer',
         effective_from: expect.any(Date),
-        before: { max_cap: 12, member_rate: 5 },
-        after: { max_cap: 12, member_rate: 7 },
+        before: { max_cap: 12, member_rate: 5, cap_currency: null },
+        after: { max_cap: 12, member_rate: 7, cap_currency: null },
         actor_id: 'admin-9',
         actor_label: 'bulk.ops@gogocash.co',
         actor_role: null,
@@ -4670,8 +4670,8 @@ describe('BrandService', () => {
 
       expect(termsVersion.create).toHaveBeenCalledTimes(1);
       expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
-        before: { max_cap: 20, member_rate: 5 },
-        after: { max_cap: 20, member_rate: 7 },
+        before: { max_cap: 20, member_rate: 5, cap_currency: null },
+        after: { max_cap: 20, member_rate: 7, cap_currency: null },
       });
     });
 
@@ -4753,8 +4753,8 @@ describe('BrandService', () => {
         offer_ref: newOfferId,
         offer_source: 'impact',
         offer_id: 12258,
-        before: { max_cap: 0, member_rate: 0 },
-        after: { max_cap: 0, member_rate: 7 },
+        before: { max_cap: 0, member_rate: 0, cap_currency: null },
+        after: { max_cap: 0, member_rate: 7, cap_currency: null },
         actor_id: 'admin-9',
       });
     });
@@ -4801,8 +4801,8 @@ describe('BrandService', () => {
       // Hydration would cast '12' to 12. The live cap reader reads the link
       // raw and keeps only a number, so it sees no Max cap here either.
       expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
-        before: { max_cap: null, member_rate: 5 },
-        after: { max_cap: null, member_rate: 7 },
+        before: { max_cap: null, member_rate: 5, cap_currency: null },
+        after: { max_cap: null, member_rate: 7, cap_currency: null },
       });
       expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
       const write = offerModel.findOneAndUpdate.mock.results[0].value;
@@ -4830,8 +4830,8 @@ describe('BrandService', () => {
       expect(offer.stored().commission_store).toBe(7);
       expect(termsVersion.create).toHaveBeenCalledTimes(1);
       expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
-        before: { max_cap: 12, member_rate: 5 },
-        after: { max_cap: 12, member_rate: 7 },
+        before: { max_cap: 12, member_rate: 5, cap_currency: null },
+        after: { max_cap: 12, member_rate: 7, cap_currency: null },
       });
     });
   });

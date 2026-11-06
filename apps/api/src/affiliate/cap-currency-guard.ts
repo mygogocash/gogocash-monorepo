@@ -3,6 +3,7 @@ import type { ClientSession } from 'mongoose';
 
 import {
   adminV2MaxCapCurrency,
+  adminV2ProgramCapCurrency,
   type AdminV2MaxCapCurrency,
 } from '@gogocash/contracts';
 import {
@@ -12,6 +13,12 @@ import {
 import { flagMarketMetadata } from 'src/offer/program-fee-mode';
 import { digestOf } from 'src/ops-alert/occurrence-digest';
 import type { OpsAlertService } from 'src/ops-alert/ops-alert.service';
+
+import {
+  loadTermsReplacedAfter,
+  type BrandTermsVersionReader,
+  type OfferTerms,
+} from 'src/withdraw/brand-terms-versions';
 
 import type {
   CatalogueActivityWriter,
@@ -84,6 +91,8 @@ export const CAP_CURRENCY_GUARD_FIELDS = [
   'upsize_max_cap',
   'countries_iso',
   'countries',
+  // #5438 slice 2: the currency the caps were typed in, once recorded.
+  'cap_currency',
 ] as const;
 
 export const CAP_CURRENCY_GUARD_SELECT = CAP_CURRENCY_GUARD_FIELDS.join(' ');
@@ -138,7 +147,9 @@ export function capCurrencySwitchOf(
   if (!before || !Object.prototype.hasOwnProperty.call($set, 'currency')) {
     return null;
   }
-  const capCurrency = adminV2MaxCapCurrency(before.currency);
+  // #5438 slice 2: the caps' own currency once recorded, so a program a
+  // dry-run moved is still judged by the currency its caps were typed in.
+  const capCurrency = adminV2ProgramCapCurrency(before);
   const partnerCapCurrency = adminV2MaxCapCurrency($set.currency);
   if (capCurrency === partnerCapCurrency) return null;
   return {
@@ -235,22 +246,55 @@ export async function settleCapCurrency(
   session?: ClientSession,
 ): Promise<Record<string, unknown>> {
   if (!before) return {};
+  const options = session ? { session } : {};
   const program = { ...before, ...plan.$set };
   if (plan.wouldHold) {
+    // #5438 slice 2: dry-run saves the partner's currency, so the program
+    // records the currency its caps were typed in. The purchase hold, and
+    // its dry-run log, then judge a purchase by the caps, not by the
+    // currency the partner moved the program to.
+    await recordCapCurrency(offers, before, plan.wouldHold, options);
     held.push({ mode: 'dry-run', program, change: plan.wouldHold });
     return {};
   }
   if (!plan.guarded) return {};
   const written = await offers.updateOne(
     { _id: before._id, ...PROGRAM_HAS_NO_CAP_FILTER },
-    { $set: { currency: plan.guarded.partnerCurrency } },
-    session ? { session } : {},
+    {
+      $set: { currency: plan.guarded.partnerCurrency },
+      // No cap is left to describe.
+      $unset: { [CAP_CURRENCY_FIELD]: 1 },
+    },
+    options,
   );
   if ((written?.matchedCount ?? 0) > 0) {
     return { currency: plan.guarded.partnerCurrency };
   }
+  await recordCapCurrency(offers, before, plan.guarded, options);
   held.push({ mode: 'on', program, change: plan.guarded });
   return {};
+}
+
+/** #5438 slice 2: the program field that records the caps' currency. */
+const CAP_CURRENCY_FIELD = 'cap_currency';
+
+/**
+ * #5438 slice 2: record the currency a capped program's caps were typed in,
+ * once (a recorded one is the truth and is never replaced here). Only an
+ * admin cap save clears or replaces it (AdminService `updateOffer`, and the
+ * one-step accept).
+ */
+async function recordCapCurrency(
+  offers: CapCurrencyWriter,
+  before: Record<string, unknown>,
+  change: CapCurrencySwitch,
+  options: Record<string, unknown>,
+): Promise<void> {
+  await offers.updateOne(
+    { _id: before._id, [CAP_CURRENCY_FIELD]: { $in: [null] } },
+    { $set: { [CAP_CURRENCY_FIELD]: change.capCurrency } },
+    options,
+  );
 }
 
 /**
@@ -273,15 +317,75 @@ export type CapCurrencyProgramReader = {
 };
 
 /**
+ * #5438 slice 2: the brand terms history the purchase hold reads, as the
+ * purchase-terms stamp reads it (`stampPurchaseTermsSnapshot`): the reader
+ * and BRAND_TERMS_HISTORY_FROM (null is off).
+ */
+export type CapCurrencyHistory = {
+  reader: BrandTermsVersionReader;
+  from: Date | null;
+};
+
+function purchaseTimeOf(value: unknown): Date | null {
+  const at =
+    value instanceof Date
+      ? value
+      : typeof value === 'string' && value.trim() !== ''
+        ? new Date(value)
+        : null;
+  return at && Number.isFinite(at.getTime()) ? at : null;
+}
+
+/**
+ * The Max cap in force at the purchase, and its currency, when a later admin
+ * save replaced it (the history covers the purchase and a version took
+ * effect after it). Null otherwise: the live caps are in force. A history
+ * read that fails is null too, as the stamp then saves the live terms.
+ */
+async function offerCapInForce(
+  history: CapCurrencyHistory | undefined,
+  purchase: Record<string, unknown>,
+  offer: { source: string; offerId: number },
+): Promise<OfferTerms | null> {
+  if (!history?.from) return null;
+  const purchasedAt = purchaseTimeOf(purchase.datetime_conversion);
+  if (!purchasedAt || purchasedAt.getTime() < history.from.getTime()) {
+    return null;
+  }
+  try {
+    const replaced = await loadTermsReplacedAfter(history.reader, {
+      purchasedAt,
+      offer,
+    });
+    return replaced.offer;
+  } catch (error) {
+    logger.warn(
+      `cap_currency_history_read_failed reason=${
+        error instanceof Error ? error.name : 'UnknownError'
+      }`,
+    );
+    return null;
+  }
+}
+
+/**
  * #5438 slice 2: whether a partner purchase falls in another cap currency
- * from a capped program it joins, or null.
+ * from the caps that pay it, or null.
  *
  * - The program is every catalogue row of the purchase's own network with
  *   its offer id (an Involve row may have no source), read as the payout's
- *   join reads it. Any such row with a cap (`programHasCap`, either cap
- *   above 0) whose currency counts the caps in another currency from the
- *   purchase is a mismatch: the payout takes the first row it finds, so
- *   one is enough.
+ *   join reads it. The payout takes the first row it finds, so one row with
+ *   a mismatch is enough.
+ * - The caps' currency is the one they were typed in
+ *   (`adminV2ProgramCapCurrency`: recorded on the program once a sync kept
+ *   or moved its currency, else the program's currency), not the currency
+ *   the partner last sent (review round 1, M1).
+ * - With BRAND_TERMS_HISTORY_FROM set and an admin save after the purchase,
+ *   the purchase is paid on the Max cap that save replaced
+ *   (`stampPurchaseTermsSnapshot`), so that cap and its recorded currency
+ *   are compared (review round 1, M2). A version written before #5438 has no
+ *   currency: the live caps' currency is used for it. The upsize Max cap
+ *   stays live, as in the stamp.
  * - A purchase on the manual catalogue is never read: its cap is the
  *   click-time snapshot, and the ingest already holds one whose currency is
  *   not the snapshot's (`manual_activation_identity_mismatch`).
@@ -292,6 +396,7 @@ export async function capCurrencyMismatchFor(
   offers: CapCurrencyProgramReader,
   source: string,
   purchase: Record<string, unknown>,
+  history?: CapCurrencyHistory,
 ): Promise<CapCurrencyMismatch | null> {
   if (
     purchase.catalog_offer_source === 'manual' ||
@@ -313,15 +418,27 @@ export async function capCurrencyMismatchFor(
         offer_id: offerId,
         source: { $in: source === 'involve' ? ['involve', null] : [source] },
       },
-      { currency: 1, max_cap: 1, upsize_max_cap: 1 },
+      { currency: 1, cap_currency: 1, max_cap: 1, upsize_max_cap: 1 },
     )
     .lean()) as Record<string, unknown>[];
+  if (!programs || programs.length === 0) return null;
+  const inForce = await offerCapInForce(history, purchase, {
+    source,
+    offerId,
+  });
   const purchaseCapCurrency = adminV2MaxCapCurrency(purchase.currency);
-  for (const program of programs ?? []) {
-    if (!programHasCap(program)) continue;
-    const capCurrency = adminV2MaxCapCurrency(program.currency);
-    if (capCurrency !== purchaseCapCurrency) {
-      return { capCurrency, purchaseCapCurrency };
+  for (const program of programs) {
+    const liveCapCurrency = adminV2ProgramCapCurrency(program);
+    const baseCap = inForce ? inForce.max_cap : program.max_cap;
+    const baseCapCurrency = inForce?.cap_currency ?? liveCapCurrency;
+    if (isCap(baseCap) && baseCapCurrency !== purchaseCapCurrency) {
+      return { capCurrency: baseCapCurrency, purchaseCapCurrency };
+    }
+    if (
+      isCap(program.upsize_max_cap) &&
+      liveCapCurrency !== purchaseCapCurrency
+    ) {
+      return { capCurrency: liveCapCurrency, purchaseCapCurrency };
     }
   }
   return null;

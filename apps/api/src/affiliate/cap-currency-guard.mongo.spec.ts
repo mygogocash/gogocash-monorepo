@@ -122,6 +122,48 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
     expect(held).toEqual([expect.objectContaining({ mode: 'on' })]);
   });
 
+  it('dry-run records the currency the caps were typed in, once, while it saves the partner currency (#5438 slice 2, review M1)', async () => {
+    const before = (await storeProgram(5458, {
+      max_cap: 500,
+    })) as unknown as Record<string, unknown>;
+    const plan = planCapCurrencyWrite('dry-run', before, { currency: 'VND' });
+    // The sync's own write saves the partner currency in dry-run.
+    await offerModel.updateOne({ offer_id: 5458 }, { $set: plan.$set });
+    await settleCapCurrency(offerModel, plan, before, []);
+
+    const moved = await offerModel.findOne({ offer_id: 5458 }).lean();
+    expect(moved).toMatchObject({ currency: 'VND', cap_currency: 'THB' });
+
+    // The partner goes on to USD: still a switch from the caps' THB, and
+    // the record stays THB, never USD.
+    const again = moved as unknown as Record<string, unknown>;
+    const next = planCapCurrencyWrite('dry-run', again, { currency: 'USD' });
+    expect(next.wouldHold).toMatchObject({ capCurrency: 'THB' });
+    await settleCapCurrency(offerModel, next, again, []);
+    expect(
+      (await offerModel.findOne({ offer_id: 5458 }).lean())?.cap_currency,
+    ).toBe('THB');
+
+    // And back to THB: no switch any more.
+    expect(
+      planCapCurrencyWrite('on', again, { currency: 'THB' }).guarded,
+    ).toBeNull();
+  });
+
+  it('the compare-and-set that saves the partner currency on an uncapped program clears a recorded caps currency', async () => {
+    const before = (await storeProgram(5459, {
+      max_cap: 0,
+      cap_currency: 'THB',
+    })) as unknown as Record<string, unknown>;
+    const plan = planCapCurrencyWrite('on', before, { currency: 'VND' });
+
+    await settleCapCurrency(offerModel, plan, before, []);
+
+    const after = await offerModel.findOne({ offer_id: 5459 }).lean();
+    expect(after?.currency).toBe('VND');
+    expect(after).not.toHaveProperty('cap_currency');
+  });
+
   it('the upsert keeps a stored program in its currency, and seeds the partner currency on a program it inserts', async () => {
     const before = (await storeProgram(5454, {
       max_cap: 500,

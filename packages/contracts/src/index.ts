@@ -1334,6 +1334,7 @@ export {
   ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE,
   ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_MESSAGE,
   adminV2MaxCapCurrency,
+  adminV2ProgramCapCurrency,
   adminV2UpsizeMaxCapCurrencyOf,
   adminV2UpsizeMaxCapCurrencyMismatchMessage,
   checkAdminV2UpsizeMaxCapCurrency,
