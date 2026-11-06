@@ -294,6 +294,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## testing
 
+### 2026-11-06 — happy-dom focuses any element, so pin `tabindex` on a focus target
+- Lesson: When a test checks that focus moved to a line or heading (not a control), also assert `toHaveAttribute("tabindex", "-1")` on it; `document.activeElement` alone is not proof.
+- Why: happy-dom's `focus()` moves focus to a `<p>` with no tabindex, where a browser leaves it on the body; on #5363 the mutant that removed `tabIndex={-1}` from the refusal line survived the focus test on two pages.
+- Source: #5363 (follow-up slice, mutants M7 and M25)
+
 ### 2026-11-06 — Seed a row that today's rules refuse through the native collection
 - Lesson: When a real-Mongo spec needs a stored value that a rule or the schema refuses today (a value saved before the rule tightened), write it with `model.collection.insertOne`, not `model.create`, and say why in a comment.
 - Why: `create` runs the schema's validators (`min`, `maxlength`), so the seed throws before the code under test runs; the referral hold spec's `inviter_max_conversions: 0` failed this way while its unit fake, which stores anything, passed.

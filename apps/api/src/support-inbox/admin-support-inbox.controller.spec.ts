@@ -241,6 +241,23 @@ describe('AdminSupportInboxController (S4)', () => {
         summarizeThreads: jest.fn(
           async (_query: unknown, _access: unknown) => ({ summary: {} }),
         ),
+        // #4273 slice 3: a searched count also names the members it matched.
+        summarizeThreadSearch: jest.fn(
+          async (_query: unknown, _access: unknown) => ({
+            response: {
+              summary: {
+                counts: {
+                  all: 3,
+                  waiting: 1,
+                  in_app: 2,
+                  line_oa: 1,
+                  messenger: 0,
+                },
+              },
+            },
+            matchedMemberIds: [memberB, memberA],
+          }),
+        ),
       };
       const activity = {
         append: jest.fn(async (_input: unknown) => undefined),
@@ -825,7 +842,9 @@ describe('AdminSupportInboxController (S4)', () => {
           { paged: '1', search: 'ploy', channel: 'in_app' },
           req as never,
         );
-        expect(inbox.summarizeThreads).toHaveBeenCalledWith(
+        expect(scope.resolveFromRequest).toHaveBeenCalledTimes(1);
+        expect(scope.resolveFromRequest.mock.calls[0]?.[0]).toBe(req);
+        expect(inbox.summarizeThreadSearch).toHaveBeenCalledWith(
           {
             channel: 'in_app',
             status: undefined,
@@ -834,6 +853,132 @@ describe('AdminSupportInboxController (S4)', () => {
           },
           TH_ONLY,
         );
+        expect(inbox.summarizeThreads).not.toHaveBeenCalled();
+      });
+
+      /*
+       * #4273 slice 3 (#5295 review round 2, L2): a searched count is an
+       * existence check (a count filtered by a User ID or a LINE ID confirms
+       * a member's chat), so each searched view writes one access-log row
+       * before the counts are answered, as the list's search does and as the
+       * MyCashback users and credit score counts do (R103).
+       */
+      describe('a searched count is a logged personal-data read (#4273 slice 3)', () => {
+        it('writes one read row: the kind and length of the search, the chats counted and the members matched, never the words', async () => {
+          const { controller, activity } = makeController(TH_ONLY);
+          const answer = await controller.summary(
+            { search: 'Ploy.S', channel: 'in_app' },
+            req as never,
+          );
+          expect(answer).toEqual({
+            summary: {
+              counts: {
+                all: 3,
+                waiting: 1,
+                in_app: 2,
+                line_oa: 1,
+                messenger: 0,
+              },
+            },
+          });
+          expect(activity.append).not.toHaveBeenCalled();
+          expect(activity.appendRead).toHaveBeenCalledTimes(1);
+          const row = activity.appendRead.mock.calls[0]?.[0];
+          expect(row).toEqual({
+            actor_id: 'admin-1',
+            actor_label: 'agent',
+            action: 'support_inbox.summary_viewed',
+            entity_type: 'support_thread',
+            entity_id: undefined,
+            summary: 'Searched the customer inbox counts',
+            metadata: {
+              result_count: 3,
+              query_kind: 'text',
+              query_len: 6,
+              subject_ids: [memberB, memberA],
+            },
+          });
+          expect(JSON.stringify(row).toLowerCase()).not.toContain('ploy');
+        });
+
+        // Review round 1, L2 (mutant R21): a search that matched nothing is
+        // still an existence check (it says the member has no chat here).
+        it('logs a searched view that matched nothing too: one row with result_count 0 and no member', async () => {
+          const { controller, inbox, activity } = makeController();
+          inbox.summarizeThreadSearch.mockResolvedValueOnce({
+            response: {
+              summary: {
+                counts: {
+                  all: 0,
+                  waiting: 0,
+                  in_app: 0,
+                  line_oa: 0,
+                  messenger: 0,
+                },
+              },
+            },
+            matchedMemberIds: [],
+          });
+          await controller.summary({ search: 'nobody-here' }, req as never);
+          expect(activity.appendRead).toHaveBeenCalledTimes(1);
+          expect(activity.appendRead.mock.calls[0]?.[0]).toMatchObject({
+            action: 'support_inbox.summary_viewed',
+            metadata: {
+              result_count: 0,
+              query_kind: 'text',
+              query_len: 'nobody-here'.length,
+              subject_ids: [],
+            },
+          });
+        });
+
+        it('logs every searched view, the same search again included (the counts are not polled)', async () => {
+          const { controller, activity } = makeController();
+          await controller.summary({ search: 'ploy' }, req as never);
+          await controller.summary({ search: 'ploy' }, req as never);
+          expect(activity.appendRead).toHaveBeenCalledTimes(2);
+        });
+
+        it('names the user id kind of a User ID search, never the id typed', async () => {
+          const { controller, activity } = makeController();
+          await controller.summary({ search: memberA }, req as never);
+          const row = activity.appendRead.mock.calls[0]?.[0] as {
+            metadata: Record<string, unknown>;
+          };
+          expect(row.metadata).toMatchObject({
+            query_kind: 'objectid',
+            query_len: 24,
+          });
+          // The id is named only as a member the search matched.
+          expect(row.metadata.subject_ids).toEqual([memberB, memberA]);
+        });
+
+        it('counts without a search stay unlogged: no member and no words leave them', async () => {
+          const { controller, inbox, activity } = makeController();
+          await controller.summary({ channel: 'in_app' }, req as never);
+          expect(inbox.summarizeThreads).toHaveBeenCalledTimes(1);
+          expect(inbox.summarizeThreadSearch).not.toHaveBeenCalled();
+          expect(activity.appendRead).not.toHaveBeenCalled();
+        });
+
+        it('answers nothing when the read row cannot be written', async () => {
+          const { controller, activity } = makeController();
+          activity.appendRead.mockRejectedValueOnce(new Error('log down'));
+          await expect(
+            controller.summary({ search: 'ploy' }, req as never),
+          ).rejects.toThrow('log down');
+        });
+
+        it('writes no row when the counts fail (a 503 past the cap)', async () => {
+          const { controller, inbox, activity } = makeController();
+          inbox.summarizeThreadSearch.mockRejectedValueOnce(
+            new Error('search timed out'),
+          );
+          await expect(
+            controller.summary({ search: 'ploy' }, req as never),
+          ).rejects.toThrow('search timed out');
+          expect(activity.appendRead).not.toHaveBeenCalled();
+        });
       });
     });
 

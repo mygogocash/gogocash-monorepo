@@ -6,6 +6,10 @@ import {
 } from "@gogocash/contracts";
 
 import type { CsvColumn } from "@/lib/csvExport";
+import {
+  friendlyStatusMessage,
+  getApiErrorMessage,
+} from "@/lib/getApiErrorMessage";
 import type {
   ReferralBonusState,
   ReferralBonusTakenBack,
@@ -68,6 +72,15 @@ export function isRefusal(error: unknown): boolean {
     (error as { response?: { status?: unknown } }).response?.status ??
     (error as { status?: unknown }).status;
   return status === 403;
+}
+
+/**
+ * What a refusal says: the server's own words, or, when the 403 carries none
+ * (an empty body from the proxy), the app's plain no-permission line. Never
+ * "The server did not answer.": it did, and it said no (#5363).
+ */
+export function refusalWords(error: unknown): string {
+  return getApiErrorMessage(error, friendlyStatusMessage(403));
 }
 
 function bonuses(count: number): string {

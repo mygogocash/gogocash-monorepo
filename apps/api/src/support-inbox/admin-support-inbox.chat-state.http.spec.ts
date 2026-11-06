@@ -243,7 +243,9 @@ describe('Customer inbox chat-state routes over HTTP (#4273)', () => {
         .expect(200);
     });
 
-    it.each([[''], ['   '], ['a'.repeat(101)]])(
+    // Review round 1, L7: MongoDB refuses a NUL byte in a regular
+    // expression, so the DTO refuses it first (400, not a 500).
+    it.each([[''], ['   '], ['a'.repeat(101)], ['ab\u0000cd']])(
       'refuses search=%j with 400 and the contract words, and reads nothing',
       async (search) => {
         const res = await request(server())
@@ -254,6 +256,15 @@ describe('Customer inbox chat-state routes over HTTP (#4273)', () => {
         expect(inbox.listThreadsPaged).not.toHaveBeenCalled();
       },
     );
+
+    it('refuses an over-long search holding a NUL byte once, with the contract words', async () => {
+      const res = await request(server())
+        .get(ADMIN_V2_INBOX_PATH)
+        .query({ paged: '1', search: `${'a'.repeat(101)}\u0000` })
+        .expect(400);
+      expect(res.body.message).toBe(ADMIN_V2_INBOX_SEARCH_MESSAGE);
+      expect(inbox.listThreadsPaged).not.toHaveBeenCalled();
+    });
 
     it('refuses a repeated search once, with the contract words', async () => {
       const res = await request(server())

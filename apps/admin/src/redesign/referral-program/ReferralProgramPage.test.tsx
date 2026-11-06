@@ -236,6 +236,16 @@ function apiError(status: number, message: string) {
   return Object.assign(new Error(message), { status });
 }
 
+/**
+ * A 403 with no words of its own, as the admin client rejects with it (the
+ * response itself, `lib/axios/client.ts`): an empty body from the proxy.
+ */
+const BARE_REFUSAL = { status: 403, data: "" };
+
+/** The app's plain no-permission line (`friendlyStatusMessage(403)`). */
+const NO_PERMISSION =
+  "You don't have permission to do that. Ask an administrator if you need access.";
+
 function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -1300,6 +1310,37 @@ describe("Referral program (#4233)", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Export CSV" })).toBeDisabled();
+  });
+
+  it("a refusal with no words of its own reads the plain no-permission line in each part, never that the server did not answer, and offers no Try again (#5363)", async () => {
+    h.getReferralInsights.mockRejectedValue(BARE_REFUSAL);
+    h.getReferrals.mockRejectedValue(BARE_REFUSAL);
+    h.get.mockRejectedValue(BARE_REFUSAL);
+    renderPage();
+    const performance = screen.getByRole("region", { name: "Performance" });
+    const list = screen.getByRole("region", { name: "Referrals" });
+    const rules = await rulesCard();
+    const period = screen.getByRole("region", { name: "Special bonus period" });
+    for (const part of [performance, list, rules, period]) {
+      expect(await within(part).findByText(NO_PERMISSION)).toBeInTheDocument();
+    }
+    expect(screen.queryByText("The server did not answer.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("a referral refused with no words of its own reads the plain no-permission line in the panel (#5363)", async () => {
+    h.getReferralReceipt.mockRejectedValue(BARE_REFUSAL);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "View referral of mali.t" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "mali.t" });
+    expect(await within(dialog).findByText(NO_PERMISSION)).toBeInTheDocument();
+    expect(within(dialog).queryByText("The server did not answer.")).toBeNull();
+    expect(
+      within(dialog).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
   });
 
   it("a referral the server refuses shows its words in the panel", async () => {

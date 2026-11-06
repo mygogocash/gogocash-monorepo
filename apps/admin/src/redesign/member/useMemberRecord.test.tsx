@@ -101,6 +101,34 @@ describe("useMemberRecord > the API's rejection code reaches the hub (#3473, #43
   });
 });
 
+describe("useMemberRecord > a refused member read (#5363)", () => {
+  it("given a 403 on list-check > then the error phase carries the answer, so the page can tell a refusal from a failure", async () => {
+    const refusal = {
+      status: 403,
+      data: {
+        statusCode: 403,
+        message: "This record is outside your assigned markets.",
+      },
+    };
+    h.fetcherPost.mockImplementation(async (url: string) => {
+      if (url.startsWith("/withdraw/list-check-admin/")) throw refusal;
+      return {};
+    });
+    const client = makeTestQueryClient();
+    const { result } = renderHook(() => useMemberRecord("u1", null), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    await waitFor(() => expect(result.current.phase).toBe("error"));
+    expect(result.current).toMatchObject({
+      phase: "error",
+      message: "This record is outside your assigned markets.",
+      error: refusal,
+    });
+  });
+});
+
 describe("useMemberRecord > a token request reaches the hub in its own currency (#3106 owner call 3)", () => {
   it("given a USDC payout request > then the record carries USDC and the withdrawals card prints six decimals", async () => {
     h.fetcherPost.mockImplementation(async (url: string) =>

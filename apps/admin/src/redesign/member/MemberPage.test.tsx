@@ -11,6 +11,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
 import { PageCrumbsProvider, PagePlaceProvider } from "../frame/pageCrumbs";
 
 import MemberHub from "./MemberHub";
@@ -563,6 +565,112 @@ describe("MemberRoute", () => {
     expect(
       screen.queryByRole("heading", { name: "Somchai Jaidee" }),
     ).toBeNull();
+  });
+});
+
+describe("MemberRoute > a member the server refuses (#5363)", () => {
+  const OUT_OF_SCOPE = "This record is outside your assigned markets.";
+
+  it("given a 403 on the member's own read > then the server's words in one announced line, with no Try again", () => {
+    const retry = vi.fn();
+    h.record = {
+      phase: "error",
+      message: OUT_OF_SCOPE,
+      // What the admin client rejects with: the response, status on top.
+      error: { status: 403, data: { statusCode: 403, message: OUT_OF_SCOPE } },
+      retry,
+    };
+    renderRoute();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toBe(OUT_OF_SCOPE);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    // One grey line, as page 46 draws a refusal, never the danger colour of
+    // Could not load.
+    expect(alert.classList.contains("text-ggc-ink-muted")).toBe(true);
+    expect(alert.classList.contains("text-ggc-danger")).toBe(false);
+  });
+
+  it("given a 403 with no words of its own > then the plain no-permission line, never Could not load this member", () => {
+    h.record = {
+      phase: "error",
+      message: "Could not load this member.",
+      error: { status: 403, data: "" },
+      retry: vi.fn(),
+    };
+    renderRoute();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "You don't have permission to do that. Ask an administrator if you need access.",
+    );
+    expect(screen.queryByText("Could not load this member.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("given a 500 > then its words and Try again, which reads again", () => {
+    const retry = vi.fn();
+    h.record = {
+      phase: "error",
+      message: "Internal server error",
+      error: {
+        status: 500,
+        data: { statusCode: 500, message: "Internal server error" },
+      },
+      retry,
+    };
+    renderRoute();
+    expect(screen.getByText("Internal server error")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  /** The route beside a focusable top bar, and a way to draw it again. */
+  function renderRouteAgain() {
+    // The record is mocked, so the error view runs no query of its own.
+    const client = makeTestQueryClient();
+    const tree = () => (
+      <QueryClientProvider client={client}>
+        <input type="search" aria-label="Search the admin" />
+        <PagePlaceProvider value={placed}>
+          <PageCrumbsProvider value={vi.fn()}>
+            <MemberRoute legacy={<p>Old member page</p>} />
+          </PageCrumbsProvider>
+        </PagePlaceProvider>
+      </QueryClientProvider>
+    );
+    const view = render(tree());
+    return () => view.rerender(tree());
+  }
+
+  const failed = (status: number, message: string) => ({
+    phase: "error",
+    message,
+    error: { status, data: { statusCode: status, message } },
+    retry: vi.fn(),
+  });
+
+  it("given a 500, then Try again answers 403 > then focus moves from the gone Try again to the server's words, never the page body", () => {
+    h.record = failed(500, "Internal server error");
+    const redraw = renderRouteAgain();
+    const button = screen.getByRole("button", { name: "Try again" });
+    button.focus();
+    fireEvent.click(button);
+    h.record = failed(403, OUT_OF_SCOPE);
+    redraw();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toBe(OUT_OF_SCOPE);
+    expect(alert).toHaveAttribute("tabindex", "-1");
+    expect(document.activeElement).toBe(alert);
+  });
+
+  it("given a 500, then Try again answers 403 after the admin moved on > then focus stays where they put it", () => {
+    h.record = failed(500, "Internal server error");
+    const redraw = renderRouteAgain();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    const search = screen.getByRole("searchbox", { name: "Search the admin" });
+    search.focus();
+    h.record = failed(403, OUT_OF_SCOPE);
+    redraw();
+    expect(screen.getByRole("alert").textContent).toBe(OUT_OF_SCOPE);
+    expect(document.activeElement).toBe(search);
   });
 });
 

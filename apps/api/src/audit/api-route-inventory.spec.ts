@@ -1085,6 +1085,13 @@ describe('API route inventory', () => {
       //   version and an `offer.partner_currency.accepted` entry in the same
       //   unit on the integrity path. No member data, so no access-log entry.
       //   Not MCP-allowlisted.
+      // No count change 2026-11-06 (#4273 slice 3): GET
+      //   /admin/customer-inbox/summary keeps its tier, scope and guards, but
+      //   is no longer counts only when searched: a searched view writes an
+      //   access-log row (support_inbox.summary_viewed) with the kind and
+      //   length of the search, the All count and the members whose chats it
+      //   matched (at most 50), never the words. Without a search it writes
+      //   none. Not MCP-allowlisted.
       total: 722,
       controllers: 122,
       paths: 626,

@@ -1,5 +1,6 @@
 import {
   ADMIN_V2_FEATURE_KEYS,
+  ADMIN_V2_INBOX_SEARCH_MESSAGE,
   ADMIN_V2_MEMBER_LOOKUP_INVALID_MESSAGE,
   adminV2MemberName,
 } from "@gogocash/contracts";
@@ -677,6 +678,42 @@ describe("GET admin/feature-status", () => {
   it("draws refused: 403", () => {
     draw("feature-status:refused");
     expect(call("admin/feature-status")?.body).toEqual(REFUSED);
+  });
+});
+
+/**
+ * #4273 slice 3 (review round 1, L6): the inbox counts take the list's search,
+ * so the mock refuses it as the API's query pipe does: trimmed, then 1 to 100
+ * characters with no NUL byte, else 400 with the contract words.
+ */
+describe("GET admin/customer-inbox/summary with a search", () => {
+  const SUMMARY = "admin/customer-inbox/summary";
+  const badRequest = {
+    statusCode: 400,
+    message: ADMIN_V2_INBOX_SEARCH_MESSAGE,
+    timestamp: expect.any(String),
+    path: "/admin/customer-inbox/summary",
+  };
+
+  it.each([[""], ["   "], ["a".repeat(101)], ["ab\u0000cd"]])(
+    "refuses search=%j with 400 and the contract words",
+    (search) => {
+      const answer = call(SUMMARY, { search });
+      expect(answer?.status).toBe(400);
+      expect(answer?.body).toEqual(badRequest);
+    },
+  );
+
+  it("takes 100 characters after trimming, and counts as without one", () => {
+    const answer = call(SUMMARY, { search: ` ${"a".repeat(100)} ` });
+    expect(answer?.status).toBe(200);
+    expect(summaryOf(answer)?.counts).toEqual({
+      all: 42,
+      waiting: 7,
+      in_app: 12,
+      line_oa: 21,
+      messenger: 9,
+    });
   });
 });
 

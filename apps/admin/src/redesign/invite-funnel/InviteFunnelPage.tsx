@@ -1,12 +1,9 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
-import {
-  friendlyStatusMessage,
-  getApiErrorMessage,
-} from "@/lib/getApiErrorMessage";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type {
   ReferralFunnel,
   ReferralFunnelDeadLink,
@@ -14,7 +11,10 @@ import type {
 } from "@/types/adminModules";
 
 import PageHeader from "../PageHeader";
-import { isRefusal } from "../referral-payouts/referralPayoutsModel";
+import {
+  isRefusal,
+  refusalWords,
+} from "../referral-payouts/referralPayoutsModel";
 import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DetailPanelDock from "../ui/DetailPanelDock";
@@ -256,24 +256,48 @@ function FunnelReport({
  * friends stop (1A), no visits in the period (1C), loading (1D) and could not
  * load with the server's words and Try again (1E). A refusal (403, an admin
  * whose markets leave out Thailand) shows the server's words with no Try
- * again (#5363). It writes nothing and messages nobody. One friend's journey
- * (1B, #5402) opens in the side panel from Search an invite code: one code's
- * friends and their steps through GET /admin/referral-funnel/journeys (BE-19,
- * #4971), a member read the server logs (JourneyPanel.tsx).
+ * again (#5363); when it answers a Try again, focus moves to those words
+ * rather than drop to the page body with the button. It writes nothing and
+ * messages nobody. One friend's journey (1B, #5402) opens in the side panel
+ * from Search an invite code: one code's friends and their steps through
+ * GET /admin/referral-funnel/journeys (BE-19, #4971), a member read the
+ * server logs (JourneyPanel.tsx).
  */
 export default function InviteFunnelPage() {
   const [range, setRange] = useState<FunnelRange>("30D");
   const [journeyOpen, setJourneyOpen] = useState(false);
   const funnelQ = useInviteFunnel(FUNNEL_RANGE_PARAM[range]);
   const days = range.replace("D", "");
+  const refused = funnelQ.isError && isRefusal(funnelQ.error);
+  // Try again was pressed and has not met a refusal since.
+  const retried = useRef(false);
+  const refusalRef = useRef<HTMLParagraphElement>(null);
+
+  // A Try again that comes back refused takes the button away with it, so
+  // focus goes to the refusal's words, never the page body (rule 8). Focus
+  // the admin has moved since stays where it is, and a refusal on the first
+  // read takes none: nothing was pressed (#5363).
+  useEffect(() => {
+    if (!refused || !retried.current) return;
+    retried.current = false;
+    const active = document.activeElement;
+    if (active === null || active === document.body) {
+      refusalRef.current?.focus();
+    }
+  }, [refused]);
 
   let content: ReactNode;
-  if (funnelQ.isError && isRefusal(funnelQ.error)) {
+  if (refused) {
     // A 403: the server's words, announced as Could not load was, and no Try
     // again, since trying again cannot change a refusal (#5363).
     content = (
-      <p role="alert" className="text-ggc-body text-ggc-ink-muted m-0">
-        {getApiErrorMessage(funnelQ.error, friendlyStatusMessage(403))}
+      <p
+        ref={refusalRef}
+        role="alert"
+        tabIndex={-1}
+        className="text-ggc-body text-ggc-ink-muted m-0"
+      >
+        {refusalWords(funnelQ.error)}
       </p>
     );
   } else if (funnelQ.isError) {
@@ -282,7 +306,10 @@ export default function InviteFunnelPage() {
         variant="error"
         what="the invite funnel"
         reason={getApiErrorMessage(funnelQ.error)}
-        onRetry={() => void funnelQ.refetch()}
+        onRetry={() => {
+          retried.current = true;
+          void funnelQ.refetch();
+        }}
       />
     );
   } else if (!funnelQ.data) {
