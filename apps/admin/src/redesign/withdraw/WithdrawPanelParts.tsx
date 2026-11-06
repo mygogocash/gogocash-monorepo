@@ -19,12 +19,13 @@ export const PANEL_PRIMARY = `${PANEL_BUTTON} border-ggc-accent bg-ggc-accent te
 export const PANEL_SECONDARY = `${PANEL_BUTTON} border-ggc-line bg-ggc-surface-raised text-ggc-ink font-normal disabled:text-ggc-ink-disabled`;
 /** Transfer returned: the board's light red outline, bold red word. */
 // design-ok: #F3C2AE is the board's light red outline; no token carries it.
-export const PANEL_RETURNED = `${PANEL_BUTTON} self-start border-[#F3C2AE] bg-ggc-surface-raised text-ggc-danger font-bold`;
+// Dark mixes the danger ink into the button instead (#5705).
+export const PANEL_RETURNED = `${PANEL_BUTTON} self-start border-[#F3C2AE] dark:border-[color-mix(in_srgb,var(--color-ggc-danger)_60%,var(--color-ggc-surface-raised))] bg-ggc-surface-raised text-ggc-danger font-bold`;
 
 /** The board's text boxes: line-strong border, 10px by 12px inside. */
+// design-ok: #757575 is the browser placeholder grey the board draws.
 const PANEL_TEXTAREA =
   "font-ggc text-ggc-body text-ggc-ink rounded-ggc-md border-ggc-line-strong bg-ggc-field resize-y border px-3 py-2.5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ggc-focus placeholder:text-[#757575] disabled:text-ggc-ink-disabled";
-// design-ok: #757575 is the browser placeholder grey the board draws.
 
 /** The red star after a required field's label. */
 function Required() {

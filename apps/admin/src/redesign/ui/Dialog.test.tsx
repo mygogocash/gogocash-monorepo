@@ -120,7 +120,8 @@ describe("redesign Dialog", () => {
       expect(screen.getByTestId("column").contains(dialog)).toBe(false);
       const scrim = dialog.parentElement as HTMLElement;
       expect(scrim.parentElement).toBe(document.body);
-      for (const name of ["fixed", "inset-0", "bg-ggc-ink/55"]) {
+      // #5705: the scrim token, not ink, which turns near-white in dark.
+      for (const name of ["fixed", "inset-0", "bg-ggc-scrim/55"]) {
         expect(scrim.classList.contains(name)).toBe(true);
       }
     });

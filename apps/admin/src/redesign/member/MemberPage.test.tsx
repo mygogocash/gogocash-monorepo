@@ -12,6 +12,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import { contrastRatio, drawnColour } from "@/redesign/testing/themeColours";
 
 import { PageCrumbsProvider, PagePlaceProvider } from "../frame/pageCrumbs";
 
@@ -356,6 +357,44 @@ describe("MemberHub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
     expect(classesOf(cardOf("Delete personal data"))).toContain(
       "border-[#F3C2AE]",
     );
+  });
+});
+
+describe("MemberHub in dark mode (#5705)", () => {
+  /** The icon tile at the head of a card. */
+  const tileOf = (title: string) =>
+    cardOf(title).querySelector("span[aria-hidden='true']") as Element;
+
+  it.each([
+    ["Referrals", "#eaf0fb"],
+    ["Delete personal data", "#fdede6"],
+  ])(
+    "given the %s tile > then its icon reads at least 4.5:1 on its fill in dark, and light keeps the board's fill %s",
+    (title, lightFill) => {
+      renderHub();
+      const tile = tileOf(title);
+      expect(drawnColour(tile, "bg", "light")).toBe(lightFill);
+      expect(
+        contrastRatio(
+          drawnColour(tile, "text", "dark"),
+          drawnColour(tile, "bg", "dark"),
+        ),
+      ).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+
+  it("given the Delete personal data card > then light keeps #F3C2AE; in dark the danger line is at least 3:1 on the card yet quieter than the danger ink it frames", () => {
+    renderHub();
+    const card = cardOf("Delete personal data");
+    expect(drawnColour(card, "border", "light")).toBe("#f3c2ae");
+    const fill = drawnColour(card, "bg", "dark");
+    const line = contrastRatio(drawnColour(card, "border", "dark"), fill);
+    const word = contrastRatio(
+      drawnColour(tileOf("Delete personal data"), "text", "dark"),
+      fill,
+    );
+    expect(line).toBeGreaterThanOrEqual(3);
+    expect(line).toBeLessThan(word);
   });
 });
 

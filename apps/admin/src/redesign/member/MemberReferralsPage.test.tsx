@@ -530,10 +530,11 @@ describe("MemberReferralsPage: the referral receipt is drawn in the kit Dialog (
     );
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(document.querySelector("dialog")).toBeNull();
-    // The kit's scrim dims the whole window, drawn at the body.
+    // The kit's scrim dims the whole window, drawn at the body, in the scrim
+    // token that stays dark in dark mode (#5705).
     const scrim = dialog.parentElement as HTMLElement;
     expect(scrim.parentElement).toBe(document.body);
-    expect(scrim.classList.contains("bg-ggc-ink/55")).toBe(true);
+    expect(scrim.classList.contains("bg-ggc-scrim/55")).toBe(true);
   });
 
   it("each state of the receipt is drawn inside the pop-up: Loading…, the lines, and a friend with no paying purchase yet", async () => {

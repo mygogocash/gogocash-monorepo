@@ -48,8 +48,9 @@ const COPY: Record<
 // control-ok: the board's 36px row buttons, 12px each side.
 const ROW_BUTTON =
   "inline-flex h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-ggc-md border px-3 font-ggc text-ggc-body font-medium disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-focus";
-// design-ok: #F3C2AE is the board's danger line on Remove.
-const REMOVE = `${ROW_BUTTON} border-[#F3C2AE] bg-ggc-surface text-ggc-danger`;
+// design-ok: #F3C2AE is the board's danger line on Remove; dark mixes the
+// danger ink into the button instead of keeping the light pastel (#5705).
+const REMOVE = `${ROW_BUTTON} border-[#F3C2AE] dark:border-[color-mix(in_srgb,var(--color-ggc-danger)_60%,var(--color-ggc-surface))] bg-ggc-surface text-ggc-danger`;
 const SEND = `${ROW_BUTTON} border-ggc-accent bg-ggc-surface text-ggc-accent`;
 const VERIFY = `${ROW_BUTTON} border-ggc-accent bg-ggc-accent text-ggc-on-accent`;
 
