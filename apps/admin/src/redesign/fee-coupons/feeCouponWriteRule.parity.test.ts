@@ -23,6 +23,7 @@ import { describe, expect, it } from "vitest";
 import {
   ADMIN_GEO_SCOPE_KINDS,
   ROLES,
+  canFetchForCountrySet,
   canMutateGlobalBrand,
   type AdminCountrySet,
 } from "@/lib/rbac";
@@ -489,11 +490,16 @@ describe("fee coupon write rule, as the API applies it (#5158)", () => {
       SERVICE,
       /^const FEE_COUPON_MARKET = '([A-Z]{2})';$/m,
     );
-    // The page's `canMutateGlobal` is the scope kind through the same rule.
+    // The page's `canMutateGlobal` is the scope kind through the same rule,
+    // and a country set that is not empty (#5645).
     expect(
       count(
         PERMISSIONS_HOOK,
-        "canMutateGlobal: canMutateGlobalBrand(access.scope.kind),",
+        [
+          "    canMutateGlobal:",
+          "      canMutateGlobalBrand(access.scope.kind) &&",
+          "      canFetchForCountrySet(access.countrySet),",
+        ].join("\n"),
       ),
     ).toBe(1);
 
@@ -508,18 +514,29 @@ describe("fee coupon write rule, as the API applies it (#5158)", () => {
       ];
     const taken: string[] = [];
     for (const [kind, countrySet] of scopes) {
-      // assertCanMutateGlobal (a global kind, holding some country), then
-      // assertInScope([FEE_COUPON_MARKET], ...).
-      const api =
+      // assertCanMutateGlobal: a global kind, holding some country.
+      const apiMutatesGlobal =
         globalKinds.includes(kind) &&
-        (countrySet === "all" || countrySet.length > 0) &&
+        (countrySet === "all" || countrySet.length > 0);
+      // Then assertInScope([FEE_COUPON_MARKET], ...).
+      const api =
+        apiMutatesGlobal &&
         (countrySet === "all" || countrySet.includes(market));
       const label = `${kind} ${JSON.stringify(countrySet)}`;
+      // The hook's `canMutateGlobal`, as pinned above.
+      const canMutateGlobal =
+        canMutateGlobalBrand(kind) && canFetchForCountrySet(countrySet);
+      // #5645: the page offers a worldwide write exactly when
+      // assertCanMutateGlobal takes it, not only when Thailand's market
+      // happens to refuse the same scope.
+      expect(canMutateGlobal, `canMutateGlobal in ${label}`).toBe(
+        apiMutatesGlobal,
+      );
       for (const apiRole of ["superadmin", "approver"]) {
         expect(
           feeCouponWriteAccess({
             apiRole,
-            canMutateGlobal: canMutateGlobalBrand(kind),
+            canMutateGlobal,
             countrySet,
           }).mayWrite,
           `${apiRole} in ${label}`,
