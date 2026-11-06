@@ -24,6 +24,8 @@ vi.mock("@/lib/api/moneyOperationsApi", async (importOriginal) => ({
   decideHeldConversion: api.decideHeldConversion,
 }));
 
+import { HELD_KEEP_EFFECT } from "@/lib/mockHeldConversions";
+
 import HeldDecision from "./HeldDecision";
 import { BOARD_ROWS, heldPreview, heldRow } from "./heldFixtures";
 import { DECISION_UNKNOWN, DECISION_UNKNOWN_CLOSED } from "./heldModel";
@@ -45,6 +47,7 @@ function board(id: string): HeldConversionRow {
 function renderDecision(row: HeldConversionRow) {
   const onDecided = vi.fn();
   const onProblem = vi.fn();
+  const onUnknown = vi.fn();
   const onListChanged = vi.fn();
   const client = makeTestQueryClient();
   render(
@@ -53,11 +56,28 @@ function renderDecision(row: HeldConversionRow) {
         row={row}
         onDecided={onDecided}
         onProblem={onProblem}
+        onUnknown={onUnknown}
         onListChanged={onListChanged}
       />
     </QueryClientProvider>,
   );
-  return { onDecided, onProblem, onListChanged };
+  return { onDecided, onProblem, onUnknown, onListChanged };
+}
+
+/** The preview of a row the server says is already kept (#5218): Keep is off. */
+function keptPreview(row: HeldConversionRow) {
+  const preview = heldPreview(row);
+  return {
+    ...preview,
+    summary: {
+      ...preview.summary,
+      keep: {
+        possible: false,
+        effect: HELD_KEEP_EFFECT,
+        refusal: "already_kept" as const,
+      },
+    },
+  };
 }
 
 /** The decide request bodies, in order. */
@@ -401,7 +421,7 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
         replayed: true,
       });
     const user = userEvent.setup();
-    const { onDecided, onProblem, onListChanged } = renderDecision(
+    const { onDecided, onProblem, onUnknown, onListChanged } = renderDecision(
       board("90401"),
     );
     await user.type(
@@ -413,7 +433,8 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(DECISION_UNKNOWN);
     expect(alert).not.toHaveTextContent("Nothing was written");
-    expect(onProblem).toHaveBeenCalledWith(DECISION_UNKNOWN_CLOSED, true);
+    expect(onUnknown).toHaveBeenCalledWith(DECISION_UNKNOWN_CLOSED, true);
+    expect(onProblem).not.toHaveBeenCalled();
     expect(onListChanged).not.toHaveBeenCalled();
     expect(api.previewHeldConversion).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("radio", { name: "Release" })).toBeDisabled();
@@ -425,6 +446,107 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
     const [first, second] = sentBodies();
     expect(second).toEqual(first);
     await waitFor(() => expect(onListChanged).toHaveBeenCalledTimes(1));
+  });
+
+  it.each([
+    ["no decision status", { kept: true, conversion_id: "90401" }],
+    ["an empty body", ""],
+    ["a status the page does not know", { operation_status: "running" }],
+  ] as const)(
+    "a 200 with %s is no answer: it may have been saved, the key is kept, the list is not read again, and the retry repeats the same request (#5218)",
+    async (_label, first) => {
+      api.previewHeldConversion.mockResolvedValue(heldPreview(board("90401")));
+      api.decideHeldConversion
+        .mockResolvedValueOnce(first)
+        .mockResolvedValueOnce({
+          kept: true,
+          conversion_id: "90401",
+          operation_status: "completed",
+          idempotency_key: "server-echo-0000011",
+          replayed: true,
+        });
+      const user = userEvent.setup();
+      const { onDecided, onProblem, onUnknown, onListChanged } = renderDecision(
+        board("90401"),
+      );
+      await user.type(
+        await screen.findByRole("textbox", { name: "Reason" }),
+        REASON,
+      );
+      await user.click(screen.getByRole("checkbox", { name: TICK }));
+      await user.click(screen.getByRole("button", { name: "Keep on hold" }));
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(DECISION_UNKNOWN);
+      expect(alert).not.toHaveTextContent("Not done");
+      expect(onProblem).not.toHaveBeenCalled();
+      expect(onUnknown).toHaveBeenCalledWith(DECISION_UNKNOWN_CLOSED, true);
+      expect(onListChanged).not.toHaveBeenCalled();
+      expect(api.previewHeldConversion).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("radio", { name: "Release" })).toBeDisabled();
+      expect(screen.getByRole("textbox", { name: "Reason" })).toBeDisabled();
+      await user.click(screen.getByRole("checkbox", { name: TICK }));
+      await user.click(screen.getByRole("button", { name: "Keep on hold" }));
+      await waitFor(() => expect(onDecided).toHaveBeenCalledTimes(1));
+      const [sent, retry] = sentBodies();
+      expect(retry).toEqual(sent);
+    },
+  );
+
+  it("a row already kept: Keep is off with the server's reason and Release is chosen (#5218)", async () => {
+    api.previewHeldConversion.mockResolvedValue(keptPreview(board("90455")));
+    renderDecision(board("90455"));
+    const keep = await screen.findByRole("radio", { name: "Keep on hold" });
+    expect(keep).toBeDisabled();
+    expect(keep).toHaveAccessibleDescription("It is already kept on hold.");
+    expect(screen.getByRole("radio", { name: "Release" })).toBeChecked();
+    expect(
+      screen.getByRole("button", { name: "Release to Approved" }),
+    ).toBeInTheDocument();
+  });
+
+  it("a row already kept that cannot be released: nothing to decide, and it says the row is kept, not closed (#5218)", async () => {
+    api.previewHeldConversion.mockResolvedValue(
+      keptPreview(
+        heldRow({
+          ...board("90455"),
+          awaiting_fx: true,
+          release: {
+            possible: false,
+            restores_to: null,
+            refusal: "fx_pending",
+          },
+        }),
+      ),
+    );
+    renderDecision(board("90455"));
+    expect(
+      await screen.findByText(
+        "Nothing to decide: it is already kept on hold, and Release is off.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Reason" })).toBeNull();
+  });
+
+  it("a Keep the server refuses because another admin kept the row first says so (#5218)", async () => {
+    api.previewHeldConversion.mockResolvedValue(heldPreview(board("90452")));
+    api.decideHeldConversion.mockResolvedValue({
+      kept: false,
+      reason: "already_kept",
+      operation_status: "refused",
+      idempotency_key: "server-echo-0000012",
+      replayed: false,
+    });
+    const user = userEvent.setup();
+    const { onProblem } = renderDecision(board("90452"));
+    await user.type(
+      await screen.findByRole("textbox", { name: "Reason" }),
+      REASON,
+    );
+    await user.click(screen.getByRole("checkbox", { name: TICK }));
+    await user.click(screen.getByRole("button", { name: "Keep on hold" }));
+    const words = "Not done: It is already kept on hold, so nothing changed.";
+    expect(await screen.findByRole("alert")).toHaveTextContent(words);
+    expect(onProblem).toHaveBeenCalledWith(words, true);
   });
 
   it("a refusal moves focus to the problem line, inside the panel, while the fresh preview loads (#5218)", async () => {

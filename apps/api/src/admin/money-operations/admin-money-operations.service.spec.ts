@@ -1314,6 +1314,97 @@ describe('AdminMoneyOperationsService — held conversions', () => {
     );
   });
 
+  describe('a second Keep on a row already kept (#5218)', () => {
+    const KEPT_RAW = {
+      original_conversion_status: 'approved',
+      hold_kept_at: '2026-10-30T04:10:00.000Z',
+      hold_kept_by: 'other@gogocash.co',
+      hold_kept_note: 'Asked the partner for the order export',
+    };
+
+    it('previews Keep as off, with the reason, while Release stays as before', async () => {
+      const ctx = build({ conversion: heldRow({ raw: KEPT_RAW }) });
+      const preview = await ctx.service.previewHeldConversion(
+        '4242',
+        ADMIN,
+        HQ_ACCESS,
+      );
+      expect(preview.summary).toMatchObject({
+        open_hold: true,
+        release: { possible: true, restores_to: 'approved' },
+        keep: { possible: false, refusal: 'already_kept' },
+      });
+    });
+
+    it('previews Keep on an open hold not kept yet, and on a closed hold, with their refusals', async () => {
+      const open = build();
+      const openPreview = await open.service.previewHeldConversion(
+        '4242',
+        ADMIN,
+        HQ_ACCESS,
+      );
+      expect(openPreview.summary.keep).toEqual({
+        possible: true,
+        effect:
+          'Stays held and unpaid. A later reviewed release is still possible.',
+        refusal: null,
+      });
+      const closed = build({
+        conversion: heldRow({ conversion_status: 'approved' }),
+      });
+      const closedPreview = await closed.service.previewHeldConversion(
+        '4242',
+        ADMIN,
+        HQ_ACCESS,
+      );
+      expect(closedPreview.summary.keep).toMatchObject({
+        possible: false,
+        refusal: 'not_an_open_hold',
+      });
+    });
+
+    it('refuses it as already_kept: no keep write, no audit row, the operation recorded as refused', async () => {
+      const ctx = build({ conversion: heldRow({ raw: KEPT_RAW }) });
+      await expect(releaseHeld(ctx, 'keep')).resolves.toMatchObject({
+        kept: false,
+        reason: 'already_kept',
+        operation_status: 'refused',
+        replayed: false,
+      });
+      expect(ctx.conversionIngest.recordQuarantineKeep).not.toHaveBeenCalled();
+      expect(ctx.adminActivity.appendRequired).not.toHaveBeenCalled();
+      expect(ctx.adminActivity.append).not.toHaveBeenCalled();
+      expect(
+        ctx.adminService.releaseQuarantinedConversion,
+      ).not.toHaveBeenCalled();
+      expect(ctx.operations.docs).toHaveLength(1);
+      expect(ctx.operations.docs[0]).toMatchObject({
+        operation: 'held_conversion.keep',
+        status: 'refused',
+        result: { kept: false, reason: 'already_kept' },
+      });
+    });
+
+    it('still releases a kept row exactly as before: Release moves the money a Keep never did', async () => {
+      const ctx = build({ conversion: heldRow({ raw: KEPT_RAW }) });
+      await expect(releaseHeld(ctx)).resolves.toMatchObject({
+        released: true,
+        operation_status: 'completed',
+      });
+      expect(
+        ctx.adminService.releaseQuarantinedConversion,
+      ).toHaveBeenCalledTimes(1);
+      expect(
+        ctx.adminService.releaseQuarantinedConversion,
+      ).toHaveBeenCalledWith(
+        { conversion_id: '4242', note: REASON },
+        ADMIN,
+        HQ_ACCESS,
+        expect.objectContaining({ source: 'admin_money_operations' }),
+      );
+    });
+  });
+
   it('reports a Keep that no longer matches an open hold as refused, with no audit', async () => {
     const { service, conversionIngest, adminActivity } = build();
     conversionIngest.recordQuarantineKeep.mockResolvedValueOnce(false);

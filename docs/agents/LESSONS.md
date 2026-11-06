@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-06 — A 200 is an answer only when its body says what happened
+- Lesson: For a keyed write the admin may retry (preview, then decide), read the outcome from the status the API always sends (`operation_status`: `completed` or `refused`) and treat any other 200 (no status, an empty body, an unknown word) like a 5xx: keep the request and its key, say it may have been saved, and do not re-read the list.
+- Why: Page 17 read a 200 with no status as "Not done" and dropped the key, so the retry after a proxy's empty 200 went out with a new key on a decision that may already have been saved.
+- Source: #5218 (follow-up, review round 2 Low 1)
+
 ### 2026-11-05 — Read a funnel step by its name, never by its place in the list
 - Lesson: When a screen takes one count out of an API list that can grow (funnel steps, statuses), find the row by the name the API pins (`signup_completed`, `link_opened`), never `steps[0]` or `steps[steps.length - 1]`, and keep the mock's list as long as the API's.
 - Why: #2761 added three steps after the account, so the classic Invite funnel's "Friends gained" silently counted first approved purchases in production; the classic mock still ended at `signup_completed`, so it looked right locally.
@@ -293,6 +298,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-06 — `rerender` needs a new element to render the page again
+- Lesson: To make a page read a mocked hook's new value later (a list re-read that lands after the outcome), call `rerender(page())` with a fresh element from a function, never the element object you passed to `render`.
+- Why: React skips an identical element, so the page kept the old list and the focus test failed on the wrong line, not on the behaviour it pins.
+- Source: #5218 (follow-up, focus after a Release)
 
 ### 2026-11-06 — Seed a row that today's rules refuse through the native collection
 - Lesson: When a real-Mongo spec needs a stored value that a rule or the schema refuses today (a value saved before the rule tightened), write it with `model.collection.insertOne`, not `model.create`, and say why in a comment.

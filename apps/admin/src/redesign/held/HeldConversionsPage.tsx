@@ -73,6 +73,15 @@ export default function HeldConversionsPage() {
     words: string;
     inPanel: boolean;
   } | null>(null);
+  /**
+   * Decisions that got no clear answer, one line per row (#5218). Each stays
+   * until a decide on its row is answered, so opening another row never
+   * erases the only "may have been saved" line. `inPanel` is true while the
+   * panel that sent it is open and says it itself.
+   */
+  const [unsettled, setUnsettled] = useState<
+    { id: string; words: string; inPanel: boolean }[]
+  >([]);
   const outcomeRef = useRef<HTMLDivElement>(null);
 
   const list = query.data;
@@ -102,13 +111,39 @@ export default function HeldConversionsPage() {
       ? outcome
       : null;
 
-  // The panel closed under the admin (its row left the list): the outcome
-  // takes focus, so focus never drops to the page body (#5218).
+  const unsettledShown = unsettled.filter(
+    (line) =>
+      !(
+        line.inPanel &&
+        selected !== null &&
+        String(selected.conversion_id) === line.id
+      ),
+  );
+
+  // The panel closed under the admin, or a re-read dropped the row whose
+  // Review had focus (a Release): the outcome takes focus, so focus never
+  // drops to the page body (#5218).
   useEffect(() => {
     if (shown && document.activeElement === document.body) {
       outcomeRef.current?.focus();
     }
-  }, [shown]);
+  }, [shown, list]);
+
+  /** A decide on `id` was answered: its "may have been saved" line is settled. */
+  function settle(id: string) {
+    setUnsettled((lines) => lines.filter((line) => line.id !== id));
+  }
+
+  /** No open panel says it any more, except the one still open on `openId`. */
+  function leavePanels(openId: string | null) {
+    setUnsettled((lines) =>
+      lines.some((line) => line.inPanel && line.id !== openId)
+        ? lines.map((line) =>
+            line.id === openId ? line : { ...line, inPanel: false },
+          )
+        : lines,
+    );
+  }
 
   function clearFilters() {
     setSearch("");
@@ -217,6 +252,7 @@ export default function HeldConversionsPage() {
               title="Held conversions"
               columns={heldColumns((id) => {
                 setOutcome(null);
+                leavePanels(id);
                 setSelectedId(id);
               }, canDecide)}
               rows={pageRows}
@@ -254,19 +290,41 @@ export default function HeldConversionsPage() {
           )}
         </div>
       ) : null}
+      {unsettledShown.map((line) => (
+        <p
+          key={line.id}
+          role="alert"
+          className="text-ggc-body text-ggc-danger m-0"
+        >
+          {decisionPageLine(line.id, line.words)}
+        </p>
+      ))}
       {body}
       <DetailPanelDock>
         <HeldPanel
           row={selected}
           canDecide={canDecide}
-          onClose={() => setSelectedId(null)}
+          onClose={() => {
+            leavePanels(null);
+            setSelectedId(null);
+          }}
           onDecided={(id, message) => {
+            settle(id);
             setOutcome({ id, tone: "done", words: message, inPanel: false });
             setSelectedId((now) => (now === id ? null : now));
           }}
-          onProblem={(id, words, inPanel) =>
-            setOutcome({ id, tone: "problem", words, inPanel })
-          }
+          onProblem={(id, words, inPanel) => {
+            settle(id);
+            setOutcome({ id, tone: "problem", words, inPanel });
+          }}
+          onUnknown={(id, words, inPanel) => {
+            setUnsettled((lines) => [
+              ...lines.filter((line) => line.id !== id),
+              { id, words, inPanel },
+            ]);
+            // An older outcome for this row no longer holds.
+            setOutcome((now) => (now?.id === id ? null : now));
+          }}
           onListChanged={() => {
             void query.refetch();
             // #5185: the classic panel's plain list has its own key now; a

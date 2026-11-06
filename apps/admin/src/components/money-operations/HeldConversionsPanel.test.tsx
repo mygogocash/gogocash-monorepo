@@ -269,6 +269,85 @@ describe("HeldConversionsPanel", () => {
     );
   });
 
+  it("a row already kept: Keep is off and says the row is already kept (#5218)", async () => {
+    const kept = {
+      ...row,
+      kept: { at: "2026-10-30T04:10:00.000Z", by: "ploy.k", note: "Asked" },
+    };
+    api.listHeldConversions.mockResolvedValue({
+      rows: [kept],
+      total: 1,
+      truncated: false,
+      evidence: {},
+      by_reason: { unmatched_attribution: 1 },
+      payout_by_currency: { THB: "12.3456" },
+    });
+    api.previewHeldConversion.mockResolvedValue({
+      preview_token: "preview-token-000000000001",
+      summary: {
+        ...kept,
+        keep: {
+          possible: false,
+          effect: "Stays held and unpaid.",
+          refusal: "already_kept",
+        },
+      },
+    });
+    renderPanel();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+    expect(await screen.findByLabelText("Keep on hold")).toBeDisabled();
+    expect(
+      screen.getByText("This conversion is already kept on hold."),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("This conversion is no longer an open hold."),
+    ).toBeNull();
+  });
+
+  it("says a refused repeat Keep was not applied in words, never the raw code (#5218)", async () => {
+    api.listHeldConversions.mockResolvedValue({
+      rows: [row],
+      total: 1,
+      truncated: false,
+      evidence: {},
+      by_reason: { unmatched_attribution: 1 },
+      payout_by_currency: { THB: "12.3456" },
+    });
+    api.previewHeldConversion.mockResolvedValue({
+      preview_token: "preview-token-000000000001",
+      summary: {
+        ...row,
+        keep: { possible: true, effect: "Stays held and unpaid." },
+      },
+    });
+    // Another admin kept it after this preview.
+    api.decideHeldConversion.mockResolvedValue({
+      operation_status: "refused",
+      replayed: false,
+      kept: false,
+      reason: "already_kept",
+    });
+    renderPanel();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+    await screen.findByLabelText("Keep on hold");
+    fireEvent.change(screen.getByLabelText(/Reason/), {
+      target: { value: "Matched the order in the partner export" },
+    });
+    fireEvent.click(screen.getByLabelText(/I reviewed the preview/));
+    fireEvent.click(screen.getByRole("button", { name: "Keep on hold" }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Not applied: Already kept on hold",
+      ),
+    );
+    expect(toast.error).not.toHaveBeenCalledWith(
+      expect.stringMatching(/already_kept/),
+    );
+  });
+
   it("releases only after a preview, a reason and the review tick", async () => {
     api.listHeldConversions.mockResolvedValue({
       rows: [row],

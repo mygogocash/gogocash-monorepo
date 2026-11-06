@@ -4325,7 +4325,13 @@ export class ConversionIngestService {
    * reads only an absent receipt (`$exists: false`). A null or malformed
    * `hold_release` passes the preview's open-hold check (`holdReleaseOf`) and
    * matches nothing here, so the Keep is refused as not an open hold. No writer
-   * produces such a value today. Returns whether it matched.
+   * produces such a value today.
+   *
+   * #5218: also conditional on the row not being kept yet (no
+   * `raw.hold_kept_at`), so a second Keep never overwrites who kept it, when
+   * and why. The decide refuses a kept row before it gets here
+   * (`already_kept`); this is the write's own fence. Returns whether it
+   * matched.
    */
   async recordQuarantineKeep(
     conversionId: string,
@@ -4338,6 +4344,7 @@ export class ConversionIngestService {
         conversion_status: QUARANTINE_STATUS,
         flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
         [HOLD_RELEASE_FIELD]: { $exists: false },
+        'raw.hold_kept_at': { $exists: false },
       } as never,
       {
         $set: {

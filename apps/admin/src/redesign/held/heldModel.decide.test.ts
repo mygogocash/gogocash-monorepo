@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { Permission } from "@/lib/rbac";
 import { ROLE_PERMISSIONS } from "@/lib/rbac/permissions";
 
+import { HELD_KEEP_EFFECT } from "@/lib/mockHeldConversions";
+
 import { heldPreview, heldRow } from "./heldFixtures";
 import {
   canDecideHeld,
@@ -10,9 +12,23 @@ import {
   decisionButtonLabel,
   decisionDoneWords,
   decisionOptions,
+  decisionOutcome,
   decisionRefusalWords,
   hasServerAnswer,
+  nothingToDecideWords,
 } from "./heldModel";
+
+/** A preview summary whose Keep the server refuses for `refusal` (#5218). */
+function keepRefused(
+  refusal: "already_kept" | "not_an_open_hold",
+  release: Parameters<typeof heldRow>[0] = {},
+) {
+  const summary = heldPreview(heldRow(release)).summary;
+  return {
+    ...summary,
+    keep: { possible: false, effect: HELD_KEEP_EFFECT, refusal },
+  };
+}
 
 const canFor = (role: string) => (permission: Permission) =>
   (ROLE_PERMISSIONS[role as keyof typeof ROLE_PERMISSIONS] ?? []).includes(
@@ -144,6 +160,42 @@ describe("heldModel decision rules (#4202 slice 2)", () => {
     expect(chosenDecision("keep", closed)).toBeNull();
   });
 
+  it("a row already kept: Keep is off and says so, and Release is chosen while the server allows it (#5218)", () => {
+    const kept = decisionOptions(keepRefused("already_kept"));
+    expect(kept[1]).toEqual({
+      key: "keep",
+      label: "Keep on hold",
+      help: "It is already kept on hold.",
+      disabled: true,
+    });
+    expect(kept[0].disabled).toBe(false);
+    expect(chosenDecision(null, kept)).toBe("release");
+    const closed = decisionOptions(keepRefused("not_an_open_hold"));
+    expect(closed[1].help).toBe("It is no longer an open hold.");
+    // An API before #5218 sends no refusal: the old words stay.
+    const older = decisionOptions({
+      ...heldPreview(heldRow()).summary,
+      keep: { possible: false, effect: HELD_KEEP_EFFECT },
+    });
+    expect(older[1].help).toBe("It is no longer an open hold.");
+  });
+
+  it("nothing to decide says why: a kept row with Release off is not called a closed hold (#5218)", () => {
+    const noRelease = {
+      release: {
+        possible: false,
+        restores_to: null,
+        refusal: "fx_pending" as const,
+      },
+    };
+    expect(nothingToDecideWords(keepRefused("already_kept", noRelease))).toBe(
+      "Nothing to decide: it is already kept on hold, and Release is off.",
+    );
+    expect(
+      nothingToDecideWords(keepRefused("not_an_open_hold", noRelease)),
+    ).toBe("Nothing to decide: this conversion is no longer an open hold.");
+  });
+
   it("names the decision on the button", () => {
     expect(decisionButtonLabel("release", heldPreview(heldRow()).summary)).toBe(
       "Release to Approved",
@@ -178,6 +230,9 @@ describe("heldModel decision rules (#4202 slice 2)", () => {
     );
     expect(decisionRefusalWords("lifecycle_quarantined")).toBe(
       "Another check held the order again, and the release is recorded as refused",
+    );
+    expect(decisionRefusalWords("already_kept")).toBe(
+      "It is already kept on hold, so nothing changed",
     );
     expect(decisionRefusalWords("something_new")).toBe("something_new");
     expect(decisionRefusalWords(undefined)).toBe("The server gave no reason");
@@ -264,6 +319,34 @@ describe("heldModel decision rules (#4202 slice 2)", () => {
     "hasServerAnswer: given %s > then answered is %s (#5218)",
     (_label, answered, error) => {
       expect(hasServerAnswer(error)).toBe(answered);
+    },
+  );
+
+  it.each([
+    ["a completed decision", "done", { operation_status: "completed" }],
+    [
+      "a refused decision",
+      "refused",
+      { operation_status: "refused", reason: "fx_pending" },
+    ],
+    [
+      "a 200 with no decision status",
+      "unknown",
+      { kept: true, conversion_id: "90452" },
+    ],
+    ["an empty 200 body", "unknown", ""],
+    [
+      "a status the page does not know",
+      "unknown",
+      { operation_status: "running" },
+    ],
+    ["a status in another case", "unknown", { operation_status: "Completed" }],
+    ["a null body", "unknown", null],
+    ["a bare string", "unknown", "completed"],
+  ] as const)(
+    "decisionOutcome: given %s > then %s (#5218)",
+    (_label, outcome, result) => {
+      expect(decisionOutcome(result)).toBe(outcome);
     },
   );
 });

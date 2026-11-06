@@ -149,7 +149,7 @@ describe("mockHeldConversions preview and decide (#4202 slice 2)", () => {
       summary: {
         conversion_id: string;
         release: { possible: boolean };
-        keep: { possible: boolean; effect: string };
+        keep: { possible: boolean; effect: string; refusal: unknown };
       };
     };
     expect(body.preview_token).toMatch(/^[A-Za-z0-9_-]{16,128}$/);
@@ -162,7 +162,22 @@ describe("mockHeldConversions preview and decide (#4202 slice 2)", () => {
       possible: true,
       effect:
         "Stays held and unpaid. A later reviewed release is still possible.",
+      refusal: null,
     });
+  });
+
+  it("previews a row already kept as the API does since #5218: Keep is off with already_kept, Release as before", () => {
+    const body = post("preview", { conversion_id: "90455" })?.body as {
+      summary: {
+        release: { possible: boolean };
+        keep: { possible: boolean; refusal: unknown };
+      };
+    };
+    expect(body.summary.keep).toMatchObject({
+      possible: false,
+      refusal: "already_kept",
+    });
+    expect(body.summary.release.possible).toBe(true);
   });
 
   it("refuses a preview with the API's words: blank, unknown field, unknown conversion", () => {
@@ -187,7 +202,7 @@ describe("mockHeldConversions preview and decide (#4202 slice 2)", () => {
     });
   });
 
-  it("decides by the row: a release it can take, the two it cannot, and a keep", () => {
+  it("decides by the row: a release it can take, the two it cannot, a keep, and a repeat keep", () => {
     expect(post("decide", decideBody("90401", "release"))).toEqual({
       status: 200,
       body: {
@@ -214,12 +229,23 @@ describe("mockHeldConversions preview and decide (#4202 slice 2)", () => {
       reason: "fx_pending",
       operation_status: "refused",
     });
-    expect(post("decide", decideBody("90455", "keep"))).toEqual({
+    expect(post("decide", decideBody("90452", "keep"))).toEqual({
       status: 200,
       body: {
         kept: true,
-        conversion_id: "90455",
+        conversion_id: "90452",
         operation_status: "completed",
+        idempotency_key: KEY,
+        replayed: false,
+      },
+    });
+    // #5218: the API refuses a second Keep on a row already kept.
+    expect(post("decide", decideBody("90455", "keep"))).toEqual({
+      status: 200,
+      body: {
+        kept: false,
+        reason: "already_kept",
+        operation_status: "refused",
         idempotency_key: KEY,
         replayed: false,
       },

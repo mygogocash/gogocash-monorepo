@@ -11,6 +11,7 @@ import {
   HELD_EMPTY_SUMMARY,
   HELD_KEEP_EFFECT,
   HELD_ROW_DEFAULTS,
+  keepRefusal,
 } from "@/lib/mockHeldConversions";
 
 /**
@@ -55,7 +56,8 @@ export const emptyList: HeldConversionList = {
 /**
  * POST /admin/money-operations/held-conversions/preview's answer for a row
  * (#4202 slice 2): the row as the server sees it now, plus what Keep would
- * do. `token` null leaves the token out: an answer the page must not act on.
+ * do; Keep is off for a closed hold and for a row already kept (#5218).
+ * `token` null leaves the token out: an answer the page must not act on.
  */
 export function heldPreview(
   row: HeldConversionRow,
@@ -67,7 +69,11 @@ export function heldPreview(
     expires_at: expiresAt,
     summary: {
       ...row,
-      keep: { possible: row.open_hold, effect: HELD_KEEP_EFFECT },
+      keep: {
+        possible: keepRefusal(row) === null,
+        effect: HELD_KEEP_EFFECT,
+        refusal: keepRefusal(row),
+      },
     },
   };
 }

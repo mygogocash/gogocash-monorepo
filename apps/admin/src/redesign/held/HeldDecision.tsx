@@ -28,8 +28,10 @@ import {
   decisionButtonLabel,
   decisionDoneWords,
   decisionOptions,
+  decisionOutcome,
   decisionRefusalWords,
   hasServerAnswer,
+  nothingToDecideWords,
   type HeldDecisionKind,
 } from "./heldModel";
 
@@ -71,10 +73,17 @@ type Props = {
   /** The decision went through: the page closes the panel and shows these words. */
   onDecided: (message: string) => void;
   /**
-   * The decision did not go through, or no answer came: the page shows these
-   * words once no open panel shows them; `inPanel` says this panel did (#5218).
+   * The server answered that the decision did not go through: the page shows
+   * these words once no open panel shows them; `inPanel` says this panel did
+   * (#5218).
    */
   onProblem?: (words: string, inPanel: boolean) => void;
+  /**
+   * No clear answer came (#5218): the decision may have been saved. The page
+   * keeps these words for this row until a decide on it is answered;
+   * `inPanel` says this panel shows its own line.
+   */
+  onUnknown?: (words: string, inPanel: boolean) => void;
   /**
    * The server answered a decide: the page re-reads its list and the classic
    * panel's.
@@ -92,20 +101,23 @@ type Props = {
  * .../held-conversions/decide) sends exactly the DTO's six fields; the API
  * refuses any other.
  *
- * Retries (#5218): after an answer from the API (a 200 refusal, a 4xx, or a
- * reply in its error shape) the next press is a new attempt with a new
+ * Retries (#5218): after an answer from the API (a 200 that says completed
+ * or refused, or a 4xx) the next press is a new attempt with a new
  * idempotency key and a new preview, and the list is read again. After no
- * answer (the network failed, or an empty 500, a 502 or a 504 came back) the
- * decision may have been saved: the cards and the reason lock, and the next
- * press sends the same request, so the server replays rather than acts twice.
- * Closing the panel starts over. The outcome and the re-read run from the
- * mutation's own callbacks, which TanStack runs even when the panel closed
- * mid-flight.
+ * answer (the network failed, any 5xx, an edge 502 or 504, or a 200 that does
+ * not say what happened) the decision may have been saved: the cards and the
+ * reason lock, and the next press sends the same request, so the server
+ * replays rather than acts twice. Closing the panel starts over, and a panel
+ * opened on the row since reads the preview again before it unlocks, since
+ * the one it shows was read while the decision ran. The outcome and the
+ * re-read run from the mutation's own callbacks, which TanStack runs even
+ * when the panel closed mid-flight.
  */
 export default function HeldDecision({
   row,
   onDecided,
   onProblem = () => {},
+  onUnknown = () => {},
   onListChanged,
 }: Props) {
   const id = String(row.conversion_id);
@@ -134,14 +146,33 @@ export default function HeldDecision({
     void queryClient.resetQueries({ queryKey: previewKey(id), exact: true });
   };
 
+  /**
+   * No clear answer: keep the request for the retry and say it may have been
+   * saved. A panel closed since has no retry; one opened on this row since
+   * shows a preview read while the decision ran, so it is read again before
+   * that panel unlocks (#5218).
+   */
+  function noAnswer(body: DecideBody) {
+    setUnanswered(body);
+    setProblem(DECISION_UNKNOWN);
+    onUnknown(DECISION_UNKNOWN_CLOSED, mounted.current);
+    if (!mounted.current) previewAgain();
+    setRound((count) => count + 1);
+  }
+
   const decide = useMutation({
     mutationKey: DECIDE_KEY,
     mutationFn: decideHeldConversion,
     // On the hook, not on mutate(): TanStack runs these even after the panel
     // closed, so the outcome still reaches the page.
     onSuccess: (result, body) => {
+      const outcome = decisionOutcome(result);
+      if (outcome === "unknown") {
+        noAnswer(body);
+        return;
+      }
       setUnanswered(null);
-      if (result.operation_status === "completed") {
+      if (outcome === "done") {
         onDecided(decisionDoneWords(id, body.decision, result));
         return;
       }
@@ -152,25 +183,27 @@ export default function HeldDecision({
       previewAgain();
     },
     onError: (error, body) => {
-      if (hasServerAnswer(error)) {
-        setUnanswered(null);
-        const words = getApiErrorMessage(
-          error,
-          "The decision was not saved. Nothing was written.",
-        );
-        setProblem(words);
-        onProblem(words, mounted.current);
-        previewAgain();
-      } else {
-        setUnanswered(body);
-        setProblem(DECISION_UNKNOWN);
-        onProblem(DECISION_UNKNOWN_CLOSED, mounted.current);
+      if (!hasServerAnswer(error)) {
+        noAnswer(body);
+        return;
       }
+      setUnanswered(null);
+      const words = getApiErrorMessage(
+        error,
+        "The decision was not saved. Nothing was written.",
+      );
+      setProblem(words);
+      onProblem(words, mounted.current);
+      previewAgain();
       setRound((count) => count + 1);
     },
     // Every answer re-reads the list; no answer keeps it, and the panel too.
     onSettled: (result, error) => {
-      if (result !== undefined || hasServerAnswer(error)) onListChanged();
+      const answered =
+        result !== undefined
+          ? decisionOutcome(result) !== "unknown"
+          : hasServerAnswer(error);
+      if (answered) onListChanged();
     },
   });
 
@@ -344,7 +377,7 @@ function DecisionForm({
         </>
       ) : (
         <p className="text-ggc-body text-ggc-ink-muted m-0">
-          Nothing to decide: this conversion is no longer an open hold.
+          {nothingToDecideWords(summary)}
         </p>
       )}
     </>

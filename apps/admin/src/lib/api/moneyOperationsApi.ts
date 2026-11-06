@@ -127,8 +127,19 @@ export type HeldConversionList = {
   payout_by_currency: MoneyAmounts;
 };
 
+/**
+ * Why the server turns Keep off (#5218): the row is no longer an open hold,
+ * or it is already kept (a second Keep is refused, so the first one stands).
+ */
+export type HeldKeepRefusal = "not_an_open_hold" | "already_kept";
+
 export type HeldConversionPreview = HeldConversionRow & {
-  keep: { possible: boolean; effect: string };
+  keep: {
+    possible: boolean;
+    effect: string;
+    /** Sent since #5218; an older API leaves it out. */
+    refusal?: HeldKeepRefusal | null;
+  };
 };
 
 export type StrandedAccount = {

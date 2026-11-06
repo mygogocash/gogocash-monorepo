@@ -4,6 +4,7 @@ import type {
   HeldConversionList,
   HeldConversionPreview,
   HeldConversionRow,
+  HeldKeepRefusal,
   HeldReason,
   HeldReleaseRefusal,
 } from "@/lib/api/moneyOperationsApi";
@@ -464,6 +465,13 @@ export function canDecideHeld(
   );
 }
 
+/** Why Keep is off, from the server's refusal (#5218); a missing one reads as a closed hold. */
+function keepOffWords(refusal: HeldKeepRefusal | null | undefined): string {
+  return refusal === "already_kept"
+    ? "It is already kept on hold."
+    : "It is no longer an open hold.";
+}
+
 /** The two cards from the preview: board 1B, and 1C when Release is off. */
 export function decisionOptions(
   summary: HeldConversionPreview,
@@ -483,10 +491,17 @@ export function decisionOptions(
       label: "Keep on hold",
       help: summary.keep.possible
         ? summary.keep.effect
-        : "It is no longer an open hold.",
+        : keepOffWords(summary.keep.refusal),
       disabled: !summary.keep.possible,
     },
   ];
+}
+
+/** The line in place of the form when the server allows neither card (#5218). */
+export function nothingToDecideWords(summary: HeldConversionPreview): string {
+  return summary.keep.refusal === "already_kept"
+    ? "Nothing to decide: it is already kept on hold, and Release is off."
+    : "Nothing to decide: this conversion is no longer an open hold.";
 }
 
 /** The admin's pick while the server allows it; otherwise Keep, else Release, else none. */
@@ -515,6 +530,8 @@ export function decisionButtonLabel(
 /** The decide's 200 refusal codes beyond the release refusals above. */
 const DECIDE_REFUSAL_WORDS: Record<string, string> = {
   not_an_open_hold: "It is no longer an open hold",
+  // #5218: the server refuses a second Keep; the first one stands.
+  already_kept: "It is already kept on hold, so nothing changed",
   lifecycle_quarantined:
     "Another check held the order again, and the release is recorded as refused",
   lifecycle_rejected:
@@ -549,6 +566,23 @@ export function decisionDoneWords(
   return status
     ? `You released conversion ${id}. It now shows the partner's status: ${partnerStatusWords(status)}. Saved in Platform activity.`
     : `You released conversion ${id}. Saved in Platform activity.`;
+}
+
+/**
+ * What a decide's 200 says (#5218): `completed` went through, `refused` was
+ * refused with a code, and anything else (no `operation_status`, an empty
+ * body, a status the page does not know) is no answer. A 200 that does not
+ * say what happened may come from a proxy, not the API, so the decision may
+ * have been saved: the page keeps the request for a retry, as after a 5xx.
+ */
+export function decisionOutcome(
+  result: unknown,
+): "done" | "refused" | "unknown" {
+  if (!result || typeof result !== "object") return "unknown";
+  const status = (result as { operation_status?: unknown }).operation_status;
+  if (status === "completed") return "done";
+  if (status === "refused") return "refused";
+  return "unknown";
 }
 
 /**

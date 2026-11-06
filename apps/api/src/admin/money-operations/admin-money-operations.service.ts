@@ -186,6 +186,13 @@ type HeldReleaseRefusal =
   | 'integrity_hold'
   | 'refused_earlier';
 
+/**
+ * Why Keep cannot record a decision on a held row (#5218): the row is no
+ * longer an open reviewable hold, or it is already kept. Keep moves no money,
+ * so a second Keep is refused rather than overwriting who kept it and why.
+ */
+type HeldKeepRefusal = 'not_an_open_hold' | 'already_kept';
+
 /** #5185: board 1B counts the clicks "in the 30 days before the order". */
 const CLICK_PROOF_WINDOW_DAYS = 30;
 const CLICK_PROOF_WINDOW_MS = CLICK_PROOF_WINDOW_DAYS * 24 * 60 * 60 * 1000;
@@ -521,6 +528,19 @@ function rawOf(row: Record<string, unknown>): Record<string, unknown> {
     : {};
 }
 
+/**
+ * A reviewable hold that is still open: held for a reason the reviewed
+ * release accepts, with no release receipt (#3108). The list's `open_hold`
+ * and Keep's refusal (#5218) both read it.
+ */
+function isOpenHeldRow(row: Record<string, unknown>): boolean {
+  return (
+    row.conversion_status === QUARANTINED &&
+    isReleasableQuarantineReason(row.flag_reason) &&
+    holdReleaseOf(row) === null
+  );
+}
+
 /** A member id as the users collection stores it: 24 hex, lower case. */
 const MEMBER_ID = /^[0-9a-f]{24}$/;
 
@@ -810,13 +830,16 @@ export class AdminMoneyOperationsService {
           )
         : null,
     );
+    const keepRefusal = this.heldKeepRefusal(row);
     const summary = {
       ...view,
       release: view.release,
       keep: {
-        possible: view.open_hold === true,
+        possible: keepRefusal === null,
         effect:
           'Stays held and unpaid. A later reviewed release is still possible.',
+        // #5218: why not, when not, as `release.refusal` does.
+        refusal: keepRefusal,
       },
     };
     return this.savePreview(
@@ -939,6 +962,17 @@ export class AdminMoneyOperationsService {
         }
 
         // KEEP: records the decision; moves no money and no status.
+        // #5218: a row already kept takes no second Keep, so its audit row
+        // and who kept it, when and why stay the first Keep's. Refused before
+        // the transaction, so nothing is written, as for a closed hold.
+        const keepRefusal = this.heldKeepRefusal(row);
+        if (keepRefusal) {
+          return {
+            status: 'refused',
+            result: { kept: false, reason: keepRefusal },
+            before,
+          };
+        }
         const after = { ...before, hold_kept_by: actor.label || actor.id };
         const kept = await this.inTransaction(async (session) => {
           const matched = await this.conversionIngest.recordQuarantineKeep(
@@ -2488,6 +2522,22 @@ export class AdminMoneyOperationsService {
   }
 
   /**
+   * Null when Keep would record a decision on this row; otherwise why not
+   * (#5218), in the order the decide checks them. Kept means a stored
+   * `raw.hold_kept_at` of any value, the same test the Keep's own write makes
+   * (`recordQuarantineKeep`), so the preview, the decide and the write agree.
+   * The list's `kept` reads a truthy value only; no writer stores a null or
+   * empty one.
+   */
+  private heldKeepRefusal(
+    row: Record<string, unknown>,
+  ): HeldKeepRefusal | null {
+    if (!isOpenHeldRow(row)) return 'not_an_open_hold';
+    if (rawOf(row).hold_kept_at !== undefined) return 'already_kept';
+    return null;
+  }
+
+  /**
    * #5185: the usernames of the members `rows` name, keyed by member id, from
    * ONE read that asks for the username only (D3, #4348): never an email or
    * a phone.
@@ -2608,10 +2658,7 @@ export class AdminMoneyOperationsService {
   ) {
     const raw = rawOf(row);
     const original = raw.original_conversion_status;
-    const openHold =
-      row.conversion_status === QUARANTINED &&
-      isReleasableQuarantineReason(row.flag_reason) &&
-      holdReleaseOf(row) === null;
+    const openHold = isOpenHeldRow(row);
     const refusal = this.heldReleaseRefusal(row);
     const releasable = refusal === null;
     return {

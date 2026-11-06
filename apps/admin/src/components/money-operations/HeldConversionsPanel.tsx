@@ -64,6 +64,12 @@ function refusalLabel(refusal: HeldReleaseRefusal | null): string {
   return refusal ? (REFUSAL_LABEL[refusal] ?? refusal) : "Cannot release";
 }
 
+/** A refused Keep's code (#5218): the server refuses a second Keep. */
+const KEEP_REFUSAL_LABEL: Record<string, string> = {
+  already_kept: "Already kept on hold",
+  not_an_open_hold: "No longer an open hold",
+};
+
 /**
  * Admin → Conversions → Held (#2889). Conversions held for a reason the
  * reviewed release accepts: a missing click record (`unmatched_attribution`)
@@ -314,7 +320,9 @@ export default function HeldConversionsPanel() {
                 disabledReason={
                   decision === "release"
                     ? `Release is not possible: ${refusalLabel(summary.release.refusal)}.`
-                    : "This conversion is no longer an open hold."
+                    : summary.keep.refusal === "already_kept"
+                      ? "This conversion is already kept on hold."
+                      : "This conversion is no longer an open hold."
                 }
                 onConfirm={(fields) =>
                   decideHeldConversion({
@@ -335,7 +343,7 @@ export default function HeldConversionsPanel() {
                       result.reason ?? result.refusal ?? "refused",
                     );
                     toast.error(
-                      `Not applied: ${REFUSAL_LABEL[refusal as HeldReleaseRefusal] ?? refusal}`,
+                      `Not applied: ${REFUSAL_LABEL[refusal as HeldReleaseRefusal] ?? KEEP_REFUSAL_LABEL[refusal] ?? refusal}`,
                     );
                   }
                   setSelected(null);

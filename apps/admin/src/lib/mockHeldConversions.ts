@@ -19,8 +19,9 @@
  * fields, the trimmed reason of 10 to 500 characters, confirm, the token and
  * key shapes, the decision), then the row's answer: a release the row cannot
  * take is a 200 refusal with its code, a keep of a closed hold is
- * `not_an_open_hold`. No state is kept: a decision does not change the list,
- * and any well-formed token is accepted. mockApiCore checks the write
+ * `not_an_open_hold`, and a keep of a row already kept is `already_kept`
+ * (#5218), as the preview's Keep says. No state is kept: a decision does not
+ * change the list, and any well-formed token is accepted. mockApiCore checks the write
  * permission first, so only the super admin mock user (admin@gogocash.co)
  * reaches preview and decide.
  *
@@ -442,6 +443,15 @@ function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+/** The API's Keep refusal (#5218): a closed hold, then a row already kept. */
+export function keepRefusal(row: {
+  open_hold: boolean;
+  kept: unknown;
+}): "not_an_open_hold" | "already_kept" | null {
+  if (!row.open_hold) return "not_an_open_hold";
+  return row.kept ? "already_kept" : null;
+}
+
 function previewAnswer(
   body: Record<string, unknown>,
   now: number,
@@ -468,7 +478,11 @@ function previewAnswer(
       summary: {
         ...row,
         ...(asksForReview(body.include_review) ? HELD_BOARD_REVIEW[id] : {}),
-        keep: { possible: row.open_hold, effect: HELD_KEEP_EFFECT },
+        keep: {
+          possible: keepRefusal(row) === null,
+          effect: HELD_KEEP_EFFECT,
+          refusal: keepRefusal(row),
+        },
       },
     },
   };
@@ -556,21 +570,23 @@ function decideAnswer(
           },
     };
   }
+  const refusal = keepRefusal(row);
   return {
     status: 200,
-    body: row.open_hold
-      ? {
-          kept: true,
-          conversion_id: id,
-          operation_status: "completed",
-          ...answer,
-        }
-      : {
-          kept: false,
-          reason: "not_an_open_hold",
-          operation_status: "refused",
-          ...answer,
-        },
+    body:
+      refusal === null
+        ? {
+            kept: true,
+            conversion_id: id,
+            operation_status: "completed",
+            ...answer,
+          }
+        : {
+            kept: false,
+            reason: refusal,
+            operation_status: "refused",
+            ...answer,
+          },
   };
 }
 

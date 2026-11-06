@@ -587,7 +587,7 @@ describe('recordQuarantineKeep', () => {
     return { service, conversionModel };
   }
 
-  it('stamps only raw.hold_kept_* on an unreleased reviewable hold', async () => {
+  it('stamps only raw.hold_kept_* on an unreleased reviewable hold not kept yet', async () => {
     const { service, conversionModel } = build(1);
     const now = new Date('2026-09-28T03:00:00.000Z');
     const session = { id: 'session' };
@@ -613,6 +613,8 @@ describe('recordQuarantineKeep', () => {
         ],
       },
       hold_release: { $exists: false },
+      // #5218: a row already kept takes no second Keep.
+      'raw.hold_kept_at': { $exists: false },
     });
     expect(update).toEqual({
       $set: {

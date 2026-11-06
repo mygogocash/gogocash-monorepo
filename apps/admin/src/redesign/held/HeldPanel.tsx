@@ -37,10 +37,15 @@ type Props = {
   /** A decision went through: the page shows the words and closes this row's panel. */
   onDecided?: (id: string, message: string) => void;
   /**
-   * A decision did not go through, or no answer came: the page shows the
-   * words once no open panel shows them (#5218).
+   * The server answered that a decision did not go through: the page shows
+   * the words once no open panel shows them (#5218).
    */
   onProblem?: (id: string, words: string, inPanel: boolean) => void;
+  /**
+   * No clear answer came to a decision on row `id` (#5218): the page keeps
+   * the "may have been saved" line until a decide on that row is answered.
+   */
+  onUnknown?: (id: string, words: string, inPanel: boolean) => void;
   /**
    * The server answered a decide: the page re-reads its list and the classic
    * panel's.
@@ -67,6 +72,7 @@ export default function HeldPanel({
   canDecide = false,
   onDecided = () => {},
   onProblem = () => {},
+  onUnknown = () => {},
   onListChanged = () => {},
 }: Props) {
   return (
@@ -87,11 +93,14 @@ export default function HeldPanel({
     >
       {row ? (
         canDecide && row.open_hold ? (
+          // Keyed by row: switching rows starts a new decision, never one
+          // that carries the last row's reason, lock or request (#5218).
           <DecidingFacts
             key={String(row.conversion_id)}
             row={row}
             onDecided={onDecided}
             onProblem={onProblem}
+            onUnknown={onUnknown}
             onListChanged={onListChanged}
           />
         ) : (
@@ -111,11 +120,13 @@ function DecidingFacts({
   row,
   onDecided,
   onProblem,
+  onUnknown,
   onListChanged,
 }: {
   row: HeldConversionRow;
   onDecided: (id: string, message: string) => void;
   onProblem: (id: string, words: string, inPanel: boolean) => void;
+  onUnknown: (id: string, words: string, inPanel: boolean) => void;
   onListChanged: () => void;
 }) {
   const id = String(row.conversion_id);
@@ -127,6 +138,7 @@ function DecidingFacts({
         row={row}
         onDecided={(message) => onDecided(id, message)}
         onProblem={(words, inPanel) => onProblem(id, words, inPanel)}
+        onUnknown={(words, inPanel) => onUnknown(id, words, inPanel)}
         onListChanged={onListChanged}
       />
     </>
