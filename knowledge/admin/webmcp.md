@@ -3,7 +3,7 @@ type: Policy
 title: Admin WebMCP
 description: In-page read tools for a signed-in operator's browser agent — Admin MCP catalog and redaction, no writes, off unless NEXT_PUBLIC_ENABLE_WEBMCP is "1".
 tags: [audience:internal, admin, webmcp]
-timestamp: 2026-10-17T00:00:00Z
+timestamp: 2026-11-07T00:00:00Z
 ---
 
 # Admin WebMCP
@@ -33,6 +33,14 @@ no confirmation primitive. Adding a write tool needs its own review.
 - Mounted inside `AuthGuard` in `src/app/(admin)/layout.tsx`. Sign-out or
   leaving the panel aborts one shared signal and the browser unregisters every
   tool.
+- Only the tools the operator's API role may call are registered (#5706):
+  `WEBMCP_TOOL_ROLE_FLOORS` in `src/lib/webmcp/toolRoleFloors.ts` holds each
+  tool's API `@Roles(...)` floor, ranked by `meetsApiRoleFloor`. Every backing
+  route is `@Roles('viewer')` today, so each built-in role gets all 12 tools
+  and a custom role gets none (no backing route takes a permission instead).
+  `toolRoleFloors.test.ts` reads the API controllers and pins every row; a
+  tool with no row is never offered. When the session's role changes, the
+  signal is aborted and the new role's tools register under a fresh one.
 - The API still authorizes each call with the operator's role. A 401 or 403
   becomes a short tool error (`API 403`); the page is never redirected.
 - The browser transport is GET-only and refuses `.`/`..` path segments: a
