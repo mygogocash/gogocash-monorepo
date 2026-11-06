@@ -1000,6 +1000,49 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
     },
   );
 
+  it("after no answer on two rows, a re-read that drops one settles only that row's line; the row still listed keeps its line (#5218 r2 delta, Low 1)", async () => {
+    const refetch = answerBoard();
+    h.decideHeldConversion
+      .mockRejectedValueOnce({ status: 502, data: "" })
+      .mockRejectedValueOnce({ status: 504, data: "" });
+    const client = makeTestQueryClient();
+    const page = () => (
+      <QueryClientProvider client={client}>
+        <HeldConversionsPage />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+    const view = render(page());
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90452" }),
+    );
+    const first = screen.getByRole("dialog", { name: AGODA });
+    await decideIn(user, first, "Keep on hold");
+    expect(await within(first).findByRole("alert")).toHaveTextContent(
+      DECISION_UNKNOWN,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90401" }),
+    );
+    const other = screen.getByRole("dialog", { name: SHOPEE });
+    await decideIn(user, other, "Keep on hold");
+    expect(await within(other).findByRole("alert")).toHaveTextContent(
+      DECISION_UNKNOWN,
+    );
+    await user.keyboard("{Escape}");
+    const maybe90401 = `Conversion 90401. ${DECISION_UNKNOWN_CLOSED}`;
+    expect(screen.getByText(MAYBE_90452)).toBeInTheDocument();
+    expect(screen.getByText(maybe90401)).toBeInTheDocument();
+    // A later re-read still lists 90452 and no longer lists 90401.
+    answerBoardWithout("90401", refetch);
+    view.rerender(page());
+    expect(
+      screen.queryByRole("button", { name: "Review held conversion 90401" }),
+    ).toBeNull();
+    expect(screen.queryByText(maybe90401)).toBeNull();
+    expect(screen.getByText(MAYBE_90452)).toHaveAttribute("role", "alert");
+  });
+
   it("after no answer, a re-read that no longer lists the row settles its line (#5218 r2, L2)", async () => {
     const refetch = answerBoard();
     h.decideHeldConversion.mockRejectedValueOnce({ status: 502, data: "" });

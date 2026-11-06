@@ -1417,6 +1417,43 @@ describe('AdminMoneyOperationsService — held conversions', () => {
     });
 
     it.each([
+      ['alone', { original_conversion_status: 'approved' }],
+      [
+        'beside a stamp from before #5218, which the record wins over',
+        {
+          original_conversion_status: 'approved',
+          hold_kept_at: '2026-10-01T03:00:00.000Z',
+          hold_kept_by: 'old@gogocash.co',
+          hold_kept_note: 'Kept before the record existed',
+        },
+      ],
+    ])(
+      'a Keep record stored as null still counts as kept (%s), in the list, the preview and the decide alike (#5218 r2 delta, Low 2)',
+      async (_label, raw) => {
+        const ctx = build({ conversion: heldRow({ raw, hold_keep: null }) });
+        const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+        expect(list.rows[0].kept).toEqual({ at: null, by: null, note: null });
+        const preview = await ctx.service.previewHeldConversion(
+          '4242',
+          ADMIN,
+          HQ_ACCESS,
+        );
+        expect(preview.summary.keep).toMatchObject({
+          possible: false,
+          refusal: 'already_kept',
+        });
+        await expect(releaseHeld(ctx, 'keep')).resolves.toMatchObject({
+          kept: false,
+          reason: 'already_kept',
+          operation_status: 'refused',
+        });
+        expect(
+          ctx.conversionIngest.recordQuarantineKeep,
+        ).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
       ['null', null],
       ['empty', ''],
     ])(
