@@ -63,6 +63,7 @@ function popup(patch: Partial<AppOpenPopup> = {}): AppOpenPopup {
     endForever: true,
     endDate: "",
     enabled: true,
+    platforms: ["web", "ios", "android"],
     ...patch,
   };
 }
@@ -308,5 +309,102 @@ describe("AppOpenPopupSettingsForm > save", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /add popup/i })).toBeDisabled(),
     );
+  });
+});
+
+// #5117: a web-only "download the app" popup showed inside the iOS app and App
+// Review rejected the build. The operator now picks where each popup shows.
+describe("AppOpenPopupSettingsForm > platforms (#5117)", () => {
+  // A switched-off draft needs no artwork, so these tests load no images.
+  const ART = { enabled: false };
+  const box = (name: string) => screen.getByRole("checkbox", { name });
+
+  async function editLinkAndSave() {
+    fireEvent.change(document.querySelector('input[type="url"]')!, {
+      target: { value: "https://a.co" },
+    });
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    fireEvent.click(saveButton());
+  }
+
+  it("given a web-only popup from the server > then only Web is ticked, and Save sends web only", async () => {
+    fetchMock.mockResolvedValue([popup({ ...ART, platforms: ["web"] })]);
+
+    render(<AppOpenPopupSettingsForm isActive />);
+
+    await waitFor(() => expect(box("Web")).toBeChecked());
+    expect(box("iOS")).not.toBeChecked();
+    expect(box("Android")).not.toBeChecked();
+
+    await editLinkAndSave();
+    await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1));
+    expect(saveMock.mock.calls[0][0][0].platforms).toEqual(["web"]);
+  });
+
+  it("given a popup saved before platforms existed > then every platform is ticked", async () => {
+    const legacy = popup(ART) as Partial<AppOpenPopup>;
+    delete legacy.platforms;
+    fetchMock.mockResolvedValue([legacy as AppOpenPopup]);
+
+    render(<AppOpenPopupSettingsForm isActive />);
+
+    await waitFor(() => expect(box("Web")).toBeChecked());
+    expect(box("iOS")).toBeChecked();
+    expect(box("Android")).toBeChecked();
+  });
+
+  it("given a new popup > then it starts on every platform", async () => {
+    render(<AppOpenPopupSettingsForm isActive />);
+
+    await waitFor(() => expect(box("Web")).toBeChecked());
+    expect(box("iOS")).toBeChecked();
+    expect(box("Android")).toBeChecked();
+  });
+
+  it("given the operator unticks iOS and Android > then Save sends web only", async () => {
+    fetchMock.mockResolvedValue([popup(ART)]);
+
+    render(<AppOpenPopupSettingsForm isActive />);
+    await waitFor(() => expect(box("iOS")).toBeChecked());
+
+    fireEvent.click(box("iOS"));
+    fireEvent.click(box("Android"));
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1));
+    expect(saveMock.mock.calls[0][0][0].platforms).toEqual(["web"]);
+  });
+
+  it("given every platform unticked > then blocks Save with a reason and does not call the API", async () => {
+    fetchMock.mockResolvedValue([popup(ART)]);
+
+    render(<AppOpenPopupSettingsForm isActive />);
+    await waitFor(() => expect(box("Web")).toBeChecked());
+
+    fireEvent.click(box("Web"));
+    fireEvent.click(box("iOS"));
+    fireEvent.click(box("Android"));
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    fireEvent.click(saveButton());
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringMatching(/Popup 1: choose at least one platform/),
+      ),
+    );
+    expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it("says the apps get only popups marked for them and browsers get popups marked Web", async () => {
+    render(<AppOpenPopupSettingsForm isActive />);
+
+    const hint = await screen.findByText(
+      /The iOS and Android apps show only popups marked for them\./,
+    );
+    expect(hint.textContent).toMatch(
+      /Browsers, including LINE, show popups marked Web\./,
+    );
+    expect(screen.queryByText(/released before this setting/i)).toBeNull();
   });
 });

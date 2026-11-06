@@ -19,6 +19,7 @@ export const FIXTURE_POPUPS_1A: AppOpenPopup[] = [
     endForever: false,
     endDate: "2026-12-31",
     enabled: true,
+    platforms: ["web", "ios", "android"],
   },
   {
     id: "popup-2",
@@ -31,6 +32,7 @@ export const FIXTURE_POPUPS_1A: AppOpenPopup[] = [
     endForever: true,
     endDate: "",
     enabled: true,
+    platforms: ["web", "ios", "android"],
   },
   {
     id: "popup-3",
@@ -43,5 +45,6 @@ export const FIXTURE_POPUPS_1A: AppOpenPopup[] = [
     endForever: true,
     endDate: "",
     enabled: true,
+    platforms: ["web", "ios", "android"],
   },
 ];
