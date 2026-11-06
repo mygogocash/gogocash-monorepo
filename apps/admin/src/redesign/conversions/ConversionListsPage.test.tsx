@@ -539,7 +539,7 @@ describe("1B One opened", () => {
     const panel = await screen.findByRole("dialog", {
       name: "Banana IT TH - CPS",
     });
-    // The board's roomy side panel: 440px, not the kit's 460px default.
+    // The board's roomy side panel: 440px, the kit's one width on every page.
     expect(panel.className).toContain("w-[440px]");
     const p = within(panel);
     expect(p.getByText("Approved")).toBeTruthy();

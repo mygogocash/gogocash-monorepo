@@ -1,6 +1,6 @@
 # FormField
 
-A form field has a visible label above a 40px input or select, with an optional icon, a helper line and an inline button.
+A form field has a visible label above a 36px input or select, with an optional icon, a helper line and an inline button.
 
 ## When to use
 
@@ -29,9 +29,9 @@ A form field has a visible label above a 40px input or select, with an optional 
 
 - Label: `label` (14/20, 500), 6px (`space-6`) above the control.
 - Control: 36px high (`control-height`, D1 / #4348), 0 12px padding (`space-12`), 1px `line-strong` border, `radius-md` (8px), `field` fill, `ink` text in `body`. IDs use `id-body` (monospace, 14/20). A select uses 0 10px side padding, as in the source.
-- Icon: 20px, 10px from the top and 12px from the right edge. The control gets 40px of right padding so text stops before the icon. The icon is `ink-muted` unless the state colours it.
+- Icon: 20px, 8px from the top (centred in the 36px box) and 12px from the right edge. The control gets 40px of right padding so text stops before the icon. The icon is `ink-muted` unless the state colours it.
 - Read-only: `subtle` fill, same border.
-- Inline button (markup only): 40px high, 0 16px padding, `line` border, `surface-raised` fill, `ink` text, 8px (`space-8`) from the control. No approved field uses it.
+- Inline button (markup only): 36px high, 0 16px padding, `line` border, `surface-raised` fill, `ink` text, 8px (`space-8`) from the control. No approved field uses it.
 - Helper line: `caption` (12/16), with 6px (`space-6`) between the pill and the text. The text is `ink-muted` unless a state colours it. The pill is `caption-strong` on `radius-pill`, with 2px 8px padding, as status-language.md sets for every pill. The source's helper pill uses 1px 8px; this card uses the one pill spec.
 - Settings frame: `surface`, 1px `line` border, `radius-xl` (12px), 16px padding (`space-16`), and 12px between fields (`space-12`).
 - Valid: `accent` border with a 1px `accent` ring, a 20px tick icon in `accent`, and a helper line in `accent-strong`.

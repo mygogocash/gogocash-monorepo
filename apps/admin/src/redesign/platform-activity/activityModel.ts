@@ -97,6 +97,9 @@ const ACTION_LABELS: Record<string, string> = {
   "membership_tier.created": "Membership tier created",
   "membership_tier.updated": "Membership tier updated",
   "membership_tier.deleted": "Membership tier deleted",
+  // Every Referral programme save, page 44's Pause and Resume included; a
+  // hold's reason shows as its `hold_reason` change line (#3960).
+  "referral_programme.updated": "Referral programme updated",
 };
 
 /** Plain name for a raw action code; falls back to the summary or the code. */

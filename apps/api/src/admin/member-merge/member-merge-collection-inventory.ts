@@ -16,12 +16,21 @@
  *   account. Built in the slice named.
  * - `keep`: the rows stay under the closed id: history, audit and legal
  *   evidence, short-lived tokens, or a field that is not a member id.
+ * - `remove`: the merge deletes the closed account's rows inside its
+ *   transaction, as a sign-out would: they belong to a session the merge
+ *   ends, not to the member's data (#4336 push-device review M-D1). Like a
+ *   `move` row it needs a mover before the write frame runs.
  *
  * Rows: `field | disposition[:slice] | why`. The field is
  * `<file relative to apps/api/src>::<Class>.<property>`.
  */
 
-export const MEMBER_MERGE_DISPOSITIONS = ['move', 'forward', 'keep'] as const;
+export const MEMBER_MERGE_DISPOSITIONS = [
+  'move',
+  'forward',
+  'keep',
+  'remove',
+] as const;
 export type MemberMergeDisposition = (typeof MEMBER_MERGE_DISPOSITIONS)[number];
 
 export type MemberMergeInventoryRow = {
@@ -73,7 +82,7 @@ notification-campaign/schemas/campaign-inbox-item.schema.ts::CampaignInboxItem.u
 notification-campaign/schemas/campaign-recipient.schema.ts::CampaignRecipient.user_id | keep | Who a past campaign was sent to.
 notification/schemas/notification-delivery.schema.ts::NotificationDelivery.user_id | keep | Delivery history.
 notification/schemas/notification-preference.schema.ts::NotificationPreference.user_id | keep | The closed account's choices; the kept account keeps its own.
-notification/schemas/push-device.schema.ts::PushDevice.user_id | move:C | The member's phones get the kept account's pushes (spec step 8).
+notification/schemas/push-device.schema.ts::PushDevice.user_id | remove:C | A device registration is a session, not member data: the merge ends the closed account's sessions, so it deletes its devices at the merge, like sign-out (review M-D1, a change from spec step 8); the next sign-in forwarded to the kept account registers the device for it.
 notification/schemas/push-outbox.schema.ts::PushOutbox.user_id | keep | Queued sends; short-lived.
 offer/schemas/coupon-activity.schema.ts::CouponActivity.user_id | keep | Append-only coupon analytics facts.
 offer/schemas/favorite-offer.schema.ts::FavoriteOffer.user_id | keep | A preference, not money; the kept account keeps its own favourites.
@@ -152,8 +161,11 @@ export const MEMBER_MERGE_COLLECTION_INVENTORY: readonly MemberMergeInventoryRow
     .filter((line) => line.trim() !== '')
     .map(parseRow);
 
-/** The fields a complete merge must re-point: what the movers must cover. */
+/**
+ * The fields a complete merge must handle: what the movers must cover. The
+ * `move` rows it re-points, and the `remove` rows it deletes.
+ */
 export const MEMBER_MERGE_MOVE_FIELDS: readonly string[] =
   MEMBER_MERGE_COLLECTION_INVENTORY.filter(
-    (row) => row.disposition === 'move',
+    (row) => row.disposition === 'move' || row.disposition === 'remove',
   ).map((row) => row.field);

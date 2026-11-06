@@ -212,10 +212,16 @@ describe('member merge write frame (#4336 slice B1)', () => {
 
   describe('cannot merge without moving', () => {
     it("with slice B2's movers (the move:C rows have none) it still refuses 501 before it reads or writes anything", async () => {
+      // Push devices have a mover (#4336 slice C movers); memberships,
+      // pilot slots, consent and identities wait on founder decisions.
       const cRows = MEMBER_MERGE_COLLECTION_INVENTORY.filter(
-        (row) => row.disposition === 'move' && row.slice === 'C',
+        (row) =>
+          row.disposition === 'move' &&
+          row.slice === 'C' &&
+          row.field !==
+            'notification/schemas/push-device.schema.ts::PushDevice.user_id',
       ).map((row) => row.field);
-      expect(cRows.length).toBeGreaterThan(0);
+      expect(cRows).toHaveLength(4);
       expect(memberMergeFieldsWithoutMover(MEMBER_MERGE_MOVERS)).toEqual(cRows);
       const before = state(s);
       const run = runMemberMerge({ ...s.deps, movers: undefined }, input());

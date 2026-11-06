@@ -67,6 +67,10 @@ function createDeviceModel() {
 function createUserModel(locale?: string) {
   return {
     exists: jest.fn(async () => ({ _id: new Types.ObjectId() })),
+    // The merged-account read (#4336): no pointer unless a test sets one.
+    findOne: jest.fn(async (): Promise<Record<string, unknown> | null> => ({
+      _id: new Types.ObjectId(),
+    })),
     findById: jest.fn(() => ({
       select: () => ({ lean: async () => (locale ? { locale } : {}) }),
     })),
@@ -355,6 +359,78 @@ describe('PushDeviceService.registerDevice', () => {
       }),
     ).rejects.toThrow(BadRequestException);
     expect(deviceModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #4336 (push-device review L-D1): a merged (closed) account's token can still
+ * pass the guard for up to 60 s after the merge. A cold-start re-register
+ * then would put a device back on the closed account, which the merge just
+ * signed out. Both writes refuse it with the merged-account 409, before they
+ * touch the collection, as saving a payout method does.
+ */
+describe('PushDeviceService and a merged account (#4336)', () => {
+  it.each([
+    ['an id', new Types.ObjectId()],
+    ['a malformed pointer', 'not-an-id'],
+  ])(
+    'given a merged account (%s) > registering is refused 409 MEMBER_ACCOUNT_MERGED and nothing is stored',
+    async (_label, pointer) => {
+      const { service, deviceModel, userModel } = build();
+      userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(MEMBER_A),
+        merged_into_user_id: pointer,
+      });
+
+      await expect(
+        service.registerDevice(MEMBER_A, {
+          transport: 'expo',
+          platform: 'android',
+          token: EXPO_TOKEN,
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'MEMBER_ACCOUNT_MERGED' },
+      });
+      expect(userModel.findOne).toHaveBeenCalledWith(
+        { _id: new Types.ObjectId(MEMBER_A) },
+        { _id: 1, merged_into_user_id: 1 },
+        { lean: true },
+      );
+      expect(deviceModel.findOneAndUpdate).not.toHaveBeenCalled();
+    },
+  );
+
+  it('given a merged account > unregistering is refused 409 too, and nothing is deleted', async () => {
+    const { service, deviceModel, userModel } = build();
+    userModel.findOne.mockResolvedValue({
+      _id: new Types.ObjectId(MEMBER_A),
+      merged_into_user_id: new Types.ObjectId(MEMBER_B),
+    });
+
+    await expect(
+      service.unregisterDevice(MEMBER_A, {
+        transport: 'expo',
+        token: EXPO_TOKEN,
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'MEMBER_ACCOUNT_MERGED' },
+    });
+    expect(deviceModel.deleteOne).not.toHaveBeenCalled();
+  });
+
+  it('given an account never merged > registering works as before', async () => {
+    const { service, deviceModel } = build();
+
+    await expect(
+      service.registerDevice(MEMBER_A, {
+        transport: 'expo',
+        platform: 'android',
+        token: EXPO_TOKEN,
+      }),
+    ).resolves.toMatchObject({ registered: true });
+    expect(deviceModel.rows.size).toBe(1);
   });
 });
 

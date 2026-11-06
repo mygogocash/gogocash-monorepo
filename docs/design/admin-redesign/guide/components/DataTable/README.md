@@ -34,7 +34,7 @@ The list table for admin pages: a header row, rows of stacked cells, a selected 
 - Text lines: `body` (14/20) for dates and plain values. `body-strong` (14/20, 700) for names, brands and amounts. `caption` (12/16) in `ink-faint` for times, the line under a brand or status, and tracking notes.
 - IDs: `id` (12/16, mono) in `ink-muted`, `white-space: nowrap`, with a 24px copy button and `margin: -4px 0`, so the line stays 16px tall.
 - Status pill: `caption-strong` (12/16, 500), 2px 8px padding, `radius-pill`. Colours come from status-language.md. The caption line under a pill is optional.
-- Row action: 32px high (`control-height-sm`), 12px side padding, `radius-md` (8px), `label` text. Primary: `accent` fill with `on-accent` text. Secondary: `surface-raised` fill, 1px `line` border, `ink` text.
+- Row action: 36px high (`control-height-sm`, D1 / #4348), 12px side padding, `radius-md` (8px), `label` text. Primary: `accent` fill with `on-accent` text. Secondary: `surface-raised` fill, 1px `line` border, `ink` text.
 - Pager: 10px (`space-10`) under the frame. Controls are 32px high with `radius-md` and a 1px `line` border. The "Show" select sits first. Items are 16px apart across a row and 8px apart when the row wraps. The page number box is at least 32px wide. Previous and Next use body weight (400); only row actions use weight 500.
 - The preview shows 3 of the 10 rows, narrowed to 898px so the actions stay in view. The page table keeps its 1000px minimum.
 
