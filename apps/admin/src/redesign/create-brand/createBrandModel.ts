@@ -304,6 +304,8 @@ export function switchFeeMode(
   const cash: Parameters<typeof withFeeMode>[0] = {
     fee: feePercent,
     feeIsFallback: false,
+    // #5525: only read to word the 30% fallback; the fee here is never one.
+    feeFallbackReason: "unusable",
     allTypes: true,
     feeMode: draft.feeMode,
     openedFeeMode: draft.feeMode,
@@ -387,7 +389,8 @@ export function programPatchBody(
       maxCap: draft.maxCap.trim() ? parseMoney(draft.maxCap) : null,
       allProductTypes: true,
       productTypes: stored.product_types ?? [],
-      competitorRates: stored.competitor_rates ?? [],
+      // #5525: a Cashback save leaves competitor_rates out, so the API keeps
+      // the stored ones; nothing to re-send here.
       feeMode: draft.feeMode !== storedMode ? draft.feeMode : undefined,
     }),
   );
