@@ -25,10 +25,13 @@ import {
   mayApprove,
   maskEmail,
   maySend,
+  promoHoldsSend,
   readableCopies,
+  refusalWords,
   savedLine,
   scheduleDialog,
   sendDialog,
+  unconfirmedSaveLine,
   type CampaignDraft,
   type Viewer,
 } from "./campaignsModel";
@@ -546,5 +549,105 @@ describe("campaignsModel (#4239)", () => {
       ),
     ).toBe(false);
     expect(isRefusal(undefined)).toBe(false);
+  });
+});
+
+describe("campaignsModel: the Promotional lock, an older API and an unclear save (#5265)", () => {
+  const answer = (status: number, data: unknown) => ({ status, data });
+  const OLDER_API = answer(400, {
+    statusCode: 400,
+    message: "property expected_updated_at should not exist",
+  });
+  const OLDER_API_WORDS =
+    "The server is older than this page, so this send did not start. Try again after the update.";
+
+  it("holds Send for a promotional campaign while the API says Promotional is locked, whatever its channels, as the API's send gate reads the category", () => {
+    const promo = campaign({
+      channels: ["push", "inbox"],
+      category: "promotional",
+    });
+    expect(promoHoldsSend(promo, false)).toBe(true);
+    expect(
+      promoHoldsSend(
+        campaign({ channels: ["push"], category: "promotional" }),
+        false,
+      ),
+    ).toBe(true);
+    expect(promoHoldsSend(promo, true)).toBe(false);
+    expect(
+      promoHoldsSend(
+        campaign({ channels: ["push", "inbox"], category: "service" }),
+        false,
+      ),
+    ).toBe(false);
+    // No category saved: a push or email campaign, never held.
+    expect(promoHoldsSend(campaign({ channels: ["push"] }), false)).toBe(false);
+  });
+
+  it("words an older API's 400 for the send's version in plain words, and keeps the server's words for any other refusal", () => {
+    expect(refusalWords("send", OLDER_API)).toBe(OLDER_API_WORDS);
+    // Among other field errors, as Nest joins them.
+    expect(
+      refusalWords(
+        "send",
+        answer(400, {
+          statusCode: 400,
+          message: [
+            "expected_recipient_count must not be less than 0",
+            "property expected_updated_at should not exist",
+          ],
+        }),
+      ),
+    ).toBe(OLDER_API_WORDS);
+    // Any other 400 keeps its words.
+    expect(
+      refusalWords(
+        "send",
+        answer(400, {
+          statusCode: 400,
+          message: "expected_recipient_count must be an integer number",
+        }),
+      ),
+    ).toBe("expected_recipient_count must be an integer number");
+    // The same words on another status are not the pipe's refusal.
+    expect(
+      refusalWords(
+        "send",
+        answer(409, {
+          statusCode: 409,
+          message: "property expected_updated_at should not exist",
+        }),
+      ),
+    ).toBe("property expected_updated_at should not exist");
+    // Approve has carried the version since 18 Oct (c1c92403c), so every API
+    // takes it there; a cancel sends no body. Their words stay as they came.
+    expect(refusalWords("approve", OLDER_API)).toBe(
+      "property expected_updated_at should not exist",
+    );
+    expect(refusalWords("cancel", OLDER_API)).toBe(
+      "property expected_updated_at should not exist",
+    );
+    expect(
+      refusalWords(
+        "send",
+        answer(409, {
+          statusCode: 409,
+          code: "PROMO_UPDATES_LOCKED",
+          message:
+            "Promotional updates are locked until the legal review is complete.",
+        }),
+      ),
+    ).toBe(
+      "Promotional updates are locked until the legal review is complete.",
+    );
+  });
+
+  it("says a save with no clear answer may have been saved, a new campaign perhaps twice", () => {
+    expect(unconfirmedSaveLine("Payday push", true)).toBe(
+      "We could not confirm the result, so Payday push may have been saved. The list is read again: check it for Payday push before you save again, or it may be saved twice.",
+    );
+    expect(unconfirmedSaveLine("Weekend shopping reminder", false)).toBe(
+      "We could not confirm the result, so your changes to Weekend shopping reminder may have been saved. The list is read again: open it to check them before you save again.",
+    );
   });
 });
