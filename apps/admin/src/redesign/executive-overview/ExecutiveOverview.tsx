@@ -2,7 +2,7 @@
 
 import { ADMIN_V2_DASHBOARD_INCLUDE_SHARE } from "@gogocash/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
@@ -64,8 +64,6 @@ const CUSTOM_RANGE_NOTE_ID = "exec-custom-range-note";
 const CUSTOM_RANGE_NOTE = "Custom range comes with the new period picker.";
 /** The UTF-8 byte-order mark, so a spreadsheet reads Thai and Vietnamese. */
 const BOM = "\uFEFF";
-/** How far the kit's focus ring runs outside an option: 2px offset, 2px wide. */
-const RING = 4;
 
 /**
  * Home › Executive overview, the redesign (page 10, approved 24 Oct 2026,
@@ -92,7 +90,6 @@ export default function ExecutiveOverview() {
   // This month and Last month are fixed when the page opens, so one visit
   // keeps asking for the same window.
   const [openedAt] = useState(() => new Date());
-  const periodBox = useRef<HTMLDivElement>(null);
   const { countrySet = "all", can } = usePermissions();
   const canFetch = canFetchForCountrySet(countrySet);
   const range = periodRange(period, openedAt);
@@ -101,23 +98,6 @@ export default function ExecutiveOverview() {
   // GoGoCash's share (#4366) is one more read on the server, bounded at 3 s;
   // on All it runs out of that bound, so All does not ask for it.
   const share = asksForShare(period);
-
-  // The picked period in view inside its scrolling box (a 375px phone):
-  // the kit's toggle focuses it, and focus leaves a part-hidden option where
-  // it is. Only the box scrolls, sideways, never the page.
-  useEffect(() => {
-    const box = periodBox.current;
-    const picked = box?.querySelector('[role="radio"][aria-checked="true"]');
-    if (!box || !picked) return;
-    const shown = box.getBoundingClientRect();
-    const option = picked.getBoundingClientRect();
-    // The browser keeps scrollLeft within the box's own scroll range.
-    if (option.left - RING < shown.left) {
-      box.scrollLeft -= shown.left - option.left + RING;
-    } else if (option.right + RING > shown.right) {
-      box.scrollLeft += option.right + RING - shown.right;
-    }
-  }, [period]);
 
   const query = useQuery({
     queryKey: [...QUERY_KEY, range, share, countrySet] as const,
@@ -255,28 +235,19 @@ export default function ExecutiveOverview() {
             </p>
           </div>
           {/* min-w-0: a flex item keeps its content's width unless told
-              otherwise, so this row held the toggle's min-content width (328px), hung over the
-              column at 360px and was cut by the frame at 320px (measured). */}
+              otherwise. Around the old scrolling box this row held the
+              toggle's 328px, hung over the column at 360px and was cut by
+              the frame at 320px (measured). The kit's toggle now wraps
+              (#4350) and the row fits from 320px without it too (measured
+              6 Nov 2026); it stays so no control holds the row wider than
+              the column. */}
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            {/* Six periods on the kit's toggle (its card says four) take
-                389px; a 375px phone gives this row 327px, where the options
-                squeezed and "This month" spilled out of its 30px box
-                (measured). The toggle keeps its size and scrolls in this
-                box, never the page; the 2px pad keeps the focus ring inside
-                what the box clips. Founder, 4 Nov 2026: the toggle is to
-                wrap to a second row and never scroll sideways. That comes
-                with the kit's RangeToggle (#4350); this box goes then. */}
-            <div
-              ref={periodBox}
-              className="-m-0.5 flex max-w-full overflow-x-auto p-0.5 [&>*]:shrink-0"
-            >
-              <RangeToggle
-                options={EXEC_PERIODS}
-                value={period}
-                onChange={setPeriod}
-                label="Period"
-              />
-            </div>
+            <RangeToggle
+              options={EXEC_PERIODS}
+              value={period}
+              onChange={setPeriod}
+              label="Period"
+            />
             {/* A free range waits for the period picker of #4350: drawn
                 greyed, its reason in words below (a disabled button takes
                 no focus, and a title shows on no touch screen). */}

@@ -113,6 +113,16 @@ function chartRegion(name: string): HTMLElement {
   return screen.getByRole("region", { name });
 }
 
+/**
+ * An element's classes that let it scroll sideways (`overflow-x-*`,
+ * `overflow-auto`, `overflow-scroll`), at any breakpoint.
+ */
+function sidewaysScrollClasses(element: Element): string[] {
+  return [...element.classList].filter((name) =>
+    /^(overflow-x-|overflow-(auto|scroll)$)/.test(name.split(":").pop() ?? ""),
+  );
+}
+
 beforeEach(() => {
   permissions.countrySet = "all";
   permissions.can = (permission) => permission.endsWith(":view");
@@ -1748,102 +1758,52 @@ describe("ExecutiveOverview: accessibility", () => {
     expect(logo?.closest('[aria-hidden="true"]')).toBeTruthy();
   });
 
-  it("on a 375px phone the six periods keep their size and scroll in their own box, never the page", async () => {
+  it("the six periods sit in the row of controls, with no box around them that scrolls sideways", async () => {
     renderPage();
     await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
     const toggle = screen.getByRole("radiogroup", { name: "Period" });
     expect(within(toggle).getAllByRole("radio")).toHaveLength(6);
-    // Measured at 375px: the kit's toggle takes 389px for six options and
-    // the row gives it 327px, so they squeezed and "This month" spilled
-    // out of its 30px box. The box around it scrolls sideways inside the
-    // row, and the toggle never shrinks.
-    const box = toggle.parentElement;
-    expect(box).toHaveClass("max-w-full", "overflow-x-auto", "[&>*]:shrink-0");
-    // Room for the options' focus ring inside the scrolling box, which
-    // clips what runs outside it, with no shift of the row.
-    expect(box).toHaveClass("-m-0.5", "p-0.5");
+    // The kit's toggle wraps its options to a second row on a narrow screen
+    // and never scrolls sideways (#4350, pinned in RangeToggle.test.tsx;
+    // founder, 4 Nov 2026). A scrolling box around it would hide options
+    // again, so nothing between it and the Scorecard section scrolls
+    // sideways, at any breakpoint.
+    const scorecard = screen.getByRole("region", { name: "Scorecard" });
+    expect(scorecard).toContainElement(toggle);
+    for (
+      let el = toggle.parentElement;
+      el && el !== scorecard;
+      el = el.parentElement
+    ) {
+      expect(sidewaysScrollClasses(el), el.className).toEqual([]);
+    }
+    // Straight in the row with Custom range and Export, not in a box of
+    // its own.
+    const controls = toggle.parentElement as HTMLElement;
+    expect(controls).toContainElement(
+      screen.getByRole("button", { name: "Custom range" }),
+    );
+    expect(controls).toContainElement(
+      screen.getByRole("button", { name: "Export numbers (CSV)" }),
+    );
   });
 
-  it("at 360px and 320px the period box stays inside the column: the row of controls may shrink below the toggle", async () => {
+  it("at 360px and 320px the toggle stays inside the column: the row of controls that holds it may shrink below the toggle", async () => {
     renderPage();
     await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
-    const box = screen.getByRole("radiogroup", { name: "Period" })
-      .parentElement as HTMLElement;
     // The row that holds the periods, Custom range and Export.
-    const controls = box.parentElement as HTMLElement;
+    const controls = screen.getByRole("radiogroup", { name: "Period" })
+      .parentElement as HTMLElement;
     expect(controls).toContainElement(
       screen.getByRole("button", { name: "Export numbers (CSV)" }),
     );
     // Measured in Chrome (#5372 review): a flex item keeps its content's
-    // width unless told otherwise, so the row held the toggle's 328px. It
-    // hung 16px over the column at 360px, and at 320px the frame cut 40px
-    // off a picked "Last month". With min-width 0 the row fits the column
-    // and the box scrolls inside it.
+    // width unless told otherwise, so the row held the toggle's 328px in
+    // the old scrolling box. It hung 16px over the column at 360px, and at
+    // 320px the frame cut 40px off a picked "Last month". The kit's toggle
+    // now wraps (#4350); min-width 0 stays as the guard that keeps the row,
+    // and the toggle wrapping inside it, within the column.
     expect(controls).toHaveClass("min-w-0");
-  });
-
-  it("brings the picked period into view by scrolling its own box sideways: never the page, and focus alone leaves it part hidden", async () => {
-    // The 375px layout, measured: the box shows 23 to 351px, and the
-    // toggle runs on to 413px while the box has not scrolled.
-    const rect = (left: number, right: number) =>
-      ({
-        left,
-        right,
-        top: 0,
-        bottom: 36,
-        width: right - left,
-        height: 36,
-        x: left,
-        y: 0,
-      }) as DOMRect;
-    const rects = vi
-      .spyOn(Element.prototype, "getBoundingClientRect")
-      .mockImplementation(function (this: Element) {
-        if (this.querySelector('[role="radiogroup"]')) return rect(23, 351);
-        const scrolled =
-          this.closest('[role="radiogroup"]')?.parentElement?.scrollLeft ?? 0;
-        if (this.textContent === "Last month") {
-          return rect(316 - scrolled, 413 - scrolled);
-        }
-        if (this.textContent === "7D")
-          return rect(28 - scrolled, 72 - scrolled);
-        if (this.textContent === "30D") {
-          return rect(74 - scrolled, 122 - scrolled);
-        }
-        return rect(0, 0);
-      });
-    const page = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
-    const into = vi
-      .spyOn(Element.prototype, "scrollIntoView")
-      .mockImplementation(() => {});
-    try {
-      renderPage();
-      await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
-      const toggle = screen.getByRole("radiogroup", { name: "Period" });
-      const box = toggle.parentElement as HTMLElement;
-      // 30D shows whole when the page opens: the box stays where it is.
-      expect(box.scrollLeft).toBe(0);
-      fireEvent.keyDown(toggle, { key: "End" });
-      await waitFor(() =>
-        expect(
-          screen.getByRole("radio", { name: "Last month" }),
-        ).toHaveAttribute("aria-checked", "true"),
-      );
-      // Its right edge and the focus ring's 4px inside the box:
-      // 413 + 4 - 351.
-      await waitFor(() => expect(box.scrollLeft).toBe(66));
-      // Back to the first: the box scrolls back only by what hides it and
-      // its ring, 66 - (23 - (28 - 66) + 4) = 1, never past its start.
-      fireEvent.keyDown(toggle, { key: "Home" });
-      await waitFor(() => expect(box.scrollLeft).toBe(1));
-      // The page itself never moves for it.
-      expect(page).not.toHaveBeenCalled();
-      expect(into).not.toHaveBeenCalled();
-    } finally {
-      rects.mockRestore();
-      page.mockRestore();
-      into.mockRestore();
-    }
   });
 
   it("a card picked from the keyboard shows the kit's focus ring", async () => {
