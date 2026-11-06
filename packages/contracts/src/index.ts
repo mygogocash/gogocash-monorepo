@@ -1354,6 +1354,8 @@ export {
   ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX,
   ADMIN_V2_INVITE_CODE_JOURNEYS_WINDOW_DAYS,
   ADMIN_V2_INVITE_CODE_MAX_LENGTH,
+  ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH,
+  ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE,
   ADMIN_V2_REFERRAL_JOURNEY_STEPS,
 } from "./admin-v2-brands-marketing.ts";
 export type {
@@ -1431,6 +1433,7 @@ export type {
   AdminV2InviteCodeJourneyStep,
   AdminV2InviteCodeJourneysQuery,
   AdminV2InviteCodeJourneysResponse,
+  AdminV2ReferralHoldSave,
   AdminV2ReferralJourneyStep,
   AdminV2ReferralLinkShape,
 } from "./admin-v2-brands-marketing.ts";

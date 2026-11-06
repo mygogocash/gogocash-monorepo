@@ -279,6 +279,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## testing
 
+### 2026-11-06 — Seed a row that today's rules refuse through the native collection
+- Lesson: When a real-Mongo spec needs a stored value that a rule or the schema refuses today (a value saved before the rule tightened), write it with `model.collection.insertOne`, not `model.create`, and say why in a comment.
+- Why: `create` runs the schema's validators (`min`, `maxlength`), so the seed throws before the code under test runs; the referral hold spec's `inviter_max_conversions: 0` failed this way while its unit fake, which stores anything, passed.
+- Source: #3960 (item 3, the payouts hold reason)
+
 ### 2026-11-05 — A page's permission parity test reads the guards, not only the service
 - Lesson: When a page copies an API write rule, its parity test also pins the controller's `@Roles`, `@RequirePermission` and (absent) `@MoneyApproval`, RolesGuard's rank path, `ROLE_RANK` and `UI_ROLE_TO_API`, and the scope helpers, and compares the page's answer with the one worked out from them for every role and scope kind.
 - Why: The fee coupon test pinned only the service; a `@Roles('superadmin')` floor, an added `@MoneyApproval()`, `admin` mapped to support or a country team allowed each passed all 122 page tests.

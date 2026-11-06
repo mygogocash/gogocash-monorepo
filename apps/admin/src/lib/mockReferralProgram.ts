@@ -77,6 +77,15 @@ const PERIOD_WORDS = {
 const HOLD_ALONE_MESSAGE =
   "Nothing was saved. Pausing or resuming payouts must be saved on its own, without other changes. Reload the page and try again.";
 const PERIOD_NOT_SAVED = "The special bonus period was not saved.";
+/**
+ * #3960 item 3: the optional Pause and Resume reason, as the API takes it
+ * (ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH and
+ * ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE in @gogocash/contracts,
+ * copied here because this module imports nothing; the test pins them equal).
+ */
+export const MOCK_HOLD_REASON_MAX_LENGTH = 500;
+export const MOCK_HOLD_REASON_NEEDS_HOLD_MESSAGE =
+  "Nothing was saved. A reason is saved only with Pause payouts or Resume payouts.";
 const PERIOD_BOTH_DATES =
   "A special bonus period needs both dates. One on its own does nothing at all.";
 const PERIOD_END_BEFORE_START = "The period cannot end before it starts.";
@@ -111,6 +120,7 @@ const DTO_KEYS = new Set([
   "friend_purchase_window_days",
   "referral_bonus_enabled",
   "referral_bonus_paused",
+  "hold_reason",
   "bonus_period_starts_at",
   "bonus_period_ends_at",
   "bonus_period_max_conversions",
@@ -365,17 +375,39 @@ function saveProgramme(body: unknown): MockApiResult {
   }
   // The pipe judges the period fields with the others, in one answer (#5239).
   wrongType.push(...periodFieldWords(sent));
+  // #3960: the reason's @IsString and @MaxLength words (type words only for a non-string).
+  const reason = sent.hold_reason;
+  if (reason !== undefined && reason !== null) {
+    if (typeof reason !== "string") {
+      wrongType.push("hold_reason must be a string");
+    } else if (reason.length > MOCK_HOLD_REASON_MAX_LENGTH) {
+      wrongType.push(
+        `hold_reason must be shorter than or equal to ${MOCK_HOLD_REASON_MAX_LENGTH} characters`,
+      );
+    }
+  }
   if (wrongType.length > 0) {
     return envelope(400, wrongType.join(", "), PROGRAMME);
   }
-  // The service refuses the payouts hold sent with anything else (#5239).
+  // The service refuses the payouts hold sent with anything but its reason (#5239, #3960).
   if (
     typeof sent.referral_bonus_paused === "boolean" &&
     Object.keys(sent).some(
-      (key) => key !== "referral_bonus_paused" && sent[key] !== undefined,
+      (key) =>
+        key !== "referral_bonus_paused" &&
+        key !== "hold_reason" &&
+        sent[key] !== undefined,
     )
   ) {
     return envelope(400, HOLD_ALONE_MESSAGE, PROGRAMME);
+  }
+  // A reason belongs to a Pause or a Resume (#3960). It is saved to Platform
+  // activity only, so the programme answer never carries it.
+  if (
+    typeof sent.hold_reason === "string" &&
+    typeof sent.referral_bonus_paused !== "boolean"
+  ) {
+    return envelope(400, MOCK_HOLD_REASON_NEEDS_HOLD_MESSAGE, PROGRAMME);
   }
   // Past that rule, a boolean hold is a hold saved alone: it is not judged on
   // the stored numbers (#5255). The mock stores no wording to judge.

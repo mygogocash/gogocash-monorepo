@@ -1,3 +1,4 @@
+import { ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH } from '@gogocash/contracts';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsBoolean,
@@ -188,6 +189,25 @@ export class SaveReferralProgrammeDto {
   @IsOptional()
   @IsBoolean()
   referral_bonus_paused?: boolean;
+
+  /*
+   * #3960 item 3: why payouts are paused or resumed (page 44). Mirrors page
+   * 71's `holdReason` (UpdateMarketAvailabilityDto): text, at most 500
+   * characters before the trim. Optional, so a page that sends the hold alone
+   * saves as before. The service refuses it without a boolean hold, trims it,
+   * and puts it on the hold's Platform activity event only, never on the
+   * programme.
+   */
+  @ApiPropertyOptional({
+    example: 'Partner payout file is late',
+    maxLength: ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH,
+    description:
+      'Optional reason for Pause or Resume payouts, saved to Platform activity on the same event as the hold (field `hold_reason`). Allowed only beside `referral_bonus_paused`. Trimmed; empty means no reason. Not stored on the programme.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH)
+  hold_reason?: string;
 
   /*
    * #5239: the special bonus period. Shape only, like the numbers above:

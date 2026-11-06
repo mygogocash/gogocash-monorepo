@@ -87,6 +87,7 @@ type AuditEvent = {
   actor_label: string;
   action: string;
   entity_type: string;
+  summary: string;
   occurred_at: Date;
   metadata: { changes: { field: string; from: unknown; to: unknown }[] };
 };
@@ -300,5 +301,226 @@ describe('ReferralProgrammeService > audit trail (#2598)', () => {
     const [, update] = updateOne.mock.calls[0];
     expect(update.$set?.updated_by).toBe('ops@gogocash.co');
     expect(firstEvent(audit)[0].actor_label).toBe('ops@gogocash.co');
+  });
+});
+
+/**
+ * #3960 item 3: page 44's "Pause payouts" reason. It rides on the hold's own
+ * `referral_programme.updated` row as `{ field: 'hold_reason', from, to }`,
+ * the key and the `changes` path page 71's close and pause reasons use
+ * (MarketAvailabilityService), so the activity page shows it with no new
+ * renderer. It is never stored on the programme record.
+ */
+describe('ReferralProgrammeService > the payouts hold reason (#3960)', () => {
+  const REASON_NEEDS_HOLD =
+    'Nothing was saved. A reason is saved only with Pause payouts or Resume payouts.';
+
+  it.each<[string, boolean, boolean]>([
+    ['Pause', false, true],
+    ['Resume', true, false],
+  ])(
+    'given %s with a reason > the reason rides on the same row as the hold',
+    async (_label, before, after) => {
+      const { prog, updateOne } = transactionalProgramme({
+        referral_bonus_paused: before,
+      });
+      const audit = activity();
+
+      await build(prog, audit).save(
+        {
+          referral_bonus_paused: after,
+          hold_reason: 'Partner payout file late',
+        },
+        ACTOR,
+      );
+
+      expect(audit.appendRequired).toHaveBeenCalledTimes(1);
+      const [event, session] = firstEvent(audit);
+      expect(event.action).toBe('referral_programme.updated');
+      expect(event.metadata.changes).toEqual([
+        { field: 'referral_bonus_paused', from: before, to: after },
+        { field: 'hold_reason', from: null, to: 'Partner payout file late' },
+      ]);
+      // One transaction for the hold and its row, as before.
+      expect(updateOne.mock.calls[0][2]).toMatchObject({ session });
+    },
+  );
+
+  it('given a reason > writes only the hold: the reason is never stored on the programme', async () => {
+    const { prog, updateOne } = transactionalProgramme(null);
+    const audit = activity();
+
+    await build(prog, audit).save(
+      { referral_bonus_paused: true, hold_reason: 'Fraud review' },
+      ACTOR,
+    );
+
+    expect(updateOne).toHaveBeenCalledTimes(1);
+    const [, update] = updateOne.mock.calls[0];
+    expect(update).toEqual({
+      $set: { referral_bonus_paused: true, updated_by: ACTOR.label },
+    });
+  });
+
+  it('given a reason with spaces round it > records it trimmed', async () => {
+    const { prog } = transactionalProgramme(null);
+    const audit = activity();
+
+    await build(prog, audit).save(
+      { referral_bonus_paused: true, hold_reason: '  Fraud review \n' },
+      ACTOR,
+    );
+
+    expect(firstEvent(audit)[0].metadata.changes).toContainEqual({
+      field: 'hold_reason',
+      from: null,
+      to: 'Fraud review',
+    });
+  });
+
+  it.each<[string, unknown]>([
+    ['blank', '   '],
+    ['empty', ''],
+    ['null', null],
+    ['absent', undefined],
+  ])(
+    'given a %s reason > the hold saves with exactly the row it writes today',
+    async (_label, reason) => {
+      const { prog, updateOne } = transactionalProgramme(null);
+      const audit = activity();
+
+      await build(prog, audit).save(
+        { referral_bonus_paused: true, hold_reason: reason as string },
+        ACTOR,
+      );
+
+      expect(updateOne.mock.calls[0][1]).toEqual({
+        $set: { referral_bonus_paused: true, updated_by: ACTOR.label },
+      });
+      expect(firstEvent(audit)[0].metadata.changes).toEqual([
+        { field: 'referral_bonus_paused', from: false, to: true },
+      ]);
+      expect(firstEvent(audit)[0].summary).toBe(
+        'Referral programme: referral_bonus_paused false → true',
+      );
+    },
+  );
+
+  it('given a hold that does not move > writes no row, reason or not', async () => {
+    const { prog, updateOne } = transactionalProgramme({
+      referral_bonus_paused: true,
+    });
+    const audit = activity();
+
+    await build(prog, audit).save(
+      { referral_bonus_paused: true, hold_reason: 'Sent twice' },
+      ACTOR,
+    );
+
+    expect(updateOne).toHaveBeenCalledTimes(1);
+    expect(audit.appendRequired).not.toHaveBeenCalled();
+  });
+
+  it("given stored numbers, wording and a period that fail today's rules > a hold with a reason still saves (#5241 review M1)", async () => {
+    const { prog, updateOne } = transactionalProgramme({
+      inviter_max_conversions: 0,
+      bonus_period_starts_at: new Date('2026-11-10T00:00:00.000Z'),
+      bonus_period_ends_at: new Date('2026-11-01T00:00:00.000Z'),
+      // An English line with no Thai: a half-translated card.
+      cash_tag_en: 'Always earning',
+    });
+    const audit = activity();
+
+    await build(prog, audit).save(
+      { referral_bonus_paused: true, hold_reason: 'Emergency stop' },
+      ACTOR,
+    );
+
+    expect(updateOne.mock.calls[0][1]).toEqual({
+      $set: { referral_bonus_paused: true, updated_by: ACTOR.label },
+    });
+    expect(firstEvent(audit)[0].metadata.changes).toEqual([
+      { field: 'referral_bonus_paused', from: false, to: true },
+      { field: 'hold_reason', from: null, to: 'Emergency stop' },
+    ]);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['alone', { hold_reason: 'Why not' }],
+    ['blank and alone', { hold_reason: '' }],
+    ['with a rule', { hold_reason: 'Why not', inviter_max_conversions: 12 }],
+    [
+      'with a null hold',
+      { hold_reason: 'Why not', referral_bonus_paused: null },
+    ],
+  ])(
+    'given a reason %s, without Pause or Resume > refuses, writes nothing and records nothing',
+    async (_label, body) => {
+      const { prog, updateOne, sessions } = transactionalProgramme(null);
+      const audit = activity();
+
+      const refusal = await build(prog, audit)
+        .save(body as never, ACTOR)
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+
+      expect(refusal).toBeInstanceOf(BadRequestException);
+      expect((refusal as BadRequestException).getResponse()).toEqual({
+        message: REASON_NEEDS_HOLD,
+        errors: [
+          {
+            field: 'hold_reason',
+            reason:
+              'A reason describes a pause or a resume, so it is saved only with one.',
+          },
+        ],
+      });
+      expect(updateOne).not.toHaveBeenCalled();
+      expect(sessions).toHaveLength(0);
+      expect(audit.appendRequired).not.toHaveBeenCalled();
+    },
+  );
+
+  it('PIN: given the hold with a reason and another setting > still refused as a hold not saved alone', async () => {
+    const { prog, updateOne } = transactionalProgramme(null);
+    const audit = activity();
+
+    await expect(
+      build(prog, audit).save(
+        {
+          referral_bonus_paused: true,
+          hold_reason: 'Fraud review',
+          inviter_max_cap: 5,
+        },
+        ACTOR,
+      ),
+    ).rejects.toMatchObject({
+      response: {
+        message:
+          'Nothing was saved. Pausing or resuming payouts must be saved on its own, without other changes. Reload the page and try again.',
+      },
+    });
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(audit.appendRequired).not.toHaveBeenCalled();
+  });
+
+  it('given the row with the reason is lost > the hold save fails too and nothing commits', async () => {
+    const { prog, sessions } = transactionalProgramme(null);
+    const audit = {
+      appendRequired: jest.fn(async () => {
+        throw new Error('audit collection unavailable');
+      }),
+    };
+
+    await expect(
+      build(prog, audit).save(
+        { referral_bonus_paused: true, hold_reason: 'Fraud review' },
+        ACTOR,
+      ),
+    ).rejects.toThrow('audit collection unavailable');
+    expect(sessions[0].committed).toBe(false);
+    expect(sessions[0].ended).toBe(true);
   });
 });

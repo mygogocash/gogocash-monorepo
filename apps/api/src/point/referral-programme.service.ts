@@ -6,6 +6,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE } from '@gogocash/contracts';
 import type { ClientSession, Model } from 'mongoose';
 
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
@@ -110,6 +111,8 @@ type ReferralProgrammeSaveInput = ReferralProgrammeCopy &
   > & {
     bonus_period_starts_at?: string | Date | null;
     bonus_period_ends_at?: string | Date | null;
+    /** #3960: why payouts are paused or resumed; for the activity event only. */
+    hold_reason?: string | null;
   };
 
 /*
@@ -124,13 +127,42 @@ type ReferralProgrammeSaveInput = ReferralProgrammeCopy &
 const HOLD_SAVED_ALONE_MESSAGE =
   'Nothing was saved. Pausing or resuming payouts must be saved on its own, without other changes. Reload the page and try again.';
 
+/**
+ * #3960 item 3: the hold may carry its reason, and nothing else. The reason
+ * changes no setting, so it cannot release or move a hold.
+ */
+const HOLD_SAVE_FIELDS = new Set(['referral_bonus_paused', 'hold_reason']);
+
 function holdSentWithOtherSettings(input: object | null | undefined): boolean {
   if (!input) return false;
   const fields = input as Record<string, unknown>;
   if (typeof fields.referral_bonus_paused !== 'boolean') return false;
   return Object.keys(fields).some(
-    (field) => field !== 'referral_bonus_paused' && fields[field] !== undefined,
+    (field) => !HOLD_SAVE_FIELDS.has(field) && fields[field] !== undefined,
   );
+}
+
+/**
+ * #3960 item 3: a reason belongs to a Pause or a Resume. Sent without one it
+ * would describe nothing, and the save would record no event to carry it, so
+ * it is refused rather than dropped.
+ */
+function holdReasonSentWithoutHold(input: object | null | undefined): boolean {
+  if (!input) return false;
+  const fields = input as Record<string, unknown>;
+  return (
+    typeof fields.hold_reason === 'string' &&
+    typeof fields.referral_bonus_paused !== 'boolean'
+  );
+}
+
+/** The reason as the activity event records it: trimmed, or null for none. */
+function holdReasonOf(input: object | null | undefined): string | null {
+  const reason = (input as Record<string, unknown> | null | undefined)
+    ?.hold_reason;
+  if (typeof reason !== 'string') return null;
+  const trimmed = reason.trim();
+  return trimmed.length > 0 ? trimmed : null;
 }
 
 /**
@@ -560,10 +592,24 @@ export class ReferralProgrammeService implements OnModuleInit {
       });
     }
 
+    if (holdReasonSentWithoutHold(input)) {
+      throw new BadRequestException({
+        message: ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE,
+        errors: [
+          {
+            field: 'hold_reason',
+            reason:
+              'A reason describes a pause or a resume, so it is saved only with one.',
+          },
+        ],
+      });
+    }
+
     /*
-     * A hold saved alone (the check above refuses it beside anything else) is
-     * not judged on the stored wording or numbers: a rule that tightened after
-     * they were saved must never block the emergency brake (#5241 review M1).
+     * A hold saved alone (the check above refuses it beside anything but its
+     * reason, #3960) is not judged on the stored wording or numbers: a rule
+     * that tightened after they were saved must never block the emergency
+     * brake (#5241 review M1).
      * The period is judged only when a save carries it, and the write below
      * names only what a save carries, so a hold moves the hold and nothing
      * else.
@@ -816,6 +862,21 @@ export class ReferralProgrammeService implements OnModuleInit {
       const from = resolvedBefore[field];
       const to = mergedRewardFields[field] ?? from;
       if (to !== from) changes.push({ field, from, to });
+    }
+    /*
+     * #3960 item 3: page 44's reason rides on the hold's own event, as
+     * `hold_reason` beside the hold's change, the key and path page 71's close
+     * and pause reasons use (MarketAvailabilityService.applyPatch), so the
+     * Platform activity page shows it with no renderer of its own. It is never
+     * stored, so it has no "from". A hold that does not move writes no event,
+     * and its reason none either: the event records changes that happened.
+     */
+    const holdReason = holdReasonOf(input);
+    if (
+      holdReason !== null &&
+      changes.some((change) => change.field === 'referral_bonus_paused')
+    ) {
+      changes.push({ field: 'hold_reason', from: null, to: holdReason });
     }
     for (const field of REFERRAL_CAMPAIGN_FIELDS) {
       const from = auditValue(currentCampaign[field]);

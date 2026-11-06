@@ -700,6 +700,124 @@ describe('PATCH /point/admin-referral-programme through the real pipe (#5239)', 
     });
   });
 
+  /*
+   * #3960 item 3: page 44's "Pause payouts" reason, through the real pipe. The
+   * field is optional, so the classic and redesign pages, which send the hold
+   * alone, save exactly as before.
+   */
+  describe('the payouts hold reason (#3960)', () => {
+    const REASON_NEEDS_HOLD =
+      'Nothing was saved. A reason is saved only with Pause payouts or Resume payouts.';
+
+    it('given Pause with a reason > then it saves the hold and its row carries the reason', async () => {
+      const { store, audit } = arrange({ referral_bonus_paused: false });
+
+      const response = await patch({
+        referral_bonus_paused: true,
+        hold_reason: 'Partner payout file late',
+      });
+
+      expect(response.status).toBe(200);
+      expect(response.body.reward.referral_bonus_paused).toBe(true);
+      // Only the hold is stored, never the reason.
+      expect(store.state.doc).toEqual({
+        referral_bonus_paused: true,
+        updated_by: ACTOR_LABEL,
+      });
+      expect(audit.appendRequired).toHaveBeenCalledTimes(1);
+      expect(audit.appendRequired.mock.calls[0][0]).toMatchObject({
+        action: 'referral_programme.updated',
+        metadata: {
+          changes: [
+            { field: 'referral_bonus_paused', from: false, to: true },
+            {
+              field: 'hold_reason',
+              from: null,
+              to: 'Partner payout file late',
+            },
+          ],
+        },
+      });
+    });
+
+    it('PIN: given the hold alone, as both pages send it today > then it saves with the row it writes today', async () => {
+      const { store, audit } = arrange({ referral_bonus_paused: true });
+
+      const response = await patch({ referral_bonus_paused: false });
+
+      expect(response.status).toBe(200);
+      expect(store.state.doc).toMatchObject({ referral_bonus_paused: false });
+      expect(audit.appendRequired.mock.calls[0][0].metadata).toEqual({
+        changes: [{ field: 'referral_bonus_paused', from: true, to: false }],
+      });
+    });
+
+    it('given a reason of exactly 500 characters > then it saves', async () => {
+      const { audit } = arrange({ referral_bonus_paused: false });
+      const reason = 'r'.repeat(500);
+
+      const response = await patch({
+        referral_bonus_paused: true,
+        hold_reason: reason,
+      });
+
+      expect(response.status).toBe(200);
+      expect(
+        audit.appendRequired.mock.calls[0][0].metadata.changes,
+      ).toContainEqual({ field: 'hold_reason', from: null, to: reason });
+    });
+
+    it.each<[string, unknown, string]>([
+      [
+        'over 500 characters',
+        'r'.repeat(501),
+        'hold_reason must be shorter than or equal to 500 characters',
+      ],
+      ['a number', 7, 'hold_reason must be a string'],
+      ['a list', ['late'], 'hold_reason must be a string'],
+    ])(
+      'given a reason that is %s > then the pipe answers 400 and nothing is saved',
+      async (_label, reason, words) => {
+        const { store, audit } = arrange({ referral_bonus_paused: false });
+
+        const response = await patch({
+          referral_bonus_paused: true,
+          hold_reason: reason,
+        });
+
+        expect(response.status).toBe(400);
+        expect(response.body.message).toContain(words);
+        expect(store.updateOne).not.toHaveBeenCalled();
+        expect(audit.appendRequired).not.toHaveBeenCalled();
+      },
+    );
+
+    it('given a reason without Pause or Resume > then it answers 400 in the service words and nothing is saved', async () => {
+      const { store, audit } = arrange({ referral_bonus_paused: true });
+
+      const response = await patch({ hold_reason: 'Partner payout file late' });
+
+      expect(response.status).toBe(400);
+      expect(response.body.message).toBe(REASON_NEEDS_HOLD);
+      expect(store.updateOne).not.toHaveBeenCalled();
+      expect(audit.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it('given the hold, a reason and a rule > then it is refused as a hold not saved alone', async () => {
+      const { store } = arrange({ referral_bonus_paused: false });
+
+      const response = await patch({
+        referral_bonus_paused: true,
+        hold_reason: 'Partner payout file late',
+        inviter_max_cap: 5,
+      });
+
+      expect(response.status).toBe(400);
+      expect(response.body.message).toBe(HOLD_WORDS);
+      expect(store.updateOne).not.toHaveBeenCalled();
+    });
+  });
+
   describe('the wording page', () => {
     // The wording page sends the eight copy boxes and no period field at all.
     const WORDING = {

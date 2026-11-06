@@ -26,6 +26,8 @@
  *   board 1B) and read the steps, with their times, of each friend who opened
  *   it before joining. Founder privacy call, 1 Nov 2026: joined friends only;
  *   a visitor who never joined is counted on the funnel, never listed.
+ * - #3960 item 3: the optional reason Pause and Resume payouts send on the
+ *   Referral program page (page 44, board 1D), saved to Platform activity.
  *
  * Field case follows the API module a route lives in: the brand pages answer
  * in snake_case; the summary keeps `asOf`, as every BE-02 summary does.
@@ -1619,4 +1621,45 @@ export interface AdminV2InviteCodeJourneysResponse {
   total_capped: boolean;
   /** Most recent join first; at most `ADMIN_V2_INVITE_CODE_JOURNEYS_MAX`. */
   journeys: AdminV2InviteCodeJourney[];
+}
+
+/* ---------- #3960 item 3: the payouts hold reason (page 44, board 1D) ---------- */
+
+/**
+ * Today's route, `PATCH /point/admin-referral-programme` (Super Admin, head
+ * office only). Pause and Resume payouts send `referral_bonus_paused` on its
+ * own; since #3960 they may also send `hold_reason`, the one field allowed
+ * beside the hold.
+ *
+ * - Optional. A hold sent without one saves exactly as before, so a page that
+ *   does not send it yet keeps working.
+ * - Trimmed. Empty, or only spaces, is no reason.
+ * - Text of at most `ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH` characters,
+ *   counted before the trim. The pipe answers 400 "hold_reason must be
+ *   shorter than or equal to 500 characters" or "hold_reason must be a
+ *   string" otherwise, and nothing is saved.
+ * - Never stored on the programme and never in its answer. It rides on the
+ *   hold's own Platform activity event (`referral_programme.updated`) as
+ *   `{ field: "hold_reason", from: null, to: <reason> }` in
+ *   `metadata.changes`, beside the hold's own change: the key page 71's close
+ *   and pause reasons use, so `GET /admin/activity` lists it in `changes[]`.
+ *   The event and the hold commit together. A hold that does not move writes
+ *   no event, reason or not.
+ * - A reason sent without Pause or Resume (`referral_bonus_paused` not a
+ *   boolean) is refused with 400
+ *   `ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE`, and a hold sent with
+ *   any other setting with 400 "Nothing was saved. Pausing or resuming
+ *   payouts must be saved on its own, without other changes. Reload the page
+ *   and try again.". Nothing is saved on either.
+ */
+export const ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH = 500;
+/** 400 for a reason sent without Pause or Resume. */
+export const ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE =
+  "Nothing was saved. A reason is saved only with Pause payouts or Resume payouts.";
+
+/** What Pause payouts (`true`) and Resume payouts (`false`) send. */
+export interface AdminV2ReferralHoldSave {
+  referral_bonus_paused: boolean;
+  /** Optional; see the rules above. */
+  hold_reason?: string;
 }

@@ -153,6 +153,61 @@ describe("mock API > PATCH point/admin-referral-programme (#5239)", () => {
     expect(rewardOf(await call("GET"))?.referral_bonus_paused).toBe(false);
   });
 
+  it("takes an optional reason with Pause or Resume and keeps it out of the card wording, as the API does (#3960)", async () => {
+    const paused = await call("PATCH", {
+      referral_bonus_paused: true,
+      hold_reason: "Partner payout file late",
+    });
+    expect(paused.status).toBe(200);
+    expect(rewardOf(paused)?.referral_bonus_paused).toBe(true);
+    const read = await call("GET");
+    expect(
+      (read?.body as { copy?: Record<string, unknown> } | undefined)?.copy,
+    ).not.toHaveProperty("hold_reason");
+
+    expect(
+      (
+        await call("PATCH", {
+          referral_bonus_paused: false,
+          hold_reason: "Partner file arrived",
+        })
+      ).status,
+    ).toBe(200);
+    expect(rewardOf(await call("GET"))?.referral_bonus_paused).toBe(false);
+  });
+
+  it("refuses a reason in the API's words when it is too long, not text, or sent without Pause or Resume (#3960)", async () => {
+    await call("PATCH", { referral_bonus_paused: false });
+    const cases: [Record<string, unknown>, string][] = [
+      [
+        { referral_bonus_paused: true, hold_reason: "r".repeat(501) },
+        "hold_reason must be shorter than or equal to 500 characters",
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: 7 },
+        "hold_reason must be a string",
+      ],
+      [
+        { hold_reason: "Partner payout file late" },
+        "Nothing was saved. A reason is saved only with Pause payouts or Resume payouts.",
+      ],
+      [
+        {
+          referral_bonus_paused: true,
+          hold_reason: "Partner payout file late",
+          inviter_reward_percent: 12,
+        },
+        HOLD_WORDS,
+      ],
+    ];
+    for (const [body, words] of cases) {
+      const answer = await call("PATCH", body);
+      expect(answer.status).toBe(400);
+      expect(messageOf(answer)).toBe(words);
+    }
+    expect(rewardOf(await call("GET"))?.referral_bonus_paused).toBe(false);
+  });
+
   it("stores a day as the whole Bangkok day and answers in Bangkok time, as the API does (#5239)", async () => {
     await call("PATCH", CLEARED);
 

@@ -152,6 +152,8 @@ import {
   type AdminV2ProgramFeeMode,
   ADMIN_V2_REWARD_COMPENSATION_MESSAGE,
   adminV2CompensationNotForOrderProblem,
+  ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH,
+  ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE,
 } from "@gogocash/contracts";
 import { resolveWithdrawAmountBreakdown } from "@/components/withdraw/withdrawAmountBreakdown";
 import type { OfferTermsHistoryResponse, WithdrawSummary } from "@/types/api";
@@ -6369,18 +6371,45 @@ async function handleMockPATCH(
      */
     const fieldRefusal = mockBonusPeriodFieldRefusal(b);
     if (fieldRefusal) return jsonErr(400, { message: fieldRefusal });
+    // #3960: the optional Pause and Resume reason, in the DTO's words.
+    const holdReason = b.hold_reason;
+    if (holdReason !== undefined && holdReason !== null) {
+      if (typeof holdReason !== "string") {
+        return jsonErr(400, { message: "hold_reason must be a string" });
+      }
+      if (holdReason.length > ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH) {
+        return jsonErr(400, {
+          message: `hold_reason must be shorter than or equal to ${ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH} characters`,
+        });
+      }
+    }
     if (
       typeof b.referral_bonus_paused === "boolean" &&
       Object.keys(b).some(
-        (field) => field !== "referral_bonus_paused" && b[field] !== undefined,
+        (field) =>
+          field !== "referral_bonus_paused" &&
+          field !== "hold_reason" &&
+          b[field] !== undefined,
       )
     ) {
       return jsonErr(400, { message: MOCK_REFERRAL_HOLD_ALONE_MESSAGE });
+    }
+    // A reason belongs to a Pause or a Resume, and is saved to Platform
+    // activity only, never to the programme (#3960).
+    if (
+      typeof b.hold_reason === "string" &&
+      typeof b.referral_bonus_paused !== "boolean"
+    ) {
+      return jsonErr(400, {
+        message: ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE,
+      });
     }
     const ruleRefusal = mockBonusPeriodRuleRefusal(b);
     if (ruleRefusal) return jsonErr(400, { message: ruleRefusal });
 
     for (const [field, value] of Object.entries(b)) {
+      // #3960: the reason is not a programme field; it never reaches the copy.
+      if (field === "hold_reason") continue;
       /*
        * The campaign fields are the only ones here that can be CLEARED, so
        * they cannot ride the copy/number loop below: that loop reads an empty
