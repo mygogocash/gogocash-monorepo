@@ -795,10 +795,12 @@ export {
   sumMoneyLines,
 } from "./money-cut.ts";
 export {
+  ADMIN_AGENT_HEADER,
   ADMIN_V2_ACTIVITY_ACTOR_TYPES,
   ADMIN_V2_ACTIVITY_DEFAULT_LIMIT,
   ADMIN_V2_ACTIVITY_MAX_LIMIT,
   ADMIN_V2_ACTIVITY_PATH,
+  ADMIN_V2_ACTIVITY_VIA,
   ADMIN_V2_FEATURE_KEYS,
   ADMIN_V2_FEATURE_STATUS_PATH,
   ADMIN_V2_MEMBER_LOOKUP_INVALID_MESSAGE,
@@ -820,6 +822,7 @@ export type {
   AdminV2ActivityListResponse,
   AdminV2ActivityQuery,
   AdminV2ActivityValue,
+  AdminV2ActivityVia,
   AdminV2CategoriesSummary,
   AdminV2CategoryItemCounts,
   AdminV2CategorySummaryItem,

@@ -1,3 +1,5 @@
+import { ADMIN_V2_ACTIVITY_VIA } from '@gogocash/contracts';
+
 import { ADMIN_READ_EVENT_RETENTION_DAYS } from '../admin-activity-read';
 import { AdminActivityEventSchema } from './admin-activity-event.schema';
 
@@ -24,5 +26,25 @@ describe('AdminActivityEventSchema > read-event retention', () => {
     // new justification here, same pattern as detection TTL.
     expect(ADMIN_READ_EVENT_RETENTION_DAYS).toBeGreaterThanOrEqual(90);
     expect(ADMIN_READ_EVENT_RETENTION_DAYS).toBe(365);
+  });
+});
+
+describe('AdminActivityEventSchema > via (#5706 S17)', () => {
+  it('stores via as an optional string that only takes webmcp', () => {
+    const path = AdminActivityEventSchema.path('via') as unknown as
+      | { instance: string; isRequired?: boolean; enumValues?: string[] }
+      | undefined;
+
+    expect(path).toBeDefined();
+    expect(path!.instance).toBe('String');
+    expect(path!.isRequired).toBeFalsy();
+    expect(path!.enumValues).toEqual([...ADMIN_V2_ACTIVITY_VIA]);
+    expect(path!.enumValues).toEqual(['webmcp']);
+  });
+
+  it('adds no index for via: no read filters on it', () => {
+    for (const [fields] of indexes()) {
+      expect(Object.keys(fields)).not.toContain('via');
+    }
   });
 });

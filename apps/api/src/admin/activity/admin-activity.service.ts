@@ -19,6 +19,7 @@ import {
 } from './dto/list-admin-activity-query.dto';
 import {
   isAdminReadAction,
+  isAdminReadVia,
   readExpireAt,
   sanitizeReadMetadata,
   type AppendReadInput,
@@ -163,6 +164,8 @@ export class AdminActivityService {
       metadata: sanitizeReadMetadata(input.metadata),
       access_kind: 'read',
       expire_at: readExpireAt(),
+      // #5706 S17: who made the read, the browser agent or the page.
+      ...(isAdminReadVia(input.via) ? { via: input.via } : {}),
     });
   }
 

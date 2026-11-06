@@ -4,6 +4,8 @@ import {
   type AdminMcpClient,
 } from "@gogocash/admin-mcp/browser";
 
+import { sharedWebMcpCallLimiter, type WebMcpCallLimiter } from "./callBudget";
+
 /**
  * The slice of the WebMCP `ModelContext` interface this module uses
  * (`document.modelContext`, W3C WebML CG draft). Declared locally rather than
@@ -43,15 +45,24 @@ function withSignal(
  * role may call, #5706) on `modelContext`, in catalog order. A name outside
  * the read catalog is never registered. Aborting `signal` unregisters them
  * all, which is how the panel withdraws them on sign-out, unmount or a role
- * change. Returns the names the browser accepted.
+ * change. Every call spends the tool's budget in `limiter` (#5706 S15; the
+ * page's shared one unless a test passes its own). Returns the names the
+ * browser accepted.
  */
 export async function registerAdminWebMcpTools(options: {
   modelContext: ModelContextLike;
   client: AdminMcpClient;
   signal: AbortSignal;
   tools: readonly string[];
+  limiter?: WebMcpCallLimiter;
 }): Promise<string[]> {
-  const { modelContext, client, signal, tools } = options;
+  const {
+    modelContext,
+    client,
+    signal,
+    tools,
+    limiter = sharedWebMcpCallLimiter,
+  } = options;
   const registered: string[] = [];
 
   for (const spec of adminWebReadToolSpecs()) {
@@ -65,10 +76,15 @@ export async function registerAdminWebMcpTools(options: {
           inputSchema: spec.inputSchema,
           annotations: spec.annotations,
           execute: (input, executeOptions) =>
-            runAdminWebReadTool(
+            limiter.run(
               spec.name,
-              withSignal(client, executeOptions?.signal),
-              input ?? {},
+              () =>
+                runAdminWebReadTool(
+                  spec.name,
+                  withSignal(client, executeOptions?.signal),
+                  input ?? {},
+                ),
+              executeOptions?.signal,
             ),
         },
         { signal },

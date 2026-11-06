@@ -49,6 +49,33 @@ no confirmation primitive. Adding a write tool needs its own review.
 - Redacted data still leaves for whatever model the operator's browser agent
   uses. That is the reason for the flag below.
 
+## Call budget
+
+An agent calls far faster than an operator clicks, and its calls share each
+route's per-client API rate limit with the operator's own page (#5706 S15).
+`src/lib/webmcp/callBudget.ts` lets each tool start 20 calls in any 60
+seconds, with at most 2 calls running at once across all tools. The 21st call
+fails at once with `rate limited, retry after N s` (N is when the tool's
+oldest call leaves the minute) and never reaches the API; a third call at once
+waits its turn until a call ends or the agent cancels it. One budget serves the
+page, so a role change or remount keeps what was spent.
+`toolRoleFloors.test.ts` reads the API and pins the budget at no more than half
+of each backing route's `@RateLimit` (60 a minute on `/user`,
+`/admin/withdraw-all` and `/admin/missing-orders` today), so agent load alone
+never answers the page with a 429.
+
+## Attribution: "via browser agent"
+
+The browser client sends `x-admin-agent: webmcp` on every call (#5706 S17,
+`ADMIN_AGENT_HEADER` in `@gogocash/contracts`). The BFF passes it through, and
+the API's `recordAdminRead` stores `via: "webmcp"` on the read entry it writes
+(only that exact value; a page's read has no `via`). Platform activity v2
+(piece `platform-activity`) shows "via browser agent" on the row and in the
+opened entry. The header is attribution only: nothing else in the API reads
+it, so it grants no role, country scope or rate-limit budget
+(`webmcp-read-attribution.http.spec.ts`). A page that sent it would only mark
+its own read as the agent's. The CSV export does not carry `via` yet.
+
 ## Flag
 
 `NEXT_PUBLIC_ENABLE_WEBMCP` is fail-closed and build-time: only the literal

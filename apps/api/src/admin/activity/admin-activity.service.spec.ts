@@ -448,6 +448,61 @@ describe('AdminActivityService', () => {
     expect(JSON.stringify(written.metadata)).not.toContain('alice@example.com');
   });
 
+  it('appendRead > given a WebMCP read > then stores via webmcp on the row, outside metadata (#5706 S17)', async () => {
+    await service.appendRead({
+      actor_id: 'admin-1',
+      actor_label: 'ops@gogocash.com',
+      action: 'withdraw.list_viewed',
+      entity_type: 'withdraw',
+      summary: 'Viewed withdrawal queue',
+      metadata: { result_count: 1 },
+      via: 'webmcp',
+    });
+
+    const written = activityModel.create.mock.calls[0][0] as Record<
+      string,
+      unknown
+    >;
+    expect(written).toMatchObject({
+      access_kind: 'read',
+      via: 'webmcp',
+      metadata: { result_count: 1 },
+    });
+  });
+
+  it('appendRead > given a page read > then the row has no via (#5706 S17)', async () => {
+    await service.appendRead({
+      actor_id: 'admin-1',
+      actor_label: 'ops@gogocash.com',
+      action: 'withdraw.list_viewed',
+      entity_type: 'withdraw',
+      summary: 'Viewed withdrawal queue',
+    });
+
+    const written = activityModel.create.mock.calls[0][0] as Record<
+      string,
+      unknown
+    >;
+    expect(written).not.toHaveProperty('via');
+  });
+
+  it('appendRead > given a via outside the list > then stores none (#5706 S17)', async () => {
+    await service.appendRead({
+      actor_id: 'admin-1',
+      actor_label: 'ops@gogocash.com',
+      action: 'withdraw.list_viewed',
+      entity_type: 'withdraw',
+      summary: 'Viewed withdrawal queue',
+      via: 'claude' as never,
+    });
+
+    const written = activityModel.create.mock.calls[0][0] as Record<
+      string,
+      unknown
+    >;
+    expect(written).not.toHaveProperty('via');
+  });
+
   it('appendRead > given a mutation action > then refuses so a caller cannot TTL a write', async () => {
     await expect(
       service.appendRead({

@@ -30,6 +30,7 @@ import {
   eventTimeLabel,
   groupByDay,
   isReadEvent,
+  viaLabel,
   type ActivityTab,
 } from "./activityModel";
 import {
@@ -421,6 +422,7 @@ function ActivityRow({
   onOpen: () => void;
 }) {
   const area = actionArea(event.action);
+  const via = viaLabel(event);
   return (
     <button
       type="button"
@@ -450,6 +452,12 @@ function ActivityRow({
             <>
               <span aria-hidden>·</span>
               <span>{event.actor_label}</span>
+            </>
+          ) : null}
+          {via ? (
+            <>
+              <span aria-hidden>·</span>
+              <span>{via}</span>
             </>
           ) : null}
         </span>

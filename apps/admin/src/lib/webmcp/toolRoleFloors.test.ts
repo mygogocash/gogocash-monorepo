@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ApiRoleFloor } from "@/lib/rbac/roles";
 
+import { WEBMCP_CALLS_PER_TOOL_PER_MINUTE } from "./callBudget";
 import { WEBMCP_TOOL_ROLE_FLOORS, webMcpToolsForRole } from "./toolRoleFloors";
 
 describe("webMcpToolsForRole", () => {
@@ -250,4 +251,55 @@ describe("WebMCP tool floors match the API", () => {
       ]);
     },
   );
+});
+
+/**
+ * #5706 S15: the agent's per-tool budget is at most half of its route's API
+ * rate limit. The agent and the operator's page share that limit's bucket
+ * (one browser, one client address through the proxy), so the page keeps at
+ * least as many calls a minute as the agent can spend, and agent load alone
+ * never answers the page with a 429. A route with no `@RateLimit` has no
+ * bucket to share. A budget written any other way (a shared `key`, a
+ * per-admin bucket, several lines) fails here until someone checks it.
+ */
+describe("the WebMCP call budget leaves the page at least half of each route's rate limit (#5706 S15)", () => {
+  const PLAIN_LIMIT = /^@RateLimit\(\{ windowMs: ([\d_]+), max: (\d+) \}\)$/;
+
+  function routeLimitPerMinute(name: string): number | null {
+    const route = BACKING_ROUTES[name];
+    const source = read(`apps/api/src/${route.file}`);
+    expect(
+      source.split("\n").filter((line) => line.startsWith("@RateLimit")),
+      `${route.file} has no controller-wide budget`,
+    ).toEqual([]);
+    const limits = routeDecorators(source, route.get).filter((line) =>
+      line.startsWith("@RateLimit"),
+    );
+    expect(limits.length, `${name} has at most one budget`).toBeLessThan(2);
+    if (limits.length === 0) return null;
+    const match = limits[0].match(PLAIN_LIMIT);
+    expect(match, `${name}: ${limits[0]}`).toBeTruthy();
+    const windowMs = Number(match![1].replaceAll("_", ""));
+    return (Number(match![2]) * 60_000) / windowMs;
+  }
+
+  it.each(Object.keys(BACKING_ROUTES))("%s", (name) => {
+    const perMinute = routeLimitPerMinute(name);
+    if (perMinute === null) return;
+    expect(WEBMCP_CALLS_PER_TOOL_PER_MINUTE * 2).toBeLessThanOrEqual(perMinute);
+  });
+
+  it("reads the routes that have a rate limit today: 60 a minute each", () => {
+    const limited = Object.fromEntries(
+      Object.keys(BACKING_ROUTES).flatMap((name) => {
+        const perMinute = routeLimitPerMinute(name);
+        return perMinute === null ? [] : [[name, perMinute]];
+      }),
+    );
+    expect(limited).toEqual({
+      search_users: 60,
+      list_withdrawals: 60,
+      list_missing_orders: 60,
+    });
+  });
 });

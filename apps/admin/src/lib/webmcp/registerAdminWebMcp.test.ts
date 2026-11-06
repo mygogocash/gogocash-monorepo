@@ -3,8 +3,9 @@ import {
   ADMIN_WEB_READ_TOOLS,
   type AdminMcpClient,
 } from "@gogocash/admin-mcp/browser";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createWebMcpCallLimiter } from "./callBudget";
 import {
   registerAdminWebMcpTools,
   type ModelContextLike,
@@ -186,6 +187,83 @@ describe("registerAdminWebMcpTools", () => {
 
     expect(registered).toEqual(["admin_whoami"]);
     expect([...tools.keys()]).toEqual(["admin_whoami"]);
+  });
+
+  // #5706 S15: an agent spends a per-tool budget, so its load cannot use up
+  // the operator's own API rate limits.
+  describe("call budget (#5706 S15)", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-11-07T05:00:00.000Z"));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("fails a tool's 21st call in a minute with the wait, and never sends it to the API", async () => {
+      const { context, tools } = fakeModelContext();
+      const api = client(async () => ({ total: 0, data: [] }));
+      await registerAdminWebMcpTools({
+        modelContext: context,
+        client: api,
+        signal: new AbortController().signal,
+        tools: ADMIN_WEB_READ_TOOLS,
+        limiter: createWebMcpCallLimiter(),
+      });
+      const listWithdrawals = tools.get("list_withdrawals")!.tool;
+
+      for (let call = 1; call <= 20; call += 1) {
+        await listWithdrawals.execute({}, executeOptions());
+      }
+      expect(api.paths).toHaveLength(20);
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      await expect(
+        listWithdrawals.execute({}, executeOptions()),
+      ).rejects.toThrow(/^rate limited, retry after 30 s$/);
+      expect(api.paths).toHaveLength(20);
+
+      // Another tool keeps its own budget.
+      await tools.get("admin_whoami")!.tool.execute({}, executeOptions());
+      expect(api.paths).toEqual([
+        ...Array(20).fill("/admin/withdraw-all?page=1"),
+        "/admin/profile",
+      ]);
+    });
+
+    it("sends at most 2 tool calls to the API at once", async () => {
+      const { context, tools } = fakeModelContext();
+      const pending: Array<() => void> = [];
+      const api = client(
+        () =>
+          new Promise((resolve) => {
+            pending.push(() => resolve({}));
+          }),
+      );
+      await registerAdminWebMcpTools({
+        modelContext: context,
+        client: api,
+        signal: new AbortController().signal,
+        tools: ADMIN_WEB_READ_TOOLS,
+        limiter: createWebMcpCallLimiter(),
+      });
+
+      const calls = ["admin_whoami", "list_banners", "list_markets"].map(
+        (name) => tools.get(name)!.tool.execute({}, executeOptions()),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.paths).toEqual(["/admin/profile", "/admin/banner-home"]);
+
+      pending.shift()!();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.paths).toEqual([
+        "/admin/profile",
+        "/admin/banner-home",
+        "/admin/market-availability",
+      ]);
+      for (const finish of pending.splice(0)) finish();
+      await Promise.all(calls);
+    });
   });
 
   it("registers nothing once the signal is already aborted", async () => {
