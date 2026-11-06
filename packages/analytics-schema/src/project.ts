@@ -324,6 +324,7 @@ export const EVENT_PAYLOAD_KEYS: Readonly<
   rewarded_ad_loaded: ["placement", "source_section"],
   rewarded_ad_finished: ["placement", "source_section", "show_outcome"],
   rewarded_ad_outcome: ["placement", "source_section", "outcome"],
+  rewarded_ad_tracking_answer: ["status_before", "status_after"],
 };
 
 function truncateValue(value: unknown): unknown {

@@ -172,6 +172,9 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   "rewarded_ad_loaded",
   "rewarded_ad_finished",
   "rewarded_ad_outcome",
+  // apps/app/src/ads/rewardedAdClient.ios.ts: the iOS tracking (ATT) answer at
+  // the Watch tap that starts the ads SDK (#4009)
+  "rewarded_ad_tracking_answer",
   // apps/app/src/chat/chatTelemetry.ts (in-app support chat plan §15, slice S8:
   // Activity tab Messages segment + "GoGoCash updates" feed)
   "chat_hub_opened",
@@ -1420,6 +1423,14 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     owner: "gamification",
     description:
       "How a rewarded-ad play ended: points paid (server-confirmed), pending, no fill, dismissed early, daily cap, ads off or error",
+  },
+  rewarded_ad_tracking_answer: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "gamification",
+    description:
+      "iOS tracking (ATT) status before and after the Watch-time ask, sent once per app session when a Watch tap starts the ads SDK",
   },
 };
 

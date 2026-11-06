@@ -14,6 +14,13 @@ readback receipt: earlier versions answered No for photos, files, purchase
 history, address, date of birth, location, search, crash logs and
 diagnostics.
 
+The rows for Google's Mobile Ads SDK (Approximate location, App interactions,
+Diagnostics, Device or other IDs, and Data sharing) were re-derived on
+2026-11-06 from Google's Play disclosure for the SDK (#4009). Compared with
+the Console answers saved on 24 Oct 2026, they add **Fraud prevention,
+security, and compliance** to those three types, and **Analytics** and
+**Fraud prevention** to the share with Google: re-save the form from them.
+
 Rows marked **DECISION PENDING** depend on an open founder decision (listed at
 the end). Paste the answer shown; it describes what the binary does today.
 
@@ -66,7 +73,7 @@ process data for us (Expo, PostHog, Google/Firebase, the API host) are not
 
 | Type | Collected | Purpose | Notes |
 | --- | --- | --- | --- |
-| Approximate location | Yes | Analytics | **Optional** (only after analytics consent). Product analytics derives a coarse location from the IP address. No location permission is requested. **DECISION PENDING:** answer No only after IP-based location is turned off in the app and in the analytics project |
+| Approximate location | Yes | Analytics, Advertising or marketing, Fraud prevention, security, and compliance | **Optional** (after analytics consent, or once the member watches a rewarded ad). No location permission is requested. Product analytics derives a coarse location from the IP address, and the Google Mobile Ads SDK sends the device's IP address, which Google may use to estimate a general location: **shared with Google** (AdMob). Stays Yes while the ad SDK ships, even if PostHog's IP location is turned off |
 | Precise location | No | — | No location permission |
 
 ### Photos and videos
@@ -93,7 +100,7 @@ process data for us (Expo, PostHog, Google/Firebase, the API host) are not
 
 | Type | Collected | Purpose | Notes |
 | --- | --- | --- | --- |
-| App interactions | Yes | Analytics, App functionality | Product events via **PostHog** only after PDPA analytics consent. Screen-load timing per route via EAS Observe runs without that consent. **DECISION PENDING:** optional if Observe is gated on consent, otherwise required |
+| App interactions | Yes | Analytics, App functionality, Advertising or marketing, Fraud prevention, security, and compliance | Product events via **PostHog** only after PDPA analytics consent. Screen-load timing per route via EAS Observe runs without that consent. When a rewarded ad plays, the Google Mobile Ads SDK records app launches, taps and video views: **shared with Google** (AdMob). **DECISION PENDING:** optional if Observe is gated on consent, otherwise required |
 | In-app search history | Yes | App functionality | Ephemeral: **Yes**. Search terms are sent to fetch results and are not stored server-side; recent searches stay on the device |
 | Installed apps | **No** | — | **GoGoTrack is off / disabled** on `production` and `production-closed`. `PACKAGE_USAGE_STATS` is **not** present in the store binary (config plugin strips Usage Access + FGS). Do **not** declare installed-apps / Usage Access for this AAB. |
 | Other user-generated content | Yes | App functionality | **Optional.** The note on a missing-order claim, and answers to in-app surveys (after analytics consent) |
@@ -111,14 +118,14 @@ process data for us (Expo, PostHog, Google/Firebase, the API host) are not
 
 | Type | Collected | Purpose | Notes |
 | --- | --- | --- | --- |
-| Device or other IDs | Yes | App functionality, Analytics, Fraud prevention / security, Advertising | Over-the-air update client ID (Expo); analytics installation IDs (PostHog under consent, EAS Observe sampling); Firebase auth device checks; Play Integrity device attestation (see below); Android advertising ID used by AdMob for non-personalised rewarded ads and **shared with Google** for ad serving |
+| Device or other IDs | Yes | App functionality, Analytics, Fraud prevention / security, Advertising | Over-the-air update client ID (Expo); analytics installation IDs (PostHog under consent, EAS Observe sampling); Firebase auth device checks; Play Integrity device attestation (see below); Android advertising ID and app set ID, read by the Google Mobile Ads SDK for non-personalised rewarded ads and **shared with Google** (AdMob) |
 
 ### App info and performance
 
 | Type | Collected | Purpose | Notes |
 | --- | --- | --- | --- |
 | Crash logs | Yes | App functionality, Analytics | Collected by service providers: EAS Observe (Expo) crash and exit reports, and PostHog error tracking after analytics consent. **Sentry is not used** — founder policy; `EXPO_PUBLIC_SENTRY_DSN` must stay unset. **DECISION PENDING:** optional if Observe is gated on consent, otherwise required |
-| Diagnostics | Yes | App functionality, Analytics | Same providers. Stack traces, request failure codes and latency bands. **DECISION PENDING:** as Crash logs |
+| Diagnostics | Yes | App functionality, Analytics, Advertising or marketing, Fraud prevention, security, and compliance | Same providers. Stack traces, request failure codes and latency bands. The Google Mobile Ads SDK also sends app and SDK performance, such as launch time, hang rate and energy usage: **shared with Google** (AdMob). **DECISION PENDING:** as Crash logs |
 | Other app performance data | Yes | App functionality, Analytics | EAS Observe startup and screen-load timing. **DECISION PENDING:** as Crash logs |
 
 ---
@@ -177,25 +184,33 @@ alone.
 
 ## Data sharing
 
-For every type marked Collected except **Device or other IDs**: **Data is not
-shared with third parties** in the Play sense of “sold / transferred for
-advertising / data brokerage.”
+The Google Mobile Ads SDK (AdMob) ships in the binary and serves the rewarded
+ads. Google's Play disclosure for it lists four data types that it collects
+and shares, all encrypted in transit. For each of them, mark **Shared = Yes**,
+recipient **Google** (AdMob), purposes **Advertising or marketing**,
+**Analytics** and **Fraud prevention, security, and compliance**.
+Non-personalised rewarded ads still send all four.
 
-**Device or other IDs (Android advertising ID):** mark **Shared = Yes**,
-recipient **Google** (AdMob), purpose **Advertising**. Non-personalised
-rewarded ads still transmit the advertising ID to Google.
+| Shared type | What the ad SDK sends |
+| --- | --- |
+| Device or other IDs | The Android advertising ID and app set ID |
+| Approximate location | The device's IP address, which Google may use to estimate a general location |
+| App interactions | App launches, taps and video views |
+| Diagnostics | App and SDK performance, such as launch time, hang rate and energy usage |
+
+Every other type marked Collected is **not shared** with third parties in the
+Play sense of “sold / transferred for advertising / data brokerage.”
 
 Operational processors (Firebase Auth, Railway API host, PostHog under consent,
 Expo for over-the-air updates and EAS Observe, Google Play Integrity,
 payment/payout rails) stay service providers under our privacy notice.
 
 Rewarded ads were switched on on 24 Oct 2026 (`EXPO_PUBLIC_ENABLE_REWARDED_ADS`
-is `"1"` on the store profiles). The same day the Play Console answers
-were updated for the data Google's Mobile Ads SDK collects for advertising:
-**approximate location, app interactions and diagnostics** are each marked
-**shared** (purpose: advertising or marketing), with advertising added to
-their collection purposes. Keep those three shared answers while the ads SDK
-ships.
+is `"1"` on the store profiles), and the same day the Console marked
+approximate location, app interactions and diagnostics shared for advertising.
+This section now carries the full answer from Google's disclosure (#4009).
+Keep the four shared answers while the ad SDK is in the binary, whatever the
+flag says.
 
 **DECISION PENDING:** shop links carry the member's account ID to affiliate
 networks for cashback attribution. Confirm whether that is a User IDs share
@@ -236,6 +251,7 @@ row says No.
 | Purchase history **Yes** | `apps/app/src/account/missingOrderResource.ts` · `apps/api/src/spend/spend-import.service.ts` · `apps/api/src/spend/spend.controller.ts` (`slips/read`) | Claims send order ID, amount and date; GoGoSpend stores parsed transactions |
 | Photos / Files and docs **Yes**, not ephemeral | `apps/app/src/spend/pickSpendImportFile.ts` · `apps/app/src/spend/spendResource.ts` · `apps/api/src/spend/spend-import.service.ts` (`$unset: { payload: 1 }`) | Camera, library and document picker feed `/spend/slips/read` (read, not saved) and `/spend/imports` (held until parsed, then removed) |
 | Approximate location **Yes** | `apps/app/src/analytics/createPostHogClient.native.ts` | The client is built without `disableGeoip`, so PostHog adds IP-derived location |
+| Approximate location, App interactions, Diagnostics and Device or other IDs **shared with Google** for advertising, analytics and fraud prevention | `apps/app/package.json` (`react-native-google-mobile-ads`) · `apps/app/eas.json` (`EXPO_PUBLIC_ENABLE_REWARDED_ADS` is `"1"` on the store profiles) · `apps/app/src/ads/rewardedAdGoogleAdapter.ts` · Google's Play disclosure for the SDK: https://developers.google.com/admob/android/privacy/play-data-disclosure | The ad SDK is in every store AAB whatever the flag says, and starts on the first Watch tap. Google's disclosure lists the IP address (general location), product interactions (app launch, taps, video views), app and SDK diagnostics, and device identifiers (advertising ID, app set ID), collected and shared for advertising, analytics and fraud prevention, encrypted in transit |
 | In-app search history **Yes**, ephemeral | `apps/app/src/account/searchResource.ts` · `apps/app/src/search/searchHistory.ts` | The query goes to the offer search endpoint; history is kept in on-device storage |
 | Crash logs / Diagnostics / performance **Yes** | `apps/app/app/_layout.tsx` (`Observe.configure`, `ObserveRoot.wrap`) · `apps/app/src/observability/client.ts` · `apps/app/eas.json` (`SENTRY_DISABLE_AUTO_UPLOAD=true`) · `apps/app/src/__tests__/store-launch-config-contract.test.ts` | EAS Observe runs in every release build; PostHog exceptions follow consent; the Sentry DSN is absent and its reappearance fails the suite |
 | App interactions **after consent** (PostHog) | `apps/app/src/analytics/createPostHogClient.native.ts` | The client is not constructed unless `analyticsConsentGranted === true`; denial yields the no-op client |
@@ -255,7 +271,7 @@ the strip happens at Gradle merge time, so the receipt is the merged
 | Decision | Rows it changes |
 | --- | --- |
 | Gate EAS Observe on analytics consent, or keep it always on and name Expo in the privacy notice | Crash logs, Diagnostics, Other app performance data, App interactions: optional vs required |
-| Turn off IP-derived location in PostHog (client option plus project IP discard) | Approximate location: No vs Yes |
+| Turn off IP-derived location in PostHog (client option plus project IP discard) | None while the Google Mobile Ads SDK ships: it sends the IP address, so Approximate location stays Yes (#4009) |
 | Whether account IDs passed to affiliate networks count as sharing | User IDs: Shared |
 
 ---

@@ -173,6 +173,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## app
 
+### 2026-11-06 — The iOS tracking status has three values in JS, not four
+- Lesson: Model the ATT answer as `granted`, `denied` or `undetermined`; expo-tracking-transparency reports iOS "restricted" as `denied`, so an analytics enum or a test that expects `restricted` describes a value the app never sees.
+- Why: The plan listed allow, deny, restricted and already decided; a `restricted` bucket would always read zero and hide restricted devices inside `denied` without saying so.
+- Source: #4009
+
 ### 2026-11-05 — A new GoGoLink server reason goes into the app's parser in the same PR
 - Lesson: When you add a value to the API's `GOLINK_DECISION_REASONS` or statuses, add it to `SERVER_DECISION_REASONS` (or the status set) in `apps/app/src/api/golinkPreview.ts` with a `parseGoLinkServerDecision` test, and make the client fallback reach the same outcome.
 - Why: The parser returns null for a value it does not know, so the app drops the whole decision and runs its own resolver; no test fails, and installed builds keep doing that until they update.

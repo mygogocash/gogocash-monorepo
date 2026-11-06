@@ -92,6 +92,68 @@ describe("iOS App Privacy declarations kit (#1124)", () => {
     expect(banner).not.toMatch(/tc\(webCookieConsentBanner\.(title|allow)\)/);
   });
 
+  it("store kit > given the Google ad SDK on iOS > then Coarse Location, Crash Data and Performance Data are declared, and Product Interaction carries Third-Party Advertising (#4009)", () => {
+    // Google's iOS disclosure for the Mobile Ads SDK lists the IP address
+    // (general location), crash logs, performance data, device ID, advertising
+    // data and product interactions such as taps and video views.
+    const labelStart = appPrivacy.indexOf("## Privacy nutrition labels");
+    const notCollectedStart = appPrivacy.indexOf(
+      "### Not collected in this store binary",
+    );
+    expect(labelStart).toBeGreaterThanOrEqual(0);
+    expect(notCollectedStart).toBeGreaterThan(labelStart);
+
+    const rows = appPrivacy
+      .slice(labelStart, notCollectedStart)
+      .split("\n")
+      .filter((line) => line.startsWith("|") && !line.startsWith("| ---"))
+      .map((line) =>
+        line
+          .replace(/^\|/, "")
+          .replace(/\|$/, "")
+          .split("|")
+          .map((cell) => cell.trim()),
+      )
+      .map(([types = "", purposes = ""]) => ({
+        types: types.split(",").map((type) => type.trim()),
+        purposes,
+      }));
+    const declared = (type: string) => {
+      const row = rows.find((candidate) => candidate.types.includes(type));
+      expect(row, `${type} is declared in the nutrition label`).toBeDefined();
+      return row?.purposes ?? "";
+    };
+
+    expect(declared("Coarse Location")).toMatch(/Third-Party Advertising/);
+    expect(declared("Product Interaction")).toMatch(/Third-Party Advertising/);
+    expect(declared("Performance Data")).toMatch(/Third-Party Advertising/);
+    expect(declared("Crash Data")).not.toBe("");
+    expect(declared("Device ID")).toMatch(/Third-Party Advertising/);
+    expect(declared("Advertising Data")).toMatch(/Third-Party Advertising/);
+    expect(appPrivacy).toMatch(/Diagnostic and identifier sources:[^\n]*Google Mobile Ads/);
+
+    // Nothing the ad SDK collects may still be listed as not collected.
+    const rest = appPrivacy.slice(notCollectedStart + 1);
+    const end = rest.indexOf("\n---");
+    const notCollected = end >= 0 ? rest.slice(0, end) : rest;
+    const notCollectedItems = notCollected
+      .split("\n")
+      .filter((line) => line.startsWith("- "));
+    expect(notCollectedItems.length).toBeGreaterThan(0);
+    for (const type of [
+      "Coarse Location",
+      "Crash Data",
+      "Performance Data",
+      "Product Interaction",
+      "Device ID",
+      "Advertising Data",
+    ]) {
+      for (const item of notCollectedItems) {
+        expect(item, `${type} is listed as not collected`).not.toContain(type);
+      }
+    }
+  });
+
   it("store kit > given 16 Aug 2026 2.1(a) rejection > then review notes teach the checkbox email path", () => {
     // Submission 64251591-0394-46a3-a9d5-10d3111b83bd, resubmit of 0.7.0 (20).
     // Apple's screenshot is the email form with both legal boxes unchecked and

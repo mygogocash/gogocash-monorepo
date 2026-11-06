@@ -112,6 +112,11 @@ From 1.0.12 (50), ATT is requested once on first launch, after the first
 screen is up (founder's call after the 1 Nov 2026 rejection, #5116). If it is
 still undetermined when a member taps Watch, it is asked again then, before
 the ads SDK starts.
+The first Watch tap in each app session also records the answer (#4009): one
+`rewarded_ad_tracking_answer` product event with the status before and after
+that ask (equal when the member had already answered), under analytics consent
+like other product events. It measures the opt-in rate only and changes no
+label above.
 Denied ATT still loads non-personalised ads. Rewarded ads were turned on on
 24 Oct 2026: the JS flag `EXPO_PUBLIC_ENABLE_REWARDED_ADS` is `"1"` on the
 store profiles (closed test, beta, production and the profiles extending

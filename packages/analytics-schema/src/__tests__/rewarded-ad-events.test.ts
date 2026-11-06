@@ -4,6 +4,7 @@ import {
   EVENT_METADATA,
   EVENT_ROUTING_POLICY,
   projectEventPayload,
+  REWARDED_AD_TRACKING_STATUSES,
   type EventPayloadMap,
 } from "../index";
 
@@ -99,4 +100,50 @@ describe("Rewarded-ad funnel analytics", () => {
       expect(projected).toMatchObject({ placement: "daily_bonus", source_section: "home" });
     },
   );
+});
+
+/**
+ * iOS tracking answer (#4009): the App Tracking Transparency status before and
+ * after the Watch-time ask, sent when a Watch tap starts the ads SDK. It
+ * measures the opt-in rate; every ad request stays non-personalised whatever
+ * it says.
+ */
+describe("Rewarded-ad tracking answer analytics (#4009)", () => {
+  const sample = {
+    status_before: "undetermined",
+    status_after: "granted",
+  } satisfies EventPayloadMap["rewarded_ad_tracking_answer"];
+
+  it("is an active, client-owned, PostHog-only product event with no PII", () => {
+    expect(EVENT_ROUTING_POLICY.rewarded_ad_tracking_answer).toEqual(["PH"]);
+    expect(EVENT_METADATA.rewarded_ad_tracking_answer).toMatchObject({
+      source: "client",
+      destinations: ["PH"],
+      pii: "none",
+      lifecycle: "active",
+      consent_purpose: "product_analytics",
+      retention_class: "product",
+      idempotency: "none",
+    });
+    expect(EVENT_METADATA.rewarded_ad_tracking_answer.owner).toBeTruthy();
+    expect(EVENT_METADATA.rewarded_ad_tracking_answer.description).toBeTruthy();
+  });
+
+  it("keeps exactly the two statuses and drops ids, tokens, the advertising id and undeclared keys", () => {
+    const projected = projectEventPayload(
+      "rewarded_ad_tracking_answer",
+      { ...LEAKS, idfa: "E9228286-4C4E-4789-9D95-15827DCB291B", ...sample },
+      { side: "client" },
+    );
+    expect(projected).toEqual(sample);
+  });
+
+  it("offers granted, denied and undetermined, the statuses expo-tracking-transparency reports", () => {
+    // The module reports iOS "restricted" as denied, so there is no fourth value.
+    expect([...REWARDED_AD_TRACKING_STATUSES].sort()).toEqual([
+      "denied",
+      "granted",
+      "undetermined",
+    ]);
+  });
 });

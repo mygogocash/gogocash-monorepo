@@ -3,6 +3,7 @@ import type {
   RewardedAdPlacement,
   RewardedAdShowOutcome,
   RewardedAdSourceSection,
+  RewardedAdTrackingStatus,
 } from "@gogocash/analytics-schema";
 
 import { trackClientEvent } from "@mobile/analytics/bus";
@@ -87,4 +88,19 @@ export function trackRewardedAdOutcome(
   outcome: RewardedAdOutcome,
 ): void {
   trackClientEvent("rewarded_ad_outcome", { ...base(context), outcome });
+}
+
+/**
+ * The iOS tracking (ATT) answer at the Watch tap that starts the ads SDK
+ * (#4009): the status before the Watch-time ask and after it. Statuses only,
+ * never the advertising ID.
+ */
+export function trackRewardedAdTrackingAnswer(answer: {
+  before: RewardedAdTrackingStatus;
+  after: RewardedAdTrackingStatus;
+}): void {
+  trackClientEvent("rewarded_ad_tracking_answer", {
+    status_before: answer.before,
+    status_after: answer.after,
+  });
 }

@@ -87,12 +87,43 @@ const drift: ReadonlyArray<{
     dependency: "expo-observe",
     rows: [/^Crash logs$/, /^Diagnostics$/, /^Other app performance data$/],
   },
-  // AdMob reads the Android advertising ID once ads are served.
+  // AdMob reads the Android advertising ID once ads are served, and Google's
+  // disclosure for the SDK also lists the IP address (general location), app
+  // launches, taps and video views, and app and SDK diagnostics (#4009).
   {
     dependency: "react-native-google-mobile-ads",
-    rows: [/^Device or other IDs$/],
+    rows: [
+      /^Device or other IDs$/,
+      /^Approximate location$/,
+      /^App interactions$/,
+      /^Diagnostics$/,
+    ],
   },
 ];
+
+/**
+ * The text of one `## ` section of the kit, up to the next `## ` heading or
+ * `---` rule, so a check cannot be satisfied by a later section.
+ */
+function kitSection(heading: string): string {
+  const start = dataSafety.indexOf(`\n${heading}\n`);
+  if (start < 0) {
+    throw new Error(`DATA_SAFETY.md has no "${heading}" section`);
+  }
+  const rest = dataSafety.slice(start + heading.length + 2);
+  const ends = [rest.indexOf("\n## "), rest.indexOf("\n---")].filter(
+    (index) => index >= 0,
+  );
+  return rest.slice(0, ends.length > 0 ? Math.min(...ends) : undefined);
+}
+
+/** The data types Google's Mobile Ads SDK collects and shares (#4009). */
+const AD_SDK_SHARED_TYPES = [
+  "Device or other IDs",
+  "Approximate location",
+  "App interactions",
+  "Diagnostics",
+] as const;
 
 describe("Play Data safety kit > collecting dependencies", () => {
   it("given the drift table > then every dependency it names is still a real runtime dependency", () => {
@@ -125,6 +156,60 @@ describe("Play Data safety kit > collecting dependencies", () => {
     expect(deviceIds.cells.join(" ")).toMatch(/App functionality/);
     expect(dataSafety).toMatch(/Shared = Yes/i);
     expect(dataSafety).toMatch(/recipient \*\*Google\*\*/);
+  });
+
+  it.each(["Approximate location", "App interactions", "Diagnostics"])(
+    "given AdMob is in the binary > then the %s row carries Advertising and Fraud prevention and says it is shared with Google (#4009)",
+    (type) => {
+      // Google's Play disclosure for the Mobile Ads SDK: the IP address, user
+      // product interactions and diagnostics are collected and shared for
+      // advertising, analytics and fraud prevention.
+      const row = findRow(new RegExp(`^${type}$`));
+      const [collected = "", purpose = "", notes = ""] = row.cells;
+      expect(collected).toMatch(/^Yes\b/);
+      expect(purpose, `${type} purposes`).toMatch(/Advertising or marketing/);
+      expect(purpose, `${type} purposes`).toMatch(
+        /Fraud prevention, security, and compliance/,
+      );
+      expect(notes, `${type} notes`).toMatch(/shared with Google/i);
+    },
+  );
+
+  it("given AdMob is in the binary > then the Data sharing section names Google as the recipient of each ad SDK type, with all three purposes (#4009)", () => {
+    const sharing = kitSection("## Data sharing");
+    expect(sharing).toMatch(/Shared = Yes/);
+    expect(sharing).toMatch(/recipient \*\*Google\*\*/);
+    expect(sharing).toMatch(/\*\*Advertising or marketing\*\*/);
+    expect(sharing).toMatch(/\*\*Analytics\*\*/);
+    expect(sharing).toMatch(
+      /\*\*Fraud prevention, security, and compliance\*\*/,
+    );
+    const sharedTypes = kitRows(sharing).map((row) => row.label);
+    for (const type of AD_SDK_SHARED_TYPES) {
+      expect(sharedTypes, `${type} is listed as shared`).toContain(type);
+    }
+    // The old wording carved out only the advertising ID, which left the other
+    // three types answered "not shared".
+    expect(sharing).not.toMatch(
+      /every type marked Collected except \*\*Device or other IDs\*\*/,
+    );
+  });
+
+  it("given AdMob is in the binary > then the evidence table traces the ad SDK's shared types to the dependency and Google's disclosure (#4009)", () => {
+    const evidence = kitSection("## Evidence — where each answer comes from");
+    const row = kitRows(evidence).find((candidate) =>
+      /shared with Google/i.test(candidate.label),
+    );
+    expect(row, "an evidence row for the ad SDK's shared types").toBeDefined();
+    for (const type of AD_SDK_SHARED_TYPES) {
+      expect(row?.label).toContain(type);
+    }
+    const sources = row?.cells[0] ?? "";
+    expect(sources).toContain("react-native-google-mobile-ads");
+    expect(sources).toContain("EXPO_PUBLIC_ENABLE_REWARDED_ADS");
+    expect(sources).toContain(
+      "https://developers.google.com/admob/android/privacy/play-data-disclosure",
+    );
   });
 
   it("given AdMob is in the binary > then no paste-ready store text says the app serves no ads, and the Advertising ID declaration is Yes", () => {
