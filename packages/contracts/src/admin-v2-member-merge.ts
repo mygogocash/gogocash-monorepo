@@ -68,7 +68,11 @@
  *
  * `mergeId` is the idempotency key (#4336 slice B1, from the #5160 round-3
  * review). The page frees an id on a refusal and keeps it after a timeout, a
- * 5xx or the replay's coded 403 (rule 4), so the API keeps these rules:
+ * 5xx or the replay's coded 403 (rule 4). When a send of an id that got no
+ * answer is sent again, only a 404, a 409 or the head-office-only 403 (all
+ * answered after the lookup) frees it; a refusal that can answer before the
+ * lookup keeps the id and says the first send may still go through (review
+ * L2 on #5694). So the API keeps these rules:
  * 1. The `mergeId` lookup runs before any refusal check on the two
  *    accounts as they are now (404, 409 block), so a retry of a merge that
  *    went through is never `already_merged`: it is the 201 replay, or the

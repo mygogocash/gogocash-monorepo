@@ -16,6 +16,7 @@ import {
   ADMIN_V2_BRAND_JOIN_CHANGED_MESSAGE,
   ADMIN_V2_BRAND_JOIN_DIFFERENT_BRANDS_MESSAGE,
   ADMIN_V2_BRAND_JOIN_NOT_FOUND_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE,
   ADMIN_V2_BRAND_JOIN_REQUEST_REUSED_MESSAGE,
   ADMIN_V2_BRAND_JOIN_UNDO_MOVED_MESSAGE,
   ADMIN_V2_BRAND_JOIN_UNDO_STATE_CHANGED_MESSAGE,
@@ -66,6 +67,7 @@ import {
   BRAND_JOIN_DIFFERENT_BRANDS,
   BRAND_JOIN_LINK_HELD,
   BRAND_JOIN_NOT_FOUND,
+  BRAND_JOIN_REPLAY_OUT_OF_SCOPE,
   BRAND_JOIN_REQUEST_REUSED,
   BRAND_JOIN_UNDO_CHANGED,
   BRAND_JOIN_WORLDWIDE_BRAND_FOR_COUNTRY_TEAM,
@@ -667,12 +669,34 @@ export class BrandJoinService {
       .lean()) as JoinRecord | null;
   }
 
+  /**
+   * A finished join under this request id. Its answer names the brand, the
+   * countries and the undo id, so it goes only to an admin whose markets
+   * hold every country of the join. For the same body, the refusal carries
+   * `BRAND_JOIN_REPLAY_OUT_OF_SCOPE` (#4336, the sibling of the member
+   * merge's replay 403): the link was added, so the page must not read it
+   * as "did not finish". Another body under the id is not this join, so it
+   * keeps the plain out-of-scope 403, as before.
+   */
   private replay(
     prior: JoinRecord,
     payloadHash: string,
     access: AdminGeoAccess,
   ): AdminV2BrandJoinResponse {
-    assertInScope(prior.countries ?? [], access.countrySet);
+    try {
+      assertInScope(prior.countries ?? [], access.countrySet);
+    } catch (error) {
+      if (
+        error instanceof ForbiddenException &&
+        prior.payload_hash === payloadHash
+      ) {
+        throw new ForbiddenException({
+          code: BRAND_JOIN_REPLAY_OUT_OF_SCOPE,
+          message: ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE,
+        });
+      }
+      throw error;
+    }
     if (prior.payload_hash !== payloadHash) {
       throw new ConflictException({
         code: BRAND_JOIN_REQUEST_REUSED,

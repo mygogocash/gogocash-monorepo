@@ -6,6 +6,7 @@
 import {
   ADMIN_V2_MEMBER_MERGE_FACTS,
   ADMIN_V2_MEMBER_MERGE_FILE_NAME_MAX_LENGTH,
+  ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE,
   ADMIN_V2_MEMBER_MERGE_REASON_MAX_LENGTH,
   ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE,
   ADMIN_V2_MEMBER_MERGE_SIGN_IN_METHODS,
@@ -350,8 +351,10 @@ export function mergeBlockView(
  * merge page mid-write and coming back reuses the same id, and a repeat of a
  * write the server already did answers `duplicate`. A pair's id is dropped
  * only after a definite answer (a 201, or a refusal), and kept after the
- * replay's coded 403, whose merge went through. A reload starts empty;
- * the server serializes merges per account (#4336).
+ * replay's coded 403, whose merge went through. On a send of an id whose
+ * earlier send got no answer, only a refusal that settles that send
+ * (`mergeRefusalSettlesEarlierSend`) drops it (review L2 on #5694). A
+ * reload starts empty; the server serializes merges per account (#4336).
  */
 const sessionMergeIds = new Map<string, string>();
 
@@ -438,18 +441,48 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
+ * The status and the body's code of a write's error. The admin client
+ * rejects with the response itself (`status` and `data` on top); a raw axios
+ * error carries it on `response`.
+ */
+function answerOf(error: unknown): { status: unknown; code: unknown } {
+  if (!isRecord(error)) return { status: undefined, code: undefined };
+  const response = isRecord(error.response) ? error.response : error;
+  const data = isRecord(response.data) ? response.data : {};
+  return { status: response.status, code: data.code };
+}
+
+/**
  * The replay's coded 403 (contract rules 1, 3 and 4; review L1 on #5671):
  * this `mergeId` already merged the pair, but one of the two accounts is now
  * outside the admin's markets, so the result is withheld. Unlike every other
- * 403 it is not "nothing moved". The 403 itself is the kit's `isRefusal`;
- * the code is on the body, which the admin client rejects as `data` (a raw
- * axios error carries it on `response.data`).
+ * 403 it is not "nothing moved". The 403 itself is the kit's `isRefusal`.
  */
 export function mergeReplayWithheld(error: unknown): boolean {
-  if (!isRefusal(error) || !isRecord(error)) return false;
-  const response = isRecord(error.response) ? error.response : error;
-  const data = isRecord(response.data) ? response.data : {};
-  return data.code === ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE;
+  return (
+    isRefusal(error) &&
+    answerOf(error).code === ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE
+  );
+}
+
+/**
+ * Whether a refused write proves the API's `mergeId` lookup ran and found no
+ * finished merge under the id (review L2 on #5694): a 404 or a 409 (each
+ * found on the accounts after the lookup, or the id used for another pair),
+ * or the head-office-only 403 (checked on the locked rows). Only such a
+ * refusal settles an earlier send of the same id that got no answer. Every
+ * other refusal can answer before the lookup: the role or the switch (a
+ * plain 403), the body (400) or its size (413). It says nothing about that
+ * earlier send (contract rule 3), so the page keeps the id and its "sent
+ * with no answer" mark. A plain 403 for a new merge outside the markets
+ * answers after the lookup but looks the same, so it keeps them too.
+ */
+export function mergeRefusalSettlesEarlierSend(error: unknown): boolean {
+  const { status, code } = answerOf(error);
+  if (status === 404 || status === 409) return true;
+  return (
+    isRefusal(error) && code === ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE
+  );
 }
 
 /** Tests only: the store lasts for the module's life. */
