@@ -841,6 +841,8 @@ export default function CashbackSection({
     >
       <SectionHead
         id="program-cashback-title"
+        // #5438 slice 3: where focus lands after a partner currency accept.
+        focusable
         title="Cashback"
         description="What members earn from this program on normal days."
         actions={

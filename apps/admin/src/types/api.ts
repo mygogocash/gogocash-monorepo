@@ -1706,6 +1706,11 @@ export interface OfferTerms {
   max_cap: number | null;
   /** `commission_store`, a percent. */
   member_rate: number | null;
+  /**
+   * #5438: the currency the Max cap was typed in, when the version recorded
+   * it (null, or absent on a version from before).
+   */
+  cap_currency?: "THB" | "USD" | null;
 }
 
 /** One saved change to a brand's Max cap or member rate (#3106). */

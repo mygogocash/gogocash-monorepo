@@ -185,23 +185,25 @@ export function planCapCurrencyWrite(
   $set: Record<string, unknown>,
 ): CapCurrencyPlan {
   const unchanged = { $set, guarded: null, wouldHold: null, clearHeld: false };
-  if (mode === 'off') return unchanged;
+  // #5438 slice 3 (review round 1, M1): a held partner currency is a record
+  // of what `1` keeps out. A sync that writes a currency clears it whenever
+  // nothing is kept: off and dry-run never keep one, and `1` keeps none when
+  // the partner sends a currency the caps count the same way again.
+  const writesOverRecord =
+    Boolean(before) &&
+    before?.partner_currency_held != null &&
+    Object.prototype.hasOwnProperty.call($set, 'currency');
+  if (mode === 'off') return { ...unchanged, clearHeld: writesOverRecord };
   const change = capCurrencySwitchOf(before, $set);
   if (!change || !before) {
-    return {
-      ...unchanged,
-      clearHeld:
-        Boolean(before) &&
-        Object.prototype.hasOwnProperty.call($set, 'currency') &&
-        before.partner_currency_held != null,
-    };
+    return { ...unchanged, clearHeld: writesOverRecord };
   }
   if (mode === 'dry-run') {
     return {
       $set,
       guarded: null,
       wouldHold: programHasCap({ ...before, ...$set }) ? change : null,
-      clearHeld: false,
+      clearHeld: writesOverRecord,
     };
   }
   const { currency: _guarded, ...rest } = $set;
@@ -238,6 +240,11 @@ export type HeldCapCurrency = {
   /** The program as the sync's write left it (its caps included). */
   program: Record<string, unknown>;
   change: CapCurrencySwitch;
+  /**
+   * #5438 slice 3: `1` only. The program's held-currency record, marked
+   * reported once its entry and email are out (`reportHeldCapCurrencies`).
+   */
+  record?: { currency: string; kept: string };
 };
 
 type CapCurrencyWriter = {
@@ -294,7 +301,6 @@ export async function settleCapCurrency(
       { $unset: { [PARTNER_CURRENCY_HELD_FIELD]: 1 } },
       options,
     );
-    return {};
   }
   if (plan.wouldHold) {
     // #5438 slice 2: dry-run saves the partner's currency, so the program
@@ -352,8 +358,25 @@ export async function settleCapCurrency(
     },
     options,
   );
-  if ((recorded?.matchedCount ?? 0) > 0 && isNewChange(plan.guarded, first)) {
-    held.push({ mode: 'on', program, change: plan.guarded });
+  // Review round 1, L7: also a change recorded by an earlier run whose entry
+  // or email did not go out, so the report is tried again until it does.
+  const stored = before[PARTNER_CURRENCY_HELD_FIELD] as
+    Record<string, unknown> | null | undefined;
+  const unreported =
+    stored != null &&
+    stored.currency === to &&
+    stored.kept === from &&
+    stored.reported_at == null;
+  if (
+    ((recorded?.matchedCount ?? 0) > 0 || unreported) &&
+    isNewChange(plan.guarded, first)
+  ) {
+    held.push({
+      mode: 'on',
+      program,
+      change: plan.guarded,
+      record: { currency: to, kept: from },
+    });
   }
   return {};
 }
@@ -576,11 +599,19 @@ export async function reportHeldCapCurrencies(
     actor: CatalogueActor;
     held: readonly HeldCapCurrency[];
     now: Date;
+    /**
+     * #5438 slice 3 (review round 1, L7): marks each `1` record reported once
+     * its entry and the email are out, so a failed one is tried again next
+     * run. Without it nothing is marked.
+     */
+    offers?: CapCurrencyWriter;
   },
 ): Promise<void> {
   if (input.held.length === 0) return;
   const partner = partnerName(input.source);
-  for (const { mode, program, change } of input.held) {
+  const saved = new Set<HeldCapCurrency>();
+  for (const entry of input.held) {
+    const { mode, program, change } = entry;
     const id = String(program._id ?? '');
     logger.warn(
       `cap_currency_held mode=${mode} source=${input.source} offer=${id} ` +
@@ -619,6 +650,7 @@ export async function reportHeldCapCurrencies(
           ...(brandId ? { brand_id: brandId, subject_ids: [brandId] } : {}),
         },
       });
+      saved.add(entry);
     } catch (error) {
       logger.error(
         `cap_currency_held_not_saved offer=${id} reason=${
@@ -627,7 +659,27 @@ export async function reportHeldCapCurrencies(
       );
     }
   }
-  await alertHeldCapCurrencies(opsAlerts, partner, input);
+  const emailed = await alertHeldCapCurrencies(opsAlerts, partner, input);
+  if (!input.offers || !emailed) return;
+  for (const entry of input.held) {
+    if (!entry.record || (activity && !saved.has(entry))) continue;
+    try {
+      await input.offers.updateOne(
+        {
+          _id: entry.program._id,
+          [`${PARTNER_CURRENCY_HELD_FIELD}.currency`]: entry.record.currency,
+          [`${PARTNER_CURRENCY_HELD_FIELD}.kept`]: entry.record.kept,
+        },
+        { $set: { [`${PARTNER_CURRENCY_HELD_FIELD}.reported_at`]: input.now } },
+      );
+    } catch (error) {
+      logger.warn(
+        `cap_currency_held_not_marked offer=${String(entry.program._id ?? '')} reason=${
+          error instanceof Error ? error.name : 'UnknownError'
+        }`,
+      );
+    }
+  }
 }
 
 async function alertHeldCapCurrencies(
@@ -638,8 +690,9 @@ async function alertHeldCapCurrencies(
     held: readonly HeldCapCurrency[];
     now: Date;
   },
-): Promise<void> {
-  if (!opsAlerts) return;
+): Promise<boolean> {
+  // No email channel wired: nothing to wait for.
+  if (!opsAlerts) return true;
   // A run is held or dry-run as a whole: the switch is read once per run.
   const dryRun = input.held.some(({ mode }) => mode === 'dry-run');
   const ids = input.held.map(({ program }) => String(program._id ?? ''));
@@ -657,7 +710,7 @@ async function alertHeldCapCurrencies(
     )
     .join(', ');
   try {
-    await opsAlerts.dispatch({
+    const result = await opsAlerts.dispatch({
       event: 'ops.affiliate.partner_currency_held',
       occurrenceId: reference,
       vars: {
@@ -669,11 +722,14 @@ async function alertHeldCapCurrencies(
       },
       batchSize: input.held.length,
     });
+    // Sent, or sent before under the same occurrence, or no email set up.
+    return (result as { status?: unknown } | undefined)?.status !== 'failed';
   } catch (error) {
     logger.warn(
       `cap currency ops alert failed: ${
         error instanceof Error ? error.message : String(error)
       }`,
     );
+    return false;
   }
 }

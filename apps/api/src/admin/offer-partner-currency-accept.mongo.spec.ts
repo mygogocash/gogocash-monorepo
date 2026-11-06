@@ -72,14 +72,18 @@ suite('Partner currency accept on a real Mongo (#5438 slice 3)', () => {
     return syncRun(id, partner);
   }
 
-  async function syncRun(id: number, partner: string) {
+  async function syncRun(
+    id: number,
+    partner: string,
+    mode: 'on' | 'dry-run' | 'off' = 'on',
+  ) {
     const before = (await offerModel
       .findOne({ offer_id: id })
       .lean()) as unknown as Record<string, unknown>;
     const held: HeldCapCurrency[] = [];
     await settleCapCurrency(
       offerModel,
-      planCapCurrencyWrite('on', before, { currency: partner }),
+      planCapCurrencyWrite(mode, before, { currency: partner }),
       before,
       held,
     );
@@ -94,11 +98,19 @@ suite('Partner currency accept on a real Mongo (#5438 slice 3)', () => {
 
   async function accept(id: number, body: Record<string, unknown>) {
     const stored = await program(id);
-    const check = checkAdminV2PartnerCurrencyAccept({ program: stored, body });
+    const check = checkAdminV2PartnerCurrencyAccept({
+      program: stored,
+      body,
+      guardOn: true,
+    });
     if (check.ok === false) throw new Error(check.message);
     return writePartnerCurrencyAccept(offerModel, {
       programId: stored._id,
       storedCurrency: stored.currency,
+      storedCaps: {
+        max_cap: stored.max_cap,
+        upsize_max_cap: stored.upsize_max_cap,
+      },
       held: check.held,
       write: check.write,
     });
@@ -127,6 +139,7 @@ suite('Partner currency accept on a real Mongo (#5438 slice 3)', () => {
     const check = checkAdminV2PartnerCurrencyAccept({
       program: stored,
       body: { currency: 'VND', max_cap: 15, upsize_max_cap: 9 },
+      guardOn: true,
     });
     if (check.ok === false) throw new Error(check.message);
     // A sync records USD between the check and the write.
@@ -136,6 +149,10 @@ suite('Partner currency accept on a real Mongo (#5438 slice 3)', () => {
       writePartnerCurrencyAccept(offerModel, {
         programId: stored._id,
         storedCurrency: stored.currency,
+        storedCaps: {
+          max_cap: stored.max_cap,
+          upsize_max_cap: stored.upsize_max_cap,
+        },
         held: check.held,
         write: check.write,
       }),
@@ -153,6 +170,7 @@ suite('Partner currency accept on a real Mongo (#5438 slice 3)', () => {
     const check = checkAdminV2PartnerCurrencyAccept({
       program: stored,
       body: { currency: 'VND', max_cap: 15, upsize_max_cap: 9 },
+      guardOn: true,
     });
     if (check.ok === false) throw new Error(check.message);
     await offerModel.updateOne(
@@ -164,6 +182,10 @@ suite('Partner currency accept on a real Mongo (#5438 slice 3)', () => {
       writePartnerCurrencyAccept(offerModel, {
         programId: stored._id,
         storedCurrency: stored.currency,
+        storedCaps: {
+          max_cap: stored.max_cap,
+          upsize_max_cap: stored.upsize_max_cap,
+        },
         held: check.held,
         write: check.write,
       }),
@@ -173,6 +195,70 @@ suite('Partner currency accept on a real Mongo (#5438 slice 3)', () => {
       max_cap: 500,
     });
   });
+
+  it('saves the caps currency with the caps, so a later sync reads 15 as USD (review round 1, M1 and M2)', async () => {
+    await heldProgram(54385);
+
+    await accept(54385, { currency: 'VND', max_cap: 15, upsize_max_cap: 9 });
+
+    expect(await program(54385)).toMatchObject({
+      currency: 'VND',
+      cap_currency: 'USD',
+      max_cap: 15,
+    });
+  });
+
+  it('saves nothing when a cap was saved after the page read the program (review round 1, L5)', async () => {
+    await offerModel.collection.insertOne({
+      source: 'involve',
+      offer_id: 54386,
+      offer_name: 'Program 54386',
+      currency: 'THB',
+      max_cap: 500,
+    });
+    await syncRun(54386, 'VND');
+    const stored = await program(54386);
+    const check = checkAdminV2PartnerCurrencyAccept({
+      program: stored,
+      body: { currency: 'VND', max_cap: 15 },
+      guardOn: true,
+    });
+    if (check.ok === false) throw new Error(check.message);
+    // Another admin adds an upsize Max cap, typed in THB, in between.
+    await offerModel.updateOne(
+      { offer_id: 54386 },
+      { $set: { upsize_max_cap: 300 } },
+    );
+
+    await expect(
+      writePartnerCurrencyAccept(offerModel, {
+        programId: stored._id,
+        storedCurrency: stored.currency,
+        storedCaps: {
+          max_cap: stored.max_cap,
+          upsize_max_cap: stored.upsize_max_cap,
+        },
+        held: check.held,
+        write: check.write,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await program(54386)).toMatchObject({
+      currency: 'THB',
+      upsize_max_cap: 300,
+    });
+  });
+
+  it.each(['off', 'dry-run'] as const)(
+    'a %s sync that writes the currency clears the record, so nothing stale is offered (review round 1, M1)',
+    async (mode) => {
+      const id = mode === 'off' ? 54387 : 54388;
+      await heldProgram(id);
+
+      await syncRun(id, 'THB', mode);
+
+      expect(await program(id)).not.toHaveProperty('partner_currency_held');
+    },
+  );
 
   it('the guard clears the record when the partner goes back to THB, so there is nothing left to accept', async () => {
     await heldProgram(54384);
@@ -185,6 +271,7 @@ suite('Partner currency accept on a real Mongo (#5438 slice 3)', () => {
       checkAdminV2PartnerCurrencyAccept({
         program: after,
         body: { currency: 'VND', max_cap: 15, upsize_max_cap: 9 },
+        guardOn: true,
       }),
     ).toMatchObject({ ok: false, status: 409 });
   });

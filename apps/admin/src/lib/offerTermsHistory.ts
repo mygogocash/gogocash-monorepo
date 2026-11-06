@@ -27,8 +27,16 @@ export function offerTermsChangeLines(
   currency: string,
 ): string[] {
   const lines: string[] = [];
-  const capBefore = formatMaxCap(entry.before.max_cap, currency);
-  const capAfter = formatMaxCap(entry.after.max_cap, currency);
+  // #5438: each side in the currency its cap was typed in, when the version
+  // recorded it; `currency` (the program's caps now) otherwise.
+  const capBefore = formatMaxCap(
+    entry.before.max_cap,
+    entry.before.cap_currency ?? currency,
+  );
+  const capAfter = formatMaxCap(
+    entry.after.max_cap,
+    entry.after.cap_currency ?? currency,
+  );
   if (capBefore !== capAfter) {
     lines.push(`Max cap: ${capBefore} → ${capAfter}`);
   }

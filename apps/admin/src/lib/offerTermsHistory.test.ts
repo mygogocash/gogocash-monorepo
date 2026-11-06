@@ -28,6 +28,21 @@ function entry(
 }
 
 describe("offerTermsChangeLines (#3106)", () => {
+  it("given a version that recorded each side's caps currency > then each side reads in its own (#5438)", () => {
+    expect(
+      offerTermsChangeLines(
+        {
+          id: "v-5438",
+          effective_from: "2026-11-06T03:00:00.000Z",
+          actor: { id: null, label: null, role: null },
+          before: { max_cap: 500, member_rate: 3, cap_currency: "THB" },
+          after: { max_cap: 15, member_rate: 3, cap_currency: "USD" },
+        },
+        "USD",
+      ),
+    ).toEqual(["Max cap: 500.00 THB → 15.00 USD"]);
+  });
+
   it("given a Max cap switched on > then it reads Off → the amount with 2 decimals in the cap's currency", () => {
     expect(
       offerTermsChangeLines(

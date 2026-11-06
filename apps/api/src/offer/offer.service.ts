@@ -12,6 +12,8 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { capCurrencyGuardMode } from 'src/affiliate/cap-currency-guard';
+import { withHeldPartnerCurrencyShown } from 'src/admin/offer-partner-currency-accept';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
 import { InjectModel } from '@nestjs/mongoose';
@@ -1546,7 +1548,11 @@ export class OfferService implements OnApplicationBootstrap {
     // The brand edit screen fetches this route, not the list, so the badge there
     // depends on this call site carrying the field.
     const [withMintability] = await this.attachMintability([offer]);
-    return withMintability;
+    // #5438 slice 3: a held partner currency only while the guard keeps one.
+    return withHeldPartnerCurrencyShown(
+      withMintability,
+      capCurrencyGuardMode(),
+    );
   }
 
   /** Permanent delete with a durable, globally fenced media cleanup replay. */

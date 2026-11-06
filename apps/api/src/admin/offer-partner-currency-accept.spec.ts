@@ -1,4 +1,5 @@
 import {
+  ADMIN_V2_PARTNER_CURRENCY_GUARD_OFF_MESSAGE,
   ADMIN_V2_PARTNER_CURRENCY_NOT_HELD_CODE,
   adminV2PartnerCurrencyAcceptPath,
   adminV2PartnerCurrencyHeldOf,
@@ -7,6 +8,7 @@ import {
 
 import {
   partnerCurrencyAcceptedEntry,
+  withHeldPartnerCurrencyShown,
   writePartnerCurrencyAccept,
 } from './offer-partner-currency-accept';
 
@@ -72,10 +74,16 @@ describe('checkAdminV2PartnerCurrencyAccept', () => {
       checkAdminV2PartnerCurrencyAccept({
         program: program({ upsize_max_cap: 300 }),
         body: { currency: ' vnd ', max_cap: 15, upsize_max_cap: 0 },
+        guardOn: true,
       }),
     ).toEqual({
       ok: true,
-      write: { currency: 'VND', max_cap: 15, upsize_max_cap: 0 },
+      write: {
+        currency: 'VND',
+        cap_currency: 'USD',
+        max_cap: 15,
+        upsize_max_cap: 0,
+      },
       held: expect.objectContaining({ currency: 'VND', kept: 'THB' }),
     });
   });
@@ -85,6 +93,7 @@ describe('checkAdminV2PartnerCurrencyAccept', () => {
       checkAdminV2PartnerCurrencyAccept({
         program: program(),
         body: { currency: 'VND', max_cap: 15 },
+        guardOn: true,
       }),
     ).toMatchObject({ ok: true, write: { currency: 'VND', max_cap: 15 } });
   });
@@ -98,6 +107,7 @@ describe('checkAdminV2PartnerCurrencyAccept', () => {
       checkAdminV2PartnerCurrencyAccept({
         program: held,
         body: { currency: sent, max_cap: 15 },
+        guardOn: true,
       }),
     ).toEqual({
       ok: false,
@@ -128,6 +138,7 @@ describe('checkAdminV2PartnerCurrencyAccept', () => {
       checkAdminV2PartnerCurrencyAccept({
         program: program({ upsize_max_cap: 300 }),
         body,
+        guardOn: true,
       }),
     ).toEqual({ ok: false, status: 400, message });
   });
@@ -140,6 +151,7 @@ describe('checkAdminV2PartnerCurrencyAccept', () => {
           partner_currency_held: { currency: 'THB', kept: 'USD', since: '' },
         }),
         body: { currency: 'THB' },
+        guardOn: true,
       }),
     ).toMatchObject({
       ok: false,
@@ -151,6 +163,87 @@ describe('checkAdminV2PartnerCurrencyAccept', () => {
     expect(adminV2PartnerCurrencyAcceptPath('a/b')).toBe(
       '/admin/offer/a%2Fb/partner-currency',
     );
+  });
+});
+
+describe('the accept honours the switch, and the shared rule is the page rule (#5438 slice 3, review round 1)', () => {
+  it('M1: answers the same 409 with its own words while the guard is not 1, and writes nothing', () => {
+    expect(
+      checkAdminV2PartnerCurrencyAccept({
+        program: program(),
+        body: { currency: 'VND', max_cap: 15 },
+        guardOn: false,
+      }),
+    ).toEqual({
+      ok: false,
+      status: 409,
+      code: ADMIN_V2_PARTNER_CURRENCY_NOT_HELD_CODE,
+      message: ADMIN_V2_PARTNER_CURRENCY_GUARD_OFF_MESSAGE,
+    });
+  });
+
+  it.each([
+    [15.555, 'Max cap: up to 7 digits and 2 decimals.'],
+    [1e308, 'Max cap: up to 7 digits and 2 decimals.'],
+    [0.0000001, 'Max cap: up to 7 digits and 2 decimals.'],
+    [12345678, 'Max cap: up to 7 digits and 2 decimals.'],
+  ])('L3: refuses %p as the page does', (cap, message) => {
+    expect(
+      checkAdminV2PartnerCurrencyAccept({
+        program: program(),
+        body: { currency: 'VND', max_cap: cap },
+        guardOn: true,
+      }),
+    ).toEqual({ ok: false, status: 400, message });
+  });
+
+  it('L3: takes -0 as 0, and 9999999.99 as typed', () => {
+    for (const [cap, saved] of [
+      [-0, 0],
+      [9999999.99, 9999999.99],
+      [15.5, 15.5],
+    ]) {
+      const check = checkAdminV2PartnerCurrencyAccept({
+        program: program(),
+        body: { currency: 'VND', max_cap: cap },
+        guardOn: true,
+      });
+      expect(check).toMatchObject({ ok: true });
+      expect(check.ok && Object.is(check.write.max_cap, saved)).toBe(true);
+    }
+  });
+
+  it('L4: a held code that is not three letters is no held currency, so the page shows nothing and the route answers 409', () => {
+    const held = program({
+      partner_currency_held: { currency: 'USDT', kept: 'THB', since: '' },
+    });
+    expect(adminV2PartnerCurrencyHeldOf(held)).toBeNull();
+    expect(
+      checkAdminV2PartnerCurrencyAccept({
+        program: held,
+        body: { currency: 'USDT', max_cap: 15 },
+        guardOn: true,
+      }),
+    ).toMatchObject({ ok: false, status: 409 });
+  });
+
+  it('M1: the admin read shows a held currency only while the guard is 1 and the record describes the program', () => {
+    const offer = { _id: 'p1', ...program() };
+    expect(withHeldPartnerCurrencyShown(offer, 'on')).toBe(offer);
+    for (const mode of ['off', 'dry-run'] as const) {
+      expect(withHeldPartnerCurrencyShown(offer, mode)).not.toHaveProperty(
+        'partner_currency_held',
+      );
+    }
+    const stale = { _id: 'p1', ...program({ currency: 'VND' }) };
+    expect(withHeldPartnerCurrencyShown(stale, 'on')).toEqual({
+      _id: 'p1',
+      currency: 'VND',
+      max_cap: 500,
+      upsize_max_cap: null,
+    });
+    const none = { _id: 'p2', currency: 'THB' };
+    expect(withHeldPartnerCurrencyShown(none, 'off')).toBe(none);
   });
 });
 
@@ -169,19 +262,23 @@ describe('writePartnerCurrencyAccept', () => {
     await writePartnerCurrencyAccept(model, {
       programId: 'p1',
       storedCurrency: undefined,
+      storedCaps: { max_cap: undefined, upsize_max_cap: 0 },
       held: { currency: 'USD', kept: '', since: '' },
-      write: { currency: 'USD' },
+      write: { currency: 'USD', cap_currency: 'USD' },
     });
 
     expect(model.findOneAndUpdate).toHaveBeenCalledWith(
       {
         _id: 'p1',
         currency: null,
+        // Review round 1, L5: the caps as the check read them.
+        max_cap: null,
+        upsize_max_cap: 0,
         'partner_currency_held.currency': 'USD',
         'partner_currency_held.kept': '',
       },
       {
-        $set: { currency: 'USD' },
+        $set: { currency: 'USD', cap_currency: 'USD' },
         $unset: { partner_currency_held: 1 },
       },
       { returnDocument: 'after' },
@@ -193,8 +290,9 @@ describe('writePartnerCurrencyAccept', () => {
       writePartnerCurrencyAccept(offers(null), {
         programId: 'p1',
         storedCurrency: 'THB',
+        storedCaps: { max_cap: 500, upsize_max_cap: null },
         held: { currency: 'VND', kept: 'THB', since: '' },
-        write: { currency: 'VND', max_cap: 15 },
+        write: { currency: 'VND', cap_currency: 'USD', max_cap: 15 },
       }),
     ).rejects.toMatchObject({
       response: { code: 'PARTNER_CURRENCY_NOT_HELD' },

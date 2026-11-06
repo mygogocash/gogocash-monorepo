@@ -10,6 +10,7 @@ import {
 import {
   type HeldCapCurrency,
   planCapCurrencyWrite,
+  reportHeldCapCurrencies,
   settleCapCurrency,
   withCapCurrencyPlan,
 } from './cap-currency-guard';
@@ -218,8 +219,20 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
       since: expect.any(Date),
     });
     expect(first).toHaveLength(1);
+    // The run's report went out (review round 1, L7: only then is it marked).
+    await reportHeldCapCurrencies(undefined, undefined, {
+      source: 'involve',
+      actor: { type: 'system', id: 'test', label: 'test' },
+      held: first,
+      now: new Date(),
+      offers: offerModel,
+    });
+    const reported = await offerModel.findOne({ offer_id: 5455 }).lean();
+    expect(reported?.partner_currency_held).toMatchObject({
+      reported_at: expect.any(Date),
+    });
 
-    const againBefore = recorded as unknown as Record<string, unknown>;
+    const againBefore = reported as unknown as Record<string, unknown>;
     const second: HeldCapCurrency[] = [];
     await settleCapCurrency(
       offerModel,
@@ -230,7 +243,7 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
     expect(second).toEqual([]);
     const same = await offerModel.findOne({ offer_id: 5455 }).lean();
     expect(same?.partner_currency_held).toEqual(
-      recorded?.partner_currency_held,
+      reported?.partner_currency_held,
     );
 
     // The partner moves on to another currency the caps count as USD: a new

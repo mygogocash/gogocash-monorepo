@@ -204,12 +204,22 @@ describe('planCapCurrencyWrite', () => {
       },
     );
 
-    it('off, a switch, a write with no currency or no stored one: nothing to clear', () => {
-      expect(
-        planCapCurrencyWrite('off', program({ partner_currency_held: held }), {
-          currency: 'THB',
-        }).clearHeld,
-      ).toBe(false);
+    it.each(['off', 'dry-run'] as const)(
+      '%s: clears it whenever the sync writes a currency, a switch included: nothing is kept then (review round 1, M1)',
+      (mode) => {
+        for (const currency of ['THB', 'VND']) {
+          expect(
+            planCapCurrencyWrite(
+              mode,
+              program({ partner_currency_held: held }),
+              { currency },
+            ).clearHeld,
+          ).toBe(true);
+        }
+      },
+    );
+
+    it('1 with a switch, a write with no currency or no stored one: nothing to clear', () => {
       expect(
         planCapCurrencyWrite('on', program({ partner_currency_held: held }), {
           currency: 'VND',
@@ -747,6 +757,95 @@ describe('capCurrencyMismatchFor (#5438 slice 2)', () => {
   });
 });
 
+describe('settleCapCurrency and the held-currency record, round 2 (#5438 slice 3)', () => {
+  /** Each updateOne answers the next matchedCount, then the last one again. */
+  function writer(...matchedCounts: number[]) {
+    const answers = [...matchedCounts];
+    return {
+      updateOne: jest.fn(async () => ({
+        matchedCount: answers.length > 1 ? answers.shift() : answers[0],
+      })),
+    };
+  }
+  const record = { currency: 'VND', kept: 'THB', since: new Date(0) };
+
+  it('dry-run with a record: clears it, then still records the caps currency and notes what 1 would hold', async () => {
+    const offers = writer(1);
+    const held: HeldCapCurrency[] = [];
+    const before = program({ partner_currency_held: record });
+
+    await settleCapCurrency(
+      offers,
+      planCapCurrencyWrite('dry-run', before, { currency: 'VND' }),
+      before,
+      held,
+    );
+
+    expect(
+      offers.updateOne.mock.calls.map((call: unknown[]) => call[1]),
+    ).toEqual([
+      { $unset: { partner_currency_held: 1 } },
+      { $set: { cap_currency: 'THB' } },
+    ]);
+    expect(held).toEqual([expect.objectContaining({ mode: 'dry-run' })]);
+  });
+
+  it('off with a record: one write clears it, and nothing else is written', async () => {
+    const offers = writer(1);
+    const before = program({ partner_currency_held: record });
+
+    await settleCapCurrency(
+      offers,
+      planCapCurrencyWrite('off', before, { currency: 'THB' }),
+      before,
+      [],
+    );
+
+    expect(offers.updateOne).toHaveBeenCalledTimes(1);
+    expect(offers.updateOne).toHaveBeenCalledWith(
+      { _id: PROGRAM_ID },
+      { $unset: { partner_currency_held: 1 } },
+      {},
+    );
+  });
+
+  it('L7: 1 reports a change recorded earlier whose report never went out, and names the record to mark', async () => {
+    const offers = writer(0);
+    const held: HeldCapCurrency[] = [];
+    const before = program({ partner_currency_held: record });
+
+    await settleCapCurrency(
+      offers,
+      planCapCurrencyWrite('on', before, { currency: 'VND' }),
+      before,
+      held,
+    );
+
+    expect(held).toEqual([
+      expect.objectContaining({
+        mode: 'on',
+        record: { currency: 'VND', kept: 'THB' },
+      }),
+    ]);
+  });
+
+  it('L7: 1 reports nothing for a change already reported', async () => {
+    const held: HeldCapCurrency[] = [];
+    const before = program({
+      partner_currency_held: { ...record, reported_at: new Date(1) },
+    });
+
+    await settleCapCurrency(
+      writer(0),
+      planCapCurrencyWrite('on', before, { currency: 'VND' }),
+      before,
+      held,
+    );
+
+    expect(held).toEqual([]);
+  });
+});
+
 describe('reportHeldCapCurrencies', () => {
   const actor = {
     type: 'system' as const,
@@ -764,6 +863,72 @@ describe('reportHeldCapCurrencies', () => {
       change: (plan.guarded ?? plan.wouldHold)!,
     } as HeldCapCurrency;
   }
+
+  describe('marks a record reported only once its entry and email are out (review round 1, L7)', () => {
+    const marked = (offers: { updateOne: jest.Mock }) =>
+      offers.updateOne.mock.calls.map(([filter, update]) => ({
+        filter,
+        update,
+      }));
+    const entry = () => ({
+      ...held('on'),
+      record: { currency: 'VND', kept: 'THB' },
+    });
+
+    it('marks it after the entry is saved and the email went out', async () => {
+      const offers = { updateOne: jest.fn().mockResolvedValue({}) };
+      await reportHeldCapCurrencies(
+        { append: jest.fn().mockResolvedValue(undefined) },
+        { dispatch: jest.fn().mockResolvedValue({ status: 'sent' }) } as never,
+        { source: 'involve', actor, held: [entry()], now, offers },
+      );
+
+      expect(marked(offers)).toEqual([
+        {
+          filter: {
+            _id: PROGRAM_ID,
+            'partner_currency_held.currency': 'VND',
+            'partner_currency_held.kept': 'THB',
+          },
+          update: { $set: { 'partner_currency_held.reported_at': now } },
+        },
+      ]);
+    });
+
+    it.each([
+      ['the email failed', { status: 'failed' }, false],
+      ['the email threw', null, false],
+      ['the entry was not saved', { status: 'sent' }, true],
+    ])('does not mark it when %s', async (_label, result, appendFails) => {
+      const offers = { updateOne: jest.fn().mockResolvedValue({}) };
+      const dispatch =
+        result === null
+          ? jest.fn().mockRejectedValue(new Error('down'))
+          : jest.fn().mockResolvedValue(result);
+      await reportHeldCapCurrencies(
+        {
+          append: appendFails
+            ? jest.fn().mockRejectedValue(new Error('db'))
+            : jest.fn().mockResolvedValue(undefined),
+        },
+        { dispatch } as never,
+        { source: 'involve', actor, held: [entry()], now, offers },
+      );
+
+      expect(offers.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('never marks a dry-run entry', async () => {
+      const offers = { updateOne: jest.fn().mockResolvedValue({}) };
+      await reportHeldCapCurrencies(
+        { append: jest.fn().mockResolvedValue(undefined) },
+        { dispatch: jest.fn().mockResolvedValue({ status: 'sent' }) } as never,
+        { source: 'involve', actor, held: [held('dry-run')], now, offers },
+      );
+
+      expect(offers.updateOne).not.toHaveBeenCalled();
+    });
+  });
 
   it('records nothing and sends nothing for a run that held nothing', async () => {
     const activity = { append: jest.fn() };

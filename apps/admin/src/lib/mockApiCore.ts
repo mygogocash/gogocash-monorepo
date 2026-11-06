@@ -6015,9 +6015,11 @@ async function handleMockPATCH(
     if (!offer) {
       return jsonErr(404, { statusCode: 404, message: "Offer not found" });
     }
+    // The mock has no switch: it serves a held record as the API does at 1.
     const check = checkAdminV2PartnerCurrencyAccept({
       program: offer,
       body: b,
+      guardOn: true,
     });
     if (check.ok === false) {
       return jsonErr(check.status, {
@@ -6027,6 +6029,8 @@ async function handleMockPATCH(
       });
     }
     offer.currency = check.write.currency;
+    (offer as Offer & { cap_currency?: string }).cap_currency =
+      check.write.cap_currency;
     if (check.write.max_cap !== undefined) offer.max_cap = check.write.max_cap;
     if (check.write.upsize_max_cap !== undefined) {
       offer.upsize_max_cap = check.write.upsize_max_cap;

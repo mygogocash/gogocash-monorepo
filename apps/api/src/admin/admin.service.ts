@@ -3373,10 +3373,15 @@ export class AdminService {
       .exec()) as unknown as Record<string, unknown> | null;
     if (!before) throw new NotFoundException('Offer not found');
     assertOfferWritable(tokensFromOffer(before), access);
-    const check = checkAdminV2PartnerCurrencyAccept({ program: before, body });
+    const check = checkAdminV2PartnerCurrencyAccept({
+      program: before,
+      body,
+      // Review round 1, M1: only while a sync keeps currencies.
+      guardOn: capCurrencyGuardMode() === 'on',
+    });
     if (check.ok === false) {
       throw check.status === 409
-        ? partnerCurrencyNotHeld()
+        ? partnerCurrencyNotHeld(check.message)
         : new BadRequestException(check.message);
     }
     const save = async (session?: import('mongoose').ClientSession) => {
@@ -3385,6 +3390,10 @@ export class AdminService {
         {
           programId: objectId,
           storedCurrency: before.currency,
+          storedCaps: {
+            max_cap: before.max_cap,
+            upsize_max_cap: before.upsize_max_cap,
+          },
           held: check.held,
           write: check.write,
         },

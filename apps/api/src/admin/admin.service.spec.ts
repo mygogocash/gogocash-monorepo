@@ -7634,8 +7634,13 @@ describe('AdminService', () => {
       partner_currency_held: undefined,
     });
     let findOneAndUpdate: jest.Mock;
+    const GUARD = 'PROGRAM_CAP_CURRENCY_GUARD_ENABLED';
+    let previousGuard: string | undefined;
 
     beforeEach(() => {
+      // Review round 1, M1: the accept runs only while the guard is 1.
+      previousGuard = process.env[GUARD];
+      process.env[GUARD] = '1';
       findOneAndUpdate = jest.fn().mockReturnValue(makeQuery(accepted()));
       (offerModel as Record<string, unknown>).findOneAndUpdate =
         findOneAndUpdate;
@@ -7643,6 +7648,36 @@ describe('AdminService', () => {
       adminActivity.appendRequired.mockClear();
       brandTermsVersionModel.create.mockClear();
     });
+
+    afterEach(() => {
+      if (previousGuard === undefined) delete process.env[GUARD];
+      else process.env[GUARD] = previousGuard;
+    });
+
+    it.each([undefined, '0', 'dry-run'])(
+      'A0: with the guard %p, answers 409 PARTNER_CURRENCY_NOT_HELD in its own words and writes nothing (review M1)',
+      async (value) => {
+        if (value === undefined) delete process.env[GUARD];
+        else process.env[GUARD] = value;
+        offerModel.findById.mockReturnValue(makeQuery(stored()));
+
+        const failure = await service
+          .acceptOfferPartnerCurrency(
+            offerId,
+            { currency: 'VND', max_cap: 15, upsize_max_cap: 9 },
+            HQ_ACCESS,
+            actor,
+          )
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(ConflictException);
+        expect((failure as ConflictException).getResponse()).toEqual({
+          code: 'PARTNER_CURRENCY_NOT_HELD',
+          message: expect.stringContaining('The currency guard is not on'),
+        });
+        expect(findOneAndUpdate).not.toHaveBeenCalled();
+      },
+    );
 
     it('A1: saves the held currency and the caps typed again in one write that clears the record, with its terms version and its entry in the same transaction', async () => {
       offerModel.findById.mockReturnValue(makeQuery(stored()));
@@ -7661,11 +7696,18 @@ describe('AdminService', () => {
         {
           _id: new Types.ObjectId(offerId),
           currency: 'THB',
+          max_cap: 500,
+          upsize_max_cap: 300,
           'partner_currency_held.currency': 'VND',
           'partner_currency_held.kept': 'THB',
         },
         {
-          $set: { currency: 'VND', max_cap: 15, upsize_max_cap: 9 },
+          $set: {
+            currency: 'VND',
+            cap_currency: 'USD',
+            max_cap: 15,
+            upsize_max_cap: 9,
+          },
           $unset: { partner_currency_held: 1 },
         },
         { returnDocument: 'after', session: SESSION },
@@ -7772,19 +7814,28 @@ describe('AdminService', () => {
       },
     );
 
-    it("A5: refuses a country admin outside the program's market before anything is checked or written", async () => {
-      offerModel.findById.mockReturnValue(makeQuery(stored()));
+    it.each([
+      ['a valid accept', { currency: 'VND', max_cap: 15, upsize_max_cap: 9 }],
+      // Review round 1, L6: the scope answers first, so the 403 never tells
+      // whether the program holds a currency or which caps it has.
+      ['a wrong currency', { currency: 'USD', max_cap: 15, upsize_max_cap: 9 }],
+      ['a missing cap', { currency: 'VND', max_cap: 15 }],
+    ])(
+      "A5: refuses a country admin outside the program's market before anything is checked or written, for %s",
+      async (_label, body) => {
+        offerModel.findById.mockReturnValue(makeQuery(stored()));
 
-      await expect(
-        service.acceptOfferPartnerCurrency(
-          offerId,
-          { currency: 'VND', max_cap: 15, upsize_max_cap: 9 },
-          VN_ACCESS as never,
-          actor,
-        ),
-      ).rejects.toBeInstanceOf(ForbiddenException);
-      expect(findOneAndUpdate).not.toHaveBeenCalled();
-    });
+        await expect(
+          service.acceptOfferPartnerCurrency(
+            offerId,
+            body,
+            VN_ACCESS as never,
+            actor,
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(findOneAndUpdate).not.toHaveBeenCalled();
+      },
+    );
 
     it('A6: on the legacy path, writes with no session and appends its entry after', async () => {
       categoryIntegrity.withNormalWrite.mockImplementationOnce(

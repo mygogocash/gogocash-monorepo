@@ -469,6 +469,8 @@ export class OptimiseService {
       actor: syncActor,
       held: heldCurrencies,
       now: new Date(),
+      // #5438 slice 3: marks each record reported once it is out.
+      offers: this.offerModel as never,
     });
     await this.hideMissingCampaigns(ids, complete);
     return {

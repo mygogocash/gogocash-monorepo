@@ -1374,6 +1374,12 @@ function currencyCodeOf(value: unknown): string {
 }
 
 /**
+ * A held code the page can accept: blank, or three letters (ISO 4217), the
+ * DTO's limit too (review round 1, L4). Any other is no held currency.
+ */
+const HELD_CODE = /^(?:[A-Z]{3})?$/;
+
+/**
  * The held partner currency the program page offers to accept, or null. A
  * record counts only while it still describes the program: it kept the
  * program's current currency, and the partner's currency counts the caps
@@ -1389,6 +1395,8 @@ export function adminV2PartnerCurrencyHeldOf(program: {
   if (!held || typeof held !== "object" || Array.isArray(held)) return null;
   const { currency, kept, since } = held as Record<string, unknown>;
   if (typeof currency !== "string" || typeof kept !== "string") return null;
+  if (!HELD_CODE.test(currencyCodeOf(currency))) return null;
+  if (!HELD_CODE.test(currencyCodeOf(kept))) return null;
   if (currencyCodeOf(kept) !== currencyCodeOf(program.currency)) return null;
   if (adminV2MaxCapCurrency(currency) === adminV2MaxCapCurrency(kept)) {
     return null;
@@ -1415,6 +1423,15 @@ export const ADMIN_V2_PARTNER_CURRENCY_NOT_HELD_CODE =
 export const ADMIN_V2_PARTNER_CURRENCY_NOT_HELD_MESSAGE =
   "This program no longer waits on that partner currency, so nothing was saved. Reload the program to see its currency now.";
 
+/**
+ * Review round 1, M1: the same 409 while PROGRAM_CAP_CURRENCY_GUARD_ENABLED
+ * is not `1`. Off and in dry-run no sync keeps a currency, so a record left
+ * from an earlier `1` describes nothing, and an accept would be undone by
+ * the next sync, which writes the partner's currency over the caps.
+ */
+export const ADMIN_V2_PARTNER_CURRENCY_GUARD_OFF_MESSAGE =
+  "The currency guard is not on, so no partner currency is waiting to be accepted. Nothing was saved.";
+
 /** The body of `PATCH /admin/offer/:id/partner-currency`. */
 export interface AdminV2PartnerCurrencyAcceptBody {
   /** The held partner currency, as the page shows it (any case). */
@@ -1428,9 +1445,10 @@ export interface AdminV2PartnerCurrencyAcceptBody {
 export type AdminV2PartnerCurrencyAcceptCheck =
   | {
       ok: true;
-      /** What one write saves: the currency and every cap sent. */
+      /** What one write saves: the currency, its caps' currency and every cap sent. */
       write: {
         currency: string;
+        cap_currency: AdminV2MaxCapCurrency;
         max_cap?: number | null;
         upsize_max_cap?: number | null;
       };
@@ -1448,6 +1466,9 @@ const ACCEPT_CAPS = [
   ["upsize_max_cap", "Upsize Max cap"],
 ] as const;
 
+/** A cap typed again: up to 7 digits and 2 decimals, as the program page takes it. */
+const CAP_AGAIN = /^\d{1,7}(?:\.\d{1,2})?$/;
+
 /** The 400 for a cap the program has that the accept did not type again. */
 export function adminV2PartnerCurrencyCapRequiredMessage(
   label: "Max cap" | "Upsize Max cap",
@@ -1460,14 +1481,18 @@ export function adminV2PartnerCurrencyCapRequiredMessage(
  * #5438 slice 3: the one check the API (`PATCH /admin/offer/:id/partner-
  * currency`) and the admin mock apply to an accept. Nothing is written here.
  *
+ * - The guard must be at `1` (`guardOn`), else 409
+ *   ADMIN_V2_PARTNER_CURRENCY_NOT_HELD_CODE with
+ *   ADMIN_V2_PARTNER_CURRENCY_GUARD_OFF_MESSAGE (review round 1, M1).
  * - The program must hold a partner currency (`adminV2PartnerCurrencyHeldOf`)
- *   and the body must name it (any case), else 409
- *   ADMIN_V2_PARTNER_CURRENCY_NOT_HELD_CODE.
- * - A cap sent must be a number of 0 or more (0 turns it off), or null.
+ *   and the body must name it (any case), else the same 409.
+ * - A cap sent must be a number of 0 or more (0 turns it off) with up to 7
+ *   digits and 2 decimals, as the page takes it (review round 1, L3), or null.
  * - Every cap the program has now (above 0) must be sent again as a number:
  *   the decision is that an admin accepts by re-entering the caps in the new
  *   currency, and the old number was typed in the old one.
- * - The write is the held currency and the caps sent, saved together.
+ * - The write is the held currency, its caps' currency
+ *   (`adminV2MaxCapCurrency` of it) and the caps sent, saved together.
  */
 export function checkAdminV2PartnerCurrencyAccept(input: {
   program: {
@@ -1481,7 +1506,17 @@ export function checkAdminV2PartnerCurrencyAccept(input: {
     max_cap?: unknown;
     upsize_max_cap?: unknown;
   };
+  /** PROGRAM_CAP_CURRENCY_GUARD_ENABLED is `1`. */
+  guardOn: boolean;
 }): AdminV2PartnerCurrencyAcceptCheck {
+  if (!input.guardOn) {
+    return {
+      ok: false,
+      status: 409,
+      code: ADMIN_V2_PARTNER_CURRENCY_NOT_HELD_CODE,
+      message: ADMIN_V2_PARTNER_CURRENCY_GUARD_OFF_MESSAGE,
+    };
+  }
   const held = adminV2PartnerCurrencyHeldOf(input.program);
   if (!held || currencyCodeOf(input.body.currency) !== held.currency) {
     return {
@@ -1494,11 +1529,12 @@ export function checkAdminV2PartnerCurrencyAccept(input: {
   const capCurrency = adminV2MaxCapCurrency(held.currency);
   const write: {
     currency: string;
+    cap_currency: AdminV2MaxCapCurrency;
     max_cap?: number | null;
     upsize_max_cap?: number | null;
-  } = { currency: held.currency };
+  } = { currency: held.currency, cap_currency: capCurrency };
   for (const [field, label] of ACCEPT_CAPS) {
-    const sent = input.body[field];
+    let sent = input.body[field];
     if (sent !== undefined && sent !== null) {
       if (typeof sent !== "number" || !Number.isFinite(sent)) {
         return {
@@ -1512,6 +1548,15 @@ export function checkAdminV2PartnerCurrencyAccept(input: {
           ok: false,
           status: 400,
           message: `${label} cannot be negative`,
+        };
+      }
+      // -0 is 0.
+      if (sent === 0) sent = 0;
+      if (!CAP_AGAIN.test(String(sent))) {
+        return {
+          ok: false,
+          status: 400,
+          message: `${label}: up to 7 digits and 2 decimals.`,
         };
       }
     }

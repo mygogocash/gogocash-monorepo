@@ -19,8 +19,11 @@ export function SectionHead({
   description,
   chip,
   actions,
+  focusable,
 }: {
   id?: string;
+  /** The heading takes focus from a script (`tabIndex={-1}`), never from Tab. */
+  focusable?: boolean;
   title: string;
   description?: ReactNode;
   /** A count or note in a chip after the title: "6 programs". */
@@ -33,6 +36,7 @@ export function SectionHead({
         <div className="flex flex-wrap items-center gap-2">
           <h2
             id={id}
+            tabIndex={focusable ? -1 : undefined}
             className="text-ggc-card-title text-ggc-ink m-0 font-bold"
           >
             {title}

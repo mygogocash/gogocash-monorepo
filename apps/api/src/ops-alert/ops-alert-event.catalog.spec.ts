@@ -2969,12 +2969,18 @@ describe('ops.affiliate.partner_currency_held (#5438)', () => {
     // #5438 slice 3: the one-step accept replaces clearing the caps, so the
     // email no longer names a window with no cap.
     expect(rendered.text).toContain(
-      'a Super Admin opens the program page and types the caps again in it',
+      'on the redesigned program page (the "brands" piece of the admin design mix), a Super Admin opens the program and types the caps again in it',
     );
     expect(rendered.text).toContain(
-      'The currency and the caps are saved together',
+      'the currency and the caps are saved together',
     );
-    expect(rendered.text).not.toContain('clear both caps');
+    // Review round 1, M3: the classic admin keeps its steps and their window.
+    expect(rendered.text).toContain(
+      'On the classic admin, clear both caps and save, let a partner sync save the new currency',
+    );
+    expect(rendered.text).toContain(
+      'a new purchase on the program is capped only by the Fee Structure Max cap',
+    );
     expect(rendered.text).toContain('This email comes once for each change');
     expect(rendered.text).toContain('Batch ref : abc123');
     expect(rendered.cta?.href).toMatch(/\/brands$/);
@@ -3013,7 +3019,7 @@ describe('ops.affiliate.partner_currency_held (#5438)', () => {
     expect(rendered.text).not.toContain('is held');
     // It saved the new currency, so there is nothing to accept (slice 3).
     expect(rendered.text).toContain(
-      'type its caps again in the currency its program page now shows',
+      'clear both caps and save, then type them again in the currency its program page now shows',
     );
     expect(rendered.text).not.toContain('saved together');
   });

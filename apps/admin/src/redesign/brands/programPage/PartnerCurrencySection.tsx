@@ -1,10 +1,12 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import {
   adminV2MaxCapCurrency,
   adminV2PartnerCurrencyAcceptPath,
+  adminV2ProgramCapCurrency,
   adminV2PartnerCurrencyHeldOf,
   type AdminV2PartnerCurrencyAcceptBody,
 } from "@gogocash/contracts";
@@ -27,6 +29,22 @@ function parseCapAgain(raw: string): number | null {
   const text = raw.trim();
   if (/^0+(?:\.0{1,2})?$/.test(text)) return 0;
   return parseMoney(text);
+}
+
+/** Review round 1, L1: no clear answer came back (no status, a timeout or a 5xx). */
+export const ACCEPT_UNCLEAR =
+  "No clear answer came back, so the partner currency may have been accepted. The program is being read again: check it before you try again.";
+
+/** What the page focuses after an accept, as the section goes away. */
+const AFTER_ACCEPT_FOCUS = "program-cashback-title";
+
+function statusOf(failure: unknown): number | undefined {
+  const value = failure as {
+    status?: unknown;
+    response?: { status?: unknown };
+  } | null;
+  const status = value?.status ?? value?.response?.status;
+  return typeof status === "number" ? status : undefined;
 }
 
 function shownCode(code: string): string {
@@ -55,21 +73,30 @@ export default function PartnerCurrencySection({
   edit: SectionEdit;
 }) {
   const held = adminV2PartnerCurrencyHeldOf(offer);
+  const queryClient = useQueryClient();
   const [maxCap, setMaxCap] = useState("");
   const [upsizeCap, setUpsizeCap] = useState("");
   const [saving, setSaving] = useState(false);
+  // Review round 1, L1: Save stays off after an answer that proves nothing,
+  // until the program read again decides.
+  const [unclear, setUnclear] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!held) return null;
 
   const partner = shownCode(held.currency);
   const kept = shownCode(held.kept);
-  const oldCapCurrency = adminV2MaxCapCurrency(offer.currency);
+  const oldCapCurrency = adminV2ProgramCapCurrency(offer);
   const newCapCurrency = adminV2MaxCapCurrency(held.currency);
   const hasMax = isCap(offer.max_cap);
   const hasUpsize = isCap(offer.upsize_max_cap);
 
+  const readAgain = () =>
+    queryClient.invalidateQueries({
+      queryKey: ["getOffersDetailData", offer._id],
+    });
+
   const save = async () => {
-    if (saving) return;
+    if (saving || unclear) return;
     const body: AdminV2PartnerCurrencyAcceptBody = { currency: held.currency };
     if (hasMax) {
       const value = parseCapAgain(maxCap);
@@ -94,13 +121,28 @@ export default function PartnerCurrencySection({
       edit.onSaved(
         `${partner} accepted. The caps are in ${newCapCurrency} now.`,
       );
+      // Review round 1, L2: the section goes once the program is read again,
+      // so focus moves to the Cashback heading, never to the page body.
+      window.setTimeout(() => {
+        document.getElementById(AFTER_ACCEPT_FOCUS)?.focus();
+      }, 0);
     } catch (failure) {
-      setError(
-        getApiErrorMessage(
-          failure,
-          "The partner currency could not be accepted.",
-        ),
-      );
+      const status = statusOf(failure);
+      if (status === undefined || status === 408 || status >= 500) {
+        setUnclear(true);
+        setError(ACCEPT_UNCLEAR);
+        void readAgain();
+      } else {
+        setError(
+          getApiErrorMessage(
+            failure,
+            "The partner currency could not be accepted.",
+          ),
+        );
+        // A 409 says the record moved on: read it again so the page shows
+        // what the program holds now.
+        if (status === 409) void readAgain();
+      }
     } finally {
       setSaving(false);
     }
@@ -122,7 +164,7 @@ export default function PartnerCurrencySection({
             canEdit={edit.canEdit}
             blocked={edit.blocked}
             blockedReason={edit.blockedReason}
-            saving={saving}
+            saving={saving || unclear}
             saveLabel={`Accept ${partner}`}
             onEdit={edit.onEdit}
             onCancel={edit.onClose}

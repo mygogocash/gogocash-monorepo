@@ -1340,6 +1340,7 @@ export {
   checkAdminV2UpsizeMaxCapCurrency,
   ADMIN_V2_PARTNER_CURRENCY_NOT_HELD_CODE,
   ADMIN_V2_PARTNER_CURRENCY_NOT_HELD_MESSAGE,
+  ADMIN_V2_PARTNER_CURRENCY_GUARD_OFF_MESSAGE,
   adminV2PartnerCurrencyAcceptPath,
   adminV2PartnerCurrencyCapRequiredMessage,
   adminV2PartnerCurrencyHeldOf,

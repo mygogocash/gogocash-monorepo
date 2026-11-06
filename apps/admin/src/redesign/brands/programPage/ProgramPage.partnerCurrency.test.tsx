@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   approveOffer: vi.fn(),
   rejectOffer: vi.fn(),
   apiRole: "viewer" as string,
+  isHq: true,
   perms: new Set<string>(),
   rules: null as unknown,
   rulesRead: "done" as "done" | "pending" | "error",
@@ -61,8 +62,8 @@ vi.mock("@/hooks/useSystemFeePercent", () => ({
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     apiRole: mocks.apiRole,
-    countrySet: "all",
-    isHq: true,
+    countrySet: mocks.isHq ? "all" : ["VN"],
+    isHq: mocks.isHq,
     can: (permission: string) => mocks.perms.has(permission),
   }),
 }));
@@ -86,6 +87,7 @@ vi.mock("./CashbackTermsHistory", () => ({
 }));
 
 import ProgramPage from "./ProgramPage";
+import { ACCEPT_UNCLEAR } from "./PartnerCurrencySection";
 
 /*
  * #5438 slice 3 (founder decision C): a partner sync kept this capped
@@ -180,6 +182,7 @@ async function openAccept() {
 describe("ProgramPage > a partner currency a sync kept out (#5438 slice 3)", () => {
   beforeEach(() => {
     mocks.apiRole = "superadmin";
+    mocks.isHq = true;
     mocks.perms = new Set();
     mocks.rules = null;
     mocks.rulesRead = "done";
@@ -365,5 +368,129 @@ describe("ProgramPage > a partner currency a sync kept out (#5438 slice 3)", () 
       "Max cap: A number up to 2 decimals.",
     );
     expect(mocks.patch).not.toHaveBeenCalled();
+  });
+
+  async function typeBoth() {
+    fireEvent.change(screen.getByLabelText("Max cap (USD)"), {
+      target: { value: "15" },
+    });
+    fireEvent.change(screen.getByLabelText("Upsize Max cap (USD)"), {
+      target: { value: "9" },
+    });
+  }
+
+  it.each([
+    ["no answer at all", {}],
+    ["a timeout", { status: 408, data: { message: "Request Timeout" } }],
+    ["a server error", { status: 502, data: { message: "Bad Gateway" } }],
+  ])(
+    "P9: %s says the currency may have been accepted, keeps Accept off and reads the program again (review L1)",
+    async (_label, failure) => {
+      mocks.patch.mockRejectedValue(failure);
+      renderPage();
+      await openAccept();
+      await typeBoth();
+      const readsBefore = programReads();
+
+      fireEvent.click(screen.getByRole("button", { name: "Accept VND" }));
+
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        ACCEPT_UNCLEAR,
+      );
+      await waitFor(() => expect(programReads()).toBeGreaterThan(readsBefore));
+      const accept = screen.queryByRole("button", { name: "Saving…" });
+      expect(accept?.hasAttribute("disabled")).toBe(true);
+      expect(mocks.patch).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("P10: a 409 shows the server's words and reads the program again, so a gone record goes away (review L1)", async () => {
+    mocks.patch.mockRejectedValue({
+      status: 409,
+      data: {
+        statusCode: 409,
+        code: "PARTNER_CURRENCY_NOT_HELD",
+        message: NOT_HELD,
+      },
+    });
+    renderPage();
+    await openAccept();
+    await typeBoth();
+    const readsBefore = programReads();
+
+    fireEvent.click(screen.getByRole("button", { name: "Accept VND" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(NOT_HELD);
+    await waitFor(() => expect(programReads()).toBeGreaterThan(readsBefore));
+  });
+
+  it("P11: after an accept, focus lands on the Cashback heading, never on the page body (review L2)", async () => {
+    renderPage();
+    await openAccept();
+    await typeBoth();
+    mocks.fetcher.mockResolvedValue(
+      held({ currency: "VND", partner_currency_held: null, max_cap: 15 }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Accept VND" }));
+
+    await waitFor(() =>
+      expect(document.activeElement?.id).toBe("program-cashback-title"),
+    );
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("P12: Cancel then Edit opens the boxes empty again, with no old error (review L6)", async () => {
+    renderPage();
+    await openAccept();
+    fireEvent.change(screen.getByLabelText("Max cap (USD)"), {
+      target: { value: "15.555" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Accept VND" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await openAccept();
+
+    expect(
+      (screen.getByLabelText("Max cap (USD)") as HTMLInputElement).value,
+    ).toBe("");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each(["approver", "support", "viewer"])(
+    "P13: an %s sees the notice and no Edit, as the API's Super Admin floor refuses them (review L6)",
+    async (role) => {
+      mocks.apiRole = role;
+      renderPage();
+
+      expect(
+        await screen.findByRole("heading", { name: "Partner currency" }),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole("button", { name: "Edit partner currency" }),
+      ).toBeNull();
+    },
+  );
+
+  it("P14: a country Super Admin outside the program's market sees Edit, and the API's refusal in its own words (review L6)", async () => {
+    mocks.isHq = false;
+    const outOfScope = "This record is outside your assigned markets.";
+    mocks.patch.mockRejectedValue({
+      status: 403,
+      data: { statusCode: 403, message: outOfScope },
+    });
+    renderPage();
+    await openAccept();
+    await typeBoth();
+
+    fireEvent.click(screen.getByRole("button", { name: "Accept VND" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(outOfScope);
+    expect(
+      screen
+        .getByRole("button", { name: "Accept VND" })
+        .hasAttribute("disabled"),
+    ).toBe(false);
   });
 });

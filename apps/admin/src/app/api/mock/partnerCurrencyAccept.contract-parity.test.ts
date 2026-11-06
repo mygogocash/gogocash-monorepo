@@ -56,7 +56,11 @@ describe("PATCH /admin/offer/:id/partner-currency mock matches the contract (#54
   it("saves the held currency and the caps typed again, and clears the record", async () => {
     const body = { currency: "vnd", max_cap: 15, upsize_max_cap: 0 };
     expect(
-      checkAdminV2PartnerCurrencyAccept({ program: target, body }),
+      checkAdminV2PartnerCurrencyAccept({
+        program: target,
+        body,
+        guardOn: true,
+      }),
     ).toMatchObject({ ok: true });
 
     const answer = await call(body);
@@ -88,7 +92,11 @@ describe("PATCH /admin/offer/:id/partner-currency mock matches the contract (#54
 
   it("answers the contract's 400 for a cap the program has that was not typed again", async () => {
     const body = { currency: "VND", max_cap: 15 };
-    const check = checkAdminV2PartnerCurrencyAccept({ program: target, body });
+    const check = checkAdminV2PartnerCurrencyAccept({
+      program: target,
+      body,
+      guardOn: true,
+    });
 
     const answer = await call(body);
 

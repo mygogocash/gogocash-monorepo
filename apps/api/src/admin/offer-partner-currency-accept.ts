@@ -4,10 +4,15 @@ import type { ClientSession } from 'mongoose';
 import {
   ADMIN_V2_PARTNER_CURRENCY_NOT_HELD_CODE,
   ADMIN_V2_PARTNER_CURRENCY_NOT_HELD_MESSAGE,
-  adminV2MaxCapCurrency,
+  adminV2PartnerCurrencyHeldOf,
+  adminV2ProgramCapCurrency,
+  type AdminV2MaxCapCurrency,
   type AdminV2PartnerCurrencyHeld,
 } from '@gogocash/contracts';
-import { PARTNER_CURRENCY_HELD_FIELD } from 'src/affiliate/cap-currency-guard';
+import {
+  type CapCurrencyGuardMode,
+  PARTNER_CURRENCY_HELD_FIELD,
+} from 'src/affiliate/cap-currency-guard';
 
 import type { AppendActivityInput } from './activity/admin-activity.service';
 import {
@@ -32,11 +37,31 @@ const PARTNER_CURRENCY_NOT_HELD =
   'PARTNER_CURRENCY_NOT_HELD' satisfies typeof ADMIN_V2_PARTNER_CURRENCY_NOT_HELD_CODE;
 
 /** The 409 when the program no longer holds the currency the page sent. */
-export function partnerCurrencyNotHeld(): ConflictException {
-  return new ConflictException({
-    code: PARTNER_CURRENCY_NOT_HELD,
-    message: ADMIN_V2_PARTNER_CURRENCY_NOT_HELD_MESSAGE,
-  });
+export function partnerCurrencyNotHeld(
+  message: string = ADMIN_V2_PARTNER_CURRENCY_NOT_HELD_MESSAGE,
+): ConflictException {
+  return new ConflictException({ code: PARTNER_CURRENCY_NOT_HELD, message });
+}
+
+/**
+ * Review round 1, M1: the program as the admin read (`GET
+ * /offer/admin/:id`) sends it. The held partner currency is sent only while
+ * the guard is `1` and the record still describes the program
+ * (`adminV2PartnerCurrencyHeldOf`), the rule the accept route applies, so
+ * the page never offers an accept the route refuses. Off and in dry-run no
+ * sync keeps a currency, so a record left from an earlier `1` is dropped.
+ */
+export function withHeldPartnerCurrencyShown<T extends object>(
+  offer: T,
+  mode: CapCurrencyGuardMode,
+): T {
+  const record = offer as Record<string, unknown>;
+  if (!(PARTNER_CURRENCY_HELD_FIELD in record)) return offer;
+  if (mode === 'on' && adminV2PartnerCurrencyHeldOf(record) !== null) {
+    return offer;
+  }
+  const { [PARTNER_CURRENCY_HELD_FIELD]: _hidden, ...shown } = record;
+  return shown as T;
 }
 
 type AcceptWriter = {
@@ -59,9 +84,15 @@ export async function writePartnerCurrencyAccept(
     programId: unknown;
     /** The program's `currency` as the check read it. */
     storedCurrency: unknown;
+    /**
+     * Review round 1, L5: both caps as the check read them, so a cap saved
+     * in between (one nobody typed again) makes the write miss.
+     */
+    storedCaps: { max_cap: unknown; upsize_max_cap: unknown };
     held: AdminV2PartnerCurrencyHeld;
     write: {
       currency: string;
+      cap_currency: AdminV2MaxCapCurrency;
       max_cap?: number | null;
       upsize_max_cap?: number | null;
     };
@@ -75,6 +106,8 @@ export async function writePartnerCurrencyAccept(
         _id: input.programId,
         currency:
           input.storedCurrency === undefined ? null : input.storedCurrency,
+        max_cap: storedOrNull(input.storedCaps.max_cap),
+        upsize_max_cap: storedOrNull(input.storedCaps.upsize_max_cap),
         [`${PARTNER_CURRENCY_HELD_FIELD}.currency`]: input.held.currency,
         [`${PARTNER_CURRENCY_HELD_FIELD}.kept`]: input.held.kept,
       },
@@ -88,6 +121,11 @@ export async function writePartnerCurrencyAccept(
     .exec()) as Record<string, unknown> | null;
   if (!updated) throw partnerCurrencyNotHeld();
   return updated;
+}
+
+/** A Mongo filter value: a missing field reads as null. */
+function storedOrNull(value: unknown): unknown {
+  return value === undefined ? null : value;
 }
 
 function capOrNull(value: unknown): unknown {
@@ -112,8 +150,8 @@ export function partnerCurrencyAcceptedEntry(input: {
   geo: Record<string, unknown>;
   now: Date;
 }): AppendActivityInput {
-  const capCurrencyBefore = adminV2MaxCapCurrency(input.before.currency);
-  const capCurrencyAfter = adminV2MaxCapCurrency(input.after.currency);
+  const capCurrencyBefore = adminV2ProgramCapCurrency(input.before);
+  const capCurrencyAfter = adminV2ProgramCapCurrency(input.after);
   const brandId = brandIdOf(input.before) ?? brandIdOf(input.after);
   return {
     actor_type: 'admin',
