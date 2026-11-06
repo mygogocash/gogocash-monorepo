@@ -60,6 +60,8 @@ const http = vi.hoisted(() => ({
 const perms = vi.hoisted(() => ({
   apiRole: "superadmin" as string,
   isHq: true,
+  /** The markets of an admin held to some (`isHq` false). */
+  markets: ["TH"] as string[],
 }));
 
 vi.mock("@/lib/api/adminModulesApi", () => ({ ...api }));
@@ -70,8 +72,10 @@ vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     apiRole: perms.apiRole,
     role: perms.apiRole === "superadmin" ? "super_admin" : perms.apiRole,
-    countrySet: perms.isHq ? "all" : ["TH"],
+    countrySet: perms.isHq ? "all" : perms.markets,
     isHq: perms.isHq,
+    // #5287: the plans are one THB list, Thailand's (the hook's rule).
+    canMutateThbList: perms.isHq || perms.markets.includes("TH"),
     can: () => perms.apiRole !== "viewer",
   }),
 }));
@@ -112,9 +116,13 @@ function renderPage() {
 
 const never = () => new Promise<never>(() => {});
 
+const OUTSIDE_THAILAND_PLANS =
+  "Only admins whose markets include Thailand can change plans: one THB plan list serves every country.";
+
 beforeEach(() => {
   perms.apiRole = "superadmin";
   perms.isHq = true;
+  perms.markets = ["TH"];
   api.getSubscriptionStats.mockResolvedValue(FIXTURE_STATS);
   api.getSubscriptionPlans.mockResolvedValue(FIXTURE_PLANS);
   api.getSubscriptions.mockResolvedValue(
@@ -938,6 +946,55 @@ describe("SubscriptionPage: who may change what", () => {
     expect(screen.queryByRole("button", { name: /^Edit / })).toBeNull();
   });
 
+  // #5287 (founder, 6 Nov 2026): the plans are one THB list, Thailand's.
+  // The API refuses a plan save from an admin whose markets leave out
+  // Thailand, so the page offers none; a subscriber's Cancel stays, held to
+  // the admin's markets by the server (#5570).
+  it("a Super Admin whose markets leave out Thailand sees no plan edits, says why, and keeps Cancel", async () => {
+    perms.isHq = false;
+    perms.markets = ["VN"];
+    const user = userEvent.setup();
+    renderPage();
+    const plans = await screen.findByRole("region", { name: "Plans" });
+    expect(within(plans).getByText("Monthly plan")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add a plan" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Edit / })).toBeNull();
+    expect(within(plans).getByText(OUTSIDE_THAILAND_PLANS)).toBeTruthy();
+
+    await user.click(
+      await screen.findByRole("button", { name: "View nattaya.s" }),
+    );
+    const panel = screen.getByRole("dialog", { name: "nattaya.s" });
+    expect(
+      within(panel).getByRole("button", { name: "Cancel subscription" }),
+    ).toBeTruthy();
+  });
+
+  it("a Super Admin whose markets leave out Thailand gets no Add a plan on board 1D", async () => {
+    perms.isHq = false;
+    perms.markets = ["VN"];
+    api.getSubscriptionStats.mockResolvedValue(FIXTURE_STATS_EMPTY);
+    api.getSubscriptionPlans.mockResolvedValue([]);
+    api.getSubscriptions.mockResolvedValue(subscriptionsPage([], 0));
+    renderPage();
+    expect(await screen.findByText("No subscribers yet")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add a plan" })).toBeNull();
+  });
+
+  it("a Thailand team Super Admin gets Add a plan and each Edit, and no note", async () => {
+    perms.isHq = false;
+    perms.markets = ["TH"];
+    renderPage();
+    const plans = await screen.findByRole("region", { name: "Plans" });
+    expect(
+      within(plans).getByRole("button", { name: "Add a plan" }),
+    ).toBeTruthy();
+    expect(
+      within(plans).getAllByRole("button", { name: /^Edit / }).length,
+    ).toBeGreaterThan(0);
+    expect(within(plans).queryByText(OUTSIDE_THAILAND_PLANS)).toBeNull();
+  });
+
   it("a viewer on board 1D sees no Add a plan (review L1)", async () => {
     perms.apiRole = "viewer";
     api.getSubscriptionStats.mockResolvedValue(FIXTURE_STATS_EMPTY);
@@ -948,6 +1005,22 @@ describe("SubscriptionPage: who may change what", () => {
     expect(
       screen.getByText(
         "Add a plan and set it Active; subscribers show here from their first payment.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add a plan" })).toBeNull();
+  });
+
+  it("a Super Admin outside Thailand on board 1D is told why there is no Add a plan (#5287)", async () => {
+    perms.isHq = false;
+    perms.markets = ["VN"];
+    api.getSubscriptionStats.mockResolvedValue(FIXTURE_STATS_EMPTY);
+    api.getSubscriptionPlans.mockResolvedValue([]);
+    api.getSubscriptions.mockResolvedValue(subscriptionsPage([], 0));
+    renderPage();
+    expect(await screen.findByText("No subscribers yet")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Subscribers show here from their first payment. Only admins whose markets include Thailand can add a plan: one THB plan list serves every country.",
       ),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add a plan" })).toBeNull();

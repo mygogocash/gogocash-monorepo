@@ -101,6 +101,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-06 — Read the helper before copying "the same rule as X"
+- Lesson: When a ticket or a founder answer says a write follows another route's rule, read that route's scope calls before copying them, and build what the answer describes; the fee coupon writes call `assertCanMutateGlobal` and `assertInScope(['TH'])`, so they refuse a Thailand team, while "a Thailand-scoped Super Admin manages the THB tiers" needs `assertCanMutateThbList` alone.
+- Why: Copying the coupon calls for the tiers and plans would have refused the very Thailand team the founder's answer allowed, and every spec written from the coupon code would have pinned that refusal.
+- Source: #5287 (founder answer, 6 Nov 2026)
+
 ### 2026-11-06 — A keyed write that replays a stored answer is a read: scope it and log it
 - Lesson: When a repeat of an idempotency key answers the stored result before any refusal (names, a reason, file names), check the stored record's members against the caller's markets and write a personal-data read row before answering; keep a still-running repeat on its 503, and take the admin's scope with no default (`requireAdminGeoAccess`), never `HQ_ACCESS`.
 - Why: The member merge replayed a finished `mergeId` to any Super Admin who sent the pair, outside their markets and unlogged, and its `access ?? HQ_ACCESS` would have let a caller that forgot the scope pass the head-office-only MyCashback rule.

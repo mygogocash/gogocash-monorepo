@@ -42,7 +42,7 @@ vi.mock("@/lib/api/adminModulesApi", () => api);
 vi.mock("@/redesign/membership/membershipApi", () => tierApi);
 // A head-office Super Admin: only one may add, edit or delete a tier (#5547).
 vi.mock("@/hooks/usePermissions", () => ({
-  usePermissions: () => ({ apiRole: "superadmin", canMutateGlobal: true }),
+  usePermissions: () => ({ apiRole: "superadmin", canMutateThbList: true }),
 }));
 vi.mock("react-hot-toast", () => ({ default: toasts }));
 

@@ -35,6 +35,7 @@ const h = vi.hoisted(() => ({
     apiRole: "superadmin" as string | undefined,
     isHq: true,
     canMutateGlobal: true,
+    canMutateThbList: true,
   },
 }));
 
@@ -48,6 +49,7 @@ vi.mock("@/hooks/usePermissions", () => ({
     apiRole: h.perms.apiRole,
     isHq: h.perms.isHq,
     canMutateGlobal: h.perms.canMutateGlobal,
+    canMutateThbList: h.perms.canMutateThbList,
   }),
 }));
 
@@ -91,8 +93,8 @@ const REVENUECAT_REFUSAL = {
 };
 const OFF_OPTION =
   "Off: nobody new can buy it, and store renewals are not applied";
-const COUNTRY_TEAM_TIERS =
-  "Country teams cannot change tiers: one tier list serves every country.";
+const OUTSIDE_THAILAND_TIERS =
+  "Only admins whose markets include Thailand can change tiers: one THB tier list serves every country.";
 
 /** GET /admin/membership/tiers as the API answers: raw documents, no count. */
 const TIERS = [
@@ -253,6 +255,7 @@ beforeEach(() => {
   h.perms.apiRole = "superadmin";
   h.perms.isHq = true;
   h.perms.canMutateGlobal = true;
+  h.perms.canMutateThbList = true;
   routes = {
     stats: ok({ active_memberships: 1284, new_this_month: 96 }),
     tiers: ok(TIERS),
@@ -1769,19 +1772,21 @@ describe("Who can change what", () => {
     expect(screen.queryByRole("button", { name: "Add a tier" })).toBeNull();
   });
 
-  // Tiers have no country: one THB list for every market, and the API's
-  // tier writes check the role only. A country team must not turn a tier
-  // Off for every country.
-  it("gives a Super Admin scoped to some countries no tier change, and keeps the member changes", async () => {
+  // #5287 (founder, 6 Nov 2026): tiers have no country, one THB list for
+  // every market, so they are Thailand's. A Super Admin whose markets leave
+  // out Thailand (a Vietnam team) must not turn a tier Off for every
+  // country; the API refuses it too.
+  it("gives a Super Admin whose markets leave out Thailand no tier change, and keeps the member changes", async () => {
     h.perms.isHq = false;
     h.perms.canMutateGlobal = false;
+    h.perms.canMutateThbList = false;
     const user = userEvent.setup();
     renderPage();
     const tiers = await tiersTable();
     expect(screen.queryByRole("button", { name: "Add a tier" })).toBeNull();
     expect(within(tiers).queryByRole("button", { name: /^Edit/ })).toBeNull();
     expect(within(tiers).queryByRole("button", { name: /^Delete/ })).toBeNull();
-    expect(screen.getByText(COUNTRY_TEAM_TIERS)).toBeTruthy();
+    expect(screen.getByText(OUTSIDE_THAILAND_TIERS)).toBeTruthy();
     // The members list is scoped by the server: Move and Cancel stay.
     const members = await membersTable();
     await user.click(
@@ -1796,10 +1801,28 @@ describe("Who can change what", () => {
     ).toBeTruthy();
   });
 
-  it("says nothing about country teams to a Super Admin who may change tiers", async () => {
+  // #5287: a Thailand team is not a worldwide writer (`canMutateGlobal`),
+  // yet the tiers are Thailand's, so it gets every tier control.
+  it("gives a Thailand team Super Admin Add a tier, Edit and Delete, and no note", async () => {
+    h.perms.isHq = false;
+    h.perms.canMutateGlobal = false;
+    h.perms.canMutateThbList = true;
+    renderPage();
+    const tiers = await tiersTable();
+    expect(screen.getByRole("button", { name: "Add a tier" })).toBeTruthy();
+    expect(
+      within(tiers).getByRole("button", { name: "Edit GoGoPass Plus" }),
+    ).toBeTruthy();
+    expect(
+      within(tiers).getAllByRole("button", { name: /^Delete/ }).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText(OUTSIDE_THAILAND_TIERS)).toBeNull();
+  });
+
+  it("says nothing about Thailand to a Super Admin who may change tiers", async () => {
     renderPage();
     await tiersTable();
-    expect(screen.queryByText(COUNTRY_TEAM_TIERS)).toBeNull();
+    expect(screen.queryByText(OUTSIDE_THAILAND_TIERS)).toBeNull();
   });
 });
 

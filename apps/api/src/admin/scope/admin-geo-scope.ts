@@ -311,8 +311,9 @@ export function requireAdminGeoAccess(
 
 /**
  * A worldwide record is changed by head office and a region only, never a
- * country team. `message` names the record in the refusal (a subscription
- * plan, #5633); without it the words are the brand settings', as before.
+ * country team. `message` names the record in the refusal; without it the
+ * words are the brand settings', as before. (The subscription plans used it
+ * until #5287 moved them to `assertCanMutateThbList`.)
  *
  * #5645: a region whose slugs resolve to no countries (a region deleted or
  * renamed while the admin's scope still names it) holds no market. It reads
@@ -327,6 +328,35 @@ export function assertCanMutateGlobal(
   }
   if (isEmptyCountryAssignment(access.countrySet)) {
     throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+  }
+}
+
+/** #5287: the market of the THB lists that store no market of their own. */
+export const THB_LIST_MARKET = 'TH';
+
+/**
+ * #5287 (founder, 6 Nov 2026): the membership tiers and the subscription
+ * plans store no market. Each is one THB list for every market, so it is
+ * Thailand's, and an admin whose markets include Thailand changes it: head
+ * office, a region that includes TH, and a country team that includes TH.
+ * Any other admin is refused with `message`, which names the list.
+ *
+ * This is the withdraw fee coupons' Thailand check
+ * (`assertInScope([FEE_COUPON_MARKET], ...)`, #4361) without their
+ * country-team refusal (`assertCanMutateGlobal`), which still holds for the
+ * coupons. An assignment that resolves to no country holds no market and is
+ * refused with the out-of-scope 403, as `assertCanMutateGlobal` refuses it
+ * (#5645).
+ */
+export function assertCanMutateThbList(
+  access: AdminGeoAccess,
+  message: string,
+): void {
+  if (isEmptyCountryAssignment(access.countrySet)) {
+    throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+  }
+  if (!countrySetIncludes(access.countrySet, THB_LIST_MARKET)) {
+    throw new ForbiddenException(message);
   }
 }
 
