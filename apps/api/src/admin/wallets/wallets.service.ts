@@ -845,6 +845,17 @@ export class WalletsService {
           .session(session)
           .exec();
         if (pendingMatches > 1) {
+          // #5602: every pending row passes the market check first, so an
+          // admin outside any of them gets the 403 and never learns that a
+          // second pending row shares the id.
+          const pendingRequests = (await this.conversionModel
+            .find(pendingRequestFilter)
+            .session(session)
+            .lean()
+            .exec()) as unknown as CashbackRequestScopeRow[];
+          for (const row of pendingRequests) {
+            await this.assertCashbackRequestInScope(row, access, session);
+          }
           throw new ConflictException({
             message:
               'Several pending cashback requests share that conversion id. ' +

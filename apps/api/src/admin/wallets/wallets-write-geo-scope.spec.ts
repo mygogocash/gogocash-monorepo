@@ -1,4 +1,8 @@
-import { ForbiddenException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  HttpException,
+} from '@nestjs/common';
 
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
@@ -118,9 +122,11 @@ describe('WalletsService leftover money-path write geo', () => {
 describe('WalletsService extra-cashback resolve scope reads the row it changes (#5602)', () => {
   const TH_MEMBER = '507f1f77bcf86cd799439012';
   const VN_MEMBER = '507f1f77bcf86cd799439013';
+  const TH_MEMBER_2 = '507f1f77bcf86cd799439014';
   const MEMBER_MARKET: Record<string, string> = {
     [TH_MEMBER]: 'TH',
     [VN_MEMBER]: 'VN',
+    [TH_MEMBER_2]: 'TH',
   };
   type Row = Record<string, unknown>;
 
@@ -137,10 +143,11 @@ describe('WalletsService extra-cashback resolve scope reads the row it changes (
   }
 
   function serviceOverRows(rows: Row[]) {
-    const first = (filter: Row) =>
-      rows.find((row) =>
+    const matching = (filter: Row) =>
+      rows.filter((row) =>
         Object.entries(filter).every(([key, value]) => row[key] === value),
-      ) ?? null;
+      );
+    const first = (filter: Row) => matching(filter)[0] ?? null;
     const read = (filter: Row) => ({
       session: () => leanExec(first(filter)),
       select: () => ({ session: () => leanExec(first(filter)) }),
@@ -160,16 +167,12 @@ describe('WalletsService extra-cashback resolve scope reads the row it changes (
     const stub = service as unknown as Record<string, unknown>;
     stub['conversionModel'] = {
       findOne,
+      find: jest.fn((filter: Row) => ({
+        session: () => leanExec(matching(filter)),
+      })),
       findOneAndUpdate,
       countDocuments: jest.fn((filter: Row) => ({
-        session: () => ({
-          exec: async () =>
-            rows.filter((row) =>
-              Object.entries(filter).every(
-                ([key, value]) => row[key] === value,
-              ),
-            ).length,
-        }),
+        session: () => ({ exec: async () => matching(filter).length }),
       })),
     };
     stub['userModel'] = {
@@ -301,6 +304,78 @@ describe('WalletsService extra-cashback resolve scope reads the row it changes (
       }
     },
   );
+
+  /**
+   * Several pending rows sharing the id are refused as ambiguous, but only
+   * after every one of them passed the market check: an admin outside any
+   * of them gets the 403 and never learns that a second pending row exists.
+   */
+  describe('several pending rows share the id', () => {
+    async function outcomeOf(rows: Row[], access?: typeof TH_ACCESS) {
+      const { service, findOneAndUpdate, appendRequired } =
+        serviceOverRows(rows);
+      const outcome = await service
+        .resolveCashbackRequest('4242', { action: 'approve' }, ACTOR, access)
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+      expect(findOneAndUpdate).not.toHaveBeenCalled();
+      expect(appendRequired).not.toHaveBeenCalled();
+      return outcome as HttpException;
+    }
+
+    it.each(['approve', 'reject'] as const)(
+      'a country admin outside one of them is refused 403 on %s, not told there are two',
+      async (action) => {
+        const rows = [
+          cashbackRow(TH_MEMBER, 'pending'),
+          cashbackRow(VN_MEMBER, 'pending'),
+        ];
+        const snapshot = rows.map((row) => ({ ...row }));
+        const { service, findOneAndUpdate, appendRequired } =
+          serviceOverRows(rows);
+
+        const refusal = await service
+          .resolveCashbackRequest('4242', { action }, ACTOR, TH_ACCESS)
+          .then(
+            () => null,
+            (error: unknown) => error,
+          );
+
+        expect(refusal).toBeInstanceOf(ForbiddenException);
+        expect((refusal as ForbiddenException).message).toBe(
+          ADMIN_GEO_OUT_OF_SCOPE,
+        );
+        expect(findOneAndUpdate).not.toHaveBeenCalled();
+        expect(appendRequired).not.toHaveBeenCalled();
+        expect(rows).toEqual(snapshot);
+      },
+    );
+
+    it('a country admin whose markets hold all of them still gets the 409', async () => {
+      const refusal = await outcomeOf(
+        [
+          cashbackRow(TH_MEMBER, 'pending'),
+          cashbackRow(TH_MEMBER_2, 'pending'),
+        ],
+        TH_ACCESS,
+      );
+
+      expect(refusal).toBeInstanceOf(ConflictException);
+      expect(refusal.getResponse()).toMatchObject({ pending_matches: 2 });
+    });
+
+    it('head office still gets the 409', async () => {
+      const refusal = await outcomeOf([
+        cashbackRow(TH_MEMBER, 'pending'),
+        cashbackRow(VN_MEMBER, 'pending'),
+      ]);
+
+      expect(refusal).toBeInstanceOf(ConflictException);
+      expect(refusal.getResponse()).toMatchObject({ pending_matches: 2 });
+    });
+  });
 
   it('still refuses a country admin a replay of an out-of-market request, without naming its status', async () => {
     const rows = [cashbackRow(VN_MEMBER, 'approved')];
