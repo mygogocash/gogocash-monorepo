@@ -46,7 +46,7 @@ Form box
 - Padding 16px, 1px `line` border, `radius-xl` (12px), 12px gap, wraps.
 - Field label: weight 500, column layout, 6px gap, full width, 160px minimum.
 - Input: 40px high, 12px side padding, 1px `line-strong` border, `radius-md` (8px), `field` fill, `ink` text.
-- Add note: 40px high, 16px side padding, `radius-md` (8px), weight 500, on its own line under the field, aligned to the start.
+- Add note: 36px high (`control-height`), 16px side padding, `radius-md` (8px), weight 500, on its own line under the field, aligned to the start.
   - Enabled: `accent` fill and border, `on-accent` text, pointer cursor.
   - Disabled: `ink-disabled` fill and border, `on-accent` text, not-allowed cursor.
 

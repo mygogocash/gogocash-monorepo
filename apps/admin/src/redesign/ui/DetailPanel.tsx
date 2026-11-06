@@ -19,8 +19,9 @@ type Props = {
   /** More header lines under the title row: Page 2's member and links. */
   meta?: ReactNode;
   /**
-   * `compact` is the Missing conversions board's panel (460px, 16px rows);
-   * `roomy` the Withdraw board's (440px, 20px header and body, boxed close).
+   * `compact` is the Missing conversions board's spacing (16px header and
+   * body); `roomy` the Withdraw board's (20px header and body, boxed close).
+   * Both are 440px wide.
    */
   density?: "compact" | "roomy";
   onClose: () => void;
@@ -37,16 +38,17 @@ type Props = {
   footer?: ReactNode;
 };
 
+/** One width on every page and in both densities (28 Oct 2026, #4194 / #4350). */
+const PANEL_WIDTH = "w-[440px]";
+
 const LOOKS = {
   compact: {
-    width: "w-[460px]",
     header: "py-4",
     titleGap: "gap-0.5",
     body: "gap-4 px-5 pt-4 pb-6",
     footer: "gap-2.5",
   },
   roomy: {
-    width: "w-[440px]",
     header: "pt-5 pb-4",
     titleGap: "gap-1",
     body: "gap-5 p-5",
@@ -55,7 +57,7 @@ const LOOKS = {
 } as const;
 
 /**
- * The DetailPanel card: the side panel (460px compact, 440px roomy) that
+ * The DetailPanel card: the 440px side panel (in both densities) that
  * slides in from the right over a list to show one record, with
  * `shadow-ggc-panel` and no scrim. Place it in a DetailPanelDock, which docks
  * it under the frame's top bar. A non-modal dialog named
@@ -122,7 +124,7 @@ export default function DetailPanel({
       role="dialog"
       aria-labelledby={titleId}
       tabIndex={-1}
-      className={`border-ggc-line bg-ggc-surface shadow-ggc-panel font-ggc text-ggc-body text-ggc-ink absolute top-0 right-0 bottom-0 z-10 flex ${look.width} max-w-full flex-col border-l tabular-nums transition-transform duration-200 ease-out outline-none motion-reduce:transition-none starting:translate-x-full`}
+      className={`border-ggc-line bg-ggc-surface shadow-ggc-panel font-ggc text-ggc-body text-ggc-ink absolute top-0 right-0 bottom-0 z-10 flex ${PANEL_WIDTH} max-w-full flex-col border-l tabular-nums transition-transform duration-200 ease-out outline-none motion-reduce:transition-none starting:translate-x-full`}
     >
       <div
         className={`border-ggc-line flex items-start gap-3 border-b px-5 ${look.header}`}

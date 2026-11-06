@@ -9,6 +9,7 @@ import { formatDate } from "@/lib/dateFormat";
 import { STATUS_BADGE_BASE } from "@/lib/statusBadge";
 import { planCycle, CYCLE_LABEL } from "@/lib/subscriptionCycle";
 import { putSubscriptionAction } from "@/lib/api/adminModulesApi";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type { Subscription, SubscriptionPlan } from "@/types/adminModules";
 
 /** Subscription benefit card shown on the user detail "Benefits" tab. */
@@ -45,6 +46,12 @@ export default function SubUserCard({
         queryKey: ["admin", "subscription", "withdraw-detail", withdrawUserId],
       });
     },
+    // The server's words, such as a member outside the admin's markets
+    // (#5570), not a silent failure.
+    onError: (error) =>
+      toast.error(
+        getApiErrorMessage(error, "Couldn't update the subscription."),
+      ),
   });
   const runAction = (action: string) => {
     if (!subscription) return;
@@ -53,10 +60,10 @@ export default function SubUserCard({
       setEditingNextBilling(true);
     } else if (action === "cancel") {
       if (confirm("Cancel subscription?")) {
-        void act.mutateAsync({ id: subscription.id, action: "cancel" });
+        act.mutate({ id: subscription.id, action: "cancel" });
       }
     } else if (action === "pause" || action === "resume") {
-      void act.mutateAsync({ id: subscription.id, action });
+      act.mutate({ id: subscription.id, action });
     }
   };
   const saveNextBilling = () => {
@@ -67,7 +74,7 @@ export default function SubUserCard({
         86400000,
     );
     if (days !== 0) {
-      void act.mutateAsync({ id: subscription.id, action: "extend", days });
+      act.mutate({ id: subscription.id, action: "extend", days });
     }
     setEditingNextBilling(false);
   };

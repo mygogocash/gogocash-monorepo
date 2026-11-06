@@ -73,6 +73,29 @@ describe("redesign Button", () => {
     }
   });
 
+  it("every boxed look at every size has round corners (radius-md, 8px); text looks draw no box", () => {
+    for (const variant of [
+      "primary",
+      "secondary",
+      "danger",
+      "dangerOutline",
+    ] as const) {
+      for (const size of ["md", "header", "sm"] as const) {
+        const classes = buttonClasses(variant, size).split(/\s+/);
+        // The only corner class, breakpoint variants included: a later
+        // `rounded-none` or `sm:rounded-none` would square the button.
+        expect(classes.filter((c) => /(^|:)rounded-/.test(c))).toEqual([
+          "rounded-ggc-md",
+        ]);
+        expect(classes).toContain("h-9");
+      }
+    }
+    for (const variant of ["text", "textStrong", "textDanger"] as const) {
+      const classes = buttonClasses(variant).split(/\s+/);
+      expect(classes.filter((c) => /(^|:)rounded-/.test(c))).toEqual([]);
+    }
+  });
+
   it("given every boxed size > then body text (13/18 was the old 32px small)", () => {
     expect(buttonClasses("primary", "sm")).toContain("text-ggc-body");
     expect(buttonClasses("primary", "sm")).not.toContain("text-ggc-control-sm");

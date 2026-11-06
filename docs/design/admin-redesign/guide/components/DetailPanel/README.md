@@ -1,6 +1,6 @@
 # DetailPanel
 
-The side panel that slides in over a list at 460px to show one record: a header with its title, status and Filed line, and a scrolling body of sections.
+The side panel that slides in over a list at 440px to show one record: a header with its title, status and Filed line, and a scrolling body of sections.
 
 ## When to use
 
@@ -17,7 +17,8 @@ The side panel that slides in over a list at 460px to show one record: a header 
 
 ## Anatomy and sizes
 
-- Panel: absolute, pinned to the top, right and bottom of the main panel. Width 460px (`panel-width`), `max-width: 100%`. `surface` fill, 1px `line` left border, `shadow-panel`. A column.
+- Panel: absolute, pinned to the top, right and bottom of the main panel. Width 440px (`panel-width`) on every page and in both densities (28 Oct 2026), `max-width: 100%`, so a narrow window gets the full width. `surface` fill, 1px `line` left border, `shadow-panel`. A column.
+- Densities: `compact` is the spacing below (the Missing conversions board). `roomy` is the Withdraw board's: 20px above the title and 16px below it, a 20px body with 20px between sections, and a boxed close button. Only the spacing differs; the width is the same.
 - Header: padding 16px 20px, 12px gap, 1px `line` bottom border.
   - Title row: wrapping, centred, 8px gap. Title is `section-title` (20/28, 700), margin 0.
   - Status pill: `caption-strong` (12/16, 500), `radius-pill`, padding 2px 8px, with the pair's fill and text.
