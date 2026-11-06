@@ -96,23 +96,42 @@ function requireWalletFreezeReason(raw: unknown): string {
 const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
 /**
- * #5559: the members an approved cashback row counts toward
- * (`buildApprovedUserConversionsFilter`): its `user_id`, and the member its
- * legacy `aff_sub1` names, each once, in a stable order.
+ * #5559 review Low 2: a row whose `user_id` and `aff_sub1` name different
+ * members counts toward both balances (`buildApprovedUserConversionsFilter`),
+ * so approving it would let both withdraw the same payout. The purchase
+ * writer refuses the same row (`resolveConversionUserId`).
  */
-function cashbackRequestOwnerIds(row: {
+function cashbackRequestOwnerConflict(): ConflictException {
+  return new ConflictException({
+    code: 'CASHBACK_REQUEST_OWNER_CONFLICT',
+    message:
+      'This cashback request names two different members (its user_id and its aff_sub1), so approving it would credit both. Nothing was credited. Reject it, or correct the member on the conversion first.',
+  });
+}
+
+/**
+ * #5559: the member an approved cashback row counts toward
+ * (`buildApprovedUserConversionsFilter`): its `user_id`, or the member its
+ * legacy `aff_sub1` names. Both are compared as lowercase ids, as the
+ * filter's ObjectId compares them. Two different members throw
+ * `cashbackRequestOwnerConflict`; null when the row names no member.
+ */
+function cashbackRequestOwnerId(row: {
   user_id?: unknown;
   aff_sub1?: unknown;
-}): Types.ObjectId[] {
-  const ids = new Set<string>();
-  const userId = row.user_id == null ? '' : String(row.user_id);
-  if (OBJECT_ID_HEX.test(userId)) ids.add(userId.toLowerCase());
-  const named =
+}): Types.ObjectId | null {
+  const userId =
+    row.user_id == null ? '' : String(row.user_id).trim().toLowerCase();
+  const direct = OBJECT_ID_HEX.test(userId) ? userId : '';
+  const tagged =
     typeof row.aff_sub1 === 'string'
-      ? parseUserIdFromAffSub1(row.aff_sub1)
-      : null;
-  if (named) ids.add(named.toLowerCase());
-  return [...ids].sort().map((id) => new Types.ObjectId(id));
+      ? (parseUserIdFromAffSub1(row.aff_sub1)?.toLowerCase() ?? '')
+      : '';
+  if (direct && tagged && direct !== tagged) {
+    throw cashbackRequestOwnerConflict();
+  }
+  const owner = direct || tagged;
+  return owner ? new Types.ObjectId(owner) : null;
 }
 
 @Injectable()
@@ -727,7 +746,7 @@ export class WalletsService {
    *     amount got approved would then be undefined behaviour; refuse instead.
    *  5. MEMBER STATE (#5559, founder decision A, 6 Nov 2026). Approving is an
    *     admin credit, so it follows #5376's rule for every admin credit: see
-   *     `assertCashbackRequestOwnersOpen`. Reject is not a credit and is
+   *     `assertCashbackRequestOwnerOpen`. Reject is not a credit and is
    *     unaffected.
    *
    * The transition itself matches what an Involve postback and
@@ -805,7 +824,7 @@ export class WalletsService {
         }
 
         if (action === 'approve') {
-          await this.assertCashbackRequestOwnersOpen(
+          await this.assertCashbackRequestOwnerOpen(
             pendingRequestFilter,
             session,
           );
@@ -885,7 +904,7 @@ export class WalletsService {
   /**
    * #5559 (founder decision A, 6 Nov 2026): approving a pending "Extra
    * cashback" request credits the member, so it follows #5376's rule for
-   * every admin credit. Each member the approved row would count for is
+   * every admin credit. The member the approved row would count for is
    * locked inside the approve's own transaction, with the lock every other
    * admin credit takes (`$inc withdraw_lock_seq`; a merged account is not
    * locked and is refused), and a closed, a disabled or a frozen account is
@@ -894,14 +913,16 @@ export class WalletsService {
    * the status change, so a refusal writes nothing, and a disable, freeze or
    * closure that races the approve either waits for it or is seen here.
    *
-   * The members are the ones `buildApprovedUserConversionsFilter` counts an
-   * approved row for: its `user_id`, and the member a legacy `aff_sub1`
-   * names. A row that names no member, or a member row that does not exist,
+   * The member is the one `buildApprovedUserConversionsFilter` counts an
+   * approved row for: its `user_id`, or the member a legacy `aff_sub1`
+   * names. A row whose two fields name different members would count for
+   * both, so it gets 409 `CASHBACK_REQUEST_OWNER_CONFLICT` before any member
+   * is read. A row that names no member, or a member row that does not exist,
    * gets the 404 a wallet adjustment gives a missing member
    * (`commitWalletAdjustment`). A row that is no longer pending is left to
    * the update, so a replayed approve still answers "already resolved".
    */
-  private async assertCashbackRequestOwnersOpen(
+  private async assertCashbackRequestOwnerOpen(
     pendingRequestFilter: Record<string, unknown>,
     session: ClientSession,
   ): Promise<void> {
@@ -912,29 +933,27 @@ export class WalletsService {
       .exec()) as unknown as { user_id?: unknown; aff_sub1?: unknown } | null;
     if (!pending) return;
 
-    const memberIds = cashbackRequestOwnerIds(pending);
-    if (memberIds.length === 0) throw new NotFoundException('User not found');
-    for (const memberId of memberIds) {
-      const member = await this.userModel
-        .findOneAndUpdate(
-          { _id: memberId, ...NOT_MERGED },
-          { $inc: { withdraw_lock_seq: 1 } },
-          {
-            returnDocument: 'after',
-            session,
-            projection: MEMBER_CREDIT_STATE_PROJECTION,
-          },
-        )
-        .lean()
-        .exec();
-      if (!member) {
-        await refuseIfMerged(this.userModel, memberId, session);
-        throw new NotFoundException(`User ${memberId.toHexString()} not found`);
-      }
-      if (isAccountClosed(member)) throw closedAccountCreditRefusal();
-      if (isAccountDisabled(member)) throw disabledAccountCreditRefusal();
-      if (isWalletFrozen(member)) throw frozenWalletCreditRefusal();
+    const memberId = cashbackRequestOwnerId(pending);
+    if (!memberId) throw new NotFoundException('User not found');
+    const member = await this.userModel
+      .findOneAndUpdate(
+        { _id: memberId, ...NOT_MERGED },
+        { $inc: { withdraw_lock_seq: 1 } },
+        {
+          returnDocument: 'after',
+          session,
+          projection: MEMBER_CREDIT_STATE_PROJECTION,
+        },
+      )
+      .lean()
+      .exec();
+    if (!member) {
+      await refuseIfMerged(this.userModel, memberId, session);
+      throw new NotFoundException(`User ${memberId.toHexString()} not found`);
     }
+    if (isAccountClosed(member)) throw closedAccountCreditRefusal();
+    if (isAccountDisabled(member)) throw disabledAccountCreditRefusal();
+    if (isWalletFrozen(member)) throw frozenWalletCreditRefusal();
   }
 
   /**

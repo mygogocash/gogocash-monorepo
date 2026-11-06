@@ -27,6 +27,8 @@ function makeService(
     pending?: unknown;
     /** The member row the approve locks; `null` when the lock matches nothing. */
     owner?: Record<string, unknown> | null;
+    /** Per member id: the row the lock returns for that member. */
+    owners?: Record<string, Record<string, unknown> | null>;
     /** The unlocked member read after a lock that matched nothing. */
     ownerRow?: Record<string, unknown> | null;
     pendingMatches?: number;
@@ -101,15 +103,18 @@ function makeService(
   // the merge read a lock that matched nothing makes.
   const lockOwner = jest.fn(
     (
-      _filter: Record<string, unknown>,
+      filter: Record<string, unknown>,
       _update: Record<string, unknown>,
       _options: Record<string, unknown>,
     ) => ({
       lean: () => ({
-        exec: async () =>
-          over.owner === undefined
-            ? { _id: new Types.ObjectId(OWNER_ID) }
-            : over.owner,
+        exec: async () => {
+          const id = String(filter._id);
+          if (over.owners && id in over.owners) return over.owners[id];
+          return over.owner === undefined
+            ? { _id: new Types.ObjectId(id) }
+            : over.owner;
+        },
       }),
     }),
   );
@@ -653,5 +658,95 @@ describe('resolveCashbackRequest: the member state on approve (#5559)', () => {
     expect(refusal.getResponse()).toEqual(DISABLED);
     expect(findOneAndUpdate).not.toHaveBeenCalled();
     expect(append).not.toHaveBeenCalled();
+  });
+
+  describe('a row whose user_id and aff_sub1 name different members', () => {
+    // buildApprovedUserConversionsFilter counts such a row toward both
+    // members, so approving it would let both withdraw the same payout.
+    const OTHER_ID = '65a1b2c3d4e5f6a7b8c9d0e1';
+    const CONFLICT = {
+      code: 'CASHBACK_REQUEST_OWNER_CONFLICT',
+      message:
+        'This cashback request names two different members (its user_id and its aff_sub1), so approving it would credit both. Nothing was credited. Reject it, or correct the member on the conversion first.',
+    };
+    const twoOwners = {
+      conversion_id: 4242,
+      conversion_status: 'pending',
+      offer_name: EXTRA_CASHBACK_OFFER_NAME,
+      user_id: new Types.ObjectId(OWNER_ID),
+      aff_sub1: `user_id:${OTHER_ID}`,
+    };
+
+    it('both members open > approve answers 409 and writes nothing', async () => {
+      const { service, lockOwner, findOneAndUpdate, append } = makeService({
+        pending: twoOwners,
+      });
+
+      const refusal = await refusalOf(
+        service.resolveCashbackRequest('4242', { action: 'approve' }, ACTOR),
+      );
+
+      expect(refusal.getStatus()).toBe(409);
+      expect(refusal.getResponse()).toEqual(CONFLICT);
+      expect(lockOwner).not.toHaveBeenCalled();
+      expect(findOneAndUpdate).not.toHaveBeenCalled();
+      expect(append).not.toHaveBeenCalled();
+    });
+
+    it("the aff_sub1 member is disabled > still the 409, refused before any member's state is read", async () => {
+      const { service, lockOwner, findOneAndUpdate, append } = makeService({
+        pending: twoOwners,
+        owners: {
+          [OTHER_ID]: { _id: new Types.ObjectId(OTHER_ID), disabled: true },
+        },
+      });
+
+      const refusal = await refusalOf(
+        service.resolveCashbackRequest('4242', { action: 'approve' }, ACTOR),
+      );
+
+      expect(refusal.getResponse()).toEqual(CONFLICT);
+      expect(lockOwner).not.toHaveBeenCalled();
+      expect(findOneAndUpdate).not.toHaveBeenCalled();
+      expect(append).not.toHaveBeenCalled();
+    });
+
+    it('the same member in both fields, the tag in capitals > approve locks that member once and credits', async () => {
+      const { service, lockOwner, findOneAndUpdate } = makeService({
+        pending: {
+          ...twoOwners,
+          aff_sub1: `user_id:${OWNER_ID.toUpperCase()}`,
+        },
+      });
+
+      const result = await service.resolveCashbackRequest(
+        '4242',
+        { action: 'approve' },
+        ACTOR,
+      );
+
+      expect(result.conversion_status).toBe('approved');
+      expect(lockOwner).toHaveBeenCalledTimes(1);
+      expect(lockOwner.mock.calls[0][0]).toMatchObject({
+        _id: new Types.ObjectId(OWNER_ID),
+      });
+      expect(findOneAndUpdate).toHaveBeenCalledTimes(1);
+    });
+
+    it('reject still works', async () => {
+      const { service, findOneAndUpdate } = makeService({
+        pending: twoOwners,
+        updated: { ...twoOwners, conversion_status: 'rejected' },
+      });
+
+      const result = await service.resolveCashbackRequest(
+        '4242',
+        { action: 'reject' },
+        ACTOR,
+      );
+
+      expect(result.conversion_status).toBe('rejected');
+      expect(findOneAndUpdate).toHaveBeenCalledTimes(1);
+    });
   });
 });

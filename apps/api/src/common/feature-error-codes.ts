@@ -123,4 +123,8 @@ export const FEATURE_ERROR_CODES = [
   // src/admin/brand-grouping/brand-grouping.service.ts). The message names
   // both rows and brands by id and the two ways out.
   'GROUPING_UNDO_SPLITS_CAMPAIGN',
+  // Approving an "Extra cashback" request whose user_id and aff_sub1 name
+  // different members, which would credit both (#5559,
+  // src/admin/wallets/wallets.service.ts). The admin shows the message.
+  'CASHBACK_REQUEST_OWNER_CONFLICT',
 ] as const;
