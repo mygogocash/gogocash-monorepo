@@ -31,6 +31,23 @@ const tempDir = (t) => {
   return dir;
 };
 
+/** A throwaway repository holding the given files. */
+const fixtureRepo = (t, files) => {
+  const root = tempDir(t);
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), text);
+  }
+  return root;
+};
+const EMPTY_BASELINE = '{ "findings": [] }\n';
+/** The findings of a baseline file, summed over every entry's count. */
+const totalOf = (file) =>
+  JSON.parse(readFileSync(file, "utf8")).findings.reduce(
+    (s, e) => s + (e.count ?? 1),
+    0,
+  );
+
 const APP = "apps/app/src/screens/Example.tsx";
 const ADMIN = "apps/admin/src/components/Example.tsx";
 
@@ -460,6 +477,51 @@ test("in CSS, a short hex made only of letters counts in a declaration, not in a
   ]);
 });
 
+test("a short hex made only of letters or digits counts in a colour list, after &&, ?? or ||, in a colour variable and in a colour template", () => {
+  const source = [
+    'export const A = () => <LinearGradient colors={["#abc", "#fed"]} />;',
+    'const chart = { colors: ["#cab", "#123"] };',
+    'const s = { color: on && "#bad", borderColor: fallback ?? "#dad", outlineColor: x || "#eef" };',
+    'const accent = "#ace"; const cardBorder = "#bed"; const label = "#add";',
+    "const t = { border: `1px solid ${c} #fab`, fill: `#cab`, title: `see ${n} #add` };",
+    'function Dot({ fill = "#fad", tint: dot = "#cad", href = "#bee" }) {}',
+    "const p = { padding: compact && 8 };",
+  ].join("\n");
+  assert.deepEqual(brief(scanSource(source, APP)), [
+    "1:color:#ABC",
+    "1:color:#FED",
+    "2:color:#123",
+    "2:color:#CAB",
+    "3:color:#BAD",
+    "3:color:#DAD",
+    "3:color:#EEF",
+    "4:color:#ACE",
+    "4:color:#BED",
+    "5:color:#CAB",
+    "5:color:#FAB",
+    "6:color:#CAD",
+    "6:color:#FAD",
+    "7:spacing:8",
+  ]);
+});
+
+test("a short hex in prose, a Markdown link or an unclosed bracket is not a colour", () => {
+  const source = [
+    'const a = "Fixed in [#2465](https://x) and [#add]";',
+    'const b = "Pick a color: see #123 for details";',
+    'const c = "Background: #1234 was the ticket";',
+    'const d = "bg-[#abc p-4";',
+    'const e = "[color:#cab] hover:fill-[#bad] [&>svg]:stroke-[#fed]";',
+    'const f = "color: #dad; margin: 0";',
+  ].join("\n");
+  assert.deepEqual(brief(scanSource(source, APP)), [
+    "5:color:#BAD",
+    "5:color:#CAB",
+    "5:color:#FED",
+    "6:color:#DAD",
+  ]);
+});
+
 test("an allow rule with classNames false covers plain values, not the same value in a Tailwind class", () => {
   const policy = {
     allow: [
@@ -517,10 +579,18 @@ test("the shipped chart rules allow the chart options, not the summary-card clas
 });
 
 test("the command exits 0 on a clean check and 1 on a stale baseline entry", (t) => {
-  const baseline = path.join(tempDir(t), "baseline.json");
-  assert.equal(run(["--app", "admin", "--write-baseline", baseline]).status, 0);
-  assert.equal(run(["--app", "admin", "--check", baseline]).status, 0);
+  // A fixture, not the whole admin: three whole-tree scans here took 4.7 s and
+  // shared the delivery job's CPU with tests that have a 3 s budget (#5662 H1).
+  const root = fixtureRepo(t, {
+    "apps/admin/src/app/page.tsx":
+      'export const cls = "rounded-md border-[#C9D8F5] p-[10px]";\n',
+  });
+  const baseline = path.join(root, "baseline.json");
+  const args = ["--root", root, "--app", "admin"];
+  assert.equal(run([...args, "--write-baseline", baseline]).status, 0);
+  assert.equal(run([...args, "--check", baseline]).status, 0);
   const written = JSON.parse(readFileSync(baseline, "utf8"));
+  assert.equal(written.findings.length, 2);
   written.findings.push({
     file: "apps/admin/src/gone.tsx",
     category: "color",
@@ -528,7 +598,7 @@ test("the command exits 0 on a clean check and 1 on a stale baseline entry", (t)
     count: 1,
   });
   writeFileSync(baseline, JSON.stringify(written));
-  const stale = run(["--app", "admin", "--check", baseline]);
+  const stale = run([...args, "--check", baseline]);
   assert.equal(stale.status, 1);
   assert.match(stale.stderr, /no longer match anything/);
 });
@@ -539,6 +609,8 @@ test("bad input exits 2: an empty value, a baseline of the wrong shape, an unkno
   assert.equal(run(["--check", ""]).status, 2);
   assert.equal(run(["--app", "admin", "--check", wrongShape]).status, 2);
   assert.equal(run(["--app", "web"]).status, 2);
+  // A name every object inherits is still not an app.
+  assert.equal(run(["--app", "toString"]).status, 2);
 });
 
 test("the command still runs when started through a symlink", (t) => {
@@ -548,17 +620,6 @@ test("the command still runs when started through a symlink", (t) => {
   assert.equal(result.status, 2);
   assert.match(result.stderr, /--app must be one of admin, app/);
 });
-
-/** A throwaway repository holding the given files. */
-const fixtureRepo = (t, files) => {
-  const root = tempDir(t);
-  for (const [file, text] of Object.entries(files)) {
-    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-    writeFileSync(path.join(root, file), text);
-  }
-  return root;
-};
-const EMPTY_BASELINE = '{ "findings": [] }\n';
 
 test("--check fails on a new raw hex in a screen file in either app, and names it", (t) => {
   const root = fixtureRepo(t, {
@@ -662,6 +723,189 @@ test("rewriting a baseline that grows says so, so the growth is a decision", (t)
   assert.equal(shrunk.status, 0);
   assert.equal(shrunk.stderr, "");
   assert.match(shrunk.stdout, /from 1 to 0/);
+
+  // The previous total is the sum of the counts, not the number of entries.
+  writeFileSync(
+    path.join(root, screen),
+    'export const t = { color: "#123456" };\n'.repeat(3),
+  );
+  writeFileSync(
+    baseline,
+    JSON.stringify({
+      findings: [
+        { file: screen, category: "color", value: "#123456", count: 2 },
+      ],
+    }),
+  );
+  const byCount = rewrite();
+  assert.equal(byCount.status, 0);
+  assert.match(byCount.stderr, /baseline grew from 2 to 3 finding/);
+});
+
+test("--write-baseline refuses to take a baseline over its ceiling in policy.json, and leaves the file as it was", (t) => {
+  const ceiling = POLICY.ceilings.admin;
+  const page = "apps/admin/src/app/page.tsx";
+  const root = fixtureRepo(t, {
+    [page]: 'export const c = { color: "#123456" };\n'.repeat(ceiling),
+  });
+  const baseline = path.join(root, "baseline.admin.json");
+  const args = ["--root", root, "--app", "admin"];
+  const atCeiling = run([...args, "--write-baseline", baseline]);
+  assert.equal(atCeiling.status, 0, atCeiling.stderr);
+  assert.equal(totalOf(baseline), ceiling);
+  const before = readFileSync(baseline, "utf8");
+
+  writeFileSync(
+    path.join(root, page),
+    'export const c = { color: "#123456" };\n'.repeat(ceiling + 1),
+  );
+  const over = run([...args, "--write-baseline", baseline]);
+  assert.equal(over.status, 1);
+  assert.match(
+    over.stderr,
+    new RegExp(
+      `admin baseline would hold ${ceiling + 1} finding\\(s\\), over its ceiling of ${ceiling}`,
+    ),
+  );
+  assert.equal(
+    readFileSync(baseline, "utf8"),
+    before,
+    "the file is not rewritten",
+  );
+});
+
+test("--check fails when a baseline holds more than its ceiling, even with no new finding", (t) => {
+  const ceiling = POLICY.ceilings.admin;
+  const page = "apps/admin/src/app/page.tsx";
+  const root = fixtureRepo(t, {
+    [page]: 'export const c = { color: "#123456" };\n'.repeat(ceiling + 1),
+  });
+  const baseline = path.join(root, "baseline.admin.json");
+  writeFileSync(
+    baseline,
+    JSON.stringify({
+      findings: [
+        { file: page, category: "color", value: "#123456", count: ceiling + 1 },
+      ],
+    }),
+  );
+  const check = run(["--root", root, "--app", "admin", "--check", baseline]);
+  assert.equal(check.status, 1);
+  assert.doesNotMatch(check.stderr, /new finding|no longer match/);
+  assert.match(
+    check.stderr,
+    new RegExp(
+      `admin baseline holds ${ceiling + 1} finding\\(s\\), over its ceiling of ${ceiling}`,
+    ),
+  );
+
+  // Each app is held to its own ceiling: the customer app's entries in a
+  // shared baseline never count against the admin's.
+  writeFileSync(
+    path.join(root, page),
+    'export const c = { color: "#123456" };\n'.repeat(ceiling),
+  );
+  writeFileSync(
+    baseline,
+    JSON.stringify({
+      findings: [
+        { file: page, category: "color", value: "#123456", count: ceiling },
+        { file: APP, category: "color", value: "#123456", count: 10 },
+      ],
+    }),
+  );
+  const own = run(["--root", root, "--app", "admin", "--check", baseline]);
+  assert.equal(own.status, 0, own.stderr);
+});
+
+test("a clean check under the ceiling says which number to lower", (t) => {
+  const root = fixtureRepo(t, {
+    "apps/app/src/screens/A.tsx": 'export const t = { color: "#123456" };\n',
+  });
+  const baseline = path.join(root, "baseline.app.json");
+  const args = ["--root", root, "--app", "app"];
+  assert.equal(run([...args, "--write-baseline", baseline]).status, 0);
+  const check = run([...args, "--check", baseline]);
+  assert.equal(check.status, 0);
+  assert.equal(check.stderr, "");
+  assert.match(check.stdout, /no new drift/);
+  assert.match(
+    check.stdout,
+    new RegExp(
+      `lower ceilings\\.app in .*policy\\.json from ${POLICY.ceilings.app} to 1`,
+    ),
+  );
+});
+
+test("a policy ceiling is a whole number for a known app", () => {
+  for (const ceilings of [{ admin: -1 }, { admin: 1.5 }, { web: 3 }, [1]]) {
+    assert.throws(
+      () => scanSource("", APP, { ceilings }),
+      /ceilings/,
+      JSON.stringify(ceilings),
+    );
+  }
+  assert.doesNotThrow(() => scanSource("", APP, { ceilings: { admin: 0 } }));
+});
+
+test("the shipped policy has a ceiling for each app, and each baseline is within it", () => {
+  for (const app of ["admin", "app"]) {
+    const total = totalOf(
+      path.join(REPO, `scripts/design-tokens/baseline.${app}.json`),
+    );
+    assert.ok(Number.isInteger(POLICY.ceilings?.[app]), `${app} has a ceiling`);
+    assert.ok(total <= POLICY.ceilings[app], `${app}: ${total} > ceiling`);
+  }
+});
+
+test("a new finding names the baseline rewrite only when it looks like a move", (t) => {
+  const from = "apps/app/src/screens/Old.tsx";
+  const root = fixtureRepo(t, {
+    [from]: 'export const t = { color: "#123456" };\n',
+  });
+  const baseline = path.join(root, "baseline.app.json");
+  const args = ["--root", root, "--app", "app"];
+  assert.equal(run([...args, "--write-baseline", baseline]).status, 0);
+
+  // A brand-new value: the fix is a token, never a rewrite.
+  writeFileSync(
+    path.join(root, from),
+    'export const t = { color: "#123456", borderColor: "#654321" };\n',
+  );
+  const added = run([...args, "--check", baseline]);
+  assert.equal(added.status, 1);
+  assert.match(added.stderr, /Old\.tsx:1 {2}color {2}#654321/);
+  assert.doesNotMatch(added.stderr, /design-tokens:baseline|--write-baseline/);
+
+  // The same value leaves one file and arrives in another: a move.
+  rmSync(path.join(root, from));
+  writeFileSync(
+    path.join(root, "apps/app/src/screens/New.tsx"),
+    'export const t = { color: "#123456" };\n',
+  );
+  const moved = run([...args, "--check", baseline]);
+  assert.equal(moved.status, 1);
+  assert.match(moved.stderr, /New\.tsx:1 {2}color {2}#123456/);
+  assert.match(moved.stderr, /looks? like a move/);
+  assert.match(moved.stderr, /npm run design-tokens:baseline/);
+});
+
+test("a stale entry next to a new finding says to fix the new one before rewriting", (t) => {
+  const screen = "apps/app/src/screens/A.tsx";
+  const root = fixtureRepo(t, {
+    [screen]: 'export const t = { color: "#123456" };\n',
+  });
+  const baseline = path.join(root, "baseline.app.json");
+  const args = ["--root", root, "--app", "app"];
+  assert.equal(run([...args, "--write-baseline", baseline]).status, 0);
+  writeFileSync(
+    path.join(root, screen),
+    'export const t = { color: "#654321" };\n',
+  );
+  const both = run([...args, "--check", baseline]);
+  assert.equal(both.status, 1);
+  assert.match(both.stderr, /no longer match anything/);
+  assert.match(both.stderr, /fix the new finding\(s\) above first/);
 });
 
 test("the whole tree passes on each app's recorded baseline", () => {
@@ -683,9 +927,12 @@ test("CI runs the check: the admin lint:ci, the app test suite and the delivery 
   const admin = json("apps/admin/package.json").scripts;
   assert.match(admin["lint:ci"], /npm run lint:design-tokens(?: |$)/);
   assert.match(admin.lint, /npm run lint:design-tokens(?: |$)/);
+  // Both apps: the audit reads every file through the admin's design-set.mjs,
+  // and a change to that file alone runs only the admin jobs (#5662 L4).
   assert.equal(
     admin["lint:design-tokens"],
-    "node ../../scripts/design-tokens/audit.mjs --app admin --check ../../scripts/design-tokens/baseline.admin.json",
+    "node ../../scripts/design-tokens/audit.mjs --app admin --check ../../scripts/design-tokens/baseline.admin.json" +
+      " && node ../../scripts/design-tokens/audit.mjs --app app --check ../../scripts/design-tokens/baseline.app.json",
   );
 
   const guard = readFileSync(
@@ -696,10 +943,13 @@ test("CI runs the check: the admin lint:ci, the app test suite and the delivery 
   assert.match(guard, /scripts\/design-tokens\/baseline\.app\.json/);
 
   const root = json("package.json").scripts;
-  assert.match(
-    root["test:delivery-scripts"],
-    /(?:^| )scripts\/design-tokens\/audit\.test\.mjs(?: |$)/,
-  );
+  // This suite scans whole trees in child processes. It runs after the other
+  // delivery tests, not in the same parallel run, where it starved a test
+  // with a 3 s budget on the 4-vCPU runner (#5662 H1).
+  const [others, ...rest] = root["test:delivery-scripts"].split(" && ");
+  assert.match(others, /^node --test scripts\//);
+  assert.doesNotMatch(others, /design-tokens/);
+  assert.deepEqual(rest, ["node --test scripts/design-tokens/audit.test.mjs"]);
   assert.equal(
     root["test:design-tokens"],
     "node --test scripts/design-tokens/audit.test.mjs",

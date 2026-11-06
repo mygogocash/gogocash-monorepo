@@ -21,7 +21,7 @@
     "lint:dark-pairs": "node scripts/check-dark-pairs.mjs",
     "lint:control-system": "node scripts/check-control-system.mjs",
     "lint:design-set": "node scripts/check-design-set.mjs",
-    "lint:design-tokens": "node ../../scripts/design-tokens/audit.mjs --app admin --check ../../scripts/design-tokens/baseline.admin.json",
+    "lint:design-tokens": "node ../../scripts/design-tokens/audit.mjs --app admin --check ../../scripts/design-tokens/baseline.admin.json && node ../../scripts/design-tokens/audit.mjs --app app --check ../../scripts/design-tokens/baseline.app.json",
     "lint:money-arithmetic": "node ../../scripts/lint-money-arithmetic.mjs apps/admin/src",
     "lint:redesign-guards": "node scripts/check-redesign-guards.mjs",
     "lint:react-contract": "eslint --config eslint.react-contract.config.mjs --max-warnings=0 \"src/**/*.{js,jsx,ts,tsx}\"",

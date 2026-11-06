@@ -15,8 +15,10 @@ import { describe, expect, it } from "vitest";
  * To fix a failure: use a token from src/theme, add a `design-ok:` comment that
  * says why the literal is right, or propose an allow rule in
  * scripts/design-tokens/policy.json. After fixing drift, run
- * `npm run design-tokens:baseline` at the repository root and commit the
- * smaller baseline. Reference: docs/frontend/token-drift-audit.md.
+ * `npm run design-tokens:baseline` at the repository root, commit the
+ * smaller baseline and lower the app's ceiling in policy.json as the command
+ * prints. A baseline over its ceiling fails here too. Reference:
+ * docs/frontend/token-drift-audit.md.
  */
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),

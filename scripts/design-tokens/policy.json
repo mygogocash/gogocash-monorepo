@@ -1,5 +1,9 @@
 {
-  "version": 3,
+  "version": 4,
+  "ceilings": {
+    "admin": 194,
+    "app": 5323
+  },
   "tokenFiles": [
     "apps/app/src/theme/tokens.ts",
     "apps/app/src/theme/colorPalettes.ts",

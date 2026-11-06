@@ -147,6 +147,23 @@ const BANNED_IN_CODE: ReadonlyArray<readonly [RegExp, string]> = [
 
 const ALLOWED_FONT_SIZES = new Set([13, 15, 17, 20, 22, 28]);
 
+/**
+ * Text styles that set a size, and the literal sizes off the v2 scale. A read
+ * of `v2Type` (`...v2Type.title`, `fontSize: v2Type.body.fontSize`) sets a size
+ * from the scale by construction, so it counts as sized and is never off it.
+ */
+function textSizes(code: string): { sized: number; offScale: number[] } {
+  const offScale: number[] = [];
+  let sized = 0;
+  for (const match of code.matchAll(/fontSize:\s*([\d.]+)/g)) {
+    sized += 1;
+    const size = Number(match[1]);
+    if (!ALLOWED_FONT_SIZES.has(size)) offScale.push(size);
+  }
+  sized += [...code.matchAll(/\bv2Type\.\w+/g)].length;
+  return { sized, offScale };
+}
+
 /** The keys the screen may hand the sheet as `vm.errorKey`. */
 const ERROR_KEYS = ["emptyError", "clipboardBlockedError", "brandNameError", "invalidUrlError"] as const;
 
@@ -239,14 +256,24 @@ describe("v2 GoGoLink presentation boundary", () => {
     const offenders: string[] = [];
     let sized = 0;
     for (const file of files) {
-      for (const match of file.code.matchAll(/fontSize:\s*([\d.]+)/g)) {
-        sized += 1;
-        const size = Number(match[1]);
-        if (!ALLOWED_FONT_SIZES.has(size)) offenders.push(`${file.name}: fontSize ${size}`);
-      }
+      const found = textSizes(file.code);
+      sized += found.sized;
+      for (const size of found.offScale) offenders.push(`${file.name}: fontSize ${size}`);
     }
     expect(sized).toBeGreaterThan(0);
     expect(offenders).toEqual([]);
+  });
+
+  it("counts a v2Type read as a sized text style, so moving the sizes to tokens keeps this scan alive", () => {
+    // The design-token ratchet (#3357) fails a new literal font size, on the
+    // scale or not, so new and migrated files read v2Type instead (#5662 L5).
+    expect(
+      textSizes("const s = { a: { ...v2Type.title }, b: { fontSize: v2Type.body.fontSize } };"),
+    ).toEqual({ sized: 2, offScale: [] });
+    expect(textSizes("const s = { a: { fontSize: 15 }, b: { fontSize: 14 } };")).toEqual({
+      sized: 2,
+      offScale: [14],
+    });
   });
 
   it("names the copy hook tc, so the scan below sees every string", () => {
