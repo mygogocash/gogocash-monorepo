@@ -15,10 +15,12 @@ import {
   reversePlatformFee,
   type FeeFallbackReason,
 } from "@/lib/commissionFee";
-import { bestPartnerRawFromCommissions } from "@/lib/autoCommissionFromPartner";
+import {
+  bestPartnerRawFromCommissions,
+  partnerTopPercent,
+} from "@/lib/autoCommissionFromPartner";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { memberCashbackRate } from "@/lib/memberCashbackRate";
-import { singlePartnerPercent } from "@/lib/offerDeeplink";
 import { offerToEditForm } from "@/lib/offerEditForm";
 import { maxCapCurrency } from "@/lib/offerMaxCap";
 import {
@@ -104,8 +106,9 @@ type CashDraft = {
    * #5512: the product types whose rate is a member rate typed in Manual,
    * by identity: every stored one of a draft that opened on Manual, and each
    * one added in Manual. No partner rate stands behind them. With a limit,
-   * an Auto save holds every rate to it; with no one partner percent there
-   * is no limit, and an Auto save refuses these (`autoLimitRefusal`).
+   * an Auto save holds every rate to it; where no partner percent can be
+   * read there is no limit, and an Auto save refuses these
+   * (`autoLimitRefusal`, #5582).
    */
   typedInManual: readonly OfferProductTypeEntry[];
   insert: "type" | "tag";
@@ -284,8 +287,8 @@ function refusalItems(
  * #5512 review round 2: the one rule an Auto save keeps, checked on what
  * the PATCH body writes, however the draft got there. In Auto, members get
  * the partner's rate after the fee, so the body writes no member rate above
- * the member-rate limit: the partner's one percent with the draft's fee
- * taken off, cut, never rounded (#3106, `applyPlatformFee`). That is the
+ * the member-rate limit: the partner's percent with the draft's fee taken
+ * off once, cut, never rounded (#3106, `applyPlatformFee`). That is the
  * GoGoCash rate (`commission_store`) and every cashback % product type,
  * stored or typed, in Auto or in Manual, and also the ones All product types
  * hides (#465): the save sends them, and members see them once Rates is set
@@ -294,11 +297,19 @@ function refusalItems(
  * refusal names each rate and the limit, and the admin fixes the rate or
  * sets the fee to Manual.
  *
- * With no one partner percent there is no limit. Then a rate is kept only
- * when a partner rate stands behind it: one typed in Auto, or one an Auto
- * save stored. A rate typed in Manual is refused: a product type in
- * `typedInManual`, the stored GoGoCash rate of a Manual program, or the box
- * of a Manual draft.
+ * #5582: the partner's percent is the one the API's limit is taken from
+ * (`partnerTopPercent`, which mirrors `partnerPercent` in member-rate-rule.ts):
+ * the highest percent among the partner rows, each value read whole, on the
+ * program's network, exactly as read. So a partner with tiers is held to its
+ * top rate after the fee, as the API holds it, and the page refuses what the
+ * API refuses. The page read the rows with `singlePartnerPercent`, which
+ * gave tiers no limit and read [5.5, "2%"] as 2.
+ *
+ * Where no percent can be read (the API's null limit) there is no limit.
+ * Then a rate is kept only when a partner rate stands behind it: one typed
+ * in Auto, or one an Auto save stored. A rate typed in Manual is refused
+ * (#5520's rule, kept on #5582): a product type in `typedInManual`, the
+ * stored GoGoCash rate of a Manual program, or the box of a Manual draft.
  *
  * `storedFeeMode` is the program's mode as last read. The rule runs when the
  * program is Auto once the save lands, so a Manual draft is held too when
@@ -311,6 +322,7 @@ function autoLimitRefusal(
     rateFrom: RateFrom;
     storedFeeMode: FeeMode;
     commissions: unknown[];
+    source: string | null | undefined;
   },
 ): string | null {
   const { draft, rateFrom } = context;
@@ -324,7 +336,7 @@ function autoLimitRefusal(
     save.commissionStore != null && save.commissionStore > 0
       ? save.commissionStore
       : null;
-  const partner = singlePartnerPercent(context.commissions);
+  const partner = partnerTopPercent(context.commissions, context.source);
   let lead: string;
   let found: string[];
   let rateNamed: boolean;
@@ -340,7 +352,7 @@ function autoLimitRefusal(
     if (!rateNamed && typed.length === 0) return null;
     linesNamed = typed.length > 0;
     lead =
-      "In Auto, members get the partner's rate after the fee, and the partner has no single rate.";
+      "In Auto, members get the partner's rate after the fee, and no partner rate is a plain percent.";
     found = [
       `Typed in Manual: ${refusalItems(rateNamed ? rate : null, typed)}.`,
     ];
@@ -355,7 +367,9 @@ function autoLimitRefusal(
     // it is named as itself.
     rateNamed = rateAbove && rateFrom !== "line";
     linesNamed = above.length + unread.length > 0;
-    lead = `In Auto, members get at most ${formatPercentAmount(limit)}%: the partner's ${formatPercentAmount(partner)}% after the ${draft.fee}% fee.`;
+    // The partner's rate exactly as read (4.2857), never cut: the limit is
+    // that rate with the fee taken off once.
+    lead = `In Auto, members get at most ${formatPercentAmount(limit)}%: the partner's ${partner}% after the ${draft.fee}% fee.`;
     found = [];
     if (rateNamed || above.length > 0) {
       found.push(`Above it: ${refusalItems(rateNamed ? rate : null, above)}.`);
@@ -392,6 +406,8 @@ function cashbackSave(
     /** The program's mode as last read: a save that sends no `fee_mode` keeps it. */
     storedFeeMode: FeeMode;
     commissions: unknown[];
+    /** The program's network, which its partner rows are read on (#5582). */
+    source: string | null | undefined;
   },
 ): { error: string } | { body: FormData } {
   const { form } = program;
@@ -445,6 +461,7 @@ function cashbackSave(
       rateFrom,
       storedFeeMode: program.storedFeeMode,
       commissions: program.commissions,
+      source: program.source,
     });
     if (refusal) return { error: refusal };
   }
@@ -590,6 +607,7 @@ export default function CashbackSection({
       form,
       storedFeeMode,
       commissions: offer.commissions ?? [],
+      source: offer.source,
     });
     if ("error" in built) {
       setError(built.error);
