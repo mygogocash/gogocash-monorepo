@@ -447,18 +447,23 @@ export default function InviteClaimsPage() {
       {said?.refused ? <AlertLine ref={alertRef} text={said.text} /> : null}
       {/* A settled line that takes focus is read by that focus alone, so it
           stays out of the polite region below, which would read it a second
-          time. It has no role of its own either. */}
-      {focusDone ? (
-        <Notice
-          key={focusDone.n}
-          ref={doneRef}
-          tabIndex={-1}
-          tone="confirmation"
-          live={false}
-        >
-          {focusDone.text}
-        </Notice>
-      ) : null}
+          time. It has no role of its own either. Its slot is always on the
+          page and screen-reader-only while empty, as the region is: drawn as
+          a new box instead, Chrome scrolled the focused line under the
+          sticky top bar after an own-panel Approve (round 1 screenshots). */}
+      <div className={focusDone ? undefined : "sr-only"}>
+        {focusDone ? (
+          <Notice
+            key={focusDone.n}
+            ref={doneRef}
+            tabIndex={-1}
+            tone="confirmation"
+            live={false}
+          >
+            {focusDone.text}
+          </Notice>
+        ) : null}
+      </div>
       {/* Always on the page and never display:none, so a screen reader reads
           a settled answer's line that takes no focus: a status region drawn
           with its words is often not read (#5226). Empty, it is
@@ -514,17 +519,20 @@ export default function InviteClaimsPage() {
           />
         ))}
       {/* The line about a read that closed the open panel, when it takes
-          focus: read by that focus alone, out of the region below. */}
-      {focusLeft ? (
-        <p
-          key={focusLeft.n}
-          ref={leftRef}
-          tabIndex={-1}
-          className="text-ggc-body text-ggc-ink-muted m-0"
-        >
-          {focusLeft.text}
-        </p>
-      ) : null}
+          focus: read by that focus alone, out of the region below, in a slot
+          always on the page like the settled line's. */}
+      <div className={focusLeft ? undefined : "sr-only"}>
+        {focusLeft ? (
+          <p
+            key={focusLeft.n}
+            ref={leftRef}
+            tabIndex={-1}
+            className="text-ggc-body text-ggc-ink-muted m-0"
+          >
+            {focusLeft.text}
+          </p>
+        ) : null}
+      </div>
       {/* Always on the page too, for the same reason: the line takes no
           focus when the admin moved it, so only this region reads it. Opening
           a claim empties it, so its words always arrive afresh. */}

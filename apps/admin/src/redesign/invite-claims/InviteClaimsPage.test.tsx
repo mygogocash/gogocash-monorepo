@@ -1027,6 +1027,12 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     const user = userEvent.setup();
     renderOnAppClient();
     const dialog = await openClaim(user, "Review claim from somchai.j");
+    const region = screen.getByRole("status", { name: LEFT_REGION });
+    // The focused line's slot is on the page before the read, empty and
+    // screen-reader-only, as the region is.
+    const slot = region.previousElementSibling;
+    expect(slot).toBeEmptyDOMElement();
+    expect(slot).toHaveClass("sr-only");
     await user.click(within(dialog).getByRole("button", { name: "Approve" }));
     // The read after the answer no longer lists the claim: its panel closes.
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -1034,8 +1040,10 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     expect(document.activeElement).not.toBe(document.body);
     // Focus was in the panel: the line takes it and stays out of the polite
     // region, which stays empty and screen-reader-only, so it is read once.
-    expectReadByFocusOnly(screen.getByText(LEFT_LINE));
-    const region = screen.getByRole("status", { name: LEFT_REGION });
+    const line = screen.getByText(LEFT_LINE);
+    expectReadByFocusOnly(line);
+    expect(line.parentElement).toBe(slot);
+    expect(slot).not.toHaveClass("sr-only");
     expect(region).toBeEmptyDOMElement();
     expect(region).toHaveClass("sr-only");
   });
@@ -1414,12 +1422,20 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     renderOnAppClient();
     await screen.findByRole("table", { name: "Invite claims" });
     const region = screen.getByRole("status", { name: ANSWERS_REGION });
+    // The focused line's slot is on the page before the answer, empty and
+    // screen-reader-only, as the region is: a new box in its place made
+    // Chrome scroll the focused line under the sticky top bar.
+    const slot = region.previousElementSibling;
+    expect(slot).toBeEmptyDOMElement();
+    expect(slot).toHaveClass("sr-only");
     const dialog = await openClaim(user, "Review claim from somchai.j");
     await user.click(within(dialog).getByRole("button", { name: "Approve" }));
     const line = await screen.findByText(APPROVED_WORDS);
     // Read by its focus alone: a focused line inside the polite region would
     // be read twice, once for the focus and once for the region.
     expectReadByFocusOnly(line);
+    expect(line.parentElement).toBe(slot);
+    expect(slot).not.toHaveClass("sr-only");
     expect(screen.getByRole("status", { name: ANSWERS_REGION })).toBe(region);
     expect(region).toBeEmptyDOMElement();
     expect(region).toHaveClass("sr-only");
