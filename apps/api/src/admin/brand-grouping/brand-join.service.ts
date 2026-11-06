@@ -674,9 +674,11 @@ export class BrandJoinService {
    * countries and the undo id, so it goes only to an admin whose markets
    * hold every country of the join. For the same body, the refusal carries
    * `BRAND_JOIN_REPLAY_OUT_OF_SCOPE` (#4336, the sibling of the member
-   * merge's replay 403): the link was added, so the page must not read it
-   * as "did not finish". Another body under the id is not this join, so it
-   * keeps the plain out-of-scope 403, as before.
+   * merge's replay 403): the join ran, so the page must not read it as
+   * "did not finish". It is the same answer whether or not the join was
+   * undone since, so it says nothing of the record's status (review round 1
+   * L4 on #5717). Another body under the id is not this join, so it keeps
+   * the plain out-of-scope 403, as before.
    */
   private replay(
     prior: JoinRecord,

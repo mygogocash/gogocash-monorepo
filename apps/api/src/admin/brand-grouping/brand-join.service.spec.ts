@@ -396,7 +396,7 @@ describe('BrandJoinService (#5486 slice C)', () => {
 
     // #4336 (sibling of review L1 on #5671, from the #5694 review): the join
     // under this request id went through, so the 403 that withholds its
-    // result carries a code. Create brand then says the link was added
+    // result carries a code. Create brand then says the join ran earlier
     // instead of "Adding the link did not finish".
     it('given a retry of a finished join with the same body, now outside the admin markets > then the coded 403 says it went through, answers nothing of it and joins nothing', async () => {
       await service.join(DTO, HQ_ACCESS, ACTOR);
@@ -425,6 +425,30 @@ describe('BrandJoinService (#5486 slice C)', () => {
       expect(offerModel.find).not.toHaveBeenCalled();
       expect(brandModel.findById).not.toHaveBeenCalled();
     });
+
+    // Review round 1 L4 on #5717: the join may have been undone since. The
+    // coded 403 answers the same for a join that stands and one undone, so
+    // it tells an admin outside the markets nothing of the record's status,
+    // and its words hold for both: they never say the link is in the brand.
+    it.each(['joined', 'undone'] as const)(
+      'given a retry of a finished join (now %s) with the same body, outside the admin markets > then the same coded 403, whose words hold whether or not the join was undone',
+      async (status) => {
+        await service.join(DTO, HQ_ACCESS, ACTOR);
+        const [[docs]] = joinModel.create.mock.calls;
+        joinModel.findOne.mockReturnValue(q({ ...docs[0], _id: JOIN, status }));
+        const r = await refusal(service.join(DTO, TH_ONLY, ACTOR));
+        expect(r.error.getResponse()).toEqual({
+          code: 'BRAND_JOIN_REPLAY_OUT_OF_SCOPE',
+          message: ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE,
+        });
+        expect(ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE).not.toMatch(
+          /\badded\b/,
+        );
+        expect(ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE).toMatch(
+          /undone/,
+        );
+      },
+    );
 
     it('given a region lead whose markets leave out a country of the finished join > then the coded 403 too', async () => {
       await service.join(DTO, HQ_ACCESS, ACTOR);

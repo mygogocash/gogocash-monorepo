@@ -19,8 +19,9 @@ export const BRAND_JOIN_CHANGED = 'BRAND_JOIN_CHANGED';
 export const BRAND_JOIN_REQUEST_REUSED = 'BRAND_JOIN_REQUEST_REUSED';
 /**
  * #4336: a retry of a join that went through, by an admin whose markets no
- * longer hold every country of it. The link was added; only the join's
- * result is withheld (the sibling of `MEMBER_MERGE_REPLAY_OUT_OF_SCOPE`).
+ * longer hold every country of it. The join ran (it may have been undone
+ * since); only its result is withheld (the sibling of
+ * `MEMBER_MERGE_REPLAY_OUT_OF_SCOPE`).
  */
 export const BRAND_JOIN_REPLAY_OUT_OF_SCOPE = 'BRAND_JOIN_REPLAY_OUT_OF_SCOPE';
 export const BRAND_JOIN_NOT_FOUND = 'BRAND_JOIN_NOT_FOUND';

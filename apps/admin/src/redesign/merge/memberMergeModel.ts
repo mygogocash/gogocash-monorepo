@@ -475,7 +475,9 @@ export function mergeReplayWithheld(error: unknown): boolean {
  * plain 403), the body (400) or its size (413). It says nothing about that
  * earlier send (contract rule 3), so the page keeps the id and its "sent
  * with no answer" mark. A plain 403 for a new merge outside the markets
- * answers after the lookup but looks the same, so it keeps them too.
+ * answers after the lookup but looks the same, so it keeps them too. This
+ * relies on contract rule 6: nothing answers 404, 409 or the head-office
+ * only 403 before the lookup.
  */
 export function mergeRefusalSettlesEarlierSend(error: unknown): boolean {
   const { status, code } = answerOf(error);

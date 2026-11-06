@@ -56,6 +56,10 @@ function deps(calls: string[]): ChainDeps {
   };
 }
 
+/** Said after the join's coded 403 when the plan has program settings. */
+const PROGRAM_NOT_SAVED =
+  "The program settings on this page were not saved: an admin whose markets hold every country of the link must set them.";
+
 const CREATE_JOIN: ChainPlan = {
   create: { form: new FormData(), countries: ["MY"] },
   link: {
@@ -151,7 +155,9 @@ describe("runCreateChain: the 4E write order", () => {
       expect(result).toEqual({
         ok: false,
         step: "link",
-        message: ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE,
+        // The program step never ran, and the page must say so (review
+        // round 1 auth L2 on #5717).
+        message: `${ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE} ${PROGRAM_NOT_SAVED}`,
         joinedEarlier: true,
         progress: expect.objectContaining({
           brandId: "b-new",
@@ -163,6 +169,31 @@ describe("runCreateChain: the 4E write order", () => {
       expect(d.patchProgram).not.toHaveBeenCalled();
     },
   );
+
+  it("the coded 403 on a plan with no program settings > the server's words alone", async () => {
+    const d = deps([]);
+    d.join = vi.fn(async () => {
+      throw {
+        status: 403,
+        data: {
+          statusCode: 403,
+          code: "BRAND_JOIN_REPLAY_OUT_OF_SCOPE",
+          message: ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE,
+        },
+      };
+    });
+    const noProgram: ChainPlan = {
+      create: CREATE_JOIN.create,
+      link: CREATE_JOIN.link,
+    };
+    const result = await runCreateChain(noProgram, {}, d, () => {});
+    expect(result).toMatchObject({
+      ok: false,
+      step: "link",
+      message: ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE,
+      joinedEarlier: true,
+    });
+  });
 
   it.each([
     ["a 403 with no code", { status: 403, data: { message: "No access." } }],

@@ -616,8 +616,12 @@ describe("Create brand, boards 4A to 4F (#3513)", () => {
     await user.click(
       within(bar()).getByRole("button", { name: "Create brand" }),
     );
+    // The server's words, then what this page did not save: the program
+    // step never ran (review round 1 auth L2 on #5717).
     expect(
-      await screen.findByText(ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE),
+      await screen.findByText(
+        `${ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE} The program settings on this page were not saved: an admin whose markets hold every country of the link must set them.`,
+      ),
     ).toBeTruthy();
     expect(screen.queryByText(/did not finish/)).toBeNull();
     expect(screen.queryByText(/press the button again/)).toBeNull();

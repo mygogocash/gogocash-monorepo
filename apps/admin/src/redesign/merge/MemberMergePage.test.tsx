@@ -2296,6 +2296,36 @@ describe("MemberMergePage > a replay whose result is withheld (review L1 on #567
       closedUserId: "u1",
     });
   });
+
+  // Review round 1 L1 on #5717: after the coded 403 the mark is cleared, so
+  // the next visit's press of the same side is a first press, not a resend.
+  // The coded 403 still means "this id merged the pair": the id stays.
+  it("the coded 403 again on a first press of a later visit > drawn the same, and the id stays for this pair and side", async () => {
+    const client = makeQueryClient();
+    const view = await failThenTryAgain(withheld(), client);
+    view.unmount();
+    writeCall.mockRejectedValueOnce(withheld());
+
+    renderPage("u1", client);
+    await find("ben.merge@example.com");
+    confirmMerge();
+    await pressMerge();
+
+    expect(
+      within(withheldBox()).getByText(
+        ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_MESSAGE,
+      ),
+    ).toBeTruthy();
+    expect(sentBodies().map((body) => body.mergeId)).toEqual([
+      ID_A,
+      ID_A,
+      ID_A,
+    ]);
+    // Contract rule 3: the merge under this id went through, so a refusal's
+    // "new id next time" never applies to it.
+    expect(sessionMergeId("u1", OTHER_ID)).toBe(ID_A);
+    expect(uuid).toHaveBeenCalledTimes(1);
+  });
 });
 
 /* ---------- Review L2 and L4 on #5694 (#4336): a refusal on Try again ---------- */
@@ -2312,13 +2342,16 @@ describe("MemberMergePage > a refusal on Try again of a send that got no answer 
       await failThenTryAgain(refused);
 
       const box = screen.getByRole("alert");
-      expect(box.textContent).toBe(refused.data.message);
       // Try again is gone: focus moves to the refusal, which a browser can
       // focus only with tabindex -1 (review L4 on #5694).
       expect(box.getAttribute("tabindex")).toBe("-1");
       expect(document.activeElement).toBe(box);
-      // The first send may still have merged: the page says so.
-      expect(screen.getByText(unanswered("Alice Smith"))).toBeTruthy();
+      // The first send may still have merged: the page says so inside the
+      // focused alert, so a screen reader reads it with the server's words,
+      // not "switched off" alone (review round 1 L2 on #5717).
+      expect(within(box).getByText(refused.data.message)).toBeTruthy();
+      expect(within(box).getByText(unanswered("Alice Smith"))).toBeTruthy();
+      expect(screen.getAllByText(unanswered("Alice Smith"))).toHaveLength(1);
       expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
       expect((tickBox() as HTMLInputElement).checked).toBe(false);
       expect(findBox().disabled).toBe(false);

@@ -738,22 +738,22 @@ function PreviewSheet({
               ) : (
                 // A refusal (400, 403, 404, 409, 413) in the server's words.
                 // When it may say nothing about an earlier send that got no
-                // answer, that send is named too (review L2 on #5694).
-                <>
-                  <p
-                    ref={refusalRef}
-                    tabIndex={-1}
-                    role="alert"
-                    className={RED_BOX}
-                  >
-                    {getApiErrorMessage(writer.error)}
-                  </p>
+                // answer, that send is named too (review L2 on #5694), inside
+                // the alert that takes focus, so a screen reader reads both
+                // (review round 1 L2 on #5717).
+                <p
+                  ref={refusalRef}
+                  tabIndex={-1}
+                  role="alert"
+                  className={`${RED_BOX} flex flex-col items-start gap-2`}
+                >
+                  <span>{getApiErrorMessage(writer.error)}</span>
                   {unansweredName === null ? null : (
-                    <Notice tone="rule">
+                    <span className="text-ggc-caption">
                       {unansweredText(unansweredName)}
-                    </Notice>
+                    </span>
                   )}
-                </>
+                </p>
               )
             }
             tick={
