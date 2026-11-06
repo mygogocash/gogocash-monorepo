@@ -8614,6 +8614,43 @@ describe('WithdrawService', () => {
       ).rejects.toBeInstanceOf(UnauthorizedException);
     });
 
+    /**
+     * #4336 slice B2, privacy review L-P2: a closed (merged) account's token
+     * can still pass the guard for up to 60 s after the merge. A bank account
+     * saved then would sit on an account nobody can open, so it is refused
+     * with the merged-account 409, from a raw read of the pointer.
+     */
+    it.each([
+      ['an id', new Types.ObjectId()],
+      ['a malformed pointer', 'not-an-id'],
+    ])(
+      'createWithdrawMethod > given a merged account (%s) > then 409 MEMBER_ACCOUNT_MERGED and nothing is saved',
+      async (_label, pointer) => {
+        const userOid = new Types.ObjectId(VALID_USER_ID);
+        mocks.userModel.findOne.mockResolvedValue({
+          _id: userOid,
+          merged_into_user_id: pointer,
+        });
+
+        await expect(
+          mocks.service.createWithdrawMethod(
+            { account_no: '00123999' } as never,
+            VALID_USER_ID,
+          ),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: { code: 'MEMBER_ACCOUNT_MERGED' },
+        });
+        expect(mocks.userModel.findOne).toHaveBeenCalledWith(
+          { _id: userOid },
+          { _id: 1, merged_into_user_id: 1 },
+          { lean: true },
+        );
+        expect(mocks.withdrawMethodModel.findOne).not.toHaveBeenCalled();
+        expect(mocks.withdrawMethodModel.create).not.toHaveBeenCalled();
+      },
+    );
+
     it('createWithdrawMethod > given an account number already on file > then returns the stable duplicate conflict and does not create', async () => {
       mocks.userModel.findOne.mockResolvedValue({
         _id: new Types.ObjectId(VALID_USER_ID),

@@ -2651,7 +2651,7 @@ export class UserService {
    * - Erasing a KEPT account erases the closed accounts merged into it
    *   (straight or along a chain), each only AFTER the kept account's
    *   anonymizing write succeeded in this run. They are found by `_id` from
-   *   the kept account's `merged_account_ids` (slice B2 writes it), never by
+   *   the kept account's `merged_account_ids` (the merge writes it), never by
    *   a scan. One with no deletion of its own is stamped due first, marked
    *   `deletion_follows_user_id: <kept>`, so a run that stops in between finds
    *   it again; one with its own deletion keeps its stamp untouched.

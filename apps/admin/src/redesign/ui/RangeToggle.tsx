@@ -10,7 +10,10 @@ export const SCORE_RANGES = ["3M", "6M", "1Y", "All"] as const;
 export type FiledRange = (typeof FILED_RANGES)[number];
 
 type Props<T extends string> = {
-  /** The windows in order: `FILED_RANGES` or `SCORE_RANGES`. Never a fifth. */
+  /**
+   * The windows in order, as the board draws them: `FILED_RANGES`,
+   * `SCORE_RANGES`, or up to six (page 10 draws six, page 15 five).
+   */
   options: readonly T[];
   value: T;
   onChange: (value: T) => void;
@@ -29,6 +32,10 @@ const PREVIOUS_KEYS = new Set(["ArrowLeft", "ArrowUp"]);
  * right of a list or chart title row. The selected option sits on `surface`
  * with `shadow-ggc-selected` and bold text. A radiogroup: one tab stop, the
  * arrow keys, Home and End move and select.
+ *
+ * On a narrow screen the options that do not fit move whole to a second row
+ * of the track, which is never wider than its column and never scrolls
+ * sideways (WCAG 2.2 Reflow; founder, 4 Nov 2026, #4350).
  */
 export default function RangeToggle<T extends string>({
   options,
@@ -65,7 +72,7 @@ export default function RangeToggle<T extends string>({
       role="radiogroup"
       aria-label={label}
       onKeyDown={onKeyDown}
-      className="rounded-ggc-md border-ggc-line bg-ggc-subtle inline-flex gap-0.5 border p-0.5"
+      className="rounded-ggc-md border-ggc-line bg-ggc-subtle inline-flex max-w-full flex-wrap gap-0.5 border p-0.5"
     >
       {options.map((option, index) => {
         const selected = index === selectedIndex;
@@ -81,8 +88,9 @@ export default function RangeToggle<T extends string>({
             tabIndex={index === tabStop ? 0 : -1}
             onClick={() => pick(index)}
             // control-ok: our guide's segmented control, 30px options in a
-            // 2px track with a 1px border, 36px overall (22 Oct 2026).
-            className={`rounded-ggc-sm font-ggc text-ggc-body h-[30px] min-w-11 border-0 px-2.5 ${
+            // 2px track with a 1px border, 36px overall (22 Oct 2026). A
+            // wrapped row adds 32px; an option never breaks its words.
+            className={`rounded-ggc-sm font-ggc text-ggc-body h-[30px] min-w-11 border-0 px-2.5 whitespace-nowrap ${
               selected
                 ? "bg-ggc-surface text-ggc-ink shadow-ggc-selected font-bold"
                 : "text-ggc-ink-muted bg-transparent font-medium"

@@ -34,7 +34,9 @@ export function holdsMemberId(property: string): boolean {
     MEMBER_ID_NAME.test(name) ||
     name === 'referredby' ||
     // A PostHog distinct id is the member's Mongo id today (#5199 review M1).
-    name === 'distinctid'
+    name === 'distinctid' ||
+    // The kept account's list of accounts merged into it (#5196 review MR4-4).
+    name === 'mergedaccountids'
   );
 }
 

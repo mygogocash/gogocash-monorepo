@@ -121,6 +121,7 @@ user/schemas/referral-share.schema.ts::ReferralShare.referrer_id | keep | Invite
 user/schemas/referral-visit.schema.ts::ReferralVisit.converted_user_id | keep | Invite funnel analytics.
 user/schemas/user-identity.schema.ts::UserIdentity.external_user_id | keep | The provider's subject id, not a member id; the row moves by user_id.
 user/schemas/user-identity.schema.ts::UserIdentity.user_id | move:C | Live sign-in identities open the kept account (AC 12, 14).
+user/schemas/user.schema.ts::User.merged_account_ids | keep | On a kept account, the closed accounts merged straight into it, written by the merge transaction (slice B1's frame, an addToSet); erasure finds them by it (slice C). A closed account keeps its own list.
 user/schemas/user.schema.ts::User.deletion_follows_user_id | keep | On a closed account, the kept account whose deletion its own follows (slice C); written by erasure, not moved.
 user/schemas/user.schema.ts::User.merged_into_user_id | forward:C | The pointer itself, written by the merge; every forward reads it and follows chains (AC 16).
 user/schemas/user.schema.ts::User.referred_by | move:B2 | Friends of the closed account move to the kept account; the kept account keeps its inviter (AC 10).

@@ -278,6 +278,47 @@ function immutableAttributionBundle(
   );
 }
 
+/**
+ * The `lifecycle_payload_hash` a stored conversion carries: what a re-pull or
+ * postback of the same order is compared with (duplicate, new transition or
+ * quarantine). `QuestConversionLifecycleService.payloadHash` is this function.
+ * The hash covers the owner (`user_id`, else `aff_sub1`), so the member merge
+ * (#4336 slice B2, review L-e on #5196) recomputes it when it moves a row.
+ */
+export function conversionLifecyclePayloadHash(
+  conversion: Record<string, unknown>,
+): string {
+  const address = canonicalConversionAddress(conversion);
+  return createHash('sha256')
+    .update(
+      JSON.stringify(
+        stable({
+          ...address,
+          status: status(conversion.conversion_status),
+          offer_id: number(conversion.offer_id),
+          merchant_id: number(conversion.merchant_id),
+          user_id: conversion.user_id
+            ? String(conversion.user_id)
+            : String(conversion.aff_sub1 ?? ''),
+          datetime_conversion:
+            asDate(conversion.datetime_conversion)?.toISOString() ?? null,
+          currency: String(conversion.currency ?? 'THB').toUpperCase(),
+          sale_amount: number(conversion.sale_amount),
+          payout: number(conversion.payout),
+          base_payout: number(conversion.base_payout),
+          bonus_payout: number(conversion.bonus_payout),
+          adv_sub2:
+            typeof conversion.adv_sub2 === 'string'
+              ? conversion.adv_sub2.normalize('NFKC').trim()
+              : null,
+          quest_synthetic_reward: conversion.quest_synthetic_reward === true,
+          ...immutableAttributionBundle(conversion),
+        }),
+      ),
+    )
+    .digest('hex');
+}
+
 function immutableFinancialIdentityBundle(
   conversion: Record<string, unknown>,
 ): Record<string, unknown> {
@@ -365,35 +406,7 @@ export class QuestConversionLifecycleService {
   ) {}
 
   payloadHash(conversion: Record<string, unknown>): string {
-    const address = canonicalConversionAddress(conversion);
-    return createHash('sha256')
-      .update(
-        JSON.stringify(
-          stable({
-            ...address,
-            status: status(conversion.conversion_status),
-            offer_id: number(conversion.offer_id),
-            merchant_id: number(conversion.merchant_id),
-            user_id: conversion.user_id
-              ? String(conversion.user_id)
-              : String(conversion.aff_sub1 ?? ''),
-            datetime_conversion:
-              asDate(conversion.datetime_conversion)?.toISOString() ?? null,
-            currency: String(conversion.currency ?? 'THB').toUpperCase(),
-            sale_amount: number(conversion.sale_amount),
-            payout: number(conversion.payout),
-            base_payout: number(conversion.base_payout),
-            bonus_payout: number(conversion.bonus_payout),
-            adv_sub2:
-              typeof conversion.adv_sub2 === 'string'
-                ? conversion.adv_sub2.normalize('NFKC').trim()
-                : null,
-            quest_synthetic_reward: conversion.quest_synthetic_reward === true,
-            ...immutableAttributionBundle(conversion),
-          }),
-        ),
-      )
-      .digest('hex');
+    return conversionLifecyclePayloadHash(conversion);
   }
 
   async ingest(

@@ -6296,6 +6296,39 @@ describe('OfferService', () => {
       expect(result).not.toHaveProperty('tap_id');
     });
 
+    /**
+     * #4336 slice B2, privacy review L-P2: a closed (merged) account's token
+     * can still pass the guard for up to 60 s after the merge. Its claim
+     * would copy the closed account's contact details onto a row nothing
+     * moves, so it is refused with the merged-account 409, before any
+     * evidence is stored or any claim written.
+     */
+    it.each([
+      ['an id', new Types.ObjectId()],
+      ['a malformed pointer', 'not-an-id'],
+    ])(
+      'saveMissingOrder > given a merged account (%s) > then 409 MEMBER_ACCOUNT_MERGED and nothing is stored',
+      async (_label, pointer) => {
+        const { save } = wireMissionOrderCtor();
+        userModel.findOne.mockReturnValue(
+          makeQuery({
+            _id: new Types.ObjectId(userId),
+            username: 'Claim Seeker',
+            merged_into_user_id: pointer,
+          }),
+        );
+
+        await expect(
+          service.saveMissingOrder(userId, payload, []),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: { code: 'MEMBER_ACCOUNT_MERGED' },
+        });
+        expect(save).not.toHaveBeenCalled();
+        expect(storedMediaService.upload).not.toHaveBeenCalled();
+      },
+    );
+
     it('saveMissingOrder > given an unreadable tap log > then the claim is saved without a tap (#3109)', async () => {
       const { save, getCaptured } = wireMissionOrderCtor();
       (service as any).trackingTapModel = {
