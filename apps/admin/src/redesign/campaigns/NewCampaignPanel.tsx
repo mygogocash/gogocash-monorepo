@@ -19,7 +19,7 @@ import {
   draftAudience,
   draftOf,
   draftProblems,
-  isRefusal,
+  isWriteRefused,
   membersLine,
   savedLine,
   scheduleDialog,
@@ -78,6 +78,10 @@ export default function NewCampaignPanel({
   const [countError, setCountError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  // In-app was unticked here while the API had it off: the box stays free
+  // for the rest of this opening, so it never turns off under the pointer
+  // and can be ticked back (#5265 review, L1).
+  const [releasedInApp, setReleasedInApp] = useState(false);
   // A second press that lands before the page re-renders must not save
   // twice: the ref drops it at once, and `saving` draws the save buttons and
   // the question off until the server answers.
@@ -138,6 +142,9 @@ export default function NewCampaignPanel({
     }
     submitting.current = true;
     setSaving(true);
+    // A retry that fails with the same words must show them afresh, so they
+    // are read out again and take focus (#5265 review, L2).
+    setSaveError(null);
     const name = draft.name.trim();
     writes.save.mutate(
       {
@@ -154,7 +161,7 @@ export default function NewCampaignPanel({
           // when one is open. With no clear answer the save may have landed
           // (#5265): the question closes, so the list beside the panel can be
           // checked, and the panel says so.
-          if (isRefusal(error)) {
+          if (isWriteRefused(error)) {
             setSaveError(serverWords(error));
             return;
           }
@@ -220,13 +227,16 @@ export default function NewCampaignPanel({
           <div className="flex flex-col gap-1.5">
             {CHANNELS.map((channel) => {
               // In-app cannot be newly ticked while the API has it off. A
-              // campaign saved with In-app can untick it, to send by push or
-              // email only, and tick it back, so the box never turns off
-              // under the pointer (focus would fall to the page body); a box
-              // ticked here before the switch went off can still be unticked
-              // (#5265).
+              // box ticked when the switch went off (saved with In-app, or
+              // ticked here before) can be unticked, to send by push or
+              // email only, and ticked back, so it never turns off under the
+              // pointer (focus would fall to the page body) (#5265).
               const offInApp = channel.key === "inbox" && !inboxEnabled;
-              const locked = offInApp && !savedInApp && !draft.channels.inbox;
+              const locked =
+                offInApp &&
+                !savedInApp &&
+                !releasedInApp &&
+                !draft.channels.inbox;
               return (
                 <label
                   key={channel.key}
@@ -238,14 +248,17 @@ export default function NewCampaignPanel({
                     checked={draft.channels[channel.key]}
                     disabled={locked || writing}
                     aria-describedby={offInApp ? lockId : undefined}
-                    onChange={(event) =>
+                    onChange={(event) => {
+                      if (offInApp && !event.target.checked) {
+                        setReleasedInApp(true);
+                      }
                       patch({
                         channels: {
                           ...draft.channels,
                           [channel.key]: event.target.checked,
                         },
-                      })
-                    }
+                      });
+                    }}
                   />
                   {channel.label}
                 </label>
@@ -258,8 +271,8 @@ export default function NewCampaignPanel({
               >
                 {savedInApp
                   ? "Locked until the legal review. This campaign was saved with In-app: you can untick it to send by push or email only."
-                  : draft.channels.inbox
-                    ? "Locked until the legal review: you can untick In-app, but not tick it again."
+                  : draft.channels.inbox || releasedInApp
+                    ? "Locked until the legal review. In-app was ticked here before it was switched off: you can untick it, and tick it back while this panel is open."
                     : "Locked until the legal review"}
               </p>
             )}

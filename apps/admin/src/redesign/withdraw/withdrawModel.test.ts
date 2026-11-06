@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DataWithdrawsList } from "@/types/api";
 
 import {
   amountLines,
+  awaitingStatusLines,
   isOpenRequest,
   manualPayoutTuple,
   memberName,
@@ -11,6 +12,7 @@ import {
   orderLine,
   payToLines,
   payToSummary,
+  payoutExpiry,
   payoutKind,
   withdrawBoardPill,
   withdrawDisplayStatus,
@@ -18,6 +20,7 @@ import {
 } from "./withdrawModel";
 import {
   approvedBank,
+  awaitingBank,
   manualCrypto,
   pendingBank,
   RECIPIENT,
@@ -288,5 +291,158 @@ describe("withdrawDisplayStatus > the expiry job's rejection reads Expired (#347
         rejection_code: "payout_details_expired",
       }),
     ).toBe("pending");
+  });
+});
+
+/**
+ * #3473 / #4356: the payout-details countdown reads the deadline the daily
+ * expiry job stored, never the ask plus 15 days. The job stamps it at its first
+ * run after the ask (06:10 Bangkok), 15 days on and moved to the end of that
+ * Bangkok day, so it stores the next Bangkok midnight (17:00Z). An ask at 20:10
+ * on 13/10 is stamped on 14/10, so its last day is 29/10, a day later than the
+ * ask plus 15 days.
+ */
+const ASKED = "2026-10-13T13:10:00.000Z"; // 20:10 in Bangkok
+const DEADLINE = "2026-10-29T17:00:00.000Z"; // midnight starting 30/10 in Bangkok
+
+describe("payoutExpiry > the stored deadline on Bangkok days (#3473, #4356)", () => {
+  beforeEach(() => {
+    vi.stubEnv("TZ", "Asia/Bangkok");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const awaiting = {
+    payout_correction_requested_at: ASKED,
+    payout_correction_expires_at: DEADLINE,
+  };
+
+  it("given a stored deadline > then the last day is the Bangkok day before it, and the countdown counts Bangkok days to it", () => {
+    expect(
+      payoutExpiry(awaiting, new Date("2026-10-14T03:00:00.000Z")),
+    ).toEqual({
+      countdown: "Expires in 15 days",
+      lastDay: "29/10/2026",
+      askedAt: "13/10/2026 20:10",
+    });
+  });
+
+  it.each([
+    [
+      "the day before the last day",
+      "2026-10-28T03:00:00.000Z",
+      "Expires in 1 day",
+    ],
+    ["the last day, at midnight", "2026-10-28T17:00:00.000Z", "Expires today"],
+    [
+      "the last day, at 23:59 in Bangkok",
+      "2026-10-29T16:59:00.000Z",
+      "Expires today",
+    ],
+    [
+      "the first instant after it",
+      "2026-10-29T17:00:00.000Z",
+      "Deadline passed",
+    ],
+    ["a week after it", "2026-11-05T03:00:00.000Z", "Deadline passed"],
+  ])("given %s > then %s", (_, now, countdown) => {
+    expect(payoutExpiry(awaiting, new Date(now))?.countdown).toBe(countdown);
+  });
+
+  it("given no stored deadline > then the ask alone, with no countdown and no date, never one computed from the ask", () => {
+    const now = new Date("2026-10-14T03:00:00.000Z");
+    expect(
+      payoutExpiry({ payout_correction_requested_at: ASKED }, now),
+    ).toEqual({ countdown: null, lastDay: null, askedAt: "13/10/2026 20:10" });
+    expect(
+      payoutExpiry(
+        {
+          payout_correction_requested_at: ASKED,
+          payout_correction_expires_at: null,
+        },
+        now,
+      ),
+    ).toEqual({ countdown: null, lastDay: null, askedAt: "13/10/2026 20:10" });
+  });
+
+  it("given neither date > then null, so nothing is drawn", () => {
+    expect(payoutExpiry({})).toBeNull();
+  });
+
+  it.each(["Asia/Tokyo", "America/Los_Angeles", "UTC"])(
+    "given a viewer in %s > then the same last day and countdown the member was told",
+    (zone) => {
+      vi.stubEnv("TZ", zone);
+      expect(
+        payoutExpiry(awaiting, new Date("2026-10-29T16:30:00.000Z")),
+      ).toMatchObject({ countdown: "Expires today", lastDay: "29/10/2026" });
+    },
+  );
+});
+
+describe("awaitingStatusLines > the list's Status lines (#3473, #4356)", () => {
+  beforeEach(() => {
+    vi.stubEnv("TZ", "Asia/Bangkok");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const now = new Date("2026-10-14T03:00:00.000Z");
+
+  it("given an awaiting request with a stored deadline > then the countdown, then the day the member was asked", () => {
+    expect(
+      awaitingStatusLines(
+        { ...awaitingBank, payout_correction_expires_at: DEADLINE },
+        now,
+      ),
+    ).toEqual(["Expires in 15 days", "Asked 13/10/2026"]);
+  });
+
+  it("given an awaiting request with no stored deadline > then the ask day alone", () => {
+    expect(
+      awaitingStatusLines(
+        { ...awaitingBank, payout_correction_expires_at: undefined },
+        now,
+      ),
+    ).toEqual(["Asked 13/10/2026"]);
+  });
+
+  it("given an awaiting request with neither date > then no lines", () => {
+    expect(
+      awaitingStatusLines(
+        {
+          ...awaitingBank,
+          payout_correction_requested_at: undefined,
+          payout_correction_expires_at: undefined,
+        },
+        now,
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ["pending (the member fixed their details)", { status: "pending" }],
+    ["approved", { status: "approved" }],
+    ["rejected by an admin", { status: "rejected" }],
+    [
+      "ended by the expiry job",
+      {
+        status: "rejected",
+        rejection_code: "payout_details_expired" as const,
+      },
+    ],
+  ])("given a request %s that keeps both dates > then no lines", (_, patch) => {
+    expect(
+      awaitingStatusLines(
+        {
+          ...awaitingBank,
+          ...patch,
+          payout_correction_expires_at: DEADLINE,
+        },
+        now,
+      ),
+    ).toEqual([]);
   });
 });

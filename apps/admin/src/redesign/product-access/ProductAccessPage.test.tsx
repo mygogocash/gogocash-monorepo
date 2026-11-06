@@ -477,6 +477,47 @@ describe("ProductAccessPage boards", () => {
     expect(dialog.textContent).not.toContain("41,280");
   });
 
+  // L1 on #5655: the reach read its 403 from the top-level status only, so a
+  // raw axios error's refusal was drawn as a count that failed.
+  it("1B a refusal as a raw axios error carries it (status on `response`) > the API's words, no number, never could not count", async () => {
+    shared.getProductAccessSummary.mockRejectedValue({
+      response: {
+        status: 403,
+        data: {
+          statusCode: 403,
+          message: "This record is outside your assigned markets.",
+        },
+      },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(dialog.textContent).toContain(
+        "Members it reaches: not shown. This record is outside your assigned markets.",
+      ),
+    );
+    expect(dialog.textContent).not.toContain("could not count");
+    expect(dialog.textContent).not.toContain("41,280");
+  });
+
+  it("1B a refusal with no words of its own > the plain no-permission line, never a line that says to try again", async () => {
+    shared.getProductAccessSummary.mockRejectedValue({ status: 403, data: "" });
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(dialog.textContent).toContain(
+        "Members it reaches: not shown. You don't have permission to do that. Ask an administrator if you need access.",
+      ),
+    );
+    expect(dialog.textContent).not.toContain("Something went wrong");
+  });
+
   it("1B the reach route is not on this server yet > waiting on the server", async () => {
     shared.getProductAccessSummary.mockRejectedValue({
       status: 404,
@@ -1121,11 +1162,18 @@ describe("ProductAccessPage boards", () => {
     });
     renderPage();
     const alert = await screen.findByRole("alert");
+    // The kit's RefusalLine (L1 on #5655): the server's words alone, in grey,
+    // never the danger colour that goes with Could not load and Try again.
     expect(alert.textContent).toBe(
-      "Could not load product access. You don't have permission for this action. Ask an administrator if you need access.",
+      "You don't have permission for this action. Ask an administrator if you need access.",
     );
+    expect(alert).toHaveClass("text-ggc-ink-muted");
+    expect(alert).not.toHaveClass("text-ggc-danger");
+    expect(alert).toHaveAttribute("tabindex", "-1");
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(screen.queryByRole("region", { name: "GoGoSpend" })).toBeNull();
+    // A refusal on the first read takes no focus: nothing was pressed.
+    expect(document.activeElement).toBe(document.body);
   });
 
   it("1F the countries read is refused (403) > the API's words and no Try again", async () => {
@@ -1135,10 +1183,40 @@ describe("ProductAccessPage boards", () => {
     });
     renderPage();
     const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("Forbidden resource");
+    expect(alert).not.toHaveClass("text-ggc-danger");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("1F a refusal with no words of its own > the plain no-permission line, never that the server refused it", async () => {
+    api.getProductAccess.mockRejectedValue({ status: 403, data: "" });
+    renderPage();
+    const alert = await screen.findByRole("alert");
     expect(alert.textContent).toBe(
-      "Could not load product access. Forbidden resource",
+      "You don't have permission to do that. Ask an administrator if you need access.",
+    );
+  });
+
+  // Rule 8: Try again is gone once the read comes back refused, so focus
+  // goes to the refusal's words, never the page body (as on pages 46 and 47).
+  it("1F a Try again that comes back refused > focus moves to the server's words", async () => {
+    api.getProductAccess.mockRejectedValue({
+      message: "The server did not answer.",
+      status: 500,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const failed = await screen.findByRole("alert");
+    api.getProductAccess.mockRejectedValue({
+      message: "Forbidden resource",
+      status: 403,
+    });
+    await user.click(within(failed).getByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe("Forbidden resource"),
     );
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("alert"));
   });
 
   // Review r3 L3: the refusal's own words, not the other read's failure.
@@ -1153,9 +1231,7 @@ describe("ProductAccessPage boards", () => {
     });
     renderPage();
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toBe(
-      "Could not load product access. Forbidden resource",
-    );
+    expect(alert.textContent).toBe("Forbidden resource");
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 

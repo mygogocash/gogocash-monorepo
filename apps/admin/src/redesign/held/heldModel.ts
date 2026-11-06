@@ -118,7 +118,9 @@ export function evidenceWords(bucket: EvidenceBucket): string {
   );
 }
 
-export function refusalWords(refusal: HeldReleaseRefusal | null): string {
+export function releaseRefusalWords(
+  refusal: HeldReleaseRefusal | null,
+): string {
   if (!refusal) return "The server gave no reason";
   return (
     (REFUSAL_WORDS as Record<string, string | undefined>)[refusal] ?? refusal
@@ -147,7 +149,10 @@ export function releaseLine(row: HeldConversionRow): {
   sub: string;
 } {
   if (!row.release.possible) {
-    return { text: "Cannot release", sub: refusalWords(row.release.refusal) };
+    return {
+      text: "Cannot release",
+      sub: releaseRefusalWords(row.release.refusal),
+    };
   }
   return {
     text: `Becomes ${partnerStatusWords(row.release.restores_to)}`,
@@ -638,7 +643,10 @@ const DECIDE_REFUSAL_WORDS: Record<string, string> = {
 export function decisionRefusalWords(code: unknown): string {
   const text = typeof code === "string" ? code.trim() : "";
   if (!text) return "The server gave no reason";
-  return DECIDE_REFUSAL_WORDS[text] ?? refusalWords(text as HeldReleaseRefusal);
+  return (
+    DECIDE_REFUSAL_WORDS[text] ??
+    releaseRefusalWords(text as HeldReleaseRefusal)
+  );
 }
 
 /** The green confirmation once a decision went through: past tense, says who. */

@@ -201,13 +201,15 @@ change a refusal. Keep Try again for timeouts and 5xx. Never draw a 403 as
 - **Why:** #5194 offered a non-Super Admin a Retry that cannot work; #5203 drew
   a 403 as "Could not load" plus Try again.
 - **Pattern:** the kit's `isRefusal(error)` (`redesign/ui/refusal.ts`, the
-  one 403 check; a page never keeps its own copy, and `refusal.test.ts` fails
-  on one) draws `<RefusalLine error={error} />` (`redesign/ui/RefusalLine.tsx`:
+  one 403 check; a page never keeps its own copy, not even an inline
+  `status === 403`, and never names another helper `isRefusal` or
+  `refusalWords`: `refusal.test.ts` fails on either) draws `<RefusalLine error={error} />` (`redesign/ui/RefusalLine.tsx`:
   the server's words in one grey announced line); anything else gets
   `<StateBlock variant="error">`. That variant always draws Try again, so it
   is the wrong part for a 403. When Try again can come back refused, put
   `useRefusalFocus(refused)`'s `ref` on the line and call its `retried` from
-  Try again, so focus lands on the words (pages 46 and 47, #5363).
+  Try again, so focus lands on the words (pages 46 and 47, Product access,
+  #5363).
 
 **12. Keep the PR current.** After every fix round, update the body's test
 counts, size claims, screenshots (taken on the current head) and sibling list.

@@ -82,6 +82,8 @@ export default function BrandPage({
   const canAddProgram = isSuperadminApiRole(apiRole);
   // #4537: the order and main-link saves are superadmin on the server.
   const canPickPrimary = isSuperadminApiRole(apiRole);
+  // #4356: so is the brand info save (PATCH /admin/brand-pages/:brand/:country).
+  const canEditInfo = isSuperadminApiRole(apiRole);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [addProgramOpen, setAddProgramOpen] = useState(false);
   const closeToast = useCallback(() => setToast(null), []);
@@ -392,6 +394,7 @@ export default function BrandPage({
       <BrandInfoSection
         key={JSON.stringify(page.info)}
         page={page}
+        canEdit={canEditInfo}
         onSave={saveInfo}
       />
       <LogoCoverSection

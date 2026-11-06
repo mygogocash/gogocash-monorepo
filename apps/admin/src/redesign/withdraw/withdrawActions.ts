@@ -21,6 +21,7 @@ import { multipartPostConfig } from "@/lib/multipartFormHeaders";
 import type { Permission } from "@/lib/rbac";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 
+import { isRefusal, refusalWords } from "../ui/refusal";
 import type { ManualPayoutTuple } from "./withdrawModel";
 
 type Can = (permission: Permission) => boolean;
@@ -162,14 +163,13 @@ export async function confirmManualPayoutPaid(
 /**
  * The mark-paid error line, as the old card words it: a 403 carries the API's
  * permission copy (it names the role to ask for); anything else is a plain
- * retry line, never a raw status.
+ * retry line, never a raw status. The 403 is the kit's check, so it is read
+ * in either shape the admin client rejects with, and a 403 with no words
+ * reads the plain no-permission line, never one that says to try again
+ * (#5363).
  */
 export function markPaidErrorMessage(error: unknown): string {
-  const { status, message } = (error ?? {}) as {
-    status?: unknown;
-    message?: unknown;
-  };
-  return status === 403 && typeof message === "string" && message.trim()
-    ? message
+  return isRefusal(error)
+    ? refusalWords(error)
     : "Couldn't mark this withdrawal as paid. Please try again, or contact an administrator if it keeps failing.";
 }

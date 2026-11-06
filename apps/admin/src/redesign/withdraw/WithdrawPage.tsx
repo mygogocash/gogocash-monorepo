@@ -33,6 +33,7 @@ import WithdrawTotals from "./WithdrawTotals";
 import { canDecideWithdrawals, canMarkWithdrawPaid } from "./withdrawActions";
 import {
   amountLines,
+  awaitingStatusLines,
   isOpenRequest,
   memberName,
   memberWords,
@@ -300,9 +301,26 @@ export default function WithdrawPage() {
       key: "status",
       header: "Status",
       width: "140px",
-      cell: (row) => (
-        <StatusPill dot {...withdrawBoardPill(withdrawDisplayStatus(row))} />
-      ),
+      // #3473, #4356: an awaiting request counts down to the deadline the
+      // expiry job stored, then names the day the member was asked.
+      cell: (row) => {
+        const lines = awaitingStatusLines(row);
+        return (
+          <StatusPill
+            dot
+            {...withdrawBoardPill(withdrawDisplayStatus(row))}
+            sub={
+              lines.length ? (
+                <span className="flex flex-col">
+                  {lines.map((line) => (
+                    <span key={line}>{line}</span>
+                  ))}
+                </span>
+              ) : undefined
+            }
+          />
+        );
+      },
     },
     {
       key: "action",

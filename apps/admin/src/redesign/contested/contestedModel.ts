@@ -295,7 +295,7 @@ const REFUSAL_WORDS: Record<string, string> = {
 };
 
 /** A refusal code in words; an unknown code shows as it came. */
-export function refusalWords(code: unknown): string {
+export function refusalCodeWords(code: unknown): string {
   const text = textOf(code);
   if (!text) return "The server gave no reason.";
   return REFUSAL_WORDS[text] ?? text;
@@ -329,7 +329,7 @@ export function linkState(input: {
   if (verdict && !verdict.ok) {
     return {
       kind: "off",
-      reason: textOf(verdict.message) || refusalWords(verdict.refusal),
+      reason: textOf(verdict.message) || refusalCodeWords(verdict.refusal),
     };
   }
   if (data.summary.apply_enabled !== true) {
@@ -417,7 +417,7 @@ export function linkDoneWords(
 
 /** A 200 refusal from Link: the server's sentence when it sent one, else its code in words. */
 export function linkRefusedWords(result: ApplyResult): string {
-  return `Not linked: ${textOf(result.message) || refusalWords(result.refusal)}`;
+  return `Not linked: ${textOf(result.message) || refusalCodeWords(result.refusal)}`;
 }
 
 /* ---------- Board 1A: the server search (#4195 BE-29) ---------- */
