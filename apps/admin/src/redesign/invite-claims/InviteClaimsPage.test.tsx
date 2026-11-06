@@ -410,6 +410,32 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     expect(screen.queryByText(REFUSED_LINE)).toBeNull();
   });
 
+  it("an approval answered after Escape, with focus on the claim's own row's Copy user ID, takes focus on its line when the answer's read drops that row (#5226 L1)", async () => {
+    const reads = heldReads([...WAITING]);
+    const user = userEvent.setup();
+    renderOnAppClient();
+    const held = await approveAndHold(user, "somchai.j");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Focus moved to the same row's Copy user ID, not the Review button.
+    const copy = screen.getByRole("button", { name: "Copy user ID of mali.t" });
+    act(() => copy.focus());
+    expect(copy).toHaveFocus();
+    // The server's list after the decision no longer lists the claim, so the
+    // answer's read takes the row, and the button with it.
+    reads.rows = reads.rows.filter((row) => row.id !== OLDEST.id);
+    held.answer({ settled: true, status: "approved" });
+    const line = await screen.findByText(SETTLED_LINE);
+    await waitFor(() => expect(line).toHaveFocus());
+    await settleFocus();
+    expectReadByFocusOnly(line);
+    expect(copy).not.toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(
+      screen.getByRole("status", { name: ANSWERS_REGION }),
+    ).toBeEmptyDOMElement();
+  });
+
   it("a 500 in the API's own shape, answered after Escape, says the decision may have been saved, naming the inviter", async () => {
     serve({ pending: WAITING });
     const user = userEvent.setup();
@@ -1848,6 +1874,11 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     renderOnAppClient();
     await openClaim(user, "Review claim from invite.1");
     const next = pager().getByRole("button", { name: "Next" });
+    // A line that takes focus never goes through the polite region, not even
+    // for a moment: the count holds nodes added and moved out again (#5226 L2).
+    const touched = watchRegion(
+      screen.getByRole("status", { name: LEFT_REGION }),
+    );
     await user.click(next);
     // Page 2 does not list invite.1, so its panel closes; page 2 is the last
     // page, so Next turns off in the same update. Chromium moves focus from a
@@ -1863,6 +1894,7 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     expect(
       screen.getByRole("status", { name: LEFT_REGION }),
     ).toBeEmptyDOMElement();
+    expect(touched()).toBe(0);
   });
 
   it("a late answer's read that empties page 2 and closes its open panel, with focus on Previous, gives focus to the line once the list goes back to page 1", async () => {
