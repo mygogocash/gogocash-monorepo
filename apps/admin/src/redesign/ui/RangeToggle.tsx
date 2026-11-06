@@ -10,8 +10,6 @@ import {
   type KeyboardEvent,
 } from "react";
 
-import { isIsoDate } from "@/lib/insightRange";
-
 import Button from "./Button";
 import FormField from "./FormField";
 
@@ -76,29 +74,62 @@ export function periodDaysWords(days: PeriodDays): string {
   return from === to ? to : `${from} to ${to}`;
 }
 
-/** The words a custom range is refused with (the referral program's period words). */
+/**
+ * The words a custom range is refused with. "Choose a date that exists." and
+ * "The period cannot end before it starts." are the referral program's period
+ * words (`PERIOD_HELP`); "A custom range needs both dates." is this card's.
+ */
 export const CUSTOM_RANGE_WORDS = {
   bothDays: "A custom range needs both dates.",
   realDay: "Choose a date that exists.",
   endBeforeStart: "The period cannot end before it starts.",
 } as const;
 
+type RangeBox = "from" | "to";
+
 type CustomRangeCheck =
-  { days: PeriodDays } | { problem: string; field: "from" | "to" };
+  { days: PeriodDays } | { problem: string; field: RangeBox };
+
+const DAY_KEY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /**
- * A custom range's days, or the words that refuse it and the box to fix:
- * both days given, both real calendar days, and the first not after the
- * last. One day is a range.
+ * A real calendar day written exactly `YYYY-MM-DD`: no spaces, four-digit
+ * years from 0100. Judged on no clock, as the API's `parseBangkokDate` does,
+ * so a day a viewer's calendar skipped (30/12/2011 in Apia) is still a day.
  */
-export function checkCustomRange(from: string, to: string): CustomRangeCheck {
-  if (!from) return { problem: CUSTOM_RANGE_WORDS.bothDays, field: "from" };
-  if (!to) return { problem: CUSTOM_RANGE_WORDS.bothDays, field: "to" };
-  if (!isIsoDate(from)) {
-    return { problem: CUSTOM_RANGE_WORDS.realDay, field: "from" };
+function isDayKey(text: string): boolean {
+  const match = DAY_KEY.exec(text);
+  if (!match) return false;
+  const [year, month, day] = match.slice(1).map(Number);
+  const at = new Date(Date.UTC(year, month - 1, day));
+  return (
+    at.getUTCFullYear() === year &&
+    at.getUTCMonth() === month - 1 &&
+    at.getUTCDate() === day
+  );
+}
+
+/**
+ * A custom range's days, or the words that refuse it and the box to fix,
+ * From first: each box read (`unreadable` marks a box the browser could not
+ * read, such as a half-typed day or 31/02, which a date box reports as ""),
+ * filled, and a real day; then the first day not after the last. One day is
+ * a range. The text is checked as it is, never trimmed.
+ */
+export function checkCustomRange(
+  from: string,
+  to: string,
+  unreadable: Partial<Record<RangeBox, boolean>> = {},
+): CustomRangeCheck {
+  for (const [field, text] of [
+    ["from", from],
+    ["to", to],
+  ] as const) {
+    if (unreadable[field])
+      return { problem: CUSTOM_RANGE_WORDS.realDay, field };
+    if (!text) return { problem: CUSTOM_RANGE_WORDS.bothDays, field };
+    if (!isDayKey(text)) return { problem: CUSTOM_RANGE_WORDS.realDay, field };
   }
-  if (!isIsoDate(to))
-    return { problem: CUSTOM_RANGE_WORDS.realDay, field: "to" };
   // Two real `YYYY-MM-DD` days sort as their text does.
   if (to < from) {
     return { problem: CUSTOM_RANGE_WORDS.endBeforeStart, field: "to" };
@@ -151,8 +182,9 @@ const PREVIOUS_KEYS = new Set(["ArrowLeft", "ArrowUp"]);
  * sideways (WCAG 2.2 Reflow; founder, 4 Nov 2026, #4350).
  *
  * With `custom`, a 36px Custom range button follows the track and opens From
- * and To day boxes under it; Escape, Cancel and Apply close them and put
- * focus back on the button.
+ * and To day boxes under it. Apply (or Enter in a box) checks the range;
+ * Escape, Cancel and a good range close the boxes and put focus back on the
+ * button. Picking a window closes them too.
  */
 export default function RangeToggle<T extends string>({
   options,
@@ -162,6 +194,7 @@ export default function RangeToggle<T extends string>({
   custom,
 }: Props<T>) {
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const [customOpen, setCustomOpen] = useState(false);
   // A custom range in use leaves every window unpicked.
   const selectedIndex = custom?.value ? -1 : options.indexOf(value);
   // With no match the first option keeps the group reachable by Tab.
@@ -169,6 +202,8 @@ export default function RangeToggle<T extends string>({
 
   function pick(index: number) {
     optionRefs.current[index]?.focus();
+    // A window replaces the range being typed: close the boxes, drop it.
+    setCustomOpen(false);
     if (index !== selectedIndex) onChange(options[index]);
   }
 
@@ -225,49 +260,78 @@ export default function RangeToggle<T extends string>({
   return (
     <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
       {track}
-      <CustomRangeBox custom={custom} />
+      <CustomRangeBox
+        custom={custom}
+        open={customOpen}
+        onOpenChange={setCustomOpen}
+      />
     </div>
   );
 }
 
 /** The Custom range button and the From and To day boxes it opens. */
-function CustomRangeBox({ custom }: { custom: CustomRange }) {
+function CustomRangeBox({
+  custom,
+  open,
+  onOpenChange,
+}: {
+  custom: CustomRange;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const id = useId();
   const boxId = `${id}-box`;
   const fromId = `${id}-from`;
   const toId = `${id}-to`;
   const refusalId = `${id}-refusal`;
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [refusal, setRefusal] = useState<{
     problem: string;
-    field: "from" | "to";
+    field: RangeBox;
   } | null>(null);
+  // Where focus goes once React has drawn the change that asked for it, so
+  // the button already names the days and says it is closed, and a refused
+  // box is already marked, when a screen reader reads them.
+  const focusNext = useRef<"button" | RangeBox | null>(null);
 
   useEffect(() => {
-    if (open) document.getElementById(fromId)?.focus();
-  }, [open, fromId]);
+    const next = focusNext.current;
+    if (next === null) return;
+    focusNext.current = null;
+    if (next === "button") buttonRef.current?.focus();
+    else document.getElementById(next === "from" ? fromId : toId)?.focus();
+  });
 
   function openBox() {
     setFrom(custom.value?.from ?? "");
     setTo(custom.value?.to ?? "");
     setRefusal(null);
-    setOpen(true);
+    focusNext.current = "from";
+    onOpenChange(true);
   }
 
   function close() {
-    setOpen(false);
     setRefusal(null);
-    buttonRef.current?.focus();
+    focusNext.current = "button";
+    onOpenChange(false);
+  }
+
+  /** A box the browser could not read: its digits stay, its value is "". */
+  function unreadable(inputId: string): boolean {
+    const box = document.getElementById(inputId);
+    return box instanceof HTMLInputElement && box.validity.badInput;
   }
 
   function apply() {
-    const check = checkCustomRange(from, to);
+    const check = checkCustomRange(from, to, {
+      from: unreadable(fromId),
+      to: unreadable(toId),
+    });
     if ("problem" in check) {
       setRefusal(check);
-      document.getElementById(check.field === "from" ? fromId : toId)?.focus();
+      focusNext.current = check.field;
       return;
     }
     close();
@@ -275,9 +339,16 @@ function CustomRangeBox({ custom }: { custom: CustomRange }) {
   }
 
   function onBoxKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key !== "Escape") return;
-    event.preventDefault();
-    close();
+    if (event.key === "Escape") {
+      event.preventDefault();
+      close();
+    } else if (
+      event.key === "Enter" &&
+      event.target instanceof HTMLInputElement
+    ) {
+      event.preventDefault();
+      apply();
+    }
   }
 
   const days = custom.value ? periodDaysWords(custom.value) : null;
@@ -292,6 +363,11 @@ function CustomRangeBox({ custom }: { custom: CustomRange }) {
         aria-controls={open ? boxId : undefined}
         aria-label={days ? `Custom range, ${days}` : undefined}
         onClick={() => (open ? close() : openBox())}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || !open) return;
+          event.preventDefault();
+          close();
+        }}
       >
         {days ?? "Custom range"}
       </Button>
@@ -322,6 +398,8 @@ function CustomRangeBox({ custom }: { custom: CustomRange }) {
             type="date"
             className="w-40"
             value={to}
+            // The picker offers no day before From; a typed one is refused.
+            min={from || undefined}
             state={refusal?.field === "to" ? "invalid" : "default"}
             aria-describedby={refusal?.field === "to" ? refusalId : undefined}
             onChange={(event: ChangeEvent<HTMLInputElement>) => {

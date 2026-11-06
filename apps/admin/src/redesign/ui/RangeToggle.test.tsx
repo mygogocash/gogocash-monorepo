@@ -412,6 +412,14 @@ describe("RangeToggle custom range: two Bangkok days, the first not after the la
     ["one day", "2026-10-15", "2026-10-15"],
     ["a range across a year", "2026-12-31", "2027-01-01"],
     ["29 February in a leap year", "2028-02-29", "2028-03-01"],
+    // Days some viewer calendars skip are still Bangkok days (run in
+    // Pacific/Apia and Pacific/Kiritimati too).
+    ["30 Dec 2011, a day Apia's clock skipped", "2011-12-30", "2011-12-30"],
+    [
+      "31 Dec 1994, a day Kiritimati's clock skipped",
+      "1994-12-31",
+      "1994-12-31",
+    ],
   ])("takes %s", (_what, from, to) => {
     expect(checkCustomRange(from, to)).toEqual({ days: { from, to } });
   });
@@ -448,11 +456,68 @@ describe("RangeToggle custom range: two Bangkok days, the first not after the la
       "to",
     ],
     ["a day that is not a date", "2026-10-01", "15/10/2026", "realDay", "to"],
+    // Strict text, never trimmed: the API's custom:<from>:<to> reads a
+    // padded day as its 30-day default.
+    [
+      "a start day with a space before it",
+      " 2026-10-15",
+      "2026-10-01",
+      "realDay",
+      "from",
+    ],
+    [
+      "a start day with a space after it",
+      "2026-10-15 ",
+      "2026-10-15",
+      "realDay",
+      "from",
+    ],
+    [
+      "an end day with a space before it",
+      "2026-10-01",
+      " 2026-10-15",
+      "realDay",
+      "to",
+    ],
+    ["a year under 100", "0099-01-01", "2026-10-15", "realDay", "from"],
+    ["a five-digit year", "2026-01-01", "20260-01-01", "realDay", "to"],
   ] as const)(
     "refuses %s, in words, at the box to fix",
     (_what, from, to, words, field) => {
       expect(checkCustomRange(from, to)).toEqual({
         problem: CUSTOM_RANGE_WORDS[words],
+        field,
+      });
+    },
+  );
+
+  it.each([
+    [
+      "a start box the browser could not read",
+      "",
+      "2026-10-15",
+      { from: true },
+      "from",
+    ],
+    [
+      "an end box the browser could not read",
+      "2026-10-01",
+      "",
+      { to: true },
+      "to",
+    ],
+    [
+      "both boxes, at the start box first",
+      "",
+      "",
+      { from: true, to: true },
+      "from",
+    ],
+  ] as const)(
+    "refuses %s (half typed, or a day that does not exist) as no such date, not as a missing one",
+    (_what, from, to, bad, field) => {
+      expect(checkCustomRange(from, to, bad)).toEqual({
+        problem: CUSTOM_RANGE_WORDS.realDay,
         field,
       });
     },
@@ -481,6 +546,8 @@ describe("RangeToggle with a custom range", () => {
     const button = screen.getByRole("button", { name: "Custom range" });
     expect(group.contains(button)).toBe(false);
     expect(button).toHaveAttribute("aria-expanded", "false");
+    // A closed button names no box: aria-controls never points at nothing.
+    expect(button).not.toHaveAttribute("aria-controls");
     expect(button.className).toContain("h-9");
     expect(screen.queryByRole("group", { name: "Custom range" })).toBeNull();
     // The windows keep their own look and size.
@@ -518,6 +585,151 @@ describe("RangeToggle with a custom range", () => {
     expect(screen.queryByRole("group", { name: "Custom range" })).toBeNull();
     expect(button).toHaveFocus();
     expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button).not.toHaveAttribute("aria-controls");
+  });
+
+  it("Tab moves from From to To, then Apply and Cancel, and the boxes stay open: only Escape closes them", async () => {
+    const user = userEvent.setup();
+    render(<CustomHarness />);
+
+    await user.click(screen.getByRole("button", { name: "Custom range" }));
+    expect(screen.getByLabelText("From")).toHaveFocus();
+    await user.keyboard("{ArrowUp}");
+    expect(screen.getByRole("group", { name: "Custom range" })).toBeTruthy();
+    await user.tab();
+    expect(screen.getByLabelText("To")).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Apply" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    expect(screen.getByRole("group", { name: "Custom range" })).toBeTruthy();
+    await user.tab({ shift: true });
+    await user.tab({ shift: true });
+    expect(screen.getByLabelText("To")).toHaveFocus();
+    expect(screen.getByRole("group", { name: "Custom range" })).toBeTruthy();
+  });
+
+  it("Escape on the Custom range button closes the open boxes too", async () => {
+    const user = userEvent.setup();
+    render(<CustomHarness />);
+
+    const button = screen.getByRole("button", { name: "Custom range" });
+    await user.click(button);
+    await user.tab({ shift: true });
+    expect(button).toHaveFocus();
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByRole("group", { name: "Custom range" })).toBeNull();
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button).toHaveFocus();
+  });
+
+  it("Enter in a day box applies the range", async () => {
+    const user = userEvent.setup();
+    const onCustom = vi.fn();
+    render(<CustomHarness onCustom={onCustom} />);
+
+    await user.click(screen.getByRole("button", { name: "Custom range" }));
+    setDay("From", "2026-10-01");
+    setDay("To", "2026-10-15");
+    await user.click(screen.getByLabelText("To"));
+    await user.keyboard("{Enter}");
+
+    expect(onCustom).toHaveBeenCalledTimes(1);
+    expect(onCustom).toHaveBeenCalledWith(OCTOBER_FIRST_HALF);
+    expect(screen.queryByRole("group", { name: "Custom range" })).toBeNull();
+    expect(
+      screen.getByRole("button", {
+        name: "Custom range, 01/10/2026 to 15/10/2026",
+      }),
+    ).toHaveFocus();
+  });
+
+  it("Enter on a refused range refuses, as Apply does", async () => {
+    const user = userEvent.setup();
+    const onCustom = vi.fn();
+    render(<CustomHarness onCustom={onCustom} />);
+
+    await user.click(screen.getByRole("button", { name: "Custom range" }));
+    setDay("From", "2026-10-15");
+    setDay("To", "2026-10-01");
+    await user.click(screen.getByLabelText("To"));
+    await user.keyboard("{Enter}");
+
+    expect(onCustom).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "The period cannot end before it starts.",
+    );
+  });
+
+  it("picking a window while the boxes are open closes them and drops the draft", async () => {
+    const user = userEvent.setup();
+    const onWindow = vi.fn();
+    const onCustom = vi.fn();
+    render(<CustomHarness onWindow={onWindow} onCustom={onCustom} />);
+
+    const button = screen.getByRole("button", { name: "Custom range" });
+    await user.click(button);
+    setDay("From", "2026-10-01");
+    await user.click(screen.getByRole("radio", { name: "7D" }));
+
+    expect(onWindow).toHaveBeenCalledWith("7D");
+    expect(onCustom).not.toHaveBeenCalled();
+    expect(screen.queryByRole("group", { name: "Custom range" })).toBeNull();
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("radio", { name: "7D" })).toHaveFocus();
+    await user.click(button);
+    expect(screen.getByLabelText("From")).toHaveValue("");
+  });
+
+  it("picking the window already picked still closes the open boxes", async () => {
+    const user = userEvent.setup();
+    const onWindow = vi.fn();
+    render(<CustomHarness onWindow={onWindow} />);
+
+    await user.click(screen.getByRole("button", { name: "Custom range" }));
+    await user.click(screen.getByRole("radio", { name: "30D" }));
+
+    expect(onWindow).not.toHaveBeenCalled();
+    expect(screen.queryByRole("group", { name: "Custom range" })).toBeNull();
+  });
+
+  it("a box the browser could not read (half typed, or 31/02) is refused as no such date, at that box", async () => {
+    const user = userEvent.setup();
+    const onCustom = vi.fn();
+    render(<CustomHarness onCustom={onCustom} />);
+
+    await user.click(screen.getByRole("button", { name: "Custom range" }));
+    setDay("To", "2026-10-15");
+    // Chrome keeps the typed digits on screen, reports the value as "" and
+    // sets validity.badInput, and fires no input event, so only Apply sees it.
+    const from = screen.getByLabelText("From");
+    Object.defineProperty(from, "validity", {
+      configurable: true,
+      value: { badInput: true },
+    });
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Choose a date that exists.",
+    );
+    expect(from).toHaveAttribute("aria-invalid", "true");
+    expect(from).toHaveAccessibleDescription("Choose a date that exists.");
+    expect(from).toHaveFocus();
+    expect(onCustom).not.toHaveBeenCalled();
+  });
+
+  it("the To box will not offer a day before From", () => {
+    render(<CustomHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Custom range" }));
+
+    expect(screen.getByLabelText("To")).not.toHaveAttribute("min");
+    setDay("From", "2026-10-15");
+    expect(screen.getByLabelText("To")).toHaveAttribute("min", "2026-10-15");
+    // No cap either way: the API takes any two real days.
+    expect(screen.getByLabelText("From")).not.toHaveAttribute("max");
+    expect(screen.getByLabelText("To")).not.toHaveAttribute("max");
+    expect(screen.getByLabelText("From")).not.toHaveAttribute("min");
   });
 
   it("refuses an end day before the start day, in words, and applies nothing", async () => {
@@ -529,11 +741,23 @@ describe("RangeToggle with a custom range", () => {
     await user.click(screen.getByRole("button", { name: "Custom range" }));
     setDay("From", "2026-10-15");
     setDay("To", "2026-10-01");
+    const focus = recordFocus();
     await user.click(screen.getByRole("button", { name: "Apply" }));
+    focus.stop();
 
     expect(screen.getByRole("alert")).toHaveTextContent(
       "The period cannot end before it starts.",
     );
+    // The refusal is tied to the box to fix, and only to it.
+    expect(screen.getByLabelText("To")).toHaveAccessibleDescription(
+      "The period cannot end before it starts.",
+    );
+    expect(screen.getByLabelText("From")).toHaveAccessibleDescription("");
+    // Focus lands on To once it is marked: a screen reader reads it invalid.
+    const landed = focus.seen.at(-1);
+    expect(landed?.element).toBe(screen.getByLabelText("To"));
+    expect(landed?.invalid).toBe("true");
+    expect(landed?.describedBy).toBe(screen.getByRole("alert").id);
     expect(onCustom).not.toHaveBeenCalled();
     expect(onWindow).not.toHaveBeenCalled();
     // Still open, the box to fix marked and focused; the window in use stays.
@@ -568,7 +792,16 @@ describe("RangeToggle with a custom range", () => {
       "true",
     );
     expect(screen.getByLabelText("From")).toHaveFocus();
+    expect(screen.getByLabelText("From")).toHaveAccessibleDescription(
+      "A custom range needs both dates.",
+    );
+    expect(screen.getByLabelText("To")).toHaveAccessibleDescription("");
     expect(onCustom).not.toHaveBeenCalled();
+
+    // Fixing From takes the refusal away.
+    setDay("From", "2026-10-01");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByLabelText("From")).not.toHaveAttribute("aria-invalid");
   });
 
   it("applies a range once, closes, returns focus, names the days, and no window reads as picked", async () => {
@@ -579,8 +812,15 @@ describe("RangeToggle with a custom range", () => {
     await user.click(screen.getByRole("button", { name: "Custom range" }));
     setDay("From", "2026-10-01");
     setDay("To", "2026-10-15");
+    const focus = recordFocus();
     await user.click(screen.getByRole("button", { name: "Apply" }));
+    focus.stop();
 
+    // Focus lands on the button once it names the days and says it is
+    // closed, so a screen reader reads the applied range.
+    const landed = focus.seen.at(-1);
+    expect(landed?.label).toBe("Custom range, 01/10/2026 to 15/10/2026");
+    expect(landed?.expanded).toBe("false");
     expect(onCustom).toHaveBeenCalledTimes(1);
     expect(onCustom).toHaveBeenCalledWith({
       from: "2026-10-01",
@@ -661,6 +901,32 @@ describe("RangeToggle with a custom range", () => {
 });
 
 const OCTOBER_FIRST_HALF: PeriodDays = { from: "2026-10-01", to: "2026-10-15" };
+
+/** What each element said about itself at the moment it took focus. */
+function recordFocus() {
+  const seen: {
+    element: Element;
+    label: string | null;
+    expanded: string | null;
+    invalid: string | null;
+    describedBy: string | null;
+  }[] = [];
+  function onFocusIn(event: FocusEvent) {
+    const element = event.target as Element;
+    seen.push({
+      element,
+      label: element.getAttribute("aria-label"),
+      expanded: element.getAttribute("aria-expanded"),
+      invalid: element.getAttribute("aria-invalid"),
+      describedBy: element.getAttribute("aria-describedby"),
+    });
+  }
+  document.addEventListener("focusin", onFocusIn);
+  return {
+    seen,
+    stop: () => document.removeEventListener("focusin", onFocusIn),
+  };
+}
 
 /** Types a day into a date box, as the browser's date picker sends it. */
 function setDay(label: "From" | "To", day: string) {
