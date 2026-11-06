@@ -268,6 +268,7 @@ function build(
   );
   const syncById = jest.spyOn(jobService, 'syncConversionByConversionId');
   const syncOptimise = jest.spyOn(jobService, 'syncOptimiseConversions');
+  const syncAccesstrade = jest.spyOn(jobService, 'syncAccesstradeConversions');
   const reconcile = jest.spyOn(jobService, 'reconcileInvolveHistoricalCohorts');
   let activityWrites = 0;
   const adminActivity = {
@@ -332,6 +333,7 @@ function build(
     upsertFromAuthoritativePull,
     syncById,
     syncOptimise,
+    syncAccesstrade,
     reconcile,
     adminActivity,
     conversionModel,
@@ -1619,7 +1621,7 @@ describe('AdminMoneyOperationsService: partner refresh obeys the switch and shar
  */
 describe('AdminMoneyOperationsService: partner refresh logs before it works and ends a cut run (#5211 M1)', () => {
   type PartnerBody = {
-    partner: 'involve' | 'optimise';
+    partner: 'involve' | 'optimise' | 'accesstrade';
     cohort?: string;
     conversion_ids?: string[];
   };
@@ -1790,6 +1792,41 @@ describe('AdminMoneyOperationsService: partner refresh logs before it works and 
     expect(start).toBeLessThan(pull);
     expect(finish).toBeGreaterThan(pull);
   });
+
+  // #5211 review L1 (mutant R13): the Optimise and Accesstrade months await
+  // their start entry too, so a month is never pulled without one.
+  it.each(['optimise', 'accesstrade'] as const)(
+    'its %s month > given the start entry cannot be written > then nothing is pulled from the partner, the run is failed, and the request id answers failed earlier (#5211 review L1)',
+    async (partner) => {
+      const ctx = build({ activityFailsOn: 1 });
+      ctx.syncOptimise.mockImplementation(async () => undefined as never);
+      ctx.syncAccesstrade.mockImplementation(async () => undefined as never);
+      const idempotencyKey = key();
+      const month: PartnerBody = { partner, cohort: '2026-08' };
+
+      const failure = await refusalOf(
+        partnerApply(ctx, month, { idempotencyKey }),
+      );
+
+      expect(failure).toEqual(new Error('activity write failed'));
+      expect(ctx.syncOptimise).not.toHaveBeenCalled();
+      expect(ctx.syncAccesstrade).not.toHaveBeenCalled();
+      expect(ctx.operations.docs[0]).toMatchObject({
+        operation: 'partner.refresh',
+        status: 'failed',
+        error: 'activity write failed',
+      });
+      const again = await refusalOf(
+        partnerApply(ctx, month, { idempotencyKey }),
+      );
+      expect((again as ConflictException).getResponse()).toMatchObject({
+        code: 'OPERATION_FAILED_EARLIER',
+      });
+      expect(ctx.syncOptimise).not.toHaveBeenCalled();
+      expect(ctx.syncAccesstrade).not.toHaveBeenCalled();
+      expect(ctx.adminActivity.append).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('given the start entry cannot be written > then nothing is read from the partner, the run is failed, and the request id answers failed earlier', async () => {
     const ctx = build({

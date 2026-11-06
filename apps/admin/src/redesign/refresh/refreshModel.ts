@@ -610,6 +610,23 @@ const STILL_RUNNING_WORDS =
   "This refresh is still running on the server. Keep this page open and press Apply refresh again when it finishes to see its result. It is the same request, so it does not run twice.";
 
 /**
+ * The server's 409 when this request id's run ended without finishing
+ * (`replay()`, OPERATION_FAILED_EARLIER: a run the server stopped part-way
+ * and ended after its stale time, or one that failed). Matched by its words,
+ * like "still running".
+ */
+const FAILED_EARLIER = /failed earlier/i;
+
+/**
+ * #5211 review L3: what the month's confirm says to "failed earlier". The run
+ * may have re-read part of the month, and Platform activity may hold only its
+ * start entry (#5211 M1). The same id cannot run again, so the next step is a
+ * new preview, which starts a new id.
+ */
+const MONTH_STOPPED_WORDS =
+  "This refresh stopped before it finished, so part of the month may already be refreshed, and Platform activity may show only its start entry. Cancel, then press Preview changes again and apply: refreshing a month again is safe, as statuses only move forward.";
+
+/**
  * What the confirm dialog says when the apply fails. The page keeps the same
  * request id for every press on one preview, whatever the failure, so a retry
  * is the same attempt: the server replays a finished run, says a running one
@@ -628,8 +645,11 @@ export function applyFailure(error: unknown): string {
     error,
     "The refresh was not applied. Nothing was written.",
   );
-  return status === 409 && STILL_RUNNING.test(words)
-    ? STILL_RUNNING_WORDS
+  if (status === 409 && STILL_RUNNING.test(words)) {
+    return STILL_RUNNING_WORDS;
+  }
+  return status === 409 && FAILED_EARLIER.test(words)
+    ? MONTH_STOPPED_WORDS
     : words;
 }
 
@@ -787,14 +807,6 @@ const IDS_NO_ANSWER_WORDS =
 
 const IDS_STILL_RUNNING_WORDS =
   "These IDs are still being read on the server. Press Read again when it finishes to see the result. It is the same request, so nothing is read twice.";
-
-/**
- * The server's 409 when this request id's batch ended without finishing
- * (`replay()`, OPERATION_FAILED_EARLIER: a batch the server stopped
- * part-way, after its 30 minutes, or one that failed). Matched by its words,
- * like "still running".
- */
-const FAILED_EARLIER = /failed earlier/i;
 
 /**
  * A batch that stopped usually has only its start entry in Platform activity

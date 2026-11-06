@@ -215,6 +215,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## money
 
+### 2026-11-06 — A run's finish write is guarded on `status: 'running'`
+- Lesson: When a stale run can be ended (`abandoned`) while it may still be live, write its finish with `{ idempotency_key, status: 'running' }` and keep a late result beside it (`late_outcome`), never over the terminal status; end stale runs once in the shared runner (`runApply`), not in each caller.
+- Why: A month refresh still going at 91 minutes was told "failed earlier" by its own request id, then its late finish turned `abandoned` into `completed`; three callers had copies of the stale end and three siblings had none, so their cut runs said "still running" for ever.
+- Source: #5211 (review round 1, L2 and L4)
+
 ### 2026-11-06 — A writer that reads a row and writes it back leaves out the fields it does not own
 - Lesson: When a field becomes editable (a Keep's note change), grep every writer that reads the row and hands it back whole (`{ ...stored, ... }` into `lifecycleService.ingest`) and `delete` that field from its payload; only its owner writes it. Pin each such writer on real Mongo with the edit landing between its read and its write.
 - Why: The reviewed release from the conversion table and the claim attach take no held lock and wrote back the `hold_keep` they read, so a note change in between was silently undone and the record and Platform activity disagreed. `upsertConversion` was safe only because `storeConversion` strips it.

@@ -1779,14 +1779,9 @@ export class AdminMoneyOperationsService {
     assertInvolveReconciliationEnabled();
     this.cohortRange(input.cohort);
     const params = { cohort: input.cohort };
+    // #5211 M1: head office, the switch and the month are checked before
+    // runApply, which ends a cut run once its lock's 90 minutes are past.
     const lockKey = `involve:${input.cohort}`;
-    // #5211 M1, as for the IDs box: a run whose server stopped part-way (a
-    // deploy or restart past the drain) stays `running`. Once it is older than
-    // the lock's 90 minutes, the same request id ends it here, as runApply
-    // ends it for a new request id, so the id answers "failed earlier" instead
-    // of "still running" for ever. Head office, the switch and the month are
-    // checked first.
-    await this.abandonStaleRuns(lockKey, REFRESH_LOCK_STALE_MS);
     // Partner data moves on its own, so the preview is not re-diffed here: it
     // proves the operator saw this month's effect minutes ago, and the re-read
     // re-decides every row against current data anyway.
@@ -1923,14 +1918,11 @@ export class AdminMoneyOperationsService {
     assertInvolveReconciliationEnabled();
     const ids = involveRereadIds(input.conversion_ids);
     const params = { conversion_ids: ids };
+    // #5211 review M1: a batch whose server stopped part-way keeps its run
+    // `running`; runApply ends it once its lock's stale time is past, so the
+    // same request id answers "failed earlier" instead of "still running".
     // The same IDs in any order are the same target.
     const lockKey = `involve-ids:${[...ids].sort().join(',')}`;
-    // #5211 review M1: a batch whose server stopped part-way (a deploy or
-    // restart past the drain) keeps its run `running`. Once it is older than
-    // the lock's stale time, the same request id ends it here, as runApply
-    // ends it for a new request id, so the id answers "failed earlier"
-    // instead of "still running" for ever.
-    await this.abandonStaleRuns(lockKey, OPERATION_LOCK_STALE_MS);
     return this.runApply(
       {
         operation: 'involve.reread_ids',
@@ -2250,11 +2242,9 @@ export class AdminMoneyOperationsService {
             cohort: mode.cohort,
             offer_id: mode.offer_id ?? null,
           };
+    // #5211 M1: head office, both switches and the mode are checked before
+    // runApply, which ends a cut run once its lock's 90 minutes are past.
     const lockKey = `partner-refresh:${input.partner}:${mode.kind === 'ids' ? mode.conversion_ids.join(',') : mode.cohort}`;
-    // #5211 M1, as for the month Apply: the same request id ends its own run
-    // once it is older than the lock's 90 minutes, after head office, both
-    // switches and the mode are checked.
-    await this.abandonStaleRuns(lockKey, REFRESH_LOCK_STALE_MS);
     // Every entry of one run names the actor, its request id and the trimmed
     // reason the run stores. #5211 M1: in every mode the start entry is
     // written before the partner is read, and the finish entry after.
@@ -3256,7 +3246,10 @@ export class AdminMoneyOperationsService {
    * - Same `idempotency_key` again → the stored answer, never a second run.
    *   Reusing a key for a different operation/target/admin is refused.
    * - Same target while a run is in flight → 409 (unique `lock_key` while
-   *   `running`). A run that crashed frees its lock after 30 minutes.
+   *   `running`). A run that crashed frees its lock after 30 minutes (or
+   *   `lockStaleMs`), and its own request id then answers "failed earlier".
+   * - A run that finishes after it was ended as stale stays `abandoned`
+   *   (#5211 review L2, `finishRun`).
    */
   private async runApply(
     spec: {
@@ -3289,6 +3282,18 @@ export class AdminMoneyOperationsService {
     // Nothing runs until they exist.
     await this.ensureIndexReady();
 
+    // #5211 review L4: a run whose server stopped part-way (a deploy or a
+    // restart past the drain) stays `running`. Once it is older than its
+    // lock's stale time it is ended here, before the request id is looked
+    // up, so its own request id answers "failed earlier" instead of "still
+    // running" for ever, and a new request id may run. Every caller checks
+    // head office and its switches before it calls runApply, and confirm and
+    // the reason are checked above, so a refused request ends nothing.
+    await this.abandonStaleRuns(
+      spec.lockKey,
+      spec.lockStaleMs ?? OPERATION_LOCK_STALE_MS,
+    );
+
     const existing = await this.operationModel
       .findOne({ idempotency_key: spec.input.idempotency_key } as never)
       .lean()
@@ -3304,12 +3309,6 @@ export class AdminMoneyOperationsService {
     const preview = await spec.requirePreview();
 
     const now = new Date();
-    await this.abandonStaleRuns(
-      spec.lockKey,
-      spec.lockStaleMs ?? OPERATION_LOCK_STALE_MS,
-      now,
-    );
-
     try {
       await this.operationModel.create({
         idempotency_key: spec.input.idempotency_key,
@@ -3345,17 +3344,13 @@ export class AdminMoneyOperationsService {
 
     try {
       const outcome = await work(preview);
-      await this.operationModel
-        .updateOne({ idempotency_key: spec.input.idempotency_key } as never, {
-          $set: {
-            status: outcome.status,
-            result: outcome.result,
-            before: outcome.before,
-            after: outcome.after,
-            finished_at: new Date(),
-          },
-        })
-        .exec();
+      await this.finishRun(spec, {
+        status: outcome.status,
+        result: outcome.result,
+        before: outcome.before,
+        after: outcome.after,
+        finished_at: new Date(),
+      });
       return {
         ...outcome.result,
         operation_status: outcome.status,
@@ -3363,20 +3358,45 @@ export class AdminMoneyOperationsService {
         replayed: false,
       };
     } catch (error) {
-      await this.operationModel
-        .updateOne({ idempotency_key: spec.input.idempotency_key } as never, {
-          $set: {
-            status: 'failed',
-            error:
-              error instanceof Error
-                ? error.message.slice(0, 500)
-                : String(error),
-            finished_at: new Date(),
-          },
-        })
-        .exec();
+      await this.finishRun(spec, {
+        status: 'failed',
+        error:
+          error instanceof Error ? error.message.slice(0, 500) : String(error),
+        finished_at: new Date(),
+      });
       throw error;
     }
+  }
+
+  /**
+   * Stores how a run ended, only while it is still `running`.
+   *
+   * #5211 review L2: a live but slow run can be ended as stale (its own
+   * request id, or a new one, past its lock's stale time), and that request
+   * id has then answered "failed earlier". When the run finishes after that,
+   * its record stays `abandoned`, so the id never turns into "completed" or
+   * a new error. What the run did is kept beside it in `late_outcome`, and
+   * logged.
+   */
+  private async finishRun(
+    spec: { operation: AdminMoneyOperationKind; input: ConfirmFields },
+    outcome: { status: AdminMoneyOperationStatus } & Record<string, unknown>,
+  ) {
+    const key = spec.input.idempotency_key;
+    const finished = await this.operationModel
+      .updateOne({ idempotency_key: key, status: 'running' } as never, {
+        $set: outcome,
+      })
+      .exec();
+    if (finished.matchedCount !== 0) return;
+    await this.operationModel
+      .updateOne({ idempotency_key: key, status: 'abandoned' } as never, {
+        $set: { late_outcome: outcome },
+      })
+      .exec();
+    this.logger.warn(
+      `admin_money_operation_late_finish operation=${spec.operation} idempotency_key=${key} late_status=${outcome.status}`,
+    );
   }
 
   /**
