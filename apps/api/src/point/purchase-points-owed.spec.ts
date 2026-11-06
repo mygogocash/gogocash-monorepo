@@ -272,6 +272,8 @@ describe('writer parity', () => {
     await awardReconciledPurchaseConversion(state as never, {
       conversionModel: fakeModel(state) as never,
       pointService,
+      // #5602: an open member, so the writer pays as the classifier predicts.
+      userModel: { findById: () => ({ lean: async () => ({}) }) },
       thbPerUsd,
     });
   }
