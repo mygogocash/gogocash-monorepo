@@ -294,14 +294,22 @@ export async function queueReferralJoinPoints(
  * hours before the label existed. An operator's approval is never "only their
  * word" — a person looked. No rows at all means the inviter came from sign-up,
  * which is the link itself.
+ *
+ * `inviterId` may be a list: an inviter and every account merged into it
+ * (#4336 slice B2 review M2, `mergeFamilyIds`). After a merge the friend's
+ * `referred_by` names the kept account while the claim still names the
+ * closed one, and both are the same inviter.
  */
 export function attributionRestsOnInviterWord(
   claims: readonly Record<string, unknown>[],
-  inviterId: string,
+  inviterId: string | readonly string[],
 ): boolean {
+  const inviters = new Set(
+    typeof inviterId === 'string' ? [inviterId] : inviterId,
+  );
   const naming = claims.filter(
     (row) =>
-      row.status === 'approved' && String(row.inviter_id ?? '') === inviterId,
+      row.status === 'approved' && inviters.has(String(row.inviter_id ?? '')),
   );
   return (
     naming.length > 0 &&

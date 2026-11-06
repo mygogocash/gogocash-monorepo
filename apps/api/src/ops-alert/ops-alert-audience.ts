@@ -115,6 +115,8 @@ const AUDIENCE_BY_EVENT: Record<
   'ops.account.erasure_incomplete': ['superadmin'],
   // #3110: a privacy copy that did not store; the people who can fix storage.
   'ops.archive.partner_orders_failed': ['superadmin'],
+  // #4336 slice B2 review M1: member merges are Super Admin only.
+  'ops.member_merge.late_sweep_failed': ['superadmin'],
   // #2878 — the morning queue: Admins send claims to partners, so they get it
   // with the super admins.
   'ops.daily.report': ['superadmin', 'approver'],

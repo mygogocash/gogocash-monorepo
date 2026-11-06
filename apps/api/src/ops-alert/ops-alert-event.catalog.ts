@@ -59,6 +59,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.affiliate.catalogue_brands_returned',
   'ops.affiliate.partner_currency_held',
   'ops.archive.partner_orders_failed',
+  'ops.member_merge.late_sweep_failed',
 ] as const;
 
 export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
@@ -1973,6 +1974,31 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     rows: (vars) => [
       ...optionalRow('Month', vars.cohort),
       ...optionalRow('What went wrong', partnerArchiveReasonWords(vars.reason)),
+      ...optionalRow('Noticed at', bangkokDateTime(vars.occurredAt)),
+    ],
+    closingLines: () => [
+      'If this email comes again tomorrow, send it to a developer.',
+    ],
+  },
+  // #4336 slice B2 review M1: the late sweep of a member merge could not
+  // finish. Money a member earned can sit on an account nobody can open
+  // until it does, and nothing else moves it.
+  'ops.member_merge.late_sweep_failed': {
+    key: 'ops.member_merge.late_sweep_failed',
+    label: 'Merged account money not fully moved (ops)',
+    tag: 'Money',
+    subject: (vars) => {
+      const count = Number(vars.count ?? '0');
+      return count > 1
+        ? `${count} merged accounts still have orders to move`
+        : 'A merged account still has orders to move';
+    },
+    lines: () => [
+      'When two member accounts are merged, orders that arrive for the closed account while the merge runs are moved to the kept account afterwards. That move did not finish for the merge(s) below, so some cashback may still sit on an account the member cannot open.',
+      'It is tried again automatically every 10 minutes. Nothing was paid or taken back.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Merges affected', vars.count),
       ...optionalRow('Noticed at', bangkokDateTime(vars.occurredAt)),
     ],
     closingLines: () => [

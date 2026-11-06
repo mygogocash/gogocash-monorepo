@@ -5,6 +5,7 @@ import {
   MergedAccountUnresolvedError,
   closedAccountsOf,
   followMergedAccount,
+  mergeFamilyIds,
   readMergedPointer,
   resolveMergedUserId,
   type MergeLinkRow,
@@ -368,5 +369,46 @@ describe('closedAccountsOf (#4336 review round 2)', () => {
 
     expect(found.map((row) => String(row._id))).toEqual([b._id.toHexString()]);
     expect(read).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('mergeFamilyIds (#4336 slice B2 review M2)', () => {
+  type Row = Record<string, unknown> & { _id: Types.ObjectId };
+  const reader = (rows: Row[]) =>
+    jest.fn(async (ids: Types.ObjectId[]) =>
+      rows.filter((row) => ids.some((id) => id.equals(row._id))),
+    );
+
+  it('an account that lists nothing is its own family, with no read', async () => {
+    const read = reader([]);
+    const k = new Types.ObjectId();
+
+    await expect(mergeFamilyIds({ _id: k }, read)).resolves.toEqual([k]);
+    await expect(
+      mergeFamilyIds({ _id: k, merged_account_ids: [] }, read),
+    ).resolves.toEqual([k]);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('the account first, then every account merged into it along a chain, an erased one included', async () => {
+    const k = new Types.ObjectId();
+    const c: Row = {
+      _id: new Types.ObjectId(),
+      merged_into_user_id: k,
+      anonymized_at: new Date('2026-11-01T00:00:00.000Z'),
+    };
+    const a: Row = { _id: new Types.ObjectId(), merged_into_user_id: c._id };
+    c.merged_account_ids = [a._id];
+
+    const family = await mergeFamilyIds(
+      { _id: k, merged_account_ids: [c._id] },
+      reader([a, c]),
+    );
+
+    expect(family.map(String)).toEqual([
+      String(k),
+      String(c._id),
+      String(a._id),
+    ]);
   });
 });
