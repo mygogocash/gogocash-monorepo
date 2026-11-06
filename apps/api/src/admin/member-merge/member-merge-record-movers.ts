@@ -63,6 +63,7 @@ export type MemberMergeMoverModels = Readonly<{
   missionOrders: { readonly collection: Collection };
   gogopassBenefitRedemptions: { readonly collection: Collection };
   withdrawFeeCouponRedemptions: { readonly collection: Collection };
+  pushDevices: { readonly collection: Collection };
 }>;
 
 /** A raw stored row: the fields the movers read, and whatever else it holds. */
@@ -108,6 +109,7 @@ export const MEMBER_MERGE_TRAIL_COLLECTIONS = [
   'socialrewards',
   'friends',
   'missionorders',
+  'push_devices',
 ] as const;
 export type MemberMergeTrailCollection =
   (typeof MEMBER_MERGE_TRAIL_COLLECTIONS)[number];
@@ -1258,7 +1260,38 @@ const missingOrderMover: MemberMergeMover = {
   },
 };
 
-/** The slice B2 movers, in the order the merge runs them. */
+/* ---------- 8. Push devices (#4336 slice C movers) ---------- */
+
+/**
+ * The closed account's phones get the kept account's pushes (spec step 8):
+ * each device row moves, in its stored id form. A device belongs to one
+ * account at a time (`uniq_push_device_token` is on the token alone), so
+ * nothing collides and nothing is left. The closed account's sessions end
+ * in the same transaction; its next sign-in on that phone opens the kept
+ * account and registers the token for it, as today.
+ */
+const pushDeviceMover: MemberMergeMover = {
+  fields: ['notification/schemas/push-device.schema.ts::PushDevice.user_id'],
+  async move(context) {
+    context.trail?.moved(
+      'push_devices',
+      await moveOwnerField(
+        modelsOf(context).pushDevices.collection,
+        'pushdevices',
+        'user_id',
+        context,
+      ),
+    );
+    return {};
+  },
+};
+
+/**
+ * The movers, in the order the merge runs them: slice B2's money and records,
+ * then the `move:C` rows built so far. Memberships (GoGoPass), pilot slots,
+ * consent and sign-in identities wait on founder decisions, so the frame
+ * still answers 501.
+ */
 export const MEMBER_MERGE_RECORD_MOVERS: readonly MemberMergeMover[] = [
   ledgerMover,
   payoutMethodMover,
@@ -1267,4 +1300,5 @@ export const MEMBER_MERGE_RECORD_MOVERS: readonly MemberMergeMover[] = [
   socialRewardMover,
   friendsMover,
   missingOrderMover,
+  pushDeviceMover,
 ];

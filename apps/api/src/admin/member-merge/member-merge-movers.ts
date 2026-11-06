@@ -68,10 +68,10 @@ export interface MemberMergeMover {
 /**
  * The movers, run in this order. Slice B2 adds the movers for the
  * inventory's `move:B2` rows (`member-merge-record-movers.ts`). The
- * `move:C` rows (GoGoPass memberships and pilot slots, push devices,
- * consent and account-link rows, sign-in identities) have none yet, so the
- * write frame still refuses to run at all (see
- * `memberMergeFieldsWithoutMover`).
+ * `move:C` rows have one for push devices only: GoGoPass memberships and
+ * pilot slots, consent and account-link rows, and sign-in identities wait on
+ * founder decisions (#4336), so the write frame still refuses to run at all
+ * (see `memberMergeFieldsWithoutMover`).
  */
 export const MEMBER_MERGE_MOVERS: readonly MemberMergeMover[] =
   MEMBER_MERGE_RECORD_MOVERS;

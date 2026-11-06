@@ -40,6 +40,10 @@ import {
 } from 'src/withdraw/schemas/withdraw-fee-coupon-redemption.schema';
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 import {
+  PushDevice,
+  PushDeviceSchema,
+} from 'src/notification/schemas/push-device.schema';
+import {
   WithdrawMethod,
   WithdrawMethodSchema,
 } from 'src/withdraw/schemas/withdrawMethod.schema';
@@ -130,6 +134,7 @@ describeWithMongo(
       missionOrders: Model<MissionOrder>;
       gogopassBenefitRedemptions: Model<GoGoPassBenefitRedemption>;
       withdrawFeeCouponRedemptions: Model<WithdrawFeeCouponRedemption>;
+      pushDevices: Model<PushDevice>;
     };
 
     const C_FIELDS = memberMergeFieldsWithoutMover(MEMBER_MERGE_RECORD_MOVERS);
@@ -158,6 +163,7 @@ describeWithMongo(
         missionOrders: models.missionOrders,
         gogopassBenefitRedemptions: models.gogopassBenefitRedemptions,
         withdrawFeeCouponRedemptions: models.withdrawFeeCouponRedemptions,
+        pushDevices: models.pushDevices,
         ...overrides,
       };
       return {
@@ -509,6 +515,21 @@ describeWithMongo(
         discount_amount: 20,
         final_fee: 0,
       });
+      // #4336 slice C movers: the member's phones, one stored with the
+      // closed id as a string (#2867).
+      const device = (owner: unknown, token: string) => ({
+        user_id: owner,
+        transport: 'expo',
+        token,
+        platform: 'android',
+        locale: 'th',
+        last_seen_at: NOW,
+      });
+      await models.pushDevices.collection.insertMany([
+        device(CLOSED, 'ExponentPushToken[closed-phone]'),
+        device(CLOSED.toHexString(), 'ExponentPushToken[closed-tablet]'),
+        device(KEPT, 'ExponentPushToken[kept-phone]'),
+      ]);
     }
 
     /**
@@ -555,6 +576,7 @@ describeWithMongo(
           _id: { $nin: [KEPT, CLOSED] },
         }),
         missionorders: await ids(models.missionOrders, { user_id: forms }),
+        push_devices: await ids(models.pushDevices, { user_id: forms }),
       };
     }
 
@@ -617,6 +639,7 @@ describeWithMongo(
           WithdrawFeeCouponRedemption.name,
           WithdrawFeeCouponRedemptionSchema,
         ),
+        pushDevices: connection.model(PushDevice.name, PushDeviceSchema),
       };
       for (const model of Object.values(models)) {
         await model.createCollection();
@@ -877,6 +900,19 @@ describeWithMongo(
         withdraws: 0,
       });
       expect(movedIds.mycashback_links).toEqual([MCB_CLOSED.toHexString()]);
+      // #4336 slice C movers: the closed account's phones get the kept
+      // account's pushes, each in its stored id form; the kept phone stays.
+      const devices = await models.pushDevices.collection
+        .find({})
+        .sort({ token: 1 })
+        .toArray();
+      expect(devices.map((row) => [row.token, row.user_id])).toEqual([
+        ['ExponentPushToken[closed-phone]', KEPT],
+        ['ExponentPushToken[closed-tablet]', KEPT.toHexString()],
+        ['ExponentPushToken[kept-phone]', KEPT],
+      ]);
+      expect(movedIds.push_devices).toHaveLength(2);
+      expect(audit.left.push_devices).toBe(0);
       expect([...movedIds.friends].sort()).toEqual(
         [FRIEND_HEX.toHexString(), FRIEND_OID.toHexString()].sort(),
       );

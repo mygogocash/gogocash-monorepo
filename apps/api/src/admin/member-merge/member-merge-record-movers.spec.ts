@@ -33,23 +33,32 @@ const fieldsOf = (slice: 'B2' | 'C') =>
   MEMBER_MERGE_COLLECTION_INVENTORY.filter(
     (row) => row.disposition === 'move' && row.slice === slice,
   ).map((row) => row.field);
+/** #4336 slice C movers: the one move:C row built so far. */
+const PUSH_DEVICES =
+  'notification/schemas/push-device.schema.ts::PushDevice.user_id';
+/** The move:C rows still waiting on a founder decision (consent, identities, GoGoPass). */
+const waitingOnDecisions = () =>
+  fieldsOf('C').filter((field) => field !== PUSH_DEVICES);
 
 describe('member merge record movers (#4336 slice B2)', () => {
   describe('which fields they cover', () => {
-    it('cover every move:B2 row of the inventory, each once', () => {
+    it('cover every move:B2 row of the inventory and the push devices, each once', () => {
       const covered = MEMBER_MERGE_RECORD_MOVERS.flatMap(
         (mover) => mover.fields,
       );
-      expect([...covered].sort()).toEqual([...fieldsOf('B2')].sort());
+      expect([...covered].sort()).toEqual(
+        [...fieldsOf('B2'), PUSH_DEVICES].sort(),
+      );
       expect(new Set(covered).size).toBe(covered.length);
     });
 
     it('are the merge movers, so only the move:C rows still have none and the write stays 501', () => {
       expect(MEMBER_MERGE_MOVERS).toBe(MEMBER_MERGE_RECORD_MOVERS);
       expect(memberMergeFieldsWithoutMover(MEMBER_MERGE_MOVERS)).toEqual(
-        fieldsOf('C'),
+        waitingOnDecisions(),
       );
-      expect(fieldsOf('C').length).toBeGreaterThan(0);
+      // Memberships, pilot slots, consent and sign-in identities.
+      expect(waitingOnDecisions()).toHaveLength(4);
     });
 
     it('report each moved figure from one mover only', () => {
@@ -57,7 +66,7 @@ describe('member merge record movers (#4336 slice B2)', () => {
       // these are the keys slice B2 owns.
       expect(
         MEMBER_MERGE_RECORD_MOVERS.map((mover) => mover.fields.length),
-      ).toEqual([4, 1, 2, 1, 1, 1, 1]);
+      ).toEqual([4, 1, 2, 1, 1, 1, 1, 1]);
     });
   });
 
