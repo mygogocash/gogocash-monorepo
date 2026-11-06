@@ -1,11 +1,15 @@
 import {
   BadRequestException,
   ConflictException,
+  HttpException,
   NotFoundException,
 } from '@nestjs/common';
+import { Types } from 'mongoose';
 
 import { WalletsService } from './wallets.service';
 import { EXTRA_CASHBACK_OFFER_NAME } from './cashback-request-scope';
+
+const OWNER_ID = '507f1f77bcf86cd799439011';
 
 /**
  * Unit-level guards on resolving a pending "Extra cashback" request.
@@ -19,6 +23,12 @@ function makeService(
   over: {
     updated?: unknown;
     existing?: unknown;
+    /** The pending row the approve reads; defaults to `updated`. */
+    pending?: unknown;
+    /** The member row the approve locks; `null` when the lock matches nothing. */
+    owner?: Record<string, unknown> | null;
+    /** The unlocked member read after a lock that matched nothing. */
+    ownerRow?: Record<string, unknown> | null;
     pendingMatches?: number;
     append?: (input: unknown, session?: unknown) => Promise<void>;
     withTransaction?: (body: () => Promise<void>) => Promise<void>;
@@ -38,7 +48,7 @@ function makeService(
     offer_name: EXTRA_CASHBACK_OFFER_NAME,
     payout: 125.5,
     currency: 'THB',
-    user_id: '507f1f77bcf86cd799439011',
+    user_id: OWNER_ID,
   };
   const findOneAndUpdate = jest.fn(
     (_filter: Record<string, unknown>, _update: Record<string, unknown>) => ({
@@ -48,7 +58,9 @@ function makeService(
       }),
     }),
   );
-  const findOne = jest.fn((_filter: Record<string, unknown>) => ({
+  const updatedRow = () =>
+    over.updated === undefined ? defaultUpdated : over.updated;
+  const findOne = jest.fn((filter: Record<string, unknown>) => ({
     select: () => ({
       session: () => ({
         lean: () => ({ exec: async () => over.existing ?? null }),
@@ -58,12 +70,13 @@ function makeService(
     session: () => ({
       lean: () => ({
         exec: async () =>
-          over.updated === undefined ? defaultUpdated : over.updated,
+          filter.conversion_status === 'pending' && over.pending !== undefined
+            ? over.pending
+            : updatedRow(),
       }),
     }),
     lean: () => ({
-      exec: async () =>
-        over.updated === undefined ? defaultUpdated : over.updated,
+      exec: async () => updatedRow(),
     }),
   }));
   const countDocuments = jest.fn((_filter: Record<string, unknown>) => ({
@@ -77,7 +90,27 @@ function makeService(
   const service = Object.create(WalletsService.prototype) as WalletsService;
   const stub = service as unknown as Record<string, unknown>;
   stub['conversionModel'] = { findOneAndUpdate, findOne, countDocuments };
+  // #5559: the member lock (`$inc withdraw_lock_seq`) the approve takes, and
+  // the merge read a lock that matched nothing makes.
+  const lockOwner = jest.fn(
+    (
+      _filter: Record<string, unknown>,
+      _update: Record<string, unknown>,
+      _options: Record<string, unknown>,
+    ) => ({
+      lean: () => ({
+        exec: async () =>
+          over.owner === undefined
+            ? { _id: new Types.ObjectId(OWNER_ID) }
+            : over.owner,
+      }),
+    }),
+  );
+  const findOwner = jest.fn(async () => over.ownerRow ?? null);
+  const session = { withTransaction, endSession };
   stub['userModel'] = {
+    findOneAndUpdate: lockOwner,
+    findOne: findOwner,
     findById: jest.fn(() => ({
       session: () => ({
         lean: () => ({
@@ -91,11 +124,14 @@ function makeService(
   };
   stub['adminActivity'] = { appendRequired: append };
   stub['connection'] = {
-    startSession: async () => ({ withTransaction, endSession }),
+    startSession: async () => session,
   };
 
   return {
     service,
+    session,
+    lockOwner,
+    findOwner,
     findOneAndUpdate,
     findOne,
     countDocuments,
@@ -355,5 +391,222 @@ describe('resolveCashbackRequest', () => {
       service.resolveCashbackRequest('4242', { action: 'approve' }, ACTOR),
     ).rejects.toThrow('transient transaction abort');
     expect(endSession).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * #5559 (founder decision A, 6 Nov 2026): approving a pending "Extra
+ * cashback" request is an admin credit (the approved row counts as balance),
+ * so it follows #5376's rule for every admin credit. It locks the member row
+ * inside its own transaction and refuses a closed, a disabled and a frozen
+ * account, in that order, before the status changes. Reject is unaffected.
+ */
+describe('resolveCashbackRequest: the member state on approve (#5559)', () => {
+  const CLOSED = {
+    code: 'MEMBER_ACCOUNT_CLOSED',
+    message:
+      "This member's account is closed or is being deleted. Nothing was credited.",
+  };
+  const DISABLED = {
+    code: 'MEMBER_ACCOUNT_DISABLED',
+    message:
+      "This member's account is disabled, so they cannot sign in. Nothing was credited.",
+  };
+  const FROZEN = {
+    code: 'MEMBER_WALLET_FROZEN',
+    message:
+      "This member's wallet is frozen. Unfreeze it before giving a reward. Nothing was credited.",
+  };
+
+  /** The refusal an approve threw, or a failure naming what happened instead. */
+  async function refusalOf(run: Promise<unknown>): Promise<HttpException> {
+    const outcome = await run.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    if (!(outcome instanceof HttpException)) {
+      throw new Error(
+        outcome === null
+          ? 'expected the approve to be refused, but it credited the member'
+          : `expected an HTTP refusal, got ${String(outcome)}`,
+      );
+    }
+    return outcome;
+  }
+
+  it.each([
+    ['anonymized', { anonymized_at: new Date('2026-10-01') }, CLOSED],
+    [
+      'scheduled for deletion',
+      { deletion_scheduled_for: new Date('2026-12-01') },
+      CLOSED,
+    ],
+    ['disabled', { disabled: true }, DISABLED],
+    ['frozen', { wallet_frozen: true }, FROZEN],
+    // Anonymizing also sets `disabled`, so it must still read as closed.
+    [
+      'anonymized, disabled and frozen',
+      {
+        anonymized_at: new Date('2026-10-01'),
+        disabled: true,
+        wallet_frozen: true,
+      },
+      CLOSED,
+    ],
+    ['disabled and frozen', { disabled: true, wallet_frozen: true }, DISABLED],
+  ])(
+    'a member who is %s > approve answers 403 with its code and writes nothing',
+    async (_state, member, expected) => {
+      const { service, findOneAndUpdate, append } = makeService({
+        owner: { _id: new Types.ObjectId(OWNER_ID), ...member },
+      });
+
+      const refusal = await refusalOf(
+        service.resolveCashbackRequest('4242', { action: 'approve' }, ACTOR),
+      );
+
+      expect(refusal.getStatus()).toBe(403);
+      expect(refusal.getResponse()).toEqual(expected);
+      // No status change and no activity entry.
+      expect(findOneAndUpdate).not.toHaveBeenCalled();
+      expect(append).not.toHaveBeenCalled();
+    },
+  );
+
+  it('approve reads the state from the member row it locks in its own transaction, before the status change', async () => {
+    const { service, session, lockOwner, findOneAndUpdate } = makeService();
+
+    await service.resolveCashbackRequest('4242', { action: 'approve' }, ACTOR);
+
+    // The lock every other admin credit takes: the per-member
+    // withdraw_lock_seq bump, refusing a merged account, in this session.
+    expect(lockOwner).toHaveBeenCalledTimes(1);
+    const [filter, update, options] = lockOwner.mock.calls[0];
+    expect(filter).toEqual({
+      _id: new Types.ObjectId(OWNER_ID),
+      merged_into_user_id: null,
+    });
+    expect(update).toEqual({ $inc: { withdraw_lock_seq: 1 } });
+    expect(options).toMatchObject({ returnDocument: 'after', session });
+    expect(options.projection).toMatchObject({
+      wallet_frozen: 1,
+      anonymized_at: 1,
+      deletion_scheduled_for: 1,
+      disabled: 1,
+    });
+    expect(lockOwner.mock.invocationCallOrder[0]).toBeLessThan(
+      findOneAndUpdate.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('an open member > approve credits as before', async () => {
+    const { service, findOneAndUpdate, append } = makeService();
+
+    const result = await service.resolveCashbackRequest(
+      '4242',
+      { action: 'approve' },
+      ACTOR,
+    );
+
+    expect(result.conversion_status).toBe('approved');
+    expect(findOneAndUpdate).toHaveBeenCalledTimes(1);
+    expect(append).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['closed', { anonymized_at: new Date('2026-10-01'), disabled: true }],
+    ['disabled', { disabled: true }],
+    ['frozen', { wallet_frozen: true }],
+  ])('a member who is %s > reject still works', async (_state, member) => {
+    const { service, findOneAndUpdate, append } = makeService({
+      owner: { _id: new Types.ObjectId(OWNER_ID), ...member },
+      updated: {
+        conversion_id: 4242,
+        conversion_status: 'rejected',
+        offer_name: EXTRA_CASHBACK_OFFER_NAME,
+        payout: 125.5,
+        currency: 'THB',
+        user_id: OWNER_ID,
+      },
+    });
+
+    const result = await service.resolveCashbackRequest(
+      '4242',
+      { action: 'reject', reason: 'duplicate' },
+      ACTOR,
+    );
+
+    expect(result.conversion_status).toBe('rejected');
+    expect(findOneAndUpdate).toHaveBeenCalledTimes(1);
+    expect(append.mock.calls[0][0].action).toBe(
+      'wallet.cashback_request_rejected',
+    );
+  });
+
+  it('a re-approve of a row already approved, on a member closed since > still answers already resolved, as today', async () => {
+    const { service, append } = makeService({
+      updated: null,
+      owner: { _id: new Types.ObjectId(OWNER_ID), anonymized_at: new Date() },
+      existing: {
+        conversion_id: 4242,
+        conversion_status: 'approved',
+        offer_name: EXTRA_CASHBACK_OFFER_NAME,
+      },
+    });
+
+    const refusal = await refusalOf(
+      service.resolveCashbackRequest('4242', { action: 'approve' }, ACTOR),
+    );
+
+    expect(refusal).toBeInstanceOf(ConflictException);
+    expect(refusal.getResponse()).toMatchObject({
+      conversion_status: 'approved',
+    });
+    expect(append).not.toHaveBeenCalled();
+  });
+
+  it('a merged member > approve answers 409 MEMBER_ACCOUNT_MERGED and writes nothing', async () => {
+    const { service, findOneAndUpdate, append } = makeService({
+      owner: null,
+      ownerRow: {
+        _id: new Types.ObjectId(OWNER_ID),
+        merged_into_user_id: new Types.ObjectId(),
+      },
+    });
+
+    const refusal = await refusalOf(
+      service.resolveCashbackRequest('4242', { action: 'approve' }, ACTOR),
+    );
+
+    expect(refusal.getStatus()).toBe(409);
+    expect(refusal.getResponse()).toMatchObject({
+      code: 'MEMBER_ACCOUNT_MERGED',
+    });
+    expect(findOneAndUpdate).not.toHaveBeenCalled();
+    expect(append).not.toHaveBeenCalled();
+  });
+
+  it('a legacy row that names its member only in aff_sub1 > that member is locked and refused when disabled', async () => {
+    const legacyOwner = '65a1b2c3d4e5f6a7b8c9d0e1';
+    const { service, lockOwner, findOneAndUpdate, append } = makeService({
+      pending: {
+        conversion_id: 4242,
+        conversion_status: 'pending',
+        offer_name: EXTRA_CASHBACK_OFFER_NAME,
+        aff_sub1: `user_id:${legacyOwner}`,
+      },
+      owner: { _id: new Types.ObjectId(legacyOwner), disabled: true },
+    });
+
+    const refusal = await refusalOf(
+      service.resolveCashbackRequest('4242', { action: 'approve' }, ACTOR),
+    );
+
+    expect(lockOwner.mock.calls[0][0]).toMatchObject({
+      _id: new Types.ObjectId(legacyOwner),
+    });
+    expect(refusal.getResponse()).toEqual(DISABLED);
+    expect(findOneAndUpdate).not.toHaveBeenCalled();
+    expect(append).not.toHaveBeenCalled();
   });
 });

@@ -106,6 +106,19 @@ export function closedAccountCreditRefusal(): ForbiddenException {
   });
 }
 
+/**
+ * #5376 (founder, 3 Nov 2026): "Add extra cashback" to a disabled account.
+ * The same code as "Give points now"; the words name a credit, as
+ * `closedAccountCreditRefusal` does.
+ */
+export function disabledAccountCreditRefusal(): ForbiddenException {
+  return new ForbiddenException({
+    code: MEMBER_ACCOUNT_DISABLED,
+    message:
+      "This member's account is disabled, so they cannot sign in. Nothing was credited.",
+  });
+}
+
 /** "Give points now" to a disabled account (#5325). */
 export function disabledAccountPointsRefusal(): ForbiddenException {
   return new ForbiddenException({
