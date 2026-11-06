@@ -39,6 +39,7 @@ import {
   WithdrawFeeCouponRedemptionSchema,
 } from 'src/withdraw/schemas/withdraw-fee-coupon-redemption.schema';
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
+import { PushDeviceService } from 'src/notification/push-device.service';
 import {
   PushDevice,
   PushDeviceSchema,
@@ -875,14 +876,20 @@ describeWithMongo(
       const audit = trailRecord?.audit as {
         moved: Record<string, number>;
         left: Record<string, number>;
+        removed: Record<string, number>;
       };
+      const removedIds = trailRecord?.removed_ids as Record<string, string[]>;
       expect(Object.keys(movedIds).sort()).toEqual(
         Object.keys(closedBefore).sort(),
       );
       for (const name of Object.keys(closedBefore)) {
-        const expected = closedBefore[name].filter(
-          (id) => !closedAfter[name].includes(id),
-        );
+        // Push devices are removed at the merge, never moved (review M-D1).
+        const expected =
+          name === 'push_devices'
+            ? []
+            : closedBefore[name].filter(
+                (id) => !closedAfter[name].includes(id),
+              );
         expect([name, [...movedIds[name]].sort()]).toEqual([name, expected]);
         expect([name, audit.moved[name]]).toEqual([name, expected.length]);
         expect([name, audit.left[name]]).toEqual([
@@ -900,19 +907,61 @@ describeWithMongo(
         withdraws: 0,
       });
       expect(movedIds.mycashback_links).toEqual([MCB_CLOSED.toHexString()]);
-      // #4336 slice C movers: the closed account's phones get the kept
-      // account's pushes, each in its stored id form; the kept phone stays.
+      // #4336 push-device review M-D1: a device registration is a session.
+      // The merge ends the closed account's sessions, so it deletes its
+      // devices as a sign-out would (both stored id forms). The kept account
+      // gains none; the record lists the removed ids, never a token.
       const devices = await models.pushDevices.collection
         .find({})
         .sort({ token: 1 })
         .toArray();
       expect(devices.map((row) => [row.token, row.user_id])).toEqual([
-        ['ExponentPushToken[closed-phone]', KEPT],
-        ['ExponentPushToken[closed-tablet]', KEPT.toHexString()],
         ['ExponentPushToken[kept-phone]', KEPT],
       ]);
-      expect(movedIds.push_devices).toHaveLength(2);
-      expect(audit.left.push_devices).toBe(0);
+      expect(audit.removed.push_devices).toBe(2);
+      expect(audit.moved.push_devices).toBe(0);
+      expect([...removedIds.push_devices].sort()).toEqual(
+        closedBefore.push_devices,
+      );
+      expect(JSON.stringify(removedIds)).not.toContain('ExponentPushToken');
+      // Every other collection removes nothing.
+      for (const [name, count] of Object.entries(audit.removed)) {
+        if (name !== 'push_devices') expect([name, count]).toEqual([name, 0]);
+      }
+      // The next forwarded sign-in registers the device again, for the kept
+      // account; the closed account itself is refused (review L-D1).
+      const devicesService = new PushDeviceService(
+        models.users as never,
+        models.pushDevices as never,
+      );
+      await expect(
+        devicesService.registerDevice(KEPT.toHexString(), {
+          transport: 'expo',
+          platform: 'android',
+          token: 'ExponentPushToken[closed-phone]',
+        }),
+      ).resolves.toMatchObject({ registered: true });
+      await expect(
+        devicesService.registerDevice(CLOSED.toHexString(), {
+          transport: 'expo',
+          platform: 'android',
+          token: 'ExponentPushToken[closed-tablet]',
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'MEMBER_ACCOUNT_MERGED' },
+      });
+      expect(
+        (
+          await models.pushDevices.collection
+            .find({})
+            .sort({ token: 1 })
+            .toArray()
+        ).map((row) => [row.token, row.user_id]),
+      ).toEqual([
+        ['ExponentPushToken[closed-phone]', KEPT],
+        ['ExponentPushToken[kept-phone]', KEPT],
+      ]);
       expect([...movedIds.friends].sort()).toEqual(
         [FRIEND_HEX.toHexString(), FRIEND_OID.toHexString()].sort(),
       );

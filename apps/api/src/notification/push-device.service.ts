@@ -15,6 +15,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
+import { refuseIfMerged } from 'src/user/merged-account-lock';
 import { User } from 'src/user/schemas/user.schema';
 import { PushDevice } from './schemas/push-device.schema';
 
@@ -271,6 +272,12 @@ export class PushDeviceService {
     if (!exists) {
       throw new BadRequestException('User not found');
     }
+    // #4336 push-device review L-D1: a merged (closed) account's token can
+    // still pass the guard for up to 60 s after the merge. Registering then
+    // would put a device back on the account the merge signed out, so both
+    // writes refuse it with the merged-account 409 (MEMBER_ACCOUNT_MERGED),
+    // from a raw read of the pointer, as saving a payout method does.
+    await refuseIfMerged(this.userModel, userObjectId);
     return userObjectId;
   }
 }

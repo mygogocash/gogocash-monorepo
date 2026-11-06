@@ -94,6 +94,8 @@ export class MemberMerge {
     conversionHashesLeft: number;
     moved: Record<string, number>;
     left: Record<string, number>;
+    /** Rows the merge deleted from the closed account (push devices). */
+    removed: Record<string, number>;
   };
 
   /**
@@ -105,6 +107,15 @@ export class MemberMerge {
    */
   @Prop({ type: Object, required: false })
   moved_ids?: Record<string, string[]>;
+
+  /**
+   * #4336 push-device review M-D1: the ids of the rows the merge deleted from
+   * the closed account (its push devices, as a sign-out does), per
+   * collection. Ids only, never a token. Capped as `moved_ids`; a cut list's
+   * collection is in `moved_ids_truncated` too.
+   */
+  @Prop({ type: Object, required: false })
+  removed_ids?: Record<string, string[]>;
 
   @Prop({ type: [String], required: false })
   moved_ids_truncated?: string[];
