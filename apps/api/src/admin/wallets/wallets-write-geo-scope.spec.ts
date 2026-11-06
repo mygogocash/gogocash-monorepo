@@ -154,11 +154,12 @@ describe('WalletsService extra-cashback resolve scope reads the row it changes (
       leanExec({ _id: filter._id }),
     );
     const appendRequired = jest.fn(async () => undefined);
+    const findOne = jest.fn((filter: Row, _projection?: Row) => read(filter));
 
     const service = Object.create(WalletsService.prototype) as WalletsService;
     const stub = service as unknown as Record<string, unknown>;
     stub['conversionModel'] = {
-      findOne: jest.fn(read),
+      findOne,
       findOneAndUpdate,
       countDocuments: jest.fn((filter: Row) => ({
         session: () => ({
@@ -184,7 +185,7 @@ describe('WalletsService extra-cashback resolve scope reads the row it changes (
         endSession: async () => undefined,
       }),
     };
-    return { service, findOneAndUpdate, lockMember, appendRequired };
+    return { service, findOne, findOneAndUpdate, lockMember, appendRequired };
   }
 
   const RESOLVED_STATUS = { approve: 'approved', reject: 'rejected' } as const;
@@ -259,6 +260,45 @@ describe('WalletsService extra-cashback resolve scope reads the row it changes (
       expect(result.user_id).toBe(VN_MEMBER);
       expect(vnPending.conversion_status).toBe(RESOLVED_STATUS[action]);
       expect(thRow.conversion_status).toBe('rejected');
+    },
+  );
+
+  /**
+   * The count fence allows one pending row, so the write would land on the
+   * row the market check read anyway. Binding the write, and the member read
+   * before it, to that row's `_id` keeps it so if the fence ever changes.
+   */
+  it.each(['approve', 'reject'] as const)(
+    '%s binds the write to the _id of the pending row the market check read',
+    async (action) => {
+      const other = cashbackRow(VN_MEMBER, 'approved');
+      const checked = cashbackRow(TH_MEMBER, 'pending');
+      const { service, findOne, findOneAndUpdate } = serviceOverRows([
+        other,
+        checked,
+      ]);
+
+      await service.resolveCashbackRequest(
+        '4242',
+        { action },
+        ACTOR,
+        TH_ACCESS,
+      );
+
+      expect(findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(findOneAndUpdate.mock.calls[0][0]).toEqual({
+        conversion_id: 4242,
+        offer_name: EXTRA_CASHBACK_OFFER_NAME,
+        conversion_status: 'pending',
+        _id: checked._id,
+      });
+      if (action === 'approve') {
+        const ownerReads = findOne.mock.calls.filter(
+          (call) => call[1] !== undefined,
+        );
+        expect(ownerReads).toHaveLength(1);
+        expect(ownerReads[0][0]).toMatchObject({ _id: checked._id });
+      }
     },
   );
 

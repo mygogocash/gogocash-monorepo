@@ -111,6 +111,7 @@ function cashbackRequestOwnerConflict(): ConflictException {
 
 /** The fields of a cashback row the market check reads. */
 type CashbackRequestScopeRow = {
+  _id?: unknown;
   user_id?: unknown;
   aff_sub1?: unknown;
   market?: unknown;
@@ -816,19 +817,21 @@ export class WalletsService {
         // With no pending row nothing is written, and the first cashback row
         // with that id decides, so a replay outside the admin's markets is
         // still refused instead of told that row's status.
-        const scopedRequest = ((await this.conversionModel
+        const pendingRequest = (await this.conversionModel
           .findOne(pendingRequestFilter)
           .session(session)
           .lean()
-          .exec()) ??
-          (await this.conversionModel
+          .exec()) as unknown as CashbackRequestScopeRow | null;
+        const scopedRequest =
+          pendingRequest ??
+          ((await this.conversionModel
             .findOne({
               conversion_id: conversionId,
               offer_name: EXTRA_CASHBACK_OFFER_NAME,
             })
             .session(session)
             .lean()
-            .exec())) as unknown as CashbackRequestScopeRow | null;
+            .exec()) as unknown as CashbackRequestScopeRow | null);
         if (scopedRequest) {
           await this.assertCashbackRequestInScope(
             scopedRequest,
@@ -852,16 +855,22 @@ export class WalletsService {
           });
         }
 
+        // #5602: the member read and the write are bound to the row the
+        // market check read, so neither can reach another pending row.
+        const decidedRequestFilter = pendingRequest
+          ? { ...pendingRequestFilter, _id: pendingRequest._id }
+          : pendingRequestFilter;
+
         if (action === 'approve') {
           await this.assertCashbackRequestOwnerOpen(
-            pendingRequestFilter,
+            decidedRequestFilter,
             session,
           );
         }
 
         const updated = (await this.conversionModel
           .findOneAndUpdate(
-            pendingRequestFilter,
+            decidedRequestFilter,
             {
               $set: {
                 conversion_status: nextStatus,
