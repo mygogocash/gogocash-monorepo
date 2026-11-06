@@ -15,6 +15,7 @@ Not for:
 
 - A field error. The field shows its own red helper line (FormField).
 - A refused save. Show the server's words in the section's error line or the dialog.
+- A refused read (a 403). Could not load always offers Try again, which cannot change a refusal: use RefusalLine.
 
 ## What you provide
 

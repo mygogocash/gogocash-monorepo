@@ -8,6 +8,7 @@ import type {
 
 import { EMPTY_VALUE } from "../format";
 import { FILED_RANGES } from "../ui/RangeToggle";
+import { isRefusal } from "../ui/refusal";
 import {
   CLEAR_PERIOD_PAYLOAD,
   PERIOD_HELP,
@@ -21,7 +22,6 @@ import {
   draftFrom,
   frameTotals,
   hasStoredPeriod,
-  isRefusal,
   lateWords,
   periodBoundaryLine,
   periodChanged,

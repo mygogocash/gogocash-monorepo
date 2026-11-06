@@ -341,11 +341,6 @@ export function lineMessage(
   return half ? half.warning : null;
 }
 
-/** A read the server refused (403): trying again cannot change the answer. */
-export function readRefused(error: unknown): boolean {
-  return record(error).status === 403;
-}
-
 /**
  * True for a stored line the app does not serve: half a pair, or words the
  * server gives a reason against. `resolveReferralProgrammeOverrides` drops
