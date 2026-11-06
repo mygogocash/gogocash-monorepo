@@ -9,7 +9,10 @@ import {
   resetMockCampaigns,
   tryMockCampaignsRequest,
 } from "@/lib/mockCampaigns";
-import { isRefusal, serverWords } from "@/redesign/campaigns/campaignsModel";
+import {
+  isWriteRefused,
+  serverWords,
+} from "@/redesign/campaigns/campaignsModel";
 
 type Campaign = {
   id: string;
@@ -250,7 +253,7 @@ describe("mockCampaigns (#4239)", () => {
     expect((off?.body as Envelope | undefined)?.message).toBe(
       apiSendWords("CAMPAIGN_SENDING_DISABLED", 503),
     );
-    expect(isRefusal({ status: off?.status, data: off?.body })).toBe(true);
+    expect(isWriteRefused({ status: off?.status, data: off?.body })).toBe(true);
     mockState("board");
     // D5 (#4232): an email-only campaign needs a second admin too.
     const unapproved = send("cmp-0006-ffffffff", 1420);
@@ -434,7 +437,7 @@ describe("mockCampaigns (#4239)", () => {
     );
     // What the shared client rejects with, as the campaign panel reads it.
     const rejected = { status: sent?.status, data: sent?.body };
-    expect(isRefusal(rejected)).toBe(true);
+    expect(isWriteRefused(rejected)).toBe(true);
     expect(serverWords(rejected)).toBe(
       (sent?.body as Envelope | undefined)?.message,
     );

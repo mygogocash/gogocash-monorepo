@@ -22,7 +22,7 @@ import {
   partnerStatusWords,
   payoutText,
   reasonWords,
-  refusalWords,
+  releaseRefusalWords,
   releaseLine,
   shopName,
   sortBiggestPayoutFirst,
@@ -150,13 +150,13 @@ describe("heldModel (#4202)", () => {
     );
     expect(reasonWords("something_new")).toBe("something_new");
     expect(reasonWords(null)).toBe(EMPTY_VALUE);
-    expect(refusalWords("fx_pending")).toBe(
+    expect(releaseRefusalWords("fx_pending")).toBe(
       "Waiting for the day's exchange rate",
     );
-    expect(refusalWords("original_status_not_releasable")).toBe(
+    expect(releaseRefusalWords("original_status_not_releasable")).toBe(
       "The partner rejected it",
     );
-    expect(refusalWords(null)).toBe("The server gave no reason");
+    expect(releaseRefusalWords(null)).toBe("The server gave no reason");
     expect(partnerStatusWords("approved")).toBe("Approved");
     expect(partnerStatusWords("on_hold")).toBe("on_hold");
     expect(partnerStatusWords(null)).toBe(EMPTY_VALUE);

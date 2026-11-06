@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-06 — A copy scan finds the comparison, not one way of writing the function
+- Lesson: When a test pins that no page keeps its own copy of a shared check, parse the source (`@typescript-eslint/parser`, as `scripts/redesign-guards.mjs` does) and look for the comparison itself in any shape (declaration, arrow, method, inline branch, switch, list), then pin each shape with a source that must be found and one that must not.
+- Why: The first 403 scan matched only `function x(...): boolean {`, so an inline `status === 403 ? ... : ...` in Product access and a mark-paid line in Withdraw stayed copies while the pin was green.
+- Source: #5363 (L2 on #5655)
+
 ### 2026-11-06 — A line that may not take focus goes into a status region already on the page
 - Lesson: When a status line can appear without taking focus, keep its `role="status"` region on the page from mount (screen-reader-only while empty, never `display:none` or `hidden`), put the line inside with no role and no `aria-live` (`<Notice live={false}>`, never `aria-live="off"`), and key it by answer so the same words twice are read twice. A line that takes focus goes outside the region (decide focus when the answer lands), so it is read once. A decision made before the commit cannot list everything that update removes, so check it again after the commit in a `useLayoutEffect`: when focus is on `<body>` or on a control that is now `:disabled`, move the line from the region into its focus slot and focus it. Chromium moves focus off a control that turns off only at its next rendering update, so check `:disabled` too, not only `<body>`. Count focus "in the panel" by the page's own panel (a marked box), never any `[role="dialog"]`, which takes in the frame's modal menu drawer. Keep refusals as alerts outside it. Pin it with `line.closest("[role],[aria-live]")` being the region, and with a `MutationObserver` on the region that proves a line that takes focus never passed through it.
 - Why: Page 47's green answer line and its "panel closed" line were a `role="status"` drawn with their words; when focus stayed where the admin moved it, a screen reader could read nothing. The first fix put `aria-live="off"` on the line, and in Chromium any `aria-live`, "off" included, makes the line a live region of its own, which fires no event at all: the line was silent in Chrome and Edge. Listing what the update removes then missed one element per round: the rows a read drops (round 2), then the whole table and pager when the read empties the tab (round 3).
@@ -127,7 +132,7 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4336 (#5601 privacy review, follow-ups 21, 22 and 35)
 
 ### 2026-11-06 — A refusal the admin must read as "nothing was sent" carries a contract code, 503s included
-- Lesson: When an admin page reads an uncoded 5xx as "may have landed" (page 50's `isRefusal`), give every definite refusal on that route a contract code that the error filter passes, kill-switch 503s included (`CAMPAIGN_SENDING_DISABLED`, `CAMPAIGN_INDEXES_NOT_READY`), thrown before any write, with words that say nothing happened; keep the uncoded 5xx for the outcomes nobody knows.
+- Lesson: When an admin page reads an uncoded 5xx as "may have landed" (page 50's `isWriteRefused`), give every definite refusal on that route a contract code that the error filter passes, kill-switch 503s included (`CAMPAIGN_SENDING_DISABLED`, `CAMPAIGN_INDEXES_NOT_READY`), thrown before any write, with words that say nothing happened; keep the uncoded 5xx for the outcomes nobody knows.
 - Why: The campaign send's switch and index 503s wrote nothing but reached page 50 uncoded, so an admin was told the campaign "may have started sending" when nothing was sent.
 - Source: #5265 (follow-up to #5413)
 

@@ -725,10 +725,10 @@ export function rankPrizesSaveError(
   const lead = questName
     ? `Prizes in ${questName} were not saved. Nothing changed.`
     : "Prizes were not saved. Nothing changed.";
-  return `${lead} ${refusalWords(error, revisionsEnabled)}`;
+  return `${lead} ${saveRefusalWords(error, revisionsEnabled)}`;
 }
 
-function refusalWords(error: unknown, revisionsEnabled: boolean): string {
+function saveRefusalWords(error: unknown, revisionsEnabled: boolean): string {
   const code = refusalCode(error);
   if (code === LIVE_CHANGE_UNCONFIRMED) {
     return "The quest started while you were editing, so its prizes locked. The page has read the saved prizes again.";

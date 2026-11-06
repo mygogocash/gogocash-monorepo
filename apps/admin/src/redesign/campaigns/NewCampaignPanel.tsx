@@ -19,7 +19,7 @@ import {
   draftAudience,
   draftOf,
   draftProblems,
-  isRefusal,
+  isWriteRefused,
   membersLine,
   savedLine,
   scheduleDialog,
@@ -154,7 +154,7 @@ export default function NewCampaignPanel({
           // when one is open. With no clear answer the save may have landed
           // (#5265): the question closes, so the list beside the panel can be
           // checked, and the panel says so.
-          if (isRefusal(error)) {
+          if (isWriteRefused(error)) {
             setSaveError(serverWords(error));
             return;
           }
