@@ -265,6 +265,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## money
 
+### 2026-11-06 — A refusal answered after the key's finished record was found needs its own code
+- Lesson: When a keyed write finds its key already settled and then refuses to replay it (a scope, role or state check on the stored result), send that refusal with its own allowlisted code, so the client keeps the key and does not say "nothing moved". Keep every refusal that answers before the key lookup uncoded: it says nothing about an earlier send.
+- Why: Clients free a key on an uncoded 4xx. The member merge's replay 403 (an account's market or the admin's scope changed after a merge whose answer was lost) made the page drop the mergeId and read a committed merge as "nothing moved".
+- Source: #4336 (review L1 on #5671)
+
 ### 2026-11-06 — A run's finish write is guarded on `status: 'running'`
 - Lesson: When a stale run can be ended (`abandoned`) while it may still be live, write its finish with `{ idempotency_key, status: 'running' }` and keep a late result beside it (`late_outcome`), never over the terminal status; end stale runs once in the shared runner (`runApply`), not in each caller.
 - Why: A month refresh still going at 91 minutes was told "failed earlier" by its own request id, then its late finish turned `abandoned` into `completed`; three callers had copies of the stale end and three siblings had none, so their cut runs said "still running" for ever.
