@@ -12,9 +12,10 @@ const TONE: Record<Tone, { box: string; value: string }> = {
     box: "border-ggc-notice-line bg-ggc-notice",
     value: "text-ggc-warning",
   },
-  // design-ok: #FFF8F5 and #F3C2AE are the board's red stat fill and line.
+  // design-ok: #FFF8F5 and #F3C2AE are the board's red stat fill and line;
+  // dark mixes the danger ink into the dark fill for the line (#5705).
   red: {
-    box: "border-[#F3C2AE] bg-[#FFF8F5] dark:bg-ggc-danger-soft",
+    box: "border-[#F3C2AE] dark:border-[color-mix(in_srgb,var(--color-ggc-danger)_60%,var(--color-ggc-danger-soft))] bg-[#FFF8F5] dark:bg-ggc-danger-soft",
     value: "text-ggc-danger",
   },
 };
