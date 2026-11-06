@@ -12,7 +12,7 @@ import { OptionalFirebaseAuthGuard } from 'src/auth/optional-firebase-auth.guard
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 
-import { ProductAccessService } from 'src/product-access/product-access.service';
+import { ProductAccessGate } from 'src/product-access/product-access-gate';
 
 import { isCompareEnabled } from './compare-enabled';
 import { CompareService } from './compare.service';
@@ -23,7 +23,7 @@ import { CompareRankDto } from './dto/compare-rank.dto';
 export class CompareController {
   constructor(
     private readonly compareService: CompareService,
-    private readonly productAccess: ProductAccessService,
+    private readonly productAccess: ProductAccessGate,
   ) {}
 
   @Post('rank')
@@ -41,12 +41,15 @@ export class CompareController {
       });
     }
     const userId = req.user?.sub ?? req.user?.userId;
-    const allowed = await this.productAccess.canUse(
+    // #4921: who (product access) and where (the country's switch). A
+    // signed-in member is judged by their stored market; `country` here
+    // counts only for a visitor who is not signed in.
+    const admitted = await this.productAccess.admit(
       'compare',
       typeof userId === 'string' ? userId : null,
-      { allowGuestWhenEveryone: true },
+      { allowGuestWhenEveryone: true, guestCountry: body.country },
     );
-    if (!allowed) {
+    if (!admitted) {
       throw new NotFoundException({
         code: 'COMPARE_DISABLED',
         message: 'Not found',
@@ -54,7 +57,10 @@ export class CompareController {
     }
     return this.compareService.rank({
       items: body.items,
-      country: body.country,
+      // #4921 review L2: a member is ranked for the market they were let in
+      // for, never for a country the request names (the retired /compare
+      // page sent the browse region). A visitor keeps the request country.
+      country: admitted.signedIn ? admitted.market : body.country,
       authenticated: typeof userId === 'string' && userId.length > 0,
     });
   }

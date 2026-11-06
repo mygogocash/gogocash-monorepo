@@ -19,9 +19,11 @@
  *   refusal of the whole list keeps every key.
  * - Done shows only after a proven answer and the re-read of Given rewards.
  * - Pay now instead (#5421): a later reward sent with no clear answer, whose
- *   paid time is more than 5 minutes past by this browser's clock, gets a
- *   button that sends that reward alone, under its same key and with no
- *   `pay_at`, one request per press (the same ref and lock as Give).
+ *   paid time is more than 5 minutes past by this browser's clock, or whose
+ *   paid time the server refused as past (#5532: a clock behind the
+ *   server's no longer hides it after that refusal), gets a button that
+ *   sends that reward alone, under its same key and with no `pay_at`, one
+ *   request per press (the same ref and lock as Give).
  * - A reward sent again that is not done may have paid: no Remove, and Clear
  *   keeps it while it clears the rest (the #5410 review, LOW-2; #5421 review
  *   round 1, L4).
@@ -56,6 +58,7 @@ import {
   readRewardListCommand,
   removeRewardListRow,
   rewardListFingerprint,
+  rewardListPastRowId,
   rewardListRefusalOf,
   sendRewardList,
   type RewardListChange,
@@ -326,6 +329,10 @@ export default function GiveList({
   const tickMs = useNowMs(30_000);
   const [refusedAtMs, setRefusedAtMs] = useState(0);
   const nowMs = Math.max(tickMs, refusedAtMs);
+  // #5532: each saved reward whose own paid time the server refused as past.
+  // Its Pay now instead shows whatever this browser's clock says, so a clock
+  // behind the server's cannot keep every Give refused until it catches up.
+  const [pastIds, setPastIds] = useState<ReadonlySet<string>>(() => new Set());
   // While reward_schedule is on: both empty pays now and sends no pay_at; a
   // later time is read in the viewer's zone, and the clock only advises.
   const paid = scheduleOn
@@ -597,6 +604,13 @@ export default function GiveList({
       // server's "Row N" is named as the member it counts, and any other
       // refusal keeps its own way forward.
       setRefusedAtMs(pressedAtMs);
+      // #5532: a refusal of a row's own paid time proves it past.
+      const pastId = rewardListPastRowId(result.error, result.sent);
+      if (pastId !== null) {
+        setPastIds((known) => new Set(known).add(pastId));
+      }
+      const serverPast = (row: RewardListRow) =>
+        row.id === pastId || pastIds.has(row.id);
       const byId = new Map(result.command.rows.map((row) => [row.id, row]));
       const named = (row: RewardListRow) => ({ id: row.id, name: nameOf(row) });
       setAlertWords(
@@ -607,12 +621,17 @@ export default function GiveList({
             return row ? named(row) : { id, name: id };
           }),
           stuck: result.command.rows
-            .filter((row) => canPayRewardListRowNow(row, pressedAtMs))
+            .filter((row) =>
+              canPayRewardListRowNow(row, pressedAtMs, serverPast(row)),
+            )
             .map(named),
           removable: result.command.rows.some(
             (row) =>
               !isRewardListRowDone(row) && !isRewardListRowUnresolved(row),
           ),
+          unsure: result.command.rows
+            .filter(isRewardListRowUnresolved)
+            .map(named),
         }),
       );
     } catch (error) {
@@ -641,6 +660,7 @@ export default function GiveList({
         shown,
         rowId: row.id,
         nowMs: pressedAtMs,
+        serverPast: pastIds.has(row.id),
         request: (giveRows) => giveRewardList(giveRows, ownerId),
       });
       if (result.kind === "blocked") {
@@ -908,14 +928,21 @@ export default function GiveList({
           {cards.map((card) => {
             const name = names.get(card.id) ?? null;
             // A draft has no answer; a held one says why it is not sent.
-            const words = rowOutcomeWords(rowOf(card), nowMs, schedule);
+            const words = rowOutcomeWords(
+              rowOf(card),
+              nowMs,
+              schedule,
+              pastIds.has(card.id),
+            );
             const removable =
               card.saved === null ||
               (!isRewardListRowDone(card.saved) &&
                 !isRewardListRowUnresolved(card.saved));
-            // #5421: only a saved row Pay now instead may send at this clock.
+            // #5421: only a saved row Pay now instead may send at this clock,
+            // or one whose paid time the server refused as past (#5532).
             const payable =
-              card.saved !== null && canPayRewardListRowNow(card.saved, nowMs)
+              card.saved !== null &&
+              canPayRewardListRowNow(card.saved, nowMs, pastIds.has(card.id))
                 ? card.saved
                 : null;
             return (

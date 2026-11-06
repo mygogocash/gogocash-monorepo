@@ -239,6 +239,7 @@ export type { CategoryIconKey } from "./category-icon-keys.ts";
 export { GUEST_AFF_SUB_ID } from "./aff-sub.ts";
 export {
   APP_OPEN_POPUP_DURATIONS,
+  APP_OPEN_POPUP_PLATFORMS,
   APP_OPEN_POPUP_TIMEZONE,
   APP_OPEN_POPUP_UI_STATUSES,
   APP_OPEN_POPUP_UTC_OFFSET_MINUTES,
@@ -251,6 +252,8 @@ export {
   hasAppOpenPopupArtwork,
   isAppOpenPopupActive,
   isAppOpenPopupCustomerVisible,
+  isAppOpenPopupPlatform,
+  normalizeAppOpenPopupPlatforms,
   selectActiveAppOpenPopups,
 } from "./app-open-popup.ts";
 export type {
@@ -258,6 +261,7 @@ export type {
   AppOpenPopupDuration,
   AppOpenPopupInput,
   AppOpenPopupMediaUploadResponse,
+  AppOpenPopupPlatform,
   AppOpenPopupReplaceSetRequest,
   AppOpenPopupSetResponse,
   AppOpenPopupUiStatus,
@@ -1050,6 +1054,7 @@ export {
   ADMIN_V2_DASHBOARD_RANGE_PRESETS,
   ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT,
   ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY,
+  ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES,
   ADMIN_V2_MONEY_OPERATIONS_HQ_ONLY_MESSAGE,
   ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
   ADMIN_V2_REFERRAL_PAYOUT_STATE_MESSAGE,
@@ -1076,6 +1081,7 @@ export {
   ADMIN_V2_TRANSACTIONS_PATH,
 } from "./admin-v2-money-home.ts";
 export type {
+  AdminV2AwaitingPayoutDetailsMoney,
   AdminV2DashboardCurrencyMoney,
   AdminV2DashboardCustomRange,
   AdminV2DashboardInsightsMoney,

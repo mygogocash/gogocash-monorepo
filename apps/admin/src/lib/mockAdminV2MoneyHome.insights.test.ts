@@ -8,7 +8,12 @@ import { tryMockAdminV2MoneyHomeRequest } from "@/lib/mockAdminV2MoneyHome";
 
 /** Noon in Bangkok on 30 Oct 2026: every fixture is dated back from it. */
 const NOW = new Date("2026-10-30T05:00:00.000Z");
-const DAY_MS = 86_400_000;
+/**
+ * #5540: 7d and 30d at NOW run from 00:00 Bangkok on their first day, 24/10
+ * and 01/10, up to NOW.
+ */
+const FROM_7D = "2026-10-23T17:00:00.000Z";
+const FROM_30D = "2026-09-30T17:00:00.000Z";
 const INSIGHTS = "admin/dashboard/insights";
 const FORBIDDEN =
   "You don't have permission for this action. Ask an administrator if you need access.";
@@ -18,10 +23,6 @@ const MARKET_MESSAGE = "market must be a two-letter ISO 3166-1 alpha-2 code";
 const INCLUDE_MESSAGE = "include must be share";
 /** The query page 10 sends for GoGoCash's share (#4366). */
 const SHARE = { include: "share" } as const;
-
-/** NOW minus whole days of 24 hours, as ISO text. */
-const daysAgo = (days: number) =>
-  new Date(NOW.getTime() - days * DAY_MS).toISOString();
 
 /** One money line, in the API's key order. */
 const line = (
@@ -130,7 +131,7 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
     const body = insights();
     expect(body.range).toBe("30d");
     expect(body.currency).toBe("THB");
-    expect(body.period).toEqual({ from: daysAgo(30), to: NOW.toISOString() });
+    expect(body.period).toEqual({ from: FROM_30D, to: NOW.toISOString() });
     // THB payout: 50.009 -> 50.00 and 12.346 -> 12.34 (never 50.01 or
     // 12.35), plus 0.10, 0.20 and 1.50. The raw amounts' sum would cut to
     // 64.15. USD payout: 2.019 -> 2.01, 0.019 -> 0.01 twice, plus 1.00.
@@ -467,19 +468,19 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
   it("reads 7d, 90d and a padded preset as the API does", () => {
     const week = insights({ range: " 7d " });
     expect(week.range).toBe("7d");
-    expect(week.period).toEqual({ from: daysAgo(7), to: NOW.toISOString() });
+    expect(week.period).toEqual({ from: FROM_7D, to: NOW.toISOString() });
     expect(week.currencyBreakdown).toMatchObject([
-      line("THB", 5, 1275.85, 64.14),
+      line("THB", 4, 1250.85, 62.64),
       line("USD", 2, 50.51, 2.02),
     ]);
     expect(week.priorCurrencyBreakdown).toMatchObject([
-      line("THB", 3, 0, 0),
+      line("THB", 4, 25, 1.5),
       line("USD", 2, 30.5, 1.01),
       line("UNKNOWN", 1, 75, 3.5),
     ]);
     const quarter = insights({ range: "90d" });
     expect(quarter.currencyBreakdown).toMatchObject([
-      line("THB", 19, 2905.85, 145.39),
+      line("THB", 20, 2945.85, 147.79),
       line("USD", 5, 111.01, 4.53),
       line("UNKNOWN", 1, 75, 3.5),
       line("US D", 1, 40, 2),
@@ -501,7 +502,7 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
       const body = insights({ range });
       expect(body.range, range).toBe("30d");
       expect(body.period, range).toEqual({
-        from: daysAgo(30),
+        from: FROM_30D,
         to: NOW.toISOString(),
       });
     }
@@ -647,9 +648,9 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
 
   it("never counts quest rewards written as conversions", () => {
     const body = insights({ range: "7d" });
-    expect(body.kpis.current.conversionCount).toBe(7);
+    expect(body.kpis.current.conversionCount).toBe(6);
     expect(body.currencyBreakdown[0]).toMatchObject(
-      line("THB", 5, 1275.85, 64.14),
+      line("THB", 4, 1250.85, 62.64),
     );
     expect(body.topOffers.map((row) => row.offerId)).not.toContain(0);
   });
@@ -841,21 +842,50 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
     ]);
   });
 
-  it("counts a conversion exactly seven days old in the 7d window (the window is inclusive)", () => {
+  it("counts a conversion from noon seven days back in the period before, not in 7d: 7d runs from 00:00 Bangkok six days back (#5540)", () => {
     const week = insights({ range: "7d" });
-    expect(week.kpis.current.conversionCount).toBe(7);
-    expect(week.currencyBreakdown[0]).toMatchObject(
-      line("THB", 5, 1275.85, 64.14),
+    expect(week.period).toEqual({ from: FROM_7D, to: NOW.toISOString() });
+    expect(week.kpis.current.conversionCount).toBe(6);
+    expect(week.topOffers.find((row) => row.offerId === 710)).toBeUndefined();
+    // The period before runs from 00:00 on 17/10 to noon on 23/10, the same
+    // minute a week back, so the Boundary Shop's sale at noon on 23/10 is in
+    // it, both edges included.
+    expect(week.priorCurrencyBreakdown?.[0]).toMatchObject(
+      line("THB", 4, 25, 1.5),
     );
-    expect(week.topOffers.find((row) => row.offerId === 710)).toMatchObject({
-      offerName: "Boundary Shop",
-      networkId: "involve",
-      providerAccount: "default",
-      conversions: 1,
-      gmv: 25,
-      payout: 1.5,
-      moneyByCurrency: [line("THB", 1, 25, 1.5)],
+  });
+
+  it("counts a sale between 30d's period before and its start in neither window, and in 90d, as the API does (#5540)", () => {
+    // Gap Shop's sale is at 18:00 on 30/09: the period before ends at noon on
+    // 30/09, the same minute 30 days back, and 30d starts at 00:00 on 01/10.
+    const month = insights();
+    expect(month.currencyBreakdown[0]).toMatchObject(
+      line("THB", 8, 1275.85, 64.14),
+    );
+    expect(month.priorCurrencyBreakdown?.[0]).toMatchObject(
+      line("THB", 2, 800, 40),
+    );
+    // It is a real sale: 90d, which runs past both edges, counts it.
+    expect(insights({ range: "90d" }).currencyBreakdown[0]).toMatchObject(
+      line("THB", 20, 2945.85, 147.79),
+    );
+  });
+
+  it("cuts 7d on whole Bangkok days at 00:00 too: six days back and today, against 17/10 to 00:00 on 23/10, both edges included (#5540)", () => {
+    // 00:00 on 30/10/2026 in Bangkok: every fixture sits on a day's start.
+    vi.setSystemTime(new Date("2026-10-29T17:00:00.000Z"));
+    const week = insights({ range: "7d" });
+    expect(week.period).toEqual({
+      from: "2026-10-23T17:00:00.000Z",
+      to: "2026-10-29T17:00:00.000Z",
     });
+    expect(week.kpis.current.conversionCount).toBe(6);
+    expect(week.currencyBreakdown[0]).toMatchObject(
+      line("THB", 4, 1250.85, 62.64),
+    );
+    expect(week.priorCurrencyBreakdown?.[0]).toMatchObject(
+      line("THB", 4, 25, 1.5),
+    );
   });
 
   it("admits every built-in role and refuses a custom role", () => {
@@ -898,5 +928,65 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
     expect(answer(call()).body).toEqual(
       apiError(500, INTERNAL, `/${INSIGHTS}`),
     );
+  });
+});
+
+describe("#4965 waiting on member bank details", () => {
+  it("gives one line per currency, each request cut before the sum, a request and its MyCashback half counted once, never added across currencies", () => {
+    // THB: 1,000.55 + its 200 half (its rejected 60 half adds nothing), and
+    // a legacy 450.12 with no market (its approved 25 half already left).
+    // USD: 12.34 (its voided and returned halves add nothing), and 8.50 +
+    // its 1.50 half (no market, a padded pending status: still held).
+    expect(insights().awaitingPayoutDetailsByCurrency).toEqual([
+      { currency: "THB", count: 2, total: 1650.67 },
+      { currency: "USD", count: 2, total: 22.34 },
+    ]);
+  });
+
+  it("answers the same lines for every range: they are the requests waiting now", () => {
+    for (const range of ["7d", "90d", "all"]) {
+      expect(
+        insights({ range }).awaitingPayoutDetailsByCurrency,
+        range,
+      ).toEqual(insights().awaitingPayoutDetailsByCurrency);
+    }
+  });
+
+  it("narrows to one market; TH also counts the requests stored without a market", () => {
+    expect(insights({ market: "th" }).awaitingPayoutDetailsByCurrency).toEqual([
+      { currency: "THB", count: 2, total: 1650.67 },
+    ]);
+    expect(insights({ market: "VN" }).awaitingPayoutDetailsByCurrency).toEqual([
+      { currency: "USD", count: 1, total: 12.34 },
+    ]);
+    // The Philippine request's half has no market and still counts with it.
+    expect(insights({ market: "PH" }).awaitingPayoutDetailsByCurrency).toEqual([
+      { currency: "USD", count: 1, total: 10 },
+    ]);
+    expect(insights({ market: "LA" }).awaitingPayoutDetailsByCurrency).toEqual(
+      [],
+    );
+  });
+
+  it("answers no lines in the empty state, and null in the no-bank-details state, as the API when its read fails", () => {
+    setState("empty");
+    expect(insights().awaitingPayoutDetailsByCurrency).toEqual([]);
+    setState("no-bank-details");
+    const failed = insights();
+    expect(failed.awaitingPayoutDetailsByCurrency).toBeNull();
+    // Only that figure: the money blocks still answer.
+    expect(failed.currencyBreakdown.length).toBeGreaterThan(0);
+  });
+
+  it("answers success for every other key in the no-bank-details state", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:no-bank-details");
+    expect(insights().awaitingPayoutDetailsByCurrency).toBeNull();
+    for (const path of [
+      "admin/transactions",
+      "admin/referral-unpaid",
+      "admin/money-operations/mycashback/stranded",
+    ]) {
+      expect(call({}, "super_admin", "GET", path)?.status, path).toBe(200);
+    }
   });
 });

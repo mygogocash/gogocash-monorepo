@@ -339,6 +339,60 @@ describe('formatMemberRateReport (#3129)', () => {
 });
 
 describe('runMemberRateAudit (#3129)', () => {
+  // #5525 (P15 in #5498's review): the audit reads offers through a
+  // projection, and the limit reads each partner value on the row's network
+  // (`source`, #5491). With `source` dropped from the projection, the
+  // AccessTrade live row's limit was 70 again and every spec passed, because
+  // their fake answered every field. This one answers only the projected
+  // fields, as Mongo does.
+  it('reads each live offer on its network: the AccessTrade live row with Cashback 4% is over its 3.5 limit, never under 70 (#5525, P15)', async () => {
+    const stored: Record<string, Record<string, unknown>[]> = {
+      feerates: [{ system: 30 }],
+      offers: [
+        {
+          _id: '507f1f77bcf86cd799439012',
+          source: 'accesstrade',
+          offer_id: 7001,
+          offer_name: 'Lazada',
+          commission_store: 4,
+          commissions: [{ CPA_SALES: '5%' }, { CPC: '100' }],
+          product_type: [],
+        },
+      ],
+    };
+    const db: ReadOnlyAuditDb = {
+      collection: (name) => ({
+        find: (_filter, projection) => {
+          const rows = (stored[name] ?? []).map((row) =>
+            Object.fromEntries(
+              Object.entries(row).filter(
+                ([key]) => key === '_id' || projection[key] === 1,
+              ),
+            ),
+          );
+          return Object.assign(
+            (async function* () {
+              yield* rows;
+            })(),
+            { toArray: async () => rows },
+          );
+        },
+        countDocuments: async () => 0,
+      }),
+    };
+
+    const summary = await runMemberRateAudit(db);
+
+    expect(summary.results).toEqual([
+      expect.objectContaining({
+        source: 'accesstrade',
+        offer_id: 7001,
+        status: 'over_ceiling',
+        percent_ceiling: 3.5,
+      }),
+    ]);
+  });
+
   it('reads only live offers and the system fee, and classifies them', async () => {
     const calls: { name: string; filter: unknown }[] = [];
     const db: ReadOnlyAuditDb = {

@@ -19,6 +19,11 @@ import {
 
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
+import {
+  type AdminGeoAccess,
+  assertInScope,
+  requireAdminGeoAccess,
+} from '../admin/scope/admin-geo-scope';
 import { CountriesService } from '../countries/countries.service';
 import {
   LegalDocument,
@@ -166,7 +171,14 @@ export class MarketAvailabilityService {
   async applyPatch(
     dto: UpdateMarketAvailabilityDto,
     actor: AdminActor,
+    access: AdminGeoAccess,
   ): Promise<MarketAvailabilityView> {
+    // #4922: first, before anything is read. A missing or malformed scope is
+    // refused, never read as head office; a country outside the admin's own
+    // is refused with the shared out-of-scope 403.
+    requireAdminGeoAccess(access);
+    assertInScope([dto.market], access.countrySet);
+
     const wantsLaunchChange = typeof dto.launched === 'boolean';
     const wantsBrakeChange = typeof dto.withdrawalsEnabled === 'boolean';
     const wantsHoldReason = typeof dto.holdReason === 'string';

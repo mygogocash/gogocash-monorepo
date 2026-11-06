@@ -21,6 +21,7 @@ function validItem(overrides: Record<string, unknown> = {}) {
     endForever: true,
     endDate: '',
     enabled: true,
+    platforms: ['web', 'ios', 'android'],
     ...overrides,
   };
 }
@@ -236,6 +237,56 @@ describe('ReplaceAppOpenPopupsDto boundary validation', () => {
         ],
       }),
     ).resolves.toBeDefined();
+  });
+
+  describe('platforms (#5117)', () => {
+    it('accepts a single platform, for example a web-only campaign', async () => {
+      const result = (await transform({
+        popups: [validItem({ platforms: ['web'] })],
+      })) as ReplaceAppOpenPopupsDto;
+      expect(result.popups[0].platforms).toEqual(['web']);
+    });
+
+    it('rejects a popup with no platforms field, so a stale form cannot widen a web-only popup to every platform', async () => {
+      const item: Record<string, unknown> = validItem();
+      delete item.platforms;
+      await expectRejected({ popups: [item] }, /platforms/);
+    });
+
+    it('rejects an unknown platform', async () => {
+      await expectRejected(
+        { popups: [validItem({ platforms: ['web', 'desktop'] })] },
+        /platforms must contain only web, ios, android/,
+      );
+    });
+
+    it('rejects a platform in the wrong case', async () => {
+      await expectRejected(
+        { popups: [validItem({ platforms: ['iOS'] })] },
+        /platforms must contain only web, ios, android/,
+      );
+    });
+
+    it('rejects an empty list (switch the popup off instead)', async () => {
+      await expectRejected(
+        { popups: [validItem({ platforms: [] })] },
+        /platforms must list at least one of web, ios, android/,
+      );
+    });
+
+    it('rejects the same platform twice', async () => {
+      await expectRejected(
+        { popups: [validItem({ platforms: ['ios', 'ios'] })] },
+        /platforms must not repeat a platform/,
+      );
+    });
+
+    it('rejects a platforms value that is not a list', async () => {
+      await expectRejected(
+        { popups: [validItem({ platforms: 'web' })] },
+        /platforms/,
+      );
+    });
   });
 
   it('rejects a client-supplied order field', async () => {

@@ -1041,7 +1041,7 @@ describe("ExecutiveOverview", () => {
                 ...answer.statistics,
                 day: {
                   description: "",
-                  categories: ["2026-09-15", "2026-10-15"],
+                  categories: ["2026-09-16", "2026-10-15"],
                   series: [
                     { name: "Conversions", data: [1, 9] },
                     { name: "Sale Amount", data: [100, 900] },
@@ -1060,7 +1060,7 @@ describe("ExecutiveOverview", () => {
     )
       .split(" ")
       .map((point) => point.split(",").map(Number));
-    expect(points).toHaveLength(31);
+    expect(points).toHaveLength(30);
     const [firstX, firstY] = points[0];
     const [lastX, lastY] = points[points.length - 1];
     // The window's first day on the left edge, its last on the right.
@@ -1266,6 +1266,15 @@ describe("ExecutiveOverview", () => {
     ]) {
       expect(cardText(label)).not.toMatch(/Up|Down|No change/);
     }
+    // The commission's parts have nothing to split, and each says so in the
+    // muted ink, never greyed as a part that waits on the server.
+    const commission = cardFor("Commission from partners");
+    for (const part of ["Cashback to members", "GoGoCash's share"]) {
+      const said = within(commission).getByText(part).nextElementSibling;
+      expect(said?.textContent).toBe("No sales");
+      expect(said).toHaveClass("text-ggc-ink-muted");
+      expect(said).not.toHaveClass("text-ggc-ink-faint");
+    }
     expect(cardText("Approved by partners")).toContain(
       "—No conversions to rate",
     );
@@ -1273,7 +1282,7 @@ describe("ExecutiveOverview", () => {
       screen.getByRole("heading", { name: "Sales through GoGoCash by day" }),
     ).toBeTruthy();
     expect(
-      screen.getByText("No partner sent a sale between 01/10 and 08/10/2026."),
+      screen.getByText("No partner sent a sale between 02/10 and 08/10/2026."),
     ).toBeTruthy();
     expect(
       screen.getByText("Pick a longer period to see where sales came from."),
@@ -1301,29 +1310,34 @@ describe("ExecutiveOverview", () => {
           isMonthsRead(query.range)
             ? monthsAnswer()
             : executiveAnswer({
-                lastUpdated: "2026-11-02T03:00:00.000Z",
+                // 30D as the API cuts it at 23:30 on 01/11 in Bangkok
+                // (#5540): from 00:00 on 03/10. In Shanghai it is already
+                // 00:30 on 02/11.
+                lastUpdated: "2026-11-01T16:30:00.000Z",
                 period: {
-                  from: "2026-09-30T17:00:00.000Z",
-                  to: "2026-10-31T16:59:59.999Z",
+                  from: "2026-10-02T17:00:00.000Z",
+                  to: "2026-11-01T16:30:00.000Z",
                 },
               }),
       );
       renderPage();
+      // 30D, the period the page opens on.
       expect(
         await screen.findByText(
-          "01/10 to 31/10/2026, against the 31 days before. Pick a number to chart it.",
+          "03/10 to 01/11/2026, against the same dates one period earlier. Pick a number to chart it.",
         ),
       ).toBeTruthy();
       fireEvent.click(
         screen.getByRole("button", { name: "Export numbers (CSV)" }),
       );
-      // Made at 03:00 UTC: 10:00 in Bangkok, never the viewer's 11:00.
+      // Made at 16:30 UTC: 23:30 on 01/11 in Bangkok, never the viewer's
+      // 00:30 on 02/11.
       expect(document.body.textContent).toContain(
-        "Updated 02/11/2026 · 10:00 (Bangkok time).",
+        "Updated 01/11/2026 · 23:30 (Bangkok time).",
       );
       const [name, csv] = api.downloadCsv.mock.calls[0] as [string, string];
-      expect(name).toBe("executive-overview-01-10-2026-to-31-10-2026.csv");
-      expect(csv.split("\r\n")[1]).toBe("Period,01/10/2026 to 31/10/2026,,,");
+      expect(name).toBe("executive-overview-03-10-2026-to-01-11-2026.csv");
+      expect(csv.split("\r\n")[1]).toBe("Period,03/10/2026 to 01/11/2026,,,");
     } finally {
       if (saved === undefined) delete process.env.TZ;
       else process.env.TZ = saved;
@@ -1748,6 +1762,24 @@ describe("ExecutiveOverview: accessibility", () => {
     // Room for the options' focus ring inside the scrolling box, which
     // clips what runs outside it, with no shift of the row.
     expect(box).toHaveClass("-m-0.5", "p-0.5");
+  });
+
+  it("at 360px and 320px the period box stays inside the column: the row of controls may shrink below the toggle", async () => {
+    renderPage();
+    await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    const box = screen.getByRole("radiogroup", { name: "Period" })
+      .parentElement as HTMLElement;
+    // The row that holds the periods, Custom range and Export.
+    const controls = box.parentElement as HTMLElement;
+    expect(controls).toContainElement(
+      screen.getByRole("button", { name: "Export numbers (CSV)" }),
+    );
+    // Measured in Chrome (#5372 review): a flex item keeps its content's
+    // width unless told otherwise, so the row held the toggle's 328px. It
+    // hung 16px over the column at 360px, and at 320px the frame cut 40px
+    // off a picked "Last month". With min-width 0 the row fits the column
+    // and the box scrolls inside it.
+    expect(controls).toHaveClass("min-w-0");
   });
 
   it("brings the picked period into view by scrolling its own box sideways: never the page, and focus alone leaves it part hidden", async () => {

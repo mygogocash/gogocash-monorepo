@@ -1,17 +1,23 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSession } from "next-auth/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import {
   inviteScopeFromKind,
+  isHqCountrySet,
   parseAdminGeoScope,
   SEA_ADMIN_REGION,
   type AdminGeoScopeKind,
 } from "@/lib/rbac/geoScope";
-import { fromApiRole } from "@/lib/rbac/roles";
+import {
+  fromApiRole,
+  isSuperadminApiRole,
+  meetsApiRoleFloor,
+} from "@/lib/rbac/roles";
 import type { DataAdminUsers, RoleDef } from "@/types/api";
 
 import PageHeader from "../PageHeader";
@@ -34,10 +40,22 @@ import {
   resetAdminPassword,
 } from "./adminUsersApi";
 import {
+  adminRowActions,
   buildAdminUserRows,
-  isSuperAdminRole,
+  CHECK_THE_LIST,
+  countriesSeenLabel,
+  hiddenControlsNote,
+  inviteRoleOptions,
+  isOwnAdminRow,
+  noClearAnswer,
+  NothingWrittenError,
+  ownCountriesAsk,
+  refusalStatus,
+  roleChangeAsk,
   roleLabelFor,
   type AdminUserListRow,
+  type AdminUsersViewer,
+  type RoleChangeAsk,
 } from "./adminUsersModel";
 import CountriesPanel, { type CountriesDraft } from "./CountriesPanel";
 import InviteAdminPanel, { type InviteDraft } from "./InviteAdminPanel";
@@ -47,12 +65,12 @@ const ROLES_KEY = ["admin", "roles"] as const;
 const REGIONS_KEY = ["admin", "regions"] as const;
 
 type MoreTarget = { id: string; name: string; email: string };
-type ConfirmKind = "super-admin" | "reset" | "remove" | null;
+type ConfirmKind = "role" | "own-countries" | "reset" | "remove" | null;
 type RoleChange = {
   userId: string;
   userName: string;
   role: string;
-  /** "dialog" when the Super Admin confirm sent it; its refusal shows there. */
+  /** "dialog" when a role confirm sent it; its refusal shows there. */
   from: "select" | "dialog";
 };
 
@@ -69,6 +87,11 @@ function emptyInviteDraft(
   };
 }
 
+/** The name the page's words use for an admin. */
+function adminNameOf(user: DataAdminUsers | null): string {
+  return user?.username?.trim() || user?.email || "this admin";
+}
+
 function countriesDraftFromUser(user: DataAdminUsers): CountriesDraft {
   const scope = parseAdminGeoScope(user.scope);
   return {
@@ -83,20 +106,40 @@ function countriesDraftFromUser(user: DataAdminUsers): CountriesDraft {
  * NEXT_PUBLIC_ADMIN_DESIGN_MIX=admin-users on `/admin-users`.
  *
  * Boards: 1A list, 1B invite, 1C change countries, 1D give Super Admin
- * (confirm first), 1E reset password, 1F remove. Accountant at invite is
- * greyed with "Waiting on the server" until #4262.
+ * (confirm first), 1E reset password, 1F remove. Controls follow the API
+ * (#5159 slice B): Invite at API role approver or above outside a country
+ * team, offering only the roles this admin may give (Accountant for a Super
+ * Admin); row controls only for a Super Admin, on rows inside their markets;
+ * a Super Admin demotion, a change on your own row and an Accountant grant
+ * ask first.
  */
 export default function AdminUsersPage() {
   const queryClient = useQueryClient();
-  const { can, scope, countrySet } = usePermissions();
-  const canManage = can("adminUsers:manage");
-  const canInvite = canManage || scope.kind === "region";
-  const inviteAllowedKinds: AdminGeoScopeKind[] =
-    scope.kind === "region" ? ["country"] : ["hq", "region", "country"];
+  const { can, apiRole, scope, countrySet, isHq } = usePermissions();
+  const { data: session } = useSession();
+  // PATCH and DELETE /admin/:id are `@Roles('superadmin')` whatever the
+  // permission matrix grants, so a custom role holding the permission gets
+  // no row controls (it would only get a 403).
+  const canManage = can("adminUsers:manage") && isSuperadminApiRole(apiRole);
+  const viewer: AdminUsersViewer = {
+    canManage,
+    scope,
+    countrySet,
+    ownId: session?.user?.id || null,
+    ownEmail: session?.user?.email ?? null,
+  };
+  // POST /admin/invite is `@Roles('approver')`, and outside head office only
+  // a region lead may invite, country admins inside the region only
+  // (`assertActorCanInvite`: "Country teams cannot invite admin users.").
+  const canInvite =
+    meetsApiRoleFloor(apiRole, "approver") &&
+    (isHq || scope.kind !== "country");
+  const inviteAllowedKinds: AdminGeoScopeKind[] = isHq
+    ? ["hq", "region", "country"]
+    : ["country"];
   const inviteAllowedCountryCodes =
-    scope.kind === "region" && countrySet !== "all"
-      ? [...countrySet]
-      : undefined;
+    !isHq && countrySet !== "all" ? [...countrySet] : undefined;
+  const controlsNote = hiddenControlsNote(viewer, canInvite);
 
   const [search, setSearch] = useState("");
   const [searchDebounced, setSearchDebounced] = useState("");
@@ -126,6 +169,7 @@ export default function AdminUsersPage() {
   const [confirmKind, setConfirmKind] = useState<ConfirmKind>(null);
   const [confirmUser, setConfirmUser] = useState<DataAdminUsers | null>(null);
   const [pendingRoleId, setPendingRoleId] = useState<string | null>(null);
+  const [roleAsk, setRoleAsk] = useState<RoleChangeAsk | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [roleError, setRoleError] = useState<string | null>(null);
 
@@ -168,6 +212,9 @@ export default function AdminUsersPage() {
     queryFn: listAdminRegions,
     staleTime: 60_000,
   });
+  // Read again on every visit: the asks (a Super Admin demotion, your own
+  // row) and the no-op check are built from these rows, and another admin
+  // may have changed a role since this list was cached (checklist item 2).
   const usersQuery = useQuery({
     queryKey: [...USERS_KEY, searchDebounced, page],
     queryFn: () =>
@@ -176,6 +223,8 @@ export default function AdminUsersPage() {
         page,
         search: searchDebounced || undefined,
       }),
+    refetchOnMount: "always",
+    staleTime: 0,
   });
 
   const roles: RoleDef[] = rolesQuery.data?.data ?? [];
@@ -187,6 +236,10 @@ export default function AdminUsersPage() {
   const rows = useMemo(
     () => buildAdminUserRows(users, roles, regions),
     [users, roles, regions],
+  );
+  const inviteRoles = useMemo(
+    () => inviteRoleOptions(roles, apiRole),
+    [roles, apiRole],
   );
 
   const invalidateUsers = () =>
@@ -211,14 +264,28 @@ export default function AdminUsersPage() {
       await invalidateUsers();
     },
     onError: (error) => {
-      setInviteError(getApiErrorMessage(error, "Could not send the invite."));
+      // An invite adds no admin row, so there is no list to read again.
+      setInviteError(
+        refusalStatus(error) !== null
+          ? getApiErrorMessage(error, "Could not send the invite.")
+          : noClearAnswer(
+              `The invite to ${inviteDraft.email.trim()} may have been sent`,
+              "Ask them whether it arrived before you send another.",
+            ),
+      );
     },
   });
 
   const countriesMutation = useMutation({
-    mutationFn: async () => {
-      if (!countriesUser || !countriesDraft) {
-        throw new Error("No admin selected.");
+    mutationFn: async ({
+      user: target,
+      draft,
+    }: {
+      user: DataAdminUsers | null;
+      draft: CountriesDraft | null;
+    }) => {
+      if (!target || !draft) {
+        throw new NothingWrittenError("No admin selected.");
       }
       // PATCH /admin/:id refuses a body with no role (400), so the role goes
       // back unchanged. Read it from the API now, not from when the panel
@@ -227,27 +294,35 @@ export default function AdminUsersPage() {
       // username or email that contains this one, in no set order, so read up
       // to 100 rows (the admin lists' page cap, #4703). An admin still past
       // them is reported as such, not as missing (#5159 review LOW-A).
-      const found = await listAdminUsers({
-        search: countriesUser.email,
-        limit: 100,
-        page: 1,
-      });
-      const current = found.data.find((user) => user._id === countriesUser._id);
+      let found: Awaited<ReturnType<typeof listAdminUsers>>;
+      try {
+        found = await listAdminUsers({
+          search: target.email,
+          limit: 100,
+          page: 1,
+        });
+      } catch (error) {
+        // Nothing has been sent yet, whatever the read's answer was.
+        throw new NothingWrittenError(
+          `Could not read this admin's current role, so nothing was saved. ${getApiErrorMessage(error, "The server did not answer.")}`,
+        );
+      }
+      const current = found.data.find((user) => user._id === target._id);
       if (!current) {
-        throw new Error(
+        throw new NothingWrittenError(
           found.pagination.total > found.data.length
             ? "Too many admins match this admin's email to check their role. Nothing was saved."
             : "Could not find this admin. Refresh the list and try again.",
         );
       }
-      return updateAdminUser(countriesUser._id, {
+      return updateAdminUser(target._id, {
         // A missing role ranks as viewer at the API. A blank one ranks below
         // it, so it goes back as it is and the API refuses it (400).
         role: current.role ?? "viewer",
         scope: inviteScopeFromKind({
-          kind: countriesDraft.scopeKind,
-          regionIds: countriesDraft.regionIds,
-          countryCodes: countriesDraft.countryCodes,
+          kind: draft.scopeKind,
+          regionIds: draft.regionIds,
+          countryCodes: draft.countryCodes,
         }),
       });
     },
@@ -257,10 +332,26 @@ export default function AdminUsersPage() {
       setCountriesDraft(null);
       await invalidateUsers();
     },
-    onError: (error) => {
+    onError: async (error, { user }) => {
+      if (error instanceof NothingWrittenError) {
+        setCountriesError(error.message);
+        return;
+      }
+      if (refusalStatus(error) !== null) {
+        setCountriesError(
+          getApiErrorMessage(error, "Could not save the countries."),
+        );
+        return;
+      }
+      // No clear answer: the scope may be saved. Keep the role selects and
+      // the panel off until the list has been read again.
       setCountriesError(
-        getApiErrorMessage(error, "Could not save the countries."),
+        noClearAnswer(
+          `The countries for ${adminNameOf(user)} may have been saved`,
+          CHECK_THE_LIST,
+        ),
       );
+      await invalidateUsers();
     },
   });
 
@@ -274,20 +365,32 @@ export default function AdminUsersPage() {
       setConfirmKind(null);
       setConfirmUser(null);
       setPendingRoleId(null);
+      setRoleAsk(null);
       setConfirmError(null);
       await invalidateUsers();
     },
-    onError: (error, change) => {
-      const message = getApiErrorMessage(error, "Could not change the role.");
-      // The Super Admin confirm stays open and shows its refusal itself. A
-      // change from the row select has no dialog, so the page shows it.
+    onError: async (error, change) => {
+      const refused = refusalStatus(error) !== null;
+      const message = refused
+        ? getApiErrorMessage(error, "Could not change the role.")
+        : noClearAnswer(
+            `The role for ${change.userName} may have been changed`,
+            CHECK_THE_LIST,
+          );
+      // A role confirm stays open and shows its refusal itself. A change from
+      // the row select has no dialog, so the page shows it.
       if (change.from === "dialog") {
         setConfirmError(message);
-        return;
+      } else {
+        setRoleError(
+          refused
+            ? `The role for ${change.userName} was not changed. ${message}`
+            : message,
+        );
       }
-      setRoleError(
-        `The role for ${change.userName} was not changed. ${message}`,
-      );
+      // No clear answer: the role may be saved. Every role select stays off
+      // until the list has been read again.
+      if (!refused) await invalidateUsers();
     },
   });
 
@@ -306,25 +409,40 @@ export default function AdminUsersPage() {
       setConfirmUser(null);
       setConfirmError(null);
     },
-    onError: (error) => {
+    onError: (error, email) => {
       setConfirmError(
-        getApiErrorMessage(error, "Could not send the reset email."),
+        refusalStatus(error) !== null
+          ? getApiErrorMessage(error, "Could not send the reset email.")
+          : noClearAnswer(
+              `The reset email to ${email} may have been sent`,
+              "Ask them whether it arrived before you send another.",
+            ),
       );
     },
   });
 
   const removeMutation = useMutation({
-    mutationFn: async (userId: string) => deleteAdminUser(userId),
+    mutationFn: async (user: DataAdminUsers) => deleteAdminUser(user._id),
     onSuccess: async () => {
       setConfirmKind(null);
       setConfirmUser(null);
       setConfirmError(null);
       await invalidateUsers();
     },
-    onError: (error) => {
+    onError: async (error, user) => {
+      if (refusalStatus(error) !== null) {
+        setConfirmError(
+          getApiErrorMessage(error, "Could not remove this admin."),
+        );
+        return;
+      }
       setConfirmError(
-        getApiErrorMessage(error, "Could not remove this admin."),
+        noClearAnswer(
+          `${adminNameOf(user)} may have been removed`,
+          CHECK_THE_LIST,
+        ),
       );
+      await invalidateUsers();
     },
   });
 
@@ -341,12 +459,23 @@ export default function AdminUsersPage() {
 
   const askRoleChange = (row: AdminUserListRow, nextRole: string) => {
     const shownRoleId = fromApiRole(row.roleId);
-    if (!canManage || nextRole === shownRoleId) return;
-    if (isSuperAdminRole(nextRole) && !isSuperAdminRole(shownRoleId)) {
+    if (!adminRowActions(viewer, row.raw).changeRole) return;
+    if (nextRole === shownRoleId) return;
+    const ask = roleChangeAsk({
+      name: row.name,
+      fromRoleId: shownRoleId,
+      toRoleId: nextRole,
+      toLabel: roleLabelFor(nextRole, roles),
+      ownRow: isOwnAdminRow(viewer, row.raw),
+      everywhere: parseAdminGeoScope(row.raw.scope).kind === "hq",
+      countriesLabel: row.countriesLabel,
+    });
+    if (ask) {
       setConfirmUser(row.raw);
       setPendingRoleId(nextRole);
+      setRoleAsk(ask);
       setConfirmError(null);
-      setConfirmKind("super-admin");
+      setConfirmKind("role");
       return;
     }
     roleMutation.mutate({
@@ -355,6 +484,36 @@ export default function AdminUsersPage() {
       role: nextRole,
       from: "select",
     });
+  };
+
+  // A head-office Super Admin may narrow their own countries, but cannot
+  // widen them back afterwards, so that save asks first (#5159 review L5).
+  const submitCountries = () => {
+    if (
+      countriesUser &&
+      countriesDraft &&
+      isHqCountrySet(countrySet) &&
+      isOwnAdminRow(viewer, countriesUser) &&
+      countriesDraft.scopeKind !== "hq"
+    ) {
+      setConfirmUser(countriesUser);
+      setRoleAsk(
+        ownCountriesAsk(
+          countriesSeenLabel(
+            inviteScopeFromKind({
+              kind: countriesDraft.scopeKind,
+              regionIds: countriesDraft.regionIds,
+              countryCodes: countriesDraft.countryCodes,
+            }),
+            regions,
+          ),
+        ),
+      );
+      setConfirmError(null);
+      setConfirmKind("own-countries");
+      return;
+    }
+    countriesMutation.mutate({ user: countriesUser, draft: countriesDraft });
   };
 
   const openCountries = (user: DataAdminUsers) => {
@@ -420,7 +579,7 @@ export default function AdminUsersPage() {
       header: "Role",
       width: "minmax(140px, 0.9fr)",
       cell: (row) =>
-        canManage ? (
+        adminRowActions(viewer, row.raw).changeRole ? (
           <FormField
             as="select"
             hideLabel
@@ -458,8 +617,16 @@ export default function AdminUsersPage() {
       hideHeader: true,
       width: "48px",
       align: "end",
-      cell: (row) =>
-        canManage ? (
+      cell: (row) => {
+        const actions = adminRowActions(viewer, row.raw);
+        if (
+          !actions.changeCountries &&
+          !actions.resetPassword &&
+          !actions.remove
+        ) {
+          return null;
+        }
+        return (
           <div className="relative">
             <IconButton
               label={`More for ${row.name}`}
@@ -484,34 +651,41 @@ export default function AdminUsersPage() {
                 aria-label={`Actions for ${row.name}`}
                 className="border-ggc-line bg-ggc-surface-raised rounded-ggc-md shadow-ggc-panel absolute top-9 right-0 z-20 flex min-w-[200px] flex-col border py-1"
               >
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="text-ggc-body text-ggc-ink hover:bg-ggc-subtle px-3 py-2 text-left"
-                  onClick={() => openCountries(row.raw)}
-                >
-                  Change countries
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="text-ggc-body text-ggc-ink hover:bg-ggc-subtle px-3 py-2 text-left"
-                  onClick={() => openReset(row.raw)}
-                >
-                  Reset password
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="text-ggc-body text-ggc-danger hover:bg-ggc-subtle px-3 py-2 text-left"
-                  onClick={() => openRemove(row.raw)}
-                >
-                  Remove
-                </button>
+                {actions.changeCountries ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="text-ggc-body text-ggc-ink hover:bg-ggc-subtle px-3 py-2 text-left"
+                    onClick={() => openCountries(row.raw)}
+                  >
+                    Change countries
+                  </button>
+                ) : null}
+                {actions.resetPassword ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="text-ggc-body text-ggc-ink hover:bg-ggc-subtle px-3 py-2 text-left"
+                    onClick={() => openReset(row.raw)}
+                  >
+                    Reset password
+                  </button>
+                ) : null}
+                {actions.remove ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="text-ggc-body text-ggc-danger hover:bg-ggc-subtle px-3 py-2 text-left"
+                    onClick={() => openRemove(row.raw)}
+                  >
+                    Remove
+                  </button>
+                ) : null}
               </div>
             ) : null}
           </div>
-        ) : null,
+        );
+      },
     },
   ];
 
@@ -521,17 +695,17 @@ export default function AdminUsersPage() {
     removeMutation.isPending;
 
   const confirmTitle =
-    confirmKind === "super-admin"
-      ? `Make ${confirmUser?.username || confirmUser?.email || "this admin"} a Super Admin?`
+    confirmKind === "role" || confirmKind === "own-countries"
+      ? (roleAsk?.title ?? "")
       : confirmKind === "reset"
-        ? `Reset password for ${confirmUser?.username || confirmUser?.email || "this admin"}?`
+        ? `Reset password for ${adminNameOf(confirmUser)}?`
         : confirmKind === "remove"
-          ? `Remove ${confirmUser?.username || confirmUser?.email || "this admin"}?`
+          ? `Remove ${adminNameOf(confirmUser)}?`
           : "";
 
   const confirmConsequence =
-    confirmKind === "super-admin"
-      ? "They will manage other admins, roles and every country. This cannot be undone from here without changing the role again."
+    confirmKind === "role" || confirmKind === "own-countries"
+      ? (roleAsk?.consequence ?? "")
       : confirmKind === "reset"
         ? `We send a reset email to ${confirmUser?.email ?? "their address"}. The link lets them set a new password.`
         : confirmKind === "remove"
@@ -539,8 +713,8 @@ export default function AdminUsersPage() {
           : "";
 
   const confirmLabel =
-    confirmKind === "super-admin"
-      ? "Give Super Admin"
+    confirmKind === "role" || confirmKind === "own-countries"
+      ? (roleAsk?.confirmLabel ?? "Change role")
       : confirmKind === "reset"
         ? "Send reset email"
         : confirmKind === "remove"
@@ -650,6 +824,12 @@ export default function AdminUsersPage() {
         height={36}
       />
 
+      {controlsNote ? (
+        <p className="text-ggc-caption text-ggc-ink-muted m-0">
+          {controlsNote}
+        </p>
+      ) : null}
+
       {roleError ? (
         <p role="alert" className="text-ggc-body text-ggc-danger m-0">
           {roleError}
@@ -662,7 +842,7 @@ export default function AdminUsersPage() {
         <InviteAdminPanel
           open={inviteOpen}
           draft={inviteDraft}
-          roles={roles}
+          roles={inviteRoles}
           regions={regions}
           allowedKinds={inviteAllowedKinds}
           allowedCountryCodes={inviteAllowedCountryCodes}
@@ -676,9 +856,7 @@ export default function AdminUsersPage() {
         />
         <CountriesPanel
           open={countriesUser !== null && countriesDraft !== null}
-          adminName={
-            countriesUser?.username || countriesUser?.email || "this admin"
-          }
+          adminName={adminNameOf(countriesUser)}
           draft={
             countriesDraft ?? {
               scopeKind: "hq",
@@ -698,7 +876,7 @@ export default function AdminUsersPage() {
               setCountriesDraft(null);
             }
           }}
-          onSubmit={() => countriesMutation.mutate()}
+          onSubmit={submitCountries}
         />
       </DetailPanelDock>
 
@@ -715,15 +893,27 @@ export default function AdminUsersPage() {
           setConfirmKind(null);
           setConfirmUser(null);
           setPendingRoleId(null);
+          setRoleAsk(null);
           setConfirmError(null);
         }}
         onConfirm={() => {
           if (!confirmUser) return;
-          if (confirmKind === "super-admin" && pendingRoleId) {
+          if (confirmKind === "own-countries") {
+            // The panel shows the save from here: "Saving…", then its
+            // outcome. Focus goes back to Save countries.
+            setConfirmKind(null);
+            setConfirmUser(null);
+            setRoleAsk(null);
+            countriesMutation.mutate({
+              user: countriesUser,
+              draft: countriesDraft,
+            });
+            return;
+          }
+          if (confirmKind === "role" && pendingRoleId) {
             roleMutation.mutate({
               userId: confirmUser._id,
-              userName:
-                confirmUser.username || confirmUser.email || "this admin",
+              userName: adminNameOf(confirmUser),
               role: pendingRoleId,
               from: "dialog",
             });
@@ -734,7 +924,7 @@ export default function AdminUsersPage() {
             return;
           }
           if (confirmKind === "remove") {
-            removeMutation.mutate(confirmUser._id);
+            removeMutation.mutate(confirmUser);
           }
         }}
       />

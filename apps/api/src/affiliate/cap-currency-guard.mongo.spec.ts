@@ -1,0 +1,226 @@
+import mongoose from 'mongoose';
+
+import { InvolveService } from 'src/involve/involve.service';
+import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import {
+  localMongoDatabaseUri,
+  optionalLocalMongoUri,
+} from 'src/test-support/local-mongo-uri';
+
+import {
+  type HeldCapCurrency,
+  planCapCurrencyWrite,
+  settleCapCurrency,
+  withCapCurrencyPlan,
+} from './cap-currency-guard';
+
+/**
+ * #5438 against a REAL Mongo. The unit specs fake the store, so only this
+ * suite shows that the compare-and-set's `{ $not: { $gt: 0 } }` reads a cap
+ * the way the guard means it (missing, null, 0 and below are no cap; any
+ * number above 0 is one), that the Offer schema keeps the currency it writes,
+ * and that the Involve sync, on its transactional path when the server is a
+ * replica set, leaves a capped program in its currency. Skipped unless
+ * QA_LOCAL_MONGO_URI (or MONGO_URI) is a loopback URI; runs in its own
+ * database, dropped in afterAll. Run it with `npm run test:mongo -w
+ * gogocash-api -- src/affiliate/cap-currency-guard.mongo.spec.ts`.
+ */
+const baseMongoUri = optionalLocalMongoUri(
+  process.env.QA_LOCAL_MONGO_URI ?? process.env.MONGO_URI,
+);
+const suite = baseMongoUri ? describe : describe.skip;
+
+suite('Partner currency guard on a real Mongo (#5438)', () => {
+  jest.setTimeout(60_000);
+
+  const database = `cap_currency_guard_${process.pid}_${Date.now()}`;
+  const mongoUri = baseMongoUri
+    ? localMongoDatabaseUri(baseMongoUri, database)
+    : '';
+  let connection: mongoose.Connection;
+  let offerModel: mongoose.Model<Offer>;
+  let transactions = false;
+  const OLD = { ...process.env };
+
+  beforeAll(async () => {
+    connection = await mongoose
+      .createConnection(mongoUri, { autoIndex: false, autoCreate: false })
+      .asPromise();
+    const hello = await connection.db!.admin().command({ hello: 1 });
+    transactions = Boolean(hello.setName);
+    offerModel = connection.model<Offer>(Offer.name, OfferSchema);
+    await offerModel.createCollection();
+    await offerModel.init();
+  });
+
+  afterAll(async () => {
+    process.env = { ...OLD };
+    await connection?.db?.dropDatabase();
+    await connection?.close();
+  });
+
+  beforeEach(async () => {
+    await offerModel.deleteMany({});
+  });
+
+  async function storeProgram(id: number, caps: Record<string, unknown>) {
+    // Raw insert, so a cap Mongoose would cast or drop is stored as given.
+    await offerModel.collection.insertOne({
+      source: 'involve',
+      offer_id: id,
+      merchant_id: id * 10,
+      offer_name: `Program ${id}`,
+      currency: 'THB',
+      status: 'approved',
+      disabled: false,
+      ...caps,
+    });
+    return offerModel.findOne({ offer_id: id }).lean();
+  }
+
+  it.each([
+    ['no cap fields', {}, 'VND'],
+    ['both caps null', { max_cap: null, upsize_max_cap: null }, 'VND'],
+    ['both caps 0', { max_cap: 0, upsize_max_cap: 0 }, 'VND'],
+    ['a negative cap', { max_cap: -1 }, 'VND'],
+    ['a cap stored as text', { max_cap: '500' }, 'VND'],
+    ['a Max cap of 0.01', { max_cap: 0.01 }, 'THB'],
+    ['an upsize Max cap alone', { max_cap: 0, upsize_max_cap: 300 }, 'THB'],
+    ['both caps', { max_cap: 500, upsize_max_cap: 300 }, 'THB'],
+  ])(
+    'with %s (%j), the compare-and-set leaves the program in %s',
+    async (_label, caps, expected) => {
+      const before = (await storeProgram(5450, caps)) as unknown as Record<
+        string,
+        unknown
+      >;
+      const plan = planCapCurrencyWrite('on', before, { currency: 'VND' });
+      const held: HeldCapCurrency[] = [];
+
+      await settleCapCurrency(offerModel, plan, before, held);
+
+      const after = await offerModel.findOne({ offer_id: 5450 }).lean();
+      expect(after?.currency).toBe(expected);
+      expect(held).toHaveLength(expected === 'THB' ? 1 : 0);
+    },
+  );
+
+  it('keeps the currency when an admin saves a cap after the sync read the program', async () => {
+    const before = (await storeProgram(5451, {})) as unknown as Record<
+      string,
+      unknown
+    >;
+    const plan = planCapCurrencyWrite('on', before, { currency: 'VND' });
+    // The admin's save lands between the sync's read and its write.
+    await offerModel.updateOne({ offer_id: 5451 }, { $set: { max_cap: 500 } });
+    const held: HeldCapCurrency[] = [];
+
+    await settleCapCurrency(offerModel, plan, before, held);
+
+    const after = await offerModel.findOne({ offer_id: 5451 }).lean();
+    expect(after?.currency).toBe('THB');
+    expect(held).toEqual([expect.objectContaining({ mode: 'on' })]);
+  });
+
+  it('the upsert keeps a stored program in its currency, and seeds the partner currency on a program it inserts', async () => {
+    const before = (await storeProgram(5454, {
+      max_cap: 500,
+    })) as unknown as Record<string, unknown>;
+    const update = {
+      $set: { currency: 'VND', commissions: [{ Commission: '7%' }] },
+      $setOnInsert: { merchant_id: 54540, offer_name: 'Program 5454' },
+    };
+    const plan = planCapCurrencyWrite('on', before, update.$set);
+    const filter = { source: 'involve' as const, offer_id: 5454 };
+
+    await offerModel.updateOne(filter, withCapCurrencyPlan(update, plan), {
+      upsert: true,
+    });
+    const stored = await offerModel.findOne(filter).lean();
+    expect(stored?.currency).toBe('THB');
+    expect(stored?.commissions).toEqual([{ Commission: '7%' }]);
+
+    // Deleted since the guard read it: the upsert inserts it again.
+    await offerModel.deleteOne(filter);
+    await offerModel.updateOne(filter, withCapCurrencyPlan(update, plan), {
+      upsert: true,
+    });
+    const inserted = await offerModel.findOne(filter).lean();
+    expect(inserted?.currency).toBe('VND');
+  });
+
+  it('the Involve sync keeps a capped program in THB and moves an uncapped one', async () => {
+    process.env.PROGRAM_CAP_CURRENCY_GUARD_ENABLED = '1';
+    process.env.TRACKING_LIVENESS_PROBES_ENABLED = 'false';
+    delete process.env.PROGRAM_MANUAL_FEE_ENABLED;
+    await storeProgram(5452, { max_cap: 500 });
+    await storeProgram(5453, { max_cap: 0 });
+    const appended: Array<Record<string, unknown>> = [];
+    const dispatched: Array<Record<string, unknown>> = [];
+    const categoryIntegrity = {
+      withNormalWrite: ({
+        legacy,
+        enforced,
+      }: {
+        legacy: () => Promise<unknown>;
+        enforced: () => Promise<unknown>;
+      }) => (transactions ? enforced() : legacy()),
+      withIntegrityMutation: (writer: (session: unknown) => Promise<unknown>) =>
+        connection.transaction((session) => writer(session)),
+    };
+    const service = new InvolveService(
+      { get: jest.fn(), set: jest.fn() } as never,
+      offerModel as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      categoryIntegrity as never,
+      {
+        dispatch: async (input: Record<string, unknown>) => {
+          dispatched.push(input);
+          return { status: 'sent' };
+        },
+      } as never,
+      undefined,
+      {
+        append: async (entry: Record<string, unknown>) => {
+          appended.push(entry);
+        },
+      } as never,
+      undefined,
+    );
+    jest.spyOn(service, 'getOfferAll').mockResolvedValue({
+      data: {
+        data: [5452, 5453].map((id) => ({
+          offer_id: id,
+          merchant_id: id * 10,
+          offer_name: `Program ${id}`,
+          currency: 'VND',
+          commissions: [{ Commission: '6%' }],
+        })),
+        nextPage: null,
+      },
+    } as never);
+
+    await service.findAll();
+
+    const capped = await offerModel.findOne({ offer_id: 5452 }).lean();
+    const uncapped = await offerModel.findOne({ offer_id: 5453 }).lean();
+    expect(capped?.currency).toBe('THB');
+    expect(capped?.commissions).toEqual([{ Commission: '6%' }]);
+    expect(capped?.max_cap).toBe(500);
+    expect(uncapped?.currency).toBe('VND');
+    expect(uncapped?.commissions).toEqual([{ Commission: '6%' }]);
+    expect(
+      appended.filter((e) => e.action === 'offer.partner_sync.currency_held'),
+    ).toEqual([expect.objectContaining({ entity_id: String(capped?._id) })]);
+    expect(
+      dispatched.filter(
+        (d) => d.event === 'ops.affiliate.partner_currency_held',
+      ),
+    ).toHaveLength(1);
+  });
+});

@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { BadRequestException } from '@nestjs/common';
 
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { PERMISSIONS_KEY } from 'src/admin/permissions.decorator';
@@ -148,11 +149,25 @@ describe('AppOpenPopupController (public) wiring', () => {
     await expect(controller.listActive()).resolves.toEqual({
       popups: [{ id: 'live' }],
     });
-    expect(getActive).toHaveBeenCalledWith(undefined, undefined);
+    expect(getActive).toHaveBeenCalledWith(undefined, undefined, undefined);
     await controller.listActive('VN');
-    expect(getActive).toHaveBeenCalledWith(undefined, 'VN');
+    expect(getActive).toHaveBeenCalledWith(undefined, 'VN', undefined);
+    await controller.listActive('VN', 'ios');
+    expect(getActive).toHaveBeenCalledWith(undefined, 'VN', 'ios');
     // The public route must never reach the admin read, which includes
     // disabled and expired popups.
     expect(getAll).not.toHaveBeenCalled();
+  });
+
+  it('refuses an unknown platform before reading anything (#5117)', () => {
+    const getActive = jest.fn();
+    const controller = new AppOpenPopupController({
+      getActive,
+    } as unknown as AppOpenPopupService);
+
+    expect(() => controller.listActive(undefined, 'desktop')).toThrow(
+      BadRequestException,
+    );
+    expect(getActive).not.toHaveBeenCalled();
   });
 });

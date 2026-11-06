@@ -51,7 +51,7 @@ import {
   SPEND_TX_TYPES,
 } from '@gogocash/contracts';
 
-import { ProductAccessService } from 'src/product-access/product-access.service';
+import { ProductAccessGate } from 'src/product-access/product-access-gate';
 import { isSpendParseFail, parseSpendUpload } from './mappers/parse-spend-file';
 import { SpendBankLinkService } from './spend-bank-link.service';
 import { SpendImportService } from './spend-import.service';
@@ -157,7 +157,7 @@ export class SpendController {
     private readonly spend: SpendService,
     private readonly imports: SpendImportService,
     private readonly bankLink: SpendBankLinkService,
-    private readonly productAccess: ProductAccessService,
+    private readonly productAccess: ProductAccessGate,
   ) {}
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
@@ -424,13 +424,18 @@ export class SpendController {
     });
   }
 
+  /**
+   * Every Spend route calls this first. #4921: the member needs product
+   * access and GoGoSpend switched on in their stored market; either refusal
+   * is the same 404.
+   */
   private async requireAllowlisted(req: Request): Promise<string> {
     const user = req['user'] as { sub?: string } | undefined;
     const sub = user?.sub?.trim();
     if (!sub) {
       throw new UnauthorizedException('Authenticated subject missing');
     }
-    if (!(await this.productAccess.canUse('spend', sub))) {
+    if (!(await this.productAccess.allows('spend', sub))) {
       throw new NotFoundException();
     }
     return sub;

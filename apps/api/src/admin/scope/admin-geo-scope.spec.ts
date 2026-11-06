@@ -28,9 +28,11 @@ import {
   offerIsReadable,
   offerIsWritable,
   parseAdminGeoScope,
+  requireAdminGeoAccess,
   requireInviteAdminGeoScope,
   resolveAccessFromUser,
   resolveCountrySet,
+  type AdminGeoAccess,
 } from './admin-geo-scope';
 
 const sea = [SEA_ADMIN_REGION];
@@ -303,6 +305,153 @@ describe('admin geo scope helpers', () => {
         }),
       ).toThrow(ForbiddenException);
     });
+  });
+
+  describe('requireAdminGeoAccess (#5291)', () => {
+    it.each([
+      ['head office', HQ_ACCESS],
+      [
+        'a region lead',
+        {
+          scope: { kind: 'region', regionIds: ['sea'] },
+          countrySet: ['TH', 'VN'],
+        },
+      ],
+      [
+        'a country admin',
+        {
+          scope: { kind: 'country', countryCodes: ['TH'] },
+          countrySet: ['TH'],
+        },
+      ],
+      [
+        'an assignment with no country',
+        { scope: { kind: 'country', countryCodes: [] }, countrySet: [] },
+      ],
+    ] as const)('admits %s', (_label, access) => {
+      expect(() =>
+        requireAdminGeoAccess(access as AdminGeoAccess),
+      ).not.toThrow();
+    });
+
+    // What the resolver really builds for each kind of admin must pass.
+    const LAO_REGION = {
+      slug: 'indochina',
+      label: 'Indochina',
+      countryCodes: ['LA', 'VN'],
+    };
+    it.each([
+      ['head office with no stored scope', {}],
+      ['head office', { scope: { kind: 'hq' } }],
+      ['one country', { scope: { kind: 'country', countryCodes: ['th'] } }],
+      [
+        'several countries',
+        { scope: { kind: 'country', countryCodes: ['TH', 'VN', 'TH'] } },
+      ],
+      ['an empty assignment', { scope: { kind: 'country', countryCodes: [] } }],
+      ['a region lead', { scope: { kind: 'region', regionIds: ['sea'] } }],
+      [
+        'a lead of two regions',
+        { scope: { kind: 'region', regionIds: ['sea', 'indochina'] } },
+      ],
+      [
+        'a region that no longer exists',
+        { scope: { kind: 'region', regionIds: ['gone'] } },
+      ],
+    ] as const)(
+      'admits what resolveAccessFromUser builds for %s',
+      (_label, user) => {
+        const access = resolveAccessFromUser(user, [
+          SEA_ADMIN_REGION,
+          LAO_REGION,
+        ]);
+        expect(() => requireAdminGeoAccess(access)).not.toThrow();
+      },
+    );
+
+    it.each([
+      ['no scope', undefined],
+      ['null', null],
+      ['an empty object', {}],
+      ['a scope without its countries', { scope: HQ_SCOPE }],
+      ['countries without a scope', { countrySet: 'all' }],
+      [
+        'a scope kind that does not exist',
+        { scope: { kind: 'global' }, countrySet: 'all' },
+      ],
+      [
+        'a country code where the list belongs',
+        { scope: HQ_SCOPE, countrySet: 'TH' },
+      ],
+      // L1 of the #5291 review: the two halves must agree, since the helpers
+      // read `countrySet` alone.
+      [
+        'a country scope that reads every country',
+        { scope: { kind: 'country', countryCodes: ['TH'] }, countrySet: 'all' },
+      ],
+      [
+        'a region scope that reads every country',
+        { scope: { kind: 'region', regionIds: ['sea'] }, countrySet: 'all' },
+      ],
+      [
+        'head office with a country list',
+        { scope: HQ_SCOPE, countrySet: ['TH'] },
+      ],
+      [
+        'a country list holding null',
+        { scope: { kind: 'region', regionIds: ['sea'] }, countrySet: [null] },
+      ],
+      [
+        'a country list holding an empty string',
+        {
+          scope: { kind: 'region', regionIds: ['sea'] },
+          countrySet: ['TH', ' '],
+        },
+      ],
+      [
+        'a country list holding a number',
+        { scope: { kind: 'region', regionIds: ['sea'] }, countrySet: [66] },
+      ],
+      [
+        'a country scope that reads more than it is assigned',
+        {
+          scope: { kind: 'country', countryCodes: ['TH'] },
+          countrySet: ['TH', 'VN'],
+        },
+      ],
+      [
+        'a country scope that reads another country',
+        {
+          scope: { kind: 'country', countryCodes: ['TH'] },
+          countrySet: ['VN'],
+        },
+      ],
+      [
+        'a country scope with no countries that reads one',
+        { scope: { kind: 'country' }, countrySet: ['TH'] },
+      ],
+      [
+        'a country scope that reads fewer than it is assigned',
+        {
+          scope: { kind: 'country', countryCodes: ['TH', 'VN'] },
+          countrySet: ['TH'],
+        },
+      ],
+    ] as const)(
+      'refuses %s with the out-of-scope 403, never as head office',
+      (_label, access) => {
+        let caught: unknown;
+        try {
+          requireAdminGeoAccess(access as unknown as AdminGeoAccess);
+        } catch (error) {
+          caught = error;
+        }
+        expect(caught).toBeInstanceOf(ForbiddenException);
+        expect((caught as ForbiddenException).message).toBe(
+          ADMIN_GEO_OUT_OF_SCOPE,
+        );
+      },
+    );
   });
 
   describe('countrySetInClause', () => {
