@@ -91,6 +91,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-06 — A keyed write that replays a stored answer is a read: scope it and log it
+- Lesson: When a repeat of an idempotency key answers the stored result before any refusal (names, a reason, file names), check the stored record's members against the caller's markets and write a personal-data read row before answering; keep a still-running repeat on its 503, and take the admin's scope with no default (`requireAdminGeoAccess`), never `HQ_ACCESS`.
+- Why: The member merge replayed a finished `mergeId` to any Super Admin who sent the pair, outside their markets and unlogged, and its `access ?? HQ_ACCESS` would have let a caller that forgot the scope pass the head-office-only MyCashback rule.
+- Source: #4336 (#5601 privacy review, follow-ups 21, 22 and 35)
+
 ### 2026-11-06 — A refusal the admin must read as "nothing was sent" carries a contract code, 503s included
 - Lesson: When an admin page reads an uncoded 5xx as "may have landed" (page 50's `isRefusal`), give every definite refusal on that route a contract code that the error filter passes, kill-switch 503s included (`CAMPAIGN_SENDING_DISABLED`, `CAMPAIGN_INDEXES_NOT_READY`), thrown before any write, with words that say nothing happened; keep the uncoded 5xx for the outcomes nobody knows.
 - Why: The campaign send's switch and index 503s wrote nothing but reached page 50 uncoded, so an admin was told the campaign "may have started sending" when nothing was sent.

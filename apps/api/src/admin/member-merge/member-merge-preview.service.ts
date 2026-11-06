@@ -41,6 +41,7 @@ import {
   HQ_ACCESS,
   assertInScope,
   marketCodesOf,
+  requireAdminGeoAccess,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
@@ -164,10 +165,14 @@ export class MemberMergePreviewService {
   async preview(
     userId: unknown,
     otherUserId: unknown,
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
     now: Date = new Date(),
     env: NodeJS.ProcessEnv = process.env,
   ): Promise<AdminV2MemberMergePreviewResponse> {
+    // #5601 follow-up 21: the admin's scope, with no default. A call without
+    // one (or with one whose halves disagree) is refused before anything is
+    // read, never read as head office.
+    requireAdminGeoAccess(access);
     const memberHex = memberId(userId);
     const otherHex = memberId(otherUserId);
     if (!memberHex || !otherHex) {

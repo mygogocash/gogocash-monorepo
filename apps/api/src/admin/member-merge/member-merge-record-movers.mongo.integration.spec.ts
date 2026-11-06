@@ -6,6 +6,7 @@ import mongoose, { type Connection, type Model, Types } from 'mongoose';
 import {
   ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE,
   ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_RESULT_READ_ACTION,
   cutMoneyToMinor,
 } from '@gogocash/contracts';
 
@@ -57,6 +58,7 @@ import {
   Membership,
   MembershipSchema,
 } from '../membership/schemas/membership.schema';
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import {
   WalletAdjustment,
   WalletAdjustmentSchema,
@@ -189,6 +191,8 @@ describeWithMongo(
         mergeId: `merge-${randomUUID()}`,
         pictures: [],
         actor: ACTOR,
+        // The write has no default scope (#5601 follow-up 21).
+        access: HQ_ACCESS,
         now: NOW,
         ...overrides,
       };
@@ -1001,7 +1005,21 @@ describeWithMongo(
       const after = await snapshot();
       const again = await runMemberMerge(deps(), input({ mergeId: 'm-2' }));
       expect(again).toEqual({ ...first, duplicate: true });
-      expect(await snapshot()).toEqual(after);
+      // #5601 follow-up 22: the replay adds one personal-data read row and
+      // changes nothing else.
+      const now = await snapshot();
+      const isRead = (row: unknown) =>
+        (row as { access_kind?: unknown }).access_kind === 'read';
+      expect(now.activity.filter(isRead)).toEqual([
+        expect.objectContaining({
+          action: ADMIN_V2_MEMBER_MERGE_RESULT_READ_ACTION,
+          access_kind: 'read',
+        }),
+      ]);
+      expect({
+        ...now,
+        activity: now.activity.filter((row) => !isRead(row)),
+      }).toEqual(after);
     }, 30_000);
 
     it('a transaction the driver re-runs (TransientTransactionError) still moves each record once', async () => {
