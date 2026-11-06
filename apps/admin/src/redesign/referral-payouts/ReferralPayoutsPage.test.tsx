@@ -293,6 +293,16 @@ function friendLedger(friendId: string): ReferralPayoutPage {
   );
 }
 
+/**
+ * A 403 with no words of its own, as the admin client rejects with it (the
+ * response itself, `lib/axios/client.ts`): an empty body from the proxy.
+ */
+const BARE_REFUSAL = { status: 403, data: "" };
+
+/** The app's plain no-permission line (`friendlyStatusMessage(403)`). */
+const NO_PERMISSION =
+  "You don't have permission to do that. Ask an administrator if you need access.";
+
 function apiError(status: number, message: string) {
   return Object.assign(new Error(`Request failed with status code ${status}`), {
     response: { status, data: { statusCode: status, message } },
@@ -807,6 +817,22 @@ describe("1C One friend opened", () => {
     expect(within(panel).queryByText(/^Could not load/)).toBeNull();
   });
 
+  it("a receipt refused with no words of its own reads the plain no-permission line, never that the server did not answer (#5363)", async () => {
+    h.getReferralReceipt.mockRejectedValue(BARE_REFUSAL);
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    await user.click(
+      screen.getByRole("button", { name: "View bonus for conversion 4419023" }),
+    );
+    const panel = await screen.findByRole("dialog");
+    expect(await within(panel).findByText(NO_PERMISSION)).toBeTruthy();
+    expect(within(panel).queryByText("The server did not answer.")).toBeNull();
+    expect(
+      within(panel).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
   it("a receipt that failed for another reason offers Try again", async () => {
     h.getReferralReceipt.mockRejectedValueOnce(
       apiError(500, "Internal server error"),
@@ -993,6 +1019,14 @@ describe("permissions", () => {
     );
     renderPage();
     expect(await screen.findByText(ADMIN_V2_OUT_OF_SCOPE_MESSAGE)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("a refusal with no words of its own reads the plain no-permission line, never that the server did not answer (#5363)", async () => {
+    h.getReferralPayouts.mockRejectedValue(BARE_REFUSAL);
+    renderPage();
+    expect(await screen.findByText(NO_PERMISSION)).toBeTruthy();
+    expect(screen.queryByText("The server did not answer.")).toBeNull();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 

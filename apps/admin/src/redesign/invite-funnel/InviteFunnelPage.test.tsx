@@ -78,11 +78,14 @@ const NO_ANSWER =
 
 function renderPage() {
   const client = makeTestQueryClient();
-  return render(
+  const page = () => (
     <QueryClientProvider client={client}>
       <InviteFunnelPage />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(page());
+  // Draws the page again with the hook's next answer, on the same client.
+  return { ...view, redraw: () => view.rerender(page()) };
 }
 
 function steps(): HTMLElement[] {
@@ -318,6 +321,19 @@ describe("Invite funnel, page 46 (#4235)", () => {
       GENERIC_ERROR_MESSAGE,
     ],
     ["no answer at all (a blocked request)", new Error(NO_ANSWER), NO_ANSWER],
+    // A bad request, a missing route and a rate limit are not refusals: the
+    // next read can answer differently (the app keeps its retries for 429).
+    [
+      "a 400 in the API's own words",
+      clientAnswer(400, apiBody(400, "range must be one of 7d, 30d, 90d")),
+      "range must be one of 7d, 30d, 90d",
+    ],
+    [
+      "a 404 in the API's own words",
+      clientAnswer(404, apiBody(404, "Cannot GET /admin/referral-funnel")),
+      "Cannot GET /admin/referral-funnel",
+    ],
+    ["a 429 with no words", clientAnswer(429, ""), GENERIC_ERROR_MESSAGE],
   ])(
     "1E · %s keeps Could not load and Try again, which reads again (#5363)",
     async (_what, error, words) => {
@@ -335,6 +351,64 @@ describe("Invite funnel, page 46 (#4235)", () => {
       expect(refetch).toHaveBeenCalledTimes(1);
     },
   );
+});
+
+describe("Invite funnel, page 46: where focus goes after a refusal (#5363)", () => {
+  it("a Try again that comes back refused moves focus to the server's words, never the page body", async () => {
+    answer({
+      isError: true,
+      error: clientAnswer(500, apiBody(500, "Internal server error")),
+    });
+    const user = userEvent.setup();
+    const { redraw } = renderPage();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    // The read comes back 403: the refusal takes the place of Try again.
+    answer({
+      isError: true,
+      error: clientAnswer(403, apiBody(403, ADMIN_V2_OUT_OF_SCOPE_MESSAGE)),
+    });
+    redraw();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toBe(ADMIN_V2_OUT_OF_SCOPE_MESSAGE);
+    // A browser focuses a line only when it carries tabindex (happy-dom
+    // focuses any element, so the attribute is pinned too).
+    expect(alert).toHaveAttribute("tabindex", "-1");
+    expect(document.activeElement).toBe(alert);
+  });
+
+  it("a refusal on the first read takes no focus: nothing was pressed", () => {
+    answer({
+      isError: true,
+      error: clientAnswer(403, apiBody(403, ADMIN_V2_OUT_OF_SCOPE_MESSAGE)),
+    });
+    renderPage();
+    expect(screen.getByRole("alert").textContent).toBe(
+      ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
+    );
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("a refusal after a Try again leaves focus the admin has moved since where it is", async () => {
+    answer({
+      isError: true,
+      error: clientAnswer(500, apiBody(500, "Internal server error")),
+    });
+    const user = userEvent.setup();
+    const { redraw } = renderPage();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    // The admin moves on to the period before the read answers.
+    const period = screen.getByRole("radio", { name: "7D" });
+    period.focus();
+    answer({
+      isError: true,
+      error: clientAnswer(403, apiBody(403, ADMIN_V2_OUT_OF_SCOPE_MESSAGE)),
+    });
+    redraw();
+    expect(screen.getByRole("alert").textContent).toBe(
+      ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
+    );
+    expect(document.activeElement).toBe(period);
+  });
 });
 
 describe("permission: a viewer (analyst@gogocash.co)", () => {

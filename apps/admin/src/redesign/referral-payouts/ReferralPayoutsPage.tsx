@@ -54,6 +54,7 @@ import {
   periodOf,
   reasonParam,
   reasonWords,
+  refusalWords,
   ruleLine,
   type PayoutView,
 } from "./referralPayoutsModel";
@@ -440,19 +441,21 @@ export default function ReferralPayoutsPage() {
   );
 
   if (pageError) {
-    const words = getApiErrorMessage(pageError, "The server did not answer.");
     return (
       <div className="relative flex min-w-0 flex-col gap-6">
         {header}
         {isRefusal(pageError) ? (
           // A 403 (an admin outside Thailand): the server's words, and no
-          // Try again, since trying again cannot change its answer.
-          <p className="text-ggc-body text-ggc-ink-muted m-0">{words}</p>
+          // Try again, since trying again cannot change its answer. A 403
+          // with no words reads the plain no-permission line (#5363).
+          <p className="text-ggc-body text-ggc-ink-muted m-0">
+            {refusalWords(pageError)}
+          </p>
         ) : (
           <StateBlock
             variant="error"
             what="the referral payouts"
-            reason={words}
+            reason={getApiErrorMessage(pageError, "The server did not answer.")}
             onRetry={() =>
               void queryClient.invalidateQueries({ queryKey: QUERY_ROOT })
             }

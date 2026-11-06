@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { refusalWords } from "../referral-payouts/referralPayoutsModel";
 import RangeToggle, { FILED_RANGES, type FiledRange } from "../ui/RangeToggle";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames from "../ui/SummaryFrames";
@@ -26,7 +27,7 @@ export default function PerformanceFrames() {
   if (insightsQ.isError) {
     body = isRefusal(insightsQ.error) ? (
       <p className="text-ggc-body text-ggc-ink-muted m-0">
-        {serverWords(insightsQ.error)}
+        {refusalWords(insightsQ.error)}
       </p>
     ) : (
       <StateBlock

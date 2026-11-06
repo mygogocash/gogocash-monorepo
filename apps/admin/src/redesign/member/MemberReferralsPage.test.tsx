@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { ADMIN_V2_OUT_OF_SCOPE_MESSAGE } from "@gogocash/contracts";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
@@ -18,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import MemberReferralsPage from "./MemberReferralsPage";
 import { memberLinks } from "./memberLinks";
 
+import { GENERIC_ERROR_MESSAGE } from "@/lib/getApiErrorMessage";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { ReferralReceipt } from "@/types/adminModules";
 
@@ -863,4 +865,268 @@ describe("MemberReferralsPage: where focus goes when the receipt closes (#5478)"
       screen.getByRole("searchbox", { name: "Search invited friends" }),
     ).not.toHaveFocus();
   });
+});
+
+/*
+ * #5363: a refusal (403) in the server's words, with no Try again, as page 46
+ * draws it. The errors come in the shapes the page really gets them.
+ */
+
+/**
+ * What the admin client rejects with when the server answers: the response
+ * itself, with its status on top (`lib/axios/client.ts`), not an axios error.
+ */
+function clientAnswer(status: number, data: unknown) {
+  return { status, data };
+}
+
+/**
+ * The API's error body on the wire (sanitised-exception.filter.ts): the
+ * status, one message, when and where, and no `error` key.
+ */
+function apiBody(statusCode: number, message: string) {
+  return {
+    statusCode,
+    message,
+    timestamp: "2026-11-06T05:00:00.000Z",
+    path: "/admin/referrals/user/u1",
+  };
+}
+
+function axiosError(status: number, message: string) {
+  return Object.assign(new Error(`Request failed with status code ${status}`), {
+    response: { status, data: { statusCode: status, message } },
+  });
+}
+
+/** What the admin client throws when no answer comes back at all. */
+const NO_ANSWER =
+  "Couldn't reach the server. Check your connection and try again.";
+
+/** The app's plain no-permission line (`friendlyStatusMessage(403)`). */
+const NO_PERMISSION =
+  "You don't have permission to do that. Ask an administrator if you need access.";
+
+/** The Invited friends block: its heading, filters and whatever the read drew. */
+function friendsBlock(): HTMLElement {
+  const block = screen
+    .getByRole("heading", { level: 2, name: "Invited friends" })
+    .closest("section");
+  if (!block) throw new Error("no Invited friends block");
+  return block as HTMLElement;
+}
+
+describe("MemberReferralsPage: a refused friends read shows the server's words, with no Try again (#5363)", () => {
+  it.each([
+    [
+      "the admin client's answer",
+      clientAnswer(403, apiBody(403, ADMIN_V2_OUT_OF_SCOPE_MESSAGE)),
+    ],
+    ["a raw axios error", axiosError(403, ADMIN_V2_OUT_OF_SCOPE_MESSAGE)],
+  ])(
+    "a 403 as %s: the server's words in one announced line, no Try again, no Could not load and no friends",
+    async (_shape, error) => {
+      h.getUserReferralSummary.mockRejectedValue(error);
+      renderPage();
+      const block = friendsBlock();
+      const alert = await within(block).findByRole("alert");
+      expect(alert.textContent).toBe(ADMIN_V2_OUT_OF_SCOPE_MESSAGE);
+      expect(
+        within(block).queryByRole("button", { name: "Try again" }),
+      ).toBeNull();
+      expect(
+        screen.queryByText("Could not load this member's referrals."),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("table", { name: "Invited friends" }),
+      ).toBeNull();
+    },
+  );
+
+  it("a 403 with no words of its own reads the plain no-permission line, with no Try again", async () => {
+    h.getUserReferralSummary.mockRejectedValue(clientAnswer(403, ""));
+    renderPage();
+    const block = friendsBlock();
+    expect((await within(block).findByRole("alert")).textContent).toBe(
+      NO_PERMISSION,
+    );
+    expect(
+      within(block).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  // Only a refusal loses Try again: each of these can read differently next
+  // time (the app keeps its retries for 429).
+  it.each([
+    [
+      "a 500 in the API's own words",
+      clientAnswer(500, apiBody(500, "Internal server error")),
+    ],
+    ["a 504 from the edge (a timeout)", clientAnswer(504, "")],
+    ["no answer at all (a blocked request)", new Error(NO_ANSWER)],
+    [
+      "a 400 in the API's own words",
+      clientAnswer(400, apiBody(400, "joined_from must be a date")),
+    ],
+    [
+      "a 404 in the API's own words",
+      clientAnswer(404, apiBody(404, "User u1 not found")),
+    ],
+    ["a 429 with no words", clientAnswer(429, "")],
+  ])(
+    "%s keeps Could not load and Try again, which reads again",
+    async (_what, error) => {
+      h.getUserReferralSummary.mockRejectedValueOnce(error);
+      const user = userEvent.setup();
+      renderPage();
+      const block = friendsBlock();
+      expect(
+        await within(block).findByText(
+          "Could not load this member's referrals.",
+        ),
+      ).toBeTruthy();
+      await user.click(
+        within(block).getByRole("button", { name: "Try again" }),
+      );
+      expect(
+        await screen.findByRole("table", { name: "Invited friends" }),
+      ).toBeTruthy();
+      expect(h.getUserReferralSummary).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("a Try again that comes back refused moves focus to the server's words, never the page body", async () => {
+    h.getUserReferralSummary
+      .mockRejectedValueOnce(
+        clientAnswer(500, apiBody(500, "Internal server error")),
+      )
+      .mockRejectedValueOnce(
+        clientAnswer(403, apiBody(403, ADMIN_V2_OUT_OF_SCOPE_MESSAGE)),
+      );
+    const user = userEvent.setup();
+    renderPage();
+    const block = friendsBlock();
+    await user.click(
+      await within(block).findByRole("button", { name: "Try again" }),
+    );
+    const alert = await within(block).findByRole("alert");
+    expect(alert.textContent).toBe(ADMIN_V2_OUT_OF_SCOPE_MESSAGE);
+    // A browser focuses a line only when it carries tabindex (happy-dom
+    // focuses any element, so the attribute is pinned too).
+    expect(alert).toHaveAttribute("tabindex", "-1");
+    expect(document.activeElement).toBe(alert);
+  });
+
+  it("a refusal after a Try again leaves focus the admin has moved since where it is", async () => {
+    let refuse: (error: unknown) => void = () => {};
+    h.getUserReferralSummary
+      .mockRejectedValueOnce(
+        clientAnswer(500, apiBody(500, "Internal server error")),
+      )
+      .mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          refuse = reject;
+        }),
+      );
+    const user = userEvent.setup();
+    renderPage();
+    const block = friendsBlock();
+    await user.click(
+      await within(block).findByRole("button", { name: "Try again" }),
+    );
+    // The admin moves on to the friends search before the read answers.
+    const search = within(block).getByRole("searchbox");
+    search.focus();
+    refuse(clientAnswer(403, apiBody(403, ADMIN_V2_OUT_OF_SCOPE_MESSAGE)));
+    expect((await within(block).findByRole("alert")).textContent).toBe(
+      ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
+    );
+    expect(document.activeElement).toBe(search);
+  });
+
+  it("a refusal on the first read takes no focus: nothing was pressed", async () => {
+    h.getUserReferralSummary.mockRejectedValue(
+      clientAnswer(403, apiBody(403, ADMIN_V2_OUT_OF_SCOPE_MESSAGE)),
+    );
+    renderPage();
+    expect((await within(friendsBlock()).findByRole("alert")).textContent).toBe(
+      ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
+    );
+    expect(document.activeElement).toBe(document.body);
+  });
+});
+
+describe("MemberReferralsPage: the receipt's own errors are in the server's words (#5363)", () => {
+  it.each([
+    [
+      "the admin client's answer",
+      clientAnswer(403, apiBody(403, ADMIN_V2_OUT_OF_SCOPE_MESSAGE)),
+      ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
+    ],
+    [
+      "a raw axios error",
+      axiosError(403, ADMIN_V2_OUT_OF_SCOPE_MESSAGE),
+      ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
+    ],
+    ["a 403 with no words", clientAnswer(403, ""), NO_PERMISSION],
+  ])(
+    "a refused receipt as %s: its words announced in the pop-up, with no Try again and no Could not load",
+    async (_shape, error, words) => {
+      h.getReferralReceipt.mockRejectedValue(error);
+      const user = userEvent.setup();
+      renderPage();
+      const { dialog } = await openReceipt(user);
+      expect((await within(dialog).findByRole("alert")).textContent).toBe(
+        words,
+      );
+      expect(
+        within(dialog).queryByRole("button", { name: "Try again" }),
+      ).toBeNull();
+      expect(within(dialog).queryByText(/Could not load/)).toBeNull();
+      // Focus stays in the pop-up, on the pop-up itself.
+      expect(dialog.contains(document.activeElement)).toBe(true);
+    },
+  );
+
+  it.each([
+    [
+      "a 500 in the API's own words",
+      clientAnswer(500, apiBody(500, "Internal server error")),
+      "Internal server error",
+    ],
+    [
+      "a 504 from the edge (a timeout)",
+      clientAnswer(504, ""),
+      GENERIC_ERROR_MESSAGE,
+    ],
+    ["no answer at all (a blocked request)", new Error(NO_ANSWER), NO_ANSWER],
+    [
+      "a 404 in the API's own words",
+      clientAnswer(
+        404,
+        apiBody(404, "User 670a8b13c2d94e5f6a7b8c90 not found"),
+      ),
+      "User 670a8b13c2d94e5f6a7b8c90 not found",
+    ],
+  ])(
+    "a receipt that failed with %s: Could not load, the server's words, and Try again, which reads again",
+    async (_what, error, words) => {
+      h.getReferralReceipt
+        .mockRejectedValueOnce(error)
+        .mockResolvedValue(RECEIPT);
+      const user = userEvent.setup();
+      renderPage();
+      const { dialog } = await openReceipt(user);
+      const alert = await within(dialog).findByRole("alert");
+      expect(
+        within(alert).getByText("Could not load this referral's conversions."),
+      ).toBeTruthy();
+      expect(within(alert).getByText(words)).toBeTruthy();
+      await user.click(
+        within(dialog).getByRole("button", { name: "Try again" }),
+      );
+      await receiptShown(dialog);
+      expect(h.getReferralReceipt).toHaveBeenCalledTimes(2);
+    },
+  );
 });
