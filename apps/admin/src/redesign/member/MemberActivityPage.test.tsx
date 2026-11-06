@@ -8,6 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
@@ -154,6 +155,31 @@ describe("MemberActivityPage: a refused read (#5363)", () => {
     );
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(screen.queryByText("Could not load the activity.")).toBeNull();
+  });
+
+  it("refused after Try again > focus moves from the gone Try again to the server's words, never the page body", async () => {
+    h.getMemberActivity
+      .mockRejectedValueOnce({
+        status: 500,
+        data: { statusCode: 500, message: "Internal server error" },
+      })
+      .mockRejectedValueOnce({
+        status: 403,
+        data: {
+          statusCode: 403,
+          message: "This record is outside your assigned markets.",
+        },
+      });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(
+      "This record is outside your assigned markets.",
+    );
+    // A browser focuses a line only when it carries tabindex.
+    expect(alert).toHaveAttribute("tabindex", "-1");
+    expect(document.activeElement).toBe(alert);
   });
 
   it("error > a 500 says it could not load, and Try again reads again", async () => {

@@ -9,9 +9,11 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeQueryClient } from "@/lib/query/queryClient";
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
 import MemberLoginPage from "./MemberLoginPage";
 import { memberLinks } from "./memberLinks";
@@ -455,5 +457,30 @@ describe("MemberLoginPage as board 7A draws it (owner, 25 Oct 2026)", () => {
     expect(
       within(block).queryByText("Could not load the tracking links."),
     ).toBeNull();
+  });
+
+  it("tracking refused after Try again > focus moves from the gone Try again to the server's words, never the page body (#5363)", async () => {
+    h.getTrackingLinks
+      .mockRejectedValueOnce(apiError(500, "Internal server error"))
+      .mockRejectedValueOnce(
+        apiError(403, "This record is outside your assigned markets."),
+      );
+    const user = userEvent.setup();
+    // The test client, so the 500 is not retried behind the admin's back.
+    renderPage(makeTestQueryClient());
+    const block = (
+      await screen.findByRole("heading", {
+        name: "Tracking links from offers, shops & brands",
+      })
+    ).closest("section") as HTMLElement;
+    await user.click(
+      await within(block).findByRole("button", { name: "Try again" }),
+    );
+    const alert = await within(block).findByRole("alert");
+    expect(alert.textContent).toBe(
+      "This record is outside your assigned markets.",
+    );
+    expect(alert).toHaveAttribute("tabindex", "-1");
+    expect(document.activeElement).toBe(alert);
   });
 });

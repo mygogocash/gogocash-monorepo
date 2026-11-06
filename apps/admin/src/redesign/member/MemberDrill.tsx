@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode, Ref } from "react";
+import { useEffect, useRef, type ReactNode, type Ref } from "react";
 
 import {
   isRefusal,
@@ -137,24 +137,38 @@ export function DrillBlock({
 
 /**
  * A read that failed: what failed, in the danger colour, and Try again. A
- * refusal (403) is the server's words in one announced line with no Try
+ * refusal (403) is the server's words in one grey announced line with no Try
  * again, as page 46 draws it, since trying again cannot change it (#5363).
- * The line can take focus (`refusalRef`), for a Try again that comes back
- * refused.
+ *
+ * A Try again that comes back refused takes the focused button away, so
+ * focus goes to the refusal's words, never the page body (rule 8). Focus the
+ * admin has moved since stays where it is, and a refusal on the first read
+ * takes none: nothing was pressed.
  */
 export function LoadError({
   message,
   error,
   onRetry,
-  refusalRef,
 }: {
   message: string;
   /** What the read failed with; a 403 is drawn as a refusal. */
   error: unknown;
   onRetry: () => void;
-  refusalRef?: Ref<HTMLParagraphElement>;
 }) {
-  if (isRefusal(error)) {
+  const refused = isRefusal(error);
+  // Try again was pressed here and has not met a refusal since.
+  const retried = useRef(false);
+  const refusalRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (!refused || !retried.current) return;
+    retried.current = false;
+    const active = document.activeElement;
+    if (active === null || active === document.body) {
+      refusalRef.current?.focus();
+    }
+  }, [refused]);
+
+  if (refused) {
     return (
       <p
         ref={refusalRef}
@@ -169,7 +183,14 @@ export function LoadError({
   return (
     <div className="flex flex-col items-start gap-3">
       <p className="text-ggc-body text-ggc-danger m-0">{message}</p>
-      <Button variant="secondary" size="header" onClick={onRetry}>
+      <Button
+        variant="secondary"
+        size="header"
+        onClick={() => {
+          retried.current = true;
+          onRetry();
+        }}
+      >
         Try again
       </Button>
     </div>

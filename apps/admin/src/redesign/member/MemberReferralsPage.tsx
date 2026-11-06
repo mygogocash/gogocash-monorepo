@@ -2,7 +2,7 @@
 
 import { cutMoney2 } from "@gogocash/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import InviteQrMark from "@/components/referral/InviteQrMark";
 import {
@@ -185,22 +185,6 @@ export default function MemberReferralsPage({
     queryKey: ["admin", "ref", "user", userId, params],
     queryFn: () => getUserReferralSummary(userId, params),
   });
-  const friendsRefused = summaryQ.isError && isRefusal(summaryQ.error);
-  // Try again was pressed on the friends and has not met a refusal since.
-  const friendsRetried = useRef(false);
-  const friendsRefusalRef = useRef<HTMLParagraphElement>(null);
-  // A Try again that comes back refused has lost its button, so focus goes
-  // to the refusal's words, never the page body (rule 8). Focus the admin has
-  // moved since stays where it is, and a refusal on the first read takes
-  // none: nothing was pressed (#5363).
-  useEffect(() => {
-    if (!friendsRefused || !friendsRetried.current) return;
-    friendsRetried.current = false;
-    const active = document.activeElement;
-    if (active === null || active === document.body) {
-      friendsRefusalRef.current?.focus();
-    }
-  }, [friendsRefused]);
   const receiptQ = useQuery({
     queryKey: ["admin", "ref", "receipt", openFriend],
     queryFn: () => getReferralReceipt(openFriend ?? ""),
@@ -231,11 +215,7 @@ export default function MemberReferralsPage({
       <LoadError
         message="Could not load this member's referrals."
         error={summaryQ.error}
-        refusalRef={friendsRefusalRef}
-        onRetry={() => {
-          friendsRetried.current = true;
-          void summaryQ.refetch();
-        }}
+        onRetry={() => void summaryQ.refetch()}
       />
     );
   } else if (friends.length === 0) {
