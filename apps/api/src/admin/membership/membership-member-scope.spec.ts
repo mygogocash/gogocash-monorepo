@@ -12,6 +12,7 @@ import {
   HQ_ACCESS,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
+import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../summary/admin-v2-summary';
 import { MembershipController } from './membership.controller';
 import { MembershipService } from './membership.service';
 
@@ -147,6 +148,7 @@ function query<T>(result: () => T) {
     sort: jest.fn(() => chain),
     skip: jest.fn(() => chain),
     limit: jest.fn(() => chain),
+    maxTimeMS: jest.fn(() => chain),
   };
   return chain;
 }
@@ -447,6 +449,32 @@ describe('MembershipService: the stats count the admin’s markets, as the list 
       expect(stats.active_memberships).toBe(list.meta.total);
     }
   });
+
+  it.each([
+    ['head office', HQ_ACCESS],
+    ['a Thailand admin', TH_ACCESS],
+  ])(
+    '%s: the member read and both counts are bounded as the membership counts are',
+    async (_who, access) => {
+      const { service, userModel, membershipModel } = build();
+
+      await service.getStats(access);
+
+      const reads = [
+        ...userModel.find.mock.results,
+        ...membershipModel.countDocuments.mock.results,
+      ].map((result) => result.value as ReturnType<typeof query>);
+      expect(membershipModel.countDocuments).toHaveBeenCalledTimes(2);
+      expect(userModel.find).toHaveBeenCalledTimes(
+        access === HQ_ACCESS ? 0 : 1,
+      );
+      for (const read of reads) {
+        expect(read.maxTimeMS).toHaveBeenCalledWith(
+          ADMIN_V2_SUMMARY_MAX_TIME_MS,
+        );
+      }
+    },
+  );
 
   it('an admin with no markets counts nothing, and reads nothing', async () => {
     const { service, userModel, membershipModel } = build();

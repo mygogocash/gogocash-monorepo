@@ -33,6 +33,7 @@ import {
   requireAdminGeoAccess,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
+import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../summary/admin-v2-summary';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import type { AdminActor } from '../activity/admin-activity.actor';
 import { MembershipTier } from './schemas/membership-tier.schema';
@@ -83,14 +84,20 @@ export class MembershipService {
    * #5633: counts the members the list holds to (`listMemberIds`): the
    * admin's markets, and nothing for an admin with no markets. A call with
    * no scope, or a malformed one, is refused before anything is counted; it
-   * is never counted as head office.
+   * is never counted as head office. The member read and both counts are
+   * bounded at 5 s, as the membership counts (`MembershipSummaryService`)
+   * bound the same reads; a timeout fails the call and never answers zeros.
    */
   async getStats(access: AdminGeoAccess) {
     requireAdminGeoAccess(access);
     if (isEmptyCountryAssignment(access.countrySet)) {
       return { active_memberships: 0, new_this_month: 0 };
     }
-    const memberIds = await this.listMemberIds(undefined, access);
+    const memberIds = await this.listMemberIds(
+      undefined,
+      access,
+      ADMIN_V2_SUMMARY_MAX_TIME_MS,
+    );
     const members = memberIds ? { user_id: { $in: memberIds } } : {};
 
     const now = new Date();
@@ -99,6 +106,7 @@ export class MembershipService {
     const [activeCount, newThisMonth] = await Promise.all([
       this.membershipModel
         .countDocuments(mongoFilter({ ...members, status: 'active' }))
+        .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
         .exec(),
       this.membershipModel
         .countDocuments(
@@ -108,6 +116,7 @@ export class MembershipService {
             createdAt: { $gte: startOfMonth },
           }),
         )
+        .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
         .exec(),
     ]);
 
@@ -429,11 +438,13 @@ export class MembershipService {
    * or the admin is not head office, the members whose account matches the
    * search (email or username, any case) in the admin's markets
    * (`mergeMarketScope`: Thailand also matches an account with no market).
-   * Null when no member clause is needed.
+   * Null when no member clause is needed. `maxTimeMS` bounds the read (the
+   * stats pass it; the list's read is unbounded, as before).
    */
   private async listMemberIds(
     search: string | undefined,
     access: AdminGeoAccess,
+    maxTimeMS?: number,
   ): Promise<Types.ObjectId[] | null> {
     if (!search && isHqCountrySet(access.countrySet)) return null;
     const userMatch: Record<string, unknown> = {};
@@ -441,11 +452,13 @@ export class MembershipService {
       const searchRegex = mongoCaseInsensitiveRegex(search);
       userMatch.$or = [{ email: searchRegex }, { username: searchRegex }];
     }
-    const matchingUsers = await this.userModel
+    const read = this.userModel
       .find(mongoFilter(mergeMarketScope(userMatch, access.countrySet)))
       .select('_id')
-      .lean()
-      .exec();
+      .lean();
+    const matchingUsers = await (
+      maxTimeMS === undefined ? read : read.maxTimeMS(maxTimeMS)
+    ).exec();
     return matchingUsers.map((u) => new Types.ObjectId(u._id?.toString()));
   }
 
