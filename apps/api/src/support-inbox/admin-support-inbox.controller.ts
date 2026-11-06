@@ -134,7 +134,18 @@ export class AdminSupportInboxController {
    * (paging ignored), with the list's tier, permission and market scope.
    * #4273: the list's search too, applied to every count.
    * Declared above `:threadId`, which would otherwise take `summary` as a
-   * thread id. Counts only, so no read row: no member and no message text.
+   * thread id. Counts without a search show no member and no message text,
+   * so they write no read row.
+   *
+   * #4273 slice 3 (#5295 review round 2, L2): a searched count is an
+   * existence check (a count filtered by a User ID or a LINE ID confirms a
+   * member's chat), so every searched view writes one access-log row before
+   * the counts are answered, as the list's search does and as the MyCashback
+   * users and credit score counts do (R103): the kind and length of the
+   * search, the chats counted (All) and the members whose chats it matched
+   * (at most the list's largest page), never its words. The counts are not
+   * polled, so the row is not coalesced. If the row cannot be written, the
+   * counts are not answered.
    */
   @Get('summary')
   @Roles('viewer')
@@ -144,15 +155,30 @@ export class AdminSupportInboxController {
     @Req() req: Request,
   ) {
     requireAdminActor(req);
-    return this.inbox.summarizeThreads(
-      {
-        channel: query.channel,
-        status: query.status,
-        unanswered: query.unanswered === '1',
-        search: query.search,
+    const filters = {
+      channel: query.channel,
+      status: query.status,
+      unanswered: query.unanswered === '1',
+    };
+    const access = await this.access(req);
+    if (!query.search) return this.inbox.summarizeThreads(filters, access);
+    const { response, matchedMemberIds } =
+      await this.inbox.summarizeThreadSearch(
+        { ...filters, search: query.search },
+        access,
+      );
+    await recordAdminRead(this.activity, req, {
+      action: 'support_inbox.summary_viewed',
+      entity_type: 'support_thread',
+      summary: 'Searched the customer inbox counts',
+      search: query.search,
+      result: {
+        data: matchedMemberIds.map((user_id) => ({ user_id })),
+        pagination: { total: response.summary.counts.all },
       },
-      await this.access(req),
-    );
+      subjectField: 'user_id',
+    });
+    return response;
   }
 
   @Get(':threadId')

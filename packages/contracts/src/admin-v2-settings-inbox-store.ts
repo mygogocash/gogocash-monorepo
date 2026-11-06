@@ -775,11 +775,15 @@ export interface AdminV2InboxListQuery {
    * `ADMIN_V2_INBOX_SEARCH_MESSAGE`), matched without case against the
    * member's name, the User ID, the LINE or Messenger ID and the last
    * message's words; applied before paging and inside the admin's markets.
-   * The side-menu counts (`/summary`) apply it too, to every count. A search
-   * is capped at 5 s and answers 503 `ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE`
-   * past it. The access log keeps its kind and length, never its words. An
-   * API from before #4273 refuses the whole list with 400 when `search` is
-   * sent (its query pipe forbids unknown keys).
+   * The side-menu counts (`/summary`) apply it too, to every count, in one
+   * pass. A search is capped at 5 s and answers 503
+   * `ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE` past it. The access log keeps its
+   * kind and length, never its words: the list's row names the members
+   * shown, and each searched `/summary` read (#4273 slice 3) writes one row
+   * naming the members whose chats it matched (at most
+   * `SUPPORT_CHAT_PAGE_MAX`); counts without a search write none. An API
+   * from before #4273 refuses the whole list with 400 when `search` is sent
+   * (its query pipe forbids unknown keys).
    */
   search?: string;
 }

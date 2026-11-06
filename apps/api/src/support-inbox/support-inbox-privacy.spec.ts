@@ -2,6 +2,7 @@ import {
   ADMIN_V2_INBOX_BLOCK_FORBIDDEN_MESSAGE,
   ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE,
   ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE,
+  SUPPORT_CHAT_PAGE_MAX,
 } from '@gogocash/contracts';
 import { NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Types } from 'mongoose';
@@ -1456,6 +1457,10 @@ describe('SupportInboxService chat state for the v2 inbox (#4273)', () => {
     ];
     for (const [label, write] of writes) {
       const fake = makeFakes();
+      // Another chat stays, so the write's own chat is the one checked
+      // (#5295 review round 2, L3: with every chat gone, a check that counts
+      // any chat at all passed too).
+      const other = inAppChat(fake, { support_block: null }).thread;
       const { thread } = inAppChat(fake, { support_block: null });
       if (label === 'unblock') {
         thread.support_block = {
@@ -1471,7 +1476,7 @@ describe('SupportInboxService chat state for the v2 inbox (#4273)', () => {
       jest
         .spyOn(model, 'updateOne')
         .mockImplementationOnce(async (filter: Row, update: Row) => {
-          fake.threads.splice(0, fake.threads.length);
+          fake.threads.splice(fake.threads.indexOf(thread), 1);
           return updateOne(filter, update);
         });
       const error = await Promise.resolve()
@@ -1481,6 +1486,7 @@ describe('SupportInboxService chat state for the v2 inbox (#4273)', () => {
       expect((error as NotFoundException).message).toBe(
         ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE,
       );
+      expect(fake.threads).toEqual([other]);
     }
   });
 
@@ -1567,6 +1573,7 @@ describe('SupportInboxService chat state for the v2 inbox (#4273)', () => {
       return {
         fake,
         ploy,
+        minh,
         somchai,
         ployChat,
         minhChat,
@@ -1724,6 +1731,170 @@ describe('SupportInboxService chat state for the v2 inbox (#4273)', () => {
       expect((error as ServiceUnavailableException).message).toBe(
         ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE,
       );
+    });
+
+    /*
+     * #4273 slice 3 (#5295 review round 2, L1 and L2): a searched count reads
+     * every chat in scope with two joins each and never stops early, so the
+     * five counts are one capped pass, and that pass also names the members
+     * it matched for the read row the controller writes.
+     */
+    describe('searched side-menu counts (#4273 slice 3)', () => {
+      it('reads every chat once: one capped aggregate answers all five counts and names the members it matched', async () => {
+        const w = seedSearchWorld();
+        const aggregate = jest.spyOn(w.fake.models.threadModel, 'aggregate');
+        const read = await w.fake.inbox.summarizeThreadSearch(
+          { search: 'cashback' },
+          HQ_ACCESS,
+          T(30),
+        );
+        expect(aggregate).toHaveBeenCalledTimes(1);
+        expect(aggregate.mock.calls[0]?.[1]).toEqual({ maxTimeMS: 5_000 });
+        expect(read.response).toEqual({
+          summary: {
+            counts: { all: 2, waiting: 2, in_app: 2, line_oa: 0, messenger: 0 },
+            totals: {},
+            items: {},
+            asOf: T(30).toISOString(),
+          },
+        });
+        // Newest account first, as the ids sort.
+        expect(read.matchedMemberIds).toEqual(
+          [String(w.ploy._id), String(w.minh._id)].sort().reverse(),
+        );
+      });
+
+      it('answers the same counts as the list rows each item opens, and summarizeThreads answers them too', async () => {
+        const w = seedSearchWorld();
+        const rows = async (frame: SupportThreadListQuery) =>
+          (await listed(w.fake, { ...frame, search: 'cashback' })).length;
+        const read = await w.fake.inbox.summarizeThreadSearch(
+          { search: 'cashback', status: 'open' },
+          HQ_ACCESS,
+          T(30),
+        );
+        expect(read.response.summary.counts).toEqual({
+          all: await rows({}),
+          waiting: await rows({ status: 'open', unanswered: true }),
+          in_app: await rows({ status: 'open', channel: 'in_app' }),
+          line_oa: await rows({ status: 'open', channel: 'line_oa' }),
+          messenger: await rows({ status: 'open', channel: 'messenger' }),
+        });
+        await expect(
+          w.fake.inbox.summarizeThreads(
+            { search: 'cashback', status: 'open' },
+            HQ_ACCESS,
+            T(30),
+          ),
+        ).resolves.toEqual(read.response);
+      });
+
+      it("counts and names only members inside the admin's markets, and no member for an unlinked chat", async () => {
+        const w = seedSearchWorld();
+        const th = await w.fake.inbox.summarizeThreadSearch(
+          { search: 'cashback' },
+          TH_ONLY,
+          T(30),
+        );
+        expect(th.response.summary.counts).toMatchObject({
+          all: 1,
+          in_app: 1,
+        });
+        expect(th.matchedMemberIds).toEqual([String(w.ploy._id)]);
+        const vn = await w.fake.inbox.summarizeThreadSearch(
+          { search: 'ploy' },
+          VN_ONLY,
+          T(30),
+        );
+        expect(vn.response.summary.counts.all).toBe(0);
+        expect(vn.matchedMemberIds).toEqual([]);
+        // An unlinked Messenger chat: counted for head office, named for nobody.
+        const unlinked = await w.fake.inbox.summarizeThreadSearch(
+          { search: 'psid-77' },
+          HQ_ACCESS,
+          T(30),
+        );
+        expect(unlinked.response.summary.counts).toMatchObject({
+          all: 1,
+          messenger: 1,
+        });
+        expect(unlinked.matchedMemberIds).toEqual([]);
+      });
+
+      it("names at most the list's largest page of members, newest account first", async () => {
+        const fake = makeFakes();
+        const members = Array.from({ length: 52 }, () =>
+          fake.seedUser({ market: 'TH' }),
+        );
+        for (const member of members) {
+          const chat = fake.seedThread({
+            channel: 'in_app',
+            channel_user_id: String(member._id),
+            gogocash_user_id: member._id,
+          });
+          // A second chat for the same member is still one member.
+          fake.seedThread({
+            channel: 'line_oa',
+            gogocash_user_id: member._id,
+          });
+          fake.seedMessage({
+            thread_id: chat._id,
+            channel: 'in_app',
+            direction: 'inbound',
+            body: 'refund please',
+            createdAt: T(1),
+          });
+        }
+        const read = await fake.inbox.summarizeThreadSearch(
+          { search: 'refund' },
+          HQ_ACCESS,
+          T(30),
+        );
+        expect(read.response.summary.counts.all).toBe(52);
+        expect(read.matchedMemberIds).toEqual(
+          members
+            .map((member) => String(member._id))
+            .sort()
+            .reverse()
+            .slice(0, SUPPORT_CHAT_PAGE_MAX),
+        );
+      });
+
+      it('an empty country assignment counts nothing, names nobody and reads nothing', async () => {
+        const w = seedSearchWorld();
+        const aggregate = jest.spyOn(w.fake.models.threadModel, 'aggregate');
+        const read = await w.fake.inbox.summarizeThreadSearch(
+          { search: 'cashback' },
+          EMPTY_ASSIGNMENT,
+          T(30),
+        );
+        expect(read.response.summary.counts).toEqual({
+          all: 0,
+          waiting: 0,
+          in_app: 0,
+          line_oa: 0,
+          messenger: 0,
+        });
+        expect(read.matchedMemberIds).toEqual([]);
+        expect(aggregate).not.toHaveBeenCalled();
+      });
+
+      it('past the cap it answers 503 with the contract words, never the search', async () => {
+        const w = seedSearchWorld();
+        jest
+          .spyOn(w.fake.models.threadModel, 'aggregate')
+          .mockRejectedValueOnce(
+            Object.assign(new Error('time limit'), { code: 50 }),
+          );
+        const error = await w.fake.inbox
+          .summarizeThreadSearch({ search: 'secret-needle' }, HQ_ACCESS, T(30))
+          .catch((caught: unknown) => caught);
+        expect(error).toBeInstanceOf(ServiceUnavailableException);
+        expect((error as ServiceUnavailableException).message).toBe(
+          ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE,
+        );
+        expect(JSON.stringify(error)).not.toContain('secret-needle');
+      });
     });
   });
 });
@@ -2048,9 +2219,13 @@ function fakeModel(
     aggregate: async (pipeline: Row[], _options?: Row) => runPipeline(pipeline),
   };
 
-  // `$unionWith` re-reads the same collection through its own pipeline.
-  function runPipeline(pipeline: Row[]): Row[] {
-    let rows = store.map((row) => ({ ...row }));
+  // `$unionWith` re-reads the same collection through its own pipeline;
+  // `$facet` runs each of its pipelines on the rows that reached it.
+  function runPipeline(
+    pipeline: Row[],
+    input: Row[] = store.map((row) => ({ ...row })),
+  ): Row[] {
+    let rows = input;
     for (const stage of pipeline) {
       const [op] = Object.keys(stage);
       const arg = stage[op] as Row;
@@ -2124,6 +2299,37 @@ function fakeModel(
           rows =
             rows.length > 0 ? [{ [stage.$count as string]: rows.length }] : [];
           break;
+        case '$facet': {
+          // As MongoDB: one document, one array per facet.
+          const out: Row = {};
+          for (const [name, inner] of Object.entries(arg)) {
+            out[name] = runPipeline(
+              inner as Row[],
+              rows.map((row) => ({ ...row })),
+            );
+          }
+          rows = [out];
+          break;
+        }
+        case '$group': {
+          // Only the distinct form the inbox uses: `{ _id: '$field' }`.
+          const by = arg._id;
+          if (
+            Object.keys(arg).length !== 1 ||
+            typeof by !== 'string' ||
+            !by.startsWith('$')
+          ) {
+            throw new Error('fake: unsupported $group');
+          }
+          const groups = new Map<unknown, unknown>();
+          for (const row of rows) {
+            const value = getPath(row, by.slice(1));
+            const key = comparable(value ?? null);
+            if (!groups.has(key)) groups.set(key, value ?? null);
+          }
+          rows = [...groups.values()].map((value) => ({ _id: value }));
+          break;
+        }
         default:
           throw new Error(`fake: unsupported stage ${op}`);
       }

@@ -43,11 +43,20 @@ const ANSWER = {
   },
 };
 
+const MEMBER = '65f0000000000000000000a1';
+
 describe('GET /admin/customer-inbox/summary over HTTP (#4361)', () => {
   let app: INestApplication;
   const inbox = {
     summarizeThreads: jest.fn(
       async (_query: unknown, _access: unknown) => ANSWER,
+    ),
+    // #4273 slice 3: a searched count also names the members it matched.
+    summarizeThreadSearch: jest.fn(
+      async (_query: unknown, _access: unknown) => ({
+        response: ANSWER,
+        matchedMemberIds: [MEMBER],
+      }),
     ),
     getThread: jest.fn(async (_id: string, _access: unknown) => ({
       thread: { id: THREAD_ID, gogocashUserId: null },
@@ -160,20 +169,47 @@ describe('GET /admin/customer-inbox/summary over HTTP (#4361)', () => {
   });
 
   it("takes the list's search, trimmed, and refuses a blank one before counting (#4273)", async () => {
-    await request(app.getHttpServer())
+    const res = await request(app.getHttpServer())
       .get(ADMIN_V2_SUMMARY_PATHS.customerInbox)
       .query({ search: '  Ploy  ', channel: 'in_app' })
       .expect(200);
-    expect(inbox.summarizeThreads).toHaveBeenCalledWith(
+    expect(res.body).toEqual(ANSWER);
+    expect(inbox.summarizeThreadSearch).toHaveBeenCalledWith(
       { channel: 'in_app', unanswered: false, search: 'Ploy' },
       TH_ONLY,
     );
-    inbox.summarizeThreads.mockClear();
+    expect(inbox.summarizeThreads).not.toHaveBeenCalled();
+    inbox.summarizeThreadSearch.mockClear();
+    activity.appendRead.mockClear();
     await request(app.getHttpServer())
       .get(ADMIN_V2_SUMMARY_PATHS.customerInbox)
       .query({ search: '   ' })
       .expect(400);
     expect(inbox.summarizeThreads).not.toHaveBeenCalled();
+    expect(inbox.summarizeThreadSearch).not.toHaveBeenCalled();
+    expect(activity.appendRead).not.toHaveBeenCalled();
+  });
+
+  it('writes one access-log row for a searched count, with the kind and length of the trimmed search and the members matched, never the words (#4273 slice 3)', async () => {
+    await request(app.getHttpServer())
+      .get(ADMIN_V2_SUMMARY_PATHS.customerInbox)
+      .query({ search: '  U-line-abc  ' })
+      .expect(200);
+    expect(activity.append).not.toHaveBeenCalled();
+    expect(activity.appendRead).toHaveBeenCalledTimes(1);
+    const row = activity.appendRead.mock.calls[0]?.[0];
+    expect(row).toMatchObject({
+      actor_id: 'th-admin',
+      action: 'support_inbox.summary_viewed',
+      entity_type: 'support_thread',
+      metadata: {
+        result_count: 4,
+        query_kind: 'text',
+        query_len: 'U-line-abc'.length,
+        subject_ids: [MEMBER],
+      },
+    });
+    expect(JSON.stringify(row)).not.toMatch(/line-abc/i);
   });
 
   it.each([
