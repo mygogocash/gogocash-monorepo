@@ -568,7 +568,9 @@ export class AdminSessionService {
               },
             },
           ],
-          { returnDocument: 'before' },
+          // Mongoose 9 refuses an array update unless updatePipeline is set;
+          // without it every refresh answered 503 (#5604).
+          { returnDocument: 'before', updatePipeline: true },
         )
         .lean()
         .exec();

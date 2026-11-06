@@ -45,7 +45,9 @@ type Chain = {
 /**
  * In-memory model for the chain collection. `findOneAndUpdate` deliberately
  * interprets the update pipeline used by the service so concurrent calls have
- * the same single-document atomicity as MongoDB.
+ * the same single-document atomicity as MongoDB. Like Mongoose 9, it refuses
+ * an array update without `updatePipeline: true` (#5604), so the real-Mongo
+ * spec is not the only one that sees a missing option.
  */
 function chainStore(seed: Chain[] = []) {
   const rows = new Map(seed.map((chain) => [chain.chain_id, { ...chain }]));
@@ -103,30 +105,38 @@ function chainStore(seed: Chain[] = []) {
           revoked_at: { $cond: [unknown, string, Date] };
         };
       }>,
-    ) => ({
-      lean: () => ({
-        exec: async () => {
-          const row = rows.get(filter.chain_id);
-          if (!row || !matches(row, filter)) {
-            return null;
-          }
+      options?: { returnDocument?: string; updatePipeline?: boolean },
+    ) => {
+      if (Array.isArray(pipeline) && options?.updatePipeline !== true) {
+        throw new Error(
+          'Cannot pass an array to query updates unless the `updatePipeline` option is set.',
+        );
+      }
+      return {
+        lean: () => ({
+          exec: async () => {
+            const row = rows.get(filter.chain_id);
+            if (!row || !matches(row, filter)) {
+              return null;
+            }
 
-          const before = { ...row };
-          const set = pipeline[0].$set;
-          const condition = set.current_jti.$cond[0] as {
-            $eq: [string, string];
-          };
-          const presentedJti = condition.$eq[1];
-          if (row.current_jti === presentedJti) {
-            row.current_jti = set.current_jti.$cond[1];
-            row.expires_at = set.expires_at.$cond[1];
-          } else {
-            row.revoked_at = set.revoked_at.$cond[2];
-          }
-          return before;
-        },
-      }),
-    }),
+            const before = { ...row };
+            const set = pipeline[0].$set;
+            const condition = set.current_jti.$cond[0] as {
+              $eq: [string, string];
+            };
+            const presentedJti = condition.$eq[1];
+            if (row.current_jti === presentedJti) {
+              row.current_jti = set.current_jti.$cond[1];
+              row.expires_at = set.expires_at.$cond[1];
+            } else {
+              row.revoked_at = set.revoked_at.$cond[2];
+            }
+            return before;
+          },
+        }),
+      };
+    },
   );
 
   return { rows, create, updateOne, findOneAndUpdate };
