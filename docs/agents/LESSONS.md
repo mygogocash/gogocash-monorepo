@@ -76,6 +76,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-06 — Declare an ObjectId `@Prop` with the schema type
+- Lesson: In apps/api write `@Prop({ type: MongooseSchema.Types.ObjectId })` (`Schema as MongooseSchema` from mongoose), and pin it with `Schema.path(field).instance === 'ObjectId'`.
+- Why: Under @nestjs/mongoose, `@Prop({ type: Types.ObjectId })` builds a Mixed path that casts nothing, so a string id is stored as a string and an ObjectId query never finds it. `SupportThread.gogocash_user_id` reads as Mixed today.
+- Source: #4273 (slice 2)
+
 ### 2026-11-05 — Never open a Mongo transaction with two operations at once
 - Lesson: Inside `withTransaction`, send the first operation on its own (no `Promise.all` of session reads first), and prove a transaction path on a real replica set with `npm run test:mongo`, not only with a session fake.
 - Why: The first operation starts the transaction and two at once both try to, so a replica set refuses one ("Only servers in a sharded cluster can start a new transaction at the active transaction number"); the quest board's referral and social refresh failed on every call while its mocked unit test passed.
@@ -164,6 +169,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #5487
 
 ## money
+
+### 2026-11-05 — A partner reward with no unit gives the member-rate limit nothing to check
+- Lesson: Store a partner's fixed reward as `CCC n.nn` (cut with `cutMoney2`, never rounded) only for the reward types the founder named and only when the program's own `currency` gives the unit, and let the backfill call the mapper's rule. The two can still read different currencies (the sync the feed's, the backfill the stored row's), so make any gap fail toward a check by hand.
+- Why: Since #5498 a value without `%` on an AccessTrade or Impact row is neither a percent nor an amount, so a member cash plan there had no ceiling; writing a per-click (CPC) reward as an amount would turn a click into a cash limit.
+- Source: #5541 (R158)
 
 ### 2026-11-06 — A scan that replays old rows judges a cut-off at now
 - Lesson: When a sweep or backlog passes each row's own timestamp into a check against a deadline such as `arrival_grace_end_at`, compare the later of that timestamp and now (`questRefreshGraceInstant`), and pin it with a real-Mongo run of the sweep over a row older than the deadline.

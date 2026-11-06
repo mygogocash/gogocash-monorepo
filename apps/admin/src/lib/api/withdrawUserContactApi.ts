@@ -32,8 +32,10 @@ export async function updateWithdrawUserProfile(body: {
   mobiles?: string[];
   /** A new username: the API stores `fullName` as the username (#5314). */
   fullName?: string;
-  gender: string;
-  birthdate: string;
+  /** Sent only when the admin changed it; left out, it stays (#5361). */
+  gender?: string;
+  /** Sent only when the admin changed it; left out, it stays (#5361). */
+  birthdate?: string;
 }): Promise<void> {
   await client.post("/withdraw/update-withdraw-user", body);
 }
