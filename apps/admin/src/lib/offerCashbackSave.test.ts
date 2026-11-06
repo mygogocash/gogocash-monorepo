@@ -48,6 +48,21 @@ describe("appendCashbackPatchFields", () => {
     );
   });
 
+  // #5525 review, L6: a save that does not edit the competitor rates sends
+  // none, and the API keeps the stored ones.
+  it("given no competitor_rates > then it sends none", () => {
+    const fd = new FormData();
+    appendCashbackPatchFields(fd, {
+      commission_store: 7,
+      max_cap: 500,
+      all_product_types: true,
+      product_types: [],
+    });
+
+    expect(fd.has("competitor_rates")).toBe(false);
+    expect(fd.get("commission_store")).toBe("7");
+  });
+
   it("given null commission > then omits commission_store", () => {
     const fd = new FormData();
     appendCashbackPatchFields(fd, {

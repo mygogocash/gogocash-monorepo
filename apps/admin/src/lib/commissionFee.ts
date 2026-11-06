@@ -27,10 +27,33 @@ export type SystemFeePercent = {
 export const FEE_STRUCTURE_LOADING = "Loading the fee structure.";
 
 /**
- * #5512, #5527, #5538: what a screen says when the 30% fallback stands in for
- * Fee Structure's fee.
+ * #5525: what a screen says when Fee Structure's read failed and no earlier
+ * answer stands in for it, so the fee would only be the 30% fallback.
  */
-export function feeFallbackText(feePercent: number): string {
+export const FEE_STRUCTURE_FAILED = "Fee structure did not load.";
+
+/**
+ * #5525: why the 30% fallback stands in for Fee Structure's fee: it has not
+ * answered yet, its read failed with no earlier answer, or it answered with
+ * no usable fee.
+ */
+export type FeeFallbackReason = "loading" | "failed" | "unusable";
+
+/**
+ * #5512, #5527, #5538: what a screen says when the 30% fallback stands in for
+ * Fee Structure's fee. #5525: in words true for the reason; a screen that
+ * does not tell the reasons apart says it has not loaded.
+ */
+export function feeFallbackText(
+  feePercent: number,
+  reason: FeeFallbackReason = "loading",
+): string {
+  if (reason === "failed") {
+    return `Fee structure did not load, so ${feePercent}% is used.`;
+  }
+  if (reason === "unusable") {
+    return `Fee structure has no usable fee, so ${feePercent}% is used.`;
+  }
   return `Fee structure has not loaded, so ${feePercent}% is used.`;
 }
 

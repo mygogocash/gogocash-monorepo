@@ -630,10 +630,11 @@ export interface AdminV2DashboardPeriodMoney extends AdminV2DashboardCurrencyMon
  *   already left GoGoCash; one with any other status is in neither; none of
  *   them adds anything. The page added the same
  *   `amount_total` before #4965 (the GoGoCash half only). The admin list's
- *   rows show the transfer amount (GoGoCash plus MyCashback, less the fee,
- *   with any live half whatever its status), so this total differs from
- *   the sum of those rows by the requests' fees and by any released or
- *   settled half.
+ *   rows show the transfer amount (GoGoCash plus MyCashback, less the fee),
+ *   and since #4809 fold in a waiting request's half only while it is still
+ *   to be sent, by this same rule. So this total differs from the sum of
+ *   those rows only by each request's fee, plus any second half (a row
+ *   folds in one half per request; this total adds every one).
  *   A request whose own MyCashback void is set (#4809) holds no money and
  *   is no request.
  * Amounts in different currencies are never added together (D22, #4416);
