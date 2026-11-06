@@ -28,7 +28,28 @@ describe('buildReferralBonusNotifyHook', () => {
       userId: 'referrer-1',
       event: 'referral.bonus_credited',
       occurrenceId: 'legacy:referral-bonus:legacy:purchase:conversion:42',
-      vars: { amount: '20', currency: 'THB' },
+      vars: { amount: '20.00', currency: 'THB' },
+    });
+  });
+
+  /**
+   * #5722 slice 1.1: the credited amount is cut to 2 decimals, never rounded,
+   * like every other money notice (#3106). `String(amount)` sent the raw
+   * float, so a 12.3456 share was emailed as "12.3456 THB".
+   */
+  it('given an amount with more than 2 decimals > then it sends the amount cut to 2 decimals, not rounded', async () => {
+    const dispatch = jest.fn().mockResolvedValue({ status: 'sent' });
+
+    await buildReferralBonusNotifyHook({ dispatch })({
+      userId: 'referrer-1',
+      amount: 12.3456,
+      currency: 'THB',
+      idempotencyKey: 'k',
+    });
+
+    expect(dispatch.mock.calls[0][0].vars).toEqual({
+      amount: '12.34',
+      currency: 'THB',
     });
   });
 

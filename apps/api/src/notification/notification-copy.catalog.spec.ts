@@ -852,3 +852,90 @@ describe('notification copy catalog > a Referral bonus taken back or given back 
     },
   );
 });
+
+/**
+ * #5722 slice 1.1: a security email says WHEN on the Bangkok clock, in the
+ * reader's language. Senders pass one ISO-8601 instant (like `dueAt`) and each
+ * locale formats it: the member day format, the 24-hour time and the zone
+ * Intl names for Bangkok. Before this the sender pre-formatted
+ * "2026-11-06 23:30 UTC" in every language, so a member in Bangkok or Ho Chi
+ * Minh City read a sign-in at 06:30 on the 7th as the night of the 6th.
+ */
+describe('notification copy catalog > security times on the Bangkok clock (#5722)', () => {
+  // 23:30 UTC on the 6th is 06:30 on the 7th in Bangkok (UTC+7, no DST).
+  const LATE_UTC = '2026-11-06T23:30:00.000Z';
+  const SECURITY_KEYS = [
+    'security.new_sign_in',
+    'security.email_changed',
+  ] as const;
+
+  it.each([
+    ['en', 'When: 7 Nov 2026, 06:30 GMT+7'],
+    ['th', 'เมื่อ: 7 พ.ย. 2569 06:30 น. GMT+7'],
+    ['vi', 'Thời điểm: 06:30 GMT+7 7 thg 11, 2026'],
+  ] as const)(
+    'given a 23:30 UTC instant in %s > then the line names the next Bangkok day and its time',
+    (locale, line) => {
+      for (const key of SECURITY_KEYS) {
+        const rendered = renderNotificationCopy(
+          key,
+          { occurredAt: LATE_UTC },
+          locale,
+        );
+        expect({ key, lines: rendered.lines }).toEqual({
+          key,
+          lines: expect.arrayContaining([line]),
+        });
+        // Never the raw instant, never the UTC day, never a UTC label.
+        expect(rendered.text).not.toContain('2026-11-06');
+        expect(rendered.text).not.toContain('T23:30');
+        expect(rendered.text).not.toContain('UTC');
+        // The push and LINE text carry the same time.
+        expect(rendered.push.body).toContain(line);
+      }
+    },
+  );
+
+  it('given a row written before #5722 with the old UTC text > then it re-renders on the Bangkok clock', () => {
+    // The Activity feed re-renders stored vars, so old rows keep reading right.
+    const rendered = renderNotificationCopy(
+      'security.new_sign_in',
+      { occurredAt: '2026-11-06 23:30 UTC' },
+      'th',
+    );
+    expect(rendered.lines).toContain('เมื่อ: 7 พ.ย. 2569 06:30 น. GMT+7');
+  });
+
+  it('given a value that is not a time > then the line keeps the value as sent rather than a broken date', () => {
+    for (const locale of USER_LOCALES) {
+      for (const key of SECURITY_KEYS) {
+        const rendered = renderNotificationCopy(
+          key,
+          { occurredAt: ' yesterday ' },
+          locale,
+        );
+        expect(rendered.text).toContain('yesterday');
+        expect(rendered.text).not.toMatch(/undefined|NaN|Invalid/);
+      }
+    }
+  });
+
+  it('given no time > then there is no When line and the copy still reads in full', () => {
+    for (const locale of USER_LOCALES) {
+      for (const key of SECURITY_KEYS) {
+        const withTime = renderNotificationCopy(
+          key,
+          { occurredAt: LATE_UTC },
+          locale,
+        );
+        for (const occurredAt of [undefined, '   ']) {
+          const rendered = renderNotificationCopy(key, { occurredAt }, locale);
+          expect(rendered.locale).toBe(locale);
+          expect(rendered.lines.length).toBe(withTime.lines.length - 1);
+          expect(rendered.text).not.toContain('GMT+7');
+          expect(rendered.text).not.toMatch(/undefined|NaN|Invalid/);
+        }
+      }
+    }
+  });
+});

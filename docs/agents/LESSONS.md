@@ -151,6 +151,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-07 — Send a member notification's time as an ISO instant; the copy catalog formats it
+- Lesson: Put times in `NotificationEventVars` (`dueAt`, `occurredAt`) as one ISO-8601 instant and let each locale in `notification-copy.catalog.ts` show it on the Bangkok clock (`timeZone: 'Asia/Bangkok'`, `hourCycle: 'h23'`); never write a time text or a "UTC" label in the sender. Pass an OTP email the flow's own lifetime from the constant that sets the stored expiry.
+- Why: Senders wrote "2026-11-06 23:30 UTC" in every language, so a Bangkok or Vietnam member read a 06:30 sign-in on the 7th as the night of the 6th; one fixed "5 minutes" told members their 10-minute codes had died.
+- Source: #5722 slice 1.1
+
 ### 2026-11-07 — A per-row catch on a list also needs one catch per shared read and one log line per call
 - Lesson: When a list makes a per-row field fail soft, find every other optional read that call makes (a single batched read such as the usernames counts too) and catch it the same way. Once a read to the same dependency has failed, start no new read of it in that call: rows already read keep their answer, later rows get the null, and the call logs one line with the first row's id and how many rows it emptied.
 - Why: #5696 caught the shop reads per row, but the one username read still failed page 17's whole list, and with the `deeplinks` or `offers` read down each of up to 500 rows retried its own shop and logged its own warning.

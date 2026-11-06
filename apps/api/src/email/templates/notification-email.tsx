@@ -51,8 +51,8 @@ const OPT_OUT: Record<NotificationEmailLocale, string> = {
  * The shared shell only carries `en`/`th` chrome (footer copy and the Thai font
  * stack). Vietnamese is Latin script, so it renders correctly on the default
  * font and borrows the English chrome — the body, tag, and opt-out line above
- * are still Vietnamese. Widening `EmailLocale` is a separate change that would
- * touch every template's footer.
+ * are still Vietnamese, and `<html lang>` says so (#5722). Widening
+ * `EmailLocale` is a separate change that would touch every template's footer.
  */
 function shellLocale(locale: NotificationEmailLocale) {
   return locale === 'th' ? 'th' : 'en';
@@ -75,6 +75,7 @@ export function NotificationEmail({
       logoUrl={logoUrl}
       previewText={subject}
       locale={shellLocale(locale)}
+      lang={locale}
       tag={TAG[locale][category]}
     >
       <BodyHeading>{subject}</BodyHeading>

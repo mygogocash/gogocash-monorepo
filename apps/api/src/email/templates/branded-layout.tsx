@@ -24,7 +24,15 @@ type Props = {
   logoUrl: string;
   previewText: string;
   variant?: BrandVariant;
+  /** The chrome's language: footer copy and font. Only en and th exist. */
   locale?: EmailLocale;
+  /**
+   * The language the body is written in, declared on `<html lang>` (#5722).
+   * Defaults to `locale`. A Vietnamese body borrows the English chrome, and
+   * without this it was declared `en`, so screen readers read it with English
+   * rules.
+   */
+  lang?: EmailLocale | 'vi';
   /** Short uppercase context tag shown in the header (e.g. "Verify"). */
   tag?: string;
   children: ReactNode;
@@ -40,13 +48,14 @@ export function BrandedLayout({
   previewText,
   variant = 'member',
   locale = 'en',
+  lang = locale,
   tag,
   children,
 }: Props) {
   const accent = accentFor(variant);
   const fontFamily = fontFor(locale);
   return (
-    <Html lang={locale} dir="ltr">
+    <Html lang={lang} dir="ltr">
       <Head />
       <Preview>{previewText}</Preview>
       <Body

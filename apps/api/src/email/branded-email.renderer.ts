@@ -116,10 +116,10 @@ export class BrandedEmailRenderer {
     );
   }
 
-  /** Email-verification OTP (English). */
-  renderOtp(otp: string): Promise<string> {
+  /** Email-verification OTP (English), stating the caller's code lifetime. */
+  renderOtp(otp: string, validForMinutes: number): Promise<string> {
     return renderEmailHtml(
-      createElement(OtpEmail, { logoUrl: this.logoUrl, otp }),
+      createElement(OtpEmail, { logoUrl: this.logoUrl, otp, validForMinutes }),
     );
   }
 

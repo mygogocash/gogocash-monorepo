@@ -40,8 +40,13 @@ export function MyCashbackLinkOtpEmail({
   );
 }
 
+type OtpEmailProps = Props & {
+  /** The calling flow's code lifetime (#5722): 5 for sign-up, 10 for the others. */
+  validForMinutes: number;
+};
+
 /** Email-verification OTP (English) — the LINE-signup / contact-verification flow. */
-export function OtpEmail({ logoUrl, otp }: Props) {
+export function OtpEmail({ logoUrl, otp, validForMinutes }: OtpEmailProps) {
   return (
     <BrandedLayout
       logoUrl={logoUrl}
@@ -56,8 +61,7 @@ export function OtpEmail({ logoUrl, otp }: Props) {
       </BodyText>
       <CodeBox code={otp} />
       <BodyText>
-        This code expires in 5 minutes. For your security, never share it with
-        anyone — not even GoGoCash staff.
+        {`This code expires in ${validForMinutes} minutes. For your security, never share it with anyone — not even GoGoCash staff.`}
       </BodyText>
       <FineText>
         Didn't request this? You can safely ignore this email; no changes will

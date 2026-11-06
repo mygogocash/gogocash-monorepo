@@ -55,7 +55,7 @@ import {
 } from './dto/auth.dto';
 import { Request } from 'express';
 import { FirebaseAuthGuard } from './firebase-auth.guard';
-import { OtpService } from './otp.service';
+import { EMAIL_OTP_TTL_MINUTES, OtpService } from './otp.service';
 import { RateLimitGuard } from './rate-limit.guard';
 import { RateLimit } from './rate-limit.decorator';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
@@ -249,7 +249,9 @@ export class AuthController {
         occurrenceId: `${userId}:${authMethod}:${now.slice(0, 10)}`,
         vars: {
           detail: `Signed in with ${String(result.user?.provider ?? '').trim() || authMethod}`,
-          occurredAt: `${now.slice(0, 10)} ${now.slice(11, 16)} UTC`,
+          // An ISO instant: the copy shows it per locale on the Bangkok clock
+          // (#5722). The occurrence key above stays on the UTC day.
+          occurredAt: now,
         },
       });
     } catch {
@@ -870,7 +872,8 @@ export class AuthController {
         userId,
         event: 'security.email_changed',
         occurrenceId: `email-change:${userId}:${now}`,
-        vars: { occurredAt: `${now.slice(0, 10)} ${now.slice(11, 16)} UTC` },
+        // An ISO instant, shown per locale on the Bangkok clock (#5722).
+        vars: { occurredAt: now },
       });
     } catch {
       // Swallowed by design: see the note above.
@@ -1144,7 +1147,7 @@ export class AuthController {
   async requestOtp(@Body(otpBodyValidation) body: RequestOtpDto) {
     // Generate and send OTP via email
     const otp = await this.otpService.createOtp(body.email);
-    await this.emailService.sendOtp(body.email, otp);
+    await this.emailService.sendOtp(body.email, otp, EMAIL_OTP_TTL_MINUTES);
 
     // SECURITY: Don't leak whether email exists in database
     return {

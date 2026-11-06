@@ -50,7 +50,9 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 
-const OTP_TTL_MS = 10 * 60_000;
+/** The contact code's lifetime; the code email states the same minutes (#5722). */
+const OTP_TTL_MINUTES = 10;
+const OTP_TTL_MS = OTP_TTL_MINUTES * 60_000;
 /** How long a successful verify may be used as proof for a profile save. */
 const VERIFIED_PROOF_TTL_MS = 30 * 60_000;
 const MAX_ATTEMPTS = 5;
@@ -225,7 +227,7 @@ export class UserContactOtpService {
       .exec();
 
     try {
-      await this.emailService.sendOtp(target, otp);
+      await this.emailService.sendOtp(target, otp, OTP_TTL_MINUTES);
     } catch (err) {
       await this.otpModel.deleteOne({ userId, channel, target }).exec();
       throw err;

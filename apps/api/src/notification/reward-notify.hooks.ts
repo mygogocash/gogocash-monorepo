@@ -28,8 +28,13 @@ export function buildReferralBonusNotifyHook(
       event: 'referral.bonus_credited',
       occurrenceId: input.idempotencyKey,
       // Cash, with its currency. Sent as `points` until #2588, which is what
-      // made every locale describe a wallet credit as a points balance.
-      vars: { amount: String(input.amount), currency: input.currency },
+      // made every locale describe a wallet credit as a points balance. Cut to
+      // 2 decimals, never rounded, like every money notice (#3106, #5722):
+      // `String(amount)` sent a 12.3456 share as "12.3456".
+      vars: {
+        amount: cutMoney2(input.amount).toFixed(2),
+        currency: input.currency,
+      },
     });
 }
 

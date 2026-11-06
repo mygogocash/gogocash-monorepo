@@ -226,14 +226,41 @@ describe('BrandedEmailRenderer', () => {
       expect(html).not.toContain('<script>');
       expect(html).toContain('&lt;script&gt;');
     });
+
+    // #5722 slice 1.1: the document language follows the body, so a
+    // Vietnamese email is lang="vi" even though it borrows the English chrome.
+    it.each([
+      [undefined, 'en'],
+      ['en', 'en'],
+      ['th', 'th'],
+      ['vi', 'vi'],
+    ] as const)(
+      'given a body rendered in %s > then the document language is %s',
+      async (locale, lang) => {
+        const html = await makeRenderer().renderNotification({
+          subject: 'Subject',
+          lines: ['Line'],
+          category: 'security',
+          ...(locale ? { locale } : {}),
+        });
+        expect(/<html\b[^>]*\blang="([^"]*)"/.exec(html)?.[1]).toBe(lang);
+      },
+    );
   });
 
   describe('renderOtp / renderLoginOtp', () => {
     it('renders the OTP code intact in the English verification email', async () => {
-      const html = await makeRenderer().renderOtp('824159');
+      const html = await makeRenderer().renderOtp('824159', 5);
       expect(html).toContain('824159');
       expect(html).toContain('verification code');
       expect(html).toContain('<!DOCTYPE');
+    });
+
+    // #5722 slice 1.1: the minutes are the flow's own, not a fixed 5.
+    it('states the minutes the caller says the code lives', async () => {
+      const html = await makeRenderer().renderOtp('824159', 10);
+      expect(html).toContain('This code expires in 10 minutes.');
+      expect(html).not.toContain('5 minutes');
     });
 
     it('renders the OTP code intact in the Thai login email', async () => {

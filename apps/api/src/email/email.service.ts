@@ -96,15 +96,24 @@ export class EmailService {
 
   /**
    * Send a verification OTP (English template). Used by the LINE-signup
-   * email-OTP flow (POST /auth/email/request-otp).
+   * email-OTP flow (POST /auth/email/request-otp), the member MyCashback claim
+   * and the approver's contact-change code.
+   *
+   * `validForMinutes` is the caller's own code lifetime (#5722): the sign-up
+   * code lives 5 minutes and the other two live 10, and one fixed "5 minutes"
+   * told those members their code had died while it still worked.
    */
-  async sendOtp(email: string, otp: string): Promise<void> {
-    const html = await this.branded.renderOtp(otp);
+  async sendOtp(
+    email: string,
+    otp: string,
+    validForMinutes: number,
+  ): Promise<void> {
+    const html = await this.branded.renderOtp(otp, validForMinutes);
     await this.sendEmail({
       to: email,
       subject: 'Your GOGOCASH Verification Code',
       html,
-      text: `Your GOGOCASH verification code is ${otp}. It expires in 5 minutes.`,
+      text: `Your GOGOCASH verification code is ${otp}. It expires in ${validForMinutes} minutes.`,
     });
   }
 

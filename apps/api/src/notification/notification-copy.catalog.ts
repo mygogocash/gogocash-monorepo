@@ -152,6 +152,48 @@ const enDueDay = (vars: NotificationEventVars) => dueDayIn(vars, 'en-GB');
 const thDueDay = (vars: NotificationEventVars) => dueDayIn(vars, 'th-TH');
 const viDueDay = (vars: NotificationEventVars) => dueDayIn(vars, 'vi-VN');
 
+/**
+ * When a security event happened, in the reader's language (#5722).
+ *
+ * Senders pass one ISO-8601 instant, like `dueAt`, and each locale formats it:
+ * the member day format above, the 24-hour time, and the zone name Intl gives
+ * Bangkok ("GMT+7"), read on the Bangkok clock. Thai and Vietnamese members
+ * live on that clock, so a 23:30 UTC sign-in reads as 06:30 the next morning,
+ * the time they saw on their phone.
+ *
+ * Rows written before #5722 carry "2026-11-07 03:12 UTC", which parses to the
+ * same instant, so the Activity feed re-renders them on the Bangkok clock too.
+ * A value that is not a time is printed as sent, never as "Invalid Date"; an
+ * absent one is empty, and the copy drops the line.
+ */
+function occurredAtIn(vars: NotificationEventVars, locale: string): string {
+  const raw = vars.occurredAt?.trim();
+  if (!raw) return '';
+  const at = new Date(raw);
+  if (Number.isNaN(at.getTime())) return raw;
+  return at.toLocaleString(locale, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    timeZone: 'Asia/Bangkok',
+    timeZoneName: 'short',
+  });
+}
+const enOccurredAt = (vars: NotificationEventVars) =>
+  occurredAtIn(vars, 'en-GB');
+const thOccurredAt = (vars: NotificationEventVars) =>
+  occurredAtIn(vars, 'th-TH');
+const viOccurredAt = (vars: NotificationEventVars) =>
+  occurredAtIn(vars, 'vi-VN');
+
+/** "When: …" in the reader's words, or nothing when the sender gave no time. */
+function whenLine(label: string, at: string): string {
+  return at ? `${label}: ${at}` : '';
+}
+
 /* -------------------------------------------------------------------------- */
 /* English — the floor                                                         */
 /* -------------------------------------------------------------------------- */
@@ -361,7 +403,7 @@ const en: NotificationLocaleCopy = {
     subject: () => 'Your GoGoCash account email was changed',
     lines: (vars) => [
       'This address is now the verified email on your GoGoCash account.',
-      vars.occurredAt?.trim() ? `When: ${vars.occurredAt.trim()}` : '',
+      whenLine('When', enOccurredAt(vars)),
       'If you did not make this change, contact support immediately — someone else may have access to your account.',
     ],
   },
@@ -370,7 +412,7 @@ const en: NotificationLocaleCopy = {
     lines: (vars) => [
       'Your account was signed in to.',
       vars.detail?.trim() ? `Details: ${vars.detail.trim()}` : '',
-      vars.occurredAt?.trim() ? `When: ${vars.occurredAt.trim()}` : '',
+      whenLine('When', enOccurredAt(vars)),
       'If this was not you, change your sign-in method and contact support.',
     ],
   },
@@ -558,7 +600,7 @@ const th: Partial<NotificationLocaleCopy> = {
     subject: () => 'อีเมลของบัญชี GoGoCash ของคุณถูกเปลี่ยนแปลง',
     lines: (vars) => [
       'อีเมลนี้เป็นอีเมลที่ยืนยันแล้วของบัญชี GoGoCash ของคุณ',
-      vars.occurredAt?.trim() ? `เมื่อ: ${vars.occurredAt.trim()}` : '',
+      whenLine('เมื่อ', thOccurredAt(vars)),
       'หากคุณไม่ได้ทำการเปลี่ยนแปลงนี้ กรุณาติดต่อฝ่ายช่วยเหลือทันที อาจมีผู้อื่นเข้าถึงบัญชีของคุณ',
     ],
   },
@@ -567,7 +609,7 @@ const th: Partial<NotificationLocaleCopy> = {
     lines: (vars) => [
       'มีการเข้าสู่ระบบบัญชีของคุณ',
       vars.detail?.trim() ? `รายละเอียด: ${vars.detail.trim()}` : '',
-      vars.occurredAt?.trim() ? `เมื่อ: ${vars.occurredAt.trim()}` : '',
+      whenLine('เมื่อ', thOccurredAt(vars)),
       'หากไม่ใช่คุณ กรุณาเปลี่ยนวิธีเข้าสู่ระบบและติดต่อฝ่ายช่วยเหลือ',
     ],
   },
@@ -757,7 +799,7 @@ const vi: Partial<NotificationLocaleCopy> = {
     subject: () => 'Email tài khoản GoGoCash của bạn đã được thay đổi',
     lines: (vars) => [
       'Địa chỉ này hiện là email đã xác minh của tài khoản GoGoCash của bạn.',
-      vars.occurredAt?.trim() ? `Thời điểm: ${vars.occurredAt.trim()}` : '',
+      whenLine('Thời điểm', viOccurredAt(vars)),
       'Nếu bạn không thực hiện thay đổi này, hãy liên hệ bộ phận hỗ trợ ngay — có thể người khác đang truy cập tài khoản của bạn.',
     ],
   },
@@ -766,7 +808,7 @@ const vi: Partial<NotificationLocaleCopy> = {
     lines: (vars) => [
       'Tài khoản của bạn vừa được đăng nhập.',
       vars.detail?.trim() ? `Chi tiết: ${vars.detail.trim()}` : '',
-      vars.occurredAt?.trim() ? `Thời điểm: ${vars.occurredAt.trim()}` : '',
+      whenLine('Thời điểm', viOccurredAt(vars)),
       'Nếu đây không phải bạn, hãy đổi phương thức đăng nhập và liên hệ bộ phận hỗ trợ.',
     ],
   },
