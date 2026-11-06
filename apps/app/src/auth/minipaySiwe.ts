@@ -3,6 +3,11 @@ import { Platform } from "react-native";
 import type { BackendLoginResponse } from "@mobile/auth/firebaseLogin";
 import { mapLoginResponseToMobileSession } from "@mobile/auth/firebaseLogin";
 import {
+  isMiniPayRuntime,
+  readMiniPayEthereumProvider,
+  type MiniPayEthereumProvider,
+} from "@mobile/auth/miniPayRuntime";
+import {
   readPdpaConsentHeaders,
   type ConsentIdReader,
 } from "@mobile/pdpa/consentHeaders";
@@ -28,18 +33,15 @@ import {
 
 const CELO_MAINNET_CHAIN_ID = 42220;
 
-type EthereumRequestArgs = {
-  method: string;
-  params?: unknown[];
-};
-
-export type MiniPayEthereumProvider = {
-  isMiniPay?: boolean;
-  request: (args: EthereumRequestArgs) => Promise<unknown>;
-};
+// The runtime check lives in its own module (#5364) so the build-header reader
+// can ask it without importing this sign-in module; see miniPayRuntime.ts.
+export {
+  isMiniPayRuntime,
+  readMiniPayEthereumProvider,
+  type MiniPayEthereumProvider,
+} from "@mobile/auth/miniPayRuntime";
 
 type BrowserWindow = {
-  ethereum?: MiniPayEthereumProvider;
   location?: { host?: string; href?: string; origin?: string };
 };
 
@@ -48,22 +50,6 @@ function getBrowserWindow(): BrowserWindow | null {
     return null;
   }
   return window as unknown as BrowserWindow;
-}
-
-/** True when this page is running inside MiniPay's injected wallet browser. */
-export function isMiniPayRuntime(): boolean {
-  return Boolean(readMiniPayEthereumProvider()?.isMiniPay);
-}
-
-export function readMiniPayEthereumProvider(): MiniPayEthereumProvider | null {
-  const ethereum = getBrowserWindow()?.ethereum;
-  if (!ethereum || typeof ethereum.request !== "function") {
-    return null;
-  }
-  if (ethereum.isMiniPay !== true) {
-    return null;
-  }
-  return ethereum;
 }
 
 export function buildMiniPaySiweMessage(input: {

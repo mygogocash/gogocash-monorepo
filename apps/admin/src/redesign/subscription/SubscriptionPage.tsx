@@ -35,6 +35,7 @@ import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
 import MemberCell from "../ui/MemberCell";
+import { isRefusal } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import SummaryFrames from "../ui/SummaryFrames";
@@ -58,7 +59,6 @@ import {
   planDraftProblems,
   planFilterOptions,
   planNameWords,
-  readRefused,
   startedSubLine,
   subscribersLine,
   subscriptionFrames,
@@ -284,7 +284,7 @@ export default function SubscriptionPage() {
     // Board 1F: a read failed with nothing read before it. Try again only
     // when a failed read was not a refusal.
     const refused = [statsQ, plansQ].every(
-      (read) => !read.isLoadingError || readRefused(read.error),
+      (read) => !read.isLoadingError || isRefusal(read.error),
     );
     body = (
       <ReadProblem
@@ -313,7 +313,7 @@ export default function SubscriptionPage() {
         <ReadProblem
           what="subscriptions"
           error={listQ.error}
-          onRetry={readRefused(listQ.error) ? null : () => void listQ.refetch()}
+          onRetry={isRefusal(listQ.error) ? null : () => void listQ.refetch()}
         />
       );
     } else if (listQ.data.total === 0) {

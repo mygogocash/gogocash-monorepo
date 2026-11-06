@@ -179,7 +179,10 @@ describe('PointService geo scope', () => {
     );
   });
 
-  it('returns no leaderboard rows for an empty assignment on a global quest', async () => {
+  // #5645 review, L1: an assignment with no country reads no worldwide
+  // record, so a global quest is out of its scope, refused before any
+  // leaderboard row is read.
+  it('refuses an empty assignment a global quest and reads no leaderboard row', async () => {
     const questId = '507f1f77bcf86cd799439016';
     const findById = jest.fn().mockReturnValue({
       populate: jest.fn().mockReturnThis(),
@@ -194,12 +197,10 @@ describe('PointService geo scope', () => {
     const service = makePointService({ findById }, { find });
     const leaderboard = jest.spyOn(service, 'getQuestRankListOfPoint');
 
-    const result = await service.getQuestAdminLeaderboard(
-      questId,
-      EMPTY_ACCESS,
-    );
+    await expect(
+      service.getQuestAdminLeaderboard(questId, EMPTY_ACCESS),
+    ).rejects.toThrow(ADMIN_GEO_OUT_OF_SCOPE);
 
-    expect(result.data).toEqual([]);
     expect(leaderboard).not.toHaveBeenCalled();
     expect(find).not.toHaveBeenCalled();
   });

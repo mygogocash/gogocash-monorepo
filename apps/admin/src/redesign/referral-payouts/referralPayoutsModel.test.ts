@@ -17,7 +17,6 @@ import {
   exportFileName,
   exportedWords,
   isPayoutView,
-  isRefusal,
   lineNote,
   liveRules,
   money,
@@ -30,7 +29,6 @@ import {
   rateWords,
   reasonParam,
   reasonWords,
-  refusalWords,
   ruleLine,
   slotsNote,
   slotsWords,
@@ -870,58 +868,5 @@ describe("the side panel's words (1C)", () => {
       "Waiting for partner",
     );
     expect(lineNote({ state: "voided", paid_at: null })).toBe("Voided");
-  });
-});
-
-describe("isRefusal: a 403, which trying again cannot change", () => {
-  it("reads the status from an axios error or a plain one", () => {
-    expect(isRefusal({ response: { status: 403 } })).toBe(true);
-    expect(isRefusal({ status: 403 })).toBe(true);
-  });
-
-  it("anything else is not a refusal", () => {
-    expect(isRefusal({ response: { status: 500 } })).toBe(false);
-    expect(isRefusal({ status: 401 })).toBe(false);
-    expect(isRefusal(new Error("Network Error"))).toBe(false);
-    expect(isRefusal(null)).toBe(false);
-    expect(isRefusal("403")).toBe(false);
-  });
-
-  // #5363: only a 403 loses Try again. A bad request, a missing route and a
-  // rate limit can read differently next time (the app keeps its retries for
-  // 429), so they are not refusals in either shape.
-  it.each([400, 404, 429])(
-    "a %i is not a refusal, as an axios error or as the admin client's answer (#5363)",
-    (status) => {
-      expect(isRefusal({ response: { status } })).toBe(false);
-      expect(isRefusal({ status })).toBe(false);
-    },
-  );
-});
-
-describe("refusalWords: what a 403 says (#5363)", () => {
-  it("the server's own words, from the admin client's answer or an axios error", () => {
-    const body = {
-      statusCode: 403,
-      message: "This record is outside your assigned markets.",
-    };
-    expect(refusalWords({ status: 403, data: body })).toBe(
-      "This record is outside your assigned markets.",
-    );
-    expect(refusalWords({ response: { status: 403, data: body } })).toBe(
-      "This record is outside your assigned markets.",
-    );
-  });
-
-  it("a 403 with no words of its own reads the plain no-permission line, never that the server did not answer", () => {
-    for (const error of [
-      { status: 403, data: "" },
-      { status: 403, data: { statusCode: 403, message: "" } },
-      { response: { status: 403, data: {} } },
-    ]) {
-      expect(refusalWords(error)).toBe(
-        "You don't have permission to do that. Ask an administrator if you need access.",
-      );
-    }
   });
 });

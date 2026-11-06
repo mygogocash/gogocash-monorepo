@@ -713,6 +713,35 @@ describe("refreshModel: an apply that failed (#4207)", () => {
     );
   });
 
+  it("applyFailure > given the server says this request's run ended without finishing (409 failed earlier) > then it says part of the month may already be refreshed, where to look, and that applying again is safe (#5211 review L3)", () => {
+    const STOPPED =
+      "This refresh stopped before it finished, so part of the month may already be refreshed, and Platform activity may show only its start entry. Cancel, then press Preview changes again and apply: refreshing a month again is safe, as statuses only move forward.";
+    expect(
+      applyFailure(
+        apiFailure(
+          "This attempt failed earlier. Check the record, then preview it again.",
+          409,
+        ),
+      ),
+    ).toBe(STOPPED);
+    // The raw AxiosError shape too.
+    expect(
+      applyFailure({
+        response: {
+          status: 409,
+          data: {
+            message:
+              "This attempt failed earlier. Check the record, then preview it again.",
+          },
+        },
+      }),
+    ).toBe(STOPPED);
+    // Only a 409 says so: another status keeps the server's words.
+    expect(applyFailure(apiFailure("It failed earlier today.", 400))).toBe(
+      "It failed earlier today.",
+    );
+  });
+
   it("applyFailure > given the server stopped with an error (500) > then never 'Nothing was written'", () => {
     expect(applyFailure(apiFailure("Internal server error", 500))).toBe(
       "Internal server error. Part of the month may already be refreshed; check Platform activity before you apply again.",

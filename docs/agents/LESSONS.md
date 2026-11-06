@@ -24,6 +24,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-06 — Destructure a ref a hook hands back before passing it to JSX
+- Lesson: When a hook returns a ref in an object (`useRefusalFocus` in `redesign/ui/RefusalLine.tsx`), destructure it (`const { ref: refusalRef } = useRefusalFocus(refused)`) and pass `ref={refusalRef}`; never `ref={result.ref}`.
+- Why: `lint:react-contract` (`react-hooks/refs`) reads `result.ref` in render as a ref access and fails `lint:ci`, though typecheck and every test pass.
+- Source: #5363
+
+### 2026-11-06 — A switched-off option locks only ticking it, never unticking it
+- Lesson: When the API has a channel or option switched off, lock only a new tick: a record saved with it ticked must be able to untick it and tick it back, and the hint says so. Never turn a box off as it is pressed, or focus falls to the page body.
+- Why: Page 50's Edit panel locked a ticked In-app box while In-app was off, so an In-app campaign could be neither sent (the API refuses it) nor changed to push only there; the first fix locked the box once unticked, and Chrome dropped focus to `<body>`.
+- Source: #5265 (follow-up to #5643)
+
 ### 2026-11-06 — A refused pick never falls through to the decision that pays
 - Lesson: When the server turns the admin's chosen card off (a refusal, then a fresh preview), choose nothing and make the admin pick again; never fall through to another card, and start the reason empty whenever the chosen decision changes.
 - Why: Page 17's "else Keep, else Release" moved a refused Keep onto Release with the Keep's reason still typed, so one tick and one press would have released the conversion with that reason in Platform activity.
@@ -90,6 +100,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #938; see [mock-mode](../../knowledge/admin/mock-mode.md)
 
 ## api
+
+### 2026-11-06 — A keyed write that replays a stored answer is a read: scope it and log it
+- Lesson: When a repeat of an idempotency key answers the stored result before any refusal (names, a reason, file names), check the stored record's members against the caller's markets and write a personal-data read row before answering; keep a still-running repeat on its 503, and take the admin's scope with no default (`requireAdminGeoAccess`), never `HQ_ACCESS`.
+- Why: The member merge replayed a finished `mergeId` to any Super Admin who sent the pair, outside their markets and unlogged, and its `access ?? HQ_ACCESS` would have let a caller that forgot the scope pass the head-office-only MyCashback rule.
+- Source: #4336 (#5601 privacy review, follow-ups 21, 22 and 35)
 
 ### 2026-11-06 — A refusal the admin must read as "nothing was sent" carries a contract code, 503s included
 - Lesson: When an admin page reads an uncoded 5xx as "may have landed" (page 50's `isRefusal`), give every definite refusal on that route a contract code that the error filter passes, kill-switch 503s included (`CAMPAIGN_SENDING_DISABLED`, `CAMPAIGN_INDEXES_NOT_READY`), thrown before any write, with words that say nothing happened; keep the uncoded 5xx for the outcomes nobody knows.
@@ -173,6 +188,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## app
 
+### 2026-11-06 — Granular web chunks cut only what the root layout does not import
+- Lesson: With `experiments.chunking.mode: "granular"` and the single-page web export, `index.html` links only the runtime and `entry`; every route then fetches its own `__shared-*` chunks. Measure the JavaScript a route downloads before it shows (resource timing up to "ready"), not the `<script>` tags, and look at what the root layout and providers import: that code is still downloaded by every route.
+- Why: The script tags drop from 1,562 KB to 238 KB with Brotli, but home still downloads 1,355 KB before it shows (1,586 KB before), because Sentry, contracts, Firebase, PostHog, Reanimated and the icon set load from the root.
+- Source: #4148
+
+### 2026-11-06 — A header the API reads goes on the plain sign-in fetches too
+- Lesson: `MobileApiClient` headers never reach the sign-in requests (`auth/firebaseLogin`, `lineLogin`, `telegramLogin`, `telegramMiniApp`, `minipaySiwe` are plain fetches), so spread a new header into each one; and keep what they import free of sign-in modules (`api/clientBuildHeader.ts` reads MiniPay from `auth/miniPayRuntime.ts`, never `minipaySiwe`).
+- Why: The member sign-in log stored null platform and app version on every row because only the client sent `X-GoGoCash-Client`; reading MiniPay through `minipaySiwe` would have made a `firebaseLogin` require cycle.
+- Source: #5364
+
 ### 2026-11-05 — A new GoGoLink server reason goes into the app's parser in the same PR
 - Lesson: When you add a value to the API's `GOLINK_DECISION_REASONS` or statuses, add it to `SERVER_DECISION_REASONS` (or the status set) in `apps/app/src/api/golinkPreview.ts` with a `parseGoLinkServerDecision` test, and make the client fallback reach the same outcome.
 - Why: The parser returns null for a value it does not know, so the app drops the whole decision and runs its own resolver; no test fails, and installed builds keep doing that until they update.
@@ -204,6 +229,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #5487
 
 ## money
+
+### 2026-11-06 — A run's finish write is guarded on `status: 'running'`
+- Lesson: When a stale run can be ended (`abandoned`) while it may still be live, write its finish with `{ idempotency_key, status: 'running' }` and keep a late result beside it (`late_outcome`), never over the terminal status; end stale runs once in the shared runner (`runApply`), not in each caller.
+- Why: A month refresh still going at 91 minutes was told "failed earlier" by its own request id, then its late finish turned `abandoned` into `completed`; three callers had copies of the stale end and three siblings had none, so their cut runs said "still running" for ever.
+- Source: #5211 (review round 1, L2 and L4)
 
 ### 2026-11-06 — A writer that reads a row and writes it back leaves out the fields it does not own
 - Lesson: When a field becomes editable (a Keep's note change), grep every writer that reads the row and hands it back whole (`{ ...stored, ... }` into `lifecycleService.ingest`) and `delete` that field from its payload; only its owner writes it. Pin each such writer on real Mongo with the edit landing between its read and its write.
@@ -302,6 +332,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: A top-level `sources` lookup finds nothing in a Metro map, so every route looked absent; sizing with the comment lines left in overcounts every file against a production build.
 - Source: #3359 (`scripts/perf-budgets.mjs`)
 
+### 2026-11-06 — A guard script's run test compares real paths, and a test runs its command line
+- Lesson: In a Node script that is both imported by tests and run by a build, write the run test as `realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url))` in a try/catch (see `scripts/check-hidden-code.mjs`), never ``import.meta.url === `file://${process.argv[1]}` ``; and add a test that spawns `node <script>` and checks its exit code, including from a symlinked folder.
+- Why: `import.meta.url` is a percent-encoded URL of the real path, so from a checkout path with a space, Thai, `%` or `#`, or through a symlink, the script did nothing and exited 0; tests that import the function stayed green with the run test replaced by `if (false)`.
+- Source: #4148 review (same class as #5307)
+
 ### 2026-11-06 — Give `risk-tier.mjs --files` one argument per path
 - Lesson: Feed `scripts/risk-tier.mjs --files` from `git diff -z --name-only --no-renames origin/main...HEAD | xargs -0 -n 100`, never from an unquoted shell variable such as `--files $FILES`.
 - Why: zsh does not split an unquoted variable, so the script got all eight paths as one name with newlines in it, matched no rule and printed `Risk tier: low` and `founder-lock: ok` for a medium-tier API change.
@@ -338,6 +373,21 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-06 — Run the API's jest with `--no-watchman` in a worktree
+- Lesson: In a worktree under `.claude/worktrees/`, run `npm test -- --no-watchman <specs>` in apps/api, as `npm run test:mongo` does.
+- Why: Watchman watches the whole primary checkout, every worktree included; its recrawl kept a two-spec run silent for over 20 minutes, while the same run with `--no-watchman` finished in minutes.
+- Source: #5211 (follow-up, month Apply start entry)
+
+### 2026-11-06 — A "nothing found" source scan must also prove it finds something
+- Lesson: Next to the "no file breaks the rule" assertion, assert that the same scan finds the allowed file's own hits (and reaches every code folder), and run the scanner on a throwaway folder that breaks the rule in every import form.
+- Why: A walker that skips folders or a pattern that matches nothing returns an empty list, so the main assertion passes without reading anything; on #3353 four of eight mutants were caught only by those two extra tests.
+- Source: #3353 (phosphor import guard, mutants M1 to M8)
+
+### 2026-11-06 — Pin focus after a Try again's read answers, not after the click
+- Lesson: To test where focus goes after Try again, hold the read with a promise, click, and assert focus only after the read answers (success, 403 and 5xx each); a TanStack refetch over cached data keeps `isError` true, so the button stays mounted and focused until then.
+- Why: The button leaves only when the answer lands, so a test that checks focus right after the click passes while the browser drops focus to the body a moment later; page 44's editor shipped that way.
+- Source: #5281 (follow-ups from the #5389 round-2 review)
 
 ### 2026-11-06 — `rerender` needs a new element to render the page again
 - Lesson: To make a page read a mocked hook's new value later (a list re-read that lands after the outcome), call `rerender(page())` with a fresh element from a function, never the element object you passed to `render`.

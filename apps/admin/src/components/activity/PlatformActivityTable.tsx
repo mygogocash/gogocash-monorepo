@@ -23,6 +23,8 @@ export const PLATFORM_ACTIVITY_ACTION_OPTIONS = [
   "admin_user.invited",
   "admin_user.password_reset",
   "admin_user.updated",
+  // #5211: page 22's month Apply and IDs box, and partner refresh.
+  "conversion.partner_refresh",
   "credit_score.config_updated",
   "credit_score.overridden",
   "fee_coupon.created",
@@ -46,6 +48,8 @@ export const PLATFORM_ACTIVITY_ACTION_OPTIONS = [
 export const PLATFORM_ACTIVITY_ENTITY_OPTIONS = [
   "",
   "admin_user",
+  "conversion_cohort",
+  "conversion_ids",
   "credit_score_config",
   "membership_tier",
   "referral_programme",

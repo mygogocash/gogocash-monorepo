@@ -318,11 +318,6 @@ export function pendingPayoutLine(pending: PendingReward): string {
   return pending.reference ? `${kind} · ${pending.reference}` : kind;
 }
 
-/** A read the server refused: its words, never "Could not load" with Try again. */
-export function isRefusal(error: unknown): boolean {
-  return (error as { status?: unknown } | null)?.status === 403;
-}
-
 /** No answer, or one that did not prove the reward: never "nothing was given". */
 export function unsureWords(words: string): string {
   return `${words} ${UNSURE}`;

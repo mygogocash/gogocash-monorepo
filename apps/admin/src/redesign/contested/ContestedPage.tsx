@@ -22,6 +22,7 @@ import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import FilterBar from "../ui/FilterBar";
 import IdCopy from "../ui/IdCopy";
 import Notice from "../ui/Notice";
+import { isRefusal } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames from "../ui/SummaryFrames";
 import WhoOwnsItDialog from "./WhoOwnsItDialog";
@@ -29,7 +30,6 @@ import {
   accountLabel,
   contestedFrames,
   countLine,
-  isRefusal,
   isSearchNotApplied,
   largestBalanceFirst,
   listLine,

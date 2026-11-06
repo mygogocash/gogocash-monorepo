@@ -41,6 +41,7 @@ import FilterBar from "../ui/FilterBar";
 import FormField from "../ui/FormField";
 import MemberCell from "../ui/MemberCell";
 import Notice from "../ui/Notice";
+import { isRefusal } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import {
@@ -69,7 +70,7 @@ import {
   type GivenRewardsKindFilter,
   type RewardStatusTag,
 } from "./givenRewardsModel";
-import { isRefusal, mayGiveReward, moneyText } from "./rewardsModel";
+import { mayGiveReward, moneyText } from "./rewardsModel";
 
 const SEARCH_DEBOUNCE_MS = 300;
 
