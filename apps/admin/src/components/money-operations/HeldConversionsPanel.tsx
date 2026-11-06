@@ -50,6 +50,9 @@ const REFUSAL_LABEL: Record<HeldReleaseRefusal, string> = {
   integrity_hold: "Failed the integrity check",
   programme_hold: "Partner does not allow cashback",
   refused_earlier: "An earlier release was refused",
+  // #5185 (founder decision, 7 Nov 2026): Release waits for a re-read.
+  click_proof_unread:
+    "Click proof could not be read. Try again before releasing",
 };
 
 function reasonLabel(reason: string | null): string {
@@ -283,10 +286,27 @@ export default function HeldConversionsPanel() {
                 <div>
                   <dt className="text-gray-600">Release would set status to</dt>
                   <dd>
-                    {summary.release.possible
-                      ? (STATUS_LABEL[summary.release.restores_to ?? ""] ??
-                        summary.release.restores_to)
-                      : `Not possible: ${refusalLabel(summary.release.refusal)}`}
+                    {summary.release.possible ? (
+                      (STATUS_LABEL[summary.release.restores_to ?? ""] ??
+                      summary.release.restores_to)
+                    ) : (
+                      <span>{`Not possible: ${refusalLabel(summary.release.refusal)}`}</span>
+                    )}
+                    {summary.release.refusal === "click_proof_unread" ? (
+                      // #5185 (founder decision, 7 Nov 2026): the server could
+                      // not read the click proof; Release waits for a preview
+                      // that reads it.
+                      <>
+                        {" "}
+                        <button
+                          type="button"
+                          className="underline"
+                          onClick={() => void openPreview(selected)}
+                        >
+                          Try again
+                        </button>
+                      </>
+                    ) : null}
                   </dd>
                 </div>
                 <div>

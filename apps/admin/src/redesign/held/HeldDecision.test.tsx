@@ -884,3 +884,181 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
     }
   });
 });
+
+/*
+ * #5185 (founder decision, 7 Nov 2026): when the server's preview could not
+ * read the click proof (every proof line says "Could not be read this time"),
+ * Release is off in the founder's words until a re-read works, and Keep stays
+ * available. Try again reads the preview again; focus lands on what the
+ * re-read leaves to press.
+ */
+describe("Release waits for a click-proof re-read (#5185, founder decision 7 Nov 2026)", () => {
+  const UNREAD_HELP =
+    "Cannot release. Click proof could not be read. Try again before releasing.";
+
+  function unreadPreview(row: HeldConversionRow) {
+    return heldPreview(
+      heldRow({
+        ...row,
+        user_id: "6650a1b2c3d4e5f6a77c1d03",
+        click_proof: null,
+        release: {
+          possible: false,
+          restores_to: null,
+          refusal: "click_proof_unread",
+        },
+      }),
+      `tok-${String(row.conversion_id)}-unread00`,
+    );
+  }
+
+  it("Release is off in the founder's words and Keep stays on, chosen; Try again reads again, Release opens and takes focus", async () => {
+    api.previewHeldConversion
+      .mockResolvedValueOnce(unreadPreview(board("90401")))
+      .mockResolvedValueOnce(heldPreview(board("90401")));
+    const user = userEvent.setup();
+    renderDecision(board("90401"));
+
+    const release = await screen.findByRole("radio", { name: "Release" });
+    expect(release).toBeDisabled();
+    expect(release).toHaveAccessibleDescription(UNREAD_HELP);
+    const keep = screen.getByRole("radio", { name: "Keep on hold" });
+    expect(keep).toBeEnabled();
+    expect(keep).toBeChecked();
+    const again = screen.getByRole("button", { name: "Try again" });
+    expect(again).toHaveAccessibleDescription(UNREAD_HELP);
+    expect(screen.queryByRole("button", { name: /^Release to/ })).toBeNull();
+
+    await user.click(again);
+    const reopened = await screen.findByRole("radio", { name: "Release" });
+    await waitFor(() => expect(reopened).toBeEnabled());
+    expect(api.previewHeldConversion).toHaveBeenCalledTimes(2);
+    expect(api.previewHeldConversion).toHaveBeenLastCalledWith("90401", {
+      includeReview: true,
+    });
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    await waitFor(() => expect(reopened).toHaveFocus());
+    expect(api.decideHeldConversion).not.toHaveBeenCalled();
+  });
+
+  it("a re-read that still cannot read the proof keeps Release off, and focus lands on the new Try again", async () => {
+    let answer: (value: unknown) => void = () => {};
+    api.previewHeldConversion
+      .mockResolvedValueOnce(unreadPreview(board("90401")))
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+    const user = userEvent.setup();
+    renderDecision(board("90401"));
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    // While it reads, the pressed button is gone.
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Loading the decision",
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    await act(async () => {
+      answer(unreadPreview(board("90401")));
+    });
+    const again = await screen.findByRole("button", { name: "Try again" });
+    await waitFor(() => expect(again).toHaveFocus());
+    expect(screen.getByRole("radio", { name: "Release" })).toBeDisabled();
+  });
+
+  it("a re-read the server does not answer shows Could not load, and focus lands on its Try again", async () => {
+    api.previewHeldConversion
+      .mockResolvedValueOnce(unreadPreview(board("90401")))
+      .mockRejectedValueOnce({
+        status: 500,
+        data: { statusCode: 500, message: "Internal server error" },
+      });
+    const user = userEvent.setup();
+    renderDecision(board("90401"));
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load the decision");
+    const retry = within(alert).getByRole("button", { name: "Try again" });
+    await waitFor(() => expect(retry).toHaveFocus());
+  });
+
+  it("Keep goes through on that preview, with its token", async () => {
+    api.previewHeldConversion.mockResolvedValue(unreadPreview(board("90401")));
+    api.decideHeldConversion.mockResolvedValue({
+      kept: true,
+      conversion_id: "90401",
+      operation_status: "completed",
+      idempotency_key: "server-echo-0000009",
+      replayed: false,
+    });
+    const user = userEvent.setup();
+    const { onDecided } = renderDecision(board("90401"));
+    await user.type(
+      await screen.findByRole("textbox", { name: "Reason" }),
+      REASON,
+    );
+    await user.click(screen.getByRole("checkbox", { name: TICK }));
+    await user.click(screen.getByRole("button", { name: "Keep on hold" }));
+    await waitFor(() => expect(onDecided).toHaveBeenCalledTimes(1));
+    expect(sentBodies()).toEqual([
+      expect.objectContaining({
+        decision: "keep",
+        preview_token: "tok-90401-unread00",
+      }),
+    ]);
+  });
+
+  it("focus the admin moved while the re-read loads stays where they put it", async () => {
+    let answer: (value: unknown) => void = () => {};
+    api.previewHeldConversion
+      .mockResolvedValueOnce(unreadPreview(board("90401")))
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+    const user = userEvent.setup();
+    renderDecision(board("90401"));
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+      expect(api.previewHeldConversion).toHaveBeenCalledTimes(2),
+    );
+    const elsewhere = document.createElement("button");
+    elsewhere.textContent = "Elsewhere";
+    document.body.append(elsewhere);
+    elsewhere.focus();
+    await act(async () => {
+      answer(heldPreview(board("90401")));
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("radio", { name: "Release" })).toBeEnabled(),
+    );
+    expect(elsewhere).toHaveFocus();
+    elsewhere.remove();
+  });
+
+  it("Try again is off while a decision runs, so no re-read swaps the preview under it", async () => {
+    api.previewHeldConversion.mockResolvedValue(unreadPreview(board("90401")));
+    api.decideHeldConversion.mockReturnValue(new Promise(() => {}));
+    const user = userEvent.setup();
+    renderDecision(board("90401"));
+    await user.type(
+      await screen.findByRole("textbox", { name: "Reason" }),
+      REASON,
+    );
+    await user.click(screen.getByRole("checkbox", { name: TICK }));
+    await user.click(screen.getByRole("button", { name: "Keep on hold" }));
+    await waitFor(() =>
+      expect(api.decideHeldConversion).toHaveBeenCalledTimes(1),
+    );
+    expect(screen.getByRole("button", { name: "Try again" })).toBeDisabled();
+    expect(api.previewHeldConversion).toHaveBeenCalledTimes(1);
+  });
+
+  it("a row the server can release shows no Try again", async () => {
+    api.previewHeldConversion.mockResolvedValue(heldPreview(board("90401")));
+    renderDecision(board("90401"));
+    expect(await screen.findByRole("radio", { name: "Release" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+});

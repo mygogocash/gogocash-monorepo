@@ -75,6 +75,9 @@ const REFUSAL_WORDS: Record<HeldReleaseRefusal, string> = {
   integrity_hold: "Failed the integrity check",
   programme_hold: "The partner does not allow cashback",
   refused_earlier: "An earlier release was refused",
+  // #5185 (founder decision, 7 Nov 2026): Release waits for a re-read.
+  click_proof_unread:
+    "Click proof could not be read. Try again before releasing",
 };
 
 const PARTNER_STATUS_WORDS: Record<string, string> = {
@@ -499,6 +502,17 @@ function keepOffWords(refusal: HeldKeepRefusal | null | undefined): string {
   return refusal === "already_kept"
     ? "It is already kept on hold."
     : "It is no longer an open hold.";
+}
+
+/**
+ * True when the server's preview could not read the click proof (#5185,
+ * founder decision 7 Nov 2026): Release stays off until a re-read works, so
+ * the panel offers Try again, which reads the preview again.
+ */
+export function waitsForClickProofReread(
+  summary: Pick<HeldConversionPreview, "release">,
+): boolean {
+  return summary.release.refusal === "click_proof_unread";
 }
 
 /** The two cards from the preview: board 1B, and 1C when Release is off. */

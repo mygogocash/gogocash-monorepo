@@ -194,6 +194,34 @@ type HeldReleaseRefusal =
   | 'refused_earlier';
 
 /**
+ * #5185 (founder decision, 7 Nov 2026): the preview could not read the click
+ * proof of a row that names a member (its shop read failed), so Release stays
+ * off until a preview reads it. Checked after the row's own refusals: a row
+ * the release path would refuse anyway keeps that answer.
+ */
+const CLICK_PROOF_UNREAD = 'click_proof_unread';
+
+/**
+ * #5185 (founder decision, 7 Nov 2026): the decide releases only what its
+ * preview offered. The Release refusal the stored preview showed, or null
+ * when it offered Release (or stored no Release part to read).
+ */
+function previewedReleaseRefusal(preview: {
+  summary?: unknown;
+}): string | null {
+  const summary =
+    preview.summary && typeof preview.summary === 'object'
+      ? (preview.summary as Record<string, unknown>)
+      : {};
+  const release =
+    summary.release && typeof summary.release === 'object'
+      ? (summary.release as Record<string, unknown>)
+      : {};
+  if (release.possible !== false) return null;
+  return typeof release.refusal === 'string' ? release.refusal : null;
+}
+
+/**
  * Why Keep cannot record a decision on a held row (#5218): the row is no
  * longer an open reviewable hold. On a kept row a Keep changes only the note
  * (founder option B, #5218 round 3); the decide refuses the same note again
@@ -615,6 +643,25 @@ function heldMemberId(row: Record<string, unknown>): string | null {
 }
 
 /**
+ * #5185 (founder decision, 7 Nov 2026): a preview without include_review
+ * still reads the row's shop, the read Release waits for, but no username:
+ * its facts are never sent or stored.
+ */
+function heldShopReadLoad(): HeldReviewLoad {
+  return { usernames: new Map(), shops: new Map(), shopFailure: null };
+}
+
+/**
+ * #5185 (founder decision, 7 Nov 2026): the row names a member, but its click
+ * proof could not be read in this call (page 17 says "Could not be read this
+ * time" on every proof line). A row that names no member has no proof to
+ * read, so it is not this.
+ */
+function isClickProofUnread(facts: HeldReview): boolean {
+  return facts.memberId !== null && facts.clickProof === null;
+}
+
+/**
  * #5185: the evidence lookups for ONE list or preview call: each member's
  * links are read once and shared by every row that names the member.
  */
@@ -899,13 +946,19 @@ export class AdminMoneyOperationsService {
       row,
       this.evidenceLookups(review),
     );
-    const load = review ? await this.heldReviewLoad([row]) : null;
+    // #5185 (founder decision, 7 Nov 2026): every preview reads the click
+    // proof Release depends on (the row's shop), so no caller can release on
+    // proof the server could not read by leaving include_review out. Only
+    // include_review reads the username and sends the facts.
+    const load = review ? await this.heldReviewLoad([row]) : heldShopReadLoad();
+    const facts = await this.heldReview(row, read, load);
+    this.logHeldShopFailure(load);
     const view = this.heldRowView(
       row,
       read.bucket,
-      load ? await this.heldReview(row, read, load) : null,
+      review ? facts : null,
+      isClickProofUnread(facts),
     );
-    if (load) this.logHeldShopFailure(load);
     const keepRefusal = this.heldKeepRefusal(row);
     const kept = isHoldKept(row);
     // #5218 round 3 (founder option B): on a kept open hold Keep is offered
@@ -980,8 +1033,12 @@ export class AdminMoneyOperationsService {
           // The same answer the screen showed. A row the release path would
           // refuse (a row still waiting for an FX rate among them) is never
           // sent to it from here, so this screen cannot release more than the
-          // conversion table can.
-          const refusal = this.heldReleaseRefusal(row);
+          // conversion table can. #5185 (founder decision, 7 Nov 2026): nor
+          // more than its preview offered, so a preview that could not read
+          // the click proof refuses Release as `click_proof_unread` until a
+          // new preview reads it.
+          const refusal =
+            this.heldReleaseRefusal(row) ?? previewedReleaseRefusal(preview);
           if (refusal) {
             await this.adminActivity.append({
               actor_type: 'admin',
@@ -2823,7 +2880,10 @@ export class AdminMoneyOperationsService {
    * not be read empties this row's click proof (null), so one row cannot
    * fail page 17's list or the preview Release and Keep need (#5370 review);
    * the call logs it once (`logHeldShopFailure`). None of it is in
-   * `heldState`, so Release and Keep act on the same state as before.
+   * `heldState`, so Keep acts on the same state as before; a preview whose
+   * proof was emptied this way refuses Release (`isClickProofUnread`,
+   * founder decision 7 Nov 2026). A preview without include_review runs this
+   * too, on links read without click times: only that refusal is used.
    */
   private async heldReview(
     row: Record<string, unknown>,
@@ -2935,15 +2995,23 @@ export class AdminMoneyOperationsService {
     );
   }
 
+  /**
+   * `clickProofUnread` (the preview only, #5185 founder decision): its read
+   * of the row's click proof failed, so Release is off as
+   * `click_proof_unread` unless the row's own refusal comes first.
+   */
   private heldRowView(
     row: Record<string, unknown>,
     evidence: QuarantineEvidenceBucket,
     review: HeldReview | null,
+    clickProofUnread = false,
   ) {
     const raw = rawOf(row);
     const original = raw.original_conversion_status;
     const openHold = isOpenHeldRow(row);
-    const refusal = this.heldReleaseRefusal(row);
+    const refusal: HeldReleaseRefusal | typeof CLICK_PROOF_UNREAD | null =
+      this.heldReleaseRefusal(row) ??
+      (clickProofUnread ? CLICK_PROOF_UNREAD : null);
     const releasable = refusal === null;
     return {
       conversion_id: row.conversion_id ?? null,
