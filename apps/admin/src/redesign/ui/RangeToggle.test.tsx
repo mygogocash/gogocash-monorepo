@@ -4,7 +4,13 @@
  * the arrow keys, Home and End to move and select. Up to six windows, wrapped
  * to a second row on a narrow screen, never scrolled sideways.
  */
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -186,13 +192,76 @@ describe("RangeToggle", () => {
 
     const group = screen.getByRole("radiogroup", { name: "Period" });
     // Sized to its options while they fit; never wider than its column,
-    // where the options that do not fit move to a second row.
-    expect(group).toHaveClass("inline-flex", "flex-wrap", "max-w-full");
-    expect(group.className).not.toMatch(/overflow-|flex-nowrap|shrink-0/);
-    // An option moves whole: its words never break inside its 30px box.
-    for (const option of within(group).getAllByRole("radio")) {
-      expect(option).toHaveClass("h-[30px]", "whitespace-nowrap");
+    // where the options that do not fit move to a second row, 2px below.
+    // The exact set: happy-dom draws no layout, so any added class that
+    // undoes the wrap (min-w-max, flex-row-reverse, gap-x only, overflow)
+    // must turn this red.
+    expect(tokens(group)).toEqual(
+      [
+        "rounded-ggc-md",
+        "border-ggc-line",
+        "bg-ggc-subtle",
+        "inline-flex",
+        "max-w-full",
+        "flex-wrap",
+        "gap-0.5",
+        "border",
+        "p-0.5",
+      ].sort(),
+    );
+    // An option moves whole: its words never break, and never clip, inside
+    // its 30px box.
+    const OPTION = [
+      "rounded-ggc-sm",
+      "font-ggc",
+      "text-ggc-body",
+      "h-[30px]",
+      "min-w-11",
+      "border-0",
+      "px-2.5",
+      "whitespace-nowrap",
+      "focus-visible:outline-2",
+      "focus-visible:outline-offset-2",
+      "focus-visible:outline-ggc-focus",
+    ];
+    // The first window is selected; the selected look adds its own four.
+    expect(tokens(screen.getByRole("radio", { name: "7D" }))).toEqual(
+      [
+        ...OPTION,
+        "bg-ggc-surface",
+        "text-ggc-ink",
+        "shadow-ggc-selected",
+        "font-bold",
+      ].sort(),
+    );
+    for (const name of PAGE_10_PERIODS.slice(1)) {
+      expect(tokens(screen.getByRole("radio", { name }))).toEqual(
+        [
+          ...OPTION,
+          "text-ggc-ink-muted",
+          "bg-transparent",
+          "font-medium",
+        ].sort(),
+      );
     }
+  });
+
+  it("the arrow keys, Home and End take the key from the page, so it never scrolls; Tab still leaves", () => {
+    render(<Windows options={PAGE_10_PERIODS} />);
+    const option = screen.getByRole("radio", { name: "7D" });
+
+    // fireEvent returns false when the handler called preventDefault.
+    for (const key of [
+      "ArrowDown",
+      "ArrowUp",
+      "ArrowRight",
+      "ArrowLeft",
+      "Home",
+      "End",
+    ]) {
+      expect(fireEvent.keyDown(option, { key })).toBe(false);
+    }
+    expect(fireEvent.keyDown(option, { key: "Tab" })).toBe(true);
   });
 
   it.each([
@@ -266,6 +335,11 @@ const PAGE_15_PERIODS = [
   "This month",
   "Last month",
 ] as const;
+
+/** An element's classes as a sorted list, to compare as an exact set. */
+function tokens(element: HTMLElement): string[] {
+  return element.className.split(/\s+/).filter(Boolean).sort();
+}
 
 function Windows({
   options,

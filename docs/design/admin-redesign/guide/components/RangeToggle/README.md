@@ -13,10 +13,12 @@ The range toggle picks a time window for a list or a chart, such as 7D, 30D, 90D
 
 ## What you provide
 
-- `ranges`: the options in order, each `{ label, on, pick }`. `on` marks the selected option. The fill, text colour, weight and shadow follow from `on`.
-- Claims options: `FILED_RANGES` in `parts/M.html` (line 286), which is 7D, 30D, 90D and All.
-- Score history options: `RANGES` in `parts/helpers_d.js` (line 56), which is 3M, 6M, 1Y and All. The default is 6M (line 57).
-- The group's accessible name: "Time range".
+- `options`: the windows in order, up to six, as the page's board draws them. Each one is its own label.
+- `value`: the selected window. The fill, text colour, weight and shadow follow from it. A value that is not in `options` selects none, and the first option keeps the tab stop.
+- `onChange(next)`: called with the window a click or a key picks. Picking the selected window again does not call it.
+- `label`: the group's accessible name, "Time range" unless you pass one ("Period", "Filed in").
+- Claims options: `FILED_RANGES` from `RangeToggle.tsx`, which is 7D, 30D, 90D and All (drawn in `parts/M.html`, line 286).
+- Score history options: `SCORE_RANGES` from `RangeToggle.tsx`, which is 3M, 6M, 1Y and All (drawn as `RANGES` in `parts/helpers_d.js`, line 56). The default is 6M (line 57).
 - A note beside the title that says the window in words, such as "Filed in the last 30 days" for claims or "Last 6 months" for score history. The note is not part of this control.
 
 ## Anatomy and sizes
