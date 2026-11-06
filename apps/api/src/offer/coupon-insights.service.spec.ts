@@ -129,6 +129,8 @@ describe('CouponInsightsService', () => {
           $set: expect.objectContaining({ quantity_used: expect.anything() }),
         }),
       ]),
+      // Mongoose 9 throws on an array update without it (#5604).
+      { updatePipeline: true },
     );
   });
 
@@ -154,6 +156,32 @@ describe('CouponInsightsService', () => {
       event_type: 'redemption',
     });
     expect(couponModel.updateOne).toHaveBeenCalledTimes(1);
+    expect(couponModel.updateOne).toHaveBeenCalledWith(
+      { _id: expect.any(Types.ObjectId) },
+      expect.any(Array),
+      { updatePipeline: true },
+    );
+  });
+
+  it('still reconciles quantity_used when a concurrent retry loses the duplicate-key race', async () => {
+    activityModel.updateOne.mockRejectedValue({ code: 11000 });
+    activityModel.countDocuments.mockResolvedValue(1);
+    couponModel.updateOne.mockResolvedValue({ modifiedCount: 1 });
+
+    await expect(
+      service.recordRedemption(
+        couponId,
+        { referenceId: 'merchant-order-42' },
+        { adminId: 'admin-42' },
+      ),
+    ).resolves.toEqual({ recorded: false });
+
+    expect(couponModel.updateOne).toHaveBeenCalledTimes(1);
+    expect(couponModel.updateOne).toHaveBeenCalledWith(
+      { _id: expect.any(Types.ObjectId) },
+      expect.any(Array),
+      { updatePipeline: true },
+    );
   });
 
   it('returns per-coupon real metrics and paginated redemption rows', async () => {

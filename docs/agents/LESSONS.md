@@ -76,6 +76,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-06 — A Mongoose pipeline update passes `updatePipeline: true`
+- Lesson: An `updateOne`, `updateMany`, `findOneAndUpdate` or `findByIdAndUpdate` on a Mongoose model whose update is an array passes `{ updatePipeline: true }`; a unit fake of that call throws without it, as `bot-fx-outage.service.spec.ts` does, and a real-Mongo spec proves the write. Raw driver calls (`collection.updateOne`) need no option.
+- Why: Mongoose 9 throws "Cannot pass an array to query updates unless the `updatePipeline` option is set." before the query runs. Fakes that ignored the options let "Record a use" answer 500 after saving its row and every admin refresh answer 503 (fixed in a separate PR), with green unit tests.
+- Source: #5604
+
 ### 2026-11-06 — Declare an ObjectId `@Prop` with the schema type
 - Lesson: In apps/api write `@Prop({ type: MongooseSchema.Types.ObjectId })` (`Schema as MongooseSchema` from mongoose), and pin it with `Schema.path(field).instance === 'ObjectId'`.
 - Why: Under @nestjs/mongoose, `@Prop({ type: Types.ObjectId })` builds a Mixed path that casts nothing, so a string id is stored as a string and an ObjectId query never finds it. `SupportThread.gogocash_user_id` reads as Mixed today.
