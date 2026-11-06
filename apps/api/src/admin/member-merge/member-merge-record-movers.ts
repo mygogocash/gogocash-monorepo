@@ -63,6 +63,7 @@ export type MemberMergeMoverModels = Readonly<{
   missionOrders: { readonly collection: Collection };
   gogopassBenefitRedemptions: { readonly collection: Collection };
   withdrawFeeCouponRedemptions: { readonly collection: Collection };
+  pushDevices: { readonly collection: Collection };
 }>;
 
 /** A raw stored row: the fields the movers read, and whatever else it holds. */
@@ -108,16 +109,22 @@ export const MEMBER_MERGE_TRAIL_COLLECTIONS = [
   'socialrewards',
   'friends',
   'missionorders',
+  'push_devices',
 ] as const;
 export type MemberMergeTrailCollection =
   (typeof MEMBER_MERGE_TRAIL_COLLECTIONS)[number];
 
-/** The counts a merge keeps in `audit`: what moved, what was left, per collection. */
+/**
+ * The counts a merge keeps in `audit`, per collection: what moved, what was
+ * left on the closed account, and what the merge deleted (push devices, as a
+ * sign-out does; #4336 push-device review M-D1).
+ */
 export type MemberMergeAudit = {
   /** Moved conversions whose stored lifecycle hash could not be reproduced (L3). */
   conversionHashesLeft: number;
   moved: Record<MemberMergeTrailCollection, number>;
   left: Record<MemberMergeTrailCollection, number>;
+  removed: Record<MemberMergeTrailCollection, number>;
 };
 
 export class MemberMergeTrail {
@@ -125,15 +132,37 @@ export class MemberMergeTrail {
   private readonly movedCounts = new Map<MemberMergeTrailCollection, number>();
   private readonly leftCounts = new Map<MemberMergeTrailCollection, number>();
   private readonly idLists = new Map<MemberMergeTrailCollection, string[]>();
+  private readonly removedCounts = new Map<
+    MemberMergeTrailCollection,
+    number
+  >();
+  private readonly removedLists = new Map<
+    MemberMergeTrailCollection,
+    string[]
+  >();
   private readonly cut = new Set<MemberMergeTrailCollection>();
 
   /** Rows of `collection` that moved, by id (an ObjectId or a stored string). */
   moved(collection: MemberMergeTrailCollection, ids: readonly unknown[]): void {
-    this.movedCounts.set(
-      collection,
-      (this.movedCounts.get(collection) ?? 0) + ids.length,
-    );
-    const list = this.idLists.get(collection) ?? [];
+    this.record(this.movedCounts, this.idLists, collection, ids);
+  }
+
+  /** Rows of `collection` the merge deleted from the closed account, by id. */
+  removed(
+    collection: MemberMergeTrailCollection,
+    ids: readonly unknown[],
+  ): void {
+    this.record(this.removedCounts, this.removedLists, collection, ids);
+  }
+
+  private record(
+    counts: Map<MemberMergeTrailCollection, number>,
+    lists: Map<MemberMergeTrailCollection, string[]>,
+    collection: MemberMergeTrailCollection,
+    ids: readonly unknown[],
+  ): void {
+    counts.set(collection, (counts.get(collection) ?? 0) + ids.length);
+    const list = lists.get(collection) ?? [];
     for (const id of ids) {
       if (list.length >= MEMBER_MERGE_MOVED_IDS_CAP) {
         this.cut.add(collection);
@@ -141,7 +170,7 @@ export class MemberMergeTrail {
       }
       list.push(String(id));
     }
-    this.idLists.set(collection, list);
+    lists.set(collection, list);
   }
 
   /** Rows of `collection` deliberately left on the closed account. */
@@ -164,6 +193,7 @@ export class MemberMergeTrail {
       conversionHashesLeft: this.conversionHashesLeft,
       moved: counts(this.movedCounts),
       left: counts(this.leftCounts),
+      removed: counts(this.removedCounts),
     };
   }
 
@@ -174,6 +204,13 @@ export class MemberMergeTrail {
         [...(this.idLists.get(name) ?? [])],
       ]),
     ) as Record<MemberMergeTrailCollection, string[]>;
+  }
+
+  /** The ids of the rows the merge deleted, per collection that deleted any. */
+  removedIds(): Partial<Record<MemberMergeTrailCollection, string[]>> {
+    return Object.fromEntries(
+      [...this.removedLists.entries()].map(([name, ids]) => [name, [...ids]]),
+    ) as Partial<Record<MemberMergeTrailCollection, string[]>>;
   }
 
   truncated(): MemberMergeTrailCollection[] {
@@ -1258,7 +1295,54 @@ const missingOrderMover: MemberMergeMover = {
   },
 };
 
-/** The slice B2 movers, in the order the merge runs them. */
+/* ---------- 8. Push devices (#4336 slice C movers) ---------- */
+
+/**
+ * #4336 push-device review M-D1: a device registration is a session, not
+ * member data. The app registers a device while its account is signed in and
+ * unregisters it on sign-out. The merge ends the closed account's sessions in
+ * this transaction, so it deletes the closed account's device rows (both
+ * stored id forms) exactly as a sign-out would, and records their ids, never
+ * their tokens. The kept account gains none: a device is registered for it
+ * again on its next sign-in there, a sign-in forwarded through the kept
+ * account's own checks (founder answer 1 A), under the kept account's own
+ * push settings. Moving the rows instead would leave a signed-out or shared
+ * device receiving the kept member's balance and withdrawal pushes with no
+ * session that could unregister it. This differs from the refined spec's
+ * step 8 ("push devices move"); the founder can reverse it.
+ */
+const pushDeviceMover: MemberMergeMover = {
+  fields: ['notification/schemas/push-device.schema.ts::PushDevice.user_id'],
+  async move(context) {
+    const collection = modelsOf(context).pushDevices.collection;
+    const removed: unknown[] = [];
+    for (const form of memberMergeStoredForms(context.closedId)) {
+      const ids = (
+        await findRows(collection, { user_id: form }, context.session, {
+          _id: 1,
+        })
+      ).map((row) => row._id);
+      if (ids.length === 0) continue;
+      const result = await collection.deleteMany(
+        { user_id: form, _id: { $in: ids as never[] } },
+        { session: context.session },
+      );
+      if (result.deletedCount !== ids.length) {
+        throw new Error('member merge: pushdevices rows did not all go');
+      }
+      removed.push(...ids);
+    }
+    context.trail?.removed('push_devices', removed);
+    return {};
+  },
+};
+
+/**
+ * The movers, in the order the merge runs them: slice B2's money and records,
+ * then the push devices (removed at the merge, like sign-out). Memberships
+ * (GoGoPass), pilot slots, consent and sign-in identities wait on founder
+ * decisions, so the frame still answers 501.
+ */
 export const MEMBER_MERGE_RECORD_MOVERS: readonly MemberMergeMover[] = [
   ledgerMover,
   payoutMethodMover,
@@ -1267,4 +1351,5 @@ export const MEMBER_MERGE_RECORD_MOVERS: readonly MemberMergeMover[] = [
   socialRewardMover,
   friendsMover,
   missingOrderMover,
+  pushDeviceMover,
 ];

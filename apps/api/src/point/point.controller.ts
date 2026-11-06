@@ -735,8 +735,15 @@ export class PointController {
    * #5301 and #5326: the card and its rules are one offer for every country,
    * so they are head office's: a region lead or a country-scoped Super Admin
    * is refused (403, nothing stored). Both reads are unchanged.
+   *
+   * #3960 (round 2 delta N2): rate limited, after the admin guards. A Pause or
+   * Resume with a reason writes a Platform activity row even when the hold
+   * does not move, so a loop could otherwise bury the real flips. No other
+   * admin write in this controller has a limit; this takes the admin endpoint
+   * skill's standard one, 10 a minute per client.
    */
-  @UseGuards(AuthAdminGuard, RolesGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 10 })
   @ApiBearerAuth()
   @ApiBody({ type: SaveReferralProgrammeDto })
   @Roles('superadmin')

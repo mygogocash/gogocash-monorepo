@@ -488,6 +488,7 @@ async function mergeInTransaction(
               // what was left, and the ids of the rows that moved.
               audit: trail.audit(),
               moved_ids: trail.movedIds(),
+              removed_ids: trail.removedIds(),
               moved_ids_truncated: trail.truncated(),
               // #4336 slice B2 review M1: written with the merge, so the
               // late sweep runs even if this process stops right now.

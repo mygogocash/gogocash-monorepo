@@ -191,6 +191,22 @@ describe('member merge collection inventory (#4336 slice B1)', () => {
     );
   });
 
+  // #4336 push-device review M-D1: a device registration is a session, not
+  // member data. The merge deletes the closed account's devices as a
+  // sign-out would; the next forwarded sign-in registers them again.
+  it('removes push devices at the merge, like a sign-out, and still needs a mover for them', () => {
+    const row = MEMBER_MERGE_COLLECTION_INVENTORY.find(
+      (entry) =>
+        entry.field ===
+        'notification/schemas/push-device.schema.ts::PushDevice.user_id',
+    );
+    expect(row).toMatchObject({ disposition: 'remove', slice: 'C' });
+    expect(row?.why).toMatch(/sign-out/);
+    expect(MEMBER_MERGE_MOVE_FIELDS).toContain(
+      'notification/schemas/push-device.schema.ts::PushDevice.user_id',
+    );
+  });
+
   it('keeps referral payouts and forwards the merged pointer, the clicks and the store id', () => {
     const disposition = (field: string) =>
       MEMBER_MERGE_COLLECTION_INVENTORY.find((row) => row.field === field)

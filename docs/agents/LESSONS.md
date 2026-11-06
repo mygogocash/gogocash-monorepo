@@ -76,6 +76,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-06 — An audit row's "before" comes from the write, inside the transaction
+- Lesson: When a save records "from → to" for a setting two admins can change at once, write it with `findOneAndUpdate(..., { session, returnDocument: 'before' })` in the transaction and build the row from that document, not from a read made before the transaction; prove it with a real-Mongo spec that holds one save's write until the other commits.
+- Why: The referral payouts hold read its value first, so a stale Resume racing a Pause saw "no change", released the brake and wrote no row: payouts ran while the last row said paused. The unit fakes could not show it.
+- Source: #3960 (item 3, review round 1 F1); Top brands did the same in #4962
+
 ### 2026-11-06 — An edit that can move a record checks the parent it has now
 - Lesson: When an admin edit takes the record's parent from the body (a coupon's `offer_id`), run the country check on the parent the stored record has now, read in the save's transaction, as well as on the parent the body names.
 - Why: `updateCoupon` checked only `body.offer_id`, so a Thailand admin moved, rewrote and switched off a Vietnam coupon by sending its id with a Thai offer. Create and delete were safe because each touches only one offer.
@@ -288,6 +293,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-06 — Seed a row that today's rules refuse through the native collection
+- Lesson: When a real-Mongo spec needs a stored value that a rule or the schema refuses today (a value saved before the rule tightened), write it with `model.collection.insertOne`, not `model.create`, and say why in a comment.
+- Why: `create` runs the schema's validators (`min`, `maxlength`), so the seed throws before the code under test runs; the referral hold spec's `inviter_max_conversions: 0` failed this way while its unit fake, which stores anything, passed.
+- Source: #3960 (item 3, the payouts hold reason)
 
 ### 2026-11-05 — A page's permission parity test reads the guards, not only the service
 - Lesson: When a page copies an API write rule, its parity test also pins the controller's `@Roles`, `@RequirePermission` and (absent) `@MoneyApproval`, RolesGuard's rank path, `ROLE_RANK` and `UI_ROLE_TO_API`, and the scope helpers, and compares the page's answer with the one worked out from them for every role and scope kind.
