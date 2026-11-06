@@ -10,9 +10,11 @@ import {
   ADMIN_GEO_MINTING_HQ_ONLY,
   assertActorCanInvite,
   assertBrandMutable,
+  assertBrandReadable,
   assertCanMutateGlobal,
   assertInScope,
   assertMintingIsHq,
+  assertOfferReadable,
   assertOfferWritable,
   brandIsMutable,
   brandIsReadable,
@@ -875,6 +877,74 @@ describe('admin geo scope helpers', () => {
         kind: 'value',
         value: 'VN',
       });
+    });
+
+    /*
+     * Review of #5645, L1: a worldwide link or a worldwide brand counted as
+     * one of every admin's markets, so an assignment with no country still
+     * read every worldwide offer and brand. It reads none.
+     */
+    const emptyCountry = resolveAccessFromUser(
+      { scope: { kind: 'country', countryCodes: [] } },
+      regions,
+    );
+    const readsNothing = [
+      ...noCountries,
+      ['a country scope with no country', emptyCountry],
+    ] as const;
+    const worldwideBrands = [
+      ['a worldwide brand with no link', { isGlobal: true, variantTokens: [] }],
+      ['a worldwide brand with a worldwide link', worldwideBrand],
+      [
+        'a brand of no country with a GLOBAL link',
+        { isGlobal: false, variantTokens: ['GLOBAL'] },
+      ],
+    ] as const;
+    /** Each brand above, by its label, read by `countrySet`. */
+    const readable = (countrySet: AdminGeoAccess['countrySet']) =>
+      Object.fromEntries(
+        worldwideBrands.map(([label, brand]) => [
+          label,
+          brandIsReadable({ ...brand, countrySet }),
+        ]),
+      );
+    const every = (value: boolean) =>
+      Object.fromEntries(worldwideBrands.map(([label]) => [label, value]));
+
+    it.each(readsNothing)(
+      '%s reads no worldwide offer and no worldwide brand',
+      (_label, access) => {
+        const { countrySet } = access;
+        for (const token of ['INTERNATIONAL', 'GLOBAL']) {
+          expect(offerIsReadable([token], countrySet)).toBe(false);
+          expect(() => assertOfferReadable([token], countrySet)).toThrow(
+            outOfScope,
+          );
+        }
+        expect(readable(countrySet)).toEqual(every(false));
+        for (const [, brand] of worldwideBrands) {
+          expect(() => assertBrandReadable({ ...brand, countrySet })).toThrow(
+            outOfScope,
+          );
+        }
+      },
+    );
+
+    it('head office, a region with countries and a country team still read worldwide offers and brands', () => {
+      const thTeam = resolveAccessFromUser(
+        { scope: { kind: 'country', countryCodes: ['TH'] } },
+        regions,
+      );
+      for (const { countrySet } of [HQ_ACCESS, mekong, thTeam]) {
+        for (const token of ['INTERNATIONAL', 'GLOBAL']) {
+          expect(offerIsReadable([token], countrySet)).toBe(true);
+        }
+        expect(readable(countrySet)).toEqual(every(true));
+      }
+      // Their own markets still bound what else they read.
+      expect(offerIsReadable(['VN'], thTeam.countrySet)).toBe(false);
+      expect(offerIsReadable(['TH'], mekong.countrySet)).toBe(false);
+      expect(offerIsReadable(['VN'], mekong.countrySet)).toBe(true);
     });
   });
 });

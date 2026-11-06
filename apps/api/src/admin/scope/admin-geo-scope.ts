@@ -180,6 +180,9 @@ function tokensIntersectCountrySet(
   countrySet: AdminCountrySet,
 ): boolean {
   if (isHqCountrySet(countrySet)) return true;
+  // #5645: a worldwide link counts as one of the admin's markets, so an
+  // assignment with no country would still read every worldwide record.
+  if (isEmptyCountryAssignment(countrySet)) return false;
   return (tokens ?? []).some((token) => {
     const iso2 = toIso2Server(token);
     return (
@@ -406,6 +409,8 @@ export function brandIsReadable(input: {
   countrySet: AdminCountrySet;
 }): boolean {
   if (isHqCountrySet(input.countrySet)) return true;
+  // #5645: an assignment with no country reads no brand, worldwide included.
+  if (isEmptyCountryAssignment(input.countrySet)) return false;
   if (input.isGlobal) return true;
   if (countrySetIncludes(input.countrySet, input.defaultCountry)) return true;
   return tokensIntersectCountrySet(input.variantTokens, input.countrySet);

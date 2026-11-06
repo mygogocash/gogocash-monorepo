@@ -2,6 +2,9 @@ import { ForbiddenException } from '@nestjs/common';
 
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
+  HQ_ACCESS,
+  SEA_ADMIN_REGION,
+  resolveAccessFromUser,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 
@@ -254,4 +257,61 @@ describe('OfferService.findOneAdmin and a held partner currency (#5438)', () => 
       expect(shown).toMatchObject({ max_cap: 500 });
     },
   );
+});
+
+/*
+ * #5645 review, L1: an admin whose regions resolve to no countries holds no
+ * market, so it reads no worldwide offer either. The scope comes from the
+ * real resolver over stored regions; head office, a region with countries
+ * and a country team still read a worldwide offer.
+ */
+describe('OfferService.findOneAdmin by a region with no countries (#5645)', () => {
+  const regions = [
+    SEA_ADMIN_REGION,
+    { slug: 'retired', label: 'Retired', countryCodes: [] },
+  ];
+  const regionLead = (regionIds: string[]) =>
+    resolveAccessFromUser({ scope: { kind: 'region', regionIds } }, regions);
+
+  function serviceWith(record: Record<string, unknown>) {
+    const query = (value: unknown) => ({
+      lean: jest.fn().mockResolvedValue(value),
+      select: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue([]),
+      }),
+    });
+    return makeOfferService({
+      offerModel: {
+        findById: jest.fn().mockReturnValue(query(record)),
+        find: jest.fn().mockReturnValue(query([])),
+      },
+    });
+  }
+  const worldwide = {
+    _id: VN_OFFER_ID,
+    countries: 'International',
+    countries_iso: ['INTERNATIONAL'],
+  };
+
+  it.each([
+    ['an empty region', ['retired']],
+    ['an unknown region slug', ['gone']],
+  ])(
+    '%s is refused a worldwide offer with the out-of-scope 403',
+    async (_who, regionIds) => {
+      await expect(
+        serviceWith(worldwide).findOneAdmin(VN_OFFER_ID, regionLead(regionIds)),
+      ).rejects.toThrow(new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE));
+    },
+  );
+
+  it.each([
+    ['head office', HQ_ACCESS],
+    ['a region with countries', regionLead(['sea'])],
+    ['a country team', TH_ACCESS],
+  ])('%s still reads a worldwide offer', async (_who, access) => {
+    await expect(
+      serviceWith(worldwide).findOneAdmin(VN_OFFER_ID, access),
+    ).resolves.toMatchObject({ _id: VN_OFFER_ID });
+  });
 });
