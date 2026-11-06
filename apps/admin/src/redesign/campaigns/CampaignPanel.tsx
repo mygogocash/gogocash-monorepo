@@ -31,7 +31,9 @@ import {
   mayEdit,
   maySend,
   membersLine,
+  promoHoldsSend,
   readableCopies,
+  refusalWords,
   sendDialog,
   serverWords,
   unconfirmedLine,
@@ -50,6 +52,8 @@ type Props = {
   sendingEnabled: boolean;
   /** `inbox_enabled` from the campaign list: while false, an In-app campaign cannot be sent (#5265). */
   inboxEnabled: boolean;
+  /** `promo_updates_enabled` from the campaign list: while false, a promotional campaign cannot be sent (#5265). */
+  promoUpdatesEnabled: boolean;
   /** The list is being read again or a write runs: every write control and the open question wait. */
   busy: boolean;
   writes: CampaignWrites;
@@ -116,6 +120,7 @@ function CampaignBody({
   market,
   sendingEnabled,
   inboxEnabled,
+  promoUpdatesEnabled,
   busy,
   writes,
   onEdit,
@@ -147,12 +152,15 @@ function CampaignBody({
   // The API refuses an In-app send while In-app is off, so Send now waits
   // for the list to say it is on, before the first press too (#5265).
   const inAppOff = inAppHoldsSend(shown, inboxEnabled);
+  // The same for a promotional campaign while Promotional is locked (#5265).
+  const promoLocked = promoHoldsSend(shown, promoUpdatesEnabled);
   // Each reason Send now is off for, as its description (the reason is read
   // out with the control, not only seen beside it).
   const reasons = [
     send === "off" ? `${reasonId}-off` : null,
     shown.updated_at ? null : `${reasonId}-version`,
     inAppOff ? `${reasonId}-in-app` : null,
+    promoLocked ? `${reasonId}-promo` : null,
   ].filter((id): id is string => id !== null);
   const copies = readableCopies(shown);
   const iso = whenIso(shown);
@@ -206,12 +214,15 @@ function CampaignBody({
     const kind = question.kind;
     const name = kind === "cancel" ? campaign.name : shown.name;
     // Every failure closes the question. A refusal (a 4xx) wrote nothing, so
-    // the server's words stay in the panel; with no clear answer the write
-    // may have landed, so the panel says so (page checklist rule 9).
+    // the server's words stay in the panel (an older API's refusal of the
+    // send's version in plain words); with no clear answer the write may have
+    // landed, so the panel says so (page checklist rule 9).
     const failed = (error: unknown) => {
       setAsk(null);
       setPanelError(
-        isRefusal(error) ? serverWords(error) : unconfirmedLine(kind, name),
+        isRefusal(error)
+          ? refusalWords(kind, error)
+          : unconfirmedLine(kind, name),
       );
     };
     if (question.kind === "approve") {
@@ -427,6 +438,12 @@ function CampaignBody({
               cannot be sent until it is on.
             </p>
           ) : null}
+          {promoLocked ? (
+            <p id={`${reasonId}-promo`} className={MUTED}>
+              Promotional updates are locked until the legal review is complete,
+              so this campaign cannot be sent until they are unlocked.
+            </p>
+          ) : null}
           {countError ? (
             <p role="alert" className="text-ggc-body text-ggc-danger m-0">
               {countError}
@@ -447,7 +464,8 @@ function CampaignBody({
                 send !== "on" ||
                 fresh === null ||
                 !shown.updated_at ||
-                inAppOff
+                inAppOff ||
+                promoLocked
               }
               aria-describedby={
                 reasons.length > 0 ? reasons.join(" ") : undefined

@@ -180,6 +180,9 @@ function tokensIntersectCountrySet(
   countrySet: AdminCountrySet,
 ): boolean {
   if (isHqCountrySet(countrySet)) return true;
+  // #5645: a worldwide link counts as one of the admin's markets, so an
+  // assignment with no country would still read every worldwide record.
+  if (isEmptyCountryAssignment(countrySet)) return false;
   return (tokens ?? []).some((token) => {
     const iso2 = toIso2Server(token);
     return (
@@ -310,6 +313,10 @@ export function requireAdminGeoAccess(
  * A worldwide record is changed by head office and a region only, never a
  * country team. `message` names the record in the refusal (a subscription
  * plan, #5633); without it the words are the brand settings', as before.
+ *
+ * #5645: a region whose slugs resolve to no countries (a region deleted or
+ * renamed while the admin's scope still names it) holds no market. It reads
+ * nothing, so it changes nothing either: refused with the out-of-scope 403.
  */
 export function assertCanMutateGlobal(
   access: AdminGeoAccess,
@@ -317,6 +324,9 @@ export function assertCanMutateGlobal(
 ): void {
   if (!canMutateGlobalBrand(access.scope.kind)) {
     throw new ForbiddenException(message);
+  }
+  if (isEmptyCountryAssignment(access.countrySet)) {
+    throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
   }
 }
 
@@ -399,6 +409,8 @@ export function brandIsReadable(input: {
   countrySet: AdminCountrySet;
 }): boolean {
   if (isHqCountrySet(input.countrySet)) return true;
+  // #5645: an assignment with no country reads no brand, worldwide included.
+  if (isEmptyCountryAssignment(input.countrySet)) return false;
   if (input.isGlobal) return true;
   if (countrySetIncludes(input.countrySet, input.defaultCountry)) return true;
   return tokensIntersectCountrySet(input.variantTokens, input.countrySet);
@@ -411,6 +423,9 @@ export function brandIsMutable(input: {
   access: AdminGeoAccess;
 }): boolean {
   if (isHqCountrySet(input.access.countrySet)) return true;
+  // #5645: an assignment with no country changes no brand. Its worldwide
+  // links would otherwise count as one of its markets.
+  if (isEmptyCountryAssignment(input.access.countrySet)) return false;
   if (input.isGlobal && !canMutateGlobalBrand(input.access.scope.kind)) {
     return false;
   }
@@ -467,6 +482,9 @@ export function offerIsWritable(
   access: AdminGeoAccess,
 ): boolean {
   if (isHqCountrySet(access.countrySet)) return true;
+  // #5645: an assignment with no country changes no offer, worldwide ones
+  // included.
+  if (isEmptyCountryAssignment(access.countrySet)) return false;
   const normalized = (tokens ?? []).map((token) => toIso2Server(token));
   if (normalized.includes('INTERNATIONAL') || normalized.includes('GLOBAL')) {
     return canMutateGlobalBrand(access.scope.kind);
@@ -524,11 +542,19 @@ export function assertOfferWritable(
  * set their own `$or` (search boxes, name regexes) must combine both under
  * `$and` — assigning over it drops the whole geo restriction, which on an admin
  * list is a scope escape, not a slow query.
+ *
+ * `null` means no filter, and only head office gets it. An assignment with no
+ * country gets a clause that matches no offer (#5645): a caller that forgets
+ * its own empty-set check reads nothing, never every offer.
  */
 export function countrySetInClause(
   countrySet: AdminCountrySet,
-): ReturnType<typeof globalOrCountryIsoClause> | null {
-  if (isHqCountrySet(countrySet) || countrySet.length === 0) return null;
+):
+  | ReturnType<typeof globalOrCountryIsoClause>
+  | { _id: { $in: never[] } }
+  | null {
+  if (isHqCountrySet(countrySet)) return null;
+  if (countrySet.length === 0) return { _id: { $in: [] } };
   return globalOrCountryIsoClause([...countrySet, 'INTERNATIONAL', 'GLOBAL']);
 }
 

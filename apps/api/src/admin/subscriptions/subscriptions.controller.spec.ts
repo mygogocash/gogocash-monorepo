@@ -3,8 +3,10 @@ import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
+  SEA_ADMIN_REGION,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
+import { AdminScopeService } from '../scope/admin-scope.service';
 import { SubscriptionPlanSchema } from './schemas/subscription-plan.schema';
 import { SubscriptionsController } from './subscriptions.controller';
 
@@ -219,5 +221,97 @@ describe('SubscriptionsController plan saves are for head office and a region on
     expect(adminScope?.resolveFromRequest).not.toHaveBeenCalled();
     expect(service.createPlan).not.toHaveBeenCalled();
     expect(service.deletePlan).not.toHaveBeenCalled();
+  });
+});
+
+/*
+ * #5645: a region slug deleted or renamed while an admin's scope still names
+ * it resolves to no countries. Through the real scope service, that admin is
+ * refused every plan save with the out-of-scope 403 and the service is never
+ * called; a region that resolves to countries saves as before.
+ */
+describe('SubscriptionsController plan saves by a region with no countries (#5645)', () => {
+  const planId = '65f0c0ffee1234567890abcd';
+  const actor = {
+    id: '65f0c0ffee1234567890abce',
+    label: 'ops',
+    role: 'superadmin',
+  };
+  /** A region record that is still stored but holds no country. */
+  const RETIRED = { slug: 'retired', label: 'Retired', countryCodes: [] };
+
+  /** The real scope service over a stored `admin_regions` list. */
+  function scopeService() {
+    const regionModel = {
+      find: jest.fn(() => ({
+        sort: () => ({
+          lean: () => ({
+            exec: async () => [SEA_ADMIN_REGION, RETIRED],
+          }),
+        }),
+      })),
+    };
+    return new AdminScopeService(regionModel as never, {} as never);
+  }
+
+  function controllerFor() {
+    const service = {
+      createPlan: jest.fn().mockResolvedValue({ name: 'Plus' }),
+      updatePlan: jest.fn().mockResolvedValue({ name: 'Plus' }),
+      deletePlan: jest.fn().mockResolvedValue({ deleted: true }),
+    };
+    const controller = new SubscriptionsController(
+      service as never,
+      scopeService(),
+    );
+    return { service, controller };
+  }
+
+  /** A signed-in region lead, as AuthAdminGuard leaves the request. */
+  const regionLead = (regionIds: string[]) =>
+    requestFrom({
+      sub: actor.id,
+      username: actor.label,
+      role: actor.role,
+      scope: { kind: 'region', regionIds },
+    });
+
+  const saves = (controller: SubscriptionsController, req: never) => [
+    () => controller.createPlan({ name: 'Plus' } as never, req),
+    () => controller.updatePlan(planId, { price: 890 } as never, req),
+    () => controller.deletePlan(planId, req),
+  ];
+
+  it.each([
+    ['an empty region', ['retired']],
+    ['an unknown region slug', ['gone']],
+  ])(
+    '%s is refused create, edit and delete with the out-of-scope 403',
+    async (_who, regionIds) => {
+      const { service, controller } = controllerFor();
+
+      for (const save of saves(controller, regionLead(regionIds))) {
+        await expect(save()).rejects.toThrow(
+          new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE),
+        );
+      }
+      expect(service.createPlan).not.toHaveBeenCalled();
+      expect(service.updatePlan).not.toHaveBeenCalled();
+      expect(service.deletePlan).not.toHaveBeenCalled();
+    },
+  );
+
+  it('a region that resolves to countries creates, edits and deletes a plan', async () => {
+    const { service, controller } = controllerFor();
+
+    for (const save of saves(controller, regionLead(['sea']))) await save();
+
+    expect(service.createPlan).toHaveBeenCalledWith({ name: 'Plus' }, actor);
+    expect(service.updatePlan).toHaveBeenCalledWith(
+      planId,
+      { price: 890 },
+      actor,
+    );
+    expect(service.deletePlan).toHaveBeenCalledWith(planId, actor);
   });
 });
