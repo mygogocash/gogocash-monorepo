@@ -6977,7 +6977,33 @@ describe('OfferService', () => {
         async (amount) => {
           await expect(
             refusalOf({ purchaseDate: '28-10-2026', amount }),
-          ).resolves.toBe('Amount must be a number, such as 1250 or 1,250.50.');
+          ).resolves.toBe(
+            'Amount must be a number in baht, such as 1250 or 1,250.50.',
+          );
+        },
+      );
+
+      // #5497 review M1, M2, L1: a claim is stored as THB, so another
+      // currency, a third decimal or a pasted order ID is refused, never saved.
+      it.each([
+        '150.000 ₫',
+        '$25',
+        'USD 25',
+        '1250.505',
+        '1234.567',
+        'ORD12345',
+      ])(
+        '#5497 > given the amount %p > then nothing is saved and the refusal names the amount',
+        async (amount) => {
+          const { save } = wireMissionOrderCtor();
+
+          await expect(
+            refusalOf({ purchaseDate: '28-10-2026', amount }),
+          ).resolves.toBe(
+            'Amount must be a number in baht, such as 1250 or 1,250.50.',
+          );
+          expect(offerModel.findById).not.toHaveBeenCalled();
+          expect(save).not.toHaveBeenCalled();
         },
       );
 
@@ -7002,7 +7028,7 @@ describe('OfferService', () => {
         await expect(
           refusalOf({ amount: 'abc', purchaseDate: '30.10.26' }),
         ).resolves.toBe(
-          'Amount must be a number, such as 1250 or 1,250.50. Purchase date must be a real date, such as 30-10-2026 (day-month-year).',
+          'Amount must be a number in baht, such as 1250 or 1,250.50. Purchase date must be a real date, such as 30-10-2026 (day-month-year).',
         );
         expect(offerModel.findById).not.toHaveBeenCalled();
         expect(save).not.toHaveBeenCalled();

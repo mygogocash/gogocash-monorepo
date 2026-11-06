@@ -96,6 +96,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: `new Date('30-10-2026')` is Invalid Date and `new Date('01-10-2026')` is 10 January, so every missing-order claim was refused for weeks with one message that named no field.
 - Source: #5497
 
+### 2026-11-06 — Cap a typed field's length before any pattern reads it, and allowlist the text around a number
+- Lesson: Give every free-text field a `@MaxLength` in the DTO and the same cap in the reader before any regex runs, never use an unanchored `[^x]+$` alternation with `/g`, accept only the marks of the currency you store (strip baht marks, refuse "$", "USD", "₫"), and refuse a third decimal instead of cutting it.
+- Why: Round 1 of #5660 found the amount's edge regex quadratic on a 1 MiB multipart field (5 s at 100 KB), "$25" and "150.000 ₫" saved as THB, and "1234.567" stored uncut.
+- Source: #5497 (PR #5660 review round 1)
+
 ### 2026-11-06 — A refusal the admin must read as "nothing was sent" carries a contract code, 503s included
 - Lesson: When an admin page reads an uncoded 5xx as "may have landed" (page 50's `isRefusal`), give every definite refusal on that route a contract code that the error filter passes, kill-switch 503s included (`CAMPAIGN_SENDING_DISABLED`, `CAMPAIGN_INDEXES_NOT_READY`), thrown before any write, with words that say nothing happened; keep the uncoded 5xx for the outcomes nobody knows.
 - Why: The campaign send's switch and index 503s wrote nothing but reached page 50 uncoded, so an admin was told the campaign "may have started sending" when nothing was sent.

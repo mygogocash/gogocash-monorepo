@@ -34,6 +34,9 @@ describe('readMissingOrderClaimFields', () => {
       ['2026-10-01', '2026-10-01T00:00:00.000Z'],
       [' 28-10-2026 ', '2026-10-28T00:00:00.000Z'],
       ['2026-10-28T03:15:00.000Z', '2026-10-28T03:15:00.000Z'],
+      ['2026-10-28T03:15Z', '2026-10-28T03:15:00.000Z'],
+      ['2026-10-28T10:15:00+07:00', '2026-10-28T03:15:00.000Z'],
+      ['2026-10-28T10:15:00+0700', '2026-10-28T03:15:00.000Z'],
     ])('given %p > then it is stored as %p', (purchaseDate, stored) => {
       expect(
         readMissingOrderClaimFields({ ...valid, purchaseDate }, now)
@@ -50,6 +53,13 @@ describe('readMissingOrderClaimFields', () => {
       '30.10.26',
       '2026-13-01',
       '2026-10-28T99:00:00Z',
+      // #5497 review L3: a time with no zone would be read in the server's zone.
+      '2026-10-28T03:15',
+      '2026-10-28T03:15:00.000',
+      '2026-10-28Tanything',
+      // #5497 review H1: no more than 40 characters are read.
+      `${' '.repeat(31)}28-10-2026`,
+      `2026-10-28T03:15:00.000Z${'0'.repeat(1024 * 1024)}`,
       'yesterday',
       '',
     ])(
@@ -161,9 +171,30 @@ describe('readMissingOrderClaimFields', () => {
         ).purchaseDate,
       ).toEqual(new Date(now.getTime() - 84 * 24 * 60 * 60 * 1000));
     });
+
+    it('given a date with a time exactly 85 days ago > then it is still inside the window (#5497 review L2)', () => {
+      const edge = new Date(now.getTime() - 85 * 24 * 60 * 60 * 1000);
+      expect(
+        readMissingOrderClaimFields(
+          { ...valid, purchaseDate: edge.toISOString() },
+          now,
+        ).purchaseDate,
+      ).toEqual(edge);
+      expect(
+        refusal({
+          ...valid,
+          purchaseDate: new Date(edge.getTime() - 1000).toISOString(),
+        }),
+      ).toBe('Purchase date must be within the last 85 days.');
+    });
   });
 
   describe('amount', () => {
+    const notANumber =
+      'Amount must be a number in baht, such as 1250 or 1,250.50.';
+    const minusSign = String.fromCharCode(0x2212);
+    const enDash = String.fromCharCode(0x2013);
+
     it.each([
       ['1250', 1250],
       ['1250.50', 1250.5],
@@ -175,16 +206,27 @@ describe('readMissingOrderClaimFields', () => {
       ['1.250,50', 1250.5],
       ['12,50', 12.5],
       ['1.250', 1250],
+      // One separator before exactly three digits always groups thousands.
+      ['99.999', 99999],
       ['150.000.000', 150000000],
-      ['1234.567', 1234.567],
       ['.5', 0.5],
+      ['0,50', 0.5],
       ['500.', 500],
+      ['1,250.', 1250],
       ['฿1,250', 1250],
       ['฿ 1,250.00', 1250],
+      ['1250฿', 1250],
       ['1250 บาท', 1250],
+      ['1250 บ.', 1250],
+      ['thb 1250', 1250],
+      ['1,250 THB', 1250],
+      ['1250 baht', 1250],
+      // #5497 review L2: the largest amount stored exactly as typed.
+      ['9,999,999,999,999.99', 9999999999999.99],
       ['THB 1 250', 1250],
+      ['1 250 000', 1250000],
+      ['1 250,50', 1250.5],
       ['1\u00a0250', 1250],
-      ['150.000 ₫', 150000],
       ['+399', 399],
     ])('given %p > then it is stored as %p', (amount, stored) => {
       expect(
@@ -207,25 +249,96 @@ describe('readMissingOrderClaimFields', () => {
       '12-50',
       '500-',
       '--5',
+      '-฿-5',
+      // #5497 review M1: another currency is never saved as baht.
+      '150.000 ₫',
+      '₫150.000',
+      'VND 150000',
+      '150,000 VND',
+      '$25',
+      'USD 25',
+      '25 USD',
+      '€25',
+      'RM 25.50',
+      'Rp 150.000',
+      // #5497 review M2: at most 2 decimals, and a group never follows a lone 0.
+      '1234.567',
+      '1250.999',
+      '฿1,250.505',
+      '1,250.505',
+      '1.250,505',
+      '8.675309',
+      '0.500',
+      '0,500',
+      '00.500',
+      '.500',
+      // #5497 review L1: an order ID, brackets or a percentage is not an amount.
+      'ORD12345',
+      '#260224',
+      '(50)',
+      '50%',
+      'qty 2',
+      'Order no. 1234',
+      // #5497 review L2: each thousands group has exactly three digits.
+      '1,2500,000',
+      '1250,000,000',
+      // Spaces group thousands too, so they split three-digit groups only.
+      '12 50',
+      '1250 000',
+      '1 250.505',
     ])('given %p > then the refusal names the amount', (amount) => {
-      expect(refusal({ ...valid, amount })).toBe(
-        'Amount must be a number, such as 1250 or 1,250.50.',
-      );
+      expect(refusal({ ...valid, amount })).toBe(notANumber);
     });
 
-    it.each(['0', '0.00', '-5', '฿-500'])(
-      'given %p > then the refusal says it must be more than 0',
+    it.each([
+      '0',
+      '0.00',
+      '-5',
+      '฿-500',
+      '-฿500',
+      // #5497 review L1: a minus typed as U+2212 or as an en dash.
+      `${minusSign} 5`,
+      `${enDash} 5`,
+      `${minusSign}฿500`,
+    ])('given %p > then the refusal says it must be more than 0', (amount) => {
+      expect(refusal({ ...valid, amount })).toBe('Amount must be more than 0.');
+    });
+
+    it.each(['10000000000000', '10,000,000,000,000.00'])(
+      'given %p, past what a stored number keeps exactly > then the refusal says it is too large',
       (amount) => {
         expect(refusal({ ...valid, amount })).toBe(
-          'Amount must be more than 0.',
+          'Amount is too large for one order.',
         );
       },
     );
 
     it('given a number instead of text > then the refusal names the amount', () => {
-      expect(refusal({ ...valid, amount: 1250 })).toBe(
-        'Amount must be a number, such as 1250 or 1,250.50.',
+      expect(refusal({ ...valid, amount: 1250 })).toBe(notANumber);
+    });
+
+    it('given an amount longer than 32 characters > then it is refused before it is read', () => {
+      expect(refusal({ ...valid, amount: `1${'0'.repeat(32)}` })).toBe(
+        notANumber,
       );
+      expect(refusal({ ...valid, amount: `1${'0'.repeat(400)}` })).toBe(
+        notANumber,
+      );
+      // 32 characters exactly is still read.
+      expect(
+        readMissingOrderClaimFields(
+          { ...valid, amount: `฿ ${'0'.repeat(26)}1250` },
+          now,
+        ).amount,
+      ).toBe(1250);
+    });
+
+    it('given a crafted 1 MiB amount > then the refusal comes at once (#5497 review H1)', () => {
+      const crafted = `1${'a'.repeat(1024 * 1024)}1`;
+      const started = performance.now();
+      expect(refusal({ ...valid, amount: crafted })).toBe(notANumber);
+      // The unanchored edge regex took about 5 s at 100 KB, minutes at 1 MiB.
+      expect(performance.now() - started).toBeLessThan(500);
     });
   });
 
@@ -245,13 +358,26 @@ describe('readMissingOrderClaimFields', () => {
         expect(refusal({ ...valid, orderId })).toBe('Order ID is required.');
       },
     );
+
+    it('given an order ID longer than 100 characters > then the refusal says how long it may be (#5497 review H1)', () => {
+      expect(
+        readMissingOrderClaimFields({ ...valid, orderId: 'A'.repeat(100) }, now)
+          .orderId,
+      ).toBe('A'.repeat(100));
+      expect(refusal({ ...valid, orderId: 'A'.repeat(101) })).toBe(
+        'Order ID must be 100 characters or fewer.',
+      );
+      expect(refusal({ ...valid, orderId: 'A'.repeat(1024 * 1024) })).toBe(
+        'Order ID must be 100 characters or fewer.',
+      );
+    });
   });
 
   it('given every field wrong > then the refusal names all three, in form order', () => {
     expect(
       refusal({ orderId: ' ', amount: 'abc', purchaseDate: '30-10-26' }),
     ).toBe(
-      'Order ID is required. Amount must be a number, such as 1250 or 1,250.50. Purchase date must be a real date, such as 30-10-2026 (day-month-year).',
+      'Order ID is required. Amount must be a number in baht, such as 1250 or 1,250.50. Purchase date must be a real date, such as 30-10-2026 (day-month-year).',
     );
   });
 });
