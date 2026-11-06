@@ -2863,8 +2863,13 @@ describe('AdminMoneyOperationsService — MyCashback ownership', () => {
     process.env.MYCASHBACK_ADJUDICATION_ENABLED = 'true';
     expect(ctx.operations.docs[0]).toMatchObject({ status: 'running' });
 
+    // #5211 follow-up L1: the link may have committed before the cut, so the
+    // words do not say it failed.
     await expect(decide()).rejects.toMatchObject({
-      response: { code: 'OPERATION_FAILED_EARLIER' },
+      response: {
+        code: 'OPERATION_FAILED_EARLIER',
+        message: expect.stringContaining('may already have been applied'),
+      },
     });
     expect(ctx.operations.docs[0]).toMatchObject({
       status: 'abandoned',
@@ -4404,9 +4409,10 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
 
   /**
    * #5211 review L2: a month run still going at 91 minutes (Involve is slow)
-   * is ended by its own request id, which answers "failed earlier". The run
-   * then finishes: its record must stay `abandoned`, so the id never turns
-   * from "failed earlier" into "completed", and what it did is kept beside it.
+   * is ended by its own request id, which answers "failed earlier" (it may
+   * also have been applied: follow-up L1). The run then finishes: its record
+   * must stay `abandoned`, and what it did is kept beside it, which the id
+   * answers from then on (follow-up L1).
    */
   async function slowRunEndedByItsOwnId(ctx: ReturnType<typeof build>) {
     const run = await refresh(ctx);
@@ -4442,7 +4448,7 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
     return { run, idem, first, answer };
   }
 
-  it('given a live but slow run its own request id ended at 91 minutes > then its late finish keeps it abandoned, keeps the late outcome beside it, and the id still answers failed earlier (#5211 review L2)', async () => {
+  it('given a live but slow run its own request id ended at 91 minutes > then its late finish keeps it abandoned, keeps the late outcome beside it, and the id then answers that outcome (#5211 review L2, follow-up L1)', async () => {
     const warn = jest
       .spyOn(Logger.prototype, 'warn')
       .mockImplementation(() => undefined);
@@ -4478,10 +4484,21 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
         `admin_money_operation_late_finish operation=involve.refresh idempotency_key=${idem} late_status=completed`,
       );
 
-      await expect(run(idem)).rejects.toMatchObject({
-        response: { code: 'OPERATION_FAILED_EARLIER' },
+      // #5211 follow-up L1: "failed earlier" would now be false. The id
+      // answers the stored outcome as a replay; nothing is read again.
+      const reads = ctx.involveService.getConversionRange.mock.calls.length;
+      await expect(run(idem)).resolves.toMatchObject({
+        operation_status: 'completed',
+        cohort: '2026-08',
+        ingested: 6,
+        idempotency_key: idem,
+        replayed: true,
       });
       expect(ctx.operations.docs[0]).toMatchObject({ status: 'abandoned' });
+      expect(ctx.involveService.getConversionRange).toHaveBeenCalledTimes(
+        reads,
+      );
+      expect(entrySummaries(ctx)).toHaveLength(2);
     } finally {
       warn.mockRestore();
     }
@@ -5072,6 +5089,408 @@ describe('AdminMoneyOperationsService — partner refresh (#4955)', () => {
       });
       expect(ctx.involveService.getConversionRange).toHaveBeenCalledTimes(1);
       expect(ctx.adminActivity.append).toHaveBeenCalledTimes(1);
+    });
+  });
+});
+
+/**
+ * #5211 follow-ups to #5663's round 2 review (L1, L2). A run ended as stale
+ * (`abandoned`) has no outcome of its own: its server may have stopped before
+ * or after the write committed. Its request id answers the outcome a late
+ * finish stored (`late_outcome`), or, with none, words that keep "failed
+ * earlier" (the admin matches that phrase) and say it may already have been
+ * applied. And every refusal comes before a stale run is ended: a refused
+ * request, or a replay, ends nothing, its own run or another admin's.
+ */
+describe('AdminMoneyOperationsService — a run ended as stale (#5211 follow-ups L1, L2)', () => {
+  const STOPPED =
+    'This attempt stopped before it finished, so it may have failed earlier or may already have been applied. Check the record, then preview it again.';
+  const FAILED =
+    'This attempt failed earlier. Check the record, then preview it again.';
+  const RELEASED = {
+    released: true,
+    conversion_id: '4242',
+    restored_status: 'approved',
+  };
+
+  /**
+   * A held decision whose write waits for `finish` (never called for a
+   * server cut part-way). Returns the first request and a way to send the
+   * same body again, with overrides.
+   */
+  async function heldDecisionInFlight(
+    ctx: ReturnType<typeof build>,
+    decision: 'release' | 'keep',
+  ) {
+    const preview = await ctx.service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+    );
+    let finish: (outcome: () => unknown) => void = () => undefined;
+    const late = new Promise<() => unknown>((resolve) => {
+      finish = resolve;
+    });
+    const write =
+      decision === 'release'
+        ? ctx.adminService.releaseQuarantinedConversion
+        : ctx.conversionIngest.recordQuarantineKeep;
+    (write as jest.Mock).mockImplementationOnce(async () => (await late)());
+    const body = {
+      conversion_id: '4242',
+      decision,
+      reason: REASON,
+      confirm: true as const,
+      preview_token: preview.preview_token,
+      idempotency_key: key(),
+    };
+    const decide = (overrides: Partial<typeof body> = {}, actor = ADMIN) =>
+      ctx.service.decideHeldConversion(
+        { ...body, ...overrides },
+        actor,
+        HQ_ACCESS,
+      );
+    const first = decide();
+    // Read only by the tests that let it finish.
+    first.catch(() => undefined);
+    for (let i = 0; i < 200 && write.mock.calls.length === 0; i += 1) {
+      await tick();
+    }
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(ctx.operations.docs[0]).toMatchObject({
+      idempotency_key: body.idempotency_key,
+      status: 'running',
+    });
+    const stale = (minutes = 31) => {
+      ctx.operations.docs[0].started_at = new Date(
+        Date.now() - minutes * 60 * 1000,
+      );
+    };
+    return { body, decide, first, finish, write, stale, preview };
+  }
+
+  describe('L1: what a request id ended as stale answers', () => {
+    it.each(['release', 'keep'] as const)(
+      'given a held %s cut part-way (no outcome stored) > then at 31 minutes its own request id says it may already have been applied, keeps the "failed earlier" code and phrase, and decides nothing again',
+      async (decision) => {
+        const ctx = build();
+        const { decide, write, stale } = await heldDecisionInFlight(
+          ctx,
+          decision,
+        );
+        stale();
+
+        const answer = await decide().catch((error: unknown) => error);
+
+        expect(answer).toBeInstanceOf(ConflictException);
+        expect((answer as ConflictException).getResponse()).toEqual({
+          code: 'OPERATION_FAILED_EARLIER',
+          message: STOPPED,
+        });
+        // The admin's refresh page matches this phrase (refreshModel.ts).
+        expect(STOPPED).toMatch(/failed earlier/i);
+        expect(STOPPED).not.toMatch(/still running/i);
+        expect(ctx.operations.docs[0]).toMatchObject({
+          status: 'abandoned',
+          error: 'lock expired',
+        });
+        expect(ctx.operations.docs[0]).not.toHaveProperty('late_outcome');
+        expect(write).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.each([
+      {
+        late: 'completed',
+        outcome: () => RELEASED,
+        answer: { operation_status: 'completed', ...RELEASED },
+      },
+      {
+        late: 'refused',
+        outcome: () => ({ released: false, reason: 'already_released' }),
+        answer: {
+          operation_status: 'refused',
+          released: false,
+          reason: 'already_released',
+        },
+      },
+    ])(
+      'given a held release ended as stale whose late finish was $late > then its own request id answers that stored outcome as a replay, the run stays abandoned, and nothing is released again',
+      async ({ late, outcome, answer }) => {
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        try {
+          const ctx = build();
+          const { body, decide, first, finish, write, stale } =
+            await heldDecisionInFlight(ctx, 'release');
+          stale();
+          await expect(decide()).rejects.toMatchObject({
+            response: { code: 'OPERATION_FAILED_EARLIER', message: STOPPED },
+          });
+
+          finish(outcome);
+          await expect(first).resolves.toMatchObject({
+            ...answer,
+            replayed: false,
+          });
+          expect(ctx.operations.docs[0]).toMatchObject({
+            status: 'abandoned',
+            late_outcome: { status: late },
+          });
+
+          await expect(decide()).resolves.toEqual({
+            ...answer,
+            idempotency_key: body.idempotency_key,
+            replayed: true,
+          });
+          expect(ctx.operations.docs[0]).toMatchObject({
+            status: 'abandoned',
+            error: 'lock expired',
+          });
+          expect(write).toHaveBeenCalledTimes(1);
+        } finally {
+          warn.mockRestore();
+        }
+      },
+    );
+
+    it('given a held keep ended as stale whose late finish completed > then its own request id answers kept, as a replay', async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      try {
+        const ctx = build();
+        const { body, decide, first, finish, write, stale } =
+          await heldDecisionInFlight(ctx, 'keep');
+        stale();
+        await expect(decide()).rejects.toMatchObject({
+          response: { code: 'OPERATION_FAILED_EARLIER', message: STOPPED },
+        });
+
+        finish(() => true);
+        await expect(first).resolves.toMatchObject({
+          operation_status: 'completed',
+          kept: true,
+        });
+
+        await expect(decide()).resolves.toEqual({
+          operation_status: 'completed',
+          kept: true,
+          conversion_id: '4242',
+          idempotency_key: body.idempotency_key,
+          replayed: true,
+        });
+        expect(write).toHaveBeenCalledTimes(1);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it('given a held release ended as stale whose late finish failed > then its own request id says it failed earlier, without "may already have been applied"', async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      try {
+        const ctx = build();
+        const { decide, first, finish, stale } = await heldDecisionInFlight(
+          ctx,
+          'release',
+        );
+        stale();
+        await expect(decide()).rejects.toMatchObject({
+          response: { message: STOPPED },
+        });
+
+        finish(() => {
+          throw new Error('release path threw');
+        });
+        await expect(first).rejects.toThrow('release path threw');
+        expect(ctx.operations.docs[0]).toMatchObject({
+          status: 'abandoned',
+          late_outcome: { status: 'failed', error: 'release path threw' },
+        });
+
+        await expect(decide()).rejects.toMatchObject({
+          response: { code: 'OPERATION_FAILED_EARLIER', message: FAILED },
+        });
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it('given a run that failed (not ended as stale) > then its request id keeps the plain failed earlier words', async () => {
+      const ctx = build();
+      ctx.adminService.releaseQuarantinedConversion.mockRejectedValueOnce(
+        new Error('release path threw'),
+      );
+      const preview = await ctx.service.previewHeldConversion(
+        '4242',
+        ADMIN,
+        HQ_ACCESS,
+      );
+      const body = {
+        conversion_id: '4242',
+        decision: 'release' as const,
+        reason: REASON,
+        confirm: true as const,
+        preview_token: preview.preview_token,
+        idempotency_key: key(),
+      };
+      await expect(
+        ctx.service.decideHeldConversion(body, ADMIN, HQ_ACCESS),
+      ).rejects.toThrow('release path threw');
+
+      await expect(
+        ctx.service.decideHeldConversion(body, ADMIN, HQ_ACCESS),
+      ).rejects.toMatchObject({
+        response: { code: 'OPERATION_FAILED_EARLIER', message: FAILED },
+      });
+    });
+  });
+
+  describe('L2: refuse first, then end', () => {
+    it("given an admin's held run stale at 31 minutes > then a request that reuses its request id for another admin or another decision is refused and ends nothing", async () => {
+      const ctx = build();
+      const { body, decide, write, stale } = await heldDecisionInFlight(
+        ctx,
+        'release',
+      );
+      stale();
+      // Another admin's own preview, so only the request id is wrong.
+      const theirs = await ctx.service.previewHeldConversion(
+        '4242',
+        OTHER_ADMIN,
+        HQ_ACCESS,
+      );
+
+      await expect(
+        decide({ preview_token: theirs.preview_token }, OTHER_ADMIN),
+      ).rejects.toMatchObject({ response: { code: 'IDEMPOTENCY_KEY_REUSED' } });
+      await expect(decide({ decision: 'keep' })).rejects.toMatchObject({
+        response: { code: 'IDEMPOTENCY_KEY_REUSED' },
+      });
+
+      expect(ctx.operations.docs).toHaveLength(1);
+      expect(ctx.operations.docs[0]).toMatchObject({
+        idempotency_key: body.idempotency_key,
+        status: 'running',
+      });
+      expect(ctx.operations.docs[0]).not.toHaveProperty('error');
+      expect(write).toHaveBeenCalledTimes(1);
+    });
+
+    it("given an admin's held run stale at 31 minutes > then a new request id refused for its preview ends nothing, and one with its own preview then takes the lock over", async () => {
+      const ctx = build();
+      const { body, decide, write, stale, preview } =
+        await heldDecisionInFlight(ctx, 'release');
+      stale();
+      const fresh = { idempotency_key: key() };
+
+      // Another admin carrying the first admin's preview, then a token
+      // nobody made: both are refused before anything is ended.
+      await expect(decide(fresh, OTHER_ADMIN)).rejects.toMatchObject({
+        response: { code: 'PREVIEW_REQUIRED' },
+      });
+      await expect(
+        decide({ ...fresh, preview_token: 'no-such-preview-token-0001' }),
+      ).rejects.toMatchObject({ response: { code: 'PREVIEW_REQUIRED' } });
+      expect(ctx.operations.docs).toHaveLength(1);
+      expect(ctx.operations.docs[0]).toMatchObject({ status: 'running' });
+      expect(write).toHaveBeenCalledTimes(1);
+
+      // The same admin's own preview passes, so the stale run is ended and
+      // the new request id runs.
+      await expect(
+        decide({ ...fresh, preview_token: preview.preview_token }),
+      ).resolves.toMatchObject({
+        operation_status: 'completed',
+        replayed: false,
+      });
+      expect(ctx.operations.docs[0]).toMatchObject({
+        idempotency_key: body.idempotency_key,
+        status: 'abandoned',
+        error: 'lock expired',
+      });
+      expect(ctx.operations.docs[1]).toMatchObject({
+        idempotency_key: fresh.idempotency_key,
+        status: 'completed',
+      });
+      expect(write).toHaveBeenCalledTimes(2);
+    });
+
+    it("given a finished request id and another admin's stale run on the same target > then its replay answers and ends nothing", async () => {
+      const ctx = build();
+      const preview = await ctx.service.previewHeldConversion(
+        '4242',
+        ADMIN,
+        HQ_ACCESS,
+      );
+      const body = {
+        conversion_id: '4242',
+        decision: 'release' as const,
+        reason: REASON,
+        confirm: true as const,
+        preview_token: preview.preview_token,
+        idempotency_key: key(),
+      };
+      await expect(
+        ctx.service.decideHeldConversion(body, ADMIN, HQ_ACCESS),
+      ).resolves.toMatchObject({ operation_status: 'completed' });
+      ctx.operations.docs.push({
+        idempotency_key: 'other-admin-held-run-0001',
+        operation: 'held_conversion.keep',
+        lock_key: 'held:4242',
+        status: 'running',
+        actor_id: OTHER_ADMIN.id,
+        started_at: new Date(Date.now() - 31 * 60 * 1000),
+      });
+
+      await expect(
+        ctx.service.decideHeldConversion(body, ADMIN, HQ_ACCESS),
+      ).resolves.toMatchObject({
+        operation_status: 'completed',
+        replayed: true,
+      });
+      expect(ctx.operations.docs[1]).toMatchObject({
+        idempotency_key: 'other-admin-held-run-0001',
+        status: 'running',
+      });
+      expect(
+        ctx.adminService.releaseQuarantinedConversion,
+      ).toHaveBeenCalledTimes(1);
+    });
+
+    it('given its own stale run finished between the read and the end > then the request id answers that finish, not "failed earlier"', async () => {
+      const ctx = build();
+      const { body, decide, stale } = await heldDecisionInFlight(
+        ctx,
+        'release',
+      );
+      stale();
+      // The run's server stores its finish just before this request ends its
+      // own run. A new object, as Mongo's lean read is a copy: the request
+      // must read the run again to see it.
+      const updateMany = ctx.operations.updateMany;
+      ctx.operations.updateMany = (filter, update) => {
+        if ('idempotency_key' in filter && 'started_at' in filter) {
+          ctx.operations.docs[0] = {
+            ...ctx.operations.docs[0],
+            status: 'completed',
+            result: RELEASED,
+          };
+        }
+        return updateMany(filter, update);
+      };
+
+      await expect(decide()).resolves.toEqual({
+        operation_status: 'completed',
+        ...RELEASED,
+        idempotency_key: body.idempotency_key,
+        replayed: true,
+      });
+      expect(ctx.operations.docs[0]).toMatchObject({ status: 'completed' });
+      expect(ctx.operations.docs[0]).not.toHaveProperty('error');
     });
   });
 });

@@ -3284,7 +3284,9 @@ export class AdminMoneyOperationsService {
    *   `running`). A run that crashed frees its lock after 30 minutes (or
    *   `lockStaleMs`), and its own request id then answers "failed earlier".
    * - A run that finishes after it was ended as stale stays `abandoned`
-   *   (#5211 review L2, `finishRun`).
+   *   (#5211 review L2, `finishRun`), and its request id answers that late
+   *   outcome (#5211 follow-up L1, `replay`).
+   * - Every refusal comes before a stale run is ended (#5211 follow-up L2).
    */
   private async runApply(
     spec: {
@@ -3313,22 +3315,13 @@ export class AdminMoneyOperationsService {
       );
     }
     const paramsKey = canonical(spec.params);
+    const staleMs = spec.lockStaleMs ?? OPERATION_LOCK_STALE_MS;
     // The idempotency and one-run-per-target fences are unique indexes.
     // Nothing runs until they exist.
     await this.ensureIndexReady();
 
-    // #5211 review L4: a run whose server stopped part-way (a deploy or a
-    // restart past the drain) stays `running`. Once it is older than its
-    // lock's stale time it is ended here, before the request id is looked
-    // up, so its own request id answers "failed earlier" instead of "still
-    // running" for ever, and a new request id may run. Every caller checks
-    // head office and its switches before it calls runApply, and confirm and
-    // the reason are checked above, so a refused request ends nothing.
-    await this.abandonStaleRuns(
-      spec.lockKey,
-      spec.lockStaleMs ?? OPERATION_LOCK_STALE_MS,
-    );
-
+    // A used request id: `replay` refuses it for another operation, target
+    // or admin before it ends anything, and then ends only its own stale run.
     const existing = await this.operationModel
       .findOne({ idempotency_key: spec.input.idempotency_key } as never)
       .lean()
@@ -3338,10 +3331,20 @@ export class AdminMoneyOperationsService {
         existing as unknown as AdminMoneyOperation,
         spec,
         paramsKey,
+        staleMs,
       );
     }
 
     const preview = await spec.requirePreview();
+
+    // #5211 review L4: a run whose server stopped part-way (a deploy or a
+    // restart past the drain) stays `running`. Once it is older than its
+    // lock's stale time, a new request id ends it here and may run.
+    // #5211 follow-up L2: only after every refusal. Each caller checks head
+    // office and its switches, confirm and the reason are checked above, and
+    // this admin's own preview of this target just now, so a refused request
+    // ends nothing, its own run or another admin's.
+    await this.abandonStaleRuns({ lock_key: spec.lockKey }, staleMs);
 
     const now = new Date();
     try {
@@ -3368,6 +3371,7 @@ export class AdminMoneyOperationsService {
           raced as unknown as AdminMoneyOperation,
           spec,
           paramsKey,
+          staleMs,
         );
       }
       throw new ConflictException({
@@ -3407,11 +3411,11 @@ export class AdminMoneyOperationsService {
    * Stores how a run ended, only while it is still `running`.
    *
    * #5211 review L2: a live but slow run can be ended as stale (its own
-   * request id, or a new one, past its lock's stale time), and that request
-   * id has then answered "failed earlier". When the run finishes after that,
-   * its record stays `abandoned`, so the id never turns into "completed" or
-   * a new error. What the run did is kept beside it in `late_outcome`, and
-   * logged.
+   * request id, or a new one, past its lock's stale time). When the run
+   * finishes after that, its record stays `abandoned`, so the lock and the
+   * record still say it was ended. What the run did is kept beside it in
+   * `late_outcome`, and logged; its request id answers that outcome from
+   * then on (#5211 follow-up L1, `replay`).
    */
   private async finishRun(
     spec: { operation: AdminMoneyOperationKind; input: ConfirmFields },
@@ -3435,19 +3439,21 @@ export class AdminMoneyOperationsService {
   }
 
   /**
-   * A `running` run on this target older than `staleMs` is a crashed run: it
-   * becomes `abandoned`, which frees its lock, and a retry of its request id
-   * then answers "failed earlier".
+   * A `running` run older than `staleMs` is a crashed run: it becomes
+   * `abandoned`, which frees its lock. `target` is a lock (a new request id
+   * taking the target over) or one request id (its own run, `replay`). Only
+   * a run still `running` is ended, so one that finished meanwhile keeps its
+   * outcome.
    */
   private async abandonStaleRuns(
-    lockKey: string,
+    target: { lock_key: string } | { idempotency_key: string },
     staleMs: number,
     now: Date = new Date(),
   ) {
     await this.operationModel
       .updateMany(
         {
-          lock_key: lockKey,
+          ...target,
           status: 'running',
           started_at: { $lt: new Date(now.getTime() - staleMs) },
         } as never,
@@ -3462,11 +3468,22 @@ export class AdminMoneyOperationsService {
       .exec();
   }
 
-  private replay(
+  /**
+   * The answer to a request id already used.
+   *
+   * #5211 follow-up L2: refuse first, then end. A request id reused for
+   * another operation, target or admin is refused and ends nothing. Then,
+   * #5211 review L4: this id's own run, still `running` past its stale time
+   * (its server stopped part-way), is ended and read again, so the id stops
+   * saying "still running" for ever, and a run that finished in between
+   * answers its finish.
+   */
+  private async replay(
     existing: AdminMoneyOperation,
     spec: { operation: AdminMoneyOperationKind; actor: AdminActor },
     paramsKey: string,
-  ): Record<string, unknown> {
+    staleMs: number,
+  ): Promise<Record<string, unknown>> {
     if (
       existing.operation !== spec.operation ||
       existing.params_key !== paramsKey ||
@@ -3478,14 +3495,36 @@ export class AdminMoneyOperationsService {
           'This request id was already used for a different change. Nothing was written.',
       });
     }
-    if (existing.status === 'running') {
+    let run = existing;
+    if (run.status === 'running') {
+      await this.abandonStaleRuns(
+        { idempotency_key: run.idempotency_key },
+        staleMs,
+      );
+      run =
+        ((await this.operationModel
+          .findOne({ idempotency_key: run.idempotency_key } as never)
+          .lean()
+          .exec()) as unknown as AdminMoneyOperation | null) ?? run;
+    }
+    if (run.status === 'running') {
       throw new ConflictException({
         code: 'OPERATION_IN_PROGRESS',
         message:
           'This change is still running. Refresh in a moment to see the result.',
       });
     }
-    if (existing.status === 'failed' || existing.status === 'abandoned') {
+    const outcome = storedOutcome(run);
+    if (outcome === null) {
+      // The admin matches "failed earlier" (refreshModel.ts), so the words
+      // keep it beside what is true: nobody knows which happened.
+      throw new ConflictException({
+        code: 'OPERATION_FAILED_EARLIER',
+        message:
+          'This attempt stopped before it finished, so it may have failed earlier or may already have been applied. Check the record, then preview it again.',
+      });
+    }
+    if (outcome.status === 'failed') {
       throw new ConflictException({
         code: 'OPERATION_FAILED_EARLIER',
         message:
@@ -3493,10 +3532,38 @@ export class AdminMoneyOperationsService {
       });
     }
     return {
-      ...(existing.result ?? {}),
-      operation_status: existing.status,
-      idempotency_key: existing.idempotency_key,
+      ...(outcome.result ?? {}),
+      operation_status: outcome.status,
+      idempotency_key: run.idempotency_key,
       replayed: true,
     };
   }
+}
+
+/**
+ * #5211 follow-up L1: the outcome a finished run stored. A run ended as stale
+ * (`abandoned`) has none of its own: it answers the one its late finish kept
+ * in `late_outcome` (`finishRun`), or null when it never finished, since its
+ * server may have stopped before or after its write committed.
+ */
+function storedOutcome(run: AdminMoneyOperation): {
+  status: 'completed' | 'refused' | 'failed';
+  result?: Record<string, unknown>;
+} | null {
+  const stored: Record<string, unknown> | undefined =
+    run.status === 'abandoned'
+      ? run.late_outcome
+      : { status: run.status, result: run.result };
+  const status = stored?.status;
+  if (status !== 'completed' && status !== 'refused' && status !== 'failed') {
+    return null;
+  }
+  const result = stored?.result;
+  return {
+    status,
+    result:
+      result !== null && typeof result === 'object'
+        ? (result as Record<string, unknown>)
+        : undefined,
+  };
 }

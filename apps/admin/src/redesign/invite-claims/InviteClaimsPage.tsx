@@ -127,10 +127,11 @@ function focusIsLost(): boolean {
 
 /**
  * An answer's line takes focus only from the page body, from one of the
- * page's own answer lines, or from its own claim's Review or View button:
- * closing the claim's panel hands focus back there, and a settled answer can
- * take that row off the list. Focus the admin moved anywhere else, such as
- * another claim's row, stays there (#5226).
+ * page's own answer lines, or from any control in its own claim's row (the
+ * Review or View button, the Copy user ID buttons): closing the claim's panel
+ * hands focus back to the row, and a settled answer can take that row off the
+ * list. Focus the admin moved anywhere else, such as another claim's row,
+ * stays there (#5226).
  *
  * Read as the answer lands, before the update that shows it: focus on a line
  * that update replaces must count as free, or it falls to the page body.
@@ -140,7 +141,7 @@ function focusIsFree(claimId: string): boolean {
   const active = document.activeElement;
   if (!(active instanceof HTMLElement)) return false;
   if (active.dataset.answerLine !== undefined) return true;
-  return active.dataset.claimId === claimId;
+  return rowClaimId(active) === claimId;
 }
 
 /**
