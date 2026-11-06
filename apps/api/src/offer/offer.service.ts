@@ -36,6 +36,10 @@ import { toPublicMediaAsset } from 'src/media/public-media-asset';
 import { type PublicCategory, toPublicCategory } from './public-category';
 import { assertMaxCapNotNegative } from './negative-max-cap';
 import { User } from 'src/user/schemas/user.schema';
+import {
+  hasMergePointer,
+  mergedAccountRefusal,
+} from 'src/user/merged-account-lock';
 import { GetMyOfferDto, SaveMissingOrderDto } from './dto/create-offer.dto';
 import { Category } from './schemas/category.schema';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
@@ -3604,7 +3608,7 @@ export class OfferService implements OnApplicationBootstrap {
         .lean(),
       this.userModel
         .findOne({ _id: userObjectId })
-        .select('username name email mobile phone')
+        .select('username name email mobile phone merged_into_user_id')
         .lean(),
     ]);
     if (!offer) {
@@ -3613,6 +3617,13 @@ export class OfferService implements OnApplicationBootstrap {
     if (!user) {
       throw new NotFoundException(`User ${user_id} not found`);
     }
+    // #4336 slice B2, privacy review L-P2: a closed (merged) account's token
+    // can still pass the guard for up to 60 s after the merge. A claim filed
+    // then would copy the closed account's contact details onto a row no
+    // mover or sweep moves, so it is refused as a money write to a merged
+    // account is (409 MEMBER_ACCOUNT_MERGED). The read is lean, so a
+    // malformed pointer refuses too. Before any evidence is stored.
+    if (hasMergePointer(user)) throw mergedAccountRefusal();
 
     const offerRow = offer as unknown as {
       source?: string;
