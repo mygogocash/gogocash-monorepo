@@ -62,6 +62,7 @@ export default function MemberActivityPage({
     body = (
       <LoadError
         message="Could not load the activity."
+        error={activityQ.error}
         onRetry={() => void activityQ.refetch()}
       />
     );

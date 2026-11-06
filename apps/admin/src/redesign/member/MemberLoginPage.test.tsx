@@ -434,4 +434,26 @@ describe("MemberLoginPage as board 7A draws it (owner, 25 Oct 2026)", () => {
       limit: 5,
     });
   });
+
+  it("tracking refused > the server's words in one announced line, and no Try again, while the user log still loads (#5363)", async () => {
+    h.getTrackingLinks.mockRejectedValue(
+      apiError(403, "This record is outside your assigned markets."),
+    );
+    renderPage();
+    await screen.findByRole("table", { name: "User log" });
+    const block = screen
+      .getByRole("heading", {
+        name: "Tracking links from offers, shops & brands",
+      })
+      .closest("section") as HTMLElement;
+    expect((await within(block).findByRole("alert")).textContent).toBe(
+      "This record is outside your assigned markets.",
+    );
+    expect(
+      within(block).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    expect(
+      within(block).queryByText("Could not load the tracking links."),
+    ).toBeNull();
+  });
 });

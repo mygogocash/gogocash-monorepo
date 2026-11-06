@@ -6,6 +6,7 @@ import { downloadCsv, toCsv } from "@/lib/csvExport";
 import type { Referral } from "@/types/adminModules";
 
 import { EMPTY_VALUE, formatMoney } from "../format";
+import { refusalWords } from "../referral-payouts/referralPayoutsModel";
 import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
@@ -149,7 +150,7 @@ export default function ReferralsTable({ selectedId, onOpen }: Props) {
   if (listQ.isError) {
     body = isRefusal(listQ.error) ? (
       <p className="text-ggc-body text-ggc-ink-muted m-0">
-        {serverWords(listQ.error)}
+        {refusalWords(listQ.error)}
       </p>
     ) : (
       <StateBlock

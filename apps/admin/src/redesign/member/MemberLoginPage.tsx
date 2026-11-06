@@ -224,6 +224,7 @@ export default function MemberLoginPage({
     ) : (
       <LoadError
         message="Could not load the sign-ins."
+        error={signInsQ.error}
         onRetry={() => void signInsQ.refetch()}
       />
     );
@@ -264,6 +265,7 @@ export default function MemberLoginPage({
     trackingBody = (
       <LoadError
         message="Could not load the tracking links."
+        error={trackingQ.error}
         onRetry={() => void trackingQ.refetch()}
       />
     );

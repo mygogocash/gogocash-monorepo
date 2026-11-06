@@ -2,6 +2,7 @@
 
 import type { Referral, ReferralReceipt } from "@/types/adminModules";
 
+import { refusalWords } from "../referral-payouts/referralPayoutsModel";
 import { ButtonLink } from "../ui/Button";
 import DetailPanel from "../ui/DetailPanel";
 import KeyValueList from "../ui/KeyValueList";
@@ -29,7 +30,7 @@ function ReferralBody({
   if (error) {
     return isRefusal(error) ? (
       <p className="text-ggc-body text-ggc-ink-muted m-0">
-        {serverWords(error)}
+        {refusalWords(error)}
       </p>
     ) : (
       <StateBlock

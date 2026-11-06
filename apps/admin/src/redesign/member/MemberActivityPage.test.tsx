@@ -137,3 +137,36 @@ describe("MemberActivityPage as board 6A draws it (owner, 25 Oct 2026)", () => {
     ).toBeTruthy();
   });
 });
+
+describe("MemberActivityPage: a refused read (#5363)", () => {
+  it("refused > the server's words in one announced line, and no Try again: a 403 does not change on a retry", async () => {
+    // What the admin client rejects with: the response, status on top.
+    h.getMemberActivity.mockRejectedValue({
+      status: 403,
+      data: {
+        statusCode: 403,
+        message: "This record is outside your assigned markets.",
+      },
+    });
+    renderPage();
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "This record is outside your assigned markets.",
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.queryByText("Could not load the activity.")).toBeNull();
+  });
+
+  it("error > a 500 says it could not load, and Try again reads again", async () => {
+    h.getMemberActivity.mockRejectedValueOnce({
+      status: 500,
+      data: { statusCode: 500, message: "Internal server error" },
+    });
+    renderPage();
+    expect(
+      await screen.findByText("Could not load the activity."),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("list")).toBeTruthy();
+    expect(h.getMemberActivity).toHaveBeenCalledTimes(2);
+  });
+});

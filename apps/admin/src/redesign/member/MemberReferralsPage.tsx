@@ -2,16 +2,21 @@
 
 import { cutMoney2 } from "@gogocash/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import InviteQrMark from "@/components/referral/InviteQrMark";
 import {
   getReferralReceipt,
   getUserReferralSummary,
 } from "@/lib/api/adminModulesApi";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { canDrawInviteQr, downloadInviteQrPng } from "@/lib/inviteQr";
 
 import { formatMoney } from "../format";
+import {
+  isRefusal,
+  refusalWords,
+} from "../referral-payouts/referralPayoutsModel";
 import Button, { IconButton } from "../ui/Button";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import Dialog from "../ui/Dialog";
@@ -148,7 +153,8 @@ const MONO = "font-ggc-mono text-ggc-id-body [overflow-wrap:anywhere]";
  * focus move behind it (Cmd/Ctrl+K) comes back, and focus goes back to View,
  * or to the friends search box when a search that landed while it was open
  * has taken View off the page. A read that failed is announced, with Try
- * again.
+ * again. A refusal (403) is the server's words with no Try again, in the
+ * friends block and in the receipt (#5363).
  */
 export default function MemberReferralsPage({
   userId,
@@ -179,6 +185,22 @@ export default function MemberReferralsPage({
     queryKey: ["admin", "ref", "user", userId, params],
     queryFn: () => getUserReferralSummary(userId, params),
   });
+  const friendsRefused = summaryQ.isError && isRefusal(summaryQ.error);
+  // Try again was pressed on the friends and has not met a refusal since.
+  const friendsRetried = useRef(false);
+  const friendsRefusalRef = useRef<HTMLParagraphElement>(null);
+  // A Try again that comes back refused has lost its button, so focus goes
+  // to the refusal's words, never the page body (rule 8). Focus the admin has
+  // moved since stays where it is, and a refusal on the first read takes
+  // none: nothing was pressed (#5363).
+  useEffect(() => {
+    if (!friendsRefused || !friendsRetried.current) return;
+    friendsRetried.current = false;
+    const active = document.activeElement;
+    if (active === null || active === document.body) {
+      friendsRefusalRef.current?.focus();
+    }
+  }, [friendsRefused]);
   const receiptQ = useQuery({
     queryKey: ["admin", "ref", "receipt", openFriend],
     queryFn: () => getReferralReceipt(openFriend ?? ""),
@@ -208,7 +230,12 @@ export default function MemberReferralsPage({
     friendsBody = (
       <LoadError
         message="Could not load this member's referrals."
-        onRetry={() => void summaryQ.refetch()}
+        error={summaryQ.error}
+        refusalRef={friendsRefusalRef}
+        onRetry={() => {
+          friendsRetried.current = true;
+          void summaryQ.refetch();
+        }}
       />
     );
   } else if (friends.length === 0) {
@@ -428,12 +455,22 @@ export default function MemberReferralsPage({
           }
         >
           {/* Try again puts a read with no receipt back to pending, so
-              "Loading…" shows while it runs and a second failure is a new alert. */}
-          {receiptQ.isError ? (
+              "Loading…" shows while it runs and a second failure is a new alert.
+              A refusal is the server's words with no Try again (#5363). */}
+          {receiptQ.isError && isRefusal(receiptQ.error) ? (
+            <p role="alert" className="text-ggc-body text-ggc-ink-muted m-0">
+              {refusalWords(receiptQ.error)}
+            </p>
+          ) : receiptQ.isError ? (
             <div className="flex flex-col items-start gap-3">
-              <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-                Could not load this referral&apos;s conversions.
-              </p>
+              <div role="alert" className="flex flex-col gap-1">
+                <p className="text-ggc-body text-ggc-danger m-0">
+                  Could not load this referral&apos;s conversions.
+                </p>
+                <p className="text-ggc-body text-ggc-ink-muted m-0">
+                  {getApiErrorMessage(receiptQ.error)}
+                </p>
+              </div>
               <Button
                 variant="secondary"
                 size="sm"

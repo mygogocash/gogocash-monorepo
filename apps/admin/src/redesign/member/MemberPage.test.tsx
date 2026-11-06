@@ -566,6 +566,56 @@ describe("MemberRoute", () => {
   });
 });
 
+describe("MemberRoute > a member the server refuses (#5363)", () => {
+  const OUT_OF_SCOPE = "This record is outside your assigned markets.";
+
+  it("given a 403 on the member's own read > then the server's words in one announced line, with no Try again", () => {
+    const retry = vi.fn();
+    h.record = {
+      phase: "error",
+      message: OUT_OF_SCOPE,
+      // What the admin client rejects with: the response, status on top.
+      error: { status: 403, data: { statusCode: 403, message: OUT_OF_SCOPE } },
+      retry,
+    };
+    renderRoute();
+    expect(screen.getByRole("alert").textContent).toBe(OUT_OF_SCOPE);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("given a 403 with no words of its own > then the plain no-permission line, never Could not load this member", () => {
+    h.record = {
+      phase: "error",
+      message: "Could not load this member.",
+      error: { status: 403, data: "" },
+      retry: vi.fn(),
+    };
+    renderRoute();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "You don't have permission to do that. Ask an administrator if you need access.",
+    );
+    expect(screen.queryByText("Could not load this member.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("given a 500 > then its words and Try again, which reads again", () => {
+    const retry = vi.fn();
+    h.record = {
+      phase: "error",
+      message: "Internal server error",
+      error: {
+        status: 500,
+        data: { statusCode: 500, message: "Internal server error" },
+      },
+      retry,
+    };
+    renderRoute();
+    expect(screen.getByText("Internal server error")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("MemberRoute > Merge two accounts (#4337, board 1A)", () => {
   const more = () => screen.getByRole("button", { name: "More actions" });
 

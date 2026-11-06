@@ -2,6 +2,7 @@
 
 import { useId, useState, type ReactNode, type Ref } from "react";
 
+import { refusalWords } from "../referral-payouts/referralPayoutsModel";
 import Button from "../ui/Button";
 import KeyValueList, { type KeyValueItem } from "../ui/KeyValueList";
 import StateBlock from "../ui/StateBlock";
@@ -85,10 +86,15 @@ function CardHead({
   );
 }
 
-/** A refusal's words, with no Try again: asking again cannot change the answer. */
+/**
+ * A refusal's words, with no Try again: asking again cannot change the
+ * answer. A 403 with no words reads the plain no-permission line (#5363).
+ */
 function Refusal({ error }: { error: unknown }) {
   return (
-    <p className="text-ggc-body text-ggc-ink-muted m-0">{serverWords(error)}</p>
+    <p className="text-ggc-body text-ggc-ink-muted m-0">
+      {refusalWords(error)}
+    </p>
   );
 }
 

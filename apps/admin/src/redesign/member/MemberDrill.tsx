@@ -2,6 +2,10 @@
 
 import type { ReactNode, Ref } from "react";
 
+import {
+  isRefusal,
+  refusalWords,
+} from "../referral-payouts/referralPayoutsModel";
 import Button from "../ui/Button";
 
 import { BackLink } from "./MemberHub";
@@ -131,14 +135,37 @@ export function DrillBlock({
   );
 }
 
-/** A read that failed: what failed, in the danger colour, and Try again. */
+/**
+ * A read that failed: what failed, in the danger colour, and Try again. A
+ * refusal (403) is the server's words in one announced line with no Try
+ * again, as page 46 draws it, since trying again cannot change it (#5363).
+ * The line can take focus (`refusalRef`), for a Try again that comes back
+ * refused.
+ */
 export function LoadError({
   message,
+  error,
   onRetry,
+  refusalRef,
 }: {
   message: string;
+  /** What the read failed with; a 403 is drawn as a refusal. */
+  error: unknown;
   onRetry: () => void;
+  refusalRef?: Ref<HTMLParagraphElement>;
 }) {
+  if (isRefusal(error)) {
+    return (
+      <p
+        ref={refusalRef}
+        role="alert"
+        tabIndex={-1}
+        className="text-ggc-body text-ggc-ink-muted m-0"
+      >
+        {refusalWords(error)}
+      </p>
+    );
+  }
   return (
     <div className="flex flex-col items-start gap-3">
       <p className="text-ggc-body text-ggc-danger m-0">{message}</p>
