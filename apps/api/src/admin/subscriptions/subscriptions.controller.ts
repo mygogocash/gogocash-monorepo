@@ -17,12 +17,17 @@ import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
-import { requireAdminActor } from '../activity/admin-activity.actor';
+import {
+  requireAdminActor,
+  type AdminActor,
+} from '../activity/admin-activity.actor';
 import { SubscriptionsService } from './subscriptions.service';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
+  assertCanMutateGlobal,
+  requireAdminGeoAccess,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import {
@@ -68,6 +73,24 @@ export class SubscriptionsController {
     return this.adminScope.resolveFromRequest(req);
   }
 
+  /*
+   * #5633: a plan stores no market; one plan list serves every market, so
+   * every plan is a worldwide record. Its create, edit and delete follow the
+   * rule for worldwide records (#5287): head office and a region, never a
+   * country team (`assertCanMutateGlobal`). Refused before the service is
+   * called, so nothing is read or written. A session with no admin identity
+   * is refused first (401); no scope service, or a malformed scope, is
+   * refused as `requireSubscriptionAccess` does, never run as head office.
+   * Answers the signed-in admin, for the save's Platform activity event.
+   */
+  private async requireWorldwidePlanWrite(req: Request): Promise<AdminActor> {
+    const actor = requireAdminActor(req);
+    const access = await this.requireSubscriptionAccess(req);
+    requireAdminGeoAccess(access);
+    assertCanMutateGlobal(access);
+    return actor;
+  }
+
   /** Held to the admin's markets, as the list is (#5286). */
   @Get('stats')
   async getStats(@Req() req?: Request) {
@@ -80,13 +103,21 @@ export class SubscriptionsController {
     return this.subscriptionsService.getPlans(await this.resolveAccess(req));
   }
 
+  /** Head office and a region only: a plan is worldwide (#5633). */
   @Post('plans')
-  createPlan(@Body() dto: CreateSubscriptionPlanDto, @Req() req: Request) {
-    return this.subscriptionsService.createPlan(dto, requireAdminActor(req));
+  async createPlan(
+    @Body() dto: CreateSubscriptionPlanDto,
+    @Req() req: Request,
+  ) {
+    return this.subscriptionsService.createPlan(
+      dto,
+      await this.requireWorldwidePlanWrite(req),
+    );
   }
 
+  /** Head office and a region only: a plan is worldwide (#5633). */
   @Put('plans/:id')
-  updatePlan(
+  async updatePlan(
     @Param('id') id: string,
     @Body() dto: UpdateSubscriptionPlanDto,
     @Req() req: Request,
@@ -94,13 +125,17 @@ export class SubscriptionsController {
     return this.subscriptionsService.updatePlan(
       id,
       dto,
-      requireAdminActor(req),
+      await this.requireWorldwidePlanWrite(req),
     );
   }
 
+  /** Head office and a region only: a plan is worldwide (#5633). */
   @Delete('plans/:id')
-  deletePlan(@Param('id') id: string, @Req() req: Request) {
-    return this.subscriptionsService.deletePlan(id, requireAdminActor(req));
+  async deletePlan(@Param('id') id: string, @Req() req: Request) {
+    return this.subscriptionsService.deletePlan(
+      id,
+      await this.requireWorldwidePlanWrite(req),
+    );
   }
 
   @Get('subscriptions')
