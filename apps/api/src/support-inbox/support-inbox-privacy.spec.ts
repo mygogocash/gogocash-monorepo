@@ -10,6 +10,7 @@ import { HQ_ACCESS, type AdminGeoAccess } from '../admin/scope/admin-geo-scope';
 
 import { SupportChatContextService } from './support-chat-context.service';
 import { SupportChatService } from './support-chat.service';
+import { SupportInboxNotesService } from './support-inbox-notes.service';
 import {
   SupportInboxService,
   type SupportThreadListQuery,
@@ -546,6 +547,8 @@ describe('SupportInboxService staff mute (S14, T7)', () => {
   });
 });
 
+const ADMIN_ACTOR = { id: 'admin-1', label: 'agent' };
+
 describe('SupportInboxService PDPA export and erasure (S14, T5)', () => {
   function seedMember(fake: ReturnType<typeof makeFakes>) {
     const member = fake.seedUser({ market: 'TH' });
@@ -720,6 +723,135 @@ describe('SupportInboxService PDPA export and erasure (S14, T5)', () => {
     });
   });
 
+  // #4273 slice 2, founder decision 1A (6 Nov 2026): notes for admins are
+  // left out of the member's self-serve export, as R43 left staff notes out
+  // of the withdrawal export; they are given on request through the rights
+  // process. They are still erased with the member (below).
+  it('never exports notes for admins: the bundle holds the chats only', async () => {
+    const fake = makeFakes();
+    const { member } = seedMember(fake);
+    fake.seedNote({
+      user_id: member._id,
+      text: 'Asked about a missing order',
+      author_id: 'admin-secret-id',
+      author_label: 'Staff Name',
+    });
+
+    const bundle = await fake.inbox.gatherForUser(String(member._id));
+
+    expect(Object.keys(bundle).sort()).toEqual([
+      'supportMessages',
+      'supportThreads',
+    ]);
+    expect(JSON.stringify(bundle)).not.toContain('Asked about a missing order');
+  });
+
+  it('erasure deletes every note about the member, even with no chat, and no other note', async () => {
+    const fake = makeFakes();
+    const member = fake.seedUser({ market: 'TH' });
+    const other = fake.seedUser({ market: 'TH' });
+    fake.seedNote({ user_id: member._id, text: 'one' });
+    fake.seedNote({ user_id: member._id, text: 'two' });
+    fake.seedNote({ user_id: other._id, text: 'someone else' });
+    const log = jest
+      .spyOn(
+        (fake.inbox as unknown as { logger: { log: (m: string) => void } })
+          .logger,
+        'log',
+      )
+      .mockImplementation(() => undefined);
+
+    await fake.inbox.deleteForUser(String(member._id));
+
+    expect(fake.notes.map((row) => row.text)).toEqual(['someone else']);
+    expect(log).toHaveBeenCalledWith(
+      'support.member_data_deleted threads=0 messages=0 notes=2',
+    );
+    expect(JSON.stringify(log.mock.calls)).not.toContain(String(member._id));
+  });
+
+  // Review round 1, M1: the purge's second, best-effort pass after the
+  // anonymizing write deletes only the notes.
+  it('deleteNotesForUser deletes every note about the member and nothing else', async () => {
+    const fake = makeFakes();
+    const { member, other } = seedMember(fake);
+    fake.seedNote({ user_id: member._id, text: 'late note' });
+    fake.seedNote({ user_id: other._id, text: 'someone else' });
+
+    await expect(
+      fake.inbox.deleteNotesForUser(String(member._id)),
+    ).resolves.toBe(1);
+    await expect(fake.inbox.deleteNotesForUser('not-an-id')).resolves.toBe(0);
+
+    expect(fake.notes.map((row) => row.text)).toEqual(['someone else']);
+    expect(fake.threads).toHaveLength(3);
+    expect(fake.messages).toHaveLength(6);
+  });
+
+  // Founder decision 4A: a note written through a closed (merged) account is
+  // stored on the kept account, so erasing the kept account erases it; the
+  // closed account's own older notes go with its own purge, which the kept
+  // account's deletion schedules (#4336).
+  it('erasing the kept account erases a note written through its closed account; the closed account erases its own', async () => {
+    const fake = makeFakes();
+    const kept = fake.seedUser({ market: 'TH' });
+    const closed = fake.seedUser({
+      market: 'TH',
+      merged_into_user_id: kept._id,
+    });
+    kept.merged_account_ids = [closed._id];
+    const notes = new SupportInboxNotesService(
+      fake.models.noteModel as never,
+      fakeModel([], {}) as never,
+      fake.models.userModel as never,
+    );
+    await notes.addMemberNote(
+      String(closed._id),
+      'Via closed',
+      ADMIN_ACTOR,
+      HQ_ACCESS,
+    );
+    fake.seedNote({ user_id: closed._id, text: 'Closed, before the merge' });
+
+    await fake.inbox.deleteForUser(String(kept._id));
+    expect(fake.notes.map((row) => row.text)).toEqual([
+      'Closed, before the merge',
+    ]);
+    await fake.inbox.deleteForUser(String(closed._id));
+    expect(fake.notes).toHaveLength(0);
+  });
+
+  it('erasure fails, for the purge to retry, when the notes cannot be deleted', async () => {
+    const fake = makeFakes();
+    const { member } = seedMember(fake);
+    fake.models.noteModel.deleteMany = async () => {
+      throw new Error('notes down');
+    };
+    await expect(fake.inbox.deleteForUser(String(member._id))).rejects.toThrow(
+      'notes down',
+    );
+  });
+
+  it('erasure fails closed when the notes are not wired, never skipping them; the export needs no notes', async () => {
+    const fake = makeFakes();
+    const { member } = seedMember(fake);
+    const unwired = new SupportInboxService(
+      fake.models.threadModel as never,
+      fake.models.messageModel as never,
+      fake.models.userModel as never,
+      fakeModel([], {}) as never,
+      fakeModel([], {}) as never,
+    );
+    await expect(
+      unwired.gatherForUser(String(member._id)),
+    ).resolves.toMatchObject({ supportThreads: expect.any(Array) });
+    await expect(unwired.deleteForUser(String(member._id))).rejects.toThrow();
+    await expect(
+      unwired.deleteNotesForUser(String(member._id)),
+    ).rejects.toThrow();
+    expect(fake.threads).toHaveLength(3);
+  });
+
   it('erasure deletes the in-app thread (by channel_user_id) and linked threads with their messages, and nothing else', async () => {
     const fake = makeFakes();
     const { member, othersThread } = seedMember(fake);
@@ -843,11 +975,13 @@ describe('SupportInboxService PDPA export and erasure (S14, T5)', () => {
 
   it('erasure is a no-op for an invalid id or a member with no threads', async () => {
     const fake = makeFakes();
-    seedMember(fake);
+    const { member } = seedMember(fake);
+    fake.seedNote({ user_id: member._id, text: 'kept' });
     await fake.inbox.deleteForUser('not-an-id');
     await fake.inbox.deleteForUser(String(oid()));
     expect(fake.threads).toHaveLength(3);
     expect(fake.messages).toHaveLength(6);
+    expect(fake.notes).toHaveLength(1);
   });
 });
 
@@ -2017,6 +2151,10 @@ function makeFakes() {
   const conversionModel = fakeModel([], collections);
   const missingOrderModel = fakeModel([], collections);
   const withdrawModel = fakeModel([], collections);
+  // #4273 slice 2: notes for admins, which the export and erasure include.
+  const notes: Row[] = [];
+  const noteModel = fakeModel(notes, collections);
+  const replyModel = fakeModel([], collections);
 
   const inbox = new SupportInboxService(
     threadModel as never,
@@ -2024,6 +2162,12 @@ function makeFakes() {
     userModel as never,
     conversionModel as never,
     missingOrderModel as never,
+    undefined,
+    new SupportInboxNotesService(
+      noteModel as never,
+      replyModel as never,
+      userModel as never,
+    ),
   );
   const chat = new SupportChatService(
     threadModel as never,
@@ -2067,6 +2211,17 @@ function makeFakes() {
     messages.push(row);
     return row;
   };
+  const seedNote = (over: Row) => {
+    const row: Row = {
+      _id: oid(),
+      author_id: 'admin-1',
+      author_label: 'agent',
+      createdAt: new Date(),
+      ...over,
+    };
+    notes.push(row);
+    return row;
+  };
 
   return {
     inbox,
@@ -2074,9 +2229,11 @@ function makeFakes() {
     threads,
     messages,
     users,
-    models: { threadModel, messageModel },
+    notes,
+    models: { threadModel, messageModel, userModel, noteModel },
     seedUser,
     seedThread,
     seedMessage,
+    seedNote,
   };
 }

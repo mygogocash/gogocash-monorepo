@@ -62,10 +62,7 @@ import { resolveIsolationAttestation } from './isolation-attestation';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
-import {
-  optionalAdminActor,
-  requireAdminActor,
-} from 'src/admin/activity/admin-activity.actor';
+import { requireAdminActor } from 'src/admin/activity/admin-activity.actor';
 
 /**
  * Public browse paging bounds.
@@ -256,18 +253,12 @@ export class OfferController {
   @ApiBody({ type: UpdateCouponDto })
   @Post('update-coupon')
   async updateCoupon(@Req() request: Request, @Body() body: UpdateCouponDto) {
-    // const user = request.user as any;
-    // console.log('user', request);
-    // const id = user.sub;
+    // #3960: the save records who saved it in the same transaction, so a
+    // session with no admin identity gets 401 before anything is read.
+    const actor = requireAdminActor(request ?? {});
     return this.adminScope
       .resolveFromRequest(request ?? {})
-      .then((access) =>
-        this.offerService.updateCoupon(
-          body,
-          access,
-          optionalAdminActor(request ?? {}),
-        ),
-      );
+      .then((access) => this.offerService.updateCoupon(body, access, actor));
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
