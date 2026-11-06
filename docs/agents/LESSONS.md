@@ -40,9 +40,14 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #5363
 
 ### 2026-11-06 — A switched-off option locks only ticking it, never unticking it
-- Lesson: When the API has a channel or option switched off, lock only a new tick: a record saved with it ticked must be able to untick it and tick it back, and the hint says so. Never turn a box off as it is pressed, or focus falls to the page body.
-- Why: Page 50's Edit panel locked a ticked In-app box while In-app was off, so an In-app campaign could be neither sent (the API refuses it) nor changed to push only there; the first fix locked the box once unticked, and Chrome dropped focus to `<body>`.
-- Source: #5265 (follow-up to #5643)
+- Lesson: When the API has a channel or option switched off, lock only a new tick: a record saved with it ticked, or a box ticked before the switch went off, must be able to untick it and tick it back for the rest of the opening (set a flag on the untick made while it is off; clear it on the next opening), and the hint says so. Never turn a box off as it is pressed, or focus falls to the page body.
+- Why: Page 50's Edit panel locked a ticked In-app box while In-app was off, so an In-app campaign could be neither sent (the API refuses it) nor changed to push only there; the first fix locked the box once unticked, and Chrome dropped focus to `<body>`. The next fix still locked a box ticked in the panel before the switch went off, and the classic composer locked every unticked box.
+- Source: #5265 (follow-up to #5643; #5656 review L1)
+
+### 2026-11-06 — Clear a write's error when the retry starts
+- Lesson: Set a panel's error state to null when a write starts, not only on an edit, so a retry that fails with the same words mounts a new alert and the focus effect keyed on the words runs again. Pin it by checking that the second alert is a new node and has focus.
+- Why: Page 50's New campaign panel kept its error between presses: a second edge page or the same refusal left the alert node and its text unchanged, so a screen reader read nothing and focus stayed on the button.
+- Source: #5265 (#5656 review L2)
 
 ### 2026-11-06 — A refused pick never falls through to the decision that pays
 - Lesson: When the server turns the admin's chosen card off (a refusal, then a fresh preview), choose nothing and make the admin pick again; never fall through to another card, and start the reason empty whenever the chosen decision changes.
@@ -265,6 +270,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## money
 
+### 2026-11-06 — A run with no stored outcome says "unknown", and a refused request ends nothing
+- Lesson: A request id whose run was ended as stale (`abandoned`) answers the outcome its late finish stored (`late_outcome`), or, with none, words that say it may already have been applied; it says "failed" only for a stored failure. In a shared runner, refuse first, then end: a used request id is checked against its operation, target and admin before its own stale run is ended, and a new request id takes a stale lock over only after its preview passes.
+- Why: After #5663, held Release/Keep, MyCashback and claim attach told their own request id "This attempt failed earlier" for a run cut after its write committed, or one whose late finish completed; and a request refused for its preview, or a reused request id, still ended another admin's stale run.
+- Source: #5211 (follow-ups L1 and L2 to #5663's round 2 review)
+
 ### 2026-11-06 — A run's finish write is guarded on `status: 'running'`
 - Lesson: When a stale run can be ended (`abandoned`) while it may still be live, write its finish with `{ idempotency_key, status: 'running' }` and keep a late result beside it (`late_outcome`), never over the terminal status; end stale runs once in the shared runner (`runApply`), not in each caller.
 - Why: A month refresh still going at 91 minutes was told "failed earlier" by its own request id, then its late finish turned `abandoned` into `completed`; three callers had copies of the stale end and three siblings had none, so their cut runs said "still running" for ever.
@@ -398,6 +408,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-06 — Pin a Bangkok-day read with a viewer zone east of Bangkok
+- Lesson: A stored deadline at Bangkok midnight (17:00Z) minus 1 ms reads the same day in Bangkok, UTC and Los Angeles, so the three-zone loop never catches a day printed in the viewer's zone. Add a test that stubs `vi.stubEnv("TZ", "Asia/Tokyo")`, asserts the pin took (`new Date(stored).getDate()` is the next day), and expects the Bangkok day.
+- Why: The Withdraw piece printed the payout-details deadline in the viewer's zone, and every existing test, run in Bangkok, UTC and LA, stayed green; only a viewer at UTC+8 or beyond sees the day after the one the member was told.
+- Source: #4356
 
 ### 2026-11-06 — Run the API's jest with `--no-watchman` in a worktree
 - Lesson: In a worktree under `.claude/worktrees/`, run `npm test -- --no-watchman <specs>` in apps/api, as `npm run test:mongo` does.

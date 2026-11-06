@@ -28,6 +28,13 @@ import CashbackSection from "./CashbackSection";
 
 const OFFER_ID = "66f1c2a9e4b07d3a1c5e8f20";
 
+/**
+ * #5582: partner rows with no percent, so no member-rate limit, as on the
+ * API (a fixed amount). Tiers such as 2% and 8% have the API's limit, their
+ * top rate after the fee (CashbackSection.partnerLimit.test.tsx).
+ */
+const NO_PERCENT = [{ Single: "THB 50" }];
+
 function offer(over: Partial<Offer> = {}): Offer {
   return {
     _id: OFFER_ID,
@@ -721,12 +728,12 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
       ]);
     });
 
-    it("given a partner with no single rate > then a product type typed in Manual cannot be kept in Auto", async () => {
+    it("given a partner with no percent > then a product type typed in Manual cannot be kept in Auto", async () => {
       renderSection(
         offer({
           fee_mode: "manual",
           commission_store: 1,
-          commissions: [{ Commission: "2%" }, { Commission: "8%" }],
+          commissions: NO_PERCENT,
           ...productTypes(["Flights", "1"]),
         }),
       );
@@ -739,7 +746,7 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
 
       expect(
         await screen.findByText(
-          "In Auto, members get the partner's rate after the fee, and the partner has no single rate. Typed in Manual: Flights at 1%. Remove each one and add it again with its partner rate, or set GoGoCash fee to Manual.",
+          "In Auto, members get the partner's rate after the fee, and no partner rate is a plain percent. Typed in Manual: Flights at 1%. Remove each one and add it again with its partner rate, or set GoGoCash fee to Manual.",
         ),
       ).toBeInTheDocument();
       expect(mocks.patch).not.toHaveBeenCalled();
@@ -751,7 +758,7 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
         offer({
           fee_mode: "manual",
           commission_store: 3,
-          commissions: [{ Commission: "2%" }, { Commission: "8%" }],
+          commissions: NO_PERCENT,
           ...productTypes(["Hotels", "3"]),
         }),
       );
@@ -803,11 +810,11 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
     // With no limit, a product type added in Manual is a member rate with no
     // partner rate behind it, so it is refused in Auto, while the stored one
     // of this Auto program is kept.
-    it("given an Auto program, a partner with no single rate and a product type added in Manual, saved back in Auto > then the save is refused", async () => {
+    it("given an Auto program, a partner with no percent and a product type added in Manual, saved back in Auto > then the save is refused", async () => {
       renderSection(
         offer({
           commission_store: 2,
-          commissions: [{ Commission: "2%" }, { Commission: "8%" }],
+          commissions: NO_PERCENT,
           ...productTypes(["Flights", "2"]),
         }),
       );
@@ -825,7 +832,7 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
 
       expect(
         await screen.findByText(
-          "In Auto, members get the partner's rate after the fee, and the partner has no single rate. Typed in Manual: Hotels at 3%. Remove each one and add it again with its partner rate, or set GoGoCash fee to Manual.",
+          "In Auto, members get the partner's rate after the fee, and no partner rate is a plain percent. Typed in Manual: Hotels at 3%. Remove each one and add it again with its partner rate, or set GoGoCash fee to Manual.",
         ),
       ).toBeInTheDocument();
       expect(mocks.patch).not.toHaveBeenCalled();
@@ -1248,12 +1255,12 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
         expect(mocks.patch).not.toHaveBeenCalled();
       });
 
-      it("given a partner with no single rate and a hidden product type typed in Manual > then the switch to Auto is refused", async () => {
+      it("given a partner with no percent and a hidden product type typed in Manual > then the switch to Auto is refused", async () => {
         renderSection(
           offer({
             fee_mode: "manual",
             commission_store: 3,
-            commissions: [{ Commission: "2%" }, { Commission: "8%" }],
+            commissions: NO_PERCENT,
             ...productTypes(["Hotels", "3"]),
             all_product_types: true,
           }),
@@ -1268,7 +1275,7 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
 
         expect(
           await screen.findByText(
-            "In Auto, members get the partner's rate after the fee, and the partner has no single rate. Typed in Manual: Hotels at 3%. Set Rates to Product types and remove each product type listed, or set GoGoCash fee to Manual.",
+            "In Auto, members get the partner's rate after the fee, and no partner rate is a plain percent. Typed in Manual: Hotels at 3%. Set Rates to Product types and remove each product type listed, or set GoGoCash fee to Manual.",
           ),
         ).toBeInTheDocument();
         expect(mocks.patch).not.toHaveBeenCalled();
@@ -1356,12 +1363,12 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
         expect(mocks.patch).not.toHaveBeenCalled();
       });
 
-      it("given a partner with no single rate > then a GoGoCash rate typed in Manual cannot be kept in Auto", async () => {
+      it("given a partner with no percent > then a GoGoCash rate typed in Manual cannot be kept in Auto", async () => {
         renderSection(
           offer({
             fee_mode: "manual",
             commission_store: 1,
-            commissions: [{ Commission: "2%" }, { Commission: "8%" }],
+            commissions: NO_PERCENT,
             all_product_types: false,
             product_types: [
               {
@@ -1384,7 +1391,7 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
 
         expect(
           await screen.findByText(
-            "In Auto, members get the partner's rate after the fee, and the partner has no single rate. Typed in Manual: the GoGoCash rate at 1%. Add a product type with its partner rate, or set GoGoCash fee to Manual.",
+            "In Auto, members get the partner's rate after the fee, and no partner rate is a plain percent. Typed in Manual: the GoGoCash rate at 1%. Add a product type with its partner rate, or set GoGoCash fee to Manual.",
           ),
         ).toBeInTheDocument();
         expect(mocks.patch).not.toHaveBeenCalled();
@@ -1419,7 +1426,7 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
           offer({
             fee_mode: "manual",
             commission_store: 0,
-            commissions: [{ Commission: "2%" }, { Commission: "8%" }],
+            commissions: NO_PERCENT,
             all_product_types: false,
             product_types: [VOUCHER],
           }),
@@ -1457,11 +1464,11 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
 
       // With no limit, the stored rate of an Auto program is kept: an Auto
       // save stored it from a partner rate.
-      it("given an Auto program, a partner with no single rate and only a cash product type > then a save that changes another field is saved", async () => {
+      it("given an Auto program, a partner with no percent and only a cash product type > then a save that changes another field is saved", async () => {
         renderSection(
           offer({
             commission_store: 3,
-            commissions: [{ Commission: "2%" }, { Commission: "8%" }],
+            commissions: NO_PERCENT,
             all_product_types: false,
             product_types: [VOUCHER],
           }),
@@ -1479,26 +1486,26 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
       // The program the save lands on decides. A Manual draft whose program
       // was saved as Auto under it sends no fee_mode, so its Manual rate
       // would be kept under Auto.
-      it("given a partner with no single rate and the program read again as Auto under a Manual draft > then the Manual GoGoCash rate is not saved under Auto", async () => {
+      it("given a partner with no percent and the program read again as Auto under a Manual draft > then the Manual GoGoCash rate is not saved under Auto", async () => {
         const { programReadAgain } = renderSection(
           offer({
             fee_mode: "manual",
             commission_store: 3,
-            commissions: [{ Commission: "2%" }, { Commission: "8%" }],
+            commissions: NO_PERCENT,
           }),
         );
 
         programReadAgain(
           offer({
             commission_store: 2.1,
-            commissions: [{ Commission: "2%" }, { Commission: "8%" }],
+            commissions: NO_PERCENT,
           }),
         );
         await save();
 
         expect(
           await screen.findByText(
-            "In Auto, members get the partner's rate after the fee, and the partner has no single rate. Typed in Manual: the GoGoCash rate at 3%. This program was saved as Auto after you opened Edit. Cancel, then open Edit again.",
+            "In Auto, members get the partner's rate after the fee, and no partner rate is a plain percent. Typed in Manual: the GoGoCash rate at 3%. This program was saved as Auto after you opened Edit. Cancel, then open Edit again.",
           ),
         ).toBeInTheDocument();
         expect(mocks.patch).not.toHaveBeenCalled();
@@ -1506,12 +1513,12 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
 
       // The rate such a save keeps is the program's stored one, and the
       // program is Auto: an Auto save stored it from a partner rate.
-      it("given a partner with no single rate and the program read again as Auto under a Manual draft with no cashback % product type > then the stored Auto rate is kept", async () => {
+      it("given a partner with no percent and the program read again as Auto under a Manual draft with no cashback % product type > then the stored Auto rate is kept", async () => {
         const { programReadAgain } = renderSection(
           offer({
             fee_mode: "manual",
             commission_store: 3,
-            commissions: [{ Commission: "2%" }, { Commission: "8%" }],
+            commissions: NO_PERCENT,
             all_product_types: false,
             product_types: [VOUCHER],
           }),
@@ -1520,7 +1527,7 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
         programReadAgain(
           offer({
             commission_store: 2.1,
-            commissions: [{ Commission: "2%" }, { Commission: "8%" }],
+            commissions: NO_PERCENT,
             all_product_types: false,
             product_types: [VOUCHER],
           }),
@@ -1534,12 +1541,12 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
 
       // A product type with no rate writes no member rate, so there is
       // nothing to hold, even typed in Manual with no limit.
-      it("given a partner with no single rate, a product type with no rate and no GoGoCash rate > then the switch to Auto is saved", async () => {
+      it("given a partner with no percent, a product type with no rate and no GoGoCash rate > then the switch to Auto is saved", async () => {
         renderSection(
           offer({
             fee_mode: "manual",
             commission_store: 0,
-            commissions: [{ Commission: "2%" }, { Commission: "8%" }],
+            commissions: NO_PERCENT,
             ...productTypes(["Hotels", ""]),
           }),
         );

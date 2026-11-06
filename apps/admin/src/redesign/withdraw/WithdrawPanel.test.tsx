@@ -439,21 +439,31 @@ describe("WithdrawPanel: awaiting details (2F)", () => {
   // 20:10 in Bangkok, with its offset: this runs when the file loads, before the
   // beforeEach pin, so a local-time constructor would follow the machine's zone.
   const askedAt = new Date("2026-10-13T20:10:00+07:00");
+  // #3473: what the daily job stores for that ask. Its first run after the ask
+  // is 06:10 on 14/10, 15 days on is 29/10, moved to the end of that Bangkok
+  // day: midnight starting 30/10, 17:00Z. The ask plus 15 days is a day early.
+  const storedDeadline = "2026-10-29T17:00:00.000Z";
+  const awaitingStamped = {
+    ...awaitingBank,
+    payout_correction_requested_at: askedAt,
+    payout_correction_expires_at: storedDeadline,
+  };
 
-  it("the blue expiry box: 15 days from the ask, counted down, in place of a fields list", () => {
+  it("the blue expiry box counts down to the stored deadline's last day, not 15 days from the ask, in place of a fields list (#4356)", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date(2026, 9, 14, 10, 0));
-    renderPanel({ ...awaitingBank, payout_correction_requested_at: askedAt });
+    vi.setSystemTime(new Date("2026-10-14T10:00:00+07:00"));
+    renderPanel(awaitingStamped);
 
-    const title = screen.getByText("Expires in 14 days");
+    const title = screen.getByText("Expires in 15 days");
     expect(classesOf(title)).toEqual(
       expect.arrayContaining(["font-bold", "text-ggc-info"]),
     );
     expect(
       screen.getByText(
-        "Asked the member on 13/10/2026 20:10. If they don’t update by 28/10/2026 20:10, the request expires.",
+        "Asked the member on 13/10/2026 20:10. Last day to update: 29/10/2026.",
       ),
     ).toBeTruthy();
+    expect(screen.queryByText(/28\/10\/2026/)).toBeNull();
     expect(classesOf(title.closest(".rounded-ggc-lg"))).toContain(
       "bg-[#EAF0FB]",
     );
@@ -462,11 +472,65 @@ describe("WithdrawPanel: awaiting details (2F)", () => {
     ).toBeNull();
   });
 
-  it("the expiry box counts one day as a day", () => {
+  it.each([
+    [
+      "the day before the last day",
+      "2026-10-28T10:00:00+07:00",
+      "Expires in 1 day",
+    ],
+    ["the last day", "2026-10-29T23:30:00+07:00", "Expires today"],
+    [
+      "the day after the last day",
+      "2026-10-30T00:30:00+07:00",
+      "Deadline passed",
+    ],
+  ])(
+    "the expiry box on %s reads %s, counted in Bangkok days (#4356)",
+    (_, now, countdown) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(now));
+      renderPanel(awaitingStamped);
+      expect(screen.getByText(countdown)).toBeTruthy();
+      expect(
+        screen.getByText(
+          "Asked the member on 13/10/2026 20:10. Last day to update: 29/10/2026.",
+        ),
+      ).toBeTruthy();
+    },
+  );
+
+  it("an admin east of Bangkok reads the day the member was told, not their own next day (#4356)", () => {
+    vi.stubEnv("TZ", "Asia/Tokyo");
+    // The check that the pin took: in Tokyo the stored instant is already 30/10.
+    expect(new Date(storedDeadline).getDate()).toBe(30);
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date(2026, 9, 27, 10, 0));
-    renderPanel({ ...awaitingBank, payout_correction_requested_at: askedAt });
-    expect(screen.getByText("Expires in 1 day")).toBeTruthy();
+    vi.setSystemTime(new Date("2026-10-29T23:30:00+07:00"));
+    renderPanel(awaitingStamped);
+    expect(screen.getByText("Expires today")).toBeTruthy();
+    expect(
+      screen.getByText(/Last day to update: 29\/10\/2026\.$/),
+    ).toBeTruthy();
+  });
+
+  it("with no stored deadline the box says when the member was asked, with no countdown and no date (#4356)", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-14T10:00:00+07:00"));
+    renderPanel({
+      ...awaitingBank,
+      payout_correction_requested_at: askedAt,
+      payout_correction_expires_at: null,
+    });
+    expect(
+      screen.getByText("Asked the member on 13/10/2026 20:10."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Expires|Deadline passed|Last day/)).toBeNull();
+    expect(screen.queryByText(/28\/10\/2026/)).toBeNull();
+  });
+
+  it("a request the member already fixed keeps both dates but shows no expiry box (#4356)", () => {
+    renderPanel({ ...awaitingStamped, status: "pending" });
+    expect(screen.queryByText(/Asked the member on/)).toBeNull();
+    expect(screen.queryByText(/Expires|Deadline passed|Last day/)).toBeNull();
   });
 });
 
@@ -898,6 +962,26 @@ describe("WithdrawPanel: records as the board draws them (2H to 2L)", () => {
       ),
     ).toBeTruthy();
   });
+
+  it.each([
+    ["Asia/Tokyo", 15],
+    ["America/Los_Angeles", 14],
+    ["UTC", 14],
+  ])(
+    "expired, read by an admin in %s > then Expired on the Bangkok day the member was told, whatever the viewer's zone (#4356)",
+    (zone, localDay) => {
+      vi.stubEnv("TZ", zone);
+      // The check that the pin took: the stored instant's own local day.
+      expect(new Date("2026-10-14T17:00:00.000Z").getDate()).toBe(localDay);
+      renderPanel({
+        ...expiredBank,
+        payout_correction_expires_at: "2026-10-14T17:00:00.000Z",
+      });
+      expect(
+        screen.getByText(/^Expired on 14\/10\/2026\. The member didn't/),
+      ).toBeTruthy();
+    },
+  );
 });
 
 describe("WithdrawPanel: records", () => {

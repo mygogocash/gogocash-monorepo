@@ -31,8 +31,18 @@ function Required() {
   return <span className="text-ggc-danger">*</span>;
 }
 
-/** Awaiting details: when the member was asked and when the request expires. */
+/**
+ * Awaiting details: the countdown to the deadline the expiry job stored, when
+ * the member was asked, and their last day to update (#3473, #4356). With no
+ * stored deadline it says only when the member was asked.
+ */
 export function ExpiryNote({ expiry }: { expiry: PayoutExpiry }) {
+  const text = [
+    expiry.askedAt ? `Asked the member on ${expiry.askedAt}.` : null,
+    expiry.lastDay ? `Last day to update: ${expiry.lastDay}.` : null,
+  ]
+    .filter((line): line is string => line !== null)
+    .join(" ");
   return (
     // design-ok: #EAF0FB is the board's Awaiting fill, as on its pill.
     <div className="rounded-ggc-lg dark:bg-ggc-info-soft flex gap-2.5 bg-[#EAF0FB] px-3.5 py-3">
@@ -43,10 +53,10 @@ export function ExpiryNote({ expiry }: { expiry: PayoutExpiry }) {
         className="text-ggc-info mt-px shrink-0"
       />
       <div className="flex flex-col gap-0.5">
-        <span className="text-ggc-info font-bold">{expiry.title}</span>
-        <span className="text-ggc-ink-muted">
-          {`Asked the member on ${expiry.askedAt}. If they don’t update by ${expiry.expiresAt}, the request expires.`}
-        </span>
+        {expiry.countdown ? (
+          <span className="text-ggc-info font-bold">{expiry.countdown}</span>
+        ) : null}
+        {text ? <span className="text-ggc-ink-muted">{text}</span> : null}
       </div>
     </div>
   );
