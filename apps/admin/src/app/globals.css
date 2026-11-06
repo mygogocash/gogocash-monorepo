@@ -259,6 +259,9 @@
   --color-ggc-chart-violet: #7c5cc4;
   /* tokens.json gives focus as `{accent}`, an alias rather than a value. */
   --color-ggc-focus: var(--color-ggc-accent);
+  /* The dim behind a dialog and the phone drawer (#5705). Light is ink's value,
+     so the light dim is unchanged; dark is black (below), where ink is light. */
+  --color-ggc-scrim: #1f2421;
 
   /* D1 (#4348 / #4350): every box and button is 36px; icon tiles keep size. */
   --spacing-ggc-control-height: 36px;
@@ -359,6 +362,7 @@
     --color-ggc-chart-gold: #d4a514;
     --color-ggc-chart-violet: #9b80e0;
     --color-ggc-focus: var(--color-ggc-accent);
+    --color-ggc-scrim: #000000;
     --ggc-shadow-panel: -12px 0 32px rgba(0, 0, 0, 0.45);
     --ggc-shadow-dialog: 0 24px 64px rgba(0, 0, 0, 0.6);
     --ggc-shadow-selected: 0 1px 2px rgba(0, 0, 0, 0.5);

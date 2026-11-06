@@ -28,9 +28,10 @@ const TILE = {
   plus: "bg-ggc-plus-soft text-ggc-plus",
   accent: "bg-ggc-accent-soft text-ggc-accent",
   // design-ok: #EAF0FB and #FDEDE6 are the board's info and rejected fills;
-  // the info-soft and danger-soft tokens are a shade off.
-  info: "bg-[#EAF0FB] text-ggc-info",
-  danger: "bg-[#FDEDE6] text-ggc-danger",
+  // the info-soft and danger-soft tokens are a shade off. In dark the soft
+  // tokens take over, or the dark inks sit on a light fill at 1.7:1 (#5705).
+  info: "bg-[#EAF0FB] dark:bg-ggc-info-soft text-ggc-info",
+  danger: "bg-[#FDEDE6] dark:bg-ggc-danger-soft text-ggc-danger",
 } as const;
 
 // control-ok: the board's 32px Review, 14px each side, filled in the accent.
@@ -386,7 +387,8 @@ function HubCardView({ card, links }: { card: HubCard; links: MemberLinks }) {
           icon="lock"
           tile={TILE.danger}
           // design-ok: #F3C2AE is the board's danger line, as on its button.
-          line="border-[#F3C2AE]"
+          // Dark mixes the danger ink into the card instead (#5705).
+          line="border-[#F3C2AE] dark:border-[color-mix(in_srgb,var(--color-ggc-danger)_60%,var(--color-ggc-surface))]"
         >
           <div className="flex flex-1 flex-col items-start justify-between gap-3">
             <p className="text-ggc-body text-ggc-ink-muted m-0">

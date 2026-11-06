@@ -2,6 +2,12 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
+import {
+  contrastRatio,
+  drawnColour,
+  ggcColour,
+} from "@/redesign/testing/themeColours";
+
 import ShareTable from "./ShareTable";
 import type { LogoTone, ShareRow } from "./dashboardModel";
 
@@ -75,6 +81,40 @@ describe("ShareTable > letter tiles", () => {
         />,
       );
       expect(screen.getByText("S").className).toContain(line);
+    },
+  );
+
+  // #5705: the four board lines are light pastels, which glare on a dark tile.
+  // In dark each tone draws its own line: at least 3:1 on the tile's fill and
+  // on the table row around it, yet quieter than the tile's letters, as the
+  // pastel is in light.
+  it.each([
+    ["blue", "#c9d8f5"],
+    ["violet", "#ddd3f3"],
+    ["plus", "#f5c7dc"],
+    ["gold", "#eddfa6"],
+  ] as const)(
+    "given the %s tone in dark > then its line is at least 3:1 on the fill and the row yet quieter than the letters, and light keeps %s",
+    (tone, light) => {
+      render(
+        <ShareTable
+          title="Top brands"
+          first="Brand"
+          rows={[row("Shopee TH", "S", tone)]}
+          emptyText="None"
+        />,
+      );
+      const tile = screen.getByText("S");
+      expect(drawnColour(tile, "border", "light")).toBe(light);
+      const fill = drawnColour(tile, "bg", "dark");
+      const line = drawnColour(tile, "border", "dark");
+      const word = contrastRatio(drawnColour(tile, "text", "dark"), fill);
+      expect(word).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(line, fill)).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(line, fill)).toBeLessThan(word);
+      expect(
+        contrastRatio(line, ggcColour("surface", "dark")),
+      ).toBeGreaterThanOrEqual(3);
     },
   );
 });

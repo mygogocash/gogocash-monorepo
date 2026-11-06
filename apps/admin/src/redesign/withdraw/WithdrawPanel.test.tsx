@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { contrastRatio, drawnColour } from "@/redesign/testing/themeColours";
 import type { DataWithdrawsList } from "@/types/api";
 
 const h = vi.hoisted(() => ({
@@ -844,6 +845,18 @@ describe("WithdrawPanel: records as the board draws them (2H to 2L)", () => {
         "Use only when the bank sent this payout back. The full amount, fee included, goes back to the member's balance.",
       ),
     ).toBeTruthy();
+  });
+
+  it("approved (2H): Transfer returned keeps #F3C2AE in light; in dark its outline is at least 3:1 on the button yet quieter than its word, which reads 4.5:1 (#5705)", () => {
+    renderPanel(approvedBank);
+    const returned = screen.getByRole("button", { name: "Transfer returned" });
+    expect(drawnColour(returned, "border", "light")).toBe("#f3c2ae");
+    const fill = drawnColour(returned, "bg", "dark");
+    const line = contrastRatio(drawnColour(returned, "border", "dark"), fill);
+    const word = contrastRatio(drawnColour(returned, "text", "dark"), fill);
+    expect(word).toBeGreaterThanOrEqual(4.5);
+    expect(line).toBeGreaterThanOrEqual(3);
+    expect(line).toBeLessThan(word);
   });
 
   it("paid crypto (2I): no Pay to, the transaction hash in mono", () => {
