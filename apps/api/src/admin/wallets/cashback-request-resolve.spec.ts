@@ -88,6 +88,17 @@ function makeService(
       exec: async () => updatedRow(),
     }),
   }));
+  // #5602: the pending rows the market check reads when several share the id.
+  const find = jest.fn((_filter: Record<string, unknown>) => ({
+    session: () => ({
+      lean: () => ({
+        exec: async () =>
+          Array.from({ length: over.pendingMatches ?? 1 }, pendingRow).filter(
+            (row) => row !== null,
+          ),
+      }),
+    }),
+  }));
   const countDocuments = jest.fn((_filter: Record<string, unknown>) => ({
     session: () => ({ exec: async () => over.pendingMatches ?? 1 }),
     exec: async () => over.pendingMatches ?? 1,
@@ -98,7 +109,12 @@ function makeService(
   // single conditional update. Indexed writes because the fields are private.
   const service = Object.create(WalletsService.prototype) as WalletsService;
   const stub = service as unknown as Record<string, unknown>;
-  stub['conversionModel'] = { findOneAndUpdate, findOne, countDocuments };
+  stub['conversionModel'] = {
+    findOneAndUpdate,
+    findOne,
+    find,
+    countDocuments,
+  };
   // #5559: the member lock (`$inc withdraw_lock_seq`) the approve takes, and
   // the merge read a lock that matched nothing makes.
   const lockOwner = jest.fn(
