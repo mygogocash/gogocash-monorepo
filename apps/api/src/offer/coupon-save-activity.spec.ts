@@ -1,6 +1,8 @@
 import { NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import type { AdminGeoAccess } from 'src/admin/scope/admin-geo-scope';
+
 import { OfferService } from './offer.service';
 
 /*
@@ -15,10 +17,16 @@ const couponId = new Types.ObjectId('65f0c0ffee1234567890abcd');
 const offerId = new Types.ObjectId('65f0c0ffee1234567890abcf');
 const actor = { id: '65f0c0ffee1234567890abce', label: 'ops' };
 const archiver = { adminId: actor.id, adminEmail: 'ops@gogocash.co' };
+/** A country-scoped admin: the saves read the offer's countries first. */
+const TH_ACCESS: AdminGeoAccess = {
+  scope: { kind: 'country', countryCodes: ['TH'] },
+  countrySet: ['TH'],
+};
 
 /** A lean query as Mongoose chains it, answering `result`. */
 function query(result: unknown) {
   const chain = {
+    select: jest.fn(),
     session: jest.fn(),
     lean: jest.fn(),
     exec: jest.fn().mockResolvedValue(result),
@@ -27,6 +35,7 @@ function query(result: unknown) {
       reject: (error: unknown) => unknown,
     ) => Promise.resolve(result).then(resolve, reject),
   };
+  chain.select.mockReturnValue(chain);
   chain.session.mockReturnValue(chain);
   chain.lean.mockReturnValue(chain);
   return chain;
@@ -41,9 +50,12 @@ function transactionSession() {
 }
 
 /** OfferService built positionally, as offer-geo-scope.spec.ts builds it. */
-function offerServiceOver(couponModel: Record<string, unknown>) {
+function offerServiceOver(
+  couponModel: Record<string, unknown>,
+  offerModel: Record<string, unknown> = {},
+) {
   return new OfferService(
-    {} as never,
+    offerModel as never,
     {} as never,
     {} as never,
     {} as never,
@@ -82,8 +94,14 @@ describe('OfferService brand coupon saves, with their event (#3960)', () => {
     append = jest.fn().mockResolvedValue(undefined);
   });
 
-  function serviceOver(couponModel: Record<string, unknown>) {
-    const service = offerServiceOver({ db: { startSession }, ...couponModel });
+  function serviceOver(
+    couponModel: Record<string, unknown>,
+    offerModel: Record<string, unknown> = {},
+  ) {
+    const service = offerServiceOver(
+      { db: { startSession }, ...couponModel },
+      offerModel,
+    );
     // Property-injected in Nest (offer.service.ts), so set it the same way.
     Object.assign(service, { adminActivity: { append, appendRequired } });
     return service;
@@ -242,6 +260,18 @@ describe('OfferService brand coupon saves, with their event (#3960)', () => {
       expect(append).not.toHaveBeenCalled();
       expect(session.withTransaction).toHaveBeenCalledTimes(1);
       expect(session.endSession).toHaveBeenCalledTimes(1);
+      // The before values are read in the transaction, before the save
+      // replaces them, and the event follows the save.
+      const order = (mock: jest.Mock) => mock.mock.invocationCallOrder[0];
+      expect(order(session.withTransaction)).toBeLessThan(
+        order(coupons.read.exec),
+      );
+      expect(order(coupons.read.exec)).toBeLessThan(
+        order(coupons.model.findByIdAndUpdate),
+      );
+      expect(order(coupons.model.findByIdAndUpdate)).toBeLessThan(
+        order(appendRequired),
+      );
     });
 
     it('records nothing for a save that changes nothing', async () => {
@@ -304,6 +334,26 @@ describe('OfferService brand coupon saves, with their event (#3960)', () => {
         }),
       ).rejects.toBeInstanceOf(UnauthorizedException);
 
+      expect(startSession).not.toHaveBeenCalled();
+      expect(coupons.model.findById).not.toHaveBeenCalled();
+      expect(coupons.model.findByIdAndUpdate).not.toHaveBeenCalled();
+      expect(appendRequired).not.toHaveBeenCalled();
+    });
+
+    it('refuses a country admin with no identity before the offer or the coupon is read', async () => {
+      const coupons = couponModelWith(before, { ...before, discount: 15 });
+      const offers = {
+        findById: jest
+          .fn()
+          .mockReturnValue(query({ _id: offerId, countries_iso: ['TH'] })),
+      };
+      const service = serviceOver(coupons.model, offers);
+
+      await expect(
+        service.updateCoupon(editBody() as never, TH_ACCESS, undefined),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+
+      expect(offers.findById).not.toHaveBeenCalled();
       expect(startSession).not.toHaveBeenCalled();
       expect(coupons.model.findById).not.toHaveBeenCalled();
       expect(coupons.model.findByIdAndUpdate).not.toHaveBeenCalled();
@@ -444,6 +494,36 @@ describe('OfferService brand coupon saves, with their event (#3960)', () => {
         }),
       ).rejects.toBeInstanceOf(UnauthorizedException);
 
+      expect(startSession).not.toHaveBeenCalled();
+      expect(coupons.model.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(appendRequired).not.toHaveBeenCalled();
+    });
+
+    it('refuses a country admin with no identity before the coupon or its offer is read', async () => {
+      const coupons = couponModelWith({ _id: couponId }, null);
+      const storedCoupon = jest
+        .fn()
+        .mockReturnValue(query({ _id: couponId, offer_id: offerId }));
+      const offers = {
+        findById: jest
+          .fn()
+          .mockReturnValue(query({ _id: offerId, countries_iso: ['TH'] })),
+      };
+      const service = serviceOver(
+        { ...coupons.model, findById: storedCoupon },
+        offers,
+      );
+
+      await expect(
+        service.archiveCoupon(
+          couponId.toHexString(),
+          { adminId: '' },
+          TH_ACCESS,
+        ),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+
+      expect(storedCoupon).not.toHaveBeenCalled();
+      expect(offers.findById).not.toHaveBeenCalled();
       expect(startSession).not.toHaveBeenCalled();
       expect(coupons.model.findOneAndUpdate).not.toHaveBeenCalled();
       expect(appendRequired).not.toHaveBeenCalled();
