@@ -39,20 +39,24 @@ function withSignal(
 }
 
 /**
- * Registers every admin read tool on `modelContext`. Aborting `signal`
- * unregisters them all, which is how the panel withdraws them on sign-out or
- * unmount. Returns the names the browser accepted.
+ * Registers the admin read tools named in `tools` (the ones the operator's
+ * role may call, #5706) on `modelContext`, in catalog order. A name outside
+ * the read catalog is never registered. Aborting `signal` unregisters them
+ * all, which is how the panel withdraws them on sign-out, unmount or a role
+ * change. Returns the names the browser accepted.
  */
 export async function registerAdminWebMcpTools(options: {
   modelContext: ModelContextLike;
   client: AdminMcpClient;
   signal: AbortSignal;
+  tools: readonly string[];
 }): Promise<string[]> {
-  const { modelContext, client, signal } = options;
+  const { modelContext, client, signal, tools } = options;
   const registered: string[] = [];
 
   for (const spec of adminWebReadToolSpecs()) {
     if (signal.aborted) break;
+    if (!tools.includes(spec.name)) continue;
     try {
       await modelContext.registerTool(
         {

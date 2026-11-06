@@ -24,6 +24,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — Clearing and setting the same error in one press is no change: flush the clear
+- Lesson: When a check run at the press (not a server answer) can find the same problem twice, `setError(null)` then `setError(words)` in one handler batch into no change, so the alert stays the same node and is not read out again. Draw the clear first with `flushSync(() => setError(null))` from `react-dom`, then set the words, and pin it with "the second alert is a new node".
+- Why: Page 50's question kept "Pick a send time after now." as one node on a second Confirm; the clear-on-start fix of #5683 only works when the words come back in a later render (a server answer).
+- Source: #5265 (#5683 review L4)
+
+### 2026-11-07 — After a write with no clear answer, keep writes off until the list answers, and re-open what landed
+- Lesson: Gate every write control on `busy || loading` (the list read again), not `busy` alone, so a second press cannot repeat a write that may have landed. When the list read again holds exactly what the press sent (same content and send time) in a newer version, re-open it as a confirmed save does and say what the list shows; only edits typed or another record opened since the press stay on screen.
+- Why: The classic composer turned Save back on while it re-read the list after an unclear save (a second press created a duplicate draft), and a save that had landed raised "a newer version was saved" beside "may have been saved".
+- Source: #5265 (#5683 review L1, L2)
+
 ### 2026-11-07 — A utility with its own reduced-motion rule keeps its token out of Tailwind's namespaces
 - Lesson: When a custom `@utility` (such as `duration-ggc-*` or `ease-ggc-*`) carries a nested `@media (prefers-reduced-motion: reduce)` block, name its token outside Tailwind's theme namespaces (`--duration-ggc-*`, `--easing-ggc-*`, not `--transition-duration-*` or `--ease-*`), and pin the compiled CSS: one base rule per class, one reduced rule after it.
 - Why: A token under `--ease-*` makes Tailwind generate a second `ease-ggc-*` rule with no reduced-motion block, which can land after the kit's media rule and win, so the page keeps moving for an admin who asked it not to (the M3 mutant in #5709).

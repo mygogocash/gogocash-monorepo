@@ -1720,3 +1720,626 @@ describe("NotificationCampaignComposer — a save with no clear answer (#5265)",
     expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("NotificationCampaignComposer — every write with no clear answer (#5265 follow-ups to #5683)", () => {
+  /** An edge page: no answer from the API itself. */
+  const EDGE = {
+    status: 502,
+    data: "<html><body>502 Bad Gateway</body></html>",
+  };
+  /** What the shared axios client rejects with when no answer came back. */
+  const NO_ANSWER = new Error(
+    "Couldn't reach the server. Check your connection and try again.",
+  );
+  /** A 5xx with no contract code: it can come after the write. */
+  const UNCODED_503 = {
+    status: 503,
+    data: { statusCode: 503, message: "Service Unavailable" },
+  };
+  const NEW_UNCLEAR =
+    "We could not confirm the result, so Payday push may have been saved. The list is read again: check it for Payday push before you save again, or it may be saved twice.";
+  const EDIT_UNCLEAR =
+    "We could not confirm the result, so your changes to Songkran may have been saved. The list is read again: open it to check them before you save again.";
+  const SEND_UNCLEAR =
+    "We could not confirm the result, so Songkran may have started sending. The list is read again: check its status before you send it again.";
+  const APPROVE_UNCLEAR =
+    "We could not confirm the result, so your approval of Songkran may have been saved. The list is read again: check its Second-admin approval before you approve it again.";
+  const CANCEL_UNCLEAR =
+    "We could not confirm the result, so Songkran may have been cancelled. The list is read again: check its status before you cancel it again.";
+  const RETRACT_UNCLEAR =
+    "We could not confirm the result, so Songkran may have been retracted from members' feeds. The list is read again: check whether it shows as retracted before you retract it again.";
+  const STALE = /newer version of this campaign was saved/i;
+  const SAVE = "Save draft without sending";
+  /** The save after DRAFT's, five minutes later. */
+  const LATER = "2026-09-27T01:05:00.000Z";
+
+  // A one-time answer a failing case never used (a held read, a rejection)
+  // must not carry into the next case: `vi.clearAllMocks` keeps them.
+  afterEach(() => {
+    vi.resetAllMocks();
+  });
+
+  /** The next list read stays open until the test answers it. */
+  function holdNextRead() {
+    let answer!: (value: ReturnType<typeof listOf>) => void;
+    api.fetchAdminNotificationCampaigns.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    return (value: ReturnType<typeof listOf>) =>
+      act(async () => {
+        answer(value);
+      });
+  }
+
+  async function reachSchedule(user: ReturnType<typeof userEvent.setup>) {
+    const scheduleField = screen.getByLabelText(/Schedule/);
+    fireEvent.change(scheduleField, { target: { value: "2026-09-01T09:00" } });
+    fireEvent.blur(scheduleField);
+    await user.click(
+      screen.getByRole("button", { name: "Check recipient count" }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Review schedule" }),
+    );
+  }
+
+  it("keeps Save off while the list is read again after an unclear save, so a second press cannot create the campaign twice (#5265, L1)", async () => {
+    api.createNotificationCampaign.mockRejectedValueOnce(EDGE);
+    const user = userEvent.setup();
+    render(<NotificationCampaignComposer />);
+    await screen.findByRole("button", { name: "Songkran" });
+    await user.type(screen.getByLabelText("Internal name"), "Payday push");
+    await user.type(
+      screen.getByLabelText("English (required) title"),
+      "Payday is here",
+    );
+    await user.type(
+      screen.getByLabelText("English (required) body"),
+      "Your cashback is ready.",
+    );
+    const answer = holdNextRead();
+    const save = screen.getByRole("button", { name: SAVE });
+    await user.click(save);
+    expect((await screen.findByRole("alert")).textContent).toBe(NEW_UNCLEAR);
+    await waitFor(() =>
+      expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(2),
+    );
+    expect(save).toBeDisabled();
+    await user.click(save);
+    expect(api.createNotificationCampaign).toHaveBeenCalledTimes(1);
+    await answer(listOf([DRAFT]));
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(api.createNotificationCampaign).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes the schedule question after an unclear schedule, and keeps Review schedule off until the list read again answers (#5265, L1)", async () => {
+    api.updateNotificationCampaign.mockRejectedValueOnce(UNCODED_503);
+    const user = await selectDraft();
+    await reachSchedule(user);
+    const answer = holdNextRead();
+    await user.click(
+      screen.getByRole("button", { name: "Yes, schedule campaign" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toBe(EDIT_UNCLEAR);
+    expect(
+      screen.queryByRole("button", { name: "Yes, schedule campaign" }),
+    ).toBeNull();
+    const review = screen.getByRole("button", { name: "Review schedule" });
+    expect(review).toBeDisabled();
+    expect(screen.getByRole("button", { name: SAVE })).toBeDisabled();
+    await answer(listOf([DRAFT]));
+    await waitFor(() => expect(review).toBeEnabled());
+    expect(api.updateNotificationCampaign).toHaveBeenCalledTimes(1);
+  });
+
+  it("re-opens an edit save that the list read again shows landed, so no stale notice contradicts the 'may have been saved' line (#5265, L2)", async () => {
+    const landed: Row = {
+      ...DRAFT,
+      copy: { en: { title: "Hi", body: "There again" } },
+      updated_at: LATER,
+    };
+    api.fetchAdminNotificationCampaigns
+      .mockResolvedValueOnce(listOf([DRAFT]))
+      .mockResolvedValue(listOf([landed]));
+    api.updateNotificationCampaign.mockRejectedValueOnce(NO_ANSWER);
+    const user = await selectDraft();
+    await user.type(screen.getByLabelText("English (required) body"), " again");
+    await user.click(screen.getByRole("button", { name: SAVE }));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        'The list read again shows your changes to "Songkran" saved. Nothing has been sent.',
+      ),
+    );
+    expect(toast.error).toHaveBeenCalledWith(EDIT_UNCLEAR);
+    expect(screen.queryByText(STALE)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/Unsaved edits are visible/)).toBeNull();
+    expect(screen.getByDisplayValue("There again")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Check recipient count" }),
+    ).toBeEnabled();
+    expect(api.updateNotificationCampaign).toHaveBeenCalledTimes(1);
+  });
+
+  it("re-opens an unclear schedule that the list read again shows landed (#5265, L2)", async () => {
+    const landed: Row = {
+      ...DRAFT,
+      status: "scheduled",
+      // The instant the picker's 09:00 is in this run's time zone.
+      scheduled_at: new Date("2026-09-01T09:00").toISOString(),
+      updated_at: LATER,
+    };
+    api.fetchAdminNotificationCampaigns
+      .mockResolvedValueOnce(listOf([DRAFT]))
+      .mockResolvedValue(listOf([landed]));
+    api.updateNotificationCampaign.mockRejectedValueOnce(EDGE);
+    const user = await selectDraft();
+    await reachSchedule(user);
+    await user.click(
+      screen.getByRole("button", { name: "Yes, schedule campaign" }),
+    );
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        'The list read again shows "Songkran" scheduled.',
+      ),
+    );
+    expect(screen.queryByText(STALE)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText('Edit "Songkran"')).toBeTruthy();
+  });
+
+  it("keeps the 'may have been saved' line and marks the editor behind when the list read again holds other copy (#5265, L2)", async () => {
+    const other: Row = {
+      ...DRAFT,
+      copy: { en: { title: "Hi", body: "Another admin's body" } },
+      updated_at: LATER,
+    };
+    api.fetchAdminNotificationCampaigns
+      .mockResolvedValueOnce(listOf([DRAFT]))
+      .mockResolvedValue(listOf([other]));
+    api.updateNotificationCampaign.mockRejectedValueOnce(NO_ANSWER);
+    const user = await selectDraft();
+    await user.type(screen.getByLabelText("English (required) body"), " again");
+    await user.click(screen.getByRole("button", { name: SAVE }));
+    expect(await screen.findByText(STALE)).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toBe(EDIT_UNCLEAR);
+    expect(screen.getByDisplayValue("There again")).toBeTruthy();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("keeps the 'may have been saved' line when the list read again shows the campaign at the version the editor opened: nothing says it landed", async () => {
+    api.updateNotificationCampaign.mockRejectedValueOnce(NO_ANSWER);
+    const user = await selectDraft();
+    // The copy on screen is the saved copy, so only a newer version can say
+    // the save landed.
+    await user.click(screen.getByRole("button", { name: SAVE }));
+    await waitFor(() =>
+      expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(2),
+    );
+    await screen.findByRole("button", { name: "Songkran" });
+    expect(screen.getByRole("alert").textContent).toBe(EDIT_UNCLEAR);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("marks the editor behind after an unclear schedule when the list read again holds the same copy with no send time (another admin's save)", async () => {
+    const unscheduled: Row = { ...DRAFT, updated_at: LATER };
+    api.fetchAdminNotificationCampaigns
+      .mockResolvedValueOnce(listOf([DRAFT]))
+      .mockResolvedValue(listOf([unscheduled]));
+    api.updateNotificationCampaign.mockRejectedValueOnce(EDGE);
+    const user = await selectDraft();
+    await reachSchedule(user);
+    await user.click(
+      screen.getByRole("button", { name: "Yes, schedule campaign" }),
+    );
+    expect(await screen.findByText(STALE)).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toBe(EDIT_UNCLEAR);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("keeps edits typed while an unclear save was in flight, even when the list read again shows the save landed (#5265, L2)", async () => {
+    const landed: Row = {
+      ...DRAFT,
+      copy: { en: { title: "Hi", body: "There again" } },
+      updated_at: LATER,
+    };
+    api.fetchAdminNotificationCampaigns
+      .mockResolvedValueOnce(listOf([DRAFT]))
+      .mockResolvedValue(listOf([landed]));
+    let fail!: (error: unknown) => void;
+    api.updateNotificationCampaign.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    const user = await selectDraft();
+    await user.type(screen.getByLabelText("English (required) body"), " again");
+    await user.click(screen.getByRole("button", { name: SAVE }));
+    await user.type(screen.getByLabelText("Internal name"), " (edited)");
+    await act(async () => {
+      fail(NO_ANSWER);
+    });
+    await waitFor(() =>
+      expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(2),
+    );
+    await screen.findByRole("button", { name: "Songkran" });
+    expect(screen.getByDisplayValue("Songkran (edited)")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toBe(EDIT_UNCLEAR);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("re-opens the newer save after a schedule refused for a changed campaign, and reads the list only once more: a refusal saved nothing (#5265, L3)", async () => {
+    const v2: Row = {
+      ...DRAFT,
+      copy: { en: { title: "Hi", body: "Newer body" } },
+      updated_at: LATER,
+    };
+    api.fetchAdminNotificationCampaigns
+      .mockResolvedValueOnce(listOf([DRAFT]))
+      .mockResolvedValue(listOf([v2]));
+    api.updateNotificationCampaign.mockRejectedValueOnce({
+      status: 409,
+      data: { statusCode: 409, code: "CAMPAIGN_CHANGED", message: "x" },
+    });
+    const user = await selectDraft();
+    await reachSchedule(user);
+    await user.click(
+      screen.getByRole("button", { name: "Yes, schedule campaign" }),
+    );
+    expect(await screen.findByDisplayValue("Newer body")).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe(
+        "This campaign changed since you opened it. It has been reloaded; check it and try again.",
+      ),
+    );
+    expect(screen.queryByText(STALE)).toBeNull();
+    expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["an edge page", EDGE],
+    ["no answer", NO_ANSWER],
+    ["an uncoded 503", UNCODED_503],
+  ])(
+    "a send that gets %s says it may have started sending, drops its count and reads the list again",
+    async (_label, failure) => {
+      api.sendNotificationCampaign.mockRejectedValueOnce(failure);
+      const user = await selectDraft();
+      await reachConfirmation(user);
+      await user.click(screen.getByRole("button", { name: "Yes, send now" }));
+      expect((await screen.findByRole("alert")).textContent).toBe(SEND_UNCLEAR);
+      expect(toast.error).toHaveBeenCalledWith(SEND_UNCLEAR);
+      await waitFor(() =>
+        expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(2),
+      );
+      await screen.findByRole("button", { name: "Songkran" });
+      expect(
+        screen.queryByRole("button", { name: "Yes, send now" }),
+      ).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Send to/ })).toBeNull();
+      expect(
+        screen.getByText(/Check the recipient count above before sending/),
+      ).toBeTruthy();
+      expect(api.sendNotificationCampaign).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("shows a send that the list read again finds running as running, with no stale notice", async () => {
+    api.fetchAdminNotificationCampaigns
+      .mockResolvedValueOnce(listOf([DRAFT]))
+      .mockResolvedValue(
+        listOf([
+          {
+            ...DRAFT,
+            status: "sending",
+            recipient_count: 1420,
+            updated_at: LATER,
+          },
+        ]),
+      );
+    api.sendNotificationCampaign.mockRejectedValueOnce(NO_ANSWER);
+    const user = await selectDraft();
+    await reachConfirmation(user);
+    await user.click(screen.getByRole("button", { name: "Yes, send now" }));
+    expect(await screen.findByText(/^Sending to 1420 member/)).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toBe(SEND_UNCLEAR);
+    expect(screen.queryByText(STALE)).toBeNull();
+  });
+
+  it("an approval with no answer says it may have been saved, and keeps Approve off while the list is read again", async () => {
+    state.mayApprove = true;
+    state.adminId = "admin-b";
+    api.approveNotificationCampaign.mockRejectedValueOnce(NO_ANSWER);
+    const user = await openCampaign(CLAIM_DRAFT, { inbox_enabled: true });
+    await user.click(screen.getByRole("button", { name: "Approve campaign" }));
+    const answer = holdNextRead();
+    await user.click(screen.getByRole("button", { name: "Yes, approve" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      APPROVE_UNCLEAR,
+    );
+    expect(toast.error).toHaveBeenCalledWith(APPROVE_UNCLEAR);
+    await waitFor(() =>
+      expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(2),
+    );
+    const approve = screen.getByRole("button", { name: "Approve campaign" });
+    expect(approve).toBeDisabled();
+    await answer(listOf([CLAIM_DRAFT], { inbox_enabled: true }));
+    await waitFor(() => expect(approve).toBeEnabled());
+    expect(api.approveNotificationCampaign).toHaveBeenCalledTimes(1);
+  });
+
+  it("a refused approval keeps its words and reads the list only for a changed campaign: a refusal wrote nothing", async () => {
+    state.mayApprove = true;
+    state.adminId = "admin-b";
+    api.approveNotificationCampaign.mockRejectedValueOnce({
+      status: 409,
+      data: { statusCode: 409, code: "APPROVAL_NOT_ALLOWED", message: "x" },
+    });
+    const user = await openCampaign(CLAIM_DRAFT, { inbox_enabled: true });
+    await user.click(screen.getByRole("button", { name: "Approve campaign" }));
+    await user.click(screen.getByRole("button", { name: "Yes, approve" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Only a draft, scheduled or review-required campaign can be approved.",
+    );
+    expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the version of an approval that the list read again shows landed, so the editor is not marked as behind its own approval", async () => {
+    state.mayApprove = true;
+    state.adminId = "admin-b";
+    const approved: Row = {
+      ...CLAIM_DRAFT,
+      approved_by: "admin-b",
+      approved_at: LATER,
+      updated_at: LATER,
+    };
+    api.fetchAdminNotificationCampaigns
+      .mockResolvedValueOnce(listOf([CLAIM_DRAFT], { inbox_enabled: true }))
+      .mockResolvedValue(listOf([approved], { inbox_enabled: true }));
+    api.approveNotificationCampaign.mockRejectedValueOnce(EDGE);
+    const user = await selectDraft();
+    await user.click(screen.getByRole("button", { name: "Approve campaign" }));
+    await user.click(screen.getByRole("button", { name: "Yes, approve" }));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        'The list read again shows your approval of "Songkran" saved.',
+      ),
+    );
+    expect(screen.getByText(/You approved/)).toBeTruthy();
+    expect(screen.queryByText(STALE)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps the editor behind when the list read again holds an approval of other copy", async () => {
+    state.mayApprove = true;
+    state.adminId = "admin-b";
+    const approvedOther: Row = {
+      ...CLAIM_DRAFT,
+      copy: { en: { title: "Hi", body: "Earn 50% back" } },
+      approved_by: "admin-b",
+      approved_at: LATER,
+      updated_at: LATER,
+    };
+    api.fetchAdminNotificationCampaigns
+      .mockResolvedValueOnce(listOf([CLAIM_DRAFT], { inbox_enabled: true }))
+      .mockResolvedValue(listOf([approvedOther], { inbox_enabled: true }));
+    api.approveNotificationCampaign.mockRejectedValueOnce(EDGE);
+    const user = await selectDraft();
+    await user.click(screen.getByRole("button", { name: "Approve campaign" }));
+    await user.click(screen.getByRole("button", { name: "Yes, approve" }));
+    expect(await screen.findByText(STALE)).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toBe(APPROVE_UNCLEAR);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("keeps the editor behind when the list read again holds the copy on screen approved by another admin: this admin's approval is not shown as saved", async () => {
+    state.mayApprove = true;
+    state.adminId = "admin-b";
+    const approvedByOther: Row = {
+      ...CLAIM_DRAFT,
+      approved_by: "admin-c",
+      approved_at: LATER,
+      updated_at: LATER,
+    };
+    api.fetchAdminNotificationCampaigns
+      .mockResolvedValueOnce(listOf([CLAIM_DRAFT], { inbox_enabled: true }))
+      .mockResolvedValue(listOf([approvedByOther], { inbox_enabled: true }));
+    api.approveNotificationCampaign.mockRejectedValueOnce(EDGE);
+    const user = await selectDraft();
+    await user.click(screen.getByRole("button", { name: "Approve campaign" }));
+    await user.click(screen.getByRole("button", { name: "Yes, approve" }));
+    await waitFor(() =>
+      expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(2),
+    );
+    await screen.findByRole("button", { name: "Songkran" });
+    expect(screen.getByText(/Another admin approved/)).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toBe(APPROVE_UNCLEAR);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("leaves another campaign opened during an unclear approval as it is: it does not take the approved campaign's version", async () => {
+    state.mayApprove = true;
+    state.adminId = "admin-b";
+    const other: Row = {
+      ...DRAFT,
+      id: "c2",
+      name: "Payday",
+      copy: { en: { title: "Payday", body: "Ready" } },
+    };
+    const approved: Row = {
+      ...CLAIM_DRAFT,
+      approved_by: "admin-b",
+      approved_at: LATER,
+      updated_at: LATER,
+    };
+    api.fetchAdminNotificationCampaigns
+      .mockResolvedValueOnce(
+        listOf([CLAIM_DRAFT, other], { inbox_enabled: true }),
+      )
+      .mockResolvedValue(listOf([approved, other], { inbox_enabled: true }));
+    let fail!: (error: unknown) => void;
+    api.approveNotificationCampaign.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    const user = await selectDraft();
+    await user.click(screen.getByRole("button", { name: "Approve campaign" }));
+    await user.click(screen.getByRole("button", { name: "Yes, approve" }));
+    await user.click(screen.getByRole("button", { name: "Payday" }));
+    await act(async () => {
+      fail(EDGE);
+    });
+    await waitFor(() =>
+      expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(2),
+    );
+    await screen.findByRole("button", { name: "Songkran" });
+    expect(screen.getByText('Edit "Payday"')).toBeTruthy();
+    expect(screen.queryByText(STALE)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("shows nothing about an unclear cancel under another campaign opened while it ran (the toast said it)", async () => {
+    const sending: Row = { ...DRAFT, status: "sending", recipient_count: 1420 };
+    const other: Row = {
+      ...DRAFT,
+      id: "c2",
+      name: "Payday",
+      copy: { en: { title: "Payday", body: "Ready" } },
+    };
+    api.fetchAdminNotificationCampaigns.mockResolvedValue(
+      listOf([sending, other]),
+    );
+    let fail!: (error: unknown) => void;
+    api.cancelNotificationCampaign.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    const user = await selectDraft();
+    await user.click(screen.getByRole("button", { name: "Cancel this send" }));
+    await user.click(
+      screen.getByRole("button", { name: "Yes, cancel remaining delivery" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Payday" }));
+    await act(async () => {
+      fail(EDGE);
+    });
+    await waitFor(() =>
+      expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(2),
+    );
+    await screen.findByRole("button", { name: "Songkran" });
+    expect(screen.getByText('Edit "Payday"')).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(toast.error).toHaveBeenCalledWith(CANCEL_UNCLEAR);
+  });
+
+  it("a cancel with no clear answer says it may have been cancelled, closes its question and reads the list again", async () => {
+    api.fetchAdminNotificationCampaigns.mockResolvedValue(
+      listOf([{ ...DRAFT, status: "sending", recipient_count: 1420 }]),
+    );
+    api.cancelNotificationCampaign.mockRejectedValueOnce(EDGE);
+    const user = await selectDraft();
+    await user.click(screen.getByRole("button", { name: "Cancel this send" }));
+    await user.click(
+      screen.getByRole("button", { name: "Yes, cancel remaining delivery" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toBe(CANCEL_UNCLEAR);
+    expect(toast.error).toHaveBeenCalledWith(CANCEL_UNCLEAR);
+    expect(
+      screen.queryByRole("button", { name: "Yes, cancel remaining delivery" }),
+    ).toBeNull();
+    await waitFor(() =>
+      expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(2),
+    );
+    expect(api.cancelNotificationCampaign).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Cancel this send off while the list is read again after an unclear cancel", async () => {
+    const sending: Row = { ...DRAFT, status: "sending", recipient_count: 1420 };
+    api.fetchAdminNotificationCampaigns.mockResolvedValue(listOf([sending]));
+    api.cancelNotificationCampaign.mockRejectedValueOnce(NO_ANSWER);
+    const user = await selectDraft();
+    await user.click(screen.getByRole("button", { name: "Cancel this send" }));
+    const answer = holdNextRead();
+    await user.click(
+      screen.getByRole("button", { name: "Yes, cancel remaining delivery" }),
+    );
+    await screen.findByRole("alert");
+    const cancel = screen.getByRole("button", { name: "Cancel this send" });
+    expect(cancel).toBeDisabled();
+    await answer(listOf([sending]));
+    await waitFor(() => expect(cancel).toBeEnabled());
+  });
+
+  it("a retract with no answer says it may have been retracted, and keeps Retract off while the list is read again", async () => {
+    const sent: Row = { ...INBOX_DRAFT, status: "sent", recipient_count: 1420 };
+    api.retractNotificationCampaign.mockRejectedValueOnce(NO_ANSWER);
+    const user = await openCampaign(sent, { inbox_enabled: true });
+    await user.click(
+      screen.getByRole("button", { name: "Retract from members' feeds…" }),
+    );
+    await user.type(screen.getByLabelText("Retract reason"), "Wrong shop list");
+    const answer = holdNextRead();
+    await user.click(
+      screen.getByRole("button", { name: "Yes, retract update" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      RETRACT_UNCLEAR,
+    );
+    expect(toast.error).toHaveBeenCalledWith(RETRACT_UNCLEAR);
+    await waitFor(() =>
+      expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(2),
+    );
+    const retract = screen.getByRole("button", {
+      name: "Retract from members' feeds…",
+    });
+    expect(retract).toBeDisabled();
+    await answer(listOf([sent], { inbox_enabled: true }));
+    await waitFor(() => expect(retract).toBeEnabled());
+    expect(api.retractNotificationCampaign).toHaveBeenCalledTimes(1);
+  });
+
+  it("a refused cancel keeps the server's words and reads nothing again: it wrote nothing", async () => {
+    const words = "This campaign is not sending any more.";
+    api.fetchAdminNotificationCampaigns.mockResolvedValue(
+      listOf([{ ...DRAFT, status: "sending", recipient_count: 1420 }]),
+    );
+    api.cancelNotificationCampaign.mockRejectedValueOnce({
+      status: 409,
+      data: { statusCode: 409, message: words },
+    });
+    const user = await selectDraft();
+    await user.click(screen.getByRole("button", { name: "Cancel this send" }));
+    await user.click(
+      screen.getByRole("button", { name: "Yes, cancel remaining delivery" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toBe(words);
+    expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(1);
+  });
+
+  it("a refused retract keeps its words and reads nothing again: it wrote nothing", async () => {
+    api.retractNotificationCampaign.mockRejectedValueOnce({
+      status: 409,
+      data: { statusCode: 409, code: "RETRACT_NOT_ALLOWED", message: "x" },
+    });
+    const user = await openCampaign(
+      { ...INBOX_DRAFT, status: "sent", recipient_count: 1420 },
+      { inbox_enabled: true },
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Retract from members' feeds…" }),
+    );
+    await user.type(screen.getByLabelText("Retract reason"), "Wrong shop list");
+    await user.click(
+      screen.getByRole("button", { name: "Yes, retract update" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Only a sent campaign can be retracted. A campaign still sending is stopped with Cancel, which also hides it from members.",
+    );
+    expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(1);
+  });
+});
