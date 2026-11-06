@@ -82,8 +82,17 @@ export function periodDaysWords(days: PeriodDays): string {
 export const CUSTOM_RANGE_WORDS = {
   bothDays: "A custom range needs both dates.",
   realDay: "Choose a date that exists.",
+  beforeFloor: "Choose a date on or after 01/01/2000.",
   endBeforeStart: "The period cannot end before it starts.",
 } as const;
+
+/**
+ * The first day a custom range may start or end on. It lies before any
+ * GoGoCash numbers, and it catches a year typed short: Chrome reads
+ * 15/10/202 as the whole day 0202-10-15. There is no future cap, because
+ * the dashboard API takes any later day.
+ */
+export const CUSTOM_RANGE_FLOOR = "2000-01-01";
 
 type RangeBox = "from" | "to";
 
@@ -113,8 +122,9 @@ function isDayKey(text: string): boolean {
  * A custom range's days, or the words that refuse it and the box to fix,
  * From first: each box read (`unreadable` marks a box the browser could not
  * read, such as a half-typed day or 31/02, which a date box reports as ""),
- * filled, and a real day; then the first day not after the last. One day is
- * a range. The text is checked as it is, never trimmed.
+ * filled, a real day, and not before `CUSTOM_RANGE_FLOOR`; then the first
+ * day not after the last. One day is a range. The text is checked as it is,
+ * never trimmed.
  */
 export function checkCustomRange(
   from: string,
@@ -129,6 +139,9 @@ export function checkCustomRange(
       return { problem: CUSTOM_RANGE_WORDS.realDay, field };
     if (!text) return { problem: CUSTOM_RANGE_WORDS.bothDays, field };
     if (!isDayKey(text)) return { problem: CUSTOM_RANGE_WORDS.realDay, field };
+    if (text < CUSTOM_RANGE_FLOOR) {
+      return { problem: CUSTOM_RANGE_WORDS.beforeFloor, field };
+    }
   }
   // Two real `YYYY-MM-DD` days sort as their text does.
   if (to < from) {
@@ -385,6 +398,7 @@ function CustomRangeBox({
             type="date"
             className="w-40"
             value={from}
+            min={CUSTOM_RANGE_FLOOR}
             state={refusal?.field === "from" ? "invalid" : "default"}
             aria-describedby={refusal?.field === "from" ? refusalId : undefined}
             onChange={(event: ChangeEvent<HTMLInputElement>) => {
@@ -398,8 +412,9 @@ function CustomRangeBox({
             type="date"
             className="w-40"
             value={to}
-            // The picker offers no day before From; a typed one is refused.
-            min={from || undefined}
+            // The picker offers no day before From (or the floor); a typed
+            // one is refused.
+            min={from > CUSTOM_RANGE_FLOOR ? from : CUSTOM_RANGE_FLOOR}
             state={refusal?.field === "to" ? "invalid" : "default"}
             aria-describedby={refusal?.field === "to" ? refusalId : undefined}
             onChange={(event: ChangeEvent<HTMLInputElement>) => {

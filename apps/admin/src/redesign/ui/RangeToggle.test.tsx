@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import RangeToggle, {
   checkCustomRange,
+  CUSTOM_RANGE_FLOOR,
   CUSTOM_RANGE_WORDS,
   FILED_RANGES,
   MONTH_PERIODS,
@@ -415,11 +416,8 @@ describe("RangeToggle custom range: two Bangkok days, the first not after the la
     // Days some viewer calendars skip are still Bangkok days (run in
     // Pacific/Apia and Pacific/Kiritimati too).
     ["30 Dec 2011, a day Apia's clock skipped", "2011-12-30", "2011-12-30"],
-    [
-      "31 Dec 1994, a day Kiritimati's clock skipped",
-      "1994-12-31",
-      "1994-12-31",
-    ],
+    ["the floor itself, 01/01/2000", "2000-01-01", "2000-01-01"],
+    ["a day far ahead: no future cap", "2026-10-01", "2999-12-31"],
   ])("takes %s", (_what, from, to) => {
     expect(checkCustomRange(from, to)).toEqual({ days: { from, to } });
   });
@@ -523,10 +521,48 @@ describe("RangeToggle custom range: two Bangkok days, the first not after the la
     },
   );
 
+  it.each([
+    // A three-digit year typed as 15/10/202 reaches the box as 0202-10-15.
+    [
+      "a three-digit year slip in the start day",
+      "0202-10-15",
+      "2026-10-20",
+      "from",
+    ],
+    [
+      "a three-digit year slip in the end day",
+      "2026-10-01",
+      "0202-10-20",
+      "to",
+    ],
+    ["the day before the floor", "1999-12-31", "2026-10-20", "from"],
+    // Kiritimati's clock skipped 31/12/1994: judged by the floor, never by
+    // the viewer's calendar (run in Pacific/Kiritimati too).
+    [
+      "31 Dec 1994, a day Kiritimati's clock skipped",
+      "1994-12-31",
+      "1994-12-31",
+      "from",
+    ],
+  ] as const)(
+    "refuses %s as before the floor, at that box",
+    (_what, from, to, field) => {
+      expect(checkCustomRange(from, to)).toEqual({
+        problem: CUSTOM_RANGE_WORDS.beforeFloor,
+        field,
+      });
+    },
+  );
+
+  it("starts the floor at 01/01/2000, before any GoGoCash numbers", () => {
+    expect(CUSTOM_RANGE_FLOOR).toBe("2000-01-01");
+  });
+
   it("refuses in the guide's period words", () => {
     expect(CUSTOM_RANGE_WORDS).toEqual({
       bothDays: "A custom range needs both dates.",
       realDay: "Choose a date that exists.",
+      beforeFloor: "Choose a date on or after 01/01/2000.",
       endBeforeStart: "The period cannot end before it starts.",
     });
   });
@@ -719,17 +755,93 @@ describe("RangeToggle with a custom range", () => {
     expect(onCustom).not.toHaveBeenCalled();
   });
 
-  it("the To box will not offer a day before From", () => {
+  it("an end box the browser could not read is refused as no such date, at To", async () => {
+    const user = userEvent.setup();
+    const onCustom = vi.fn();
+    render(<CustomHarness onCustom={onCustom} />);
+
+    await user.click(screen.getByRole("button", { name: "Custom range" }));
+    setDay("From", "2026-10-01");
+    const to = screen.getByLabelText("To");
+    Object.defineProperty(to, "validity", {
+      configurable: true,
+      value: { badInput: true },
+    });
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Choose a date that exists.",
+    );
+    expect(to).toHaveAttribute("aria-invalid", "true");
+    expect(to).toHaveAccessibleDescription("Choose a date that exists.");
+    expect(screen.getByLabelText("From")).toHaveAccessibleDescription("");
+    expect(to).toHaveFocus();
+    expect(onCustom).not.toHaveBeenCalled();
+  });
+
+  it("Enter on Cancel cancels and Enter on Apply applies: a button keeps its own action", async () => {
+    const user = userEvent.setup();
+    const onCustom = vi.fn();
+    render(<CustomHarness onCustom={onCustom} />);
+
+    const button = screen.getByRole("button", { name: "Custom range" });
+    await user.click(button);
+    setDay("From", "2026-10-01");
+    setDay("To", "2026-10-15");
+    screen.getByRole("button", { name: "Cancel" }).focus();
+    await user.keyboard("{Enter}");
+
+    expect(onCustom).not.toHaveBeenCalled();
+    expect(screen.queryByRole("group", { name: "Custom range" })).toBeNull();
+    expect(button).toHaveFocus();
+
+    await user.click(button);
+    setDay("From", "2026-10-01");
+    setDay("To", "2026-10-15");
+    screen.getByRole("button", { name: "Apply" }).focus();
+    await user.keyboard("{Enter}");
+
+    expect(onCustom).toHaveBeenCalledTimes(1);
+    expect(onCustom).toHaveBeenCalledWith(OCTOBER_FIRST_HALF);
+    expect(screen.queryByRole("group", { name: "Custom range" })).toBeNull();
+  });
+
+  it("a three-digit year slip (15/10/202, then Enter) is refused at its box, not applied as year 0202", async () => {
+    const user = userEvent.setup();
+    const onCustom = vi.fn();
+    render(<CustomHarness onCustom={onCustom} />);
+
+    await user.click(screen.getByRole("button", { name: "Custom range" }));
+    // Chrome reports the three typed year digits as a whole day.
+    setDay("From", "0202-10-15");
+    setDay("To", "2026-10-20");
+    await user.click(screen.getByLabelText("To"));
+    await user.keyboard("{Enter}");
+
+    expect(onCustom).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Choose a date on or after 01/01/2000.",
+    );
+    expect(screen.getByLabelText("From")).toHaveAccessibleDescription(
+      "Choose a date on or after 01/01/2000.",
+    );
+    expect(screen.getByLabelText("From")).toHaveFocus();
+  });
+
+  it("the boxes offer no day before 01/01/2000, and To none before From; no future cap", () => {
     render(<CustomHarness />);
     fireEvent.click(screen.getByRole("button", { name: "Custom range" }));
 
-    expect(screen.getByLabelText("To")).not.toHaveAttribute("min");
+    expect(screen.getByLabelText("From")).toHaveAttribute("min", "2000-01-01");
+    expect(screen.getByLabelText("To")).toHaveAttribute("min", "2000-01-01");
     setDay("From", "2026-10-15");
     expect(screen.getByLabelText("To")).toHaveAttribute("min", "2026-10-15");
-    // No cap either way: the API takes any two real days.
+    // A From before the floor never lowers To's floor.
+    setDay("From", "0202-10-15");
+    expect(screen.getByLabelText("To")).toHaveAttribute("min", "2000-01-01");
+    // No future cap: the API takes any later day.
     expect(screen.getByLabelText("From")).not.toHaveAttribute("max");
     expect(screen.getByLabelText("To")).not.toHaveAttribute("max");
-    expect(screen.getByLabelText("From")).not.toHaveAttribute("min");
   });
 
   it("refuses an end day before the start day, in words, and applies nothing", async () => {

@@ -23,7 +23,7 @@ The range toggle picks a time window for a list or a chart, such as 7D, 30D, 90D
 - Score history options: `SCORE_RANGES` from `RangeToggle.tsx`, which is 3M, 6M, 1Y and All (drawn as `RANGES` in `parts/helpers_d.js`, line 56). The default is 6M (line 57).
 - Month options: `MONTH_PERIODS` from `RangeToggle.tsx`, which is This month and Last month. `monthPeriodDays(period, now)` gives each one's first and last day on Bangkok's calendar as `YYYY-MM-DD`, both included, for the API's `custom:<from>:<to>`: This month is Bangkok's 1st up to Bangkok's today, Last month the whole Bangkok month before. A Bangkok month stays a Bangkok month on every viewer's clock: at 00:30 on 1 November in Bangkok, This month is 01/11 even where the viewer's clock still says 31 October. Fix `now` once when the page opens, so one visit keeps asking for the same days.
 - `custom` (optional): `{ value, onChange }` for a custom range. `value` is the range in use as `{ from, to }` Bangkok days, or null while a window is picked. While it is set, no window is checked, and picking any window, even the one picked before, calls `onChange` (the page then clears its range). `custom.onChange(days)` is called once, with checked days, when the admin applies them.
-- `checkCustomRange(from, to, unreadable?)` checks a range on its own: two days written exactly `YYYY-MM-DD` (never trimmed; years from 0100), judged as Bangkok days on no viewer's calendar. `unreadable` marks a box the browser could not read. `periodDaysWords(days)` says a range: "01/10/2026 to 15/10/2026", or "01/11/2026" for one day.
+- `checkCustomRange(from, to, unreadable?)` checks a range on its own: two days written exactly `YYYY-MM-DD` (never trimmed; years from 0100), judged as Bangkok days on no viewer's calendar, and none before `CUSTOM_RANGE_FLOOR` (01/01/2000). `unreadable` marks a box the browser could not read. `periodDaysWords(days)` says a range: "01/10/2026 to 15/10/2026", or "01/11/2026" for one day.
 - A note beside the title that says the window in words, such as "Filed in the last 30 days" for claims or "Last 6 months" for score history. The note is not part of this control.
 
 ## Anatomy and sizes
@@ -48,11 +48,13 @@ The range toggle picks a time window for a list or a chart, such as 7D, 30D, 90D
 - Keys: one tab stop, on the selected option. The arrow keys move and select, wrapping from the last option to the first; Home and End jump. A wrapped second row changes none of this: the keys follow the order of the options, not the rows.
 - Custom range in use: every option is `aria-checked="false"` and the first one keeps the tab stop.
 - Custom range button: `aria-expanded` says whether the boxes are open, and `aria-controls` names them only while they are. Opening puts focus in From, on the range in use or empty.
-- Tab moves from From to To, then Apply and Cancel; only Escape closes the boxes. The To box sets `min` to From, so its picker offers no earlier day. No other bound: the dashboard API takes any two real days, so a page that needs a cap passes its own.
+- Tab moves from From to To, then Apply and Cancel; only Escape closes the boxes. Enter on Apply applies and Enter on Cancel cancels; Enter in a box applies.
+- Bounds: both boxes set `min` to 01/01/2000 (`CUSTOM_RANGE_FLOOR`), and To sets `min` to From once From is on or after it, so the pickers offer no earlier day. The floor lies before any GoGoCash numbers and catches a year typed short: Chrome reads 15/10/202 as the whole day 0202-10-15. There is no future cap: the dashboard API takes any later day.
 - Apply, or Enter in a box, checks the range, From first:
   - A box the browser could not read is refused with "Choose a date that exists.", whether the day is half typed or does not exist (31/02/2026). The box keeps the typed digits on screen but reports no value.
   - An empty box: "A custom range needs both dates."
   - A day that is not a real `YYYY-MM-DD` day: "Choose a date that exists."
+  - A day before 01/01/2000: "Choose a date on or after 01/01/2000."
   - A last day before the first: "The period cannot end before it starts." One day is a range.
 - A refusal is a `role="alert"` line, tied to the box to fix by `aria-describedby`. That box is marked invalid and then takes focus. Changing either day takes the refusal away. Nothing is applied until the range passes.
 - Apply with a good range, Cancel, Escape (in the boxes or on the button), or the button again closes the boxes. Focus goes back to the button once it says the result, so a screen reader reads the applied days. Cancel and Escape keep the range in use and drop what was typed. Picking a window closes the boxes and drops what was typed too.
