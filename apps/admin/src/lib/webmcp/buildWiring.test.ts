@@ -37,6 +37,22 @@ describe("admin WebMCP build wiring", () => {
     );
   });
 
+  it("keeps the Admin MCP catalog out of the panel's first load", () => {
+    // The role filter runs on every signed-in page; the catalog must still
+    // arrive only through the lazy registration chunk (type imports erase).
+    for (const file of [
+      "src/components/webmcp/AdminWebMcpRoot.tsx",
+      "src/lib/webmcp/toolRoleFloors.ts",
+    ]) {
+      expect(read(file), file).not.toMatch(
+        /^import (?!type )[^;]*["']@gogocash\/admin-mcp/m,
+      );
+    }
+    expect(read("src/components/webmcp/AdminWebMcpRoot.tsx")).not.toMatch(
+      /^import (?!type )[^;]*["']@\/lib\/webmcp\/(registerAdminWebMcp|bffClient)["']/m,
+    );
+  });
+
   it("mounts the tools only inside the signed-in AuthGuard", () => {
     const layout = read("src/app/(admin)/layout.tsx");
     const open = layout.indexOf("<AuthGuard>");
