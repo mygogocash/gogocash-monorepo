@@ -109,24 +109,45 @@ function cashbackRequestOwnerConflict(): ConflictException {
   });
 }
 
+/** The fields of a cashback row the market check reads. */
+type CashbackRequestScopeRow = {
+  user_id?: unknown;
+  aff_sub1?: unknown;
+  market?: unknown;
+};
+
+/**
+ * #5602: the members a cashback row names, as lowercase ids, as the
+ * filter's ObjectId compares them: `direct` from its `user_id`, `tagged`
+ * from its legacy `aff_sub1`, each '' when absent. Never throws, so the
+ * market check can run before `cashbackRequestOwnerId` refuses two members.
+ */
+function cashbackRequestNamedMembers(row: {
+  user_id?: unknown;
+  aff_sub1?: unknown;
+}): { direct: string; tagged: string } {
+  const userId =
+    row.user_id == null ? '' : String(row.user_id).trim().toLowerCase();
+  return {
+    direct: OBJECT_ID_HEX.test(userId) ? userId : '',
+    tagged:
+      typeof row.aff_sub1 === 'string'
+        ? (parseUserIdFromAffSub1(row.aff_sub1)?.toLowerCase() ?? '')
+        : '',
+  };
+}
+
 /**
  * #5559: the member an approved cashback row counts toward
  * (`buildApprovedUserConversionsFilter`): its `user_id`, or the member its
- * legacy `aff_sub1` names. Both are compared as lowercase ids, as the
- * filter's ObjectId compares them. Two different members throw
+ * legacy `aff_sub1` names. Two different members throw
  * `cashbackRequestOwnerConflict`; null when the row names no member.
  */
 function cashbackRequestOwnerId(row: {
   user_id?: unknown;
   aff_sub1?: unknown;
 }): Types.ObjectId | null {
-  const userId =
-    row.user_id == null ? '' : String(row.user_id).trim().toLowerCase();
-  const direct = OBJECT_ID_HEX.test(userId) ? userId : '';
-  const tagged =
-    typeof row.aff_sub1 === 'string'
-      ? (parseUserIdFromAffSub1(row.aff_sub1)?.toLowerCase() ?? '')
-      : '';
+  const { direct, tagged } = cashbackRequestNamedMembers(row);
   if (direct && tagged && direct !== tagged) {
     throw cashbackRequestOwnerConflict();
   }
@@ -807,21 +828,12 @@ export class WalletsService {
             })
             .session(session)
             .lean()
-            .exec())) as unknown as {
-          user_id?: unknown;
-          market?: unknown;
-        } | null;
+            .exec())) as unknown as CashbackRequestScopeRow | null;
         if (scopedRequest) {
-          const owner = scopedRequest.user_id
-            ? ((await this.userModel
-                .findById(scopedRequest.user_id)
-                .session(session)
-                .lean()
-                .exec()) as { market?: unknown } | null)
-            : null;
-          assertInScope(
-            marketCodesOf(owner ?? scopedRequest),
-            access.countrySet,
+          await this.assertCashbackRequestInScope(
+            scopedRequest,
+            access,
+            session,
           );
         }
 
@@ -916,6 +928,37 @@ export class WalletsService {
       user_id: resolved.user_id ? String(resolved.user_id) : undefined,
       resolved_at: decision.resolved_at,
     };
+  }
+
+  /**
+   * #5602: a cashback row is in the admin's markets only when every member it
+   * names is: its `user_id` member and the member its legacy `aff_sub1`
+   * names, since an approved row counts toward both balances
+   * (`buildApprovedUserConversionsFilter`). The row's own `market` decides
+   * only when it names no member, or for a named member whose row is
+   * missing. Two different members are checked here, before
+   * `cashbackRequestOwnerId` refuses them with a 409, so an admin outside
+   * either one gets the 403 and learns nothing more about the row.
+   */
+  private async assertCashbackRequestInScope(
+    row: CashbackRequestScopeRow,
+    access: AdminGeoAccess,
+    session: ClientSession,
+  ): Promise<void> {
+    const { direct, tagged } = cashbackRequestNamedMembers(row);
+    const memberIds = [...new Set([direct, tagged].filter(Boolean))];
+    if (memberIds.length === 0) {
+      assertInScope(marketCodesOf(row), access.countrySet);
+      return;
+    }
+    for (const memberId of memberIds) {
+      const member = (await this.userModel
+        .findById(memberId)
+        .session(session)
+        .lean()
+        .exec()) as { market?: unknown } | null;
+      assertInScope(marketCodesOf(member ?? row), access.countrySet);
+    }
   }
 
   /**

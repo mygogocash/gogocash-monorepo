@@ -276,4 +276,106 @@ describe('WalletsService extra-cashback resolve scope reads the row it changes (
     ).rejects.toThrow(ADMIN_GEO_OUT_OF_SCOPE);
     expect(findOneAndUpdate).not.toHaveBeenCalled();
   });
+
+  /**
+   * An approved row counts toward its `user_id` member and toward the member
+   * its legacy `aff_sub1` names (`buildApprovedUserConversionsFilter`), so the
+   * market check covers both. The row's own `market` decides only when
+   * neither names a member.
+   */
+  describe('checks every member the row credits', () => {
+    function legacyRow(
+      affSub1Member: string,
+      market: string,
+      userId?: string,
+    ): Row {
+      return {
+        _id: `legacy-${affSub1Member}`,
+        conversion_id: 4242,
+        offer_name: EXTRA_CASHBACK_OFFER_NAME,
+        conversion_status: 'pending',
+        payout: 50,
+        currency: 'THB',
+        ...(userId ? { user_id: userId } : {}),
+        aff_sub1: `user_id:${affSub1Member}`,
+        market,
+      };
+    }
+
+    async function expectOutOfScopeAndNothingWritten(
+      rows: Row[],
+      action: 'approve' | 'reject',
+    ) {
+      const snapshot = rows.map((row) => ({ ...row }));
+      const { service, findOneAndUpdate, lockMember, appendRequired } =
+        serviceOverRows(rows);
+
+      const refusal = await service
+        .resolveCashbackRequest('4242', { action }, ACTOR, TH_ACCESS)
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+
+      expect(refusal).toBeInstanceOf(ForbiddenException);
+      expect((refusal as ForbiddenException).getStatus()).toBe(403);
+      expect((refusal as ForbiddenException).message).toBe(
+        ADMIN_GEO_OUT_OF_SCOPE,
+      );
+      expect(findOneAndUpdate).not.toHaveBeenCalled();
+      expect(lockMember).not.toHaveBeenCalled();
+      expect(appendRequired).not.toHaveBeenCalled();
+      expect(rows).toEqual(snapshot);
+    }
+
+    it.each(['approve', 'reject'] as const)(
+      'refuses to %s a row whose aff_sub1 names an out-of-market member although the row says TH',
+      async (action) => {
+        await expectOutOfScopeAndNothingWritten(
+          [legacyRow(VN_MEMBER, 'TH')],
+          action,
+        );
+      },
+    );
+
+    it.each(['approve', 'reject'] as const)(
+      'refuses to %s a row whose user_id is in-market but whose aff_sub1 is not, with the 403 before the two-member 409',
+      async (action) => {
+        await expectOutOfScopeAndNothingWritten(
+          [legacyRow(VN_MEMBER, 'TH', TH_MEMBER)],
+          action,
+        );
+      },
+    );
+
+    it('lets a country admin approve a row whose aff_sub1 names an in-market member, whatever the row says', async () => {
+      const row = legacyRow(TH_MEMBER, 'VN');
+      const { service, lockMember } = serviceOverRows([row]);
+
+      const result = await service.resolveCashbackRequest(
+        '4242',
+        { action: 'approve' },
+        ACTOR,
+        TH_ACCESS,
+      );
+
+      expect(result.conversion_status).toBe('approved');
+      expect(row.conversion_status).toBe('approved');
+      expect(String(lockMember.mock.calls[0][0]._id)).toBe(TH_MEMBER);
+    });
+
+    it('lets head office approve a row whose aff_sub1 names a member in any market', async () => {
+      const row = legacyRow(VN_MEMBER, 'TH');
+      const { service } = serviceOverRows([row]);
+
+      const result = await service.resolveCashbackRequest(
+        '4242',
+        { action: 'approve' },
+        ACTOR,
+      );
+
+      expect(result.conversion_status).toBe('approved');
+      expect(row.conversion_status).toBe('approved');
+    });
+  });
 });
