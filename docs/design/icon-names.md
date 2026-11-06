@@ -1,0 +1,44 @@
+# Icon names: app and admin
+
+One vocabulary for the icons both the customer app and the admin show, so
+designs, tickets and code name the same picture the same way (#3353). When a
+design or ticket says "the wallet icon", use the names in the row below.
+
+## Where icons come from
+
+- **Customer app (`apps/app`).** Every icon is a phosphor glyph imported from
+  the wrapper `@mobile/theme/icons` (`apps/app/src/theme/icons.tsx`). The
+  wrapper exports each glyph under the name screens use, so the app name and
+  the phosphor glyph can differ (`BadgePercent` draws phosphor `SealPercent`).
+  No other file imports the icon library; the guard test
+  `apps/app/src/__tests__/phosphor-import-boundary.test.ts` scans every app
+  file and fails on one that does. To add a glyph, add one line to the
+  wrapper's map.
+- **Admin redesign (`apps/admin/src/redesign`).** Every icon is drawn by
+  `FrameIcon` (`apps/admin/src/redesign/frame/frameIcons.tsx`), path for path
+  from the approved boards (#3957). The Platform dashboard adds its own tile
+  and arrow icons through `DashboardIcon`
+  (`apps/admin/src/redesign/dashboard/dashboardIcons.tsx`). Both take a
+  `name`; the admin column below lists those names.
+- **Classic admin.** The 57 SVG files in `apps/admin/src/icons/`, loaded by
+  `@svgr/webpack` (the `turbopack.rules` and `webpack()` entries in
+  `apps/admin/next.config.ts`), serve only the classic pages; no redesign file
+  imports them. They are deleted, with the loader settings and the
+  `@svgr/webpack` dependency, once no page uses them (#4392).
+
+## Shared names
+
+| Concept | App (`@mobile/theme/icons`) | Phosphor glyph | Admin (`FrameIcon` name) | Seen in |
+| --- | --- | --- | --- | --- |
+| Wallet | `Wallet` | `Wallet` | `wallet` | App: the dock's Wallet tab. Admin: the Money section and Withdraw requests. The app's wallet balance card uses `WalletCards`, the same glyph; the admin dashboard's `DashboardIcon` `money` is the same drawing. |
+| Cashback earned | `Coins` | `Coins` | `coins` | App: FAQs "How to get cashback", Withdraw rules. Admin: Give rewards, Give points. |
+| Cashback rate | `BadgePercent` | `SealPercent` | none yet | App: the shop page's rates card. The admin has no rate icon; add one to `FrameIcon` from a board before using it. |
+| Brand | `Storefront` | `Storefront` | `store` | App: the desktop header's shops link, the default brand tile on missing-order pages. Admin: the Brands section, Brands and Shops pages. `Store` in the app is the same glyph; prefer `Storefront`. |
+| Status: waiting | `Hourglass` | `Hourglass` | `clock` | App: the Pending, MyCashback and withdrawable cards in Wallet, the review tab of missing orders. Admin: Held conversions, the withdraw Pending page; the dashboard's `DashboardIcon` `clock`. |
+| Status: done | `CheckCircle` | `CheckCircle` | `checkCircle` | App: missing order sent. Admin: the withdraw Transferred page, a found link in Create brand. Admin toasts use `tickCircle`, a slightly smaller tick in the same circle. |
+| Status: refused or failed | `XCircle` | `XCircle` | `crossCircle` | Admin: a list or page that failed to load, a link not found. The app shows `XCircle` today only as a clear-field button. |
+| Status: needs attention | `AlertCircle` | `WarningCircle` | `warning` | App: a screen that could not load (`CustomerRouteState`). Admin: MyCashback contested, Missing conversions, No-offer brands; the dashboard's `DashboardIcon` `alert`. |
+
+Names in the app column are wrapper exports, never phosphor imports. If a new
+shared concept needs an icon, add a row here in the same PR that adds the
+glyph to either side.

@@ -29,6 +29,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: `lint:react-contract` (`react-hooks/refs`) reads `result.ref` in render as a ref access and fails `lint:ci`, though typecheck and every test pass.
 - Source: #5363
 
+### 2026-11-06 — A switched-off option locks only ticking it, never unticking it
+- Lesson: When the API has a channel or option switched off, lock only a new tick: a record saved with it ticked must be able to untick it and tick it back, and the hint says so. Never turn a box off as it is pressed, or focus falls to the page body.
+- Why: Page 50's Edit panel locked a ticked In-app box while In-app was off, so an In-app campaign could be neither sent (the API refuses it) nor changed to push only there; the first fix locked the box once unticked, and Chrome dropped focus to `<body>`.
+- Source: #5265 (follow-up to #5643)
+
 ### 2026-11-06 — A refused pick never falls through to the decision that pays
 - Lesson: When the server turns the admin's chosen card off (a refusal, then a fresh preview), choose nothing and make the admin pick again; never fall through to another card, and start the reason empty whenever the chosen decision changes.
 - Why: Page 17's "else Keep, else Release" moved a refused Keep onto Release with the Keep's reason still typed, so one tick and one press would have released the conversion with that reason in Platform activity.
@@ -177,6 +182,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4887
 
 ## app
+
+### 2026-11-06 — A header the API reads goes on the plain sign-in fetches too
+- Lesson: `MobileApiClient` headers never reach the sign-in requests (`auth/firebaseLogin`, `lineLogin`, `telegramLogin`, `telegramMiniApp`, `minipaySiwe` are plain fetches), so spread a new header into each one; and keep what they import free of sign-in modules (`api/clientBuildHeader.ts` reads MiniPay from `auth/miniPayRuntime.ts`, never `minipaySiwe`).
+- Why: The member sign-in log stored null platform and app version on every row because only the client sent `X-GoGoCash-Client`; reading MiniPay through `minipaySiwe` would have made a `firebaseLogin` require cycle.
+- Source: #5364
 
 ### 2026-11-05 — A new GoGoLink server reason goes into the app's parser in the same PR
 - Lesson: When you add a value to the API's `GOLINK_DECISION_REASONS` or statuses, add it to `SERVER_DECISION_REASONS` (or the status set) in `apps/app/src/api/golinkPreview.ts` with a `parseGoLinkServerDecision` test, and make the client fallback reach the same outcome.
@@ -333,6 +343,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-06 — A "nothing found" source scan must also prove it finds something
+- Lesson: Next to the "no file breaks the rule" assertion, assert that the same scan finds the allowed file's own hits (and reaches every code folder), and run the scanner on a throwaway folder that breaks the rule in every import form.
+- Why: A walker that skips folders or a pattern that matches nothing returns an empty list, so the main assertion passes without reading anything; on #3353 four of eight mutants were caught only by those two extra tests.
+- Source: #3353 (phosphor import guard, mutants M1 to M8)
+
+### 2026-11-06 — Pin focus after a Try again's read answers, not after the click
+- Lesson: To test where focus goes after Try again, hold the read with a promise, click, and assert focus only after the read answers (success, 403 and 5xx each); a TanStack refetch over cached data keeps `isError` true, so the button stays mounted and focused until then.
+- Why: The button leaves only when the answer lands, so a test that checks focus right after the click passes while the browser drops focus to the body a moment later; page 44's editor shipped that way.
+- Source: #5281 (follow-ups from the #5389 round-2 review)
 
 ### 2026-11-06 — `rerender` needs a new element to render the page again
 - Lesson: To make a page read a mocked hook's new value later (a list re-read that lands after the outcome), call `rerender(page())` with a fresh element from a function, never the element object you passed to `render`.
