@@ -1353,6 +1353,180 @@ export function checkAdminV2UpsizeMaxCapCurrency(input: {
       };
 }
 
+/* ---------- #5438 slice 3: accept a partner currency a sync kept out ---------- */
+
+/**
+ * #5438 slice 3 (founder decision C, 4 Nov 2026): the partner currency a
+ * partner sync kept a capped program out of, as the API stores it on the
+ * program (`partner_currency_held`): the partner's code, the program's own
+ * code it kept (both `""` when blank), and when it was first kept.
+ */
+export interface AdminV2PartnerCurrencyHeld {
+  currency: string;
+  kept: string;
+  since: string | Date;
+}
+
+function currencyCodeOf(value: unknown): string {
+  return String(value ?? "")
+    .trim()
+    .toUpperCase();
+}
+
+/**
+ * The held partner currency the program page offers to accept, or null. A
+ * record counts only while it still describes the program: it kept the
+ * program's current currency, and the partner's currency counts the caps
+ * in the other cap currency (`adminV2MaxCapCurrency`). A record a later
+ * sync made stale (the switch was off, or the partner went back) is null,
+ * so the page never offers an accept the API would refuse.
+ */
+export function adminV2PartnerCurrencyHeldOf(program: {
+  currency?: unknown;
+  partner_currency_held?: unknown;
+}): AdminV2PartnerCurrencyHeld | null {
+  const held = program.partner_currency_held;
+  if (!held || typeof held !== "object" || Array.isArray(held)) return null;
+  const { currency, kept, since } = held as Record<string, unknown>;
+  if (typeof currency !== "string" || typeof kept !== "string") return null;
+  if (currencyCodeOf(kept) !== currencyCodeOf(program.currency)) return null;
+  if (adminV2MaxCapCurrency(currency) === adminV2MaxCapCurrency(kept)) {
+    return null;
+  }
+  return {
+    currency: currencyCodeOf(currency),
+    kept: currencyCodeOf(kept),
+    since: since instanceof Date || typeof since === "string" ? since : "",
+  };
+}
+
+/** `PATCH` here accepts the held partner currency, with the caps again. */
+export function adminV2PartnerCurrencyAcceptPath(offerId: string): string {
+  return `/admin/offer/${encodeURIComponent(offerId)}/partner-currency`;
+}
+
+/**
+ * The 409 when the program no longer holds the partner currency the page
+ * sent: a sync cleared or changed it, or the currency moved, since the page
+ * read the program. Nothing was saved. On the API error filter's allowlist.
+ */
+export const ADMIN_V2_PARTNER_CURRENCY_NOT_HELD_CODE =
+  "PARTNER_CURRENCY_NOT_HELD";
+export const ADMIN_V2_PARTNER_CURRENCY_NOT_HELD_MESSAGE =
+  "This program no longer waits on that partner currency, so nothing was saved. Reload the program to see its currency now.";
+
+/** The body of `PATCH /admin/offer/:id/partner-currency`. */
+export interface AdminV2PartnerCurrencyAcceptBody {
+  /** The held partner currency, as the page shows it (any case). */
+  currency: string;
+  /** The Max cap typed again in the new cap currency; 0 turns it off. */
+  max_cap?: number | null;
+  /** The upsize Max cap typed again in the new cap currency; 0 is none. */
+  upsize_max_cap?: number | null;
+}
+
+export type AdminV2PartnerCurrencyAcceptCheck =
+  | {
+      ok: true;
+      /** What one write saves: the currency and every cap sent. */
+      write: {
+        currency: string;
+        max_cap?: number | null;
+        upsize_max_cap?: number | null;
+      };
+      held: AdminV2PartnerCurrencyHeld;
+    }
+  | {
+      ok: false;
+      status: 400 | 409;
+      code?: typeof ADMIN_V2_PARTNER_CURRENCY_NOT_HELD_CODE;
+      message: string;
+    };
+
+const ACCEPT_CAPS = [
+  ["max_cap", "Max cap"],
+  ["upsize_max_cap", "Upsize Max cap"],
+] as const;
+
+/** The 400 for a cap the program has that the accept did not type again. */
+export function adminV2PartnerCurrencyCapRequiredMessage(
+  label: "Max cap" | "Upsize Max cap",
+  capCurrency: AdminV2MaxCapCurrency,
+): string {
+  return `Type the ${label} again in ${capCurrency}. Type 0 to turn it off.`;
+}
+
+/**
+ * #5438 slice 3: the one check the API (`PATCH /admin/offer/:id/partner-
+ * currency`) and the admin mock apply to an accept. Nothing is written here.
+ *
+ * - The program must hold a partner currency (`adminV2PartnerCurrencyHeldOf`)
+ *   and the body must name it (any case), else 409
+ *   ADMIN_V2_PARTNER_CURRENCY_NOT_HELD_CODE.
+ * - A cap sent must be a number of 0 or more (0 turns it off), or null.
+ * - Every cap the program has now (above 0) must be sent again as a number:
+ *   the decision is that an admin accepts by re-entering the caps in the new
+ *   currency, and the old number was typed in the old one.
+ * - The write is the held currency and the caps sent, saved together.
+ */
+export function checkAdminV2PartnerCurrencyAccept(input: {
+  program: {
+    currency?: unknown;
+    partner_currency_held?: unknown;
+    max_cap?: unknown;
+    upsize_max_cap?: unknown;
+  };
+  body: {
+    currency?: unknown;
+    max_cap?: unknown;
+    upsize_max_cap?: unknown;
+  };
+}): AdminV2PartnerCurrencyAcceptCheck {
+  const held = adminV2PartnerCurrencyHeldOf(input.program);
+  if (!held || currencyCodeOf(input.body.currency) !== held.currency) {
+    return {
+      ok: false,
+      status: 409,
+      code: ADMIN_V2_PARTNER_CURRENCY_NOT_HELD_CODE,
+      message: ADMIN_V2_PARTNER_CURRENCY_NOT_HELD_MESSAGE,
+    };
+  }
+  const capCurrency = adminV2MaxCapCurrency(held.currency);
+  const write: {
+    currency: string;
+    max_cap?: number | null;
+    upsize_max_cap?: number | null;
+  } = { currency: held.currency };
+  for (const [field, label] of ACCEPT_CAPS) {
+    const sent = input.body[field];
+    if (sent !== undefined && sent !== null) {
+      if (typeof sent !== "number" || !Number.isFinite(sent)) {
+        return {
+          ok: false,
+          status: 400,
+          message: `${label} must be a number.`,
+        };
+      }
+      if (sent < 0) {
+        return {
+          ok: false,
+          status: 400,
+          message: `${label} cannot be negative`,
+        };
+      }
+    }
+    if (isPositiveCap(input.program[field]) && typeof sent !== "number") {
+      return {
+        ok: false,
+        status: 400,
+        message: adminV2PartnerCurrencyCapRequiredMessage(label, capCurrency),
+      };
+    }
+    if (sent !== undefined) write[field] = sent as number | null;
+  }
+  return { ok: true, write, held };
+}
+
 /* ---------- BE-26 fee (#4969): a program's GoGoCash fee mode ---------- */
 
 /**

@@ -206,13 +206,20 @@ import {
   ADMIN_V2_CONVERSION_EXPORT_TOO_LARGE_MESSAGE,
   type ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE,
   parseIso2,
+  checkAdminV2PartnerCurrencyAccept,
   checkAdminV2UpsizeMaxCapCurrency,
+  type AdminV2PartnerCurrencyAcceptBody,
 } from '@gogocash/contracts';
 import { capCurrencyGuardMode } from 'src/affiliate/cap-currency-guard';
 import {
   capCurrencySavePatch,
   type StoredCaps,
 } from 'src/offer/program-cap-currency-save';
+import {
+  partnerCurrencyAcceptedEntry,
+  partnerCurrencyNotHeld,
+  writePartnerCurrencyAccept,
+} from './offer-partner-currency-accept';
 import {
   CONVERSION_EXPORT_MARKET_MESSAGE,
   CONVERSION_EXPORT_PROJECTION,
@@ -3331,6 +3338,85 @@ export class AdminService {
       );
     }
     return rest;
+  }
+
+  /**
+   * #5438 slice 3 (founder decision C): the program page's one-step accept
+   * of a partner currency a partner sync kept a capped program out of
+   * (`PATCH /admin/offer/:id/partner-currency`). The admin types the caps
+   * again in the new currency, and one write saves that currency and the
+   * caps together and clears the held record
+   * (`writePartnerCurrencyAccept`), so the program is never left without
+   * its caps. The rule is the contract's
+   * (`checkAdminV2PartnerCurrencyAccept`, which the admin mock applies too):
+   * a 409 PARTNER_CURRENCY_NOT_HELD when the program does not hold that
+   * currency now, and a 400 for a cap the program has that was not typed
+   * again. Out-of-scope programs are refused before anything is checked.
+   * On the integrity path the write, its terms version (#3106) and the
+   * accept's own entry (`offer.partner_currency.accepted`) share one
+   * transaction;
+   * on the legacy path the write lands first and the records follow, as an
+   * ordinary save does. Purchases held for their currency stay held: their
+   * Release is a later change.
+   */
+  async acceptOfferPartnerCurrency(
+    id: string,
+    body: AdminV2PartnerCurrencyAcceptBody,
+    access: AdminGeoAccess,
+    actor: AdminActor,
+  ): Promise<Record<string, unknown>> {
+    requireAdminGeoAccess(access);
+    const objectId = requireObjectId(id);
+    const before = (await this.offerModel
+      .findById(objectId)
+      .lean()
+      .exec()) as unknown as Record<string, unknown> | null;
+    if (!before) throw new NotFoundException('Offer not found');
+    assertOfferWritable(tokensFromOffer(before), access);
+    const check = checkAdminV2PartnerCurrencyAccept({ program: before, body });
+    if (check.ok === false) {
+      throw check.status === 409
+        ? partnerCurrencyNotHeld()
+        : new BadRequestException(check.message);
+    }
+    const save = async (session?: import('mongoose').ClientSession) => {
+      const after = await writePartnerCurrencyAccept(
+        this.offerModel as never,
+        {
+          programId: objectId,
+          storedCurrency: before.currency,
+          held: check.held,
+          write: check.write,
+        },
+        session,
+      );
+      await this.recordOfferTermsVersion(before, after, actor, session);
+      // The accept's own entry names both cap currencies. The program
+      // history row of an ordinary save would print the old cap in the new
+      // currency, so it is not written here.
+      const entry = partnerCurrencyAcceptedEntry({
+        offerId: id,
+        before,
+        after,
+        held: check.held,
+        actor,
+        geo: activityGeoMetadata(
+          tokensFromOffer(after) ?? tokensFromOffer(before),
+          access,
+        ),
+        now: new Date(),
+      });
+      if (session) await this.adminActivity.appendRequired(entry, session);
+      else await this.adminActivity.append(entry);
+      return after;
+    };
+    return this.categoryIntegrity.withNormalWrite({
+      legacy: () => save(),
+      enforced: () =>
+        this.categoryIntegrity.withIntegrityMutation((session) =>
+          save(session),
+        ),
+    });
   }
 
   /**

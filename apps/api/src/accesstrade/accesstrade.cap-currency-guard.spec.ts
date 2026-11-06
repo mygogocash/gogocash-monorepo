@@ -149,7 +149,7 @@ describe('AccessTrade catalogue sync and a capped program’s currency (#5438)',
       },
       {
         $set: { currency: 'JPY' },
-        $unset: { cap_currency: 1 },
+        $unset: { cap_currency: 1, partner_currency_held: 1 },
       },
       {},
     );
@@ -192,7 +192,7 @@ describe('AccessTrade catalogue sync and a capped program’s currency (#5438)',
       expect.objectContaining({ _id: STORED_ID }),
       {
         $set: { currency: 'JPY' },
-        $unset: { cap_currency: 1 },
+        $unset: { cap_currency: 1, partner_currency_held: 1 },
       },
       {},
     );

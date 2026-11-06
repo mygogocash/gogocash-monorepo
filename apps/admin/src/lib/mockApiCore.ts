@@ -146,6 +146,7 @@ import {
   type HomeLayoutModule,
   BANGKOK_UTC_OFFSET_MS,
   isSettledWithdrawStatus,
+  checkAdminV2PartnerCurrencyAccept,
   checkAdminV2UpsizeMaxCapCurrency,
   sumMoneyLines,
   ADMIN_V2_PROGRAM_FEE_MODES,
@@ -5996,6 +5997,42 @@ async function handleMockPATCH(
       message: "Category updated successfully",
       data: cat,
     });
+  }
+
+  // #5438 slice 3: the program page's one-step accept of a held partner
+  // currency, by the contract rule the API applies: the held currency and
+  // the caps typed again in one write, the 409 with its code when the
+  // program holds no such currency, and the 400 for a cap not typed again.
+  if (
+    path[0] === "admin" &&
+    path[1] === "offer" &&
+    path[2] &&
+    path[3] === "partner-currency" &&
+    path.length === 4
+  ) {
+    const offer = mockOffers.find((o) => o._id === path[2]) as
+      Offer | undefined;
+    if (!offer) {
+      return jsonErr(404, { statusCode: 404, message: "Offer not found" });
+    }
+    const check = checkAdminV2PartnerCurrencyAccept({
+      program: offer,
+      body: b,
+    });
+    if (check.ok === false) {
+      return jsonErr(check.status, {
+        statusCode: check.status,
+        ...(check.code ? { code: check.code } : {}),
+        message: check.message,
+      });
+    }
+    offer.currency = check.write.currency;
+    if (check.write.max_cap !== undefined) offer.max_cap = check.write.max_cap;
+    if (check.write.upsize_max_cap !== undefined) {
+      offer.upsize_max_cap = check.write.upsize_max_cap;
+    }
+    delete offer.partner_currency_held;
+    return ok(offer);
   }
 
   if (path[0] === "admin" && path[1] === "update-offer" && path[2]) {

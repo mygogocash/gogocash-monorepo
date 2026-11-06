@@ -2228,13 +2228,18 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     items: (vars) => bulletItems(vars.items),
     itemsLabel: 'Programs:',
     footerRows: (vars) => [...optionalRow('Batch ref', vars.reference)],
-    closingLines: (vars) => [
+    closingLines: (vars) =>
       vars.reason?.trim() === 'dry_run'
-        ? 'Until the caps are re-entered, a purchase that comes in the new currency is capped at the same number: in THB for a THB purchase, in USD for any other.'
-        : 'A new purchase that comes in the new currency is held, so the caps never count it in the wrong currency; the member sees it On hold. Purchases already held stay held after the caps are re-entered: there is no Release for them yet, and only switching the guard off pays them.',
-      'To accept the new currency, an admin re-enters the caps in it: clear both caps, let a partner sync save the new currency, then type the caps again in the currency the program page shows.',
-      'While both caps are cleared, a new purchase on the program is capped only by the Fee Structure Max cap. Keep that window short: for an Involve program, a super admin runs the full Involve sync right after clearing the caps; AccessTrade and Optimise programs wait for the next catalogue run. Or wait for the one-step accept on the program page.',
-    ],
+        ? [
+            'Until the caps are re-entered, a purchase that comes in the new currency is capped at the same number: in THB for a THB purchase, in USD for any other.',
+            'The new currency was saved, so check each program and type its caps again in the currency its program page now shows.',
+          ]
+        : [
+            'A new purchase that comes in the new currency is held, so the caps never count it in the wrong currency; the member sees it On hold. Purchases already held stay held after the caps are re-entered: there is no Release for them yet, and only switching the guard off pays them.',
+            // #5438 slice 3: the one-step accept on the program page.
+            'To accept the new currency, a Super Admin opens the program page and types the caps again in it. The currency and the caps are saved together, so the program is never left without a cap.',
+            'This email comes once for each change: a later run that finds the same currency sends nothing more.',
+          ],
     cta: () => ({ label: 'Open brands', href: adminUrl('/brands') }),
   },
 };

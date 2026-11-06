@@ -188,6 +188,48 @@ describe('planCapCurrencyWrite', () => {
     });
     expect(plan.wouldHold).not.toBeNull();
   });
+
+  describe('a held currency stored on the program (#5438 slice 3)', () => {
+    const held = { currency: 'VND', kept: 'THB', since: new Date(0) };
+
+    it.each(['on', 'dry-run'] as const)(
+      '%s: clears it when the partner sends a currency the caps count the same way',
+      (mode) => {
+        const plan = planCapCurrencyWrite(
+          mode,
+          program({ partner_currency_held: held }),
+          { currency: 'THB' },
+        );
+        expect(plan.clearHeld).toBe(true);
+      },
+    );
+
+    it('off, a switch, a write with no currency or no stored one: nothing to clear', () => {
+      expect(
+        planCapCurrencyWrite('off', program({ partner_currency_held: held }), {
+          currency: 'THB',
+        }).clearHeld,
+      ).toBe(false);
+      expect(
+        planCapCurrencyWrite('on', program({ partner_currency_held: held }), {
+          currency: 'VND',
+        }).clearHeld,
+      ).toBe(false);
+      expect(
+        planCapCurrencyWrite('on', program({ partner_currency_held: held }), {
+          commissions: [],
+        }).clearHeld,
+      ).toBe(false);
+      expect(
+        planCapCurrencyWrite('on', program(), { currency: 'THB' }).clearHeld,
+      ).toBe(false);
+      expect(
+        planCapCurrencyWrite('on', program({ partner_currency_held: null }), {
+          currency: 'THB',
+        }).clearHeld,
+      ).toBe(false);
+    });
+  });
 });
 
 describe('withCapCurrencyPlan', () => {
@@ -216,8 +258,14 @@ describe('withCapCurrencyPlan', () => {
 });
 
 describe('settleCapCurrency', () => {
-  function writer(matchedCount: number) {
-    return { updateOne: jest.fn().mockResolvedValue({ matchedCount }) };
+  /** Each updateOne answers the next matchedCount, then the last one again. */
+  function writer(...matchedCounts: number[]) {
+    const answers = [...matchedCounts];
+    return {
+      updateOne: jest.fn(async () => ({
+        matchedCount: answers.length > 1 ? answers.shift() : answers[0],
+      })),
+    };
   }
 
   it('writes a guarded currency only while the program has no cap, on the write session', async () => {
@@ -238,22 +286,25 @@ describe('settleCapCurrency', () => {
         max_cap: { $not: { $gt: 0 } },
         upsize_max_cap: { $not: { $gt: 0 } },
       },
-      // #5438 slice 2: no cap is left, so nothing records its currency.
-      { $set: { currency: 'VND' }, $unset: { cap_currency: 1 } },
+      // No cap is left to describe, and nothing is held any more.
+      {
+        $set: { currency: 'VND' },
+        $unset: { cap_currency: 1, partner_currency_held: 1 },
+      },
       { session },
     );
     expect(held).toEqual([]);
   });
 
   it('records the currency the caps were typed in when it keeps a capped program, once (#5438 slice 2)', async () => {
-    const offers = writer(0);
+    const offers = writer(0, 1);
     const held: HeldCapCurrency[] = [];
     const plan = planCapCurrencyWrite('on', program(), { currency: 'VND' });
     const session = { id: 'tx' } as never;
 
     await settleCapCurrency(offers, plan, program(), held, session);
 
-    expect(offers.updateOne).toHaveBeenLastCalledWith(
+    expect(offers.updateOne).toHaveBeenCalledWith(
       { _id: PROGRAM_ID, cap_currency: { $in: [null] } },
       { $set: { cap_currency: 'THB' } },
       { session },
@@ -261,15 +312,40 @@ describe('settleCapCurrency', () => {
     expect(held).toHaveLength(1);
   });
 
-  it('notes the program as held when the compare-and-set finds a cap', async () => {
-    const offers = writer(0);
+  it('notes the program as held when the compare-and-set finds a cap, and stores the held currency once', async () => {
+    const offers = writer(0, 1);
     const held: HeldCapCurrency[] = [];
-    const plan = planCapCurrencyWrite('on', program(), { currency: 'VND' });
+    const plan = planCapCurrencyWrite('on', program(), { currency: 'vnd ' });
+    const session = { id: 'tx' } as never;
 
     await expect(
-      settleCapCurrency(offers, plan, program(), held),
+      settleCapCurrency(offers, plan, program(), held, session),
     ).resolves.toEqual({});
 
+    // #5438 slice 3: only while the program still has the currency the
+    // sync read, and has not already recorded this change.
+    expect(offers.updateOne).toHaveBeenLastCalledWith(
+      {
+        _id: PROGRAM_ID,
+        currency: 'THB',
+        $nor: [
+          {
+            'partner_currency_held.currency': 'VND',
+            'partner_currency_held.kept': 'THB',
+          },
+        ],
+      },
+      {
+        $set: {
+          partner_currency_held: {
+            currency: 'VND',
+            kept: 'THB',
+            since: expect.any(Date),
+          },
+        },
+      },
+      { session },
+    );
     expect(held).toEqual([
       expect.objectContaining({
         mode: 'on',
@@ -277,6 +353,68 @@ describe('settleCapCurrency', () => {
         change: expect.objectContaining({ to: 'VND' }),
       }),
     ]);
+  });
+
+  it('a run that finds the same change already recorded, or a program whose currency moved since the read, reports nothing (#5438 slice 3)', async () => {
+    const offers = writer(0, 0);
+    const held: HeldCapCurrency[] = [];
+    const plan = planCapCurrencyWrite('on', program(), { currency: 'VND' });
+
+    await settleCapCurrency(offers, plan, program(), held);
+
+    // The compare-and-set, the caps currency record, the partner record.
+    expect(offers.updateOne).toHaveBeenCalledTimes(3);
+    expect(held).toEqual([]);
+  });
+
+  it('reads a program stored with no currency as null, so the record write still matches it', async () => {
+    const offers = writer(0, 1);
+    const held: HeldCapCurrency[] = [];
+    const before = program({ currency: undefined });
+    const plan = planCapCurrencyWrite('on', before, { currency: 'USD' });
+
+    await settleCapCurrency(offers, plan, before, held);
+
+    expect(offers.updateOne).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        currency: null,
+        $nor: [
+          {
+            'partner_currency_held.currency': 'USD',
+            'partner_currency_held.kept': '',
+          },
+        ],
+      }),
+      expect.anything(),
+      {},
+    );
+    expect(held).toHaveLength(1);
+  });
+
+  it('clears a held currency the partner no longer sends, with one write on the session (#5438 slice 3)', async () => {
+    const offers = writer(1);
+    const held: HeldCapCurrency[] = [];
+    const before = program({
+      partner_currency_held: {
+        currency: 'VND',
+        kept: 'THB',
+        since: new Date(0),
+      },
+    });
+    const plan = planCapCurrencyWrite('on', before, { currency: 'THB' });
+    const session = { id: 'tx' } as never;
+
+    await expect(
+      settleCapCurrency(offers, plan, before, held, session),
+    ).resolves.toEqual({});
+
+    expect(offers.updateOne).toHaveBeenCalledTimes(1);
+    expect(offers.updateOne).toHaveBeenCalledWith(
+      { _id: PROGRAM_ID },
+      { $unset: { partner_currency_held: 1 } },
+      { session },
+    );
+    expect(held).toEqual([]);
   });
 
   it('dry-run: keeps the partner currency, records the currency the caps were typed in, and notes what it would hold (#5438 slice 2, review M1)', async () => {

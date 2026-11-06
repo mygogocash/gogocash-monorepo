@@ -122,7 +122,7 @@ describe('Optimise catalogue sync and a capped program’s currency (#5438)', ()
       },
       {
         $set: { currency: 'SGD' },
-        $unset: { cap_currency: 1 },
+        $unset: { cap_currency: 1, partner_currency_held: 1 },
       },
       {},
     );

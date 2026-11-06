@@ -1,6 +1,7 @@
 import type { Permission } from "@/lib/rbac/permissions";
 import type { AdminCountrySet, AdminGeoScope } from "@/lib/rbac/geoScope";
 import type {
+  AdminV2PartnerCurrencyHeld,
   AdminV2ProgramFeeMode,
   WithdrawRejectionCode,
 } from "@gogocash/contracts";
@@ -1052,6 +1053,12 @@ export interface Offer {
   upsize_end_time?: string | null;
   upsize_special_commission?: number | null;
   upsize_max_cap?: number | null;
+  /**
+   * #5438 slice 3: the partner currency a partner sync kept this capped
+   * program out of. Read it with `adminV2PartnerCurrencyHeldOf`, which drops
+   * a record a later sync made stale.
+   */
+  partner_currency_held?: AdminV2PartnerCurrencyHeld | null;
   /** Upsize promo scope: one rate for all products (true) vs per-product-line (false). */
   upsize_all_product_types?: boolean;
   /** Per–product-line commission copy for the upsize promo period (optional). */

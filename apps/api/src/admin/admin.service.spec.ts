@@ -7601,6 +7601,227 @@ describe('AdminService', () => {
 
   // #4969 (BE-26 fee): the program page's GoGoCash fee mode rides the Cashback
   // save. Both write paths store it; a save that sends none leaves it alone.
+  // #5438 slice 3 (founder decision C): the program page's one-step accept
+  // of a partner currency a sync kept a capped program out of. One write
+  // saves the currency and the caps typed again, and clears the record.
+  describe('acceptOfferPartnerCurrency (#5438 slice 3)', () => {
+    const offerId = new Types.ObjectId().toHexString();
+    const actor = { id: 'admin-5438', label: 'ops@gogocash.co' };
+    const SESSION = { id: 'integrity-session' };
+    const VN_ACCESS = {
+      scope: { kind: 'country' as const, countryCodes: ['VN'] },
+      countrySet: ['VN'] as const,
+    };
+    const stored = (extra: Record<string, unknown> = {}) => ({
+      _id: new Types.ObjectId(offerId),
+      source: 'involve',
+      offer_id: 5438,
+      offer_name: 'Shop TH',
+      currency: 'THB',
+      max_cap: 500,
+      upsize_max_cap: 300,
+      commission_store: 3,
+      countries_iso: ['TH'],
+      partner_currency_held: {
+        currency: 'VND',
+        kept: 'THB',
+        since: new Date('2026-11-05T05:00:00.000Z'),
+      },
+      ...extra,
+    });
+    const accepted = () => ({
+      ...stored({ currency: 'VND', max_cap: 15, upsize_max_cap: 9 }),
+      partner_currency_held: undefined,
+    });
+    let findOneAndUpdate: jest.Mock;
+
+    beforeEach(() => {
+      findOneAndUpdate = jest.fn().mockReturnValue(makeQuery(accepted()));
+      (offerModel as Record<string, unknown>).findOneAndUpdate =
+        findOneAndUpdate;
+      adminActivity.append.mockClear();
+      adminActivity.appendRequired.mockClear();
+      brandTermsVersionModel.create.mockClear();
+    });
+
+    it('A1: saves the held currency and the caps typed again in one write that clears the record, with its terms version and its entry in the same transaction', async () => {
+      offerModel.findById.mockReturnValue(makeQuery(stored()));
+
+      await expect(
+        service.acceptOfferPartnerCurrency(
+          offerId,
+          { currency: 'vnd', max_cap: 15, upsize_max_cap: 9 },
+          HQ_ACCESS,
+          actor,
+        ),
+      ).resolves.toMatchObject({ currency: 'VND', max_cap: 15 });
+
+      expect(findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(findOneAndUpdate).toHaveBeenCalledWith(
+        {
+          _id: new Types.ObjectId(offerId),
+          currency: 'THB',
+          'partner_currency_held.currency': 'VND',
+          'partner_currency_held.kept': 'THB',
+        },
+        {
+          $set: { currency: 'VND', max_cap: 15, upsize_max_cap: 9 },
+          $unset: { partner_currency_held: 1 },
+        },
+        { returnDocument: 'after', session: SESSION },
+      );
+      // #3106: the caps moved, so a terms version is kept, in the write's
+      // transaction.
+      expect(brandTermsVersionModel.create).toHaveBeenCalledWith(
+        [expect.any(Object)],
+        { session: SESSION },
+      );
+      expect(adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'offer.partner_currency.accepted',
+          entity_type: 'offer',
+          entity_id: offerId,
+          actor_id: 'admin-5438',
+          metadata: expect.objectContaining({
+            partner_currency: 'VND',
+            currency_kept: 'THB',
+            cap_currency_before: 'THB',
+            cap_currency_after: 'USD',
+            max_cap_before: 500,
+            max_cap_after: 15,
+            upsize_max_cap_before: 300,
+            upsize_max_cap_after: 9,
+          }),
+        }),
+        SESSION,
+      );
+      // The ordinary save's history row would print 500 as USD.
+      expect(adminActivity.append).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        'holds no partner currency',
+        { partner_currency_held: undefined },
+        'VND',
+      ],
+      ['holds another one', {}, 'USD'],
+      ['kept a currency it no longer has', { currency: 'MYR' }, 'VND'],
+    ])(
+      'A2: answers 409 PARTNER_CURRENCY_NOT_HELD for a program that %s, and writes nothing',
+      async (_label, extra, sent) => {
+        offerModel.findById.mockReturnValue(makeQuery(stored(extra)));
+
+        const failure = await service
+          .acceptOfferPartnerCurrency(
+            offerId,
+            { currency: sent, max_cap: 15, upsize_max_cap: 9 },
+            HQ_ACCESS,
+            actor,
+          )
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(ConflictException);
+        expect((failure as ConflictException).getResponse()).toEqual({
+          code: 'PARTNER_CURRENCY_NOT_HELD',
+          message: expect.stringContaining('nothing was saved'),
+        });
+        expect(findOneAndUpdate).not.toHaveBeenCalled();
+        expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+      },
+    );
+
+    it('A3: answers 409 when a sync changed the record between the check and the write, and records nothing', async () => {
+      offerModel.findById.mockReturnValue(makeQuery(stored()));
+      findOneAndUpdate.mockReturnValue(makeQuery(null));
+
+      await expect(
+        service.acceptOfferPartnerCurrency(
+          offerId,
+          { currency: 'VND', max_cap: 15, upsize_max_cap: 9 },
+          HQ_ACCESS,
+          actor,
+        ),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(brandTermsVersionModel.create).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the Max cap', { upsize_max_cap: 9 }, 'Type the Max cap again in USD'],
+      [
+        'the upsize Max cap',
+        { max_cap: 15, upsize_max_cap: null },
+        'Type the Upsize Max cap again in USD',
+      ],
+    ])(
+      'A4: answers 400 when %s the program has is not typed again, and writes nothing',
+      async (_label, caps, message) => {
+        offerModel.findById.mockReturnValue(makeQuery(stored()));
+
+        await expect(
+          service.acceptOfferPartnerCurrency(
+            offerId,
+            { currency: 'VND', ...caps },
+            HQ_ACCESS,
+            actor,
+          ),
+        ).rejects.toThrow(message);
+        expect(findOneAndUpdate).not.toHaveBeenCalled();
+      },
+    );
+
+    it("A5: refuses a country admin outside the program's market before anything is checked or written", async () => {
+      offerModel.findById.mockReturnValue(makeQuery(stored()));
+
+      await expect(
+        service.acceptOfferPartnerCurrency(
+          offerId,
+          { currency: 'VND', max_cap: 15, upsize_max_cap: 9 },
+          VN_ACCESS as never,
+          actor,
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('A6: on the legacy path, writes with no session and appends its entry after', async () => {
+      categoryIntegrity.withNormalWrite.mockImplementationOnce(
+        ({ legacy }: { legacy: () => unknown }) => legacy(),
+      );
+      offerModel.findById.mockReturnValue(makeQuery(stored()));
+
+      await service.acceptOfferPartnerCurrency(
+        offerId,
+        { currency: 'VND', max_cap: 15, upsize_max_cap: 9 },
+        HQ_ACCESS,
+        actor,
+      );
+
+      expect(findOneAndUpdate.mock.calls[0][2]).toEqual({
+        returnDocument: 'after',
+      });
+      expect(adminActivity.append).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'offer.partner_currency.accepted' }),
+      );
+      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it('A7: answers 404 for a program that does not exist', async () => {
+      offerModel.findById.mockReturnValue(makeQuery(null));
+
+      await expect(
+        service.acceptOfferPartnerCurrency(
+          offerId,
+          { currency: 'VND' },
+          HQ_ACCESS,
+          actor,
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
   describe('updateOffer > GoGoCash fee mode (#4969)', () => {
     const offerId = new Types.ObjectId().toHexString();
     const program = {

@@ -202,6 +202,109 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
     expect(inserted?.currency).toBe('VND');
   });
 
+  it('records the held currency once: a second run reports nothing, and a partner back on THB clears it (#5438 slice 3)', async () => {
+    const before = (await storeProgram(5455, {
+      max_cap: 500,
+    })) as unknown as Record<string, unknown>;
+    const plan = planCapCurrencyWrite('on', before, { currency: 'VND' });
+
+    const first: HeldCapCurrency[] = [];
+    await settleCapCurrency(offerModel, plan, before, first);
+    const recorded = await offerModel.findOne({ offer_id: 5455 }).lean();
+    expect(recorded?.currency).toBe('THB');
+    expect(recorded?.partner_currency_held).toEqual({
+      currency: 'VND',
+      kept: 'THB',
+      since: expect.any(Date),
+    });
+    expect(first).toHaveLength(1);
+
+    const againBefore = recorded as unknown as Record<string, unknown>;
+    const second: HeldCapCurrency[] = [];
+    await settleCapCurrency(
+      offerModel,
+      planCapCurrencyWrite('on', againBefore, { currency: 'VND' }),
+      againBefore,
+      second,
+    );
+    expect(second).toEqual([]);
+    const same = await offerModel.findOne({ offer_id: 5455 }).lean();
+    expect(same?.partner_currency_held).toEqual(
+      recorded?.partner_currency_held,
+    );
+
+    // The partner moves on to another currency the caps count as USD: a new
+    // change, so it is recorded and reported again.
+    const third: HeldCapCurrency[] = [];
+    await settleCapCurrency(
+      offerModel,
+      planCapCurrencyWrite('on', againBefore, { currency: 'USD' }),
+      againBefore,
+      third,
+    );
+    expect(third).toHaveLength(1);
+
+    // The partner is back on THB: nothing is held any more.
+    const backBefore = (await offerModel
+      .findOne({ offer_id: 5455 })
+      .lean()) as unknown as Record<string, unknown>;
+    await settleCapCurrency(
+      offerModel,
+      planCapCurrencyWrite('on', backBefore, { currency: 'THB' }),
+      backBefore,
+      [],
+    );
+    const cleared = await offerModel.findOne({ offer_id: 5455 }).lean();
+    expect(cleared).not.toHaveProperty('partner_currency_held');
+    expect(cleared?.currency).toBe('THB');
+  });
+
+  it('records nothing for a program whose currency moved after the sync read it (#5438 slice 3)', async () => {
+    const before = (await storeProgram(5456, {
+      max_cap: 500,
+    })) as unknown as Record<string, unknown>;
+    const plan = planCapCurrencyWrite('on', before, { currency: 'VND' });
+    // An admin accepts another currency between the read and the record.
+    await offerModel.updateOne(
+      { offer_id: 5456 },
+      { $set: { currency: 'USD' } },
+    );
+    const held: HeldCapCurrency[] = [];
+
+    await settleCapCurrency(offerModel, plan, before, held);
+
+    const after = await offerModel.findOne({ offer_id: 5456 }).lean();
+    expect(after).not.toHaveProperty('partner_currency_held');
+    expect(held).toEqual([]);
+  });
+
+  it('records the held currency on a program stored with no currency (#5438 slice 3)', async () => {
+    await offerModel.collection.insertOne({
+      source: 'involve',
+      offer_id: 5457,
+      offer_name: 'Program 5457',
+      max_cap: 500,
+    });
+    const before = (await offerModel
+      .findOne({ offer_id: 5457 })
+      .lean()) as unknown as Record<string, unknown>;
+    const held: HeldCapCurrency[] = [];
+
+    await settleCapCurrency(
+      offerModel,
+      planCapCurrencyWrite('on', before, { currency: 'VND' }),
+      before,
+      held,
+    );
+
+    const after = await offerModel.findOne({ offer_id: 5457 }).lean();
+    expect(after?.partner_currency_held).toMatchObject({
+      currency: 'VND',
+      kept: '',
+    });
+    expect(held).toHaveLength(1);
+  });
+
   it('the Involve sync keeps a capped program in THB and moves an uncapped one', async () => {
     process.env.PROGRAM_CAP_CURRENCY_GUARD_ENABLED = '1';
     process.env.TRACKING_LIVENESS_PROBES_ENABLED = 'false';
@@ -275,5 +378,21 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
         (d) => d.event === 'ops.affiliate.partner_currency_held',
       ),
     ).toHaveLength(1);
+
+    // #5438 slice 3: the next run sees the same change already recorded, so
+    // it writes no second entry and sends no second email.
+    await service.findAll();
+    expect(
+      appended.filter((e) => e.action === 'offer.partner_sync.currency_held'),
+    ).toHaveLength(1);
+    expect(
+      dispatched.filter(
+        (d) => d.event === 'ops.affiliate.partner_currency_held',
+      ),
+    ).toHaveLength(1);
+    expect(
+      (await offerModel.findOne({ offer_id: 5452 }).lean())
+        ?.partner_currency_held,
+    ).toMatchObject({ currency: 'VND', kept: 'THB' });
   });
 });

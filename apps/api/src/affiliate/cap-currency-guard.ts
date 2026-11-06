@@ -93,6 +93,8 @@ export const CAP_CURRENCY_GUARD_FIELDS = [
   'countries',
   // #5438 slice 2: the currency the caps were typed in, once recorded.
   'cap_currency',
+  // #5438 slice 3: the partner currency this guard keeps out, once recorded.
+  'partner_currency_held',
 ] as const;
 
 export const CAP_CURRENCY_GUARD_SELECT = CAP_CURRENCY_GUARD_FIELDS.join(' ');
@@ -169,6 +171,12 @@ export type CapCurrencyPlan = {
   guarded: CapCurrencySwitch | null;
   /** Dry-run: the switch `1` would keep. The write is as before. */
   wouldHold: CapCurrencySwitch | null;
+  /**
+   * #5438 slice 3: on or dry-run, the program carries a held partner
+   * currency and the partner now sends one the caps count the same way, so
+   * the record is cleared (`settleCapCurrency`).
+   */
+  clearHeld: boolean;
 };
 
 export function planCapCurrencyWrite(
@@ -176,19 +184,28 @@ export function planCapCurrencyWrite(
   before: Record<string, unknown> | null | undefined,
   $set: Record<string, unknown>,
 ): CapCurrencyPlan {
-  const unchanged = { $set, guarded: null, wouldHold: null };
+  const unchanged = { $set, guarded: null, wouldHold: null, clearHeld: false };
   if (mode === 'off') return unchanged;
   const change = capCurrencySwitchOf(before, $set);
-  if (!change || !before) return unchanged;
+  if (!change || !before) {
+    return {
+      ...unchanged,
+      clearHeld:
+        Boolean(before) &&
+        Object.prototype.hasOwnProperty.call($set, 'currency') &&
+        before.partner_currency_held != null,
+    };
+  }
   if (mode === 'dry-run') {
     return {
       $set,
       guarded: null,
       wouldHold: programHasCap({ ...before, ...$set }) ? change : null,
+      clearHeld: false,
     };
   }
   const { currency: _guarded, ...rest } = $set;
-  return { $set: rest, guarded: change, wouldHold: null };
+  return { $set: rest, guarded: change, wouldHold: null, clearHeld: false };
 }
 
 /**
@@ -232,11 +249,34 @@ type CapCurrencyWriter = {
 };
 
 /**
+ * #5438 slice 3: the partner currency a capped program was kept out of, as
+ * the guard stores it on the program (`partner_currency_held`): the
+ * partner's code, the program's own code it kept (both `''` when blank),
+ * and when it was first kept. The program page offers a one-step accept
+ * from it (`adminV2PartnerCurrencyHeldOf`), and the guard reports a change
+ * once, when it first records it.
+ */
+export const PARTNER_CURRENCY_HELD_FIELD = 'partner_currency_held';
+
+/** A Mongo filter on the stored currency: a missing one reads as null. */
+function storedCurrencyFilter(value: unknown): unknown {
+  return value === undefined ? null : value;
+}
+
+/**
  * After the sync's own write: the compare-and-set that writes a guarded
  * currency only while the program has no cap, on the write's session. Each
  * program the guard kept or would keep is added to `held`, for
  * `reportHeldCapCurrencies` once the run is saved. Returns the currency this
  * step wrote, for the commercial history (`{}` when none).
+ *
+ * #5438 slice 3: a program the guard keeps (on) records the partner's
+ * currency on itself (`partner_currency_held`), only while it still has the
+ * currency the sync read and has not recorded this change already; only a
+ * program that records it is added to `held`, so the change-history entry
+ * and the ops email come once per change, not once per run. A program that
+ * takes the partner's currency, or whose partner sends a currency the caps
+ * count the same way again (`plan.clearHeld`), clears the record.
  */
 export async function settleCapCurrency(
   offers: CapCurrencyWriter,
@@ -248,6 +288,14 @@ export async function settleCapCurrency(
   if (!before) return {};
   const options = session ? { session } : {};
   const program = { ...before, ...plan.$set };
+  if (plan.clearHeld) {
+    await offers.updateOne(
+      { _id: before._id },
+      { $unset: { [PARTNER_CURRENCY_HELD_FIELD]: 1 } },
+      options,
+    );
+    return {};
+  }
   if (plan.wouldHold) {
     // #5438 slice 2: dry-run saves the partner's currency, so the program
     // records the currency its caps were typed in. The purchase hold, and
@@ -269,8 +317,11 @@ export async function settleCapCurrency(
     { _id: before._id, ...PROGRAM_HAS_NO_CAP_FILTER },
     {
       $set: { currency: plan.guarded.partnerCurrency },
-      // No cap is left to describe.
-      $unset: { [CAP_CURRENCY_FIELD]: 1 },
+      // No cap is left to describe, and nothing is held.
+      $unset: {
+        [CAP_CURRENCY_FIELD]: 1,
+        [PARTNER_CURRENCY_HELD_FIELD]: 1,
+      },
     },
     options,
   );
@@ -278,7 +329,30 @@ export async function settleCapCurrency(
     return { currency: plan.guarded.partnerCurrency };
   }
   const first = await recordCapCurrency(offers, before, plan.guarded, options);
-  if (isNewChange(plan.guarded, first)) {
+  const { from, to } = plan.guarded;
+  const recorded = await offers.updateOne(
+    {
+      _id: before._id,
+      currency: storedCurrencyFilter(before.currency),
+      $nor: [
+        {
+          [`${PARTNER_CURRENCY_HELD_FIELD}.currency`]: to,
+          [`${PARTNER_CURRENCY_HELD_FIELD}.kept`]: from,
+        },
+      ],
+    },
+    {
+      $set: {
+        [PARTNER_CURRENCY_HELD_FIELD]: {
+          currency: to,
+          kept: from,
+          since: new Date(),
+        },
+      },
+    },
+    options,
+  );
+  if ((recorded?.matchedCount ?? 0) > 0 && isNewChange(plan.guarded, first)) {
     held.push({ mode: 'on', program, change: plan.guarded });
   }
   return {};
@@ -518,7 +592,7 @@ export async function reportHeldCapCurrencies(
     const sent = shownCurrency(change.to, change.partnerCapCurrency);
     const summary =
       mode === 'on'
-        ? `${partner} sync kept ${name} in ${kept}: the partner now sends ${sent}, and the program has a cap. Re-enter the caps in ${change.partnerCapCurrency} to accept it · Partner sync`
+        ? `${partner} sync kept ${name} in ${kept}: the partner now sends ${sent}, and the program has a cap. To accept it, type the caps again in ${change.partnerCapCurrency} on the program page · Partner sync`
         : `${partner} sync would keep ${name} in ${kept} (dry run): the partner now sends ${sent}, and the program has a cap · Partner sync`;
     const brandId = brandIdOf(program);
     try {
