@@ -76,6 +76,21 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-06 — An edit that can move a record checks the parent it has now
+- Lesson: When an admin edit takes the record's parent from the body (a coupon's `offer_id`), run the country check on the parent the stored record has now, read in the save's transaction, as well as on the parent the body names.
+- Why: `updateCoupon` checked only `body.offer_id`, so a Thailand admin moved, rewrote and switched off a Vietnam coupon by sending its id with a Thai offer. Create and delete were safe because each touches only one offer.
+- Source: #5603
+
+### 2026-11-06 — A Mongoose pipeline update passes `updatePipeline: true`
+- Lesson: An `updateOne`, `updateMany`, `findOneAndUpdate` or `findByIdAndUpdate` on a Mongoose model whose update is an array passes `{ updatePipeline: true }`; a unit fake of that call throws without it, as `bot-fx-outage.service.spec.ts` does, and a real-Mongo spec proves the write. Raw driver calls (`collection.updateOne`) need no option.
+- Why: Mongoose 9 throws "Cannot pass an array to query updates unless the `updatePipeline` option is set." before the query runs. Fakes that ignored the options let "Record a use" answer 500 after saving its row and every admin refresh answer 503 (fixed in a separate PR), with green unit tests.
+- Source: #5604
+
+### 2026-11-06 — Declare an ObjectId `@Prop` with the schema type
+- Lesson: In apps/api write `@Prop({ type: MongooseSchema.Types.ObjectId })` (`Schema as MongooseSchema` from mongoose), and pin it with `Schema.path(field).instance === 'ObjectId'`.
+- Why: Under @nestjs/mongoose, `@Prop({ type: Types.ObjectId })` builds a Mixed path that casts nothing, so a string id is stored as a string and an ObjectId query never finds it. `SupportThread.gogocash_user_id` reads as Mixed today.
+- Source: #4273 (slice 2)
+
 ### 2026-11-05 — Never open a Mongo transaction with two operations at once
 - Lesson: Inside `withTransaction`, send the first operation on its own (no `Promise.all` of session reads first), and prove a transaction path on a real replica set with `npm run test:mongo`, not only with a session fake.
 - Why: The first operation starts the transaction and two at once both try to, so a replica set refuses one ("Only servers in a sharded cluster can start a new transaction at the active transaction number"); the quest board's referral and social refresh failed on every call while its mocked unit test passed.
@@ -165,6 +180,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## money
 
+### 2026-11-06 — Moving a row's owner keeps the form it was stored in
+- Lesson: To re-point a member's rows (a merge, a repair), read and write through the native collection (`model.collection`), match both stored forms of the id (the ObjectId and its 24-hex string, #2867), and write the new owner in the form each row had; never pass both forms through a Mongoose filter on an ObjectId path.
+- Why: Mongoose casts the hex string to an ObjectId, so the string rows are silently left behind; and balance reads match one form only (`checkWithdraw` reads `user_id` as an ObjectId), so changing a row's form makes money start or stop counting for the member.
+- Source: #4336 slice B2 (`member-merge-record-movers.ts`)
+
+### 2026-11-05 — A partner reward with no unit gives the member-rate limit nothing to check
+- Lesson: Store a partner's fixed reward as `CCC n.nn` (cut with `cutMoney2`, never rounded) only for the reward types the founder named and only when the program's own `currency` gives the unit, and let the backfill call the mapper's rule. The two can still read different currencies (the sync the feed's, the backfill the stored row's), so make any gap fail toward a check by hand.
+- Why: Since #5498 a value without `%` on an AccessTrade or Impact row is neither a percent nor an amount, so a member cash plan there had no ceiling; writing a per-click (CPC) reward as an amount would turn a click into a cash limit.
+- Source: #5541 (R158)
+
 ### 2026-11-06 — A scan that replays old rows judges a cut-off at now
 - Lesson: When a sweep or backlog passes each row's own timestamp into a check against a deadline such as `arrival_grace_end_at`, compare the later of that timestamp and now (`questRefreshGraceInstant`), and pin it with a real-Mongo run of the sweep over a row older than the deadline.
 - Why: The quest point gap scan passed each row's `updatedAt`, so a September row first reached in November still read as inside September's grace and would have rebuilt a closed, rank-paid board row. The winners page pairs payouts by `rank:user_id`, so a reorder invites a second THB prize.
@@ -216,6 +241,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4859
 
 ## CI
+
+### 2026-11-06 — Give `risk-tier.mjs --files` one argument per path
+- Lesson: Feed `scripts/risk-tier.mjs --files` from `git diff -z --name-only --no-renames origin/main...HEAD | xargs -0 -n 100`, never from an unquoted shell variable such as `--files $FILES`.
+- Why: zsh does not split an unquoted variable, so the script got all eight paths as one name with newlines in it, matched no rule and printed `Risk tier: low` and `founder-lock: ok` for a medium-tier API change.
+- Source: #3960 (brand coupon transaction slice)
 
 ### 2026-11-01 — Auto-merge refuses founder-locked paths and fails closed
 - Lesson: Automerge must refuse any PR that touches a founder-locked path (`scripts/risk-tier.mjs --founder-locked`); if the changed-file list cannot be computed or exceeds 100 files, treat it as locked and leave the PR open.

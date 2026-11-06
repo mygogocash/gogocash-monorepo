@@ -75,12 +75,16 @@ export function hasMergePointer(
 export async function refuseIfMerged(
   userModel: Pick<Model<User>, 'findOne'>,
   userId: Types.ObjectId,
-  session: ClientSession,
+  // #4336 slice B2, privacy review L-P2: none for a write outside a
+  // transaction (saving a payout method, filing a missing-order claim). A
+  // read is not a lock: it narrows the window, the late sweep does not move
+  // these rows.
+  session?: ClientSession,
 ): Promise<void> {
   const current = (await userModel.findOne(
     { _id: userId },
     { _id: 1, merged_into_user_id: 1 },
-    { session, lean: true },
+    session ? { session, lean: true } : { lean: true },
   )) as { merged_into_user_id?: unknown } | null;
   if (hasMergePointer(current)) throw mergedAccountRefusal();
 }

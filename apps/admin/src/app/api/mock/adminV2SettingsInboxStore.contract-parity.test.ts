@@ -542,6 +542,13 @@ const API_CHANNEL_ROUTER = read(
 const API_INBOX_CONTROLLER = read(
   "apps/api/src/support-inbox/admin-support-inbox.controller.ts",
 );
+/** #4273 slice 2: notes for admins and saved replies. */
+const API_NOTES_SERVICE = read(
+  "apps/api/src/support-inbox/support-inbox-notes.service.ts",
+);
+const API_NOTES_CONTROLLER = read(
+  "apps/api/src/support-inbox/admin-support-inbox-notes.controller.ts",
+);
 const CHAT = "66f6a1b2c3d4e5f6a7b8c9d0";
 const LINE_CHAT = "507f1f77bcf86cd7994390aa";
 const MEMBER = "66f6a1b2c3d4e5f6a7b8c9d1";
@@ -998,6 +1005,57 @@ describe("Admin v2 Phase 6 inbox mock matches the contract (#4380, #4273)", () =
     );
     expect(returnedKeys(page)).toEqual(
       fields(CONTRACT, "AdminV2InboxThreadPage").required,
+    );
+  });
+
+  it("Q12 a note and a saved reply are the API's serializers, and so are their lists", () => {
+    const method = (signature: string) =>
+      apiBlock(API_NOTES_SERVICE, signature, "\n  }\n");
+    expect(returnedKeys(method("  private serializeNote("))).toEqual(
+      fields(CONTRACT, "AdminV2InboxNote").required,
+    );
+    expect(returnedKeys(method("  private serializeSavedReply("))).toEqual(
+      fields(CONTRACT, "AdminV2InboxSavedReply").required,
+    );
+    expect(fields(CONTRACT, "AdminV2InboxNotesResponse").required).toEqual([
+      "items",
+    ]);
+    expect(method("  async listMemberNotes(")).toContain(
+      "return { items: rows.map((row) => this.serializeNote(row)) };",
+    );
+    expect(method("  async listSavedReplies(")).toMatch(
+      /return \{\s+items: rows\s+\.map\(\(row\) => this\.serializeSavedReply\(row\)\)/,
+    );
+  });
+
+  it("Q13 the API answers the notes and saved replies with the contract's statuses and words", () => {
+    for (const [signature, route] of [
+      ["  async listNotes(", "  @Get('members/:userId/notes')\n"],
+      ["  async addNote(", "  @Post('members/:userId/notes')\n"],
+      ["  async deleteNote(", "  @Delete('members/:userId/notes/:noteId')\n"],
+      ["  async listSavedReplies(", "  @Get('saved-replies')\n"],
+      ["  async addSavedReply(", "  @Post('saved-replies')\n"],
+      ["  async updateSavedReply(", "  @Put('saved-replies/:id')\n"],
+      ["  async deleteSavedReply(", "  @Delete('saved-replies/:id')\n"],
+    ] as const) {
+      const group = handlerDecorators(API_NOTES_CONTROLLER, signature);
+      expect(group, signature).toContain(route);
+      // POST answers 201, GET, PUT and DELETE 200: Nest's defaults.
+      expect(group, signature).not.toContain("@HttpCode(");
+    }
+    const words = (name: string) =>
+      apiBlock(API_NOTES_SERVICE, `function ${name}(`, "\n}\n");
+    expect(words("memberNotFound")).toContain(
+      "new NotFoundException(ADMIN_V2_INBOX_MEMBER_NOT_FOUND_MESSAGE)",
+    );
+    expect(words("noteNotFound")).toContain(
+      "new NotFoundException(ADMIN_V2_INBOX_NOTE_NOT_FOUND_MESSAGE)",
+    );
+    expect(words("savedReplyNotFound")).toContain(
+      "new NotFoundException(ADMIN_V2_INBOX_SAVED_REPLY_NOT_FOUND_MESSAGE)",
+    );
+    expect(words("savedRepliesFull")).toContain(
+      "new ConflictException(ADMIN_V2_INBOX_SAVED_REPLIES_FULL_MESSAGE)",
     );
   });
 

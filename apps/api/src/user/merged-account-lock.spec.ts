@@ -69,6 +69,21 @@ describe('merged-account lock (#4336)', () => {
       );
     });
 
+    it('outside a transaction (no session), reads the same two fields lean (#4336 slice B2 L-P2)', async () => {
+      const model = modelReturning({
+        _id: userId,
+        merged_into_user_id: new Types.ObjectId(),
+      });
+      await expect(refuseIfMerged(model as never, userId)).rejects.toEqual(
+        new ConflictException(MERGED_ACCOUNT_REFUSED_MESSAGE),
+      );
+      expect(model.findOne).toHaveBeenCalledWith(
+        { _id: userId },
+        { _id: 1, merged_into_user_id: 1 },
+        { lean: true },
+      );
+    });
+
     it.each([
       ['an id', new Types.ObjectId()],
       ['a malformed value', 'not-an-id'],

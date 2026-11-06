@@ -40,8 +40,9 @@ export const FEATURE_ERROR_CODES = [
   'PAYOUT_WALLET_PROOF_REQUIRED',
   'PAYOUT_WALLET_COOLDOWN',
   // Admin credits refused on a frozen wallet (Create Reward, Add extra
-  // cashback, Give points now) or a closed account (Give points now, #5124;
-  // Create Reward, #3504 S0), or a disabled account (Give points now), #5325
+  // cashback, Give points now), a closed account (Give points now, #5124;
+  // Create Reward, #3504 S0; Add extra cashback, #5376) or a disabled account
+  // (Give points now, #5325; Add extra cashback, #5376)
   // (src/admin/wallets/frozen-wallet-refusal.ts).
   'MEMBER_WALLET_FROZEN',
   'MEMBER_ACCOUNT_CLOSED',
@@ -49,6 +50,9 @@ export const FEATURE_ERROR_CODES = [
   // A money write to an account merged into another one: the per-member
   // lock's 409 (#4336, src/user/merged-account-lock.ts).
   'MEMBER_ACCOUNT_MERGED',
+  // A member merge that would move MyCashback links, asked by an admin who is
+  // not head office (#4336, founder 6 Nov 2026; member-merge-write.ts).
+  'MEMBER_MERGE_MYCASHBACK_HQ_ONLY',
   // Admin save that raises a member rate above the partner limit (#4939,
   // member-rate-refusal.ts): FormOffer and the v2 Cashback section show the
   // message, which carries the numbers.

@@ -185,6 +185,60 @@ export function usernameForSave(
   return next && next !== startUsername.trim() ? next : undefined;
 }
 
+/**
+ * #5361: the gender or birth date a profile save sends. Undefined, so the save
+ * leaves the stored value as it is, while the field still holds the value the
+ * editor opened with. The editor's copy of a stored birth date is lossy (a
+ * stored "12/05/1994" opens as a December date, one it cannot read opens
+ * empty), so sending it back unchanged rewrote the member's data. An emptied
+ * field is a change and is sent: it clears the value, as the admin asked.
+ */
+export function profileFieldForSave(
+  start: string,
+  current: string,
+): string | undefined {
+  return current !== start ? current : undefined;
+}
+
+/** The genders the admin profile forms offer. */
+const PROFILE_GENDERS = [
+  "Male",
+  "Female",
+  "LGBTQIA+",
+  "Prefer not to say",
+] as const;
+
+/**
+ * #5361: the gender select's starting value. The customer app stores gender
+ * in lower case ("male", "female", "unspecified"), which matched no option, so
+ * the select showed "Select gender" and going back to it cleared the member's
+ * gender. A stored value an option spells, ignoring case, opens as that
+ * option; any other opens as itself, offered as "Current: <value>"
+ * (`genderSelectOptions`). A save sends the gender only when it differs from
+ * this value (`profileFieldForSave`), so neither is ever written back unasked.
+ */
+export function genderSelectStart(stored: string | null | undefined): string {
+  const value = (stored ?? "").trim();
+  return (
+    PROFILE_GENDERS.find(
+      (option) => option.toLowerCase() === value.toLowerCase(),
+    ) ?? value
+  );
+}
+
+/** #5361: the gender options, after "Select gender", for `genderSelectStart`. */
+export function genderSelectOptions(
+  start: string,
+): { value: string; label: string }[] {
+  const options = PROFILE_GENDERS.map((gender) => ({
+    value: gender,
+    label: gender,
+  }));
+  return start && !options.some((option) => option.value === start)
+    ? [{ value: start, label: `Current: ${start}` }, ...options]
+    : options;
+}
+
 export function emptyWithdrawUserEditDraft(): WithdrawUserEditDraft {
   return {
     emailRows: [createContactRow("")],

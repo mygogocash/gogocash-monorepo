@@ -6430,6 +6430,13 @@ export class WithdrawService {
     if (!user) {
       throw new UnauthorizedException({ message: 'User not found' });
     }
+    // #4336 slice B2, privacy review L-P2: a closed (merged) account's token
+    // can still pass the guard for up to 60 s after the merge (its session
+    // cache). A bank account saved then would sit on an account nobody can
+    // open, and no mover or sweep moves it. Refused as a money write to a
+    // merged account is (409 MEMBER_ACCOUNT_MERGED), from a raw read of the
+    // pointer (a hydrated row drops a malformed one).
+    await refuseIfMerged(this.userModel, new Types.ObjectId(user._id));
     // #1906 — refuse to persist a Thai fiat payout method for a market with no
     // fiat rail. Blocking only the withdrawal would still let a VN member save
     // a Thai bank account and believe it is a usable payout destination.

@@ -4,9 +4,11 @@ import { ForbiddenException } from '@nestjs/common';
  * #5124: decision A on #3504, "a frozen wallet is never paid".
  *
  * The admin money paths that credit a member (Create Reward, "Add extra
- * cashback" and "Give points now") refuse a frozen wallet. "Give points now"
- * and Create Reward (#3504 S0) also refuse a closed account. Each refusal
- * writes nothing.
+ * cashback" and "Give points now") refuse a frozen wallet. All three also
+ * refuse a closed account ("Give points now" #5124, Create Reward #3504 S0,
+ * "Add extra cashback" #5376). "Give points now" (#5325) and "Add extra
+ * cashback" (#5376) also refuse a disabled account; Create Reward does not
+ * yet. Each refusal writes nothing.
  *
  * Every caller reads these flags from the member row it locks inside its own
  * write transaction (`$inc: { withdraw_lock_seq: 1 }`, the per-member
@@ -24,6 +26,10 @@ import { ForbiddenException } from '@nestjs/common';
  * would be stranded. "Give points now" checks in the order missing, closed,
  * disabled, frozen: anonymizing also sets `disabled`, so an anonymized
  * account is still refused as closed.
+ *
+ * #5376 (founder, 3 Nov 2026): every admin credit is to refuse all three.
+ * "Add extra cashback" now does, in the same order; Create Reward's disabled
+ * refusal is still to come.
  *
  * Every code is on the client allowlist (`feature-error-codes.ts`), and the
  * admin shows the message as written.
@@ -94,9 +100,9 @@ export function closedAccountPointsRefusal(): ForbiddenException {
 }
 
 /**
- * Create Reward (#3504 S0): a reward credit to an anonymized account, or one
- * scheduled for deletion. The same code as "Give points now"; the words name
- * a credit, as `frozenWalletCreditRefusal` does.
+ * Create Reward (#3504 S0) and "Add extra cashback" (#5376): a credit to an
+ * anonymized account, or one scheduled for deletion. The same code as "Give
+ * points now"; the words name a credit, as `frozenWalletCreditRefusal` does.
  */
 export function closedAccountCreditRefusal(): ForbiddenException {
   return new ForbiddenException({

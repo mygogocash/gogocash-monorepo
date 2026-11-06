@@ -661,11 +661,14 @@ export interface AdminV2EmailCatalogResponse {
  * inside the list's scope stages; an empty country assignment sees nothing.
  * The mock is head office only: it does not model the scope.
  *
- * Notes join the member's PDPA export (`gatherForUser`) and are deleted with
- * the member (`deleteForUser`); how long they are kept is set in the PDPA
- * review. NEW paths are to confirm on
- * #4273; declare the static `saved-replies` and `members` paths before
- * `:threadId`. NEW thread actions answer 200 (`@HttpCode(200)`, as `mute`
+ * Founder decisions of 6 Nov 2026 (#4273): notes are kept while the account
+ * exists and deleted with the member (`deleteForUser`); they are left out of
+ * the member's self-serve export and given on request through the rights
+ * process; a note addressed to a closed (merged) account lands on the kept
+ * account, whose reads also show the closed account's older notes. An erased
+ * member answers 404 like an unknown one. Saved replies are read by every
+ * admin with `inbox:view` and changed by head office only. The static
+ * `saved-replies` and `members` paths are matched before `:threadId`. NEW thread actions answer 200 (`@HttpCode(200)`, as `mute`
  * does); today's `send` answers 201 and `read` 204. Chats never close or
  * time out (founder's rule): the v2 page calls neither `close` nor today's
  * `mute`.
@@ -1036,7 +1039,9 @@ export interface AdminV2InboxSavedRepliesResponse {
  * NEW `POST saved-replies` (201) and `PUT saved-replies/:id` (200) body:
  * `title` 1 to 60 and `body` 1 to 5000 characters, both after trimming (else
  * 400 `ADMIN_V2_INBOX_SAVED_REPLY_MESSAGE`). The 101st answers 409
- * `ADMIN_V2_INBOX_SAVED_REPLIES_FULL_MESSAGE`.
+ * `ADMIN_V2_INBOX_SAVED_REPLIES_FULL_MESSAGE`. These writes and `DELETE
+ * saved-replies/:id` are head office only: a country admin or a region lead
+ * gets 403 `GLOBAL_SETTING_COUNTRY_SCOPED`, as the global settings do.
  */
 export interface AdminV2InboxSavedReplyRequest {
   title: string;

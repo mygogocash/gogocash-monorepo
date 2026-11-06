@@ -117,6 +117,7 @@ import { TrackingLivenessController } from './tracking-liveness/tracking-livenes
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
 import { BrandPagesService } from './brand-pages/brand-pages.service';
 import { ProgramTakeoverService } from './brand-pages/program-takeover';
+import { MainLinkAutoPickCron } from './brand-pages/main-link-auto-pick.cron';
 import { FindCampaignController } from './find-campaign/find-campaign.controller';
 import { FindCampaignService } from './find-campaign/find-campaign.service';
 import { BrandMatchController } from './brand-match/brand-match.controller';
@@ -147,6 +148,11 @@ import { AdminGoGoPassController } from './gogopass/admin-gogopass.controller';
 import { AdminGoGoPassService } from './gogopass/admin-gogopass.service';
 import { MemberMergeController } from './member-merge/member-merge.controller';
 import { MemberMergePreviewService } from './member-merge/member-merge-preview.service';
+import { MemberMergeLateSweepCron } from './member-merge/member-merge-late-sweep.cron';
+import {
+  MemberMerge,
+  MemberMergeSchema,
+} from './member-merge/schemas/member-merge.schema';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
 import { ShopOrdersWatchAdminController } from './shop-orders-watch/shop-orders-watch-admin.controller';
 import { AdminMoneyOperationsService } from './money-operations/admin-money-operations.service';
@@ -395,6 +401,9 @@ import {
       { name: FavoriteOffer.name, schema: FavoriteOfferSchema },
       { name: Category.name, schema: CategorySchema },
       { name: Conversion.name, schema: ConversionSchema },
+      // #4336 slice B2 review M1: the merge record, for the late sweep.
+      // `autoIndex: false`: registering it builds nothing on deploy.
+      { name: MemberMerge.name, schema: MemberMergeSchema },
       { name: UserMyCashback.name, schema: UserMyCashbackSchema },
       { name: MyCashbackClaimOtp.name, schema: MyCashbackClaimOtpSchema },
       { name: Banner.name, schema: BannerSchema },
@@ -574,6 +583,8 @@ import {
     BrandPagesService,
     // #4537: writes the system's line when a takeover happens.
     ProgramTakeoverService,
+    // #3883: the daily auto-pick of a Primary where none is chosen.
+    MainLinkAutoPickCron,
     FindCampaignService,
     BrandMatchService,
     CategoryOrderService,
@@ -622,6 +633,9 @@ import {
     MemberLookupService,
     AdminGoGoPassService,
     MemberMergePreviewService,
+    // #4336 slice B2 review M1: worker only; runs whatever MEMBER_MERGE_ENABLED
+    // says (founder, 6 Nov 2026).
+    MemberMergeLateSweepCron,
     StuckReservationAutoClearCron,
     JwtService,
     JobService,

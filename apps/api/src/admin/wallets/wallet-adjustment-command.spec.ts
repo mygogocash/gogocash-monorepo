@@ -529,7 +529,7 @@ describe('a merged account takes no adjustment (#4336)', () => {
 /**
  * #3504 S0: with `refuseClosedAccount` (Create Reward), a CREDIT to a closed
  * account (#5124's rule) is refused from the locked row, after the replay
- * check and before the frozen check. Without it ("Add extra cashback")
+ * check and before the frozen check. Without it (the writer default)
  * nothing changes. A debit still commits.
  */
 describe('a closed account takes no Create Reward credit (#3504 S0)', () => {
@@ -598,7 +598,7 @@ describe('a closed account takes no Create Reward credit (#3504 S0)', () => {
     expect(h.adjustments).toHaveLength(1);
   });
 
-  it('control: without refuseClosedAccount ("Add extra cashback") > a credit to a closed account commits as before', async () => {
+  it('control: without refuseClosedAccount (the writer default) > a credit to a closed account commits as before', async () => {
     const h = harness({
       lockedUser: { anonymized_at: new Date('2026-10-30T00:00:00.000Z') },
     });
@@ -619,6 +619,160 @@ describe('a closed account takes no Create Reward credit (#3504 S0)', () => {
       expect(h.adjustments).toHaveLength(1);
     },
   );
+});
+
+/**
+ * #5376 (founder, 3 Nov 2026): every admin credit refuses a disabled account
+ * as "Give points now" does (#5325), with MEMBER_ACCOUNT_DISABLED. The writer
+ * refuses it when the caller asks (`refuseDisabledAccount`), from the locked
+ * row, after the replay check and the closed check and before the frozen
+ * check. Asking for it turns the closed check on too. A debit still commits.
+ */
+describe('a disabled account takes no credit when the caller refuses it (#5376)', () => {
+  const DISABLED_CREDIT = {
+    code: 'MEMBER_ACCOUNT_DISABLED',
+    message:
+      "This member's account is disabled, so they cannot sign in. Nothing was credited.",
+  };
+
+  function adjustRefusingDisabled(
+    h: ReturnType<typeof harness>,
+    effect: Row = {},
+    key = 'key-1',
+    flags: {
+      refuseClosedAccount?: boolean;
+      refuseDisabledAccount?: boolean;
+    } = { refuseClosedAccount: true, refuseDisabledAccount: true },
+  ) {
+    return commitWalletAdjustment(h.deps as never, {
+      userId: h.userId,
+      effect: {
+        type: 'credit',
+        amount: 50,
+        currency: 'THB',
+        reason: 'Order not tracked',
+        reward_kind: 'prize',
+        ...effect,
+      } as never,
+      actor: ACTOR,
+      idempotencyKey: key,
+      ...flags,
+      activity: (adjustmentId) => ({
+        actor_type: 'admin',
+        actor_id: ACTOR.id,
+        actor_label: ACTOR.label,
+        action: 'wallet.adjusted',
+        entity_type: 'user',
+        entity_id: adjustmentId,
+        summary: 'test',
+        metadata: {},
+      }),
+    });
+  }
+
+  it('given refuseDisabledAccount and a disabled account > 403 MEMBER_ACCOUNT_DISABLED, nothing is written', async () => {
+    const h = harness({ lockedUser: { disabled: true } });
+
+    const refusal = await refusalOf(adjustRefusingDisabled(h));
+
+    expect(refusal.getStatus()).toBe(403);
+    expect(refusal.getResponse()).toEqual(DISABLED_CREDIT);
+    expect(h.adjustments).toEqual([]);
+    expect(h.activity).toEqual([]);
+  });
+
+  it('given an anonymized account, which is also disabled > the closed refusal, checked first', async () => {
+    const h = harness({
+      lockedUser: {
+        anonymized_at: new Date('2026-10-30T00:00:00.000Z'),
+        disabled: true,
+      },
+    });
+
+    const refusal = await refusalOf(adjustRefusingDisabled(h));
+
+    expect(refusal.getResponse()).toMatchObject({
+      code: 'MEMBER_ACCOUNT_CLOSED',
+    });
+  });
+
+  it.each<[string, Row]>([
+    [
+      'anonymized (anonymizing also disables)',
+      { anonymized_at: new Date('2026-10-30T00:00:00.000Z'), disabled: true },
+    ],
+    [
+      'scheduled for deletion',
+      { deletion_scheduled_for: new Date('2026-11-30T00:00:00.000Z') },
+    ],
+  ])(
+    'given only refuseDisabledAccount and an account %s > still the closed refusal, nothing is written',
+    async (_label, closed) => {
+      const h = harness({ lockedUser: closed });
+
+      const refusal = await refusalOf(
+        adjustRefusingDisabled(h, {}, 'key-1', { refuseDisabledAccount: true }),
+      );
+
+      expect(refusal.getStatus()).toBe(403);
+      expect(refusal.getResponse()).toMatchObject({
+        code: 'MEMBER_ACCOUNT_CLOSED',
+      });
+      expect(h.adjustments).toEqual([]);
+      expect(h.activity).toEqual([]);
+    },
+  );
+
+  it('given a disabled account with a frozen wallet > the disabled refusal, checked before frozen', async () => {
+    const h = harness({ lockedUser: { disabled: true, wallet_frozen: true } });
+
+    const refusal = await refusalOf(adjustRefusingDisabled(h));
+
+    expect(refusal.getResponse()).toEqual(DISABLED_CREDIT);
+  });
+
+  it('given a credit committed before the account was disabled > its retry replays that row', async () => {
+    const h = harness();
+    const first = await adjustRefusingDisabled(h);
+    h.lockedUser.disabled = true;
+
+    const retry = await adjustRefusingDisabled(h);
+
+    expect(String(retry._id)).toBe(String(first._id));
+    expect(h.adjustments).toHaveLength(1);
+    expect(h.activity).toHaveLength(1);
+  });
+
+  it('given a disabled account > a debit (a take-back) still commits', async () => {
+    const h = harness({ lockedUser: { disabled: true } });
+
+    await adjustRefusingDisabled(
+      h,
+      { type: 'debit', reward_kind: undefined },
+      'key-debit',
+    );
+
+    expect(h.adjustments).toHaveLength(1);
+  });
+
+  it.each([false, null, undefined])(
+    'control: given refuseDisabledAccount and disabled %p > the credit commits',
+    async (value) => {
+      const h = harness({ lockedUser: { disabled: value } });
+
+      await adjustRefusingDisabled(h);
+
+      expect(h.adjustments).toHaveLength(1);
+    },
+  );
+
+  it('control: without refuseDisabledAccount (Create Reward today) > a credit to a disabled account commits as before', async () => {
+    const h = harness({ lockedUser: { disabled: true } });
+
+    await adjustRefusingClosed(h);
+
+    expect(h.adjustments).toHaveLength(1);
+  });
 });
 
 /**

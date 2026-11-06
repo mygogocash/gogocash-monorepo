@@ -181,7 +181,9 @@ export function xtraPartnerFractionFloor(
  *   a plain number (`{ type: 'CPC', reward: 100 }`, the live item in
  *   accesstrade.mappers.spec.ts), which its mapper stores as sent
  *   (`{ CPC: '100' }`). Read as 100%, it put the limit at 70 and Get best
- *   rate at 100.
+ *   rate at 100. #5541: a CPA_FIXED reward on a THB campaign is stored as an
+ *   amount (`THB 50.00`), which this reading takes as the THB limit for a
+ *   member cash plan (`accesstradeStoredReward`).
  * - Impact (review round 2): the bulk CSV import writes `4.25%`, the seed
  *   `5%` or `35% - 45%`, and the catalogue refresh `8%`; an amount is
  *   `USD 9.10`. Before #5176 the bulk import stored a flat amount with no
