@@ -71,7 +71,7 @@ Numbers in frames use `stat-large` and `stat`. Use tabular figures wherever digi
 - Valid, checked fields get the same treatment in `accent`.
 - Focus is a 2px solid `focus` outline with a 2px offset on every interactive element.
 
-**Motion.** Subtle and fast, from one set of tokens (#5709): 120, 200, 280 and 360 ms, an enter curve, an exit curve and a gentle spring. Animate transform and opacity, plus colour for a press or a hover; never layout or a shadow, and never hold back focus or a money answer. Under reduced motion every kit utility is short and linear, and only `transition-ggc` stops movement, leaving a short fade. Tailwind's own `transition`, `transition-all` and `transition-transform` still slide, so they need `motion-reduce:transition-none`. See the Motion card.
+**Motion.** Expressive, from one set of tokens (#5709; founder decision, 7 Nov 2026): 120, 200, 280 and 360 ms, an enter curve, an exit curve and a gentle spring. From M2 the `motion` library runs panels, dialogs, sheets, the dock indicator, list enter and exit and route transitions on these tokens, with `MotionConfig reducedMotion="user"`; CSS stays for press, hover and colour. Animate transform and opacity, plus colour for a press or a hover; never layout or a shadow, and never hold back focus or a money answer. Under reduced motion every kit CSS utility is short and linear, and only `transition-ggc` stops movement, leaving a short fade. Tailwind's own `transition`, `transition-all` and `transition-transform` still slide, so they need `motion-reduce:transition-none`. See the Motion card.
 
 ## The money rules the UI must show
 

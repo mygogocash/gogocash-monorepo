@@ -387,17 +387,95 @@ describe("the motion utilities, as compiled CSS", () => {
 });
 
 /**
- * Under src/redesign, an element moved by Tailwind's `transition-transform` or
- * `transition-all` turns it off under reduced motion on the same line
+ * A Tailwind property-list class, behind any variant: `transition-all`,
+ * `transition-transform`, or an arbitrary list such as `transition-[transform]`
+ * or `transition-[translate,opacity]` (group 1 holds the list).
+ */
+const TRANSITION_CLASS =
+  /(?<![\w$@/.:[\]!-])(?:[^\s"'`{}]*:)?!?transition-(?:all|transform|\[([^\]\s]+)\])!?(?![\w[\]-])/g;
+const TURNED_OFF = /(?<![\w-])motion-reduce:transition-none(?![\w-])/;
+
+/** The names in an arbitrary list that move an element. */
+const MOVING_NAMES = new Set(["all", ...MOVEMENT]);
+
+/**
+ * The classes on one source line that keep moving an element under reduced
+ * motion, and whether the line turns them off (`motion-reduce:transition-none`).
+ * An arbitrary list moves when it names all, transform, translate, scale or
+ * rotate (`transition-[opacity]` does not). Behind `motion-safe:` a class runs
+ * only when no reduction is asked for.
+ */
+function movingTransitions(line: string) {
+  const moving = [...line.matchAll(TRANSITION_CLASS)]
+    .filter(
+      ([, list]) =>
+        list === undefined ||
+        list.split(/[,_]/).some((name) => MOVING_NAMES.has(name)),
+    )
+    .map((m) => m[0])
+    .filter((className) => !className.includes("motion-safe:"));
+  return { moving, off: TURNED_OFF.test(line) };
+}
+
+/**
+ * The matcher on its own (#5709 review round 2, L2): the tree holds no
+ * `transition-all` and no `motion-safe:` today, so only these rows keep those
+ * branches honest.
+ */
+describe("the moving-transition matcher", () => {
+  it.each([
+    ['className="transition-transform"', ["transition-transform"], false],
+    [
+      'className="transition-all duration-ggc-small"',
+      ["transition-all"],
+      false,
+    ],
+    [
+      'className="transition-transform motion-reduce:transition-none"',
+      ["transition-transform"],
+      true,
+    ],
+    ['className="hover:transition-all!"', ["hover:transition-all!"], false],
+    ['className="motion-safe:transition-transform"', [], false],
+    ['className="motion-safe:transition-all"', [], false],
+    ['className="transition-[transform]"', ["transition-[transform]"], false],
+    [
+      'className="transition-[translate,opacity]"',
+      ["transition-[translate,opacity]"],
+      false,
+    ],
+    [
+      'className="md:transition-[opacity,scale] motion-reduce:transition-none"',
+      ["md:transition-[opacity,scale]"],
+      true,
+    ],
+    ['className="transition-[rotate]"', ["transition-[rotate]"], false],
+    ['className="transition-[all]"', ["transition-[all]"], false],
+    ['className="motion-safe:transition-[transform]"', [], false],
+    ['className="transition-[opacity]"', [], false],
+    ['className="transition-[color,background-color]"', [], false],
+    ['className="transition-[transform-origin]"', [], false],
+    [
+      'className="transition-colors transition-opacity transition-ggc"',
+      [],
+      false,
+    ],
+    ["Members transition to the new plan.", [], false],
+  ])("given %s > then moving %j, turned off %s", (line, moving, off) => {
+    expect(movingTransitions(line)).toEqual({ moving, off });
+  });
+});
+
+/**
+ * Under src/redesign, an element moved by Tailwind's `transition-transform`,
+ * `transition-all` or an arbitrary `transition-[…]` list that names movement
+ * turns it off under reduced motion on the same line
  * (`motion-reduce:transition-none`), as the side panel and both switch thumbs
  * do (#5709 review round 1, L1). A bare `transition` is also an English word,
  * so this scan leaves it to review; the redesign uses none today.
  */
 describe("Tailwind's moving transitions under src/redesign", () => {
   const redesignDir = resolve(adminRoot, "src/redesign");
-  const MOVING_CLASS =
-    /(?<![\w$@/.:[\]!-])(?:[^\s"'`{}]*:)?!?transition-(?:all|transform)!?(?![\w[\]-])/g;
-  const TURNED_OFF = /(?<![\w-])motion-reduce:transition-none(?![\w-])/;
 
   const sources = () =>
     (
@@ -417,13 +495,10 @@ describe("Tailwind's moving transitions under src/redesign", () => {
     const unreduced: string[] = [];
     for (const { path, text } of sources()) {
       text.split("\n").forEach((line, i) => {
-        // Behind `motion-safe:` it runs only when no reduction is asked for.
-        const classes = [...line.matchAll(MOVING_CLASS)].filter(
-          (m) => !m[0].includes("motion-safe:"),
-        );
-        if (classes.length === 0) return;
+        const found = movingTransitions(line);
+        if (found.moving.length === 0) return;
         moving.push(`${path}:${i + 1}`);
-        if (!TURNED_OFF.test(line)) unreduced.push(`${path}:${i + 1}`);
+        if (!found.off) unreduced.push(`${path}:${i + 1}`);
       });
     }
     // The scan finds what it is for: the side panel and the two switch thumbs.
@@ -503,5 +578,87 @@ describe("the Motion guide card", () => {
     expect(readTokens(canvasTokensPath).motion?.note).toMatch(
       /only transition-ggc stops movement/,
     );
+  });
+
+  /**
+   * #5709 review round 2, M1: on 7 Nov 2026 the founder chose an expressive
+   * feel and approved the `motion` library for panels, dialogs, sheets, the
+   * dock, lists and routes, with CSS kept for press and hover (card comment).
+   * Later slices read these files, so each one that states the feel says so,
+   * and none keeps the overridden default.
+   */
+  const guideMotionParagraph = () =>
+    readFileSync(
+      resolve(repoRoot, "docs/design/admin-redesign/guide/README.md"),
+      "utf8",
+    )
+      .split("\n")
+      .find((line) => line.startsWith("**Motion.**")) ?? "";
+  const section = (heading: string) =>
+    readme()
+      .split(new RegExp(`^## ${heading}$`, "m"))[1]
+      ?.split(/^## /m)[0] ?? "";
+
+  it("given the founder's 7 Nov decision > then the card's Source line names it, and nothing still calls the feel subtle and fast", () => {
+    const cardLine = section("Source")
+      .split("\n")
+      .find((line) => line.startsWith("- Card #5709"));
+    expect(cardLine, "the Source line for card #5709").toBeDefined();
+    expect(cardLine).toMatch(/7 Nov 2026/);
+    expect(cardLine).toMatch(/expressive/i);
+    expect(cardLine).toContain("`motion`");
+    expect(cardLine).not.toMatch(/subtle and fast/i);
+    expect(cardLine).not.toMatch(/defaults to/i);
+
+    const intro = readme().split(/^## /m)[0];
+    const [canvasNote, guideNote] = [canvasTokensPath, guideTokensPath].map(
+      (path) => readTokens(path).motion?.note ?? "",
+    );
+    const states: [string, string][] = [
+      ["the card's intro", intro],
+      ["the guide's Motion paragraph", guideMotionParagraph()],
+      ["the canvas tokens.json note", canvasNote],
+      ["the guide tokens.json note", guideNote],
+    ];
+    for (const [where, text] of states) {
+      expect(text, where).toMatch(/expressive/i);
+      expect(text, where).toMatch(/`motion`|\bmotion library\b/);
+    }
+    for (const [where, text] of [
+      ...states,
+      ["the card", readme()],
+      ["the preview", preview()],
+    ]) {
+      expect(text, where).not.toMatch(/subtle and fast/i);
+    }
+  });
+
+  it("given How to write it > then panels, dialogs, sheets and the dock are built with motion from M2, and CSS keeps the press", () => {
+    const howTo = section("How to write it");
+    const bullets = howTo.split("\n").filter((line) => line.startsWith("- "));
+    const motionBuilt = bullets.filter((line) =>
+      /^- (?:A side panel|The dock indicator)/.test(line),
+    );
+    expect(motionBuilt).toHaveLength(2);
+    for (const line of motionBuilt) {
+      expect(line).toContain("`motion`");
+      expect(line).toContain("M2");
+      expect(line).not.toContain("transition-ggc");
+    }
+    expect(motionBuilt.join(" ")).toMatch(/dialog/);
+    expect(motionBuilt.join(" ")).toMatch(/sheet/);
+    // The old CSS recipe for a panel or a dialog is gone.
+    expect(howTo).not.toContain("transition-ggc duration-ggc-medium");
+    expect(bullets.find((line) => line.startsWith("- A press"))).toContain(
+      "`transition-ggc",
+    );
+
+    const springRow =
+      readme()
+        .split("\n")
+        .find((line) => line.startsWith("| `ease-spring`")) ?? "";
+    expect(springRow).not.toBe("");
+    if (/dock/i.test(springRow)) expect(springRow).toContain("`motion`");
+    expect(readme()).toMatch(/spring parameters for `motion` come with M2/i);
   });
 });

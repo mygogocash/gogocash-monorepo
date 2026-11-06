@@ -90,6 +90,8 @@ export function KitMotion({ open }: { open: boolean }) {
       <span className="ease-ggc-spring duration-ggc-micro transition-colors" />
       <p>A duration-free plan, with ease-of-use notes.</p>
       <p>Members ease-into a duration-3x plan.</p>
+      <p>New members get an ease-in period.</p>
+      <img src="/icons/ease-out.svg" alt="A gradual ease-out of the old plan" />
     </div>
   );
 }

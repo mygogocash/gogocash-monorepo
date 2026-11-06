@@ -715,6 +715,78 @@ describe("scanSource", () => {
     ).toEqual([]);
   });
 
+  /**
+   * #5709 review round 2, L1: "ease-in" and "ease-out" are English. JSX text
+   * between tags is copy and never holds a class, and a string that reads as
+   * a sentence (a capital letter, a clause mark, a character no class has) is
+   * copy too, unless it sits where classes go. A file name is not a class.
+   */
+  it("given ease-in, ease-out or a duration in copy > then nothing", () => {
+    expect(
+      rules(
+        [
+          "export const C = ({ name }) => (",
+          "  <div>",
+          "    <p>New members get an ease-in period.</p>",
+          "    <p>",
+          "      ease-out over a duration-200 window",
+          "    </p>",
+          '    <img src="/icons/ease-out.svg" alt="A gradual ease-out of the old plan" />',
+          '    <span title="Plans ease-in, then ease-out">{"An ease-in period"}</span>',
+          "    <i>{`Wait for the ease-out of ${name}.`}</i>",
+          "  </div>",
+          ");",
+          'export const icon = "ease-out.svg";',
+          'export const note = "A gradual ease-out of the old plan";',
+          'export const thai = "ช่วง ease-in ของสมาชิกใหม่";',
+          'export const clause = "members ease-in, then rest";',
+        ].join("\n"),
+        "src/redesign/x/Copy.tsx",
+      ),
+    ).toEqual([]);
+  });
+
+  it("given raw motion where classes go > then it is still found, even beside a capital or a clause mark", () => {
+    const source = [
+      "export const D = ({ label }) => (",
+      '  <div className="Card duration-200" panelClassName="Panel, ease-out">',
+      '    <span className={cn("ease-in Title", label)} />',
+      "    <b className={clsx(`Row ease-in-out ${label}`)} />",
+      "  </div>",
+      ");",
+      'export const STYLE = cva("Base duration-300", { variants: { open: { yes: "Open ease-out" } } });',
+      'export const PANEL = "translate-x-0 duration-150 ease-out";',
+      'export const OPEN = "has-[[data-open]]:duration-300 ease-(--curve)";',
+    ].join("\n");
+    const scan = scanSource(source, "src/redesign/x/Classes.tsx");
+    expect(scan.findings.map((f) => [f.token, f.line])).toEqual([
+      ["duration-200", 2],
+      ["ease-out", 2],
+      ["ease-in", 3],
+      ["ease-in-out", 4],
+      ["duration-300", 7],
+      ["ease-out", 7],
+      ["duration-150", 8],
+      ["ease-out", 8],
+      ["has-[[data-open]]:duration-300", 9],
+      ["ease-(--curve)", 9],
+    ]);
+  });
+
+  /**
+   * The accepted false positive: a lowercase string with no capital and no
+   * clause mark, outside JSX text, looks like a class list. It takes a
+   * `guard-ok: raw-motion`.
+   */
+  it("given a lowercase string fragment such as 'an ease-in period' > then it is still flagged, a known false positive", () => {
+    expect(
+      rules(
+        'export const fragment = "an ease-in period";',
+        "src/redesign/x/Copy.tsx",
+      ),
+    ).toEqual(["raw-motion"]);
+  });
+
   it("given a test file > then raw-motion stays quiet: a test may name the class it checks", () => {
     expect(
       rules(
