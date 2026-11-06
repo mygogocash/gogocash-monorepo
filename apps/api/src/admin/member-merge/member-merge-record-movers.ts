@@ -20,6 +20,7 @@ import {
 import { isUnsentReservedWithdrawStatus } from 'src/withdraw/withdraw-status';
 import { bangkokRewardPeriods } from '../rewards/rewards-summary';
 import type {
+  MemberMergeAfterCommitContext,
   MemberMergeMoveContext,
   MemberMergeMover,
 } from './member-merge-movers';
@@ -80,6 +81,21 @@ function modelsOf(
 ): MemberMergeMoverModels {
   if (!context.models) {
     throw new Error('member merge: the movers need their collections');
+  }
+  return context.models;
+}
+
+/** The collections an `afterCommit` writes: the scheduled sweep has only these. */
+export type MemberMergeAfterCommitModels = Pick<
+  MemberMergeMoverModels,
+  'users' | 'conversions'
+>;
+
+function afterCommitModelsOf(
+  context: Pick<MemberMergeAfterCommitContext, 'models'>,
+): MemberMergeAfterCommitModels {
+  if (!context.models) {
+    throw new Error('member merge: the late sweep needs its collections');
   }
   return context.models;
 }
@@ -188,14 +204,22 @@ function memberMergeConversionScope(id: Types.ObjectId): Filter<Document> {
   };
 }
 
-/** A filter that matches the row only while its owner fields are unchanged. */
-function ownerUnchanged(row: Row): Filter<Document> {
+/**
+ * A filter that matches the row only while it is as read: its owner fields,
+ * and its lifecycle version and hash (#4336 slice B2 review L1). After the
+ * commit the sweep runs outside any transaction; a lifecycle transition
+ * between its read and its write would otherwise be overwritten with a hash
+ * computed from the old row. A row that changed is left for the next pass.
+ */
+export function memberMergeConversionUnchanged(row: Row): Filter<Document> {
   const exact = (value: unknown) =>
     value === undefined ? { $exists: false } : value;
   return {
     _id: row._id,
     user_id: exact(row.user_id),
     aff_sub1: exact(row.aff_sub1),
+    lifecycle_transition_version: exact(row.lifecycle_transition_version),
+    lifecycle_payload_hash: exact(row.lifecycle_payload_hash),
   };
 }
 
@@ -245,19 +269,25 @@ export function memberMergeConversionPatch(
   };
 }
 
-/** Moves every conversion that counts for the closed account. */
+/**
+ * Moves every conversion that counts for the closed account. `found` is how
+ * many rows the read found (a pass that finds none is a clean pass);
+ * `hashesLeft` how many kept a stored lifecycle hash it could not reproduce.
+ */
 async function moveConversions(
   collection: Collection,
   closedId: Types.ObjectId,
   keptId: Types.ObjectId,
   session: ClientSession | undefined,
-): Promise<number> {
+): Promise<{ found: number; hashesLeft: number }> {
   const rows = (await collection
     .find(memberMergeConversionScope(closedId), session ? { session } : {})
     .toArray()) as Row[];
   const ops: AnyBulkWriteOperation<Document>[] = [];
+  let hashesLeft = 0;
   for (const row of rows) {
-    const { set } = memberMergeConversionPatch(row, closedId, keptId);
+    const { set, hashLeft } = memberMergeConversionPatch(row, closedId, keptId);
+    if (hashLeft) hashesLeft += 1;
     if (Object.keys(set).length === 0) {
       // In the closed account's scope but owned by neither field: cannot be.
       throw new Error(
@@ -265,7 +295,10 @@ async function moveConversions(
       );
     }
     ops.push({
-      updateOne: { filter: ownerUnchanged(row), update: { $set: set } },
+      updateOne: {
+        filter: memberMergeConversionUnchanged(row),
+        update: { $set: set },
+      },
     });
   }
   // Inside the merge every row must match. After the commit (the sweep), a
@@ -277,7 +310,7 @@ async function moveConversions(
     session,
     session !== undefined,
   );
-  return rows.length;
+  return { found: rows.length, hashesLeft };
 }
 
 /* ---------- The ledger check (spec AC 6) ---------- */
@@ -501,12 +534,14 @@ const ledgerMover: MemberMergeMover = {
     const models = modelsOf(context);
     const before = await memberMergeLedger(models, context);
 
-    const conversions = await moveConversions(
+    const { found: conversions, hashesLeft } = await moveConversions(
       models.conversions.collection,
       context.closedId,
       context.keptId,
       context.session,
     );
+    // #4336 slice B2 review L3: in the audit entry, not the 201 answer.
+    if (context.audit) context.audit.conversionHashesLeft = hashesLeft;
     const withdrawRows = await findRows(
       models.withdraws.collection,
       { user_id: { $in: memberMergeStoredForms(context.closedId) } },
@@ -554,17 +589,22 @@ const ledgerMover: MemberMergeMover = {
    * lock, so one written for the closed account while the merge ran (it read
    * no pointer yet) is not in the merge's snapshot. After the commit every
    * new write forwards to the kept account, so moving what still counts for
-   * the closed account converges. Each row is moved only while its owner
-   * fields are as read; one changed meanwhile waits for the next sweep (a
-   * retry of the same `mergeId` runs it again).
+   * the closed account converges. Each row is moved only while it is as
+   * read (`memberMergeConversionUnchanged`); one changed meanwhile is left
+   * for the next pass. It runs right after the commit and then from the
+   * scheduled late sweep (`member-merge-late-sweep.ts`), which the merge
+   * record's `late_sweep_due` marker drives until a pass finds nothing: a
+   * row left on the closed account is money the member cannot reach, and a
+   * re-pull of it is forwarded to the kept account and quarantined as an
+   * attribution conflict, so nothing else would ever move it.
    *
-   * The rows go to the end of the kept account's chain: a replay that comes
+   * The rows go to the end of the kept account's chain: a sweep that comes
    * after the kept account was itself merged must not put money on an
-   * account nobody can sign in to. A chain that cannot be followed moves
-   * nothing (fail closed); ingest forwards those rows on their next pull.
+   * account nobody can sign in to. A chain that cannot be followed throws,
+   * so the late sweep keeps the marker and alerts.
    */
   async afterCommit(context) {
-    const models = modelsOf(context);
+    const models = afterCommitModelsOf(context);
     const users = models.users.collection;
     let target: Types.ObjectId;
     try {
@@ -577,15 +617,20 @@ const ledgerMover: MemberMergeMover = {
           )) as MergeLinkRow | null,
       );
     } catch (error) {
-      if (error instanceof MergedAccountUnresolvedError) return 0;
+      if (error instanceof MergedAccountUnresolvedError) {
+        throw new Error(
+          "member merge: the kept account's merge chain cannot be followed",
+        );
+      }
       throw error;
     }
-    return moveConversions(
+    const { found } = await moveConversions(
       models.conversions.collection,
       context.closedId,
       target,
       undefined,
     );
+    return found;
   },
 };
 

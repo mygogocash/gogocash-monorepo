@@ -107,7 +107,10 @@ import type { MemberMerge } from './schemas/member-merge.schema';
  * 5. After the commit, and again on every replay of a finished `mergeId`, each
  *    mover's `afterCommit` (slice B2: conversions written for the closed
  *    account while the merge ran, #5196 review money L1). Its failure is
- *    logged; the 201 stands.
+ *    logged; the 201 stands. This pass is only the first: the record's
+ *    `late_sweep_due`, set inside the transaction, makes the scheduled late
+ *    sweep (`member-merge-late-sweep.ts`) run it again until a pass finds
+ *    nothing (#4336 slice B2 review M1).
  */
 
 /** A 503 the route answers with `Retry-After`; the same request may pass later. */
@@ -241,8 +244,8 @@ export async function runMemberMerge(
 /**
  * Step 5: each mover's `afterCommit`, one after another, outside the
  * transaction. The merge is committed, so a failure here is logged (the
- * `mergeId` and the error name only) and the answer stands; a retry of the
- * same `mergeId` runs it again.
+ * `mergeId` and the error name only) and the answer stands; the late sweep
+ * runs it again (the record's `late_sweep_due`).
  */
 async function afterCommit(
   deps: MemberMergeWriteDeps,
@@ -267,7 +270,7 @@ async function afterCommit(
       }
     } catch (error) {
       logger.error(
-        `member merge ${mergeId}: the after-commit move failed (${(error as Error)?.name ?? 'Error'}); a retry of this mergeId runs it again`,
+        `member merge ${mergeId}: the after-commit move failed (${(error as Error)?.name ?? 'Error'}); the late sweep runs it again`,
       );
     }
   }
@@ -341,6 +344,7 @@ async function mergeInTransaction(
       await recheckBlocks(deps, session, kept, closed, access, now, input.env);
 
       let moved: AdminV2MemberMergeMoved = emptyMemberMergeMoved();
+      const audit: Record<string, number> = {};
       const reported = new Set<string>();
       for (const mover of movers) {
         const part = await mover.move({
@@ -350,6 +354,7 @@ async function mergeInTransaction(
           mergeId: input.mergeId,
           now,
           models: deps.moverModels,
+          audit,
         });
         // #5199 review L5: each `moved` key has one owner. A second mover
         // reporting it would silently replace the first one's figure in the
@@ -394,6 +399,7 @@ async function mergeInTransaction(
             reason: input.reason,
             pictures: input.pictures,
             moved,
+            audit,
           },
         },
         session,
@@ -401,7 +407,18 @@ async function mergeInTransaction(
       const finished = await deps.memberMergeModel
         .updateOne(
           { _id: recordId, status: 'running' },
-          { $set: { status: 'done', merged_at: now, moved, result } },
+          {
+            $set: {
+              status: 'done',
+              merged_at: now,
+              moved,
+              result,
+              audit,
+              // #4336 slice B2 review M1: written with the merge, so the
+              // late sweep runs even if this process stops right now.
+              late_sweep_due: true,
+            },
+          },
           { session },
         )
         .exec();

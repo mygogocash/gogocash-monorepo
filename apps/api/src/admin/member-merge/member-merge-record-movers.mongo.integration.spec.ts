@@ -67,6 +67,10 @@ import {
   type MemberMergeWriteInput,
 } from './member-merge-write';
 import { MemberMerge, MemberMergeSchema } from './schemas/member-merge.schema';
+import {
+  MEMBER_MERGE_LATE_SWEEP_SETTLE_MS,
+  runMemberMergeLateSweep,
+} from './member-merge-late-sweep';
 
 const mongoTestUri = process.env.MONGO_TEST_URI;
 const describeWithMongo = mongoTestUri ? describe : describe.skip;
@@ -126,7 +130,11 @@ describeWithMongo(
 
     const C_FIELDS = memberMergeFieldsWithoutMover(MEMBER_MERGE_RECORD_MOVERS);
 
-    function deps(stub?: () => Promise<void>): MemberMergeWriteDeps {
+    function deps(
+      stub?: () => Promise<void>,
+      overrides: Partial<MemberMergeMoverModels> = {},
+      movers: readonly MemberMergeMover[] = MEMBER_MERGE_RECORD_MOVERS,
+    ): MemberMergeWriteDeps {
       const cStandIn: MemberMergeMover = {
         fields: C_FIELDS,
         move: async () => {
@@ -146,6 +154,7 @@ describeWithMongo(
         missionOrders: models.missionOrders,
         gogopassBenefitRedemptions: models.gogopassBenefitRedemptions,
         withdrawFeeCouponRedemptions: models.withdrawFeeCouponRedemptions,
+        ...overrides,
       };
       return {
         connection,
@@ -154,7 +163,7 @@ describeWithMongo(
         withdrawModel: models.withdraws,
         membershipModel: models.memberships,
         adminActivity: new AdminActivityService(models.activity),
-        movers: [...MEMBER_MERGE_RECORD_MOVERS, cStandIn],
+        movers: [...movers, cStandIn],
         moverModels,
       };
     }
@@ -954,6 +963,351 @@ describeWithMongo(
       expect(await conversionTotal(KEPT, 'THB')).toBe(0);
       expect(await conversionTotal(THIRD, 'THB')).toBe(150100 + 300);
     }, 30_000);
+
+    /**
+     * #4336 slice B2 review L2: which collections the ledger check covers. A
+     * mover that says it moved a collection's rows but moved none must abort
+     * the merge, for each money collection, with nothing kept.
+     */
+    describe('the ledger check covers every money collection (review L2)', () => {
+      /** The collection's writes report success and write nothing. */
+      function silentWrites(model: { collection: mongoose.Collection }) {
+        const real = model.collection;
+        const collection = new Proxy(real, {
+          get(target, prop) {
+            if (prop === 'updateMany') {
+              return async (
+                filter: Record<string, unknown>,
+                _update: unknown,
+                options?: { session?: mongoose.mongo.ClientSession },
+              ) => {
+                const n = await target.countDocuments(filter, {
+                  session: options?.session,
+                });
+                return { matchedCount: n, modifiedCount: n };
+              };
+            }
+            if (prop === 'bulkWrite') {
+              return async (ops: unknown[]) => ({
+                matchedCount: ops.length,
+                modifiedCount: ops.length,
+              });
+            }
+            const value = Reflect.get(target, prop, target) as unknown;
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+        return { collection } as unknown as Model<never>;
+      }
+
+      it.each([
+        ['conversions'],
+        ['withdraws'],
+        ['walletAdjustments'],
+        ['payoutRecords'],
+      ] as const)(
+        'a move of %s that writes nothing aborts the merge',
+        async (name) => {
+          const before = await snapshot();
+          await expect(
+            runMemberMerge(
+              deps(undefined, { [name]: silentWrites(models[name]) }),
+              input(),
+            ),
+          ).rejects.toThrow(/ledger check failed/);
+          expect(await snapshot()).toEqual(before);
+        },
+        30_000,
+      );
+    });
+
+    it('counts moved conversions whose lifecycle hash was left, in the record and the activity entry (review L3)', async () => {
+      await models.conversions.collection.insertOne({
+        ...conversionRow('left-hash', { user_id: CLOSED }, 1),
+        lifecycle_payload_hash: 'f'.repeat(64),
+      });
+      await runMemberMerge(deps(), input({ mergeId: 'm-l3' }));
+      const record = await models.merges.collection.findOne({
+        merge_id: 'm-l3',
+      });
+      expect(record?.audit).toEqual({ conversionHashesLeft: 1 });
+      const entry = await models.activity.collection.findOne({});
+      expect(entry?.metadata?.audit).toEqual({ conversionHashesLeft: 1 });
+    }, 30_000);
+
+    /**
+     * #4336 slice B2 review M1: the late sweep. The merge's own pass after
+     * the commit can fail, never run (the process stops) or lose a race; the
+     * record's `late_sweep_due` marker, written in the merge transaction,
+     * makes the scheduled sweep finish the job.
+     */
+    describe('the late sweep (review M1)', () => {
+      const LATER = new Date(
+        NOW.getTime() + MEMBER_MERGE_LATE_SWEEP_SETTLE_MS + 60_000,
+      );
+      const sweep = (
+        now: Date,
+        overrides: { conversions?: Model<never>; batchSize?: number } = {},
+      ) =>
+        runMemberMergeLateSweep(
+          {
+            memberMergeModel: models.merges,
+            models: {
+              users: models.users,
+              conversions: overrides.conversions ?? models.conversions,
+            },
+            batchSize: overrides.batchSize,
+          },
+          now,
+        );
+      const record = (mergeId: string) =>
+        models.merges.collection.findOne({ merge_id: mergeId });
+
+      /** Holds the merge open while a late conversion lands on the closed account. */
+      async function mergeWithLateRow(
+        mergeId: string,
+        late: Record<string, unknown>,
+        overrides: Partial<MemberMergeMoverModels> = {},
+        movers?: readonly MemberMergeMover[],
+      ) {
+        const hold = held();
+        const merge = runMemberMerge(
+          deps(hold.stub, overrides, movers),
+          input({ mergeId }),
+        );
+        await hold.paused;
+        await models.conversions.collection.insertOne(late);
+        hold.open();
+        return merge;
+      }
+
+      /** A conversions model whose reads outside a transaction throw. */
+      function failingSweepReads() {
+        const real = models.conversions.collection;
+        const collection = new Proxy(real, {
+          get(target, prop) {
+            if (prop === 'find') {
+              return (filter: unknown, options?: { session?: unknown }) => {
+                if (!options?.session) throw new Error('store down');
+                return target.find(filter as never, options as never);
+              };
+            }
+            const value = Reflect.get(target, prop, target) as unknown;
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+        return { collection } as unknown as Model<never>;
+      }
+
+      it('a merge writes the marker in its transaction; a clean sweep after the settle time clears it', async () => {
+        await runMemberMerge(deps(), input({ mergeId: 'm-clean' }));
+        expect((await record('m-clean'))?.late_sweep_due).toBe(true);
+
+        const early = await sweep(new Date(NOW.getTime() + 30_000));
+        expect(early.swept).toBe(0);
+        expect((await record('m-clean'))?.late_sweep_due).toBe(true);
+
+        const result = await sweep(LATER);
+        expect(result).toMatchObject({ swept: 1, cleared: 1, moved: 0 });
+        expect(await record('m-clean')).toMatchObject({
+          late_sweep_due: false,
+          late_sweep_cleared_at: LATER,
+          late_sweep_lease_until: null,
+          late_sweep_attempts: 1,
+        });
+        // A cleared record is not swept again.
+        expect((await sweep(LATER)).swept).toBe(0);
+      }, 30_000);
+
+      it('the after-commit pass throws: the sweep moves the late row to the kept account and clears the marker', async () => {
+        const late = conversionRow('late-throw', { user_id: CLOSED }, 4);
+        const answer = await mergeWithLateRow('m-throw', late, {
+          conversions: failingSweepReads(),
+        });
+        expect(answer.duplicate).toBe(false);
+        expect((await raw(models.conversions, late._id))?.user_id).toEqual(
+          CLOSED,
+        );
+        expect((await record('m-throw'))?.late_sweep_due).toBe(true);
+
+        const result = await sweep(LATER);
+        expect(result).toMatchObject({ swept: 1, cleared: 1, moved: 1 });
+        expect(await raw(models.conversions, late._id)).toMatchObject({
+          user_id: KEPT,
+          merged_from_user_id: CLOSED,
+        });
+        expect(await record('m-throw')).toMatchObject({
+          late_sweep_due: false,
+          late_sweep_moved: 1,
+        });
+      }, 30_000);
+
+      it('the process stops after the commit (no after-commit pass): the sweep finishes the move', async () => {
+        const late = conversionRow(
+          'late-restart',
+          { aff_sub1: tag(CLOSED) },
+          5,
+        );
+        const noPass = MEMBER_MERGE_RECORD_MOVERS.map((mover) => ({
+          fields: mover.fields,
+          move: mover.move,
+        }));
+        await mergeWithLateRow('m-restart', late, {}, noPass);
+        expect((await raw(models.conversions, late._id))?.aff_sub1).toBe(
+          tag(CLOSED),
+        );
+
+        await sweep(LATER);
+        expect(await raw(models.conversions, late._id)).toMatchObject({
+          user_id: KEPT,
+          aff_sub1: tag(KEPT),
+        });
+        expect((await record('m-restart'))?.late_sweep_due).toBe(false);
+        expect(await conversionTotal(CLOSED, 'THB')).toBe(0);
+      }, 30_000);
+
+      it('the after-commit pass loses a race to a lifecycle change: the row is left, then swept with the new hash (review L1)', async () => {
+        const base = conversionRow('late-race', { user_id: CLOSED }, 6);
+        const late = {
+          ...base,
+          lifecycle_transition_version: 1,
+          lifecycle_payload_hash: conversionLifecyclePayloadHash(base),
+        };
+        const real = models.conversions.collection;
+        let raced = false;
+        const racing = new Proxy(real, {
+          get(target, prop) {
+            if (prop === 'bulkWrite') {
+              return async (ops: never, options?: { session?: unknown }) => {
+                if (!options?.session && !raced) {
+                  raced = true;
+                  // A lifecycle transition commits between the sweep's read
+                  // and its write: a new status, version and hash.
+                  const next = { ...base, conversion_status: 'paid' };
+                  await target.updateOne(
+                    { _id: late._id },
+                    {
+                      $set: {
+                        conversion_status: 'paid',
+                        lifecycle_transition_version: 2,
+                        lifecycle_payload_hash:
+                          conversionLifecyclePayloadHash(next),
+                      },
+                    },
+                  );
+                }
+                return target.bulkWrite(ops, options as never);
+              };
+            }
+            const value = Reflect.get(target, prop, target) as unknown;
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+        await mergeWithLateRow('m-race', late, {
+          conversions: { collection: racing } as unknown as Model<never>,
+        });
+        expect(raced).toBe(true);
+        // The stale write missed: the row is as the transition left it.
+        expect(await raw(models.conversions, late._id)).toMatchObject({
+          user_id: CLOSED,
+          conversion_status: 'paid',
+          lifecycle_transition_version: 2,
+        });
+
+        await sweep(LATER);
+        const swept = await raw(models.conversions, late._id);
+        expect(swept).toMatchObject({
+          user_id: KEPT,
+          conversion_status: 'paid',
+        });
+        expect(swept?.lifecycle_payload_hash).toBe(
+          conversionLifecyclePayloadHash(swept as Record<string, unknown>),
+        );
+        expect((await record('m-race'))?.late_sweep_due).toBe(false);
+      }, 30_000);
+
+      it('a sweep that fails keeps the marker, counts the attempt, frees the lease and reports it; the next one clears it', async () => {
+        const late = conversionRow('late-fail', { user_id: CLOSED }, 7);
+        await mergeWithLateRow('m-fail', late, {
+          conversions: failingSweepReads(),
+        });
+
+        const failed = await sweep(LATER, { conversions: failingSweepReads() });
+        expect(failed.failures).toEqual([
+          { mergeId: 'm-fail', attempts: 1, error: 'Error' },
+        ]);
+        expect(await record('m-fail')).toMatchObject({
+          late_sweep_due: true,
+          late_sweep_attempts: 1,
+          late_sweep_last_error: 'Error',
+          late_sweep_lease_until: null,
+        });
+
+        const next = await sweep(LATER);
+        expect(next).toMatchObject({ swept: 1, cleared: 1, moved: 1 });
+        expect(await record('m-fail')).toMatchObject({
+          late_sweep_due: false,
+          late_sweep_attempts: 2,
+          late_sweep_last_error: null,
+        });
+        expect((await raw(models.conversions, late._id))?.user_id).toEqual(
+          KEPT,
+        );
+      }, 30_000);
+
+      it('a record another runner holds is skipped until its lease ends', async () => {
+        await runMemberMerge(deps(), input({ mergeId: 'm-lease' }));
+        await models.merges.collection.updateOne(
+          { merge_id: 'm-lease' },
+          {
+            $set: {
+              late_sweep_lease_until: new Date(LATER.getTime() + 60_000),
+              late_sweep_lease_token: 'other-runner',
+            },
+          },
+        );
+        expect((await sweep(LATER)).swept).toBe(0);
+        const after = new Date(LATER.getTime() + 2 * 60_000);
+        expect(await sweep(after)).toMatchObject({ swept: 1, cleared: 1 });
+      }, 30_000);
+
+      it('is bounded: one run sweeps at most its batch, oldest merge first', async () => {
+        await runMemberMerge(deps(), input({ mergeId: 'm-first' }));
+        await runMemberMerge(
+          deps(),
+          input({
+            mergeId: 'm-second',
+            keptUserId: OTHER.toHexString(),
+            closedUserId: THIRD.toHexString(),
+            now: new Date(NOW.getTime() + 1_000),
+          }),
+        );
+        expect(await sweep(LATER, { batchSize: 1 })).toMatchObject({
+          swept: 1,
+          cleared: 1,
+        });
+        expect((await record('m-first'))?.late_sweep_due).toBe(false);
+        expect((await record('m-second'))?.late_sweep_due).toBe(true);
+        await sweep(LATER, { batchSize: 1 });
+        expect((await record('m-second'))?.late_sweep_due).toBe(false);
+      }, 30_000);
+
+      it('a kept account whose merge chain cannot be followed fails the sweep and keeps the marker (never moves to a guess)', async () => {
+        await runMemberMerge(deps(), input({ mergeId: 'm-broken' }));
+        const late = conversionRow('late-broken', { user_id: CLOSED }, 8);
+        await models.conversions.collection.insertOne(late);
+        await models.users.collection.updateOne(
+          { _id: KEPT },
+          { $set: { merged_into_user_id: 'not-an-id' } },
+        );
+        const result = await sweep(LATER);
+        expect(result.failures).toHaveLength(1);
+        expect((await record('m-broken'))?.late_sweep_due).toBe(true);
+        expect((await raw(models.conversions, late._id))?.user_id).toEqual(
+          CLOSED,
+        );
+      }, 30_000);
+    });
 
     it('two accounts merged into one kept account are both listed on it (#5196 review MR4-3)', async () => {
       await runMemberMerge(deps(), input({ mergeId: 'm-k1' }));

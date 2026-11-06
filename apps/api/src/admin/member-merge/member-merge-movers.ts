@@ -5,6 +5,7 @@ import type { AdminV2MemberMergeMoved } from '@gogocash/contracts';
 import { MEMBER_MERGE_MOVE_FIELDS } from './member-merge-collection-inventory';
 import {
   MEMBER_MERGE_RECORD_MOVERS,
+  type MemberMergeAfterCommitModels,
   type MemberMergeMoverModels,
 } from './member-merge-record-movers';
 
@@ -17,6 +18,11 @@ export type MemberMergeMoveContext = Readonly<{
   now: Date;
   /** The collections the slice B2 movers write; absent in frame-only specs. */
   models?: MemberMergeMoverModels;
+  /**
+   * Counts for the audit entry and the merge record, not the 201 answer
+   * (#4336 slice B2 review L3). Fresh on every attempt of the transaction.
+   */
+  audit?: Record<string, number>;
 }>;
 
 /** What `afterCommit` gets: the committed pair, and no transaction. */
@@ -24,7 +30,7 @@ export type MemberMergeAfterCommitContext = Readonly<{
   keptId: Types.ObjectId;
   closedId: Types.ObjectId;
   mergeId: string;
-  models?: MemberMergeMoverModels;
+  models?: MemberMergeAfterCommitModels;
 }>;
 
 /**
@@ -41,11 +47,13 @@ export interface MemberMergeMover {
     context: MemberMergeMoveContext,
   ): Promise<Partial<AdminV2MemberMergeMoved>>;
   /**
-   * Optional: runs after the merge committed, and again when the same
-   * `mergeId` is replayed, outside any transaction. For rows a writer that
-   * takes no member lock added to the closed account while the merge ran.
-   * Must be safe to run any number of times; a failure is logged, never
-   * answered (the merge itself is done). Returns how many rows it moved.
+   * Optional: runs after the merge committed, again when the same
+   * `mergeId` is replayed, and from the scheduled late sweep while the
+   * record's `late_sweep_due` is set, outside any transaction. For rows a
+   * writer that takes no member lock added to the closed account while the
+   * merge ran. Must be safe to run any number of times; after the commit a
+   * failure is logged, never answered (the merge itself is done). Returns
+   * how many rows it found to move: a pass that finds none is clean.
    */
   afterCommit?(context: MemberMergeAfterCommitContext): Promise<number>;
 }

@@ -10,6 +10,7 @@ import {
 import {
   MEMBER_MERGE_RECORD_MOVERS,
   memberMergeConversionPatch,
+  memberMergeConversionUnchanged,
   memberMergeKeptValueFor,
   memberMergeLedgerMismatch,
   memberMergeMethodPlan,
@@ -202,6 +203,31 @@ describe('member merge record movers (#4336 slice B2)', () => {
       expect(hashLeft).toBe(true);
       expect(set).not.toHaveProperty('lifecycle_payload_hash');
       expect(set.user_id).toBe(KEPT);
+    });
+
+    it('moves a row only while its owner, lifecycle version and hash are as read (review L1)', () => {
+      const row = {
+        ...base,
+        user_id: CLOSED,
+        lifecycle_transition_version: 3,
+        lifecycle_payload_hash: 'a'.repeat(64),
+      };
+      expect(memberMergeConversionUnchanged(row)).toEqual({
+        _id: base._id,
+        user_id: CLOSED,
+        aff_sub1: { $exists: false },
+        lifecycle_transition_version: 3,
+        lifecycle_payload_hash: 'a'.repeat(64),
+      });
+      expect(
+        memberMergeConversionUnchanged({ _id: base._id, aff_sub1: 'x' }),
+      ).toEqual({
+        _id: base._id,
+        user_id: { $exists: false },
+        aff_sub1: 'x',
+        lifecycle_transition_version: { $exists: false },
+        lifecycle_payload_hash: { $exists: false },
+      });
     });
 
     it('writes no hash on a row that has none', () => {

@@ -147,6 +147,11 @@ import { AdminGoGoPassController } from './gogopass/admin-gogopass.controller';
 import { AdminGoGoPassService } from './gogopass/admin-gogopass.service';
 import { MemberMergeController } from './member-merge/member-merge.controller';
 import { MemberMergePreviewService } from './member-merge/member-merge-preview.service';
+import { MemberMergeLateSweepCron } from './member-merge/member-merge-late-sweep.cron';
+import {
+  MemberMerge,
+  MemberMergeSchema,
+} from './member-merge/schemas/member-merge.schema';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
 import { ShopOrdersWatchAdminController } from './shop-orders-watch/shop-orders-watch-admin.controller';
 import { AdminMoneyOperationsService } from './money-operations/admin-money-operations.service';
@@ -395,6 +400,9 @@ import {
       { name: FavoriteOffer.name, schema: FavoriteOfferSchema },
       { name: Category.name, schema: CategorySchema },
       { name: Conversion.name, schema: ConversionSchema },
+      // #4336 slice B2 review M1: the merge record, for the late sweep.
+      // `autoIndex: false`: registering it builds nothing on deploy.
+      { name: MemberMerge.name, schema: MemberMergeSchema },
       { name: UserMyCashback.name, schema: UserMyCashbackSchema },
       { name: MyCashbackClaimOtp.name, schema: MyCashbackClaimOtpSchema },
       { name: Banner.name, schema: BannerSchema },
@@ -622,6 +630,8 @@ import {
     MemberLookupService,
     AdminGoGoPassService,
     MemberMergePreviewService,
+    // #4336 slice B2 review M1: worker only and behind MEMBER_MERGE_ENABLED.
+    MemberMergeLateSweepCron,
     StuckReservationAutoClearCron,
     JwtService,
     JobService,

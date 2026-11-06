@@ -324,6 +324,10 @@ describe('member merge write frame (#4336 slice B1)', () => {
           merged_by_id: 'admin-1',
           merged_at: FIXTURE_NOW,
           result: expect.objectContaining({ mergeId: 'merge-1' }),
+          // #4336 slice B2 review M1 and L3: the late sweep's marker and
+          // the audit counts, written in the same transaction.
+          late_sweep_due: true,
+          audit: {},
         }),
       ]);
       expect(after.activity).toEqual([
@@ -337,6 +341,7 @@ describe('member merge write frame (#4336 slice B1)', () => {
             merge_id: 'merge-1',
             kept_user_id: ALICE,
             closed_user_id: BEN,
+            audit: {},
           }),
         }),
       ]);
@@ -870,6 +875,28 @@ describe('member merge write frame (#4336 slice B1)', () => {
           runMemberMerge({ ...s.deps, movers }, input()),
         ).rejects.toThrow('mover failed');
         expect(log).toEqual([]);
+      });
+
+      it('a mover can add audit counts; they land in the record and the activity entry, fresh on each attempt', async () => {
+        const movers: MemberMergeMover[] = [
+          {
+            fields: MEMBER_MERGE_MOVE_FIELDS,
+            move: async (context) => {
+              if (context.audit) {
+                context.audit.conversionHashesLeft =
+                  (context.audit.conversionHashesLeft ?? 0) + 2;
+              }
+              return {};
+            },
+          },
+        ];
+        await runMemberMerge({ ...s.deps, movers }, input());
+        expect(s.merges.committed()[0].audit).toEqual({
+          conversionHashesLeft: 2,
+        });
+        expect(
+          (s.activity.committed()[0].metadata as Record<string, unknown>).audit,
+        ).toEqual({ conversionHashesLeft: 2 });
       });
 
       it('a failing afterCommit is logged, and the 201 stands', async () => {
