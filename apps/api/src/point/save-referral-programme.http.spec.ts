@@ -35,6 +35,10 @@ import { TasksService } from './tasksService';
  * The record refuses an update that names one path in both $set and $unset,
  * as Mongo does (code 40). A fake that applied both in turn would agree with
  * a write that fails in production.
+ *
+ * Every write of the record goes through `updateOne` here, the payouts hold's
+ * `findOneAndUpdate` included (#3960 F1), so one hook can hold any save's
+ * write; it answers the record as it was just before that write.
  */
 
 type Doc = Record<string, unknown>;
@@ -63,17 +67,27 @@ function programmeStore(initial: Doc | null) {
           { code: 40 },
         );
       }
+      const before = state.doc ? { ...state.doc } : null;
       const next: Doc = { ...(state.doc ?? {}), ...(update.$set ?? {}) };
       for (const field of Object.keys(update.$unset ?? {})) delete next[field];
       state.doc = next;
-      return { acknowledged: true };
+      return { acknowledged: true, before };
     },
+  );
+  /** `returnDocument: 'before'`: the record as the write found it. */
+  const findOneAndUpdate = jest.fn(
+    (filter: Doc, update: Update, options?: Doc) => ({
+      lean: async () =>
+        ((await updateOne(filter, update, options)) as { before: Doc | null })
+          .before,
+    }),
   );
   const model = {
     findOne: jest.fn(() => ({
       lean: async () => (state.doc ? { ...state.doc } : null),
     })),
     updateOne,
+    findOneAndUpdate,
     db: {
       startSession: async () => ({
         withTransaction: async (work: () => Promise<unknown>) => {
@@ -83,7 +97,7 @@ function programmeStore(initial: Doc | null) {
       }),
     },
   };
-  return { model, state, updateOne };
+  return { model, state, updateOne, findOneAndUpdate };
 }
 
 const feeRateModel = {
@@ -752,9 +766,86 @@ describe('PATCH /point/admin-referral-programme through the real pipe (#5239)', 
       });
     });
 
-    it('given a reason of exactly 500 characters > then it saves', async () => {
+    /*
+     * Review F4: "characters" are Unicode code points, counted before the
+     * trim. An emoji is one; a variation selector is one more.
+     */
+    it.each<[string, string]>([
+      ['500 letters', 'r'.repeat(500)],
+      ['500 emoji (1000 UTF-16 units)', '\u{1F600}'.repeat(500)],
+      ['250 letter + variation selector pairs', 'a\uFE0F'.repeat(250)],
+      ['500 Thai characters', 'ก'.repeat(500)],
+    ])(
+      'given a reason of %s > then it saves and records it',
+      async (_label, reason) => {
+        const { audit } = arrange({ referral_bonus_paused: false });
+
+        const response = await patch({
+          referral_bonus_paused: true,
+          hold_reason: reason,
+        });
+
+        expect(response.status).toBe(200);
+        expect(
+          audit.appendRequired.mock.calls[0][0].metadata.changes,
+        ).toContainEqual({ field: 'hold_reason', from: null, to: reason });
+      },
+    );
+
+    const TOO_LONG =
+      'hold_reason must be shorter than or equal to 500 characters';
+    const NOT_TEXT = 'hold_reason must be a string';
+    const BAD_CHARACTER =
+      'hold_reason cannot contain line breaks, other control characters or text direction marks';
+
+    it.each<[string, unknown, string]>([
+      ['501 letters', 'r'.repeat(501), TOO_LONG],
+      ['501 emoji', '\u{1F600}'.repeat(501), TOO_LONG],
+      [
+        '251 letter + variation selector pairs (502 characters)',
+        'a\uFE0F'.repeat(251),
+        TOO_LONG,
+      ],
+      [
+        '500 letters padded to 503 with spaces',
+        ` ${'r'.repeat(500)}  `,
+        TOO_LONG,
+      ],
+      ['a number', 7, NOT_TEXT],
+      ['a list', ['late'], NOT_TEXT],
+      ['an object', { text: 'late' }, NOT_TEXT],
+      ['true', true, NOT_TEXT],
+      ['a NUL', 'late\u0000', BAD_CHARACTER],
+      ['a line feed', 'late\nnext', BAD_CHARACTER],
+      ['a carriage return', 'late\rnext', BAD_CHARACTER],
+      ['a tab', 'late\tnext', BAD_CHARACTER],
+      ['DEL', 'late\u007f', BAD_CHARACTER],
+      ['a C1 control', 'late\u0085next', BAD_CHARACTER],
+      ['a right-to-left override', 'late \u202Eevil', BAD_CHARACTER],
+      ['a left-to-right embedding', '\u202Alate', BAD_CHARACTER],
+      ['a first strong isolate', 'late \u2068x', BAD_CHARACTER],
+      ['a pop directional isolate', 'late \u2069', BAD_CHARACTER],
+    ])(
+      'given a reason that is %s > then the pipe answers 400 in exactly its words and nothing is saved',
+      async (_label, reason, words) => {
+        const { store, audit } = arrange({ referral_bonus_paused: false });
+
+        const response = await patch({
+          referral_bonus_paused: true,
+          hold_reason: reason,
+        });
+
+        expect(response.status).toBe(400);
+        expect(response.body.message).toBe(words);
+        expect(store.updateOne).not.toHaveBeenCalled();
+        expect(store.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(audit.appendRequired).not.toHaveBeenCalled();
+      },
+    );
+
+    it('PIN: given a reason with other marks a member might type (Thai, emoji, the arrow) > then it saves', async () => {
       const { audit } = arrange({ referral_bonus_paused: false });
-      const reason = 'r'.repeat(500);
+      const reason = 'พาร์ทเนอร์ส่งไฟล์ช้า 😀 → ตรวจสอบ';
 
       const response = await patch({
         referral_bonus_paused: true,
@@ -767,28 +858,52 @@ describe('PATCH /point/admin-referral-programme through the real pipe (#5239)', 
       ).toContainEqual({ field: 'hold_reason', from: null, to: reason });
     });
 
-    it.each<[string, unknown, string]>([
+    it('F2: given Pause with a reason while payouts are already paused > then it answers 200 and records a reason-only row', async () => {
+      const { store, audit } = arrange({ referral_bonus_paused: true });
+
+      const response = await patch({
+        referral_bonus_paused: true,
+        hold_reason: 'Fraud ring found',
+      });
+
+      expect(response.status).toBe(200);
+      expect(store.state.doc).toMatchObject({ referral_bonus_paused: true });
+      expect(audit.appendRequired).toHaveBeenCalledTimes(1);
+      expect(audit.appendRequired.mock.calls[0][0]).toMatchObject({
+        summary:
+          'Referral programme: referral_bonus_paused stays true; hold_reason (see changes)',
+        metadata: {
+          changes: [
+            { field: 'hold_reason', from: null, to: 'Fraud ring found' },
+          ],
+        },
+      });
+    });
+
+    it.each<[string, Record<string, unknown>, Doc]>([
+      ['an empty reason alone', { hold_reason: '' }, {}],
+      ['a blank reason alone', { hold_reason: '   ' }, {}],
       [
-        'over 500 characters',
-        'r'.repeat(501),
-        'hold_reason must be shorter than or equal to 500 characters',
+        'a blank reason with a rules save',
+        { hold_reason: ' ', inviter_max_conversions: 12 },
+        { inviter_max_conversions: 12 },
       ],
-      ['a number', 7, 'hold_reason must be a string'],
-      ['a list', ['late'], 'hold_reason must be a string'],
     ])(
-      'given a reason that is %s > then the pipe answers 400 and nothing is saved',
-      async (_label, reason, words) => {
-        const { store, audit } = arrange({ referral_bonus_paused: false });
+      'F6: given %s > then a blank reason counts as none and is not refused',
+      async (_label, body, saved) => {
+        const { store, audit } = arrange(null);
 
-        const response = await patch({
-          referral_bonus_paused: true,
-          hold_reason: reason,
-        });
+        const response = await patch(body);
 
-        expect(response.status).toBe(400);
-        expect(response.body.message).toContain(words);
-        expect(store.updateOne).not.toHaveBeenCalled();
-        expect(audit.appendRequired).not.toHaveBeenCalled();
+        expect(response.status).toBe(200);
+        expect(store.state.doc).toEqual({ ...saved, updated_by: ACTOR_LABEL });
+        for (const [event] of audit.appendRequired.mock.calls as [
+          { metadata: { changes: { field: string }[] } },
+        ][]) {
+          expect(
+            event.metadata.changes.some((c) => c.field === 'hold_reason'),
+          ).toBe(false);
+        }
       },
     );
 
@@ -859,7 +974,7 @@ describe('PATCH /point/admin-referral-programme through the real pipe (#5239)', 
           filter: Doc,
           update: Update,
           options?: Doc,
-        ) => Promise<{ acknowledged: boolean }>;
+        ) => Promise<{ acknowledged: boolean; before: Doc | null }>;
         const reached = deferred();
         const released = deferred();
         store.updateOne.mockImplementationOnce(
@@ -915,7 +1030,7 @@ describe('PATCH /point/admin-referral-programme through the real pipe (#5239)', 
         filter: Doc,
         update: Update,
         options?: Doc,
-      ) => Promise<{ acknowledged: boolean }>;
+      ) => Promise<{ acknowledged: boolean; before: Doc | null }>;
       const reached = deferred();
       const released = deferred();
       store.updateOne.mockImplementationOnce(

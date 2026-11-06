@@ -1,4 +1,7 @@
-import { ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH } from '@gogocash/contracts';
+import {
+  ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH,
+  adminV2ReferralHoldReasonProblem,
+} from '@gogocash/contracts';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsBoolean,
@@ -11,6 +14,7 @@ import {
   Min,
   ValidateBy,
   isISO8601,
+  type ValidationArguments,
   type ValidationOptions,
 } from 'class-validator';
 
@@ -52,6 +56,26 @@ function isBonusPeriodDate(value: unknown): boolean {
     isISO8601(value, { strict: true, strictSeparator: true }) &&
     !Number.isNaN(new Date(value).getTime())
   );
+}
+
+/**
+ * #3960 item 3 (review F3 to F5): the payouts hold reason's rules, one answer
+ * each, in the contract's words (`adminV2ReferralHoldReasonProblem`): text,
+ * at most 500 code points before the trim, no control characters and no text
+ * direction marks. One decorator, so a non-string answers only "must be a
+ * string" rather than every rule it also fails.
+ */
+function IsHoldReason() {
+  return ValidateBy({
+    name: 'isHoldReason',
+    validator: {
+      validate: (value: unknown) =>
+        adminV2ReferralHoldReasonProblem(value) === null,
+      defaultMessage: (args?: ValidationArguments) =>
+        adminV2ReferralHoldReasonProblem(args?.value) ??
+        'hold_reason is not a valid reason',
+    },
+  });
 }
 
 function IsBonusPeriodDate(validationOptions: ValidationOptions) {
@@ -193,21 +217,21 @@ export class SaveReferralProgrammeDto {
   /*
    * #3960 item 3: why payouts are paused or resumed (page 44). Mirrors page
    * 71's `holdReason` (UpdateMarketAvailabilityDto): text, at most 500
-   * characters before the trim. Optional, so a page that sends the hold alone
-   * saves as before. The service refuses it without a boolean hold, trims it,
-   * and puts it on the hold's Platform activity event only, never on the
-   * programme.
+   * characters before the trim, here counted as code points, with no control
+   * characters or text direction marks (review F3, F4). Optional, so a page
+   * that sends the hold alone saves as before. The service trims it, counts
+   * a blank one as none, refuses one without a boolean hold, and puts it on
+   * the hold's Platform activity event only, never on the programme.
    */
   @ApiPropertyOptional({
     example: 'Partner payout file is late',
     maxLength: ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH,
     description:
-      'Optional reason for Pause or Resume payouts, saved to Platform activity on the same event as the hold (field `hold_reason`). Allowed only beside `referral_bonus_paused`. Trimmed; empty means no reason. Not stored on the programme.',
+      'Optional reason for Pause or Resume payouts, saved to Platform activity on the same event as the hold (field `hold_reason`). Allowed only beside `referral_bonus_paused`. One line, at most 500 characters (Unicode code points, counted before the trim), no control characters or text direction marks. Trimmed; blank means no reason. Not stored on the programme.',
   })
   @IsOptional()
-  @IsString()
-  @MaxLength(ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH)
-  hold_reason?: string;
+  @IsHoldReason()
+  hold_reason?: string | null;
 
   /*
    * #5239: the special bonus period. Shape only, like the numbers above:

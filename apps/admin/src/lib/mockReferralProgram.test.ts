@@ -1,14 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH,
-  ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE,
-} from "@gogocash/contracts";
-
 import { handleMockApiRequest } from "@/lib/mockApiCore";
 import {
-  MOCK_HOLD_REASON_MAX_LENGTH,
-  MOCK_HOLD_REASON_NEEDS_HOLD_MESSAGE,
   liveReferralReward,
   resetMockReferralProgram,
   tryMockReferralProgramRequest,
@@ -516,51 +509,99 @@ describe("mockReferralProgram (#4233)", () => {
 
   it("board: Pause and Resume take an optional reason, as the API does since #3960, and the reason is not part of the programme", () => {
     mockState("board");
-    const paused = tryMockReferralProgramRequest(
-      request("PATCH", PROGRAMME, "super_admin", {
-        referral_bonus_paused: true,
-        hold_reason: "Partner payout file late",
-      }),
-    );
-    expect(paused?.status).toBe(200);
-    expect(
-      (paused?.body as ProgrammeBody | undefined)?.reward.referral_bonus_paused,
-    ).toBe(true);
-    expect(
-      (paused?.body as ProgrammeBody | undefined)?.reward,
-    ).not.toHaveProperty("hold_reason");
-    const resumed = tryMockReferralProgramRequest(
-      request("PATCH", PROGRAMME, "super_admin", {
-        referral_bonus_paused: false,
-        hold_reason: "r".repeat(500),
-      }),
-    );
-    expect(resumed?.status).toBe(200);
-    expect(
-      (resumed?.body as ProgrammeBody | undefined)?.reward
-        .referral_bonus_paused,
-    ).toBe(false);
-  });
-
-  it("keeps the reason's limit and words equal to the contract's (#3960)", () => {
-    expect(MOCK_HOLD_REASON_MAX_LENGTH).toBe(
-      ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH,
-    );
-    expect(MOCK_HOLD_REASON_NEEDS_HOLD_MESSAGE).toBe(
-      ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE,
-    );
-  });
-
-  it("board: a reason is refused in the API's words when it is too long, not text, sent without Pause or Resume, or sent with another setting", () => {
-    mockState("board");
-    const cases: [Record<string, unknown>, string][] = [
+    const sends: [Record<string, unknown>, boolean][] = [
       [
-        { referral_bonus_paused: true, hold_reason: "r".repeat(501) },
-        "hold_reason must be shorter than or equal to 500 characters",
+        {
+          referral_bonus_paused: true,
+          hold_reason: "Partner payout file late",
+        },
+        true,
+      ],
+      // A null reason beside the hold is no reason (review F7).
+      [{ referral_bonus_paused: false, hold_reason: null }, false],
+      // Characters are code points: 500 emoji are 500 (review F4).
+      [
+        { referral_bonus_paused: true, hold_reason: "\u{1F600}".repeat(500) },
+        true,
       ],
       [
-        { referral_bonus_paused: true, hold_reason: 7 },
-        "hold_reason must be a string",
+        { referral_bonus_paused: false, hold_reason: "a\uFE0F".repeat(250) },
+        false,
+      ],
+      [{ referral_bonus_paused: true, hold_reason: "r".repeat(500) }, true],
+      // Blank is no reason.
+      [{ referral_bonus_paused: false, hold_reason: "   " }, false],
+    ];
+    for (const [body, paused] of sends) {
+      const result = tryMockReferralProgramRequest(
+        request("PATCH", PROGRAMME, "super_admin", body),
+      );
+      expect(result?.status).toBe(200);
+      const reward = (result?.body as ProgrammeBody | undefined)?.reward;
+      expect(reward?.referral_bonus_paused).toBe(paused);
+      expect(reward).not.toHaveProperty("hold_reason");
+    }
+  });
+
+  it("board: a blank reason without Pause or Resume counts as none and is not refused (review F6)", () => {
+    mockState("board");
+    for (const body of [
+      { hold_reason: "" },
+      { hold_reason: "  " },
+      { hold_reason: " ", inviter_max_conversions: 12 },
+    ]) {
+      const result = tryMockReferralProgramRequest(
+        request("PATCH", PROGRAMME, "super_admin", body),
+      );
+      expect(result?.status).toBe(200);
+    }
+    const read = tryMockReferralProgramRequest(
+      request("GET", PROGRAMME, "super_admin"),
+    );
+    expect(
+      (read?.body as ProgrammeBody | undefined)?.reward.inviter_max_conversions,
+    ).toBe(12);
+  });
+
+  it("board: a reason is refused in exactly the API's words when it is too long, not text, holds a control or direction mark, comes without Pause or Resume, or comes with another setting", () => {
+    mockState("board");
+    const tooLong =
+      "hold_reason must be shorter than or equal to 500 characters";
+    const notText = "hold_reason must be a string";
+    const badCharacter =
+      "hold_reason cannot contain line breaks, other control characters or text direction marks";
+    const cases: [Record<string, unknown>, string][] = [
+      [{ referral_bonus_paused: true, hold_reason: "r".repeat(501) }, tooLong],
+      [
+        { referral_bonus_paused: true, hold_reason: "\u{1F600}".repeat(501) },
+        tooLong,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "a\uFE0F".repeat(251) },
+        tooLong,
+      ],
+      [{ referral_bonus_paused: true, hold_reason: 7 }, notText],
+      [{ referral_bonus_paused: true, hold_reason: { text: "late" } }, notText],
+      [{ referral_bonus_paused: true, hold_reason: ["late"] }, notText],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\u0000" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\nnext" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\u0085" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late \u202Eevil" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late \u2066x" },
+        badCharacter,
       ],
       [
         { hold_reason: "Partner payout file late" },

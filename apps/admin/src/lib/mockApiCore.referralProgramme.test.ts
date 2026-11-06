@@ -154,38 +154,84 @@ describe("mock API > PATCH point/admin-referral-programme (#5239)", () => {
   });
 
   it("takes an optional reason with Pause or Resume and keeps it out of the card wording, as the API does (#3960)", async () => {
-    const paused = await call("PATCH", {
-      referral_bonus_paused: true,
-      hold_reason: "Partner payout file late",
-    });
-    expect(paused.status).toBe(200);
-    expect(rewardOf(paused)?.referral_bonus_paused).toBe(true);
+    const sends: [Record<string, unknown>, boolean][] = [
+      [
+        {
+          referral_bonus_paused: true,
+          hold_reason: "Partner payout file late",
+        },
+        true,
+      ],
+      // A null reason beside the hold is no reason (review F7).
+      [{ referral_bonus_paused: false, hold_reason: null }, false],
+      // Characters are code points: 500 emoji are 500 (review F4).
+      [
+        { referral_bonus_paused: true, hold_reason: "\u{1F600}".repeat(500) },
+        true,
+      ],
+      [
+        { referral_bonus_paused: false, hold_reason: "a\uFE0F".repeat(250) },
+        false,
+      ],
+      [{ referral_bonus_paused: true, hold_reason: "   " }, true],
+      [
+        { referral_bonus_paused: false, hold_reason: "Partner file arrived" },
+        false,
+      ],
+    ];
+    for (const [body, paused] of sends) {
+      const answer = await call("PATCH", body);
+      expect(answer.status).toBe(200);
+      expect(rewardOf(answer)?.referral_bonus_paused).toBe(paused);
+    }
     const read = await call("GET");
     expect(
       (read?.body as { copy?: Record<string, unknown> } | undefined)?.copy,
     ).not.toHaveProperty("hold_reason");
-
-    expect(
-      (
-        await call("PATCH", {
-          referral_bonus_paused: false,
-          hold_reason: "Partner file arrived",
-        })
-      ).status,
-    ).toBe(200);
-    expect(rewardOf(await call("GET"))?.referral_bonus_paused).toBe(false);
+    expect(rewardOf(read)).not.toHaveProperty("hold_reason");
   });
 
-  it("refuses a reason in the API's words when it is too long, not text, or sent without Pause or Resume (#3960)", async () => {
+  it("counts a blank reason without Pause or Resume as none, as the API does (review F6)", async () => {
+    for (const body of [{ hold_reason: "" }, { hold_reason: "  " }]) {
+      expect((await call("PATCH", body)).status).toBe(200);
+    }
+    const read = await call("GET");
+    expect(
+      (read?.body as { copy?: Record<string, unknown> } | undefined)?.copy,
+    ).not.toHaveProperty("hold_reason");
+  });
+
+  it("refuses a reason in exactly the API's words when it is too long, not text, holds a control or direction mark, or comes without Pause or Resume (#3960)", async () => {
     await call("PATCH", { referral_bonus_paused: false });
+    const tooLong =
+      "hold_reason must be shorter than or equal to 500 characters";
+    const notText = "hold_reason must be a string";
+    const badCharacter =
+      "hold_reason cannot contain line breaks, other control characters or text direction marks";
     const cases: [Record<string, unknown>, string][] = [
+      [{ referral_bonus_paused: true, hold_reason: "r".repeat(501) }, tooLong],
       [
-        { referral_bonus_paused: true, hold_reason: "r".repeat(501) },
-        "hold_reason must be shorter than or equal to 500 characters",
+        { referral_bonus_paused: true, hold_reason: "\u{1F600}".repeat(501) },
+        tooLong,
       ],
       [
-        { referral_bonus_paused: true, hold_reason: 7 },
-        "hold_reason must be a string",
+        { referral_bonus_paused: true, hold_reason: "a\uFE0F".repeat(251) },
+        tooLong,
+      ],
+      [{ referral_bonus_paused: true, hold_reason: 7 }, notText],
+      [{ referral_bonus_paused: true, hold_reason: { text: "late" } }, notText],
+      [{ referral_bonus_paused: true, hold_reason: "late\r\n" }, badCharacter],
+      [
+        { referral_bonus_paused: true, hold_reason: "late\u007f" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late \u202Eevil" },
+        badCharacter,
+      ],
+      [
+        { referral_bonus_paused: true, hold_reason: "late \u2069" },
+        badCharacter,
       ],
       [
         { hold_reason: "Partner payout file late" },

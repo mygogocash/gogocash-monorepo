@@ -1632,34 +1632,101 @@ export interface AdminV2InviteCodeJourneysResponse {
  * beside the hold.
  *
  * - Optional. A hold sent without one saves exactly as before, so a page that
- *   does not send it yet keeps working.
- * - Trimmed. Empty, or only spaces, is no reason.
- * - Text of at most `ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH` characters,
- *   counted before the trim. The pipe answers 400 "hold_reason must be
- *   shorter than or equal to 500 characters" or "hold_reason must be a
- *   string" otherwise, and nothing is saved.
+ *   does not send it yet keeps working. `null` is no reason.
+ * - Trimmed. Empty, or only spaces, is no reason, everywhere: beside a hold,
+ *   alone, or beside another setting (`adminV2ReferralHoldReasonText`).
+ * - One line of text, at most `ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH`
+ *   characters. A character is one Unicode code point (`[...text].length`):
+ *   an emoji such as U+1F600 is one, a variation selector (U+FE0F) is one
+ *   more, and the count is taken before the trim. An HTML `maxLength` counts
+ *   UTF-16 units, so it never lets through more than the server takes.
+ * - No control characters (U+0000 to U+001F, U+007F to U+009F: NUL, tab, line
+ *   breaks and the rest of C0 and C1) and no text direction marks (U+202A to
+ *   U+202E, U+2066 to U+2069).
+ * - Each rule has one answer, a pipe 400 whose `message` is exactly one of
+ *   `ADMIN_V2_REFERRAL_HOLD_REASON_NOT_TEXT_MESSAGE`,
+ *   `ADMIN_V2_REFERRAL_HOLD_REASON_TOO_LONG_MESSAGE` or
+ *   `ADMIN_V2_REFERRAL_HOLD_REASON_BAD_CHARACTER_MESSAGE`, checked in that
+ *   order (`adminV2ReferralHoldReasonProblem`). Nothing is saved.
  * - Never stored on the programme and never in its answer. It rides on the
  *   hold's own Platform activity event (`referral_programme.updated`) as
  *   `{ field: "hold_reason", from: null, to: <reason> }` in
- *   `metadata.changes`, beside the hold's own change: the key page 71's close
- *   and pause reasons use, so `GET /admin/activity` lists it in `changes[]`.
- *   The event and the hold commit together. A hold that does not move writes
- *   no event, reason or not.
+ *   `metadata.changes`: the key page 71's close and pause reasons use, so
+ *   `GET /admin/activity` lists it in `changes[]`. The event's `summary`
+ *   never carries the reason, only "hold_reason (see changes)".
+ * - The event and the hold commit together, and the hold's before value is
+ *   the one its own write replaced, so two operators racing each get a true
+ *   row. A hold that does not move writes no event; with a reason it writes
+ *   a reason-only event (`summary` "... referral_bonus_paused stays true;
+ *   hold_reason (see changes)"), as page 71 does with
+ *   `market_availability.hold_reason_changed`.
  * - A reason sent without Pause or Resume (`referral_bonus_paused` not a
  *   boolean) is refused with 400
  *   `ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE`, and a hold sent with
  *   any other setting with 400 "Nothing was saved. Pausing or resuming
  *   payouts must be saved on its own, without other changes. Reload the page
  *   and try again.". Nothing is saved on either.
+ * - Free text kept for good in an audit log every head-office viewer reads:
+ *   the page asks the admin not to name members or paste contact details.
  */
 export const ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH = 500;
 /** 400 for a reason sent without Pause or Resume. */
 export const ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE =
   "Nothing was saved. A reason is saved only with Pause payouts or Resume payouts.";
+/** 400 for a reason that is not text (a number, a list, an object, true). */
+export const ADMIN_V2_REFERRAL_HOLD_REASON_NOT_TEXT_MESSAGE =
+  "hold_reason must be a string";
+/** 400 for a reason over the limit, in code points before the trim. */
+export const ADMIN_V2_REFERRAL_HOLD_REASON_TOO_LONG_MESSAGE = `hold_reason must be shorter than or equal to ${ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH} characters`;
+/** 400 for a reason with a control character or a text direction mark. */
+export const ADMIN_V2_REFERRAL_HOLD_REASON_BAD_CHARACTER_MESSAGE =
+  "hold_reason cannot contain line breaks, other control characters or text direction marks";
+
+/** C0, DEL and C1 controls, and the bidi embeddings, overrides and isolates. */
+function isRefusedHoldReasonCodePoint(code: number): boolean {
+  return (
+    code <= 0x1f ||
+    (code >= 0x7f && code <= 0x9f) ||
+    (code >= 0x202a && code <= 0x202e) ||
+    (code >= 0x2066 && code <= 0x2069)
+  );
+}
+
+/**
+ * The pipe's answer for a sent `hold_reason`, or null when it is acceptable.
+ * `undefined` and `null` are no reason and pass.
+ */
+export function adminV2ReferralHoldReasonProblem(
+  value: unknown,
+): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") {
+    return ADMIN_V2_REFERRAL_HOLD_REASON_NOT_TEXT_MESSAGE;
+  }
+  const characters = [...value];
+  if (characters.length > ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH) {
+    return ADMIN_V2_REFERRAL_HOLD_REASON_TOO_LONG_MESSAGE;
+  }
+  if (
+    characters.some((character) =>
+      isRefusedHoldReasonCodePoint(character.codePointAt(0) ?? 0),
+    )
+  ) {
+    return ADMIN_V2_REFERRAL_HOLD_REASON_BAD_CHARACTER_MESSAGE;
+  }
+  return null;
+}
+
+/** The reason as recorded: trimmed text, or null when none (blank or not text). */
+export function adminV2ReferralHoldReasonText(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
 
 /** What Pause payouts (`true`) and Resume payouts (`false`) send. */
 export interface AdminV2ReferralHoldSave {
   referral_bonus_paused: boolean;
   /** Optional; see the rules above. */
-  hold_reason?: string;
+  hold_reason?: string | null;
 }

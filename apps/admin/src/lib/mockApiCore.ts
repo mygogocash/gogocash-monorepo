@@ -152,8 +152,9 @@ import {
   type AdminV2ProgramFeeMode,
   ADMIN_V2_REWARD_COMPENSATION_MESSAGE,
   adminV2CompensationNotForOrderProblem,
-  ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH,
   ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE,
+  adminV2ReferralHoldReasonProblem,
+  adminV2ReferralHoldReasonText,
 } from "@gogocash/contracts";
 import { resolveWithdrawAmountBreakdown } from "@/components/withdraw/withdrawAmountBreakdown";
 import type { OfferTermsHistoryResponse, WithdrawSummary } from "@/types/api";
@@ -6371,17 +6372,11 @@ async function handleMockPATCH(
      */
     const fieldRefusal = mockBonusPeriodFieldRefusal(b);
     if (fieldRefusal) return jsonErr(400, { message: fieldRefusal });
-    // #3960: the optional Pause and Resume reason, in the DTO's words.
-    const holdReason = b.hold_reason;
-    if (holdReason !== undefined && holdReason !== null) {
-      if (typeof holdReason !== "string") {
-        return jsonErr(400, { message: "hold_reason must be a string" });
-      }
-      if (holdReason.length > ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH) {
-        return jsonErr(400, {
-          message: `hold_reason must be shorter than or equal to ${ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH} characters`,
-        });
-      }
+    // #3960: the optional Pause and Resume reason, in the DTO's one answer
+    // (the contract's rule: text, 500 code points, no control or direction marks).
+    const holdReasonProblem = adminV2ReferralHoldReasonProblem(b.hold_reason);
+    if (holdReasonProblem) {
+      return jsonErr(400, { message: holdReasonProblem });
     }
     if (
       typeof b.referral_bonus_paused === "boolean" &&
@@ -6394,10 +6389,10 @@ async function handleMockPATCH(
     ) {
       return jsonErr(400, { message: MOCK_REFERRAL_HOLD_ALONE_MESSAGE });
     }
-    // A reason belongs to a Pause or a Resume, and is saved to Platform
-    // activity only, never to the programme (#3960).
+    // A reason belongs to a Pause or a Resume (a blank one is none), and is
+    // saved to Platform activity only, never to the programme (#3960).
     if (
-      typeof b.hold_reason === "string" &&
+      adminV2ReferralHoldReasonText(b.hold_reason) !== null &&
       typeof b.referral_bonus_paused !== "boolean"
     ) {
       return jsonErr(400, {

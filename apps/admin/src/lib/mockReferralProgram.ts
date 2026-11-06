@@ -31,8 +31,14 @@
  *
  * PATCHes are kept in this process (restart the dev server to start again).
  */
-// Imports nothing: mockApiCore loads this module, and every lib/api module
-// loads the axios client, which loads mockApiCore (no-circular-deps.test.ts).
+// Imports only @gogocash/contracts, a package, which cannot form a cycle:
+// mockApiCore loads this module, and every lib/api module loads the axios
+// client, which loads mockApiCore (no-circular-deps.test.ts).
+import {
+  ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE,
+  adminV2ReferralHoldReasonProblem,
+  adminV2ReferralHoldReasonText,
+} from "@gogocash/contracts";
 
 type MockApiInput = {
   method: string;
@@ -77,15 +83,6 @@ const PERIOD_WORDS = {
 const HOLD_ALONE_MESSAGE =
   "Nothing was saved. Pausing or resuming payouts must be saved on its own, without other changes. Reload the page and try again.";
 const PERIOD_NOT_SAVED = "The special bonus period was not saved.";
-/**
- * #3960 item 3: the optional Pause and Resume reason, as the API takes it
- * (ADMIN_V2_REFERRAL_HOLD_REASON_MAX_LENGTH and
- * ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE in @gogocash/contracts,
- * copied here because this module imports nothing; the test pins them equal).
- */
-export const MOCK_HOLD_REASON_MAX_LENGTH = 500;
-export const MOCK_HOLD_REASON_NEEDS_HOLD_MESSAGE =
-  "Nothing was saved. A reason is saved only with Pause payouts or Resume payouts.";
 const PERIOD_BOTH_DATES =
   "A special bonus period needs both dates. One on its own does nothing at all.";
 const PERIOD_END_BEFORE_START = "The period cannot end before it starts.";
@@ -375,17 +372,10 @@ function saveProgramme(body: unknown): MockApiResult {
   }
   // The pipe judges the period fields with the others, in one answer (#5239).
   wrongType.push(...periodFieldWords(sent));
-  // #3960: the reason's @IsString and @MaxLength words (type words only for a non-string).
-  const reason = sent.hold_reason;
-  if (reason !== undefined && reason !== null) {
-    if (typeof reason !== "string") {
-      wrongType.push("hold_reason must be a string");
-    } else if (reason.length > MOCK_HOLD_REASON_MAX_LENGTH) {
-      wrongType.push(
-        `hold_reason must be shorter than or equal to ${MOCK_HOLD_REASON_MAX_LENGTH} characters`,
-      );
-    }
-  }
+  // #3960: the reason's one answer from the DTO, by the contract's own rule
+  // (text, 500 code points, no control or text direction marks).
+  const reasonProblem = adminV2ReferralHoldReasonProblem(sent.hold_reason);
+  if (reasonProblem) wrongType.push(reasonProblem);
   if (wrongType.length > 0) {
     return envelope(400, wrongType.join(", "), PROGRAMME);
   }
@@ -401,13 +391,17 @@ function saveProgramme(body: unknown): MockApiResult {
   ) {
     return envelope(400, HOLD_ALONE_MESSAGE, PROGRAMME);
   }
-  // A reason belongs to a Pause or a Resume (#3960). It is saved to Platform
-  // activity only, so the programme answer never carries it.
+  // A reason belongs to a Pause or a Resume (#3960); a blank one is none. It
+  // is saved to Platform activity only, so the programme answer never carries it.
   if (
-    typeof sent.hold_reason === "string" &&
+    adminV2ReferralHoldReasonText(sent.hold_reason) !== null &&
     typeof sent.referral_bonus_paused !== "boolean"
   ) {
-    return envelope(400, MOCK_HOLD_REASON_NEEDS_HOLD_MESSAGE, PROGRAMME);
+    return envelope(
+      400,
+      ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE,
+      PROGRAMME,
+    );
   }
   // Past that rule, a boolean hold is a hold saved alone: it is not judged on
   // the stored numbers (#5255). The mock stores no wording to judge.

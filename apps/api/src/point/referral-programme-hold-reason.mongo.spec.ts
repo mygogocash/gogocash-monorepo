@@ -115,9 +115,67 @@ suite('The payouts hold and its reason on a real replica set (#3960)', () => {
   function holdRows() {
     return activityModel
       .find({ action: 'referral_programme.updated' })
+      .sort({ _id: 1 })
       .lean()
       .exec();
   }
+
+  function deferred() {
+    let resolve: () => void = () => undefined;
+    const promise = new Promise<void>((done) => {
+      resolve = () => done();
+    });
+    return { promise, resolve };
+  }
+
+  /**
+   * Review F1 (the reviewer's race probe): both saves finish their reads
+   * before either writes. The save whose write sets the hold to `firstHold`
+   * (or, given a function, the save whose `$set` it picks) commits first;
+   * the other save's transaction starts after it, as a stale tab's save would.
+   */
+  function interleave(
+    firstHold: boolean | ((set: Record<string, unknown>) => boolean),
+  ) {
+    const proto = ReferralProgrammeService.prototype as unknown as {
+      writeWithAudit: (...args: unknown[]) => Promise<void>;
+    };
+    const original = proto.writeWithAudit;
+    const both = deferred();
+    const firstDone = deferred();
+    let arrived = 0;
+    jest
+      .spyOn(service as never, 'writeWithAudit' as never)
+      .mockImplementation(async function (this: unknown, ...args: unknown[]) {
+        arrived += 1;
+        const update = args[0] as { $set: Record<string, unknown> };
+        const isFirst =
+          typeof firstHold === 'function'
+            ? firstHold(update.$set)
+            : update.$set.referral_bonus_paused === firstHold;
+        if (arrived === 2) both.resolve();
+        await both.promise;
+        if (!isFirst) await firstDone.promise;
+        try {
+          return await original.apply(this, args);
+        } finally {
+          if (isFirst) firstDone.resolve();
+        }
+      } as never);
+  }
+
+  async function trail() {
+    return (await holdRows()).map((row) => ({
+      by: row.actor_label,
+      changes: (row.metadata as { changes: unknown }).changes,
+    }));
+  }
+
+  const OTHER = {
+    ...ACTOR,
+    id: '65f0c0ffee1234567890abce',
+    label: 'b@gogocash.co',
+  };
 
   it('saves Pause with a reason and one row holding the hold and the reason', async () => {
     await service.save(
@@ -239,6 +297,126 @@ suite('The payouts hold and its reason on a real replica set (#3960)', () => {
         { field: 'referral_bonus_paused', from: false, to: true },
         { field: 'hold_reason', from: null, to: 'Emergency stop' },
       ],
+    });
+  });
+
+  describe('two saves at the same moment (review F1)', () => {
+    it('a stale Resume after a Pause with a reason records its own release, so the trail ends running', async () => {
+      await programmeModel.create({ referral_bonus_paused: false });
+      interleave(true);
+
+      const results = await Promise.allSettled([
+        service.save(
+          { referral_bonus_paused: true, hold_reason: 'Fraud review' },
+          ACTOR,
+        ),
+        service.save({ referral_bonus_paused: false }, OTHER),
+      ]);
+
+      expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+      await expect(storedProgramme()).resolves.toMatchObject({
+        referral_bonus_paused: false,
+        updated_by: OTHER.label,
+      });
+      await expect(trail()).resolves.toEqual([
+        {
+          by: ACTOR.label,
+          changes: [
+            { field: 'referral_bonus_paused', from: false, to: true },
+            { field: 'hold_reason', from: null, to: 'Fraud review' },
+          ],
+        },
+        {
+          by: OTHER.label,
+          changes: [{ field: 'referral_bonus_paused', from: true, to: false }],
+        },
+      ]);
+    });
+
+    it('a stale Resume after a Pause with no reason records its release too (pre-existing on d081d8b97)', async () => {
+      await programmeModel.create({ referral_bonus_paused: false });
+      interleave(true);
+
+      await Promise.all([
+        service.save({ referral_bonus_paused: true }, ACTOR),
+        service.save({ referral_bonus_paused: false }, OTHER),
+      ]);
+
+      await expect(storedProgramme()).resolves.toMatchObject({
+        referral_bonus_paused: false,
+      });
+      await expect(trail()).resolves.toEqual([
+        {
+          by: ACTOR.label,
+          changes: [{ field: 'referral_bonus_paused', from: false, to: true }],
+        },
+        {
+          by: OTHER.label,
+          changes: [{ field: 'referral_bonus_paused', from: true, to: false }],
+        },
+      ]);
+    });
+
+    it('a stale Pause with a reason after a Resume records the hold it put back, with its reason', async () => {
+      await programmeModel.create({ referral_bonus_paused: true });
+      interleave(false);
+
+      await Promise.all([
+        service.save({ referral_bonus_paused: false }, ACTOR),
+        service.save(
+          { referral_bonus_paused: true, hold_reason: 'Partner file late' },
+          OTHER,
+        ),
+      ]);
+
+      await expect(storedProgramme()).resolves.toMatchObject({
+        referral_bonus_paused: true,
+      });
+      await expect(trail()).resolves.toEqual([
+        {
+          by: ACTOR.label,
+          changes: [{ field: 'referral_bonus_paused', from: true, to: false }],
+        },
+        {
+          by: OTHER.label,
+          changes: [
+            { field: 'referral_bonus_paused', from: false, to: true },
+            { field: 'hold_reason', from: null, to: 'Partner file late' },
+          ],
+        },
+      ]);
+    });
+
+    it('a second Pause with a reason, racing the first, keeps its reason on a reason-only row (F2)', async () => {
+      await programmeModel.create({ referral_bonus_paused: false });
+      // Both send Pause, so the first save is picked by who saved it.
+      interleave((set) => set.updated_by === ACTOR.label);
+      const pause = (actor: typeof ACTOR, reason?: string) =>
+        service.save(
+          {
+            referral_bonus_paused: true,
+            ...(reason ? { hold_reason: reason } : {}),
+          },
+          actor,
+        );
+
+      await Promise.all([pause(ACTOR), pause(OTHER, 'Fraud ring found')]);
+
+      await expect(storedProgramme()).resolves.toMatchObject({
+        referral_bonus_paused: true,
+      });
+      await expect(trail()).resolves.toEqual([
+        {
+          by: ACTOR.label,
+          changes: [{ field: 'referral_bonus_paused', from: false, to: true }],
+        },
+        {
+          by: OTHER.label,
+          changes: [
+            { field: 'hold_reason', from: null, to: 'Fraud ring found' },
+          ],
+        },
+      ]);
     });
   });
 });
