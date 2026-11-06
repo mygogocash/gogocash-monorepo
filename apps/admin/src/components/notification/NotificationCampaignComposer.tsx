@@ -32,6 +32,10 @@ import {
   sendNotificationCampaign,
   updateNotificationCampaign,
 } from "@/lib/notificationCampaignApi";
+import {
+  isRefusal,
+  unconfirmedSaveLine,
+} from "@/redesign/campaigns/campaignsModel";
 
 import CampaignApprovalPanel from "./CampaignApprovalPanel";
 import CampaignInAppFields from "./CampaignInAppFields";
@@ -102,6 +106,24 @@ type ActionError = { where: "editor" | "send"; message: string };
 
 const inputClass =
   "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100";
+
+/**
+ * What to tell the operator about a failed save or schedule (#5265). A
+ * refusal (`isRefusal`) saved nothing, so its words stay as
+ * `describeCampaignError` gives them. With no clear answer (an edge page, an
+ * uncoded 5xx, no answer) the save may have landed, so it says so in page
+ * 50's words (a new campaign perhaps twice), never "Something went wrong".
+ */
+function describeSaveError(
+  error: unknown,
+  name: string,
+  isNew: boolean,
+): ReturnType<typeof describeCampaignError> {
+  const described = describeCampaignError(error);
+  return isRefusal(error)
+    ? described
+    : { ...described, message: unconfirmedSaveLine(name, isNew) };
+}
 
 /**
  * Campaign composer.
@@ -182,6 +204,12 @@ function CampaignComposer({
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [retractReason, setRetractReason] = useState("");
   const [actionError, setActionError] = useState<ActionError | null>(null);
+  /**
+   * In-app was unticked in this opening while the API had it off: the box
+   * stays free until another campaign opens or a save re-opens this one, so
+   * it never turns off under the pointer and can be ticked back (#5265).
+   */
+  const [inAppReleased, setInAppReleased] = useState(false);
   const listRequestRef = useRef(0);
   const previewRequestRef = useRef(0);
   /**
@@ -291,6 +319,7 @@ function CampaignComposer({
     setConfirmation(null);
     setRetractReason("");
     setActionError(null);
+    setInAppReleased(false);
   };
 
   /**
@@ -320,7 +349,10 @@ function CampaignComposer({
   const run = async (
     where: ActionError["where"],
     action: () => Promise<void>,
-    onError?: (described: ReturnType<typeof describeCampaignError>) => void,
+    onError?: (
+      described: ReturnType<typeof describeCampaignError>,
+      error: unknown,
+    ) => void,
     describe: typeof describeCampaignError = describeCampaignError,
   ) => {
     if (busy) return;
@@ -333,7 +365,7 @@ function CampaignComposer({
       devApiError("notification campaign action", error);
       setActionError({ where, message: described.message });
       toast.error(described.message);
-      onError?.(described);
+      onError?.(described, error);
     } finally {
       setBusy(false);
     }
@@ -414,17 +446,29 @@ function CampaignComposer({
       });
     });
 
-  const onSave = () =>
-    run("editor", async () => {
-      if (issues.length > 0) return;
-      const input = inputOf({ ...draft, scheduledAt: "" });
-      const saved = selected
-        ? await updateNotificationCampaign(selected.id, input, market)
-        : await createNotificationCampaign(input, market);
-      toast.success(`Saved "${saved.name}". Nothing has been sent.`);
-      await reload();
-      select(saved);
-    });
+  const onSave = () => {
+    const name = draft.name.trim();
+    const isNew = !selected;
+    return run(
+      "editor",
+      async () => {
+        if (issues.length > 0) return;
+        const input = inputOf({ ...draft, scheduledAt: "" });
+        const saved = selected
+          ? await updateNotificationCampaign(selected.id, input, market)
+          : await createNotificationCampaign(input, market);
+        toast.success(`Saved "${saved.name}". Nothing has been sent.`);
+        await reload();
+        select(saved);
+      },
+      (_described, error) => {
+        // With no clear answer the save may have landed: the words say the
+        // list is read again, so it is (#5265).
+        if (!isRefusal(error)) void reload();
+      },
+      (error) => describeSaveError(error, name, isNew),
+    );
+  };
 
   const onSchedule = () => {
     const seen = editorChangeRef.current;
@@ -444,9 +488,12 @@ function CampaignComposer({
         await reload();
         select(saved);
       },
-      (described) => {
+      (described, error) => {
         if (selected) onRefused(described, selected.id, "editor", seen);
+        // A schedule is a save: with no clear answer it may have landed.
+        if (!isRefusal(error)) void reload();
       },
+      (error) => describeSaveError(error, draft.name.trim(), false),
     );
   };
 
@@ -705,23 +752,33 @@ function CampaignComposer({
               <input
                 type="checkbox"
                 checked={draft.channels[value]}
-                // In-app cannot be ticked while the API has it switched off,
-                // but an already-ticked box can always be unticked.
+                // In-app cannot be newly ticked while the API has it switched
+                // off, but an already-ticked box can always be unticked. Once
+                // unticked here it stays free until another opening, so it
+                // never turns off under the pointer (#5265).
                 disabled={
                   !mayManage ||
                   !editable ||
                   (value === "inbox" &&
                     !switches.inboxEnabled &&
-                    !draft.channels.inbox)
+                    !draft.channels.inbox &&
+                    !inAppReleased)
                 }
-                onChange={(event) =>
+                onChange={(event) => {
+                  if (
+                    value === "inbox" &&
+                    !switches.inboxEnabled &&
+                    !event.target.checked
+                  ) {
+                    setInAppReleased(true);
+                  }
                   edit({
                     channels: {
                       ...draft.channels,
                       [value]: event.target.checked,
                     },
-                  })
-                }
+                  });
+                }}
               />
               {label}
             </label>
@@ -729,10 +786,12 @@ function CampaignComposer({
           {!switches.inboxEnabled ? (
             <p className={HINT_CLASS}>
               In-app updates are switched off on this environment, so In-app
-              cannot be ticked.
+              cannot be newly ticked.
               {draft.channels.inbox
                 ? " This campaign has In-app ticked: untick it to send by push or email only."
-                : ""}
+                : inAppReleased
+                  ? " You unticked In-app here: you can tick it back until you save or open another campaign."
+                  : ""}
             </p>
           ) : null}
           {hiddenInAppFields ? (
