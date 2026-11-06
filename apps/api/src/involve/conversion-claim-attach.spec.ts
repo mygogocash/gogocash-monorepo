@@ -927,3 +927,85 @@ describe('claim-attach and the flagged-programme hold (#3118)', () => {
     expect(lifecycle.ingest).not.toHaveBeenCalled();
   });
 });
+
+/*
+ * #5438 slice 2: the same rule for the cap-currency hold. An untagged reason
+ * an off window left on a purchase that carries the cap-currency hold time
+ * must not restore it while PROGRAM_CAP_CURRENCY_GUARD_ENABLED is `1`: the
+ * attach writes no receipt, and an approved purchase is never moved back.
+ */
+describe('claim-attach and the cap-currency hold (#5438 slice 2)', () => {
+  const SWITCH = 'PROGRAM_CAP_CURRENCY_GUARD_ENABLED';
+  const CURRENCY_HELD: Row = {
+    ...HELD_ROW,
+    cap_currency_held_at: new Date('2026-11-05T04:00:00.000Z'),
+  };
+  let previousSwitch: string | undefined;
+
+  beforeEach(() => {
+    previousSwitch = process.env[SWITCH];
+    process.env[SWITCH] = '1';
+  });
+
+  afterEach(() => {
+    if (previousSwitch === undefined) delete process.env[SWITCH];
+    else process.env[SWITCH] = previousSwitch;
+  });
+
+  it('K1: with the switch at 1, refuses to attach an untagged purchase that carries the hold time, and writes nothing', async () => {
+    const { service, conversionModel, lifecycle } = build(CURRENCY_HELD);
+    const input = attachInput();
+
+    await expect(
+      claimAttach(service).attachClaimMemberToUnattributedConversion(
+        '900003516',
+        input,
+      ),
+    ).resolves.toEqual({ attached: false, reason: 'cap_currency_hold' });
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+    expect(input.audit).not.toHaveBeenCalled();
+    expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('K2: with the switch at 1, the preview refuses it too', async () => {
+    const { service } = build(CURRENCY_HELD);
+
+    await expect(
+      claimAttach(service).previewClaimAttach('900003516', USER_ID),
+    ).resolves.toEqual({
+      attachable: false,
+      conversion_id: '900003516',
+      reason: 'cap_currency_hold',
+    });
+  });
+
+  it.each([undefined, 'dry-run'])(
+    'K3 (PIN): with the switch %p, attaches the same purchase and restores approved, as today',
+    async (value) => {
+      if (value === undefined) delete process.env[SWITCH];
+      else process.env[SWITCH] = value;
+      const { service, lifecycle } = build(CURRENCY_HELD);
+
+      await expect(
+        claimAttach(service).attachClaimMemberToUnattributedConversion(
+          '900003516',
+          attachInput(),
+        ),
+      ).resolves.toMatchObject({ attached: true, restored_status: 'approved' });
+      expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('K4 (PIN): with the switch at 1, an untagged purchase with no hold time still attaches, as today', async () => {
+    const { service, lifecycle } = build(HELD_ROW);
+
+    await expect(
+      claimAttach(service).attachClaimMemberToUnattributedConversion(
+        '900003516',
+        attachInput(),
+      ),
+    ).resolves.toMatchObject({ attached: true, restored_status: 'approved' });
+    expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+  });
+});

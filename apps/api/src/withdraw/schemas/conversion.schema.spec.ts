@@ -227,4 +227,11 @@ describe('Conversion schema source default', () => {
         .programme_cashback_held_at,
     ).toEqual(heldAt);
   });
+
+  it('Conversion > keeps the cap-currency hold time the ingest sets (#5438 slice 2)', () => {
+    const heldAt = new Date('2026-11-06T04:00:00.000Z');
+    expect(
+      makeDoc({ cap_currency_held_at: heldAt }).cap_currency_held_at,
+    ).toEqual(heldAt);
+  });
 });

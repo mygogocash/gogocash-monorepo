@@ -488,6 +488,16 @@ export class Conversion {
   @Prop({ type: Date, required: false })
   programme_cashback_held_at?: Date;
 
+  /**
+   * #5438 slice 2: when the ingest first held this purchase because its
+   * currency is not the one its program's caps were typed in. Written once,
+   * by the ingest only (partner payloads never carry it), and while it is set
+   * and PROGRAM_CAP_CURRENCY_GUARD_ENABLED is `1`, every later write keeps
+   * the hold. Declared because the schema is strict. No index.
+   */
+  @Prop({ type: Date, required: false })
+  cap_currency_held_at?: Date;
+
   /** Current immutable lifecycle high-water projection. */
   @Prop({ type: Number, required: false, min: 0, default: 0 })
   lifecycle_transition_version?: number;

@@ -1,5 +1,6 @@
 import {
   capCurrencyGuardMode,
+  capCurrencyMismatchFor,
   capCurrencySwitchOf,
   type HeldCapCurrency,
   planCapCurrencyWrite,
@@ -270,6 +271,125 @@ describe('settleCapCurrency', () => {
     );
     expect(offers.updateOne).not.toHaveBeenCalled();
     expect(held).toEqual([]);
+  });
+});
+
+describe('capCurrencyMismatchFor (#5438 slice 2)', () => {
+  function reader(rows: Record<string, unknown>[]) {
+    return {
+      find: jest.fn((..._args: unknown[]) => ({
+        lean: () => Promise.resolve(rows.map((row) => ({ ...row }))),
+      })),
+    };
+  }
+
+  it("reads the purchase's own network, an Involve row with no source included, for its currency and both caps", async () => {
+    const offers = reader([]);
+    await capCurrencyMismatchFor(offers, 'involve', { offer_id: 2001 });
+    await capCurrencyMismatchFor(offers, 'accesstrade', { offer_id: 777 });
+
+    expect(offers.find.mock.calls).toEqual([
+      [
+        { offer_id: 2001, source: { $in: ['involve', null] } },
+        { currency: 1, max_cap: 1, upsize_max_cap: 1 },
+      ],
+      [
+        { offer_id: 777, source: { $in: ['accesstrade'] } },
+        { currency: 1, max_cap: 1, upsize_max_cap: 1 },
+      ],
+    ]);
+  });
+
+  it.each([
+    ['THB', 'THB', null],
+    ['USD', 'VND', null],
+    ['', 'THB', null],
+    ['thb ', 'THB', null],
+    ['USD', 'THB', { capCurrency: 'THB', purchaseCapCurrency: 'USD' }],
+    ['VND', '', { capCurrency: 'THB', purchaseCapCurrency: 'USD' }],
+    ['THB', 'USD', { capCurrency: 'USD', purchaseCapCurrency: 'THB' }],
+    ['', 'VND', { capCurrency: 'USD', purchaseCapCurrency: 'THB' }],
+  ])(
+    'a %p purchase on a capped %p program: %j',
+    async (purchaseCurrency, programCurrency, expected) => {
+      const offers = reader([{ currency: programCurrency, max_cap: 500 }]);
+
+      await expect(
+        capCurrencyMismatchFor(offers, 'involve', {
+          offer_id: 2001,
+          currency: purchaseCurrency,
+        }),
+      ).resolves.toEqual(expected);
+    },
+  );
+
+  it('one capped row in another cap currency is enough, as the payout takes the first row it finds', async () => {
+    const offers = reader([
+      { currency: 'USD', max_cap: 0 },
+      { currency: 'USD', max_cap: 500 },
+      { currency: 'THB', max_cap: 500 },
+    ]);
+
+    await expect(
+      capCurrencyMismatchFor(offers, 'involve', {
+        offer_id: 2001,
+        currency: 'USD',
+      }),
+    ).resolves.toEqual({ capCurrency: 'THB', purchaseCapCurrency: 'USD' });
+  });
+
+  it('a program with no cap, or only rows in the purchase cap currency, is no mismatch', async () => {
+    const offers = reader([
+      { currency: 'THB', max_cap: 0, upsize_max_cap: null },
+      { currency: 'USD', max_cap: 500 },
+    ]);
+
+    await expect(
+      capCurrencyMismatchFor(offers, 'involve', {
+        offer_id: 2001,
+        currency: 'USD',
+      }),
+    ).resolves.toBeNull();
+  });
+
+  it.each([
+    ['a manual catalogue purchase', { catalog_offer_source: 'manual' }],
+    [
+      'a shop-detail manual purchase',
+      { attribution_source: 'shop_detail_manual' },
+    ],
+    ['no offer id', { offer_id: undefined }],
+    ['a blank offer id', { offer_id: ' ' }],
+    ['a text offer id', { offer_id: 'abc' }],
+    ['offer id 0', { offer_id: 0 }],
+    ['a negative offer id', { offer_id: -1 }],
+    ['a fractional offer id', { offer_id: 1.5 }],
+  ])('%s is never read', async (_label, extra) => {
+    const offers = reader([{ currency: 'THB', max_cap: 500 }]);
+
+    await expect(
+      capCurrencyMismatchFor(offers, 'involve', {
+        offer_id: 2001,
+        currency: 'USD',
+        ...extra,
+      }),
+    ).resolves.toBeNull();
+    expect(offers.find).not.toHaveBeenCalled();
+  });
+
+  it('reads an offer id sent as text, as the stored row will hold it', async () => {
+    const offers = reader([{ currency: 'THB', max_cap: 500 }]);
+
+    await expect(
+      capCurrencyMismatchFor(offers, 'involve', {
+        offer_id: '2001',
+        currency: 'USD',
+      }),
+    ).resolves.toEqual({ capCurrency: 'THB', purchaseCapCurrency: 'USD' });
+    expect(offers.find.mock.calls[0][0]).toEqual({
+      offer_id: 2001,
+      source: { $in: ['involve', null] },
+    });
   });
 });
 

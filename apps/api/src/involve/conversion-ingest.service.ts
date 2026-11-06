@@ -76,10 +76,14 @@ import {
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import {
   applyAttributionQuarantine,
+  applyCapCurrencyHold,
   applyCompensatedOrderHold,
   applyFlaggedProgrammeHold,
   applyPostbackIntegrityQuarantine,
   applyPostbackTrustQuarantine,
+  CAP_CURRENCY_HOLD_FIELD,
+  CAP_CURRENCY_MISMATCH_REASON,
+  capCurrencyHoldOf,
   ORDER_COMPENSATED_REASON,
   POSTBACK_TRUST_QUARANTINE_REASONS,
   PREDATES_MINT_REASON,
@@ -102,6 +106,10 @@ import { ANALYTICS_SYSTEM_DISTINCT_ID } from 'src/withdraw/withdraw-analytics';
 import { QuestProvisionalScoreCoordinator } from 'src/quest-provisional-score/quest-provisional-score.coordinator';
 import { SponsorAttributionService } from 'src/sponsor/sponsor-attribution.service';
 import { NetworkSource } from 'src/affiliate/affiliate-provider.interface';
+import {
+  capCurrencyGuardMode,
+  type CapCurrencyGuardMode,
+} from 'src/affiliate/cap-currency-guard';
 import { canonicalConversionIdentity } from 'src/quest-task-engine/conversion-provider-identity';
 import {
   type DerivedIdNetwork,
@@ -213,6 +221,8 @@ type StoredTrustState = {
   hold_release?: unknown;
   // #3118 item 5: when the flagged-programme hold was first applied.
   programme_cashback_held_at?: unknown;
+  // #5438 slice 2: when the cap-currency hold was first applied.
+  cap_currency_held_at?: unknown;
   raw?: unknown;
   // #3114: the order fields orderNumberKeysOf reads (ORDER_NUMBER_KEY_FIELDS).
   conversion_id?: unknown;
@@ -516,6 +526,10 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   // `holdFlaggedProgrammeOrder`. A feed that could clear it could lift its
   // own hold.
   PROGRAMME_HOLD_FIELD,
+  // #5438 slice 2: the cap-currency hold time is ours too, written once by
+  // `holdCapCurrencyOrder`. A feed that could clear it could lift its own
+  // hold.
+  CAP_CURRENCY_HOLD_FIELD,
   // #3484: the partner word and the paid time are ours, written by
   // `recordPartnerStatus` from the word the ingest read before the fold. A feed
   // that could set them could mark its own order as paid.
@@ -809,6 +823,9 @@ export type QuarantineReleaseRefusal =
   // #3118: the flagged-programme hold switch is on and the order carries the
   // hold time, so it waits for that hold's own review. Not recorded on the row.
   | 'programme_hold'
+  // #5438 slice 2: PROGRAM_CAP_CURRENCY_GUARD_ENABLED is 1 and the order
+  // carries the cap-currency hold time. Not recorded on the row.
+  | 'cap_currency_hold'
   | 'lifecycle_quarantined'
   | 'lifecycle_rejected';
 
@@ -857,6 +874,9 @@ export type ClaimAttachRefusal =
   // #3118: the flagged-programme hold switch is on and the order carries the
   // hold time, so it waits for that hold's own review.
   | 'programme_hold'
+  // #5438 slice 2: PROGRAM_CAP_CURRENCY_GUARD_ENABLED is 1 and the order
+  // carries the cap-currency hold time.
+  | 'cap_currency_hold'
   | 'user_not_found'
   | 'user_disabled'
   | 'user_deletion_pending'
@@ -1624,7 +1644,7 @@ export class ConversionIngestService {
         ...providerConversionId,
       } as never)
       .select(
-        `conversion_status flag_reason user_id aff_sub1 ${HOLD_RELEASE_FIELD} ${PROGRAMME_HOLD_FIELD} ${RELEASE_RECORD_FIELDS.map((field) => `raw.${field}`).join(' ')} raw.compensation_adjustment_id raw.compensated_at ${ORDER_NUMBER_KEY_FIELDS.join(' ')}`,
+        `conversion_status flag_reason user_id aff_sub1 ${HOLD_RELEASE_FIELD} ${PROGRAMME_HOLD_FIELD} ${CAP_CURRENCY_HOLD_FIELD} ${RELEASE_RECORD_FIELDS.map((field) => `raw.${field}`).join(' ')} raw.compensation_adjustment_id raw.compensated_at ${ORDER_NUMBER_KEY_FIELDS.join(' ')}`,
       )
       .lean<StoredTrustState | null>();
   }
@@ -1812,6 +1832,65 @@ export class ConversionIngestService {
     return {
       ...applyFlaggedProgrammeHold(row),
       [PROGRAMME_HOLD_FIELD]: new Date(),
+    };
+  }
+
+  /**
+   * #5438 slice 2 (founder decision C, 4 Nov 2026): a new purchase whose
+   * currency is not the one its program's caps were typed in is held for
+   * review, by the #3118 hold's rules (`holdFlaggedProgrammeOrder`).
+   * storeConversion calls this only while PROGRAM_CAP_CURRENCY_GUARD_ENABLED
+   * is not off (`capCurrencyGuardMode`). In order:
+   * - A row with a reviewed release receipt (`hold_release`) is never held
+   *   again: the review stands.
+   * - `1`: a row that carries the hold time (CAP_CURRENCY_HOLD_FIELD) keeps
+   *   the hold on every write, with no read, and never stores a release
+   *   receipt beside it. A rejection still lands and keeps the hold time.
+   * - Otherwise only a purchase stored for the first time (`stored` is null)
+   *   is read against its program (`capCurrencyMismatch`). One stored before
+   *   is left as it is, whatever its program says now.
+   * - `1`: a new purchase in another cap currency from a capped program gets
+   *   the hold time even when it is a rejection or another guard holds it,
+   *   so the hold follows the row. `dry-run`: it is logged and stored as
+   *   today, with no hold time.
+   * Without the reader no new purchase is held; a row already held still is.
+   * Logs carry the network, the conversion id and the two cap currencies:
+   * no member id and no amounts.
+   */
+  private async holdCapCurrencyOrder(
+    row: Record<string, unknown>,
+    stored: StoredTrustState | null,
+    source: NetworkSource,
+    mode: Exclude<CapCurrencyGuardMode, 'off'>,
+  ): Promise<Record<string, unknown>> {
+    if (holdReleaseOf(stored) !== null) return row;
+    if (mode === 'on' && capCurrencyHoldOf(stored) !== null) {
+      this.logger.log(
+        `cap_currency_purchase_hold_kept source=${source} conversion_id=${String(row.conversion_id)}`,
+      );
+      const kept = { ...row };
+      if (HOLD_RELEASE_FIELD in kept) {
+        const droppedReason = holdReleaseOf(kept)?.reason ?? 'unknown';
+        delete kept[HOLD_RELEASE_FIELD];
+        this.logger.warn(
+          `cap_currency_purchase_hold_receipt_dropped source=${source} conversion_id=${String(row.conversion_id)} reason=${droppedReason}`,
+        );
+      }
+      return applyCapCurrencyHold(kept);
+    }
+    if (stored !== null || !this.flaggedProgrammes) return row;
+    const mismatch = await this.flaggedProgrammes.capCurrencyMismatch(
+      source,
+      row,
+    );
+    if (!mismatch) return row;
+    this.logger.warn(
+      `cap_currency_purchase_hold mode=${mode} reason=${CAP_CURRENCY_MISMATCH_REASON} source=${source} conversion_id=${String(row.conversion_id)} cap_currency=${mismatch.capCurrency} purchase_cap_currency=${mismatch.purchaseCapCurrency}`,
+    );
+    if (mode === 'dry-run') return row;
+    return {
+      ...applyCapCurrencyHold(row),
+      [CAP_CURRENCY_HOLD_FIELD]: new Date(),
     };
   }
 
@@ -2876,14 +2955,27 @@ export class ConversionIngestService {
     // literal 1 or true, a new order on a programme marked "Partner allows
     // cashback: No" is held for review and a row already held stays held.
     // Off, this write is exactly today's.
+    const programmeChecked = programmeNoCashbackHoldEnabled()
+      ? await this.holdFlaggedProgrammeOrder(
+          compensationChecked,
+          storedAtWrite,
+          writeSource,
+        )
+      : compensationChecked;
+    // #5438 slice 2: then, only while PROGRAM_CAP_CURRENCY_GUARD_ENABLED is
+    // the literal 1, a new purchase in another cap currency from its capped
+    // program is held for review and a row already held stays held. dry-run
+    // only logs what 1 would hold. Off, this write is exactly today's.
+    const capCurrencyMode = capCurrencyGuardMode();
     const priced = (
-      programmeNoCashbackHoldEnabled()
-        ? await this.holdFlaggedProgrammeOrder(
-            compensationChecked,
+      capCurrencyMode === 'off'
+        ? programmeChecked
+        : await this.holdCapCurrencyOrder(
+            programmeChecked,
             storedAtWrite,
             writeSource,
+            capCurrencyMode,
           )
-        : compensationChecked
     ) as typeof pricing.priced;
     // #3131 — type a rejected order from the partner's note before it is
     // stored, so the stored row and the member list agree. Bookkeeping only:
@@ -4109,6 +4201,11 @@ export class ConversionIngestService {
     if (programmeNoCashbackHoldEnabled() && programmeHoldOf(stored) !== null) {
       return { released: false, reason: 'programme_hold' };
     }
+    // #5438 slice 2: the same rule for the cap-currency hold, while its
+    // switch is the literal 1. Off and dry-run, this is today's release.
+    if (capCurrencyGuardMode() === 'on' && capCurrencyHoldOf(stored) !== null) {
+      return { released: false, reason: 'cap_currency_hold' };
+    }
 
     const now = release.now ?? new Date();
     const releasedPayload: Record<string, unknown> = {
@@ -4600,6 +4697,11 @@ export class ConversionIngestService {
     // next partner write takes the reason over. Off, this is today's attach.
     if (programmeNoCashbackHoldEnabled() && programmeHoldOf(stored) !== null) {
       return refuse('programme_hold');
+    }
+    // #5438 slice 2: the same rule for the cap-currency hold, while its
+    // switch is the literal 1. Off and dry-run, this is today's attach.
+    if (capCurrencyGuardMode() === 'on' && capCurrencyHoldOf(stored) !== null) {
+      return refuse('cap_currency_hold');
     }
 
     if (!member) return refuse('user_not_found');

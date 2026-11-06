@@ -253,6 +253,80 @@ export async function settleCapCurrency(
   return {};
 }
 
+/**
+ * #5438 slice 2: a new purchase whose currency is not the one its program's
+ * caps were typed in. `capCurrency` is the caps' (the program's currency,
+ * read by `adminV2MaxCapCurrency`); `purchaseCapCurrency` is the one the
+ * payout counts the purchase in (THB, or USD for any other currency).
+ */
+export type CapCurrencyMismatch = {
+  capCurrency: AdminV2MaxCapCurrency;
+  purchaseCapCurrency: AdminV2MaxCapCurrency;
+};
+
+/** The one read `capCurrencyMismatchFor` makes; a Mongoose Offer model fits. */
+export type CapCurrencyProgramReader = {
+  find(
+    filter: Record<string, unknown>,
+    projection: Record<string, 1>,
+  ): { lean(): PromiseLike<unknown[]> };
+};
+
+/**
+ * #5438 slice 2: whether a partner purchase falls in another cap currency
+ * from a capped program it joins, or null.
+ *
+ * - The program is every catalogue row of the purchase's own network with
+ *   its offer id (an Involve row may have no source), read as the payout's
+ *   join reads it. Any such row with a cap (`programHasCap`, either cap
+ *   above 0) whose currency counts the caps in another currency from the
+ *   purchase is a mismatch: the payout takes the first row it finds, so
+ *   one is enough.
+ * - A purchase on the manual catalogue is never read: its cap is the
+ *   click-time snapshot, and the ingest already holds one whose currency is
+ *   not the snapshot's (`manual_activation_identity_mismatch`).
+ * - A purchase with no usable offer id joins no program, so the payout caps
+ *   it with the Fee Structure limit only.
+ */
+export async function capCurrencyMismatchFor(
+  offers: CapCurrencyProgramReader,
+  source: string,
+  purchase: Record<string, unknown>,
+): Promise<CapCurrencyMismatch | null> {
+  if (
+    purchase.catalog_offer_source === 'manual' ||
+    purchase.attribution_source === 'shop_detail_manual'
+  ) {
+    return null;
+  }
+  const raw = purchase.offer_id;
+  const offerId =
+    typeof raw === 'number'
+      ? raw
+      : typeof raw === 'string' && raw.trim() !== ''
+        ? Number(raw)
+        : Number.NaN;
+  if (!Number.isSafeInteger(offerId) || offerId <= 0) return null;
+  const programs = (await offers
+    .find(
+      {
+        offer_id: offerId,
+        source: { $in: source === 'involve' ? ['involve', null] : [source] },
+      },
+      { currency: 1, max_cap: 1, upsize_max_cap: 1 },
+    )
+    .lean()) as Record<string, unknown>[];
+  const purchaseCapCurrency = adminV2MaxCapCurrency(purchase.currency);
+  for (const program of programs ?? []) {
+    if (!programHasCap(program)) continue;
+    const capCurrency = adminV2MaxCapCurrency(program.currency);
+    if (capCurrency !== purchaseCapCurrency) {
+      return { capCurrency, purchaseCapCurrency };
+    }
+  }
+  return null;
+}
+
 const logger = new Logger('CapCurrencyGuard');
 
 export type CapCurrencySource = 'involve' | 'accesstrade' | 'optimise';

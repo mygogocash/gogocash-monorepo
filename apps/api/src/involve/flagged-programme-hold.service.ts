@@ -2,6 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
+import {
+  capCurrencyMismatchFor,
+  type CapCurrencyMismatch,
+} from 'src/affiliate/cap-currency-guard';
 import { programmeForbidsCashbackFor } from 'src/offer/cashback-allowed';
 import { Offer, type OfferSource } from 'src/offer/schemas/offer.schema';
 
@@ -22,5 +26,18 @@ export class FlaggedProgrammeHoldService {
   /** Whether the programme a conversion names is marked No on its network. */
   forbidsCashback(source: OfferSource, offerId: unknown): Promise<boolean> {
     return programmeForbidsCashbackFor(this.offerModel, source, offerId);
+  }
+
+  /**
+   * #5438 slice 2: the read behind the cap-currency hold
+   * (`holdCapCurrencyOrder`): whether a new purchase is in another cap
+   * currency from a capped program it joins. Without this reader no new
+   * purchase is held; a row already held keeps its hold.
+   */
+  capCurrencyMismatch(
+    source: OfferSource,
+    purchase: Record<string, unknown>,
+  ): Promise<CapCurrencyMismatch | null> {
+    return capCurrencyMismatchFor(this.offerModel as never, source, purchase);
   }
 }
