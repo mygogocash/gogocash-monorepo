@@ -42,7 +42,7 @@ Every number on this page comes from one commit of `main`, `ac7869220`, counted 
 
 | Category | Counted | Not counted |
 | --- | --- | --- |
-| Colour | `#rgb`, `#rgba`, `#rrggbb` and `#rrggbbaa`, and `rgb()`, `rgba()`, `hsl()` and `hsla()` with literal numbers, also with Tailwind's underscores (`bg-[rgb(0_0_0/0.5)]`), anywhere in a string, a template literal or CSS | Named colours such as `white`; Tailwind palette classes such as `bg-blue-500`; a three- or four-character value made only of mixed digits (`#2465`, an issue number) or only of mixed letters (`#add`, a word), while `#000`, `#fff` and `#0af` still count; a value that runs into a dot (`#0af.svg`) |
+| Colour | `#rgb`, `#rgba`, `#rrggbb` and `#rrggbbaa`, and `rgb()`, `rgba()`, `hsl()` and `hsla()` with literal numbers, also with Tailwind's underscores (`bg-[rgb(0_0_0/0.5)]`), anywhere in a string, a template literal or CSS | Named colours such as `white`; Tailwind palette classes such as `bg-blue-500`; outside a style value, a three- or four-character value made only of mixed digits (`#2465`, an issue number) or only of mixed letters (`#add`, a word or a link), while `#000`, `#fff` and `#0af` count anywhere; a value that runs into a dot (`#0af.svg`); a `url(#id)` reference. Since #3357 a short value made only of digits or letters counts in a style value: a Tailwind arbitrary value (`bg-[#abc]`), a CSS colour declaration (`color: #eef`, not the selector `#add {`), or the string given to a colour property (`fill="#cab"`, `borderColor: "#fed"`) |
 | Font size | A number or length given to `fontSize` (style objects, `sx`, chart options, JSX attributes such as SVG `fontSize={12}`), `font-size:` in a string or CSS, and Tailwind `text-[13px]` | A value read from a token, a variable or a constant |
 | Line height | The same for `lineHeight`, `line-height:` and Tailwind `leading-[18px]` | As above |
 | Spacing | The same for `padding*`, `margin*`, `gap`, `rowGap` and `columnGap`, and Tailwind `p-[..]`, `m-[..]`, `gap-[..]` and `space-x-[..]`, also inside a CSS `@apply` | Zero; percentages such as `50%` or `-3.25%`; MUI shorthand keys (`p`, `mt`), whose numbers are theme steps; Tailwind scale classes such as `p-4`; arbitrary widths, heights and positions |
@@ -59,8 +59,8 @@ Each finding gets the first status that applies.
 | Token file | The file is a token file, listed above. Not counted as found or as drift |
 | design-ok | A `design-ok:` comment sits on the line or within the five lines above it. This is the rule and the window of the admin design-set check, honoured in both apps |
 | Allowed | A rule in `policy.json` matches it. Every rule names both the files and the values it is for; see [Allow-list proposal](#allow-list-proposal) |
-| Design-set check | Admin only: [`check-design-set.mjs`](../../apps/admin/scripts/check-design-set.mjs) already fails a new one. The script reads each file the way that check does, with its comment masking and chunk extraction (copied, because the check exports nothing, and kept equal to it by a test), and judges each chunk with the check's own `designSetViolations`, imported. So a class the check cannot see, such as one after `https://` on the same line, counts as not covered. At this commit the check's baseline holds exactly these 68 text sizes and no literal colour |
-| Not covered | No check stops a new one. This is what #3357 will pin |
+| Design-set check | Admin only: [`check-design-set.mjs`](../../apps/admin/scripts/check-design-set.mjs) already fails a new one. The script reads each file through the check's own `designSetChunks` (comment masking, chunk extraction, judging and the `design-ok:` window), imported from `design-set.mjs` since #3357; before that it kept copies. So a class the check cannot see, such as one after `https://` on the same line, counts as not covered. At this commit the check's baseline holds exactly these 68 text sizes and no literal colour |
+| Not covered | No check stopped a new one before #3357. The ratchet now pins these; see [The ratchet in CI](#the-ratchet-in-ci) |
 
 "Drift" in the tables below is the design-set check plus not covered.
 
@@ -69,7 +69,7 @@ Each finding gets the first status that applies.
 - A number kept in a constant and used by name (`const SIZE = 14`, then `fontSize: SIZE`) is not counted, because nothing marks the constant as a font size. Colours do not have this gap: a colour counts wherever its string is written.
 - The only CSS file is `apps/admin/src/app/globals.css`. Outside its `@theme` blocks it holds 9 colours, 1 font size and 2 radii: the flatpickr date picker overrides, a custom scrollbar, a `.task` card, the native dialog backdrop, and two `@apply` lines (`text-[10px]` in the ApexCharts tooltip title and `rounded-[40px]` on a carousel's dots).
 - The parser is the root `typescript` dev dependency, TypeScript 6, which has the compiler API that TypeScript 7 does not. If the root moves to TypeScript 7, the script needs another parser.
-- The script imports `bareClass` and `designSetViolations` from [`apps/admin/scripts/design-set.mjs`](../../apps/admin/scripts/design-set.mjs). A change to those two exports has to keep this script working; once #3357 runs the script in the admin `lint:ci`, a break fails there.
+- The script imports `bareClass`, `designSetChunks` and `isSuppressed` from [`apps/admin/scripts/design-set.mjs`](../../apps/admin/scripts/design-set.mjs). A change to those exports has to keep this script working; the admin `lint:ci` runs the script, so a break fails there.
 
 ## Counts
 
@@ -282,7 +282,7 @@ The allow-list lives in [`scripts/design-tokens/policy.json`](../../scripts/desi
 | `partner-mark-black-white-red` | The three files that only draw marks: `ProfileSocialBrandIcons.tsx`, `SocialBrandIcons.tsx`, `SettingsGuideCommunity.tsx` | `#000000` (X, AngelList), `#FFFFFF` (glyphs inside marks), `#FF0000` (YouTube) | 7 | Permanent |
 | `thai-bank-colours` | `thaiBanks.ts` and `MethodMark.tsx` | The 18 bank colours | 19 | Permanent |
 | `illustrations` | Five SVG art files: `WithdrawMethodEmptyIllustration.tsx`, `GoLinkGuidelineIllustrations.tsx`, `CashbackTipIllustration.tsx`, `QuestCoinIcon.tsx`, `GoGoPassMark.tsx` | The 21 colours of the art itself | 23 | Permanent; new art joins by review |
-| `admin-chart-colours-until-3356` | Five admin chart files: `StatisticsChart.tsx`, `ExecutiveBarChart.tsx`, `ExecutiveLineChart.tsx`, `UserScoringPanel.tsx`, `statisticsChartTheme.ts` | The 17 colours in their ApexCharts and Recharts options | 51 | When #3356 keeps one chart library and maps it to the `ggc` chart tokens |
+| `admin-chart-colours-until-3356` | Five admin chart files: `StatisticsChart.tsx`, `ExecutiveBarChart.tsx`, `ExecutiveLineChart.tsx`, `UserScoringPanel.tsx`, `statisticsChartTheme.ts` | The 17 colours in their ApexCharts and Recharts options, as plain values only: since #3357 the rule carries `"classNames": false`, so the 12 summary-card classes in `statisticsChartTheme.ts` count | 51 (39 since #3357) | When #3356 keeps one chart library and maps it to the `ggc` chart tokens |
 | `admin-chart-text-sizes-until-3356` | The four chart components among them | Font sizes 10, 11 and 12 | 12 | As above |
 | `admin-chart-radius-until-3356` | `StatisticsChart.tsx`, `ExecutiveBarChart.tsx`, `ExecutiveLineChart.tsx` | Radius 8 and 10 | 3 | As above |
 
@@ -295,19 +295,31 @@ Left as drift on purpose, because each could read a token or a shared mark:
 - The light side of `pickThemed(colors, "#hex", colors.token)` anywhere, which keeps an exact light hex beside a dark token.
 - The literal colours in the admin's `globals.css` (flatpickr, scrollbar, task card, dialog backdrop), which can read the `--color-*` variables.
 
-## For the ratchet in #3357
+## The ratchet in CI
 
-The script already has the ratchet, so #3357 can run it unchanged:
+Since #3357 a new literal that no other check covers fails the pull request checks. Each app has its own baseline of the findings it already had, and its own CI job checks it:
+
+| App | Baseline | Runs in | Findings at `2f0a3a4f7` |
+| --- | --- | --- | ---: |
+| Admin | [`scripts/design-tokens/baseline.admin.json`](../../scripts/design-tokens/baseline.admin.json) | `npm run lint:design-tokens`, part of the admin `lint` and `lint:ci` (CI job "admin · lint:ci" and the pre-push gate) | 194 |
+| Customer app | [`scripts/design-tokens/baseline.app.json`](../../scripts/design-tokens/baseline.app.json) | `apps/app/src/__tests__/design-token-ratchet.test.ts`, part of the app unit suite (CI job "app · typecheck + tests" and the pre-push gate) | 5,323 |
+
+The script, the policy and both baselines sit under `scripts/`, so a change to any of them alone runs the delivery job, where `scripts/design-tokens/audit.test.mjs` checks the whole tree against both baselines. It is a source scan with no build, so it fits the lean CI rule. The admin count is higher than the 122 above because the admin grew between `ac7869220` and `2f0a3a4f7` and because the chart rule no longer covers the 12 summary-card classes.
+
+From the repository root:
 
 ```sh
-node scripts/design-tokens/audit.mjs --app admin --write-baseline scripts/design-tokens/baseline.admin.json
-node scripts/design-tokens/audit.mjs --app admin --check scripts/design-tokens/baseline.admin.json
+npm run design-tokens:check      # both apps, as CI does
+npm run design-tokens:baseline   # rewrite both baselines after fixing drift
+npm run design-tokens:audit      # the full report in Markdown
+npm run test:design-tokens       # the script's own tests
 ```
 
-- The baseline pins only "not covered" findings, by file, category and value with a count, in the shape of the design-set baseline. The design-set check keeps pinning its own findings.
-- `--check` exits 1 when a finding is new or appears more often than the baseline allows, and also when a baseline entry no longer matches anything, so the baseline shrinks with the work. It exits 0 when clean and 2 on a bad argument, policy or baseline.
-- Keep one baseline file per `--app`. At this commit the admin baseline would hold 122 findings and the customer app's 5,310.
-- `node --test scripts/design-tokens/audit.test.mjs` covers the counting rules, the statuses, the shipped allow-list, the copy of the design-set check's reading, and the command's exit codes.
+- **When the check fails on a new finding:** use a token; or add a `design-ok:` comment on the line or within the five lines above that says why the literal is right; or propose an allow rule in `policy.json` for review. A moved or renamed file carries its findings with it, so rewrite the baseline and commit it with the move.
+- **When the check fails on a stale entry:** the drift was fixed. Rewrite the baseline and commit the smaller file with the fix.
+- **The baseline only shrinks.** It pins only "not covered" findings, by file, category and value with a count, one per line. `--check` exits 1 on a new finding, on a finding that appears more often than recorded, and on an entry that no longer matches anything; 0 when clean; 2 on a bad argument, policy or baseline. Rewriting a baseline that grows prints a warning, and the growth shows in the pull request diff for review.
+- **What the ratchet covers.** Every literal colour, font size, line height, spacing and radius, on a scale or not: a typed `padding: 16` fails as well as `padding: 13`, because the rule is to read the value from a token. The design-set check keeps pinning the admin's text classes in its own baseline.
+- **The allow-list** is [`policy.json`](../../scripts/design-tokens/policy.json): partner brand colours, Thai bank colours and illustration art, all permanent, and three admin chart rules that end with #3356. A rule with `"classNames": false` covers plain values only, so the same value in a Tailwind class in the same file still counts.
 
 ## What changed in review
 

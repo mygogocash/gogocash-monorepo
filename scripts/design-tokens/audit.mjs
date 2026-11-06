@@ -2,10 +2,12 @@
 /**
  * Counts design values written as literals instead of tokens in the customer
  * app (`apps/app`) and the admin (`apps/admin`): colours, font sizes, line
- * heights, spacing and corner radius (#3345). The CI ratchet planned in #3357
- * is meant to run this file unchanged, so the output is deterministic, the
- * report comes as JSON as well as Markdown, and only the baseline check
- * (`--check`) ever exits 1.
+ * heights, spacing and corner radius (#3345). It is also the CI ratchet (#3357):
+ * the admin `lint:ci` and the customer app's test suite run `--check` against
+ * one baseline per app (`baseline.admin.json`, `baseline.app.json`), so a new
+ * literal fails and a fixed one must leave the baseline. The output is
+ * deterministic, the report comes as JSON as well as Markdown, and only the
+ * baseline check (`--check`) ever exits 1.
  *
  * WHERE. Files are found by walking each app's source folders, so a new file is
  * scanned without anyone listing it. Tests, test helpers and type declarations
@@ -18,9 +20,13 @@
  *   color       #rgb, #rgba, #rrggbb or #rrggbbaa, or rgb(), rgba(), hsl() or
  *               hsla() with literal numbers (Tailwind's `_` spacing included),
  *               anywhere in a string or in CSS. A three- or four-character
- *               value counts when it repeats one character (`#000`) or mixes
- *               digits and letters (`#0af`); `#2465` is an issue number and
- *               `#add` a word.
+ *               value counts anywhere when it repeats one character (`#000`)
+ *               or mixes digits and letters (`#0af`). One made only of digits
+ *               or only of letters counts only in a style value: a Tailwind
+ *               arbitrary value (`bg-[#abc]`), a CSS colour declaration
+ *               (`color: #eef`, not the selector `#add {`), or the string
+ *               given to a colour property (`fill="#cab"`); elsewhere
+ *               `#2465` is an issue number and `#add` a word or a link.
  *   fontSize    a number or length given to `fontSize`, `font-size:` in a
  *               string or CSS, and the Tailwind arbitrary class `text-[13px]`.
  *   lineHeight  the same for `lineHeight`, `line-height:` and `leading-[18px]`.
@@ -36,13 +42,14 @@
  * EVERY FINDING GETS ONE STATUS, the first that applies:
  *   tokenFile   the file is one of `tokenFiles` in policy.json (exact paths)
  *   suppressed  a `design-ok:` comment sits on the line or within the five
- *               lines above: the rule and window of the admin gate
- *               `apps/admin/scripts/check-design-set.mjs`
+ *               lines above: the admin gate's own `isSuppressed`, imported
+ *               from `apps/admin/scripts/design-set.mjs`
  *   allowed     a rule in policy.json `allow` matches it; every rule names
- *               both the files and the values it is for
+ *               both the files and the values it is for, and a rule with
+ *               `"classNames": false` leaves out values in Tailwind classes
  *   designSet   admin source only: the design-set gate already fails a new
- *               one. Read with the gate's own masking and chunk extraction
- *               and judged by its own `designSetViolations`
+ *               one. Read through the gate's own `designSetChunks` (comment
+ *               masking, chunk extraction, judging, `design-ok:`)
  *   uncovered   no check stops a new one
  *
  * Usage:
@@ -50,8 +57,9 @@
  *   node scripts/design-tokens/audit.mjs [--app app|admin] --write-baseline <file>
  *   node scripts/design-tokens/audit.mjs [--app app|admin] --check <file>
  * The report prints Markdown; `--json -` prints only the JSON report. A
- * baseline holds the `uncovered` findings of the apps scanned, so keep one
- * baseline file per `--app`.
+ * baseline holds the `uncovered` findings of the apps scanned, one per line,
+ * so keep one baseline file per `--app`. Rewriting a baseline that grows warns
+ * on stderr. `--root <dir>` scans another checkout (the tests use fixtures).
  *
  * Exit codes: 0 report printed or check clean; 1 `--check` found new or stale
  * entries; 2 bad arguments, policy or baseline.
@@ -64,7 +72,8 @@ import ts from "typescript";
 
 import {
   bareClass,
-  designSetViolations,
+  designSetChunks,
+  isSuppressed,
 } from "../../apps/admin/scripts/design-set.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -95,15 +104,23 @@ const SKIP_DIRS = new Set([
   "test-support",
 ]);
 const SKIP_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$|\.d\.ts$/;
-const SUPPRESS_MARK = "design-ok:";
-const SUPPRESS_LOOKBEHIND = 6; // the line itself plus five above
 /** The files and folder the design-set gate scans; see check-design-set.mjs. */
 const DESIGN_SET_SCOPE = /^apps\/admin\/src\/.*\.tsx?$/;
 
 const HEX =
   /(?<![A-Za-z0-9&#])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![A-Za-z0-9.-])/g;
-/** `#2465` is an issue number and `#add` a word; `#000`, `#fff`, `#0af` count. */
-const NOT_A_COLOR = /^#(?!(.)\1+$)(?:\d{3,4}|[a-f]{3,4})$/i;
+/**
+ * `#2465` is an issue number and `#add` a word, so a short value made only of
+ * digits or only of letters counts only in a style value (see inStyleValue);
+ * `#000`, `#fff` and `#0af` count anywhere.
+ */
+const AMBIGUOUS_HEX = /^#(?!(.)\1+$)(?:\d{3,4}|[a-f]{3,4})$/i;
+/** A CSS property that takes a colour, followed by its value so far. */
+const CSS_COLOUR_VALUE =
+  /(?<![\w-])(?:[a-z-]*color|background|border(?:-[a-z]+)*|outline|fill|stroke|(?:box|text)-shadow|column-rule|text-decoration)\s*:[^;{}]*$/i;
+/** A JS or JSX property whose string value is a colour, compared lower-case without dashes. */
+const COLOUR_PROPERTY =
+  /^(?:\w*colou?r|fill|stroke|background|border(?:top|right|bottom|left|block|inline)?(?:start|end)?|outline|boxshadow|textshadow)$/;
 const COLOR_FN =
   /(?<![A-Za-z0-9-])(?:rgba?|hsla?)\(\s*-?[\d.]+(?:%|deg)?[\s,_][^()]*\)/gi;
 const NONZERO_LENGTH =
@@ -190,14 +207,80 @@ function normaliseValue(value) {
     : normaliseLength(text);
 }
 
-/** The whitespace- or quote-delimited word around `index`. */
+/** The whitespace- or quote-delimited word around `index`, and where it starts. */
 function wordAround(text, index) {
   const stop = /[\s"'`]/;
   let start = index;
   while (start > 0 && !stop.test(text[start - 1])) start -= 1;
   let end = index;
   while (end < text.length && !stop.test(text[end])) end += 1;
-  return text.slice(start, end);
+  return { word: text.slice(start, end), start };
+}
+
+/** Inside the brackets of a Tailwind arbitrary value: `bg-[#abc]`, `shadow-[0_0_1px_#abc]`. */
+function inArbitraryValue(text, index) {
+  const { word, start } = wordAround(text, index);
+  const before = word.slice(0, index - start);
+  return (
+    before.lastIndexOf("[") > before.lastIndexOf("]") &&
+    word.indexOf("]", index - start) !== -1
+  );
+}
+
+/**
+ * A value that can only be a colour: in a Tailwind arbitrary value, or after a
+ * CSS colour property in CSS or in a string (`color: #eef`, not the selector
+ * `#add {`), or the whole value of a colour property (`styleValue`). Never a
+ * `url(#id)` reference.
+ */
+function inStyleValue(text, index, styleValue) {
+  const before = text.slice(Math.max(0, index - 200), index);
+  if (/url\(\s*["']?$/i.test(before)) return false;
+  if (styleValue || inArbitraryValue(text, index)) return true;
+  if (!CSS_COLOUR_VALUE.test(before)) return false;
+  return /[{;}]/.exec(text.slice(index))?.[0] !== "{";
+}
+
+/**
+ * The name of the property or JSX attribute whose value `node` is, through
+ * parentheses, casts, conditionals and fallbacks; null otherwise.
+ */
+function ownerName(node) {
+  let child = node;
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    if (
+      ts.isParenthesizedExpression(parent) ||
+      ts.isAsExpression(parent) ||
+      ts.isSatisfiesExpression(parent) ||
+      ts.isNonNullExpression(parent) ||
+      ts.isTypeAssertionExpression(parent) ||
+      ts.isJsxExpression(parent) ||
+      (ts.isConditionalExpression(parent) && child !== parent.condition) ||
+      (ts.isBinaryExpression(parent) &&
+        (parent.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
+          parent.operatorToken.kind === ts.SyntaxKind.BarBarToken))
+    ) {
+      child = parent;
+      continue;
+    }
+    if (ts.isPropertyAssignment(parent) && parent.initializer === child) {
+      const { name } = parent;
+      return ts.isIdentifier(name) || ts.isStringLiteralLike(name)
+        ? name.text
+        : null;
+    }
+    if (ts.isJsxAttribute(parent) && ts.isIdentifier(parent.name)) {
+      return parent.name.text;
+    }
+    return null;
+  }
+  return null;
+}
+
+function isColourProperty(name) {
+  return (
+    name !== null && COLOUR_PROPERTY.test(name.replace(/-/g, "").toLowerCase())
+  );
 }
 
 /**
@@ -223,9 +306,17 @@ function compilePolicy(policy) {
         `allow rule ${JSON.stringify(rule.id ?? null)} needs an id, paths and values`,
       );
     }
+    if (rule.classNames !== undefined && typeof rule.classNames !== "boolean") {
+      throw new Error(
+        `allow rule ${JSON.stringify(rule.id)}: classNames must be true or false`,
+      );
+    }
     return {
       id: rule.id,
       categories: rule.categories ? new Set(rule.categories) : null,
+      // false: the rule covers plain values only, so the same value written
+      // in a Tailwind class (`bg-[#3B82F6]`) in the same file still counts.
+      classNames: rule.classNames !== false,
       paths: exactFiles(rule.paths, `allow rule ${JSON.stringify(rule.id)}`),
       values: new Set(rule.values.map(normaliseValue)),
     };
@@ -233,18 +324,28 @@ function compilePolicy(policy) {
   return { tokenFiles, allow };
 }
 
-/** Raw findings in one source string: `{ category, value, index, word }`. */
+/**
+ * Raw findings in one source string: `{ category, value, index, word, inClass }`.
+ * `inClass` marks a value written in a Tailwind class, which an allow rule with
+ * `classNames: false` does not cover.
+ */
 function rawFindings(source, file) {
   const found = [];
-  const addColors = (text, offset) => {
+  const addColors = (text, offset, styleValue = false) => {
     for (const pattern of [HEX, COLOR_FN]) {
       for (const match of text.matchAll(pattern)) {
-        if (NOT_A_COLOR.test(match[0])) continue;
+        if (
+          AMBIGUOUS_HEX.test(match[0]) &&
+          !inStyleValue(text, match.index, styleValue)
+        ) {
+          continue;
+        }
         found.push({
           category: "color",
           value: normaliseColor(match[0]),
           index: offset + match.index,
-          word: wordAround(text, match.index),
+          word: wordAround(text, match.index).word,
+          inClass: inArbitraryValue(text, match.index),
         });
       }
     }
@@ -257,6 +358,7 @@ function rawFindings(source, file) {
         value: normaliseLength(match[2]),
         index: offset + match.index,
         word: null,
+        inClass: false,
       });
     }
   };
@@ -274,6 +376,7 @@ function rawFindings(source, file) {
           value: `${sign}${normaliseLength(inner)}`,
           index: offset + match.index,
           word: match[0],
+          inClass: true,
         });
       }
     }
@@ -379,6 +482,7 @@ function rawFindings(source, file) {
         value: normaliseLength(value),
         index: node.getStart(sf),
         word: null,
+        inClass: false,
       });
     }
   };
@@ -393,7 +497,11 @@ function rawFindings(source, file) {
     ) {
       const start = node.getStart(sf);
       const text = source.slice(start, node.end);
-      addColors(text, start);
+      const styleValue =
+        (ts.isStringLiteral(node) ||
+          ts.isNoSubstitutionTemplateLiteral(node)) &&
+        isColourProperty(ownerName(node));
+      addColors(text, start, styleValue);
       addCssDeclarations(text, start);
       addTailwind(text, start);
     } else if (ts.isPropertyAssignment(node)) {
@@ -436,61 +544,19 @@ function lineStartsOf(source) {
   return starts;
 }
 
-/** A `design-ok:` comment on the line or within the five lines above. */
-function suppressedAt(lines, line) {
-  return lines
-    .slice(Math.max(0, line - SUPPRESS_LOOKBEHIND), line)
-    .some((text) => text.includes(SUPPRESS_MARK));
-}
-
-/*
- * maskComments and extractChunks are copied from
- * apps/admin/scripts/check-design-set.mjs, which exports nothing. They decide
- * what that gate can see, so "already blocked by the design-set check" must use
- * them rather than the parser: the gate masks everything after `https://` on a
- * line as a comment. A test keeps both copies equal to the gate's source.
+/**
+ * The chunks the design-set gate reports in one file, with their offsets. The
+ * gate's own reading (`designSetChunks`) decides what it can see: it masks
+ * everything after `https://` on a line as a comment, so "already blocked by
+ * the design-set check" must not use the parser.
  */
-function maskComments(text) {
-  return text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (match) =>
-    match.replace(/[^\n]/g, " "),
-  );
-}
-
-function extractChunks(text) {
-  const chunks = [];
-  const quoted = /(["'])((?:\\.|(?!\1)[^\\\n])*)\1/g;
-  for (let m; (m = quoted.exec(text));) {
-    chunks.push({ value: m[2], index: m.index });
-  }
-  const template = /`((?:\\.|[^`\\])*)`/g;
-  for (let m; (m = template.exec(text));) {
-    const body = m[1];
-    const start = m.index + 1;
-    let cursor = 0;
-    for (const part of body.split(/\$\{[^}]*\}/g)) {
-      const at = body.indexOf(part, cursor);
-      const offset = at === -1 ? cursor : at;
-      chunks.push({ value: part, index: start + offset });
-      cursor = offset + part.length;
-    }
-  }
-  return chunks;
-}
-
-/** The chunks the design-set gate reports in one file, with their offsets. */
-function gateFindings(source, file, lines, starts) {
-  const flagged = [];
-  for (const chunk of extractChunks(maskComments(source))) {
-    const tokens = designSetViolations(chunk.value, { file }).map(
-      (v) => v.token,
-    );
-    if (tokens.length === 0) continue;
-    if (suppressedAt(lines, lineOf(chunk.index, starts))) continue;
+function gateFindings(source, file) {
+  return designSetChunks(source, { file }).map((chunk) => ({
+    start: chunk.index,
     // A quoted chunk's index is its opening quote, so the span runs one past.
-    const end = chunk.index + chunk.value.length + 1;
-    flagged.push({ start: chunk.index, end, tokens: new Set(tokens) });
-  }
-  return flagged;
+    end: chunk.index + chunk.value.length + 1,
+    tokens: new Set(chunk.violations.map((v) => v.token)),
+  }));
 }
 
 /**
@@ -503,9 +569,7 @@ export function scanSource(source, file, policy = {}) {
   const lines = source.split("\n");
   const isTokenFile = compiled.tokenFiles.has(file);
   const starts = lineStartsOf(source);
-  const gate = DESIGN_SET_SCOPE.test(file)
-    ? gateFindings(source, file, lines, starts)
-    : [];
+  const gate = DESIGN_SET_SCOPE.test(file) ? gateFindings(source, file) : [];
   const blockedByGate = (index, word) => {
     const { token } = bareClass(word);
     return gate.some(
@@ -513,12 +577,13 @@ export function scanSource(source, file, policy = {}) {
     );
   };
 
-  const statusOf = (category, value, index, line, word) => {
+  const statusOf = ({ category, value, index, word, inClass }, line) => {
     if (isTokenFile) return { status: "tokenFile", rule: null };
-    if (suppressedAt(lines, line)) return { status: "suppressed", rule: null };
+    if (isSuppressed(lines, line)) return { status: "suppressed", rule: null };
     const hit = compiled.allow.find(
       (r) =>
         (!r.categories || r.categories.has(category)) &&
+        (r.classNames || !inClass) &&
         r.paths.has(file) &&
         r.values.has(value),
     );
@@ -529,18 +594,16 @@ export function scanSource(source, file, policy = {}) {
     return { status: "uncovered", rule: null };
   };
 
-  const findings = rawFindings(source, file).map(
-    ({ category, value, index, word }) => {
-      const line = lineOf(index, starts);
-      return {
-        file,
-        line,
-        category,
-        value,
-        ...statusOf(category, value, index, line, word),
-      };
-    },
-  );
+  const findings = rawFindings(source, file).map((raw) => {
+    const line = lineOf(raw.index, starts);
+    return {
+      file,
+      line,
+      category: raw.category,
+      value: raw.value,
+      ...statusOf(raw, line),
+    };
+  });
 
   return findings.sort(
     (a, b) =>
@@ -792,11 +855,32 @@ function isBaseline(json) {
   );
 }
 
+/**
+ * One finding per line, so fixing a value removes or edits one line of the
+ * baseline and a review reads the diff at a glance.
+ */
+function formatBaseline(findings) {
+  if (findings.length === 0) return '{\n  "findings": []\n}\n';
+  const rows = findings.map((e) => `    ${JSON.stringify(e)}`).join(",\n");
+  return `{\n  "findings": [\n${rows}\n  ]\n}\n`;
+}
+
+/** The total of the baseline about to be rewritten, or null when there is none. */
+function previousTotal(file) {
+  try {
+    const json = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (!isBaseline(json)) return null;
+    return json.findings.reduce((s, e) => s + (e.count ?? 1), 0);
+  } catch {
+    return null;
+  }
+}
+
 function usage(message) {
   console.error(`audit: ${message}`);
   console.error(
     "usage: node scripts/design-tokens/audit.mjs [--app app|admin] [--commit <sha>] " +
-      "[--json <file>|-] [--write-baseline <file>] [--check <file>]",
+      "[--json <file>|-] [--write-baseline <file>] [--check <file>] [--root <dir>]",
   );
   return 2;
 }
@@ -809,6 +893,7 @@ function main(argv) {
     "--json",
     "--write-baseline",
     "--check",
+    "--root",
   ]);
   for (let i = 0; i < argv.length; i += 2) {
     const value = argv[i + 1];
@@ -853,14 +938,15 @@ function main(argv) {
     }
   }
 
+  const repoRoot = opts.root ? path.resolve(opts.root) : REPO_ROOT;
   const apps = opts.app ? [opts.app] : Object.keys(APPS);
   const roots = apps.map((name) => APPS[name].root);
   const results = [];
   for (const name of apps) {
     const { root, scan } = APPS[name];
     for (const dir of scan) {
-      for (const abs of walk(path.join(REPO_ROOT, root, dir))) {
-        const file = toPosix(path.relative(REPO_ROOT, abs));
+      for (const abs of walk(path.join(repoRoot, root, dir))) {
+        const file = toPosix(path.relative(repoRoot, abs));
         results.push({
           file,
           findings: scanSource(fs.readFileSync(abs, "utf8"), file, policy),
@@ -891,14 +977,19 @@ function main(argv) {
         byText(a.category, b.category) ||
         byText(a.value, b.value),
     );
-    fs.writeFileSync(
-      opts["write-baseline"],
-      `${JSON.stringify({ findings }, null, 2)}\n`,
-    );
+    const before = previousTotal(opts["write-baseline"]);
+    fs.writeFileSync(opts["write-baseline"], formatBaseline(findings));
     const total = findings.reduce((s, e) => s + e.count, 0);
     console.log(
-      `audit: baseline written with ${total} uncovered finding(s) across ${findings.length} fingerprint(s).`,
+      `audit: baseline written with ${total} uncovered finding(s) across ${findings.length} fingerprint(s)` +
+        (before === null ? "." : `, from ${before} to ${total}.`),
     );
+    if (before !== null && total > before) {
+      console.error(
+        `audit: the baseline grew from ${before} to ${total} finding(s). ` +
+          "A baseline only shrinks: a reviewer must agree to every new entry.",
+      );
+    }
     return 0;
   }
 
@@ -913,7 +1004,9 @@ function main(argv) {
       }
       console.error(
         `\n${added.length} new finding(s). Use a token, add a \`design-ok:\` comment ` +
-          "saying why the literal is right, or propose an allow rule in policy.json.\n",
+          "saying why the literal is right, or propose an allow rule in policy.json.\n" +
+          "A moved or renamed file carries its findings with it: rewrite the baseline " +
+          "with `npm run design-tokens:baseline` and commit it with the move.\n",
       );
     }
     if (stale.length > 0) {

@@ -292,6 +292,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## CI
 
+### 2026-11-06 — A check that must agree with another check imports its reading code
+- Lesson: When one source scan must see a file exactly as another gate does, move the gate's reading functions into a module with no side effects and import them in both; pin the agreement by running both on one fixture, not by comparing function text.
+- Why: The token audit kept text copies of the design-set gate's comment masking and chunk extraction; a test kept the text equal but not the `design-ok:` window or how the copies were called, so the two could disagree with every test green.
+- Source: #3357 (design-token ratchet), #5046 review LOW
+
 ### 2026-11-06 — Give `risk-tier.mjs --files` one argument per path
 - Lesson: Feed `scripts/risk-tier.mjs --files` from `git diff -z --name-only --no-renames origin/main...HEAD | xargs -0 -n 100`, never from an unquoted shell variable such as `--files $FILES`.
 - Why: zsh does not split an unquoted variable, so the script got all eight paths as one name with newlines in it, matched no rule and printed `Risk tier: low` and `founder-lock: ok` for a medium-tier API change.

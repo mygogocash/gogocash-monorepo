@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -15,6 +16,10 @@ import { fileURLToPath } from "node:url";
 import { compareToBaseline, scanSource } from "./audit.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./audit.mjs", import.meta.url));
+const GATE = fileURLToPath(
+  new URL("../../apps/admin/scripts/check-design-set.mjs", import.meta.url),
+);
+const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const POLICY = JSON.parse(
   readFileSync(new URL("./policy.json", import.meta.url), "utf8"),
 );
@@ -267,22 +272,67 @@ test("the design-set split reads what the gate reads, so a class after a URL is 
   ]);
 });
 
-test("the copied comment masking and chunk extraction are the gate's own", () => {
-  const gate = readFileSync(
-    new URL("../../apps/admin/scripts/check-design-set.mjs", import.meta.url),
-    "utf8",
-  );
-  const mine = readFileSync(SCRIPT, "utf8");
-  for (const name of ["maskComments", "extractChunks"]) {
-    const body = (text) =>
-      new RegExp(`^function ${name}\\(text\\) \\{[\\s\\S]*?^\\}`, "m").exec(
-        text,
-      )?.[0];
-    assert.ok(body(gate), `${name} is no longer in check-design-set.mjs`);
-    assert.equal(
-      body(mine),
-      body(gate),
-      `${name} differs from the gate's copy`,
+test("the audit marks as design-set exactly what the design-set gate reports", (t) => {
+  // One file run through the real gate and through the audit. The gate cannot
+  // see a class after `https://` (it masks the rest of the line as a comment),
+  // honours `design-ok:` on the line or within the five lines above, and splits
+  // a template literal on `${...}`. The audit must agree line for line.
+  const source = [
+    'export const A = () => <a href="https://x.co" className="text-[11px]">x</a>;',
+    'const label = "text-[11px] text-[#ff0000]";',
+    "// design-ok: a reviewed exception",
+    "",
+    "",
+    "",
+    "",
+    'const fiveBelow = "text-[13px]";',
+    'const sixBelow = "text-[14px]";',
+    "const tpl = `text-[12px] ${x} text-[#00ff00]`;",
+    "/* text-[15px] in a comment */",
+  ].join("\n");
+  const fixture = path.join(tempDir(t), "Parity.tsx");
+  writeFileSync(fixture, source);
+  const gate = spawnSync(process.execPath, [GATE, fixture], {
+    encoding: "utf8",
+  });
+  const fromGate = [
+    ...gate.stderr.matchAll(/Parity\.tsx:(\d+) {2}(?:SIZE|COLOR)\[([^\s]+)\]/g),
+  ]
+    .map(([, line, token]) => {
+      const inner = /^text-\[(.+)\]$/.exec(token)[1];
+      return /^#/.test(inner)
+        ? `${line}:color:${inner.toUpperCase()}`
+        : `${line}:fontSize:${inner.replace(/px$/, "")}`;
+    })
+    .sort();
+  const fromAudit = scanSource(source, ADMIN)
+    .filter((f) => f.status === "designSet")
+    .map((f) => `${f.line}:${f.category}:${f.value}`)
+    .sort();
+  assert.deepEqual(fromGate, [
+    "10:color:#00FF00",
+    "10:fontSize:12",
+    "2:color:#FF0000",
+    "2:fontSize:11",
+    "9:fontSize:14",
+  ]);
+  assert.deepEqual(fromAudit, fromGate);
+});
+
+test("the audit and the gate keep no reading code of their own", () => {
+  // The comment masking, chunk extraction and `design-ok:` window live once,
+  // in apps/admin/scripts/design-set.mjs, and both import them (#3357).
+  for (const file of [SCRIPT, GATE]) {
+    const text = readFileSync(file, "utf8");
+    assert.doesNotMatch(
+      text,
+      /function (?:maskComments|extractChunks|isSuppressed|suppressedAt|lineOf)\(text/,
+      `${path.basename(file)} defines its own reading function`,
+    );
+    assert.doesNotMatch(
+      text,
+      /["']design-ok:["']|SUPPRESS_LOOKBEHIND/,
+      `${path.basename(file)} keeps its own design-ok window`,
     );
   }
 });
@@ -372,6 +422,100 @@ test("a short hex that reads as a word, or runs into a dot, is not a colour", ()
   ]);
 });
 
+test("a short hex made only of letters or digits counts in a style value, never in prose or a link", () => {
+  const source = [
+    'const cls = "bg-[#abc] border-[#eef]/50 shadow-[0_0_0_1px_#cab] p-4";',
+    'const s = { color: "#eef", fill: "#123", borderColor: dark ? "#abc" : "#fed" };',
+    'export const X = () => <path fill="#cab" stopColor={"#bad"} />;',
+    'const css = "color: #dad; border: 1px solid #bed";',
+    'const link = { href: "#add", note: "see #2465 and #cafe" };',
+    'const prose = "Status: #add, refs: #1234";',
+    'const ref = "bg-[url(#add)] #fed";',
+  ].join("\n");
+  assert.deepEqual(brief(scanSource(source, APP)), [
+    "1:color:#ABC",
+    "1:color:#CAB",
+    "1:color:#EEF",
+    "2:color:#123",
+    "2:color:#ABC",
+    "2:color:#EEF",
+    "2:color:#FED",
+    "3:color:#BAD",
+    "3:color:#CAB",
+    "4:color:#BED",
+    "4:color:#DAD",
+  ]);
+});
+
+test("in CSS, a short hex made only of letters counts in a declaration, not in a selector", () => {
+  const css = [
+    "#add { color: #eef; }",
+    ".border:hover #bad { border: 1px solid #cab }",
+    "@media (min-width: 1px) { .b { background:#fed } }",
+  ].join("\n");
+  assert.deepEqual(brief(scanSource(css, "apps/admin/src/app/globals.css")), [
+    "1:color:#EEF",
+    "2:color:#CAB",
+    "3:color:#FED",
+  ]);
+});
+
+test("an allow rule with classNames false covers plain values, not the same value in a Tailwind class", () => {
+  const policy = {
+    allow: [
+      {
+        id: "chart",
+        categories: ["color", "radius"],
+        classNames: false,
+        paths: [ADMIN],
+        values: ["#3B82F6", "8"],
+      },
+    ],
+  };
+  const source = [
+    'export const SERIES = ["#3B82F6"];',
+    'const card = "border-l-[#3B82F6] bg-[#3B82F6]/[0.06] rounded-[8px]";',
+    "const options = { borderRadius: 8 };",
+  ].join("\n");
+  assert.deepEqual(
+    scanSource(source, ADMIN, policy).map(
+      (f) => `${f.line}:${f.category}:${f.value}:${f.status}`,
+    ),
+    [
+      "1:color:#3B82F6:allowed",
+      "2:color:#3B82F6:uncovered",
+      "2:color:#3B82F6:uncovered",
+      "2:radius:8:uncovered",
+      "3:radius:8:allowed",
+    ],
+  );
+  assert.throws(
+    () =>
+      scanSource("", ADMIN, {
+        allow: [{ ...policy.allow[0], classNames: "no" }],
+      }),
+    /classNames must be true or false/,
+  );
+});
+
+test("the shipped chart rules allow the chart options, not the summary-card classes beside them", () => {
+  const file = "apps/admin/src/constants/statisticsChartTheme.ts";
+  const findings = scanSource(
+    readFileSync(path.join(REPO, file), "utf8"),
+    file,
+    POLICY,
+  );
+  const at = (line) =>
+    findings.filter((f) => f.line === line).map((f) => f.status);
+  assert.deepEqual(at(6), ["allowed"]);
+  assert.deepEqual(at(14), ["uncovered", "uncovered", "uncovered"]);
+  assert.equal(
+    findings.filter((f) => f.status === "allowed").length,
+    4,
+    "only the four series colours are chart options",
+  );
+});
+
 test("the command exits 0 on a clean check and 1 on a stale baseline entry", (t) => {
   const baseline = path.join(tempDir(t), "baseline.json");
   assert.equal(run(["--app", "admin", "--write-baseline", baseline]).status, 0);
@@ -403,4 +547,161 @@ test("the command still runs when started through a symlink", (t) => {
   const result = run(["--app", "web"], link);
   assert.equal(result.status, 2);
   assert.match(result.stderr, /--app must be one of admin, app/);
+});
+
+/** A throwaway repository holding the given files. */
+const fixtureRepo = (t, files) => {
+  const root = tempDir(t);
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), text);
+  }
+  return root;
+};
+const EMPTY_BASELINE = '{ "findings": [] }\n';
+
+test("--check fails on a new raw hex in a screen file in either app, and names it", (t) => {
+  const root = fixtureRepo(t, {
+    "apps/app/src/screens/NewScreen.tsx":
+      'export const s = { flex: 1 };\nexport const t = { color: "#123456" };\n',
+    "apps/admin/src/app/new/page.tsx":
+      'export const cls = "rounded-md border-[#C9D8F5]";\n',
+  });
+  const baseline = path.join(root, "baseline.json");
+  writeFileSync(baseline, EMPTY_BASELINE);
+
+  const app = run(["--root", root, "--app", "app", "--check", baseline]);
+  assert.equal(app.status, 1, app.stderr);
+  assert.match(
+    app.stderr,
+    /apps\/app\/src\/screens\/NewScreen\.tsx:2 {2}color {2}#123456/,
+  );
+  assert.doesNotMatch(app.stderr, /apps\/admin/);
+
+  const admin = run(["--root", root, "--app", "admin", "--check", baseline]);
+  assert.equal(admin.status, 1, admin.stderr);
+  assert.match(
+    admin.stderr,
+    /apps\/admin\/src\/app\/new\/page\.tsx:1 {2}color {2}#C9D8F5/,
+  );
+});
+
+test("--check passes on the recorded findings, fails on one more, and lets a design-ok through", (t) => {
+  const screen = "apps/app/src/screens/NewScreen.tsx";
+  const root = fixtureRepo(t, {
+    [screen]: 'export const t = { color: "#123456" };\n',
+  });
+  const baseline = path.join(root, "baseline.app.json");
+  const check = () =>
+    run(["--root", root, "--app", "app", "--check", baseline]);
+  const write = run([
+    "--root",
+    root,
+    "--app",
+    "app",
+    "--write-baseline",
+    baseline,
+  ]);
+  assert.equal(write.status, 0, write.stderr);
+  assert.equal(check().status, 0);
+
+  writeFileSync(
+    path.join(root, screen),
+    'export const t = { color: "#123456" };\nexport const u = { borderColor: "#123456" };\n',
+  );
+  const more = check();
+  assert.equal(more.status, 1);
+  assert.match(more.stderr, /NewScreen\.tsx:2 {2}color {2}#123456/);
+
+  writeFileSync(
+    path.join(root, screen),
+    'export const t = { color: "#123456" };\n// design-ok: the partner asked for this exact border\nexport const u = { borderColor: "#123456" };\n',
+  );
+  assert.equal(check().status, 0);
+});
+
+test("a baseline holds one finding per line, so a fixed value removes one line", (t) => {
+  const root = fixtureRepo(t, {
+    "apps/app/src/screens/A.tsx":
+      'export const t = { color: "#123456", padding: 12 };\nexport const u = { color: "#123456" };\n',
+  });
+  const baseline = path.join(root, "baseline.json");
+  assert.equal(
+    run(["--root", root, "--app", "app", "--write-baseline", baseline]).status,
+    0,
+  );
+  assert.equal(
+    readFileSync(baseline, "utf8"),
+    [
+      "{",
+      '  "findings": [',
+      '    {"file":"apps/app/src/screens/A.tsx","category":"color","value":"#123456","count":2},',
+      '    {"file":"apps/app/src/screens/A.tsx","category":"spacing","value":"12","count":1}',
+      "  ]",
+      "}",
+      "",
+    ].join("\n"),
+  );
+});
+
+test("rewriting a baseline that grows says so, so the growth is a decision", (t) => {
+  const screen = "apps/app/src/screens/A.tsx";
+  const root = fixtureRepo(t, {
+    [screen]: 'export const t = { color: "#123456" };\n',
+  });
+  const baseline = path.join(root, "baseline.json");
+  const rewrite = () =>
+    run(["--root", root, "--app", "app", "--write-baseline", baseline]);
+  writeFileSync(baseline, EMPTY_BASELINE);
+  const grown = rewrite();
+  assert.equal(grown.status, 0);
+  assert.match(grown.stderr, /baseline grew from 0 to 1 finding/);
+
+  writeFileSync(path.join(root, screen), "export {};\n");
+  const shrunk = rewrite();
+  assert.equal(shrunk.status, 0);
+  assert.equal(shrunk.stderr, "");
+  assert.match(shrunk.stdout, /from 1 to 0/);
+});
+
+test("the whole tree passes on each app's recorded baseline", () => {
+  for (const app of ["admin", "app"]) {
+    const result = run([
+      "--app",
+      app,
+      "--check",
+      path.join(REPO, `scripts/design-tokens/baseline.${app}.json`),
+    ]);
+    assert.equal(result.stderr, "", `${app}: ${result.stderr}`);
+    assert.equal(result.status, 0);
+  }
+});
+
+test("CI runs the check: the admin lint:ci, the app test suite and the delivery suite", () => {
+  const json = (file) =>
+    JSON.parse(readFileSync(path.join(REPO, file), "utf8"));
+  const admin = json("apps/admin/package.json").scripts;
+  assert.match(admin["lint:ci"], /npm run lint:design-tokens(?: |$)/);
+  assert.match(admin.lint, /npm run lint:design-tokens(?: |$)/);
+  assert.equal(
+    admin["lint:design-tokens"],
+    "node ../../scripts/design-tokens/audit.mjs --app admin --check ../../scripts/design-tokens/baseline.admin.json",
+  );
+
+  const guard = readFileSync(
+    path.join(REPO, "apps/app/src/__tests__/design-token-ratchet.test.ts"),
+    "utf8",
+  );
+  assert.match(guard, /"--app",\s*"app",\s*"--check"/);
+  assert.match(guard, /scripts\/design-tokens\/baseline\.app\.json/);
+
+  const root = json("package.json").scripts;
+  assert.match(
+    root["test:delivery-scripts"],
+    /(?:^| )scripts\/design-tokens\/audit\.test\.mjs(?: |$)/,
+  );
+  assert.equal(
+    root["test:design-tokens"],
+    "node --test scripts/design-tokens/audit.test.mjs",
+  );
 });
