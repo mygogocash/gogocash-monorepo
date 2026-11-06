@@ -349,6 +349,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## testing
 
+### 2026-11-06 — A "nothing found" source scan must also prove it finds something
+- Lesson: Next to the "no file breaks the rule" assertion, assert that the same scan finds the allowed file's own hits (and reaches every code folder), and run the scanner on a throwaway folder that breaks the rule in every import form.
+- Why: A walker that skips folders or a pattern that matches nothing returns an empty list, so the main assertion passes without reading anything; on #3353 four of eight mutants were caught only by those two extra tests.
+- Source: #3353 (phosphor import guard, mutants M1 to M8)
+
 ### 2026-11-06 — Pin focus after a Try again's read answers, not after the click
 - Lesson: To test where focus goes after Try again, hold the read with a promise, click, and assert focus only after the read answers (success, 403 and 5xx each); a TanStack refetch over cached data keeps `isError` true, so the button stays mounted and focused until then.
 - Why: The button leaves only when the answer lands, so a test that checks focus right after the click passes while the browser drops focus to the body a moment later; page 44's editor shipped that way.
