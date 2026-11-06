@@ -676,6 +676,85 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
     expect(screen.getByRole("radio", { name: "Release" })).toBeDisabled();
   });
 
+  it("a Release pick dropped when the Keep card turns into Update note says the conversion changed, never that Release is closed: Release stays open (#5218 round 4, Low 1)", async () => {
+    api.previewHeldConversion
+      .mockResolvedValueOnce(
+        heldPreview(board("90452"), "tok-90452-first-0000"),
+      )
+      .mockResolvedValueOnce(keptPreview(board("90452")));
+    // Another admin's first Keep holds the run lock when this Release lands.
+    api.decideHeldConversion.mockRejectedValueOnce({
+      status: 409,
+      data: {
+        statusCode: 409,
+        code: "OPERATION_IN_PROGRESS",
+        message:
+          "Another admin is already running this on the same record. Nothing was written. Refresh and check the result.",
+      },
+    });
+    const user = userEvent.setup();
+    renderDecision(board("90452"));
+    await user.click(await screen.findByRole("radio", { name: "Release" }));
+    await user.type(screen.getByRole("textbox", { name: "Reason" }), REASON);
+    await user.click(screen.getByRole("checkbox", { name: TICK }));
+    await user.click(screen.getByRole("button", { name: /^Release to/ }));
+    await screen.findByRole("alert");
+    await screen.findByRole("radio", { name: "Update note" });
+    // The re-read shows the row kept; Release is still possible, but the pick
+    // and its reason were dropped, so the admin picks again.
+    const release = screen.getByRole("radio", { name: "Release" });
+    expect(release).toBeEnabled();
+    expect(release).not.toBeChecked();
+    expect(
+      screen.getByText(
+        "The reason you typed was cleared, because this conversion changed after you opened it. Pick a decision above to go on.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/no longer open/)).toBeNull();
+  });
+
+  it("a typed reason emptied because nothing is open any more says Nothing to decide, never the cleared line (#5218 round 4, Low 2)", async () => {
+    api.previewHeldConversion
+      .mockResolvedValueOnce(
+        heldPreview(board("90401"), "tok-90401-first-0000"),
+      )
+      .mockResolvedValueOnce(
+        heldPreview(
+          heldRow({
+            ...board("90401"),
+            open_hold: false,
+            release: {
+              possible: false,
+              restores_to: null,
+              refusal: "already_released",
+            },
+          }),
+        ),
+      );
+    api.decideHeldConversion.mockResolvedValueOnce({
+      kept: false,
+      reason: "not_an_open_hold",
+      operation_status: "refused",
+      idempotency_key: "server-echo-0000099",
+      replayed: false,
+    });
+    const user = userEvent.setup();
+    renderDecision(board("90401"));
+    await user.type(
+      await screen.findByRole("textbox", { name: "Reason" }),
+      "Still waiting for the partner export",
+    );
+    await user.click(screen.getByRole("checkbox", { name: TICK }));
+    await user.click(screen.getByRole("button", { name: "Keep on hold" }));
+    expect(
+      await screen.findByText(
+        "Nothing to decide: this conversion is no longer an open hold.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(REASON_CLEARED)).toBeNull();
+    expect(screen.queryByText(PICK_A_DECISION)).toBeNull();
+  });
+
   it("changing the decision clears the reason typed for the other one (#5218 r2, M1)", async () => {
     api.previewHeldConversion.mockResolvedValue(heldPreview(board("90401")));
     const user = userEvent.setup();

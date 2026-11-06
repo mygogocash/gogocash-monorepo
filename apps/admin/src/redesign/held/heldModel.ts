@@ -566,12 +566,14 @@ export function chosenDecision(
 export const PICK_A_DECISION = "Pick a decision above to go on.";
 
 /**
- * Said when the panel emptied a reason the admin typed, because the decision
- * it was for is no longer open (#5218 round 3 delta, L2). Never said when the
- * admin switched cards themselves.
+ * Said when the panel emptied a reason the admin typed because a fresh read of
+ * the conversion changed the cards (#5218 round 3 delta, L2). The cause it
+ * names holds on every such path: the chosen card turned off, or a Release
+ * pick dropped when the Keep card turned into Update note while Release stays
+ * open (round 4, L1). Never said when the admin switched cards themselves.
  */
 export const REASON_CLEARED =
-  "The reason you typed was cleared, because the decision it was for is no longer open. Pick a decision above to go on.";
+  "The reason you typed was cleared, because this conversion changed after you opened it. Pick a decision above to go on.";
 
 /** A decision that got no clear answer: which one, and the note it sent (#5218). */
 export type UnknownDecision = { decision: HeldDecisionKind; note: string };

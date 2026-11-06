@@ -440,8 +440,10 @@ describe("heldModel decision rules (#4202 slice 2)", () => {
       expect(decisionRefusalWords("kept_since_preview")).toBe(
         "Another admin kept it on hold after you opened it, so your reason was not saved. Their note is under Update note; pick it to change the note",
       );
+      // #5218 round 4 Low 1: a cause true on every path that empties the box,
+      // including a Release that stays open when the Keep card turns into Update note.
       expect(REASON_CLEARED).toBe(
-        "The reason you typed was cleared, because the decision it was for is no longer open. Pick a decision above to go on.",
+        "The reason you typed was cleared, because this conversion changed after you opened it. Pick a decision above to go on.",
       );
     });
 
