@@ -29,6 +29,21 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: `sticky bottom-4` is measured from the viewport, not the page column, so a frame-level bottom padding does not move it; UnsavedBar, Create brand's bar and the Sign-in options bar would sit under a 64px dock with Save hidden. A toast portalled to the body sits outside the frame and cannot read a variable set only on the frame (review L1), and dropping the frame's bottom space while typing shrinks the page under the caret (review L4).
 - Source: card #5707 (Dock slice, review round 1 L1, L4)
 
+### 2026-11-07 — Dark residue is too bright, not too dim: pin a line between 3:1 and its own word
+- Lesson: Test a redesign colour fix in dark with `src/redesign/testing/themeColours.ts` (`drawnColour` reads the class list and tokens.json; `dark:` wins in dark), and for a border assert both `>= 3` on its ground and `<` the contrast of the text it frames.
+- Why: A light pastel such as `border-[#F3C2AE]` reads 10:1 on a dark card, so a plain `>= 3` test passes on the bug; only the upper bound fails it. happy-dom loads no CSS, so `getComputedStyle` cannot see either.
+- Source: card #5705 (S2)
+
+### 2026-11-07 — Clear `apps/admin/.next` between before and after browser passes
+- Lesson: When you swap source files to main and back for before/after screenshots, stop `next dev`, delete `apps/admin/.next` and start again before each pass; then check a class used in one swapped file only.
+- Why: Turbopack's dev cache kept a stale Tailwind candidate set after the swap, so `bg-[#FFF8F5]` (used only in `MemberStat.tsx`) had no rule and the before shot drew a transparent card that main does not draw.
+- Source: card #5705 (S2)
+
+### 2026-11-07 — A `design-ok:` or `dark-ok:` comment covers the five lines below it, by accident too
+- Lesson: Put a suppression comment on or directly above the line it covers, never after it; when you add lines above a raw-hex constant, run `npm run lint:ci` before pushing.
+- Why: `PANEL_TEXTAREA`'s `#757575` passed only because the `#F3C2AE` comment above `PANEL_RETURNED` sat within five lines; one added comment line pushed it out and `lint:design-set` failed.
+- Source: card #5705 (S2)
+
 ### 2026-11-07 — Clearing and setting the same error in one press is no change: flush the clear
 - Lesson: When a check run at the press (not a server answer) can find the same problem twice, `setError(null)` then `setError(words)` in one handler batch into no change, so the alert stays the same node and is not read out again. Draw the clear first with `flushSync(() => setError(null))` from `react-dom`, then set the words, and pin it with "the second alert is a new node".
 - Why: Page 50's question kept "Pick a send time after now." as one node on a second Confirm; the clear-on-start fix of #5683 only works when the words come back in a later render (a server answer).

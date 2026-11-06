@@ -427,7 +427,7 @@ function OpenDialog({
           latest.current.onClose();
         }
       }}
-      className={`bg-ggc-ink/55 fixed inset-0 z-50 flex ${PLACEMENT[placement].scrim}`}
+      className={`bg-ggc-scrim/55 fixed inset-0 z-50 flex ${PLACEMENT[placement].scrim}`}
     >
       <div
         ref={dialogRef}

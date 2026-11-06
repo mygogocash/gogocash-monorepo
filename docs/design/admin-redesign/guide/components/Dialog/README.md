@@ -32,7 +32,7 @@ Not for:
 
 ## Anatomy and sizes
 
-- Scrim: `ink` at 55% over the whole window, the dialog centred, 16px from the edges. It is drawn at the body through a portal, so a transformed page column (`PageTransition`) cannot pull it down. The server draws nothing.
+- Scrim: `scrim` at 55% over the whole window, the dialog centred, 16px from the edges. `scrim` is ink's value in light and black in dark, so the dim stays dark in dark mode instead of a light wash (#5705); the phone menu drawer dims with it at 40%. It is drawn at the body through a portal, so a transformed page column (`PageTransition`) cannot pull it down. The server draws nothing.
 - Dialog: up to its width and no taller than the window less 32px; `surface`, `radius-2xl`, `shadow-dialog`. It scrolls inside itself, so the title and the buttons stay reachable at 200% zoom.
 - Head: padding 16px 24px over a `line` hairline; the title in `card-title` bold, the subtitle 4px under it in `body` `ink-muted`; the 36px close icon on the right.
 - Body: padding 16px 24px, its parts 12px apart.
