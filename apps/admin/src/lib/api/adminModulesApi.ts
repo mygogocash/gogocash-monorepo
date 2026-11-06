@@ -37,7 +37,10 @@ import type {
   SearchRule,
   SearchRuleInput,
   Subscription,
+  SubscriptionBillingCycle,
   SubscriptionPlan,
+  SubscriptionPlanInput,
+  SubscriptionStatus,
   Transaction,
   UserMembership,
   TrackingLinkRow,
@@ -45,6 +48,7 @@ import type {
   UserWallet,
   WalletAdjustment,
 } from "@/types/adminModules";
+import { SUBSCRIPTION_STATUSES } from "@/types/adminModules";
 import type {
   AffiliateCatalogSourceCoverage,
   AffiliateSyncOffersResponse,
@@ -88,7 +92,9 @@ function membershipTierFromApi(value: unknown): MembershipTier | null {
     id,
     name: String(value.name ?? "Unnamed tier"),
     description: String(value.description ?? ""),
-    monthlyPrice: numberOrDefault(value.monthlyPrice ?? value.price, 0),
+    // The API's fields first (#5547): a mock write merges them next to the
+    // mock's own camelCase ones, as the redesign's read expects.
+    monthlyPrice: numberOrDefault(value.price ?? value.monthlyPrice, 0),
     annualPrice: numberOrDefault(value.annualPrice, 0),
     color: String(value.color ?? "#64748b"),
     icon: String(value.icon ?? "star"),
@@ -105,15 +111,19 @@ function membershipTierFromApi(value: unknown): MembershipTier | null {
       ];
     }),
     cashbackRate: numberOrDefault(
-      value.cashbackRate ?? value.cashback_bonus_percent,
+      value.cashback_bonus_percent ?? value.cashbackRate,
       0,
     ),
     maxCashbackPerMonth: numberOrDefault(value.maxCashbackPerMonth, 0),
     isActive:
-      typeof value.isActive === "boolean"
-        ? value.isActive
-        : value.is_active === true,
+      typeof value.is_active === "boolean"
+        ? value.is_active
+        : value.isActive === true,
     memberCount: numberOrDefault(value.memberCount, 0),
+    storedPrice: finiteOrNull(value.price ?? value.monthlyPrice),
+    storedCashbackRate: finiteOrNull(
+      value.cashback_bonus_percent ?? value.cashbackRate,
+    ),
   };
 }
 
@@ -463,26 +473,12 @@ export async function getMembershipTiers() {
   });
 }
 
-export async function postMembershipTier(
-  body: Omit<MembershipTier, "id" | "memberCount"> & { memberCount?: number },
-) {
-  const { data } = await client.post<MembershipTier>(
-    "/admin/membership/tiers",
-    body,
-  );
-  return data;
-}
-
-export async function putMembershipTier(
-  id: string,
-  body: Partial<MembershipTier>,
-) {
-  const { data } = await client.put<MembershipTier>(
-    `/admin/membership/tiers/${id}`,
-    body,
-  );
-  return data;
-}
+/*
+ * #5547: a tier save or add goes through the redesign's `createTier` and
+ * `updateTier` (`redesign/membership/membershipApi.ts`), which send the API's
+ * own fields. The camelCase writers that were here sent a body the API refuses
+ * (`forbidNonWhitelisted`), so they are gone.
+ */
 
 export async function deleteMembershipTier(id: string) {
   const { data } = await client.delete(`/admin/membership/tiers/${id}`);
@@ -565,30 +561,157 @@ export async function getSubscriptionStats() {
   };
 }
 
-export async function getSubscriptionPlans() {
-  const { data } = await client.get<{ data: SubscriptionPlan[] }>(
-    "/admin/subscription/plans",
-  );
-  return dataArray<SubscriptionPlan>(data);
+/*
+ * The API serves plans and subscriptions as snake_case lean documents and
+ * takes snake_case DTOs whose ValidationPipe refuses any unknown field
+ * (#5286). These map both ways, so the pages read the shapes in
+ * `@/types/adminModules` and a save sends only what the DTO accepts.
+ */
+
+const CYCLE_FROM_API: Readonly<Record<string, SubscriptionBillingCycle>> = {
+  monthly: "monthly",
+  quarterly: "quarterly",
+  yearly: "annual",
+};
+
+const CYCLE_TO_API: Readonly<Record<SubscriptionBillingCycle, string>> = {
+  monthly: "monthly",
+  quarterly: "quarterly",
+  annual: "yearly",
+};
+
+function cycleFromApi(value: unknown): SubscriptionBillingCycle | null {
+  return typeof value === "string" && Object.hasOwn(CYCLE_FROM_API, value)
+    ? CYCLE_FROM_API[value]
+    : null;
 }
 
-export async function postSubscriptionPlan(body: SubscriptionPlan) {
-  const { data } = await client.post<SubscriptionPlan>(
-    "/admin/subscription/plans",
-    body,
-  );
-  return data;
+function textOf(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
 }
 
+/** A document's `_id`, from the id itself or from a populated document. */
+function documentId(value: unknown): string {
+  if (isRecord(value)) return documentId(value._id);
+  return textOf(value);
+}
+
+function finiteOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/** ISO 4217; THB, the server's default, when none can be read. */
+function currencyOf(value: unknown): string {
+  const code = typeof value === "string" ? value.trim().toUpperCase() : "";
+  return /^[A-Z]{3}$/.test(code) ? code : "THB";
+}
+
+function isoText(value: unknown): string {
+  if (typeof value === "string") return value.trim();
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return value.toISOString();
+  }
+  return "";
+}
+
+function subscriptionStatusOf(value: unknown): SubscriptionStatus | null {
+  return (SUBSCRIPTION_STATUSES as readonly unknown[]).includes(value)
+    ? (value as SubscriptionStatus)
+    : null;
+}
+
+function subscriptionPlanFromApi(value: unknown): SubscriptionPlan | null {
+  if (!isRecord(value)) return null;
+  return {
+    id: documentId(value._id),
+    name: textOf(value.name),
+    description: textOf(value.description),
+    price: finiteOrNull(value.price),
+    currency: currencyOf(value.currency),
+    billingCycle: cycleFromApi(value.billing_cycle),
+    features: Array.isArray(value.features)
+      ? value.features.filter(
+          (feature): feature is string => typeof feature === "string",
+        )
+      : [],
+    // The server's defaults: no trial, and a plan is active unless set off.
+    trialDays: finiteOrNull(value.trial_days) ?? 0,
+    status: value.is_active === false ? "inactive" : "active",
+    subscriberCount: finiteOrNull(value.subscriber_count),
+  };
+}
+
+/**
+ * A plan add or edit as the DTO reads it. Each field is picked by name, so a
+ * caller that passes a whole plan as read (its id, status, count) never sends
+ * a field the API would refuse.
+ */
+function subscriptionPlanToApi(
+  input: Partial<SubscriptionPlanInput>,
+): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  if (input.name !== undefined) body.name = input.name;
+  if (input.description !== undefined) body.description = input.description;
+  if (input.price !== undefined) body.price = input.price;
+  if (input.currency !== undefined) body.currency = input.currency;
+  if (input.billingCycle !== undefined) {
+    body.billing_cycle = CYCLE_TO_API[input.billingCycle];
+  }
+  if (input.features !== undefined) body.features = input.features;
+  if (input.trialDays !== undefined) body.trial_days = input.trialDays;
+  if (input.status !== undefined) body.is_active = input.status === "active";
+  return body;
+}
+
+function subscriptionFromApi(value: unknown): Subscription | null {
+  if (!isRecord(value)) return null;
+  const user = isRecord(value.user_id) ? value.user_id : {};
+  const plan = isRecord(value.plan_id) ? value.plan_id : {};
+  return {
+    id: documentId(value._id),
+    userId: documentId(value.user_id),
+    userName: textOf(user.username),
+    planId: documentId(value.plan_id),
+    planName: textOf(plan.name),
+    billingCycle: cycleFromApi(plan.billing_cycle),
+    amount: finiteOrNull(plan.price),
+    currency: currencyOf(plan.currency),
+    startDate: isoText(value.current_period_start),
+    nextBillingDate: isoText(value.current_period_end),
+    pausedAt: isoText(value.paused_at) || null,
+    cancelledAt: isoText(value.cancelled_at) || null,
+    status: subscriptionStatusOf(value.status),
+  };
+}
+
+function present<T>(value: T | null): value is T {
+  return value !== null;
+}
+
+/** Each plan with its active subscribers in the admin's markets. */
+export async function getSubscriptionPlans(): Promise<SubscriptionPlan[]> {
+  const { data } = await client.get<unknown>("/admin/subscription/plans");
+  return dataArray<unknown>(data).map(subscriptionPlanFromApi).filter(present);
+}
+
+export async function postSubscriptionPlan(input: SubscriptionPlanInput) {
+  const { data } = await client.post<unknown>(
+    "/admin/subscription/plans",
+    subscriptionPlanToApi(input),
+  );
+  return subscriptionPlanFromApi(data);
+}
+
+/** Sends only the fields given, so a field nobody touched is not rewritten. */
 export async function putSubscriptionPlan(
   id: string,
-  body: Partial<SubscriptionPlan>,
+  changes: Partial<SubscriptionPlanInput>,
 ) {
-  const { data } = await client.put<SubscriptionPlan>(
+  const { data } = await client.put<unknown>(
     `/admin/subscription/plans/${id}`,
-    body,
+    subscriptionPlanToApi(changes),
   );
-  return data;
+  return subscriptionPlanFromApi(data);
 }
 
 export async function deleteSubscriptionPlan(id: string) {
@@ -596,30 +719,43 @@ export async function deleteSubscriptionPlan(id: string) {
   return data;
 }
 
-export async function getSubscriptions(params: {
+/**
+ * The query DTO's fields only: the API refuses `plan` or `autoRenew`. The
+ * search matches email and username only; one member's subscriptions are
+ * read by `userId`, a 24-hex user ID (#5514).
+ */
+export async function getSubscriptions({
+  page,
+  limit,
+  search,
+  status,
+  planId,
+  userId,
+}: {
   page?: number;
   limit?: number;
   search?: string;
-  status?: string;
-  plan?: string;
-  autoRenew?: string;
-}) {
-  const { data } = await client.get<Paginated<Subscription>>(
+  status?: SubscriptionStatus;
+  planId?: string;
+  userId?: string;
+}): Promise<Paginated<Subscription>> {
+  const { data } = await client.get<unknown>(
     "/admin/subscription/subscriptions",
-    {
-      params: qp(params),
-    },
+    { params: qp({ page, limit, search, status, planId, userId }) },
   );
-  return paginated<Subscription>(data, params);
+  const read = paginated<unknown>(data, { page, limit });
+  return {
+    ...read,
+    data: read.data.map(subscriptionFromApi).filter(present),
+  };
 }
 
+/** One subscription, mapped as the list maps its rows. */
 export async function getSubscriptionDetail(id: string) {
-  const { data } = await client.get<
-    Subscription & {
-      billingHistory: { date: string; amount: number; status: string }[];
-    }
-  >(`/admin/subscription/subscriptions/${id}`);
-  return data;
+  const { data } = await client.get<unknown>(
+    `/admin/subscription/subscriptions/${id}`,
+  );
+  return subscriptionFromApi(data);
 }
 
 export async function putSubscriptionAction(

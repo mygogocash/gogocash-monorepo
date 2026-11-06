@@ -81,14 +81,17 @@ beforeEach(() => {
       {
         id: "s1",
         userId: "u1",
+        userName: "somchai.p",
         planId: "p1",
         planName: "Monthly",
+        billingCycle: "monthly",
+        amount: 49,
+        currency: "THB",
         startDate: "2026-10-01",
         nextBillingDate: "2026-11-01",
-        amount: 49,
-        paymentMethod: "card",
+        pausedAt: null,
+        cancelledAt: null,
         status: "active",
-        autoRenew: true,
       },
     ],
   });
@@ -96,10 +99,14 @@ beforeEach(() => {
     {
       id: "p1",
       name: "Monthly",
+      description: "Billed every month",
+      price: 49,
+      currency: "THB",
       billingCycle: "monthly",
+      features: [],
       trialDays: 30,
-      gracePeriodDays: 3,
       status: "active",
+      subscriberCount: 1,
     },
   ]);
   api.getCreditScoreDetail.mockResolvedValue({
@@ -189,15 +196,15 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function renderPage() {
+function renderPage(userId = "u1") {
   return render(
     <QueryClientProvider client={makeTestQueryClient()}>
       <MemberBenefitsPage
-        userId="u1"
+        userId={userId}
         username="somchai.p"
         heading="Somchai Jaidee"
         chip={{ initials: "SJ", text: "Somchai Jaidee · somchai.p" }}
-        links={memberLinks("u1", null, true)}
+        links={memberLinks(userId, null, true)}
       />
     </QueryClientProvider>,
   );
@@ -634,5 +641,87 @@ describe("GoGoPass billing history (#4069)", () => {
     expect(within(table).getByText("49.00 THB")).toBeTruthy();
     expect(screen.queryByText("88.00 THB")).toBeNull();
     expect(screen.queryByText("other_member_plan")).toBeNull();
+  });
+});
+
+describe("the subscription card finds the member's subscription on the API (#5514)", () => {
+  const MEMBER = "64f2a1c9e3b07d5a1c2e9f40";
+  /** One list row exactly as the Nest API serves it, user and plan populated. */
+  const API_ROW = {
+    _id: "6720f0c2a1b2c3d4e5f60799",
+    user_id: { _id: MEMBER, email: "s@example.com", username: "somchai.p" },
+    plan_id: {
+      _id: "6720f0c2a1b2c3d4e5f60720",
+      name: "Monthly",
+      price: 49,
+      currency: "THB",
+      billing_cycle: "monthly",
+    },
+    status: "active",
+    current_period_start: "2026-10-01T00:00:00.000Z",
+    current_period_end: "2026-11-01T00:00:00.000Z",
+    paused_at: null,
+    cancelled_at: null,
+    createdAt: "2026-10-01T00:00:00.000Z",
+    updatedAt: "2026-10-01T00:00:00.000Z",
+    __v: 0,
+  };
+  const SUBSCRIPTIONS_URL = "/admin/subscription/subscriptions";
+
+  it("a member with an active subscription shows it, read by the member's ID through the real client", async () => {
+    const real = await vi.importActual<
+      typeof import("@/lib/api/adminModulesApi")
+    >("@/lib/api/adminModulesApi");
+    api.getSubscriptions.mockImplementation(real.getSubscriptions);
+    // As the API answers: `userId` finds the member's rows, and `search`
+    // matches only email and username, never an ID.
+    http.get.mockImplementation(
+      async (url: string, config?: { params?: URLSearchParams }) => {
+        if (url !== SUBSCRIPTIONS_URL) return billingBody([]);
+        const rows = config?.params?.get("userId") === MEMBER ? [API_ROW] : [];
+        return {
+          data: {
+            data: rows,
+            meta: {
+              total: rows.length,
+              page: 1,
+              limit: 20,
+              totalPages: rows.length,
+            },
+          },
+        };
+      },
+    );
+
+    renderPage(MEMBER);
+
+    const card = await benefitCard("Monthly");
+    expect(within(card).getByText("Active")).toBeTruthy();
+    expect(within(card).getByText("Next billing")).toBeTruthy();
+    expect(within(card).queryByText("No subscription.")).toBeNull();
+    const read = http.get.mock.calls.find(([url]) => url === SUBSCRIPTIONS_URL);
+    expect(read).toBeDefined();
+    const { params } = read![1] as { params: URLSearchParams };
+    expect(Object.fromEntries(params)).toEqual({
+      page: "1",
+      limit: "20",
+      userId: MEMBER,
+    });
+  });
+});
+
+describe("the subscription card prefers the member's active subscription (#5514)", () => {
+  it("an older active subscription shows over a newer cancelled one", async () => {
+    const active = (await api.getSubscriptions()).data[0];
+    api.getSubscriptions.mockResolvedValue({
+      data: [
+        { ...active, id: "s-newer", status: "cancelled" },
+        { ...active, id: "s-older", status: "active" },
+      ],
+    });
+    renderPage();
+    const card = await benefitCard("Monthly");
+    expect(within(card).getByText("Active")).toBeTruthy();
+    expect(within(card).queryByText("Cancelled")).toBeNull();
   });
 });

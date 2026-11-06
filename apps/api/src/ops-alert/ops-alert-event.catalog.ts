@@ -57,7 +57,9 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.affiliate.catalogue_short_list',
   'ops.affiliate.catalogue_brands_hidden',
   'ops.affiliate.catalogue_brands_returned',
+  'ops.affiliate.partner_currency_held',
   'ops.archive.partner_orders_failed',
+  'ops.member_merge.late_sweep_failed',
 ] as const;
 
 export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
@@ -1978,6 +1980,31 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       'If this email comes again tomorrow, send it to a developer.',
     ],
   },
+  // #4336 slice B2 review M1: the late sweep of a member merge could not
+  // finish. Money a member earned can sit on an account nobody can open
+  // until it does, and nothing else moves it.
+  'ops.member_merge.late_sweep_failed': {
+    key: 'ops.member_merge.late_sweep_failed',
+    label: 'Merged account money not fully moved (ops)',
+    tag: 'Money',
+    subject: (vars) => {
+      const count = Number(vars.count ?? '0');
+      return count > 1
+        ? `${count} merged accounts still have orders to move`
+        : 'A merged account still has orders to move';
+    },
+    lines: () => [
+      'When two member accounts are merged, orders that arrive for the closed account while the merge runs are moved to the kept account afterwards. That move did not finish for the merge(s) below, so some cashback may still sit on an account the member cannot open.',
+      'It is tried again automatically every 10 minutes. Nothing was paid or taken back.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Merges affected', vars.count),
+      ...optionalRow('Noticed at', bangkokDateTime(vars.occurredAt)),
+    ],
+    closingLines: () => [
+      'If this email comes again tomorrow, send it to a developer.',
+    ],
+  },
   'ops.affiliate.involve_mint_quota_warn': {
     key: 'ops.affiliate.involve_mint_quota_warn',
     label: 'Tracking links running low (ops)',
@@ -2174,6 +2201,39 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       label: 'Open tracking health',
       href: adminUrl('/brands/tracking-liveness'),
     }),
+  },
+  // #5438 (founder decision C): a partner sync kept a capped program's
+  // currency, or would keep it (dry run). One email per sync run.
+  'ops.affiliate.partner_currency_held': {
+    key: 'ops.affiliate.partner_currency_held',
+    label: 'Partner currency change held on a capped program (ops)',
+    tag: 'Catalog',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      const partner = vars.partner?.trim() || 'A partner';
+      const programs = count ? `${count} capped program(s)` : 'Capped programs';
+      return vars.reason?.trim() === 'dry_run'
+        ? `Dry run: ${programs} would keep their currency: ${partner} sent another one`
+        : `${programs} kept their currency: ${partner} sent another one`;
+    },
+    lines: (vars) =>
+      vars.reason?.trim() === 'dry_run'
+        ? [
+            'The partner now sends these programs in another currency, and each has a Max cap or an upsize Max cap. With the guard on, the sync would keep each program in its currency.',
+            'This is a dry run: the new currency was saved, so a cap may now show in the other currency.',
+          ]
+        : [
+            'The partner now sends these programs in another currency, and each has a Max cap or an upsize Max cap. The caps were typed in the program currency, so the sync kept it. Rates and other partner fields were saved.',
+          ],
+    items: (vars) => bulletItems(vars.items),
+    itemsLabel: 'Programs:',
+    footerRows: (vars) => [...optionalRow('Batch ref', vars.reference)],
+    closingLines: () => [
+      'Until the caps are re-entered, a purchase that comes in the new currency is capped at the same number: in THB for a THB purchase, in USD for any other.',
+      'To accept the new currency, an admin re-enters the caps in it: clear both caps, let a partner sync save the new currency, then type the caps again in the currency the program page shows.',
+      'While both caps are cleared, a new purchase on the program is capped only by the Fee Structure Max cap. Keep that window short: for an Involve program, a super admin runs the full Involve sync right after clearing the caps; AccessTrade and Optimise programs wait for the next catalogue run. Or wait for the one-step accept on the program page.',
+    ],
+    cta: () => ({ label: 'Open brands', href: adminUrl('/brands') }),
   },
 };
 

@@ -2,7 +2,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import React from "react";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DashboardInsightsResponse } from "@/types/api";
 
@@ -64,11 +70,38 @@ const PAGE_SOURCE_PATH = path.join(
   "ExecutiveDashboardPageClient.tsx",
 );
 
+/**
+ * Zones a day either side of Bangkok. The API cuts the window on Bangkok
+ * days, so the dates this page names must not move with the viewer's clock.
+ */
+const VIEWER_ZONES = [
+  "UTC",
+  "Asia/Bangkok",
+  "America/Los_Angeles",
+  "Pacific/Auckland",
+] as const;
+
+function inZone<T>(zone: string, run: () => T): T {
+  const saved = process.env.TZ;
+  process.env.TZ = zone;
+  try {
+    return run();
+  } finally {
+    if (saved === undefined) delete process.env.TZ;
+    else process.env.TZ = saved;
+  }
+}
+
+/**
+ * 30d as the API cuts it at 19:30 on 15/08/2026 in Bangkok (#5540): from
+ * 00:00 on 17/07. UTC and Los Angeles read the start as 16/07; Auckland reads
+ * the end as 16/08.
+ */
 function insights(
   overrides: Partial<DashboardInsightsResponse> = {},
 ): DashboardInsightsResponse {
   return {
-    lastUpdated: "2026-08-15T09:00:00.000Z",
+    lastUpdated: "2026-08-15T12:30:00.000Z",
     range: "30d",
     currency: "THB",
     availability: {
@@ -76,7 +109,10 @@ function insights(
       commissionHealth: { available: true, reason: "" },
       quests: { available: true, reason: "" },
     },
-    period: { from: "2026-07-16", to: "2026-08-15" },
+    period: {
+      from: "2026-07-16T17:00:00.000Z",
+      to: "2026-08-15T12:30:00.000Z",
+    },
     kpis: {
       current: {
         gogocashUsers: 41237,
@@ -354,7 +390,7 @@ describe("ExecutiveDashboardPageClient", () => {
 
     expect(downloadCsvSpy).toHaveBeenCalledTimes(1);
     const [filename, csv] = downloadCsvSpy.mock.calls[0] as [string, string];
-    expect(filename).toBe("executive-kpis-2026-07-16-to-2026-08-15.csv");
+    expect(filename).toBe("executive-kpis-17-07-2026-to-15-08-2026.csv");
 
     const lines = csv.split("\r\n");
     expect(lines[0]).toBe("KPI,Value,API field,Note");
@@ -370,6 +406,41 @@ describe("ExecutiveDashboardPageClient", () => {
     // The nulled KPI exports as Unavailable, never as a number.
     const payoutRow = lines.find((line) => line.startsWith("Payout ratio,"));
     expect(payoutRow).toContain("Unavailable");
+  });
+
+  it("names the window on Bangkok days in its Period line and its CSV name, on every viewer's clock (#5540)", () => {
+    for (const zone of VIEWER_ZONES) {
+      inZone(zone, () => {
+        renderWith(insights());
+        expect([
+          zone,
+          screen.getByText(/^Period /).textContent?.split(" · ")[0],
+        ]).toEqual([zone, "Period 17/07/2026 to 15/08/2026"]);
+        fireEvent.click(screen.getByRole("button", { name: /export kpis/i }));
+        expect([zone, downloadCsvSpy.mock.calls.at(-1)?.[0]]).toEqual([
+          zone,
+          "executive-kpis-17-07-2026-to-15-08-2026.csv",
+        ]);
+        cleanup();
+      });
+    }
+  });
+
+  it("names All's file all-time, to the last Bangkok day (#5540)", () => {
+    renderWith(
+      insights({
+        range: "all",
+        period: {
+          from: "1970-01-01T00:00:00.000Z",
+          to: "2026-08-15T12:30:00.000Z",
+        },
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "All" }));
+    fireEvent.click(screen.getByRole("button", { name: /export kpis/i }));
+    expect(downloadCsvSpy.mock.calls.at(-1)?.[0]).toBe(
+      "executive-kpis-all-time-to-15-08-2026.csv",
+    );
   });
 
   it("shows the loading and error states without inventing numbers", () => {

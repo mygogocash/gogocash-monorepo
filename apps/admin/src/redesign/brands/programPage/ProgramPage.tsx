@@ -39,6 +39,7 @@ import { patchOffer } from "./patchOffer";
 import ReviewSection from "./ReviewSection";
 import RulesSection from "./RulesSection";
 import {
+  SECTION_FEE_FAILED,
   SECTION_FEE_LOADING,
   SECTION_REFRESHING,
   type SectionEdit,
@@ -54,6 +55,13 @@ type SectionKey =
   | "tracking"
   | "terms"
   | "rules";
+
+/**
+ * #5525: what the page says when Try again gets Fee Structure's answer.
+ * Without it Cashback's Edit just turns on and the line offering Try again
+ * goes away, and a screen reader hears nothing (skill rule 8).
+ */
+const FEE_STRUCTURE_LOADED = "Fee structure loaded.";
 
 /**
  * #5526: why the Live switch is locked when the rules block it but their
@@ -86,6 +94,8 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
     feePercent,
     isFallback: feeIsFallback,
     isPending: feePending,
+    readFailed: feeReadFailed,
+    readAgain: readFeeAgain,
   } = useSystemFeePercent();
   const [editing, setEditing] = useState<SectionKey | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -164,17 +174,32 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
   // opens with (a stored 2.94 shown as 4.2 at the 30% fallback was saved as
   // 3.99 once a 5% fee landed), so opened while the fee loads it would show
   // and save every rate with the fallback instead of the real fee.
+  // #5525: it stays off when that read failed, with Try again. A draft on the
+  // 30% fallback held stored rates to the fallback limit, and when the real
+  // fee is not 30% its advice steered the admin to a lower rate or to Manual.
+  // A Try again that gets an answer says so in the toast, a status region.
+  const retryFee = () => {
+    void readFeeAgain().then((loaded) => {
+      if (loaded) setToast({ title: FEE_STRUCTURE_LOADED });
+    });
+  };
   const blockedWhen = (
     otherOpen: boolean,
     needsFee = false,
-  ): Pick<SectionEdit, "blocked" | "blockedReason"> =>
+  ): Pick<SectionEdit, "blocked" | "blockedReason" | "onReadFeeAgain"> =>
     otherOpen
       ? { blocked: true }
       : offerQuery.isFetching
         ? { blocked: true, blockedReason: SECTION_REFRESHING }
         : needsFee && feePending
           ? { blocked: true, blockedReason: SECTION_FEE_LOADING }
-          : { blocked: false };
+          : needsFee && feeReadFailed
+            ? {
+                blocked: true,
+                blockedReason: SECTION_FEE_FAILED,
+                onReadFeeAgain: retryFee,
+              }
+            : { blocked: false };
   const section = (key: SectionKey): SectionEdit => ({
     canEdit,
     open: editing === key,
@@ -340,6 +365,7 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
         feePercent={feePercent}
         feeIsFallback={feeIsFallback}
         feePending={feePending}
+        feeReadFailed={feeReadFailed}
         edit={cashbackEdit}
         upsizeOpen={editing === "upsize"}
         onEditUpsize={() => setEditing("upsize")}

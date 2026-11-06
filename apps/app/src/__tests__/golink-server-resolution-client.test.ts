@@ -138,6 +138,25 @@ describe("parseGoLinkServerDecision", () => {
     expect(parseGoLinkServerDecision(value)).toBeNull();
   });
 
+  // #4951: without this the server's refusal is dropped and the client
+  // fallback decides instead.
+  it("accepts the server's ShopeeFood refusal", () => {
+    expect(
+      parseGoLinkServerDecision({
+        ...DECISION,
+        status: "unmatched",
+        reason: "shopee_food_not_supported",
+        offer: null,
+      }),
+    ).toEqual({
+      status: "unmatched",
+      reason: "shopee_food_not_supported",
+      brandToken: "shopee",
+      wasShortLink: false,
+      offer: null,
+    });
+  });
+
   it("drops untyped offer fields and unknown sources instead of trusting them", () => {
     const decision = parseGoLinkServerDecision({
       ...DECISION,

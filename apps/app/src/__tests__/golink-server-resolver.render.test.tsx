@@ -281,6 +281,28 @@ describe("settleGoLinkServerDecision", () => {
     }
   });
 
+  // #4951 L4: the app re-checks a server match, so an API rollback cannot
+  // make a new app mint a ShopeeFood link again.
+  it("turns a server match on a ShopeeFood link into the ShopeeFood refusal", () => {
+    expect(
+      settleGoLinkServerDecision(
+        {
+          status: "matched",
+          reason: "catalog_match",
+          brandToken: "shopee",
+          wasShortLink: false,
+          offer: SERVER_OFFER,
+        },
+        { xtraShopsEnabled: true, shopeeFoodLink: true },
+      ),
+    ).toEqual({
+      status: "unmatched",
+      offer: null,
+      reason: "shopee_food_not_supported",
+      analytics: {},
+    });
+  });
+
   it("renders a server invalid_url as unmatched, reports no_brand_token, and keeps the reason", () => {
     expect(
       settleGoLinkServerDecision(
@@ -298,6 +320,163 @@ describe("settleGoLinkServerDecision", () => {
       offer: null,
       reason: "invalid_url",
       analytics: { unmatchedReason: "no_brand_token" },
+    });
+  });
+});
+
+describe("useGoLinkResolution: ShopeeFood is not supported (#4951)", () => {
+  const SHOPEE_FOOD_REFUSAL = {
+    offer: null,
+    status: "unmatched",
+    reason: "shopee_food_not_supported",
+  } as const;
+  // The hop #2615 recorded after spf.shopee.co.th/2gB3DolGuT.
+  const MMP_FOOD =
+    "https://mmp.shopee.co.th/mmp/v1/uls_click?storeId=10333767" +
+    "&utm_medium=affiliate_food&utm_source=an_15310100007&utm_campaign=food_abc123";
+  const MMP_MARKETPLACE =
+    "https://mmp.shopee.co.th/mmp/v1/uls_click?utm_medium=affiliates&utm_source=an_15310100007";
+
+  it.each([
+    "https://spf.shopee.co.th/2gB3DolGuT",
+    "https://shopee.co.th/now-food/shop/1234567",
+    "spf.shopee.co.th/2gB3DolGuT",
+    MMP_FOOD,
+  ])("given the client path > then refuses %j and reads no catalog", async (href) => {
+    const hook = await settle(href);
+
+    expect(hook.result.current.match).toEqual(SHOPEE_FOOD_REFUSAL);
+    expect(catalogFetch).not.toHaveBeenCalled();
+    expect(fetchGoLinkPreview).not.toHaveBeenCalled();
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledTimes(1);
+    // No `unmatched_reason`: none of the schema's three is true for it.
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledWith({
+      status: "unmatched",
+      brandToken: "shopee",
+      wasShortLink: false,
+    });
+  });
+
+  it.each([
+    "https://shopee.co.th/now-food/shop/1234567",
+    "https://spf.shopee.co.th/2gB3DolGuT",
+    // What an API from before the walk stopped at a food hop hands back.
+    MMP_FOOD,
+  ])("given the client path > then refuses a short link that expands to %s", async (destination) => {
+    const walk = { ...PREVIEW, resolvedUrl: destination };
+    fetchGoLinkPreview.mockResolvedValueOnce(walk);
+
+    const hook = await settle("https://s.shopee.co.th/8KpFUUfV1s");
+
+    expect(hook.result.current.match).toEqual(SHOPEE_FOOD_REFUSAL);
+    // GGC-331: the walk stays, so the footer names the real destination.
+    expect(hook.result.current.productPreview).toEqual(walk);
+    expect(fetchGoLinkPreview).toHaveBeenCalledTimes(1);
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledTimes(1);
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledWith({
+      status: "unmatched",
+      brandToken: "shopee",
+      wasShortLink: true,
+    });
+  });
+
+  it.each(["https://s.shopee.co.th/8KpFUUfV1s", "https://shp.ee/abc"])(
+    "given the client path > then still matches the Shopee short link %s",
+    async (href) => {
+      fetchGoLinkPreview.mockResolvedValueOnce({
+        ...PREVIEW,
+        resolvedUrl: "https://shopee.co.th/opaanlp",
+      });
+
+      const hook = await settle(href);
+
+      expect(hook.result.current.match).toEqual({ offer: CLIENT_OFFER, status: "matched" });
+    },
+  );
+
+  it.each(["https://shopee.co.th/", "https://shopee.co.th/now-foodie-shop", MMP_MARKETPLACE])(
+    "given the client path > then still matches the Shopee link %s",
+    async (href) => {
+      const hook = await settle(href);
+
+      expect(hook.result.current.match).toEqual({ offer: CLIENT_OFFER, status: "matched" });
+    },
+  );
+
+  it("given the client path > then still judges a Shopee product link as a product", async () => {
+    const hook = await settle("https://shopee.co.th/product/123/456");
+
+    expect(hook.result.current.match).toEqual({ offer: null, status: "product_not_covered" });
+  });
+
+  it("given the client path > then still matches a short link through an ordinary Shopee mmp hop", async () => {
+    fetchGoLinkPreview.mockResolvedValueOnce({ ...PREVIEW, resolvedUrl: MMP_MARKETPLACE });
+
+    const hook = await settle("https://s.shopee.co.th/8KpFUUfV1s");
+
+    expect(hook.result.current.match).toEqual({ offer: CLIENT_OFFER, status: "matched" });
+  });
+
+  // L4: an API from before #4951 (a rollback) answers `matched` for these.
+  it.each([
+    ["a pasted spf link", "https://spf.shopee.co.th/2gB3DolGuT", null, false],
+    ["a pasted food mmp link", MMP_FOOD, null, false],
+    ["a short link whose walk ended on the food mmp hop", "https://s.shopee.co.th/8KpFUUfV1s", MMP_FOOD, true],
+  ])(
+    "given the flag is on and an older server matches %s > then still refuses it",
+    async (_label, href, resolvedUrl, wasShortLink) => {
+      vi.stubEnv("EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER", "1");
+      fetchGoLinkServerResolution.mockResolvedValueOnce({
+        ...serverResolution({ wasShortLink }),
+        preview: { ...PREVIEW, resolvedUrl },
+      });
+
+      const hook = await settle(href);
+
+      expect(hook.result.current.match).toEqual(SHOPEE_FOOD_REFUSAL);
+      expect(catalogFetch).not.toHaveBeenCalled();
+      expect(trackGoLinkPasteResolved).toHaveBeenCalledTimes(1);
+      expect(trackGoLinkPasteResolved).toHaveBeenCalledWith({
+        status: "unmatched",
+        brandToken: "shopee",
+        wasShortLink,
+      });
+    },
+  );
+
+  it("given the flag is on > then still renders the server's match for a short link through an ordinary mmp hop", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER", "1");
+    fetchGoLinkServerResolution.mockResolvedValueOnce({
+      ...serverResolution({ wasShortLink: true }),
+      preview: { ...PREVIEW, resolvedUrl: MMP_MARKETPLACE },
+    });
+
+    const hook = await settle("https://s.shopee.co.th/8KpFUUfV1s");
+
+    expect(hook.result.current.match).toEqual({
+      offer: SERVER_OFFER,
+      status: "matched",
+      reason: "catalog_match",
+    });
+  });
+
+  it("given the flag is on > then renders the server's ShopeeFood refusal", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER", "1");
+    fetchGoLinkServerResolution.mockResolvedValueOnce(
+      serverResolution({ status: "unmatched", reason: "shopee_food_not_supported", offer: null }),
+    );
+
+    const hook = await settle("https://spf.shopee.co.th/2gB3DolGuT");
+
+    expect(hook.result.current.match).toEqual(SHOPEE_FOOD_REFUSAL);
+    // An unmatched paste shows no product card.
+    expect(hook.result.current.productPreview.title).toBeNull();
+    expect(catalogFetch).not.toHaveBeenCalled();
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledTimes(1);
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledWith({
+      status: "unmatched",
+      brandToken: "shopee",
+      wasShortLink: false,
     });
   });
 });

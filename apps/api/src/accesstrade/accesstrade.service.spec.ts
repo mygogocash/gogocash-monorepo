@@ -150,6 +150,32 @@ describe('AccesstradeService', () => {
       expect(JSON.stringify(upsertFilter)).not.toContain('null');
     });
 
+    // #5541: the sync writes what the mapper stores, so a THB campaign's
+    // CPA_FIXED reward reaches the stored row as a THB amount.
+    it('syncOffers > given a THB campaign with a CPA_FIXED reward > then it stores the reward as a THB amount and CPC as sent', async () => {
+      const { service, offerModel } = makeService();
+      spyPrivate(service, 'fetchAllCampaigns').mockResolvedValue([
+        {
+          id: 2201,
+          name: 'Fixed Cash TH',
+          currency: 'THB',
+          highestRewardSummaries: [
+            { type: 'CPA_FIXED', reward: 50 },
+            { type: 'CPC', reward: 100 },
+          ],
+        },
+      ] as never);
+
+      await service.syncOffers();
+
+      const write = offerModel.updateOne.mock.calls[0][1].$set;
+      expect(write.commissions).toEqual([
+        { CPA_FIXED: 'THB 50.00' },
+        { CPC: '100' },
+      ]);
+      expect(write.currency).toBe('THB');
+    });
+
     // `status` is admin curation, not upstream state. Re-stamping it on every
     // pass would revert every approve an admin made.
     it('seeds status only on insert, so a re-sync cannot revert admin curation', async () => {

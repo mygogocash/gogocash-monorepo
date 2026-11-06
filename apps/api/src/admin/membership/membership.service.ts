@@ -104,31 +104,47 @@ export class MembershipService {
       .exec();
   }
 
-  async createTier(data: CreateMembershipTierDto, actor?: AdminActor) {
-    const tier = await this.membershipTierModel.create(data);
-    const row = tier.toObject() as unknown as Record<string, unknown>;
-    if (actor?.id) {
-      const changes = diffActivityFields(
-        Object.fromEntries(
-          MEMBERSHIP_TIER_AUDIT_FIELDS.map((field) => [field, null]),
-        ),
-        Object.fromEntries(
-          MEMBERSHIP_TIER_AUDIT_FIELDS.map((field) => [field, row[field]]),
-        ),
-        MEMBERSHIP_TIER_AUDIT_FIELDS,
-      );
-      await this.adminActivity.append({
-        actor_type: 'admin',
-        actor_id: actor.id,
-        actor_label: actor.label,
-        action: 'membership_tier.created',
-        entity_type: 'membership_tier',
-        entity_id: String(tier._id),
-        summary: summarizeActivityChanges(changes),
-        metadata: { changes },
+  /**
+   * #3960: a tier is a money setting (its price and cashback bonus), so the
+   * create and its Platform activity event share one transaction, as the
+   * delete's do (#4367): a lost event aborts the create, so no tier exists
+   * that the log does not name.
+   */
+  async createTier(data: CreateMembershipTierDto, actor: AdminActor) {
+    const session = await this.membershipTierModel.db.startSession();
+    try {
+      return await session.withTransaction(async () => {
+        const [tier] = await this.membershipTierModel.create([data], {
+          session,
+        });
+        const row = tier.toObject() as unknown as Record<string, unknown>;
+        const changes = diffActivityFields(
+          Object.fromEntries(
+            MEMBERSHIP_TIER_AUDIT_FIELDS.map((field) => [field, null]),
+          ),
+          Object.fromEntries(
+            MEMBERSHIP_TIER_AUDIT_FIELDS.map((field) => [field, row[field]]),
+          ),
+          MEMBERSHIP_TIER_AUDIT_FIELDS,
+        );
+        await this.adminActivity.appendRequired(
+          {
+            actor_type: 'admin',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: 'membership_tier.created',
+            entity_type: 'membership_tier',
+            entity_id: String(tier._id),
+            summary: summarizeActivityChanges(changes),
+            metadata: { changes },
+          },
+          session,
+        );
+        return row;
       });
+    } finally {
+      await session.endSession();
     }
-    return row;
   }
 
   /**
@@ -144,25 +160,9 @@ export class MembershipService {
   async updateTier(
     id: string,
     data: UpdateMembershipTierDto,
-    actor?: AdminActor,
+    actor: AdminActor,
   ) {
     const tierId = requireObjectId(id, 'tier id');
-    const before = await this.membershipTierModel
-      .findById(tierId)
-      .lean()
-      .exec();
-    if (!before) {
-      throw new NotFoundException(`Tier ${id} not found`);
-    }
-    if (
-      data.is_active === false &&
-      tierId.toHexString() === this.revenueCatOptions.tierId
-    ) {
-      throw new ConflictException({
-        code: MEMBERSHIP_TIER_REVENUECAT_MAPPED,
-        message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE,
-      });
-    }
     const patch: Partial<UpdateMembershipTierDto> = {};
     if (data.name !== undefined) patch.name = data.name;
     if (data.price !== undefined) patch.price = data.price;
@@ -174,36 +174,69 @@ export class MembershipService {
     if (data.is_active !== undefined) patch.is_active = data.is_active;
     if (data.sort_order !== undefined) patch.sort_order = data.sort_order;
 
-    const tier = await this.membershipTierModel
-      .findByIdAndUpdate(tierId, { $set: patch }, { returnDocument: 'after' })
-      .lean()
-      .exec();
+    /*
+     * #3960: the read, the save and its Platform activity event share one
+     * transaction, so the before values are the ones the save replaced, and
+     * a lost event aborts the save.
+     */
+    const session = await this.membershipTierModel.db.startSession();
+    try {
+      return await session.withTransaction(async () => {
+        const before = await this.membershipTierModel
+          .findById(tierId)
+          .session(session)
+          .lean()
+          .exec();
+        if (!before) {
+          throw new NotFoundException(`Tier ${id} not found`);
+        }
+        if (
+          data.is_active === false &&
+          tierId.toHexString() === this.revenueCatOptions.tierId
+        ) {
+          throw new ConflictException({
+            code: MEMBERSHIP_TIER_REVENUECAT_MAPPED,
+            message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE,
+          });
+        }
 
-    if (!tier) {
-      throw new NotFoundException(`Tier ${id} not found`);
+        const tier = await this.membershipTierModel
+          .findByIdAndUpdate(
+            tierId,
+            { $set: patch },
+            { returnDocument: 'after', session },
+          )
+          .lean()
+          .exec();
+        if (!tier) {
+          throw new NotFoundException(`Tier ${id} not found`);
+        }
+
+        const changes = diffActivityFields(
+          before as unknown as Record<string, unknown>,
+          tier as unknown as Record<string, unknown>,
+          Object.keys(patch),
+        );
+        if (changes.length > 0) {
+          await this.adminActivity.appendRequired(
+            {
+              actor_type: 'admin',
+              actor_id: actor.id,
+              actor_label: actor.label,
+              action: 'membership_tier.updated',
+              entity_type: 'membership_tier',
+              entity_id: id,
+              summary: summarizeActivityChanges(changes),
+              metadata: { changes },
+            },
+            session,
+          );
+        }
+        return tier;
+      });
+    } finally {
+      await session.endSession();
     }
-
-    if (actor?.id) {
-      const changes = diffActivityFields(
-        before as unknown as Record<string, unknown>,
-        tier as unknown as Record<string, unknown>,
-        Object.keys(patch),
-      );
-      if (changes.length > 0) {
-        await this.adminActivity.append({
-          actor_type: 'admin',
-          actor_id: actor.id,
-          actor_label: actor.label,
-          action: 'membership_tier.updated',
-          entity_type: 'membership_tier',
-          entity_id: id,
-          summary: summarizeActivityChanges(changes),
-          metadata: { changes },
-        });
-      }
-    }
-
-    return tier;
   }
 
   /**

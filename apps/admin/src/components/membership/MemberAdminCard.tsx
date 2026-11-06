@@ -10,10 +10,21 @@ export default function MemberAdminCard({
   tier,
   onEdit,
   onDelete,
+  locked = false,
 }: {
   tier: MembershipTier;
-  onEdit: (tier: MembershipTier) => void;
-  onDelete: (tier: MembershipTier) => void;
+  /**
+   * Edit and Delete show only with both. The page leaves them out for an
+   * admin who may not change tiers (#5547, house rule 7).
+   */
+  onEdit?: (tier: MembershipTier) => void;
+  onDelete?: (tier: MembershipTier) => void;
+  /**
+   * #5547 (house rule 3): Edit and Delete are off while a tier write, or the
+   * read after it, runs. They stay focusable (`aria-disabled`); the page
+   * ignores a press then.
+   */
+  locked?: boolean;
 }) {
   return (
     <div
@@ -62,10 +73,24 @@ export default function MemberAdminCard({
           </dd>
         </div>
       </dl>
-      <div className="mt-4 flex gap-2">
-        <SecondaryButton onClick={() => onEdit(tier)}>Edit</SecondaryButton>
-        <SecondaryButton onClick={() => onDelete(tier)}>Delete</SecondaryButton>
-      </div>
+      {onEdit && onDelete ? (
+        <div className="mt-4 flex gap-2">
+          <SecondaryButton
+            aria-disabled={locked || undefined}
+            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+            onClick={() => onEdit(tier)}
+          >
+            Edit
+          </SecondaryButton>
+          <SecondaryButton
+            aria-disabled={locked || undefined}
+            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+            onClick={() => onDelete(tier)}
+          >
+            Delete
+          </SecondaryButton>
+        </div>
+      ) : null}
     </div>
   );
 }

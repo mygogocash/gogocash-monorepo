@@ -32,7 +32,8 @@ import { TransactionsService } from './transactions.service';
  * (`GET /admin/transactions` and `GET /admin/transactions/export`), as agreed
  * in `packages/contracts/src/admin-v2-money-home.ts`. `range` keeps the rows
  * whose `date` is inside the window of the dashboard preset with the same
- * name: now minus 7, 30 or 90 days of 24 hours, up to now, both included.
+ * name: from 00:00 Bangkok on the first of its 7, 30 or 90 Bangkok days,
+ * today included, up to now, both included (#5540).
  * `flagged=true` keeps the rows stored as flagged. Both narrow each list
  * before the count and the page, and only narrow: a kept row is the
  * unfiltered row, its amount as stored. The export reads both through the
@@ -50,12 +51,18 @@ type Doc = Record<string, unknown>;
 type Filter = Record<string, unknown>;
 type ListQuery = Parameters<TransactionsService['findAll']>[0];
 
-/** 09:00 in Bangkok, so a window cut on Bangkok days would differ. */
+/** 09:00 on 30/10/2026 in Bangkok: Bangkok days and days of 24 hours differ. */
 const NOW = new Date('2026-10-30T02:00:00.000Z');
 const MINUTE = 60_000;
 const DAY = 86_400_000;
 const at = (offsetMs: number) => new Date(NOW.getTime() + offsetMs);
 const daysAgo = (days: number) => at(-days * DAY);
+/** Each preset's first instant at NOW: 00:00 Bangkok on its first day (#5540). */
+const WINDOW_START = {
+  '7d': new Date('2026-10-23T17:00:00.000Z'), // 00:00 on 24/10
+  '30d': new Date('2026-09-30T17:00:00.000Z'), // 00:00 on 01/10
+  '90d': new Date('2026-08-01T17:00:00.000Z'), // 00:00 on 02/08
+} as const;
 const iso = (date: Date) => date.toISOString();
 const id = (tail: string) => `665f0c0ffee0000000000${tail}`;
 const oid = (tail: string) => new Types.ObjectId(id(tail));
@@ -265,8 +272,8 @@ function storedWithdrawal(tail: string, requestedAt: Date): Doc {
 
 /** On the 7D window's edges: its start and 1 ms before it; now and 1 ms after. */
 const EDGE_CONVERSIONS: Doc[] = [
-  storedConversion('e01', at(-7 * DAY)),
-  storedConversion('e02', at(-7 * DAY - 1)),
+  storedConversion('e01', WINDOW_START['7d']),
+  storedConversion('e02', new Date(WINDOW_START['7d'].getTime() - 1)),
 ];
 const EDGE_WITHDRAWS: Doc[] = [
   storedWithdrawal('e03', NOW),
@@ -625,24 +632,23 @@ describe('Transactions range and flagged filters (#4195 BE-31)', () => {
   });
 
   it('only narrows: each kept row is the unfiltered row, unchanged, and total counts the kept rows', async () => {
-    const windows: [string | undefined, number | null][] = [
+    const windows: [string | undefined, Date | null][] = [
       [undefined, null],
-      ['7d', 7],
-      ['30d', 30],
-      ['90d', 90],
+      ['7d', WINDOW_START['7d']],
+      ['30d', WINDOW_START['30d']],
+      ['90d', WINDOW_START['90d']],
     ];
-    const inWindow = (date: string, days: number | null) =>
-      days === null ||
-      (Date.parse(date) >= NOW.getTime() - days * DAY &&
-        Date.parse(date) <= NOW.getTime());
+    const inWindow = (date: string, from: Date | null) =>
+      from === null ||
+      (Date.parse(date) >= from.getTime() && Date.parse(date) <= NOW.getTime());
     for (const type of [undefined, 'conversion', 'withdrawal']) {
       const all = (await list({ type })).data;
-      for (const [range, days] of windows) {
+      for (const [range, from] of windows) {
         for (const flagged of [undefined, 'true']) {
           const { data, meta } = await list({ type, range, flagged });
           const kept = all.filter(
             (row) =>
-              inWindow(row.date, days) &&
+              inWindow(row.date, from) &&
               (flagged === undefined || row.flagged === true),
           );
           // The combination is part of the value, so a failure names it.
@@ -667,16 +673,12 @@ describe('Transactions range and flagged filters (#4195 BE-31)', () => {
     });
   });
 
-  it.each([
-    ['7d', 7],
-    ['30d', 30],
-    ['90d', 90],
-  ] as const)(
+  it.each(['7d', '30d', '90d'] as const)(
     'sends Mongo the %s window of the dashboard preset, on the date each list shows, for the page and the count alike',
-    async (range, days) => {
+    async (range) => {
       const { service, conversions, withdraws } = harness();
       await service.findAll({ range, flagged: 'true' }, HQ_ACCESS, NOW);
-      const window = { $gte: new Date(NOW.getTime() - days * DAY), $lte: NOW };
+      const window = { $gte: WINDOW_START[range], $lte: NOW };
       expect(dashboardRange(range, NOW).current).toEqual({
         from: window.$gte,
         to: window.$lte,
@@ -708,7 +710,7 @@ describe('Transactions range and flagged filters (#4195 BE-31)', () => {
       TH_ACCESS,
       NOW,
     );
-    const window = { $gte: daysAgo(7), $lte: NOW };
+    const window = { $gte: WINDOW_START['7d'], $lte: NOW };
     const market = { $in: ['TH', null] };
     const conversionFilter = {
       conversion_status: 'pending',
@@ -2376,12 +2378,13 @@ describe("Transactions search by a person's own data (#5341)", () => {
     });
 
     it('reads the window at the clock it is given, the one the list read', async () => {
-      // A buyer's row at the 7D window's start: inside the window at NOW,
-      // outside it 1 ms later.
+      // A buyer's row at the 7D window's start, 00:00 on 24/10 in Bangkok:
+      // inside the window at NOW and to the end of 30/10, outside it from
+      // 00:00 on 31/10, when 7D starts at 00:00 on 25/10 (#5540).
       const edge: Doc[] = [
         {
           ...bought('c37', 0, 'tmn.0898765432', 'Grab'),
-          datetime_conversion: at(-7 * DAY),
+          datetime_conversion: WINDOW_START['7d'],
         },
       ];
       const query = { search: '0898', range: '7d', page: '2' };
@@ -2392,7 +2395,18 @@ describe("Transactions search by a person's own data (#5341)", () => {
       });
       const { service } = over(edge, []);
       await expect(
-        service.countsPersonalData(query, HQ_ACCESS, at(1)),
+        service.countsPersonalData(
+          query,
+          HQ_ACCESS,
+          new Date('2026-10-30T16:59:59.999Z'),
+        ),
+      ).resolves.toBe(true);
+      await expect(
+        service.countsPersonalData(
+          query,
+          HQ_ACCESS,
+          new Date('2026-10-30T17:00:00.000Z'),
+        ),
       ).resolves.toBe(false);
     });
 

@@ -271,7 +271,10 @@ function ResultNoticeV2({
   switch (status) {
     case "unmatched":
       retryable = false;
-      if (reason === "invalid_url") {
+      if (reason === "shopee_food_not_supported") {
+        title = tc("ShopeeFood links aren't supported by GoGoLink yet.");
+        body = tc("GoGoLink can't track cashback on ShopeeFood orders.");
+      } else if (reason === "invalid_url") {
         title = tc("This doesn't look like a shop link.");
         body = tc("Copy the full link from the shop's app or website, then paste it again.");
       } else if (reason === "no_brand_token") {

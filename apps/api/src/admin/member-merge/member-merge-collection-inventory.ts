@@ -39,6 +39,8 @@ admin/member-merge/schemas/member-merge.schema.ts::MemberMerge.kept_user_id | ke
 admin/membership/schemas/membership.schema.ts::Membership.provider_app_user_id | forward:C | The RevenueCat app user id is the closed id; its store events land on the kept account (AC 11).
 admin/membership/schemas/membership.schema.ts::Membership.user_id | move:C | A renewing GoGoPass serves the kept account when the outcome is moved (AC 11); one row per user.
 admin/referrals/schemas/referral-attribution-repair.schema.ts::ReferralAttributionRepair.friend_id | keep | Append-only, hash-chained record of past inviter repairs.
+admin/rewards/schemas/reward-key.schema.ts::RewardKeyRefusal.user_id | keep | The server's record of who was named by a refused send of a reward key (#5484), kept as written: it names the asker and the member to lock, and proves nothing about payment. A release proves the key holds no reward for every member (conversions, reward records, later payouts), so a record a merge moved to the kept account is still seen.
+admin/rewards/schemas/reward-key.schema.ts::RewardKeyRelease.user_id | keep | Audit of a released reward key and the member its refusal named (#5484); the release voids the key for every member, so nothing follows a merge.
 admin/rewards/schemas/scheduled-reward.schema.ts::ScheduledReward.user_id | keep | A later reward payout stays on the account it was scheduled for; at its time a payout of a merged (closed) account is not given and nothing is paid (#3504 S2a), so an admin gives it again to the kept account.
 admin/subscriptions/schemas/subscription.schema.ts::Subscription.user_id | keep | Admin plan subscription history; GoGoPass is read from memberships.
 admin/wallets/schemas/wallet-adjustment.schema.ts::WalletAdjustment.user_id | move:B2 | Wallet money: credits and debits are part of the balance that moves (AC 6).
@@ -105,6 +107,7 @@ spend/schemas/spend-import-job.schema.ts::SpendImportJob.user_id | keep | Spend 
 spend/schemas/spend-tx.schema.ts::SpendTx.user_id | keep | Spend tracker data, not cashback.
 spend/schemas/spend-wallet.schema.ts::SpendWallet.user_id | keep | Spend tracker data, not the cashback wallet.
 sponsor/schemas/attribution-event.schema.ts::AttributionEvent.user_ref | keep | Sponsor billing analytics as recorded.
+support-inbox/schemas/support-member-note.schema.ts::SupportMemberNote.user_id | forward:C | Founder decision 4A (6 Nov 2026, #4273): a note addressed to the closed account lands on the kept account, and the kept account reads the closed one's older notes; the rows stay.
 support-inbox/schemas/support-thread.schema.ts::SupportThread.channel_user_id | keep | A chat channel's own user id, not a member id.
 support-inbox/schemas/support-thread.schema.ts::SupportThread.gogocash_user_id | keep | Support history as it happened.
 tasks/schemas/legacy-reward-manifest.schema.ts::LegacyRewardManifestRecipientRecord.user_id | keep | A one-off legacy reward manifest, already paid.
@@ -118,6 +121,7 @@ user/schemas/referral-share.schema.ts::ReferralShare.referrer_id | keep | Invite
 user/schemas/referral-visit.schema.ts::ReferralVisit.converted_user_id | keep | Invite funnel analytics.
 user/schemas/user-identity.schema.ts::UserIdentity.external_user_id | keep | The provider's subject id, not a member id; the row moves by user_id.
 user/schemas/user-identity.schema.ts::UserIdentity.user_id | move:C | Live sign-in identities open the kept account (AC 12, 14).
+user/schemas/user.schema.ts::User.merged_account_ids | keep | On a kept account, the closed accounts merged straight into it, written by the merge transaction (slice B1's frame, an addToSet); erasure finds them by it (slice C). A closed account keeps its own list.
 user/schemas/user.schema.ts::User.deletion_follows_user_id | keep | On a closed account, the kept account whose deletion its own follows (slice C); written by erasure, not moved.
 user/schemas/user.schema.ts::User.merged_into_user_id | forward:C | The pointer itself, written by the merge; every forward reads it and follows chains (AC 16).
 user/schemas/user.schema.ts::User.referred_by | move:B2 | Friends of the closed account move to the kept account; the kept account keeps its inviter (AC 10).

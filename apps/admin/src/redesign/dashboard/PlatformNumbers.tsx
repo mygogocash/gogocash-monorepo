@@ -133,7 +133,10 @@ type Props = {
   onMarketChange: (market: string) => void;
   countries: readonly CountryOption[];
   allCountriesLabel: string;
-  /** "Last 30 days, … against the 30 days before."; empty until loaded. */
+  /**
+   * "Last 30 days, … against the same dates one period earlier."; empty until
+   * loaded.
+   */
   sentence: string;
   children: ReactNode;
 };

@@ -80,6 +80,67 @@ export class MemberMerge {
   /** The 201 answer, without `duplicate`; set with `status: done`. */
   @Prop({ type: Object, required: false })
   result?: Omit<AdminV2MemberMergeResponse, 'duplicate'>;
+
+  /**
+   * #4336 slice B2 (review L3, privacy review M-P1): what the movers report
+   * for the audit and not in the 201 answer. `moved` and `left` count, per
+   * collection, the rows that moved and the rows deliberately left on the
+   * closed account; `conversionHashesLeft` the moved conversions whose stored
+   * lifecycle hash could not be reproduced. Moves after the commit add to
+   * `moved`. Counts only (`MemberMergeAudit`).
+   */
+  @Prop({ type: Object, required: false })
+  audit?: {
+    conversionHashesLeft: number;
+    moved: Record<string, number>;
+    left: Record<string, number>;
+  };
+
+  /**
+   * Privacy review M-P1: the ids of the rows that moved, per collection (the
+   * MyCashback link ids under `mycashback_links`, the friends' user ids under
+   * `friends`), in the merge and after it. Ids only, never a value. At most
+   * `MEMBER_MERGE_MOVED_IDS_CAP` a collection; a collection cut there is in
+   * `moved_ids_truncated`, and its count in `audit.moved` stays exact.
+   */
+  @Prop({ type: Object, required: false })
+  moved_ids?: Record<string, string[]>;
+
+  @Prop({ type: [String], required: false })
+  moved_ids_truncated?: string[];
+
+  /**
+   * #4336 slice B2 review M1: the late sweep (`member-merge-late-sweep.ts`).
+   * Set true in the merge transaction itself, so it survives a process that
+   * stops right after the commit. The scheduled sweep moves what writers
+   * that take no member lock (conversion ingest) put on the closed account
+   * while the merge ran, and sets it false only after a pass, run once the
+   * merge is a few minutes old, finds nothing left.
+   */
+  @Prop({ type: Boolean, required: false })
+  late_sweep_due?: boolean;
+
+  /** A sweep holds the record until this time (one runner per record). */
+  @Prop({ type: Date, required: false })
+  late_sweep_lease_until?: Date | null;
+
+  @Prop({ type: String, required: false })
+  late_sweep_lease_token?: string | null;
+
+  /** Sweeps started on this record, failed ones included. */
+  @Prop({ type: Number, required: false })
+  late_sweep_attempts?: number;
+
+  /** Rows the scheduled sweeps moved, in total. */
+  @Prop({ type: Number, required: false })
+  late_sweep_moved?: number;
+
+  /** The error name of the last failed sweep (never a message or a row). */
+  @Prop({ type: String, required: false })
+  late_sweep_last_error?: string | null;
+
+  @Prop({ type: Date, required: false })
+  late_sweep_cleared_at?: Date | null;
 }
 
 export const MemberMergeSchema = SchemaFactory.createForClass(MemberMerge);

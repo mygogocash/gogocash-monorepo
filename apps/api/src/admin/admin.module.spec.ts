@@ -18,6 +18,10 @@ import { UserService } from 'src/user/user.service';
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
 import { WalletAdjustment } from './wallets/schemas/wallet-adjustment.schema';
 import { WalletsService } from './wallets/wallets.service';
+import {
+  RewardKeyRefusal,
+  RewardKeyRelease,
+} from './rewards/schemas/reward-key.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { MemberLookupController } from './member-lookup/member-lookup.controller';
 import { MemberLookupService } from './member-lookup/member-lookup.service';
@@ -26,6 +30,8 @@ import { Membership } from './membership/schemas/membership.schema';
 import { GoGoPassBillingEvent } from 'src/customer-billing/schemas/gogopass-billing-ledger.schema';
 import { AdminActivityModule } from './activity/admin-activity.module';
 import { ProgramTakeoverService } from './brand-pages/program-takeover';
+import { BrandPagesService } from './brand-pages/brand-pages.service';
+import { MainLinkAutoPickCron } from './brand-pages/main-link-auto-pick.cron';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { TransactionsService } from './transactions/transactions.service';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -80,11 +86,19 @@ describe('AdminModule missing-order tracer wiring', () => {
  * #3114: WalletsService takes Offer and MissionOrder @Optional(), so a missing
  * registration would not stop the boot. A compensation then fails closed with
  * 503 instead of naming its order. WalletAdjustment is the ledger it writes.
+ * #5484 review: every credit reads the two reward key models; without them
+ * every credit fails closed.
  */
 describe('AdminModule compensation wiring', () => {
-  it('provides WalletsService with the Offer, MissionOrder and WalletAdjustment models', () => {
+  it('provides WalletsService with the Offer, MissionOrder, WalletAdjustment and reward key models', () => {
     expect(providersOf(AdminModule)).toContain(WalletsService);
-    for (const name of [Offer.name, MissionOrder.name, WalletAdjustment.name]) {
+    for (const name of [
+      Offer.name,
+      MissionOrder.name,
+      WalletAdjustment.name,
+      RewardKeyRefusal.name,
+      RewardKeyRelease.name,
+    ]) {
       expect(featureModelTokens()).toContain(getModelToken(name));
     }
   });
@@ -192,6 +206,20 @@ describe('AdminModule program takeover wiring', () => {
     for (const name of [Offer.name, Brand.name]) {
       expect(featureModelTokens()).toContain(getModelToken(name));
     }
+  });
+});
+
+/*
+ * #3883: the daily auto-pick. Like the takeover sweep it runs on the stack that
+ * owns the crons (the worker), which boots AdminModule, so it is provided
+ * here, beside the brand pages service whose save it reuses, with the Offer
+ * model it reads the candidates from.
+ */
+describe('AdminModule main-link auto-pick wiring', () => {
+  it('provides MainLinkAutoPickCron with the brand pages service and the Offer model', () => {
+    expect(providersOf(AdminModule)).toContain(MainLinkAutoPickCron);
+    expect(providersOf(AdminModule)).toContain(BrandPagesService);
+    expect(featureModelTokens()).toContain(getModelToken(Offer.name));
   });
 });
 

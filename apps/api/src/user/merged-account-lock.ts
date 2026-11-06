@@ -27,8 +27,9 @@ import type { User } from './schemas/user.schema';
  * create, the expired-signature reconcile, and the manual and automatic
  * payout approvals), `WithdrawService`'s admin reward credit,
  * `commitWalletAdjustment`, `PointService.assertAdminPointRecipientOpen`,
- * `QuestTaskProgressService.acquireAwardCapacity` and
- * `WalletsService.changeFreezeState`. The merge's own lock
+ * `WalletsService.assertCashbackRequestOwnerOpen` (approving an "Extra
+ * cashback" request, #5559), `QuestTaskProgressService.acquireAwardCapacity`
+ * and `WalletsService.changeFreezeState`. The merge's own lock
  * (`member-merge-write.ts`) does not use it: it reads the pointer itself to
  * answer `already_merged` with the kept account's name.
  */
@@ -74,12 +75,16 @@ export function hasMergePointer(
 export async function refuseIfMerged(
   userModel: Pick<Model<User>, 'findOne'>,
   userId: Types.ObjectId,
-  session: ClientSession,
+  // #4336 slice B2, privacy review L-P2: none for a write outside a
+  // transaction (saving a payout method, filing a missing-order claim). A
+  // read is not a lock: it narrows the window, the late sweep does not move
+  // these rows.
+  session?: ClientSession,
 ): Promise<void> {
   const current = (await userModel.findOne(
     { _id: userId },
     { _id: 1, merged_into_user_id: 1 },
-    { session, lean: true },
+    session ? { session, lean: true } : { lean: true },
   )) as { merged_into_user_id?: unknown } | null;
   if (hasMergePointer(current)) throw mergedAccountRefusal();
 }

@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CYCLE_LABEL } from "@/lib/subscriptionCycle";
 import { formatDate } from "@/lib/dateFormat";
+import { memberSubscriptionOf } from "@/lib/memberSubscription";
 import {
   getCreditScoreDetail,
   getMembershipTiers,
@@ -11,7 +12,7 @@ import {
   getSubscriptions,
   getSubscriptionPlans,
 } from "@/lib/api/adminModulesApi";
-import type { Subscription, UserMembership } from "@/types/adminModules";
+import type { UserMembership } from "@/types/adminModules";
 import MemberUserCard from "@/components/withdraw/MemberUserCard";
 import SubUserCard from "@/components/withdraw/SubUserCard";
 import BenefitsBillingHistory from "@/components/withdraw/BenefitsBillingHistory";
@@ -47,7 +48,7 @@ export default function UserActiveBenefits({
   const { data: userSubscriptions } = useQuery({
     queryKey: ["admin", "subscription", "withdraw-detail", withdrawUserId],
     queryFn: () =>
-      getSubscriptions({ page: 1, limit: 20, search: withdrawUserId }),
+      getSubscriptions({ page: 1, limit: 20, userId: withdrawUserId }),
     enabled: Boolean(withdrawUserId),
   });
   const { data: userMembershipResp } = useQuery({
@@ -78,10 +79,10 @@ export default function UserActiveBenefits({
   const membershipTier = (membershipTiers ?? []).find(
     (t) => t.id === userMembership?.tierId,
   );
-  const userSubscription =
-    (userSubscriptions?.data ?? []).find(
-      (s: Subscription) => s.userId === withdrawUserId,
-    ) ?? null;
+  const userSubscription = memberSubscriptionOf(
+    userSubscriptions?.data,
+    withdrawUserId,
+  );
   const subPlan = (subscriptionPlans ?? []).find(
     (p) => p.id === userSubscription?.planId,
   );
@@ -96,7 +97,9 @@ export default function UserActiveBenefits({
       new Set(
         (subscriptionPlans ?? [])
           .filter((p) => p.status === "active")
-          .map((p) => `${CYCLE_LABEL[p.billingCycle]} Sub`),
+          .flatMap((p) =>
+            p.billingCycle ? [`${CYCLE_LABEL[p.billingCycle]} Sub`] : [],
+          ),
       ),
     ).map((l) => ({ value: l, label: l })),
   ];

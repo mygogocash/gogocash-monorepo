@@ -7,6 +7,7 @@
 import {
   getAppOpenPopupUiStatus,
   getBannerSlotUiStatus,
+  normalizeAppOpenPopupPlatforms,
   type AppOpenPopup,
   type BannerSlotUiStatus,
 } from "@gogocash/contracts";
@@ -193,13 +194,22 @@ function notShowingFromBannerSurface(
   return rows;
 }
 
+/** #5117 — the phone previews the app, so only iOS or Android pop-ups count. */
+function showsInApp(popup: AppOpenPopup): boolean {
+  return normalizeAppOpenPopupPlatforms(popup.platforms).some(
+    (platform) => platform === "ios" || platform === "android",
+  );
+}
+
 function todayFromPopups(
   popups: readonly AppOpenPopup[],
   now: Date,
   timezone: string,
 ): TodayPopup | null {
   const active = popups.find(
-    (popup) => getAppOpenPopupUiStatus(popup, now, timezone) === "Active",
+    (popup) =>
+      showsInApp(popup) &&
+      getAppOpenPopupUiStatus(popup, now, timezone) === "Active",
   );
   if (!active) return null;
   return {

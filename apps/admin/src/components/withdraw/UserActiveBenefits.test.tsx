@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import UserActiveBenefits from "./UserActiveBenefits";
@@ -58,14 +58,17 @@ beforeEach(() => {
       {
         id: "s1",
         userId: "u1",
+        userName: "somchai.p",
         planId: "p1",
         planName: "Monthly",
+        billingCycle: "monthly",
+        amount: 49,
+        currency: "THB",
         startDate: "2026-10-01",
         nextBillingDate: "2026-11-01",
-        amount: 49,
-        paymentMethod: "card",
+        pausedAt: null,
+        cancelledAt: null,
         status: "active",
-        autoRenew: true,
       },
     ],
   });
@@ -73,10 +76,14 @@ beforeEach(() => {
     {
       id: "p1",
       name: "Monthly",
+      description: "Billed every month",
+      price: 49,
+      currency: "THB",
       billingCycle: "monthly",
+      features: [],
       trialDays: 30,
-      gracePeriodDays: 3,
       status: "active",
+      subscriberCount: 1,
     },
   ]);
   api.getCreditScoreDetail.mockResolvedValue({
@@ -109,9 +116,57 @@ describe("Benefits tab on the withdraw detail (legacy page)", () => {
     // used to build made-up rows.
     await screen.findAllByText("GoGoPass Plus");
     await screen.findAllByText("Monthly");
+    // By the member's ID: the API's search matches only email and username.
+    expect(api.getSubscriptions).toHaveBeenCalledWith({
+      page: 1,
+      limit: 20,
+      userId: "u1",
+    });
     expect(screen.getByText("No billing history.")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.queryByText("Credit card")).toBeNull();
     expect(screen.queryByText("Paid")).toBeNull();
+  });
+
+  it("subscription card > no grace period and no auto-renew: the API stores neither (#5286)", async () => {
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <UserActiveBenefits withdrawUserId="u1" username="somchai.p" />
+      </QueryClientProvider>,
+    );
+    const card = (await screen.findByText("30 days")).closest(
+      ".rounded-2xl",
+    ) as HTMLElement;
+    expect(within(card).getByText("Trial")).toBeTruthy();
+    expect(within(card).queryByText("Grace period")).toBeNull();
+    expect(within(card).queryByText(/auto-renew/i)).toBeNull();
+  });
+
+  it("subscription card > an older active subscription shows over a newer cancelled one (#5514)", async () => {
+    const active = (await api.getSubscriptions()).data[0];
+    api.getSubscriptions.mockResolvedValue({
+      data: [
+        { ...active, id: "s-newer", status: "cancelled" },
+        { ...active, id: "s-older", status: "active" },
+      ],
+    });
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <UserActiveBenefits withdrawUserId="u1" username="somchai.p" />
+      </QueryClientProvider>,
+    );
+    const card = (await screen.findByText("30 days")).closest(
+      ".rounded-2xl",
+    ) as HTMLElement;
+    expect(within(card).getByText("active")).toBeTruthy();
+    expect(within(card).queryByText("cancelled")).toBeNull();
   });
 });

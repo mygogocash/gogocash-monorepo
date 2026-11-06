@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Logger,
   NotFoundException,
   NotImplementedException,
   ServiceUnavailableException,
@@ -14,6 +15,7 @@ import {
   ADMIN_V2_MEMBER_MERGE_ACTIVITY_ACTION,
   ADMIN_V2_MEMBER_MERGE_BAD_ID_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_NOT_FOUND_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE,
@@ -61,6 +63,16 @@ import {
   memberMergeFieldsWithoutMover,
   type MemberMergeMover,
 } from './member-merge-movers';
+import {
+  MemberMergeTrail,
+  type MemberMergeLatePass,
+  type MemberMergeMoverModels,
+} from './member-merge-record-movers';
+import {
+  memberMergeLateMoved,
+  recordMemberMergeLateMoves,
+  type MemberMergeLateSource,
+} from './member-merge-late-trail';
 import { isMemberMergeEnabled } from './member-merge-switch';
 import type { MemberMerge } from './schemas/member-merge.schema';
 
@@ -96,12 +108,44 @@ import type { MemberMerge } from './schemas/member-merge.schema';
  *    d. every block, re-checked on the locked rows and the transaction's own
  *       reads: 409 with its message.
  *    e. the movers, in order.
- *    f. `merged_into_user_id` on the closed account, only where it is unset.
+ *    f. `merged_into_user_id` on the closed account, only where it is unset,
+ *       with its sessions ended (`session_version`, `sessions_revoked_at`).
  *    g. one `member.accounts_merged` Platform activity entry (AC 15).
  *    h. the record: `done`, with the 201 answer.
  *    A refusal or an error at any step aborts all of it: no record (the id
  *    stays free), no pointer, no activity entry, no lock bump.
+ * 5. After the commit, and again on every replay of a finished `mergeId`, each
+ *    mover's `afterCommit` (slice B2: conversions written for the closed
+ *    account while the merge ran, #5196 review money L1). Its failure is
+ *    logged; the 201 stands. This pass is only the first: the record's
+ *    `late_sweep_due`, set inside the transaction, makes the scheduled late
+ *    sweep (`member-merge-late-sweep.ts`) run it again until a pass finds
+ *    nothing (#4336 slice B2 review M1).
  */
+
+/** The API's literal of `ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE`. */
+const MYCASHBACK_HQ_ONLY_CODE = 'MEMBER_MERGE_MYCASHBACK_HQ_ONLY';
+
+/**
+ * Founder decision, 6 Nov 2026 (privacy review L-P1): a merge that would move
+ * MyCashback links (the closed account holds any) needs a head-office admin,
+ * as linking a MyCashback account does. A country- or region-scoped Super
+ * Admin gets a 403 with a code, on the locked row, before any member data is
+ * read for the blocks or moved; the transaction aborts, so nothing is kept.
+ * Without links to move, scoped admins keep the market rule.
+ */
+function assertMyCashbackMoveAllowed(
+  closed: { mycashback_linked_ids?: unknown },
+  access: AdminGeoAccess,
+): void {
+  const links = closed.mycashback_linked_ids;
+  if (!Array.isArray(links) || links.length === 0) return;
+  if (access.scope.kind === 'hq') return;
+  throw new ForbiddenException({
+    code: MYCASHBACK_HQ_ONLY_CODE,
+    message: ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_MESSAGE,
+  });
+}
 
 /** A 503 the route answers with `Retry-After`; the same request may pass later. */
 export class MemberMergeRetryLaterException extends ServiceUnavailableException {
@@ -125,6 +169,8 @@ export type MemberMergeWriteDeps = {
    * the `move` fields with a stand-in and skip the gate (#5199 review L6).
    */
   movers?: readonly MemberMergeMover[];
+  /** The collections the slice B2 movers write (`MemberMergeMoveContext.models`). */
+  moverModels?: MemberMergeMoverModels;
 };
 
 export type MemberMergeWriteInput = {
@@ -153,10 +199,12 @@ const LOCKED_USER_PROJECTION = {
   deletion_requested_at: 1,
   deletion_scheduled_for: 1,
   merged_into_user_id: 1,
+  mycashback_linked_ids: 1,
 } as const;
 const MEMBERSHIP_ROWS_MAX = 10;
 
 const indexReady = new WeakMap<object, Promise<void>>();
+const logger = new Logger('MemberMergeWrite');
 
 function hexId(value: unknown): Types.ObjectId {
   if (typeof value !== 'string' || !OBJECT_ID_HEX.test(value)) {
@@ -206,18 +254,93 @@ export async function runMemberMerge(
 
   await ensureIndexReady(deps.memberMergeModel);
   const replay = await lookUp(deps, input.mergeId, keptId, closedId);
-  if (replay) return replay;
+  if (replay) {
+    await afterCommit(deps, movers, input.mergeId, keptId, closedId, 'replay');
+    return replay;
+  }
+  let answer: AdminV2MemberMergeResponse;
   try {
-    return await mergeInTransaction(deps, input, movers, keptId, closedId);
+    answer = await mergeInTransaction(deps, input, movers, keptId, closedId);
   } catch (error) {
     if (!(error instanceof MergeIdTaken)) throw error;
     // Committed between the lookup and the claim: answer it as rule 4 or 5.
     const settled = await lookUp(deps, input.mergeId, keptId, closedId);
-    if (settled) return settled;
-    throw new MemberMergeRetryLaterException(
-      ADMIN_V2_MEMBER_MERGE_RUNNING_MESSAGE,
+    if (!settled) {
+      throw new MemberMergeRetryLaterException(
+        ADMIN_V2_MEMBER_MERGE_RUNNING_MESSAGE,
+      );
+    }
+    answer = settled;
+  }
+  await afterCommit(
+    deps,
+    movers,
+    input.mergeId,
+    keptId,
+    closedId,
+    'after_commit',
+  );
+  return answer;
+}
+
+/**
+ * Step 5: each mover's `afterCommit`, one after another, outside the
+ * transaction. The merge is committed, so a failure here is logged (the
+ * `mergeId` and the error name only) and the answer stands; the late sweep
+ * runs it again (the record's `late_sweep_due`).
+ */
+async function afterCommit(
+  deps: MemberMergeWriteDeps,
+  movers: readonly MemberMergeMover[],
+  mergeId: string,
+  keptId: Types.ObjectId,
+  closedId: Types.ObjectId,
+  source: MemberMergeLateSource,
+): Promise<void> {
+  const passes: MemberMergeLatePass[] = [];
+  try {
+    for (const mover of movers) {
+      if (!mover.afterCommit) continue;
+      passes.push(
+        await mover.afterCommit({
+          keptId,
+          closedId,
+          mergeId,
+          models: deps.moverModels,
+        }),
+      );
+    }
+  } catch (error) {
+    logger.error(
+      `member merge ${mergeId}: the after-commit move failed (${errorNameOf(error)}); the late sweep runs it again`,
     );
   }
+  try {
+    // Privacy review M-P1 and L-P4: on the same record, and one system
+    // activity entry, whatever moved (also when a later mover failed).
+    const moved = await recordMemberMergeLateMoves(deps, {
+      mergeId,
+      keptId,
+      closedId,
+      moved: memberMergeLateMoved(passes),
+      source,
+    });
+    if (moved > 0) {
+      logger.warn(
+        `member merge ${mergeId}: moved ${moved} late row(s) after the commit`,
+      );
+    }
+  } catch (error) {
+    logger.error(
+      `member merge ${mergeId}: the after-commit record failed (${errorNameOf(error)})`,
+    );
+  }
+}
+
+/** The error's class name, never its message (privacy review L-P5). */
+function errorNameOf(error: unknown): string {
+  const name = (error as { name?: unknown } | null)?.name;
+  return typeof name === 'string' && name ? name.slice(0, 80) : 'Error';
 }
 
 /**
@@ -285,9 +408,14 @@ async function mergeInTransaction(
       const [kept, closed] = await lockBoth(deps, session, keptId, closedId);
       assertInScope(marketCodesOf(kept), access.countrySet);
       assertInScope(marketCodesOf(closed), access.countrySet);
+      assertMyCashbackMoveAllowed(
+        closed as { mycashback_linked_ids?: unknown },
+        access,
+      );
       await recheckBlocks(deps, session, kept, closed, access, now, input.env);
 
       let moved: AdminV2MemberMergeMoved = emptyMemberMergeMoved();
+      const trail = new MemberMergeTrail();
       const reported = new Set<string>();
       for (const mover of movers) {
         const part = await mover.move({
@@ -296,6 +424,8 @@ async function mergeInTransaction(
           closedId,
           mergeId: input.mergeId,
           now,
+          models: deps.moverModels,
+          trail,
         });
         // #5199 review L5: each `moved` key has one owner. A second mover
         // reporting it would silently replace the first one's figure in the
@@ -309,7 +439,7 @@ async function mergeInTransaction(
         moved = { ...moved, ...part };
       }
 
-      await pointClosedAtKept(deps, session, keptId, closedId);
+      await pointClosedAtKept(deps, session, keptId, closedId, now);
       const keptName = memberMergeName(kept);
       const result: Omit<AdminV2MemberMergeResponse, 'duplicate'> = {
         mergeId: input.mergeId,
@@ -340,6 +470,7 @@ async function mergeInTransaction(
             reason: input.reason,
             pictures: input.pictures,
             moved,
+            audit: trail.audit(),
           },
         },
         session,
@@ -347,7 +478,22 @@ async function mergeInTransaction(
       const finished = await deps.memberMergeModel
         .updateOne(
           { _id: recordId, status: 'running' },
-          { $set: { status: 'done', merged_at: now, moved, result } },
+          {
+            $set: {
+              status: 'done',
+              merged_at: now,
+              moved,
+              result,
+              // Privacy review M-P1: per-collection counts of what moved and
+              // what was left, and the ids of the rows that moved.
+              audit: trail.audit(),
+              moved_ids: trail.movedIds(),
+              moved_ids_truncated: trail.truncated(),
+              // #4336 slice B2 review M1: written with the merge, so the
+              // late sweep runs even if this process stops right now.
+              late_sweep_due: true,
+            },
+          },
           { session },
         )
         .exec();
@@ -542,6 +688,13 @@ async function mergedIntoFacts(
  * no pointer is stored, so a pointer that appeared after the re-check (it
  * cannot, under the lock) still fails closed.
  *
+ * #4336 slice B2 (the #5196 contract, item 1): in the same write the closed
+ * account's sessions end, as "sign out everywhere" does: `session_version`
+ * goes up (every token and refresh token minted for it is refused) and
+ * `sessions_revoked_at` is stamped (a Firebase login whose `auth_time` is
+ * older is refused, SEC-7). `disabled` is never set: that would refuse the
+ * closed account's sign-ins before they forward to the kept account.
+ *
  * #4336 slice C review round 3 (MR3-6): in the same transaction the kept
  * account lists the closed one in `merged_account_ids`. Erasure finds a kept
  * account's closed accounts only through that list, by `_id`
@@ -559,11 +712,15 @@ async function pointClosedAtKept(
   session: ClientSession,
   keptId: Types.ObjectId,
   closedId: Types.ObjectId,
+  now: Date,
 ): Promise<void> {
   const pointed = await deps.userModel
     .updateOne(
       { _id: closedId, merged_into_user_id: null },
-      { $set: { merged_into_user_id: keptId } },
+      {
+        $set: { merged_into_user_id: keptId, sessions_revoked_at: now },
+        $inc: { session_version: 1 },
+      },
       { session },
     )
     .exec();

@@ -24,6 +24,7 @@ import { CampaignInboxMemberDataService } from 'src/notification-campaign/campai
 import { DailyCheckinMemberDataService } from 'src/daily-checkin/daily-checkin-member-data.service';
 import { TrackingTapMemberDataService } from 'src/tracking-tap/tracking-tap-member-data.service';
 import { MemberSignInService } from 'src/member-sign-in/member-sign-in.service';
+import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
 import { rowMatches } from 'src/test-support/row-matches';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 
@@ -803,6 +804,71 @@ describe('UserService account deletion', () => {
     expect(memberSignIns.purgeForUser).toHaveBeenCalledTimes(2);
     expect(updateOne).toHaveBeenCalled();
     expect(purged).toBe(1);
+  });
+
+  // #4273 review round 1, M1: an admin note written while the purge runs
+  // can land after the inbox erasure step. The account is anonymized next
+  // and never revisited, and the notes routes now refuse it, so the notes
+  // are purged once more after the anonymizing write. Best effort, as the
+  // second sign-in log purge.
+  describe('customer inbox notes (#4273)', () => {
+    let supportInbox: {
+      deleteForUser: jest.Mock;
+      deleteNotesForUser: jest.Mock;
+    };
+
+    beforeEach(async () => {
+      supportInbox = {
+        deleteForUser: jest.fn().mockResolvedValue(undefined),
+        deleteNotesForUser: jest.fn().mockResolvedValue(0),
+      };
+      service = await compileService([
+        { provide: SupportInboxService, useValue: supportInbox },
+      ]);
+    });
+
+    it('purgeDueAccountDeletions > given due accounts > then purges the notes again after the anonymizing write', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-notes-late',
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      const hex = dueUser._id.toHexString();
+      expect(supportInbox.deleteForUser).toHaveBeenCalledWith(hex);
+      expect(supportInbox.deleteNotesForUser).toHaveBeenCalledTimes(1);
+      expect(supportInbox.deleteNotesForUser).toHaveBeenCalledWith(hex);
+      expect(
+        supportInbox.deleteForUser.mock.invocationCallOrder[0],
+      ).toBeLessThan(updateOne.mock.invocationCallOrder[0]);
+      expect(
+        supportInbox.deleteNotesForUser.mock.invocationCallOrder[0],
+      ).toBeGreaterThan(updateOne.mock.invocationCallOrder[0]);
+      expect(purged).toBe(1);
+    });
+
+    it('purgeDueAccountDeletions > given the second notes purge fails > then the account still counts as erased', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-notes-late-fail',
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+      supportInbox.deleteNotesForUser.mockRejectedValueOnce(
+        new Error('mongo blip'),
+      );
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(supportInbox.deleteNotesForUser).toHaveBeenCalledTimes(1);
+      expect(updateOne).toHaveBeenCalled();
+      expect(purged).toBe(1);
+    });
   });
 
   it('purgeDueAccountDeletions > given the R2 export purge fails > then the account is retried next run, not half-anonymized', async () => {

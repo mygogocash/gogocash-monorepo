@@ -19,6 +19,7 @@ import { RateLimitGuard, RATE_LIMIT_KEY } from 'src/auth/rate-limit.guard';
 import { MemberLookupController } from './member-lookup/member-lookup.controller';
 import { HQ_ACCESS } from './scope/admin-geo-scope';
 import { AdminSupportInboxController } from 'src/support-inbox/admin-support-inbox.controller';
+import { AdminSupportInboxNotesController } from 'src/support-inbox/admin-support-inbox-notes.controller';
 import { CreditScoresController } from './credit-scores/credit-scores.controller';
 import { MembershipController } from './membership/membership.controller';
 import { ReferralsController } from './referrals/referrals.controller';
@@ -158,6 +159,7 @@ describe('#3113 accountant-only money approval', () => {
       RewardGiveController,
       'cancel',
     ],
+    ['POST /admin/rewards/key-release', RewardGiveController, 'releaseKey'],
   ];
 
   /** Routes where only some bodies move money; the handler makes the call. */
@@ -2399,6 +2401,108 @@ describe('Global settings are head office only (#5301, #5326)', () => {
 });
 
 /**
+ * #4922: the Markets switch (close new sign-ups, pause withdrawals) names one
+ * country per change, so it is that country's switch, not a setting that
+ * applies to every country: rule 25 (R130, R138) does not make it head office
+ * only. It stays Super Admin only (the REAL RolesGuard on the REAL route
+ * metadata), and the handler hands the service the scope it resolved from
+ * this very request, after the admin identity; the service refuses a country
+ * outside that scope (market-availability.country-write.http.spec.ts).
+ */
+describe('The Markets switch: Super Admin rank, then the admin’s own countries (#4922)', () => {
+  const guard = new RolesGuard(new Reflector());
+  const handler = AdminMarketAvailabilityController.prototype.update;
+  const run = (user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handler,
+      getClass: () => AdminMarketAvailabilityController,
+    } as unknown as ExecutionContext);
+  const VN_ONLY = {
+    scope: { kind: 'country', countryCodes: ['VN'] },
+    countrySet: ['VN'],
+  };
+  const dto = { market: 'VN', withdrawalsEnabled: false };
+
+  it('PATCH /admin/market-availability stays Super Admin only behind AuthAdminGuard and RolesGuard', () => {
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['superadmin']);
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, AdminMarketAvailabilityController),
+    ).toEqual([AuthAdminGuard, RolesGuard]);
+    expect(run({ sub: 'super-1', role: 'superadmin' })).toBe(true);
+    for (const role of ['viewer', 'support', 'approver', 'accountant']) {
+      expect(() => run({ sub: `${role}-1`, role })).toThrow(ForbiddenException);
+    }
+    expect(() =>
+      run({
+        sub: 'custom-1',
+        role: 'market_operator',
+        permissions: ['adminUsers:manage'],
+      }),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('hands the service the scope resolved from this very request', async () => {
+    const req = { user: { sub: 'super-1', role: 'superadmin' } };
+    const applyPatch = jest.fn(async (..._args: unknown[]) => ({}));
+    const scope = {
+      resolveFromRequest: jest.fn(async (asked: unknown) =>
+        asked === req ? VN_ONLY : HQ_ACCESS,
+      ),
+    };
+    const controller = new AdminMarketAvailabilityController(
+      { applyPatch } as never,
+      {} as never,
+      scope as never,
+    );
+
+    await controller.update(dto as never, req as never);
+
+    expect(scope.resolveFromRequest).toHaveBeenCalledTimes(1);
+    expect(applyPatch).toHaveBeenCalledTimes(1);
+    const [sent, actor, access] = applyPatch.mock.calls[0];
+    expect(sent).toBe(dto);
+    expect(actor).toMatchObject({ id: 'super-1' });
+    expect(access).toBe(VN_ONLY);
+  });
+
+  it('refuses a session with no admin identity (401) before the scope is read', async () => {
+    const applyPatch = jest.fn();
+    const scope = { resolveFromRequest: jest.fn(async () => HQ_ACCESS) };
+    const controller = new AdminMarketAvailabilityController(
+      { applyPatch } as never,
+      {} as never,
+      scope as never,
+    );
+
+    await expect(
+      controller.update(
+        dto as never,
+        { user: { role: 'superadmin' } } as never,
+      ),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(scope.resolveFromRequest).not.toHaveBeenCalled();
+    expect(applyPatch).not.toHaveBeenCalled();
+  });
+
+  it('refuses with 403 and never reaches the service when there is no scope service', async () => {
+    const applyPatch = jest.fn();
+    const controller = new AdminMarketAvailabilityController(
+      { applyPatch } as never,
+      {} as never,
+    );
+
+    await expect(
+      controller.update(
+        dto as never,
+        { user: { sub: 'super-1', role: 'superadmin' } } as never,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(applyPatch).not.toHaveBeenCalled();
+  });
+});
+
+/**
  * #4971 (BE-19): the invite code search names members (each friend who joined
  * through the code), so it takes GET /admin/referrals' bar: `viewer`, the same
  * guards and its rate limit, and not MCP-readable. Checked with the REAL
@@ -2619,5 +2723,172 @@ describe('BE-12 cancel of a later payout is Super Admin with money approval, not
     expect(() =>
       run({ sub: 'custom-1', role: 'ops_custom', permissions: ['users:view'] }),
     ).toThrow(ForbiddenException);
+  });
+});
+
+/**
+ * #5484: releasing a reward key the server refused. The give's guard: Super
+ * Admin with money approval (the Accountant only while
+ * WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1); the actor header, head office and
+ * "never the admin who asked" are checked in the handler and the service.
+ * Not MCP-readable or writable.
+ */
+describe('#5484 reward key release is Super Admin with money approval, not MCP', () => {
+  const handler = (
+    RewardGiveController.prototype as unknown as Record<string, object>
+  ).releaseKey;
+  const guard = new RolesGuard(new Reflector());
+  const run = (user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handler,
+      getClass: () => RewardGiveController,
+    } as unknown as ExecutionContext);
+  const FLAG = 'WITHDRAW_APPROVAL_ACCOUNTANT_ONLY';
+  const savedFlag = process.env[FLAG];
+  afterEach(() => {
+    if (savedFlag === undefined) delete process.env[FLAG];
+    else process.env[FLAG] = savedFlag;
+  });
+
+  it('declares superadmin and money approval on the handler, and no permission or MCP key', () => {
+    expect(handler).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['superadmin']);
+    expect(Reflect.getMetadata(MONEY_APPROVAL_KEY, handler)).toBe('route');
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(ADMIN_MCP_WRITE_KEY, handler)).toBeUndefined();
+  });
+
+  it('with the accountant-only flag unset, lets a Super Admin and the Accountant through and refuses every other role', () => {
+    delete process.env[FLAG];
+    expect(run({ sub: 'owner-1', role: 'superadmin' })).toBe(true);
+    expect(run({ sub: 'acct-1', role: 'accountant' })).toBe(true);
+    for (const role of ['viewer', 'support', 'approver']) {
+      expect(() => run({ sub: `${role}-1`, role })).toThrow(ForbiddenException);
+    }
+    expect(() =>
+      run({ sub: 'custom-1', role: 'ops_custom', permissions: ['users:view'] }),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('with the accountant-only flag on, only the Accountant passes', () => {
+    process.env[FLAG] = '1';
+    expect(run({ sub: 'acct-1', role: 'accountant' })).toBe(true);
+    expect(() => run({ sub: 'owner-1', role: 'superadmin' })).toThrow(
+      ForbiddenException,
+    );
+  });
+});
+
+/**
+ * #4273 slice 2 (BE-08, page 12): notes for admins and saved replies carry
+ * exactly the guards of today's inbox routes: reads as the chat list
+ * (`viewer` + `inbox:view`), writes as the reply (`support` +
+ * `inbox:manage`), the inbox class guards, no admin MCP key and no rate
+ * limit. Checked with the REAL RolesGuard.
+ */
+describe('BE-08 inbox notes and saved replies carry the inbox guards (#4273)', () => {
+  const reads = ['listNotes', 'listSavedReplies'] as const;
+  const writes = [
+    'addNote',
+    'deleteNote',
+    'addSavedReply',
+    'updateSavedReply',
+    'deleteSavedReply',
+  ] as const;
+  const guard = new RolesGuard(new Reflector());
+  const handler = (controller: object, method: string) =>
+    (controller as { prototype: Record<string, object> }).prototype[method];
+  const run = (
+    controller: object,
+    method: string,
+    user: Record<string, unknown>,
+  ) => {
+    try {
+      return guard.canActivate({
+        switchToHttp: () => ({ getRequest: () => ({ user }) }),
+        getHandler: () => handler(controller, method),
+        getClass: () => controller,
+      } as unknown as ExecutionContext);
+    } catch (error) {
+      if (error instanceof ForbiddenException) return 'refused';
+      throw error;
+    }
+  };
+  const users: Array<Record<string, unknown>> = [
+    { sub: 'viewer-1', role: 'viewer' },
+    { sub: 'support-1', role: 'support' },
+    { sub: 'approver-1', role: 'approver' },
+    { sub: 'superadmin-1', role: 'superadmin' },
+    { sub: 'accountant-1', role: 'accountant' },
+    { sub: 'c-1', role: 'inbox_agent', permissions: ['inbox:manage'] },
+    { sub: 'c-2', role: 'inbox_reader', permissions: ['inbox:view'] },
+  ];
+
+  it('sits behind the inbox class guards', () => {
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, AdminSupportInboxNotesController),
+    ).toEqual([AuthAdminGuard, RolesGuard]);
+  });
+
+  it.each([
+    ...reads.map((method) => [method, 'list'] as const),
+    ...writes.map((method) => [method, 'send'] as const),
+  ])(
+    '%s declares what %s declares, and admits and refuses exactly whom it does',
+    (method, like) => {
+      expect(handler(AdminSupportInboxNotesController, method)).toBeDefined();
+      for (const key of [
+        ROLES_KEY,
+        PERMISSIONS_KEY,
+        GUARDS_METADATA,
+        ADMIN_MCP_READ_KEY,
+        ADMIN_MCP_WRITE_KEY,
+        RATE_LIMIT_KEY,
+        MONEY_APPROVAL_KEY,
+      ]) {
+        expect([
+          key,
+          Reflect.getMetadata(
+            key,
+            handler(AdminSupportInboxNotesController, method),
+          ),
+        ]).toEqual([
+          key,
+          Reflect.getMetadata(key, handler(AdminSupportInboxController, like)),
+        ]);
+      }
+      for (const user of users) {
+        expect([
+          user.sub,
+          run(AdminSupportInboxNotesController, method, user),
+        ]).toEqual([user.sub, run(AdminSupportInboxController, like, user)]);
+      }
+    },
+  );
+
+  it('a viewer and an inbox:view role read notes and replies but never change them', () => {
+    for (const user of [
+      { sub: 'viewer-1', role: 'viewer' },
+      { sub: 'c-2', role: 'inbox_reader', permissions: ['inbox:view'] },
+    ]) {
+      for (const method of reads) {
+        expect(run(AdminSupportInboxNotesController, method, user)).toBe(true);
+      }
+      for (const method of writes) {
+        expect(run(AdminSupportInboxNotesController, method, user)).toBe(
+          'refused',
+        );
+      }
+    }
+    for (const method of writes) {
+      expect(
+        run(AdminSupportInboxNotesController, method, {
+          sub: 'support-1',
+          role: 'support',
+        }),
+      ).toBe(true);
+    }
   });
 });

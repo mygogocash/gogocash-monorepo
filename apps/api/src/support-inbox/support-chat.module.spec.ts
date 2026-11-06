@@ -8,9 +8,12 @@ import { NotificationModule } from '../notification/notification.module';
 import { NotificationPreferenceService } from '../notification/notification-preference.service';
 import { PushDispatcherService } from '../notification/push-dispatcher.service';
 
+import { AdminSupportInboxNotesController } from './admin-support-inbox-notes.controller';
+import { AdminSupportInboxController } from './admin-support-inbox.controller';
 import { SupportChatContextService } from './support-chat-context.service';
 import { SupportChatController } from './support-chat.controller';
 import { SupportChatService } from './support-chat.service';
+import { SupportInboxNotesService } from './support-inbox-notes.service';
 import { SupportInboxModule } from './support-inbox.module';
 import { SupportInboxService } from './support-inbox.service';
 import { SupportRetentionCron } from './support-retention.cron';
@@ -74,6 +77,22 @@ describe('SupportInboxModule wiring (S10)', () => {
     );
   });
 
+  // #4273 slice 2: the notes controller's static `saved-replies` and
+  // `members` paths are matched before the chat routes' `:threadId`.
+  it('registers the notes controller before the chat controller', () => {
+    const controllers =
+      (Reflect.getMetadata(
+        MODULE_METADATA.CONTROLLERS,
+        SupportInboxModule,
+      ) as unknown[]) ?? [];
+    const notes = controllers.indexOf(AdminSupportInboxNotesController);
+    expect(notes).toBeGreaterThanOrEqual(0);
+    expect(notes).toBeLessThan(
+      controllers.indexOf(AdminSupportInboxController),
+    );
+    expect(providersOf(SupportInboxModule)).toContain(SupportInboxNotesService);
+  });
+
   it('has no circular import: nothing it imports leads back to it', () => {
     expect(reachable(SupportInboxModule).has(SupportInboxModule)).toBe(false);
     expect(reachable(NotificationModule).has(SupportInboxModule)).toBe(false);
@@ -109,6 +128,17 @@ describe('SupportInboxModule wiring (S10)', () => {
       wakePush?: unknown;
     };
     expect(inbox.wakePush).toBeInstanceOf(SupportWakePushService);
+    // #4273 slice 2: the export and erasure reach the notes for admins.
+    expect(moduleRef.get(SupportInboxNotesService)).toBeInstanceOf(
+      SupportInboxNotesService,
+    );
+    expect(
+      (
+        moduleRef.get(SupportInboxService) as unknown as {
+          memberNotes?: unknown;
+        }
+      ).memberNotes,
+    ).toBe(moduleRef.get(SupportInboxNotesService));
     // S14: the retention sweep and its (flag-gated) cron resolve too.
     expect(moduleRef.get(SupportRetentionService)).toBeInstanceOf(
       SupportRetentionService,

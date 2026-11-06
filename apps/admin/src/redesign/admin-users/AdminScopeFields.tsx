@@ -10,7 +10,6 @@ import {
 } from "@/lib/rbac/geoScope";
 
 import FormField from "../ui/FormField";
-import StateBlock from "../ui/StateBlock";
 
 type Props = {
   idPrefix: string;
@@ -143,32 +142,5 @@ export default function AdminScopeFields({
         </fieldset>
       ) : null}
     </div>
-  );
-}
-
-/** Accountant invite option: drawn greyed until #4262 lands. */
-export function AccountantInviteWaiting({
-  label,
-  description,
-}: {
-  label: string;
-  description?: string;
-}) {
-  return (
-    <StateBlock variant="waiting">
-      <div className="rounded-ggc-md border-ggc-line border px-3 py-2.5">
-        <p className="text-ggc-body text-ggc-ink m-0 font-medium">{label}</p>
-        {description ? (
-          <p className="text-ggc-caption text-ggc-ink-muted m-0 mt-0.5">
-            {description}
-          </p>
-        ) : (
-          <p className="text-ggc-caption text-ggc-ink-muted m-0 mt-0.5">
-            Approves withdrawals. Invite first is not enough yet — the server
-            still blocks Accountant on invite.
-          </p>
-        )}
-      </div>
-    </StateBlock>
   );
 }

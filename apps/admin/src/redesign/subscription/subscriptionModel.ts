@@ -7,16 +7,24 @@
  * same calls the classic page makes. Money is cut to 2 decimals, never
  * rounded (`cutMoney2`, #3106), and nothing here adds amounts up.
  *
- * Every helper is total: the Nest API serves plans and rows in shapes the
- * typed client does not describe yet (snake_case, `_id`, no plan status), so
- * a missing field draws as the empty value or "Unknown …", never a crash and
- * never the word "undefined". A fact the server does not send (auto-renew)
- * is null, which the page draws as "Waiting on the server", never a guess.
+ * The typed client maps the Nest API's snake_case plans and rows to the
+ * shapes in `@/types/adminModules` (#5286). Every helper stays total: a field
+ * a read did not carry draws as the empty value or "Unknown …", never a crash
+ * and never the word "undefined". A fact the server does not store
+ * (auto-renew, grace days) is never drawn as a guess: auto-renew waits on the
+ * server, and grace days are not shown at all.
  */
 import { cutMoney2 } from "@gogocash/contracts";
 
 import type { getSubscriptionStats } from "@/lib/api/adminModulesApi";
-import type { Subscription, SubscriptionPlan } from "@/types/adminModules";
+import {
+  SUBSCRIPTION_STATUSES,
+  type Subscription,
+  type SubscriptionPlan,
+  type SubscriptionPlanInput,
+  type SubscriptionPlanStatus,
+  type SubscriptionStatus,
+} from "@/types/adminModules";
 
 import { EMPTY_VALUE, formatDateTimeParts, formatMoney } from "../format";
 import type { FilterBarOption } from "../ui/FilterBar";
@@ -39,24 +47,25 @@ export const FREE_TRIAL_NOT_AVAILABLE = "On a free trial: Not available";
 /** What `getSubscriptionStats` resolves to. */
 type SubscriptionStats = Awaited<ReturnType<typeof getSubscriptionStats>>;
 
-type Payment = { date: string; amount: number; status: string };
-
 export type SubscriptionPill =
   { status: StatusName } | { label: string; tone: StatusTone };
 
-/* ---------- Status words (decision 2, 27 Oct) ---------- */
+/* ---------- Status words (decision 2, 27 Oct; #5286) ---------- */
 
-const STATUS_PILLS: Record<Subscription["status"], SubscriptionPill> = {
+/**
+ * The four statuses the API stores. Free trial and Payment failed come back
+ * when billing records them (founder, 4 Nov 2026, #5286).
+ */
+const STATUS_PILLS: Record<SubscriptionStatus, SubscriptionPill> = {
   active: { status: "Active" },
-  trialing: { status: "Free trial" },
-  past_due: { status: "Payment failed" },
   paused: { status: "Paused" },
   // No kit name for Cancelled; the board draws it in the danger pair.
   cancelled: { label: "Cancelled", tone: "danger" },
+  expired: { status: "Expired" },
 };
 
-function isKnownStatus(value: string): value is Subscription["status"] {
-  return Object.hasOwn(STATUS_PILLS, value);
+function isKnownStatus(value: unknown): value is SubscriptionStatus {
+  return typeof value === "string" && Object.hasOwn(STATUS_PILLS, value);
 }
 
 /**
@@ -70,24 +79,28 @@ function sentenceCase(value: unknown): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export function subscriptionStatusPill(status: string): SubscriptionPill {
+/** A status the admin does not know (none is stored today) draws as "—". */
+export function subscriptionStatusPill(
+  status: string | null,
+): SubscriptionPill {
   if (isKnownStatus(status)) return STATUS_PILLS[status];
   return { label: sentenceCase(status), tone: "neutral" };
 }
 
-/** The status in words: never "Trialing" or "Past due". */
-export function subscriptionStatusWords(status: string): string {
+export function subscriptionStatusWords(status: string | null): string {
   const pill = subscriptionStatusPill(status);
   return "status" in pill ? pill.status : pill.label;
 }
 
-export type StatusFilter = "" | Subscription["status"];
+export type StatusFilter = "" | SubscriptionStatus;
 
+/** Only the statuses the API stores and its list filter accepts (#5286). */
 export const STATUS_FILTER_OPTIONS: readonly FilterBarOption[] = [
   { value: "", label: "Any status" },
-  ...(["active", "trialing", "past_due", "paused", "cancelled"] as const).map(
-    (value) => ({ value, label: subscriptionStatusWords(value) }),
-  ),
+  ...SUBSCRIPTION_STATUSES.map((value) => ({
+    value,
+    label: subscriptionStatusWords(value),
+  })),
 ];
 
 export function parseStatusFilter(value: string): StatusFilter {
@@ -112,7 +125,11 @@ function moneyWords(amount: unknown, currency = "THB"): string {
     : EMPTY_VALUE;
 }
 
-/** "66,518.00": the money format's number, the currency drawn as the unit. */
+/**
+ * "66,518.00": the money format's number alone. The stats' `total_revenue`
+ * adds up the plan price of each active subscription, in any currency and
+ * billing cycle, so it is in no one currency (#5514).
+ */
 function amountFigure(amount: number): string {
   const text = moneyWords(amount, "THB");
   return text === EMPTY_VALUE ? EMPTY_VALUE : text.replace(/ THB$/, "");
@@ -135,15 +152,18 @@ export function subscriptionFrames(stats: SubscriptionStats): SummaryTotal[] {
     {
       label: "Value of active plans",
       value: amountFigure(stats.activePlanValue),
-      unit: "THB",
-      foot: "Each active plan at its price",
+      // Never THB: a VN plan's VND price is in the same sum (#5514).
+      unit: "in plan prices",
+      // Each active subscription adds its plan's price: a plan with three
+      // subscribers counts three times.
+      foot: "The plan price of each active subscription, added up, in any currency or cycle",
     },
   ];
 }
 
 /* ---------- Plans ---------- */
 
-type BillingCycle = SubscriptionPlan["billingCycle"];
+type BillingCycle = NonNullable<SubscriptionPlan["billingCycle"]>;
 
 const CYCLES: Record<
   BillingCycle,
@@ -167,13 +187,13 @@ function isCycle(value: unknown): value is BillingCycle {
 }
 
 /** "every month", for "Cashback Pro · every month". */
-export function cycleWords(cycle: string): string {
+export function cycleWords(cycle: string | null): string {
   return isCycle(cycle) ? CYCLES[cycle].running : sentenceCase(cycle);
 }
 
 /**
- * Pick a cycle: a plan read with a cycle the page does not know (the API's
- * "yearly") opens on this, never on a cycle the plan does not have.
+ * Pick a cycle: a plan read with a cycle the page does not know opens on
+ * this, never on a cycle the plan does not have.
  */
 const NO_CYCLE_OPTION: FormFieldOption = {
   value: "",
@@ -190,14 +210,14 @@ export function billingOptionsFor(
 
 const CURRENCY_CODE = /^[A-Z]{3}$/;
 
-/**
- * The plan's currency. The Nest plan carries `currency` (THB by default),
- * which the typed client does not describe yet (#5286); a plan with no
- * readable code is THB, the server's default.
- */
-export function planCurrency(plan: SubscriptionPlan | undefined): string {
-  const code = (plan as { currency?: unknown } | undefined)?.currency;
+/** A readable ISO 4217 code, else THB, the server's default. */
+function currencyCode(code: unknown): string {
   return typeof code === "string" && CURRENCY_CODE.test(code) ? code : "THB";
+}
+
+/** The plan's currency; a plan with no readable code is THB. */
+export function planCurrency(plan: SubscriptionPlan | undefined): string {
+  return currencyCode(plan?.currency);
 }
 
 /** "79.00 THB a month"; "—" alone when the price cannot be read. */
@@ -216,37 +236,30 @@ export function daysWords(days: number): string {
   return `${COUNT.format(days)} ${days === 1 ? "day" : "days"}`;
 }
 
-export function planStatusPill(status: string): SubscriptionPill {
-  if (status === "active") return { label: "On", tone: "positive" };
-  if (status === "draft") return { status: "Draft" };
-  if (status === "archived") return { status: "Archived" };
-  return { label: sentenceCase(status), tone: "neutral" };
+/** Active or Inactive, from the plan's `is_active` (founder, 4 Nov 2026). */
+export function planStatusPill(
+  status: SubscriptionPlanStatus,
+): SubscriptionPill {
+  return status === "active" ? { status: "Active" } : { status: "Inactive" };
 }
 
 /** The empty value of the Plan filter. */
 export const PLAN_FILTER_ALL = "";
 
 /**
- * The Plan filter. The list call filters by billing cycle (`plan=monthly`),
- * as the classic page's Plan filter does, so the choices are the cycles the
- * plans use, each once, in plan order.
+ * The Plan filter: each plan by name, in plan order. The list call sends the
+ * plan's ID as `planId`, the one plan filter the API takes (#5286). A plan
+ * read with no ID has nothing to filter by and is left out.
  */
 export function planFilterOptions(
   plans: readonly SubscriptionPlan[],
 ): FilterBarOption[] {
-  const seen = new Set<BillingCycle>();
-  const options: FilterBarOption[] = [
+  return [
     { value: PLAN_FILTER_ALL, label: "All plans" },
+    ...plans
+      .filter((plan) => plan.id)
+      .map((plan) => ({ value: plan.id, label: plan.name || plan.id })),
   ];
-  for (const plan of plans) {
-    if (!isCycle(plan.billingCycle) || seen.has(plan.billingCycle)) continue;
-    seen.add(plan.billingCycle);
-    options.push({
-      value: plan.billingCycle,
-      label: CYCLES[plan.billingCycle].option,
-    });
-  }
-  return options;
 }
 
 /* ---------- The subscriptions list ---------- */
@@ -255,7 +268,7 @@ export type SubscriptionsFilters = {
   page: number;
   search: string;
   status: StatusFilter;
-  plan: string;
+  planId: string;
 };
 
 /** The `getSubscriptions` call: only the filters that are set. */
@@ -263,36 +276,15 @@ export function subscriptionsQuery({
   page,
   search,
   status,
-  plan,
+  planId,
 }: SubscriptionsFilters) {
   return {
     page,
     limit: SUBSCRIPTION_PAGE_SIZE,
     ...(search ? { search } : {}),
     ...(status ? { status } : {}),
-    ...(plan ? { plan } : {}),
+    ...(planId ? { planId } : {}),
   };
-}
-
-const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
-const DAY_MS = 86_400_000;
-
-/**
- * A date some days later. A date-only string stays date-only on its calendar
- * day; a timestamp moves by whole days. Unreadable input gives null.
- */
-export function addDays(value: string, days: number): string | Date | null {
-  const dateOnly = DATE_ONLY.exec(value);
-  if (dateOnly) {
-    const [, year, month, day] = dateOnly;
-    return new Date(
-      Date.UTC(Number(year), Number(month) - 1, Number(day) + days),
-    )
-      .toISOString()
-      .slice(0, 10);
-  }
-  const time = Date.parse(value);
-  return Number.isNaN(time) ? null : new Date(time + days * DAY_MS);
 }
 
 function dateWords(value: string | Date | null): string {
@@ -309,64 +301,25 @@ function planOf(
 }
 
 /**
- * When the grace after a failed payment ends: the day that payment failed
- * plus the plan's grace days (board 1C: declined 02/10, 3 grace days, grace
- * ends 05/10). A Payment failed row's `nextBillingDate` is the next cycle's
- * payment (board 1C: Next payment 02/11), never the one that failed, so it
- * dates no grace (review r4 M1; the meaning is asked on #5286). Null when
- * the plan, its grace days or the date is unknown.
- */
-function graceEnds(
-  failedOn: string,
-  row: Pick<Subscription, "planId">,
-  plans: readonly SubscriptionPlan[],
-): string | null {
-  const plan = planOf(row, plans);
-  if (!plan || !Number.isFinite(plan.gracePeriodDays)) return null;
-  const end = addDays(failedOn, plan.gracePeriodDays);
-  return end === null ? null : dateWords(end);
-}
-
-/**
- * Auto-renew as the server sent it, or null: the Nest API serves no
- * auto-renew field yet (#5286), and a field it did not send is never "off".
- */
-function autoRenewOf(row: Pick<Subscription, "autoRenew">): boolean | null {
-  const value: unknown = row.autoRenew;
-  return typeof value === "boolean" ? value : null;
-}
-
-/**
- * The line under Started. A paused subscription has no date for when it
- * paused in this read, so it has no second line; nor has a row whose next
- * billing date cannot be read, nor an active row whose auto-renew the
- * server did not send (Renews or Ends would be a guess). Nor has a Payment
- * failed row: the list read carries no failure date, and its next billing
- * date is the next cycle's, so a "Retry until" would be counted from the
- * wrong day (review r4 M1). The panel names the failure from the payments.
+ * The line under Started. An active row has none: the API stores no
+ * auto-renew, so Renews or Ends would be a guess. A paused row says when it
+ * paused; a cancelled one when its period ends; an expired one when it ended.
  */
 export function startedSubLine(row: Subscription): string | null {
-  const next = dateWords(row.nextBillingDate);
-  if (next === EMPTY_VALUE) return null;
   switch (row.status) {
-    case "active": {
-      const renews = autoRenewOf(row);
-      if (renews === null) return null;
-      return renews ? `Renews ${next}` : `Ends ${next}`;
+    case "paused": {
+      const paused = dateWords(row.pausedAt);
+      return paused === EMPTY_VALUE ? null : `Paused ${paused}`;
     }
-    case "trialing":
-      return `Trial ends ${next}`;
     case "cancelled":
-      return `Ends ${next}`;
+    case "expired": {
+      const end = dateWords(row.nextBillingDate);
+      if (end === EMPTY_VALUE) return null;
+      return row.status === "cancelled" ? `Ends ${end}` : `Ended ${end}`;
+    }
     default:
       return null;
   }
-}
-
-/** The Renewal column; null when the server did not send auto-renew. */
-export function renewalWords(autoRenew: unknown): string | null {
-  if (typeof autoRenew !== "boolean") return null;
-  return autoRenew ? "Auto-renew on" : "Auto-renew off";
 }
 
 function trimmedText(value: unknown): string {
@@ -396,61 +349,6 @@ export function readRefused(error: unknown): boolean {
 
 /* ---------- One subscriber ---------- */
 
-const FAILED_PAYMENT = new Set(["failed", "declined"]);
-
-const PAYMENT_WORDS: Record<string, string> = {
-  paid: "paid",
-  failed: "declined",
-  declined: "declined",
-  scheduled: "scheduled",
-  trial: "free trial",
-  trialing: "free trial",
-};
-
-/**
- * The failed payment that started the run of failures: the first one after
- * the latest paid payment. Null when none failed since then, so a failure a
- * later payment settled never dates today's, and a retry that fails again
- * never moves the date. A payment with a date nobody can read is skipped.
- */
-export function failedPayment(history: readonly Payment[]): Payment | null {
-  let lastPaid = Number.NEGATIVE_INFINITY;
-  for (const payment of history) {
-    const time = Date.parse(payment.date);
-    if (payment.status === "paid" && time > lastPaid) lastPaid = time;
-  }
-  let first: Payment | null = null;
-  let firstTime = Number.POSITIVE_INFINITY;
-  for (const payment of history) {
-    if (!FAILED_PAYMENT.has(payment.status)) continue;
-    const time = Date.parse(payment.date);
-    if (time > lastPaid && time < firstTime) {
-      first = payment;
-      firstTime = time;
-    }
-  }
-  return first;
-}
-
-/** "79.00 THB · declined", in the plan's currency. */
-export function paymentLine(payment: Payment, currency = "THB"): string {
-  const words = Object.hasOwn(PAYMENT_WORDS, payment.status)
-    ? PAYMENT_WORDS[payment.status]
-    : sentenceCase(payment.status).toLowerCase();
-  return `${moneyWords(payment.amount, currency)} · ${words}`;
-}
-
-/**
- * The payments in one subscription's read, or null when the read carries
- * none. The Nest API serves no `billingHistory` (only the mock does), so a
- * read without it is a part with no server yet, never "no payment".
- */
-export function paymentHistory(detail: unknown): Payment[] | null {
-  if (typeof detail !== "object" || detail === null) return null;
-  const history = (detail as { billingHistory?: unknown }).billingHistory;
-  return Array.isArray(history) ? (history as Payment[]) : null;
-}
-
 /**
  * The row the panel draws: the open row as the list reads it now, so a
  * change shows once the list is read again. A row the list no longer holds
@@ -470,17 +368,15 @@ export function panelRowOf(
   return listed;
 }
 
-const CANCELLABLE: ReadonlySet<string> = new Set([
+const CANCELLABLE: ReadonlySet<SubscriptionStatus | null> = new Set([
   "active",
-  "trialing",
-  "past_due",
   "paused",
 ]);
 
 /**
  * Cancel subscription is offered for a live subscription with an ID. Never
- * for a cancelled one, one the page does not know (the API's `expired`), or
- * a row with no ID, whose action would go to `/subscriptions/undefined`.
+ * for a cancelled or expired one, one the page does not know, or a row with
+ * no ID, whose action would go to `/subscriptions/undefined`.
  */
 export function canCancelSubscription(row: Subscription): boolean {
   return Boolean(row.id) && CANCELLABLE.has(row.status);
@@ -491,83 +387,40 @@ export function panelSubLine(row: Subscription): string {
   return `${planNameWords(row)} · ${subscriptionStatusWords(row.status).toLowerCase()}`;
 }
 
-/** "Cashback Pro · every month", or the name alone for an unknown plan. */
+/**
+ * "Cashback Pro · every month": the cycle the row's plan carries, else the
+ * plan list's; the name alone when neither knows one.
+ */
 export function planLine(
   row: Subscription,
   plans: readonly SubscriptionPlan[],
 ): string {
-  const plan = planOf(row, plans);
-  return plan
-    ? `${planNameWords(row)} · ${cycleWords(plan.billingCycle)}`
+  const cycle = row.billingCycle ?? planOf(row, plans)?.billingCycle ?? null;
+  return cycle
+    ? `${planNameWords(row)} · ${cycleWords(cycle)}`
     : planNameWords(row);
 }
 
 /**
- * The panel's Next payment row, in the plan's currency. Ends for a plan
- * that will not renew, and for a status the page does not know (the API's
- * `expired`): no payment is claimed that may never come. An active plan
- * whose auto-renew the server did not send has a null value, drawn as
- * "Waiting on the server": neither a payment nor an end is claimed. A
- * Payment failed row's date is the next cycle's payment, as on board 1C.
+ * The panel's Next payment row. The API stores no auto-renew (#5286), so an
+ * active row claims neither a payment nor an end: its value is null, drawn
+ * as "Waiting on the server". A paused row pays nothing while paused; a
+ * cancelled or expired row, or one whose status the page does not know,
+ * shows when its period ends.
  */
-export function nextPaymentItem(
-  row: Subscription,
-  plans: readonly SubscriptionPlan[] = [],
-): {
+export function nextPaymentItem(row: Subscription): {
   label: string;
   value: string | null;
 } {
-  const date = dateWords(row.nextBillingDate);
   if (row.status === "paused") {
     return { label: "Next payment", value: "Not while paused" };
   }
-  const activeRenews = row.status === "active" ? autoRenewOf(row) : false;
-  if (activeRenews === null) return { label: "Next payment", value: null };
-  const renews =
-    activeRenews || row.status === "trialing" || row.status === "past_due";
-  if (!renews) return { label: "Ends", value: date };
-  return {
-    label: "Next payment",
-    value: `${date} · ${moneyWords(row.amount, rowCurrency(row, plans))}`,
-  };
+  if (row.status === "active") return { label: "Next payment", value: null };
+  return { label: "Ends", value: dateWords(row.nextBillingDate) };
 }
-
-/** A subscription's currency: its plan's, else THB. */
-export function rowCurrency(
-  row: Pick<Subscription, "planId">,
-  plans: readonly SubscriptionPlan[],
-): string {
-  return planCurrency(planOf(row, plans));
-}
-
-/**
- * The Payment failed note, from the payments: the day the failed payment
- * failed, and the grace counted from that day. Null when the payments are
- * not in hand or name no failure since the last paid one: no date is taken
- * from the next billing date, the next cycle's payment (review r4 M1), so
- * the panel draws the note as waiting on the server, never a guessed day.
- */
-export function failedNotice(
-  row: Subscription,
-  history: readonly Payment[] | null,
-  plans: readonly SubscriptionPlan[],
-): string | null {
-  const failedOn = history ? failedPayment(history)?.date : undefined;
-  if (failedOn === undefined) return null;
-  const on = dateWords(failedOn);
-  if (on === EMPTY_VALUE) return null;
-  const failed = `The payment on ${on} failed.`;
-  const until = graceEnds(failedOn, row, plans);
-  return until
-    ? `${failed} Grace ends ${until}; then the plan pauses.`
-    : failed;
-}
-
-/** The note's shape while the server names no failure: drawn greyed. */
-export const FAILED_NOTICE_WAITING = `The payment on ${EMPTY_VALUE} failed. Grace ends ${EMPTY_VALUE}; then the plan pauses.`;
 
 /** The pop-up's line under "Edit plan: …"; null when the count is unknown. */
-export function subscribersLine(count: number): string | null {
+export function subscribersLine(count: number | null): string | null {
   if (!finiteNumber(count)) return null;
   if (count === 0) return "No active subscribers.";
   return `${COUNT.format(count)} active ${count === 1 ? "subscriber" : "subscribers"}.`;
@@ -577,25 +430,23 @@ export function subscribersLine(count: number): string | null {
 
 export type PlanDraft = {
   name: string;
-  /** "" when the plan as read has no status the page knows. */
-  status: SubscriptionPlan["status"] | "";
+  description: string;
+  status: SubscriptionPlanStatus;
   /** "" when the plan as read has no cycle the page knows. */
   billingCycle: BillingCycle | "";
   price: string;
   trialDays: string;
-  graceDays: string;
 };
 
 export const PLAN_STATUS_OPTIONS: readonly {
-  value: SubscriptionPlan["status"];
+  value: SubscriptionPlanStatus;
   label: string;
 }[] = [
-  { value: "draft", label: "Draft" },
-  { value: "active", label: "On" },
-  { value: "archived", label: "Archived" },
+  { value: "active", label: "Active" },
+  { value: "inactive", label: "Inactive" },
 ];
 
-export type PlanDraftField = "name" | "price" | "trialDays" | "graceDays";
+export type PlanDraftField = "name" | "description" | "price" | "trialDays";
 
 export type PlanDraftProblems = Partial<Record<PlanDraftField, string>>;
 
@@ -607,39 +458,34 @@ function priceRule(currency: string): string {
 }
 const DAYS_RULE = "Whole days, 0 or more.";
 
-function isPlanStatus(value: unknown): value is SubscriptionPlan["status"] {
-  return PLAN_STATUS_OPTIONS.some((option) => option.value === value);
-}
-
 function finiteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
 /**
- * Add a plan opens empty as a draft; Edit opens the plan's own values. The
- * price opens cut to 2 decimals (79.995 opens "79.99", never "80.00"); a
- * field the read did not carry opens empty.
+ * Add a plan opens empty and Inactive (not offered until an admin sets it
+ * Active); Edit opens the plan's own values. The price opens cut to 2
+ * decimals (79.995 opens "79.99", never "80.00"); a field the read did not
+ * carry opens empty.
  */
 export function planDraftFrom(plan: SubscriptionPlan | null): PlanDraft {
   if (!plan) {
     return {
       name: "",
-      status: "draft",
+      description: "",
+      status: "inactive",
       billingCycle: "monthly",
       price: "",
       trialDays: "0",
-      graceDays: "0",
     };
   }
   return {
     name: typeof plan.name === "string" ? plan.name : "",
-    status: isPlanStatus(plan.status) ? plan.status : "",
+    description: typeof plan.description === "string" ? plan.description : "",
+    status: plan.status === "inactive" ? "inactive" : "active",
     billingCycle: isCycle(plan.billingCycle) ? plan.billingCycle : "",
     price: finiteNumber(plan.price) ? cutMoney2(plan.price).toFixed(2) : "",
     trialDays: finiteNumber(plan.trialDays) ? String(plan.trialDays) : "",
-    graceDays: finiteNumber(plan.gracePeriodDays)
-      ? String(plan.gracePeriodDays)
-      : "",
   };
 }
 
@@ -664,13 +510,16 @@ function sameNumber(a: string, b: string): boolean {
 export function planChanges(
   draft: PlanDraft,
   original: PlanDraft,
-): Partial<SubscriptionPlan> {
-  const changes: Partial<SubscriptionPlan> = {};
-  // The name is sent trimmed, so spaces around it are no change.
+): Partial<SubscriptionPlanInput> {
+  const changes: Partial<SubscriptionPlanInput> = {};
+  // Name and description are sent trimmed, so spaces around them are no change.
   if (draft.name.trim() !== original.name.trim()) {
     changes.name = draft.name.trim();
   }
-  if (draft.status && draft.status !== original.status) {
+  if (draft.description.trim() !== original.description.trim()) {
+    changes.description = draft.description.trim();
+  }
+  if (draft.status !== original.status) {
     changes.status = draft.status;
   }
   if (draft.billingCycle && draft.billingCycle !== original.billingCycle) {
@@ -682,9 +531,6 @@ export function planChanges(
   if (!sameNumber(draft.trialDays, original.trialDays)) {
     changes.trialDays = Number(draft.trialDays.trim());
   }
-  if (!sameNumber(draft.graceDays, original.graceDays)) {
-    changes.gracePeriodDays = Number(draft.graceDays.trim());
-  }
   return changes;
 }
 
@@ -693,36 +539,39 @@ export function planDraftChanged(draft: PlanDraft, original: PlanDraft) {
   return Object.keys(planChanges(draft, original)).length > 0;
 }
 
-/** The form's problems; the price is in the plan's currency (THB for a new plan). */
+/**
+ * The form's problems; the price is in the plan's currency (THB for a new
+ * plan). The API needs a description on every plan.
+ */
 export function planDraftProblems(
   draft: PlanDraft,
   currency = "THB",
 ): PlanDraftProblems {
   const problems: PlanDraftProblems = {};
   if (!draft.name.trim()) problems.name = "Give the plan a name.";
+  if (!draft.description.trim()) {
+    problems.description = "Say in a few words what the plan gives.";
+  }
   if (!PRICE_TEXT.test(draft.price.trim())) {
     problems.price = priceRule(currency);
   }
   if (!DAYS_TEXT.test(draft.trialDays.trim())) problems.trialDays = DAYS_RULE;
-  if (!DAYS_TEXT.test(draft.graceDays.trim())) problems.graceDays = DAYS_RULE;
   return problems;
 }
 
 /**
- * The body for `postSubscriptionPlan`: a new plan sends an empty id (the
- * server names it) and no features. Add a plan opens as a monthly draft and
- * its controls only pick known values, so the fallbacks are never reached.
+ * The body for `postSubscriptionPlan`: only what the create DTO takes. The
+ * server names the plan, sets its currency (THB) and starts it with no
+ * features. Add a plan opens monthly and its controls only pick known
+ * values, so the cycle fallback is never reached.
  */
-export function newPlanBody(draft: PlanDraft): SubscriptionPlan {
+export function newPlanBody(draft: PlanDraft): SubscriptionPlanInput {
   return {
-    id: "",
     name: draft.name.trim(),
+    description: draft.description.trim(),
     billingCycle: draft.billingCycle || "monthly",
     price: Number(draft.price.trim()),
     trialDays: Number(draft.trialDays.trim()),
-    gracePeriodDays: Number(draft.graceDays.trim()),
-    features: {},
-    status: draft.status || "draft",
-    subscriberCount: 0,
+    status: draft.status,
   };
 }

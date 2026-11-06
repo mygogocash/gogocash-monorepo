@@ -3,6 +3,7 @@ import { HydratedDocument } from 'mongoose';
 
 import {
   APP_OPEN_POPUP_DURATIONS,
+  APP_OPEN_POPUP_PLATFORMS,
   MAX_APP_OPEN_POPUPS,
 } from '../app-open-popup.contract';
 
@@ -64,6 +65,18 @@ export class AppOpenPopupItem {
 
   @Prop({ default: true })
   enabled: boolean;
+
+  /**
+   * #5117 — platforms this popup may show on. Additive: rows saved before the
+   * field existed have none and read as every platform (`toContract`), so no
+   * migration is needed. The default gives a row cast without it the same
+   * meaning.
+   */
+  @Prop({
+    type: [{ type: String, enum: [...APP_OPEN_POPUP_PLATFORMS] }],
+    default: () => [...APP_OPEN_POPUP_PLATFORMS],
+  })
+  platforms: string[];
 }
 
 export const AppOpenPopupItemSchema =

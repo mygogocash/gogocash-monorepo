@@ -2746,7 +2746,15 @@ export class BrandService {
     );
     if (!updated)
       throw new NotFoundException('Affiliate integration not found.');
-    await this.recordBrandTermsVersion(termsBefore, updated, auditActor);
+    // #4785: the after is the raw row read above plus the fields this save
+    // writes, as the Impact import and the Fee Structure save build theirs.
+    // The document the write returns is cast to the schema's numbers, so a
+    // rate or Max cap stored as text ("5") would read as a change nobody made.
+    await this.recordBrandTermsVersion(
+      termsBefore,
+      { ...termsBefore, ...patch },
+      auditActor,
+    );
     await this.adminActivity.append(
       this.integrationActivity(
         auditActor,

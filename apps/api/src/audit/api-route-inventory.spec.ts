@@ -1057,12 +1057,32 @@ describe('API route inventory', () => {
       //   Writes the program's brand_id only, with a Platform activity entry
       //   in the same unit (appendRequired); member data is not read, so no
       //   access-log entry. Not MCP-allowlisted.
-      total: 713,
-      controllers: 121,
-      paths: 620,
+      // +1 path / +1 total / +1 role_gated 2026-11-04 (#5484): POST
+      //   /admin/rewards/key-release, a third handler on RewardGiveController
+      //   (controllers unchanged). `superadmin` with @MoneyApproval() like the
+      //   give; X-Expected-Admin-Id, head office and "never the admin who
+      //   asked for the reward" are checked in the handler and the service.
+      //   It voids a refused reward key that never paid and writes no money.
+      //   Not MCP-allowlisted.
+      // +1 controller / +4 paths / +7 total / +7 role_gated 2026-11-06 (#4273
+      //   slice 2): AdminSupportInboxNotesController with GET|POST
+      //   /admin/customer-inbox/members/{userId}/notes, DELETE
+      //   .../members/{userId}/notes/{noteId}, GET|POST
+      //   /admin/customer-inbox/saved-replies and PUT|DELETE
+      //   .../saved-replies/{id}. Reads `viewer` + inbox:view like the chat
+      //   list, writes `support` + inbox:manage like send. The notes routes
+      //   are market-scoped (404 outside the admin's markets) and a notes
+      //   read writes an access-log row (support_inbox.member_notes_viewed);
+      //   saved replies are shared by the team and hold no member data, and
+      //   their writes are head office only in the handler (founder 3B, 6
+      //   Nov 2026: 403 GLOBAL_SETTING_COUNTRY_SCOPED), so no guard moves.
+      //   Activity events keep ids and lengths only. Not MCP-allowlisted.
+      total: 721,
+      controllers: 122,
+      paths: 625,
       public: 97,
       authenticated: 149,
-      role_gated: 454,
+      role_gated: 462,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1152,6 +1172,18 @@ describe('API route inventory', () => {
       controller: 'RewardGiveController',
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['superadmin'],
+    });
+  });
+
+  // #5484: releasing a refused reward key is the give's twin: a Super Admin
+  // money route with the class guards only, on the same controller; head
+  // office, the key, the reason, the asker and the proof are checked in the
+  // service.
+  it('classifies the reward key release exactly like the give (#5484)', () => {
+    expect(findRoute(inventory, 'POST', '/admin/rewards/key-release')).toEqual({
+      ...findRoute(inventory, 'POST', '/admin/rewards/give'),
+      path: '/admin/rewards/key-release',
+      handler: 'releaseKey',
     });
   });
 
@@ -1600,6 +1632,59 @@ describe('API route inventory', () => {
         classification: 'role-gated',
         guards: ['AuthAdminGuard', 'RolesGuard'],
         roles: ['support'],
+      });
+    }
+  });
+
+  // #4273 (BE-08 slice 2): notes for admins and saved replies, counted
+  // above, carry the chat list's guards for reads and send's for writes.
+  it('classifies the inbox notes and saved replies like the chat list and send (#4273)', () => {
+    const list = findRoute(inventory, 'GET', '/admin/customer-inbox');
+    const send = findRoute(
+      inventory,
+      'POST',
+      '/admin/customer-inbox/{threadId}/send',
+    );
+    for (const [method, path, handler, like] of [
+      [
+        'GET',
+        '/admin/customer-inbox/members/{userId}/notes',
+        'listNotes',
+        list,
+      ],
+      ['POST', '/admin/customer-inbox/members/{userId}/notes', 'addNote', send],
+      [
+        'DELETE',
+        '/admin/customer-inbox/members/{userId}/notes/{noteId}',
+        'deleteNote',
+        send,
+      ],
+      ['GET', '/admin/customer-inbox/saved-replies', 'listSavedReplies', list],
+      ['POST', '/admin/customer-inbox/saved-replies', 'addSavedReply', send],
+      [
+        'PUT',
+        '/admin/customer-inbox/saved-replies/{id}',
+        'updateSavedReply',
+        send,
+      ],
+      [
+        'DELETE',
+        '/admin/customer-inbox/saved-replies/{id}',
+        'deleteSavedReply',
+        send,
+      ],
+    ] as const) {
+      expect(findRoute(inventory, method, path)).toEqual({
+        ...like,
+        method,
+        path,
+        controller: 'AdminSupportInboxNotesController',
+        handler,
+      });
+      expect(findRoute(inventory, method, path)).toMatchObject({
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+        roles: [like === list ? 'viewer' : 'support'],
       });
     }
   });
@@ -3043,6 +3128,22 @@ describe('API route inventory', () => {
       classification: 'role-gated',
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
+    });
+  });
+
+  // #4922: the Markets switch (close new sign-ups, pause withdrawals) stays a
+  // Super Admin write behind the admin guards. The country check is in the
+  // service (each admin changes only its own countries; head office every
+  // one), not a guard, so no route, guard or count moves.
+  it('classifies the Markets switch as a Super Admin write, unchanged by its country check (#4922)', () => {
+    expect(
+      findRoute(inventory, 'PATCH', '/admin/market-availability'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      controller: 'AdminMarketAvailabilityController',
+      handler: 'update',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['superadmin'],
     });
   });
 

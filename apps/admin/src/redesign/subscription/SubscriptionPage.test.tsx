@@ -4,7 +4,8 @@
  * permission rules (plan edits and Cancel subscription are Super Admin only;
  * a viewer's page still loads and a refusal shows the API's words), and the
  * 1 Nov ready check (the free-trial line reads "Not available" with no
- * request, status words, 36px).
+ * request, status words, 36px). Since #5286 the typed client maps the Nest
+ * API's shapes: the real-shape test runs the real client over them.
  */
 import React from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -24,29 +25,24 @@ import {
   API_PLAN_PRO,
   API_ROW_ACTIVE,
   API_ROW_PAUSED,
-  DETAIL_ACTIVE,
-  DETAIL_FAILED,
   FIXTURE_PLANS,
   FIXTURE_STATS,
   FIXTURE_STATS_EMPTY,
   FIXTURE_SUBSCRIPTIONS,
-  MEMBER_ID_SOMCHAI,
   PLAN_MONTHLY,
   PLAN_YEARLY,
   SERVER_FORBIDDEN_MESSAGE,
   SUB_ACTIVE,
-  SUB_FAILED,
+  SUB_PAUSED,
   apiFailure,
   subscriptionsPage,
 } from "./subscriptionFixtures";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
-import type { Subscription, SubscriptionPlan } from "@/types/adminModules";
 
 const api = vi.hoisted(() => ({
   getSubscriptionStats: vi.fn(),
   getSubscriptionPlans: vi.fn(),
   getSubscriptions: vi.fn(),
-  getSubscriptionDetail: vi.fn(),
   postSubscriptionPlan: vi.fn(),
   putSubscriptionPlan: vi.fn(),
   putSubscriptionAction: vi.fn(),
@@ -124,9 +120,6 @@ beforeEach(() => {
   api.getSubscriptions.mockResolvedValue(
     subscriptionsPage(FIXTURE_SUBSCRIPTIONS, 1052),
   );
-  api.getSubscriptionDetail.mockImplementation(async (id: string) =>
-    id === SUB_FAILED.id ? DETAIL_FAILED : DETAIL_ACTIVE,
-  );
   api.postSubscriptionPlan.mockResolvedValue({ ...PLAN_MONTHLY, id: "new" });
   api.putSubscriptionPlan.mockResolvedValue(PLAN_MONTHLY);
   api.putSubscriptionAction.mockResolvedValue({ success: true });
@@ -157,7 +150,7 @@ describe("SubscriptionPage: drawn states", () => {
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "Plans members pay for again and again, with their free trial and the grace days after a failed payment.",
+        "Plans members pay for again and again, with their free trial.",
       ),
     ).toBeTruthy();
 
@@ -167,9 +160,17 @@ describe("SubscriptionPage: drawn states", () => {
     expect(screen.getByText("On a free trial: Not available")).toBeTruthy();
     expect(screen.getByText("210")).toBeTruthy();
     expect(screen.getByText("Since the plans started")).toBeTruthy();
-    expect(screen.getByText("Value of active plans")).toBeTruthy();
-    expect(screen.getByText("66,518.00")).toBeTruthy();
-    expect(screen.getByText("Each active plan at its price")).toBeTruthy();
+    // The server adds up plan prices in any currency and cycle (#5514): the
+    // frame says so and never labels the sum THB.
+    const value = screen.getByText("Value of active plans").parentElement!;
+    expect(within(value).getByText("66,518.00")).toBeTruthy();
+    expect(within(value).getByText("in plan prices")).toBeTruthy();
+    expect(
+      within(value).getByText(
+        "The plan price of each active subscription, added up, in any currency or cycle",
+      ),
+    ).toBeTruthy();
+    expect(value.textContent).not.toContain("THB");
 
     // Plans.
     const plans = screen.getByRole("region", { name: "Plans" });
@@ -179,13 +180,11 @@ describe("SubscriptionPage: drawn states", () => {
     const monthly = within(plans).getByRole("listitem", {
       name: "Monthly plan",
     });
-    expect(within(monthly).getByText("On")).toBeTruthy();
+    expect(within(monthly).getByText("Active")).toBeTruthy();
     expect(within(monthly).getByText("79.00 THB a month")).toBeTruthy();
     expect(within(monthly).getByText("7 days")).toBeTruthy();
-    expect(
-      within(monthly).getByText("Grace after a failed payment"),
-    ).toBeTruthy();
-    expect(within(monthly).getByText("3 days")).toBeTruthy();
+    // No grace days: no record stores them (#5286).
+    expect(within(plans).queryByText(/grace/i)).toBeNull();
     expect(within(monthly).getByText("612")).toBeTruthy();
     expect(
       within(monthly).getByRole("button", { name: "Edit Monthly plan" }),
@@ -206,42 +205,39 @@ describe("SubscriptionPage: drawn states", () => {
     ).toHaveProperty("placeholder", "Name or email");
 
     const rows = await tableRows();
-    expect(rows).toHaveLength(5);
+    expect(rows).toHaveLength(4);
     const active = rowOf(rows, "nattaya.s");
     expect(within(active).getByText("Yearly plan")).toBeTruthy();
     expect(within(active).getByText("02/03/2026")).toBeTruthy();
-    expect(within(active).getByText("Renews 02/03/2027")).toBeTruthy();
+    // No auto-renew is stored: neither Renews nor Ends, and Renewal says so.
+    expect(within(active).queryByText(/Renews|Ends/)).toBeNull();
     expect(within(active).getByText("Active")).toBeTruthy();
-    expect(within(active).getByText("Auto-renew on")).toBeTruthy();
+    expect(within(active).getByText("Not available")).toBeTruthy();
+    expect(within(active).queryByText("Waiting on the server")).toBeNull();
     expect(
       within(active).getByRole("button", { name: "View nattaya.s" }),
     ).toBeTruthy();
-    expect(
-      within(rowOf(rows, "pimchanok.l")).getByText("Free trial"),
-    ).toBeTruthy();
-    expect(
-      within(rowOf(rows, "pimchanok.l")).getByText("Trial ends 27/10/2026"),
-    ).toBeTruthy();
-    const failed = rowOf(rows, "somchai.j");
-    expect(within(failed).getByText("Payment failed")).toBeTruthy();
-    // The list read has no failure date: no grace end (review r4 M1).
-    expect(within(failed).queryByText(/Retry until|Payment due/)).toBeNull();
-    expect(within(rowOf(rows, "ploy.k")).getByText("Cancelled")).toBeTruthy();
-    expect(
-      within(rowOf(rows, "ploy.k")).getByText("Auto-renew off"),
-    ).toBeTruthy();
+    const expired = rowOf(rows, "somchai.j");
+    expect(within(expired).getByText("Expired")).toBeTruthy();
+    expect(within(expired).getByText("Ended 14/10/2026")).toBeTruthy();
+    const cancelled = rowOf(rows, "ploy.k");
+    expect(within(cancelled).getByText("Cancelled")).toBeTruthy();
+    expect(within(cancelled).getByText("Ends 01/11/2026")).toBeTruthy();
     // D3: no username > the user ID alone, with its copy button.
     const paused = rowOf(rows, "64b13e7a9f2c05d8e1b6a4c9");
     expect(within(paused).getByText("Paused")).toBeTruthy();
+    expect(within(paused).getByText("Paused 15/08/2026")).toBeTruthy();
     expect(
       within(paused).getByRole("button", { name: "Copy user ID" }),
     ).toBeTruthy();
 
-    // Never the API's own words.
+    // Only the statuses the API stores (#5286), and never its own words.
+    expect(within(list).queryByText(/Free trial|Payment failed/)).toBeNull();
     expect(screen.queryByText(/trialing/i)).toBeNull();
     expect(screen.queryByText(/past.due/i)).toBeNull();
+    expect(screen.queryByText(/auto-renew/i)).toBeNull();
     // The member's email never names them.
-    expect(screen.queryByText("nattaya@example.com")).toBeNull();
+    expect(document.body.textContent).not.toContain("@example.com");
 
     expect(screen.getByText("Showing 1 to 10 of 1052 results")).toBeTruthy();
   });
@@ -262,14 +258,21 @@ describe("SubscriptionPage: drawn states", () => {
       "value",
       "Monthly plan",
     );
-    expect(within(dialog).getByRole("radio", { name: "On" })).toHaveProperty(
-      "checked",
-      true,
+    expect(within(dialog).getByLabelText("Description")).toHaveProperty(
+      "value",
+      "Cashback on every order, billed each month.",
     );
-    expect(within(dialog).getByRole("radio", { name: "Draft" })).toBeTruthy();
+    // Active or Inactive, from is_active: no Draft or Archived (#5286).
     expect(
-      within(dialog).getByRole("radio", { name: "Archived" }),
+      within(dialog).getByRole("radio", { name: "Active" }),
+    ).toHaveProperty("checked", true);
+    expect(
+      within(dialog).getByRole("radio", { name: "Inactive" }),
     ).toBeTruthy();
+    expect(within(dialog).queryByRole("radio", { name: "Draft" })).toBeNull();
+    expect(
+      within(dialog).queryByRole("radio", { name: "Archived" }),
+    ).toBeNull();
     expect(within(dialog).getByLabelText("Billing")).toHaveProperty(
       "value",
       "monthly",
@@ -282,12 +285,11 @@ describe("SubscriptionPage: drawn states", () => {
       "value",
       "7",
     );
-    expect(
-      within(dialog).getByLabelText("Grace after a failed payment"),
-    ).toHaveProperty("value", "3");
+    expect(within(dialog).queryByLabelText(/grace/i)).toBeNull();
+    expect(within(dialog).queryByText(/grace/i)).toBeNull();
     expect(
       within(dialog).getByText(
-        "Draft = not for sale. Archived = no new subscribers; current ones keep it. A new price applies at each next renewal.",
+        "Inactive = not offered to new subscribers; current ones keep it. A new price applies at each next renewal.",
       ),
     ).toBeTruthy();
     // Focus moves in, to the plan name.
@@ -312,14 +314,14 @@ describe("SubscriptionPage: drawn states", () => {
     const price = within(dialog).getByLabelText("Price");
     await user.clear(price);
     await user.type(price, "89");
-    await user.click(within(dialog).getByRole("radio", { name: "Archived" }));
+    await user.click(within(dialog).getByRole("radio", { name: "Inactive" }));
     await user.click(within(dialog).getByRole("button", { name: "Save plan" }));
 
     // Only what changed goes out (review M2).
     await waitFor(() =>
-      expect(api.putSubscriptionPlan).toHaveBeenCalledWith("plan_monthly", {
+      expect(api.putSubscriptionPlan).toHaveBeenCalledWith(PLAN_MONTHLY.id, {
         price: 89,
-        status: "archived",
+        status: "inactive",
       }),
     );
     expect(api.postSubscriptionPlan).not.toHaveBeenCalled();
@@ -356,7 +358,7 @@ describe("SubscriptionPage: drawn states", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save plan" }));
 
     await waitFor(() =>
-      expect(api.putSubscriptionPlan).toHaveBeenCalledWith("plan_monthly", {
+      expect(api.putSubscriptionPlan).toHaveBeenCalledWith(PLAN_MONTHLY.id, {
         name: "Monthly plan Plus",
       }),
     );
@@ -408,12 +410,16 @@ describe("SubscriptionPage: drawn states", () => {
       "value",
       "",
     );
-    expect(within(dialog).getByRole("radio", { name: "Draft" })).toHaveProperty(
-      "checked",
-      true,
-    );
+    // Not offered until an admin sets it Active.
+    expect(
+      within(dialog).getByRole("radio", { name: "Inactive" }),
+    ).toHaveProperty("checked", true);
 
     await user.type(within(dialog).getByLabelText("Plan name"), "Quarter plan");
+    await user.type(
+      within(dialog).getByLabelText("Description"),
+      "Billed every three months.",
+    );
     await user.selectOptions(
       within(dialog).getByLabelText("Billing"),
       "quarterly",
@@ -421,17 +427,15 @@ describe("SubscriptionPage: drawn states", () => {
     await user.type(within(dialog).getByLabelText("Price"), "199.50");
     await user.click(within(dialog).getByRole("button", { name: "Save plan" }));
 
+    // Only what the create DTO takes; description and cycle always (#5286).
     await waitFor(() =>
       expect(api.postSubscriptionPlan).toHaveBeenCalledWith({
-        id: "",
         name: "Quarter plan",
+        description: "Billed every three months.",
         billingCycle: "quarterly",
         price: 199.5,
         trialDays: 0,
-        gracePeriodDays: 0,
-        features: {},
-        status: "draft",
-        subscriberCount: 0,
+        status: "inactive",
       }),
     );
     expect(api.putSubscriptionPlan).not.toHaveBeenCalled();
@@ -446,6 +450,9 @@ describe("SubscriptionPage: drawn states", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save plan" }));
 
     expect(within(dialog).getByText("Give the plan a name.")).toBeTruthy();
+    expect(
+      within(dialog).getByText("Say in a few words what the plan gives."),
+    ).toBeTruthy();
     expect(
       within(dialog).getByText(
         "A price in THB, 0 or more, up to 2 decimals, no commas.",
@@ -492,33 +499,28 @@ describe("SubscriptionPage: drawn states", () => {
     expect(document.activeElement).toBe(edit);
   });
 
-  it("1C One subscriber opened: a failed payment in words, payments, actions", async () => {
+  it("1C One subscriber opened: the facts, payments, actions", async () => {
     const user = userEvent.setup();
     renderPage();
-    const view = await screen.findByRole("button", { name: "View somchai.j" });
+    const view = await screen.findByRole("button", { name: "View nattaya.s" });
     await user.click(view);
 
-    const panel = screen.getByRole("dialog", { name: "somchai.j" });
+    const panel = screen.getByRole("dialog", { name: "nattaya.s" });
+    expect(within(panel).getByText("Yearly plan · active")).toBeTruthy();
+    expect(within(panel).getByText("Yearly plan · every year")).toBeTruthy();
+    // No auto-renew is stored: the next payment waits on the server.
+    expect(within(panel).getByText("Next payment")).toBeTruthy();
+    expect(within(panel).queryByText(/02\/03\/2027/)).toBeNull();
+    // No Payment failed note: the API stores no such status (#5286).
+    expect(within(panel).queryByText("Payment failed")).toBeNull();
+    expect(within(panel).queryByText(/grace/i)).toBeNull();
+    // The API serves no payment history (#5514): Payments waits on the
+    // server, and opening the panel makes no read of its own.
     expect(
-      within(panel).getByText("Monthly plan · payment failed"),
+      within(paymentsPart(panel)).getByText("Waiting on the server"),
     ).toBeTruthy();
-    expect(within(panel).getByText("Monthly plan · every month")).toBeTruthy();
-    expect(within(panel).getByText("24/11/2026 · 79.00 THB")).toBeTruthy();
-    expect(
-      within(panel).getAllByText("Payment failed").length,
-    ).toBeGreaterThanOrEqual(2);
-    expect(
-      await within(panel).findByText(
-        "The payment on 24/10/2026 failed. Grace ends 27/10/2026; then the plan pauses.",
-      ),
-    ).toBeTruthy();
-    expect(api.getSubscriptionDetail).toHaveBeenCalledWith(SUB_FAILED.id);
-
-    const payments = within(panel).getByRole("heading", { name: "Payments" });
-    expect(payments).toBeTruthy();
-    expect(within(panel).getByText("79.00 THB · declined")).toBeTruthy();
-    expect(within(panel).getByText("79.00 THB · paid")).toBeTruthy();
-    expect(within(panel).getByText("0.00 THB · free trial")).toBeTruthy();
+    expect(within(panel).queryByText(/· paid/)).toBeNull();
+    expect(http.get).not.toHaveBeenCalled();
 
     expect(
       within(panel).getByRole("button", { name: "Cancel subscription" }),
@@ -527,42 +529,48 @@ describe("SubscriptionPage: drawn states", () => {
       within(panel).getByRole("link", { name: "Open member" }),
     ).toHaveProperty(
       "href",
-      expect.stringContaining(`/withdraw/${MEMBER_ID_SOMCHAI}`),
+      expect.stringContaining(`/withdraw/${SUB_ACTIVE.userId}`),
     );
     // The row is marked as the one open.
     const rows = await tableRows();
-    expect(rowOf(rows, "somchai.j").getAttribute("aria-current")).toBe("true");
+    expect(rowOf(rows, "nattaya.s").getAttribute("aria-current")).toBe("true");
 
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog", { name: "somchai.j" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "nattaya.s" })).toBeNull();
     expect(document.activeElement).toBe(view);
   });
 
-  it("1C a payments read that fails says so inside the panel", async () => {
-    api.getSubscriptionDetail.mockRejectedValue(
-      apiFailure(500, "Subscription store is down"),
-    );
+  it("1C a paused or cancelled subscriber says when it stopped (#5286)", async () => {
     const user = userEvent.setup();
     renderPage();
     await user.click(
-      await screen.findByRole("button", { name: "View nattaya.s" }),
+      await screen.findByRole("button", { name: `View ${SUB_PAUSED.userId}` }),
     );
-    const panel = screen.getByRole("dialog", { name: "nattaya.s" });
+    let panel = screen.getByRole("dialog", { name: SUB_PAUSED.userId });
+    expect(within(panel).getByText("Not while paused")).toBeTruthy();
+    expect(within(panel).getAllByText("Paused").length).toBeGreaterThanOrEqual(
+      2,
+    );
+    expect(within(panel).getByText(/^15\/08\/2026/)).toBeTruthy();
+    await user.keyboard("{Escape}");
+
+    await user.click(screen.getByRole("button", { name: "View ploy.k" }));
+    panel = screen.getByRole("dialog", { name: "ploy.k" });
+    expect(within(panel).getByText("Ends")).toBeTruthy();
+    expect(within(panel).getByText("01/11/2026")).toBeTruthy();
+    expect(within(panel).getByText(/^20\/10\/2026/)).toBeTruthy();
     expect(
-      await within(panel).findByText("Could not load payments"),
-    ).toBeTruthy();
-    expect(within(panel).getByText("Subscription store is down")).toBeTruthy();
-    // The facts from the list still show.
-    expect(within(panel).getByText("02/03/2027 · 790.00 THB")).toBeTruthy();
+      within(panel).queryByRole("button", { name: "Cancel subscription" }),
+    ).toBeNull();
   });
 
   it("1C Cancel subscription asks first, then sends the cancel action", async () => {
     const user = userEvent.setup();
     renderPage();
     await user.click(
-      await screen.findByRole("button", { name: "View somchai.j" }),
+      await screen.findByRole("button", { name: "View nattaya.s" }),
     );
-    const panel = screen.getByRole("dialog", { name: "somchai.j" });
+    const panel = screen.getByRole("dialog", { name: "nattaya.s" });
     await user.click(
       within(panel).getByRole("button", { name: "Cancel subscription" }),
     );
@@ -571,14 +579,14 @@ describe("SubscriptionPage: drawn states", () => {
     });
     expect(
       within(confirm).getByText(
-        "Monthly plan for somchai.j is cancelled and does not renew. This cannot be undone here.",
+        "Yearly plan for nattaya.s is cancelled and does not renew. This cannot be undone here.",
       ),
     ).toBeTruthy();
     api.getSubscriptions.mockResolvedValue(
       subscriptionsPage(
         FIXTURE_SUBSCRIPTIONS.map((row) =>
-          row.id === SUB_FAILED.id
-            ? { ...row, status: "cancelled" as const, autoRenew: false }
+          row.id === SUB_ACTIVE.id
+            ? { ...row, status: "cancelled" as const }
             : row,
         ),
         1052,
@@ -590,7 +598,7 @@ describe("SubscriptionPage: drawn states", () => {
 
     await waitFor(() =>
       expect(api.putSubscriptionAction).toHaveBeenCalledWith(
-        SUB_FAILED.id,
+        SUB_ACTIVE.id,
         "cancel",
       ),
     );
@@ -598,15 +606,15 @@ describe("SubscriptionPage: drawn states", () => {
     // The list is read again and the panel follows it.
     await waitFor(() =>
       expect(
-        within(screen.getByRole("dialog", { name: "somchai.j" })).queryByRole(
+        within(screen.getByRole("dialog", { name: "nattaya.s" })).queryByRole(
           "button",
           { name: "Cancel subscription" },
         ),
       ).toBeNull(),
     );
     expect(
-      within(screen.getByRole("dialog", { name: "somchai.j" })).getByText(
-        "Monthly plan · cancelled",
+      within(screen.getByRole("dialog", { name: "nattaya.s" })).getByText(
+        "Yearly plan · cancelled",
       ),
     ).toBeTruthy();
   });
@@ -615,17 +623,17 @@ describe("SubscriptionPage: drawn states", () => {
     const user = userEvent.setup();
     renderPage();
     await user.click(
-      await screen.findByRole("button", { name: "View somchai.j" }),
+      await screen.findByRole("button", { name: "View nattaya.s" }),
     );
-    const panel = screen.getByRole("dialog", { name: "somchai.j" });
+    const panel = screen.getByRole("dialog", { name: "nattaya.s" });
     await user.click(
       within(panel).getByRole("button", { name: "Cancel subscription" }),
     );
     api.getSubscriptions.mockResolvedValue(
       subscriptionsPage(
         FIXTURE_SUBSCRIPTIONS.map((row) =>
-          row.id === SUB_FAILED.id
-            ? { ...row, status: "cancelled" as const, autoRenew: false }
+          row.id === SUB_ACTIVE.id
+            ? { ...row, status: "cancelled" as const }
             : row,
         ),
         1052,
@@ -638,7 +646,7 @@ describe("SubscriptionPage: drawn states", () => {
     );
     await waitFor(() =>
       expect(
-        within(screen.getByRole("dialog", { name: "somchai.j" })).queryByRole(
+        within(screen.getByRole("dialog", { name: "nattaya.s" })).queryByRole(
           "button",
           { name: "Cancel subscription" },
         ),
@@ -646,28 +654,9 @@ describe("SubscriptionPage: drawn states", () => {
     );
     await waitFor(() =>
       expect(document.activeElement).toBe(
-        screen.getByRole("dialog", { name: "somchai.j" }),
+        screen.getByRole("dialog", { name: "nattaya.s" }),
       ),
     );
-  });
-
-  it("1C a refused payments read offers no Try again (review L6)", async () => {
-    api.getSubscriptionDetail.mockRejectedValue(
-      apiFailure(403, SERVER_FORBIDDEN_MESSAGE),
-    );
-    const user = userEvent.setup();
-    renderPage();
-    await user.click(
-      await screen.findByRole("button", { name: "View nattaya.s" }),
-    );
-    const panel = screen.getByRole("dialog", { name: "nattaya.s" });
-    expect(
-      await within(panel).findByText(SERVER_FORBIDDEN_MESSAGE),
-    ).toBeTruthy();
-    expect(within(panel).getByText("Could not load payments")).toBeTruthy();
-    expect(
-      within(panel).queryByRole("button", { name: "Try again" }),
-    ).toBeNull();
   });
 
   it("1C a refused cancel shows the server's words in the question", async () => {
@@ -677,10 +666,10 @@ describe("SubscriptionPage: drawn states", () => {
     const user = userEvent.setup();
     renderPage();
     await user.click(
-      await screen.findByRole("button", { name: "View somchai.j" }),
+      await screen.findByRole("button", { name: "View nattaya.s" }),
     );
     await user.click(
-      within(screen.getByRole("dialog", { name: "somchai.j" })).getByRole(
+      within(screen.getByRole("dialog", { name: "nattaya.s" })).getByRole(
         "button",
         { name: "Cancel subscription" },
       ),
@@ -707,7 +696,7 @@ describe("SubscriptionPage: drawn states", () => {
     expect(await screen.findByText("No subscribers yet")).toBeTruthy();
     expect(
       screen.getByText(
-        "Add a plan and turn it On; subscribers show here from their first payment.",
+        "Add a plan and set it Active; subscribers show here from their first payment.",
       ),
     ).toBeTruthy();
     expect(screen.getAllByText("0")).toHaveLength(2);
@@ -791,22 +780,23 @@ describe("SubscriptionPage: filters", () => {
       }),
     );
 
-    await user.selectOptions(screen.getByLabelText("Status"), "trialing");
+    await user.selectOptions(screen.getByLabelText("Status"), "paused");
     await waitFor(() =>
       expect(api.getSubscriptions).toHaveBeenLastCalledWith({
         page: 1,
         limit: 10,
-        status: "trialing",
+        status: "paused",
       }),
     );
 
-    await user.selectOptions(screen.getByLabelText("Plan"), "annual");
+    // The plan goes out as planId, the one plan filter the API takes (#5286).
+    await user.selectOptions(screen.getByLabelText("Plan"), PLAN_YEARLY.id);
     await waitFor(() =>
       expect(api.getSubscriptions).toHaveBeenLastCalledWith({
         page: 1,
         limit: 10,
-        status: "trialing",
-        plan: "annual",
+        status: "paused",
+        planId: PLAN_YEARLY.id,
       }),
     );
 
@@ -818,30 +808,33 @@ describe("SubscriptionPage: filters", () => {
       expect(api.getSubscriptions).toHaveBeenLastCalledWith({
         page: 1,
         limit: 10,
-        status: "trialing",
-        plan: "annual",
+        status: "paused",
+        planId: PLAN_YEARLY.id,
         search: "pim",
       }),
     );
   });
 
-  it("offers the status words and the plans' cycles", async () => {
+  it("offers only the four stored statuses, and the plans by name (#5286)", async () => {
     renderPage();
     await tableRows();
     const status = screen.getByLabelText("Status") as HTMLSelectElement;
-    expect(Array.from(status.options).map((option) => option.text)).toEqual([
-      "Any status",
-      "Active",
-      "Free trial",
-      "Payment failed",
-      "Paused",
-      "Cancelled",
+    expect(
+      Array.from(status.options).map((option) => [option.value, option.text]),
+    ).toEqual([
+      ["", "Any status"],
+      ["active", "Active"],
+      ["paused", "Paused"],
+      ["cancelled", "Cancelled"],
+      ["expired", "Expired"],
     ]);
     const plan = screen.getByLabelText("Plan") as HTMLSelectElement;
-    expect(Array.from(plan.options).map((option) => option.text)).toEqual([
-      "All plans",
-      "Every month",
-      "Every year",
+    expect(
+      Array.from(plan.options).map((option) => [option.value, option.text]),
+    ).toEqual([
+      ["", "All plans"],
+      [PLAN_MONTHLY.id, "Monthly plan"],
+      [PLAN_YEARLY.id, "Yearly plan"],
     ]);
   });
 
@@ -861,7 +854,7 @@ describe("SubscriptionPage: filters", () => {
     // On the app's query client the unfiltered first page, read moments ago,
     // comes back from the cache with no new request, as in the browser. So pin
     // what the admin sees: every row again, and no Status left pressed.
-    expect(await tableRows()).toHaveLength(5);
+    expect(await tableRows()).toHaveLength(4);
     expect(
       screen.queryByText("No subscriptions match these filters"),
     ).toBeNull();
@@ -909,7 +902,7 @@ describe("SubscriptionPage: filters and pages (review L2)", () => {
     expect(
       await screen.findByText("Showing 1 to 10 of 12 results"),
     ).toBeTruthy();
-    expect(await tableRows()).toHaveLength(5);
+    expect(await tableRows()).toHaveLength(4);
   });
 });
 
@@ -925,9 +918,9 @@ describe("SubscriptionPage: who may change what", () => {
     expect(screen.queryByRole("button", { name: /^Edit / })).toBeNull();
 
     await user.click(
-      await screen.findByRole("button", { name: "View somchai.j" }),
+      await screen.findByRole("button", { name: "View nattaya.s" }),
     );
-    const panel = screen.getByRole("dialog", { name: "somchai.j" });
+    const panel = screen.getByRole("dialog", { name: "nattaya.s" });
     expect(
       within(panel).queryByRole("button", { name: "Cancel subscription" }),
     ).toBeNull();
@@ -954,7 +947,7 @@ describe("SubscriptionPage: who may change what", () => {
     expect(await screen.findByText("No subscribers yet")).toBeTruthy();
     expect(
       screen.getByText(
-        "Add a plan and turn it On; subscribers show here from their first payment.",
+        "Add a plan and set it Active; subscribers show here from their first payment.",
       ),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add a plan" })).toBeNull();
@@ -992,53 +985,145 @@ describe("SubscriptionPage: who may change what", () => {
   });
 });
 
-describe("SubscriptionPage: the shapes the Nest API serves (review H1)", () => {
-  it("draws plans and rows with no status, ID or cycle, and opens each row", async () => {
-    api.getSubscriptionPlans.mockResolvedValue([API_PLAN_PRO, API_PLAN_PLUS]);
-    api.getSubscriptions.mockResolvedValue(
-      subscriptionsPage([API_ROW_ACTIVE, API_ROW_PAUSED], 2),
-    );
+describe("SubscriptionPage: the shapes the Nest API serves (review H1, #5286)", () => {
+  it("runs the real typed client over the API's plans and rows and draws them in full", async () => {
+    const real = await vi.importActual<
+      typeof import("@/lib/api/adminModulesApi")
+    >("@/lib/api/adminModulesApi");
+    http.get.mockImplementation(async (url: string) => {
+      if (url === "/admin/subscription/stats") {
+        return {
+          data: { by_status: { active: 1, paused: 1 }, total_revenue: 79 },
+        };
+      }
+      if (url === "/admin/subscription/plans") {
+        return { data: [API_PLAN_PRO, API_PLAN_PLUS] };
+      }
+      if (url === "/admin/subscription/subscriptions") {
+        return {
+          data: {
+            data: [API_ROW_ACTIVE, API_ROW_PAUSED],
+            meta: { total: 2, page: 1, limit: 10, totalPages: 1 },
+          },
+        };
+      }
+      throw new Error(`No API route for GET ${url}`);
+    });
+    http.put.mockResolvedValue({ data: API_PLAN_PRO });
+    api.getSubscriptionStats.mockImplementation(real.getSubscriptionStats);
+    api.getSubscriptionPlans.mockImplementation(real.getSubscriptionPlans);
+    api.getSubscriptions.mockImplementation(real.getSubscriptions);
+    api.putSubscriptionPlan.mockImplementation(real.putSubscriptionPlan);
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const user = userEvent.setup();
       renderPage();
 
+      // Plans: the status from is_active, the cycle from billing_cycle, the
+      // trial from trial_days and the count from subscriber_count.
       const plans = await screen.findByRole("region", { name: "Plans" });
       const pro = within(plans).getByRole("listitem", { name: "Pro" });
-      expect(within(pro).getByText("79.00 THB")).toBeTruthy();
+      expect(within(pro).getByText("Active")).toBeTruthy();
+      expect(within(pro).getByText("79.00 THB a month")).toBeTruthy();
+      expect(within(pro).getByText("7 days")).toBeTruthy();
+      expect(within(pro).getByText("2")).toBeTruthy();
+      const plus = within(plans).getByRole("listitem", { name: "Plus" });
+      expect(within(plus).getByText("Inactive")).toBeTruthy();
+      expect(within(plus).getByText("790.00 THB a year")).toBeTruthy();
+      expect(within(plus).getByText("0")).toBeTruthy();
+      // Nothing in the plans waits on the server any more, and Edit is on.
+      expect(within(plans).queryByText("Waiting on the server")).toBeNull();
       expect(
-        within(plans).getByRole("listitem", { name: "Plus" }),
-      ).toBeTruthy();
-      expect(await tableRows()).toHaveLength(2);
+        within(pro).getByRole("button", { name: "Edit Pro" }),
+      ).toHaveProperty("disabled", false);
 
-      const views = screen.getAllByRole("button", {
-        name: "View Unknown member",
+      // Rows: the member from user_id, the plan from plan_id.
+      const rows = await tableRows();
+      expect(rows).toHaveLength(2);
+      const active = rowOf(rows, "mali.t");
+      expect(within(active).getByText(API_ROW_ACTIVE.user_id._id)).toBeTruthy();
+      expect(within(active).getByText("Pro")).toBeTruthy();
+      expect(within(active).getByText("01/10/2026")).toBeTruthy();
+      expect(within(active).getByText("Active")).toBeTruthy();
+      // No username: the user ID names the member (D3), never the email.
+      const pausedId = API_ROW_PAUSED.user_id._id;
+      const paused = rowOf(rows, pausedId);
+      expect(within(paused).getByText("Paused")).toBeTruthy();
+      expect(within(paused).getByText("Paused 15/10/2026")).toBeTruthy();
+
+      // The Plan filter lists the plans by name and sends planId.
+      const planFilter = screen.getByLabelText("Plan") as HTMLSelectElement;
+      expect(Array.from(planFilter.options).map((o) => o.text)).toEqual([
+        "All plans",
+        "Pro",
+        "Plus",
+      ]);
+      await user.selectOptions(planFilter, API_PLAN_PLUS._id);
+      await waitFor(() => {
+        const [url, config] = http.get.mock.lastCall as [
+          string,
+          { params: URLSearchParams },
+        ];
+        expect(url).toBe("/admin/subscription/subscriptions");
+        expect(Object.fromEntries(config.params)).toEqual({
+          page: "1",
+          limit: "10",
+          planId: API_PLAN_PLUS._id,
+        });
       });
-      expect(views).toHaveLength(2);
-      // The second row opens itself, not the first row with the same
-      // missing ID.
-      await user.click(views[1]);
-      const panel = screen.getByRole("dialog", { name: "Unknown member" });
-      expect(within(panel).getByText("Unknown plan · paused")).toBeTruthy();
-      expect(within(panel).getByText("Not while paused")).toBeTruthy();
-      // No user ID: no link to a member page that cannot exist.
-      expect(
-        within(panel).queryByRole("link", { name: "Open member" }),
-      ).toBeNull();
+      await user.selectOptions(planFilter, "");
+      await tableRows();
 
-      // No plan ID: Edit is off until the server sends one (review r3 L4).
-      const edit = within(pro).getByRole("button", { name: "Edit Pro" });
-      expect(edit).toHaveProperty("disabled", true);
-      await user.click(edit);
+      // One subscriber, from its list row: the panel reads nothing more.
+      await user.click(
+        screen.getByRole("button", { name: `View ${pausedId}` }),
+      );
+      const panel = screen.getByRole("dialog", { name: pausedId });
+      expect(within(panel).getByText("Pro · paused")).toBeTruthy();
+      expect(within(panel).getByText("Pro · every month")).toBeTruthy();
+      expect(within(panel).getByText("Not while paused")).toBeTruthy();
       expect(
-        screen.queryByRole("dialog", { name: "Edit plan: Pro" }),
-      ).toBeNull();
-      expect(api.putSubscriptionPlan).not.toHaveBeenCalled();
+        within(panel).getByRole("link", { name: "Open member" }),
+      ).toBeTruthy();
+      expect(
+        within(paymentsPart(panel)).getByText("Waiting on the server"),
+      ).toBeTruthy();
+      expect(http.get).not.toHaveBeenCalledWith(
+        `/admin/subscription/subscriptions/${API_ROW_PAUSED._id}`,
+      );
+      await user.keyboard("{Escape}");
+
+      // An edit sends the API's own field, and only that one.
+      await user.click(within(pro).getByRole("button", { name: "Edit Pro" }));
+      const dialog = screen.getByRole("dialog", { name: "Edit plan: Pro" });
+      expect(within(dialog).getByText("2 active subscribers.")).toBeTruthy();
+      expect(within(dialog).getByLabelText("Description")).toHaveProperty(
+        "value",
+        "Every month",
+      );
+      expect(within(dialog).getByLabelText("Billing")).toHaveProperty(
+        "value",
+        "monthly",
+      );
+      await user.click(within(dialog).getByRole("radio", { name: "Inactive" }));
+      await user.click(
+        within(dialog).getByRole("button", { name: "Save plan" }),
+      );
+      await waitFor(() =>
+        expect(http.put).toHaveBeenCalledWith(
+          `/admin/subscription/plans/${API_PLAN_PRO._id}`,
+          { is_active: false },
+        ),
+      );
 
       expect(document.body.textContent).not.toMatch(/undefined|NaN/);
+      expect(document.body.textContent).not.toContain("@example.com");
+      expect(document.body.textContent).not.toMatch(/grace/i);
       expect(errors).not.toHaveBeenCalled();
     } finally {
       errors.mockRestore();
+      http.get.mockReset();
+      http.put.mockReset();
     }
   });
 });
@@ -1103,13 +1188,13 @@ describe("SubscriptionPage: the toast", () => {
   });
 });
 
-/** View the row, then press Cancel subscription in its panel. */
+/** View the active row, then press Cancel subscription in its panel. */
 async function askToCancel(user: ReturnType<typeof userEvent.setup>) {
   await user.click(
-    await screen.findByRole("button", { name: "View somchai.j" }),
+    await screen.findByRole("button", { name: "View nattaya.s" }),
   );
   await user.click(
-    within(screen.getByRole("dialog", { name: "somchai.j" })).getByRole(
+    within(screen.getByRole("dialog", { name: "nattaya.s" })).getByRole(
       "button",
       { name: "Cancel subscription" },
     ),
@@ -1118,29 +1203,27 @@ async function askToCancel(user: ReturnType<typeof userEvent.setup>) {
 }
 
 function expectPanelCancelled() {
-  const panel = screen.getByRole("dialog", { name: "somchai.j" });
-  expect(within(panel).getByText("Monthly plan · cancelled")).toBeTruthy();
-  expect(within(panel).queryByText("Monthly plan · payment failed")).toBeNull();
+  const panel = screen.getByRole("dialog", { name: "nattaya.s" });
+  expect(within(panel).getByText("Yearly plan · cancelled")).toBeTruthy();
+  expect(within(panel).queryByText("Yearly plan · active")).toBeNull();
   expect(
     within(panel).queryByRole("button", { name: "Cancel subscription" }),
   ).toBeNull();
 }
 
 describe("SubscriptionPage: a cancel the list cannot show (review r2 M1)", () => {
-  it("under the Payment failed filter, the panel shows the row cancelled", async () => {
+  it("under the Active filter, the panel shows the row cancelled", async () => {
     const user = userEvent.setup();
     renderPage();
     await tableRows();
-    api.getSubscriptions.mockResolvedValue(subscriptionsPage([SUB_FAILED], 1));
-    await user.selectOptions(screen.getByLabelText("Status"), "past_due");
+    api.getSubscriptions.mockResolvedValue(subscriptionsPage([SUB_ACTIVE], 1));
+    await user.selectOptions(screen.getByLabelText("Status"), "active");
     await waitFor(() =>
-      expect(
-        screen.queryByRole("button", { name: "View nattaya.s" }),
-      ).toBeNull(),
+      expect(screen.queryByRole("button", { name: "View ploy.k" })).toBeNull(),
     );
 
     const confirm = await askToCancel(user);
-    // Read again with status=past_due, the cancelled row is gone.
+    // Read again with status=active, the cancelled row is gone.
     api.getSubscriptions.mockResolvedValue(subscriptionsPage([], 0));
     await user.click(
       within(confirm).getByRole("button", { name: "Cancel subscription" }),
@@ -1152,8 +1235,8 @@ describe("SubscriptionPage: a cancel the list cannot show (review r2 M1)", () =>
     expectPanelCancelled();
     // The toast names the plan and the member, never the email (L7 AG).
     expect(screen.getByText("Subscription cancelled")).toBeTruthy();
-    expect(screen.getByText("Monthly plan · somchai.j")).toBeTruthy();
-    expect(document.body.textContent).not.toContain("somchai@example.com");
+    expect(screen.getByText("Yearly plan · nattaya.s")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("@example.com");
     expect(api.putSubscriptionAction).toHaveBeenCalledTimes(1);
   });
 
@@ -1173,78 +1256,76 @@ describe("SubscriptionPage: a cancel the list cannot show (review r2 M1)", () =>
   });
 });
 
-describe("SubscriptionPage: payments with no server (review r2 M2, L1)", () => {
-  it("a read with no payment history draws Payments as waiting, never as none", async () => {
-    api.getSubscriptionDetail.mockResolvedValue({ ...SUB_ACTIVE });
+/** The panel's Payments part. */
+function paymentsPart(panel: HTMLElement): HTMLElement {
+  return within(panel)
+    .getByRole("heading", { name: "Payments" })
+    .closest("section") as HTMLElement;
+}
+
+describe("SubscriptionPage: payments with no server (review r2 M2, L1, #5514)", () => {
+  it("draws Payments as waiting, never as none: the API serves no payment history", async () => {
     const user = userEvent.setup();
     renderPage();
     await user.click(
       await screen.findByRole("button", { name: "View nattaya.s" }),
     );
     const panel = screen.getByRole("dialog", { name: "nattaya.s" });
-    expect(
-      await within(panel).findByText("Waiting on the server"),
-    ).toBeTruthy();
-    expect(
-      within(panel).getByRole("heading", { name: "Payments" }),
-    ).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        within(paymentsPart(panel)).getByText("Waiting on the server"),
+      ).toBeTruthy(),
+    );
     expect(within(panel).queryByText("No payment recorded.")).toBeNull();
   });
 
-  it("a read with an empty payment history says none yet", async () => {
-    api.getSubscriptionDetail.mockResolvedValue({
-      ...SUB_ACTIVE,
-      billingHistory: [],
-    });
+  it("a row with no ID offers no Cancel subscription", async () => {
+    api.getSubscriptions.mockResolvedValue(
+      subscriptionsPage(
+        [
+          { ...SUB_ACTIVE, id: "" },
+          { ...SUB_PAUSED, id: "" },
+        ],
+        2,
+      ),
+    );
     const user = userEvent.setup();
     renderPage();
     await user.click(
       await screen.findByRole("button", { name: "View nattaya.s" }),
     );
     const panel = screen.getByRole("dialog", { name: "nattaya.s" });
-    expect(await within(panel).findByText("No payment recorded.")).toBeTruthy();
-    expect(within(panel).queryByText("Waiting on the server")).toBeNull();
-  });
-
-  it("a row with no ID makes no read and offers no Cancel subscription", async () => {
-    api.getSubscriptionPlans.mockResolvedValue([API_PLAN_PRO, API_PLAN_PLUS]);
-    api.getSubscriptions.mockResolvedValue(
-      subscriptionsPage([API_ROW_ACTIVE, API_ROW_PAUSED], 2),
-    );
-    const user = userEvent.setup();
-    renderPage();
-    const views = await screen.findAllByRole("button", {
-      name: "View Unknown member",
-    });
-    await user.click(views[0]);
-    const panel = screen.getByRole("dialog", { name: "Unknown member" });
-    const payments = within(panel)
-      .getByRole("heading", { name: "Payments" })
-      .closest("section") as HTMLElement;
-    expect(within(payments).getByText("Waiting on the server")).toBeTruthy();
+    expect(
+      within(paymentsPart(panel)).getByText("Waiting on the server"),
+    ).toBeTruthy();
     expect(
       within(panel).queryByRole("button", { name: "Cancel subscription" }),
     ).toBeNull();
     expect(within(panel).queryByText("Could not load payments")).toBeNull();
-    expect(api.getSubscriptionDetail).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+
+    // The second row opens itself, not the first row with the same missing ID.
+    await user.click(
+      screen.getByRole("button", { name: `View ${SUB_PAUSED.userId}` }),
+    );
+    expect(
+      within(screen.getByRole("dialog", { name: SUB_PAUSED.userId })).getByText(
+        "Monthly plan · paused",
+      ),
+    ).toBeTruthy();
   });
 });
 
 describe("SubscriptionPage: review round 2 lows", () => {
   it("an expired row claims no next payment and offers no cancel (L2)", async () => {
-    const expired = {
-      ...SUB_ACTIVE,
-      status: "expired",
-    } as unknown as Subscription;
-    api.getSubscriptions.mockResolvedValue(subscriptionsPage([expired], 1));
     const user = userEvent.setup();
     renderPage();
     await user.click(
-      await screen.findByRole("button", { name: "View nattaya.s" }),
+      await screen.findByRole("button", { name: "View somchai.j" }),
     );
-    const panel = screen.getByRole("dialog", { name: "nattaya.s" });
+    const panel = screen.getByRole("dialog", { name: "somchai.j" });
     expect(within(panel).getByText("Ends")).toBeTruthy();
-    expect(within(panel).getByText("02/03/2027")).toBeTruthy();
+    expect(within(panel).getByText("14/10/2026")).toBeTruthy();
     expect(within(panel).queryByText("Next payment")).toBeNull();
     expect(
       within(panel).queryByRole("button", { name: "Cancel subscription" }),
@@ -1252,12 +1333,9 @@ describe("SubscriptionPage: review round 2 lows", () => {
   });
 
   it("a plan with a cycle the page does not know opens on Pick a cycle (L3)", async () => {
-    // "yearly" is the API's word; the page knows "annual".
+    // The typed client reads a cycle it does not know as null.
     api.getSubscriptionPlans.mockResolvedValue([
-      {
-        ...PLAN_MONTHLY,
-        billingCycle: "yearly",
-      } as unknown as SubscriptionPlan,
+      { ...PLAN_MONTHLY, billingCycle: null },
     ]);
     const user = userEvent.setup();
     renderPage();
@@ -1280,21 +1358,24 @@ describe("SubscriptionPage: review round 2 lows", () => {
     );
   });
 
-  it("grace days and subscribers with no server are drawn waiting (L4)", async () => {
-    api.getSubscriptionPlans.mockResolvedValue([API_PLAN_PRO]);
+  it("a plan read with no count draws subscribers waiting, and no grace days anywhere (L4, #5286)", async () => {
+    api.getSubscriptionPlans.mockResolvedValue([
+      { ...PLAN_MONTHLY, subscriberCount: null },
+    ]);
     renderPage();
     const plans = await screen.findByRole("region", { name: "Plans" });
-    const pro = within(plans).getByRole("listitem", { name: "Pro" });
-    // Grace days, subscribers, and Edit (no plan ID, review r3 L4).
-    expect(within(pro).getAllByText("Waiting on the server")).toHaveLength(3);
+    const monthly = within(plans).getByRole("listitem", {
+      name: "Monthly plan",
+    });
+    expect(within(monthly).getAllByText("Waiting on the server")).toHaveLength(
+      1,
+    );
+    expect(within(monthly).getByText("Subscribers")).toBeTruthy();
+    expect(screen.queryByText(/grace/i)).toBeNull();
   });
 
   it("a plan's amounts print in its own currency (L5)", async () => {
-    const vnd = {
-      ...PLAN_MONTHLY,
-      price: 99000,
-      currency: "VND",
-    } as SubscriptionPlan;
+    const vnd = { ...PLAN_MONTHLY, price: 99000, currency: "VND" };
     api.getSubscriptionPlans.mockResolvedValue([vnd, PLAN_YEARLY]);
     const user = userEvent.setup();
     renderPage();
@@ -1304,12 +1385,6 @@ describe("SubscriptionPage: review round 2 lows", () => {
         within(plans).getByRole("listitem", { name: "Monthly plan" }),
       ).getByText("99,000.00 VND a month"),
     ).toBeTruthy();
-
-    await user.click(screen.getByRole("button", { name: "View somchai.j" }));
-    const panel = screen.getByRole("dialog", { name: "somchai.j" });
-    expect(within(panel).getByText("24/11/2026 · 79.00 VND")).toBeTruthy();
-    expect(await within(panel).findByText("79.00 VND · declined")).toBeTruthy();
-    await user.keyboard("{Escape}");
 
     await user.click(screen.getByRole("button", { name: "Edit Monthly plan" }));
     const dialog = screen.getByRole("dialog", {
@@ -1327,6 +1402,7 @@ describe("SubscriptionPage: review round 2 lows", () => {
     await user.click(await screen.findByRole("button", { name: "Add a plan" }));
     const dialog = screen.getByRole("dialog", { name: "Add a plan" });
     await user.type(within(dialog).getByLabelText("Plan name"), "Pro");
+    await user.type(within(dialog).getByLabelText("Description"), "Monthly");
     await user.type(within(dialog).getByLabelText("Price"), "79");
     api.getSubscriptionPlans.mockResolvedValue([PLAN_MONTHLY]);
     await user.click(within(dialog).getByRole("button", { name: "Save plan" }));
@@ -1394,7 +1470,7 @@ describe("SubscriptionPage: review round 2 lows", () => {
     await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
 
     await user.click(
-      within(screen.getByRole("dialog", { name: "somchai.j" })).getByRole(
+      within(screen.getByRole("dialog", { name: "nattaya.s" })).getByRole(
         "button",
         { name: "Cancel subscription" },
       ),
@@ -1420,7 +1496,7 @@ describe("SubscriptionPage: review round 2 lows", () => {
       subscriptionsPage(FIXTURE_SUBSCRIPTIONS, 1052),
     );
     await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await tableRows()).toHaveLength(5);
+    expect(await tableRows()).toHaveLength(4);
   });
 
   it("shows the Sample data badge only without a real API (L7 AM)", () => {
@@ -1439,65 +1515,45 @@ describe("SubscriptionPage: review round 2 lows", () => {
 });
 
 describe("SubscriptionPage: review round 3", () => {
-  it("rows as the API serves them claim no auto-renew (M1)", async () => {
-    api.getSubscriptionPlans.mockResolvedValue([API_PLAN_PRO, API_PLAN_PLUS]);
-    api.getSubscriptions.mockResolvedValue(
-      subscriptionsPage([API_ROW_ACTIVE, API_ROW_PAUSED], 2),
-    );
+  it("no row claims auto-renew: the API stores none (M1, #5286)", async () => {
     renderPage();
     const rows = await tableRows();
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(4);
     expect(screen.queryByText(/Auto-renew/)).toBeNull();
     for (const row of rows) {
-      expect(within(row).getByText("Waiting on the server")).toBeTruthy();
+      expect(within(row).getByText("Not available")).toBeTruthy();
+      expect(within(row).queryByText("Waiting on the server")).toBeNull();
     }
   });
 
-  it("an active row with no auto-renew says neither Renews nor Ends (M1)", async () => {
-    const { autoRenew: _unsent, ...unsent } = SUB_ACTIVE;
-    void _unsent;
-    api.getSubscriptions.mockResolvedValue(
-      subscriptionsPage([unsent as unknown as Subscription], 1),
-    );
+  it("an active row says neither Renews nor Ends (M1)", async () => {
     const user = userEvent.setup();
     renderPage();
-    const [row] = await tableRows();
+    const row = rowOf(await tableRows(), "nattaya.s");
     expect(within(row).queryByText(/Renews|Ends|Auto-renew/)).toBeNull();
-    expect(within(row).getByText("Waiting on the server")).toBeTruthy();
 
     await user.click(
       within(row).getByRole("button", { name: "View nattaya.s" }),
     );
     const panel = screen.getByRole("dialog", { name: "nattaya.s" });
-    expect(await within(panel).findByText("790.00 THB · paid")).toBeTruthy();
     expect(within(panel).queryByText("Ends")).toBeNull();
     expect(within(panel).getByText("Next payment")).toBeTruthy();
     expect(within(panel).queryByText(/02\/03\/2027/)).toBeNull();
-    // The one waiting part is the next payment; the payments are read.
-    expect(within(panel).getAllByText("Waiting on the server")).toHaveLength(1);
+    // Two parts wait on the server: the next payment and the payments.
+    expect(within(panel).getAllByText("Waiting on the server")).toHaveLength(2);
   });
 
-  it("one grace end, counted in the panel from the failed payment in the history (L1, r4 M1)", async () => {
-    api.getSubscriptionDetail.mockResolvedValue({
-      ...DETAIL_FAILED,
-      billingHistory: [
-        { date: "2026-10-20", amount: 79, status: "failed" },
-        { date: "2026-09-24", amount: 79, status: "paid" },
-      ],
-    });
+  it("no grace line anywhere, list or panel (#5286)", async () => {
     const user = userEvent.setup();
     renderPage();
-    const failed = rowOf(await tableRows(), "somchai.j");
-    expect(within(failed).queryByText(/Retry until|Grace/)).toBeNull();
-    await user.click(
-      within(failed).getByRole("button", { name: "View somchai.j" }),
-    );
-    const panel = screen.getByRole("dialog", { name: "somchai.j" });
-    expect(
-      await within(panel).findByText(
-        "The payment on 20/10/2026 failed. Grace ends 23/10/2026; then the plan pauses.",
-      ),
-    ).toBeTruthy();
+    for (const name of ["nattaya.s", "somchai.j", "ploy.k"]) {
+      await user.click(
+        await screen.findByRole("button", { name: `View ${name}` }),
+      );
+      expect(screen.getByRole("dialog", { name })).toBeTruthy();
+      expect(document.body.textContent).not.toMatch(/grace|retry until/i);
+      await user.keyboard("{Escape}");
+    }
   });
 
   it("a refresh that fails after a save keeps the page and the open panel (L2)", async () => {
@@ -1534,33 +1590,18 @@ describe("SubscriptionPage: review round 3", () => {
     expect(screen.getByRole("dialog", { name: "nattaya.s" })).toBeTruthy();
   });
 
-  it("a list or payments refresh that fails after a cancel keeps what was read (L2)", async () => {
+  it("a list refresh that fails after a cancel keeps what was read (L2)", async () => {
     const user = userEvent.setup();
     renderPage();
     await tableRows();
     const confirm = await askToCancel(user);
-    expect(
-      await within(
-        screen.getByRole("dialog", { name: "somchai.j" }),
-      ).findByText("79.00 THB · declined"),
-    ).toBeTruthy();
     api.getSubscriptions.mockRejectedValue(apiFailure(500, "List timed out"));
-    api.getSubscriptionDetail.mockRejectedValue(
-      apiFailure(500, "Payments timed out"),
-    );
     await user.click(
       within(confirm).getByRole("button", { name: "Cancel subscription" }),
     );
 
     expect(await screen.findByText(/List timed out/)).toBeTruthy();
-    const panel = screen.getByRole("dialog", { name: "somchai.j" });
-    expect(await within(panel).findByText(/Payments timed out/)).toBeTruthy();
-    expect(
-      within(panel)
-        .getByText("Could not refresh payments")
-        .closest('[role="status"]'),
-    ).not.toBeNull();
-    expect(within(panel).getByText("79.00 THB · declined")).toBeTruthy();
+    const panel = screen.getByRole("dialog", { name: "nattaya.s" });
     expect(within(panel).queryByText("Could not load payments")).toBeNull();
     expect(screen.getByRole("table", { name: "Subscriptions" })).toBeTruthy();
     expect(screen.queryByText("Could not load subscriptions")).toBeNull();
@@ -1583,7 +1624,10 @@ describe("SubscriptionPage: review round 3", () => {
   });
 
   it("a plan with no ID offers Edit off, with the reason, and sends nothing (L4)", async () => {
-    api.getSubscriptionPlans.mockResolvedValue([API_PLAN_PRO, PLAN_MONTHLY]);
+    api.getSubscriptionPlans.mockResolvedValue([
+      { ...PLAN_YEARLY, id: "", name: "Pro" },
+      PLAN_MONTHLY,
+    ]);
     const user = userEvent.setup();
     renderPage();
     const plans = await screen.findByRole("region", { name: "Plans" });
@@ -1611,7 +1655,7 @@ describe("SubscriptionPage: review round 3", () => {
       async (query: { search?: string }) =>
         query.search
           ? subscriptionsPage([], 0)
-          : subscriptionsPage(FIXTURE_SUBSCRIPTIONS, 5),
+          : subscriptionsPage(FIXTURE_SUBSCRIPTIONS),
     );
     const user = userEvent.setup();
     renderPage();
@@ -1628,7 +1672,7 @@ describe("SubscriptionPage: review round 3", () => {
     ).toBeTruthy();
     expect(screen.queryByText("No subscribers yet")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
-    expect(await tableRows()).toHaveLength(5);
+    expect(await tableRows()).toHaveLength(4);
   });
 
   it("a refused read is announced as an alert (L5 M7)", async () => {
@@ -1656,84 +1700,12 @@ describe("SubscriptionPage: review round 3", () => {
 });
 
 describe("SubscriptionPage: review round 4", () => {
-  it("board 1C's data: Next payment is the next cycle, the grace counts from the decline (M1)", async () => {
-    const board1C = {
-      ...SUB_FAILED,
-      startDate: "2026-09-02T13:11:00.000Z",
-      nextBillingDate: "2026-11-02",
-    };
-    api.getSubscriptions.mockResolvedValue(subscriptionsPage([board1C], 1));
-    api.getSubscriptionDetail.mockResolvedValue({
-      ...board1C,
-      billingHistory: [
-        { date: "2026-10-02", amount: 79, status: "declined" },
-        { date: "2026-09-02", amount: 0, status: "trial" },
-      ],
-    });
-    const user = userEvent.setup();
-    renderPage();
-    const [row] = await tableRows();
-    expect(within(row).queryByText(/05\/11\/2026|Retry until/)).toBeNull();
-    await user.click(
-      within(row).getByRole("button", { name: "View somchai.j" }),
-    );
-    const panel = screen.getByRole("dialog", { name: "somchai.j" });
-    expect(within(panel).getByText("02/11/2026 · 79.00 THB")).toBeTruthy();
-    expect(
-      await within(panel).findByText(
-        "The payment on 02/10/2026 failed. Grace ends 05/10/2026; then the plan pauses.",
-      ),
-    ).toBeTruthy();
-    expect(within(panel).queryByText(/05\/11\/2026/)).toBeNull();
-  });
-
-  it("payments that name no failure draw the note as waiting, never a future failure (M1, sample mode)", async () => {
-    const sample = { ...SUB_FAILED, nextBillingDate: "2026-11-20" };
-    api.getSubscriptions.mockResolvedValue(subscriptionsPage([sample], 1));
-    api.getSubscriptionDetail.mockResolvedValue({
-      ...sample,
-      billingHistory: [
-        { date: "2026-11-20", amount: 79, status: "scheduled" },
-        { date: "2026-10-20", amount: 79, status: "paid" },
-      ],
-    });
-    const user = userEvent.setup();
-    renderPage();
-    await user.click(
-      await screen.findByRole("button", { name: "View somchai.j" }),
-    );
-    const panel = screen.getByRole("dialog", { name: "somchai.j" });
-    expect(
-      await within(panel).findByText("79.00 THB · scheduled"),
-    ).toBeTruthy();
-    const notice = within(panel)
-      .getAllByText("Payment failed")
-      .map((node) => node.parentElement as HTMLElement)
-      .find((node) => within(node).queryByText("Waiting on the server"));
-    expect(notice).toBeTruthy();
-    expect(within(panel).queryByText(/The payment on \d/)).toBeNull();
-    expect(within(panel).queryByText(/Grace ends \d/)).toBeNull();
-  });
-
-  it("while the payments load, the note names no day (M1)", async () => {
-    api.getSubscriptionDetail.mockImplementation(never);
-    const user = userEvent.setup();
-    renderPage();
-    await user.click(
-      await screen.findByRole("button", { name: "View somchai.j" }),
-    );
-    const panel = screen.getByRole("dialog", { name: "somchai.j" });
-    expect(within(panel).getByText("Loading payments")).toBeTruthy();
-    expect(within(panel).queryByText(/The payment on/)).toBeNull();
-    expect(within(panel).queryByText(/24\/11\/2026 failed/)).toBeNull();
-  });
-
   it("a Plan filter with no match offers Clear filters, which resets Plan (L1)", async () => {
     const user = userEvent.setup();
     renderPage();
     await tableRows();
     api.getSubscriptions.mockResolvedValue(subscriptionsPage([], 0));
-    await user.selectOptions(screen.getByLabelText("Plan"), "annual");
+    await user.selectOptions(screen.getByLabelText("Plan"), PLAN_YEARLY.id);
     expect(
       await screen.findByText("No subscriptions match these filters"),
     ).toBeTruthy();
@@ -1744,7 +1716,7 @@ describe("SubscriptionPage: review round 4", () => {
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     // The unfiltered first page comes back from the app client's cache, with no
     // new request, so pin the rows the admin sees and the Plan reset.
-    expect(await tableRows()).toHaveLength(5);
+    expect(await tableRows()).toHaveLength(4);
     expect(
       screen.queryByText("No subscriptions match these filters"),
     ).toBeNull();
@@ -1776,7 +1748,7 @@ describe("SubscriptionPage: review round 4", () => {
     );
   });
 
-  it("an admin held to some markets is not told no one subscribes while the frames count every market (L2)", async () => {
+  it("an admin held to some markets is told their markets have none; the frames count those markets too (L2, #5286)", async () => {
     perms.isHq = false;
     api.getSubscriptions.mockResolvedValue(subscriptionsPage([], 0));
     renderPage();
@@ -1785,10 +1757,27 @@ describe("SubscriptionPage: review round 4", () => {
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "The frames above count every market. Subscribers in your markets show here from their first payment.",
+        "Subscribers in your markets show here from their first payment.",
       ),
     ).toBeTruthy();
+    // The server scopes the frames now: no "every market" caveat.
+    expect(screen.queryByText(/every market/i)).toBeNull();
     expect(screen.queryByText("No subscribers yet")).toBeNull();
     expect(screen.getByText("842")).toBeTruthy();
+  });
+});
+
+describe("SubscriptionPage: a row whose member account is gone (#5286)", () => {
+  it("names the member Unknown member, with no user ID to copy", async () => {
+    api.getSubscriptions.mockResolvedValue(
+      subscriptionsPage([{ ...SUB_ACTIVE, userId: "", userName: "" }], 1),
+    );
+    renderPage();
+
+    const [row] = await tableRows();
+    expect(within(row).getByText("Unknown member")).toBeTruthy();
+    expect(
+      within(row).queryByRole("button", { name: /Copy user ID/ }),
+    ).toBeNull();
   });
 });

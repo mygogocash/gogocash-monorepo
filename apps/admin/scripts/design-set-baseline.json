@@ -1174,7 +1174,7 @@
       "file": "src/components/banner/AppOpenPopupStatusTable.tsx",
       "rule": "color",
       "token": "text-gray-500",
-      "count": 9
+      "count": 4
     },
     {
       "file": "src/components/banner/AppOpenPopupStatusTable.tsx",
@@ -1198,7 +1198,7 @@
       "file": "src/components/banner/AppOpenPopupStatusTable.tsx",
       "rule": "size",
       "token": "text-xs",
-      "count": 7
+      "count": 2
     },
     {
       "file": "src/components/banner/BannerInactiveSlotsSection.tsx",
@@ -6327,18 +6327,6 @@
     {
       "file": "src/components/subscription/SubAdminCard.tsx",
       "rule": "color",
-      "token": "text-amber-200",
-      "count": 1
-    },
-    {
-      "file": "src/components/subscription/SubAdminCard.tsx",
-      "rule": "color",
-      "token": "text-amber-800",
-      "count": 1
-    },
-    {
-      "file": "src/components/subscription/SubAdminCard.tsx",
-      "rule": "color",
       "token": "text-emerald-200",
       "count": 1
     },
@@ -6352,13 +6340,13 @@
       "file": "src/components/subscription/SubAdminCard.tsx",
       "rule": "color",
       "token": "text-gray-200",
-      "count": 4
+      "count": 3
     },
     {
       "file": "src/components/subscription/SubAdminCard.tsx",
       "rule": "color",
       "token": "text-gray-500",
-      "count": 4
+      "count": 3
     },
     {
       "file": "src/components/subscription/SubAdminCard.tsx",
@@ -6376,30 +6364,6 @@
       "file": "src/components/subscription/SubscriptionManagement.tsx",
       "rule": "color",
       "token": "text-amber-800",
-      "count": 1
-    },
-    {
-      "file": "src/components/subscription/SubscriptionManagement.tsx",
-      "rule": "color",
-      "token": "text-blue-200",
-      "count": 1
-    },
-    {
-      "file": "src/components/subscription/SubscriptionManagement.tsx",
-      "rule": "color",
-      "token": "text-blue-400",
-      "count": 1
-    },
-    {
-      "file": "src/components/subscription/SubscriptionManagement.tsx",
-      "rule": "color",
-      "token": "text-blue-600",
-      "count": 1
-    },
-    {
-      "file": "src/components/subscription/SubscriptionManagement.tsx",
-      "rule": "color",
-      "token": "text-blue-800",
       "count": 1
     },
     {
@@ -7131,30 +7095,6 @@
     {
       "file": "src/components/withdraw/SubUserCard.tsx",
       "rule": "color",
-      "token": "text-blue-200",
-      "count": 1
-    },
-    {
-      "file": "src/components/withdraw/SubUserCard.tsx",
-      "rule": "color",
-      "token": "text-blue-400",
-      "count": 1
-    },
-    {
-      "file": "src/components/withdraw/SubUserCard.tsx",
-      "rule": "color",
-      "token": "text-blue-600",
-      "count": 1
-    },
-    {
-      "file": "src/components/withdraw/SubUserCard.tsx",
-      "rule": "color",
-      "token": "text-blue-800",
-      "count": 1
-    },
-    {
-      "file": "src/components/withdraw/SubUserCard.tsx",
-      "rule": "color",
       "token": "text-brand-600",
       "count": 2
     },
@@ -7174,13 +7114,13 @@
       "file": "src/components/withdraw/SubUserCard.tsx",
       "rule": "color",
       "token": "text-gray-200",
-      "count": 6
+      "count": 4
     },
     {
       "file": "src/components/withdraw/SubUserCard.tsx",
       "rule": "color",
       "token": "text-gray-500",
-      "count": 7
+      "count": 5
     },
     {
       "file": "src/components/withdraw/SubUserCard.tsx",

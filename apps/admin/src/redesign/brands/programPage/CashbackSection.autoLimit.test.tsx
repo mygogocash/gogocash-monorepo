@@ -291,6 +291,10 @@ describe("CashbackSection > no Auto save sends a member rate above the limit (#5
   // only a rate with a partner rate behind it is kept in Auto: none of a
   // draft that opened on Manual (each was typed as a member rate), and each
   // of one that opened on Auto (an Auto save stored it from a partner rate).
+  // #5525: a draft that opened on Manual starts Auto from the partner rate
+  // Get best rate reads, the top of 2% and 8%. Under All product types that
+  // box is what the save sends: 8 after the fee, with a partner rate behind
+  // it. A product type typed in Manual is still refused.
   describe("a partner with no single rate: no limit", () => {
     const TABLE = cases([
       { stored: "no product types, GoGoCash rate 3", rate: 3, lines: [] },
@@ -313,6 +317,15 @@ describe("CashbackSection > no Auto save sends a member rate above the limit (#5
         if (savedMode(c) === "manual") {
           expect(error).toBeNull();
           expect(body && memberRates(body)).toEqual(storedRates(c));
+          return;
+        }
+        if (
+          c.opened === "manual" &&
+          savedRates(c) === "all" &&
+          c.lines.every((row) => row.pay_in === "cash")
+        ) {
+          expect(error).toBeNull();
+          expect(body && memberRates(body)).toEqual([5.6]);
           return;
         }
         if (c.opened === "manual") {

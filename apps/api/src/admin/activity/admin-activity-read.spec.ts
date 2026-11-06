@@ -193,6 +193,9 @@ describe('admin-activity-read', () => {
     expect(isAdminReadAction('notification.email_list_viewed')).toBe(true);
     expect(isAdminReadAction('support_inbox.thread_list_viewed')).toBe(true);
     expect(isAdminReadAction('support_inbox.thread_viewed')).toBe(true);
+    // #4273 slice 2: one member's notes for admins.
+    expect(isAdminReadAction('support_inbox.member_notes_viewed')).toBe(true);
+    expect(isAdminReadAction('support_inbox.member_note_added')).toBe(false);
     expect(isAdminReadAction('wallet.frozen')).toBe(false);
     // Inbox writes stay mutation rows (append), never read events.
     expect(isAdminReadAction('support_inbox.reply_sent')).toBe(false);

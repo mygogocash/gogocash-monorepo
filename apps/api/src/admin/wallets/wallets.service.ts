@@ -49,10 +49,25 @@ import {
   resolveCompensationShop,
   type CompensationOrderRecord,
 } from '../rewards/compensation-order';
+import { assertRewardKeyOpen } from '../rewards/reward-key-release';
+import {
+  RewardKeyRefusal,
+  RewardKeyRelease,
+} from '../rewards/schemas/reward-key.schema';
 import {
   commitWalletAdjustment,
   type WalletAdjustmentEffect,
 } from './wallet-adjustment-command';
+import {
+  MEMBER_CREDIT_STATE_PROJECTION,
+  closedAccountCreditRefusal,
+  disabledAccountCreditRefusal,
+  frozenWalletCreditRefusal,
+  isAccountClosed,
+  isAccountDisabled,
+  isWalletFrozen,
+} from './frozen-wallet-refusal';
+import { parseUserIdFromAffSub1 } from 'src/withdraw/conversion-user-id.util';
 import {
   HQ_ACCESS,
   activityGeoMetadata,
@@ -76,6 +91,47 @@ function requireWalletFreezeReason(raw: unknown): string {
     );
   }
   return reason;
+}
+
+const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
+
+/**
+ * #5559 review Low 2: a row whose `user_id` and `aff_sub1` name different
+ * members counts toward both balances (`buildApprovedUserConversionsFilter`),
+ * so approving it would let both withdraw the same payout. The purchase
+ * writer refuses the same row (`resolveConversionUserId`).
+ */
+function cashbackRequestOwnerConflict(): ConflictException {
+  return new ConflictException({
+    code: 'CASHBACK_REQUEST_OWNER_CONFLICT',
+    message:
+      'This cashback request names two different members (its user_id and its aff_sub1), so approving it would credit both. Nothing was credited. Reject it, or correct the member on the conversion first.',
+  });
+}
+
+/**
+ * #5559: the member an approved cashback row counts toward
+ * (`buildApprovedUserConversionsFilter`): its `user_id`, or the member its
+ * legacy `aff_sub1` names. Both are compared as lowercase ids, as the
+ * filter's ObjectId compares them. Two different members throw
+ * `cashbackRequestOwnerConflict`; null when the row names no member.
+ */
+function cashbackRequestOwnerId(row: {
+  user_id?: unknown;
+  aff_sub1?: unknown;
+}): Types.ObjectId | null {
+  const userId =
+    row.user_id == null ? '' : String(row.user_id).trim().toLowerCase();
+  const direct = OBJECT_ID_HEX.test(userId) ? userId : '';
+  const tagged =
+    typeof row.aff_sub1 === 'string'
+      ? (parseUserIdFromAffSub1(row.aff_sub1)?.toLowerCase() ?? '')
+      : '';
+  if (direct && tagged && direct !== tagged) {
+    throw cashbackRequestOwnerConflict();
+  }
+  const owner = direct || tagged;
+  return owner ? new Types.ObjectId(owner) : null;
 }
 
 @Injectable()
@@ -102,6 +158,14 @@ export class WalletsService {
     @Optional()
     @InjectModel(MissionOrder.name)
     private readonly missionOrderModel?: Model<MissionOrder>,
+    // #5484 review L1: the reward key store, read by every credit. Last and
+    // TS-optional so hand-built specs still compile, but not @Optional(): a
+    // module that does not register the schemas fails at boot. When either
+    // model is missing anyway, every credit is refused (fail closed).
+    @InjectModel(RewardKeyRefusal.name)
+    private readonly rewardKeyRefusalModel?: Model<RewardKeyRefusal>,
+    @InjectModel(RewardKeyRelease.name)
+    private readonly rewardKeyReleaseModel?: Model<RewardKeyRelease>,
   ) {}
 
   async findAll(
@@ -568,6 +632,10 @@ export class WalletsService {
         effect,
         actor,
         idempotencyKey,
+        // #5376 (founder, 3 Nov 2026): every admin credit refuses a closed, a
+        // disabled and a frozen account (frozen is the writer's own check).
+        refuseClosedAccount: true,
+        refuseDisabledAccount: true,
         beforeWrite:
           type === 'debit'
             ? async () => {
@@ -583,29 +651,42 @@ export class WalletsService {
                   );
                 }
               }
-            : needsOrder
-              ? async (session) => {
-                  if (!compensationOrder || !offerModel || !missionOrderModel) {
-                    throw new BadRequestException({
-                      code: 'COMPENSATION_ORDER_REQUIRED',
-                      message:
-                        'A compensation must name its order: partner, shop offer ID and order number. Nothing was credited.',
-                    });
-                  }
-                  await assertCompensationAllowed(
-                    {
-                      conversionModel: this.conversionModel,
-                      walletAdjustmentModel: this.walletAdjustmentModel,
-                      missionOrderModel,
-                    },
-                    {
-                      userId: new Types.ObjectId(userId),
-                      orderNumberKey: compensationOrder.order_number_key,
-                    },
-                    session,
-                  );
+            : async (session) => {
+                // #5484 review L1: a released reward key never pays, on this
+                // route too, nor a key recorded as refused for another
+                // member. beforeWrite runs after the writer's member lock
+                // (the row a release also locks) and its replay check, so a
+                // key that already paid still replays its first answer.
+                await assertRewardKeyOpen(
+                  {
+                    releases: this.rewardKeyReleaseModel,
+                    refusals: this.rewardKeyRefusalModel,
+                  },
+                  idempotencyKey,
+                  userId,
+                  session,
+                );
+                if (!needsOrder) return;
+                if (!compensationOrder || !offerModel || !missionOrderModel) {
+                  throw new BadRequestException({
+                    code: 'COMPENSATION_ORDER_REQUIRED',
+                    message:
+                      'A compensation must name its order: partner, shop offer ID and order number. Nothing was credited.',
+                  });
                 }
-              : undefined,
+                await assertCompensationAllowed(
+                  {
+                    conversionModel: this.conversionModel,
+                    walletAdjustmentModel: this.walletAdjustmentModel,
+                    missionOrderModel,
+                  },
+                  {
+                    userId: new Types.ObjectId(userId),
+                    orderNumberKey: compensationOrder.order_number_key,
+                  },
+                  session,
+                );
+              },
         activity: (adjustmentId) => ({
           actor_type: 'admin',
           actor_id: actor.id,
@@ -667,6 +748,10 @@ export class WalletsService {
    *  4. AMBIGUITY. `conversion_id` is NOT unique after the provider-identity
    *     migration, so several pending cashback rows can share one id. Which
    *     amount got approved would then be undefined behaviour; refuse instead.
+   *  5. MEMBER STATE (#5559, founder decision A, 6 Nov 2026). Approving is an
+   *     admin credit, so it follows #5376's rule for every admin credit: see
+   *     `assertCashbackRequestOwnerOpen`. Reject is not a credit and is
+   *     unaffected.
    *
    * The transition itself matches what an Involve postback and
    * `/admin/update-conversion` already perform, so no downstream pipeline sees
@@ -742,6 +827,13 @@ export class WalletsService {
           });
         }
 
+        if (action === 'approve') {
+          await this.assertCashbackRequestOwnerOpen(
+            pendingRequestFilter,
+            session,
+          );
+        }
+
         const updated = (await this.conversionModel
           .findOneAndUpdate(
             pendingRequestFilter,
@@ -811,6 +903,61 @@ export class WalletsService {
       user_id: resolved.user_id ? String(resolved.user_id) : undefined,
       resolved_at: decision.resolved_at,
     };
+  }
+
+  /**
+   * #5559 (founder decision A, 6 Nov 2026): approving a pending "Extra
+   * cashback" request credits the member, so it follows #5376's rule for
+   * every admin credit. The member the approved row would count for is
+   * locked inside the approve's own transaction, with the lock every other
+   * admin credit takes (`$inc withdraw_lock_seq`; a merged account is not
+   * locked and is refused), and a closed, a disabled or a frozen account is
+   * refused, in that order, from the locked row. Anonymizing also sets
+   * `disabled`, so an anonymized account reads as closed. It throws before
+   * the status change, so a refusal writes nothing, and a disable, freeze or
+   * closure that races the approve either waits for it or is seen here.
+   *
+   * The member is the one `buildApprovedUserConversionsFilter` counts an
+   * approved row for: its `user_id`, or the member a legacy `aff_sub1`
+   * names. A row whose two fields name different members would count for
+   * both, so it gets 409 `CASHBACK_REQUEST_OWNER_CONFLICT` before any member
+   * is read. A row that names no member, or a member row that does not exist,
+   * gets the 404 a wallet adjustment gives a missing member
+   * (`commitWalletAdjustment`). A row that is no longer pending is left to
+   * the update, so a replayed approve still answers "already resolved".
+   */
+  private async assertCashbackRequestOwnerOpen(
+    pendingRequestFilter: Record<string, unknown>,
+    session: ClientSession,
+  ): Promise<void> {
+    const pending = (await this.conversionModel
+      .findOne(pendingRequestFilter, { user_id: 1, aff_sub1: 1 })
+      .session(session)
+      .lean()
+      .exec()) as unknown as { user_id?: unknown; aff_sub1?: unknown } | null;
+    if (!pending) return;
+
+    const memberId = cashbackRequestOwnerId(pending);
+    if (!memberId) throw new NotFoundException('User not found');
+    const member = await this.userModel
+      .findOneAndUpdate(
+        { _id: memberId, ...NOT_MERGED },
+        { $inc: { withdraw_lock_seq: 1 } },
+        {
+          returnDocument: 'after',
+          session,
+          projection: MEMBER_CREDIT_STATE_PROJECTION,
+        },
+      )
+      .lean()
+      .exec();
+    if (!member) {
+      await refuseIfMerged(this.userModel, memberId, session);
+      throw new NotFoundException(`User ${memberId.toHexString()} not found`);
+    }
+    if (isAccountClosed(member)) throw closedAccountCreditRefusal();
+    if (isAccountDisabled(member)) throw disabledAccountCreditRefusal();
+    if (isWalletFrozen(member)) throw frozenWalletCreditRefusal();
   }
 
   /**

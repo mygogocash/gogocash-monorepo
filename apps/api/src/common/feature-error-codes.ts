@@ -40,8 +40,9 @@ export const FEATURE_ERROR_CODES = [
   'PAYOUT_WALLET_PROOF_REQUIRED',
   'PAYOUT_WALLET_COOLDOWN',
   // Admin credits refused on a frozen wallet (Create Reward, Add extra
-  // cashback, Give points now) or a closed account (Give points now, #5124;
-  // Create Reward, #3504 S0), or a disabled account (Give points now), #5325
+  // cashback, Give points now), a closed account (Give points now, #5124;
+  // Create Reward, #3504 S0; Add extra cashback, #5376) or a disabled account
+  // (Give points now, #5325; Add extra cashback, #5376)
   // (src/admin/wallets/frozen-wallet-refusal.ts).
   'MEMBER_WALLET_FROZEN',
   'MEMBER_ACCOUNT_CLOSED',
@@ -49,6 +50,9 @@ export const FEATURE_ERROR_CODES = [
   // A money write to an account merged into another one: the per-member
   // lock's 409 (#4336, src/user/merged-account-lock.ts).
   'MEMBER_ACCOUNT_MERGED',
+  // A member merge that would move MyCashback links, asked by an admin who is
+  // not head office (#4336, founder 6 Nov 2026; member-merge-write.ts).
+  'MEMBER_MERGE_MYCASHBACK_HQ_ONLY',
   // Admin save that raises a member rate above the partner limit (#4939,
   // member-rate-refusal.ts): FormOffer and the v2 Cashback section show the
   // message, which carries the numbers.
@@ -70,6 +74,19 @@ export const FEATURE_ERROR_CODES = [
   // src/admin/rewards/scheduled-reward-cancel.service.ts).
   'REWARD_ALREADY_PAID',
   'REWARD_NOT_SCHEDULED',
+  // Releasing a refused reward key (#5484,
+  // src/admin/rewards/reward-key-release.service.ts): a blank reason, a key
+  // the server never refused, a key already released, the admin who asked
+  // for the reward, and a key that holds a reward (paid or a later payout);
+  // and a grant of a released key, or of a key recorded as refused for
+  // another member (src/admin/rewards/reward-key-release.ts).
+  'REWARD_KEY_RELEASE_REASON_REQUIRED',
+  'REWARD_KEY_NEVER_REFUSED',
+  'REWARD_KEY_ALREADY_RELEASED',
+  'REWARD_KEY_RELEASE_BY_ASKER',
+  'REWARD_KEY_PAID',
+  'REWARD_KEY_RELEASED',
+  'REWARD_KEY_HELD_FOR_ANOTHER_MEMBER',
   // Anyone but head office (a region lead or a country team) saving a setting
   // that applies to every country (#5301, #5326,
   // src/admin/scope/global-setting-write.ts): the referral offer card, a paid
@@ -110,4 +127,8 @@ export const FEATURE_ERROR_CODES = [
   // src/admin/brand-grouping/brand-grouping.service.ts). The message names
   // both rows and brands by id and the two ways out.
   'GROUPING_UNDO_SPLITS_CAMPAIGN',
+  // Approving an "Extra cashback" request whose user_id and aff_sub1 name
+  // different members, which would credit both (#5559,
+  // src/admin/wallets/wallets.service.ts). The admin shows the message.
+  'CASHBACK_REQUEST_OWNER_CONFLICT',
 ] as const;

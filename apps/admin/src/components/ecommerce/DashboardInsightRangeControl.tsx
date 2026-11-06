@@ -8,12 +8,15 @@ import type {
 import {
   calendarMonthRangeToken,
   customRangeToken,
+  dashboardPresetDates,
   matchCalendarMonthRange,
   parseCustomRange,
   parseIsoDateLocal,
-  presetRangeDates,
 } from "@/lib/insightRange";
-import type { CalendarMonthRangeId } from "@/lib/insightRange";
+import type {
+  CalendarMonthRangeId,
+  CustomRangeParts,
+} from "@/lib/insightRange";
 import { formatDate } from "@/lib/dateFormat";
 import DatePicker from "@/components/form/date-picker";
 
@@ -25,10 +28,10 @@ const OPTIONS: { value: DashboardInsightRange; label: string }[] = [
 ];
 
 /**
- * Calendar-month windows sit beside the rolling presets: "this month" is
- * month-to-date (1st → today), which is a different question from the last 30
- * days. They ride on the existing `custom:<from>:<to>` token, so the API needs no
- * new range vocabulary.
+ * Calendar-month windows sit beside the 7d, 30d and 90d presets: "this month"
+ * is month-to-date (1st → today), which is a different question from the last
+ * 30 days. They ride on the existing `custom:<from>:<to>` token, so the API
+ * needs no new range vocabulary.
  */
 const MONTH_OPTIONS: { id: CalendarMonthRangeId; label: string }[] = [
   { id: "this-month", label: "This month" },
@@ -100,25 +103,36 @@ const dateInputClass =
 type Props = {
   value: DashboardInsightRangeValue;
   onChange: (value: DashboardInsightRangeValue) => void;
+  /**
+   * The From/To dates a preset fills in. By default the dashboard API's own
+   * window, whole Bangkok days (#5540). Missing orders passes
+   * `presetRangeDates`, the dates its list filter sends.
+   */
+  presetDates?: (
+    range: DashboardInsightRangeValue,
+    now: Date,
+  ) => CustomRangeParts;
 };
 
-export function DashboardInsightRangeControl({ value, onChange }: Props) {
+export function DashboardInsightRangeControl({
+  value,
+  onChange,
+  presetDates = dashboardPresetDates,
+}: Props) {
   const custom = parseCustomRange(value);
   const monthSelection = matchCalendarMonthRange(value, new Date());
   const [prevValue, setPrevValue] = useState(value);
   const [from, setFrom] = useState<string>(
-    () => presetRangeDates(value, new Date()).from,
+    () => presetDates(value, new Date()).from,
   );
-  const [to, setTo] = useState<string>(
-    () => presetRangeDates(value, new Date()).to,
-  );
+  const [to, setTo] = useState<string>(() => presetDates(value, new Date()).to);
 
   // Sync the From/To inputs when the selection changes. Adjusting state during
   // render is React's recommended alternative to a setState-in-effect: clicking
   // a preset fills the inputs with that window; a custom range shows its own.
   if (value !== prevValue) {
     setPrevValue(value);
-    const next = presetRangeDates(value, new Date());
+    const next = presetDates(value, new Date());
     setFrom(next.from);
     setTo(next.to);
   }

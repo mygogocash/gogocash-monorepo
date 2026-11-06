@@ -2651,7 +2651,7 @@ export class UserService {
    * - Erasing a KEPT account erases the closed accounts merged into it
    *   (straight or along a chain), each only AFTER the kept account's
    *   anonymizing write succeeded in this run. They are found by `_id` from
-   *   the kept account's `merged_account_ids` (slice B2 writes it), never by
+   *   the kept account's `merged_account_ids` (the merge writes it), never by
    *   a scan. One with no deletion of its own is stamped due first, marked
    *   `deletion_follows_user_id: <kept>`, so a run that stops in between finds
    *   it again; one with its own deletion keeps its stamp untouched.
@@ -3471,6 +3471,25 @@ export class UserService {
       } catch (error) {
         this.deletionLogger.error(
           `Second sign-in log purge failed for anonymized user ${userIdHex}; its rows expire within 90 days`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
+
+      // #4273 review round 1, M1: an admin note written while this account
+      // was being erased can land after the inbox erasure above. The account
+      // is now anonymized, so the inbox notes routes refuse it and this run
+      // never comes back to it: purge the notes once more. Best effort, as
+      // the second sign-in log purge: the account is already erased.
+      try {
+        const late = await this.supportInbox?.deleteNotesForUser(userIdHex);
+        if ((late ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged ${late} late support note(s) for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Second support note purge failed for anonymized user ${userIdHex}; remove its notes by hand`,
           error instanceof Error ? error.stack : String(error),
         );
       }

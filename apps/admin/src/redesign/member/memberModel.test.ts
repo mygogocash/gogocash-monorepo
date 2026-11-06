@@ -90,15 +90,16 @@ function source(patch: Partial<MemberSource> = {}): MemberSource {
       id: "sub-1",
       userId: "66f1c2a9e4b07d3a1c5e8f20",
       userName: "somchai.p",
-      email: "somchai@example.com",
       planId: "monthly",
       planName: "Monthly",
+      billingCycle: "monthly",
+      amount: 49,
+      currency: "THB",
       startDate: "2026-10-01",
       nextBillingDate: "2026-11-01",
-      amount: 49,
-      paymentMethod: "card",
+      pausedAt: null,
+      cancelledAt: null,
       status: "active",
-      autoRenew: true,
     },
     wallet: { state: "active" },
     referral: {
@@ -292,6 +293,24 @@ describe("member hub as the MemberC board draws it (owner, 25 Oct 2026)", () => 
       { label: "Expired" },
       { label: "Rejected" },
     ]);
+  });
+
+  it("benefits > Next billing prints the plan's own currency, never THB by default (#5514)", () => {
+    const nextBilling = (patch: Partial<MemberSource>) => {
+      const benefits = buildMemberHub(source(patch)).cards.find(
+        (item) => item.kind === "benefits",
+      );
+      if (benefits?.kind !== "benefits") throw new Error("missing benefits");
+      return benefits.rows.find((row) => row.label === "Next billing")?.value;
+    };
+    const subscription = source().subscription!;
+
+    expect(
+      nextBilling({
+        subscription: { ...subscription, amount: 49000, currency: "VND" },
+      }),
+    ).toMatch(/ · 49,000\.00 VND$/);
+    expect(nextBilling({})).toMatch(/ · 49\.00 THB$/);
   });
 
   it("cards > the board's order: Activity and Login history after Withdrawals", () => {

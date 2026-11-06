@@ -1,7 +1,9 @@
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import {
   serializeReferralFunnel,
   shapeReferralFunnel,
 } from './referral-funnel';
+import { ReferralsService } from './referrals.service';
 
 const TALLY = [
   { step: 'link_opened', device: 'iphone', count: 60 },
@@ -197,5 +199,46 @@ describe('serializeReferralFunnel', () => {
       dead_percent: 97,
     });
     expect(wire.holding).toEqual({ visitors: 7, next_deletion: null });
+  });
+});
+
+/*
+ * #5540: the funnel reads the dashboard's presets, which count whole Bangkok
+ * days. Its tally is keyed by Bangkok day, so 7d is seven day keys, today
+ * included, and the dead-link opens run from 00:00 on the first of them.
+ */
+describe('ReferralsService.getFunnel window', () => {
+  it('reads 7d as the 7 whole Bangkok days up to now: seven day keys of the tally, and the link opens since 00:00 on the first', async () => {
+    // 00:01 on 15/10/2026 in Bangkok; UTC still reads 14/10.
+    jest.useFakeTimers({ now: new Date('2026-10-14T17:01:00.000Z') });
+    try {
+      const tally = jest.fn().mockResolvedValue([]);
+      const visits = jest.fn().mockResolvedValue([]);
+      const opens = jest.fn().mockResolvedValue([]);
+      const service = new ReferralsService(
+        {} as never,
+        {} as never,
+        {} as never,
+        { aggregate: tally } as never,
+        { aggregate: visits } as never,
+        { aggregate: opens } as never,
+      );
+
+      await service.getFunnel({ range: '7d' }, HQ_ACCESS);
+
+      expect(tally.mock.calls[0]?.[0]?.[0]).toEqual({
+        $match: { day: { $gte: '2026-10-09', $lte: '2026-10-15' } },
+      });
+      expect(opens.mock.calls[0]?.[0]?.[0]).toEqual({
+        $match: {
+          createdAt: {
+            $gte: new Date('2026-10-08T17:00:00.000Z'),
+            $lte: new Date('2026-10-14T17:01:00.000Z'),
+          },
+        },
+      });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

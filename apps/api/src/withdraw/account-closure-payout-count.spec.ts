@@ -425,7 +425,8 @@ describe('closureCountModule (#3113 slice 4)', () => {
     const modelTokens = (features.providers ?? []) as unknown as Array<{
       provide: string;
     }>;
-    expect(modelTokens).toHaveLength(18);
+    // +2 (#5484): the reward key store WithdrawService injects.
+    expect(modelTokens).toHaveLength(20);
     const moduleRef = await Test.createTestingModule({
       providers: [
         ...((built.providers ?? []) as Provider[]),

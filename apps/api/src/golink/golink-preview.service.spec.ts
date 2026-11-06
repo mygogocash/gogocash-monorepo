@@ -348,6 +348,64 @@ describe('fetchGoLinkPreview', () => {
  * fetched, so a member-pasted link cannot steer the API at an arbitrary or
  * internal address.
  */
+describe('fetchGoLinkPreview: a ShopeeFood hop ends the walk (#4951)', () => {
+  const SPF = 'https://spf.shopee.co.th/2gB3DolGuT';
+  const MMP_FOOD =
+    'https://mmp.shopee.co.th/mmp/v1/uls_click?storeId=10333767' +
+    '&utm_medium=affiliate_food&utm_source=an_15310100007';
+  const MMP_MARKETPLACE =
+    'https://mmp.shopee.co.th/mmp/v1/uls_click?utm_medium=affiliates';
+
+  it.each([
+    ['spf', SPF],
+    ['the food mmp hop', MMP_FOOD],
+  ])(
+    'stops at %s without requesting it, and reports it as where the link went',
+    async (_label, foodHop) => {
+      const previewNetwork = network({
+        responses: [
+          response(302, { location: foodHop }),
+          response(302, { location: 'https://shopee.co.th/opaanlp' }),
+          response(200),
+        ],
+      });
+
+      await expect(
+        fetchGoLinkPreview('https://s.shopee.co.th/8KpFUUfV1s', previewNetwork),
+      ).resolves.toEqual({ ...EMPTY_PREVIEW, resolvedUrl: foodHop });
+      expect(previewNetwork.request).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('never fetches a pasted ShopeeFood link', async () => {
+    const previewNetwork = network();
+
+    await expect(fetchGoLinkPreview(SPF, previewNetwork)).resolves.toEqual({
+      ...EMPTY_PREVIEW,
+      resolvedUrl: SPF,
+    });
+    expect(previewNetwork.resolve).not.toHaveBeenCalled();
+    expect(previewNetwork.request).not.toHaveBeenCalled();
+  });
+
+  it('walks on through an ordinary Shopee mmp hop', async () => {
+    const previewNetwork = network({
+      responses: [
+        response(302, { location: MMP_MARKETPLACE }),
+        response(302, { location: 'https://shopee.co.th/opaanlp' }),
+        response(200),
+      ],
+    });
+
+    await expect(
+      fetchGoLinkPreview('https://s.shopee.co.th/8KpFUUfV1s', previewNetwork),
+    ).resolves.toEqual(
+      expect.objectContaining({ resolvedUrl: 'https://shopee.co.th/opaanlp' }),
+    );
+    expect(previewNetwork.request).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe('fetchGoLinkPreview — no fetch off the allow-list (#2587)', () => {
   it.each([
     'https://www.oppo.com/th/',

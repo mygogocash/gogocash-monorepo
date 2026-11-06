@@ -120,13 +120,16 @@ import { tryMockContestedRequest } from "@/lib/mockContested";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
+  APP_OPEN_POPUP_PLATFORMS,
   HOME_MARKET,
   HOME_MARKET_ALWAYS_LAUNCHED_MESSAGE,
   MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE,
   MAX_APP_OPEN_POPUPS,
   SEEDED_COUNTRIES,
   SEEDED_COUNTRY_CODES,
+  isAppOpenPopupPlatform,
   isCompleteHomeLayout,
+  normalizeAppOpenPopupPlatforms,
   parseIso2,
   resolveAppChromeMatrix,
   resolveHomeLayout,
@@ -983,7 +986,27 @@ function normalizeMockAppOpenPopup(
     endForever,
     endDate: endForever ? "" : str(input.endDate),
     enabled: input.enabled !== false,
+    platforms: normalizeAppOpenPopupPlatforms(input.platforms),
   };
+}
+
+/**
+ * #5117 — the API's platforms rule (ReplaceAppOpenPopupsDto): a list of known
+ * platforms, at least one, none repeated. Null when valid, else the reason.
+ */
+function mockAppOpenPopupPlatformsError(raw: unknown): string | null {
+  const platforms = (raw as { platforms?: unknown } | null)?.platforms;
+  const allowed = APP_OPEN_POPUP_PLATFORMS.join(", ");
+  if (!Array.isArray(platforms) || platforms.length === 0) {
+    return `platforms must list at least one of ${allowed}`;
+  }
+  if (!platforms.every(isAppOpenPopupPlatform)) {
+    return `platforms must contain only ${allowed}`;
+  }
+  if (new Set(platforms).size !== platforms.length) {
+    return "platforms must not repeat a platform";
+  }
+  return null;
 }
 
 /** Test hook — reset the in-memory popup set between specs. */
@@ -4716,6 +4739,12 @@ async function handleMockPUT(
       if (!popup) {
         return jsonErr(400, {
           message: `popups[${index}] is invalid: duration must be one of ${APP_OPEN_POPUP_DURATIONS.join(", ")}.`,
+        });
+      }
+      const platformsError = mockAppOpenPopupPlatformsError(entry);
+      if (platformsError) {
+        return jsonErr(400, {
+          message: `popups[${index}] is invalid: ${platformsError}.`,
         });
       }
       normalized.push(popup);

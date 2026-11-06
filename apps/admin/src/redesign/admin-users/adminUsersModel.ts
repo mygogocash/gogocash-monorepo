@@ -2,19 +2,33 @@
  * Admin users redesign (tab 76, #4268) — list row helpers and scope/role words.
  *
  * Boards name status Active / Invited and countries as Everywhere / a region /
- * some countries. Accountant at invite waits on #4262.
+ * some countries. Who may do what follows the API (#5159 slice B): the invite
+ * route's grant ceiling, and the manage rule on PATCH and DELETE /admin/:id.
  */
-import type { AdminRegionRecord, AdminGeoScope } from "@/lib/rbac/geoScope";
+import type {
+  AdminCountrySet,
+  AdminGeoScope,
+  AdminRegionRecord,
+} from "@/lib/rbac/geoScope";
 import {
+  isHqCountrySet,
   LAUNCH_COUNTRY_LABEL,
   parseAdminGeoScope,
   SEA_ADMIN_REGION,
 } from "@/lib/rbac/geoScope";
+import {
+  isSuperadminApiRole,
+  meetsApiRoleFloor,
+  type ApiRoleFloor,
+} from "@/lib/rbac/roles";
 import type { DataAdminUsers, RoleDef } from "@/types/api";
 
 import type { StatusTone } from "../ui/statusTones";
 
-/** Role id the invite API still refuses (#4262 / #3113). */
+/**
+ * Only a Super Admin gives this role, at invite (since #5093) or by PATCH
+ * (`assertCanGrantAdminRole`, #3113).
+ */
 export const ACCOUNTANT_ROLE_ID = "accountant";
 
 const SUPER_ADMIN_ROLE_IDS = new Set(["super_admin", "superadmin"]);
@@ -118,15 +132,241 @@ export function buildAdminUserRows(
 }
 
 /**
- * Roles offered at invite. Accountant stays in the catalog for the greyed
- * "Waiting on the server" block — it is never sent until #4262 lands.
+ * The built-in roles POST /admin/invite takes (`INVITABLE_ROLES`, UI ids) that
+ * follow rank, with the API floor an inviter needs to give each. Super Admin
+ * and Accountant are left out: only a Super Admin gives them.
  */
-export function inviteRoleOptions(roles: readonly RoleDef[]): {
-  selectable: RoleDef[];
-  accountant: RoleDef | null;
-} {
-  const accountant =
-    roles.find((role) => role.id === ACCOUNTANT_ROLE_ID) ?? null;
-  const selectable = roles.filter((role) => role.id !== ACCOUNTANT_ROLE_ID);
-  return { selectable, accountant };
+const RANKED_INVITE_ROLE_FLOOR: Record<string, ApiRoleFloor> = {
+  admin: "approver",
+  editor: "support",
+  viewer: "viewer",
+};
+
+/**
+ * True when this admin may give `roleId`, as `canGrantAdminRole` on the API
+ * decides it: a missing, blank, custom or Accountant role gives nothing; Super
+ * Admin and Accountant come only from a Super Admin; any other built-in role
+ * only from an admin ranked at or above it.
+ */
+function canGiveRole(apiRole: unknown, roleId: string): boolean {
+  if (typeof apiRole !== "string" || apiRole === "") return false;
+  if (apiRole === ACCOUNTANT_ROLE_ID) return false;
+  if (isSuperAdminRole(roleId) || roleId === ACCOUNTANT_ROLE_ID) {
+    return isSuperadminApiRole(apiRole);
+  }
+  const floor = RANKED_INVITE_ROLE_FLOOR[roleId];
+  return floor !== undefined && meetsApiRoleFloor(apiRole, floor);
 }
+
+/**
+ * Roles offered at invite, in catalog order: only built-in roles (the invite
+ * body refuses a custom id) that this admin may give. A Super Admin gets
+ * Accountant too, which the API takes since #5093.
+ */
+export function inviteRoleOptions(
+  roles: readonly RoleDef[],
+  apiRole: unknown,
+): RoleDef[] {
+  return roles.filter((role) => canGiveRole(apiRole, role.id));
+}
+
+/** The signed-in admin, as the page's row rules need them. */
+export type AdminUsersViewer = {
+  /** `adminUsers:manage` and the API role `superadmin`: PATCH and DELETE /admin/:id are `@Roles('superadmin')`. */
+  canManage: boolean;
+  scope: AdminGeoScope;
+  countrySet: AdminCountrySet;
+  /** `session.user.id`; null when the session has none. */
+  ownId: string | null;
+  /** `session.user.email`, the fallback when there is no id. */
+  ownEmail?: string | null;
+};
+
+export type AdminRowActions = {
+  changeRole: boolean;
+  changeCountries: boolean;
+  resetPassword: boolean;
+  remove: boolean;
+};
+
+const NO_ROW_ACTIONS: AdminRowActions = {
+  changeRole: false,
+  changeCountries: false,
+  resetPassword: false,
+  remove: false,
+};
+
+/** True when the row is the signed-in admin's own account. */
+export function isOwnAdminRow(
+  viewer: Pick<AdminUsersViewer, "ownId" | "ownEmail">,
+  row: DataAdminUsers,
+): boolean {
+  if (viewer.ownId) return row._id === viewer.ownId;
+  const email = viewer.ownEmail?.trim().toLowerCase();
+  return Boolean(email) && row.email?.trim().toLowerCase() === email;
+}
+
+/**
+ * What this admin may do on a row, as `assertActorCanManageAdmin` on the API
+ * decides it. Head office manages anyone. Outside head office only a
+ * country-scoped admin whose countries all sit inside the viewer's own, and
+ * Change countries also needs the viewer to be allowed to assign a scope
+ * (`assertActorCanInvite`: never a country team) and the row not to be their
+ * own ("You cannot change your own geo scope."). Reset password goes to a
+ * public route, but it is a row control, so it follows the same rule.
+ */
+export function adminRowActions(
+  viewer: AdminUsersViewer,
+  row: DataAdminUsers,
+): AdminRowActions {
+  if (!viewer.canManage) return NO_ROW_ACTIONS;
+  if (isHqCountrySet(viewer.countrySet)) {
+    return {
+      changeRole: true,
+      changeCountries: true,
+      resetPassword: true,
+      remove: true,
+    };
+  }
+  const countrySet = viewer.countrySet;
+  const target = parseAdminGeoScope(row.scope);
+  const codes = target.kind === "country" ? (target.countryCodes ?? []) : [];
+  const inside =
+    target.kind === "country" &&
+    codes.length > 0 &&
+    codes.every((code) => countrySet.includes(code));
+  if (!inside) return NO_ROW_ACTIONS;
+  return {
+    changeRole: true,
+    changeCountries:
+      viewer.scope.kind !== "country" && !isOwnAdminRow(viewer, row),
+    resetPassword: true,
+    remove: true,
+  };
+}
+
+/** The confirm a role change needs first (#5159 L1), or null to send it at once. */
+export type RoleChangeAsk = {
+  title: string;
+  consequence: string;
+  confirmLabel: string;
+};
+
+const ACCOUNTANT_WORDS =
+  "Accountants approve withdrawals and money grants. Everywhere else they can only view.";
+
+/**
+ * Giving Super Admin, taking it away, any change on your own row, and giving
+ * Accountant ask first. Any other change goes on the select's change event.
+ * `fromRoleId` is the UI tier the row shows (`fromApiRole`). A role change
+ * keeps the admin's countries, so the Super Admin ask names them:
+ * `countriesLabel` is the row's (`countriesSeenLabel`) and `everywhere` is
+ * true for a head-office admin.
+ */
+export function roleChangeAsk(input: {
+  name: string;
+  fromRoleId: string;
+  toRoleId: string;
+  toLabel: string;
+  ownRow: boolean;
+  everywhere: boolean;
+  countriesLabel: string;
+}): RoleChangeAsk | null {
+  const { name, fromRoleId, toRoleId, toLabel, ownRow } = input;
+  const fromSuper = isSuperAdminRole(fromRoleId);
+  const toSuper = isSuperAdminRole(toRoleId);
+  const toAccountant = toRoleId === ACCOUNTANT_ROLE_ID;
+  if (toSuper && !fromSuper) {
+    return {
+      title: `Make ${name} a Super Admin?`,
+      consequence: input.everywhere
+        ? "Their countries stay Everywhere, so they will manage every admin and role."
+        : `Their countries stay ${input.countriesLabel}, so they will manage only the admins inside those countries.`,
+      confirmLabel: "Give Super Admin",
+    };
+  }
+  const extra = toAccountant ? ` ${ACCOUNTANT_WORDS}` : "";
+  if (ownRow) {
+    return {
+      title: `Change your own role to ${toLabel}?`,
+      consequence: `This is your own account. The new role applies from your next request, and you cannot give yourself back a role you lose.${extra}`,
+      confirmLabel: `Change my role to ${toLabel}`,
+    };
+  }
+  if (fromSuper && !toSuper) {
+    return {
+      title: `Change ${name} from Super Admin to ${toLabel}?`,
+      consequence: `They stop managing admins and roles from their next request.${extra}`,
+      confirmLabel: `Change to ${toLabel}`,
+    };
+  }
+  if (toAccountant) {
+    return {
+      title: `Make ${name} an Accountant?`,
+      consequence: ACCOUNTANT_WORDS,
+      confirmLabel: "Make Accountant",
+    };
+  }
+  return null;
+}
+
+/**
+ * The ask before a head-office Super Admin narrows their own countries. The
+ * API allows it, but outside head office no one changes their own scope and a
+ * region lead assigns country scopes only, so only another head-office Super
+ * Admin can undo it.
+ */
+export function ownCountriesAsk(countriesLabel: string): RoleChangeAsk {
+  return {
+    title: `Change your own countries to ${countriesLabel}?`,
+    consequence: `This is your own account. From your next request you see only ${countriesLabel}, and only another head-office Super Admin can give you every country back.`,
+    confirmLabel: "Change my countries",
+  };
+}
+
+/**
+ * One sentence saying why controls are missing (page checklist item 7), or
+ * null when the viewer has them all.
+ */
+export function hiddenControlsNote(
+  viewer: AdminUsersViewer,
+  canInvite: boolean,
+): string | null {
+  if (!viewer.canManage) {
+    return canInvite
+      ? "Only a Super Admin can change an admin's role or countries, reset a password or remove an admin."
+      : "Only a Super Admin can change the admin team, and only an Admin or above outside a country team can invite.";
+  }
+  if (isHqCountrySet(viewer.countrySet)) return null;
+  if (viewer.scope.kind === "country") {
+    return "A country team cannot invite admins or change their countries, and can manage only admins whose countries are all inside its own.";
+  }
+  return "You can manage only admins whose countries are all inside yours, so the others show their role without controls.";
+}
+
+/**
+ * The status of the API's own refusal: a 4xx, which saved nothing. Null for
+ * no clear answer (a 5xx, a timeout or a network failure, which the admin
+ * client throws with status 0): the write may have gone through (the page
+ * checklist's rule 9).
+ */
+export function refusalStatus(error: unknown): number | null {
+  if (!error || typeof error !== "object") return null;
+  const status = (error as { status?: unknown }).status;
+  if (typeof status !== "number") return null;
+  return status >= 400 && status < 500 ? status : null;
+}
+
+/** "<lead>: no clear answer came back." plus what to do next. */
+export function noClearAnswer(lead: string, next: string): string {
+  return `${lead}: no clear answer came back. ${next}`;
+}
+
+export const CHECK_THE_LIST =
+  "The list was read again: check it before you try again.";
+
+/**
+ * Thrown before a write is sent, so its words say nothing was saved and the
+ * page never reads it as an unknown outcome.
+ */
+export class NothingWrittenError extends Error {}
