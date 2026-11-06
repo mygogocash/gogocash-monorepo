@@ -129,11 +129,23 @@ describe('OfferService', () => {
     policyCategoryAssignmentInSession: jest.Mock;
   };
   let analytics: { capture: jest.Mock };
-  let adminActivity: { append: jest.Mock };
+  let adminActivity: { append: jest.Mock; appendRequired: jest.Mock };
+  // #3960: coupon saves and their event share one transaction.
+  let couponSession: {
+    withTransaction: jest.Mock;
+    endSession: jest.Mock;
+  };
 
   beforeEach(async () => {
     analytics = { capture: jest.fn().mockResolvedValue(undefined) };
-    adminActivity = { append: jest.fn().mockResolvedValue(undefined) };
+    adminActivity = {
+      append: jest.fn().mockResolvedValue(undefined),
+      appendRequired: jest.fn().mockResolvedValue(undefined),
+    };
+    couponSession = {
+      withTransaction: jest.fn(async (work: () => Promise<unknown>) => work()),
+      endSession: jest.fn().mockResolvedValue(undefined),
+    };
     offerModel = {
       find: jest.fn().mockReturnValue(makeQuery([])),
       findById: jest.fn(),
@@ -162,18 +174,37 @@ describe('OfferService', () => {
     userModel = { findOne: jest.fn() };
     categoryModel = { find: jest.fn().mockReturnValue(makeQuery([])) };
     couponModel = {
+      db: { startSession: jest.fn().mockResolvedValue(couponSession) },
       find: jest.fn().mockReturnValue(makeQuery([])),
       countDocuments: jest.fn().mockResolvedValue(0),
-      // updateCoupon reads before via .findById().lean().exec() for activity.
-      findById: jest.fn().mockReturnValue({
-        lean: jest.fn().mockReturnValue({
+      // updateCoupon reads before via
+      // .findById().session().lean().exec() for activity.
+      findById: jest.fn(() => {
+        const chain = {
+          session: jest.fn(() => chain),
+          lean: jest.fn(() => chain),
           exec: jest.fn().mockResolvedValue({}),
-        }),
+        };
+        return chain;
       }),
-      findByIdAndUpdate: jest.fn().mockResolvedValue({}),
+      // An edit answers with the saved document, as Mongoose does.
+      findByIdAndUpdate: jest.fn(
+        async (_id: unknown, update: { $set: Record<string, unknown> }) => ({
+          ...update.$set,
+          toObject: () => ({ ...update.$set }),
+        }),
+      ),
       findOneAndUpdate: jest.fn().mockResolvedValue({}),
-      exists: jest.fn().mockResolvedValue(null),
-      create: jest.fn().mockResolvedValue({}),
+      // archiveCoupon reads it in the session: .exists().session().
+      exists: jest.fn(() => ({ session: jest.fn().mockResolvedValue(null) })),
+      // create([doc], { session }) answers with the created documents.
+      create: jest.fn(async (docs: Array<Record<string, unknown>>) =>
+        docs.map((doc) => ({
+          _id: new Types.ObjectId(),
+          ...doc,
+          toObject: () => ({ ...doc }),
+        })),
+      ),
     };
     favoriteOfferModel = {
       findOne: jest.fn(),
@@ -1920,7 +1951,7 @@ describe('OfferService', () => {
             disabled: true,
           },
         },
-        { returnDocument: 'after' },
+        { returnDocument: 'after', session: couponSession },
       );
       expect(couponModel.exists).not.toHaveBeenCalled();
     });
@@ -1928,7 +1959,9 @@ describe('OfferService', () => {
     it('is idempotent for an already archived coupon', async () => {
       const couponId = new Types.ObjectId().toHexString();
       couponModel.findOneAndUpdate.mockResolvedValue(null);
-      couponModel.exists.mockResolvedValue({ _id: couponId });
+      couponModel.exists.mockReturnValue({
+        session: jest.fn().mockResolvedValue({ _id: couponId }),
+      });
 
       await expect(
         service.archiveCoupon(couponId, { adminId: 'admin-42' }),
@@ -1943,7 +1976,6 @@ describe('OfferService', () => {
     it('rejects an unknown coupon id without creating archive evidence', async () => {
       const couponId = new Types.ObjectId().toHexString();
       couponModel.findOneAndUpdate.mockResolvedValue(null);
-      couponModel.exists.mockResolvedValue(null);
 
       await expect(
         service.archiveCoupon(couponId, { adminId: 'admin-42' }),
@@ -4700,6 +4732,10 @@ describe('OfferService', () => {
   });
 
   describe('updateCoupon', () => {
+    const couponActor = { id: 'admin-1', label: 'Ops' };
+    /** #3960: every coupon save names its admin. */
+    const saveCoupon = (body: any) =>
+      service.updateCoupon(body, undefined, couponActor);
     const baseBody = (): any => ({
       name: 'TENOFF',
       code: 'TEN',
@@ -4739,7 +4775,7 @@ describe('OfferService', () => {
       'updateCoupon > given malformed direct optional %s=%p > then rejects before every write',
       async (field, value) => {
         await expect(
-          service.updateCoupon({ ...baseBody(), [field]: value }),
+          saveCoupon({ ...baseBody(), [field]: value }),
         ).rejects.toBeInstanceOf(BadRequestException);
         expect(couponModel.create).not.toHaveBeenCalled();
         expect(couponModel.findByIdAndUpdate).not.toHaveBeenCalled();
@@ -4752,9 +4788,9 @@ describe('OfferService', () => {
     it('updateCoupon > given numeric strings > then discount/quantity are coerced to numbers', async () => {
       const body = { ...baseBody(), discount: '15', quantity: '100' };
 
-      await service.updateCoupon(body);
+      await saveCoupon(body);
 
-      const created = couponModel.create.mock.calls[0][0];
+      const created = couponModel.create.mock.calls[0][0][0];
       expect(created.discount).toBe(15);
       expect(created.quantity).toBe(100);
       expect(typeof created.discount).toBe('number');
@@ -4763,87 +4799,89 @@ describe('OfferService', () => {
     it('updateCoupon > given a missing discount > then it defaults to 0 (never NaN)', async () => {
       const body = { ...baseBody() };
 
-      await service.updateCoupon(body);
+      await saveCoupon(body);
 
-      const created = couponModel.create.mock.calls[0][0];
+      const created = couponModel.create.mock.calls[0][0][0];
       expect(created.discount).toBe(0);
       expect(created.quantity).toBe(0);
     });
 
     it('updateCoupon > given the string "true" for disabled > then it becomes a real boolean', async () => {
-      const enabled = await service.updateCoupon({
+      const enabled = await saveCoupon({
         ...baseBody(),
         disabled: 'false',
       });
       void enabled;
-      const created1 = couponModel.create.mock.calls[0][0];
+      const created1 = couponModel.create.mock.calls[0][0][0];
       expect(created1.disabled).toBe(false);
 
       couponModel.create.mockClear();
-      await service.updateCoupon({ ...baseBody(), disabled: 'true' });
-      const created2 = couponModel.create.mock.calls[0][0];
+      await saveCoupon({ ...baseBody(), disabled: 'true' });
+      const created2 = couponModel.create.mock.calls[0][0][0];
       expect(created2.disabled).toBe(true);
     });
 
     // No id => create a new coupon. An id => update in place and never carry a
     // stale `id` field. These are two distinct write paths.
     it('updateCoupon > given no id > then a new coupon is created', async () => {
-      await service.updateCoupon(baseBody());
+      await saveCoupon(baseBody());
 
       expect(couponModel.create).toHaveBeenCalledTimes(1);
       expect(couponModel.findByIdAndUpdate).not.toHaveBeenCalled();
     });
 
     it('updateCoupon > given actor on create > appends brand_coupon.created', async () => {
-      couponModel.create.mockResolvedValue({
-        _id: new Types.ObjectId(),
-        toObject: () => ({
-          offer_id: new Types.ObjectId(baseBody().offer_id),
-          name: 'TENOFF',
-          code: 'TEN',
-          discount: 0,
-          quantity: 0,
-          disabled: false,
-        }),
-      });
-      await service.updateCoupon(baseBody(), undefined, {
-        id: 'admin-1',
-        label: 'Ops',
-      });
-      expect(adminActivity.append).toHaveBeenCalledWith(
+      couponModel.create.mockResolvedValue([
+        {
+          _id: new Types.ObjectId(),
+          toObject: () => ({
+            offer_id: new Types.ObjectId(baseBody().offer_id),
+            name: 'TENOFF',
+            code: 'TEN',
+            discount: 0,
+            quantity: 0,
+            disabled: false,
+          }),
+        },
+      ]);
+      await saveCoupon(baseBody());
+      // #3960: in the create's own transaction.
+      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'brand_coupon.created',
           entity_type: 'brand_coupon',
         }),
+        couponSession,
       );
+      expect(adminActivity.append).not.toHaveBeenCalled();
     });
 
     it('updateCoupon > given an id > then the existing coupon is updated with returnDocument after', async () => {
       const id = new Types.ObjectId().toHexString();
-      await service.updateCoupon({ ...baseBody(), id });
+      await saveCoupon({ ...baseBody(), id });
 
       expect(couponModel.findByIdAndUpdate).toHaveBeenCalledTimes(1);
       expect(couponModel.create).not.toHaveBeenCalled();
       const opts = couponModel.findByIdAndUpdate.mock.calls[0][2];
-      expect(opts).toEqual({ returnDocument: 'after' });
+      expect(opts).toEqual({ returnDocument: 'after', session: couponSession });
     });
 
     it('updateCoupon > given link and eligibility > then they are persisted on create', async () => {
-      await service.updateCoupon({
+      await saveCoupon({
         ...baseBody(),
         link: 'https://example.com/promo',
         eligibility: 'all users',
         min_spend: '500',
       });
 
-      const created = couponModel.create.mock.calls[0][0];
+      const created = couponModel.create.mock.calls[0][0][0];
       expect(created.link).toBe('https://example.com/promo');
       expect(created.eligibility).toBe('all users');
       expect(created.min_spend).toBe('500');
     });
 
     it('updateCoupon > given customer display settings > then they are persisted', async () => {
-      await service.updateCoupon({
+      await saveCoupon({
         ...baseBody(),
         code_enabled: false,
         one_time_use_enabled: false,
@@ -4860,7 +4898,7 @@ describe('OfferService', () => {
         terms_and_conditions: 'Valid for members only.',
       });
 
-      expect(couponModel.create.mock.calls[0][0]).toMatchObject({
+      expect(couponModel.create.mock.calls[0][0][0]).toMatchObject({
         code_enabled: false,
         one_time_use_enabled: false,
         usage_per_user: 3,
@@ -4879,7 +4917,7 @@ describe('OfferService', () => {
     it('updateCoupon > given a sparse legacy update > then money semantics stay absent', async () => {
       const id = new Types.ObjectId().toHexString();
 
-      await service.updateCoupon({ ...baseBody(), id });
+      await saveCoupon({ ...baseBody(), id });
 
       const update = couponModel.findByIdAndUpdate.mock.calls[0][1];
       expect(update.$set).not.toHaveProperty('discount_type');
@@ -4894,9 +4932,9 @@ describe('OfferService', () => {
     });
 
     it('updateCoupon > given a new sparse coupon > then applies the documented one-time defaults', async () => {
-      await service.updateCoupon(baseBody());
+      await saveCoupon(baseBody());
 
-      expect(couponModel.create.mock.calls[0][0]).toMatchObject({
+      expect(couponModel.create.mock.calls[0][0][0]).toMatchObject({
         one_time_use_enabled: true,
         usage_per_user: 1,
       });
@@ -4905,7 +4943,7 @@ describe('OfferService', () => {
     it('updateCoupon > given explicit edit redemption settings > then persists only the supplied settings', async () => {
       const id = new Types.ObjectId().toHexString();
 
-      await service.updateCoupon({
+      await saveCoupon({
         ...baseBody(),
         id,
         one_time_use_enabled: false,
@@ -4923,7 +4961,7 @@ describe('OfferService', () => {
     it('updateCoupon > given a legacy usage value without a one-time flag > then preserves that explicit usage value', async () => {
       const id = new Types.ObjectId().toHexString();
 
-      await service.updateCoupon({
+      await saveCoupon({
         ...baseBody(),
         id,
         usage_per_user: 3,

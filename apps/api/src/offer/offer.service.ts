@@ -9,6 +9,7 @@ import {
   OnApplicationBootstrap,
   Optional,
   ServiceUnavailableException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
@@ -578,6 +579,20 @@ const COUPON_OPTIONAL_NUMBER_FIELDS = [
 
 function invalidCouponField(field: string): never {
   throw new BadRequestException(`Invalid coupon field: ${field}`);
+}
+
+/**
+ * #3960: a coupon save records who saved it, so a call with no admin identity
+ * is refused before anything is read or written. apps/api compiles with
+ * strictNullChecks off, so a required `actor` does not stop an explicit
+ * `undefined`.
+ */
+function assertCouponActorId(actorId: string | undefined): void {
+  if (typeof actorId !== 'string' || !actorId.trim()) {
+    throw new UnauthorizedException(
+      'Your admin session is missing an identity. Please sign in again.',
+    );
+  }
 }
 
 function assertCouponUpdateRuntimeShape(body: UpdateCouponDto): void {
@@ -2952,9 +2967,10 @@ export class OfferService implements OnApplicationBootstrap {
   async updateCoupon(
     body: UpdateCouponDto,
     access: AdminGeoAccess = HQ_ACCESS,
-    actor?: AdminActor,
+    actor: AdminActor,
   ) {
     assertCouponUpdateRuntimeShape(body);
+    assertCouponActorId(actor?.id);
     const offerId = requireObjectId(String(body.offer_id), 'offer_id');
     if (!isHqCountrySet(access.countrySet)) {
       const offer = await this.offerModel
@@ -3036,44 +3052,55 @@ export class OfferService implements OnApplicationBootstrap {
       Object.fromEntries(couponAuditKeys.map((key) => [key, row[key]]));
     if (body?.id) {
       const couponId = requireObjectId(body.id);
-      const before = await this.couponModel.findById(couponId).lean().exec();
-      const updated = await this.couponModel.findByIdAndUpdate(
-        couponId,
-        mongoSetUpdate(patch),
-        { returnDocument: 'after' },
-      );
-      if (actor?.id && before && updated && this.adminActivity) {
-        const beforeRow = couponAuditRow(
-          before as unknown as Record<string, unknown>,
+      // The read is in the transaction, so the before values are the ones the
+      // save replaced.
+      return this.inCouponTransaction(async (session, activity) => {
+        const before = await this.couponModel
+          .findById(couponId)
+          .session(session)
+          .lean()
+          .exec();
+        const updated = await this.couponModel.findByIdAndUpdate(
+          couponId,
+          mongoSetUpdate(patch),
+          { returnDocument: 'after', session },
         );
-        const afterRow = couponAuditRow(
-          updated.toObject() as unknown as Record<string, unknown>,
-        );
-        const changes = diffActivityFields(
-          beforeRow,
-          afterRow,
-          couponAuditKeys,
-        );
-        if (changes.length > 0) {
-          await this.adminActivity.append({
-            actor_type: 'admin',
-            actor_id: actor.id,
-            actor_label: actor.label,
-            action: 'brand_coupon.updated',
-            entity_type: 'brand_coupon',
-            entity_id: String(couponId),
-            summary: summarizeActivityChanges(changes),
-            metadata: { changes },
-          });
+        if (before && updated) {
+          const beforeRow = couponAuditRow(
+            before as unknown as Record<string, unknown>,
+          );
+          const afterRow = couponAuditRow(
+            updated.toObject() as unknown as Record<string, unknown>,
+          );
+          const changes = diffActivityFields(
+            beforeRow,
+            afterRow,
+            couponAuditKeys,
+          );
+          if (changes.length > 0) {
+            await activity.appendRequired(
+              {
+                actor_type: 'admin',
+                actor_id: actor.id,
+                actor_label: actor.label,
+                action: 'brand_coupon.updated',
+                entity_type: 'brand_coupon',
+                entity_id: String(couponId),
+                summary: summarizeActivityChanges(changes),
+                metadata: { changes },
+              },
+              session,
+            );
+          }
         }
-      }
-      return updated;
+        return updated;
+      });
     }
-    const created = await this.couponModel.create({
-      ...patch,
-      disabled: disabled as boolean,
-    });
-    if (actor?.id && this.adminActivity) {
+    return this.inCouponTransaction(async (session, activity) => {
+      const [created] = await this.couponModel.create(
+        [{ ...patch, disabled: disabled as boolean }],
+        { session },
+      );
       const afterRow = couponAuditRow(
         created.toObject() as unknown as Record<string, unknown>,
       );
@@ -3082,18 +3109,50 @@ export class OfferService implements OnApplicationBootstrap {
         afterRow,
         couponAuditKeys,
       );
-      await this.adminActivity.append({
-        actor_type: 'admin',
-        actor_id: actor.id,
-        actor_label: actor.label,
-        action: 'brand_coupon.created',
-        entity_type: 'brand_coupon',
-        entity_id: String(created._id),
-        summary: summarizeActivityChanges(changes),
-        metadata: { changes },
-      });
+      await activity.appendRequired(
+        {
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'brand_coupon.created',
+          entity_type: 'brand_coupon',
+          entity_id: String(created._id),
+          summary: summarizeActivityChanges(changes),
+          metadata: { changes },
+        },
+        session,
+      );
+      return created;
+    });
+  }
+
+  /**
+   * #3960: `work` in one transaction on the coupon collection's connection,
+   * with the Platform activity writer it records through. A brand coupon's
+   * discount, cap and quantity are money settings, so each save and its event
+   * commit together, as a tier's and a plan's do (#5594): a lost event aborts
+   * the save, and a save that fails records nothing. OfferModule imports
+   * AdminActivityModule, so a missing writer is a wiring fault; the save is
+   * refused rather than left unlogged.
+   */
+  private async inCouponTransaction<T>(
+    work: (
+      session: ClientSession,
+      activity: AdminActivityService,
+    ) => Promise<T>,
+  ): Promise<T> {
+    const activity = this.adminActivity;
+    if (!activity) {
+      throw new InternalServerErrorException(
+        'Platform activity is not available, so the coupon was not saved.',
+      );
     }
-    return created;
+    const session = await this.couponModel.db.startSession();
+    try {
+      return await session.withTransaction(() => work(session, activity));
+    } finally {
+      await session.endSession();
+    }
   }
 
   async getCoupon(
@@ -3151,6 +3210,7 @@ export class OfferService implements OnApplicationBootstrap {
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const couponId = requireObjectId(id, 'coupon id');
+    assertCouponActorId(actor?.adminId);
     if (!isHqCountrySet(access.countrySet)) {
       const coupon = await this.couponModel
         .findById(couponId)
@@ -3171,62 +3231,69 @@ export class OfferService implements OnApplicationBootstrap {
       assertOfferWritable(tokensFromOffer(offer), access);
     }
     const archivedAt = new Date();
-    const archived = await this.couponModel.findOneAndUpdate(
-      {
-        _id: couponId,
-        archived_at: { $exists: false },
-      },
-      mongoSetUpdate({
-        archived_at: archivedAt,
-        archived_by_admin_id: actor.adminId,
-        ...(actor.adminEmail
-          ? { archived_by_admin_email: actor.adminEmail }
-          : {}),
-        disabled: true,
-      }),
-      { returnDocument: 'after' },
-    );
+    // #3960: the delete and its Platform activity event share one
+    // transaction, so a lost event leaves the coupon live.
+    return this.inCouponTransaction(async (session, activity) => {
+      const archived = await this.couponModel.findOneAndUpdate(
+        {
+          _id: couponId,
+          archived_at: { $exists: false },
+        },
+        mongoSetUpdate({
+          archived_at: archivedAt,
+          archived_by_admin_id: actor.adminId,
+          ...(actor.adminEmail
+            ? { archived_by_admin_email: actor.adminEmail }
+            : {}),
+          disabled: true,
+        }),
+        { returnDocument: 'after', session },
+      );
 
-    if (archived) {
-      if (this.adminActivity) {
-        await this.adminActivity.append({
-          actor_type: 'admin',
-          actor_id: actor.adminId,
-          actor_label: actor.adminEmail?.trim() || actor.adminId,
-          action: 'brand_coupon.archived',
-          entity_type: 'brand_coupon',
-          entity_id: couponId.toHexString(),
-          summary: 'Archived brand coupon',
-          metadata: {
-            changes: [
-              {
-                field: 'archived_at',
-                from: null,
-                to: archivedAt.toISOString(),
-              },
-            ],
+      if (archived) {
+        await activity.appendRequired(
+          {
+            actor_type: 'admin',
+            actor_id: actor.adminId,
+            actor_label: actor.adminEmail?.trim() || actor.adminId,
+            action: 'brand_coupon.archived',
+            entity_type: 'brand_coupon',
+            entity_id: couponId.toHexString(),
+            summary: 'Archived brand coupon',
+            metadata: {
+              changes: [
+                {
+                  field: 'archived_at',
+                  from: null,
+                  to: archivedAt.toISOString(),
+                },
+              ],
+            },
           },
-        });
+          session,
+        );
+        return {
+          alreadyArchived: false,
+          archived: true,
+          id: couponId.toHexString(),
+          message: 'Coupon deleted successfully.',
+        };
       }
+
+      const existingCoupon = await this.couponModel
+        .exists({ _id: couponId })
+        .session(session);
+      if (!existingCoupon) {
+        throw new NotFoundException('Coupon not found.');
+      }
+
       return {
-        alreadyArchived: false,
+        alreadyArchived: true,
         archived: true,
         id: couponId.toHexString(),
-        message: 'Coupon deleted successfully.',
+        message: 'Coupon was already deleted.',
       };
-    }
-
-    const existingCoupon = await this.couponModel.exists({ _id: couponId });
-    if (!existingCoupon) {
-      throw new NotFoundException('Coupon not found.');
-    }
-
-    return {
-      alreadyArchived: true,
-      archived: true,
-      id: couponId.toHexString(),
-      message: 'Coupon was already deleted.',
-    };
+    });
   }
 
   async getCouponId(id: string, now = new Date()) {

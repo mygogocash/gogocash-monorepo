@@ -3475,6 +3475,25 @@ export class UserService {
         );
       }
 
+      // #4273 review round 1, M1: an admin note written while this account
+      // was being erased can land after the inbox erasure above. The account
+      // is now anonymized, so the inbox notes routes refuse it and this run
+      // never comes back to it: purge the notes once more. Best effort, as
+      // the second sign-in log purge: the account is already erased.
+      try {
+        const late = await this.supportInbox?.deleteNotesForUser(userIdHex);
+        if ((late ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged ${late} late support note(s) for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Second support note purge failed for anonymized user ${userIdHex}; remove its notes by hand`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
+
       // PH-1.3: enqueue the PostHog person-deletion job only AFTER the Mongo
       // anonymize above has durably committed — never before, since the
       // deletion record's `distinct_id` and the anonymize are the two halves

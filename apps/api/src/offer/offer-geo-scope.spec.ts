@@ -188,6 +188,7 @@ describe('OfferService geo scope', () => {
           offer_id: VN_OFFER_ID,
         } as never,
         TH_ACCESS,
+        { id: '65f0c0ffee1234567890abce', label: 'th-ops' },
       ),
     ).rejects.toThrow(ADMIN_GEO_OUT_OF_SCOPE);
   });

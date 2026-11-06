@@ -11,6 +11,8 @@ import { isDirty } from "@/lib/isDirty";
 import {
   buildWithdrawUserContactSavePlan,
   ensureUserContactRows,
+  genderSelectOptions,
+  profileFieldForSave,
   usernameForSave,
   type WithdrawUserEditDraft,
 } from "@/lib/withdrawUserContactState";
@@ -31,8 +33,6 @@ import {
 import { birthTextToIso, profileEditStart } from "./memberEdit";
 import type { MemberLinks } from "./memberLinks";
 import type { MemberChip, MemberUser } from "./memberModel";
-
-const GENDERS = ["Male", "Female", "LGBTQIA+", "Prefer not to say"] as const;
 
 /** What a save sends, so Save stays off until one of these changes. */
 function contactValues(rows: WithdrawUserEditDraft["emailRows"]): string[] {
@@ -94,13 +94,24 @@ export default function MemberProfileEditPage({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const birthdate = birthTextToIso(birthText);
+  // #5361: an untouched birth date is neither checked nor sent, so a stored
+  // date that does not exist (1994-02-30) cannot hold a save of other fields.
+  const birthdate =
+    birthText === start.birthText
+      ? start.draft.birthdate
+      : birthTextToIso(birthText);
   const plan = buildWithdrawUserContactSavePlan(
     draft,
     start.initialEmails,
     start.initialMobiles,
   );
   const username = usernameForSave(start.draft.fullName, draft.fullName);
+  // #5361: sent only when changed; the starting birth date is a lossy copy.
+  const gender = profileFieldForSave(start.draft.gender, draft.gender);
+  const birthdateToSave =
+    birthdate === null
+      ? undefined
+      : profileFieldForSave(start.draft.birthdate, birthdate);
   const baseline = {
     emails: contactValues(start.draft.emailRows),
     mobiles: contactValues(start.draft.mobileRows),
@@ -131,8 +142,10 @@ export default function MemberProfileEditPage({
         ...(plan.emails !== undefined ? { emails: plan.emails } : {}),
         ...(plan.mobiles !== undefined ? { mobiles: plan.mobiles } : {}),
         ...(username !== undefined ? { fullName: username } : {}),
-        gender: draft.gender,
-        birthdate,
+        ...(gender !== undefined ? { gender } : {}),
+        ...(birthdateToSave !== undefined
+          ? { birthdate: birthdateToSave }
+          : {}),
       });
       void queryClient.invalidateQueries({
         queryKey: ["getWithdrawDetail", userId],
@@ -239,9 +252,9 @@ export default function MemberProfileEditPage({
                   className={`${FORM_CONTROL} px-2.5`}
                 >
                   <option value="">Select gender</option>
-                  {GENDERS.map((gender) => (
-                    <option key={gender} value={gender}>
-                      {gender}
+                  {genderSelectOptions(start.draft.gender).map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
                     </option>
                   ))}
                 </select>

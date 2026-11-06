@@ -72,6 +72,7 @@ import {
   SUPPORT_THREAD_INDEXES,
   SupportIndexBootstrap,
 } from './support-inbox-indexes';
+import { SupportInboxNotesService } from './support-inbox-notes.service';
 import { readSupportHours } from './support-hours';
 import {
   isLineAutoAckDue,
@@ -566,7 +567,20 @@ export class SupportInboxService {
     // Optional so specs and callers that never reply in-app need not wire it.
     @Optional()
     private readonly wakePush?: SupportWakePushService,
+    // #4273 slice 2: notes for admins are erased with the member. Not
+    // optional to Nest (the module provides it); a hand-built service
+    // without it fails the erasure, never skipping the notes.
+    private readonly memberNotes?: SupportInboxNotesService,
   ) {}
+
+  private requireMemberNotes(): SupportInboxNotesService {
+    if (!this.memberNotes) {
+      throw new Error(
+        'Support member notes are not wired; the PDPA erasure needs them.',
+      );
+    }
+    return this.memberNotes;
+  }
 
   private env(): SupportInboxEnv {
     return {
@@ -1625,6 +1639,9 @@ export class SupportInboxService {
    * outcome and attachment count. Allowlisted field by field: no staff ids or
    * names, no provider or LINE/Messenger user ids, no context record ids or
    * snapshots, no system variables. Image files join the export with S15.
+   * #4273 founder decision 1A (6 Nov 2026): notes for admins about the
+   * member are left out, as R43 left staff notes out of the withdrawal
+   * export; they are given on request through the rights process.
    */
   async gatherForUser(userId: string): Promise<{
     supportThreads: Record<string, unknown>[];
@@ -1696,8 +1713,11 @@ export class SupportInboxService {
    * S15 (images) must delete the threads' `support_attachments` objects from
    * storage HERE, before the rows, and throw on failure, so a storage outage
    * never leaves files whose rows are gone.
+   *
+   * #4273 slice 2: then every note for admins about the member, chat or not.
    */
   async deleteForUser(userId: string): Promise<void> {
+    const memberNotes = this.requireMemberNotes();
     if (!Types.ObjectId.isValid(userId)) return;
     const oid = new Types.ObjectId(userId);
     const threads = await this.threads
@@ -1739,10 +1759,25 @@ export class SupportInboxService {
       provider_message_id: { $regex: `^in_app:${oid.toHexString()}:` },
     });
     messagesDeleted += own.deletedCount ?? 0;
-    if (threadsDeleted === 0 && messagesDeleted === 0) return;
+    const notesDeleted = await memberNotes.deleteForUser(oid);
+    if (threadsDeleted === 0 && messagesDeleted === 0 && notesDeleted === 0) {
+      return;
+    }
     this.logger.log(
-      `support.member_data_deleted threads=${threadsDeleted} messages=${messagesDeleted}`,
+      `support.member_data_deleted threads=${threadsDeleted} messages=${messagesDeleted} notes=${notesDeleted}`,
     );
+  }
+
+  /**
+   * #4273 review round 1, M1: the account-deletion purge's second,
+   * best-effort pass after its anonymizing write. A note written while the
+   * purge ran can land after `deleteForUser`; the account is not revisited,
+   * and the notes routes refuse it from then on. Deletes the notes only.
+   */
+  async deleteNotesForUser(userId: string): Promise<number> {
+    const memberNotes = this.requireMemberNotes();
+    if (!Types.ObjectId.isValid(userId)) return 0;
+    return memberNotes.deleteForUser(new Types.ObjectId(userId));
   }
 
   /**

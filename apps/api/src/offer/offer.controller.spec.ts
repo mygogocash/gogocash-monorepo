@@ -279,14 +279,33 @@ describe('OfferController', () => {
         quantity: 100,
       } as unknown as UpdateCouponDto;
 
-      await controller.updateCoupon(makeRequest(), body);
+      await controller.updateCoupon(
+        {
+          user: {
+            sub: '65f0c0ffee1234567890abce',
+            username: 'ops',
+            role: 'superadmin',
+          },
+        } as never,
+        body,
+      );
 
       expect(service.updateCoupon).toHaveBeenCalledTimes(1);
-      expect(service.updateCoupon).toHaveBeenCalledWith(
-        body,
-        HQ_ACCESS,
-        undefined,
-      );
+      // #3960: the signed-in admin, so the save records who saved it.
+      expect(service.updateCoupon).toHaveBeenCalledWith(body, HQ_ACCESS, {
+        id: '65f0c0ffee1234567890abce',
+        label: 'ops',
+        role: 'superadmin',
+      });
+    });
+
+    it('updateCoupon > given a session with no admin identity > then refuses with 401 before it saves a coupon (#3960)', async () => {
+      await expect(
+        controller.updateCoupon(makeRequest(), {
+          name: 'Summer',
+        } as unknown as UpdateCouponDto),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(service.updateCoupon).not.toHaveBeenCalled();
     });
 
     it('updateCoupon > requires coupon:manage in addition to approver rank', () => {

@@ -117,6 +117,7 @@ import { TrackingLivenessController } from './tracking-liveness/tracking-livenes
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
 import { BrandPagesService } from './brand-pages/brand-pages.service';
 import { ProgramTakeoverService } from './brand-pages/program-takeover';
+import { MainLinkAutoPickCron } from './brand-pages/main-link-auto-pick.cron';
 import { FindCampaignController } from './find-campaign/find-campaign.controller';
 import { FindCampaignService } from './find-campaign/find-campaign.service';
 import { BrandMatchController } from './brand-match/brand-match.controller';
@@ -582,6 +583,8 @@ import {
     BrandPagesService,
     // #4537: writes the system's line when a takeover happens.
     ProgramTakeoverService,
+    // #3883: the daily auto-pick of a Primary where none is chosen.
+    MainLinkAutoPickCron,
     FindCampaignService,
     BrandMatchService,
     CategoryOrderService,
