@@ -134,6 +134,14 @@ describe("givenRewardsModel", () => {
         later({ status: "not_given", not_given_code: "wallet_frozen" }),
       ),
     ).toBe("Not paid at its time: the member's wallet was frozen.");
+    // #5376: disabled after it was kept, so it is not paid at its time.
+    expect(
+      rewardStatusNote(
+        later({ status: "not_given", not_given_code: "account_disabled" }),
+      ),
+    ).toBe(
+      "Not paid at its time: the account was disabled, so the member could not sign in.",
+    );
     expect(rewardStatusTag(later({ status: "failed" }))).toBe("Failed");
     expect(rewardStatusNote(later({ status: "failed" }))).toBe(
       "Not paid after 5 tries. It does not pay by itself.",

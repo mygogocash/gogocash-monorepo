@@ -1134,6 +1134,40 @@ describe("a closed account with a frozen wallet is account_closed, as #5124 chec
   });
 });
 
+/** The member lookup's disabled member (mockAdminV2Shared.ts): no username, cannot sign in. */
+const DISABLED = "665f0c0ffee00000000000a3";
+
+describe("a disabled account is never paid (#5376, founder 3 Nov 2026)", () => {
+  it("refuses a row paying now or later to the lookup's disabled member: account_disabled, nothing kept, the other rows still pay", () => {
+    const answer = results([
+      row(),
+      row({ user: DISABLED }),
+      row({ user: DISABLED, pay_at: offset(Date.now() + DAY) }),
+    ]);
+    expect(
+      answer.results.map(({ outcome, code, replayed }) => [
+        outcome,
+        code,
+        replayed,
+      ]),
+    ).toEqual([
+      ["paid", undefined, false],
+      ["not_given", "account_disabled", false],
+      ["not_given", "account_disabled", false],
+    ]);
+    expect(answer.counts).toEqual({ paid: 1, scheduled: 0, not_given: 2 });
+    expect(rowsOf("all").some((entry) => entry.user_id === DISABLED)).toBe(
+      false,
+    );
+  });
+
+  it("an anonymized account, also disabled, is still account_closed: closed is checked first", () => {
+    expect(results([row({ user: GONE })]).results[0].code).toBe(
+      "account_closed",
+    );
+  });
+});
+
 describe("a payout whose key another reward record already holds (round-2 review L6)", () => {
   it("is not given at its time, key_conflict, and writes no record", () => {
     vi.useFakeTimers();
