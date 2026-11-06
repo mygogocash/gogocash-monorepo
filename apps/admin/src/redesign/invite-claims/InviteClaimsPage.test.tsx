@@ -243,6 +243,8 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
   const APPROVED_WORDS =
     "Approved. The inviter earns from this friend's next approved purchase.";
   const KEPT_REGION = "Answers that came while you were away";
+  const ANSWERS_REGION = "Answers to your decisions";
+  const LEFT_REGION = "Changes to the open claim";
 
   afterEach(() => {
     vi.useRealTimers();
@@ -1323,6 +1325,134 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     expect(left).toHaveAttribute("tabindex", "-1");
     expect(other).toHaveFocus();
     expect(left).not.toHaveFocus();
+  });
+
+  it("a settled answer that takes no focus is said in a status region already on the page, empty until then, and the line inside is not a region of its own", async () => {
+    serve({ pending: WAITING });
+    const user = userEvent.setup();
+    renderOnAppClient();
+    await screen.findByRole("table", { name: "Invite claims" });
+    // On the page before any decision, and empty: a screen reader reads
+    // words that change in a region it already has, and may not read a
+    // region drawn with its words.
+    const region = screen.getByRole("status", { name: ANSWERS_REGION });
+    expect(region).toBeEmptyDOMElement();
+    const held = await approveAndHold(user, "somchai.j");
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("status", { name: ANSWERS_REGION })).toBe(region);
+    expect(region).toBeEmptyDOMElement();
+    // The admin moved on, so the line takes no focus: only the region reads it.
+    const other = screen.getByRole("button", {
+      name: "Review claim from niran.k",
+    });
+    act(() => other.focus());
+    held.answer({ settled: true, status: "approved" });
+    const line = await within(region).findByText(SETTLED_LINE);
+    expect(screen.getByRole("status", { name: ANSWERS_REGION })).toBe(region);
+    // The line inside is not a live region of its own, so it is read once.
+    expect(line).toHaveAttribute("aria-live", "off");
+    expect(other).toHaveFocus();
+  });
+
+  it("a settled answer in its own panel is said in the same region, and focus lands on its line", async () => {
+    serve({ pending: WAITING });
+    h.decideReferralClaim.mockResolvedValue({
+      settled: true,
+      status: "approved",
+    });
+    const user = userEvent.setup();
+    renderOnAppClient();
+    await screen.findByRole("table", { name: "Invite claims" });
+    const region = screen.getByRole("status", { name: ANSWERS_REGION });
+    const dialog = await openClaim(user, "Review claim from somchai.j");
+    await user.click(within(dialog).getByRole("button", { name: "Approve" }));
+    const line = await within(region).findByText(APPROVED_WORDS);
+    expect(line).toHaveFocus();
+    expect(screen.getByRole("status", { name: ANSWERS_REGION })).toBe(region);
+  });
+
+  it("the same words for a second claim go into the region again, so a screen reader reads them again", async () => {
+    // A second waiting claim from the same inviter: its answer reads word
+    // for word like the first one's.
+    const TWIN = claim({
+      id: "66f1c2a9e4b07d3a1c5e9a04",
+      claimantId: "66f1c2a9e4b07d3a1c5e8f28",
+      claimantName: "dao.r",
+      inviterId: OLDEST.inviterId,
+      inviterName: "somchai.j",
+      namedBy: "user_id",
+      masked: "•••8f28",
+      evidence: "route",
+      filedAt: new Date(NOW - 2 * DAY).toISOString(),
+    });
+    serve({ pending: [OLDEST, TWIN, NEWEST] });
+    const answers = new Map<string, (value: unknown) => void>();
+    h.decideReferralClaim.mockImplementation(
+      (claimId: string) =>
+        new Promise((resolve) => {
+          answers.set(claimId, resolve);
+        }),
+    );
+    const user = userEvent.setup();
+    renderOnAppClient();
+    const reviews = await screen.findAllByRole("button", {
+      name: "Review claim from somchai.j",
+    });
+    await user.click(reviews[0]);
+    let dialog = screen.getByRole("dialog", { name: /^Claim from / });
+    await user.click(within(dialog).getByRole("button", { name: "Approve" }));
+    await user.click(
+      screen.getAllByRole("button", { name: "Review claim from somchai.j" })[1],
+    );
+    dialog = screen.getByRole("dialog", { name: /^Claim from / });
+    await user.click(within(dialog).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(h.decideReferralClaim).toHaveBeenCalledTimes(2));
+    await user.keyboard("{Escape}");
+    const other = screen.getByRole("button", {
+      name: "Review claim from niran.k",
+    });
+    act(() => other.focus());
+    const region = screen.getByRole("status", { name: ANSWERS_REGION });
+    answers.get(OLDEST.id)?.({ settled: true, status: "approved" });
+    const first = await within(region).findByText(SETTLED_LINE);
+    answers.get(TWIN.id)?.({ settled: true, status: "approved" });
+    // The second answer's line is put in afresh, not left as it was.
+    await waitFor(() => expect(first).not.toBeInTheDocument());
+    expect(within(region).getByText(SETTLED_LINE)).not.toBe(first);
+    expect(other).toHaveFocus();
+  });
+
+  it("a refusal answered after Escape stays out of the polite region: it is an alert, read once", async () => {
+    serve({ pending: WAITING });
+    const user = userEvent.setup();
+    renderOnAppClient();
+    const held = await approveAndHold(user, "somchai.j");
+    await user.keyboard("{Escape}");
+    const region = screen.getByRole("status", { name: ANSWERS_REGION });
+    held.answer({ settled: false, status: "already_referred" });
+    expect(await screen.findByRole("alert")).toHaveTextContent(REFUSED_LINE);
+    expect(region).toBeEmptyDOMElement();
+  });
+
+  it("a read that closes the open panel says so in a status region already on the page, and the line inside is not a region of its own", async () => {
+    const reads = heldReads([...WAITING]);
+    const user = userEvent.setup();
+    const { client } = renderOnAppClient();
+    await openClaim(user, "Review claim from somchai.j");
+    const region = screen.getByRole("status", { name: LEFT_REGION });
+    expect(region).toBeEmptyDOMElement();
+    const other = screen.getByRole("button", {
+      name: "Review claim from niran.k",
+    });
+    act(() => other.focus());
+    // Somebody else decided the claim: the next read no longer lists it.
+    reads.rows = reads.rows.filter((row) => row.id !== OLDEST.id);
+    void client.invalidateQueries({ queryKey: CLAIMS_QUERY_ROOT });
+    const left = await within(region).findByText(LEFT_LINE);
+    expect(screen.getByRole("status", { name: LEFT_REGION })).toBe(region);
+    // The nearest live region around the words is the one already there.
+    expect(left.closest('[role="status"]')).toBe(region);
+    expect(other).toHaveFocus();
   });
 
   it("each hold asks for its own read: a second answer with no clear result on the same claim, after a failed read, still gets a read sent after it, and the claim decides again", async () => {

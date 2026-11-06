@@ -67,6 +67,12 @@ const KEPT_LINES_DELAY_MS = 100;
 /** The kept settled lines' region, named for a screen reader. */
 const KEPT_LINES_LABEL = "Answers that came while you were away";
 
+/** The region a settled answer's line goes into while the page shows. */
+const ANSWERS_LABEL = "Answers to your decisions";
+
+/** The region the line about a read that closed the open panel goes into. */
+const LEFT_LABEL = "Changes to the open claim";
+
 /** The page's line about a decision: settled (green) or refused or failed (red words). */
 type Said = {
   /** The claim answered. */
@@ -401,13 +407,30 @@ export default function InviteClaimsPage() {
         subtitle={SUBTITLE}
         sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
       />
-      {said?.refused ? (
-        <AlertLine ref={alertRef} text={said.text} />
-      ) : said ? (
-        <Notice ref={doneRef} tabIndex={-1} tone="confirmation">
-          {said.text}
-        </Notice>
-      ) : null}
+      {said?.refused ? <AlertLine ref={alertRef} text={said.text} /> : null}
+      {/* Always on the page and never display:none, so a screen reader reads
+          a settled answer's line even when it takes no focus: a status
+          region drawn with its words is often not read (#5226). Empty, it
+          is screen-reader-only and takes no room. Each answer's line is put
+          in afresh, so the same words twice are read twice, and is not a
+          region of its own, so it is read once. A refusal stays an alert. */}
+      <div
+        role="status"
+        aria-label={ANSWERS_LABEL}
+        className={said && !said.refused ? undefined : "sr-only"}
+      >
+        {said && !said.refused ? (
+          <Notice
+            key={said.n}
+            ref={doneRef}
+            tabIndex={-1}
+            tone="confirmation"
+            aria-live="off"
+          >
+            {said.text}
+          </Notice>
+        ) : null}
+      </div>
       {keptDone.length > 0 ? (
         // One polite region for the kept settled lines, empty as it mounts;
         // each line inside is not a region of its own, so it is read once.
@@ -443,16 +466,25 @@ export default function InviteClaimsPage() {
             text={`Claim from ${hold.name}: ${DECISION_UNKNOWN_AWAY}`}
           />
         ))}
-      {left ? (
-        <p
-          ref={leftRef}
-          role="status"
-          tabIndex={-1}
-          className="text-ggc-body text-ggc-ink-muted m-0"
-        >
-          {left.text}
-        </p>
-      ) : null}
+      {/* Always on the page too, for the same reason: the line about a read
+          that closed the open panel takes no focus when the admin moved it,
+          so only this region reads it. Opening a claim empties it, so its
+          words always arrive afresh. */}
+      <div
+        role="status"
+        aria-label={LEFT_LABEL}
+        className={left ? undefined : "sr-only"}
+      >
+        {left ? (
+          <p
+            ref={leftRef}
+            tabIndex={-1}
+            className="text-ggc-body text-ggc-ink-muted m-0"
+          >
+            {left.text}
+          </p>
+        ) : null}
+      </div>
       <SummaryFrames
         totals={[]}
         types={claimFrames({
