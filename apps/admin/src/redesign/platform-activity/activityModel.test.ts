@@ -74,6 +74,23 @@ describe("activityModel", () => {
     });
   });
 
+  it("offers the partner re-reads' entries under Money and keeps each entry's own words (#5211)", () => {
+    // Page 22's month Apply, its IDs box and partner refresh all write
+    // `conversion.partner_refresh`, a start entry and a finish entry each.
+    expect(ACTIVITY_ACTION_FILTERS).toContainEqual({
+      area: "Money",
+      action: "conversion.partner_refresh",
+      label: "Refresh from partner",
+    });
+    expect(actionArea("conversion.partner_refresh")).toBe("Money");
+    expect(
+      actionLabel(
+        "conversion.partner_refresh",
+        "Read 1 of 2 Involve conversion IDs again",
+      ),
+    ).toBe("Read 1 of 2 Involve conversion IDs again");
+  });
+
   it("formats a before → after line", () => {
     expect(changeLine(FIXTURE_FEE.changes[0]!)).toBe("system · TH: 5 % → 6 %");
     expect(changeLine(FIXTURE_WITHDRAW.changes[0]!)).toBe("pending → approved");
