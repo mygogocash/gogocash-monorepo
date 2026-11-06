@@ -4,6 +4,7 @@ import type { ReferralClaim } from "@/types/adminModules";
 
 import {
   AMBER_AFTER_MS,
+  answerLine,
   answerStatus,
   canDecideClaims,
   claimAge,
@@ -312,5 +313,30 @@ describe("inviteClaimsModel: a decision's answer (#5226)", () => {
     expect(leftListWords("somchai.j")).toBe(
       "Claim from somchai.j is no longer on this page of the list, so its panel closed.",
     );
+  });
+
+  it("a page line for an answer names the inviter: what was settled, or a refusal's or failure's words, and nothing for no clear answer", () => {
+    expect(
+      answerLine("somchai.j", { kind: "settled", outcome: "approved" }),
+    ).toEqual({
+      text: "Claim from somchai.j: Approved. The inviter earns from this friend's next approved purchase.",
+      refused: false,
+    });
+    expect(
+      answerLine("somchai.j", { kind: "settled", outcome: "rejected" }),
+    ).toEqual({
+      text: "Claim from somchai.j: Rejected. The inviter reads Not found in the app.",
+      refused: false,
+    });
+    expect(
+      answerLine("somchai.j", {
+        kind: "words",
+        text: "Not saved. reason must not be empty",
+      }),
+    ).toEqual({
+      text: "Claim from somchai.j: Not saved. reason must not be empty",
+      refused: true,
+    });
+    expect(answerLine("somchai.j", { kind: "unknown" })).toBeNull();
   });
 });

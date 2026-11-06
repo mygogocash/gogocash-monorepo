@@ -10,6 +10,7 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type { ReferralClaim } from "@/types/adminModules";
 
 import PageHeader from "../PageHeader";
+import { refusalWords as readRefusalWords } from "../referral-payouts/referralPayoutsModel";
 import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
@@ -18,12 +19,16 @@ import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import SummaryFrames from "../ui/SummaryFrames";
-import { sendListRead, useHeldClaims } from "./claimHolds";
+import {
+  clearMissed,
+  sendListRead,
+  useAnswers,
+  useHeldClaims,
+} from "./claimHolds";
 import ClaimReviewPanel, {
   AgePill,
   AlertLine,
   MemberName,
-  type ClaimAnswer,
   type ClaimWords,
 } from "./ClaimReviewPanel";
 import {
@@ -43,6 +48,7 @@ import {
   isWaiting,
   leftListWords,
   namedBy,
+  type ClaimAnswer,
   type ClaimTab,
 } from "./inviteClaimsModel";
 
@@ -223,12 +229,14 @@ export default function InviteClaimsPage() {
     setSelected(null);
     setSaid(null);
     setLeft(null);
+    clearMissed(queryClient);
   }
 
   function open(claim: ReferralClaim) {
     setSaid(null);
     setLeft(null);
     setWords(null);
+    clearMissed(queryClient);
     setSelected(claim);
   }
 
@@ -275,19 +283,25 @@ export default function InviteClaimsPage() {
     }
   }
 
+  // Every answer comes here while the page shows, from a decision this mount
+  // sent or an earlier one (the admin left and came back while it ran). An
+  // answer that landed while no page showed is kept for this visit: its line
+  // names the inviter until a claim or a tab is picked (#5226).
+  const missed = useAnswers(queryClient, answered);
+
   let body;
   if (listQ.isError) {
-    const why = getApiErrorMessage(listQ.error, "The server did not answer.");
     body =
-      // A 403: the server's words, with no Try again, which cannot change a
-      // refusal (rule 11).
+      // A 403: the server's words, or the plain no-permission line when it
+      // carries none, with no Try again, which cannot change a refusal (rule
+      // 11, as #5363 does on pages 12, 13 and 46).
       answerStatus(listQ.error) === 403 ? (
-        <AlertLine text={why} />
+        <AlertLine text={readRefusalWords(listQ.error)} />
       ) : (
         <StateBlock
           variant="error"
           what="invite claims"
-          reason={why}
+          reason={getApiErrorMessage(listQ.error, "The server did not answer.")}
           onRetry={() =>
             void queryClient.invalidateQueries({ queryKey: CLAIMS_QUERY_ROOT })
           }
@@ -354,6 +368,15 @@ export default function InviteClaimsPage() {
           {said.text}
         </Notice>
       ) : null}
+      {missed.map((line, index) =>
+        line.refused ? (
+          <AlertLine key={`${line.id}:${index}`} text={line.text} />
+        ) : (
+          <Notice key={`${line.id}:${index}`} tone="confirmation">
+            {line.text}
+          </Notice>
+        ),
+      )}
       {Object.entries(held)
         .filter(
           ([id, hold]) => hold.outcome === "unknown" && id !== selected?.id,
@@ -418,7 +441,6 @@ export default function InviteClaimsPage() {
             openHold ? { locked: holdLocked, outcome: openHold.outcome } : null
           }
           onClose={() => setSelected(null)}
-          onAnswered={answered}
         />
       </DetailPanelDock>
     </div>

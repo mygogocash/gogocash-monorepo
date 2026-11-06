@@ -32,7 +32,7 @@ import MemberLookupField from "../ui/MemberLookupField";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
-import { holdClaim, type HeldClaim } from "./claimHolds";
+import { holdClaim, tellAnswer, type HeldClaim } from "./claimHolds";
 import {
   APPROVED_DONE,
   APPROVE_EFFECT,
@@ -55,6 +55,7 @@ import {
   namedBy,
   refusalWords,
   type ClaimAge,
+  type ClaimAnswer,
   type DecisionBody,
 } from "./inviteClaimsModel";
 
@@ -111,17 +112,6 @@ function ClaimPill({ claim }: { claim: ReferralClaim }) {
   return <StatusPill status="Waiting" />;
 }
 
-/**
- * What came back for a decision: settled one way, refused in words (a 200
- * refusal or a 4xx, nothing saved), or no clear answer (a 5xx, an edge 502
- * or 504, a network failure, or a 200 the page cannot read: it may have been
- * saved).
- */
-export type ClaimAnswer =
-  | { kind: "settled"; outcome: "approved" | "rejected" }
-  | { kind: "words"; text: string }
-  | { kind: "unknown" };
-
 /** The words of an answer the open panel shows; a new object for every answer, so focus moves to them. */
 export type ClaimWords = { text: string; n: number };
 
@@ -140,11 +130,6 @@ type Props = {
    */
   held: { locked: boolean; outcome: HeldClaim["outcome"] } | null;
   onClose: () => void;
-  /**
-   * The server answered a decision, even one whose panel has closed since:
-   * the page closes the panel on a settled answer and says what happened.
-   */
-  onAnswered: (claim: ReferralClaim, answer: ClaimAnswer) => void;
 };
 
 /**
@@ -160,7 +145,6 @@ export default function ClaimReviewPanel({
   words,
   held,
   onClose,
-  onAnswered,
 }: Props) {
   const age = claim && isWaiting(claim) ? claimAge(claim.filedAt, nowMs) : null;
   return (
@@ -182,7 +166,6 @@ export default function ClaimReviewPanel({
           canDecide={canDecide}
           words={words}
           held={held}
-          onAnswered={onAnswered}
         />
       ) : null}
     </DetailPanel>
@@ -199,13 +182,11 @@ function ClaimBody({
   canDecide,
   words,
   held,
-  onAnswered,
 }: {
   claim: ReferralClaim;
   canDecide: boolean;
   words: ClaimWords | null;
   held: Props["held"];
-  onAnswered: Props["onAnswered"];
 }) {
   const queryClient = useQueryClient();
   const reasonId = useId();
@@ -278,9 +259,10 @@ function ClaimBody({
   const locked = decide.isPending || deciding || held?.locked === true;
 
   // No clear answer or a settled one first holds the claim, in a store kept
-  // per query client that every mount of the page reads; then the page hears
-  // of it. The decide call has no idempotency key, so nothing decides the
-  // claim again from a row read before the answer.
+  // per query client that every mount of the page reads; then the page
+  // showing now hears of it, or, with none showing, the next visit does. The
+  // decide call has no idempotency key, so nothing decides the claim again
+  // from a row read before the answer.
   function settle(answer: ClaimAnswer) {
     holdClaim(
       queryClient,
@@ -292,7 +274,7 @@ function ClaimBody({
             outcome: answer.kind === "unknown" ? "unknown" : answer.outcome,
           },
     );
-    onAnswered(claim, answer);
+    tellAnswer(queryClient, claim, answer);
   }
 
   // The pressed button was off while the request ran, so focus may have left

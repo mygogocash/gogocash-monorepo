@@ -65,6 +65,34 @@ export function leftListWords(name: string): string {
   return `Claim from ${name} is no longer on this page of the list, so its panel closed.`;
 }
 
+/**
+ * What came back for a decision: settled one way, refused in words (a 200
+ * refusal or a 4xx, nothing saved), or no clear answer (a 5xx, an edge 502
+ * or 504, a network failure, or a 200 the page cannot read: it may have been
+ * saved).
+ */
+export type ClaimAnswer =
+  | { kind: "settled"; outcome: "approved" | "rejected" }
+  | { kind: "words"; text: string }
+  | { kind: "unknown" };
+
+/**
+ * The page's line for an answer away from its claim's panel, naming the
+ * claim's inviter: what was settled (green), or the words of a refusal or
+ * failure (red). Null for no clear answer: the held claim's own line says it.
+ */
+export function answerLine(
+  name: string,
+  answer: ClaimAnswer,
+): { text: string; refused: boolean } | null {
+  if (answer.kind === "unknown") return null;
+  if (answer.kind === "words") {
+    return { text: `Claim from ${name}: ${answer.text}`, refused: true };
+  }
+  const done = answer.outcome === "approved" ? APPROVED_DONE : REJECTED_DONE;
+  return { text: `Claim from ${name}: ${done}`, refused: false };
+}
+
 export const LIST_LINE: Record<ClaimTab, string> = {
   pending:
     "Waiting claims, oldest first. A claim waiting more than 3 days shows its age in amber.",
