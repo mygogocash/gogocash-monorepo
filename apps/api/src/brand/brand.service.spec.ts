@@ -1921,6 +1921,30 @@ describe('BrandService', () => {
           ]);
         },
       );
+
+      it.each([undefined, 'dry-run', '1'])(
+        'with the guard %p, Max cap set to 0 while the stored upsize cap remains keeps the record: the read includes the upsize cap (review r3 P2)',
+        async (value) => {
+          if (value === undefined) delete process.env[GUARD];
+          else process.env[GUARD] = value;
+          const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+          const withUpsize = { ...moved, upsize_max_cap: 300 };
+          arrangeSave(withUpsize, { ...withUpsize, max_cap: 0 });
+
+          await serviceWithHistory(termsVersion).updateIntegration(
+            String(brandId),
+            String(integrationId),
+            { max_cap: 0 } as never,
+            admin,
+          );
+
+          expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+            { _id: integrationId, brand_id: brandId },
+            { $set: { max_cap: 0 } },
+            { returnDocument: 'after', runValidators: true },
+          );
+        },
+      );
     });
 
     it('given the Max cap switched on > then one brand-terms version records the change and who saved it', async () => {
