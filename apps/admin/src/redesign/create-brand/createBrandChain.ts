@@ -9,6 +9,7 @@
  * (#5550). A failed step names itself and shows the server's words.
  */
 import type {
+  AdminV2BrandJoinErrorCode,
   AdminV2BrandJoinRequest,
   AdminV2BrandJoinResponse,
   AdminV2BrandMatchPartner,
@@ -20,6 +21,8 @@ import type {
 } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type { Offer } from "@/types/api";
+
+import { isRefusal } from "../ui/refusal";
 
 import { newRequestId } from "./createBrandModel";
 
@@ -71,7 +74,21 @@ export type ChainDeps = {
 
 export type ChainResult =
   | { ok: true; progress: ChainProgress }
-  | { ok: false; step: ChainStep; message: string; progress: ChainProgress };
+  | {
+      ok: false;
+      step: ChainStep;
+      message: string;
+      progress: ChainProgress;
+      /**
+       * The join under this request id went through earlier; only its result
+       * is withheld, because the join covers a country now outside the
+       * admin's markets (403 `BRAND_JOIN_REPLAY_OUT_OF_SCOPE`, #4336). The
+       * join ran (it may have been undone since), so nothing "did not
+       * finish", and pressing again gets the same answer. The program
+       * settings were not saved, and `message` says so.
+       */
+      joinedEarlier?: true;
+    };
 
 /** Review H1: the refusal when the plan names another brand. */
 const BRAND_ALREADY_MADE =
@@ -83,6 +100,34 @@ const STEP_WORDS: Record<ChainStep, string> = {
   link: "Adding the link",
   program: "Saving the program",
 };
+
+const REPLAY_OUT_OF_SCOPE: AdminV2BrandJoinErrorCode =
+  "BRAND_JOIN_REPLAY_OUT_OF_SCOPE";
+
+/**
+ * After the join's coded 403 the chain stops at the link, so the program
+ * settings (4C, 4E) are never sent; an admin reading only the server's words
+ * could take the brand as done (review round 1 auth L2 on #5717).
+ */
+const PROGRAM_NOT_SAVED =
+  "The program settings on this page were not saved: an admin whose markets hold every country of the link must set them.";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The join's coded replay 403: an earlier send of this request id joined the
+ * link. The 403 is the kit's `isRefusal`; the code is on the body the
+ * admin client rejects as `data` (a raw axios error carries it on
+ * `response.data`).
+ */
+function joinWithheld(error: unknown): boolean {
+  if (!isRefusal(error) || !isRecord(error)) return false;
+  const response = isRecord(error.response) ? error.response : error;
+  const data = isRecord(response.data) ? response.data : {};
+  return data.code === REPLAY_OUT_OF_SCOPE;
+}
 
 /** "Saving the brand's countries did not finish: <the server's words>" */
 function chainFailure(step: ChainStep, error: unknown): string {
@@ -169,6 +214,19 @@ export async function runCreateChain(
     }
     return { ok: true, progress: state };
   } catch (error) {
+    if (step === "link" && joinWithheld(error)) {
+      // The server's words say the join under this request id went through
+      // earlier and why nothing more of it can be shown; no step name in
+      // front of them. The program step after the link never ran.
+      const words = getApiErrorMessage(error);
+      return {
+        ok: false,
+        step,
+        message: plan.program ? `${words} ${PROGRAM_NOT_SAVED}` : words,
+        progress: state,
+        joinedEarlier: true,
+      };
+    }
     return {
       ok: false,
       step,

@@ -130,6 +130,10 @@ export const FEATURE_ERROR_CODES = [
   'BRAND_JOIN_BRAND_SWITCHED_OFF',
   'BRAND_JOIN_CHANGED',
   'BRAND_JOIN_REQUEST_REUSED',
+  // A retry of a join that went through, now outside the admin's markets
+  // (#4336): the join ran, so Create brand must not say it did not finish.
+  // The message names nothing outside the markets.
+  'BRAND_JOIN_REPLAY_OUT_OF_SCOPE',
   'BRAND_JOIN_NOT_FOUND',
   'BRAND_JOIN_UNDO_CHANGED',
   // A brand grouping Undo that would put a link back into its old brand

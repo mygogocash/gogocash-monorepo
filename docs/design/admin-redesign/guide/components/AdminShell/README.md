@@ -42,6 +42,17 @@ The frame every admin page sits in: a 64px icon rail, the section nav, and the b
 - Breadcrumb: earlier crumbs are buttons. The last crumb is plain text with `aria-current="page"`.
 - Search: idle with its placeholder. Focus shows the 2px `focus` ring with a 2px offset.
 
+## Phones and tablets (#5707)
+
+- From 1024px: the rail and the section menu, as above.
+- 768 to 1023px: the rail alone, sticky at the window's height (it scrolls when the window is shorter than the rail). A rail button opens that section's pages in a side sheet. The open page's section is marked `aria-current="page"`; there is no `aria-pressed` and no collapse button.
+- Below 768px: a bottom dock, fixed while the page scrolls, with the home bar's safe area under it (`env(safe-area-inset-bottom)`). It holds four sections plus More, each a 48px target (64px as drawn) with its icon and label always shown. The four are the classic phone dock's daily four, Home, Money, Members and Brands, in rail order; a section the admin cannot open gives its slot to the next one in rail order, and with five sections or fewer all of them sit on the dock and there is no More.
+- Dock button: the section's icon in a 56 × 32 pill, its label in `caption` under it. The open page's section (or More, when the page is under More) fills the pill with `accent-soft`, draws the icon in `accent-strong` and the label in `ink` bold, and carries `aria-current="page"`. Each button says it opens a dialog (`aria-haspopup="dialog"`, `aria-expanded`).
+- A dock button opens its section's pages in a bottom sheet (the kit Dialog's `sheet` placement); More opens every other section, each under its own heading. Page links are 44px targets. Focus moves to the first page, Tab stays in the sheet, and Escape, Close or a press that starts and ends beside it return focus to the button that opened it. Following a link closes it and puts focus on the page (`main`, focusable for that one move), not on the button: the page changes under it. A link opened in a new tab or window (Cmd, Ctrl, Shift, Alt or the middle button) leaves the sheet open and focus where it is, since this tab does not move. The sheet scrolls its list only, so its title and Close stay in view. A sheet belongs to the page it was opened on: a path change (Back, Forward, a swipe) closes it for good, so coming back to that page never opens it again; a change to the query alone leaves it open.
+- The dock hides while the on-screen keyboard is open: a field that takes typing has focus and the visible viewport has shrunk by more than 150px. Its space stays, so the page never changes height under the caret.
+- The frame publishes the dock's height plus the safe area as `--admin-dock-height` below 768px, on the frame and on the window's root (`<html>`), so a toast drawn at the body reads it too. The frame's foot, every sticky bottom bar (UnsavedBar, Create brand's bar, Sign-in options), every toast or line fixed to the window's bottom (Create brand's toast, the Brands toast, Markets' waiting line) and the side panel's height leave that space free. `frame/dockClearance.guard.test.ts` fails on a `sticky` or `fixed` bottom offset under `src/redesign` that leaves it out; the dock itself is the one exception.
+- There is no menu button or menu drawer at any width.
+
 ## Do / Don't
 
 - Do mark the current section in the rail and the current item in the nav, and end the breadcrumb with the page name.

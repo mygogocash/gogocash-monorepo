@@ -974,6 +974,7 @@ describe("Brand join mock matches the contract (#5486 slice C)", () => {
       "BRAND_JOIN_BRAND_SWITCHED_OFF",
       "BRAND_JOIN_CHANGED",
       "BRAND_JOIN_REQUEST_REUSED",
+      "BRAND_JOIN_REPLAY_OUT_OF_SCOPE",
       "BRAND_JOIN_NOT_FOUND",
       "BRAND_JOIN_UNDO_CHANGED",
     ]);
