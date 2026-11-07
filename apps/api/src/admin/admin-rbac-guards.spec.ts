@@ -2155,6 +2155,57 @@ describe('BE-18 campaign Send back and member emails (#4232)', () => {
       ).toBe(true);
     }
   });
+
+  // #5723 (email slice 2.2): the preview renders fixed sample values, never a
+  // member, so anyone who reads the catalog may preview: every built-in rank,
+  // and a custom role only with notification:view. 30 a minute per admin.
+  it('opens the email preview to every built-in rank and to a custom role with notification:view', () => {
+    for (const role of [
+      'viewer',
+      'accountant',
+      'support',
+      'editor',
+      'approver',
+      'admin',
+      'superadmin',
+      'super_admin',
+    ]) {
+      expect(
+        run(AdminEmailsController, 'preview', { sub: `${role}-1`, role }),
+      ).toBe(true);
+    }
+    expect(
+      run(AdminEmailsController, 'preview', {
+        sub: 'custom-1',
+        role: 'ops_custom',
+        permissions: ['notification:view'],
+      }),
+    ).toBe(true);
+    expect(() =>
+      run(AdminEmailsController, 'preview', {
+        sub: 'custom-2',
+        role: 'ops_custom',
+        permissions: ['inbox:view'],
+      }),
+    ).toThrow(ForbiddenException);
+    const handler = (
+      AdminEmailsController.prototype as unknown as Record<string, object>
+    ).preview;
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['viewer']);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toEqual([
+      'notification:view',
+    ]);
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([
+      RateLimitGuard,
+    ]);
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, handler)).toEqual({
+      windowMs: 60_000,
+      max: 30,
+      authenticatedPrincipal: { maxPerClient: 120 },
+    });
+    expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(ADMIN_MCP_WRITE_KEY, handler)).toBeUndefined();
+  });
 });
 
 /**

@@ -1099,12 +1099,19 @@ describe('API route inventory', () => {
       //   and the secret is set, then 401 unless resend.webhooks.verify
       //   accepts the raw body and svix headers, before anything is read or
       //   written. Stores delivery outcomes on the two email ledgers only.
-      total: 723,
+      // +1 path / +1 total / +1 role_gated 2026-11-07 (#5723 slice 2.2): GET
+      //   /admin/emails/templates/{key}/preview on AdminEmailsController
+      //   (controllers unchanged). `viewer` + notification:view like the
+      //   catalog, RateLimitGuard 30 a minute per admin (120 per address).
+      //   Renders one catalog message through BrandedEmailRenderer from fixed
+      //   sample values, never member data, so no market scope and no
+      //   access-log row. Not MCP-allowlisted.
+      total: 724,
       controllers: 123,
-      paths: 627,
+      paths: 628,
       public: 98,
       authenticated: 149,
-      role_gated: 463,
+      role_gated: 464,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1721,6 +1728,20 @@ describe('API route inventory', () => {
         classification: 'role-gated',
       });
     }
+  });
+
+  // #5723 (email slice 2.2): the preview reads like the catalog, with a rate
+  // limit after the class guards.
+  it('classifies the email preview as a rate-limited viewer read (#5723)', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/emails/templates/{key}/preview'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      controller: 'AdminEmailsController',
+      handler: 'preview',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['viewer'],
+    });
   });
 
   it('classifies admin role mutations as role-gated superadmin (#4262)', () => {

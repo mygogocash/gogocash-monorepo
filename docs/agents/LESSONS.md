@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — Server-rendered email HTML goes in an `iframe` with `sandbox=""` and `srcDoc`, never in the page
+- Lesson: Show an email preview with `<iframe sandbox="" srcDoc={html} referrerPolicy="no-referrer">` (`redesign/transactional-emails/EmailPreviewDialog.tsx`) and pin the empty `sandbox` attribute in a test. Practice HTML in a mock stays unstyled: `check-design-set` reads `color:#…`, font sizes and spacing inside string literals too.
+- Why: An empty sandbox gives the email an opaque origin with no script, cookies, storage, forms, pop-ups or top navigation, so nothing in it can reach the admin session; `allow-scripts` or `allow-same-origin` undoes that. Styled practice HTML in `mockAdminV2SettingsInboxStore.ts` failed `lint:ci` with 20 new design-set findings.
+- Source: #5723 (slice 2.2)
+
 ### 2026-11-07 — A 5xx says "nothing was saved" only when its code says the server refused before writing
 - Lesson: Read a failed write with the error kit (`describeError` in `src/redesign/ui/errorCases.ts`). It says "Not done. Nothing was saved." only for a 5xx whose code is in `REFUSED_BEFORE_WRITE` (sent only before the first write: the admin proxy's `ADMIN_UPSTREAM_*`, Give rewards' `REWARD_BATCH_DISABLED`). Every other 5xx on a write, the API's own envelope included, may have saved: "It may have been saved.", check first, and keep the request key (`requestKey` / `settleRequestKey`). A 409 `IN_FLIGHT` (the same request still running) is read the same way, never as someone else's change.
 - Why: The API's envelope is no proof: `policy-media-write.service.ts` answers 500 "Media write committed without an owner result" after its commit, and the error filter writes "Internal server error" for any unhandled throw, one after the commit included. The first cut of the kit drew "Nothing was saved" over that detail, and a 409 "already in progress" dropped the key, so the next Create would have made a second brand (#5720 review round 1, M1 and M2). Add a code to the set only when every path that sends it refuses before writing.
