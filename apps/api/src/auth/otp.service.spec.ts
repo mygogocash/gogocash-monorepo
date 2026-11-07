@@ -253,3 +253,47 @@ describe('OtpService email verification — guess rate', () => {
     expect(m.peek()?.failedTotal).toBe(0);
   });
 });
+
+/**
+ * #5722 slice 1.3: no log line names an email recipient. A failed code write
+ * printed the address, and a Mongo duplicate-key error repeats it in its own
+ * message, which the rethrown error carried on to the request's error log.
+ */
+describe('OtpService email verification — a failed code write', () => {
+  const email = 'private-linker@example.com';
+
+  it('logs and rethrows without the address', async () => {
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const model = {
+      ...fakeOtpModel(),
+      findOneAndUpdate: () => ({
+        exec: async () => {
+          const error = new Error(
+            `E11000 duplicate key error collection: emailotpverifications index: email_1 dup key: { email: "${email}" }`,
+          );
+          error.name = 'MongoServerError';
+          throw error;
+        },
+      }),
+    };
+
+    const thrown = await new OtpService(model as never)
+      .createOtp(email)
+      .catch((caught: unknown) => caught);
+
+    expect(thrown).toBeInstanceOf(Error);
+    expect((thrown as Error).message).not.toContain(email);
+    expect((thrown as Error).message).toContain('MongoServerError');
+    const logged = consoleError.mock.calls
+      .flat()
+      .map((arg) =>
+        arg instanceof Error ? `${arg.message} ${arg.stack}` : String(arg),
+      )
+      .join('\n');
+    expect(logged).not.toContain(email);
+    expect(logged).not.toContain('private-linker');
+    consoleError.mockRestore();
+  });
+});

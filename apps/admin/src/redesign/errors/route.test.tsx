@@ -68,6 +68,22 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+/**
+ * The classic 404 pages sit outside the admin frame, whose <main> every other
+ * page shares, so with the piece off (every lane today) the page's own root
+ * is its one main landmark (#5728 review round 2, L3).
+ */
+function expectOneMainHoldingThePage() {
+  const [main, ...more] = screen.getAllByRole("main");
+  expect(more).toEqual([]);
+  expect(
+    within(main).getByRole("heading", { level: 1, name: "ERROR" }),
+  ).toBeInTheDocument();
+  expect(
+    within(main).getByRole("link", { name: "Back to Home Page" }),
+  ).toBeInTheDocument();
+}
+
 const PIECE_ON = ["errors", "frame,errors", "all"];
 // Unset, other pieces only, and "none", which wins over anything listed.
 const PIECE_OFF = ["", "frame", "frame,rewards", "none,errors"];
@@ -134,6 +150,7 @@ describe("an unknown address (app/not-found.tsx): the design-mix switch", () => 
         screen.getByRole("link", { name: "Back to Home Page" }),
       ).toHaveAttribute("href", "/dashboard");
       expect(screen.getByText(/TailAdmin/)).toBeInTheDocument();
+      expectOneMainHoldingThePage();
     },
   );
 });
@@ -166,6 +183,7 @@ describe("/error-404: the design-mix switch", () => {
         screen.getByRole("link", { name: "Back to Home Page" }),
       ).toHaveAttribute("href", "/");
       expect(screen.getByText(/TailAdmin/)).toBeInTheDocument();
+      expectOneMainHoldingThePage();
     },
   );
 });

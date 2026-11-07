@@ -82,7 +82,7 @@ Numbers in frames use `stat-large` and `stat`. Use tabular figures wherever digi
 
 ## Iconography
 
-Inline SVG line icons on a 24×24 grid, stroke `currentColor` at 1.75–2px, round caps and joins, 16–20px on screen. They are drawn as simple paths (wallet, flag, gift, store, search, copy, download, close, calendar, clock, tick and cross circles). Icon-only buttons always have an `aria-label` and a matching `title`. No emoji, no icon fonts. There is no logo file: the mark is the green "GO" tile in the rail (36px, `radius-lg`, `accent` fill, `on-accent` text). Never redraw a partner's or bank's logo. Use their names in text.
+Inline SVG line icons on a 24×24 grid, stroke `currentColor` at 1.75–2px, round caps and joins, 16–20px on screen. They are drawn as simple paths (wallet, flag, gift, store, search, copy, download, close, calendar, clock, tick and cross circles). Icon-only buttons always have an `aria-label` and a matching `title`. Every name, its sizes and its rules are on the Icons card. No emoji, no icon fonts. There is no logo file: the mark is the green "GO" tile in the rail (36px, `radius-lg`, `accent` fill, `on-accent` text). Never redraw a partner's or bank's logo. Use their names in text.
 
 ## Where to look next
 

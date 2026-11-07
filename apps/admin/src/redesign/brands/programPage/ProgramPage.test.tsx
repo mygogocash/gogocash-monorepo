@@ -86,6 +86,7 @@ vi.mock("./CashbackTermsHistory", () => ({
     ),
 }));
 
+import { FRAME_ICON_PATHS } from "../../frame/frameIcons";
 import ProgramPage from "./ProgramPage";
 
 function offer(over: Partial<Offer> = {}): Offer {
@@ -507,9 +508,11 @@ describe("ProgramPage", () => {
   it("says when the program cannot be loaded", async () => {
     mocks.fetcher.mockRejectedValue(new Error("missing"));
     renderPage();
+    const title = await screen.findByText("This program could not be loaded");
+    // Could not load draws the warning triangle (#5739 I2).
     expect(
-      await screen.findByText("This program could not be loaded"),
-    ).toBeTruthy();
+      title.parentElement?.querySelector("svg path")?.getAttribute("d"),
+    ).toBe(FRAME_ICON_PATHS.warning);
   });
 
   it("shows the cashback terms history with the program's id and stored terms, and no currency of the program's: each version carries its own (#3106, #5438)", async () => {

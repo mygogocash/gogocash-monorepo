@@ -231,7 +231,7 @@ export default function FloatingWidgetPage() {
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
       <PageHeader
         title="Floating widget"
-        icon="gift"
+        icon="star"
         tile="violet"
         subtitle="Set the small bubble that floats on the app home page in each country: its picture, where a tap takes members, and when it shows."
         sample

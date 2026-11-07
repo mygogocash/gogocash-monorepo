@@ -630,7 +630,7 @@ export default function AdminUsersPage() {
           <div className="relative">
             <IconButton
               label={`More for ${row.name}`}
-              icon="menu"
+              icon="more"
               size={32}
               bordered
               strokeWidth={2.5}
@@ -799,7 +799,7 @@ export default function AdminUsersPage() {
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
       <PageHeader
         title="Admin users"
-        icon="users"
+        icon="user"
         tile="info"
         subtitle="Control who can sign in to the admin, their role and which countries they see."
         actions={

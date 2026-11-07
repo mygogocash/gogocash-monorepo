@@ -382,6 +382,7 @@ export default function FlashSaleEditor({
 
       <DetailPanelSection title="Preview">
         <div
+          role="group"
           aria-label="Member strip preview"
           className="rounded-ggc-lg bg-ggc-accent-soft text-ggc-accent-strong flex flex-col gap-1 px-3 py-3"
         >

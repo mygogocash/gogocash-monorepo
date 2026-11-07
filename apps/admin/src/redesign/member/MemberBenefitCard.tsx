@@ -7,6 +7,7 @@ import toast from "react-hot-toast";
 
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
+import { FrameIcon } from "../frame/frameIcons";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import StatusPill from "../ui/StatusPill";
 
@@ -208,9 +209,10 @@ export default function MemberBenefitCard({
       <div className="border-ggc-line flex flex-wrap items-center gap-2 border-t pt-3">
         <Link
           href={card.admin.href}
-          className={`text-ggc-body text-ggc-accent font-medium underline ${FOCUS}`}
+          className={`text-ggc-body text-ggc-accent inline-flex items-center gap-1 font-medium underline ${FOCUS}`}
         >
           {card.admin.label}
+          <FrameIcon name="chevronRight" size={14} />
         </Link>
         <span className="flex-auto" />
         {actionId ? (

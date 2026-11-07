@@ -6,6 +6,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { FRAME_ICON_PATHS } from "../frame/frameIcons";
 import StateBlock from "./StateBlock";
 
 afterEach(() => {
@@ -85,6 +86,10 @@ describe("StateBlock", () => {
       "Could not load brands",
     );
     expect(screen.getByText(reason)).toBeTruthy();
+    // Founder decision of 7 Nov 2026: the warning triangle (#5739 I2).
+    expect(
+      screen.getByRole("alert").querySelector("svg path")?.getAttribute("d"),
+    ).toBe(FRAME_ICON_PATHS.warning);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });

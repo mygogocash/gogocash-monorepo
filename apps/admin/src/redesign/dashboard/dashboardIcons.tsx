@@ -3,7 +3,7 @@
  * board (Dashboard.dc.html, tab 7): the task tiles and the change arrows. The
  * frame's set (`FrameIcon`) has the rest. Same 24px grid and round caps.
  */
-const DASHBOARD_ICON_PATHS = {
+export const DASHBOARD_ICON_PATHS = {
   alert: "M12 4 2.5 20h19zM12 10v4.5M12 17.5h.01",
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
   money:

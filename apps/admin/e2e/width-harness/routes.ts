@@ -27,7 +27,9 @@ export type HarnessRoute = {
    * Reads the mock has no endpoint for (`GET /brand`), so that part of the
    * page draws an error in place of its data. The harness fails on any other
    * failed mock read, and on a gap listed here that the mock now answers; the
-   * baseline lists these pages as partly measured, never as passing.
+   * baseline lists these pages as partly measured, never as passing. In CI,
+   * `adminDesignMix.harnessRoutes.test.ts` fails on a gap the mock no longer
+   * answers 404, and the agent-contract sweep excuses only these reads.
    */
   mockGaps?: readonly string[];
   /** The HTTP status the page answers when it is not 2xx (the 404 page). */
@@ -46,7 +48,7 @@ export type HarnessRoute = {
 export const UNTESTED_PANELS: readonly { folder: string; why: string }[] = [
   {
     folder: "brands",
-    why: "Add a program sits on a brand page, and the mock has no endpoint for brand pages.",
+    why: "Add program sits on a brand page (Shopee's, /brands/brand/…b1001/TH), and no opener is set for it yet.",
   },
   {
     folder: "gogopass",
@@ -86,7 +88,9 @@ const MEMBER_SECTIONS: readonly (readonly [string, string])[] = [
  * `adminDesignMix.harnessRoutes.test.ts` fails when a page starts or stops
  * switching on the design mix without a matching change here, when a URL
  * opens another route than the one it names, and when a redesign panel has
- * neither an opener nor an `UNTESTED_PANELS` entry.
+ * neither an opener nor an `UNTESTED_PANELS` entry. The agent-contract sweep
+ * (`src/redesign/testing/builtPages.ts`, #5708) renders this same list, so a
+ * new page is added here once.
  */
 export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
   // Home
@@ -130,7 +134,6 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     heading: "Referral payouts",
     pieces: ["referral-payouts"],
     panel: { name: /^View bonus for conversion /, folder: "referral-payouts" },
-    mockGaps: ["GET /point/referral-programme"],
   },
   {
     route: "/reward",
@@ -174,6 +177,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/conversion/untagged",
     heading: "Untagged orders",
     pieces: ["untagged"],
+    // The weekly report, whose weeks follow the Bangkok calendar from today.
     mockGaps: ["GET /admin/untagged-orders/weekly"],
   },
   {
@@ -261,6 +265,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/brands/grouping",
     heading: "Group links into a brand",
     pieces: ["create-brand"],
+    // Recent groupings, and the canonical brand list (BrandController.list).
     mockGaps: ["GET /admin/brand-grouping", "GET /brand"],
   },
   {
@@ -268,6 +273,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/brands/parents",
     heading: "No-offer brands",
     pieces: ["no-offer-brands"],
+    // The canonical brand list (BrandController.list).
     mockGaps: ["GET /brand"],
   },
   {
@@ -342,7 +348,6 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/brands/tracking-liveness",
     heading: "Tracking liveness",
     pieces: ["tracking-liveness"],
-    mockGaps: ["GET /admin/partner-lists"],
   },
   {
     route: "/brands/bulk-attach-tracking",
@@ -465,8 +470,6 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     heading: "Quest tasks",
     pieces: ["quest-tasks"],
     panel: { name: /\d+ points/, folder: "quest-tasks" },
-    // The task editor's insights read.
-    mockGaps: ["GET /point/quest-tasks/q_open_2026_06/insights"],
   },
   {
     route: "/quest/winners",
@@ -513,8 +516,6 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     heading: "Shops",
     pieces: ["store-shops"],
     panel: { name: /^Edit /, folder: "store-shops", inTable: true },
-    // The shop editor's brand list.
-    mockGaps: ["GET /admin/catalog/brands"],
   },
   {
     route: "/catalog/products",
@@ -632,23 +633,24 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/brands/o1",
     heading: "Banana IT (TH)",
     pieces: ["brands"],
+    // One programme's rules; the mock serves only the rules report.
     mockGaps: ["GET /admin/programme-rules/offer/o1"],
   },
   {
     route: "/brands/brand/[brandId]/[country]",
-    url: "/brands/brand/665f0c0ffee00000000b1003/TH",
-    heading: null,
+    // Shopee, whose brand page the mock serves (mockBrandProgramOrder.ts).
+    url: "/brands/brand/665f0c0ffee00000000b1001/TH",
+    heading: "Shopee",
     pieces: ["brands"],
-    mockGaps: [
-      "GET /admin/brand-pages/665f0c0ffee00000000b1003/TH",
-      "GET /brand/665f0c0ffee00000000b1003",
-    ],
+    // The canonical brand read behind "Switch off brand".
+    mockGaps: ["GET /brand/665f0c0ffee00000000b1001"],
   },
   {
     route: "/brands/parent/[id]",
     url: "/brands/parent/665f0c0ffee00000000b1003",
     heading: "No-offer brands",
     pieces: ["no-offer-brands"],
+    // The canonical brand list, so the parent link step is never drawn.
     mockGaps: ["GET /brand"],
   },
   {

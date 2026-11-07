@@ -90,7 +90,11 @@ export default function ForgotPasswordForm() {
   );
 }
 
-/** Shared centered auth card (logo + heading), reused by the auth forms. */
+/**
+ * Shared centered auth card (logo + heading), reused by the auth forms. It is
+ * the page's one main landmark: the auth pages sit outside the frame, whose
+ * <main> every other page shares (#5708, the agent contract).
+ */
 export function AuthShell({
   title,
   subtitle,
@@ -101,7 +105,7 @@ export function AuthShell({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex w-full flex-1 flex-col items-center justify-center px-4 py-8 sm:px-6">
+    <main className="flex w-full flex-1 flex-col items-center justify-center px-4 py-8 sm:px-6">
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center pt-6 sm:pt-8">
         <div className="w-full text-center">
           <div className="mb-6 flex justify-center sm:mb-8">
@@ -122,6 +126,6 @@ export function AuthShell({
           {children}
         </div>
       </div>
-    </div>
+    </main>
   );
 }

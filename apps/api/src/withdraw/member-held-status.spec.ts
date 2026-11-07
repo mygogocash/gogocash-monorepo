@@ -54,19 +54,30 @@ describe('isHoldStillUnderReview', () => {
     ).toBe(true);
   });
 
-  it('isHoldStillUnderReview > given a receipt no release could have written > then the receipt is ignored', () => {
+  /*
+   * #5185 review round 1 (L2): the release and the Keep write only where the
+   * row has no receipt at all, so a malformed one closes the hold, as on the
+   * Held screen. A null one is not a receipt: a projection of a missing field
+   * may read null, and no writer stores one.
+   */
+  it('isHoldStillUnderReview > given a receipt no release could have written > then the hold is closed, as on the Held screen', () => {
     const malformed: unknown[] = [
       { at: 'not a date', by: 'x', reason: 'unmatched_attribution' },
       { ...RECEIPT, by: ' ' },
       { ...RECEIPT, reason: 'order_compensated' },
-      null,
       'released',
     ];
     for (const holdRelease of malformed) {
       expect(
         isHoldStillUnderReview(HELD, { ...OPEN, hold_release: holdRelease }),
-      ).toBe(true);
+      ).toBe(false);
     }
+  });
+
+  it('isHoldStillUnderReview > given a receipt that reads null > then it is ignored, as a projection of a missing field', () => {
+    expect(isHoldStillUnderReview(HELD, { ...OPEN, hold_release: null })).toBe(
+      true,
+    );
   });
 
   it('isHoldStillUnderReview > given frozen inputs > then it is still under review', () => {
@@ -273,10 +284,11 @@ describe('isHoldStillUnderReview', () => {
         }
       }
       expect(mismatches).toEqual([]);
-      // 12 = quarantined x 3 releasable reasons x 2 releasable originals x no
-      // refusal x (no receipt, or the malformed receipt). The count keeps the
-      // test from passing on an empty rule.
-      expect(pendingCount).toBe(12);
+      // 6 = quarantined x 3 releasable reasons x 2 releasable originals x no
+      // refusal x no receipt. A malformed receipt closes the hold on both
+      // sides (#5185 review round 1, L2). The count keeps the test from
+      // passing on an empty rule.
+      expect(pendingCount).toBe(6);
     });
 
     it('isHoldStillUnderReview > given a row waiting for an FX rate > then it counts, and the Held screen names fx_pending', () => {
