@@ -91,6 +91,7 @@ const CLASSIC: ClassSet = {
   text: "text-sm text-gray-900 dark:text-gray-100",
   name: "text-sm font-medium text-gray-900 dark:text-gray-100",
   meta: "flex items-center text-xs text-gray-500 dark:text-gray-400",
+  metaValue: "",
   avatar:
     "flex h-10 w-10 items-center justify-center rounded-full bg-gray-300 dark:bg-white/[0.03]",
   avatarText: "text-sm font-medium text-gray-700 dark:text-gray-200",
@@ -100,6 +101,23 @@ const CLASSIC: ClassSet = {
     "bg-gray-100 text-gray-700 dark:bg-white/[0.02] dark:text-gray-300",
   scroll: ADMIN_TABLE_SCROLL_CLASS,
 };
+
+/**
+ * Inside the frame an address may break once, in front of its "@", and
+ * nowhere else (#5809 r1 M1). The text is unchanged: a <wbr> adds no
+ * character, so a screen reader, a search and a copy read the whole address.
+ */
+function emailWithBreak(email: string | undefined): React.ReactNode {
+  const at = email ? email.lastIndexOf("@") : -1;
+  if (!email || at <= 0) return email;
+  return (
+    <>
+      {email.slice(0, at)}
+      <wbr />
+      {email.slice(at)}
+    </>
+  );
+}
 
 export default function UsersTable() {
   const framed = isAdminDesignMixOn("frame");
@@ -526,9 +544,25 @@ export default function UsersTable() {
                                   </div>
                                 </div>
                                 <div className="ml-4">
-                                  <div className={c.name}>{user.username}</div>
+                                  <div
+                                    className={c.name}
+                                    title={
+                                      framed && user.username
+                                        ? user.username
+                                        : undefined
+                                    }
+                                  >
+                                    {user.username}
+                                  </div>
                                   <div className={c.meta}>
-                                    <span>
+                                    <span
+                                      className={c.metaValue || undefined}
+                                      title={
+                                        framed && user._id
+                                          ? user._id
+                                          : undefined
+                                      }
+                                    >
                                       {user._id ? `ID: ${user._id}` : "ID: -"}
                                     </span>
                                     <CopyButton
@@ -537,7 +571,14 @@ export default function UsersTable() {
                                     />
                                   </div>
                                   <div className={c.meta}>
-                                    <span>
+                                    <span
+                                      className={c.metaValue || undefined}
+                                      title={
+                                        framed && user.address
+                                          ? user.address
+                                          : undefined
+                                      }
+                                    >
                                       {user.address
                                         ? `Wallet: ${user.address}`
                                         : "Wallet: -"}
@@ -551,7 +592,11 @@ export default function UsersTable() {
                               </div>
                             </td>
                             <td className={c.tdEmail}>
-                              <div className={c.text}>{user.email}</div>
+                              <div className={c.text}>
+                                {framed
+                                  ? emailWithBreak(user.email)
+                                  : user.email}
+                              </div>
                             </td>
                             <td className={c.td}>
                               <span className={c.rolePill}>{"User"}</span>
@@ -635,6 +680,7 @@ export default function UsersTable() {
                 total={pagination.total}
                 limit={pagination.limit}
                 onPageChange={handlePageChange}
+                tone={tone}
               />
             )}
 

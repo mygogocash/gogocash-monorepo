@@ -14,6 +14,9 @@ import {
  * than its frame, the frame is a tab stop, a region named for the list that
  * the arrow keys scroll. The first paint draws a table that fits, so the
  * server and the browser agree; the browser measures straight after.
+ * Like the kit, a region that holds focus when the table comes to fit (a
+ * wider window) stays focusable until focus leaves, so focus never drops to
+ * the page (#5809 r1 L2).
  */
 export default function UsersScrollRegion({
   label,
@@ -26,6 +29,7 @@ export default function UsersScrollRegion({
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [scrolls, setScrolls] = useState(false);
+  const [held, setHeld] = useState(false);
 
   const measure = useCallback(() => {
     const el = ref.current;
@@ -48,7 +52,13 @@ export default function UsersScrollRegion({
       ref={ref}
       role={scrolls ? "region" : undefined}
       aria-label={scrolls ? `${label}, scrolls sideways` : undefined}
-      tabIndex={scrolls ? 0 : undefined}
+      tabIndex={scrolls ? 0 : held ? -1 : undefined}
+      onFocus={(event) => {
+        if (event.target === event.currentTarget) setHeld(true);
+      }}
+      onBlur={(event) => {
+        if (event.target === event.currentTarget) setHeld(false);
+      }}
       onKeyDown={(event) => {
         const el = event.currentTarget;
         if (
